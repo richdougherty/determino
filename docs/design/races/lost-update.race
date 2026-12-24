@@ -1,0 +1,8 @@
+# Two threads increment RacyCounter.count; one update is lost.
+# Each line is an event: ROLE KIND Owner.member [@ Class.method[:line]]. An event doesn't happen before the one
+# above it has. A role is whichever thread first reaches one of its events. Everything not named runs freely.
+race lost-update
+A read  examples.RacyCounter.count
+B read  examples.RacyCounter.count
+A write examples.RacyCounter.count
+B write examples.RacyCounter.count

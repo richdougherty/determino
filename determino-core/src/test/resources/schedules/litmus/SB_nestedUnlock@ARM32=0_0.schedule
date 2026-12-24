@@ -1,0 +1,6 @@
+determino schedule 1
+# edition: 2026-12-minimal
+# engine: 0.3.2-SNAPSHOT, format 1
+# options: ARM32 2026-12-minimal
+t.0#3 -> t.1    # T2 (begin) goes before T1 (lock Object@t.0#1, the order of full barriers)
+t.0#7.0 = 1    # T1: read of Shared@t#1.y: 0 (usually: 1)

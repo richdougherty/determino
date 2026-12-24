@@ -1,0 +1,6 @@
+determino schedule 1
+# edition: 2026-12-minimal
+# engine: 0.2.0-SNAPSHOT, format 1
+# options: JMM 2026-12-minimal pendingLoads
+t.0#2.0 = 1    # T1: load of Shared@t#1.ca: at its first use (usually: now)
+t.0#4 -> t.1    # T2 (begin) goes before T1 (read Shared@t#1.ca at Litmus.lambda$LB_computedLocal$198:1295)

@@ -1,0 +1,52 @@
+name: Soak tests
+
+# What is too slow for each change (scripts/nightly.sh, which runs the same here or on a machine of your own): the soak
+# tests (SoakTest), the whole suite in checked mode, and random litmus programs. Weekly, and on demand.
+on:
+  schedule:
+    - cron: '17 3 * * 1'
+  workflow_dispatch:
+
+jobs:
+  soak:
+    name: ${{ matrix.check }}
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [checked, soak, litmus]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: ${{ matrix.check }}
+        run: scripts/nightly.sh ${{ matrix.check }}
+        env:
+          MAVEN_FLAGS: -DargLine=-Xmx3g
+      - name: Report failing tests
+        if: failure()
+        run: |
+          # One annotation per failing test, readable without downloading artifacts.
+          shopt -s nullglob # No reports at all (a build that failed before the tests): not a literal pattern to parse.
+          for f in */target/surefire-reports/TEST-*.xml; do
+            python3 - "$f" <<'PY'
+          import sys, xml.etree.ElementTree as ET
+          for case in ET.parse(sys.argv[1]).getroot().iter('testcase'):
+              for kind in ('failure', 'error'):
+                  for e in case.findall(kind):
+                      msg = (e.get('message') or '').replace('\n', ' ')[:900]
+                      print(f"::error title={case.get('classname')}.{case.get('name')}::{kind}: {msg}")
+          PY
+          done
+      - name: Upload test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.check }}-reports
+          path: |
+            */target/surefire-reports
+            target/nightly

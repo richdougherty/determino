@@ -1,0 +1,6 @@
+determino schedule 1
+# edition: 2026-12-minimal
+# engine: 0.3.2-SNAPSHOT, format 1
+# options: JMM 2026-12-minimal loadBuffering
+t#16 -> t.0    # T1 (begin) goes before main (read Thread[]@t#1[1] at Coherence.run:39)
+t.0#2.0 = 2    # T1: read of Shared@t#1.y: 2, not written yet (usually: what is there)

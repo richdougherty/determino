@@ -1,0 +1,6 @@
+determino schedule 1
+# edition: 2026-12-minimal
+# engine: 0.2.0-SNAPSHOT, format 1
+# options: ARM32 2026-12-minimal wordTearing
+t.0#3 -> t.1    # T2 (begin) goes before T1 (write long[]@t.0#1[0] at Litmus.lambda$Tear_arrayElement$188:1247)
+t.1#4 -> t.0    # T1 (write long[]@t.0#1[0] at Litmus.lambda$Tear_arrayElement$188:1247) goes before T2 (read long[]@t.0#1[0] at Litmus.lambda$Tear_arrayElement$189:1247)

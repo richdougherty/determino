@@ -1,0 +1,6 @@
+determino schedule 1
+# edition: 2026-12-minimal
+# engine: 0.2.0-SNAPSHOT, format 1
+# options: ARM32 2026-12-minimal
+t#17 -> t.0    # T1 (begin) goes before main (read Thread[]@t#1[1] at Litmus.run:92)
+t.1#4.0 = 1    # T2: read of VolatileBox@t.0#1.a: 0 (usually: 1)

@@ -1,0 +1,7 @@
+determino schedule 1
+# edition: 2026-12-minimal
+# engine: 0.2.0-SNAPSHOT, format 1
+# options: X86_64 2026-12-minimal compilerReorderings storeScheduling=false storeScheduling(examples.scoped.app.**) loadScheduling=false
+t.0#6 -> t.0    # t.0 (store State@t#1.y at App.write:26) goes before buffer of t.0 (store reaches memory: State@t#1.x)
+t.0#7.0 = 1    # t.0: the compiler's place for the store to State@t#1.y: ahead of the store to State@t#1.x (usually: in program order)
+t.0#8 -> t.1    # t.1 (begin) goes before t.0 (store reaches memory: State@t#1.x)

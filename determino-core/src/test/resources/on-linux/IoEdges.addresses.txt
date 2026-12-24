@@ -1,0 +1,6 @@
+by name: true
+all by name: 1
+the loopback: true
+its name: localhost
+none: UnknownHostException none.invalid: Name or service not known
+by a method reference: true

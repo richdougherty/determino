@@ -1,0 +1,24 @@
+accept, none: null
+register, blocking: IllegalBlockingModeException null
+block, registered: IllegalBlockingModeException null
+read, nothing: 0
+selectNow: 0
+select: 1 true false
+select, not taken out: 0
+read: 3 java.nio.HeapByteBuffer[pos=3 lim=8 cap=8]
+write, shut: AsynchronousCloseException null
+open then: true
+at the end: 1 -1
+cancelled: false 1
+woken: 0
+its keys: 0
+a cancelled key: CancelledKeyException null
+select(-1): IllegalArgumentException Negative timeout
+interrupted true, select: 0
+read, closed: ClosedChannelException null
+accept, closed meanwhile: AsynchronousCloseException null
+open then: false
+accept, interrupted: ClosedByInterruptException null
+open then: false
+read, not connected: NotYetConnectedException null
+a closed selector: ClosedSelectorException null

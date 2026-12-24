@@ -1,0 +1,7 @@
+determino schedule 1
+# edition: 2026-12-typical
+# engine: 0.2.0-SNAPSHOT, format 1
+# options: X86_64 2026-12-typical
+t#6 -> t    # main (store Shared@t#1.r2, the order of writes at Litmus$Shared.<init>:29) goes before buffer of t (store reaches memory: Shared@t#1.r1, the order of writes)
+t#7.0 = 1    # main: the compiler's place for the store to Shared@t#1.r2: ahead of the store to Shared@t#1.r1 (usually: in program order)
+t.1#7.0 = 1    # T2: the compiler's place for the read of Box@t.0#1.f: scheduled earlier, 0 (usually: the latest, 1)

@@ -1,0 +1,6 @@
+determino schedule 1
+# edition: 2026-12-minimal
+# engine: 0.2.0-SNAPSHOT, format 1
+# options: POWER 2026-12-minimal
+t.0#1 -> t.2    # T3 (begin) goes before T1 (write Shared@t#1.x at ThreeThread.lambda$WRWC$21:99)
+t.1#4.0 = 1    # T2: read of Shared@t#1.y: 0 (usually: 1)

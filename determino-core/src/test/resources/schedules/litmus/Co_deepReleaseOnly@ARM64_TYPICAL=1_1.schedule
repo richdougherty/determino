@@ -1,0 +1,6 @@
+determino schedule 1
+# edition: 2026-12-typical
+# engine: 0.2.0-SNAPSHOT, format 1
+# options: ARM64 2026-12-typical
+t.1#5.0 = 5    # T2: store to examples.litmus.Litmus$Shared.x: visible before 1 (written earlier) (usually: visible last)
+t.1#6.0 = 2    # T2: read of Shared@t#1.x: 1 (usually: 3)

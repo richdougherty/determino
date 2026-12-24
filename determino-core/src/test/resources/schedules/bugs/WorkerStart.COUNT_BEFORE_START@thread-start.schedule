@@ -1,0 +1,10 @@
+determino schedule 1
+# edition: 2026-12-typical
+# engine: 0.3.2-SNAPSHOT, format 1
+# options: JMM 2026-12-typical treat(java.util.concurrent.*)=UNDER_TEST treat(java.util.concurrent.locks.*)=UNDER_TEST treat(java.util.concurrent.atomic.*)=UNDER_TEST treat(java.sql.*)=UNDER_TEST treat(javax.sql.*)=UNDER_TEST faults=0.3,THREAD_START stepLimit=100000
+t#18 -> t.0    # t.0 (begin) goes before main (lock WorkerStart@t#1)
+t.0#6 -> t.1    # t.1 (begin) goes before t.0 (notifyAll WorkerStart@t#1)
+t#23 -> t.1    # t.1 (lock WorkerStart@t#1) goes before main (start t.2)
+t.1#3 -> t    # main (start t.2) goes before t.1 (write WorkerStart@t#1.live at WorkerStart.lambda$spawn$0:29)
+t#24.0 = 1    # main: start of Thread-2: java.lang.OutOfMemoryError: unable to create native thread: possibly out of memory or process/resource limits reached (injected by determino) (usually: succeeds)
+t#27.0 = 1    # main: a spurious wakeup from wait: woken (usually: none)

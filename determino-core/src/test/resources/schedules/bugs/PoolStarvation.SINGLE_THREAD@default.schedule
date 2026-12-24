@@ -1,0 +1,25 @@
+determino schedule 1
+# edition: 2026-12-typical
+# engine: 0.3.2-SNAPSHOT, format 1
+# options: JMM 2026-12-typical treat(java.util.concurrent.*)=UNDER_TEST treat(java.util.concurrent.locks.*)=UNDER_TEST treat(java.util.concurrent.atomic.*)=UNDER_TEST treat(java.sql.*)=UNDER_TEST treat(javax.sql.*)=UNDER_TEST stepLimit=100000
+t#52 -> t.0    # Cleaner-757105639 (begin) goes before main (unlock Cleaner.class)
+t.0#1 -> t    # main (unlock Cleaner.class) goes before Cleaner-757105639 (read Cleaner@t#1.queue at Cleaner.lambda$new$0:22)
+t#53 -> t.0    # Cleaner-757105639 (read Cleaner@t#1.queue at Cleaner.lambda$new$0:22) goes before main (read Cleaner@t#1.queue at Cleaner.register:63)
+t.0#2 -> t    # main (read Cleaner@t#1.queue at Cleaner.register:63) goes before Cleaner-757105639 (read ReferenceQueue@t#1.lock at ReferenceQueue.remove:52)
+t#62 -> t.0    # Cleaner-757105639 (read ReferenceQueue@t#1.lock at ReferenceQueue.remove:52) goes before main (write AutoShutdownDelegatedExecutorService@t#1.cleanable at Executors$AutoShutdownDelegatedExecutorService.<init>:842)
+t#104 -> t.1    # pool-1-thread-1 (begin) goes before main (interrupted interrupt status of t)
+t.1#3 -> t    # main (interrupted interrupt status of t) goes before pool-1-thread-1 (write Worker@t#1.firstTask at ThreadPoolExecutor.runWorker:1126)
+t#105 -> t.1    # pool-1-thread-1 (write Worker@t#1.firstTask at ThreadPoolExecutor.runWorker:1126) goes before main (write WaitNode@t#1.thread at FutureTask$WaitNode.<init>:407)
+t.1#5 -> t    # main (write WaitNode@t#1.thread at FutureTask$WaitNode.<init>:407) goes before pool-1-thread-1 (write Worker@t#1.state at AbstractQueuedSynchronizer.setState:554)
+t#109 -> t.1    # pool-1-thread-1 (write Worker@t#1.state at AbstractQueuedSynchronizer.setState:554) goes before main (write WaitNode@t#1.next at FutureTask.awaitDone:479)
+t.1#6 -> t    # main (write WaitNode@t#1.next at FutureTask.awaitDone:479) goes before pool-1-thread-1 (read Worker@t#1.head at AbstractQueuedSynchronizer.release:1094)
+t#111.0 = 1    # main: a spurious failure of weakCompareAndSet on FutureTask@t#1.waiters: fails spuriously (usually: succeeds)
+t#112 -> t.1    # pool-1-thread-1 (read Worker@t#1.head at AbstractQueuedSynchronizer.release:1094) goes before main (interrupted interrupt status of t)
+t.1#8 -> t    # main (interrupted interrupt status of t) goes before pool-1-thread-1 (write Worker@t#1.exclusiveOwnerThread at AbstractOwnableSynchronizer.setExclusiveOwnerThread:74)
+t#115 -> t.1    # pool-1-thread-1 (write Worker@t#1.exclusiveOwnerThread at AbstractOwnableSynchronizer.setExclusiveOwnerThread:74) goes before main (VarHandle.weakCompareAndSet FutureTask@t#1.waiters at FutureTask.awaitDone:479)
+t.1#13 -> t    # main (VarHandle.weakCompareAndSet FutureTask@t#1.waiters at FutureTask.awaitDone:479) goes before pool-1-thread-1 (VarHandle.compareAndSet FutureTask@t#1.runner at FutureTask.run:309)
+t#116.0 = 1    # main: a spurious failure of weakCompareAndSet on FutureTask@t#1.waiters: fails spuriously (usually: succeeds)
+t#116 -> t.1    # pool-1-thread-1 (VarHandle.compareAndSet FutureTask@t#1.runner at FutureTask.run:309) goes before main (read FutureTask@t#1.state at FutureTask.awaitDone:459)
+t.1#14 -> t    # main (read FutureTask@t#1.state at FutureTask.awaitDone:459) goes before pool-1-thread-1 (read FutureTask@t#1.callable at FutureTask.run:312)
+t#122 -> t.1    # pool-1-thread-1 (read FutureTask@t#1.callable at FutureTask.run:312) goes before main (interrupted interrupt status of t)
+t.1#18 -> t    # main (interrupted interrupt status of t) goes before pool-1-thread-1 (write FutureTask@t.1#1.state at FutureTask.<init>:136)

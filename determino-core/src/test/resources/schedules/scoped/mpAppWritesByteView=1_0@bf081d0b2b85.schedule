@@ -1,0 +1,7 @@
+determino schedule 1
+# edition: 2026-12-minimal
+# engine: 0.2.0-SNAPSHOT, format 1
+# options: X86_64 2026-12-minimal compilerReorderings storeScheduling=false storeScheduling(examples.scoped.app.**) loadScheduling=false
+t.0#6 -> t.0    # t.0 (Unsafe.putInt byte[]@t.0#1[4..7]) goes before buffer of t.0 (store reaches memory: byte[]@t.0#1[0..3])
+t.0#7.0 = 1    # t.0: the compiler's place for the store to byte[]@t.0#1[4..7]: ahead of the store to byte[]@t.0#1[0..3] (usually: in program order)
+t.0#8 -> t.1    # t.1 (begin) goes before t.0 (store reaches memory: byte[]@t.0#1[0..3])

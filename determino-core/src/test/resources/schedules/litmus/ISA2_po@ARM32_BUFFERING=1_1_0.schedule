@@ -1,0 +1,6 @@
+determino schedule 1
+# edition: 2026-12-minimal
+# engine: 0.2.0-SNAPSHOT, format 1
+# options: ARM32 2026-12-minimal loadBuffering
+t#24 -> t.2    # T3 (begin) goes before main (read Thread[]@t#1[0] at Litmus.run:95)
+t.2#2.0 = 1    # T3: read of Shared@t#1.z: 1, not written yet (usually: what is there)

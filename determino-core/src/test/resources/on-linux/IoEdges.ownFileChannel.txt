@@ -1,0 +1,14 @@
+read: 4 in m
+read into several: 3
+as another type: 5 9
+write: NonWritableChannelException null
+map: UnsupportedOperationException READ_ONLY
+a shared lock: 1 5 true true truefalse truetrue 1:5 shared valid]
+closed: false
+the whole: true
+before the start: IllegalArgumentException Negative position
+less than nothing: IllegalArgumentException Negative size
+open: true
+interrupted true, read, interrupted: ClosedByInterruptException null
+open then: false
+closed while open false 

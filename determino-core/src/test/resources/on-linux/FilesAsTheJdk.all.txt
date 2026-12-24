@@ -1,0 +1,17 @@
+write to none: NoSuchFileException NoSuchFileException false
+WRITE: XYcdef XYcdef
+CREATE: XYcdef XYcdef
+APPEND: abcdefXY abcdefXY
+TRUNCATE_EXISTING: XY XY
+CREATE_NEW: FileAlreadyExistsException FileAlreadyExistsException
+READ: IllegalArgumentException IllegalArgumentException
+append and truncate: IllegalArgumentException
+to a directory: FileSystemException FileSystemException truefalse
+not UTF-8: MalformedInputException MalformedInputException UncheckedIOException 4 UnmappableCharacterException MalformedInputException
+lines to sort: [a, b]
+copy a directory: 0 FileAlreadyExistsException true DirectoryNotEmptyException
+copy onto itself: in
+in a read-only file's place: new true
+/dev/null: 0
+views: basic posix owner
+owner's name: true

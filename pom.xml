@@ -1,0 +1,321 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd"
+         child.project.url.inherit.append.path="false">
+  <modelVersion>4.0.0</modelVersion>
+
+  <groupId>nz.rd.determino</groupId>
+  <artifactId>determino-parent</artifactId>
+  <version>0.4.4</version>
+  <packaging>pom</packaging>
+
+  <name>determino (parent)</name>
+  <description>A deterministic sandbox JVM-in-a-JVM for testing concurrent and effectful code</description>
+  <url>https://github.com/richdougherty/determino</url>
+
+  <licenses>
+    <license>
+      <name>Apache-2.0</name>
+      <url>https://www.apache.org/licenses/LICENSE-2.0.txt</url>
+      <distribution>repo</distribution>
+    </license>
+  </licenses>
+
+  <developers>
+    <developer>
+      <id>richdougherty</id>
+      <name>Rich Dougherty</name>
+      <url>https://github.com/richdougherty</url>
+    </developer>
+  </developers>
+
+  <scm child.scm.connection.inherit.append.path="false"
+       child.scm.developerConnection.inherit.append.path="false"
+       child.scm.url.inherit.append.path="false">
+    <connection>scm:git:https://github.com/richdougherty/determino.git</connection>
+    <developerConnection>scm:git:git@github.com:richdougherty/determino.git</developerConnection>
+    <url>https://github.com/richdougherty/determino</url>
+  </scm>
+
+  <!--
+    determino-engine  the scheduling core: agents, ops, choices, oracles, search, shrinking; traces. No JVM.
+    determino-core    the sandbox: the rewriter, the run's threads, memory models, clock, disks and network.
+    determino-repro   reproducing a finding on a real JVM: race files and their agent, JdiDriver.
+    determino-junit   @DeterminoTest: a JUnit 5 test whose body runs in the sandbox.
+  -->
+  <modules>
+    <module>determino-engine</module>
+    <module>determino-core</module>
+    <module>determino-junit</module>
+    <module>determino-repro</module>
+  </modules>
+
+  <properties>
+    <maven.compiler.release>21</maven.compiler.release>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    <!-- Reproducible jars: every entry has this time. Set it to the release's date when the version changes. -->
+    <project.build.outputTimestamp>2026-12-24T00:00:00Z</project.build.outputTimestamp>
+    <asm.version>9.8</asm.version>
+    <junit.version>5.11.4</junit.version>
+    <junit.platform.version>1.11.4</junit.platform.version>
+    <surefire.groups></surefire.groups>
+    <surefire.excludedGroups>soak</surefire.excludedGroups>
+    <!-- The JVM flags of each test run. determino loads its Java agent into a test JVM the first time it is used,
+         and a JDK to come will refuse a dynamic load by default: say yes now, as the README tells a user's build to. -->
+    <!-- The second, so that an exception thrown often keeps its message: an outcome's name mustn't go by how warm the JVM is. -->
+    <surefire.argLine>-XX:+EnableDynamicAgentLoading -XX:-OmitStackTraceInFastThrow</surefire.argLine>
+    <!-- More JVM flags for a run, as surefire usually takes them: -DargLine=-Xmx3g. Added to surefire.argLine's, not
+         in place of them. -->
+    <argLine></argLine>
+    <!-- Test JVMs run at once: one per processor. A run mostly waits on the hand-off between host threads, so a
+         single JVM leaves processors idle (mvn -Pquick test: 19.5 min with one, 8.3 with four, on four cores).
+         -Dsurefire.forkCount=1 for one. -->
+    <surefire.forkCount>1C</surefire.forkCount>
+    <!-- Tests run in a random order, so one that passes only because of what ran before it fails somewhere. Test
+         classes: surefire's order, whose seed it prints ("To reproduce ordering use flag
+         -Dsurefire.runOrder.random.seed=..."). Methods within a class: JUnit's, seeded by test.order.seed (by default
+         the build's start time; each report's properties, target/surefire-reports/TEST-*.xml, give it). To replay an
+         order, pass both seeds; -Dsurefire.runOrder=alphabetical for a fixed class order. -->
+    <surefire.runOrder>random</surefire.runOrder>
+    <!-- How deep exhaustive tests (@Tag("exhaustive"): no schedule within a bound gives an outcome) search: normal, or
+         smoke (each search's first runs only; nz.rd.determino.TestDepth). -Pquick sets smoke. -->
+    <test.depth>normal</test.depth>
+    <!-- More flags that a profile of checks adds (checked, below). -->
+    <test.checks></test.checks>
+    <maven.build.timestamp.format>MMddHHmmss</maven.build.timestamp.format>
+    <test.order.seed>${maven.build.timestamp}</test.order.seed>
+  </properties>
+
+  <dependencyManagement>
+    <dependencies>
+      <dependency><groupId>nz.rd.determino</groupId><artifactId>determino-engine</artifactId><version>${project.version}</version></dependency>
+      <dependency><groupId>nz.rd.determino</groupId><artifactId>determino-engine</artifactId><version>${project.version}</version><type>test-jar</type></dependency>
+      <dependency><groupId>nz.rd.determino</groupId><artifactId>determino-repro</artifactId><version>${project.version}</version></dependency>
+      <dependency><groupId>nz.rd.determino</groupId><artifactId>determino-core</artifactId><version>${project.version}</version></dependency>
+      <dependency><groupId>nz.rd.determino</groupId><artifactId>determino-core</artifactId><version>${project.version}</version><type>test-jar</type></dependency>
+      <dependency><groupId>nz.rd.determino</groupId><artifactId>determino-junit</artifactId><version>${project.version}</version></dependency>
+      <dependency><groupId>org.ow2.asm</groupId><artifactId>asm</artifactId><version>${asm.version}</version></dependency>
+      <dependency><groupId>org.ow2.asm</groupId><artifactId>asm-tree</artifactId><version>${asm.version}</version></dependency>
+      <dependency><groupId>org.ow2.asm</groupId><artifactId>asm-commons</artifactId><version>${asm.version}</version></dependency>
+      <dependency><groupId>org.ow2.asm</groupId><artifactId>asm-analysis</artifactId><version>${asm.version}</version></dependency>
+      <dependency><groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter-api</artifactId><version>${junit.version}</version></dependency>
+      <dependency><groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter</artifactId><version>${junit.version}</version></dependency>
+      <dependency><groupId>org.junit.platform</groupId><artifactId>junit-platform-testkit</artifactId><version>${junit.platform.version}</version></dependency>
+    </dependencies>
+  </dependencyManagement>
+
+  <!-- Every module tests with JUnit 5. -->
+  <dependencies>
+    <dependency>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter</artifactId>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+
+  <build>
+    <resources>
+      <resource><directory>src/main/resources</directory></resource>
+      <resource>
+        <!-- determino's own licence and notices, in each jar's META-INF. -->
+        <directory>${project.basedir}/..</directory>
+        <includes><include>LICENSE</include><include>NOTICE</include></includes>
+        <targetPath>META-INF</targetPath>
+      </resource>
+    </resources>
+    <pluginManagement>
+      <plugins>
+        <plugin>
+          <groupId>com.diffplug.spotless</groupId>
+          <artifactId>spotless-maven-plugin</artifactId>
+          <version>2.44.4</version>
+          <configuration>
+            <java>
+              <includes>
+                <include>src/main/java/**/*.java</include>
+              </includes>
+              <palantirJavaFormat>
+                <version>2.50.0</version>
+              </palantirJavaFormat>
+              <removeUnusedImports/>
+            </java>
+          </configuration>
+        </plugin>
+        <plugin>
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-compiler-plugin</artifactId>
+          <version>3.13.0</version>
+        </plugin>
+        <plugin>
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-jar-plugin</artifactId>
+          <version>3.4.2</version>
+        </plugin>
+        <plugin>
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-shade-plugin</artifactId>
+          <version>3.6.2</version>
+        </plugin>
+        <plugin>
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-failsafe-plugin</artifactId>
+          <version>3.5.2</version>
+        </plugin>
+        <plugin>
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-surefire-plugin</artifactId>
+          <version>3.5.2</version>
+          <configuration>
+            <!-- SoakTest takes a long time: run it with -Psoak. -->
+            <excludedGroups>${surefire.excludedGroups}</excludedGroups>
+            <forkCount>${surefire.forkCount}</forkCount>
+            <runOrder>${surefire.runOrder}</runOrder>
+            <groups>${surefire.groups}</groups>
+            <argLine>${argLine} ${surefire.argLine} ${test.checks}</argLine>
+            <systemPropertyVariables>
+              <!-- The checkout's root, for tests that read docs/ (a module's tests run in the module's directory). -->
+              <determino.root>${maven.multiModuleProjectDirectory}</determino.root>
+              <!-- The tests' own choice of anomalies and model, where a test names none: what production JVMs
+                   commonly show, under sequential consistency (most tests are about schedules, not memory). -->
+              <determino.edition>2026-12-typical</determino.edition>
+              <determino.memoryModel>sequential</determino.memoryModel>
+              <determino.test.depth>${test.depth}</determino.test.depth>
+              <junit.jupiter.testmethod.order.default>org.junit.jupiter.api.MethodOrderer$Random</junit.jupiter.testmethod.order.default>
+              <junit.jupiter.execution.order.random.seed>${test.order.seed}</junit.jupiter.execution.order.random.seed>
+            </systemPropertyVariables>
+          </configuration>
+        </plugin>
+      </plugins>
+    </pluginManagement>
+    <plugins>
+      <plugin>
+        <!-- The JDKs determino supports (those its native-method inventory was reviewed on: jdk-natives.txt's
+             "# JDKs:" line; JdkSupport checks the same at run time). Maven runs the tests on JAVA_HOME's JDK. -->
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-enforcer-plugin</artifactId>
+        <version>3.6.2</version>
+        <executions>
+          <execution>
+            <id>supported-jdk</id>
+            <goals><goal>enforce</goal></goals>
+            <configuration>
+              <rules>
+                <requireJavaVersion>
+                  <version>[21,22),[25,26)</version>
+                  <message>determino supports JDK 21 and 25 (see jdk-natives.txt). Set JAVA_HOME to one of them, or skip this check with -Denforcer.skip and the run-time one with -Ddetermino.anyJdk=true.</message>
+                </requireJavaVersion>
+              </rules>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+    </plugins>
+  </build>
+
+  <profiles>
+    <profile>
+      <id>release</id>
+      <!--
+        Publishing to Maven Central: mvn -Prelease deploy. It needs a GPG key (gpg.keyname, or the default key) and a
+        Central Portal token as server "central" in settings.xml. The bundle is uploaded but not published: check it
+        and press Publish on central.sonatype.com. Without a key: mvn -Prelease -Dgpg.skip package -DskipTests builds
+        every jar (sources and javadoc too).
+      -->
+      <build>
+        <plugins>
+          <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-source-plugin</artifactId>
+            <version>3.4.0</version>
+            <executions>
+              <execution>
+                <id>attach-sources</id>
+                <goals><goal>jar-no-fork</goal></goals>
+              </execution>
+            </executions>
+          </plugin>
+          <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-javadoc-plugin</artifactId>
+            <version>3.12.0</version>
+            <configuration>
+              <!-- Every check but missing comments (internals the rewritten code calls are public but undocumented). -->
+              <doclint>all,-missing</doclint>
+              <quiet>true</quiet>
+            </configuration>
+            <executions>
+              <execution>
+                <id>attach-javadocs</id>
+                <goals><goal>jar</goal></goals>
+              </execution>
+            </executions>
+          </plugin>
+          <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-gpg-plugin</artifactId>
+            <version>3.2.8</version>
+            <executions>
+              <execution>
+                <id>sign-artifacts</id>
+                <phase>verify</phase>
+                <goals><goal>sign</goal></goals>
+              </execution>
+            </executions>
+          </plugin>
+          <plugin>
+            <groupId>org.sonatype.central</groupId>
+            <artifactId>central-publishing-maven-plugin</artifactId>
+            <version>0.12.0</version>
+            <extensions>true</extensions>
+            <configuration>
+              <publishingServerId>central</publishingServerId>
+              <autoPublish>false</autoPublish>
+              <!-- determino-repro is a prototype (its packages say experimental): built, not published. -->
+              <excludeArtifacts>
+                <artifact>determino-repro</artifact>
+              </excludeArtifacts>
+            </configuration>
+          </plugin>
+        </plugins>
+      </build>
+    </profile>
+    <profile>
+      <id>quick</id>
+      <!-- Everything but the slow tests (@Tag("slow"): EscapesTest,
+           ReductionOnModelsTest, ReleaseStoresTest's random sampling), with exhaustive tests (@Tag("exhaustive"):
+           LitmusTest, ReleaseStoresTest.bufferedStoresStayInOrder) at smoke depth: their witnesses in full, their
+           searches cut short. -->
+      <properties>
+        <surefire.excludedGroups>soak,slow</surefire.excludedGroups>
+        <test.depth>smoke</test.depth>
+      </properties>
+    </profile>
+    <profile>
+      <id>reproducers</id>
+      <!-- Only the small tests of bugs and surprises found before (@Tag("reproducer")): the first thing to run after a
+           change, before the whole suite or a library's. -->
+      <properties>
+        <surefire.groups>reproducer</surefire.groups>
+      </properties>
+    </profile>
+    <profile>
+      <id>soak</id>
+      <!-- The soak tests (SoakTest): far more runs under every weak model, about 8 minutes on 4 cores. -->
+      <properties>
+        <surefire.groups>soak</surefire.groups>
+        <surefire.excludedGroups></surefire.excludedGroups>
+      </properties>
+    </profile>
+    <profile>
+      <id>checked</id>
+      <!-- Every run a search leaves out because others show it would be pruned (Siblings, "foresight") is made after
+           all, and fails the test if it isn't pruned. Every run that is pruned is finished, and a complete search fails if
+           one ended as no other did (Explorer.Setup.finishes). About twice the time. Run it after a change to what a
+           search leaves out, or to state that threads share with no step; it joins the others: -Psoak,checked. -->
+      <properties>
+        <test.checks>-Ddetermino.internal.searchForesight=checked</test.checks>
+      </properties>
+    </profile>
+  </profiles>
+</project>

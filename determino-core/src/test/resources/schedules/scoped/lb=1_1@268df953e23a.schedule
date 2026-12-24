@@ -1,0 +1,7 @@
+determino schedule 1
+# edition: 2026-12-minimal
+# engine: 0.2.0-SNAPSHOT, format 1
+# options: X86_64 2026-12-minimal loadBuffering compilerReorderings(examples.scoped.app.**)
+t#2 -> t    # main (store State@t#1.r2, the order of writes at State.<init>:11) goes before buffer of t (store reaches memory: State@t#1.r1, the order of writes)
+t#3 -> buffer of t    # buffer of t (store reaches memory: State@t#1.r1, the order of writes) goes before main (store reaches memory: State@t#1.r1, the order of writes)
+t.0#6.0 = 1    # t.0: read of State@t#1.x: 1, not written yet (usually: what is there)

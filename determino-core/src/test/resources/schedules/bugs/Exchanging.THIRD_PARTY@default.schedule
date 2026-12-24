@@ -1,0 +1,19 @@
+determino schedule 1
+# edition: 2026-12-typical
+# engine: 0.3.2-SNAPSHOT, format 1
+# options: JMM 2026-12-typical treat(java.util.concurrent.*)=UNDER_TEST treat(java.util.concurrent.locks.*)=UNDER_TEST treat(java.util.concurrent.atomic.*)=UNDER_TEST treat(java.sql.*)=UNDER_TEST treat(javax.sql.*)=UNDER_TEST stepLimit=100000
+t#11 -> t.0    # t0 (begin) goes before main (start t1)
+t.0#1 -> t    # main (start t1) goes before t0 (read Exchanger@t#1.arena at Exchanger.exchange:565)
+t#12 -> t.1    # t1 (begin) goes before main (write Thread[]@t#1[2] at Exchanging.scenario:21)
+t.1#1 -> t.0    # t0 (read Exchanger@t#1.arena at Exchanger.exchange:565) goes before t1 (read Exchanger@t#1.arena at Exchanger.exchange:565)
+t.0#10 -> t.1    # t1 (read Exchanger@t#1.arena at Exchanger.exchange:565) goes before t0 (read Node@t.0#1.match at Exchanger.slotExchange:488)
+t.1#9 -> t    # main (write Thread[]@t#1[2] at Exchanging.scenario:21) goes before t1 (write String[]@t.1#1[1] at Exchanging.lambda$scenario$0:23)
+t#15 -> t.0    # t0 (read Node@t.0#1.match at Exchanger.slotExchange:488) goes before main (read Thread[]@t#1[0] at Exchanging.scenario:30)
+t.0#11 -> t.2    # t2 (begin) goes before t0 (VarHandle.setRelease Node@t.0#1.match at Exchanger.slotExchange:514)
+t.2#2 -> t    # main (read Thread[]@t#1[0] at Exchanging.scenario:30) goes before t2 (read Exchanger@t#1.participant at Exchanger.slotExchange:453)
+t.0#14 -> t.1    # t1 (write String[]@t.1#1[1] at Exchanging.lambda$scenario$0:23) goes before t0 (write String[]@t.1#1[0] at Exchanging.lambda$scenario$0:23)
+t.1#10 -> t.2    # t2 (read Exchanger@t#1.participant at Exchanger.slotExchange:453) goes before t1 (end thread t.1, who keeps the run going)
+t.2#4 -> t.0    # t0 (write String[]@t.1#1[0] at Exchanging.lambda$scenario$0:23) goes before t2 (read Exchanger@t#1.slot at Exchanger.slotExchange:459)
+t.0#16 -> t.1    # t1 (end thread t.1, who keeps the run going) goes before main (join thread t.0)
+t#17 -> t.2    # t2 (read Exchanger@t#1.slot at Exchanger.slotExchange:459) goes before main (read Thread[]@t#1[1] at Exchanging.scenario:30)
+t.2#7 -> t    # main (read Thread[]@t#1[1] at Exchanging.scenario:30) goes before t2 (VarHandle.compareAndSet Exchanger@t#1.slot at Exchanger.slotExchange:477)

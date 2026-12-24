@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <parent>
+    <groupId>nz.rd.determino</groupId>
+    <artifactId>determino-parent</artifactId>
+    <version>0.4.4</version>
+  </parent>
+
+  <artifactId>determino-repro</artifactId>
+  <name>determino-repro</name>
+  <description>Reproducing a finding on a real JVM: race files and the agent that gates a plain JVM by one (race),
+    and JdiDriver steering unmodified JVMs through JDWP (jdi).</description>
+
+  <dependencies>
+    <dependency><groupId>nz.rd.determino</groupId><artifactId>determino-engine</artifactId></dependency>
+    <!-- RaceAgent rewrites the plain JVM's classes at the file's gates. -->
+    <dependency><groupId>org.ow2.asm</groupId><artifactId>asm</artifactId></dependency>
+    <dependency><groupId>org.ow2.asm</groupId><artifactId>asm-tree</artifactId></dependency>
+  </dependencies>
+
+  <build>
+    <plugins>
+      <plugin>
+        <!--
+          determino-repro-*-agent.jar, for java -javaagent:determino-repro-VERSION-agent.jar=file.race: RaceAgent with
+          what it needs (determino-engine, and ASM moved to nz.rd.determino.internal.asm, so the program's own ASM is
+          untouched). The plain jar stays as it is.
+        -->
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-shade-plugin</artifactId>
+        <executions>
+          <execution>
+            <id>agent</id>
+            <phase>package</phase>
+            <goals><goal>shade</goal></goals>
+            <configuration>
+              <shadedArtifactAttached>true</shadedArtifactAttached>
+              <shadedClassifierName>agent</shadedClassifierName>
+              <createDependencyReducedPom>false</createDependencyReducedPom>
+              <relocations>
+                <relocation>
+                  <pattern>org.objectweb.asm</pattern>
+                  <shadedPattern>nz.rd.determino.internal.asm</shadedPattern>
+                </relocation>
+              </relocations>
+              <filters>
+                <filter>
+                  <artifact>*:*</artifact>
+                  <excludes><exclude>module-info.class</exclude><exclude>META-INF/MANIFEST.MF</exclude></excludes>
+                </filter>
+              </filters>
+              <transformers>
+                <transformer implementation="org.apache.maven.plugins.shade.resource.ManifestResourceTransformer">
+                  <manifestEntries>
+                    <Premain-Class>nz.rd.determino.race.RaceAgent</Premain-Class>
+                  </manifestEntries>
+                </transformer>
+                <transformer implementation="org.apache.maven.plugins.shade.resource.IncludeResourceTransformer">
+                  <resource>META-INF/LICENSE-ASM.txt</resource>
+                  <file>${project.basedir}/../licenses/ASM.txt</file>
+                </transformer>
+              </transformers>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+      <plugin>
+        <!-- RaceAgentIT: the agent jar on a plain JVM, after it is built. -->
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-failsafe-plugin</artifactId>
+        <configuration>
+          <systemPropertyVariables>
+            <determino.raceAgent>${project.build.directory}/${project.build.finalName}-agent.jar</determino.raceAgent>
+          </systemPropertyVariables>
+        </configuration>
+        <executions>
+          <execution>
+            <goals><goal>integration-test</goal><goal>verify</goal></goals>
+          </execution>
+        </executions>
+      </plugin>
+    </plugins>
+  </build>
+</project>

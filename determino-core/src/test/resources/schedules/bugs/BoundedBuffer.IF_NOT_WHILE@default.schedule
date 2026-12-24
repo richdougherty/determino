@@ -1,0 +1,22 @@
+determino schedule 1
+# edition: 2026-12-typical
+# engine: 0.2.0-SNAPSHOT, format 1
+# options: JMM 2026-12-typical treat(java.util.concurrent.*)=UNDER_TEST treat(java.util.concurrent.locks.*)=UNDER_TEST treat(java.util.concurrent.atomic.*)=UNDER_TEST treat(java.sql.*)=UNDER_TEST treat(javax.sql.*)=UNDER_TEST
+t#21 -> t.1    # p2 (begin) goes before p1 (begin)
+t.1#6 -> t.2    # c1 (begin) goes before p2 (read BoundedBuffer@t#1.items at BoundedBuffer.put:36)
+t.1#8 -> t.3    # c2 (begin) goes before p2 (read BoundedBuffer@t#1.count at BoundedBuffer.put:36)
+t.1#21 -> t.2    # c1 (lock BoundedBuffer@t#1) goes before p1 (lock BoundedBuffer@t#1)
+t.2#20 -> t.0    # p1 (lock BoundedBuffer@t#1) goes before c1 (lock BoundedBuffer@t#1)
+t.0#6 -> t.1    # p2 (wake from wait on BoundedBuffer@t#1) goes before p1 (read BoundedBuffer@t#1.items at BoundedBuffer.put:36)
+t.1#35 -> t.0    # p1 (wake from wait on BoundedBuffer@t#1) goes before p2 (read BoundedBuffer@t#1.count at BoundedBuffer.put:28)
+t.0#47 -> t.2    # c1 (lock BoundedBuffer@t#1) goes before p1 (end thread t.0)
+t.2#23 -> t.0    # p1 (end thread t.0) goes before c1 (read BoundedBuffer@t#1.items at BoundedBuffer.take:51)
+t#23 -> t.2    # c1 (read BoundedBuffer@t#1.items at BoundedBuffer.take:51) goes before main (join thread t.1)
+t.2#24 -> t    # main (join thread t.1) goes before c1 (read BoundedBuffer@t#1.head at BoundedBuffer.take:51)
+t.2#38 -> t.3    # c2 (lock BoundedBuffer@t#1) goes before c1 (lock BoundedBuffer@t#1)
+t.3#37 -> t.2    # c1 (lock BoundedBuffer@t#1) goes before c2 (StringBuffer.append anything at BoundedBuffer.lambda$scenario$1:83)
+t.2#39 -> t.3    # c2 (StringBuffer.append anything at BoundedBuffer.lambda$scenario$1:83) goes before c1 (read BoundedBuffer@t#1.bug at BoundedBuffer.take:42)
+t.2#55 -> t.3    # c2 (lock BoundedBuffer@t#1) goes before c1 (StringBuffer.append anything at BoundedBuffer.lambda$scenario$1:83)
+t.3#47 -> t.2    # c1 (StringBuffer.append anything at BoundedBuffer.lambda$scenario$1:83) goes before c2 (read BoundedBuffer@t#1.head at BoundedBuffer.take:53)
+t.2#56 -> t.3    # c2 (read BoundedBuffer@t#1.head at BoundedBuffer.take:53) goes before c1 (end thread t.2)
+t.3#52 -> t.2    # c1 (end thread t.2) goes before c2 (read BoundedBuffer@t#1.bug at BoundedBuffer.wake:60)

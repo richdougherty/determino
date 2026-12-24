@@ -1,0 +1,11 @@
+determino schedule 1
+# edition: 2026-12-typical
+# engine: 0.3.0-SNAPSHOT, format 1
+# options: JMM 2026-12-typical treat(java.util.concurrent.*)=UNDER_TEST treat(java.util.concurrent.locks.*)=UNDER_TEST treat(java.util.concurrent.atomic.*)=UNDER_TEST treat(java.sql.*)=UNDER_TEST treat(javax.sql.*)=UNDER_TEST faults=0.05,!main,OUT_OF_MEMORY stepLimit=100000
+t#7 -> t.0    # t1 (begin) goes before main (start t2)
+t.0#3 -> t    # main (start t2) goes before t1 (Unsafe.compareAndSetInt NonfairSync@t.0#1.state)
+t#8 -> t.1    # t2 (begin) goes before t1 (Unsafe.compareAndSetInt NonfairSync@t.0#1.state)
+t.1#4 -> t.0    # t1 (Unsafe.compareAndSetInt NonfairSync@t.0#1.state) goes before t2 (write NonfairSync@t.0#1.exclusiveOwnerThread at AbstractOwnableSynchronizer.setExclusiveOwnerThread:74)
+t.0#7 -> t.1    # t2 (write NonfairSync@t.0#1.exclusiveOwnerThread at AbstractOwnableSynchronizer.setExclusiveOwnerThread:74) goes before t1 (read NonfairSync@t.0#1.tail at AbstractQueuedSynchronizer.acquire:763)
+t.1#5.0 = 1    # t2: allocation of LockLeak$Entry at LockLeak.lambda$scenario$0:30: java.lang.OutOfMemoryError: Java heap space (injected by determino) (usually: succeeds)
+t.1#10.0 = 1    # t2: allocation of LockLeak$Entry at LockLeak.lambda$scenario$0:30: java.lang.OutOfMemoryError: Java heap space (injected by determino) (usually: succeeds)

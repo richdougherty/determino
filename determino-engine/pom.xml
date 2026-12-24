@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <parent>
+    <groupId>nz.rd.determino</groupId>
+    <artifactId>determino-parent</artifactId>
+    <version>0.4.4</version>
+  </parent>
+
+  <artifactId>determino-engine</artifactId>
+  <name>determino-engine</name>
+  <description>The scheduling core: agents, ops, choices, oracles, bounded search with reduction, and shrinking; and traces (Trace, FlightRecorder). No dependencies.</description>
+
+  <dependencies>
+  </dependencies>
+
+  <build>
+    <resources>
+      <resource>
+        <!-- version.properties: the engine's version, which every schedule records. -->
+        <directory>src/main/resources</directory>
+        <filtering>true</filtering>
+      </resource>
+      <resource>
+        <!-- determino's own licence and notices, in each jar's META-INF. -->
+        <directory>${project.basedir}/..</directory>
+        <includes><include>LICENSE</include><include>NOTICE</include></includes>
+        <targetPath>META-INF</targetPath>
+      </resource>
+    </resources>
+    <plugins>
+      <plugin>
+        <!-- Its test helpers (toy programs and the like) are used by the modules above it. -->
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-jar-plugin</artifactId>
+        <executions><execution><goals><goal>test-jar</goal></goals></execution></executions>
+      </plugin>
+    </plugins>
+  </build>
+</project>

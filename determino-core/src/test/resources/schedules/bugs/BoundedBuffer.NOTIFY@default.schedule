@@ -1,0 +1,15 @@
+determino schedule 1
+# edition: 2026-12-typical
+# engine: 0.2.0-SNAPSHOT, format 1
+# options: JMM 2026-12-typical treat(java.util.concurrent.*)=UNDER_TEST treat(java.util.concurrent.locks.*)=UNDER_TEST treat(java.util.concurrent.atomic.*)=UNDER_TEST treat(java.sql.*)=UNDER_TEST treat(javax.sql.*)=UNDER_TEST
+t#21 -> t.3    # c2 (begin) goes before p1 (begin)
+t.3#6 -> t.2    # c1 (begin) goes before p1 (begin)
+t.2#2 -> t.0    # p1 (begin) goes before c1 (read BoundedBuffer@t#1.bug at BoundedBuffer.take:42)
+t.0#18 -> t.3    # c2 (wake from wait on BoundedBuffer@t#1) goes before p1 (read BoundedBuffer@t#1.count at BoundedBuffer.put:32)
+t.3#22.0 = 2    # c2: notify wakes: p2 (usually: c1)
+t.3#23 -> t.1    # p2 (wake from wait on BoundedBuffer@t#1) goes before c2 (StringBuffer.append anything at BoundedBuffer.lambda$scenario$1:83)
+t.1#9 -> t.3    # c2 (StringBuffer.append anything at BoundedBuffer.lambda$scenario$1:83) goes before p2 (read BoundedBuffer@t#1.count at BoundedBuffer.put:32)
+t.1#20.0 = 1    # p2: notify wakes: p1 (usually: c1)
+t.1#25 -> t.0    # p1 (wake from wait on BoundedBuffer@t#1) goes before p2 (wait: unlock BoundedBuffer@t#1)
+t.3#41 -> t.2    # c1 (wake from wait on BoundedBuffer@t#1) goes before c2 (StringBuffer.append anything at BoundedBuffer.lambda$scenario$1:83)
+t.2#9 -> t.3    # c2 (StringBuffer.append anything at BoundedBuffer.lambda$scenario$1:83) goes before c1 (wait: unlock BoundedBuffer@t#1)

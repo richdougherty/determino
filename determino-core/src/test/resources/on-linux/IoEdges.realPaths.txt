@@ -1,0 +1,6 @@
+a file: true
+a directory: true
+a longer way: true
+no links: true
+none: NoSuchFileException none
+by a method reference: true

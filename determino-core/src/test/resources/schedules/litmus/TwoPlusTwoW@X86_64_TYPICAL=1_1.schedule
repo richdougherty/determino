@@ -1,0 +1,7 @@
+determino schedule 1
+# edition: 2026-12-typical
+# engine: 0.2.0-SNAPSHOT, format 1
+# options: X86_64 2026-12-typical
+t.0#3 -> t.0    # T1 (store Shared@t#1.y, the order of writes at Litmus.lambda$TwoPlusTwoW$178:1205) goes before buffer of t.0 (store reaches memory: Shared@t#1.x, the order of writes)
+t.0#4.0 = 1    # T1: the compiler's place for the store to Shared@t#1.y: ahead of the store to Shared@t#1.x (usually: in program order)
+t.0#5 -> t.1    # T2 (begin) goes before T1 (store reaches memory: Shared@t#1.x, the order of writes)

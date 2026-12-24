@@ -1,0 +1,12 @@
+read, 5 ms: SocketTimeoutException Read timed out
+connect again: SocketException Already connected
+write, shut: SocketException Socket output is shutdown
+shut again: SocketException Socket output is already shutdown
+its peer reads: -1
+and again: -1
+read, closed meanwhile: SocketException Socket closed
+closed: true true
+its stream: SocketException Socket is closed
+accept, 5 ms: SocketTimeoutException Accept timed out
+not connected: SocketException Socket is not connected
+no such port: IllegalArgumentException port out of range:70000

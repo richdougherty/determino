@@ -1,0 +1,6 @@
+determino schedule 1
+# edition: 2026-12-minimal
+# engine: 0.2.0-SNAPSHOT, format 1
+# options: POWER 2026-12-minimal
+t#24 -> t.0    # T1 (begin) goes before main (read Thread[]@t#1[0] at Litmus.run:95)
+t.2#6.0 = 1    # T3: read of Shared@t#1.x: 0 (usually: 1)

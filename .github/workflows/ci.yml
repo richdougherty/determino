@@ -1,0 +1,72 @@
+name: CI
+
+# Pushes and pull requests: the quick suite (all but the slow classes, about 8 minutes on four cores) on each
+# supported JDK. Nightly, and on demand: the full suite. The soak tests are weekly (soak.yml).
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: '41 2 * * *'
+  workflow_dispatch:
+    inputs:
+      suite:
+        description: 'quick or full'
+        default: quick
+
+jobs:
+  # Every jar Central needs (sources, javadoc), unsigned: a broken javadoc link fails here, not at release time.
+  release-build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - run: mvn -B -Prelease -Dgpg.skip package -DskipTests
+
+  test:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        java: ['21', '25']
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.java }}
+          cache: maven
+      - name: Build and test
+        run: |
+          if [ "${{ github.event_name }}" = schedule ] || [ "${{ inputs.suite }}" = full ]; then
+            mvn -B test
+          else
+            mvn -B -Pquick test
+          fi
+      - name: Report failing tests
+        if: failure()
+        run: |
+          # One annotation per failing test, readable without downloading artifacts.
+          shopt -s nullglob # No reports at all (a build that failed before the tests): not a literal pattern to parse.
+          for f in */target/surefire-reports/TEST-*.xml; do
+            python3 - "$f" <<'PY'
+          import sys, xml.etree.ElementTree as ET
+          for case in ET.parse(sys.argv[1]).getroot().iter('testcase'):
+              for kind in ('failure', 'error'):
+                  for e in case.findall(kind):
+                      msg = (e.get('message') or '').replace('\n', ' ')[:900]
+                      print(f"::error title={case.get('classname')}.{case.get('name')}::{kind}: {msg}")
+          PY
+          done
+      - name: Upload test reports on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: surefire-reports-jdk${{ matrix.java }}
+          path: "*/target/surefire-reports"
