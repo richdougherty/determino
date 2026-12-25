@@ -10,8 +10,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
-import java.util.TreeMap;
+import java.util.Set;
+import java.util.TreeSet;
 import nz.rd.determino.MachineRuns;
 import nz.rd.determino.Scenario;
 import nz.rd.determino.internal.hostbridge.HostBridge;
@@ -20,22 +20,27 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 /**
- * A run's monitors ({@link Monitors}) are kept by object, one entry for every object ever locked, until the run ends.
+ * A run's monitors ({@link Monitors}) are kept by object, one entry for every object ever locked, for as long as the object
+ * is there. So the tests count those made: when the host's collector takes an object is its own affair.
  * A {@code ConcurrentHashMap} copy locks a bin's first node to add to or remove from a bin that isn't empty, and every
- * bin it moves when it grows: so the map grows with the map's work, not with its size. Within a run that is bounded by
+ * bin it moves when it grows: so their number grows with the map's work, not with its size. Within a run that is bounded by
  * its steps; across runs, nothing of an earlier run is kept. Pinned as it is. (The out-of-memory kills seen earlier were load, not this.)
  */
 class MonitorsSizeTest {
     private static int monitorsAtTheEnd(Scenario s) {
-        return monitorsByClass(s).values().stream().mapToInt(n -> n).sum();
+        return monitorsAtTheEnd(s, new TreeSet<>());
     }
 
-    /** The objects the run has monitors for, counted by class: what a wrong number is made of. */
-    private static Map<String, Integer> monitorsByClass(Scenario s) {
-        Map<String, Integer> byClass = new TreeMap<>();
-        Outcome o = MachineRuns.run(s, c -> Machine.of(c).monitors.objects().forEach(m -> byClass.merge(m.getClass().getName(), 1, Integer::sum)));
+    /** Adds the classes of the objects that are still there to {@code classes}: what a wrong number is made of. */
+    private static int monitorsAtTheEnd(Scenario s, Set<String> classes) {
+        int[] made = new int[1];
+        Outcome o = MachineRuns.run(s, c -> {
+            Monitors monitors = Machine.of(c).monitors;
+            made[0] = monitors.made;
+            monitors.objects().forEach(m -> classes.add(m.getClass().getName()));
+        });
         assertEquals(Outcome.Kind.FINISHED, o.kind(), o.toString());
-        return byClass;
+        return made[0];
     }
 
     /** 256 distinct keys: 192 nodes locked, on insertion into a bin that wasn't empty and on each resize. The same each run. */
@@ -52,9 +57,11 @@ class MonitorsSizeTest {
     @Tag("reproducer")
     @Test
     void theMonitorsGrowWithTheMapsOperationsNotItsSize() {
-        String node = "java.util.concurrent.ConcurrentHashMap$Node";
-        assertEquals(Map.of(node, 2 * 64), monitorsByClass(Scenario.of(MapBins.class, "churn", "64")));
-        assertEquals(Map.of(node, 2 * 256), monitorsByClass(Scenario.of(MapBins.class, "churn", "256")));
+        Set<String> classes = new TreeSet<>();
+        assertEquals(2 * 64, monitorsAtTheEnd(Scenario.of(MapBins.class, "churn", "64"), classes), classes.toString());
+        assertEquals(2 * 256, monitorsAtTheEnd(Scenario.of(MapBins.class, "churn", "256"), classes), classes.toString());
+        classes.remove("java.util.concurrent.ConcurrentHashMap$Node");
+        assertEquals(Set.of(), classes);
     }
 
     /** Three runs of a scenario in a JVM of its own, where the first is the first to need what they all use. */
@@ -74,6 +81,8 @@ class MonitorsSizeTest {
             List<String> command = new ArrayList<>(List.of(
                     Path.of(System.getProperty("java.home"), "bin", "java").toString(),
                     "-XX:+EnableDynamicAgentLoading",
+                    "-XX:+UseSerialGC",
+                    "-Xmn512k", // Many collections, so that a count that goes by them shows it.
                     "-cp",
                     System.getProperty("java.class.path"),
                     FirstToAsk.class.getName()));

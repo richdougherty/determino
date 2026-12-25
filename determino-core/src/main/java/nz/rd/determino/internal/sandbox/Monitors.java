@@ -44,7 +44,15 @@ final class Monitors {
 
     private final WeakIdentityMap<Monitor> monitors = new WeakIdentityMap<>();
 
-    /** The objects the run has a monitor for: each object ever locked that is still there. For tests. */
+    /** How many objects the run has made a monitor for, whether or not the host's collector has taken them since. For tests. */
+    int made;
+
+    private Monitor made() {
+        made++;
+        return new Monitor();
+    }
+
+    /** The objects the run has a monitor for that are still there. For tests. */
     java.util.List<Object> objects() {
         return monitors.keys();
     }
@@ -64,14 +72,14 @@ final class Monitors {
             throw machine.nulls().monitor();
         }
         if (machine.initialising(ctx)) {
-            Monitor free = monitors.computeIfAbsent(o, Monitor::new);
+            Monitor free = monitors.computeIfAbsent(o, this::made);
             if (free.owner == null || free.owner == ctx) {
                 jdkEnter(ctx, o); // No place to switch, as nothing is there (ClassInit.clinit).
                 return;
             }
         }
         machine.drain(ctx);
-        Monitor m = monitors.computeIfAbsent(o, Monitor::new);
+        Monitor m = monitors.computeIfAbsent(o, this::made);
         if (m.biased != ctx) {
             m.biased = null;
         }
@@ -202,7 +210,7 @@ final class Monitors {
     void hostEnter(Ctx ctx, Object o) {
         Monitor m = monitors.get(o);
         if (m == null) {
-            m = new Monitor();
+            m = made();
             m.biased = ctx;
             monitors.put(o, m);
         }
@@ -255,7 +263,7 @@ final class Monitors {
         if (o == null) {
             throw new NullPointerException();
         }
-        Monitor m = monitors.computeIfAbsent(o, Monitor::new);
+        Monitor m = monitors.computeIfAbsent(o, this::made);
         if (m.owner != null && m.owner != ctx) {
             monitorEnter(ctx, o);
             machine.jdkSync.resumed(ctx); // As after any step in the JDK's code (CopyBlocking.resumes).
