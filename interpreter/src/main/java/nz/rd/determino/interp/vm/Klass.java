@@ -229,11 +229,13 @@ public final class Klass implements Loc.Holder {
 
     @Override
     public Object peek(int index) {
+        Ledger.touched(this, index, false);
         return statics[index];
     }
 
     @Override
     public void poke(int index, Object value) {
+        Ledger.touched(this, index, true);
         statics[index] = value;
     }
 

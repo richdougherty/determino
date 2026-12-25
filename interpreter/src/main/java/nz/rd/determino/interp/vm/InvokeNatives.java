@@ -114,6 +114,11 @@ final class InvokeNatives {
         // The same two, as java.lang.reflect.Field's accessors ask for them.
         reg.accept("java/lang/invoke/MethodHandleImpl$1.unreflectField(Ljava/lang/reflect/Field;Z)L" + MH + ";",
                 (t, a) -> n.findField(t, (Integer) a[2] != 0 ? Kind.SETTER : Kind.GETTER, vm.natives.fieldOf((Obj) a[1]), "?"));
+        // How a later JDK (seen in 25) makes an object that comes back from a stream: a handle that makes one of the
+        // class and runs on it the constructor of its first superclass that isn't serializable. (JDK 21 writes a
+        // class for that, which is stepped as it is.)
+        reg.accept("java/lang/invoke/MethodHandleImpl$1.serializableConstructor(Ljava/lang/Class;Ljava/lang/reflect/Constructor;)L" + MH + ";",
+                (t, a) -> n.make(t, of(Kind.CONSTRUCTOR, klass(a[1]), n.member((Obj) a[2]).method)));
         // How a record comes back from a stream: its body puts together a handle of the canonical constructor from
         // others of the stream's data. A method of the machine's own does the same in plain Java.
         reg.accept("java/io/ObjectStreamClass$RecordSupport.deserializationCtr(Ljava/io/ObjectStreamClass;)L" + MH + ";", (t, a) -> {
@@ -452,7 +457,10 @@ final class InvokeNatives {
             return null;
         }
         if (instance && !((Ref) receiver).klass.isSubclassOf(h.refc)) {
-            vm.throwNew(t, "java/lang/IllegalArgumentException", "object is not an instance of declaring class");
+            // The words of the JDK's own check, which this stands for: a later JDK (seen in 25) names both classes.
+            vm.throwNew(t, "java/lang/IllegalArgumentException", vm.source.jdk() > 21
+                    ? "object of type " + ((Ref) receiver).klass.name.replace('/', '.') + " is not an instance of " + h.refc.name.replace('/', '.')
+                    : "object is not an instance of declaring class");
             return null;
         }
         Type[] ps = h.method.args;
@@ -519,7 +527,8 @@ final class InvokeNatives {
         MethodNode m = start(h.desc);
         m.maxStack += 2 * h.bound.length;
         if (h.kind == Kind.CONSTRUCTOR) {
-            m.instructions.add(new TypeInsnNode(NEW, h.method.owner.name));
+            // The class made is the handle's own; the constructor may be a superclass's (serialization's way, below).
+            m.instructions.add(new TypeInsnNode(NEW, h.refc.name));
             m.instructions.add(new InsnNode(DUP));
         }
         if (h.kind == Kind.BOUND || h.kind == Kind.ASTYPE) {

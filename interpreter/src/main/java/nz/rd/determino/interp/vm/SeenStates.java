@@ -92,7 +92,7 @@ public final class SeenStates {
      * After each run. One that was not dropped here came to an end of some kind. A run that is no run of the model (a
      * processor guessed wrongly, a promise was not kept) is counted as an end too: a state that leads only to such is no
      * state of the program, and nothing goes round there. So a program that does go round, and from every state of its
-     * circle could also guess wrongly, is not told; that is the safe side (a program with no loop
+     * circle could also guess wrongly, is not told; that is the safe side (found by one: a program with no loop
      * was told to go round on AArch64).
      */
     public void runEnded() {

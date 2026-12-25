@@ -701,3 +701,24 @@ vm.Missing.WORDS  fixed  a table of words
 vm.Unordered.vm  fixed  the machine it belongs to
 sched.Places.NO_CLOCK  fixed  an empty array: the clock that the places of a single run keep for a class, which says only that there is one
 vm.GuestThread.grantedFor  harmless  what the leave of the step in hand was asked for; null between steps
+vm.Ledger.outside  harmless  the ledger only watches: what a step really touched, for a report at the end; it changes nothing in a run
+vm.Ledger.steps  harmless  the ledger only watches: what a step really touched, for a report at the end; it changes nothing in a run
+vm.Ledger.accesses  harmless  the ledger only watches: what a step really touched, for a report at the end; it changes nothing in a run
+vm.Ledger.vm  harmless  the ledger only watches: what a step really touched, for a report at the end; it changes nothing in a run
+vm.Ledger.offered  harmless  the ledger only watches: what a step really touched, for a report at the end; it changes nothing in a run
+vm.Ledger.doer  harmless  the ledger only watches: what a step really touched, for a report at the end; it changes nothing in a run
+vm.Ledger.accounted  harmless  the ledger only watches: what a step really touched, for a report at the end; it changes nothing in a run
+vm.Ledger.touchedBy  harmless  the ledger only watches: what a step really touched, for a report at the end; it changes nothing in a run
+vm.Ledger.unoffered  harmless  the ledger only watches: what a step really touched, for a report at the end; it changes nothing in a run
+vm.Ledger.thread  harmless  the ledger only watches: what a step really touched, for a report at the end; it changes nothing in a run
+vm.Ledger$Key.holder  harmless  the ledger only watches: what a step really touched, for a report at the end; it changes nothing in a run
+vm.Ledger$Key.index  harmless  the ledger only watches: what a step really touched, for a report at the end; it changes nothing in a run
+vm.Ledger$Outside.thread  harmless  the ledger only watches: what a step really touched, for a report at the end; it changes nothing in a run
+vm.Ledger$Outside.write  harmless  the ledger only watches: what a step really touched, for a report at the end; it changes nothing in a run
+vm.Ledger$Outside.where  harmless  the ledger only watches: what a step really touched, for a report at the end; it changes nothing in a run
+vm.Ledger$Outside.example  harmless  the ledger only watches: what a step really touched, for a report at the end; it changes nothing in a run
+vm.Ledger.SHARED  harmless  the ledger only watches: what a step really touched, for a report at the end; it changes nothing in a run
+vm.Ledger.SITES  harmless  the ledger only watches: what a step really touched, for a report at the end; it changes nothing in a run
+vm.Ledger.inUse  harmless  the ledger only watches: what a step really touched, for a report at the end; it changes nothing in a run
+vm.Machine.ledger  harmless  the ledger only watches
+vm.Ledger.on  harmless  a switch for tests: whether machines keep a ledger; it changes nothing in a run

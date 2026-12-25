@@ -134,9 +134,14 @@ public final class Search {
     private void assertTriedEverything() {
         if (!finished()) {
             Set<String> cut = outcomes(Ending.CUT);
-            throw new AssertionError("held in every run that was tried" + (finished ? "" : ", but the search " + stopped() + (canHaveAll ? ": raise the bound, or ask only for what is within it" : ": this one never tries everything, so ask only for what is within the bound"))
+            throw new AssertionError("held in every run that was tried" + (finished ? "" : ", but the search " + stopped() + (canHaveAll ? ": raise the bound, or ask only for what is within it" + otherWay() : ": this one never tries everything, so ask only for what is within the bound"))
                     + (cut.isEmpty() ? "" : "; and some runs were cut, perhaps since they go round for ever:\n" + this + "\n\n" + run(cut.iterator().next()).report(null)));
         }
+    }
+
+    /** Neither way of skipping is always the shorter: a lock's queue comes to its end by orders, a callback by states. */
+    private String otherWay() {
+        return finished || !canHaveAll || !skipped.contains(Skips.STATES_SEEN) ? "" : ". Another way of skipping may come to the end: Determino.on(...).without(Skips.STATES_SEEN)";
     }
 
     /** "Always" is more than was tried where the program leaves it to the processor what a thread sees. */
@@ -220,13 +225,14 @@ public final class Search {
         int givenUp = runs - found.values().stream().mapToInt(Found::runs).sum();
         b.append(startedAgain == 0 ? "" : ". It began again " + (startedAgain == 1 ? "once" : (startedAgain == 2 ? "twice" : startedAgain + " times")) + ", each time at a new place where threads meet; the last time it made " + runs + " runs");
         b.append(givenUp <= 0 ? "" : ". " + givenUp + " of " + (startedAgain == 0 ? "them" : "those") + " given up on the way: they came to where another run had been" + (setup.turns() ? "" : ", or the processor would have begun them again") + (script == null ? "" : ", or could not follow the script"));
+        b.append(otherWay());
         b.append(otherRunsCut == 0 ? "" : ". " + otherRunsCut + " in random orders went on for so many steps that they were stopped, and count for nothing: perhaps threads go round");
         b.append(script == null ? "" : ".\n" + script);
         b.append(unordered.isEmpty() ? "" : ".\n" + moreOnAProcessor().replaceFirst("\\.$", ""));
         List<Skips> same = new ArrayList<>(skipped);
         boolean early = same.remove(Skips.WHO_INITIALIZES_THE_JDK);
         b.append(same.isEmpty() ? "" : ".\nSkipped, as nothing new: " + same.stream().map(Skips::toString).collect(java.util.stream.Collectors.joining(", ")));
-        b.append(early ? ".\nSkipped, though it can happen: " + Skips.WHO_INITIALIZES_THE_JDK : "");
+        b.append(early ? ".\nNot always so in earnest: " + Skips.WHO_INITIALIZES_THE_JDK : "");
         return b.append(leftOut.isEmpty() ? "" : ".\nCan happen in earnest, and was not let happen here:\n  " + String.join("\n  ", leftOut)).toString();
     }
 }

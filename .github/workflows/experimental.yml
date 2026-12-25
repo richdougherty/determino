@@ -9,7 +9,7 @@ permissions:
 
 concurrency:
   group: experimental-0.6
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   test:

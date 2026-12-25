@@ -48,9 +48,10 @@ final class Natives {
         ThreadNatives.register(vm, this::reg);
     }
 
-    /** The models that are there only for some operating systems, registered once the machine has its system. */
+    /** The models that are there only for some operating systems or some JDKs, registered once the machine has its system and its classes' source. */
     void systemIsKnown() {
         OsNatives.registerForSystem(vm, this::reg);
+        ClassNatives.registerForJdk(vm, this::reg);
     }
 
     Model model(Klass.Method m) {
@@ -110,8 +111,10 @@ final class Natives {
                 }
                 for (int i = 0; i < n; i++) {
                     if (loud) {
+                        Ledger.accounted(src, i, false);
                         vm.places.loudAccess(t, src, i, false);
                     } else {
+                        Ledger.accounted(src, i, false);
                         vm.places.quietAccess(t, src, i, false);
                     }
                     values[i] = nz.rd.determino.interp.cpu.Late.value(vm.access.read(t.id, new Loc(src, i), 0, Mode.PLAIN));
@@ -1001,10 +1004,15 @@ final class Natives {
         reg("jdk/internal/misc/ScopedMemoryAccess.registerNatives()V", (t, a) -> null);
         reg("jdk/internal/misc/Signal.findSignal0(Ljava/lang/String;)I", (t, a) -> -1);
         reg("java/lang/ref/Reference.refersTo0(Ljava/lang/Object;)Z", (t, a) -> bool(vm.getField((Obj) a[0], "referent") == a[1]));
-        reg("java/lang/ref/Reference.clear0()V", (t, a) -> {
+        Model clear = (t, a) -> {
             vm.setField((Obj) a[0], "referent", null);
             return null;
-        });
+        };
+        reg("java/lang/ref/Reference.clear0()V", clear);
+        // Later JDKs (seen in 25) have the same three as natives of PhantomReference and of Reference itself.
+        reg("java/lang/ref/PhantomReference.clear0()V", clear);
+        reg("java/lang/ref/PhantomReference.refersTo0(Ljava/lang/Object;)Z", (t, a) -> bool(vm.getField((Obj) a[0], "referent") == a[1]));
+        reg("java/lang/ref/Reference.get0()Ljava/lang/Object;", (t, a) -> vm.getField((Obj) a[0], "referent"));
         reg("java/lang/Class.getDeclaredFields0(Z)[Ljava/lang/reflect/Field;", (t, a) -> declaredFields(t, klassOf(a[0]), (Integer) a[1] != 0));
     }
 

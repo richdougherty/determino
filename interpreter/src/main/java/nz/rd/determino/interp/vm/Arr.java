@@ -22,6 +22,7 @@ public final class Arr extends Ref {
 
     @Override
     public Object peek(int i) {
+        Ledger.touched(this, i, false);
         return switch (data) {
             case byte[] a -> (int) a[i];
             case char[] a -> (int) a[i];
@@ -36,6 +37,7 @@ public final class Arr extends Ref {
 
     @Override
     public void poke(int i, Object v) {
+        Ledger.touched(this, i, true);
         switch (data) {
             case byte[] a -> a[i] = (byte) (klass.name.charAt(1) == 'Z' ? ((Integer) v) & 1 : ((Integer) v).intValue());
             case char[] a -> a[i] = (char) ((Integer) v).intValue();

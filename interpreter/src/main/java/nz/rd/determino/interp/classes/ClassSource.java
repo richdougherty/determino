@@ -104,6 +104,15 @@ public final class ClassSource {
         }
     }
 
+    /**
+     * The JDK whose classes are stepped, by its feature number (21, 25): the one the machine itself runs on, as its
+     * image is the one read. Asked where a JVM of a later JDK does something another way than one of JDK 21, each
+     * with what was seen and in which JDK; the JDKs between the two were not looked at.
+     */
+    public int jdk() {
+        return Runtime.version().feature();
+    }
+
     /** Whether the class is one of the JDK's, and not the program's or the referee's service to it. */
     public boolean isJdks(String name) {
         return find(name) != null && own.get(name) == NONE;

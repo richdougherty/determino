@@ -77,7 +77,7 @@ public class Places {
         public void someInterns() {}
 
         @Override
-        public void initialized(String klass) {}
+        public void initializing(String klass) {}
 
         @Override
         public boolean searching() {
@@ -119,7 +119,7 @@ public class Places {
      * starts, from the search's next round on ({@code Referee.jdkEarly}). Set when the search starts.
      */
     public boolean jdkEarly;
-    /** Those classes, in the order found. */
+    /** Those classes, in the order their initializations began. */
     private final Set<String> early = new java.util.LinkedHashSet<>();
     /** Whether some run had a thread intern a string itself ({@code String.intern}) while others ran. */
     private boolean interns;
@@ -135,8 +135,13 @@ public class Places {
         return early;
     }
 
-    /** A class was initialized while threads ran. One of the JDK's is initialized early from the next round on. */
-    public void initialized(String klass) {
+    /**
+     * A class's initialization began while threads ran. One of the JDK's is initialized early from the next round on,
+     * and in the order they began: that is an order a run had. (By the order they ended, a class that another's
+     * initializer first uses came before that other, and of two classes that need each other the wrong one began:
+     * JDK 25's PrimitiveClassDescImpl before ConstantDescs, whose initializer then failed as in no run.)
+     */
+    public void initializing(String klass) {
         if (jdkEarly && ofTheJdk(klass) && early.add(klass)) {
             foundNew = true;
         }

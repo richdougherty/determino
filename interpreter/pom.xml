@@ -50,8 +50,9 @@
           <!-- The JVM the tests run on is the judge of the grids (GridTest). The machine has no helpful
                NullPointerException messages yet, so the judge is asked for none either. Nor does it forget messages: HotSpot throws an exception
                that a hot piece of code has thrown often (an index out of bounds, say) without message and trace,
-               so that BulkGridTest failed when tests before it had warmed the JVM up. -->
-          <argLine>-XX:-ShowCodeDetailsInExceptionMessages -XX:-OmitStackTraceInFastThrow</argLine>
+               so that BulkGridTest failed when tests before it had warmed the JVM up. Its locale is the machine's,
+               whatever this computer's is: some messages name it. -->
+          <argLine>-Duser.language=en -Duser.country=US -XX:-ShowCodeDetailsInExceptionMessages -XX:-OmitStackTraceInFastThrow</argLine>
           <!-- mvn test -Dskip.tags=slow: without the long tests (some ten minutes in place of an hour). -->
           <excludedGroups>${skip.tags}</excludedGroups>
         </configuration>

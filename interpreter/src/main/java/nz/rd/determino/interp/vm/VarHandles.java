@@ -62,7 +62,9 @@ final class VarHandles {
                 vm.throwNew(t, "java/lang/NoSuchFieldException", vm.hostString(a[2]));
                 return null;
             }
-            if (f.isStatic() && !vm.ensureInit(t, f.owner)) {
+            // Up to JDK 21 making the handle of a static field initializes the field's class; a later JDK leaves that
+            // to the handle's first use. Which it is, the JDK that is stepped says by having the class for it.
+            if (f.isStatic() && !lazyStatics(vm) && !vm.ensureInit(t, f.owner)) {
                 return Natives.RETRY;
             }
             return handle(vm, t, new Target(f, null));
@@ -88,7 +90,7 @@ final class VarHandles {
             });
         }
         reg.accept("java/lang/invoke/VarHandle.isAccessModeSupported(Ljava/lang/invoke/VarHandle$AccessMode;)Z",
-                (t, a) -> supports((Target) ((Obj) a[0]).vmData, vm.hostString(vm.getField((Obj) a[1], "name"))) ? 1 : 0);
+                (t, a) -> supports(vm, (Target) ((Obj) a[0]).vmData, vm.hostString(vm.getField((Obj) a[1], "name"))) ? 1 : 0);
         reg.accept("java/lang/invoke/VarHandle.accessModeTypeUncached(Ljava/lang/invoke/VarHandle$AccessType;)Ljava/lang/invoke/MethodType;", (t, a) -> {
             Obj type = vm.invoke.type(t, type((Target) ((Obj) a[0]).vmData, vm.hostString(vm.getField((Obj) a[1], "name"))));
             return type == null ? Natives.RETRY : type;
@@ -110,7 +112,10 @@ final class VarHandles {
     }
 
     /** Whether a handle has accesses of a mode, a VarHandle.AccessMode: a final field is only read, and each kind of arithmetic goes by the type. */
-    private static boolean supports(Target of, String mode) {
+    private static boolean supports(Machine vm, Target of, String mode) {
+        if (of.view != 0 && plainViewsOnly(vm)) {
+            return mode.equals("GET") || mode.equals("SET");
+        }
         char value = of.view != 0 ? of.view : of.field != null ? of.field.desc.charAt(0) : of.array.name.charAt(1);
         boolean isFinal = of.field != null && (of.field.access & org.objectweb.asm.Opcodes.ACC_FINAL) != 0;
         if (mode.startsWith("GET_AND_ADD")) {
@@ -123,6 +128,15 @@ final class VarHandles {
             return !isFinal && (of.view == 0 || "IJFD".indexOf(value) >= 0);
         }
         return mode.startsWith("GET") || !isFinal;
+    }
+
+    /** A view of a byte[] as wider values has only plain reads and writes in a later JDK (seen in 25); in JDK 21 it has the others at aligned indexes. */
+    private static boolean plainViewsOnly(Machine vm) {
+        return vm.source.jdk() > 21;
+    }
+
+    private static boolean lazyStatics(Machine vm) {
+        return vm.source.isJdks("java/lang/invoke/LazyInitializingVarHandle");
     }
 
     private static Obj handle(Machine vm, GuestThread t, Target target) {
@@ -151,7 +165,7 @@ final class VarHandles {
                 String own = type(target, name.startsWith("get") ? name.startsWith("getAnd") ? "GET_AND_UPDATE" : "GET"
                         : name.startsWith("set") ? "SET" : name.startsWith("compareAndExchange") ? "COMPARE_AND_EXCHANGE" : "COMPARE_AND_SET");
                 boolean same = Conversions.sameValues(desc, own);
-                fit = new Fit(target, own, supports(target, name.replaceAll("([A-Z])", "_$1").toUpperCase(java.util.Locale.ROOT)), same, same || Conversions.allowed(vm, desc, own));
+                fit = new Fit(target, own, supports(vm, target, name.replaceAll("([A-Z])", "_$1").toUpperCase(java.util.Locale.ROOT)), same, same || Conversions.allowed(vm, desc, own));
                 last[0] = fit;
             }
             String refused = null;
@@ -200,6 +214,10 @@ final class VarHandles {
 
     private static Object call(Machine vm, GuestThread t, Target target, String name, String desc, Object[] a) {
         if (target.view != 0) {
+            if (plainViewsOnly(vm) && !name.equals("get") && !name.equals("set")) {
+                vm.throwNew(t, "java/lang/UnsupportedOperationException", null);
+                return null;
+            }
             return view(vm, t, target, name, a);
         }
         int i = 1;
@@ -207,6 +225,9 @@ final class VarHandles {
         String type;
         if (target.field != null) {
             Klass.Field f = target.field;
+            if (f.isStatic() && lazyStatics(vm) && !vm.ensureInit(t, f.owner)) {
+                return Natives.RETRY;
+            }
             Obj holder = f.isStatic() ? null : (Obj) a[i++];
             if (!f.isStatic() && holder == null) {
                 vm.throwNew(t, "java/lang/NullPointerException", null);
@@ -316,8 +337,10 @@ final class VarHandles {
         }
         for (int j = 1; j < n; j++) { // the other bytes, for the search's knowledge of who touches what
             if (vm.places.loud(arr, index + j)) {
+                Ledger.accounted(arr, index + j, write);
                 vm.places.loudAccess(t, arr, index + j, write);
             } else {
+                Ledger.accounted(arr, index + j, write);
                 vm.places.quietAccess(t, arr, index + j, write);
             }
         }

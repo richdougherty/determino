@@ -1,5 +1,6 @@
 package nz.rd.determino.interp.gc;
 
+import nz.rd.determino.interp.vm.Klass;
 import nz.rd.determino.interp.Unmodelled;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
@@ -206,7 +207,11 @@ public final class Collector {
         if (toEnqueue.isEmpty()) {
             return;
         }
-        Object none = vm.getStatic("java/lang/ref/ReferenceQueue", "NULL");
+        // This reaches into the JDK's ReferenceQueue, which holds its list under a lock: in JDK 21 a ReentrantLock
+        // with a Condition, in a later JDK (seen in 25) the monitor of an object of its own. The rest is the same.
+        Klass queues = vm.klass("java/lang/ref/ReferenceQueue");
+        boolean byMonitor = queues.field("notEmpty") == null;
+        Object none = vm.getStatic("java/lang/ref/ReferenceQueue", queues.field("NULL") != null ? "NULL" : "NULL_QUEUE");
         Object enqueued = vm.getStatic("java/lang/ref/ReferenceQueue", "ENQUEUED");
         for (java.util.Iterator<Obj> i = toEnqueue.iterator(); i.hasNext(); ) {
             Obj r = i.next();
@@ -219,11 +224,11 @@ public final class Collector {
             if (ofAProgramsCleaner(r)) {
                 throw new Unmodelled("the action of a Cleaner for an object that is collected (" + r.klass.name + ")");
             }
-            if (vm.getField((Obj) vm.getField(queue, "notEmpty"), "firstWaiter") != null) {
+            Obj lock = (Obj) vm.getField(queue, "lock");
+            if (byMonitor ? vm.monitorWaitedOn(lock) : vm.getField((Obj) vm.getField(queue, "notEmpty"), "firstWaiter") != null) {
                 throw new Unmodelled("a collected object's reference that wakes a thread in ReferenceQueue.remove");
             }
-            Obj sync = (Obj) vm.getField((Obj) vm.getField(queue, "lock"), "sync");
-            if ((Integer) vm.getField(sync, "state") != 0) {
+            if (byMonitor ? vm.monitorHeld(lock) : (Integer) vm.getField((Obj) vm.getField(lock, "sync"), "state") != 0) {
                 continue;
             }
             Object head = vm.getField(queue, "head");

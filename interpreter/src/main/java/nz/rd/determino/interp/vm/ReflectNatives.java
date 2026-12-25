@@ -86,6 +86,10 @@ final class ReflectNatives {
             Klass system = vm.klass("java/lang/System");
             system.poke(system.field("out").slot, a[0]);
             system.poke(system.field("err").slot, a[1]);
+            if (system.field("initialErr") != null) {
+                // Later JDKs (seen in 25) keep the first error stream too, for warnings of their own.
+                system.poke(system.field("initialErr").slot, a[1]);
+            }
             return null;
         });
         reg.accept(console + "property0(I)Ljava/lang/String;", (t, a) -> {

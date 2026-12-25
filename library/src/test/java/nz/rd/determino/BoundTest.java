@@ -11,6 +11,7 @@ import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.locks.ReentrantLock;
 import nz.rd.determino.interp.Ending;
 import nz.rd.determino.interp.Platform;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 /** A search ends when it was told to, and says what it left undone. */
@@ -228,7 +229,7 @@ class BoundTest {
         assertEquals(Set.of("1,1", "1,2", "2,1"), s.outcomes());
         assertEquals("1,1", s.run("1,1").again().outcome());
         assertEquals(java.util.List.of(Skips.STOPS_AT_QUIET_PLACES, Skips.WHO_INITIALIZES_THE_JDK), s.skipped());
-        assertTrue(s.toString().contains("\nSkipped, though it can happen: which thread initializes a class of the JDK's"), s.toString());
+        assertTrue(s.toString().contains("\nNot always so in earnest: the JDK's own classes are initialized before the program's threads start"), s.toString());
         String e = assertThrows(AssertionError.class, () -> s.assertAlways(o -> true)).getMessage();
         assertTrue(e.contains("(random walk, seed 1) stopped at its bound, after 200 runs: this one never tries everything"), e);
         s.assertAlwaysWithinBound(o -> true);
@@ -260,6 +261,41 @@ class BoundTest {
         assertEquals(stuck, s.run(stuck).again().outcome());
         assertThrows(AssertionError.class, () -> s.assertNever(Ending.STUCK));
         assertTrue(Determino.on(Platform.sequential()).by(Orders.depthFirst()).search(BoundTest::locksInTwoOrders, 500).outcomes(Ending.STUCK).isEmpty());
+    }
+
+    static int oneLockTwice() throws InterruptedException {
+        ReentrantLock lock = new ReentrantLock();
+        int[] n = new int[1];
+        Runnable adds = () -> {
+            lock.lock();
+            n[0]++;
+            lock.unlock();
+        };
+        Thread ann = new Thread(adds, "Ann");
+        Thread bob = new Thread(adds, "Bob");
+        ann.start();
+        bob.start();
+        ann.join();
+        bob.join();
+        return n[0];
+    }
+
+    /** By states seen it had not ended after 20,000 runs. A search that stops so names the other way. */
+    @Test
+    @Tag("slow")
+    void twoUsesOfALockAreSearchedToTheEndByOrders() {
+        Search s = Determino.on(Platform.sequential()).without(Skips.STATES_SEEN).search(BoundTest::oneLockTwice, 20_000);
+        s.assertAlways(o -> o.equals("2"));
+        System.out.println(s);
+    }
+
+    @Test
+    void aSearchThatStopsNamesTheOtherWay() {
+        String other = "Another way of skipping may come to the end: Determino.on(...).without(Skips.STATES_SEEN)";
+        Search s = Determino.search(BoundTest::oneLockTwice, 100);
+        assertTrue(s.toString().contains(other), s.toString());
+        assertTrue(assertThrows(AssertionError.class, () -> s.assertAlways(o -> true)).getMessage().contains(other));
+        assertFalse(Determino.on(Platform.sequential()).without(Skips.STATES_SEEN).search(BoundTest::oneLockTwice, 100).toString().contains(other));
     }
 
     static volatile boolean never;

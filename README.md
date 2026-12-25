@@ -82,7 +82,27 @@ class SafeTillTest {
 }
 ```
 
-`SafeTill` is the same till with `synchronized` on `pay` and `balance`, and the test passes. With `new Till(100)` in its place it fails.
+`SafeTill` is the same till, locked, and the test passes:
+
+```java
+public class SafeTill extends Till {
+    public SafeTill(int balance) {
+        super(balance);
+    }
+
+    @Override
+    public synchronized boolean pay(int amount) {
+        return super.pay(amount);
+    }
+
+    @Override
+    public synchronized int balance() {
+        return super.balance();
+    }
+}
+```
+
+With `new Till(100)` in its place it fails.
 
 What the method returns is the run's *outcome*, as text (an object by its `toString`). The failure says:
 
@@ -107,7 +127,7 @@ All of this is in [example/](example), a project apart from this one that you ca
 
 - **"Every order was tried but for those skipped"**: nothing is left that this search would try. The lines after it name what it skipped, and what can happen in earnest and wasn't let happen, such as a power failure.
 - **"Threads share Till.balance with neither volatile nor a lock"**: threads take turns here, and each sees at once what the others wrote. A real JVM needn't do that for a plain field, so `assertAlways` doesn't pass such a program. Make the field `volatile`, or lock it, or see [below](#the-world-moves-too) for a search on a processor.
-- **"stopped at its bound"**: only so many runs were made, 1,000 if you don't say. `assertAlways` then fails, even if nothing was found, since it can't say "always". Ask for more runs, `Determino.search(program, 20_000)`, or use `assertAlwaysWithinBound` if what was tried is enough for you. Then a pass means "not found in so many runs", and no more. With a lock of `java.util.concurrent`, a pool or a `CompletableFuture`, begin with `assertAlwaysWithinBound`: 20,000 runs often don't reach the end either. For two threads that take a `ReentrantLock` once each, `Determino.on(Platform.sequential()).without(Skips.STATES_SEEN).search(program, 20_000)` does, in about 5,000 runs and 40 seconds.
+- **"stopped at its bound"**: only so many runs were made, 1,000 if you don't say. `assertAlways` then fails, even if nothing was found, since it can't say "always". Ask for more runs, `Determino.search(program, 20_000)`, or use `assertAlwaysWithinBound` if what was tried is enough for you. Then a pass means "not found in so many runs", and no more. With a lock of `java.util.concurrent`, a pool or a `CompletableFuture`, begin with `assertAlwaysWithinBound`: 20,000 runs often don't reach the end either. For two threads that take a `ReentrantLock` once each, `Determino.on(Platform.sequential()).without(Skips.STATES_SEEN).search(program, 20_000)` does, in about 5,000 runs, 40 seconds on the machine it was tried on.
 - **"stuck: ..."**: the threads wait for each other, or for something that nobody will do. `search.assertNever(Ending.STUCK)` looks for that.
 - **"throws ..."**: an exception that nobody caught, in any thread, is the outcome, whatever the method returned. The text says who threw it, and where.
 - **"no end from some state"**: threads can come to where no order of steps ends, as two that wait for each other in loops.
@@ -161,7 +181,7 @@ It finds the empty file that is left when a file is renamed before its content i
 - **It is slow and for small programs.** 1,000 runs of two or three threads and a few calls into `java.util.concurrent` take 1 to 15 seconds. Take the smallest program that could show the fault.
 - **A lambda can use** numbers, characters, booleans and Strings from around it, and no other objects: make what you need inside the method.
 - **A run has its own disk, network and clock.** Your files aren't there, only the resources on the class path, and nothing outside can be reached; a program makes the files and servers it needs. The date is the same in every run.
-- **Not here:** native libraries, other processes, `System.exit`, selectors, other machines. It says so when a program needs one. Virtual threads run, each on a thread of its own: a hang because all their carriers are held isn't found.
+- **Not here:** native libraries, other processes, other machines, `System.exit`, selectors (and so `java.net.http`), datagrams, mapped files, direct memory, finalizers and `Cleaner`. It says so when a program needs one. Virtual threads run, each on a thread of its own: a hang because all their carriers are held isn't found.
 - **It runs on JDK 21**, with the JDK's own classes as they are there, and refuses any other. Threads, locks, memory and time work on every system; files and sockets on Linux, not yet on Windows, and on a Mac nobody has tried them since the last mend.
 
 ## When you wait and see nothing

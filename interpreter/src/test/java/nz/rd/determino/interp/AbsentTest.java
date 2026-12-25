@@ -49,7 +49,7 @@ class AbsentTest {
             "leavesAHook", List.of("not modelled: a shutdown hook (probe/life/Absent"),
             "finalizer", List.of("false", "not modelled: the finalizer of an object that is collected (probe/life/Absent$Closed)"),
             "cleaner", List.of("false", "not modelled: the action of a Cleaner for an object that is collected"),
-            "queue", List.of("not modelled: a collected object's reference that wakes a thread in ReferenceQueue.remove", "stuck: [T1 waits for an unpark]"),
+            "queue", List.of("not modelled: a collected object's reference that wakes a thread in ReferenceQueue.remove", "stuck: [T1 waits for a"), // an unpark (JDK 21's queue has a ReentrantLock) or a notify (a later one's has a monitor)
             "unknownHost", List.of("example.invalid: Name or service not known"));
         expected.forEach((program, outcomes) -> {
             Referee.Search s = new Referee(Platform.sequential(), PlainTest.SOURCE).search("probe.life.Absent#" + program, 1_000);

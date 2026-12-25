@@ -63,6 +63,18 @@ final class OsNatives {
         NioFileNatives.register(vm, os, reg);
     }
 
+    /** An environment as Windows hands it over: each "name=value" ended by a zero, and a zero after the last. */
+    static String environmentBlock(java.util.Map<String, String> environment) {
+        StringBuilder b = new StringBuilder();
+        new java.util.TreeMap<>(environment).forEach((name, value) -> b.append(name).append('=').append(value).append('\0'));
+        return b.append('\0').toString();
+    }
+
+    /** A directory as a Windows JDK's Path takes it: "/run" is "C:\\run" there; one with a drive stays as it is. */
+    static String windowsDirectory(String directory) {
+        return directory.startsWith("/") ? "C:" + directory.replace('/', '\\') : directory;
+    }
+
     /** An operation on an open file alone. */
     Footprint descriptor(int fd) {
         return Footprint.of(FILES, (int) vm.os.files.fileOf(fd), true);
@@ -184,6 +196,7 @@ final class OsNatives {
         reg.accept(in + "initIDs()V", (t, a) -> null);
         reg.accept(raf + "initIDs()V", (t, a) -> null);
         reg.accept("java/io/FileDescriptor.initIDs()V", (t, a) -> null);
+        reg.accept("java/io/WinNTFileSystem.initIDs()V", (t, a) -> null); // a Windows JDK's java.io.File, which many classes have to do with that open no file
         reg.accept("java/io/FileDescriptor.getHandle(I)J", (t, a) -> -1L);
         reg.accept("java/io/FileDescriptor.getAppend(I)Z", (t, a) -> vm.os.files.appends((Integer) a[0]) ? 1 : 0);
         // In place of its body, which would start the JDK's cleaner thread: a descriptor that is forgotten stays open.
@@ -406,6 +419,13 @@ final class OsNatives {
             }
             return block;
         });
+
+        // A Windows JDK's form of the same.
+        reg.accept("java/lang/ProcessEnvironment.environmentBlock()Ljava/lang/String;", (t, a) -> vm.string(t, environmentBlock(vm.os.environment())));
+        if (ClassLoader.getSystemResource("java/io/WinNTFileSystem.class") != null) {
+            // The classes stepped are the host's JDK's. A Windows JDK's Path knows only paths with a drive, whichever system the run pretends to be on.
+            reg.accept("jdk/internal/util/StaticProperty.userDir()Ljava/lang/String;", (t, a) -> vm.intern(windowsDirectory(vm.os.workingDirectory())));
+        }
 
         // ---- random bytes ----
         // In place of their bodies, which find a provider of random numbers through the security providers' tables

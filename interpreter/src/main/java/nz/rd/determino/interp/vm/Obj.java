@@ -17,11 +17,13 @@ public final class Obj extends Ref {
 
     @Override
     public Object peek(int index) {
+        Ledger.touched(this, index, false);
         return fields[index];
     }
 
     @Override
     public void poke(int index, Object value) {
+        Ledger.touched(this, index, true);
         fields[index] = value;
     }
 

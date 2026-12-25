@@ -21,6 +21,22 @@ final class ClassNatives {
         return (Klass) ((Obj) mirror).vmData;
     }
 
+    /** The models that are there only for some JDKs, registered once the machine has its classes' source. */
+    static void registerForJdk(Machine vm, BiConsumer<String, Natives.Model> reg) {
+        if (vm.source.find("java/lang/Class").fields.stream().anyMatch(f -> f.name.equals("protectionDomain"))) {
+            // Later JDKs (seen in 25) have no native for it: a JVM writes where a class is from into a field of the
+            // Class when it defines it. So here the method itself has the model, with the same answers as above.
+            reg.accept("java/lang/Class.getProtectionDomain()Ljava/security/ProtectionDomain;", (t, a) -> {
+                Klass k = klass(a[0]);
+                if (k.node != null && !vm.source.isJdks(LoaderNatives.sourceName(vm, k))) {
+                    throw vm.unmodelled("where a class of the program's comes from (getProtectionDomain of " + k.name + ")");
+                }
+                Klass holder = vm.klass("java/lang/Class$Holder");
+                return vm.ensureInit(t, holder) ? vm.getStatic(holder.name, "allPermDomain") : Natives.RETRY;
+            });
+        }
+    }
+
     static void register(Machine vm, BiConsumer<String, Natives.Model> reg) {
         reg.accept("nz/rd/determino/guest/Initializing.supers0(Ljava/lang/Class;)V", (t, a) -> vm.supersInitialized(t, klass(a[0])) ? null : Natives.RETRY);
         reg.accept("nz/rd/determino/guest/Initializing.keep0(Ljava/lang/Class;Ljava/lang/Throwable;)V", (t, a) -> {
@@ -44,7 +60,8 @@ final class ClassNatives {
             vm.setField(pool, "constantPoolOop", a[0]);
             return pool;
         });
-        reg.accept(c + "getClassFileVersion0()I", (t, a) -> vm.file(klass(a[0])) == null ? 0 : vm.file(klass(a[0])).version());
+        // A primitive type has no file: a JVM answers with the latest version it reads (HotSpot's JVM_GetClassFileVersion).
+        reg.accept(c + "getClassFileVersion0()I", (t, a) -> klass(a[0]).primitive ? 44 + vm.source.jdk() : vm.file(klass(a[0])) == null ? 0 : vm.file(klass(a[0])).version());
         reg.accept(c + "getClassAccessFlagsRaw0()I", (t, a) -> klass(a[0]).primitive ? 0x411 : vm.file(klass(a[0])) == null ? 0 : vm.file(klass(a[0])).access()); // public final abstract
         reg.accept(c + "getSigners()[Ljava/lang/Object;", (t, a) -> null);
         reg.accept(c + "getProtectionDomain0()Ljava/security/ProtectionDomain;", (t, a) -> {

@@ -303,6 +303,7 @@ public final class Machine {
             GuestThread promiser = t;
             Runnable promise = () -> {
                 mem.promise(promiser.id, loc, value);
+                Ledger.accounted(loc.base, loc.index, true);
                 places.loudAccess(promiser, loc.base, loc.index, true);
             };
             long name = (2L << 60) ^ ((long) t.id << 48) ^ (s.hashCode() & 0xffffffffL);
@@ -536,6 +537,9 @@ public final class Machine {
             default:
                 k.init = Klass.Init.RUNNING;
                 k.initThread = t;
+                if (concurrent) {
+                    places.initializing(k.name);
+                }
                 Klass.Method clinit = k.methods.get("<clinit>()V");
                 boolean supersReady = supersOf(k).stream().allMatch(s -> knownReady(t, s));
                 if (supersReady && clinit == null) {
@@ -601,9 +605,6 @@ public final class Machine {
         k.init = Klass.Init.DONE;
         k.initStamp = concurrent ? mem.published(t.id) : 0;
         k.initClock = concurrent ? places.clockOf(t) : null;
-        if (concurrent) {
-            places.initialized(k.name);
-        }
     }
 
     /**
@@ -621,6 +622,16 @@ public final class Machine {
             }
         }
         return true;
+    }
+
+    /** Whether the object's monitor can't be taken now: some thread holds it, or its letting go has not reached memory. */
+    public boolean monitorHeld(Ref o) {
+        return o.monitor != null && !canBeTaken(o.monitor);
+    }
+
+    /** Whether some thread waits on the object (Object.wait). */
+    public boolean monitorWaitedOn(Ref o) {
+        return o.monitor != null && !o.monitor.waiters.isEmpty();
     }
 
     /** An initializer ended by an exception: what later uses of the class are told (JLS 12.4.2, step 10, and the words of HotSpot). */
@@ -725,10 +736,12 @@ public final class Machine {
     }
 
     public Object getField(Obj o, String name) {
+        Ledger.touched(o, o.klass.field(name).slot, false);
         return o.fields[o.klass.field(name).slot];
     }
 
     public void setField(Obj o, String name, Object v) {
+        Ledger.touched(o, o.klass.field(name).slot, true);
         o.fields[o.klass.field(name).slot] = v;
     }
 
@@ -925,6 +938,7 @@ public final class Machine {
         // A write, even to a quiet place, may be the instruction that sends the thread's pending stores to loud places.
         boolean sends = !loud && write && sends(t);
         if (!loud && !sends) {
+            Ledger.accounted(holder, index, write);
             places.quietAccess(t, holder, index, write);
             return true;
         }
@@ -989,8 +1003,10 @@ public final class Machine {
     /** The access, on the search's clocks. */
     private void touch(GuestThread t, Loc.Holder holder, int index, boolean write) {
         if (places.loud(holder, index)) {
+            Ledger.accounted(holder, index, write);
             places.loudAccess(t, holder, index, write);
         } else {
+            Ledger.accounted(holder, index, write);
             places.quietAccess(t, holder, index, write);
         }
     }
@@ -1029,19 +1045,19 @@ public final class Machine {
     }
 
     /**
-     * Whether memory has the lock word free. Where an exit is a store (jit.MonitorCode), the thread has left the
-     * monitor before that store reaches memory, and until it does nobody else can take it: their compare-and-swap
-     * would fail. The stores made under the monitor reach memory before it, by the store's own order.
-     */
-    /**
      * Whether a thread may take the monitor now: nobody owns it, and the store by which its last owner let it go has
-     * reached memory. Every way into a monitor asks this one question (G found two that asked only the first half:
+     * reached memory. Every way into a monitor asks this one question (two once asked only the first half:
      * a thread back from a wait, and a thread's end, went on without the monitor when the store was still on its way).
      */
     boolean canBeTaken(Monitor m) {
         return m.owner == null && free(m);
     }
 
+    /**
+     * Whether memory has the lock word free. Where an exit is a store (jit.MonitorCode), the thread has left the
+     * monitor before that store reaches memory, and until it does nobody else can take it: their compare-and-swap
+     * would fail. The stores made under the monitor reach memory before it, by the store's own order.
+     */
     private static boolean free(Monitor m) {
         Object word = m.word.peek(0);
         return word == null || word.equals(0);
@@ -1361,6 +1377,9 @@ public final class Machine {
         main.object = thread;
     }
 
+    /** What steps really touch, held against what they offered: see {@link Ledger}. Null: not kept. */
+    public Ledger ledger = Ledger.on ? new Ledger(this) : null;
+
     private void loop() {
         Sleep sleep = sleepSets && places.searching() && seen == null ? new Sleep(mem.storesOrdered()) : null;
         List<GuestThread> ready = new ArrayList<>();
@@ -1457,7 +1476,16 @@ public final class Machine {
                 sleep.chose(actors, footprints, pick);
             }
             try {
-                steps.get(pick).run();
+                if (ledger != null) {
+                    ledger.begin(actors.get(pick), footprints.get(pick));
+                    try {
+                        steps.get(pick).run();
+                    } finally {
+                        ledger.end();
+                    }
+                } else {
+                    steps.get(pick).run();
+                }
                 if (watch != null) {
                     watch.after(this);
                 }
