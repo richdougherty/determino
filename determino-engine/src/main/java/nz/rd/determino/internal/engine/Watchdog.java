@@ -139,6 +139,7 @@ final class Watchdog {
         private long lookedAt;
         private long cpuThen;
         private boolean running = true;
+        private boolean wasInNative;
 
         Quiet(long since) {
             this.since = since;
@@ -151,10 +152,15 @@ final class Watchdog {
         boolean hung(long now, long cpu, boolean inNative) {
             long quiet = now - since;
             if (cpu < 0) {
-                return quiet >= (inNative ? MOST * HANG_NANOS : HANG_NANOS);
+                wasInNative |= inNative;
+                return quiet >= (wasInNative ? MOST * HANG_NANOS : HANG_NANOS);
             }
             if (cpuAtFirst < 0) {
                 cpuAtFirst = cpu;
+                cpuThen = cpu;
+                lookedAt = now;
+            } else if (inNative) {
+                running = true; // Or as good as: and once it is back, it has yet to show that it doesn't run.
                 cpuThen = cpu;
                 lookedAt = now;
             } else if (now - lookedAt >= LOOK_NANOS) {
@@ -164,7 +170,7 @@ final class Watchdog {
             }
             // The first look comes a moment after the last step: close enough on an idle machine.
             return quiet >= HANG_NANOS
-                    && (!running && !inNative || cpu - cpuAtFirst >= HANG_NANOS - 2 * BLOCKED_NANOS || quiet >= MOST * HANG_NANOS);
+                    && (!running || cpu - cpuAtFirst >= HANG_NANOS - 2 * BLOCKED_NANOS || quiet >= MOST * HANG_NANOS);
         }
     }
 

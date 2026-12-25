@@ -75,6 +75,18 @@ class WatchdogTest {
         assertEquals(6, hangsAfter(now -> now, true));
     }
 
+    /** Looked at just as the call has returned, it was taken for stuck: it hadn't run for so long. (Once, on Windows.) */
+    @Test
+    void aThreadThatIsBackFromNativeCodeIsLookedAtAnew() {
+        Watchdog.Quiet quiet = new Watchdog.Quiet(0);
+        for (long tenths = 4; tenths < 80; tenths++) {
+            assertEquals(false, quiet.hung(tenths * S / 10, 5 * S, true));
+        }
+        assertEquals(false, quiet.hung(8 * S, 5 * S, false));
+        assertEquals(false, quiet.hung(9 * S, 5 * S, false));
+        assertEquals(true, quiet.hung(10 * S, 5 * S, false)); // Stuck outside native code after all.
+    }
+
     /** The same with a real call: a read of a socket, to which the other end writes after 8 seconds. */
     @Test
     void aNativeCallOfEightSecondsIsNotAHang() throws Exception {
