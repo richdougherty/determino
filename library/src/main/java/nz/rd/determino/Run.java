@@ -396,7 +396,7 @@ public final class Run {
     /** The outcome of a run that got stuck calls the threads T0, T1 and so on, which are the same in every run: whom it means. */
     private String named() {
         List<String> said = java.util.regex.Pattern.compile("\\bT\\d+\\b").matcher(outcome()).results().map(java.util.regex.MatchResult::group).distinct().toList();
-        if (ending() == Ending.RETURNED || said.isEmpty()) {
+        if (ending() == Ending.RETURNED || ending() == Ending.CUT || said.isEmpty()) {
             return "";
         }
         String names = at(steps()).world().threads().stream().filter(t -> said.contains("T" + t.id())).map(t -> "T" + t.id() + " is " + t.name())
@@ -406,6 +406,9 @@ public final class Run {
 
     /** Every exception that ended a thread, with where it was made, and its causes. The JDK's own methods are left out, but for the one that threw. */
     private String thrown() {
+        if (ending() == Ending.CUT) {
+            return ""; // it was stopped on the way from its last step, and has no moment after it
+        }
         StringBuilder b = new StringBuilder();
         World end = at(steps()).world();
         for (Look.Thrown first : end.thrown()) {

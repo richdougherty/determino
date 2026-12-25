@@ -34,6 +34,9 @@ Then add it to your project, beside JUnit 5. [example/pom.xml](example/pom.xml) 
 There is no agent and there are no JVM flags. Say this class must never go below zero:
 
 ```java
+package shop;
+
+/** A till that must never go below zero. With two customers at once it does. */
 public class Till {
     private int balance;
 
@@ -85,6 +88,9 @@ class SafeTillTest {
 `SafeTill` is the same till, locked, and the test passes:
 
 ```java
+package shop;
+
+/** The same till, one customer at a time. */
 public class SafeTill extends Till {
     public SafeTill(int balance) {
         super(balance);
@@ -121,6 +127,8 @@ Below that stand the whole run, step by step, the nearest run that goes right, a
 Every order was tried but for those skipped, in 353 runs, 176 of them in random orders.
 ```
 
+For your own first test: most programs with a lock of `java.util.concurrent`, a pool or a queue have more orders than the 1,000 runs that are made if you don't say. `assertAlways` then fails, though nothing was found: use `assertAlwaysWithinBound` for them.
+
 All of this is in [example/](example), a project apart from this one that you can copy. More programs, with what is said of them, are in [EXAMPLES.md](library/EXAMPLES.md).
 
 ## Reading an answer
@@ -131,7 +139,7 @@ All of this is in [example/](example), a project apart from this one that you ca
 - **"stuck: ..."**: the threads wait for each other, or for something that nobody will do. `search.assertNever(Ending.STUCK)` looks for that.
 - **"throws ..."**: an exception that nobody caught, in any thread, is the outcome, whatever the method returned. The text says who threw it, and where.
 - **"no end from some state"**: threads can come to where no order of steps ends, as two that wait for each other in loops.
-- **"cut: ..."**: a run went on for very many steps and was stopped. Often a thread goes round for ever.
+- **"cut: ..."**: a run went on for very many steps and was stopped. Often a thread goes round for ever. Such a run fails `assertAlways` and `assertAlwaysWithinBound`, whatever the rule.
 - **"not modelled: ..."**: the program used a part of Java that isn't here yet, and the line that did is named. It comes as an `UnsupportedOperationException`. That is no fault of your program, and no pass either.
 
 What the program prints is not on your console but in `run.printed()`. `Ending` and `Platform` are in the package `nz.rd.determino.interp`, the rest in `nz.rd.determino`.
@@ -168,21 +176,28 @@ A setup says on what the program runs, and what may go wrong there. Here the pow
         POWER_MAY_FAIL.search(OrdersTest::savesWithoutSync).assertSometimes("crashed: \"\"");
 ```
 
-It finds the empty file that is left when a file is renamed before its content is on the disk. Other words are `wakes`, `collect`, `clockjump`, `failwrite` and `fulldisk`, and `timeouts`.
+It finds the empty file that is left when a file is renamed before its content is on the disk. The other words, which can be given together, `with("wakes,timeouts")`:
 
-`timeouts` lets a sleep or a timed wait end while other threads could still run. Without it, time passes only when nobody can go on. So a program that waits for another thread with `Thread.sleep(100)` passes, and with `timeouts` it doesn't.
+- `wakes`: a thread wakes from `wait`, `await` or `park` for no reason. Search with it any program that waits, or an `if` where a `while` should be isn't found.
+- `timeouts`: a sleep or a timed wait ends while other threads could still run. Search with it any program with a sleep or a time limit.
+- `collect`: the garbage collector runs at any moment, for programs with weak references.
+- `clockjump`: the wall clock is set, forward or back.
+- `failwrite`: the disk refuses to write a file out.
+- `fulldisk`: the disk fills up, at any write.
 
-`Platform.sequential()`, where none is named, has threads take turns. A real processor and compiler may show a plain write late, or never, or before an earlier one: a stop flag that isn't `volatile` may stop nothing. `Platform.hotspot(Platform.Arch.AARCH64, Platform.Tier.C2)` models that, for programs of a few lines.
+Without `timeouts`, time passes only when nobody can go on. So a program that waits for another thread with `Thread.sleep(100)` passes, and with `timeouts` it doesn't.
+
+`Platform.sequential()`, where none is named, has threads take turns. A real processor and compiler may show a plain write late, or never, or before an earlier one: a stop flag that isn't `volatile` may stop nothing. `Platform.hotspot(Platform.Arch.AARCH64, Platform.Tier.C2)` models that, for programs of a few lines. `Platform.Arch.X86_64` is stricter, as such a processor is: that nothing is found there says something of x86 and that compiler, and not of the Java memory model.
 
 ## What it can do, and what it can't yet
 
 - **It finds common faults quickly.** 25 well-known ones, each beside its mended form, are in `library/src/test/java/bugs`: lost updates, deadlocks, missed signals, misused locks, pools and semaphores, a stop flag that isn't volatile. Each wrong one is found within 60 runs, and for the mended ones nothing wrong is found in 1,000.
 - **It is Java as the JDK has it.** Of the 4,122 tests that the authors of `java.util.concurrent` wrote for it (JSR 166), 4,120 pass inside it, one order each; the other two fail on JDK 21 itself on the same machine.
-- **It is slow and for small programs.** 1,000 runs of two or three threads and a few calls into `java.util.concurrent` take 1 to 15 seconds. Take the smallest program that could show the fault.
+- **It is slow and for small programs.** 1,000 runs of two or three threads and a few calls into `java.util.concurrent` take 1 to 15 seconds, with a pool or a parallel stream 20 to 40, and with a `SimpleDateFormat` minutes. Take the smallest program that could show the fault.
 - **A lambda can use** numbers, characters, booleans and Strings from around it, and no other objects: make what you need inside the method.
 - **A run has its own disk, network and clock.** Your files aren't there, only the resources on the class path, and nothing outside can be reached; a program makes the files and servers it needs. The date is the same in every run.
-- **Not here:** native libraries, other processes, other machines, `System.exit`, selectors (and so `java.net.http`), datagrams, mapped files, direct memory, finalizers and `Cleaner`. It says so when a program needs one. Virtual threads run, each on a thread of its own: a hang because all their carriers are held isn't found.
-- **It runs on JDK 21**, with the JDK's own classes as they are there, and refuses any other. Threads, locks, memory and time work on every system; files and sockets on Linux, not yet on Windows, and on a Mac nobody has tried them since the last mend.
+- **Not here:** native libraries, other processes, other machines, `System.exit`, selectors (and so `java.net.http`), datagrams, mapped files, direct memory, finalizers and `Cleaner`. The names of all time zones (`DateFormatSymbols.getZoneStrings`) take longer than a run may. It says so when a program needs one. Virtual threads run, each on a thread of its own: a hang because all their carriers are held isn't found.
+- **It runs on JDK 21**, with the JDK's own classes as they are there, and refuses any other. On a Mac and on Windows the tests have run less often than on Linux. `java.nio.file` (`Path`, `Files`) isn't there yet on Windows, so the example with the power failure doesn't run there; `java.io`'s files and sockets are.
 
 ## When you wait and see nothing
 

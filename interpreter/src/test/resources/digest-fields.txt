@@ -375,6 +375,9 @@ sched.Trace.script  harmless  the choices made so far: the way to a state, not t
 sched.Trace.taken  harmless  the choices made so far: the way to a state, not the state; a state is looked at only where choices are open
 sched.Trace.then  harmless  the choices made so far: the way to a state, not the state; a state is looked at only where choices are open
 
+vm.AgreedNumbers.ofFiles  harmless  constants of the JDK's classes, read when first asked for
+vm.AgreedNumbers.ofSockets  harmless  constants of the JDK's classes, read when first asked for
+
 vm.Arr.data  told  MachineState.object
 vm.Arr.length  fixed  told all the same
 
@@ -621,8 +624,10 @@ vm.Monitor.word  told  MachineState.object
 vm.Natives.models  fixed  made with the machine
 vm.Natives.vm  fixed  the machine
 
+vm.NetNatives.numbers  fixed  constants of the JDK's classes
 vm.NetNatives.vm  fixed  the machine
 
+vm.NioFileNatives.numbers  fixed  constants of the JDK's classes
 vm.NioFileNatives.os  fixed  the machine
 vm.NioFileNatives.vm  fixed  the machine
 
@@ -722,3 +727,14 @@ vm.Ledger.SITES  harmless  the ledger only watches: what a step really touched, 
 vm.Ledger.inUse  harmless  the ledger only watches: what a step really touched, for a report at the end; it changes nothing in a run
 vm.Machine.ledger  harmless  the ledger only watches
 vm.Ledger.on  harmless  a switch for tests: whether machines keep a ledger; it changes nothing in a run
+vm.Machine.early  harmless  held in the digest by each class: Klass.earlyUnused
+vm.Klass.initInEarly  harmless  only read while the early initializations run, which is before any state is told
+vm.Klass.earlyUnused  told  MachineState.machine
+vm.EarlyWatch.vm  harmless  the machine itself
+vm.EarlyWatch.now  harmless  set only while the early initializations run, which is before any state is told
+vm.EarlyWatch.madeFrom  harmless  the same in every run of a round: the first thread has made as much when it first starts another
+vm.EarlyWatch.touched  harmless  the same in every run of a round: what the early initializers touch, one thread, before any choice that differs
+vm.EarlyWatch.open  harmless  how many classes have Klass.earlyUnused, which is told
+sched.Places.late  harmless  it changes only in a run that is then not kept (Places.notEarly), and decides the next round: which classes are early
+vm.EarlyWatch$Touch.by  harmless  see vm.EarlyWatch.touched
+vm.EarlyWatch$Touch.wrote  harmless  see vm.EarlyWatch.touched

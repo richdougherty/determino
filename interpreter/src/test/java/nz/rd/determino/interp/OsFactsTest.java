@@ -27,7 +27,7 @@ import org.junit.jupiter.api.Test;
  * directly, with the way of opening that the natives give each class.
  */
 class OsFactsTest {
-    private static final String NOT_ON_WINDOWS = "the machine steps the JDK of the host, and the Windows JDK asks for natives of its own for files and sockets, which are not modelled yet";
+    private static final String NOT_ON_WINDOWS = "the machine steps the JDK of the host, and the java.nio.file of a Windows JDK is not modelled yet";
 
     private static Platform x86(Os os) {
         return new Platform(Platform.Arch.X86_64, Platform.Vm.HOTSPOT, Platform.Tier.C2, 21, os);
@@ -122,7 +122,6 @@ class OsFactsTest {
     }
 
     /** The same from programs, as far as java.io goes on every system. */
-    @DisabledOnOs(value = OS.WINDOWS, disabledReason = NOT_ON_WINDOWS)
     @Test
     void openFilesFromAProgram() {
         assertEquals("deleted while open: true, exists: false, renamed while open: false, still read: data, deleted after close: false", once(Os.LINUX, "probe.io.DeleteOpen"));
@@ -146,7 +145,6 @@ class OsFactsTest {
 
     private static final String ABORTED = "SocketException An established connection was aborted by the software in your host machine";
 
-    @DisabledOnOs(value = OS.WINDOWS, disabledReason = NOT_ON_WINDOWS)
     @Test
     void aCloseWithBytesUnread() {
         String reset = "SocketException Connection reset, SocketException Connection reset";
@@ -161,7 +159,6 @@ class OsFactsTest {
                 + "; linger 0: 0 bytes, " + reset + ", write: " + ABORTED, once(Os.WINDOWS, "probe.net.CloseUnread"));
     }
 
-    @DisabledOnOs(value = OS.WINDOWS, disabledReason = NOT_ON_WINDOWS)
     @Test
     void writesAfterThePeerClosed() {
         String brokenPipe = "write 1 ok, write 2: SocketException Broken pipe, write 3: SocketException Broken pipe, read: ";
@@ -170,7 +167,6 @@ class OsFactsTest {
         assertEquals("write 1 ok, write 2: " + ABORTED + ", write 3: " + ABORTED + ", read: " + ABORTED, once(Os.WINDOWS, "probe.net.WriteAfterClose"));
     }
 
-    @DisabledOnOs(value = OS.WINDOWS, disabledReason = NOT_ON_WINDOWS)
     @Test
     void aListenersBacklog() {
         assertEquals("connected while nobody accepts: 3, in the end: 5", once(Os.LINUX, "probe.net.Backlog"));
@@ -179,7 +175,6 @@ class OsFactsTest {
         assertEquals("connected while nobody accepts: 2, in the end: 2, refused: " + refused + ", " + refused + ", " + refused, once(Os.WINDOWS, "probe.net.Backlog"));
     }
 
-    @DisabledOnOs(value = OS.WINDOWS, disabledReason = NOT_ON_WINDOWS)
     @Test
     void nobodyListens() {
         assertEquals("ConnectException Connection refused", once(Os.LINUX, "probe.net.NobodyListens"));
@@ -325,7 +320,6 @@ class OsFactsTest {
         assertFalse(outcomes(Os.LINUX, "crash", "probe.world.SyncRetry").stream().anyMatch(o -> o.contains("LOST")), "without a failing disk");
     }
 
-    @DisabledOnOs(value = OS.WINDOWS, disabledReason = NOT_ON_WINDOWS)
     @Test
     void theDiskFillsUpAnywhere() {
         Set<String> careful = outcomes(Os.LINUX, "fulldisk", "probe.world.FullDisk");

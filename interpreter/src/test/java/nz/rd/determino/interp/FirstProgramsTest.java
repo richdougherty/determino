@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import nz.rd.determino.interp.sched.Chooser;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.OS;
 
 /** What somebody new tries first (probe.life.FirstPrograms) does as on a JVM, and what isn't there is named in a program's words. */
 class FirstProgramsTest {
@@ -35,7 +36,7 @@ class FirstProgramsTest {
         Map<String, String> expected = Map.of(
             "a process", "not modelled: starting a process (native java/lang/ProcessImpl.",
             "a selector", "not modelled: waiting for channels with a Selector (native sun/nio/ch/",
-            "a mapped file", "not modelled: mapping a file into memory (FileChannel.map) (native ",
+            "a mapped file", OS.WINDOWS.isCurrentOs() ? "not modelled: java.nio.file on a Windows machine" : "not modelled: mapping a file into memory (FileChannel.map) (native ",
             "a native method without a library", "not modelled: the native method probe.life.Absent.ownNative (native ");
         expected.forEach((thing, words) -> {
             String got = run("probe.life.Absent#run(Ljava/lang/String;)Ljava/lang/Object;", thing).outcome();

@@ -477,6 +477,9 @@ public final class Machine {
      * steps before them, and searches lost who initializes a class, and two initializers that wait for each other.
      */
     boolean ensureInit(GuestThread t, Klass k) {
+        if (k.earlyUnused) {
+            early.used(k);
+        }
         return knownReady(t, k) || (mayTouchInit(t, k) && init(t, k));
     }
 
@@ -537,6 +540,7 @@ public final class Machine {
             default:
                 k.init = Klass.Init.RUNNING;
                 k.initThread = t;
+                k.initInEarly = early.running();
                 if (concurrent) {
                     places.initializing(k.name);
                 }
@@ -615,14 +619,21 @@ public final class Machine {
         if (concurrent) {
             return true;
         }
-        for (String name : places.early()) {
+        for (String name : List.copyOf(places.early())) {
             Klass k = klass(name);
-            if (k.init == Klass.Init.NOT && !init(t, k)) {
-                return false;
+            if (k.init == Klass.Init.NOT) {
+                early.begins(t, k);
+                if (!init(t, k)) {
+                    return false;
+                }
             }
         }
+        early.over();
         return true;
     }
+
+    /** What the early initializations touched, held against what the program does before it uses their classes. */
+    final EarlyWatch early = new EarlyWatch(this);
 
     /** Whether the object's monitor can't be taken now: some thread holds it, or its letting go has not reached memory. */
     public boolean monitorHeld(Ref o) {
@@ -923,6 +934,7 @@ public final class Machine {
 
     /** {@code programs}: a field or array access of the program's, which a memory may finish later as a step of its own. */
     boolean visible(GuestThread t, Loc.Holder holder, int index, boolean write, boolean programs) {
+        early.access(t, holder, index, write);
         if (!concurrent && !events.on()) {
             return true;
         }

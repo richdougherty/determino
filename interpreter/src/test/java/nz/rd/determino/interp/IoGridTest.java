@@ -13,7 +13,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 /** Files and TCP, cell by cell (probe.grid.Io and Net), against the JVM this test runs on. The machine's system here is Linux, so that JVM's must be too. */
 @EnabledOnOs(OS.LINUX)
-@DisabledOnOs(value = OS.WINDOWS, disabledReason = "the program's files and sockets aren't modelled on Windows yet")
+@DisabledOnOs(value = OS.WINDOWS, disabledReason = "compared with the host, whose files and errors are Windows' there and Linux's in the run; and java.nio.file isn't modelled there")
 class IoGridTest {
     @ParameterizedTest
     @ValueSource(strings = {"file", "names", "files", "open", "copies", "streams", "random", "channels", "closed"})

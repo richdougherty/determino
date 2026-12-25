@@ -54,6 +54,10 @@ final class OsNatives {
         Footprint of(GuestThread t, Object[] a);
     }
 
+    private static final boolean WINDOWS_JDK = ClassSource.jdkHas("java/io/WinNTFileSystem");
+    /** The class behind java.io.File, whose natives have the same names in both. */
+    private static final String JAVA_IO = WINDOWS_JDK ? "java/io/WinNTFileSystem." : "java/io/UnixFileSystem.";
+
     /** The files as a holder of places, for what a step touches: no object of the program's has this number. */
     static final long FILES = -0x46494c45L;
     static final int NAMES = 0;
@@ -179,7 +183,7 @@ final class OsNatives {
         String out = "java/io/FileOutputStream.";
         String in = "java/io/FileInputStream.";
         String raf = "java/io/RandomAccessFile.";
-        String fs = "java/io/UnixFileSystem.";
+        String fs = JAVA_IO;
         Touches ofStream = (t, a) -> descriptor(descriptor(t, (Obj) a[0]));
 
         reg.accept(fs + "initIDs()V", (t, a) -> null);
@@ -187,7 +191,10 @@ final class OsNatives {
         reg.accept(fs + "<init>()V", (t, a) -> {
             Obj o = (Obj) a[0];
             vm.setField(o, "slash", (int) vm.os.paths().separator());
-            vm.setField(o, "colon", (int) vm.os.pathSeparator());
+            vm.setField(o, WINDOWS_JDK ? "semicolon" : "colon", (int) vm.os.pathSeparator());
+            if (WINDOWS_JDK) {
+                vm.setField(o, "altSlash", (int) '/');
+            }
             vm.setField(o, "userDir", vm.intern(vm.os.workingDirectory()));
             return null;
         });
@@ -197,7 +204,6 @@ final class OsNatives {
         reg.accept(in + "initIDs()V", (t, a) -> null);
         reg.accept(raf + "initIDs()V", (t, a) -> null);
         reg.accept("java/io/FileDescriptor.initIDs()V", (t, a) -> null);
-        reg.accept("java/io/WinNTFileSystem.initIDs()V", (t, a) -> null); // a Windows JDK's java.io.File, which many classes have to do with that open no file
         reg.accept("java/io/FileDescriptor.getHandle(I)J", (t, a) -> -1L);
         reg.accept("java/io/FileDescriptor.getAppend(I)Z", (t, a) -> vm.os.files.appends((Integer) a[0]) ? 1 : 0);
         // In place of its body, which would start the JDK's cleaner thread: a descriptor that is forgotten stays open.
@@ -388,6 +394,7 @@ final class OsNatives {
             return vm.string(t, cwd.substring(0, paths.prefixLength(cwd)) + String.join(String.valueOf(paths.separator()), names));
         });
         reg.accept(fs + "getNameMax0(Ljava/lang/String;)J", (t, a) -> 255L);
+        reg.accept(fs + "getNameMax0(Ljava/lang/String;)I", (t, a) -> 255);
         reg.accept(fs + "setPermission0(Ljava/io/File;IZZ)Z", (t, a) -> {
             throw vm.unmodelled("file permissions (File.setReadable and the like)");
         });
@@ -423,9 +430,13 @@ final class OsNatives {
 
         // A Windows JDK's form of the same.
         reg.accept("java/lang/ProcessEnvironment.environmentBlock()Ljava/lang/String;", (t, a) -> vm.string(t, environmentBlock(vm.os.environment())));
-        if (ClassSource.jdkHas("java/io/WinNTFileSystem")) {
+        if (WINDOWS_JDK) {
             // The classes stepped are the host's JDK's. A Windows JDK's Path knows only paths with a drive, whichever system the run pretends to be on.
             reg.accept("jdk/internal/util/StaticProperty.userDir()Ljava/lang/String;", (t, a) -> vm.intern(windowsDirectory(vm.os.workingDirectory())));
+            // Where a Windows JDK's java.nio.file first goes, before any native of its own that would have a name.
+            reg.accept("sun/nio/fs/NativeBuffers.getNativeBuffer(I)Lsun/nio/fs/NativeBuffer;", (t, a) -> {
+                throw vm.unmodelled(Missing.WINDOWS_FILES);
+            });
         }
 
         // ---- random bytes ----
@@ -499,20 +510,22 @@ final class OsNatives {
     private static final long ENTROPY = -0x454e5452L;
 
     /**
-     * For a system whose paths are not Unix's. In place of the bodies of java.io.UnixFileSystem's path methods: the
-     * system's own rules. In place of java.nio.file's way in: the end of the run, by name.
+     * For a run on a system whose paths are not those of the JDK stepped. In place of the bodies of java.io.File's path
+     * methods: the system's own rules. In place of java.nio.file's way in: the end of the run, by name.
      */
     static void registerForSystem(Machine vm, BiConsumer<String, Natives.Model> reg) {
         if (!vm.os.pathsAreTheSteppedJdks()) {
+            reg.accept("java/nio/file/FileSystems.getDefault()Ljava/nio/file/FileSystem;", (t, a) -> {
+                throw vm.unmodelled("java.nio.file on " + vm.os.name() + " (its path and file system classes are not in the JDK image the referee runs on)");
+            });
+        }
+        if (!vm.os.pathsAreTheSteppedJdks() || WINDOWS_JDK) {
             new OsNatives(vm).systemsPaths(reg);
         }
     }
 
     private void systemsPaths(BiConsumer<String, Natives.Model> reg) {
-        reg.accept("java/nio/file/FileSystems.getDefault()Ljava/nio/file/FileSystem;", (t, a) -> {
-            throw vm.unmodelled("java.nio.file on " + vm.os.name() + " (its path and file system classes are not in the JDK image the referee runs on)");
-        });
-        String fs = "java/io/UnixFileSystem.";
+        String fs = JAVA_IO;
         PathRules paths = vm.os.paths();
         reg.accept(fs + "normalize(Ljava/lang/String;)Ljava/lang/String;", (t, a) -> vm.string(t, paths.normalize(string(t, a[1]))));
         reg.accept(fs + "prefixLength(Ljava/lang/String;)I", (t, a) -> paths.prefixLength(string(t, a[1])));
@@ -520,9 +533,31 @@ final class OsNatives {
         reg.accept(fs + "getDefaultParent()Ljava/lang/String;", (t, a) -> {
             throw vm.unmodelled("a path from the current drive's root (a File made with an empty parent) on " + vm.os.name());
         });
+        if (WINDOWS_JDK && vm.os.pathsAreTheSteppedJdks()) { // a run on Linux or a Mac, with a Windows JDK's classes
+            reg.accept(fs + "isAbsolute(Ljava/io/File;)Z", (t, a) -> paths.isAbsolute(path(t, a[1])) ? 1 : 0);
+            reg.accept(fs + "isInvalid(Ljava/io/File;)Z", (t, a) -> path(t, a[1]).indexOf('\0') >= 0 ? 1 : 0);
+            reg.accept(fs + "resolve(Ljava/io/File;)Ljava/lang/String;", (t, a) -> {
+                String path = path(t, a[1]);
+                return vm.string(t, paths.isAbsolute(path) ? path : paths.resolve(vm.os.workingDirectory(), path));
+            });
+            reg.accept(fs + "getDefaultParent()Ljava/lang/String;", (t, a) -> vm.intern("/"));
+            // Before its body: the file of a "file:" URL, which that JDK's handler has just made with "\\" for each "/".
+            String handler = "sun/net/www/protocol/file/Handler", made = "createFileURLConnection(Ljava/net/URL;Ljava/io/File;)Ljava/net/URLConnection;";
+            reg.accept(handler + "." + made, (t, a) -> {
+                String path = paths.normalize(path(t, a[2]).replace('\\', '/'));
+                vm.setField((Obj) a[2], "path", vm.string(t, path));
+                vm.setField((Obj) a[2], "prefixLength", paths.prefixLength(path));
+                vm.invoke.push(t, vm.klass(handler).methods.get(made), a, null);
+                return Natives.CALLED;
+            });
+            reg.accept(fs + "fromURIPath(Ljava/lang/String;)Ljava/lang/String;", (t, a) -> vm.string(t, paths.normalize(string(t, a[1]))));
+        }
         reg.accept(fs + "compare(Ljava/io/File;Ljava/io/File;)I", (t, a) -> paths.compare(path(t, a[1]), path(t, a[2])));
-        // As File.hashCode's own text says of Windows: of the path in lower case, xor 1234321.
-        reg.accept(fs + "hashCode(Ljava/io/File;)I", (t, a) -> path(t, a[1]).toLowerCase(java.util.Locale.ENGLISH).hashCode() ^ 1234321);
+        // As File.hashCode's own text says: of the path, on Windows in lower case, xor 1234321.
+        reg.accept(fs + "hashCode(Ljava/io/File;)I", (t, a) -> {
+            String path = path(t, a[1]);
+            return (vm.os.pathsAreTheSteppedJdks() ? path : path.toLowerCase(java.util.Locale.ENGLISH)).hashCode() ^ 1234321;
+        });
     }
 
     /** The checksums of java.util.zip, over bytes as the thread sees them. (Compression is not modelled.) */

@@ -154,7 +154,7 @@ class WorldMovesTest {
     }
 
     @Test
-    @DisabledOnOs(value = OS.WINDOWS, disabledReason = "the program's files and sockets aren't modelled on Windows yet")
+    @DisabledOnOs(value = OS.WINDOWS, disabledReason = "the program's java.nio.file isn't modelled on Windows yet")
     void thePowerFailsWhenALineWasPrinted() {
         Run run = calm().with("crash").run(WorldMovesTest::saves, "when it has printed saved", "the power fails");
         assertTrue(run.outcome().startsWith("crashed: "), run.outcome());

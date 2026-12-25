@@ -88,7 +88,9 @@ public final class Referee {
      *     asked at every place too: jit.Knows asks only at places raced on.)
      * <li>{@code jdkEarly}: a class of the JDK's that a run initializes while threads run is initialized before the
      *     first thread starts, from the search's next round on (sched.Places.early); so which thread initializes it,
-     *     and that another waits for it, is left out. The program's own classes are not. {@code -Dinterp.jdkEarly=false}.
+     *     and that another waits for it, is left out. The program's own classes are not. A class whose initializer
+     *     meets what the program does before it uses the class is not taken early (vm.EarlyWatch).
+     *     {@code -Dinterp.jdkEarly=false}.
      * </ul>
      * With all off ({@link #plain()}, {@code -Dinterp.search=plain}) a search is every choice at every access: for
      * very small programs only. {@link Search#leftOut} says which were on.

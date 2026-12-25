@@ -1,7 +1,11 @@
 package nz.rd.determino;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TimerTask;
@@ -23,8 +27,10 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
+import nz.rd.determino.interp.Ending;
 import nz.rd.determino.interp.Platform;
 import org.junit.jupiter.api.DynamicTest;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestFactory;
 
 /**
@@ -73,6 +79,31 @@ class OrdinaryProgramsTest {
                     Search s = Determino.on(on).search(p.getValue(), RUNS);
                     assertEquals(Set.of(RIGHT.get(p.getKey())), s.outcomes(), s.toString());
                 })));
+    }
+
+    static String twoShareADateFormat() throws InterruptedException {
+        SimpleDateFormat shared = new SimpleDateFormat("yyyy-MM-dd");
+        String[] said = new String[2];
+        Thread ann = new Thread(() -> said[0] = shared.format(new Date(0)), "Ann"), bob = new Thread(() -> said[1] = shared.format(new Date(86_400_000L * 400)), "Bob");
+        ann.start();
+        bob.start();
+        ann.join();
+        bob.join();
+        return said[0] + " " + said[1];
+    }
+
+    /** The class everybody knows is not for two threads. Making one took more bytecodes than a run was allowed, so every run was cut. */
+    @Test
+    void aDateFormatIsNotForTwo() {
+        Search s = Determino.search(OrdinaryProgramsTest::twoShareADateFormat, 40);
+        assertEquals(Set.of(), s.outcomes(Ending.CUT), s.toString());
+        assertTrue(s.outcomes().stream().anyMatch(o -> !o.equals("1970-01-01 1971-02-05")), s.toString());
+    }
+
+    /** German is not among the locales with a shorter way, and takes twice the bytecodes. */
+    @Test
+    void aDateInGerman() {
+        assertEquals("Do. 1970-01-01", Determino.on(Platform.sequential()).run(() -> new SimpleDateFormat("EEE yyyy-MM-dd", Locale.GERMANY).format(new Date(0))).outcome());
     }
 
     static volatile boolean go;

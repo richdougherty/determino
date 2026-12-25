@@ -20,7 +20,7 @@ import org.junit.jupiter.api.condition.OS;
  * what it gives on the host, in what it returns and in what it prints.
  */
 class CoverageTest {
-    private static final String NOT_ON_WINDOWS = "the machine steps the JDK of the host, and the Windows JDK asks for natives of its own for files and sockets, which are not modelled yet";
+    private static final String NOT_ON_WINDOWS = "the machine steps the JDK of the host, and the java.nio.file of a Windows JDK is not modelled yet";
 
     private static final ClassSource SOURCE = new ClassSource(Path.of("target/test-classes"));
 

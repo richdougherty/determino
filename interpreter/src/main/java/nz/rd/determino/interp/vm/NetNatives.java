@@ -301,6 +301,11 @@ final class NetNatives {
                 return null;
             });
         }
+        // A Windows JDK's: one call, by the number, whether or not others are in a call on the socket.
+        net(reg, "sun/nio/ch/SocketDispatcher.close0(I)V", io, (t, a) -> vm.os.net.listens((Integer) a[0]) ? Footprint.ALL : Footprint.of(NET, vm.os.net.place((Integer) a[0]), true), (t, a) -> {
+            vm.os.net.close((Integer) a[0]);
+            return null;
+        });
         // In place of its body, which asks for the default proxy selector (made by reflection from start-up properties):
         // there is none, so every connection is direct.
         reg.accept("java/net/SocksSocketImpl$3.run()Ljava/net/ProxySelector;", (t, a) -> null);

@@ -155,6 +155,10 @@ public final class Klass implements Loc.Holder {
     nz.rd.determino.interp.classes.ClassFile file;
     /** Stable over runs: for naming places. */
     public final long id;
+    /** Initialized before the first thread started, for the search, and not yet used by the program: see {@link EarlyWatch}. */
+    boolean earlyUnused;
+    /** Its initialization began inside such an early one. */
+    boolean initInEarly;
 
     Klass(String name, ClassNode node, Klass superKlass, Klass component, boolean primitive, long id) {
         this.name = name;

@@ -15,7 +15,7 @@ import org.junit.jupiter.api.condition.OS;
  * object, the zone data under java.home, and reads of ints from byte arrays.
  */
 class StartUpTest {
-    private static final String NOT_ON_WINDOWS = "the machine steps the JDK of the host, and the Windows JDK asks for natives of its own for files and sockets, which are not modelled yet";
+    private static final String NOT_ON_WINDOWS = "the machine steps the JDK of the host, and the java.nio.file of a Windows JDK is not modelled yet";
 
     @DisabledOnOs(value = OS.WINDOWS, disabledReason = NOT_ON_WINDOWS)
     @Test

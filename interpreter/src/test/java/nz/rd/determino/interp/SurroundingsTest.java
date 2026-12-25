@@ -9,7 +9,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /** What a program asks of what is around it comes out as on the JVM that runs this test. */
-@DisabledOnOs(value = OS.WINDOWS, disabledReason = "the program's files and sockets aren't modelled on Windows yet")
+@DisabledOnOs(value = OS.WINDOWS, disabledReason = "compared with the host, whose files and errors are Windows' there and Linux's in the run; and java.nio.file isn't modelled there")
 class SurroundingsTest {
     @ParameterizedTest
     @ValueSource(strings = {"files", "ownClassFile", "domain", "date", "environment", "host", "versionOfAClass", "output", "options", "handlers", "groups", "lambda", "ownFile", "ownDirectory", "setProperties", "seeds", "serializedLambdas", "arrayHandles", "holdsLockOfNull", "checksums"})

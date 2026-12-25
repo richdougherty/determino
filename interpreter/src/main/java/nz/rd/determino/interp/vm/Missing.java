@@ -7,6 +7,8 @@ package nz.rd.determino.interp.vm;
 final class Missing {
     private Missing() {}
 
+    static final String WINDOWS_FILES = "java.nio.file on a Windows machine (its JDK's classes are the ones stepped; java.io's files work)";
+
     /** The start of a native's name, and what a program was doing when it came there. The first that fits. */
     private static final String[][] WORDS = {
         {"java/lang/ProcessImpl.", "starting a process"},
@@ -28,6 +30,7 @@ final class Missing {
         {"sun/nio/ch/DatagramDispatcher.", "datagrams (UDP)"},
         {"sun/nio/ch/UnixFileDispatcherImpl.map0", "mapping a file into memory (FileChannel.map)"},
         {"sun/nio/ch/FileDispatcherImpl.transferTo0", "FileChannel.transferTo"},
+        {"sun/nio/fs/WindowsNativeDispatcher.", WINDOWS_FILES},
         {"sun/nio/fs/LinuxWatchService.", "watching a directory (WatchService)"},
         {"sun/nio/fs/MacOSXFileSystemProvider.", "a file system's own ways on macOS"},
         {"jdk/internal/misc/Unsafe.allocateMemory0", "memory outside the heap (a direct ByteBuffer, for one)"},

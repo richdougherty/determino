@@ -320,7 +320,63 @@ class BoundTest {
         assertEquals(1, s.outcomes(Ending.CUT).size(), s.toString());
         assertTrue(s.outcomes().contains("went on"), s.toString());
         String e = assertThrows(AssertionError.class, () -> s.assertAlways("went on"::equals)).getMessage();
-        assertTrue(e.contains("some runs were cut"), e);
+        assertTrue(e.contains("a run did not end, and was stopped"), e);
+    }
+
+    static String swallowsItsInterrupt() throws InterruptedException {
+        Thread worker = new Thread(() -> {
+            while (!Thread.currentThread().isInterrupted()) {
+                try {
+                    Thread.sleep(10);
+                } catch (InterruptedException e) {
+                    // the mistake: the mark is gone, and nobody interrupts a second time
+                }
+            }
+        }, "worker");
+        worker.start();
+        worker.interrupt();
+        worker.join();
+        return "done";
+    }
+
+    static boolean stop;
+
+    static String waitsForAPlainFlag() throws InterruptedException {
+        stop = false;
+        Thread worker = new Thread(() -> {
+            while (!stop) {}
+        }, "worker");
+        worker.start();
+        stop = true;
+        worker.join();
+        return "done";
+    }
+
+    static String neverEnds() {
+        for (long turns = 0; !never; turns++) {}
+        return "done";
+    }
+
+    /** None of the four assertions passes over a run that had to be stopped, nor one that asks for the impossible. */
+    @Test
+    void aRunThatWasStoppedFailsEveryAssertion() {
+        Setup arm = Determino.on(Platform.hotspot(Platform.Arch.AARCH64, Platform.Tier.C2));
+        for (Search s : new Search[] {Determino.search(BoundTest::swallowsItsInterrupt, 30), arm.search(BoundTest::waitsForAPlainFlag, 1000), Determino.search(BoundTest::neverEnds, 5)}) {
+            System.out.println(s);
+            for (Runnable passes : new Runnable[] {() -> s.assertAlways(o -> true), () -> s.assertAlwaysWithinBound(o -> true), () -> s.assertAlwaysWithinBound(o -> false),
+                    () -> s.assertNever(Ending.THREW), () -> s.assertNeverWithinBound(Ending.THREW)}) {
+                String e = assertThrows(AssertionError.class, passes::run).getMessage();
+                assertTrue(e.contains("did not end, and was stopped") || e.contains("goes round") || e.contains("an outcome breaks the rule"), e);
+            }
+        }
+    }
+
+    /** There is no world after the last step of a run that was stopped, and it says so. */
+    @Test
+    void theEndOfARunThatWasStopped() {
+        Run run = Determino.on(Platform.sequential()).run(BoundTest::neverEnds);
+        assertEquals(Ending.CUT, run.ending());
+        assertTrue(assertThrows(IllegalStateException.class, () -> run.at(run.steps()).world()).getMessage().contains("it was stopped before"));
     }
 
     /** Leaving out what follows a world that was there before loses no outcome of the toy examples. */

@@ -21,7 +21,9 @@ import org.objectweb.asm.tree.LineNumberNode;
  *
  * <p>And a shorter way: DecimalFormatSymbols.getInstance for English and the root locale (digits from '0', '.', ',',
  * '-'), which String.format asks for at every number. The JDK's own way through its locale providers and resource
- * bundles, some six million steps the first time, is the one every other use of locale data takes.
+ * bundles, some six million steps the first time, is the one every other use of locale data takes. And one for whether
+ * there is a calendar for English, which every new SimpleDateFormat asks: the JDK makes a Locale of each of some 750
+ * names to look it up among them, twelve million steps.
  */
 final class LangNatives {
     private LangNatives() {}
@@ -62,6 +64,19 @@ final class LangNatives {
             vm.setField(s, "locale", a[0]);
             vm.setField(s, "serialVersionOnStream", 5);
             return s;
+        });
+        String supported = "isSupportedLocale(Ljava/util/Locale;)Z", provider = "java/util/spi/LocaleServiceProvider";
+        reg.accept(provider + "." + supported, (t, a) -> {
+            Obj locale = (Obj) a[1], base = (Obj) vm.getField(locale, "baseLocale");
+            StringBuilder name = new StringBuilder(vm.getField(locale, "localeExtensions") == null ? "" : "?");
+            for (String part : new String[] {"language", "script", "region", "variant"}) {
+                name.append(vm.hostString(vm.getField(base, part))).append('_');
+            }
+            if (((Obj) a[0]).klass.name.equals("sun/util/cldr/CLDRCalendarDataProviderImpl") && java.util.Set.of("____", "en____", "en__US__", "en__GB__").contains(name.toString())) {
+                return 1;
+            }
+            vm.invoke.push(t, vm.klass(provider).methods.get(supported), a, null);
+            return Natives.CALLED;
         });
         // In place of its body, which asks the class for its loader and module; tell, below, has done its work.
         reg.accept("java/lang/StackTraceElement.computeFormat()V", (t, a) -> {

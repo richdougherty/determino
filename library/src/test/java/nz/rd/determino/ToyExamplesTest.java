@@ -242,7 +242,7 @@ class ToyExamplesTest {
     }
 
     @Test
-    @DisabledOnOs(value = OS.WINDOWS, disabledReason = "the program's files and sockets aren't modelled on Windows yet")
+    @DisabledOnOs(value = OS.WINDOWS, disabledReason = "the program's java.nio.file isn't modelled on Windows yet")
     void aFileAfterAPowerFailure() {
         Setup s = Determino.on(Platform.sequential()).with("crash");
         s.search(ToyExamplesTest::savedWithoutSync, BOUND).assertSometimes("crashed: empty");
@@ -274,7 +274,6 @@ class ToyExamplesTest {
     }
 
     @Test
-    @DisabledOnOs(value = OS.WINDOWS, disabledReason = "the program's files and sockets aren't modelled on Windows yet")
     void aShortReadFromASocket() {
         Determino.search(ToyExamplesTest::oneRead, 300).assertSometimes("hell");
     }

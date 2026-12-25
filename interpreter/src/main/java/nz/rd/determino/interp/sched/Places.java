@@ -80,6 +80,9 @@ public class Places {
         public void initializing(String klass) {}
 
         @Override
+        public void notEarly(String klass) {}
+
+        @Override
         public boolean searching() {
             return false;
         }
@@ -142,9 +145,22 @@ public class Places {
      * JDK 25's PrimitiveClassDescImpl before ConstantDescs, whose initializer then failed as in no run.)
      */
     public void initializing(String klass) {
-        if (jdkEarly && ofTheJdk(klass) && early.add(klass)) {
+        if (jdkEarly && ofTheJdk(klass) && !late.contains(klass) && early.add(klass)) {
             foundNew = true;
         }
+    }
+
+    /** Classes that were initialized early and met the program there (see {@code vm.EarlyWatch}): never early again. */
+    private final Set<String> late = new java.util.HashSet<>();
+
+    /**
+     * An early initialization touched what the program touched before it first used the class: the run is not one
+     * a JVM has. The class is initialized where the program comes to it, from the next round on.
+     */
+    public void notEarly(String klass) {
+        early.remove(klass);
+        late.add(klass);
+        foundNew = true;
     }
 
     private static boolean ofTheJdk(String klass) {

@@ -10,7 +10,7 @@ import org.junit.jupiter.api.condition.OS;
 
 /** The world's imperfections as steps that may happen at any point (vm.Events): what each lets a search find. Every search here ends. */
 class WorldTest {
-    private static final String NOT_ON_WINDOWS = "the machine steps the JDK of the host, and the Windows JDK asks for natives of its own for files and sockets, which are not modelled yet";
+    private static final String NOT_ON_WINDOWS = "the machine steps the JDK of the host, and the java.nio.file of a Windows JDK is not modelled yet";
 
     private static final String KEPT = "crashed: nothing acknowledged is lost";
     private static final String NO_CRASH = "no crash";

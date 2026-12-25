@@ -101,6 +101,7 @@ final class Natives {
             Loc.Holder src = (Loc.Holder) from;
             // The copy is new and nobody else's; what is copied is read as the thread's own plain loads.
             Object[] values = new Object[n];
+            vm.early.range(t, src, 0, n, false);
             if (vm.concurrent) {
                 boolean loud = false;
                 for (int i = 0; i < n && !loud; i++) {
@@ -415,6 +416,8 @@ final class Natives {
         boolean checked = references && !src.klass.component.isSubclassOf(dst.klass.component);
         String mismatch = "arraycopy: element type mismatch: can not cast one of the elements of " + languageName(src.klass) + " to the type of the destination array, " + languageName(dst.klass.component);
         if (!vm.concurrent) {
+            vm.early.range(t, src, sp, n, false);
+            vm.early.range(t, dst, dp, n, true);
             if (checked) {
                 for (int i = 0; i < n; i++) {
                     Ref r = (Ref) ((Object[]) src.data)[sp + i];

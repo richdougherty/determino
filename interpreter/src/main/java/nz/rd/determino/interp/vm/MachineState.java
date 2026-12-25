@@ -122,6 +122,7 @@ final class MachineState implements Digest.Names {
                 Digest one = d.apart().in("class", k.name);
                 one.named("name").add(k.name).named("initialized").said(k.init, k.init.ordinal()).named("initialized by").value(k.initThread);
                 one.named("initialized at").add(k.initStamp).named("its Class object").value(k.mirror);
+                one.named("early and not yet used").add(k.earlyUnused ? 1 : 0); // while so, what the program touches is held against it (EarlyWatch)
                 if (k.failedWith != null) {
                     one.named("failed").add(k.failure).named("by").value(k.failedWith);
                 }

@@ -7,6 +7,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.nio.file.Path;
 import nz.rd.determino.interp.Platform;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.DisabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 
 class RunFileTest {
@@ -96,6 +98,7 @@ class RunFileTest {
 
     /** Written down and read back, every outcome found is made again with the same steps: with stores finishing late, and after a power failure. */
     @Test
+    @DisabledOnOs(value = OS.WINDOWS, disabledReason = "the program's java.nio.file isn't modelled on Windows yet")
     void whatASearchFindsIsReadBack() {
         int read = 0;
         for (Setup on : new Setup[] {ARM, Determino.on(Platform.hotspot(Platform.Arch.X86_64, Platform.Tier.C1)), Determino.on(Platform.sequential()).with("crash,timeouts")}) {

@@ -214,10 +214,6 @@ final class VarHandles {
 
     private static Object call(Machine vm, GuestThread t, Target target, String name, String desc, Object[] a) {
         if (target.view != 0) {
-            if (plainViewsOnly(vm) && !name.equals("get") && !name.equals("set")) {
-                vm.throwNew(t, "java/lang/UnsupportedOperationException", null);
-                return null;
-            }
             return view(vm, t, target, name, a);
         }
         int i = 1;

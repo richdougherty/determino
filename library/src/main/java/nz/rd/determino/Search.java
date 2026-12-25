@@ -131,17 +131,25 @@ public final class Search {
         }
     }
 
+    /** A run that had to be stopped has no outcome to ask about: it may never end, and that is no way for a rule to hold. */
+    private void assertNoneCut() {
+        for (String o : outcomes(Ending.CUT)) {
+            throw new AssertionError("a run did not end, and was stopped (" + o + "). Perhaps it never ends, as where a thread waits in a loop for what doesn't come, or for a field that is neither volatile nor locked"
+                    + "\n\n" + run(o).report(null) + "\n\nWhat the search found:\n" + this);
+        }
+    }
+
     private void assertTriedEverything() {
-        if (!finished()) {
-            Set<String> cut = outcomes(Ending.CUT);
-            throw new AssertionError("held in every run that was tried" + (finished ? "" : ", but the search " + stopped() + (canHaveAll ? ": raise the bound, or ask only for what is within it" + otherWay() : ": this one never tries everything, so ask only for what is within the bound"))
-                    + (cut.isEmpty() ? "" : "; and some runs were cut, perhaps since they go round for ever:\n" + this + "\n\n" + run(cut.iterator().next()).report(null)));
+        assertNoneCut();
+        if (!finished) {
+            throw new AssertionError("held in every run that was tried, but the search " + stopped()
+                    + (canHaveAll ? ": raise the bound, or ask only for what is within it" + otherWay() : ": this one never tries everything, so ask only for what is within the bound"));
         }
     }
 
     /** Neither way of skipping is always the shorter: a lock's queue comes to its end by orders, a callback by states. */
     private String otherWay() {
-        return finished || !canHaveAll || !skipped.contains(Skips.STATES_SEEN) ? "" : ". Another way of skipping may come to the end: Determino.on(...).without(Skips.STATES_SEEN)";
+        return !canHaveAll || !skipped.contains(Skips.STATES_SEEN) ? "" : ". Another way of skipping may come to the end: Determino.on(...).without(Skips.STATES_SEEN)";
     }
 
     /** "Always" is more than was tried where the program leaves it to the processor what a thread sees. */
@@ -157,7 +165,7 @@ public final class Search {
                 + " a write that is seen late, or never, or before an earlier one. Make it volatile, or lock it; or search as well on Platform.hotspot(Platform.Arch.AARCH64, Platform.Tier.C2).";
     }
 
-    /** As {@link #assertAlways}, content with the runs that were tried. */
+    /** As {@link #assertAlways}, content with the runs that were tried. A run that had to be stopped fails it, whatever the rule. */
     public void assertAlwaysWithinBound(Predicate<String> rule) {
         assertTriedSomething();
         for (String o : outcomes()) {
@@ -165,6 +173,7 @@ public final class Search {
                 throw new AssertionError("an outcome breaks the rule: " + o + "\n\n" + run(o).report(r -> rule.test(r.outcome())) + "\n\nWhat the search found:\n" + this);
             }
         }
+        assertNoneCut();
     }
 
     /** No run found ended this way: {@code assertNever(Ending.STUCK)}. Fails too if the search stopped at its bound. */
@@ -174,12 +183,13 @@ public final class Search {
         assertOrdered();
     }
 
-    /** As {@link #assertNever}, content with the runs that were tried. */
+    /** As {@link #assertNever}, content with the runs that were tried. A run that had to be stopped fails it too. */
     public void assertNeverWithinBound(Ending ending) {
         assertTriedSomething();
         for (String o : outcomes(ending)) {
             throw new AssertionError("a run ends " + ending + ": " + o + "\n\n" + run(o).report(r -> !r.ending().is(ending)) + "\n\nWhat the search found:\n" + this);
         }
+        assertNoneCut();
     }
 
     public void assertSometimes(String outcome) {

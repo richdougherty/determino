@@ -33,14 +33,22 @@ public final class Moment {
     public World world() {
         World[] w = new World[1];
         run.look(step, Put.before(here(), (vm, could) -> w[0] = new World(vm)));
-        return w[0];
+        return reached(w[0]);
+    }
+
+    /** After the last step of a run that was stopped comes no moment: it was on its way. */
+    private <T> T reached(T seen) {
+        if (seen == null) {
+            throw new IllegalStateException("the run does not come to step " + step + ": it was stopped before");
+        }
+        return seen;
     }
 
     /** The world here as text that no longer changes, to be kept and to be compared with that of another moment: {@code b.snapshot().since(a.snapshot())}. */
     public Snapshot snapshot() {
         Snapshot[] s = new Snapshot[1];
         run.look(step, Put.before(here(), (vm, could) -> s[0] = run.snapshot(step, vm)));
-        return s[0];
+        return reached(s[0]);
     }
 
     /** The steps that could come next. */

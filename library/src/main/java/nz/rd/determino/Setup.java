@@ -116,8 +116,8 @@ public final class Setup {
         Log log = Log.ofRun(code.name());
         try {
             Referee.Made made = referee(code).steer(code.entry(), upTo, step, Script.alone(s), log == null ? Put.before(puts, s) : log.nextRun(Put.before(puts, s)));
+            Run run = new Run(this, code, made, puts); // first: a run that met something without a model followed no script to its end
             s.followedToTheEnd();
-            Run run = new Run(this, code, made, puts);
             if (log != null) {
                 log.runEnds(run);
             }
@@ -238,7 +238,7 @@ public final class Setup {
     }
 
     /** Bytecodes, of all threads together, the JDK's start-up included. */
-    private static final long MAX_STEPS = 20_000_000;
+    private static final long MAX_STEPS = 50_000_000;
     private static final long MAX_TURNS = 200_000;
 
     Referee referee(Code code) {
