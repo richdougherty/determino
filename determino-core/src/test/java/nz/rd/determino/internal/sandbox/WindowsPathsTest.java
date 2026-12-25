@@ -4,7 +4,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import examples.files.DrivePaths;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.FileStore;
 import java.nio.file.FileSystem;
 import java.nio.file.FileSystems;
@@ -17,7 +16,7 @@ import java.nio.file.spi.FileSystemProvider;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
-import java.util.concurrent.TimeUnit;
+import nz.rd.determino.ChildJvm;
 import nz.rd.determino.Scenario;
 import nz.rd.determino.run.Oracle;
 import org.junit.jupiter.api.Tag;
@@ -84,7 +83,7 @@ class WindowsPathsTest {
     }
 
     private String run(String program, boolean unknown) throws Exception {
-        Process p = new ProcessBuilder(
+        String out = ChildJvm.output(new ProcessBuilder(
                         Path.of(System.getProperty("java.home"), "bin", "java").toString(),
                         "-XX:+EnableDynamicAgentLoading",
                         "-Ddetermino.internal.windowsPaths=true",
@@ -93,11 +92,7 @@ class WindowsPathsTest {
                         Main.class.getName(),
                         program,
                         "" + unknown)
-                .directory(dir.toFile())
-                .redirectErrorStream(true)
-                .start();
-        String out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-        assertTrue(p.waitFor(60, TimeUnit.SECONDS), out);
+                .directory(dir.toFile()));
         return out.lines()
                 .filter(l -> l.startsWith("label "))
                 .findFirst()

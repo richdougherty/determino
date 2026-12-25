@@ -285,6 +285,9 @@ public final class Scenario extends Sandbox<Scenario> {
     /** The program as the engine runs it; {@link #config} has the rest of what this scenario says of a run. */
     Body body() {
         check();
+        if (nz.rd.determino.internal.engine.Log.on()) {
+            nz.rd.determino.internal.engine.Log.program(className + "." + method);
+        }
         boolean fresh = Program.checking(); // A check of a run on reused classes (Program.verifyReuse).
         return main -> {
             Machine machine = machine(

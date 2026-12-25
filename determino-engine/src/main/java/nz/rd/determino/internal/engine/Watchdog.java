@@ -32,6 +32,8 @@ final class Watchdog {
     private final Engine engine;
     /** How many of the run's carriers wait for the host to answer a choice ({@link Stepper}): no step then is not a hang. */
     private volatile int hostWaits;
+    /** Whether to say when the run has taken a step ({@link Log}): how far one came that then stalls. */
+    boolean logFirstStep;
 
     Watchdog(Engine engine) {
         this.engine = engine;
@@ -72,6 +74,10 @@ final class Watchdog {
                 } else if (!noted && System.nanoTime() - started >= noteAfterNanos) {
                     noted = true;
                     noteTo.println(longRun());
+                }
+                if (logFirstStep && engine.steps > 0) {
+                    logFirstStep = false;
+                    Log.say("the program has begun: step " + engine.steps);
                 }
                 if (engine.steps != lastSteps || hostWaits > 0 || busy != lastBusy) {
                     lastSteps = engine.steps;

@@ -3,13 +3,11 @@ package nz.rd.determino;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
-import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
@@ -41,10 +39,7 @@ class AccessCostTest {
                 System.getProperty("java.class.path"),
                 AccessAllocation.class.getName()));
         command.addAll(MOST.keySet());
-        Process p = new ProcessBuilder(command).redirectErrorStream(true).start();
-        String out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-        assertTrue(p.waitFor(1, TimeUnit.MINUTES), out);
-        assertEquals(0, p.exitValue(), out);
+        String out = ChildJvm.output(new ProcessBuilder(command));
         Map<String, Integer> each = new TreeMap<>();
         for (String kind : MOST.keySet()) {
             for (String line : out.lines().toList()) {

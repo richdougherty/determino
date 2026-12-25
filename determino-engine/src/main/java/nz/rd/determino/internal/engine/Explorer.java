@@ -353,6 +353,9 @@ public final class Explorer {
                 new ParallelSearch(e, threads).run();
             }
             e.checkNeedless();
+            if (Log.on()) {
+                Log.say("search ends: " + e.runs + " runs, " + e.outcomes.size() + " outcomes");
+            }
             return Making.it().result(
                     e.outcomes,
                     e.runs,
@@ -622,6 +625,9 @@ public final class Explorer {
     String limitBeforeRun() {
         if (stopped != null) {
             return stopped;
+        }
+        if (runs > 0 && Log.due()) {
+            Log.say("still searching: " + runs + " runs, " + outcomes.size() + " outcomes");
         }
         if (runs >= maxRuns) {
             stopped = "the limit of " + maxRuns + " runs";

@@ -1,14 +1,13 @@
 package nz.rd.determino;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.TimeUnit;
 import nz.rd.determino.run.Reduction;
 import nz.rd.determino.run.SearchResult;
 import org.junit.jupiter.api.Test;
@@ -54,15 +53,10 @@ class FirstUseTest {
         env.remove("JAVA_TOOL_OPTIONS");
         env.remove("_JAVA_OPTIONS");
         env.remove("JDK_JAVA_OPTIONS");
-        Process p = pb.start();
-        String out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-        if (!p.waitFor(120, TimeUnit.SECONDS)) {
-            p.destroyForcibly();
-            throw new AssertionError("the first run didn't finish: " + out);
-        }
-        assertEquals(0, p.exitValue(), out);
+        String out = ChildJvm.output(pb);
         // On a loaded machine a run may say that it has gone on for 5 s: a notice, and no warning of the JVM's.
-        return out.lines().filter(l -> !l.startsWith("determino: a run has gone on for ")).toList();
+        return out.lines().filter(l -> !ChildJvm.isLog(l) && !l.startsWith("determino: a run has gone on for "))
+                .toList();
     }
 
     @Test
@@ -136,35 +130,14 @@ class FirstUseTest {
      * run, was cut short in reading its version, and neither that run nor any later one in the JVM could end.
      */
     @Test
-    void aFirstRunThatStallsEnds(@org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
-        Path out = dir.resolve("out.txt");
-        Process p = new ProcessBuilder(
-                        Path.of(System.getProperty("java.home"), "bin", "java").toString(),
-                        "-XX:+EnableDynamicAgentLoading",
-                        "-cp",
-                        System.getProperty("java.class.path"),
-                        FirstRunStalls.class.getName())
-                .redirectErrorStream(true)
-                .redirectOutput(out.toFile())
-                .start();
-        // A second or two; much longer on a busy machine, and what this is about never ends.
-        boolean ended = p.waitFor(5, TimeUnit.MINUTES);
-        String where = ended ? "" : threadsOf(p, dir.resolve("threads.txt"));
-        p.destroyForcibly().waitFor();
-        String said = java.nio.file.Files.readString(out) + where;
-        org.junit.jupiter.api.Assertions.assertTrue(ended && said.contains("STEP_LIMIT"), said);
-    }
-
-    /** What the JVM's threads are at, for a failure's message. */
-    private static String threadsOf(Process jvm, Path to) throws Exception {
-        Process p = new ProcessBuilder(
-                        Path.of(System.getProperty("java.home"), "bin", "jstack").toString(), Long.toString(jvm.pid()))
-                .redirectErrorStream(true)
-                .redirectOutput(to.toFile())
-                .start();
-        p.waitFor(1, TimeUnit.MINUTES);
-        p.destroyForcibly().waitFor();
-        return "\nnot ended after 5 minutes:\n" + java.nio.file.Files.readString(to);
+    void aFirstRunThatStallsEnds() throws Exception {
+        String said = ChildJvm.output(new ProcessBuilder(
+                Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                "-XX:+EnableDynamicAgentLoading",
+                "-cp",
+                System.getProperty("java.class.path"),
+                FirstRunStalls.class.getName()));
+        assertTrue(said.lines().toList().contains("STEP_LIMIT"), said);
     }
 
     /** A program that checks a permission, as logback's start does, in the first run of its JVM. */

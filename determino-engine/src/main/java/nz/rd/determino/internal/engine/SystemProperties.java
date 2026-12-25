@@ -38,10 +38,12 @@ public final class SystemProperties {
     public static final String SEED = "determino.seed";
     /** A schedule to replay in place of every JUnit check's runs. */
     public static final String REPLAY = "determino.replay";
+    /** {@code true}: say on standard error what determino is at ({@link Log}). So does {@code DETERMINO_LOG=true} in the environment. */
+    public static final String LOG = "determino.log";
 
     /** The public names: every other name is under {@code determino.debug.} or {@code determino.internal.}. */
     public static final List<String> PUBLIC =
-            List.of(EDITION, MEMORY_MODEL, PLATFORM, REAL_IO, ANY_JDK, SEEDS, SEED, REPLAY);
+            List.of(EDITION, MEMORY_MODEL, PLATFORM, REAL_IO, ANY_JDK, SEEDS, SEED, REPLAY, LOG);
 
     // Diagnostics.
 
@@ -113,6 +115,11 @@ public final class SystemProperties {
 
     /** {@code true}: a run's paths go as on a Windows host on one that isn't, for what can be tested of it there. */
     public static final String INTERNAL_WINDOWS_PATHS = "determino.internal.windowsPaths";
+
+    /** {@link #LOG}, or else what the environment says: that reaches JVMs which a test or a build starts. */
+    static boolean log() {
+        return flag(LOG, "true".equalsIgnoreCase(System.getenv("DETERMINO_LOG")));
+    }
 
     /**
      * The boolean property {@code name}: {@code otherwise} if it isn't set, else {@code true} or {@code false}.

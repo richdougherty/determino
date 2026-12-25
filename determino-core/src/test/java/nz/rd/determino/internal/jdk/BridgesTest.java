@@ -7,12 +7,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.TimeUnit;
 import java.util.function.BiFunction;
+import nz.rd.determino.ChildJvm;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -82,20 +81,11 @@ class BridgesTest {
                 "-cp",
                 System.getProperty("java.class.path"),
                 BridgesTest.class.getName()));
-        Process p = new ProcessBuilder(command).redirectErrorStream(true).start();
-        String out;
-        try {
-            out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-        } finally {
-            if (!p.waitFor(60, TimeUnit.SECONDS)) {
-                p.destroyForcibly();
-            }
-        }
+        String out = ChildJvm.output(new ProcessBuilder(command));
         assertTrue(
                 out.contains("int: Index 0 out of bounds for length 0")
                         && out.contains("long: Index 0 out of bounds for length 0"),
                 out);
-        assertEquals(0, p.exitValue(), out);
     }
 
     /** Calls the bridged checkIndex hot, then out of bounds, and prints what it threw (in a C1-only JVM). */

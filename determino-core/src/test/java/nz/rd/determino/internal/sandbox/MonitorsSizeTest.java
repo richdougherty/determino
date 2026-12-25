@@ -6,12 +6,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import examples.env.HostCaches;
 import examples.jdk.MapBins;
 import java.lang.ref.WeakReference;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
+import nz.rd.determino.ChildJvm;
 import nz.rd.determino.MachineRuns;
 import nz.rd.determino.Scenario;
 import nz.rd.determino.internal.hostbridge.HostBridge;
@@ -87,10 +87,7 @@ class MonitorsSizeTest {
                     System.getProperty("java.class.path"),
                     FirstToAsk.class.getName()));
             command.addAll(List.of(args));
-            Process p = new ProcessBuilder(command).redirectErrorStream(true).start();
-            String said = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-            assertEquals(0, p.waitFor(), said);
-            return said;
+            return ChildJvm.output(new ProcessBuilder(command));
         }
     }
 

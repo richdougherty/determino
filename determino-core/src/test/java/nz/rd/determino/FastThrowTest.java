@@ -6,13 +6,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import examples.jdk.FastThrows;
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
-import java.util.concurrent.TimeUnit;
 import nz.rd.determino.run.Oracle;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -62,11 +60,8 @@ class FastThrowTest {
                         System.getProperty("java.class.path"),
                         Main.class.getName(),
                         what,
-                        "" + runs)
-                .redirectErrorStream(true);
-        Process p = command.start();
-        String out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-        assertTrue(p.waitFor(60, TimeUnit.SECONDS), out);
+                        "" + runs);
+        String out = ChildJvm.output(command);
         List<String> lines = out.lines().toList();
         return new Ran(
                 lines.stream().filter(l -> l.startsWith("outcomes ")).findFirst().orElse(out),

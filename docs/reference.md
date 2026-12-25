@@ -103,6 +103,7 @@ For a whole build. The nearest annotation wins over them, except for `replay`, `
 | `-Ddetermino.seeds=N` | At least N random runs for each test, for a nightly build. |
 | `-Ddetermino.seed=S` | Where they start. |
 | `-Ddetermino.replay=FILE` | Replay the schedule in the file, or the schedule itself. |
+| `-Ddetermino.log=true` | Say on standard error what _determino_ is at, with the seconds since the JVM started: ready, a run begins and ends, still searching. For a build that hangs or is slow. `DETERMINO_LOG=true` in the environment does the same. |
 
 With Gradle, the build file has to hand them on: see [Install determino](start.md#1-install-determino).
 

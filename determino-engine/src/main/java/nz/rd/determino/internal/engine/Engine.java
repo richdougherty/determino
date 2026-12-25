@@ -645,12 +645,21 @@ public final class Engine {
             e.lane = lane;
             ProgramThread first = new ProgramThread(e, "t", "main", main, false);
             e.add(first);
+            boolean logged = Log.ofThisRun();
+            long run = logged ? EngineStats.RUNS.sum() : 0;
+            if (logged) {
+                Log.say("run " + run + " begins");
+                e.watchdog.logFirstStep = true;
+            }
             try {
                 e.dispatch(null);
             } catch (Abort a) {
                 // ended before any thread ran
             }
             e.watchdog.await();
+            if (logged) {
+                Log.say("run " + run + " ends: " + (e.outcome == null ? "" + e.failure : e.outcome.kind()) + " after " + e.steps + " steps");
+            }
             if (e.failure != null) {
                 // The run's own code threw: the caller's to see, not an outcome of the program's.
                 if (e.failure instanceof RuntimeException r) {

@@ -113,6 +113,7 @@ public final class HostAgent {
         }
         synchronized (HostAgent.class) {
             if (installed == null) {
+                nz.rd.determino.internal.engine.Log.say("starts: puts its agent into this JVM");
                 boolean ok;
                 try {
                     ok = install();
@@ -125,6 +126,7 @@ public final class HostAgent {
                     ok = false;
                 }
                 installed = ok;
+                nz.rd.determino.internal.engine.Log.say(ok ? "ready" : "goes on without its agent");
             }
             return installed;
         }
