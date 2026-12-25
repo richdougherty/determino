@@ -119,9 +119,9 @@ class WhyTest {
 
     @Test
     void aDecisionOnAnOldValue() {
-        String line = " \\(WhyTest\\.java:\\d+\\)", why = why(WhyTest::decidesTooEarly, "-50");
-        assertTrue(why.lines().toList().get(0).matches("A value changed between a look and what was done after it\\. Bob read 100 from WhyTest\\.left" + line + "; then Ann wrote 20 there" + line
-                + "; and Bob read 20" + line + " and wrote -50 there" + line + "\\."), why);
+        String line = " \\(WhyTest\\.java:\\d+\\)", why = why(WhyTest::decidesTooEarly, "-50"), first = why.lines().toList().get(0);
+        String told = "A value changed between a look and what was done after it\\. %s read 100 from WhyTest\\.left" + line + "; then %s wrote %s there" + line + "; and %s read %s" + line + " and wrote -50 there" + line + "\\.";
+        assertTrue(first.matches(told.formatted("Bob", "Ann", 20, "Bob", 20)) || first.matches(told.formatted("Ann", "Bob", 30, "Ann", 30)), why);
     }
 
     static class Account {

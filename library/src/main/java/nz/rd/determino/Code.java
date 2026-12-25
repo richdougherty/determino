@@ -6,12 +6,14 @@ import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.lang.invoke.SerializedLambda;
 import java.lang.reflect.Method;
-import java.net.MalformedURLException;
+import java.net.URI;
 import java.net.URL;
-import java.net.URLClassLoader;
+import java.net.URLConnection;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.jar.JarFile;
 
 /**
  * Where a program's code is: a static method, as {@code a/B#method} or, with parameters, {@code a/B#method(I)V}; what it is
@@ -49,19 +51,30 @@ record Code(String entry, List<Object> arguments, ClassLoader classes) {
                 java.util.Collections.unmodifiableList(given), program.getClass().getClassLoader());
     }
 
-    /** A loader of the classes in these directories and jars, separated as a class path. Nothing is run from it: it only finds files. */
+    /** Finds the classes in these directories and jars, separated as a class path, and keeps none of the jars open. Nothing is run from it. */
     static ClassLoader classPath(String paths) {
-        List<URL> urls = new ArrayList<>();
-        for (String p : paths.split(File.pathSeparator)) {
-            if (!p.isEmpty()) {
+        List<Path> places = java.util.Arrays.stream(paths.split(File.pathSeparator)).filter(p -> !p.isEmpty()).map(Path::of).toList();
+        return new ClassLoader(null) {
+            @Override
+            protected URL findResource(String name) {
                 try {
-                    urls.add(Path.of(p).toUri().toURL());
-                } catch (MalformedURLException e) {
-                    throw new IllegalArgumentException("no place for classes: " + p, e);
+                    for (Path p : places) {
+                        if (Files.isRegularFile(p)) {
+                            try (JarFile jar = new JarFile(p.toFile())) {
+                                if (jar.getEntry(name) != null) {
+                                    return URI.create("jar:" + p.toUri() + "!/" + name).toURL();
+                                }
+                            }
+                        } else if (Files.isRegularFile(p.resolve(name))) {
+                            return p.resolve(name).toUri().toURL();
+                        }
+                    }
+                    return null;
+                } catch (IOException e) {
+                    throw new UncheckedIOException(e);
                 }
             }
-        }
-        return new URLClassLoader(urls.toArray(URL[]::new), null);
+        };
     }
 
     /** The file {@code a/B.class} of one of the program's own classes, or null: there is none, or it is the JDK's. */
@@ -70,18 +83,22 @@ record Code(String entry, List<Object> arguments, ClassLoader classes) {
         if (at == null || at.getProtocol().equals("jrt")) {
             return null;
         }
-        try (InputStream in = at.openStream()) {
-            return in.readAllBytes();
+        try {
+            URLConnection from = at.openConnection();
+            from.setUseCaches(false); // else the jar stays open after the run
+            try (InputStream in = from.getInputStream()) {
+                return in.readAllBytes();
+            }
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
     }
 
-    /** Whether this class comes from where the program's own does: the same directory or jar. */
+    /** Whether this class is the project's own, and no library's: it comes from a directory, or from the same jar as the program. */
     boolean own(String className) {
         String name = className.replace('.', '/') + ".class", program = entry.substring(0, entry.indexOf('#')) + ".class";
         URL at = classes.getResource(name), mine = classes.getResource(program);
-        return at != null && mine != null && at.toString().endsWith(name) && mine.toString().equals(at.toString().substring(0, at.toString().length() - name.length()) + program);
+        return at != null && mine != null && (at.getProtocol().equals("file") || at.toString().endsWith(name) && mine.toString().equals(at.toString().substring(0, at.toString().length() - name.length()) + program));
     }
 
     byte[] classFile(String className) {

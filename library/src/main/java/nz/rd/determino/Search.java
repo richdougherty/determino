@@ -17,29 +17,28 @@ import nz.rd.determino.interp.vm.Machine;
 public final class Search {
     private static final String BROKEN = "the rule is broken";
 
-    /** The shortest run found with an outcome, how many had it, and how they ended. */
-    record Found(Recording recording, int runs, Ending ending) {}
+    /** The shortest run found with an outcome, how many had it, how they ended, and which run of the search was the first. */
+    record Found(Recording recording, int runs, Ending ending, int firstIn) {}
 
     private final Setup setup;
     private final String name;
     private final boolean canHaveAll;
     private final Code code;
-    private int maxRuns;
-    private Duration most;
+    private final int maxRuns;
+    private final Duration most;
     private final Map<String, Found> found;
     /** Of the last round, in which all the places are known where threads meet; and of all rounds. */
     private final int runs;
     private final int allRuns;
+    private final int otherRuns;
     private final int startedAgain;
     private final List<Skips> skipped;
     private final boolean finished;
     private final List<String> leftOut;
     /** What to say of the script that every run followed, or null. */
     private final String script;
-    /** Another search, after this one had stopped at its bound; or null. */
-    private Search then;
 
-    Search(Setup setup, Order order, Code code, int maxRuns, Duration most, Map<String, Found> found, int runs, int allRuns, int startedAgain, boolean finished, List<Skips> skipped, List<String> leftOut, String script) {
+    Search(Setup setup, Order order, Code code, int maxRuns, Duration most, Map<String, Found> found, int runs, int allRuns, int otherRuns, int startedAgain, boolean finished, List<Skips> skipped, List<String> leftOut, String script) {
         this.script = script;
         this.setup = setup;
         this.name = order.name();
@@ -48,6 +47,7 @@ public final class Search {
         this.maxRuns = maxRuns;
         this.most = most;
         this.allRuns = allRuns;
+        this.otherRuns = canHaveAll ? otherRuns : 0; // of a search that has only such there is nothing to tell apart
         this.startedAgain = startedAgain;
         this.skipped = skipped;
         this.found = found;
@@ -56,47 +56,28 @@ public final class Search {
         this.leftOut = leftOut;
     }
 
-    /**
-     * This one had only a part of these bounds; {@code then}, if there is one, had the rest and went on in its own way. What that one found counts, but
-     * not that a run of it was cut.
-     */
-    Search partOf(int maxRuns, Duration most, Search then) {
-        this.maxRuns = maxRuns;
-        this.most = most;
-        this.then = then;
-        if (then != null) {
-            then.found.values().removeIf(f -> f.ending == Ending.CUT || f.ending == Ending.SPINS);
-        }
-        return this;
-    }
-
-    boolean triedAll() {
-        return finished;
-    }
-
     public Set<String> outcomes() {
-        Set<String> all = new TreeSet<>(found.keySet());
-        if (then != null) {
-            all.addAll(then.found.keySet());
-        }
-        return all;
-    }
-
-    private Found found(String outcome) {
-        Found f = found.get(outcome);
-        return f != null || then == null ? f : then.found.get(outcome);
+        return new TreeSet<>(found.keySet());
     }
 
     /** Those of runs that ended this way. */
     public Set<String> outcomes(Ending ending) {
         Set<String> all = outcomes();
-        all.removeIf(o -> !found(o).ending.is(ending));
+        all.removeIf(o -> !found.get(o).ending.is(ending));
         return all;
     }
 
     /** All the runs that were made, also those before it started over. */
     public int runs() {
-        return allRuns + (then == null ? 0 : then.allRuns);
+        return allRuns;
+    }
+
+    /** In which run of the search this outcome was first met, counted from 1. */
+    public int firstIn(String outcome) {
+        if (!found.containsKey(outcome)) {
+            throw new AssertionError("not found: " + outcome + "\n" + this);
+        }
+        return found.get(outcome).firstIn;
     }
 
     /** Whether the search has nothing left that it would try, and every run came to its end. It may have {@link #skipped} runs that it took for others over again. */
@@ -116,7 +97,7 @@ public final class Search {
 
     /** The shortest run found with this outcome. */
     public Run run(String outcome) {
-        Found f = found(outcome);
+        Found f = found.get(outcome);
         if (f == null) {
             throw new AssertionError("not found: " + outcome + "\n" + this);
         }
@@ -149,8 +130,8 @@ public final class Search {
     public void assertAlwaysWithinBound(Predicate<String> rule) {
         assertTriedSomething();
         for (String o : outcomes()) {
-            if (found(o).ending != Ending.CUT && !rule.test(o)) {
-                throw new AssertionError("an outcome breaks the rule: " + o + "\n" + this + "\n\n" + run(o).report(r -> rule.test(r.outcome())));
+            if (found.get(o).ending != Ending.CUT && !rule.test(o)) {
+                throw new AssertionError("an outcome breaks the rule: " + o + "\n\n" + run(o).report(r -> rule.test(r.outcome())) + "\n\nWhat the search found:\n" + this);
             }
         }
     }
@@ -165,12 +146,12 @@ public final class Search {
     public void assertNeverWithinBound(Ending ending) {
         assertTriedSomething();
         for (String o : outcomes(ending)) {
-            throw new AssertionError("a run ends " + ending + ": " + o + "\n" + this + "\n\n" + run(o).report(r -> !r.ending().is(ending)));
+            throw new AssertionError("a run ends " + ending + ": " + o + "\n\n" + run(o).report(r -> !r.ending().is(ending)) + "\n\nWhat the search found:\n" + this);
         }
     }
 
     public void assertSometimes(String outcome) {
-        if (found(outcome) == null) {
+        if (!found.containsKey(outcome)) {
             throw new AssertionError("not found: " + outcome + "\n" + this);
         }
     }
@@ -185,7 +166,7 @@ public final class Search {
                 throw new Machine.Ended(BROKEN);
             }
         });
-        Found broken = s.found(BROKEN);
+        Found broken = s.found.get(BROKEN);
         if (broken != null && broken.ending == Ending.LEFT) {
             int step = broken.recording.steps();
             Run run = new Run(setup, code, setup.referee(code).fork(code.entry(), broken.recording, step, 0));
@@ -194,8 +175,12 @@ public final class Search {
         s.assertTriedEverything();
     }
 
+    private String random() {
+        return otherRuns == 0 ? "" : ", " + otherRuns + " of them in random orders";
+    }
+
     private String stopped() {
-        return "(" + name + ") stopped at its bound, after " + runs() + " runs" + (then == null ? "" : ", " + then.allRuns + " of them in random orders") + (runs() < maxRuns ? " and " + most : "");
+        return "(" + name + ") stopped at its bound, after " + runs() + " runs" + random() + (runs() < maxRuns ? " and " + most : "");
     }
 
     /** The outcomes, one a line, with how many runs had it and how long the shortest was; then how far the search went. */
@@ -203,14 +188,11 @@ public final class Search {
     public String toString() {
         StringBuilder b = new StringBuilder();
         found.forEach((o, f) -> b.append("%8d %s, shortest %3d steps   %s\n".formatted(f.runs, f.runs == 1 ? "run " : "runs", f.recording.steps(), o)));
-        if (then != null) {
-            then.found.forEach((o, f) -> b.append(found.containsKey(o) ? "" : "%8d %s, shortest %3d steps   %s   (random orders)\n".formatted(f.runs, f.runs == 1 ? "run " : "runs", f.recording.steps(), o)));
-        }
         String left = script == null ? "" : " that was left open";
-        b.append(!finished ? "The search " + stopped() : (!finished() ? "Some runs were cut, and what they would have come to was not tried. All else was" : "Every order was tried" + left + (skipped.isEmpty() ? "" : " but for those skipped")) + (then == null ? ", in " + runs + " runs" : ""));
+        b.append(!finished ? "The search " + stopped() : (!finished() ? "Some runs were cut, and what they would have come to was not tried. All else was" : "Every order was tried" + left + (skipped.isEmpty() ? "" : " but for those skipped")) + ", in " + allRuns + " runs" + random());
         int givenUp = runs - found.values().stream().mapToInt(Found::runs).sum();
-        b.append(givenUp == 0 ? "" : ", " + givenUp + " of " + (finished ? "them" : "the last " + runs + (then == null ? "" : " depth first")) + " given up on the way: they came to where another run had been, or are none that a processor makes" + (script == null ? "" : ", or could not follow the script"));
-        b.append(startedAgain == 0 ? "" : ". Before that, " + (allRuns - runs) + " more in " + startedAgain + (startedAgain == 1 ? " round" : " rounds") + " that each ended at a new place where threads meet");
+        b.append(startedAgain == 0 ? "" : ". It began again " + (startedAgain == 1 ? "once" : (startedAgain == 2 ? "twice" : startedAgain + " times")) + ", each time at a new place where threads meet; the last time it made " + runs + " runs");
+        b.append(givenUp <= 0 ? "" : ". " + givenUp + " of " + (startedAgain == 0 ? "them" : "those") + " given up on the way: they came to where another run had been, or are none that a processor makes" + (script == null ? "" : ", or could not follow the script"));
         b.append(script == null ? "" : ".\n" + script);
         List<Skips> same = new ArrayList<>(skipped);
         boolean early = same.remove(Skips.WHO_INITIALIZES_THE_JDK);

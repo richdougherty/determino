@@ -14,7 +14,7 @@ class CompilerTest {
         Referee referee = new Referee(Platform.hotspot(Arch.X86_64, tier), PlainTest.SOURCE);
         referee.compile = compile;
         Referee.Search s = referee.search(program, 20_000);
-        assertTrue(s.exhaustive(), program + ": the search reached its bound");
+        assertTrue(referee.nothingLeft, program + ": the search reached its bound");
         return s.outcomes().keySet();
     }
 
@@ -48,7 +48,7 @@ class CompilerTest {
         referee.compile = compile;
         referee.states = true;
         Referee.Search s = referee.search(program, 2_000);
-        assertTrue(s.exhaustive(), program + ": the search reached its bound");
+        assertTrue(referee.nothingLeft, program + ": the search reached its bound");
         return s.outcomes().keySet();
     }
 

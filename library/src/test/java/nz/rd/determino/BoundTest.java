@@ -42,7 +42,7 @@ class BoundTest {
         assertEquals(Set.of("012"), s.outcomes());
         assertTrue(s.runs() <= 60, s.toString());
         assertFalse(s.finished());
-        assertTrue(s.toString().contains("(depth first) stopped at its bound, after 60 runs, 6 of them in random orders") && s.toString().contains(" rounds that each ended"), s.toString());
+        assertTrue(s.toString().contains("(depth first, with random orders between) stopped at its bound, after 60 runs, 30 of them in random orders") && s.toString().contains("each time at a new place where threads meet"), s.toString());
     }
 
     @Test
@@ -122,11 +122,11 @@ class BoundTest {
 
     /** Depth first alone stays with the ends of its first run: it had no deadlock here after 20,000 runs. Of a few random orders, nearly every second has it. */
     @Test
-    void whereDepthFirstStopsRandomOrdersGoOn() {
-        Search s = Determino.search(BoundTest::locksInTwoOrders, 500);
+    void randomOrdersBetweenFindWhatDepthFirstDoesNot() {
+        Search s = Determino.search(BoundTest::locksInTwoOrders, 100);
         assertEquals(1, s.outcomes(Ending.STUCK).size(), s.toString());
-        assertTrue(s.runs() == 500 && s.toString().contains("(random orders)") && s.toString().contains("after 500 runs, 50 of them in random orders"), s.toString());
         String stuck = s.outcomes(Ending.STUCK).iterator().next();
+        assertTrue(s.firstIn(stuck) <= 20, s.firstIn(stuck) + "\n" + s);
         assertEquals(stuck, s.run(stuck).again().outcome());
         assertThrows(AssertionError.class, () -> s.assertNever(Ending.STUCK));
         assertTrue(Determino.on(Platform.sequential()).by(Orders.depthFirst()).search(BoundTest::locksInTwoOrders, 500).outcomes(Ending.STUCK).isEmpty());

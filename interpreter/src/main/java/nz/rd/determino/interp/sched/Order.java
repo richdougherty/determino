@@ -24,7 +24,8 @@ public interface Order {
 
     /**
      * Whether everything that can follow from a choice is tried before anything else is: then a run may be left out for what was tried
-     * before it (states seen, sleep sets). With any other order nothing of the kind is left out.
+     * before it (states seen, sleep sets). With any other order nothing of the kind is left out. An order that is it only in some of its
+     * runs says so of the run that {@link #next} gave last, and before the first run says true.
      */
     default boolean depthFirst() {
         return false;

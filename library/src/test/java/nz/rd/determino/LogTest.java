@@ -41,7 +41,7 @@ class LogTest {
         String said = err("true", () -> Determino.search(LogTest::twoAdd, 1000).toString(), with);
         assertEquals("", err("false", () -> Determino.search(LogTest::twoAdd, 1000).toString(), without));
         assertEquals(without[0], with[0]);
-        assertTrue(said.contains("s  search begins: LogTest::twoAdd, depth first, at most 900 runs") && said.contains("s  the program's first step")
+        assertTrue(said.contains("s  search begins: LogTest::twoAdd, depth first, with random orders between, at most 1,000 runs") && said.contains("s  the program's first step")
                 && said.contains(" runs, 2 outcomes, nothing left to try"), said);
 
         said = err("true", () -> Determino.run(LogTest::twoAdd).line(), with);

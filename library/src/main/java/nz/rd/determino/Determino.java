@@ -26,7 +26,12 @@ public final class Determino {
         return on(Platform.sequential()).run(program, script);
     }
 
-    /** The runs in which threads take turns, on no processor in particular, up to {@code maxRuns}. */
+    /** The runs in which threads take turns, on no processor in particular, up to a bound that takes seconds: see {@link Setup#search(Program)}. */
+    public static Search search(Program program) {
+        return on(Platform.sequential()).search(program);
+    }
+
+    /** The same, up to {@code maxRuns}. */
     public static Search search(Program program, int maxRuns) {
         return on(Platform.sequential()).search(program, maxRuns);
     }

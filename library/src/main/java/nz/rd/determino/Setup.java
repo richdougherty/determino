@@ -23,14 +23,13 @@ public final class Setup {
     private final World world;
     private final String words;
     private final Set<Skips> without;
-    /** Null: depth first, and where that stops at its bound, random orders for the rest. */
     private final Supplier<Order> order;
     private final List<String> script;
     /** Where every run of a search is brought first, or null. */
     private final UpTo upTo;
 
     Setup(Platform platform, String words) {
-        this(platform, words, Set.of(), null, List.of(), null);
+        this(platform, words, Set.of(), Orders.inTurns(), List.of(), null);
     }
 
     private Setup(Platform platform, String words, Set<Skips> without, Supplier<Order> order, List<String> script, UpTo upTo) {
@@ -63,8 +62,7 @@ public final class Setup {
     }
 
     /**
-     * With this search alone: one of {@link Orders}, or your own. Where none is named, a search goes depth first for nine tenths of its bound, and if
-     * that wasn't all, the rest are random orders: depth first alone stays near where it began, and may miss what a few random ones meet.
+     * With this search: one of {@link Orders}, or your own. Where none is named it is {@link Orders#inTurns}.
      */
     public Setup by(Supplier<Order> order) {
         return new Setup(platform, words, without, order, script, upTo);
@@ -131,6 +129,11 @@ public final class Setup {
         }
     }
 
+    /** As {@link #search(Program, int)}, with at most 1,000 runs. */
+    public Search search(Program program) {
+        return search(program, 1000);
+    }
+
     /**
      * Every run there is, up to {@code maxRuns} (see {@link #by}), less those that the search takes for others over again: see {@link Skips}.
      */
@@ -150,17 +153,6 @@ public final class Setup {
     }
 
     Search search(Code code, int maxRuns, Duration most, Supplier<Machine.Watch> watch) {
-        if (order != null) {
-            return search(code, maxRuns, most, watch, order);
-        }
-        int kept = maxRuns / 10;
-        long began = System.nanoTime();
-        Search first = search(code, maxRuns - kept, most.multipliedBy(9).dividedBy(10), watch, Orders.depthFirst());
-        long left = most.toNanos() - (System.nanoTime() - began);
-        return first.partOf(maxRuns, most, first.triedAll() || kept == 0 || left <= 0 ? null : search(code, kept, Duration.ofNanos(left), watch, Orders.randomWalk(1)));
-    }
-
-    private Search search(Code code, int maxRuns, Duration most, Supplier<Machine.Watch> watch, Supplier<Order> order) {
         Referee r = referee(code);
         Log log = Log.ofSearch(code.name(), r, order.get().name(), maxRuns);
         r.watch = log == null ? watch : () -> log.nextRun(watch == null ? null : watch.get());
@@ -194,7 +186,7 @@ public final class Setup {
         }
         r.endings.forEach((outcome, ending) -> modelled(ending, outcome));
         Map<String, Search.Found> found = new TreeMap<>();
-        r.recordings.forEach((o, run) -> found.put(o, new Search.Found(run, r.counts.get(o), r.endings.get(o))));
+        r.recordings.forEach((o, run) -> found.put(o, new Search.Found(run, r.counts.get(o), r.endings.get(o), r.firstIn.get(o))));
         List<Skips> skipped = new ArrayList<>(List.of(Skips.values()));
         skipped.removeAll(without);
         Order search = order.get();
@@ -202,7 +194,7 @@ public final class Setup {
             skipped.remove(Skips.ORDERS_OF_INDEPENDENT_STEPS);
         }
         skipped.remove(r.wasByStates ? Skips.ORDERS_OF_INDEPENDENT_STEPS : Skips.STATES_SEEN);
-        return new Search(this, search, code, maxRuns, most, found, s.runs(), r.allRuns, r.startedAgain, r.nothingLeft, skipped, leftOut(), followed(gaveUp, waited));
+        return new Search(this, search, code, maxRuns, most, found, s.runs(), r.allRuns, r.otherRuns, r.startedAgain, r.nothingLeft, skipped, leftOut(), followed(gaveUp, waited));
     }
 
     private String followed(long gaveUp, long waited) {

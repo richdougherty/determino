@@ -62,4 +62,15 @@ class OrderTest {
         assertEquals(6, new TreeSet<>(once).size());
         assertTrue(!once.equals(runs(new RandomWalk(8), 100)) && !new RandomWalk(7).canHaveAll());
     }
+
+    /** Every second run is a random one, and the others are depth first's, all of them, in its order. */
+    @Test
+    void inTurnsHasDepthFirstsRunsAndRandomOnesBetween() {
+        List<String> mixed = runs(new InTurns(7), 100), deep = new ArrayList<>(), random = new ArrayList<>();
+        for (int i = 0; i < mixed.size(); i++) {
+            (i % 2 == 0 ? deep : random).add(mixed.get(i));
+        }
+        assertEquals(runs(new DepthFirst(), 100), deep);
+        assertEquals(runs(new RandomWalk(7), random.size()), random);
+    }
 }

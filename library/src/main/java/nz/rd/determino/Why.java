@@ -144,7 +144,7 @@ final class Why {
                 if (a.place.equals(place)) {
                     if (write == null) {
                         look = a.writes ? null : a;
-                    } else if (at(s).equals(at(look.step))) {
+                    } else if (String.valueOf(s.where()).equals(String.valueOf(look.step.where()))) {
                         return null;
                     } else {
                         again = a;

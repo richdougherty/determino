@@ -134,7 +134,7 @@ class RunFileTest {
     @Test
     void fieldsOnTheCommandLine(@TempDir Path dir) throws Exception {
         String file = dir.resolve("till.run").toString();
-        Determino.search(ToyExamplesTest::twoCustomersPay, 300).run("Ann true, Bob true, left -60").save(Path.of(file));
+        Determino.on(Platform.sequential()).by(Orders.depthFirst()).search(ToyExamplesTest::twoCustomersPay, 300).run("Ann true, Bob true, left -60").save(Path.of(file));
         String changes = Main.answer("show", file, "ToyExamplesTest.balance");
         assertTrue(changes.contains("-> 20") && changes.endsWith("-> -60"), changes);
         assertEquals("ToyExamplesTest.balance = 100", Main.answer("show", file + "@8", "ToyExamplesTest.balance"));

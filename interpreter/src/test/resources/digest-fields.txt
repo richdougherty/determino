@@ -297,6 +297,12 @@ os.Os.told  told  Os.state: how many, which is all a program can ask
 sched.DepthFirst$Along.made  harmless  a search's own memory of choices: the way to a state, not the state
 sched.DepthFirst$Along.script  harmless  a search's own memory of choices: the way to a state, not the state
 sched.DepthFirst.script  harmless  a search's own memory of choices: the way to a state, not the state
+sched.InTurns.deep  harmless  a search's own memory of choices: the way to a state, not the state
+sched.InTurns.deeply  harmless  a search's own memory of choices: the way to a state, not the state
+sched.InTurns.runs  harmless  a search's own memory of choices: the way to a state, not the state
+sched.InTurns.walk  harmless  a search's own memory of choices: the way to a state, not the state
+sched.RandomWalk$Staying.last  harmless  a search's own memory of choices: the way to a state, not the state
+sched.RandomWalk$Staying.random  harmless  a search's own memory of choices: the way to a state, not the state
 sched.RandomWalk.runs  harmless  a search's own memory of choices: the way to a state, not the state
 sched.RandomWalk.seed  harmless  a search's own memory of choices: the way to a state, not the state
 sched.Places$Key.holder  told  Places.state, in a search by states seen

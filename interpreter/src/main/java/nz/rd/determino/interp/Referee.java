@@ -108,6 +108,9 @@ public final class Referee {
     public long maxNanos = Long.MAX_VALUE;
     /** Of the last search: the runs of all its rounds, and how often it started again since a run had shown one more place that threads race on. */
     public int allRuns, startedAgain;
+    /** Of all the runs of the last search, those that were none of a depth-first search's; and in which run each outcome was first met. */
+    public int otherRuns;
+    public Map<String, Integer> firstIn = Map.of();
     /** Whether the last search stopped since it had nothing left to try, though some of its runs may have been cut on their way. */
     public boolean nothingLeft;
     /** Whether the last search left out what follows a state it had been in: asked for by {@link #states}, and not possible in every world. */
@@ -319,7 +322,8 @@ public final class Referee {
             leftOut.add(LeavesOut.JDK_INITIALIZATION);
         }
         digests = digestNanos = statesSeen = 0;
-        allRuns = startedAgain = 0;
+        allRuns = startedAgain = otherRuns = 0;
+        firstIn = new TreeMap<>();
         wasByStates = byStates;
         long began = System.nanoTime();
         Map<String, int[]> outcomesBefore = new TreeMap<>(); // of the rounds given up: what they found is found
@@ -346,25 +350,27 @@ public final class Referee {
                     exhaustive = false;
                     break;
                 }
+                boolean deeply = order.depthFirst(); // else what was tried before this run says nothing of what follows it, nor this run of those after it
                 places.runStarts();
                 Trace trace = new Trace(new int[0], chooser, !marked);
                 Script script = this.script == null ? null : this.script.get();
                 Machine vm = machine(script == null ? trace : new Steered(script.driver, trace), places, promises, script);
                 vm.watch = Machine.Watch.both(vm.watch, watch == null ? null : watch.get());
                 vm.stopsEverywhere = script == null ? null : script.stopsEverywhere;
-                vm.seen = seen;
-                vm.sleepSets = sleepSets && order.depthFirst();
-                if (seen != null) {
+                vm.seen = deeply ? seen : null;
+                vm.sleepSets = sleepSets && deeply;
+                if (seen != null && deeply) {
                     seen.runStarts(trace);
                 }
                 places.askedAreLoud = false;
                 Came came = runs(className, vm);
                 String outcome = came.ending == Ending.NO_RUN ? null : came.outcome;
-                if (seen != null) {
+                if (seen != null && deeply) {
                     seen.runEnded();
                 }
                 runs++;
                 allRuns++;
+                otherRuns += deeply ? 0 : 1;
                 if (Boolean.getBoolean("interp.runs")) {
                     System.out.println(vm.debug);
                     System.out.println(outcome + " " + trace.made().stream().map(c -> c.picked() + "/" + c.of()).toList() + " loud " + places.names().size());
@@ -376,13 +382,16 @@ public final class Referee {
                     order.startOver();
                     break;
                 }
-                if (came.ending == Ending.SPINS) {
+                if (!deeply && order.canHaveAll() && came.ending == Ending.CUT) {
+                    // A random order may go round for long: whether something can go on for ever is for the depth-first runs to say, which have it too.
+                } else if (came.ending == Ending.SPINS) {
                     if (!outcomes.containsKey(GOES_ROUND)) {
                         goesRound(className, trace.script(), places, promises, marked, outcomes);
                     }
                 } else if (outcome != null) {
                     outcomes.putIfAbsent(outcome, trace.script());
                     counts.merge(outcome, 1, Integer::sum);
+                    firstIn.putIfAbsent(outcome, allRuns);
                     endings.merge(outcome, came.ending, (a, b) -> a == Ending.RETURNED ? b : a); // a program may return the words "stuck: ..."
                     if (!recordings.containsKey(outcome) || trace.taken().size() < recordings.get(outcome).taken().size()) {
                         recordings.put(outcome, new Recording(trace.taken(), places.fixed(), promises.fixed(), !marked));
@@ -462,6 +471,7 @@ public final class Referee {
         taken.add(Recording.Taken.round(circle.from()));
         outcomes.put(GOES_ROUND, circle.trace().script());
         counts.merge(GOES_ROUND, 1, Integer::sum);
+        firstIn.putIfAbsent(GOES_ROUND, allRuns);
         endings.put(GOES_ROUND, Ending.SPINS);
         recordings.put(GOES_ROUND, new Recording(List.copyOf(taken), places.fixed(), promises.fixed(), !marked));
     }
