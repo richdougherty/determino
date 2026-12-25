@@ -1,7 +1,0 @@
-not connected: IOException Pipe not connected
-more than it holds: 10 ended
-from a writer that ended: 1
-the next: IOException Write end dead
-connected twice: IOException Already connected
-interrupted false, read: InterruptedIOException null
-characters: 97 98 -1

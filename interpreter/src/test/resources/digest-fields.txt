@@ -1,0 +1,653 @@
+# Every field of the machine and its layers, for the search by states seen: see DigestCoversStateTest.
+# told: the digest is given it, or what it follows from.  fixed: it does not change while a program runs.
+# harmless: it may change, and nothing comes out differently for it.
+
+World.clockJumps  fixed  what may happen is given before the run
+World.collections  fixed  what may happen is given before the run
+World.failedWrites  fixed  what may happen is given before the run
+World.fullDisk  fixed  what may happen is given before the run
+World.wakes  fixed  what may happen is given before the run
+World.heap  fixed  what may happen is given before the run
+World.jumpMillis  fixed  what may happen is given before the run
+World.powerFailures  fixed  what may happen is given before the run
+World.slow  fixed  what may happen is given before the run
+
+cpu.Arm64Views$Promise.loc  harmless  a model that has no digest (Memory.hasState): it is not searched by states
+cpu.Arm64Views$Promise.thread  harmless  a model that has no digest (Memory.hasState): it is not searched by states
+cpu.Arm64Views$Promise.time  harmless  a model that has no digest (Memory.hasState): it is not searched by states
+cpu.Arm64Views$Promise.value  harmless  a model that has no digest (Memory.hasState): it is not searched by states
+cpu.Arm64Views$ThreadViews.coh  harmless  a model that has no digest (Memory.hasState): it is not searched by states
+cpu.Arm64Views$ThreadViews.forward  harmless  a model that has no digest (Memory.hasState): it is not searched by states
+cpu.Arm64Views$ThreadViews.vCap  harmless  a model that has no digest (Memory.hasState): it is not searched by states
+cpu.Arm64Views$ThreadViews.vRel  harmless  a model that has no digest (Memory.hasState): it is not searched by states
+cpu.Arm64Views$ThreadViews.vrNew  harmless  a model that has no digest (Memory.hasState): it is not searched by states
+cpu.Arm64Views$ThreadViews.vrOld  harmless  a model that has no digest (Memory.hasState): it is not searched by states
+cpu.Arm64Views$ThreadViews.vwNew  harmless  a model that has no digest (Memory.hasState): it is not searched by states
+cpu.Arm64Views$ThreadViews.vwOld  harmless  a model that has no digest (Memory.hasState): it is not searched by states
+cpu.Arm64Views.chooser  harmless  a model that has no digest (Memory.hasState): it is not searched by states
+cpu.Arm64Views.concurrent  harmless  a model that has no digest (Memory.hasState): it is not searched by states
+cpu.Arm64Views.lastDep  harmless  a model that has no digest (Memory.hasState): it is not searched by states
+cpu.Arm64Views.now  harmless  a model that has no digest (Memory.hasState): it is not searched by states
+cpu.Arm64Views.owed  harmless  a model that has no digest (Memory.hasState): it is not searched by states
+cpu.Arm64Views.promising  harmless  a model that has no digest (Memory.hasState): it is not searched by states
+cpu.Arm64Views.stores  harmless  a model that has no digest (Memory.hasState): it is not searched by states
+cpu.Arm64Views.threads  harmless  a model that has no digest (Memory.hasState): it is not searched by states
+cpu.Arm64Views.times  harmless  a model that has no digest (Memory.hasState): it is not searched by states
+cpu.Arm64Views.values  harmless  a model that has no digest (Memory.hasState): it is not searched by states
+
+cpu.Core$Op.barrier  told  Core.state
+cpu.Core$Op.dep  told  Core.state
+cpu.Core$Op.expect  told  by its names, expectKey: the instruction, the way predicted and what was compared
+cpu.Core$Op.expectKey  told  Core.state
+cpu.Core$Op.finished  harmless  a finished access leaves the window in the same step; a dependency on it counts for nothing (Core.depState)
+cpu.Core$Op.guessed  told  Core.state
+cpu.Core$Op.load  told  Core.state
+cpu.Core$Op.loc  told  Core.state
+cpu.Core$Op.number  harmless  a name; Core.state goes by the place in the window
+cpu.Core$Op.sent  told  Core.state: whether it was; which it is follows from their order in the storage
+cpu.Core$Op.store  told  Core.state
+cpu.Core$Op.thread  fixed  whose window it is in
+cpu.Core$Op.value  told  Core.state
+cpu.Core$Thread.control  told  Core.state
+cpu.Core$Thread.window  told  Core.state
+cpu.Core.chooser  fixed  set when made; the storage's content is told by itself
+cpu.Core.concurrent  told  Core.state
+cpu.Core.lastDep  harmless  used inside one access
+cpu.Core.lastFinished  harmless  for those who look on
+cpu.Core.lateOneIn  fixed  set before the run, and for random runs only
+cpu.Core.mayStayLate  harmless  used inside one access
+cpu.Core.numbers  harmless  names: Core.state and depState name an access by its place in the window
+cpu.Core.order  fixed  set when made; the storage's content is told by itself
+cpu.Core.setNumbers  harmless  names: Core.state and depState name an access by its place in the window
+cpu.Core.sets  harmless  names: Core.state and depState name an access by its place in the window
+cpu.Core.storage  fixed  set when made; the storage's content is told by itself
+cpu.Core.threads  told  Core.state
+cpu.Core.unshared  fixed  set when the machine is made; places found loud in a run count from the next search on
+
+cpu.Late.by  told  by its name; whatever number it adds is in from
+cpu.Late.core  fixed  the processor
+cpu.Late.from  told  Late.state
+cpu.Late.load  told  Late.state
+cpu.Late.name  told  Late.state
+cpu.Late.wide  fixed  follows from the load's place or the instruction
+
+cpu.Loc$Cell.id  fixed  a name
+cpu.Loc$Cell.value  told  MachineState: each monitor's word, each thread's permit and life
+cpu.Loc.base  fixed  a name; told wherever a place is
+cpu.Loc.half  fixed  a name; told wherever a place is
+cpu.Loc.index  fixed  a name; told wherever a place is
+
+cpu.Memory$Pending.also  fixed  made anew at every step from what is told
+cpu.Memory$Pending.dependsOnThread  fixed  made anew at every step from what is told
+cpu.Memory$Pending.loc  fixed  made anew at every step from what is told
+cpu.Memory$Pending.number  fixed  made anew at every step from what is told
+cpu.Memory$Pending.thread  fixed  made anew at every step from what is told
+cpu.Memory$Pending.write  fixed  made anew at every step from what is told
+
+cpu.PowerViews$ThreadViews.coh  harmless  a model that has no digest (Memory.hasState): it is not searched by states
+cpu.PowerViews$ThreadViews.forward  harmless  a model that has no digest (Memory.hasState): it is not searched by states
+cpu.PowerViews$ThreadViews.vCap  harmless  a model that has no digest (Memory.hasState): it is not searched by states
+cpu.PowerViews$ThreadViews.vrNew  harmless  a model that has no digest (Memory.hasState): it is not searched by states
+cpu.PowerViews$ThreadViews.vrOld  harmless  a model that has no digest (Memory.hasState): it is not searched by states
+cpu.PowerViews$ThreadViews.vwOld  harmless  a model that has no digest (Memory.hasState): it is not searched by states
+cpu.PowerViews.chooser  harmless  a model that has no digest (Memory.hasState): it is not searched by states
+cpu.PowerViews.concurrent  harmless  a model that has no digest (Memory.hasState): it is not searched by states
+cpu.PowerViews.lastDep  harmless  a model that has no digest (Memory.hasState): it is not searched by states
+cpu.PowerViews.now  harmless  a model that has no digest (Memory.hasState): it is not searched by states
+cpu.PowerViews.threads  harmless  a model that has no digest (Memory.hasState): it is not searched by states
+cpu.PowerViews.times  harmless  a model that has no digest (Memory.hasState): it is not searched by states
+cpu.PowerViews.values  harmless  a model that has no digest (Memory.hasState): it is not searched by states
+
+cpu.PropagatingStorage$Seen.ended  told  PropagatingStorage.state
+cpu.PropagatingStorage$Seen.lastBarrier  told  PropagatingStorage.state, by the name it has from Sent.in
+cpu.PropagatingStorage$Seen.list  told  PropagatingStorage.state
+cpu.PropagatingStorage$Seen.newest  told  PropagatingStorage.state
+cpu.PropagatingStorage$Sent.groupA  told  PropagatingStorage.state
+cpu.PropagatingStorage$Sent.in  told  PropagatingStorage.state: it names the places of the barrier, which order is between
+cpu.PropagatingStorage$Sent.reached  told  PropagatingStorage.state
+cpu.PropagatingStorage$Sent.sync  told  PropagatingStorage.state
+cpu.PropagatingStorage$Sent.thread  told  PropagatingStorage.state
+cpu.PropagatingStorage$Write.id  harmless  nothing asks for it: their order is that of writes
+cpu.PropagatingStorage$Write.loc  told  PropagatingStorage.state
+cpu.PropagatingStorage$Write.reached  told  PropagatingStorage.state
+cpu.PropagatingStorage$Write.superseded  told  PropagatingStorage.state
+cpu.PropagatingStorage$Write.thread  told  PropagatingStorage.state
+cpu.PropagatingStorage$Write.value  told  PropagatingStorage.state
+cpu.PropagatingStorage.barriers  told  PropagatingStorage.state
+cpu.PropagatingStorage.chooser  fixed  set when made
+cpu.PropagatingStorage.coherence  told  PropagatingStorage.state
+cpu.PropagatingStorage.first  told  PropagatingStorage.state
+cpu.PropagatingStorage.floor  told  PropagatingStorage.state
+cpu.PropagatingStorage.ids  harmless  numbers the writes, and nothing asks for the number
+cpu.PropagatingStorage.order  told  PropagatingStorage.state
+cpu.PropagatingStorage.threads  told  PropagatingStorage.state
+cpu.PropagatingStorage.writes  told  PropagatingStorage.state
+
+cpu.X86Tso$Buffered.loc  told  X86Tso.state
+cpu.X86Tso$Buffered.value  told  X86Tso.state
+cpu.X86Tso.buffers  told  X86Tso.state
+cpu.X86Tso.concurrent  told  X86Tso.state
+cpu.X86Tso.lastFinished  harmless  for those who look on
+
+gc.Collector.cleared  harmless  counts for reports; told all the same
+gc.Collector.collections  harmless  counts for reports; told all the same
+gc.Collector.soft  told  every soft reference in the heap; one that nothing reaches does not matter
+gc.Collector.throwing  harmless  set and unset inside one step
+gc.Collector.toEnqueue  told  Collector.state
+gc.Collector.used  told  Collector.state
+gc.Collector.vm  fixed  the machine
+gc.Collector.weak  told  Collector.state
+
+jit.AccessCode$HotSpotAArch64.c2  fixed  set when made, from the platform
+jit.AccessCode$HotSpotAArch64.jdk  fixed  set when made, from the platform
+jit.AccessCode$HotSpotAArch64.kept  harmless  written and never read
+jit.AccessCode$HotSpotX86.tier  fixed  set when made, from the platform
+jit.AccessCode.mem  fixed  set when made, from the platform
+
+jit.CopyCode$Access.index  fixed  set when made, from the platform
+jit.CopyCode$Access.slot  fixed  set when made, from the platform
+jit.CopyCode$Access.store  fixed  set when made, from the platform
+jit.CopyCode.aarch64  fixed  set when made, from the platform
+
+jit.HotSpotPower.c2  fixed  set when made, from the platform
+jit.HotSpotPower.tier  fixed  set when made, from the platform
+
+jit.Knows.c2  fixed  set when made
+jit.Knows.chooser  fixed  set when made
+jit.Knows.dropped  told  Knows.state
+jit.Knows.known  told  Knows.state
+jit.Knows.stored  told  Knows.state
+jit.Knows.use  fixed  set when made
+jit.Knows.uses  told  Knows.state
+
+jit.MonitorCode$Cell.after  fixed  set when made, from the platform
+jit.MonitorCode$Cell.before  fixed  set when made, from the platform
+jit.MonitorCode$Cell.load  fixed  set when made, from the platform
+jit.MonitorCode$Cell.store  fixed  set when made, from the platform
+jit.MonitorCode$Cell.word  fixed  set when made, from the platform
+jit.MonitorCode.mem  fixed  set when made, from the platform
+jit.MonitorCode.p  fixed  set when made, from the platform
+
+jit.OpenJ9AArch64.interpreted  fixed  set when made, from the platform
+
+jit.OpenJ9Power.interpreted  fixed  set when made, from the platform
+
+jit.OpenJ9X86.interpreted  fixed  set when made, from the platform
+
+jit.StackUse.defaultBytes  fixed  set when made, from the platform
+jit.StackUse.tier  fixed  set when made, from the platform
+jit.StackUse.word  fixed  set when made, from the platform
+
+jit.TwoWords.chooser  fixed  set when made, from the platform
+jit.TwoWords.table  fixed  set when made, from the platform
+jit.TwoWords.whole  fixed  set when made, from the platform
+
+jit.Wide.constant  fixed  set when made, from the platform
+jit.Wide.mode  fixed  set when made, from the platform
+jit.Wide.type  fixed  set when made, from the platform
+jit.Wide.where  fixed  set when made, from the platform
+
+nz.rd.determino.guest.Console.descriptor  fixed  the guest's own code, stepped: its fields are in the machine's heap
+
+os.Clock.nanos  told  Clock.state
+os.Clock.wallAheadNanos  told  Clock.state
+
+os.Entropy.state  told  Entropy.state
+
+os.FileSystem$Change.directory  told  FileSystem.state
+os.FileSystem$Change.entry  told  FileSystem.state
+os.FileSystem$Change.key  told  FileSystem.state
+os.FileSystem$Change.unit  told  FileSystem.state
+os.FileSystem$Entry.name  told  FileSystem.state
+os.FileSystem$Entry.node  told  FileSystem.state
+os.FileSystem$Facts.directory  fixed  made and used inside one call
+os.FileSystem$Facts.id  fixed  made and used inside one call
+os.FileSystem$Facts.modifiedMillis  fixed  made and used inside one call
+os.FileSystem$Facts.size  fixed  made and used inside one call
+os.FileSystem$How.append  told  FileSystem.state, with the open file
+os.FileSystem$How.create  told  FileSystem.state, with the open file
+os.FileSystem$How.exclusive  told  FileSystem.state, with the open file
+os.FileSystem$How.othersMayDelete  told  FileSystem.state, with the open file
+os.FileSystem$How.read  told  FileSystem.state, with the open file
+os.FileSystem$How.storeEachWrite  told  FileSystem.state, with the open file
+os.FileSystem$How.truncate  told  FileSystem.state, with the open file
+os.FileSystem$How.write  told  FileSystem.state, with the open file
+os.FileSystem$Left.contents  fixed  made and used inside one call
+os.FileSystem$Left.count  fixed  made and used inside one call
+os.FileSystem$Left.entries  fixed  made and used inside one call
+os.FileSystem$Left.files  fixed  made and used inside one call
+os.FileSystem$Node.bound  told  FileSystem.state (of a node)
+os.FileSystem$Node.directory  told  FileSystem.state (of a node)
+os.FileSystem$Node.entries  told  FileSystem.state (of a node)
+os.FileSystem$Node.failureHeard  told  FileSystem.state (of a node)
+os.FileSystem$Node.failures  told  FileSystem.state (of a node)
+os.FileSystem$Node.goesAs  told  FileSystem.state (of a node)
+os.FileSystem$Node.goesFrom  told  FileSystem.state (of a node)
+os.FileSystem$Node.handedOver  told  FileSystem.state (of a node)
+os.FileSystem$Node.id  told  FileSystem.state (of a node)
+os.FileSystem$Node.modifiedMillis  told  FileSystem.state (of a node)
+os.FileSystem$Node.seen  told  FileSystem.state (of a node)
+os.FileSystem$Node.since  told  FileSystem.state (of a node)
+os.FileSystem$Node.stored  told  FileSystem.state (of a node)
+os.FileSystem$Node.storedEntries  told  FileSystem.state (of a node)
+os.FileSystem$Open.boot  told  FileSystem.state
+os.FileSystem$Open.heard  told  FileSystem.state
+os.FileSystem$Open.how  told  FileSystem.state
+os.FileSystem$Open.node  told  FileSystem.state
+os.FileSystem$Open.position  told  FileSystem.state
+os.FileSystem$Place.directory  fixed  made and used inside one call
+os.FileSystem$Place.name  fixed  made and used inside one call
+os.FileSystem$Refused.why  fixed  made and used inside one call
+os.FileSystem.appendWinsOverPosition  told  FileSystem.state
+os.FileSystem.boot  told  FileSystem.state
+os.FileSystem.changes  harmless  a count that only vm.Events asks for, in worlds not searched by states
+os.FileSystem.clock  fixed  set when made
+os.FileSystem.full  told  FileSystem.state
+os.FileSystem.listings  told  FileSystem.state
+os.FileSystem.nextDescriptor  told  FileSystem.state
+os.FileSystem.nextId  told  FileSystem.state
+os.FileSystem.nextListing  told  FileSystem.state
+os.FileSystem.open  told  FileSystem.state
+os.FileSystem.paths  fixed  set when made
+os.FileSystem.root  told  FileSystem.state
+os.FileSystem.units  told  FileSystem.state
+os.FileSystem.unstored  told  FileSystem.state
+os.FileSystem.workingDirectory  fixed  set when made
+os.FileSystem.writeOutWillFail  told  FileSystem.state
+
+os.Loopback$After.aWriteFailed  fixed  made and used inside one call
+os.Loopback$After.reset  fixed  made and used inside one call
+os.Loopback$After.toldBefore  fixed  made and used inside one call
+os.Loopback$Direction.ended  told  Loopback.state (of a socket)
+os.Loopback$Direction.queued  told  Loopback.state (of a socket)
+os.Loopback$Direction.readerGone  told  Loopback.state (of a socket)
+os.Loopback$Direction.reset  told  Loopback.state (of a socket)
+os.Loopback$Direction.taken  told  Loopback.state (of a socket)
+os.Loopback$PeerReset.aborted  told  Loopback.state (of a socket)
+os.Loopback$PeerReset.endCameFirst  told  Loopback.state (of a socket)
+os.Loopback$Socket.backlog  told  Loopback.state (of a socket)
+os.Loopback$Socket.connection  told  Loopback.state (of a socket)
+os.Loopback$Socket.got  told  Loopback.state (of a socket)
+os.Loopback$Socket.in  told  Loopback.state (of a socket)
+os.Loopback$Socket.inShut  told  Loopback.state (of a socket)
+os.Loopback$Socket.linger  told  Loopback.state (of a socket)
+os.Loopback$Socket.out  told  Loopback.state (of a socket)
+os.Loopback$Socket.peer  told  Loopback.state: the socket that shares its two directions; once that is closed nothing asks for it
+os.Loopback$Socket.peerPort  told  Loopback.state (of a socket)
+os.Loopback$Socket.port  told  Loopback.state (of a socket)
+os.Loopback$Socket.toAccept  told  Loopback.state (of a socket)
+os.Loopback$Socket.told  told  Loopback.state (of a socket)
+os.Loopback$Socket.waits  told  Loopback.state (of a socket)
+os.Loopback$Socket.writeFailed  told  Loopback.state (of a socket)
+os.Loopback.connections  told  Loopback.state
+os.Loopback.listeners  told  Loopback.state
+os.Loopback.nextDescriptor  told  Loopback.state
+os.Loopback.nextPort  told  Loopback.state
+os.Loopback.queueSize  fixed  set when made
+os.Loopback.sockets  told  Loopback.state
+
+os.Network$Refused.connectionReset  fixed  a refusal, thrown and caught inside one call
+
+os.Os.clock  fixed  the system's parts, each told by itself
+os.Os.entropy  fixed  the system's parts, each told by itself
+os.Os.files  fixed  the system's parts, each told by itself
+os.Os.net  fixed  the system's parts, each told by itself
+os.Os.told  told  Os.state: how many, which is all a program can ask
+
+sched.DepthFirst$Along.made  harmless  a search's own memory of choices: the way to a state, not the state
+sched.DepthFirst$Along.script  harmless  a search's own memory of choices: the way to a state, not the state
+sched.DepthFirst.script  harmless  a search's own memory of choices: the way to a state, not the state
+sched.RandomWalk.runs  harmless  a search's own memory of choices: the way to a state, not the state
+sched.RandomWalk.seed  harmless  a search's own memory of choices: the way to a state, not the state
+sched.Places$Key.holder  told  Places.state, in a search by states seen
+sched.Places$Key.index  told  Places.state, in a search by states seen
+sched.Places$Seen.readEpochs  told  Places.state, in a search by states seen
+sched.Places$Seen.writeClock  told  Places.state, in a search by states seen
+sched.Places$Seen.writeEpoch  told  Places.state, in a search by states seen
+sched.Places$Seen.writer  told  Places.state, in a search by states seen
+sched.Places.clocks  told  Places.state, in a search by states seen
+sched.Places.foundNew  harmless  a place found loud starts the search again, with no state seen
+sched.Places.loud  harmless  a place found loud starts the search again, with no state seen
+sched.Places.names  harmless  a place found loud starts the search again, with no state seen
+sched.Places.readsOrder  fixed  set when the machine is made
+sched.Places.seen  told  Places.state, in a search by states seen
+
+sched.Promises$Named.id  harmless  only the views models make promises: they are not searched by states
+sched.Promises$Store.holder  harmless  only the views models make promises: they are not searched by states
+sched.Promises$Store.index  harmless  only the views models make promises: they are not searched by states
+sched.Promises$Store.thread  harmless  only the views models make promises: they are not searched by states
+sched.Promises$Store.value  harmless  only the views models make promises: they are not searched by states
+sched.Promises.foundNew  harmless  only the views models make promises: they are not searched by states
+sched.Promises.seen  harmless  only the views models make promises: they are not searched by states
+
+sched.Recording$Follow.at  harmless  a run kept, to be made again: not used inside a search
+sched.Recording$Follow.last  harmless  a run kept, to be made again: not used inside a search
+sched.Recording$Follow.leaveAt  harmless  a run kept, to be made again: not used inside a search
+sched.Recording$Follow.left  harmless  a run kept, to be made again: not used inside a search
+sched.Recording$Follow.made  harmless  a run kept, to be made again: not used inside a search
+sched.Recording$Follow.open  harmless  a run kept, to be made again: not used inside a search
+sched.Recording$Follow.pick  harmless  a run kept, to be made again: not used inside a search
+sched.Recording$Follow.steps  harmless  a run kept, to be made again: not used inside a search
+sched.Recording$Follow.then  harmless  a run kept, to be made again: not used inside a search
+sched.Recording$Mismatch.at  harmless  a run kept, to be made again: not used inside a search
+sched.Recording$Taken.kind  harmless  a run kept, to be made again: not used inside a search
+sched.Recording$Taken.of  harmless  a run kept, to be made again: not used inside a search
+sched.Recording$Taken.picked  harmless  a run kept, to be made again: not used inside a search
+sched.Recording$Taken.who  harmless  a run kept, to be made again: not used inside a search
+sched.Recording.open  harmless  a run kept, to be made again: not used inside a search
+sched.Recording.places  harmless  a run kept, to be made again: not used inside a search
+sched.Recording.promises  harmless  a run kept, to be made again: not used inside a search
+sched.Recording.taken  harmless  a run kept, to be made again: not used inside a search
+
+sched.Sleep$Footprint.all  harmless  sleep sets, and what a step touches: not used by a search that goes by states
+sched.Sleep$Footprint.arrival  harmless  sleep sets, and what a step touches: not used by a search that goes by states
+sched.Sleep$Footprint.places  harmless  sleep sets, and what a step touches: not used by a search that goes by states
+sched.Sleep$Footprint.thread  harmless  sleep sets, and what a step touches: not used by a search that goes by states
+sched.Sleep.asleep  harmless  sleep sets, and what a step touches: not used by a search that goes by states
+sched.Sleep.storesOrdered  harmless  sleep sets, and what a step touches: not used by a search that goes by states
+
+sched.Trace$Choice.kind  harmless  the choices made so far: the way to a state, not the state; a state is looked at only where choices are open
+sched.Trace$Choice.of  harmless  the choices made so far: the way to a state, not the state; a state is looked at only where choices are open
+sched.Trace$Choice.picked  harmless  the choices made so far: the way to a state, not the state; a state is looked at only where choices are open
+sched.Trace.made  harmless  the choices made so far: the way to a state, not the state; a state is looked at only where choices are open
+sched.Trace.marked  harmless  the choices made so far: the way to a state, not the state; a state is looked at only where choices are open
+sched.Trace.open  harmless  the choices made so far: the way to a state, not the state; a state is looked at only where choices are open
+sched.Trace.picksStep  harmless  the choices made so far: the way to a state, not the state; a state is looked at only where choices are open
+sched.Trace.script  harmless  the choices made so far: the way to a state, not the state; a state is looked at only where choices are open
+sched.Trace.taken  harmless  the choices made so far: the way to a state, not the state; a state is looked at only where choices are open
+sched.Trace.then  harmless  the choices made so far: the way to a state, not the state; a state is looked at only where choices are open
+
+vm.Arr.data  told  MachineState.object
+vm.Arr.length  fixed  told all the same
+
+vm.Circle.from  harmless  makes one run at the search's end
+vm.Circle.last  harmless  makes one run at the search's end
+vm.Circle.met  harmless  makes one run at the search's end
+vm.Circle.steps  harmless  makes one run at the search's end
+vm.Circle.to  harmless  makes one run at the search's end
+vm.Circle.trace  harmless  makes one run at the search's end
+vm.Circle.vm  harmless  makes one run at the search's end
+vm.Events.clearableSeen  harmless  only in a world where things happen by themselves (World.eventful): Referee.search does not go by states there
+vm.Events.fileChangesSeen  harmless  only in a world where things happen by themselves (World.eventful): Referee.search does not go by states there
+vm.Events.full  harmless  only in a world where things happen by themselves (World.eventful): Referee.search does not go by states there
+vm.Events.fullChangesSeen  harmless  only in a world where things happen by themselves (World.eventful): Referee.search does not go by states there
+vm.Events.jumps  harmless  only in a world where things happen by themselves (World.eventful): Referee.search does not go by states there
+vm.Events.powerFailures  harmless  only in a world where things happen by themselves (World.eventful): Referee.search does not go by states there
+vm.Events.referentTouched  harmless  only in a world where things happen by themselves (World.eventful): Referee.search does not go by states there
+vm.Events.refusalChangesSeen  harmless  only in a world where things happen by themselves (World.eventful): Referee.search does not go by states there
+vm.Events.refusals  harmless  only in a world where things happen by themselves (World.eventful): Referee.search does not go by states there
+vm.Events.vm  harmless  only in a world where things happen by themselves (World.eventful): Referee.search does not go by states there
+
+vm.Frame.bytes  fixed  follows from the method
+vm.Frame.dep  told  MachineState.thread (of the stack also what is above sp: a collection takes it as held)
+vm.Frame.firstWord  told  MachineState.thread (of the stack also what is above sp: a collection takes it as held)
+vm.Frame.highFirst  told  MachineState.thread (of the stack also what is above sp: a collection takes it as held)
+vm.Frame.inCall  told  MachineState.thread (of the stack also what is above sp: a collection takes it as held)
+vm.Frame.initializing  told  MachineState.thread (of the stack also what is above sp: a collection takes it as held)
+vm.Frame.localDeps  told  MachineState.thread (of the stack also what is above sp: a collection takes it as held)
+vm.Frame.locals  told  MachineState.thread (of the stack also what is above sp: a collection takes it as held)
+vm.Frame.locked  told  MachineState.thread (of the stack also what is above sp: a collection takes it as held)
+vm.Frame.m  told  MachineState.thread (of the stack also what is above sp: a collection takes it as held)
+vm.Frame.mem  fixed  the machine's
+vm.Frame.onReturn  told  MachineState.thread: whether there is one; what it does follows from the method and onReturnHolds
+vm.Frame.onReturnHolds  told  MachineState.thread (of the stack also what is above sp: a collection takes it as held)
+vm.Frame.pc  told  MachineState.thread (of the stack also what is above sp: a collection takes it as held)
+vm.Frame.sp  told  MachineState.thread (of the stack also what is above sp: a collection takes it as held)
+vm.Frame.stack  told  MachineState.thread (of the stack also what is above sp: a collection takes it as held)
+vm.Frame.stackDeps  told  MachineState.thread (of the stack also what is above sp: a collection takes it as held)
+
+vm.GuestThread$Copy.at  told  MachineState.thread
+vm.GuestThread$Copy.loaded  told  MachineState.thread
+vm.GuestThread$Copy.plan  told  follows from the call's arguments, still on the frame's stack
+vm.GuestThread.allocations  told  MachineState.thread
+vm.GuestThread.blockedOn  told  MachineState.thread
+vm.GuestThread.blocker  told  MachineState.thread: whether there is one, and whether it holds now; the instruction is done again anyway
+vm.GuestThread.callDep  told  MachineState.thread
+vm.GuestThread.copy  told  MachineState.thread
+vm.GuestThread.daemon  told  MachineState.thread
+vm.GuestThread.deadline  told  MachineState.thread
+vm.GuestThread.dispatched  told  MachineState.thread
+vm.GuestThread.doing  harmless  used inside one step; set anew at the start of the next
+vm.GuestThread.endStamp  told  MachineState.thread
+vm.GuestThread.ended  told  MachineState.thread
+vm.GuestThread.frames  told  MachineState.thread
+vm.GuestThread.granted  harmless  used inside one step; set anew at the start of the next
+vm.GuestThread.id  fixed  names; told all the same
+vm.GuestThread.initsSeen  told  MachineState.thread
+vm.GuestThread.interrupted  told  MachineState.thread
+vm.GuestThread.lifeWord  told  MachineState.thread
+vm.GuestThread.next  told  MachineState.thread: whether there is one; what it touches is for sleep sets and for those who look on
+vm.GuestThread.notified  told  MachineState.thread
+vm.GuestThread.object  told  MachineState.thread
+vm.GuestThread.overflowing  told  MachineState.thread
+vm.GuestThread.passed  harmless  the program can't see it; only somebody who looks on (Machine.Watch) can: a watched search that ends runs by it should go by sleep sets
+vm.GuestThread.pendingThrow  told  MachineState.thread
+vm.GuestThread.permit  told  MachineState.thread
+vm.GuestThread.permitWord  told  MachineState.thread
+vm.GuestThread.predicted  told  MachineState.thread
+vm.GuestThread.spawned  told  MachineState.thread
+vm.GuestThread.stableId  fixed  names; told all the same
+vm.GuestThread.stackBytes  told  the sum of its frames' bytes
+vm.GuestThread.stackLimit  fixed  set as the thread starts, from its object's stackSize
+vm.GuestThread.started  told  MachineState.thread
+vm.GuestThread.timedOut  told  MachineState.thread
+vm.GuestThread.uncaught  told  MachineState.thread
+vm.GuestThread.waitCount  told  MachineState.thread
+vm.GuestThread.waitingOn  told  MachineState.thread: whether there is one; which one is what the waiting call was given, on the frame's stack
+vm.GuestThread.wantsGrant  told  MachineState.thread
+
+vm.Indy.linked  told  MachineState.written
+vm.Indy.vm  fixed  the machine
+
+vm.Interp.vm  fixed  the machine
+
+vm.InvokeNatives$Handle.bound  told  MachineState.kept
+vm.InvokeNatives$Handle.desc  told  MachineState.kept
+vm.InvokeNatives$Handle.field  told  MachineState.kept
+vm.InvokeNatives$Handle.inner  told  MachineState.kept
+vm.InvokeNatives$Handle.kind  told  MachineState.kept
+vm.InvokeNatives$Handle.method  told  MachineState.kept
+vm.InvokeNatives$Handle.pos  told  MachineState.kept
+vm.InvokeNatives$Handle.refc  told  MachineState.kept
+vm.InvokeNatives.made  told  the number of written
+vm.InvokeNatives.pending  harmless  used inside one call
+vm.InvokeNatives.types  told  through Machine.held; an object there says its own type
+vm.InvokeNatives.vm  fixed  the machine
+vm.InvokeNatives.written  told  MachineState.written
+
+vm.Klass$Field.access  fixed  set as the class is loaded
+vm.Klass$Field.desc  fixed  set as the class is loaded
+vm.Klass$Field.name  fixed  set as the class is loaded
+vm.Klass$Field.owner  fixed  set as the class is loaded
+vm.Klass$Field.slot  fixed  set as the class is loaded
+vm.Klass$Method.argCount  fixed  set as the class is loaded
+vm.Klass$Method.args  fixed  set as the class is loaded
+vm.Klass$Method.code  fixed  set as the class is loaded
+vm.Klass$Method.desc  fixed  set as the class is loaded
+vm.Klass$Method.model  harmless  what a look for a model gave, kept
+vm.Klass$Method.modelLooked  harmless  what a look for a model gave, kept
+vm.Klass$Method.name  fixed  set as the class is loaded
+vm.Klass$Method.node  fixed  set as the class is loaded
+vm.Klass$Method.owner  fixed  set as the class is loaded
+vm.Klass$Method.polymorphic  fixed  set as the class is loaded
+vm.Klass$Method.resolved  told  what is linked follows from the code; call sites: MachineState.written (their numbers), and held
+vm.Klass$Method.ret  fixed  set as the class is loaded
+vm.Klass$Method.tryEnd  fixed  set as the class is loaded
+vm.Klass$Method.tryHandler  fixed  set as the class is loaded
+vm.Klass$Method.tryStart  fixed  set as the class is loaded
+vm.Klass$Method.tryType  fixed  set as the class is loaded
+vm.Klass.component  fixed  set as the class is loaded; what a class the machine wrote was written for: MachineState.written
+vm.Klass.fieldDefaults  fixed  set as the class is loaded; what a class the machine wrote was written for: MachineState.written
+vm.Klass.fields  fixed  set as the class is loaded; what a class the machine wrote was written for: MachineState.written
+vm.Klass.hasFinalInstanceFields  fixed  set as the class is loaded; what a class the machine wrote was written for: MachineState.written
+vm.Klass.id  fixed  set as the class is loaded; what a class the machine wrote was written for: MachineState.written
+vm.Klass.init  told  MachineState.machine
+vm.Klass.initClock  told  MachineState, in a search by states seen: a thread that uses the class comes after it
+vm.Klass.initStamp  told  MachineState.machine
+vm.Klass.initThread  told  MachineState.machine
+vm.Klass.instanceFields  fixed  set as the class is loaded; what a class the machine wrote was written for: MachineState.written
+vm.Klass.interfaces  fixed  set as the class is loaded; what a class the machine wrote was written for: MachineState.written
+vm.Klass.methods  fixed  set as the class is loaded; what a class the machine wrote was written for: MachineState.written
+vm.Klass.mirror  told  MachineState.machine
+vm.Klass.name  fixed  set as the class is loaded; what a class the machine wrote was written for: MachineState.written
+vm.Klass.node  fixed  set as the class is loaded; what a class the machine wrote was written for: MachineState.written
+vm.Klass.primitive  fixed  set as the class is loaded; what a class the machine wrote was written for: MachineState.written
+vm.Klass.statics  told  MachineState.machine
+vm.Klass.superKlass  fixed  set as the class is loaded; what a class the machine wrote was written for: MachineState.written
+vm.Klass.virtuals  harmless  what a look for a method gave, kept
+
+vm.LangNatives$At.klass  told  MachineState.kept
+vm.LangNatives$At.line  told  MachineState.kept
+vm.LangNatives$At.method  told  MachineState.kept
+
+vm.Look$At.className  fixed  what is shown to those who look on
+vm.Look$At.file  fixed  what is shown to those who look on
+vm.Look$At.line  fixed  what is shown to those who look on
+vm.Look$At.method  fixed  what is shown to those who look on
+vm.Look$Option.actor  fixed  what is shown to those who look on
+vm.Look$Option.stack  fixed  what is shown to those who look on
+vm.Look$Option.through  fixed  what is shown to those who look on
+vm.Look$Option.value  fixed  what is shown to those who look on
+vm.Look$Option.what  fixed  what is shown to those who look on
+vm.Look$Option.where  fixed  what is shown to those who look on
+vm.Look$Option.who  fixed  what is shown to those who look on
+vm.Look$Thread.ended  fixed  what is shown to those who look on
+vm.Look$Thread.id  fixed  what is shown to those who look on
+vm.Look$Thread.name  fixed  what is shown to those who look on
+vm.Look$Thread.passed  fixed  what is shown to those who look on
+vm.Look$Thread.stack  fixed  what is shown to those who look on
+vm.Look$Thread.waitsFor  fixed  what is shown to those who look on
+vm.Look$Wait.holder  fixed  what is shown to those who look on
+vm.Look$Wait.thread  fixed  what is shown to those who look on
+vm.Look$Wait.what  fixed  what is shown to those who look on
+vm.Look.BOXES  fixed  what is shown to those who look on
+
+vm.Machine$GuestError.klass  fixed  how a run ended
+vm.Machine$Result.steps  fixed  how a run ended
+vm.Machine$Result.stuck  fixed  how a run ended
+vm.Machine$Result.uncaught  fixed  how a run ended
+vm.Machine$Result.value  fixed  how a run ended
+vm.Machine.access  fixed  set when the machine is made (what is in it is on this list by itself)
+vm.Machine.after  harmless  set when this machine has stopped
+vm.Machine.arguments  fixed  set before the run
+vm.Machine.chooser  fixed  set when the machine is made (what is in it is on this list by itself)
+vm.Machine.collector  fixed  set when the machine is made (what is in it is on this list by itself)
+vm.Machine.compile  fixed  set before the run
+vm.Machine.concurrent  told  MachineState.machine
+vm.Machine.copies  fixed  set when the machine is made (what is in it is on this list by itself)
+vm.Machine.crashed  harmless  set when this machine has stopped
+vm.Machine.debug  harmless  for reports; steps only cuts a run at maxSteps, and is said then
+vm.Machine.events  fixed  set when the machine is made (what is in it is on this list by itself)
+vm.Machine.held  told  MachineState.machine
+vm.Machine.identityHashes  told  MachineState.machine
+vm.Machine.indy  fixed  set when the machine is made (what is in it is on this list by itself)
+vm.Machine.interned  told  MachineState.machine
+vm.Machine.interp  fixed  set when the machine is made (what is in it is on this list by itself)
+vm.Machine.invoke  fixed  set once, as the run starts; its content is told by itself
+vm.Machine.klasses  told  MachineState.machine: each initialized class, and each with a Class object; that another is loaded can be made good at any time
+vm.Machine.knows  fixed  set once, as the run starts; its content is told by itself
+vm.Machine.maxSteps  fixed  set before the run
+vm.Machine.everyOffer  fixed  set before the run
+vm.Machine.maxTurns  fixed  set before the run
+vm.Machine.stopsEverywhere  fixed  set before the run; a script's, and states are taken only from its end on
+vm.Machine.mem  fixed  set when the machine is made (what is in it is on this list by itself)
+vm.Machine.modelsMet  harmless  for reports; steps only cuts a run at maxSteps, and is said then
+vm.Machine.monitors  fixed  set when the machine is made (what is in it is on this list by itself)
+vm.Machine.natives  fixed  set when the machine is made (what is in it is on this list by itself)
+vm.Machine.os  fixed  set when the machine is made (what is in it is on this list by itself)
+vm.Machine.places  fixed  set when the machine is made (what is in it is on this list by itself)
+vm.Machine.platform  fixed  set when the machine is made (what is in it is on this list by itself)
+vm.Machine.predictions  fixed  set before the run
+vm.Machine.promiseAnywhere  fixed  set before the run
+vm.Machine.promises  fixed  set before the run
+vm.Machine.refs  harmless  finds an object by its id for promises, which only the views models make: they are not searched by states
+vm.Machine.seen  fixed  set before the run
+vm.Machine.source  fixed  set when the machine is made (what is in it is on this list by itself)
+vm.Machine.stackUse  fixed  set when the machine is made (what is in it is on this list by itself)
+vm.Machine.stdout  told  MachineState.machine
+vm.Machine.steps  harmless  for reports; steps only cuts a run at maxSteps, and is said then
+vm.Machine.threads  told  MachineState.machine
+vm.Machine.thrownAt  harmless  for reports; steps only cuts a run at maxSteps, and is said then
+vm.Machine.turns  harmless  as steps: only cuts a run at maxTurns, and is said then
+vm.Machine.watch  fixed  set before the run
+vm.Machine.world  fixed  set before the run
+
+vm.MachineState.met  harmless  makes the digest
+vm.MachineState.todo  harmless  makes the digest
+vm.MachineState.vm  harmless  makes the digest
+
+vm.Monitor.count  told  MachineState.object
+vm.Monitor.inflated  told  MachineState.object
+vm.Monitor.owner  told  MachineState.object
+vm.Monitor.queued  told  MachineState.object
+vm.Monitor.waiters  told  MachineState.object
+vm.Monitor.word  told  MachineState.object
+
+vm.Natives.models  fixed  made with the machine
+vm.Natives.vm  fixed  the machine
+
+vm.NetNatives.vm  fixed  the machine
+
+vm.NioFileNatives.os  fixed  the machine
+vm.NioFileNatives.vm  fixed  the machine
+
+vm.Obj.fields  told  MachineState.object and kept
+vm.Obj.vmData  told  MachineState.object and kept
+
+vm.OsNatives.vm  fixed  the machine
+
+vm.Ref.hash  told  MachineState.object
+vm.Ref.id  fixed  told all the same: MachineState.object
+vm.Ref.klass  fixed  told all the same: MachineState.object
+vm.Ref.monitor  told  MachineState.object
+
+vm.ReflectNatives.FORMS  fixed  a table
+
+vm.SeenStates.digests  harmless  the search's own memory, beside the machine
+vm.SeenStates.nanos  harmless  the search's own memory, beside the machine
+vm.SeenStates.seen  harmless  the search's own memory, beside the machine
+vm.SeenStates.sinceChoice  harmless  the search's own memory, beside the machine
+vm.SeenStates.stretch  harmless  the search's own memory, beside the machine
+vm.SeenStates.trace  harmless  the search's own memory, beside the machine
+
+vm.VarHandles$Target.array  told  MachineState.kept
+vm.VarHandles$Target.field  told  MachineState.kept
+sched.Places.askedAreLoud  fixed  a script's; states are taken only from its end on
+sched.Places.everywhere  fixed  set when the search starts (Referee.racedPlacesOnly)
+vm.Machine.sleepSets  fixed  set when the machine is made (Referee.sleepSets)
+sched.Places.shared  told  Places.state: which places' last accesses are told
+sched.Steered.driver  fixed  a script's; states are taken only from its end on
+sched.Steered.rest  fixed  set when it is made
+jit.Knows.writers  told  Knows.state
+vm.SeenStates$Met.choices  harmless  the search's own memory, beside the machine
+vm.SeenStates$Met.ended  harmless  the search's own memory, beside the machine
+vm.SeenStates$Met.from  harmless  the search's own memory, beside the machine
+vm.SeenStates$Met.next  harmless  the search's own memory, beside the machine
+vm.SeenStates.choice  harmless  the search's own memory, beside the machine
+vm.SeenStates.made  harmless  the search's own memory, beside the machine
+vm.SeenStates.path  harmless  the search's own memory, beside the machine
+os.FileSystem.shelf  harmless  what is taken from it is then a file of the file system, which is told; what is left is the same in every run
+vm.VarHandles$Target.big  told  MachineState.kept
+vm.VarHandles$Target.view  told  MachineState.kept
+sched.Offer.doer  fixed  a value made for one question to the chooser, and not kept
+sched.Offer.mover  fixed  a value made for one question to the chooser, and not kept
+sched.Offer.thread  fixed  a value made for one question to the chooser, and not kept
+sched.Offer.touches  fixed  a value made for one question to the chooser, and not kept
+sched.Offer.what  fixed  a value made for one question to the chooser, and not kept
+sched.Trace.offered  harmless  what is offered at the step being picked, for that question only
+sched.Recording$Follow.offered  harmless  what is offered at the step being picked, for that question only
+vm.SeenStates.dropped  harmless  the search's own note of how the present run stopped; no part of the machine
+vm.Events.wakes  harmless  only in a world where things happen by themselves (World.eventful): Referee.search does not go by states there
+sched.Places$Ranks.held  fixed  made for one telling of the state, from what Places.state tells
+sched.Places$Ranks.rank  fixed  made for one telling of the state, from what Places.state tells
+vm.MachineState.ranks  fixed  made for one telling of the state
+vm.GuestThread.waits  told  MachineState.thread
+sched.Places.early  harmless  a class added starts the search again, with no state seen; within a run it is used only before a second thread exists
+sched.Places.interns  harmless  set once, and that starts the search again, with no state seen
+sched.Places.jdkEarly  fixed  set when the search starts (Referee.jdkEarly)
+vm.Machine.clockPlace  fixed  a name: nothing is stored in the cell; who came to the clock, and when, is in the search's clocks (Places.state)
+vm.Machine.hashPlace  fixed  a name, as clockPlace; the hashes given are told (identityHashes, each object's hash)
+vm.Machine.internPlace  fixed  a name, as clockPlace; the table is told (interned)
+vm.Machine.wakeSlack  fixed  set before the run (Referee.wakeSlack)
+vm.Machine.result  told  MachineState.machine: what main gave, once it has returned and other threads still run
+sched.Places.NO_CLOCK  fixed  an empty array: the clock that the places of a single run keep for a class, which says only that there is one

@@ -1,0 +1,16 @@
+determino snapshot 1
+main = at HeldStillTest$Account.pay(HeldStillTest.java:31)
+main, HeldStillTest.lostPayment: ann = Thread "Ann"
+main, HeldStillTest$Account.pay: this = HeldStillTest$Account@1
+main, HeldStillTest$Account.pay: amount = 30
+main, HeldStillTest$Account.pay: had = 100
+Ann = has ended
+HeldStillTest.a = 0
+HeldStillTest.account = HeldStillTest$Account@1
+HeldStillTest.b = 0
+HeldStillTest.x = 0
+HeldStillTest.y = 0
+HeldStillTest$Account@1.balance = 80
+HeldStillTest$Account@1.closed = false
+printed = ""
+# not here: the JDK's own objects and the machine's; everything() has them

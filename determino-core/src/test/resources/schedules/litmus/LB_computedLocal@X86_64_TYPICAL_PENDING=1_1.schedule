@@ -1,7 +1,0 @@
-determino schedule 1
-# edition: 2026-12-typical
-# engine: 0.2.0-SNAPSHOT, format 1
-# options: X86_64 2026-12-typical pendingLoads
-t#6 -> t    # main (store Shared@t#1.r2, the order of writes at Litmus$Shared.<init>:29) goes before buffer of t (store reaches memory: Shared@t#1.r1, the order of writes)
-t.0#2.0 = 1    # T1: load of Shared@t#1.ca: at its first use (usually: now)
-buffer of t.0#1 -> t.1    # T2 (begin) goes before T1 (read Shared@t#1.ca, the order of writes at Litmus.lambda$LB_computedLocal$198:1295)

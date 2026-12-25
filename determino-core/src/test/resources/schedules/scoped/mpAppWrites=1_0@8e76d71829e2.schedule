@@ -1,7 +1,0 @@
-determino schedule 1
-# edition: 2026-12-minimal
-# engine: 0.2.0-SNAPSHOT, format 1
-# options: X86_64 2026-12-minimal compilerReorderings(examples.scoped.lib.**)
-t.0#1 -> t.1    # t.1 (begin) goes before t.0 (initialise class examples.scoped.app.App)
-t.1#4 -> t.0    # t.0 (initialise class examples.scoped.app.App) goes before t.1 (finish initialising class examples.scoped.lib.Lib, the order of writes)
-t.1#8.0 = 1    # t.1: the compiler's place for the read of State@t#1.x: scheduled earlier, 0 (usually: the latest, 1)

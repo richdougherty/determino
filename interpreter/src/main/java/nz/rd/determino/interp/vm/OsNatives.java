@@ -1,0 +1,491 @@
+package nz.rd.determino.interp.vm;
+
+import java.util.List;
+import java.util.Map;
+import java.util.function.BiConsumer;
+import nz.rd.determino.interp.cpu.Loc;
+import nz.rd.determino.interp.jit.AccessCode.Mode;
+import nz.rd.determino.interp.os.FileSystem;
+import nz.rd.determino.interp.os.FileSystem.How;
+import nz.rd.determino.interp.os.FileSystem.Refused;
+import nz.rd.determino.interp.os.PathRules;
+import nz.rd.determino.interp.sched.Sleep.Footprint;
+
+/**
+ * The boundary to the operating system for java.io and for the system's facts: what the JDK's natives ask goes to the
+ * run's own {@code os}, never to the host's. The JDK's bytecode above these natives runs as it is. What an operation
+ * does, and whether it is refused, is the {@code os} package's to say; here is only the passing of arguments and
+ * results, each read from and written to the heap through the processor as the calling thread would see it, and the
+ * naming of the exception the JDK's native would throw. (java.nio's part is {@link NioFileNatives}.)
+ *
+ * <p>Every file operation is a scheduled step. What it touches is the file it works on (as a place numbered by the
+ * file) and, if it works by name or may change what a crash leaves of names, the names (one place for all of them).
+ * A place of the power failing touches everything.
+ *
+ * <p>The java.io classes stepped are those of the JDK image the referee itself runs on: the Unix ones. For a system
+ * whose own class differs (see os.Windows), the path methods of java.io.UnixFileSystem are given the system's path
+ * rules in place of their bodies, and java.nio.file ends the run by name.
+ *
+ * <p>Bodies replaced by models, each with its reason where it is registered: UnixFileSystem.&lt;init&gt;,
+ * SharedSecrets.ensureClassInitialized, FileCleanable.register, SecureRandom's constructor and nextBytes, and on
+ * Windows UnixFileSystem's normalize, prefixLength, resolve, getDefaultParent, compare and hashCode.
+ *
+ * <p>Also here, the referee's services for programs: {@code Power.mayFail} (a "crash" choice: no crash, or one of the
+ * states the file system says a crash may leave) and {@code WallClock.mayJump} (a "wall-clock" choice: left, forward,
+ * back).
+ *
+ * <p>Not here: descriptors closed by a cleaner when forgotten (a descriptor not closed stays open), permissions
+ * (setting them ends the run by name), free space, standard input.
+ */
+final class OsNatives {
+    private final Machine vm;
+
+    private OsNatives(Machine vm) {
+        this.vm = vm;
+    }
+
+    /** A file operation: the model's result, or its refusal. */
+    interface FileOp {
+        Object run(GuestThread t, Object[] a) throws Refused;
+    }
+
+    interface Touches {
+        Footprint of(GuestThread t, Object[] a);
+    }
+
+    /** The files as a holder of places, for what a step touches: no object of the program's has this number. */
+    static final long FILES = -0x46494c45L;
+    static final int NAMES = 0;
+
+    static void register(Machine vm, BiConsumer<String, Natives.Model> reg) {
+        OsNatives os = new OsNatives(vm);
+        os.register(reg);
+        NioFileNatives.register(vm, os, reg);
+    }
+
+    /** An operation on an open file alone. */
+    Footprint descriptor(int fd) {
+        return Footprint.of(FILES, (int) vm.os.files.fileOf(fd), true);
+    }
+
+    /** An operation that goes by a name and may change names, or what is stored of them. */
+    Footprint names(String path) {
+        FileSystem.Facts f = path == null ? null : vm.os.files.facts(path);
+        Footprint names = Footprint.of(FILES, NAMES, true);
+        return f == null ? names : names.and(FILES, (int) f.id(), true);
+    }
+
+    /** An operation that only looks a name up. */
+    Footprint looks(String path) {
+        FileSystem.Facts f = vm.os.files.facts(path);
+        Footprint names = Footprint.of(FILES, NAMES, false);
+        return f == null ? names : names.and(FILES, (int) f.id(), false);
+    }
+
+    /** Registers a file operation that throws {@code refusal} with the system's words when the model refuses. */
+    void file(BiConsumer<String, Natives.Model> reg, String key, String refusal, Touches touches, FileOp op) {
+        reg.accept(key, (t, a) -> {
+            if (!vm.visible(t, touches.of(t, a))) {
+                return Natives.RETRY;
+            }
+            try {
+                return op.run(t, a);
+            } catch (Refused e) {
+                vm.throwNew(t, refusal, vm.os.says(e.why));
+                return null;
+            }
+        });
+    }
+
+    /** Registers an open by name: refused, it throws FileNotFoundException naming the file, as java.io's natives do. */
+    private void open(BiConsumer<String, Natives.Model> reg, String key, FileOp op) {
+        reg.accept(key, (t, a) -> {
+            String path = string(t, a[1]);
+            if (!vm.visible(t, names(path))) {
+                return Natives.RETRY;
+            }
+            try {
+                return op.run(t, a);
+            } catch (Refused e) {
+                vm.throwNew(t, "java/io/FileNotFoundException", path + " (" + vm.os.says(e.why) + ")");
+                return null;
+            }
+        });
+    }
+
+    /** Registers one of java.io.File's questions, whose answer to a refusal is "false". */
+    private void asked(BiConsumer<String, Natives.Model> reg, String key, boolean changes, FileOp op) {
+        reg.accept(key, (t, a) -> {
+            String path = a[1] instanceof Obj o && o.klass.name.equals("java/io/File") ? path(t, o) : string(t, a[1]);
+            if (!vm.visible(t, changes ? names(path) : looks(path))) {
+                return Natives.RETRY;
+            }
+            try {
+                return op.run(t, a);
+            } catch (Refused e) {
+                return 0;
+            }
+        });
+    }
+
+    private void register(BiConsumer<String, Natives.Model> reg) {
+        String io = "java/io/IOException";
+        String out = "java/io/FileOutputStream.";
+        String in = "java/io/FileInputStream.";
+        String raf = "java/io/RandomAccessFile.";
+        String fs = "java/io/UnixFileSystem.";
+        Touches ofStream = (t, a) -> descriptor(descriptor(t, (Obj) a[0]));
+
+        reg.accept(fs + "initIDs()V", (t, a) -> null);
+        // In place of its body, which reads the JDK's start-up property table (not built here): the same three facts, from the run's operating system.
+        reg.accept(fs + "<init>()V", (t, a) -> {
+            Obj o = (Obj) a[0];
+            vm.setField(o, "slash", (int) vm.os.paths().separator());
+            vm.setField(o, "colon", (int) vm.os.pathSeparator());
+            vm.setField(o, "userDir", vm.intern(vm.os.workingDirectory()));
+            return null;
+        });
+        // In place of its body, which initializes the class through a method handle lookup: the same, by the machine.
+        reg.accept("jdk/internal/access/SharedSecrets.ensureClassInitialized(Ljava/lang/Class;)V", (t, a) -> vm.ensureInit(t, (Klass) ((Obj) a[0]).vmData) ? null : Natives.RETRY);
+        reg.accept(out + "initIDs()V", (t, a) -> null);
+        reg.accept(in + "initIDs()V", (t, a) -> null);
+        reg.accept(raf + "initIDs()V", (t, a) -> null);
+        reg.accept("java/io/FileDescriptor.initIDs()V", (t, a) -> null);
+        reg.accept("java/io/FileDescriptor.getHandle(I)J", (t, a) -> -1L);
+        reg.accept("java/io/FileDescriptor.getAppend(I)Z", (t, a) -> 0);
+        // In place of its body, which would start the JDK's cleaner thread: a descriptor that is forgotten stays open.
+        reg.accept("java/io/FileCleanable.register(Ljava/io/FileDescriptor;)V", (t, a) -> null);
+
+        // java.io's streams open without leave for others to delete (files.md M12): the last flag.
+        open(reg, out + "open0(Ljava/lang/String;Z)V", (t, a) -> {
+            boolean append = (Integer) a[2] != 0;
+            setDescriptor(t, (Obj) a[0], vm.os.files.open(string(t, a[1]), new How(false, true, true, false, !append, append, false, false)));
+            return null;
+        });
+        open(reg, in + "open0(Ljava/lang/String;)V", (t, a) -> {
+            int fd = vm.os.files.open(string(t, a[1]), How.READ);
+            if (vm.os.files.isDirectory(fd)) {
+                vm.os.files.close(fd);
+                throw new Refused(FileSystem.Why.IS_A_DIRECTORY);
+            }
+            setDescriptor(t, (Obj) a[0], fd);
+            return null;
+        });
+        // The mode's bits are RandomAccessFile's own: 1 read only, 2 read and write, 4 "rws", 8 "rwd" (M4: each write is also a sync).
+        open(reg, raf + "open0(Ljava/lang/String;I)V", (t, a) -> {
+            int mode = (Integer) a[2];
+            boolean write = (mode & 2) != 0;
+            setDescriptor(t, (Obj) a[0], vm.os.files.open(string(t, a[1]), new How(true, write, write, false, false, false, (mode & 12) != 0, false)));
+            return null;
+        });
+
+        file(reg, out + "write(IZ)V", io, ofStream, (t, a) -> {
+            vm.os.files.write(descriptor(t, (Obj) a[0]), new byte[] {(byte) (int) (Integer) a[1]});
+            return null;
+        });
+        file(reg, out + "writeBytes([BIIZ)V", io, ofStream, (t, a) -> {
+            vm.os.files.write(descriptor(t, (Obj) a[0]), bytes(t, (Arr) a[1], (Integer) a[2], (Integer) a[3]));
+            return null;
+        });
+        file(reg, raf + "write0(I)V", io, ofStream, (t, a) -> {
+            vm.os.files.write(descriptor(t, (Obj) a[0]), new byte[] {(byte) (int) (Integer) a[1]});
+            return null;
+        });
+        file(reg, raf + "writeBytes0([BII)V", io, ofStream, (t, a) -> {
+            vm.os.files.write(descriptor(t, (Obj) a[0]), bytes(t, (Arr) a[1], (Integer) a[2], (Integer) a[3]));
+            return null;
+        });
+        FileOp readOne = (t, a) -> {
+            byte[] b = vm.os.files.read(descriptor(t, (Obj) a[0]), 1);
+            return b.length == 0 ? -1 : b[0] & 0xff;
+        };
+        FileOp readSome = (t, a) -> {
+            byte[] b = vm.os.files.read(descriptor(t, (Obj) a[0]), (Integer) a[3]);
+            store(t, (Arr) a[1], (Integer) a[2], b);
+            return b.length == 0 && (Integer) a[3] > 0 ? -1 : b.length;
+        };
+        file(reg, in + "read0()I", io, ofStream, readOne);
+        file(reg, in + "readBytes([BII)I", io, ofStream, readSome);
+        file(reg, raf + "read0()I", io, ofStream, readOne);
+        file(reg, raf + "readBytes0([BII)I", io, ofStream, readSome);
+        FileOp size = (t, a) -> vm.os.files.size(descriptor(t, (Obj) a[0]));
+        FileOp position = (t, a) -> vm.os.files.position(descriptor(t, (Obj) a[0]));
+        file(reg, in + "length0()J", io, ofStream, size);
+        file(reg, in + "position0()J", io, ofStream, position);
+        file(reg, in + "skip0(J)J", io, ofStream, (t, a) -> {
+            int fd = descriptor(t, (Obj) a[0]);
+            vm.os.files.seek(fd, vm.os.files.position(fd) + (Long) a[1]);
+            return a[1];
+        });
+        file(reg, in + "available0()I", io, ofStream, (t, a) -> {
+            int fd = descriptor(t, (Obj) a[0]);
+            return (int) Math.max(0, vm.os.files.size(fd) - vm.os.files.position(fd));
+        });
+        file(reg, in + "isRegularFile0(Ljava/io/FileDescriptor;)Z", io, (t, a) -> descriptor(fd(t, a[1])), (t, a) -> vm.os.files.isDirectory(fd(t, a[1])) ? 0 : 1);
+        file(reg, raf + "length0()J", io, ofStream, size);
+        file(reg, raf + "getFilePointer()J", io, ofStream, position);
+        file(reg, raf + "seek0(J)V", io, ofStream, (t, a) -> {
+            vm.os.files.seek(descriptor(t, (Obj) a[0]), (Long) a[1]);
+            return null;
+        });
+        file(reg, raf + "setLength0(J)V", io, ofStream, (t, a) -> {
+            vm.os.files.setSize(descriptor(t, (Obj) a[0]), (Long) a[1]);
+            return null;
+        });
+        // A sync may store names too, on some file systems: so it touches them.
+        file(reg, "java/io/FileDescriptor.sync0()V", "java/io/SyncFailedException", (t, a) -> descriptor(fd(t, a[0])).and(FILES, NAMES, true), (t, a) -> {
+            vm.os.files.sync(fd(t, a[0]), vm.os.descriptorSync());
+            return null;
+        });
+        // A close may be what lets a name go (Windows): so it touches the names.
+        file(reg, "java/io/FileDescriptor.close0()V", io, (t, a) -> descriptor(fd(t, a[0])).and(FILES, NAMES, true), (t, a) -> {
+            vm.os.files.close(fd(t, a[0]));
+            setFd(t, a[0], -1);
+            return null;
+        });
+        file(reg, "java/io/FileCleanable.cleanupClose0(IJ)V", io, (t, a) -> descriptor((Integer) a[0]).and(FILES, NAMES, true), (t, a) -> {
+            vm.os.files.close((Integer) a[0]);
+            return null;
+        });
+
+        // The attribute bits are java.io.FileSystem's own: exists 1, regular 2, directory 4.
+        asked(reg, fs + "getBooleanAttributes0(Ljava/io/File;)I", false, (t, a) -> {
+            FileSystem.Facts f = vm.os.files.facts(path(t, a[1]));
+            return f == null ? 0 : f.directory() ? 5 : 3;
+        });
+        // Permissions are not modelled: what is there can be read, written and (a directory) entered.
+        asked(reg, fs + "checkAccess0(Ljava/io/File;I)Z", false, (t, a) -> vm.os.files.facts(path(t, a[1])) != null ? 1 : 0);
+        asked(reg, fs + "getLength0(Ljava/io/File;)J", false, (t, a) -> {
+            FileSystem.Facts f = vm.os.files.facts(path(t, a[1]));
+            return f == null ? 0L : f.size();
+        });
+        asked(reg, fs + "getLastModifiedTime0(Ljava/io/File;)J", false, (t, a) -> {
+            FileSystem.Facts f = vm.os.files.facts(path(t, a[1]));
+            return f == null ? 0L : f.modifiedMillis();
+        });
+        asked(reg, fs + "setLastModifiedTime0(Ljava/io/File;J)Z", true, (t, a) -> {
+            vm.os.files.setModified(path(t, a[1]), (Long) a[2]);
+            return 1;
+        });
+        asked(reg, fs + "delete0(Ljava/io/File;)Z", true, (t, a) -> {
+            vm.os.files.remove(path(t, a[1]));
+            return 1;
+        });
+        asked(reg, fs + "createDirectory0(Ljava/io/File;)Z", true, (t, a) -> {
+            vm.os.files.makeDirectory(path(t, a[1]));
+            return 1;
+        });
+        reg.accept(fs + "rename0(Ljava/io/File;Ljava/io/File;)Z", (t, a) -> {
+            String from = path(t, a[1]);
+            String to = path(t, a[2]);
+            FileSystem.Facts target = vm.os.files.facts(to);
+            if (!vm.visible(t, target == null ? names(from) : names(from).and(FILES, (int) target.id(), true))) {
+                return Natives.RETRY;
+            }
+            try {
+                vm.os.files.rename(from, to, vm.os.renameReplaces());
+                return 1;
+            } catch (Refused e) {
+                return 0;
+            }
+        });
+        reg.accept(fs + "createFileExclusively0(Ljava/lang/String;)Z", (t, a) -> {
+            String path = string(t, a[1]);
+            if (!vm.visible(t, names(path))) {
+                return Natives.RETRY;
+            }
+            try {
+                vm.os.files.close(vm.os.files.open(path, new How(false, true, true, true, false, false, false, false)));
+                return 1;
+            } catch (Refused e) {
+                if (e.why == FileSystem.Why.EXISTS) {
+                    return 0;
+                }
+                vm.throwNew(t, io, vm.os.says(e.why));
+                return null;
+            }
+        });
+        asked(reg, fs + "list0(Ljava/io/File;)[Ljava/lang/String;", false, (t, a) -> strings(t, vm.os.files.list(path(t, a[1]))));
+        // The canonical form of a path, as the JDK's native makes it where there are no links: absolute, with "." and
+        // ".." taken out by the text. Our reading: on a file system that takes "a" and "A" as one name it is not turned
+        // to the name as stored.
+        reg.accept(fs + "canonicalize0(Ljava/lang/String;)Ljava/lang/String;", (t, a) -> {
+            PathRules paths = vm.os.paths();
+            String cwd = vm.os.workingDirectory();
+            String path = string(t, a[1]);
+            java.util.ArrayList<String> names = new java.util.ArrayList<>();
+            for (String name : paths.names(path, cwd)) {
+                if (!name.equals("..")) {
+                    names.add(name);
+                } else if (!names.isEmpty()) {
+                    names.remove(names.size() - 1);
+                }
+            }
+            return vm.string(t, cwd.substring(0, paths.prefixLength(cwd)) + String.join(String.valueOf(paths.separator()), names));
+        });
+        reg.accept(fs + "getNameMax0(Ljava/lang/String;)J", (t, a) -> 255L);
+        reg.accept(fs + "setPermission0(Ljava/io/File;IZZ)Z", (t, a) -> {
+            throw vm.unmodelled("file permissions (File.setReadable and the like)");
+        });
+        reg.accept(fs + "setReadOnly0(Ljava/io/File;)Z", (t, a) -> {
+            throw vm.unmodelled("file permissions (File.setReadOnly)");
+        });
+        reg.accept(fs + "getSpace0(Ljava/io/File;I)J", (t, a) -> {
+            throw vm.unmodelled("a disk's free space");
+        });
+
+        // ---- the system's facts ----
+        reg.accept("java/lang/Runtime.availableProcessors()I", (t, a) -> vm.os.processors());
+        reg.accept("java/lang/ProcessHandleImpl.getCurrentPid0()J", (t, a) -> vm.os.processId());
+        reg.accept("java/lang/ProcessHandleImpl.initNative()V", (t, a) -> null);
+        // In place of its body, which reads the whole environment through a native block of bytes and a map class made for it: the one variable, from the run's operating system.
+        reg.accept("java/lang/System.getenv(Ljava/lang/String;)Ljava/lang/String;", (t, a) -> {
+            String v = vm.os.environment().get(string(t, a[0]));
+            return v == null ? null : vm.string(t, v);
+        });
+
+        // ---- random bytes ----
+        // In place of their bodies, which find a provider of random numbers through the security providers' tables
+        // (built by reflection) and read the host's entropy: the run's own stream. A draw is a step that touches the stream.
+        reg.accept("java/security/SecureRandom.<init>()V", (t, a) -> null);
+        reg.accept("java/security/SecureRandom.nextBytes([B)V", (t, a) -> {
+            if (!vm.visible(t, Footprint.of(ENTROPY, 0, true))) {
+                return Natives.RETRY;
+            }
+            Arr into = (Arr) a[1];
+            store(t, into, 0, vm.os.entropy.bytes(into.length));
+            return null;
+        });
+
+        // ---- the referee's services ----
+        reg.accept("nz/rd/determino/guest/Power.mayFail()Z", (t, a) -> {
+            if (!vm.visible(t, Footprint.ALL)) {
+                return Natives.RETRY;
+            }
+            int choice = vm.chooser.choose("crash", 1 + vm.os.files.crashChoices());
+            if (choice == 0) {
+                return 0;
+            }
+            vm.os.files.crash(choice - 1);
+            return 1;
+        });
+        reg.accept("nz/rd/determino/guest/Outside.tell(Ljava/lang/String;)V", (t, a) -> {
+            if (!vm.visible(t, Footprint.ALL)) {
+                return Natives.RETRY;
+            }
+            vm.os.told.add(vm.hostString(a[0]));
+            return null;
+        });
+        reg.accept("nz/rd/determino/guest/Outside.told()I", (t, a) -> vm.os.told.size());
+        reg.accept("nz/rd/determino/guest/WallClock.mayJump(J)J", (t, a) -> {
+            if (!vm.visible(t, Footprint.ALL)) {
+                return Natives.RETRY;
+            }
+            long by = new long[] {0, (Long) a[0], -(Long) a[0]}[vm.chooser.choose("wall-clock", 3)];
+            vm.os.clock.setWallBy(by);
+            return by;
+        });
+    }
+
+    private static final long ENTROPY = -0x454e5452L;
+
+    /**
+     * For a system whose paths are not Unix's. In place of the bodies of java.io.UnixFileSystem's path methods: the
+     * system's own rules. In place of java.nio.file's way in: the end of the run, by name.
+     */
+    static void registerForSystem(Machine vm, BiConsumer<String, Natives.Model> reg) {
+        if (!vm.os.pathsAreTheSteppedJdks()) {
+            new OsNatives(vm).systemsPaths(reg);
+        }
+    }
+
+    private void systemsPaths(BiConsumer<String, Natives.Model> reg) {
+        reg.accept("java/nio/file/FileSystems.getDefault()Ljava/nio/file/FileSystem;", (t, a) -> {
+            throw vm.unmodelled("java.nio.file on " + vm.os.name() + " (its path and file system classes are not in the JDK image the referee runs on)");
+        });
+        String fs = "java/io/UnixFileSystem.";
+        PathRules paths = vm.os.paths();
+        reg.accept(fs + "normalize(Ljava/lang/String;)Ljava/lang/String;", (t, a) -> vm.string(t, paths.normalize(string(t, a[1]))));
+        reg.accept(fs + "prefixLength(Ljava/lang/String;)I", (t, a) -> paths.prefixLength(string(t, a[1])));
+        reg.accept(fs + "resolve(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;", (t, a) -> vm.string(t, paths.resolve(string(t, a[1]), string(t, a[2]))));
+        reg.accept(fs + "getDefaultParent()Ljava/lang/String;", (t, a) -> {
+            throw vm.unmodelled("a path from the current drive's root (a File made with an empty parent) on " + vm.os.name());
+        });
+        reg.accept(fs + "compare(Ljava/io/File;Ljava/io/File;)I", (t, a) -> paths.compare(path(t, a[1]), path(t, a[2])));
+        // As File.hashCode's own text says of Windows: of the path in lower case, xor 1234321.
+        reg.accept(fs + "hashCode(Ljava/io/File;)I", (t, a) -> path(t, a[1]).toLowerCase(java.util.Locale.ENGLISH).hashCode() ^ 1234321);
+    }
+
+    // ---- reading and writing the program's objects, as its thread sees them ----
+
+    Object field(GuestThread t, Obj o, String name) {
+        return vm.access.read(t.id, new Loc(o, o.klass.field(name).slot), 0, Mode.PLAIN);
+    }
+
+    void setField(GuestThread t, Obj o, String name, Object value) {
+        vm.access.write(t.id, new Loc(o, o.klass.field(name).slot), value, 0, 0, Mode.PLAIN);
+    }
+
+    /** A FileDescriptor's number. */
+    int fd(GuestThread t, Object descriptor) {
+        return (Integer) field(t, (Obj) descriptor, "fd");
+    }
+
+    void setFd(GuestThread t, Object descriptor, int fd) {
+        setField(t, (Obj) descriptor, "fd", fd);
+    }
+
+    /** The descriptor number of a stream (or RandomAccessFile). */
+    private int descriptor(GuestThread t, Obj stream) {
+        return fd(t, field(t, stream, "fd"));
+    }
+
+    private void setDescriptor(GuestThread t, Obj stream, int fd) {
+        setFd(t, field(t, stream, "fd"), fd);
+    }
+
+    private String path(GuestThread t, Object file) {
+        return string(t, field(t, (Obj) file, "path"));
+    }
+
+    byte[] bytes(GuestThread t, Arr from, int offset, int count) {
+        byte[] b = new byte[count];
+        for (int i = 0; i < count; i++) {
+            b[i] = (byte) at(t, from, offset + i);
+        }
+        return b;
+    }
+
+    void store(GuestThread t, Arr into, int offset, byte[] b) {
+        for (int i = 0; i < b.length; i++) {
+            vm.access.write(t.id, new Loc(into, offset + i), (int) b[i], 0, 0, Mode.PLAIN);
+        }
+    }
+
+    Arr strings(GuestThread t, List<String> strings) {
+        Arr array = vm.newArray(t, vm.arrayOf(vm.klass("java/lang/String")), strings.size());
+        for (int i = 0; i < strings.size(); i++) {
+            vm.access.write(t.id, new Loc(array, i), vm.string(t, strings.get(i)), 0, 0, Mode.PLAIN);
+        }
+        return array;
+    }
+
+    /** A String of the program's, as its thread sees it. */
+    String string(GuestThread t, Object s) {
+        Arr value = (Arr) field(t, (Obj) s, "value");
+        boolean latin1 = (Integer) field(t, (Obj) s, "coder") == 0;
+        char[] c = new char[latin1 ? value.length : value.length / 2];
+        for (int i = 0; i < c.length; i++) {
+            if (latin1) {
+                c[i] = (char) (at(t, value, i) & 0xff);
+            } else {
+                c[i] = (char) (at(t, value, 2 * i) & 0xff | (at(t, value, 2 * i + 1) & 0xff) << 8);
+            }
+        }
+        return new String(c);
+    }
+
+    private int at(GuestThread t, Arr a, int i) {
+        return (Integer) vm.access.read(t.id, new Loc(a, i), 0, Mode.PLAIN);
+    }
+}

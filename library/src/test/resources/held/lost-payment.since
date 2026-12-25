@@ -1,0 +1,5 @@
+main: at HeldStillTest$Account.pay(HeldStillTest.java:31) -> at HeldStillTest.lostPayment(HeldStillTest.java:43)
+HeldStillTest$Account@1.balance: 80 -> 70
+main, HeldStillTest$Account.pay: this: HeldStillTest$Account@1, now gone
+main, HeldStillTest$Account.pay: amount: 30, now gone
+main, HeldStillTest$Account.pay: had: 100, now gone

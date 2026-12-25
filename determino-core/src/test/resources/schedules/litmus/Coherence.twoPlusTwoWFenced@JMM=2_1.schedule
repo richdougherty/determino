@@ -1,7 +1,0 @@
-determino schedule 1
-# edition: 2026-12-minimal
-# engine: 0.3.2-SNAPSHOT, format 1
-# options: JMM 2026-12-minimal
-t.0#2 -> t.1    # T2 (begin) goes before T1 (write Shared@t#1.y at Coherence.lambda$twoPlusTwoWFenced$16:115)
-t.1#5 -> t.0    # T1 (write Shared@t#1.y at Coherence.lambda$twoPlusTwoWFenced$16:115) goes before T2 (end thread t.1, who keeps the run going)
-t.0#5.0 = 1    # T1: coherence order of the write to examples.litmus.Coherence$Shared.x: before 1 later write(s) (usually: last)

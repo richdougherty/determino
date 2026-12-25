@@ -1,6 +1,0 @@
-determino schedule 1
-# edition: 2026-12-typical
-# engine: 0.3.0-SNAPSHOT, format 1
-# options: JMM 2026-12-typical treat(java.util.concurrent.*)=UNDER_TEST treat(java.util.concurrent.locks.*)=UNDER_TEST treat(java.util.concurrent.atomic.*)=UNDER_TEST treat(java.sql.*)=UNDER_TEST treat(javax.sql.*)=UNDER_TEST stepLimit=100000
-spin#1 -> t.0    # worker (go on from spinning, StopFlag@t.0#1.plainStop at StopFlag.lambda$scenario$0:23) goes before main (go on from spinning, class examples.classic.StopFlag$Bug, Bug[]@t#1[0], Bug[]@t#1[1])
-t.0#10.0 = 1    # worker: the read of StopFlag@t.0#1.plainStop hoisted out of its loop: keeps false (usually: read again)

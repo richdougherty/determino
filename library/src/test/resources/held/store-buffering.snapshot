@@ -1,0 +1,12 @@
+determino snapshot 1
+main = at HeldStillTest.storeBuffering(HeldStillTest.java:54)
+main, HeldStillTest.storeBuffering: ann = Thread "Ann"
+Ann = at HeldStillTest.lambda$storeBuffering$1(HeldStillTest.java:52)
+HeldStillTest.a = 0
+HeldStillTest.account = null
+HeldStillTest.b = 0
+HeldStillTest.x = 0
+HeldStillTest.y = 0
+Ann's store to HeldStillTest.x, not finished (0) = 1
+printed = ""
+# not here: the JDK's own objects and the machine's; everything() has them

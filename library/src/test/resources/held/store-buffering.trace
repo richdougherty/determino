@@ -1,0 +1,19 @@
+determino trace 1
+platform X86_64 HOTSPOT C2 21 LINUX
+world 
+program nz/rd/determino/HeldStillTest#storeBuffering
+# not here: accesses to places that no two threads were found to race on, and what files and sockets were given and gave; a read with no value had one that is not told yet
+Ann 1  write  HeldStillTest.x = 1  at HeldStillTest.lambda$storeBuffering$1(HeldStillTest.java:51)
+Ann 2  read  HeldStillTest.y  at HeldStillTest.lambda$storeBuffering$1(HeldStillTest.java:52)
+main 1  write  HeldStillTest.y = 1  at HeldStillTest.storeBuffering(HeldStillTest.java:55)
+main 2  read  HeldStillTest.x  at HeldStillTest.storeBuffering(HeldStillTest.java:56)
+main 3  write  HeldStillTest.b = 0  at HeldStillTest.storeBuffering(HeldStillTest.java:56)
+main 4  goes on  at HeldStillTest.storeBuffering(HeldStillTest.java:57)
+the processor of Ann 1  lands  HeldStillTest.x = 1
+Ann 3  write  HeldStillTest.a = 0  at HeldStillTest.lambda$storeBuffering$1(HeldStillTest.java:52)
+Ann 4  end
+main 5  goes on  at HeldStillTest.storeBuffering(HeldStillTest.java:57)
+main 6  read  HeldStillTest.a  at HeldStillTest.storeBuffering(HeldStillTest.java:58)
+main 7  read  HeldStillTest.b  at HeldStillTest.storeBuffering(HeldStillTest.java:58)
+main 8  end
+outcome  0,0

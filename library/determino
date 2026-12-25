@@ -1,0 +1,6 @@
+#!/bin/bash
+# The command line, over the built classes of this module and the interpreter: mvn install in ../interpreter, then mvn compile here.
+here=$(cd "$(dirname "$0")" && pwd)
+repo=${M2_REPO:-$HOME/.m2/repository}
+asm=$repo/org/ow2/asm
+exec "${JAVA_HOME:+$JAVA_HOME/bin/}java" -cp "$here/target/classes:$here/../interpreter/target/classes:$asm/asm/9.7.1/asm-9.7.1.jar:$asm/asm-tree/9.7.1/asm-tree-9.7.1.jar" nz.rd.determino.Main "$@"

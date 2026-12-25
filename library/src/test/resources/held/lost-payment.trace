@@ -1,0 +1,16 @@
+determino trace 1
+platform SEQUENTIAL HOTSPOT C2 21 LINUX
+world 
+program nz/rd/determino/HeldStillTest#lostPayment
+# not here: accesses to places that no two threads were found to race on, and what files and sockets were given and gave; a read with no value had one that is not told yet
+main 1  read  HeldStillTest.account = HeldStillTest$Account@1  at HeldStillTest.lostPayment(HeldStillTest.java:41)
+main 2  read  HeldStillTest$Account@1.balance = 100  at HeldStillTest$Account.pay(HeldStillTest.java:30)
+Ann 1  read  HeldStillTest.account = HeldStillTest$Account@1  at HeldStillTest.lambda$lostPayment$0(HeldStillTest.java:39)
+Ann 2  read  HeldStillTest$Account@1.balance = 100  at HeldStillTest$Account.pay(HeldStillTest.java:30)
+Ann 3  write  HeldStillTest$Account@1.balance = 80  at HeldStillTest$Account.pay(HeldStillTest.java:31)
+Ann 4  end
+main 3  write  HeldStillTest$Account@1.balance = 70  at HeldStillTest$Account.pay(HeldStillTest.java:31)
+main 4  read  HeldStillTest.account = HeldStillTest$Account@1  at HeldStillTest.lostPayment(HeldStillTest.java:43)
+main 5  read  HeldStillTest$Account@1.balance = 70  at HeldStillTest.lostPayment(HeldStillTest.java:43)
+main 6  end
+outcome  70
