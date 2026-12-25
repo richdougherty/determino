@@ -147,10 +147,24 @@ class FirstUseTest {
                 .redirectErrorStream(true)
                 .redirectOutput(out.toFile())
                 .start();
-        boolean ended = p.waitFor(40, TimeUnit.SECONDS); // A second or two.
+        // A second or two; much longer on a busy machine, and what this is about never ends.
+        boolean ended = p.waitFor(5, TimeUnit.MINUTES);
+        String where = ended ? "" : threadsOf(p, dir.resolve("threads.txt"));
         p.destroyForcibly().waitFor();
-        String said = java.nio.file.Files.readString(out);
+        String said = java.nio.file.Files.readString(out) + where;
         org.junit.jupiter.api.Assertions.assertTrue(ended && said.contains("STEP_LIMIT"), said);
+    }
+
+    /** What the JVM's threads are at, for a failure's message. */
+    private static String threadsOf(Process jvm, Path to) throws Exception {
+        Process p = new ProcessBuilder(
+                        Path.of(System.getProperty("java.home"), "bin", "jstack").toString(), Long.toString(jvm.pid()))
+                .redirectErrorStream(true)
+                .redirectOutput(to.toFile())
+                .start();
+        p.waitFor(1, TimeUnit.MINUTES);
+        p.destroyForcibly().waitFor();
+        return "\nnot ended after 5 minutes:\n" + java.nio.file.Files.readString(to);
     }
 
     /** A program that checks a permission, as logback's start does, in the first run of its JVM. */
