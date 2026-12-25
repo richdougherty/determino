@@ -1,0 +1,10 @@
+# machine JDK
+ubuntu-24.04 21
+ubuntu-24.04 25
+ubuntu-24.04-arm 25
+windows-2025 21
+windows-2025 25
+windows-11-arm 25
+macos-15 21
+macos-15 25
+macos-15-intel 25

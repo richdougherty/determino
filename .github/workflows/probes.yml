@@ -1,0 +1,42 @@
+name: Probes
+
+# Runs each program in probes/ on the machines that run.txt names, and uploads what they printed.
+on:
+  push:
+    branches: [probes]
+
+permissions:
+  contents: read
+
+jobs:
+  machines:
+    runs-on: ubuntu-24.04
+    outputs:
+      list: ${{ steps.read.outputs.list }}
+    steps:
+      - uses: actions/checkout@v5
+      - id: read
+        run: |
+          grep -vE '^ *(#|$)' run.txt | jq -Rnc '[inputs | split(" ") | {os: .[0], java: .[1]}] | "list=" + tojson' -r >> "$GITHUB_OUTPUT"
+
+  probes:
+    needs: machines
+    name: ${{ matrix.on.os }}, JDK ${{ matrix.on.java }}
+    strategy:
+      fail-fast: false
+      matrix:
+        on: ${{ fromJson(needs.machines.outputs.list) }}
+    runs-on: ${{ matrix.on.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: ${{ endsWith(matrix.on.os, '-arm') && 'microsoft' || 'temurin' }}
+          java-version: ${{ matrix.on.java }}
+      - run: java Run.java
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ matrix.on.os }}-jdk${{ matrix.on.java }}
+          path: out
