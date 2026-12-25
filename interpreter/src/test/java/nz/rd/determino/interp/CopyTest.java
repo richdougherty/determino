@@ -5,9 +5,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.Set;
 import nz.rd.determino.interp.Platform.Arch;
 import nz.rd.determino.interp.Platform.Tier;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 /** An array copy is the accesses its code makes (jit.CopyCode, from the spec's spec/copies-and-fills.md). */
+@Tag("slow")
 class CopyTest {
     private static Set<String> outcomes(Arch arch, String program) {
         Referee referee = new Referee(Platform.hotspot(arch, Tier.C2), PlainTest.SOURCE);

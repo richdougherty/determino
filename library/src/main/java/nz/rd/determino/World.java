@@ -22,6 +22,11 @@ public final class World {
     }
 
     /** Which thread waits for a lock that another holds, or for another's end. */
+    /** The exceptions that ended threads. */
+    public List<Look.Thrown> thrown() {
+        return Look.thrown(vm);
+    }
+
     public List<Look.Wait> waits() {
         return Look.waits(vm);
     }

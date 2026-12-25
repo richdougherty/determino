@@ -9,6 +9,7 @@ import java.util.TreeSet;
 import nz.rd.determino.interp.Platform.Arch;
 import nz.rd.determino.interp.Platform.Tier;
 import nz.rd.determino.interp.sched.Chooser;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -20,6 +21,7 @@ import org.junit.jupiter.api.Test;
  * the same, the value not a constant. TornElement: a long[] element, not a constant. TornDouble, TornDoubleElement: a
  * double field and element, the constant 1.1. TornVolatile: a volatile long field.
  */
+@Tag("slow")
 class TwoWordsTest {
     private static final Set<String> WHOLE = Set.of("new", "old");
     /** The low word new and the high old; the high new and the low old. */

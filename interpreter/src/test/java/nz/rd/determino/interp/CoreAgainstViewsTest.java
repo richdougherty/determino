@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.Set;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -35,6 +36,7 @@ class CoreAgainstViewsTest {
         }
     }
 
+    @Tag("slow")
     @Test
     void aarch64() {
         for (String program : new String[] {"probe.LB", "probe.LBData", "probe.LBVolatile", "probe.AddrMP", "probe.GuardedPublish"}) {

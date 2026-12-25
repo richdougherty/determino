@@ -45,24 +45,31 @@ final class MoreNatives {
             if (m.name.equals("<clinit>") || m.name.equals("<init>") != constructors || publicOnly && (m.node.access & Opcodes.ACC_PUBLIC) == 0) {
                 continue;
             }
-            Obj o = vm.newObject(t, memberKlass);
-            vm.setField(o, "clazz", mirror);
-            vm.setField(o, "slot", slot - 1);
-            vm.setField(o, "modifiers", m.node.access & 0xffff);
-            vm.setField(o, "parameterTypes", mirrors(vm, t, Arrays.stream(m.args).map(Type::getDescriptor).toList()));
-            List<String> thrown = m.node.exceptions == null ? List.of() : m.node.exceptions.stream().map(e -> "L" + e + ";").toList();
-            vm.setField(o, "exceptionTypes", mirrors(vm, t, thrown));
-            if (!constructors) {
-                vm.setField(o, "name", vm.intern(m.name));
-                vm.setField(o, "returnType", vm.mirror(vm.klassOfDescriptor(m.ret.getDescriptor())));
-            }
-            out.add(o);
+            out.add(reflected(vm, t, mirror, m, slot - 1));
         }
         Arr arr = vm.newArray(t, vm.arrayOf(memberKlass), out.size());
         for (int i = 0; i < out.size(); i++) {
             arr.poke(i, out.get(i));
         }
         return arr;
+    }
+
+    /** The Method or Constructor object of a method. */
+    static Obj reflected(Machine vm, GuestThread t, Obj mirror, Klass.Method m, int slot) {
+        boolean constructor = m.name.equals("<init>");
+        Obj o = vm.newObject(t, vm.klass(constructor ? "java/lang/reflect/Constructor" : "java/lang/reflect/Method"));
+        vm.setField(o, "clazz", mirror);
+        vm.setField(o, "slot", slot);
+        vm.setField(o, "modifiers", m.node.access & 0xffff);
+        vm.setField(o, "parameterTypes", mirrors(vm, t, Arrays.stream(m.args).map(Type::getDescriptor).toList()));
+        List<String> thrown = m.node.exceptions == null ? List.of() : m.node.exceptions.stream().map(e -> "L" + e + ";").toList();
+        vm.setField(o, "exceptionTypes", mirrors(vm, t, thrown));
+        if (!constructor) {
+            vm.setField(o, "name", vm.intern(m.name));
+            vm.setField(o, "returnType", vm.mirror(vm.klassOfDescriptor(m.ret.getDescriptor())));
+        }
+        ClassNatives.ofMember(vm, t, o, m.owner, m.name, m.desc);
+        return o;
     }
 
     private static Arr mirrors(Machine vm, GuestThread t, List<String> descriptors) {

@@ -6,13 +6,27 @@ This is an early version, for trying out: names and behaviour will change. The d
 
 ## The first test
 
-You need JDK 21 and Maven. Install the library from this checkout (`mvn install -DskipTests`), and add it to your project:
+You need JDK 21 and Maven. Nothing of it is on Maven Central: install the library from this branch.
+
+```
+git clone -b experimental-0.6 https://github.com/richdougherty/determino
+cd determino
+mvn install -DskipTests
+```
+
+Then add it to your project, beside JUnit 5. [example/pom.xml](example/pom.xml) is a whole one.
 
 ```xml
 <dependency>
   <groupId>nz.rd.determino</groupId>
   <artifactId>determino-library</artifactId>
   <version>0.6.0-alpha.1</version>
+  <scope>test</scope>
+</dependency>
+<dependency>
+  <groupId>org.junit.jupiter</groupId>
+  <artifactId>junit-jupiter</artifactId>
+  <version>5.11.4</version>
   <scope>test</scope>
 </dependency>
 ```
@@ -34,13 +48,24 @@ public class Till {
         balance -= amount;
         return true;
     }
+
+    public int balance() {
+        return balance;
+    }
+}
 ```
 
-Write a static method that uses it from two threads and returns what came out, and search:
+Write a static method that uses it from two threads and returns what came out. The test searches the orders of its threads, and says what must hold in all of them:
 
 ```java
+package shop;
+
+import nz.rd.determino.Determino;
+import org.junit.jupiter.api.Test;
+
+class SafeTillTest {
     static int twoCustomers() throws InterruptedException {
-        Till till = new Till(100);
+        Till till = new SafeTill(100);
         Thread ann = new Thread(() -> till.pay(80), "Ann");
         Thread bob = new Thread(() -> till.pay(80), "Bob");
         ann.start();
@@ -49,17 +74,17 @@ Write a static method that uses it from two threads and returns what came out, a
         bob.join();
         return till.balance();
     }
+
+    @Test
+    void neverBelowZero() {
+        Determino.search(SafeTillTest::twoCustomers).assertAlways(balance -> !balance.startsWith("-"));
+    }
+}
 ```
 
-```java
-        Search search = Determino.search(TillTest::twoCustomers);
-```
+`SafeTill` is the same till with `synchronized` on `pay` and `balance`, and the test passes. With `new Till(100)` in its place it fails.
 
-```java
-search.assertAlways(balance -> !balance.startsWith("-"))
-```
-
-What the method returns is the run's *outcome*, as text. The test fails:
+What the method returns is the run's *outcome*, as text (an object by its `toString`). The failure says:
 
 ```
 an outcome breaks the rule: -60
@@ -76,15 +101,20 @@ Below that stand the whole run, step by step, the nearest run that goes right, a
 Every order was tried but for those skipped, in 353 runs, 176 of them in random orders.
 ```
 
-With `synchronized` on `pay` and `balance` the test passes. Both tills are in [example/](example), a project apart from this one that you can copy.
+All of this is in [example/](example), a project apart from this one that you can copy. More programs, with what is said of them, are in [EXAMPLES.md](library/EXAMPLES.md).
 
 ## Reading an answer
 
 - **"Every order was tried but for those skipped"**: nothing is left that this search would try. The lines after it name what it skipped, and what can happen in earnest and wasn't let happen, such as a power failure.
-- **"stopped at its bound"**: only so many runs were made, 1,000 if you don't say. `assertAlways` then fails, even if nothing was found, since it can't say "always". Ask for more runs, `Determino.search(program, 20_000)`, or use `assertAlwaysWithinBound` if what was tried is enough for you. Then a pass means "not found in so many runs", and no more.
+- **"Threads share Till.balance with neither volatile nor a lock"**: threads take turns here, and each sees at once what the others wrote. A real JVM needn't do that for a plain field, so `assertAlways` doesn't pass such a program. Make the field `volatile`, or lock it, or see [below](#the-world-moves-too) for a search on a processor.
+- **"stopped at its bound"**: only so many runs were made, 1,000 if you don't say. `assertAlways` then fails, even if nothing was found, since it can't say "always". Ask for more runs, `Determino.search(program, 20_000)`, or use `assertAlwaysWithinBound` if what was tried is enough for you. Then a pass means "not found in so many runs", and no more. With a lock of `java.util.concurrent`, a pool or a `CompletableFuture`, begin with `assertAlwaysWithinBound`: 20,000 runs often don't reach the end either.
 - **"stuck: ..."**: the threads wait for each other, or for something that nobody will do. `search.assertNever(Ending.STUCK)` looks for that.
+- **"throws ..."**: an exception that nobody caught, in any thread, is the outcome, whatever the method returned. The text says who threw it, and where.
+- **"no end from some state"**: threads can come to where no order of steps ends, as two that wait for each other in loops.
 - **"cut: ..."**: a run went on for very many steps and was stopped. Often a thread goes round for ever.
-- **"not modelled: ..."**: the program used a part of Java that isn't here yet. That is no fault of your program, and no pass either.
+- **"not modelled: ..."**: the program used a part of Java that isn't here yet, and the line that did is named. It comes as an `UnsupportedOperationException`. That is no fault of your program, and no pass either.
+
+What the program prints is not on your console but in `run.printed()`. `Ending` and `Platform` are in the package `nz.rd.determino.interp`, the rest in `nz.rd.determino`.
 
 ## One order, by hand
 
@@ -118,17 +148,21 @@ A setup says on what the program runs, and what may go wrong there. Here the pow
         POWER_MAY_FAIL.search(OrdersTest::savesWithoutSync).assertSometimes("crashed: \"\"");
 ```
 
-It finds the empty file that is left when a file is renamed before its content is on the disk. Other words are `timeouts`, `wakes`, `collect`, `clockjump`, `failwrite` and `fulldisk`.
+It finds the empty file that is left when a file is renamed before its content is on the disk. Other words are `wakes`, `collect`, `clockjump`, `failwrite` and `fulldisk`, and `timeouts`.
 
-`Platform.sequential()`, where none is named, has threads take turns: each sees what the others wrote at once. A real processor and compiler may show writes late or in another order. `Platform.hotspot(Platform.Arch.AARCH64, Platform.Tier.C2)` models those, for programs of a few lines.
+`timeouts` lets a sleep or a timed wait end while other threads could still run. Without it, time passes only when nobody can go on. So a program that waits for another thread with `Thread.sleep(100)` passes, and with `timeouts` it doesn't.
+
+`Platform.sequential()`, where none is named, has threads take turns. A real processor and compiler may show a plain write late, or never, or before an earlier one: a stop flag that isn't `volatile` may stop nothing. `Platform.hotspot(Platform.Arch.AARCH64, Platform.Tier.C2)` models that, for programs of a few lines.
 
 ## What it can do, and what it can't yet
 
 - **It finds common faults quickly.** 25 well-known ones, each beside its mended form, are in `library/src/test/java/bugs`: lost updates, deadlocks, missed signals, misused locks, pools and semaphores, a stop flag that isn't volatile. Each wrong one is found within 60 runs, and for the mended ones nothing wrong is found in 1,000.
+- **It is Java as the JDK has it.** Of the 4,122 tests that the authors of `java.util.concurrent` wrote for it (JSR 166), 4,120 pass inside it, one order each; the other two fail on JDK 21 itself on the same machine.
 - **It is slow and for small programs.** 1,000 runs of two or three threads and a few calls into `java.util.concurrent` take 1 to 15 seconds. Take the smallest program that could show the fault.
 - **A lambda can use** numbers, characters, booleans and Strings from around it, and no other objects: make what you need inside the method.
-- **Not here:** virtual threads, native libraries, processes, other machines. It says so when a program needs one.
-- **It runs on JDK 21**, with the JDK's own classes as they are there, and refuses any other. On Windows, files and sockets don't work yet, only threads, locks, memory and time.
+- **A run has its own disk, network and clock.** Your files aren't there, only the resources on the class path, and nothing outside can be reached; a program makes the files and servers it needs. The date is the same in every run.
+- **Not here:** native libraries, other processes, `System.exit`, selectors, other machines. It says so when a program needs one. Virtual threads run, each on a thread of its own: a hang because all their carriers are held isn't found.
+- **It runs on JDK 21**, with the JDK's own classes as they are there, and refuses any other. Threads, locks, memory and time work on every system; files and sockets on Linux, not yet on Windows, and on a Mac nobody has tried them since the last mend.
 
 ## When you wait and see nothing
 

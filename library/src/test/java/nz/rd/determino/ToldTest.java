@@ -68,6 +68,13 @@ class ToldTest {
     }
 
     /** In a failure's text a long stretch of one thread alone is told by its two ends; told() has all of it. */
+    /** What the machine does before the program's first line is no call of the program's. */
+    @Test
+    void aRunBeginsWithMain() {
+        String told = Determino.run(ToldTest::bothSet).told();
+        assertTrue(told.stripLeading().startsWith("0  main begins"), told);
+    }
+
     @Test
     void aLongStretchOfOneThreadIsShort() {
         Run run = Determino.run(ToldTest::alone);

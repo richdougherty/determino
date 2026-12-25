@@ -32,6 +32,18 @@ public final class Clock {
         return wallMillisNow();
     }
 
+    /** W in nanoseconds from a second of the epoch's: what Instant.now asks for. As in HotSpot, -1 if that is 136 years off. */
+    public long wallNanosFrom(long second) {
+        nanos += TICK_NANOS;
+        long wall = EPOCH_MILLIS * 1_000_000 + nanos + wallAheadNanos;
+        return Math.abs(Math.floorDiv(wall, 1_000_000_000L) - second) >= 1L << 32 ? -1 : wall - second * 1_000_000_000L;
+    }
+
+    /** When the JVM was started, by W as it stood then. */
+    public static long startMillis() {
+        return EPOCH_MILLIS;
+    }
+
     /** W, without the reading taking time: for the file system's time stamps. */
     public long wallMillisNow() {
         return EPOCH_MILLIS + Math.floorDiv(nanos + wallAheadNanos, 1_000_000);

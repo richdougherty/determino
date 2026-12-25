@@ -181,13 +181,33 @@ public abstract class FileSystem {
      * few programs open (its time zone data). Until then it is no part of the state, and looking for it puts in the
      * same bytes in every run, so it is as if it had always been there.
      */
-    private final Map<String, java.util.function.Supplier<byte[]>> shelf = new java.util.HashMap<>();
+    private final Map<String, java.util.function.Supplier<byte[]>> shelf = new java.util.TreeMap<>();
 
     public void onShelf(String path, java.util.function.Supplier<byte[]> bytes) {
         shelf.put(path, bytes);
     }
 
+    /** Those that were on the shelf at some time: a file that the program has deleted since is not put in again. */
+    private final java.util.Set<String> shelved = new java.util.TreeSet<>();
+
+    /** The same for a file that is only known of when the program asks for it. */
+    void onShelfOnce(String path, java.util.function.Supplier<byte[]> bytes) {
+        if (shelved.add(path)) {
+            onShelf(path, bytes);
+        }
+    }
+
+    /** Puts in the file of this path, or, for a directory, those in it. */
     private void fromShelf(String path) {
+        for (String in : List.copyOf(shelf.keySet())) {
+            if (in.startsWith(path) && in.length() > path.length() && "/\\".indexOf(in.charAt(path.length())) >= 0) {
+                putIn(in);
+            }
+        }
+        putIn(path);
+    }
+
+    private void putIn(String path) {
         java.util.function.Supplier<byte[]> bytes = shelf.remove(path);
         if (bytes != null) {
             List<String> names = new ArrayList<>(paths.names(path, workingDirectory));
@@ -258,6 +278,7 @@ public abstract class FileSystem {
     private Node existing(String path) throws Refused {
         Node n = find(path);
         if (n == null) {
+            place(path); // it may have another reason
             throw new Refused(Why.NO_SUCH_FILE);
         }
         return n;
@@ -287,6 +308,18 @@ public abstract class FileSystem {
     public Facts facts(String path) {
         Node n = find(path);
         return n == null ? null : new Facts(n.directory, n.seen.length, n.modifiedMillis, n.id);
+    }
+
+    /** The same, or the reason why there is nothing by this name. */
+    public Facts existingFacts(String path) throws Refused {
+        Node n = existing(path);
+        return new Facts(n.directory, n.seen.length, n.modifiedMillis, n.id);
+    }
+
+    /** Of an open file. */
+    public Facts facts(int fd) throws Refused {
+        Node n = descriptor(fd).node;
+        return new Facts(n.directory, n.seen.length, n.modifiedMillis, n.id);
     }
 
     public void makeDirectory(String path) throws Refused {
@@ -331,8 +364,16 @@ public abstract class FileSystem {
         listings.remove(listing);
     }
 
+    /** A directory by its "." can't be removed, nor given another name (rmdir, rename: EINVAL, EBUSY). */
+    private static boolean endsInADot(String path) {
+        return path.equals(".") || path.endsWith("/.");
+    }
+
     /** Takes the name away: of a file, or of a directory with nothing in it. The file itself lives while a descriptor has it (R6). */
     public void remove(String path) throws Refused {
+        if (endsInADot(path)) {
+            throw new Refused(Why.INVALID);
+        }
         Place p = place(path);
         Entry e = p.directory == null ? null : p.directory.entries.get(key(p.name));
         if (e == null) {
@@ -361,6 +402,9 @@ public abstract class FileSystem {
     public void rename(String from, String to, boolean replace) throws Refused {
         Place f = place(from);
         Place t = place(to);
+        if (endsInADot(from) || endsInADot(to)) {
+            throw new Refused(Why.IN_USE);
+        }
         Entry moved = f.directory == null ? null : f.directory.entries.get(key(f.name));
         if (moved == null) {
             throw new Refused(Why.NO_SUCH_FILE);
@@ -373,6 +417,11 @@ public abstract class FileSystem {
         if (target != null && target.node == moved.node && !sameEntry) {
             return;
         }
+        for (Node above = t.directory; moved.node.directory && above != null; above = parentOf(above)) {
+            if (above == moved.node) {
+                throw new Refused(Why.INVALID);
+            }
+        }
         if (target != null && !sameEntry) {
             if (!replace) {
                 throw new Refused(Why.EXISTS);
@@ -382,11 +431,6 @@ public abstract class FileSystem {
             }
             if (!target.node.entries.isEmpty()) {
                 throw new Refused(Why.NOT_EMPTY);
-            }
-        }
-        for (Node above = t.directory; moved.node.directory && above != null; above = parentOf(above)) {
-            if (above == moved.node) {
-                throw new Refused(Why.INVALID);
             }
         }
         if (target != null && !sameEntry && held(target.node, false) && !anOpenFileCanBeReplaced()) {
@@ -440,6 +484,10 @@ public abstract class FileSystem {
 
     public void setModified(String path, long millis) throws Refused {
         existing(path).modifiedMillis = millis;
+    }
+
+    public void setModified(int fd, long millis) throws Refused {
+        descriptor(fd).node.modifiedMillis = millis;
     }
 
     // ---- open files ----
@@ -506,6 +554,12 @@ public abstract class FileSystem {
     public long fileOf(int fd) {
         Open o = open.get(fd);
         return o == null ? -1 : o.node.id;
+    }
+
+    /** Whether every write on this descriptor goes to the file's end. */
+    public boolean appends(int fd) {
+        Open o = open.get(fd);
+        return o != null && o.how.append;
     }
 
     public boolean isDirectory(int fd) throws Refused {
@@ -593,7 +647,7 @@ public abstract class FileSystem {
     /** Makes the file this long: cut, or filled with zeros (R7). The position stays. */
     public void setSize(int fd, long size) throws Refused {
         Open o = file(fd);
-        if (!o.how.write) {
+        if (!o.how.write || size < 0) {
             throw new Refused(Why.INVALID);
         }
         if (size != o.node.seen.length) {
@@ -931,6 +985,7 @@ public abstract class FileSystem {
         d.in("root");
         state(root, met, d);
         d.out();
+        d.named("the program's files that it has asked for").add(shelved.toString());
         d.named("changes not stored").add(unstored.size());
         int k = 0;
         for (Change c : unstored) {

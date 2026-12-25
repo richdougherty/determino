@@ -31,6 +31,12 @@ public final class Look {
         }
     }
 
+    /** The same, for a class. */
+    static boolean ofTheJdk(Klass k) {
+        String n = k.name;
+        return n.startsWith("java/") || n.startsWith("jdk/") || n.startsWith("sun/") || n.startsWith("nz/rd/determino/guest/") || n.contains("$$Linked$");
+    }
+
     /** A thread; {@code waitsFor} is null unless it can't go on; {@code stack} has the innermost method first; {@code passed}: the marks it has passed. */
     public record Thread(int id, String name, boolean ended, String waitsFor, List<At> stack, List<String> passed) {
         /** The innermost place in code that isn't the JDK's, if there is one. */
@@ -73,6 +79,29 @@ public final class Look {
             all.add(new Thread(t.id, name(vm, t), t.ended, t.alive() && !t.canRun() ? named(vm, t.blockedOn) : null, List.copyOf(stack), List.copyOf(t.passed)));
         }
         return all;
+    }
+
+    /** An exception that ended a thread, and where it was made; {@code cause}: as {@code getCause()}, or null. */
+    public record Thrown(int thread, String exception, List<At> stack, Thrown cause) {}
+
+    public static List<Thrown> thrown(Machine vm) {
+        return vm.threads.stream().filter(t -> t.uncaught != null).map(t -> thrown(vm, t.id, (Obj) t.uncaught, 0)).toList();
+    }
+
+    private static Thrown thrown(Machine vm, int thread, Obj e, int deep) {
+        List<At> stack = !(e.vmData instanceof List<?> made) ? List.of() : made.stream().map(x -> (LangNatives.At) x)
+                .map(x -> new At(x.klass().name.replace('/', '.'), x.method(), x.klass().node == null ? null : x.klass().node.sourceFile, x.line())).toList();
+        Object cause = vm.getField(e, "cause");
+        return new Thrown(thread, vm.describe(e), stack, cause == null || cause == e || deep == 9 ? null : thrown(vm, thread, (Obj) cause, deep + 1));
+    }
+
+    /** Where in the program's own code the thread is whose turn it is; null: nowhere there. */
+    public static At inHand(Machine vm) {
+        List<At> stack = new ArrayList<>();
+        if (vm.inHand != null) {
+            vm.inHand.frames.forEach(f -> stack.add(0, at(f)));
+        }
+        return stack.stream().filter(a -> !a.ofTheJdk()).findFirst().orElse(null);
     }
 
     /** {@code thread} can't go on before {@code holder} has let go of {@code what}, or has ended. */

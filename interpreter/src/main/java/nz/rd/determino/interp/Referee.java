@@ -12,6 +12,7 @@ import nz.rd.determino.interp.sched.Promises;
 import nz.rd.determino.interp.sched.Recording;
 import nz.rd.determino.interp.sched.Steered;
 import nz.rd.determino.interp.sched.Trace;
+import nz.rd.determino.interp.vm.Look;
 import nz.rd.determino.interp.vm.Machine;
 
 /**
@@ -37,11 +38,31 @@ public final class Referee {
     /**
      * A search's answer: each outcome with one script that gives it; how many runs; whether every list of choices was
      * tried, but for those that {@code leftOut} leaves out. None there: the plain search.
+     *
+     * <p>{@code notModelled}: what a run met that the machine has no model of (the first such, if several), or null.
+     * Such a run ends there, by name, and is among the outcomes as "not modelled: ...", with the script that leads
+     * to it. It is no failure of the program's. The search goes on with the other schedules, whose outcomes are
+     * true as far as they go, but it is never {@code exhaustive}: what the program does behind that point is not
+     * known, so neither "every schedule" nor "nothing else found" can be said.
      */
-    public record Search(Map<String, int[]> outcomes, int runs, boolean exhaustive, List<String> loudPlaces, java.util.Set<LeavesOut> leftOut) {
+    public record Search(Map<String, int[]> outcomes, int runs, boolean exhaustive, List<String> loudPlaces, java.util.Set<LeavesOut> leftOut,
+                         String notModelled) {
+        public Search(Map<String, int[]> outcomes, int runs, boolean exhaustive, List<String> loudPlaces, java.util.Set<LeavesOut> leftOut) {
+            this(outcomes, runs, exhaustive, loudPlaces, leftOut, null);
+        }
+
         @Override
         public String toString() {
-            return outcomes.keySet() + (exhaustive ? " (every schedule: " : " (not every schedule, stopped at ") + runs + " runs)";
+            if (notModelled != null) {
+                return outcomes.keySet() + " (" + runs + " runs, some of which met what the machine has no model of: " + notModelled
+                    + "; what the program does behind that is not known)";
+            }
+            if (!exhaustive) {
+                return outcomes.keySet() + " (not every schedule, stopped at " + runs + " runs)";
+            }
+            // "Every schedule" without more is only said by the search that leaves nothing out.
+            String but = leftOut.isEmpty() ? "" : " but those left out by " + leftOut.toString().toLowerCase(java.util.Locale.ROOT).replace('_', ' ');
+            return outcomes.keySet() + " (every schedule" + but + ": " + runs + " runs)";
         }
     }
 
@@ -110,6 +131,13 @@ public final class Referee {
     public int allRuns, startedAgain;
     /** Of all the runs of the last search, those that were none of a depth-first search's; and in which run each outcome was first met. */
     public int otherRuns;
+    /** How many of those were cut at a bound on their steps; they count for no outcome. */
+    public int otherRunsCut;
+    /**
+     * The steps after which such a run is cut. Where threads go round for ever depth first comes back to a state and leaves; a random
+     * order goes round to its bound each time, and with that of the others a search of such a program took minutes.
+     */
+    private static final long OTHER_RUNS_TURNS = 20_000;
     public Map<String, Integer> firstIn = Map.of();
     /** Whether the last search stopped since it had nothing left to try, though some of its runs may have been cut on their way. */
     public boolean nothingLeft;
@@ -121,6 +149,10 @@ public final class Referee {
     public long maxSteps = 200_000_000L;
     public long maxTurns = Long.MAX_VALUE;
 
+    /** Of the last search, on the sequential machine: what the program's threads share without volatile, lock, start or join between them. */
+    public java.util.Set<String> unordered = new java.util.TreeSet<>();
+    /** Where the program was when a run last met something without a model; null: nowhere in its own code. */
+    public Look.At notModelledAt;
     /** Of the last search: how many of its runs had each outcome. */
     public Map<String, Integer> counts = new TreeMap<>();
     /** Of the last search: how the runs with each outcome ended. */
@@ -176,7 +208,11 @@ public final class Referee {
     }
 
     /** A run and what makes it again. */
-    public record Made(Run run, Recording recording) {}
+    public record Made(Run run, Recording recording, Look.At notModelledAt) {
+        public Made(Run run, Recording recording) {
+            this(run, recording, null);
+        }
+    }
 
     /** The recorded run up to its step {@code step}, option {@code pick} there, and from then on each goes on as long as it can. */
     public Made fork(String className, Recording recording, int step, int pick) {
@@ -223,7 +259,7 @@ public final class Referee {
         if (r.ending() != Ending.LEFT) {
             follow.ended();
         }
-        return new Made(r, follow.recording());
+        return new Made(r, follow.recording(), r.ending() == Ending.NOT_MODELLED ? notModelledAt : null);
     }
 
     private Run run(String className, int[] script, Chooser then, Places places) {
@@ -245,17 +281,18 @@ public final class Referee {
         return new Run(r.outcome(), trace.script(), r.out(), r.modelsMet(), r.steps(), r.ending());
     }
 
-    private static Run ended(String className, Machine vm, int[] script) {
+    private Run ended(String className, Machine vm, int[] script) {
         Came came = runs(className, vm);
         return new Run(came.outcome, script, vm.stdout.toString(), vm.modelsMet, vm.steps, came.ending);
     }
 
     private record Came(Ending ending, String outcome) {}
 
-    private static Came runs(String className, Machine vm) {
+    private Came runs(String className, Machine vm) {
         try {
-            return came(vm, vm.run(entryClass(className), entryMethod(className), entryDescriptor(className)));
+            return came(vm, vm.run(entryClass(className), entryMethod(className), entryDescriptor(className)), className);
         } catch (Unmodelled e) {
+            notModelledAt = Look.inHand(vm);
             return new Came(Ending.NOT_MODELLED, e.getMessage());
         } catch (Machine.StepLimit e) {
             return new Came(Ending.CUT, "cut: " + e.getMessage());
@@ -269,7 +306,7 @@ public final class Referee {
     }
 
     /** What a run came to, in words. After a power failure it is what the machine started next came to. */
-    private static Came came(Machine vm, Machine.Result r) {
+    private static Came came(Machine vm, Machine.Result r, String program) {
         Machine last = vm;
         while (last.after != null) {
             last = last.after;
@@ -280,14 +317,20 @@ public final class Referee {
         }
         boolean threw = r.uncaught() != null, stuck = !r.stuck().isEmpty();
         Ending ending = threw && stuck ? Ending.THREW_AND_STUCK : threw ? Ending.THREW : stuck ? Ending.STUCK : Ending.RETURNED;
-        String o = (threw ? "throws " + r.uncaught() : "") + (threw && stuck ? "; " : "") + (stuck ? "stuck: " + r.stuck() : "") + (threw || stuck ? "" : text(last, r.value()));
+        String o = (threw ? "throws " + r.uncaught() : "") + (threw && stuck ? "; " : "") + (stuck ? "stuck: " + r.stuck() : "") + (threw || stuck ? "" : text(last, r.value(), last == vm ? entryMethod(program) + (entryDescriptor(program) == null ? "(" : entryDescriptor(program)) : "recover(", last.klass(entryClass(program))));
         return new Came(ending, vm.after != null ? "crashed: " + o : o);
     }
 
     private static final java.util.Set<String> BOXES = java.util.Set.of("java/lang/Integer", "java/lang/Long", "java/lang/Short", "java/lang/Byte", "java/lang/Character",
             "java/lang/Boolean", "java/lang/Float", "java/lang/Double");
 
-    private static String text(Machine vm, Object v) {
+    private static String text(Machine vm, Object v, String method, nz.rd.determino.interp.vm.Klass of) {
+        if (v instanceof Integer i && of.gives(method, "Z")) { // the machine has an int for both
+            return String.valueOf(i != 0);
+        }
+        if (v instanceof Integer i && of.gives(method, "C")) {
+            return String.valueOf((char) (int) i);
+        }
         if (v instanceof nz.rd.determino.interp.vm.Obj o && o.klass.name.equals("java/lang/String")) {
             return vm.hostString(o);
         }
@@ -322,7 +365,8 @@ public final class Referee {
             leftOut.add(LeavesOut.JDK_INITIALIZATION);
         }
         digests = digestNanos = statesSeen = 0;
-        allRuns = startedAgain = otherRuns = 0;
+        unordered = new java.util.TreeSet<>();
+        allRuns = startedAgain = otherRuns = otherRunsCut = 0;
         firstIn = new TreeMap<>();
         wasByStates = byStates;
         long began = System.nanoTime();
@@ -340,6 +384,7 @@ public final class Referee {
             int runs = 0;
             boolean exhaustive = true;
             boolean again = false;
+            String notModelled = null;
             while (true) {
                 Chooser chooser = order.next();
                 if (chooser == null) {
@@ -357,13 +402,17 @@ public final class Referee {
                 Machine vm = machine(script == null ? trace : new Steered(script.driver, trace), places, promises, script);
                 vm.watch = Machine.Watch.both(vm.watch, watch == null ? null : watch.get());
                 vm.stopsEverywhere = script == null ? null : script.stopsEverywhere;
-                vm.seen = deeply ? seen : null;
+                if (!deeply && order.canHaveAll()) {
+                    vm.maxTurns = Math.min(maxTurns, OTHER_RUNS_TURNS);
+                }
+                vm.seen = deeply || seen == null ? seen : nz.rd.determino.interp.vm.SeenStates.ofStretches();
                 vm.sleepSets = sleepSets && deeply;
                 if (seen != null && deeply) {
                     seen.runStarts(trace);
                 }
                 places.askedAreLoud = false;
                 Came came = runs(className, vm);
+                unordered.addAll(vm.unordered);
                 String outcome = came.ending == Ending.NO_RUN ? null : came.outcome;
                 if (seen != null && deeply) {
                     seen.runEnded();
@@ -375,6 +424,9 @@ public final class Referee {
                     System.out.println(vm.debug);
                     System.out.println(outcome + " " + trace.made().stream().map(c -> c.picked() + "/" + c.of()).toList() + " loud " + places.names().size());
                 }
+                if (came.ending == Ending.NOT_MODELLED && notModelled == null) {
+                    notModelled = came.outcome.startsWith("not modelled: ") ? came.outcome.substring(14) : came.outcome;
+                }
                 // A place found loud (or what else Places finds out: a class of the JDK's to initialize early, a
                 // thread that interns), or a store first seen (it may be promised in other runs): the search goes round again.
                 if (places.foundNewAndReset() | promises.foundNewAndReset() | (!marked && (marked = trace.marked()))) {
@@ -384,8 +436,11 @@ public final class Referee {
                 }
                 if (!deeply && order.canHaveAll() && came.ending == Ending.CUT) {
                     // A random order may go round for long: whether something can go on for ever is for the depth-first runs to say, which have it too.
+                    otherRunsCut++;
                 } else if (came.ending == Ending.SPINS) {
-                    if (!outcomes.containsKey(GOES_ROUND)) {
+                    if (outcomes.containsKey(GOES_ROUND)) {
+                        counts.merge(GOES_ROUND, 1, Integer::sum);
+                    } else {
                         goesRound(className, trace.script(), places, promises, marked, outcomes);
                     }
                 } else if (outcome != null) {
@@ -424,7 +479,8 @@ public final class Referee {
                     countsBefore.forEach(counts::putIfAbsent);
                     endingsBefore.forEach(endings::putIfAbsent);
                 }
-                return new Search(outcomes, runs, exhaustive, List.copyOf(places.names()), java.util.Collections.unmodifiableSet(leftOut));
+                // A search with a run that met something without a model has not tried what lies behind it.
+                return new Search(outcomes, runs, exhaustive && notModelled == null, List.copyOf(places.names()), java.util.Collections.unmodifiableSet(leftOut), notModelled);
             }
         }
     }

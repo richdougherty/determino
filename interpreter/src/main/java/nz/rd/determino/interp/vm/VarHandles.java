@@ -23,6 +23,9 @@ final class VarHandles {
         }
     }
 
+    /** A Lookup's modes: public, private, protected, package and module. */
+    private static final int EVERY_MODE = 31;
+
     private VarHandles() {}
 
     static void register(Machine vm, java.util.function.BiConsumer<String, Natives.Model> reg) {
@@ -31,12 +34,26 @@ final class VarHandles {
         reg.accept(mh + ".lookup()L" + lookup + ";", (t, a) -> {
             Obj l = vm.newObject(t, vm.klass(lookup));
             vm.setField(l, "lookupClass", vm.mirror(t.frames.get(t.frames.size() - 1).m.owner));
+            vm.setField(l, "allowedModes", EVERY_MODE | 64); // and ORIGINAL
             return l;
         });
         reg.accept(mh + ".privateLookupIn(Ljava/lang/Class;L" + lookup + ";)L" + lookup + ";", (t, a) -> {
             Obj l = vm.newObject(t, vm.klass(lookup));
             vm.setField(l, "lookupClass", a[0]);
+            vm.setField(l, "allowedModes", EVERY_MODE);
             return l;
+        });
+        // The static of Lookup that holds this one is not set, as Lookup's initializer isn't run (see Machine.klass): made at the first call.
+        reg.accept(mh + ".publicLookup()L" + lookup + ";", (t, a) -> {
+            Klass k = vm.klass(lookup);
+            int slot = k.field("PUBLIC_LOOKUP").slot;
+            if (k.statics[slot] == null) {
+                Obj l = vm.newObject(t, k);
+                vm.setField(l, "lookupClass", vm.mirror(vm.klass("java/lang/Object")));
+                vm.setField(l, "allowedModes", 32); // UNCONDITIONAL
+                k.statics[slot] = l;
+            }
+            return k.statics[slot];
         });
         Natives.Model find = (t, a) -> {
             Klass k = (Klass) ((Obj) a[1]).vmData;
@@ -62,6 +79,42 @@ final class VarHandles {
         for (String same : new String[] {"withInvokeExactBehavior", "withInvokeBehavior"}) {
             reg.accept("java/lang/invoke/VarHandle." + same + "()Ljava/lang/invoke/VarHandle;", (t, a) -> a[0]);
         }
+        reg.accept("java/lang/invoke/VarHandle.isAccessModeSupported(Ljava/lang/invoke/VarHandle$AccessMode;)Z",
+                (t, a) -> supports((Target) ((Obj) a[0]).vmData, vm.hostString(vm.getField((Obj) a[1], "name"))) ? 1 : 0);
+        reg.accept("java/lang/invoke/VarHandle.accessModeTypeUncached(Ljava/lang/invoke/VarHandle$AccessType;)Ljava/lang/invoke/MethodType;", (t, a) -> {
+            Obj type = vm.invoke.type(t, type((Target) ((Obj) a[0]).vmData, vm.hostString(vm.getField((Obj) a[1], "name"))));
+            return type == null ? Natives.RETRY : type;
+        });
+    }
+
+    /** The type of a handle's accesses of one kind, a VarHandle.AccessType: its place, then what the access is given, and what it returns. */
+    private static String type(Target of, String kind) {
+        String value = of.view != 0 ? String.valueOf(of.view) : of.field != null ? of.field.desc : of.array.name.substring(1);
+        String place = of.view != 0 ? "[BI" : of.field == null ? of.array.name + "I" : of.field.isStatic() ? "" : "L" + of.field.owner.name + ";";
+        return switch (kind) {
+            case "GET" -> "(" + place + ")" + value;
+            case "SET" -> "(" + place + value + ")V";
+            case "COMPARE_AND_SET" -> "(" + place + value + value + ")Z";
+            case "COMPARE_AND_EXCHANGE" -> "(" + place + value + value + ")" + value;
+            case "GET_AND_UPDATE" -> "(" + place + value + ")" + value;
+            default -> throw new IllegalArgumentException(kind);
+        };
+    }
+
+    /** Whether a handle has accesses of a mode, a VarHandle.AccessMode: a final field is only read, and each kind of arithmetic goes by the type. */
+    private static boolean supports(Target of, String mode) {
+        char value = of.view != 0 ? of.view : of.field != null ? of.field.desc.charAt(0) : of.array.name.charAt(1);
+        boolean isFinal = of.field != null && (of.field.access & org.objectweb.asm.Opcodes.ACC_FINAL) != 0;
+        if (mode.startsWith("GET_AND_ADD")) {
+            return !isFinal && (of.view != 0 ? "IJ" : "BSCIJFD").indexOf(value) >= 0;
+        }
+        if (mode.startsWith("GET_AND_BITWISE")) {
+            return !isFinal && (of.view != 0 ? "IJ" : "ZBSCIJ").indexOf(value) >= 0;
+        }
+        if (mode.startsWith("GET_AND_SET") || mode.contains("COMPARE_AND")) {
+            return !isFinal && (of.view == 0 || "IJFD".indexOf(value) >= 0);
+        }
+        return mode.startsWith("GET") || !isFinal;
     }
 
     private static Obj handle(Machine vm, GuestThread t, Target target) {
@@ -149,6 +202,7 @@ final class VarHandles {
      * A plain get or set through a view of a byte array (the JDK's own DataInputStream and its kin read ints so).
      * The bytes are read or written together, as one step. A real access of this kind may be made of parts with no
      * order among them; where two threads race on such bytes the machine doesn't show a value torn between them
+     * (a known limit).
      */
     private static Object view(Machine vm, GuestThread t, Target target, String name, Object[] a) {
         boolean write = name.equals("set");
@@ -161,11 +215,21 @@ final class VarHandles {
             return null;
         }
         int index = (Integer) a[2];
-        int n = switch (target.view) { case 'S', 'C' -> 2; case 'I', 'F' -> 4; default -> 8; };
+        int n = width(target.view);
         if (index < 0 || index > arr.length - n) {
             vm.throwNew(t, "java/lang/IndexOutOfBoundsException", "Index " + index + " out of bounds for length " + arr.length);
             return null;
         }
+        return bytes(vm, t, arr, index, target.view, target.big, write, write ? a[3] : null);
+    }
+
+    private static int width(char type) {
+        return switch (type) { case 'S', 'C' -> 2; case 'I', 'F' -> 4; default -> 8; };
+    }
+
+    /** The plain load or store of a wider value over the bytes from {@code index} on (the caller has checked they are there); or RETRY. */
+    static Object bytes(Machine vm, GuestThread t, Arr arr, int index, char type, boolean big, boolean write, Object value) {
+        int n = width(type);
         if (!vm.visible(t, arr, index, write)) {
             return Natives.RETRY;
         }
@@ -177,14 +241,14 @@ final class VarHandles {
             }
         }
         if (write) {
-            long bits = switch (a[3]) {
+            long bits = switch (value) {
                 case Float x -> Float.floatToRawIntBits(x);
                 case Double x -> Double.doubleToRawLongBits(x);
                 case Long x -> x;
-                default -> (Integer) a[3];
+                default -> (Integer) value;
             };
             for (int j = 0; j < n; j++) {
-                int b = (byte) (bits >>> 8 * (target.big ? n - 1 - j : j));
+                int b = (byte) (bits >>> 8 * (big ? n - 1 - j : j));
                 vm.access.write(t.id, new Loc(arr, index + j), b, t.callDep, t.callDep, Mode.PLAIN);
             }
             return null;
@@ -192,9 +256,9 @@ final class VarHandles {
         long bits = 0;
         for (int j = 0; j < n; j++) {
             long b = (Integer) vm.access.read(t.id, new Loc(arr, index + j), t.callDep, Mode.PLAIN) & 0xff;
-            bits |= b << 8 * (target.big ? n - 1 - j : j);
+            bits |= b << 8 * (big ? n - 1 - j : j);
         }
-        return switch (target.view) {
+        return switch (type) {
             case 'S' -> (Object) (int) (short) bits;
             case 'C' -> (int) (char) bits;
             case 'I' -> (int) bits;

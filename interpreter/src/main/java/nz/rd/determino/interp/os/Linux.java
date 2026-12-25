@@ -28,6 +28,11 @@ public final class Linux extends Os {
     }
 
     @Override
+    public String version() {
+        return "6.8.0";
+    }
+
+    @Override
     public PathRules paths() {
         return new UnixPaths();
     }

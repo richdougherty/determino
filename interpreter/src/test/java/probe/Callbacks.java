@@ -1,4 +1,5 @@
 package probe;
+// A probe from determino 0.4's own tests, without its main.
 import java.util.*; import java.util.concurrent.*; import java.util.concurrent.atomic.*; import java.util.function.*;
 public class Callbacks {
   static String two(Runnable w, Supplier<Object> r) throws Exception { String[] s={"none"}; Thread a=new Thread(w), b=new Thread(()->{ Object o=r.get(); if(o!=null) s[0]=""+val(o); }); a.start(); b.start(); a.join(); b.join(); return s[0]; }

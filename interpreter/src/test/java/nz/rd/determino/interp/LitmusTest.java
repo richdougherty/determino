@@ -8,6 +8,7 @@ import java.util.TreeSet;
 import nz.rd.determino.interp.Platform.Arch;
 import nz.rd.determino.interp.Platform.Tier;
 import nz.rd.determino.interp.sched.Chooser;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -89,6 +90,7 @@ class LitmusTest {
     }
 
     /** The rule for when a promise is offered must lose nothing: what a search offering promises at every point finds within its bound, the search with the rule found. */
+    @Tag("slow")
     @Test
     void theRuleForPromisesLosesNothing() {
         for (String program : new String[] {"probe.LB", "probe.LBData", "probe.AddrMP", "probe.GuardedPublish"}) {
@@ -107,6 +109,7 @@ class LitmusTest {
     }
 
     /** The search's reductions must lose nothing: whatever a random run (every access scheduled) gives, the search gave too. */
+    @Tag("slow")
     @Test
     void randomRunsFindNothingTheSearchMissed() {
         for (Platform p : new Platform[] {SEQ, X86, ARM}) {
@@ -126,6 +129,7 @@ class LitmusTest {
      * and an isync with no branch before it, which orders nothing: message passing's 1,0 through a volatile flag is
      * found there (openj9.md W3).
      */
+    @Tag("slow")
     @Test
     void power() {
         for (Tier tier : Tier.values()) {

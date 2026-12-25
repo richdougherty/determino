@@ -27,6 +27,7 @@ public final class Console extends OutputStream {
     }
 
     static void open() {
+        in0(new Input());
         set0(new PrintStream(new Console(1), true), new PrintStream(new Console(2), true));
         // System.getProperties(): the JDK's own code asks it for more than single properties (TimeZone's default).
         java.util.Properties all = new java.util.Properties();
@@ -42,6 +43,32 @@ public final class Console extends OutputStream {
     private static native void properties0(java.util.Properties all);
 
     private static native void write0(int descriptor, byte[] b, int off, int len);
+
+    private static native void in0(java.io.InputStream in);
+
+    /** System.in: there, but a run has no input, so a program that asks it for some comes to a native without a model. */
+    private static final class Input extends java.io.InputStream {
+        @Override
+        public int read() {
+            return input0();
+        }
+
+        @Override
+        public int read(byte[] b, int off, int len) {
+            return input0();
+        }
+
+        @Override
+        public int available() {
+            return input0();
+        }
+
+        @Override
+        public void close() {
+        }
+    }
+
+    private static native int input0();
 
     private static native void set0(PrintStream out, PrintStream err);
 }

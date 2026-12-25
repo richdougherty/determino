@@ -1,7 +1,11 @@
 package nz.rd.determino.interp.vm;
 
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.function.BiConsumer;
+import nz.rd.determino.interp.cpu.Loc;
+import nz.rd.determino.interp.jit.AccessCode.Mode;
 import nz.rd.determino.interp.os.FileSystem;
 import nz.rd.determino.interp.os.FileSystem.How;
 import nz.rd.determino.interp.os.FileSystem.Refused;
@@ -95,10 +99,21 @@ final class NioFileNatives {
         });
     }
 
-    private void attributes(GuestThread t, Object into, FileSystem.Facts f) throws Refused {
-        if (f == null) {
-            throw new Refused(Why.NO_SUCH_FILE);
-        }
+    /** The same for one on an open file. */
+    private void onOpen(BiConsumer<String, Natives.Model> reg, String key, OsNatives.FileOp op) {
+        reg.accept("sun/nio/fs/UnixNativeDispatcher." + key, (t, a) -> {
+            if (!vm.visible(t, os.descriptor((Integer) a[0]))) {
+                return Natives.RETRY;
+            }
+            try {
+                return op.run(t, a);
+            } catch (Refused e) {
+                return refuse(t, e);
+            }
+        });
+    }
+
+    private void attributes(GuestThread t, Object into, FileSystem.Facts f) {
         Obj a = (Obj) into;
         // The mode: the kind of file (a directory 040000, a regular file 0100000) and, permissions not being modelled, the usual ones.
         os.setField(t, a, "st_mode", f.directory() ? 0040755 : 0100644);
@@ -139,7 +154,7 @@ final class NioFileNatives {
             return null;
         });
         OsNatives.FileOp stat = (t, a) -> {
-            attributes(t, a[1], vm.os.files.facts(path(t, a[0])));
+            attributes(t, a[1], vm.os.files.existingFacts(path(t, a[0])));
             return null;
         };
         onPath(reg, "stat(Lsun/nio/fs/UnixPath;Lsun/nio/fs/UnixFileAttributes;)V", false, stat);
@@ -151,7 +166,7 @@ final class NioFileNatives {
                 return Natives.RETRY;
             }
             try {
-                attributes(t, a[1], vm.os.files.facts(path));
+                attributes(t, a[1], vm.os.files.existingFacts(path));
                 return 0;
             } catch (Refused e) {
                 return errno(e.why);
@@ -162,11 +177,66 @@ final class NioFileNatives {
             if (!vm.visible(t, os.looks(path))) {
                 return Natives.RETRY;
             }
-            return vm.os.files.facts(path) == null ? errno(Why.NO_SUCH_FILE) : 0;
+            try {
+                boolean directory = vm.os.files.existingFacts(path).directory();
+                return ((Integer) a[1] & 1) != 0 && !directory ? errno(Why.DENIED) : 0; // no file here is a program
+            } catch (Refused e) {
+                return errno(e.why);
+            }
         });
         reg.accept(d + "fstat0(ILsun/nio/fs/UnixFileAttributes;)V", (t, a) -> {
-            throw vm.unmodelled("a file's attributes by its descriptor");
+            try {
+                if (!vm.visible(t, os.descriptor((Integer) a[0]))) {
+                    return Natives.RETRY;
+                }
+                attributes(t, a[1], vm.os.files.facts((int) (Integer) a[0]));
+                return null;
+            } catch (Refused e) {
+                return refuse(t, e);
+            }
         });
+        // Times are microseconds: of the last access, which isn't kept, and of the last change.
+        onPath(reg, "utimes(Lsun/nio/fs/UnixPath;JJ)V", true, (t, a) -> {
+            vm.os.files.setModified(path(t, a[0]), Math.floorDiv((Long) a[2], 1000));
+            return null;
+        });
+        onOpen(reg, "futimes0(IJJ)V", (t, a) -> {
+            vm.os.files.setModified((int) (Integer) a[0], Math.floorDiv((Long) a[2], 1000));
+            return null;
+        });
+        // Whose a file is and who may do what with it aren't modelled: a copy asks for both to be as the original's.
+        onOpen(reg, "fchown0(III)V", (t, a) -> null);
+        onOpen(reg, "fchmod0(II)V", (t, a) -> null);
+        String linux = "sun/nio/fs/LinuxNativeDispatcher.";
+        reg.accept(linux + "init()V", (t, a) -> null);
+        reg.accept("sun/nio/fs/LinuxFileSystem.copyNonPosixAttributes(II)V", (t, a) -> null); // files have no attributes of the program's own
+        reg.accept("sun/nio/fs/UnixFileSystem.temporaryBufferSize(Lsun/nio/fs/UnixPath;Lsun/nio/fs/UnixPath;)I", (t, a) -> 8192); // asks the file system for its blocks' size; the buffer isn't used
+        // The JDK's copy of a file gets itself a buffer outside the heap, for systems without a direct copy: here one with
+        // no memory behind it, so that whoever does use it comes to an access that isn't modelled.
+        reg.accept("sun/nio/ch/Util.getTemporaryDirectBuffer(I)Ljava/nio/ByteBuffer;", (t, a) -> {
+            Klass k = vm.klass("java/nio/DirectByteBuffer");
+            if (!vm.ensureInit(t, k)) {
+                return Natives.RETRY;
+            }
+            Obj buffer = vm.newObject(t, k);
+            vm.invoke.push(t, k.methods.get("<init>(JJ)V"), new Object[] {buffer, 4096L, (long) (Integer) a[0]}, v -> t.frames.getLast().push(buffer));
+            return Natives.CALLED;
+        });
+        reg.accept(linux + "posix_fadvise(IJJI)I", (t, a) -> 0);
+        // The copy of a file is one step of the run; in a JVM it is several calls of the system.
+        Natives.Model copy = (t, a) -> {
+            if (!vm.visible(t, os.descriptor((Integer) a[0]).and(OsNatives.FILES, (int) vm.os.files.fileOf((Integer) a[1]), false))) {
+                return Natives.RETRY;
+            }
+            try {
+                vm.os.files.write((Integer) a[0], vm.os.files.read((Integer) a[1], Integer.MAX_VALUE));
+                return 0;
+            } catch (Refused e) {
+                return refuse(t, e);
+            }
+        };
+        reg.accept(linux + "directCopy0(IIJ)I", copy);
+        reg.accept("sun/nio/fs/UnixFileSystem.bufferedCopy0(IIJIJ)V", copy);
         onPath(reg, "mkdir(Lsun/nio/fs/UnixPath;I)V", true, (t, a) -> {
             vm.os.files.makeDirectory(path(t, a[0]));
             return null;
@@ -216,7 +286,18 @@ final class NioFileNatives {
             return null;
         });
         onPath(reg, "realpath(Lsun/nio/fs/UnixPath;)[B", false, (t, a) -> {
-            throw vm.unmodelled("a path's real form (Path.toRealPath)");
+            // There are no links: what is left out are the "." and "..", once every name has been found.
+            String path = path(t, a[0]);
+            vm.os.files.existingFacts(path);
+            java.util.ArrayDeque<String> names = new java.util.ArrayDeque<>();
+            for (String name : vm.os.paths().names(path, vm.os.workingDirectory())) {
+                if (name.equals("..")) {
+                    names.pollLast();
+                } else {
+                    names.add(name);
+                }
+            }
+            return guestBytes(t, "/" + String.join("/", names));
         });
 
         // ---- channels ----
@@ -254,15 +335,21 @@ final class NioFileNatives {
         String buffered = "(Ljava/io/FileDescriptor;Ljava/nio/ByteBuffer;JZZILsun/nio/ch/NativeDispatcher;)I";
         // A channel may be a file's or a socket's: a socket's goes to the network's boundary.
         NetNatives net = NetNatives.of(vm);
+        several(reg, net, true);
+        several(reg, net, false);
         reg.accept("sun/nio/ch/IOUtil.read" + buffered, (t, a) -> {
             int descriptor = os.fd(t, a[0]);
             Obj buffer = (Obj) a[1];
+            if (os.field(t, buffer, "isReadOnly").equals(1)) {
+                vm.throwNew(t, "java/lang/IllegalArgumentException", "Read-only buffer");
+                return null;
+            }
             int position = (Integer) os.field(t, buffer, "position");
             int room = (Integer) os.field(t, buffer, "limit") - position;
             int offset = (Integer) os.field(t, buffer, "offset") + position;
             Object count;
             if (!vm.os.files.has(descriptor)) {
-                count = net.read(t, descriptor, array(t, buffer), offset, room);
+                count = room == 0 ? 0 : net.read(t, descriptor, array(t, buffer), offset, room);
             } else {
                 if (!vm.visible(t, os.descriptor(descriptor))) {
                     return Natives.RETRY;
@@ -290,7 +377,7 @@ final class NioFileNatives {
             int offset = (Integer) os.field(t, buffer, "offset") + position;
             Object count;
             if (!vm.os.files.has(descriptor)) {
-                count = net.write(t, descriptor, array(t, buffer), offset, length);
+                count = length == 0 ? 0 : net.write(t, descriptor, array(t, buffer), offset, length);
             } else {
                 if (!vm.visible(t, os.descriptor(descriptor))) {
                     return Natives.RETRY;
@@ -314,6 +401,81 @@ final class NioFileNatives {
             }
             return count;
         });
+    }
+
+    /**
+     * A read into several buffers or a write from them. A file's fills or empties them all, as far as the file goes; a
+     * socket's moves what one call for the first buffer with room does, as it may on any system.
+     */
+    private void several(BiConsumer<String, Natives.Model> reg, NetNatives net, boolean write) {
+        reg.accept("sun/nio/ch/IOUtil." + (write ? "write" : "read") + "(Ljava/io/FileDescriptor;[Ljava/nio/ByteBuffer;IIZZILsun/nio/ch/NativeDispatcher;)J", (t, a) -> {
+            int descriptor = os.fd(t, a[0]);
+            List<Obj> buffers = new ArrayList<>();
+            int room = 0;
+            for (int i = 0; i < (Integer) a[3]; i++) {
+                Obj b = (Obj) at(t, (Arr) a[1], (Integer) a[2] + i);
+                buffers.add(b);
+                if (!write && os.field(t, b, "isReadOnly").equals(1)) {
+                    vm.throwNew(t, "java/lang/IllegalArgumentException", "Read-only buffer");
+                    return null;
+                }
+                room += left(t, b);
+            }
+            if (room == 0) {
+                return 0L;
+            }
+            if (!vm.os.files.has(descriptor)) {
+                for (Obj b : buffers) {
+                    if (left(t, b) > 0) {
+                        Object count = write ? net.write(t, descriptor, array(t, b), start(t, b), left(t, b)) : net.read(t, descriptor, array(t, b), start(t, b), left(t, b));
+                        if (count instanceof Integer n && n > 0) {
+                            moved(t, b, n);
+                        }
+                        return count instanceof Integer n ? (Object) (long) n : count;
+                    }
+                }
+            }
+            if (!vm.visible(t, os.descriptor(descriptor))) {
+                return Natives.RETRY;
+            }
+            try {
+                byte[] bytes = write ? new byte[room] : vm.os.files.read(descriptor, room);
+                int done = 0;
+                for (Obj b : buffers) {
+                    int n = Math.min(left(t, b), bytes.length - done);
+                    if (write) {
+                        System.arraycopy(os.bytes(t, array(t, b), start(t, b), n), 0, bytes, done, n);
+                    } else {
+                        os.store(t, array(t, b), start(t, b), java.util.Arrays.copyOfRange(bytes, done, done + n));
+                    }
+                    moved(t, b, n);
+                    done += n;
+                }
+                if (write) {
+                    vm.os.files.write(descriptor, bytes);
+                }
+                return bytes.length == 0 ? -1L : (long) bytes.length;
+            } catch (Refused e) {
+                vm.throwNew(t, "java/io/IOException", vm.os.says(e.why));
+                return null;
+            }
+        });
+    }
+
+    private Object at(GuestThread t, Arr array, int index) {
+        return vm.access.read(t.id, new Loc(array, index), 0, Mode.PLAIN);
+    }
+
+    private int left(GuestThread t, Obj buffer) {
+        return (Integer) os.field(t, buffer, "limit") - (Integer) os.field(t, buffer, "position");
+    }
+
+    private int start(GuestThread t, Obj buffer) {
+        return (Integer) os.field(t, buffer, "offset") + (Integer) os.field(t, buffer, "position");
+    }
+
+    private void moved(GuestThread t, Obj buffer, int n) {
+        os.setField(t, buffer, "position", (Integer) os.field(t, buffer, "position") + n);
     }
 
     private Arr array(GuestThread t, Obj buffer) {

@@ -9,9 +9,11 @@ import java.util.Set;
 import nz.rd.determino.interp.Ending;
 import nz.rd.determino.interp.Platform;
 import nz.rd.determino.interp.Referee;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 /** Threads that go round and round while each could step: told only where a run came back to a state it was in, and nothing tried ended it. */
+@Tag("slow")
 class GoesRoundTest {
     static volatile boolean open, ready;
     static volatile int late;

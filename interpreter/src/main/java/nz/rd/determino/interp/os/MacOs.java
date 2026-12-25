@@ -31,6 +31,11 @@ public final class MacOs extends Os {
     }
 
     @Override
+    public String version() {
+        return "14.6";
+    }
+
+    @Override
     public PathRules paths() {
         return new UnixPaths();
     }
@@ -73,5 +78,10 @@ public final class MacOs extends Os {
     @Override
     public FileSystem.Sync channelForce(boolean metadata) {
         return FileSystem.Sync.FULL; // M1
+    }
+
+    @Override
+    public String unknownHost(String name) {
+        return name + ": nodename nor servname provided, or not known";
     }
 }

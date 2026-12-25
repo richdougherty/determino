@@ -75,7 +75,7 @@ class ScriptTest {
         m = assertThrows(IllegalStateException.class, () -> Determino.run(ScriptTest::twoPay, "Ann to ScriptTest.java:1")).getMessage();
         assertTrue(m.contains("Ann has ended") && m.contains("ScriptTest.java:"), m);
         m = assertThrows(IllegalStateException.class, () -> Determino.run(ScriptTest::twoPay, "Carol to end", "Ann to end")).getMessage();
-        assertTrue(m.contains("Carol") && m.contains("the run is over"), m);
+        assertTrue(m.contains("there was no thread Carol in the whole run, only main, "), m);
         assertThrows(IllegalArgumentException.class, () -> Determino.run(ScriptTest::twoPay, "Ann quickly"));
     }
 

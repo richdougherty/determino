@@ -1,4 +1,5 @@
 package probe;
+// A probe from determino 0.4's own tests, without its main.
 import java.util.*;
 public class Ih {
   record R(int n) {}

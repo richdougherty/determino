@@ -97,6 +97,38 @@ final class OsNatives {
         });
     }
 
+    /** The same for a java.io stream, whose natives look at their arguments, and whether the stream is open, before the system is asked. */
+    private void stream(BiConsumer<String, Natives.Model> reg, String key, FileOp op) {
+        boolean bytes = key.contains("([BII");
+        reg.accept(key, (t, a) -> {
+            if (bytes && a[1] == null) {
+                vm.throwNew(t, "java/lang/NullPointerException", null);
+                return null;
+            }
+            if (bytes && ((Integer) a[2] < 0 || (Integer) a[3] < 0 || (Integer) a[3] > ((Arr) a[1]).length - (Integer) a[2])) {
+                vm.throwNew(t, "java/lang/IndexOutOfBoundsException", null);
+                return null;
+            }
+            if (bytes && (Integer) a[3] == 0) {
+                return key.endsWith("V") ? null : (Object) 0;
+            }
+            int fd = descriptor(t, (Obj) a[0]);
+            if (fd == -1) {
+                vm.throwNew(t, "java/io/IOException", "Stream Closed");
+                return null;
+            }
+            if (!vm.visible(t, descriptor(fd))) {
+                return Natives.RETRY;
+            }
+            try {
+                return op.run(t, a);
+            } catch (Refused e) {
+                vm.throwNew(t, "java/io/IOException", vm.os.says(e.why));
+                return null;
+            }
+        });
+    }
+
     /** Registers an open by name: refused, it throws FileNotFoundException naming the file, as java.io's natives do. */
     private void open(BiConsumer<String, Natives.Model> reg, String key, FileOp op) {
         reg.accept(key, (t, a) -> {
@@ -113,7 +145,7 @@ final class OsNatives {
         });
     }
 
-    /** Registers one of java.io.File's questions, whose answer to a refusal is "false". */
+    /** Registers one of java.io.File's questions, whose answer to a refusal is false, 0 or null. */
     private void asked(BiConsumer<String, Natives.Model> reg, String key, boolean changes, FileOp op) {
         reg.accept(key, (t, a) -> {
             String path = a[1] instanceof Obj o && o.klass.name.equals("java/io/File") ? path(t, o) : string(t, a[1]);
@@ -123,7 +155,7 @@ final class OsNatives {
             try {
                 return op.run(t, a);
             } catch (Refused e) {
-                return 0;
+                return key.endsWith(";") ? null : key.endsWith("J") ? (Object) 0L : 0;
             }
         });
     }
@@ -152,7 +184,7 @@ final class OsNatives {
         reg.accept(raf + "initIDs()V", (t, a) -> null);
         reg.accept("java/io/FileDescriptor.initIDs()V", (t, a) -> null);
         reg.accept("java/io/FileDescriptor.getHandle(I)J", (t, a) -> -1L);
-        reg.accept("java/io/FileDescriptor.getAppend(I)Z", (t, a) -> 0);
+        reg.accept("java/io/FileDescriptor.getAppend(I)Z", (t, a) -> vm.os.files.appends((Integer) a[0]) ? 1 : 0);
         // In place of its body, which would start the JDK's cleaner thread: a descriptor that is forgotten stays open.
         reg.accept("java/io/FileCleanable.register(Ljava/io/FileDescriptor;)V", (t, a) -> null);
 
@@ -160,6 +192,7 @@ final class OsNatives {
         open(reg, out + "open0(Ljava/lang/String;Z)V", (t, a) -> {
             boolean append = (Integer) a[2] != 0;
             setDescriptor(t, (Obj) a[0], vm.os.files.open(string(t, a[1]), new How(false, true, true, false, !append, append, false, false)));
+            setField(t, (Obj) field(t, (Obj) a[0], "fd"), "append", append ? 1 : 0);
             return null;
         });
         open(reg, in + "open0(Ljava/lang/String;)V", (t, a) -> {
@@ -175,65 +208,78 @@ final class OsNatives {
         open(reg, raf + "open0(Ljava/lang/String;I)V", (t, a) -> {
             int mode = (Integer) a[2];
             boolean write = (mode & 2) != 0;
-            setDescriptor(t, (Obj) a[0], vm.os.files.open(string(t, a[1]), new How(true, write, write, false, false, false, (mode & 12) != 0, false)));
+            int fd = vm.os.files.open(string(t, a[1]), new How(true, write, write, false, false, false, (mode & 12) != 0, false));
+            if (vm.os.files.isDirectory(fd)) {
+                vm.os.files.close(fd);
+                throw new Refused(FileSystem.Why.IS_A_DIRECTORY);
+            }
+            setDescriptor(t, (Obj) a[0], fd);
             return null;
         });
 
-        file(reg, out + "write(IZ)V", io, ofStream, (t, a) -> {
+        stream(reg, out + "write(IZ)V", (t, a) -> {
+            write(t, (Obj) a[0], new byte[] {(byte) (int) (Integer) a[1]});
+            return null;
+        });
+        stream(reg, out + "writeBytes([BIIZ)V", (t, a) -> {
+            write(t, (Obj) a[0], bytes(t, (Arr) a[1], (Integer) a[2], (Integer) a[3]));
+            return null;
+        });
+        stream(reg, raf + "write0(I)V", (t, a) -> {
             vm.os.files.write(descriptor(t, (Obj) a[0]), new byte[] {(byte) (int) (Integer) a[1]});
             return null;
         });
-        file(reg, out + "writeBytes([BIIZ)V", io, ofStream, (t, a) -> {
-            vm.os.files.write(descriptor(t, (Obj) a[0]), bytes(t, (Arr) a[1], (Integer) a[2], (Integer) a[3]));
-            return null;
-        });
-        file(reg, raf + "write0(I)V", io, ofStream, (t, a) -> {
-            vm.os.files.write(descriptor(t, (Obj) a[0]), new byte[] {(byte) (int) (Integer) a[1]});
-            return null;
-        });
-        file(reg, raf + "writeBytes0([BII)V", io, ofStream, (t, a) -> {
+        stream(reg, raf + "writeBytes0([BII)V", (t, a) -> {
             vm.os.files.write(descriptor(t, (Obj) a[0]), bytes(t, (Arr) a[1], (Integer) a[2], (Integer) a[3]));
             return null;
         });
         FileOp readOne = (t, a) -> {
-            byte[] b = vm.os.files.read(descriptor(t, (Obj) a[0]), 1);
+            byte[] b = vm.os.files.read(input(t, (Obj) a[0]), 1);
             return b.length == 0 ? -1 : b[0] & 0xff;
         };
         FileOp readSome = (t, a) -> {
-            byte[] b = vm.os.files.read(descriptor(t, (Obj) a[0]), (Integer) a[3]);
+            byte[] b = vm.os.files.read(input(t, (Obj) a[0]), (Integer) a[3]);
             store(t, (Arr) a[1], (Integer) a[2], b);
             return b.length == 0 && (Integer) a[3] > 0 ? -1 : b.length;
         };
-        file(reg, in + "read0()I", io, ofStream, readOne);
-        file(reg, in + "readBytes([BII)I", io, ofStream, readSome);
-        file(reg, raf + "read0()I", io, ofStream, readOne);
-        file(reg, raf + "readBytes0([BII)I", io, ofStream, readSome);
+        stream(reg, in + "read0()I", readOne);
+        stream(reg, in + "readBytes([BII)I", readSome);
+        stream(reg, raf + "read0()I", readOne);
+        stream(reg, raf + "readBytes0([BII)I", readSome);
         FileOp size = (t, a) -> vm.os.files.size(descriptor(t, (Obj) a[0]));
         FileOp position = (t, a) -> vm.os.files.position(descriptor(t, (Obj) a[0]));
-        file(reg, in + "length0()J", io, ofStream, size);
-        file(reg, in + "position0()J", io, ofStream, position);
-        file(reg, in + "skip0(J)J", io, ofStream, (t, a) -> {
+        stream(reg, in + "length0()J", size);
+        stream(reg, in + "position0()J", position);
+        stream(reg, in + "skip0(J)J", (t, a) -> {
             int fd = descriptor(t, (Obj) a[0]);
             vm.os.files.seek(fd, vm.os.files.position(fd) + (Long) a[1]);
             return a[1];
         });
-        file(reg, in + "available0()I", io, ofStream, (t, a) -> {
+        stream(reg, in + "available0()I", (t, a) -> {
             int fd = descriptor(t, (Obj) a[0]);
             return (int) Math.max(0, vm.os.files.size(fd) - vm.os.files.position(fd));
         });
         file(reg, in + "isRegularFile0(Ljava/io/FileDescriptor;)Z", io, (t, a) -> descriptor(fd(t, a[1])), (t, a) -> vm.os.files.isDirectory(fd(t, a[1])) ? 0 : 1);
-        file(reg, raf + "length0()J", io, ofStream, size);
-        file(reg, raf + "getFilePointer()J", io, ofStream, position);
-        file(reg, raf + "seek0(J)V", io, ofStream, (t, a) -> {
+        stream(reg, raf + "length0()J", size);
+        stream(reg, raf + "getFilePointer()J", position);
+        stream(reg, raf + "seek0(J)V", (t, a) -> {
             vm.os.files.seek(descriptor(t, (Obj) a[0]), (Long) a[1]);
             return null;
         });
-        file(reg, raf + "setLength0(J)V", io, ofStream, (t, a) -> {
-            vm.os.files.setSize(descriptor(t, (Obj) a[0]), (Long) a[1]);
+        stream(reg, raf + "setLength0(J)V", (t, a) -> {
+            int fd = descriptor(t, (Obj) a[0]);
+            vm.os.files.setSize(fd, (Long) a[1]);
+            if (vm.os.files.position(fd) > (Long) a[1]) {
+                vm.os.files.seek(fd, (Long) a[1]); // the JDK's native does, where the system leaves the position past the end
+            }
             return null;
         });
         // A sync may store names too, on some file systems: so it touches them.
         file(reg, "java/io/FileDescriptor.sync0()V", "java/io/SyncFailedException", (t, a) -> descriptor(fd(t, a[0])).and(FILES, NAMES, true), (t, a) -> {
+            if (fd(t, a[0]) == -1) {
+                vm.throwNew(t, "java/io/SyncFailedException", "sync failed");
+                return null;
+            }
             vm.os.files.sync(fd(t, a[0]), vm.os.descriptorSync());
             return null;
         });
@@ -253,8 +299,11 @@ final class OsNatives {
             FileSystem.Facts f = vm.os.files.facts(path(t, a[1]));
             return f == null ? 0 : f.directory() ? 5 : 3;
         });
-        // Permissions are not modelled: what is there can be read, written and (a directory) entered.
-        asked(reg, fs + "checkAccess0(Ljava/io/File;I)Z", false, (t, a) -> vm.os.files.facts(path(t, a[1])) != null ? 1 : 0);
+        // Permissions are not modelled: what is there can be read and written, and a directory entered (1 asks for that).
+        asked(reg, fs + "checkAccess0(Ljava/io/File;I)Z", false, (t, a) -> {
+            FileSystem.Facts f = vm.os.files.facts(path(t, a[1]));
+            return f != null && ((Integer) a[2] != 1 || f.directory()) ? 1 : 0;
+        });
         asked(reg, fs + "getLength0(Ljava/io/File;)J", false, (t, a) -> {
             FileSystem.Facts f = vm.os.files.facts(path(t, a[1]));
             return f == null ? 0L : f.size();
@@ -342,6 +391,19 @@ final class OsNatives {
         reg.accept("java/lang/System.getenv(Ljava/lang/String;)Ljava/lang/String;", (t, a) -> {
             String v = vm.os.environment().get(string(t, a[0]));
             return v == null ? null : vm.string(t, v);
+        });
+
+        reg.accept("java/lang/ProcessImpl.init()V", (t, a) -> null); // starting a process has other natives, without models
+        reg.accept("sun/management/VMManagementImpl.getProcessId()I", (t, a) -> (int) vm.os.processId());
+        reg.accept("java/lang/ProcessEnvironment.environ()[[B", (t, a) -> {
+            java.util.TreeMap<String, String> all = new java.util.TreeMap<>(vm.os.environment());
+            Arr block = vm.newArray(t, vm.klass("[[B"), 2 * all.size());
+            int i = 0;
+            for (java.util.Map.Entry<String, String> e : all.entrySet()) { // a name and its value in turn
+                block.poke(i++, ClassNatives.bytes(vm, t, e.getKey().getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+                block.poke(i++, ClassNatives.bytes(vm, t, e.getValue().getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+            }
+            return block;
         });
 
         // ---- random bytes ----
@@ -438,6 +500,24 @@ final class OsNatives {
     /** The descriptor number of a stream (or RandomAccessFile). */
     private int descriptor(GuestThread t, Obj stream) {
         return fd(t, field(t, stream, "fd"));
+    }
+
+    /** What a FileOutputStream writes: to a file, or to the program's output by FileDescriptor.out or err. */
+    private void write(GuestThread t, Obj stream, byte[] bytes) throws Refused {
+        int fd = descriptor(t, stream);
+        if (fd == 1 || fd == 2) {
+            vm.stdout.append(new String(bytes, java.nio.charset.StandardCharsets.UTF_8));
+        } else {
+            vm.os.files.write(fd, bytes);
+        }
+    }
+
+    private int input(GuestThread t, Obj stream) {
+        int fd = descriptor(t, stream);
+        if (fd == 0) {
+            throw vm.unmodelled("input: a run has none to read from FileDescriptor.in");
+        }
+        return fd;
     }
 
     private void setDescriptor(GuestThread t, Obj stream, int fd) {

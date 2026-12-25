@@ -3,18 +3,15 @@ package nz.rd.determino.interp.vm;
 import java.util.function.BiConsumer;
 import nz.rd.determino.interp.cpu.Loc;
 import nz.rd.determino.interp.jit.AccessCode.Mode;
+import nz.rd.determino.interp.sched.Sleep.Footprint;
 
 /**
- * Reflection's reads and writes of fields, and the program's console.
+ * Reflection's reads and writes of array elements, and the program's console.
  *
- * <p>Bodies replaced by models, with the reason: Field.get, set and their eight primitive forms each way (the JDK's
- * go through accessors it makes of method handles or Unsafe offsets; here each is the field's own load or store,
- * through the processor like getfield and putfield, volatile if the field is). A primitive read by get(Object) is
- * boxed by the box's own valueOf, stepped. Not modelled: IllegalAccessException for a final or inaccessible field
- * (every access is allowed); annotations (reading one ends the run by name, at Class.getConstantPool); dynamic
- * proxies (ended by name here).
- * Method.invoke and Constructor.newInstance are in {@link InvokeNatives}. java.lang.reflect.Array's natives (get,
- * set, their primitive forms, getLength) are an array element's load or store with the same conversions.
+ * <p>java.lang.reflect.Array's natives (get, set, their primitive forms, getLength) are an array element's load or
+ * store, through the processor like the instructions', with reflection's conversions; a primitive read by get(Object)
+ * is boxed by the box's own valueOf, stepped. Field's get and set are the JDK's own code, which goes by method handles of the field;
+ * Method.invoke and Constructor.newInstance end in {@link InvokeNatives}.
  *
  * <p>The console: {@code nz.rd.determino.guest.Console}'s two natives. What the program prints, to either stream, is
  * the run's output ({@link Machine#stdout}) and never the host's.
@@ -25,11 +22,6 @@ final class ReflectNatives {
     private static final String[][] FORMS = {{"", "Ljava/lang/Object;"}, {"Boolean", "Z"}, {"Byte", "B"}, {"Char", "C"}, {"Short", "S"}, {"Int", "I"}, {"Long", "J"}, {"Float", "F"}, {"Double", "D"}};
 
     static void register(Machine vm, BiConsumer<String, Natives.Model> reg) {
-        for (String[] form : FORMS) {
-            char want = form[1].charAt(0);
-            reg.accept("java/lang/reflect/Field.get" + form[0] + "(Ljava/lang/Object;)" + form[1], (t, a) -> access(vm, t, a, want, false));
-            reg.accept("java/lang/reflect/Field.set" + form[0] + "(Ljava/lang/Object;" + form[1] + ")V", (t, a) -> access(vm, t, a, want, true));
-        }
         for (String[] form : FORMS) {
             char want = form[1].charAt(0);
             reg.accept("java/lang/reflect/Array.get" + form[0] + "(Ljava/lang/Object;I)" + form[1], (t, a) -> element(vm, t, a, want, false));
@@ -46,6 +38,10 @@ final class ReflectNatives {
             Arr dims = (Arr) a[1];
             int[] sizes = new int[dims.length];
             Klass k = (Klass) ((Obj) a[0]).vmData;
+            if (sizes.length == 0 || k.name.equals("void")) {
+                vm.throwNew(t, "java/lang/IllegalArgumentException", null);
+                return null;
+            }
             for (int i = 0; i < sizes.length; i++) {
                 sizes[i] = (Integer) dims.peek(i);
                 k = vm.arrayOf(k);
@@ -56,17 +52,38 @@ final class ReflectNatives {
             }
             return nested(vm, t, k, sizes, 0);
         });
-        reg.accept("java/lang/reflect/Proxy.newProxyInstance(Ljava/lang/ClassLoader;[Ljava/lang/Class;Ljava/lang/reflect/InvocationHandler;)Ljava/lang/Object;", (t, a) -> {
-            throw vm.unmodelled("dynamic proxies (java.lang.reflect.Proxy: a class defined while the program runs, in a module and a loader)");
-        });
         String console = "nz/rd/determino/guest/Console.";
         reg.accept(console + "write0(I[BII)V", (t, a) -> {
+            Klass files = vm.klass("java/io/FileDescriptor");
+            Object fd = files.peek(files.field((Integer) a[0] == 1 ? "out" : "err").slot); // null: nobody has asked for it
+            if (fd != null && (Integer) vm.getField((Obj) fd, "fd") == -1) {
+                return null; // the program has closed it: a PrintStream swallows the error
+            }
             byte[] b = new byte[(Integer) a[3]];
             for (int i = 0; i < b.length; i++) {
                 b[i] = (byte) (int) (Integer) vm.access.read(t.id, new Loc((Arr) a[1], (Integer) a[2] + i), 0, Mode.PLAIN);
             }
             vm.stdout.append(new String(b, java.nio.charset.StandardCharsets.UTF_8));
             return null;
+        });
+        for (String stream : new String[] {"in", "out", "err"}) { // System.setIn, setOut, setErr: natives, as the fields are final
+            String set = "set" + Character.toUpperCase(stream.charAt(0)) + stream.substring(1) + "0(Ljava/io/" + (stream.equals("in") ? "InputStream" : "PrintStream") + ";)V";
+            reg.accept("java/lang/System." + set, (t, a) -> {
+                if (!vm.visible(t, Footprint.ALL)) {
+                    return Natives.RETRY;
+                }
+                Klass system = vm.klass("java/lang/System");
+                system.poke(system.field(stream).slot, a[0]);
+                return null;
+            });
+        }
+        reg.accept(console + "in0(Ljava/io/InputStream;)V", (t, a) -> {
+            Klass system = vm.klass("java/lang/System");
+            system.poke(system.field("in").slot, a[0]);
+            return null;
+        });
+        reg.accept(console + "input0()I", (t, a) -> {
+            throw vm.unmodelled("input: a run has none to read from System.in");
         });
         reg.accept(console + "set0(Ljava/io/PrintStream;Ljava/io/PrintStream;)V", (t, a) -> {
             Klass system = vm.klass("java/lang/System");
@@ -85,55 +102,20 @@ final class ReflectNatives {
         });
     }
 
-    private static Object access(Machine vm, GuestThread t, Object[] a, char form, boolean write) {
-        Klass.Field f = vm.natives.fieldOf((Obj) a[0]);
-        char type = f.desc.charAt(0) == '[' ? 'L' : f.desc.charAt(0);
-        if (f.isStatic() && !vm.ensureInit(t, f.owner)) {
-            return Natives.RETRY;
+    /** Whether an object is a value of this type for reflection: an instance, or a box whose value widens to a primitive type. */
+    static boolean fits(Machine vm, Ref v, String desc) {
+        if (desc.length() > 1) {
+            return v == null || v.klass.isSubclassOf(vm.klassOfDescriptor(desc));
         }
-        if (!f.isStatic() && a[1] == null) {
-            vm.throwNew(t, "java/lang/NullPointerException", null);
-            return null;
-        }
-        if (!f.isStatic() && !((Ref) a[1]).klass.isSubclassOf(f.owner)) {
-            vm.throwNew(t, "java/lang/IllegalArgumentException", "Can not get " + f.name + " on " + ((Ref) a[1]).klass.name.replace('/', '.'));
-            return null;
-        }
-        Loc loc = new Loc(f.holder((Obj) a[1]), f.slot);
-        Mode mode = f.isVolatile() ? Mode.VOLATILE : Mode.PLAIN;
-        if (!vm.visible(t, loc.base, loc.index, write)) {
-            return Natives.RETRY;
-        }
-        if (write) {
-            Object v = a[2];
-            char from = form;
-            if (form == 'L' && type != 'L') {
-                from = v == null ? 'V' : unboxed(((Obj) v).klass.name);
-                v = from == 'V' ? null : vm.getField((Obj) v, "value");
-            }
-            Object x = type == 'L' ? v : widen(v, from, type);
-            if (x == null && type != 'L' || type == 'L' && form != 'L' || type == 'L' && x != null && !((Ref) x).klass.isSubclassOf(vm.klassOfDescriptor(f.desc))) {
-                vm.throwNew(t, "java/lang/IllegalArgumentException", "Can not set " + f.desc + " field " + f.owner.name.replace('/', '.') + "." + f.name);
-                return null;
-            }
-            vm.access.write(t.id, loc, x, t.callDep, t.callDep, mode);
-            return null;
-        }
-        Object v = vm.access.read(t.id, loc, t.callDep, mode);
-        t.callDep = Math.max(t.callDep, vm.mem.lastDep());
-        if (form == 'L') {
-            if (type == 'L') {
-                return v;
-            }
-            String box = box(type);
-            vm.invoke.push(t, vm.klass(box).methods.get("valueOf(" + type + ")L" + box + ";"), new Object[] {v}, null);
-            return Natives.CALLED;
-        }
-        Object x = type == 'L' ? null : widen(v, type, form);
-        if (x == null) {
-            vm.throwNew(t, "java/lang/IllegalArgumentException", "Attempt to get " + f.desc + " field \"" + f.owner.name.replace('/', '.') + "." + f.name + "\" with illegal data type conversion");
-        }
-        return x;
+        char from = v == null ? 'V' : unboxed(v.klass.name);
+        return from != 'V' && widen(vm.getField((Obj) v, "value"), from, desc.charAt(0)) != null;
+    }
+
+    /** The box of just this primitive type with a box's value, widened: what a parameter of the type takes. */
+    static Obj boxOf(Machine vm, GuestThread t, Obj v, char type) {
+        Obj out = vm.newObject(t, vm.klass(box(type)));
+        vm.setField(out, "value", widen(vm.getField(v, "value"), unboxed(v.klass.name), type));
+        return out;
     }
 
     private static Arr nested(Machine vm, GuestThread t, Klass arrayKlass, int[] sizes, int depth) {
@@ -150,12 +132,21 @@ final class ReflectNatives {
             vm.throwNew(t, a[0] == null ? "java/lang/NullPointerException" : "java/lang/IllegalArgumentException", a[0] == null ? null : "Argument is not an array");
             return null;
         }
-        int i = (Integer) a[1];
-        if (i < 0 || i >= arr.length) {
-            vm.throwNew(t, "java/lang/ArrayIndexOutOfBoundsException", "Index " + i + " out of bounds for length " + arr.length);
+        // HotSpot's order: what is wrong whatever the element is told before the index.
+        char type = arr.klass.name.charAt(1) == '[' ? 'L' : arr.klass.name.charAt(1);
+        if (type == 'L' && form != 'L') {
+            vm.throwNew(t, "java/lang/IllegalArgumentException", "Argument is not an array of primitive type");
             return null;
         }
-        char type = arr.klass.name.charAt(1) == '[' ? 'L' : arr.klass.name.charAt(1);
+        if (write && type != 'L' && form == 'L' && a[2] == null) {
+            vm.throwNew(t, "java/lang/IllegalArgumentException", null);
+            return null;
+        }
+        int i = (Integer) a[1];
+        if (i < 0 || i >= arr.length) {
+            vm.throwNew(t, "java/lang/ArrayIndexOutOfBoundsException", null);
+            return null;
+        }
         Loc loc = new Loc(arr, i);
         if (!vm.visible(t, arr, i, write)) {
             return Natives.RETRY;
@@ -168,8 +159,8 @@ final class ReflectNatives {
                 v = from == 'V' ? null : vm.getField((Obj) v, "value");
             }
             Object x = type == 'L' ? v : widen(v, from, type);
-            if (x == null && type != 'L' || type == 'L' && form != 'L' || type == 'L' && x != null && !((Ref) x).klass.isSubclassOf(arr.klass.component)) {
-                vm.throwNew(t, "java/lang/IllegalArgumentException", "argument type mismatch");
+            if (type == 'L' ? x != null && !((Ref) x).klass.isSubclassOf(arr.klass.component) : x == null) {
+                vm.throwNew(t, "java/lang/IllegalArgumentException", type == 'L' ? "array element type mismatch" : "argument type mismatch");
                 return null;
             }
             vm.access.write(t.id, loc, x, t.callDep, t.callDep, Mode.PLAIN);
@@ -185,9 +176,9 @@ final class ReflectNatives {
             vm.invoke.push(t, vm.klass(box).methods.get("valueOf(" + type + ")L" + box + ";"), new Object[] {v}, null);
             return Natives.CALLED;
         }
-        Object x = type == 'L' ? null : widen(v, type, form);
+        Object x = widen(v, type, form);
         if (x == null) {
-            vm.throwNew(t, "java/lang/IllegalArgumentException", "Argument is not an array of primitive type");
+            vm.throwNew(t, "java/lang/IllegalArgumentException", "argument type mismatch");
         }
         return x;
     }

@@ -42,6 +42,9 @@ final class Natives {
         InvokeNatives.register(vm, this::reg);
         ReflectNatives.register(vm, this::reg);
         LangNatives.register(vm, this::reg);
+        ClassNatives.register(vm, this::reg);
+        LoaderNatives.register(vm, this::reg);
+        ThreadNatives.register(vm, this::reg);
     }
 
     /** The models that are there only for some operating systems, registered once the machine has its system. */
@@ -166,7 +169,7 @@ final class Natives {
         reg("java/lang/Class.isArray()Z", (t, a) -> bool(klassOf(a[0]).isArray()));
         reg("java/lang/Class.isPrimitive()Z", (t, a) -> bool(klassOf(a[0]).primitive));
         reg("java/lang/Class.isInterface()Z", (t, a) -> bool(klassOf(a[0]).isInterface()));
-        reg("java/lang/Class.isHidden()Z", (t, a) -> 0);
+        reg("java/lang/Class.isHidden()Z", (t, a) -> bool(klassOf(a[0]).name.contains("$$Linked$"))); // a lambda's class
         reg("java/lang/Class.isRecord0()Z", (t, a) -> bool(klassOf(a[0]).node != null && klassOf(a[0]).node.recordComponents != null));
         reg("java/lang/Class.getRecordComponents0()[Ljava/lang/reflect/RecordComponent;", (t, a) -> {
             Klass k = klassOf(a[0]);
@@ -177,9 +180,7 @@ final class Natives {
                 vm.setField(o, "clazz", vm.mirror(k));
                 vm.setField(o, "name", vm.intern(parts.get(i).name));
                 vm.setField(o, "type", vm.mirror(vm.klassOfDescriptor(parts.get(i).descriptor)));
-                if (parts.get(i).signature != null) {
-                    vm.setField(o, "signature", vm.intern(parts.get(i).signature));
-                }
+                ClassNatives.ofComponent(vm, t, o, k, parts.get(i).name);
                 ((Object[]) out.data)[i] = o;
             }
             return out;
@@ -212,10 +213,6 @@ final class Natives {
             vm.setField((Obj) a[0], "name", s);
             return s;
         });
-        reg("java/lang/Class.getNestHost0()Ljava/lang/Class;", (t, a) -> {
-            Klass k = klassOf(a[0]);
-            return vm.mirror(k.node != null && k.node.nestHostClass != null ? vm.klass(k.node.nestHostClass) : k);
-        });
         // A local or anonymous class says where it was written (the EnclosingMethod attribute, JVMS 4.7.7): the class,
         // and the method's name and descriptor when it was written inside a method and not an initializer.
         reg("java/lang/Class.getEnclosingMethod0()[Ljava/lang/Object;", (t, a) -> {
@@ -244,7 +241,7 @@ final class Natives {
             // binary name with dots, or an array's descriptor with dots. A name with a slash is refused as it was
             // given; one that is no name once its dots are slashes is refused in that form; a primitive type's name
             // is a name no loader has a class for; an array whose element class is missing is refused by that
-            // class's name.
+            // class's name; with no loader given, by the whole name in its form with slashes.
             String given = vm.hostString(a[0]);
             String name = given.replace('.', '/');
             String element = name.replaceFirst("^\\[+", "");
@@ -256,15 +253,24 @@ final class Natives {
                 vm.throwNew(t, "java/lang/ClassNotFoundException", given.contains("/") ? given : name);
                 return null;
             }
+            boolean ofClasses = !array || element.length() > 1;
+            String wanted = !array ? name : ofClasses ? element.substring(1, element.length() - 1) : null;
+            if (ofClasses && LoaderNatives.kind(a[2]) == null) {
+                LoaderNatives.ask(vm, t, (Obj) a[2], wanted.replace('/', '.'), name.length() - element.length(), (Integer) a[1] != 0);
+                return CALLED;
+            }
             Klass k;
             try {
-                if (array && element.length() > 1) {
-                    vm.klass(element.substring(1, element.length() - 1));
+                if (ofClasses && (vm.klasses.get(wanted) != null || vm.source.find(wanted) != null) && !LoaderNatives.reaches(vm, a[2], wanted)) {
+                    throw new Machine.GuestError("java/lang/NoClassDefFoundError", wanted);
+                }
+                if (array && ofClasses) {
+                    vm.klass(wanted);
                 }
                 k = vm.klass(name);
             } catch (Machine.GuestError e) {
                 // A class asked for by name and not found is the checked exception, not the linkage error.
-                vm.throwNew(t, "java/lang/ClassNotFoundException", array ? element.substring(1, element.length() - 1).replace('/', '.') : given);
+                vm.throwNew(t, "java/lang/ClassNotFoundException", a[2] == null ? name : array ? wanted.replace('/', '.') : given);
                 return null;
             }
             if (k.primitive) {
@@ -292,6 +298,9 @@ final class Natives {
         });
         reg("java/lang/System.nanoTime()J", (t, a) -> vm.events.readsClock(t) ? (Object) vm.os.clock.nanoTime() : RETRY);
         reg("java/lang/System.currentTimeMillis()J", (t, a) -> vm.events.readsClock(t) ? (Object) vm.os.clock.currentTimeMillis() : RETRY);
+        reg("jdk/internal/misc/VM.getNanoTimeAdjustment(J)J", (t, a) -> vm.events.readsClock(t) ? (Object) vm.os.clock.wallNanosFrom((Long) a[0]) : RETRY);
+        reg("sun/management/VMManagementImpl.getStartupTime()J", (t, a) -> nz.rd.determino.interp.os.Clock.startMillis());
+        reg("sun/management/VMManagementImpl.getUptime0()J", (t, a) -> vm.events.readsClock(t) ? (Object) (vm.os.clock.nanoTime() / 1_000_000) : RETRY);
         reg("java/lang/System.gc()V", (t, a) -> {
             if (vm.chooser.choose("collect", 2) == 1) {
                 vm.collector.collect();
@@ -322,6 +331,10 @@ final class Natives {
         reg("java/lang/StrictMath.log(D)D", (t, a) -> StrictMath.log((Double) a[0]));
         reg("java/lang/StrictMath.pow(DD)D", (t, a) -> StrictMath.pow((Double) a[0], (Double) a[1]));
         reg("java/lang/reflect/Array.newArray(Ljava/lang/Class;I)Ljava/lang/Object;", (t, a) -> {
+            if (klassOf(a[0]).name.equals("void")) {
+                vm.throwNew(t, "java/lang/IllegalArgumentException", null);
+                return null;
+            }
             if ((Integer) a[1] < 0) {
                 vm.throwNew(t, "java/lang/NegativeArraySizeException", "" + a[1]);
                 return null;
@@ -330,7 +343,7 @@ final class Natives {
         });
     }
 
-    private static org.objectweb.asm.tree.InnerClassNode innerClass(Klass k) {
+    static org.objectweb.asm.tree.InnerClassNode innerClass(Klass k) {
         if (k.node != null) {
             for (var i : k.node.innerClasses) {
                 if (i.name.equals(k.name)) {
@@ -462,6 +475,10 @@ final class Natives {
     }
 
     private Object waitOn(GuestThread t, Ref r, long millis) {
+        if (millis < 0) {
+            vm.throwNew(t, "java/lang/IllegalArgumentException", "timeout value is negative");
+            return null;
+        }
         Monitor m = vm.monitor(r);
         if (t.waitingOn == null) {
             if (!vm.visible(t, r, -1, true)) {
@@ -492,9 +509,7 @@ final class Natives {
         if (!vm.canBeTaken(m)) {
             t.timedOut = false;
             t.deadline = -1;
-            boolean wasNotified = t.notified;
-            m.waiters.remove(t);
-            t.notified = true;
+            m.waiters.remove(t); // whether by a notify is kept: one that was interrupted is told so once it has the monitor
             vm.block(t, "monitor of " + r, GuestThread.Waits.MONITOR, () -> vm.canBeTaken(m));
             return RETRY;
         }
@@ -531,12 +546,14 @@ final class Natives {
         if (!Boolean.getBoolean("interp.stepJoin")) {
             reg("java/lang/Thread.join()V", (t, a) -> {
                 GuestThread target = (GuestThread) ((Obj) a[0]).vmData;
-                if (t.interrupted) {
-                    clearInterrupt(t);
-                    vm.throwNew(t, "java/lang/InterruptedException", null);
+                if (target == null || !target.started) {
                     return null;
                 }
-                if (target == null || !target.started) {
+                // A thread that has ended is not waited for, and only a wait asks for an interrupt. One that has ended by
+                // the time an interrupted joiner goes on: the joiner may as well have come only now.
+                if (t.interrupted && !target.ended) {
+                    clearInterrupt(t);
+                    vm.throwNew(t, "java/lang/InterruptedException", null);
                     return null;
                 }
                 if (!target.ended) {
@@ -547,7 +564,7 @@ final class Natives {
                 return null;
             });
         }
-        reg("java/lang/Thread.yield0()V", (t, a) -> vm.visible(t) ? null : RETRY);
+        reg("java/lang/Thread.yield0()V", (t, a) -> vm.letsOthersGo(t) ? null : RETRY);
         // Thread.getState: what the thread is doing now, read off the machine. A real JVM keeps a word that the thread
         // writes as it begins and ends each wait, and this reads it; here the reading is a step that is ordered
         // against every other step (it touches everything), so each state the other thread passes through at one of
@@ -563,13 +580,13 @@ final class Natives {
             }
             return states.statics[states.field(of == null ? "NEW" : of.state()).slot];
         });
-        reg("java/lang/Thread.onSpinWait()V", (t, a) -> vm.visible(t) ? null : RETRY);
+        reg("java/lang/Thread.onSpinWait()V", (t, a) -> vm.letsOthersGo(t) ? null : RETRY);
         reg("java/lang/Thread.holdsLock(Ljava/lang/Object;)Z", (t, a) -> bool(vm.monitor((Ref) a[0]).owner == t));
         reg("java/lang/Thread.setPriority0(I)V", (t, a) -> null);
         reg("java/lang/Thread.setNativeName(Ljava/lang/String;)V", (t, a) -> null);
         reg("java/lang/Thread.ensureMaterializedForStackWalk(Ljava/lang/Object;)V", (t, a) -> null);
         reg("java/lang/Thread.getNextThreadIdOffset()J", (t, a) -> 0L);
-        reg("java/lang/Thread$ThreadIdentifiers.next()J", (t, a) -> (long) (1000 + t.stableId * 8L + t.spawned + 1));
+        reg("java/lang/Thread$ThreadIdentifiers.next()J", (t, a) -> t.stableId == 0 ? 1000L + ++t.named : (long) t.stableId << 32 | ++t.named); // no two alike, and the same in whatever order threads run
         reg("java/lang/Thread.scopedValueCache()[Ljava/lang/Object;", (t, a) -> null);
         reg("java/lang/Thread.setScopedValueCache([Ljava/lang/Object;)V", (t, a) -> null);
         reg("java/lang/Thread.interrupt0()V", (t, a) -> {
@@ -678,10 +695,21 @@ final class Natives {
         };
     }
 
-    /** The machine's places are array elements: an Unsafe access of another width (a long out of a byte[]) is no one place, and ends the run by name. */
-    private void elementWide(Object base, String desc) {
+    /** Whether an Unsafe access is of a wider value over the bytes of a byte array (java.nio's heap buffers read and write so; every platform here is little-endian). */
+    private static boolean widerThanItsBytes(Object base, String desc) {
+        return base instanceof Arr arr && arr.klass.name.equals("[B") && "SCIJFD".contains(desc);
+    }
+
+    /** The machine's places are array elements: an Unsafe access of another width is no one place. But for {@link #widerThanItsBytes plain ones over bytes} it ends the run by name. */
+    private void elementWide(Object base, long offset, String desc) {
         if (base instanceof Arr arr && arr.klass.name.charAt(1) != 'L' && arr.klass.name.charAt(1) != '[' && scale(arr.klass) != scale(vm.klass("[" + desc))) {
             throw vm.unmodelled("Unsafe access of a " + desc + " in a " + arr.klass.name);
+        }
+        if (base instanceof Arr arr && ((offset - 16) % scale(arr.klass) != 0 || offset < 16 || (offset - 16) / scale(arr.klass) >= arr.length)) {
+            throw vm.unmodelled("Unsafe access at offset " + offset + " of a " + arr.klass.name + " of length " + arr.length + ", where no element begins");
+        }
+        if (base != null && !(base instanceof Arr) && (offset & 7) != 0) {
+            throw vm.unmodelled("Unsafe access at offset " + offset + " of an object, where no field begins");
         }
     }
 
@@ -740,7 +768,10 @@ final class Natives {
             for (Object[] r : reads) {
                 Mode mode = (Mode) r[1];
                 reg(u + "get" + n + r[0] + at + ")" + d, (t, a) -> {
-                    elementWide(a[1], d);
+                    if (mode == Mode.PLAIN && widerThanItsBytes(a[1], d)) {
+                        return VarHandles.bytes(vm, t, (Arr) a[1], (int) ((Long) a[2] - 16), d.charAt(0), false, false, null);
+                    }
+                    elementWide(a[1], (Long) a[2], d);
                     Loc loc = place(a[1], (Long) a[2]);
                     if (!vm.visible(t, loc.base, loc.index, false)) {
                         return RETRY;
@@ -754,7 +785,10 @@ final class Natives {
             for (Object[] w : writes) {
                 Mode mode = (Mode) w[1];
                 reg(u + "put" + n + w[0] + at + d + ")V", (t, a) -> {
-                    elementWide(a[1], d);
+                    if (mode == Mode.PLAIN && widerThanItsBytes(a[1], d)) {
+                        return VarHandles.bytes(vm, t, (Arr) a[1], (int) ((Long) a[2] - 16), d.charAt(0), false, true, a[3]);
+                    }
+                    elementWide(a[1], (Long) a[2], d);
                     Loc loc = place(a[1], (Long) a[2]);
                     if (!vm.visible(t, loc.base, loc.index, true)) {
                         return RETRY;
@@ -772,15 +806,15 @@ final class Natives {
                 reg(u + c[0] + at + d + d + ")" + (asBoolean ? "Z" : d), (t, a) -> {
                     Object expected = Interp.narrow(d, a[3]);
                     Object update = Interp.narrow(d, a[4]);
-                    Object old = update(t, a, mode, v -> same(v, expected) ? update : Memory.NO_WRITE);
+                    Object old = update(t, a, d, mode, v -> same(v, expected) ? update : Memory.NO_WRITE);
                     return old == RETRY ? RETRY : asBoolean ? (Object) bool(same(old, expected)) : old;
                 });
             }
             for (Object[] m : new Object[][] {{"", Mode.VOLATILE}, {"Acquire", Mode.ACQUIRE}, {"Release", Mode.RELEASE}}) {
                 Mode mode = (Mode) m[1];
-                reg(u + "getAndSet" + n + m[0] + at + d + ")" + d, (t, a) -> update(t, a, mode, v -> Interp.narrow(d, a[3]), true));
+                reg(u + "getAndSet" + n + m[0] + at + d + ")" + d, (t, a) -> update(t, a, d, mode, v -> Interp.narrow(d, a[3]), true));
                 if (d.length() == 1 && !d.equals("Z")) {
-                    reg(u + "getAndAdd" + n + m[0] + at + d + ")" + d, (t, a) -> update(t, a, mode, v -> Interp.narrow(d, add(v, a[3])), true));
+                    reg(u + "getAndAdd" + n + m[0] + at + d + ")" + d, (t, a) -> update(t, a, d, mode, v -> Interp.narrow(d, add(v, a[3])), true));
                 }
             }
         }
@@ -803,11 +837,12 @@ final class Natives {
         return a.equals(b);
     }
 
-    private Object update(GuestThread t, Object[] a, Mode mode, UnaryOperator<Object> f) {
-        return update(t, a, mode, f, false);
+    private Object update(GuestThread t, Object[] a, String desc, Mode mode, UnaryOperator<Object> f) {
+        return update(t, a, desc, mode, f, false);
     }
 
-    private Object update(GuestThread t, Object[] a, Mode mode, UnaryOperator<Object> f, boolean swap) {
+    private Object update(GuestThread t, Object[] a, String desc, Mode mode, UnaryOperator<Object> f, boolean swap) {
+        elementWide(a[1], (Long) a[2], desc);
         Loc loc = place(a[1], (Long) a[2]);
         if (!vm.visible(t, loc.base, loc.index, true)) {
             return RETRY;
@@ -832,6 +867,18 @@ final class Natives {
 
     // ---- the rest of what booting and small programs meet ----
 
+    /** A system property: the operating system's to say, but for the processor, which is the platform's. */
+    private String property(String key) {
+        return key.equals("os.arch") ? switch (vm.platform.arch()) {
+            case SEQUENTIAL, WEAKEST, X86_64 -> vm.platform.os() == nz.rd.determino.interp.Platform.Os.MACOS ? "x86_64" : "amd64";
+            case AARCH64 -> "aarch64";
+            case PPC64 -> "ppc64le";
+            case X86_32 -> vm.platform.os() == nz.rd.determino.interp.Platform.Os.WINDOWS ? "x86" : "i386";
+            case ARM32 -> "arm";
+        } : key.equals("sun.arch.data.model") && (vm.platform.arch() == nz.rd.determino.interp.Platform.Arch.X86_32 || vm.platform.arch() == nz.rd.determino.interp.Platform.Arch.ARM32)
+                ? "32" : vm.os.property(key);
+    }
+
     private void misc() {
         reg("jdk/internal/misc/CDS.isDumpingClassList0()Z", (t, a) -> 0);
         reg("jdk/internal/misc/CDS.isDumpingArchive0()Z", (t, a) -> 0);
@@ -846,21 +893,52 @@ final class Natives {
         reg("jdk/internal/misc/Blocker.end(J)V", (t, a) -> null);
         // System properties are the pretended operating system's, from the machine: the JDK's start-up that would set them isn't run.
         Model property = (t, a) -> {
-            String v = vm.os.property(vm.hostString(a[0]));
+            String v = property(vm.hostString(a[0]));
             return v == null ? (a.length > 1 ? a[1] : null) : vm.intern(v);
         };
-        reg("jdk/internal/misc/VM.getSavedProperty(Ljava/lang/String;)Ljava/lang/String;", property);
-        reg("java/lang/System.getProperty(Ljava/lang/String;)Ljava/lang/String;", property);
-        reg("java/lang/System.getProperty(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;", property);
+        // The machine is a JVM started with --sun-misc-unsafe-memory-access=allow: the warning that JDK 24 and later
+        // print at the first use of sun.misc.Unsafe's memory methods (found by a walk of the stack) is not printed.
+        reg("jdk/internal/misc/VM.getSavedProperty(Ljava/lang/String;)Ljava/lang/String;", (t, a) ->
+            "sun.misc.unsafe.memory.access".equals(vm.hostString(a[0])) ? vm.intern("allow") : property.call(t, a));
+        // The machine has no continuations, as HotSpot without them (-XX:-VMContinuations, or a port that lacks them).
+        // The JDK asks this for ordinary threads too (from JDK 22 on, when an executor starts one). A real JVM would
+        // then run a virtual thread on a thread of its own; here a virtual thread is not modelled and ends by name.
+        reg("jdk/internal/vm/ContinuationSupport.isSupported0()Z", (t, a) -> 0);
+        reg("java/lang/ThreadBuilders.newVirtualThread(Ljava/util/concurrent/Executor;Ljava/lang/String;ILjava/lang/Runnable;)Ljava/lang/Thread;", (t, a) -> {
+            throw vm.unmodelled("virtual threads");
+        });
+        // The program's System.getProperty: once the start-up has filled System's own Properties (guest.Console.open),
+        // it is their answer, as in a JVM, so that a property the program sets is read back and one it clears is gone.
+        Model ofSystem = (t, a) -> {
+            Klass system = vm.klass("java/lang/System");
+            Object props = system.peek(system.field("props").slot);
+            if (props == null) {
+                return property.call(t, a);
+            }
+            if (a[0] == null) {
+                vm.throwNew(t, "java/lang/NullPointerException", "key can't be null");
+                return null;
+            }
+            if (vm.hostString(a[0]).isEmpty()) {
+                vm.throwNew(t, "java/lang/IllegalArgumentException", "key can't be empty");
+                return null;
+            }
+            Klass properties = vm.klass("java/util/Properties");
+            String get = a.length > 1 ? "getProperty(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;" : "getProperty(Ljava/lang/String;)Ljava/lang/String;";
+            vm.invoke.push(t, properties.methods.get(get), a.length > 1 ? new Object[] {props, a[0], a[1]} : new Object[] {props, a[0]}, null);
+            return CALLED;
+        };
+        reg("java/lang/System.getProperty(Ljava/lang/String;)Ljava/lang/String;", ofSystem);
+        reg("java/lang/System.getProperty(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;", ofSystem);
         reg("jdk/internal/util/StaticProperty.getProperty(Ljava/util/Properties;Ljava/lang/String;)Ljava/lang/String;", (t, a) -> {
-            String v = vm.os.property(vm.hostString(a[1]));
+            String v = property(vm.hostString(a[1]));
             return vm.intern(v == null ? "" : v);
         });
         reg("jdk/internal/util/StaticProperty.getProperty(Ljava/util/Properties;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;", (t, a) -> {
-            String v = vm.os.property(vm.hostString(a[1]));
+            String v = property(vm.hostString(a[1]));
             return v == null ? a[2] : vm.intern(v);
         });
-        reg("java/lang/System.lineSeparator()Ljava/lang/String;", (t, a) -> vm.intern(vm.os.property("line.separator")));
+        reg("java/lang/System.lineSeparator()Ljava/lang/String;", (t, a) -> vm.intern(property("line.separator")));
         reg("jdk/internal/misc/VM.initLevel()I", (t, a) -> 4);
         reg("jdk/internal/misc/VM.isBooted()Z", (t, a) -> 1);
         reg("jdk/internal/misc/VM.isModuleSystemInited()Z", (t, a) -> 1);
@@ -869,9 +947,9 @@ final class Natives {
         reg("jdk/internal/misc/PreviewFeatures.isPreviewEnabled()Z", (t, a) -> 0);
         reg("jdk/internal/misc/VM.initializeFromArchive(Ljava/lang/Class;)V", (t, a) -> null);
         reg("jdk/internal/reflect/Reflection.getCallerClass()Ljava/lang/Class;", (t, a) -> {
-            // The caller of the method that asks: two frames down from the asking method's frame.
+            // The caller of the method that asks: two frames down from the asking method's frame, frames of reflection not counted.
             int i = t.frames.size() - 2;
-            while (i > 0 && t.frames.get(i).m.owner.name.startsWith("java/lang/invoke/")) {
+            while (i > 0 && ofReflection(t.frames.get(i).m)) {
                 i--;
             }
             return vm.mirror(t.frames.get(Math.max(i, 0)).m.owner);
@@ -884,38 +962,20 @@ final class Natives {
             vm.setField((Obj) a[0], "referent", null);
             return null;
         });
-        reg("java/lang/Class.getDeclaredFields0(Z)[Ljava/lang/reflect/Field;", (t, a) -> declaredFields(t, klassOf(a[0])));
-        reg("java/lang/Class.getDeclaredField(Ljava/lang/String;)Ljava/lang/reflect/Field;", (t, a) -> {
-            Klass k = klassOf(a[0]);
-            Klass.Field f = k.fields.get(vm.hostString(a[1]));
-            if (f == null) {
-                vm.throwNew(t, "java/lang/NoSuchFieldException", vm.hostString(a[1]));
-                return null;
-            }
-            return reflectField(t, f);
-        });
-        reg("java/lang/reflect/Field.setAccessible(Z)V", (t, a) -> null);
-        reg("java/lang/reflect/AccessibleObject.setAccessible(Z)V", (t, a) -> null);
-        reg("java/lang/reflect/Field.get(Ljava/lang/Object;)Ljava/lang/Object;", (t, a) -> {
-            Klass.Field f = fieldOf((Obj) a[0]);
-            if (f.desc.length() == 1) {
-                throw vm.unmodelled("Field.get of a primitive field (" + f + ")");
-            }
-            if (f.isStatic() && !vm.ensureInit(t, f.owner)) {
-                return RETRY;
-            }
-            Loc loc = new Loc(f.holder((Obj) a[1]), f.slot);
-            if (!vm.visible(t, loc.base, loc.index, false)) {
-                return RETRY;
-            }
-            return vm.access.read(t.id, loc, 0, f.isVolatile() ? Mode.VOLATILE : Mode.PLAIN);
-        });
+        reg("java/lang/Class.getDeclaredFields0(Z)[Ljava/lang/reflect/Field;", (t, a) -> declaredFields(t, klassOf(a[0]), (Integer) a[1] != 0));
+    }
+
+    /** Whether a method is reflection's own way to another, which a JVM leaves out when it is asked who the caller is. */
+    private static boolean ofReflection(Klass.Method m) {
+        return m.owner.name.startsWith("java/lang/invoke/") || m.owner.name.startsWith("jdk/internal/reflect/")
+                || m.owner.name.equals("java/lang/reflect/Method") && m.name.equals("invoke");
     }
 
     /** Field objects made by the machine, as the JVM makes them: only what reflection's own code reads of them. */
-    private Object declaredFields(GuestThread t, Klass k) {
+    private Object declaredFields(GuestThread t, Klass k, boolean publicOnly) {
         Klass fieldKlass = vm.klass("java/lang/reflect/Field");
-        java.util.List<Klass.Field> fs = k.node == null ? java.util.List.of() : new java.util.ArrayList<>(k.fields.values());
+        java.util.List<Klass.Field> fs = k.node == null ? java.util.List.of()
+                : k.fields.values().stream().filter(f -> !publicOnly || (f.access & Opcodes.ACC_PUBLIC) != 0).toList();
         Arr out = vm.newArray(t, vm.arrayOf(fieldKlass), fs.size());
         for (int i = 0; i < fs.size(); i++) {
             ((Object[]) out.data)[i] = reflectField(t, fs.get(i));
@@ -930,6 +990,9 @@ final class Natives {
         vm.setField(o, "type", vm.mirror(vm.klassOfDescriptor(f.desc)));
         vm.setField(o, "modifiers", f.access & 0xffff);
         vm.setField(o, "slot", f.slot);
+        // A final that not even setAccessible lets be written: a static one, a record's.
+        vm.setField(o, "trustedFinal", bool((f.access & Opcodes.ACC_FINAL) != 0 && (f.isStatic() || "java/lang/Record".equals(f.owner.node.superName))));
+        ClassNatives.ofMember(vm, t, o, f.owner, f.name, f.desc);
         return o;
     }
 

@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import nz.rd.determino.interp.Platform.Arch;
 import nz.rd.determino.interp.Platform.Tier;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -54,6 +55,7 @@ class GoesRoundTest {
      * states dropped every such run and said only "ended". It now says that the program can
      * come to where no order of steps ends; and it does not say so of SpinRead, where another order always ends.
      */
+    @Tag("slow")
     @Test
     void aStateNoScheduleLeavesIsAnOutcome() {
         for (Platform p : new Platform[] {Platform.sequential(), Platform.hotspot(Arch.X86_64, Tier.C2)}) {
@@ -73,7 +75,7 @@ class GoesRoundTest {
 
     /**
      * A processor's wrong guess of a branch is dropped as no run; states after it lead to no end, and the search once
-     * took them for a place the program never leaves. This program has no loop.
+     * took them for a place the program never leaves. The program is one that SmallProgram makes: no loop.
      */
     @Test
     void aWrongGuessIsNoCircle(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws java.io.IOException {

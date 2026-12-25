@@ -42,9 +42,8 @@ import org.objectweb.asm.tree.VarInsnNode;
  * <p>Bodies replaced by models here, each because the JDK's body builds LambdaForms or MemberNames:
  * Lookup.findStatic, findVirtual, findSpecial, findConstructor, findGetter, findSetter, findStaticGetter,
  * findStaticSetter, unreflect, unreflectConstructor, unreflectGetter, unreflectSetter; MethodHandles.insertArguments,
- * identity, constant; MethodHandle.bindTo, asType, invokeWithArguments(Object[]); Method.invoke and
- * Constructor.newInstance (the JDK's go through accessors it makes of method handles; here they are a handle of the
- * member, called, with what it throws wrapped in InvocationTargetException). Not modelled, ending the run by name or
+ * identity, constant; MethodHandle.bindTo, asType, invokeWithArguments(Object[]); Reflection.isCallerSensitive
+ * (it reads an annotation). Not modelled, ending the run by name or
  * by the JDK's own code failing: the other combinators of MethodHandles (dropArguments, guardWithTest, filter*,
  * permuteArguments, collectors and spreaders), MutableCallSite and VolatileCallSite's setTarget after linking,
  * Lookup's access checks (every lookup here has full access), constant dynamics.
@@ -112,6 +111,17 @@ final class InvokeNatives {
         reg.accept(lookup + "unreflectConstructor(Ljava/lang/reflect/Constructor;)L" + MH + ";", (t, a) -> n.of(t, n.member((Obj) a[1])));
         reg.accept(lookup + "unreflectGetter(Ljava/lang/reflect/Field;)L" + MH + ";", (t, a) -> n.findField(t, Kind.GETTER, vm.natives.fieldOf((Obj) a[1]), "?"));
         reg.accept(lookup + "unreflectSetter(Ljava/lang/reflect/Field;)L" + MH + ";", (t, a) -> n.findField(t, Kind.SETTER, vm.natives.fieldOf((Obj) a[1]), "?"));
+        // The same two, as java.lang.reflect.Field's accessors ask for them.
+        reg.accept("java/lang/invoke/MethodHandleImpl$1.unreflectField(Ljava/lang/reflect/Field;Z)L" + MH + ";",
+                (t, a) -> n.findField(t, (Integer) a[2] != 0 ? Kind.SETTER : Kind.GETTER, vm.natives.fieldOf((Obj) a[1]), "?"));
+        // How a record comes back from a stream: its body puts together a handle of the canonical constructor from
+        // others of the stream's data. A method of the machine's own does the same in plain Java.
+        reg.accept("java/io/ObjectStreamClass$RecordSupport.deserializationCtr(Ljava/io/ObjectStreamClass;)L" + MH + ";", (t, a) -> {
+            Klass records = vm.klass("nz/rd/determino/guest/Records");
+            Klass.Method make = records.methods.get("make(Ljava/io/ObjectStreamClass;[B[Ljava/lang/Object;)Ljava/lang/Object;");
+            Object handle = n.make(t, n.of(Kind.STATIC, records, make));
+            return handle == Natives.RETRY ? handle : n.bind(t, (Obj) handle, 0, new Object[] {a[0]});
+        });
         String mhs = "java/lang/invoke/MethodHandles.";
         reg.accept(mhs + "insertArguments(L" + MH + ";I[Ljava/lang/Object;)L" + MH + ";", (t, a) -> {
             Arr values = (Arr) a[2];
@@ -136,6 +146,28 @@ final class InvokeNatives {
             h.inner = (Obj) a[0];
             return n.make(t, h);
         });
+        // A handle of an array's elements is one of a method of the JDK's that loads or stores one.
+        for (boolean set : new boolean[] {false, true}) {
+            reg.accept(mhs + (set ? "arrayElementSetter" : "arrayElementGetter") + "(Ljava/lang/Class;)L" + MH + ";", (t, a) -> {
+                Klass array = klass(a[0]);
+                if (!array.isArray()) {
+                    vm.throwNew(t, "java/lang/IllegalArgumentException", "not an array type: " + array.name.replace('/', '.'));
+                    return null;
+                }
+                String e = array.name.substring(1);
+                boolean object = !array.component.primitive;
+                Klass accessor = vm.klass("java/lang/invoke/MethodHandleImpl$ArrayAccessor");
+                String of = object ? "Ljava/lang/Object;" : e;
+                Klass.Method m = accessor.methods.get((set ? "setElement" : "getElement") + (object ? "L" : e) + "([" + of + "I" + (set ? of + ")V" : ")" + of));
+                Object handle = n.make(t, n.of(Kind.STATIC, accessor, m));
+                if (!object || handle == Natives.RETRY) {
+                    return handle;
+                }
+                Handle typed = new Handle(Kind.ASTYPE, "([" + e + "I" + (set ? e + ")V" : ")" + e));
+                typed.inner = (Obj) handle;
+                return n.make(t, typed);
+            });
+        }
         reg.accept(mhs + "identity(Ljava/lang/Class;)L" + MH + ";", (t, a) -> {
             String d = desc(klass(a[0]));
             return n.make(t, new Handle(Kind.IDENTITY, "(" + d + ")" + d));
@@ -149,24 +181,25 @@ final class InvokeNatives {
         reg.accept(MH + ".invokeExact([Ljava/lang/Object;)Ljava/lang/Object;", exact);
         reg.accept(MH + ".invoke([Ljava/lang/Object;)Ljava/lang/Object;", (t, a) -> n.call(t, "invoke", "([Ljava/lang/Object;)Ljava/lang/Object;", a));
         reg.accept(MH + ".invokeWithArguments([Ljava/lang/Object;)Ljava/lang/Object;", (t, a) -> n.spread(t, (Obj) a[0], (Arr) a[1], false));
-        reg.accept("java/lang/reflect/Method.invoke(Ljava/lang/Object;[Ljava/lang/Object;)Ljava/lang/Object;", (t, a) -> {
-            Handle h = n.member((Obj) a[0]);
-            if (h.kind == Kind.VIRTUAL && a[1] == null) {
-                vm.throwNew(t, "java/lang/NullPointerException", null);
-                return null;
-            }
-            int n0 = a[2] == null ? 0 : ((Arr) a[2]).length;
-            Arr all = (Arr) a[2];
-            if (h.kind == Kind.VIRTUAL) {
-                all = vm.newArray(t, vm.klass("[Ljava/lang/Object;"), n0 + 1);
-                all.poke(0, a[1]);
-                for (int i = 0; i < n0; i++) {
-                    all.poke(i + 1, ((Arr) a[2]).peek(i));
-                }
-            }
-            return n.spreadMember(t, h, all);
+        // Reflective calls: the JDK's own code (who may call what, the accessors, the receiver's checks for a field)
+        // down to the call itself. It has two kinds of accessors: over method handles, and one that goes into the JVM,
+        // which it takes under -Djdk.reflect.useNativeAccessorOnly=true. This is that second one.
+        reg.accept("jdk/internal/reflect/ReflectionFactory.useNativeAccessorOnly()Z", (t, a) -> 1);
+        reg.accept("jdk/internal/misc/VM.isJavaLangInvokeInited()Z", (t, a) -> 1); // method handles are the machine's, and always ready
+        String accessor = "jdk/internal/reflect/DirectMethodHandleAccessor$NativeAccessor.";
+        reg.accept(accessor + "invoke0(Ljava/lang/reflect/Method;Ljava/lang/Object;[Ljava/lang/Object;)Ljava/lang/Object;",
+                (t, a) -> n.reflective(t, (Obj) a[0], a[1], (Arr) a[2]));
+        // A method that asks who calls it finds the caller past the frames of reflection (Reflection.getCallerClass), and need not be told.
+        reg.accept(accessor + "invoke(Ljava/lang/Object;[Ljava/lang/Object;Ljava/lang/Class;)Ljava/lang/Object;",
+                (t, a) -> n.reflective(t, (Obj) vm.getField((Obj) a[0], "method"), a[1], (Arr) a[2]));
+        reg.accept("jdk/internal/reflect/DirectConstructorHandleAccessor$NativeAccessor.newInstance0(Ljava/lang/reflect/Constructor;[Ljava/lang/Object;)Ljava/lang/Object;",
+                (t, a) -> n.reflective(t, (Obj) a[0], null, (Arr) a[1]));
+        // In place of its body, which reads the annotations of a method of the JDK's: whether it has this one.
+        reg.accept("jdk/internal/reflect/Reflection.isCallerSensitive(Ljava/lang/reflect/Method;)Z", (t, a) -> {
+            Klass.Method m = n.member((Obj) a[0]).method;
+            return vm.source.isJdks(m.owner.name) && m.node.visibleAnnotations != null
+                    && m.node.visibleAnnotations.stream().anyMatch(x -> x.desc.equals("Ljdk/internal/reflect/CallerSensitive;")) ? 1 : 0;
         });
-        reg.accept("java/lang/reflect/Constructor.newInstance([Ljava/lang/Object;)Ljava/lang/Object;", (t, a) -> n.spreadMember(t, n.member((Obj) a[0]), (Arr) a[1]));
         reg.accept(PARTS + ".inner(L" + MH + ";)L" + MH + ";", (t, a) -> handle(vm, a[0]).inner);
         reg.accept(PARTS + ".bound(L" + MH + ";I)Ljava/lang/Object;", (t, a) -> handle(vm, a[0]).bound[(Integer) a[1]]);
     }
@@ -379,9 +412,45 @@ final class InvokeNatives {
         return Natives.CALLED;
     }
 
-    private Object spreadMember(GuestThread t, Handle h, Arr args) {
+    /**
+     * The call of a reflected method or constructor: the receiver and the arguments checked and unboxed as the
+     * parameters ask, then a handle of the member called, with what it throws wrapped in InvocationTargetException.
+     */
+    private Object reflective(GuestThread t, Obj member, Object receiver, Arr args) {
+        Handle h = member(member);
+        if (!vm.ensureInit(t, h.method.owner)) {
+            return Natives.RETRY; // what the initializer throws is not the member's to throw
+        }
+        boolean instance = h.kind == Kind.VIRTUAL;
+        if (instance && receiver == null) {
+            vm.throwNew(t, "java/lang/NullPointerException", null);
+            return null;
+        }
+        if (instance && !((Ref) receiver).klass.isSubclassOf(h.refc)) {
+            vm.throwNew(t, "java/lang/IllegalArgumentException", "object is not an instance of declaring class");
+            return null;
+        }
+        Type[] ps = h.method.args;
+        int n = args == null ? 0 : args.length;
+        if (n != ps.length) {
+            vm.throwNew(t, "java/lang/IllegalArgumentException", "wrong number of arguments: " + n + " expected: " + ps.length);
+            return null;
+        }
+        Arr all = vm.newArray(t, vm.klass("[Ljava/lang/Object;"), instance ? n + 1 : n);
+        if (instance) {
+            all.poke(0, receiver);
+        }
+        for (int i = 0; i < n; i++) {
+            Ref x = (Ref) args.peek(i);
+            if (!ReflectNatives.fits(vm, x, ps[i].getDescriptor())) {
+                vm.throwNew(t, "java/lang/IllegalArgumentException", "argument type mismatch");
+                return null;
+            }
+            String type = ps[i].getDescriptor();
+            all.poke(instance ? i + 1 : i, type.length() == 1 ? ReflectNatives.boxOf(vm, t, (Obj) x, type.charAt(0)) : x);
+        }
         Object o = make(t, h);
-        return o == Natives.RETRY ? o : spread(t, (Obj) o, args, true);
+        return o == Natives.RETRY ? o : spread(t, (Obj) o, all, true);
     }
 
     private MethodNode start(String desc) {
@@ -517,7 +586,7 @@ final class InvokeNatives {
         m.instructions.add(end);
         m.instructions.add(new InsnNode(r.getOpcode(IRETURN)));
         if (wrap) {
-            // Only what the member itself throws is wrapped; a failed conversion of an argument is the caller's mistake.
+            // Only what the member itself throws is wrapped: that the arguments fit has been seen to.
             String ite = "java/lang/reflect/InvocationTargetException";
             m.instructions.add(handler);
             m.instructions.add(new VarInsnNode(ASTORE, 0));

@@ -31,14 +31,16 @@ public final class Search {
     private final int runs;
     private final int allRuns;
     private final int otherRuns;
+    private final int otherRunsCut;
     private final int startedAgain;
     private final List<Skips> skipped;
     private final boolean finished;
     private final List<String> leftOut;
+    private final Set<String> unordered;
     /** What to say of the script that every run followed, or null. */
     private final String script;
 
-    Search(Setup setup, Order order, Code code, int maxRuns, Duration most, Map<String, Found> found, int runs, int allRuns, int otherRuns, int startedAgain, boolean finished, List<Skips> skipped, List<String> leftOut, String script) {
+    Search(Setup setup, Order order, Code code, int maxRuns, Duration most, Map<String, Found> found, int runs, int allRuns, int otherRuns, int otherRunsCut, int startedAgain, boolean finished, List<Skips> skipped, List<String> leftOut, Set<String> unordered, String script) {
         this.script = script;
         this.setup = setup;
         this.name = order.name();
@@ -48,12 +50,14 @@ public final class Search {
         this.most = most;
         this.allRuns = allRuns;
         this.otherRuns = canHaveAll ? otherRuns : 0; // of a search that has only such there is nothing to tell apart
+        this.otherRunsCut = canHaveAll ? otherRunsCut : 0; // else they are an outcome
         this.startedAgain = startedAgain;
         this.skipped = skipped;
         this.found = found;
         this.runs = runs;
         this.finished = finished;
         this.leftOut = leftOut;
+        this.unordered = unordered;
     }
 
     public Set<String> outcomes() {
@@ -95,6 +99,14 @@ public final class Search {
         return leftOut;
     }
 
+    /**
+     * The program's fields that its threads were seen to share with neither {@code volatile} nor a lock between them, nor a start or join.
+     * Where threads take turns ({@code Platform.sequential()}) they look as if they were volatile; on a real processor they needn't.
+     */
+    public Set<String> unordered() {
+        return unordered;
+    }
+
     /** The shortest run found with this outcome. */
     public Run run(String outcome) {
         Found f = found.get(outcome);
@@ -109,6 +121,7 @@ public final class Search {
     public void assertAlways(Predicate<String> rule) {
         assertAlwaysWithinBound(rule);
         assertTriedEverything();
+        assertOrdered();
     }
 
     /** A bound so low that no run says anything of the program must not pass for "it held". */
@@ -126,6 +139,19 @@ public final class Search {
         }
     }
 
+    /** "Always" is more than was tried where the program leaves it to the processor what a thread sees. */
+    private void assertOrdered() {
+        if (!unordered.isEmpty()) {
+            throw new AssertionError("held in every order that was tried, but only with threads that take turns. " + moreOnAProcessor()
+                    + " Or use the assertion that ends in WithinBound, if taking turns is enough for you.\n\nWhat the search found:\n" + this);
+        }
+    }
+
+    private String moreOnAProcessor() {
+        return "Threads share " + String.join(", ", unordered) + " with neither volatile nor a lock between them, so a real JVM may show more than was tried here:"
+                + " a write that is seen late, or never, or before an earlier one. Make it volatile, or lock it; or search as well on Platform.hotspot(Platform.Arch.AARCH64, Platform.Tier.C2).";
+    }
+
     /** As {@link #assertAlways}, content with the runs that were tried. */
     public void assertAlwaysWithinBound(Predicate<String> rule) {
         assertTriedSomething();
@@ -140,6 +166,7 @@ public final class Search {
     public void assertNever(Ending ending) {
         assertNeverWithinBound(ending);
         assertTriedEverything();
+        assertOrdered();
     }
 
     /** As {@link #assertNever}, content with the runs that were tried. */
@@ -193,7 +220,9 @@ public final class Search {
         int givenUp = runs - found.values().stream().mapToInt(Found::runs).sum();
         b.append(startedAgain == 0 ? "" : ". It began again " + (startedAgain == 1 ? "once" : (startedAgain == 2 ? "twice" : startedAgain + " times")) + ", each time at a new place where threads meet; the last time it made " + runs + " runs");
         b.append(givenUp <= 0 ? "" : ". " + givenUp + " of " + (startedAgain == 0 ? "them" : "those") + " given up on the way: they came to where another run had been, or are none that a processor makes" + (script == null ? "" : ", or could not follow the script"));
+        b.append(otherRunsCut == 0 ? "" : ". " + otherRunsCut + " in random orders went on for so many steps that they were stopped, and count for nothing: perhaps threads go round");
         b.append(script == null ? "" : ".\n" + script);
+        b.append(unordered.isEmpty() ? "" : ".\n" + moreOnAProcessor().replaceFirst("\\.$", ""));
         List<Skips> same = new ArrayList<>(skipped);
         boolean early = same.remove(Skips.WHO_INITIALIZES_THE_JDK);
         b.append(same.isEmpty() ? "" : ".\nSkipped, as nothing new: " + same.stream().map(Skips::toString).collect(java.util.stream.Collectors.joining(", ")));

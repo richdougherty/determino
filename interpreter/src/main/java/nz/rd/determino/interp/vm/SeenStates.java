@@ -65,6 +65,18 @@ public final class SeenStates {
     public long digests;
     public long nanos;
 
+    private boolean stretchesOnly;
+
+    /**
+     * For one run whose steps are picked at random: it remembers no state at a choice, as such a run may come to one
+     * again and go on another way. It looks only at stretches with no choice: a run that goes round there never ends.
+     */
+    public static SeenStates ofStretches() {
+        SeenStates s = new SeenStates();
+        s.stretchesOnly = true;
+        return s;
+    }
+
     public void runStarts(nz.rd.determino.interp.sched.Trace trace) {
         this.trace = trace;
         stretch.clear();
@@ -149,12 +161,15 @@ public final class SeenStates {
     /** Called before each step is picked, with how many could be. */
     void step(Machine vm, int actors) {
         int at = actors > 1 ? choice++ : -1;
-        if (!vm.chooser.fresh()) {
+        if (!stretchesOnly && !vm.chooser.fresh()) { // a random run is no replay of an earlier one
             return;
         }
         if (actors > 1) {
             stretch.clear();
             sinceChoice = 0;
+            if (stretchesOnly) {
+                return;
+            }
             cut(at);
             int last = last();
             while (path.size() < at) {

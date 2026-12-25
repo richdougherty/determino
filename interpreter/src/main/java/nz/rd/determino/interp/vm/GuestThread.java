@@ -31,6 +31,40 @@ public final class GuestThread {
 
     Copy copy;
 
+    /**
+     * If its last step was Thread.yield or onSpinWait, or one it has made very often ({@link #LONG_ROUND}), which step of the run that
+     * was; else 0. It is then offered after the others.
+     */
+    long letOthersGo;
+
+    /** A place in the program: where a thread stood as a step of its began. */
+    record Stood(Klass.Method method, int pc) {}
+
+    /** How often this one has begun a step at each place, up to {@link #LONG_ROUND}; from anew when some thread begins to wait with a time limit, and when time passes. */
+    final java.util.Map<Stood, Integer> laps = new java.util.HashMap<>();
+    /** So many times at one place, and the thread is taken to go round. After Thread.yield or onSpinWait a time counts for seven. */
+    static final int ROUND = 20;
+    /** So many times, and it is not a thread that works in a loop and comes to its end. */
+    static final int LONG_ROUND = 400;
+
+    /** Whether it has been here very often. */
+    boolean countLap() {
+        if (!frames.isEmpty()) {
+            Frame f = frames.get(frames.size() - 1);
+            return LONG_ROUND == laps.merge(new Stood(f.m, f.pc), letOthersGo > 0 ? 7 : 1, (a, b) -> Math.min(LONG_ROUND, a + b));
+        }
+        return false;
+    }
+
+    boolean goesRound(int times) {
+        for (int n : laps.values()) {
+            if (n >= times) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** Branches predicted on unfinished loads so far in this run. */
     int predicted;
     boolean ended;
@@ -82,6 +116,8 @@ public final class GuestThread {
     nz.rd.determino.interp.sched.Sleep.Footprint next;
     nz.rd.determino.interp.sched.Sleep.Footprint doing;
     boolean granted;
+    /** What the leave of the step in hand was asked for: it is spent only on that (Machine.onlyForWhatWasAsked). */
+    nz.rd.determino.interp.sched.Sleep.Footprint grantedFor;
     boolean wantsGrant;
     /** Parking: the permit; to memory a word, as the monitor's. */
     boolean permit;
@@ -99,7 +135,9 @@ public final class GuestThread {
     int allocations;
     /** The marks it has passed, in order: for those who look on; the program can't see them. */
     final List<String> passed = new ArrayList<>();
+    /** Threads it has started, and Thread objects it has given their threadId. */
     int spawned;
+    int named;
 
     GuestThread(int id, int stableId) {
         this.id = id;

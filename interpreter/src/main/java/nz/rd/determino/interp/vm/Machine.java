@@ -94,6 +94,10 @@ public final class Machine {
      * states that differ only in this come to different outcomes, so it is part of the state ({@link MachineState}).
      */
     Object result;
+    /** The thread whose turn it is. */
+    GuestThread inHand;
+    /** Fields and arrays that threads share without an order Java would keep, as this run met them: see {@link Unordered}. */
+    public final java.util.Set<String> unordered = new java.util.TreeSet<>();
     /** How much longer than the first wait another may last and still end with it, in nanoseconds: see {@link #timePasses}. */
     public long wakeSlack;
 
@@ -226,6 +230,9 @@ public final class Machine {
         this.chooser = chooser;
         this.mem = Memory.of(platform.arch(), chooser);
         this.access = AccessCode.of(platform, mem, chooser);
+        if (mem instanceof nz.rd.determino.interp.cpu.Sequential s) {
+            s.ask(new Unordered(this));
+        }
         this.monitors = new MonitorCode(platform, mem);
         this.copies = new nz.rd.determino.interp.jit.CopyCode(platform);
         this.stackUse = nz.rd.determino.interp.jit.StackUse.of(platform);
@@ -244,7 +251,7 @@ public final class Machine {
 
     /** The stores a search offers as promises; none for a single run. */
     public Promises promises = Promises.NONE;
-    private final Map<Long, Ref> refs = new HashMap<>();
+    final Map<Long, Ref> refs = new HashMap<>();
 
     /** What holds places under this name (see Places.holderId), or null. */
     Loc.Holder named(long id) {
@@ -344,6 +351,11 @@ public final class Machine {
                     k.interfaces.add(klass(i));
                 }
                 prepare(k);
+                if (name.equals("jdk/internal/misc/UnsafeConstants")) {
+                    platformFacts(k);
+                } else if (name.equals("jdk/internal/misc/VM")) { // a JVM's start sets it, from its java.class.version
+                    k.poke(k.field("classFileMajorVersion").slot, (int) Double.parseDouble(os.property("java.class.version")));
+                }
             } else if (k.isArray()) {
                 k.interfaces.add(klass("java/lang/Cloneable"));
                 k.interfaces.add(klass("java/io/Serializable"));
@@ -373,13 +385,20 @@ public final class Machine {
         return new Klass(name, node, node.superName == null ? null : klass(node.superName), null, false, klassId(name));
     }
 
+    /** A class made while the program runs, by the machine or by the program: its node is no other class's of that name. */
     Klass define(ClassNode node) {
         Klass k = new Klass(node.name, node, klass(node.superName), null, false, klassId(node.name));
         klasses.put(node.name, k);
         for (String i : node.interfaces) {
             k.interfaces.add(klass(i));
         }
+        prepare(k);
         return k;
+    }
+
+    /** The class's file as it stands, or null for a class that has none (an array's, a primitive type's, one that the machine wrote). */
+    nz.rd.determino.interp.classes.ClassFile file(Klass k) {
+        return k.file != null ? k.file : k.node == null || k.node != source.find(k.name) ? null : source.file(k.name);
     }
 
     public Klass primitive(char desc) {
@@ -465,13 +484,7 @@ public final class Machine {
      */
     void initNow(GuestThread t, Klass k) {
         if (concurrent && !knownReady(t, k)) {
-            if (k.init == Klass.Init.NOT) {
-                for (Klass one : unready(t, k)) {
-                    touch(t, one, Places.INITIALIZATION, true);
-                }
-            } else {
-                touch(t, k, Places.INITIALIZATION, false);
-            }
+            touch(t, k, Places.INITIALIZATION, k.init == Klass.Init.NOT);
         }
         init(t, k);
     }
@@ -487,40 +500,13 @@ public final class Machine {
     }
 
     /**
-     * Whether the thread may now look at how far the class's initialization is, and begin it if nobody has. Beginning
-     * it is one step for the class and those initialized with it (the instruction is done again after it, and must
-     * then find them begun). A class without an initializer is initialized at once, which makes the thread's stores
-     * reach memory ({@link #initDone}): so that too is a step where some go to loud places.
+     * Whether the thread may now look at how far the class's initialization is, and begin it if nobody has. Its supers
+     * are begun after it, each in a step of its own ({@link #supersInitialized}). A class with nothing to run is
+     * initialized at once, which makes the thread's stores reach memory ({@link #initDone}): so that too is a step
+     * where some go to loud places.
      */
     private boolean mayTouchInit(GuestThread t, Klass k) {
-        if (!concurrent) {
-            return true;
-        }
-        if (k.init != Klass.Init.NOT) {
-            return visible(t, k, Places.INITIALIZATION, false);
-        }
-        List<Loc> all = new ArrayList<>();
-        for (Klass one : unready(t, k)) {
-            all.add(new Loc(one, Places.INITIALIZATION));
-        }
-        return visible(t, all, true);
-    }
-
-    /** The class and those that are initialized with it (JLS 12.4.1), as far as the thread doesn't know them initialized. */
-    private List<Klass> unready(GuestThread t, Klass k) {
-        List<Klass> out = new ArrayList<>();
-        for (Klass one = k; one != null; one = one.isInterface() ? null : one.superKlass) {
-            List<Klass> with = new ArrayList<>(List.of(one));
-            if (!one.isInterface()) {
-                interfacesWithBodies(one, with);
-            }
-            for (Klass w : with) {
-                if (!knownReady(t, w) && !out.contains(w)) {
-                    out.add(w);
-                }
-            }
-        }
-        return out;
+        return !concurrent || visible(t, k, Places.INITIALIZATION, k.init == Klass.Init.NOT);
     }
 
     /** Whether the thread may now end the class's initialization: others may be waiting for it, and it waits for the thread's stores. */
@@ -532,12 +518,7 @@ public final class Machine {
     private boolean init(GuestThread t, Klass k) {
         switch (k.init) {
             case DONE:
-                // Initialized by another thread while this one ran: finding it so is seeing all the initializer did (JLS 12.4.2's lock).
-                if (firstSeen(t, k)) {
-                    t.initsSeen.add(k);
-                    mem.observes(t.id, k.initStamp);
-                    places.after(t, k.initClock);
-                }
+                afterInitializer(t, k);
                 return true;
             case RUNNING:
                 if (k.initThread == t) {
@@ -546,32 +527,64 @@ public final class Machine {
                 block(t, "initialization of " + k.name, () -> k.init != Klass.Init.RUNNING);
                 return false;
             case FAILED:
-                throwNew(t, "java/lang/NoClassDefFoundError", "Could not initialize class " + k.name.replace('/', '.'));
+                afterInitializer(t, k);
+                Klass around = klass("nz/rd/determino/guest/Initializing");
+                invoke.push(t, around.methods.get("refuse(Ljava/lang/Class;Ljava/lang/String;Ljava/lang/String;Ljava/lang/Throwable;)V"),
+                        new Object[] {mirror(k), string(t, k.name.replace('/', '.')), k.failure == null ? null : string(t, k.failure), k.failedWith}, v -> { });
                 return false;
             default:
                 k.init = Klass.Init.RUNNING;
                 k.initThread = t;
                 Klass.Method clinit = k.methods.get("<clinit>()V");
+                boolean supersReady = supersOf(k).stream().allMatch(s -> knownReady(t, s));
+                if (supersReady && clinit == null) {
+                    initDone(t, k);
+                    return true;
+                }
                 if (clinit != null) {
                     Frame f = new Frame(clinit, mem);
                     f.initializing = k;
                     push(t, f);
-                } else {
-                    initDone(t, k);
                 }
-                // Before a class's own initializer: its superclass, then its superinterfaces that declare a method with a
-                // body (JLS 12.4.1, JVMS 5.5 step 7). Frames run last pushed first, so they are pushed in reverse.
-                boolean interfacesReady = true;
-                if (!k.isInterface()) {
-                    List<Klass> withBodies = new ArrayList<>();
-                    interfacesWithBodies(k, withBodies);
-                    for (int i = withBodies.size() - 1; i >= 0; i--) {
-                        interfacesReady &= init(t, withBodies.get(i));
+                if (!supersReady) {
+                    invoke.push(t, klass("nz/rd/determino/guest/Initializing").methods.get("supers(Ljava/lang/Class;)V"), new Object[] {mirror(k)}, null);
+                    if (clinit == null) {
+                        t.top().initializing = k; // the supers' are all there is to do
                     }
                 }
-                boolean superReady = k.superKlass == null || k.isInterface() || init(t, k.superKlass);
-                return clinit == null && superReady && interfacesReady;
+                return false;
         }
+    }
+
+    /** Finding a class initialized, or failed, by another thread is seeing all that its initializer did (JLS 12.4.2's lock). */
+    private void afterInitializer(GuestThread t, Klass k) {
+        if (firstSeen(t, k)) {
+            t.initsSeen.add(k);
+            mem.observes(t.id, k.initStamp);
+            places.after(t, k.initClock);
+        }
+    }
+
+    /** Initializes what comes before a class's own initializer, one after another; false if the thread has something to run or to wait for first. */
+    boolean supersInitialized(GuestThread t, Klass k) {
+        for (Klass s : supersOf(k)) {
+            if (!ensureInit(t, s)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** A class's superclass, then its superinterfaces that declare a method with a body (JLS 12.4.1, JVMS 5.5 step 7). */
+    private static List<Klass> supersOf(Klass k) {
+        List<Klass> all = new ArrayList<>();
+        if (!k.isInterface()) {
+            if (k.superKlass != null) {
+                all.add(k.superKlass);
+            }
+            interfacesWithBodies(k, all);
+        }
+        return all;
     }
 
     private static void interfacesWithBodies(Klass k, List<Klass> out) {
@@ -607,6 +620,30 @@ public final class Machine {
             }
         }
         return true;
+    }
+
+    /** An initializer ended by an exception: what later uses of the class are told (JLS 12.4.2, step 10, and the words of HotSpot). */
+    void initFailed(GuestThread t, Klass k, Obj thrown) {
+        initDone(t, k);
+        k.init = Klass.Init.FAILED;
+        String message = hostString(getField(thrown, "detailMessage"));
+        k.failure = "Exception " + thrown.klass.name.replace('/', '.') + (message == null ? "" : ": " + message)
+                + " [in thread \"" + (t.object == null ? "main" : hostString(getField(t.object, "name"))) + "\"]";
+        k.failedWith = thrown;
+    }
+
+    /** What a JVM writes into jdk.internal.misc.UnsafeConstants after that class's own initializer, which has zeros. */
+    private static void platformFacts(Klass constants) {
+        constants.init = Klass.Init.DONE;
+        constants.poke(constants.field("ADDRESS_SIZE0").slot, 8);
+        constants.poke(constants.field("PAGE_SIZE").slot, 4096);
+        constants.poke(constants.field("BIG_ENDIAN").slot, 0);
+        constants.poke(constants.field("UNALIGNED_ACCESS").slot, 1);
+    }
+
+    /** Every object allocated and not yet forgotten by the machine, reachable or not. */
+    public java.util.Collection<Ref> allocated() {
+        return refs.values();
     }
 
     // ---- heap ----
@@ -781,11 +818,36 @@ public final class Machine {
         return visible(t, Footprint.NOTHING);
     }
 
+    /**
+     * {@link #visible(GuestThread)}, for Thread.yield and onSpinWait: the thread's next step is offered after those of
+     * the others, the longest waiting first. It is offered all the same, so nothing is lost; but a search that tries
+     * the first one offered first would else let a thread that spins go round until the bound, and nobody else go.
+     */
+    boolean letsOthersGo(GuestThread t) {
+        boolean now = visible(t);
+        if (now) {
+            t.letOthersGo = turns;
+        }
+        return now;
+    }
+
+    private List<GuestThread> inOrderOffered() {
+        for (GuestThread t : threads) {
+            if (t.letOthersGo > 0) {
+                List<GuestThread> l = new ArrayList<>(threads);
+                l.sort(java.util.Comparator.comparingLong(x -> x.letOthersGo));
+                return l;
+            }
+        }
+        return threads;
+    }
+
     /** As {@link #visible(GuestThread)}, for a step that touches what {@code f} says. */
     boolean visible(GuestThread t, Footprint f) {
         if (!concurrent && !events.on()) {
             return true;
         }
+        onlyForWhatWasAsked(t, f);
         if (t.granted) {
             t.granted = false;
             t.doing = f;
@@ -795,6 +857,41 @@ public final class Machine {
         t.next = f;
         t.wantsGrant = true;
         return false;
+    }
+
+    /**
+     * A leave to go on is a leave to do what was asked, and nothing else. A thread asks with a footprint, the search
+     * orders that step by it, and when the thread is chosen the leave is spent by the first thing that asks. That
+     * may not be what was asked for: the load whose value was needed has finished by itself meanwhile, and the same
+     * instruction goes on to something else that others can see. A leave spent on that would be a step that touches
+     * what its offer did not say. (Found by holding each step's real accesses against its offer: a VarHandle swap,
+     * with the thread's stores sent first, was done under a leave asked for one read.) So a leave that does not
+     * cover what is now asked is given up, and the thread asks again.
+     */
+    private void onlyForWhatWasAsked(GuestThread t, Footprint now) {
+        if (t.granted && t.grantedFor != null && !covers(t.grantedFor, now)) {
+            t.granted = false;
+        }
+    }
+
+    /** Whether every place of {@code now} is in {@code asked}, a write only where a write was asked. */
+    private static boolean covers(Footprint asked, Footprint now) {
+        if (asked.all()) {
+            return true;
+        }
+        if (now.all()) {
+            return false;
+        }
+        for (long[] p : now.places()) {
+            boolean in = false;
+            for (long[] q : asked.places()) {
+                in |= q[0] == p[0] && q[1] == p[1] && (q[2] == 1 || p[2] == 0);
+            }
+            if (!in) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** Whether the step the thread is doing is one it was scheduled for: {@link #visible} found something for others to see. */
@@ -816,6 +913,8 @@ public final class Machine {
             places.stopAt(holder, index);
         }
         boolean loud = places.loud(holder, index) | events.watches(holder, index);
+        onlyForWhatWasAsked(t, loud && programs && mem.finishesLater() ? Footprint.REACHES
+                : Footprint.of(Places.holderId(holder), index, write || (loud && mem.readsOrderWrites())));
         if (write && knows != null && index >= 0 && !(holder instanceof Arr) && !(holder instanceof Loc.Cell) && !t.granted) {
             knows.written(t.id, new Loc(holder, index)); // once: not again when the step it asked for is granted
         }
@@ -856,6 +955,7 @@ public final class Machine {
             seen |= places.loud(l.base, l.index);
             f = f.and(Places.holderId(l.base), l.index, write);
         }
+        onlyForWhatWasAsked(t, f);
         if (seen && !t.granted) {
             t.next = f;
             t.wantsGrant = true;
@@ -960,10 +1060,31 @@ public final class Machine {
         return true;
     }
 
+    /**
+     * A number for the {@code n}th thread that a thread starts, which no other thread of the run has: the ids of the
+     * objects a thread makes are made of it. By who started it and as which, so that it is the same in whatever order
+     * threads start. Up to eight children of each, some nine generations deep, that is a numbering; past that it is
+     * from a range of its own by a hash, and if another has that one already, the next.
+     */
+    private int stableId(int parent, int n) {
+        if (n <= 8 && parent < 1 << 23) {
+            return parent * 8 + n;
+        }
+        int hash = (parent * 31 + n) * 0x9E3779B9 >>> 5;
+        while (true) {
+            int id = 1 << 27 | hash & (1 << 27) - 1; // under 2^28, as an object's id has room for (nextId)
+            if (threads.stream().noneMatch(t -> t.stableId == id)) {
+                return id;
+            }
+            hash++;
+        }
+    }
+
     GuestThread start(GuestThread parent, Obj threadObject) {
-        GuestThread t = new GuestThread(threads.size(), parent.stableId * 8 + ++parent.spawned);
+        GuestThread t = new GuestThread(threads.size(), stableId(parent.stableId, ++parent.spawned));
         t.object = threadObject;
         t.stackLimit = stackUse.limit((Long) getField((Obj) getField(threadObject, "holder"), "stackSize"));
+        t.daemon = Integer.valueOf(1).equals(getField((Obj) getField(threadObject, "holder"), "daemon"));
         threadObject.vmData = t;
         threads.add(t);
         Klass.Method run = threadObject.klass.select("run", "()V");
@@ -996,12 +1117,14 @@ public final class Machine {
         Monitor m = monitor(t.object);
         if (concurrent) {
             boolean loud = places.loud(t.object, eetop.slot) | places.loud(t.object, -1) | sends(t);
-            if (loud && !t.granted) {
-                t.next = Footprint.of(t.object.id, eetop.slot, true).and(t.object.id, -1, true);
+            boolean endsAll = cutsDaemonsShort(t);
+            Footprint touches = endsAll ? Footprint.ALL : Footprint.of(t.object.id, eetop.slot, true).and(t.object.id, -1, true);
+            if ((loud || endsAll) && !t.granted) {
+                t.next = touches;
                 t.wantsGrant = true;
                 return false;
             }
-            t.doing = Footprint.of(t.object.id, eetop.slot, true).and(t.object.id, -1, true);
+            t.doing = touches;
             t.next = null;
             if (!canBeTaken(m)) {
                 block(t, "monitor of " + t.object, () -> canBeTaken(m));
@@ -1025,6 +1148,34 @@ public final class Machine {
         t.ended = true;
         threadStatus(t, t, 2); // terminated
         return true;
+    }
+
+    /**
+     * Whether a thread that isn't a daemon is still going. When none is, the JVM ends (JLS 12.8; the API of Thread),
+     * wherever the daemons are: what they would still have done isn't done, and one that waits is not stuck.
+     */
+    private boolean jvmGoesOn() {
+        for (GuestThread t : threads) {
+            if (t.alive() && !t.daemon) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Whether this thread's end ends the run while a daemon could still go on. Such an end comes before or after each
+     * thing the daemon does, and is therefore a step ordered against everything.
+     */
+    private boolean cutsDaemonsShort(GuestThread t) {
+        boolean daemonGoing = false;
+        for (GuestThread o : threads) {
+            if (o != t && o.alive() && !o.daemon) {
+                return false;
+            }
+            daemonGoing |= o.daemon && o.canRun();
+        }
+        return daemonGoing && !t.daemon;
     }
 
     /** What Thread.getState reads, stored by the thread that starts or ends (of the states between, only runnable is kept). */
@@ -1081,6 +1232,10 @@ public final class Machine {
         }
     }
 
+    /** What a program may give that needs no code of its own to be told in words. */
+    private static final java.util.Set<String> HAVE_WORDS = java.util.Set.of("java/lang/String", "java/lang/Integer", "java/lang/Long", "java/lang/Short", "java/lang/Byte",
+            "java/lang/Character", "java/lang/Boolean", "java/lang/Float", "java/lang/Double");
+
     private Result run0(String className, String method, String desc) {
         GuestThread main = new GuestThread(0, 1);
         main.stackLimit = stackUse.limit(0);
@@ -1099,7 +1254,7 @@ public final class Machine {
                 }
             }
             if (m == null) {
-                throw new IllegalArgumentException("no " + method + desc + " in " + className);
+                throw new IllegalArgumentException("no static method " + method + (desc == null ? "()" : desc) + " in " + className.replace('/', '.'));
             }
             Frame f = new Frame(m, mem);
             int slot = 0;
@@ -1110,7 +1265,15 @@ public final class Machine {
                 f.locals[slot] = fromOutside(main, arguments.get(i), m.args[i].getDescriptor());
                 slot += m.args[i].getSize();
             }
-            f.onReturn = v -> result = v;
+            f.onReturn = v -> {
+                result = v;
+                if (v instanceof Ref r && !HAVE_WORDS.contains(r.klass.name)) { // what came out is told by its own toString, which is code of the program's
+                    Frame words = new Frame(r.klass.select("toString", "()Ljava/lang/String;"), mem);
+                    words.locals[0] = r;
+                    words.onReturn = w -> result = w;
+                    push(main, words);
+                }
+            };
             push(main, f);
             ensureInit(main, k);
             // Of the JDK's own start-up (System.initPhase1 to 3) only this is run: the JDK's classes reach each other through it.
@@ -1127,9 +1290,11 @@ public final class Machine {
             return new Result(null, e.klass.replace('/', '.') + ": " + e.getMessage(), List.of(), steps);
         }
         List<String> stuck = new ArrayList<>();
-        for (GuestThread t : threads) {
-            if (t.alive()) {
-                stuck.add(t + " waits for " + t.blockedOn);
+        if (jvmGoesOn()) {
+            for (GuestThread t : threads) {
+                if (t.alive()) {
+                    stuck.add(t + (t.daemon ? " (a daemon)" : "") + " waits for " + t.blockedOn);
+                }
             }
         }
         String uncaught = null;
@@ -1170,7 +1335,11 @@ public final class Machine {
 
     private void bootMainThread(GuestThread main) {
         Klass threadKlass = klass("java/lang/Thread");
+        Obj system = newObject(main, klass("java/lang/ThreadGroup"));
+        setField(system, "name", intern("system"));
+        setField(system, "maxPriority", 10);
         Obj group = newObject(main, klass("java/lang/ThreadGroup"));
+        setField(group, "parent", system);
         setField(group, "name", intern("main"));
         setField(group, "maxPriority", 10);
         Obj thread = newObject(main, threadKlass);
@@ -1183,6 +1352,7 @@ public final class Machine {
         setField(thread, "tid", 1L);
         setField(thread, "eetop", 1L);
         setField(thread, "interruptLock", newObject(main, klass("java/lang/Object")));
+        setField(thread, "contextClassLoader", mirror(threadKlass)); // stands for the application's loader until somebody asks: LoaderNatives
         thread.vmData = main;
         main.object = thread;
     }
@@ -1211,6 +1381,10 @@ public final class Machine {
                     i = -1;
                 }
             }
+            if (!jvmGoesOn() && pending.stream().allMatch(p -> threads.get(p.thread()).daemon)) {
+                atTheEnd();
+                return;
+            }
             for (int i = 0; i < pending.size(); i++) {
                 Memory.Pending p = pending.get(i);
                 any = true;
@@ -1226,7 +1400,8 @@ public final class Machine {
                     steps.add(() -> mem.runPending(index));
                 }
             }
-            for (GuestThread t : threads) {
+            events.offerTime(sleep, actors, footprints, steps, true);
+            for (GuestThread t : inOrderOffered()) {
                 if (t.canRun()) {
                     any = true;
                     if (sleep == null || !sleep.asleep(t.id)) {
@@ -1243,6 +1418,7 @@ public final class Machine {
                     }
                 }
             }
+            events.offerTime(sleep, actors, footprints, steps, false);
             if (any && concurrent && mem.promises()) {
                 promiseActors(sleep, actors, footprints, steps);
             }
@@ -1251,15 +1427,7 @@ public final class Machine {
             }
             if (!any) {
                 if (!timePasses()) {
-                    for (GuestThread t : threads) {
-                        if (mem.owes(t.id)) {
-                            throw new Sleep.Redundant(); // a promise not kept: no run of the model
-                        }
-                    }
-                    events.atTheEnd();
-                    if (watch != null) {
-                        watch.before(this, List::of);
-                    }
+                    atTheEnd();
                     return;
                 }
                 continue;
@@ -1298,6 +1466,40 @@ public final class Machine {
         }
     }
 
+    /** A JVM runs the shutdown hooks now. Those of the JDK's own (logging's) do nothing that a run shows. */
+    private void noHookIsLeft() {
+        Klass all = klasses.get("java/lang/ApplicationShutdownHooks");
+        Object hooks = all == null ? null : all.peek(all.field("hooks").slot);
+        if (hooks == null) {
+            return;
+        }
+        for (Object o : (Object[]) ((Arr) getField((Obj) hooks, "table")).data) { // an IdentityHashMap's: keys and values in turn
+            if (o instanceof Obj hook) {
+                Object task = getField((Obj) getField(hook, "holder"), "task");
+                Klass does = task == null ? hook.klass : ((Obj) task).klass;
+                if (!source.isJdks(LoaderNatives.sourceName(this, does))) {
+                    throw unmodelled("a shutdown hook (" + does.name + "), which a JVM would run now");
+                }
+            }
+        }
+    }
+
+    /** The run is over: every thread that the JVM waits for has ended, or nothing can happen any more. */
+    private void atTheEnd() {
+        for (GuestThread t : threads) {
+            if (mem.owes(t.id)) {
+                throw new Sleep.Redundant(); // a promise not kept: no run of the model
+            }
+        }
+        events.atTheEnd();
+        if (!jvmGoesOn()) {
+            noHookIsLeft();
+        }
+        if (watch != null) {
+            watch.before(this, List::of);
+        }
+    }
+
     /**
      * With nothing else able to happen, the clock moves to the first deadline, and every wait ends whose time has
      * come by then: which of those threads goes first is for the scheduler. (Ending only one let its thread run as
@@ -1305,7 +1507,7 @@ public final class Machine {
      * Waits that would end up to {@link #wakeSlack} later end too, the clock moving on to the latest of them: a wait
      * may always end late.
      */
-    private boolean timePasses() {
+    boolean timePasses() {
         GuestThread first = null;
         for (GuestThread t : threads) {
             if (t.alive() && t.deadline >= 0 && (first == null || t.deadline < first.deadline)) {
@@ -1328,10 +1530,13 @@ public final class Machine {
     }
 
     private void slice(GuestThread t) {
+        inHand = t;
         long began = steps;
         // A thread that has not stopped before a scheduled step (it is new) runs only up to its first one.
         t.granted = t.next != null;
+        t.grantedFor = t.next;
         t.wantsGrant = false;
+        t.letOthersGo = t.countLap() ? turns : 0;
         while (t.alive()) {
             if (t.blocker != null) {
                 if (!t.canRun()) {
@@ -1372,6 +1577,7 @@ public final class Machine {
             }
         }
         t.granted = false;
+        t.grantedFor = null;
     }
 
     /** Everything strongly reachable: from the threads' frames, the statics, the interned strings and what the machine holds. Weak references' referents are not followed. */
@@ -1387,6 +1593,7 @@ public final class Machine {
         for (Klass k : klasses.values()) {
             java.util.Collections.addAll(todo, k.statics);
             todo.add(k.mirror);
+            todo.add(k.failedWith);
         }
         todo.addAll(interned.values());
         todo.addAll(held);

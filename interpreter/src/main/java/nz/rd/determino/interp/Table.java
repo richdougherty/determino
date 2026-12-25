@@ -29,7 +29,8 @@ public final class Table {
                 try {
                     Referee.Search s = new Referee(p, new ClassSource(dirs)).search(program, bound);
                     cell = String.join(" ", s.outcomes().keySet().stream().sorted().toList());
-                    runs = s.runs() + (s.exhaustive() ? " (every schedule)" : " (bound reached)");
+                    runs = s.runs() + (s.notModelled() != null ? " (not modelled in some runs: " + s.notModelled() + ")"
+                        : !s.exhaustive() ? " (bound reached)" : s.leftOut().isEmpty() ? " (every schedule)" : " (every schedule not left out)");
                 } catch (Unmodelled e) {
                     cell = "not modelled: " + e.getMessage();
                     runs = "";

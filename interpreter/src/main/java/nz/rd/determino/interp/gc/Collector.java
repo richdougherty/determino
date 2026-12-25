@@ -1,5 +1,6 @@
 package nz.rd.determino.interp.gc;
 
+import nz.rd.determino.interp.Unmodelled;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -27,9 +28,12 @@ import nz.rd.determino.interp.vm.Ref;
  * <p>Our reading: frames are roots whole, so a value the program will not use again still holds its object (a real
  * compiler may let it go earlier). A cleared reference reaches its queue in the same step if the queue's lock is free,
  * else as soon as it is (the JDK's reference-handler thread would wait for the lock too); the time between clearing
- * and reaching the queue is not a step of its own, and a thread waiting in ReferenceQueue.remove is not woken.
+ * and reaching the queue is not a step of its own.
  *
- * <p>Not here: finalizers; Cleaner's actions (its thread is not started: see CleanerImpl.start among the models).
+ * <p>Not here, and a run that comes to one of them ends and says so: the finalizer of an object that is collected, the
+ * action of a program's Cleaner for one, and a reference that reaches its queue while a thread waits in the queue's
+ * remove. The JDK's own Cleaner has no thread (see CleanerImpl.start among the models): a socket or a file that a
+ * program forgets stays open, as it may in a JVM.
  */
 public final class Collector {
     /** An allocation found the heap full, after everything that may be cleared was. */
@@ -170,6 +174,11 @@ public final class Collector {
                 }
             }
         }
+        for (Object o : vm.allocated()) {
+            if (o instanceof Obj dead && !live.contains(dead) && dead.klass.hasFinalizer()) {
+                throw new Unmodelled("the finalizer of an object that is collected (" + dead.klass.name + ")");
+            }
+        }
         weak.removeIf(w -> !live.contains(w));
         soft.removeIf(w -> !live.contains(w));
         enqueue();
@@ -178,6 +187,15 @@ public final class Collector {
             size += size(o);
         }
         return size;
+    }
+
+    /** Whether a cleared reference stands for an action of a Cleaner that the program has made, not the JDK's own. */
+    private boolean ofAProgramsCleaner(Obj r) {
+        if (!r.klass.isSubclassOf(vm.klass("jdk/internal/ref/PhantomCleanable"))) {
+            return false;
+        }
+        Object own = vm.getStatic("jdk/internal/ref/CleanerFactory", "commonCleaner");
+        return own == null || vm.getField(r, "list") != vm.getField((Obj) vm.getField((Obj) own, "impl"), "phantomCleanableList");
     }
 
     /**
@@ -198,6 +216,12 @@ public final class Collector {
                 continue;
             }
             Obj queue = (Obj) q;
+            if (ofAProgramsCleaner(r)) {
+                throw new Unmodelled("the action of a Cleaner for an object that is collected (" + r.klass.name + ")");
+            }
+            if (vm.getField((Obj) vm.getField(queue, "notEmpty"), "firstWaiter") != null) {
+                throw new Unmodelled("a collected object's reference that wakes a thread in ReferenceQueue.remove");
+            }
             Obj sync = (Obj) vm.getField((Obj) vm.getField(queue, "lock"), "sync");
             if ((Integer) vm.getField(sync, "state") != 0) {
                 continue;

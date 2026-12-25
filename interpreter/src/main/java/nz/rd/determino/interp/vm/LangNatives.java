@@ -31,19 +31,16 @@ final class LangNatives {
     record At(Klass klass, String method, int line) {}
 
     static void register(Machine vm, BiConsumer<String, Natives.Model> reg) {
+        reg.accept("java/lang/Shutdown.beforeHalt()V", (t, a) -> {
+            throw vm.unmodelled("the end of the JVM by System.exit");
+        });
         reg.accept("java/lang/StackTraceElement.initStackTraceElements([Ljava/lang/StackTraceElement;Ljava/lang/Object;I)V", (t, a) -> {
             Arr elements = (Arr) a[0];
             if (!(((Obj) a[1]).vmData instanceof List<?> trace)) {
                 return null;
             }
             for (int i = 0; i < elements.length && i < trace.size(); i++) {
-                At at = (At) trace.get(i);
-                Obj e = (Obj) elements.peek(i);
-                vm.setField(e, "declaringClassObject", vm.mirror(at.klass));
-                vm.setField(e, "declaringClass", vm.intern(at.klass.name.replace('/', '.')));
-                vm.setField(e, "methodName", vm.intern(at.method));
-                vm.setField(e, "fileName", at.klass.node == null || at.klass.node.sourceFile == null ? null : vm.intern(at.klass.node.sourceFile));
-                vm.setField(e, "lineNumber", at.line);
+                tell(vm, (Obj) elements.peek(i), (At) trace.get(i));
             }
             return null;
         });
@@ -67,24 +64,71 @@ final class LangNatives {
         reg.accept("sun/util/locale/provider/LocaleProviderAdapter.getAdapter(Ljava/lang/Class;Ljava/util/Locale;)Lsun/util/locale/provider/LocaleProviderAdapter;", (t, a) -> {
             throw vm.unmodelled("locale data (" + ((Klass) ((Obj) a[0]).vmData).name + "): only the number symbols of English are modelled");
         });
+        // In place of its body, which asks the class for its loader and module; tell, below, has done its work.
         reg.accept("java/lang/StackTraceElement.computeFormat()V", (t, a) -> {
             vm.setField((Obj) a[0], "declaringClassObject", null);
             return null;
         });
     }
 
+    /** Puts a frame into its StackTraceElement. */
+    private static void tell(Machine vm, Obj e, At at) {
+        vm.setField(e, "declaringClassObject", vm.mirror(at.klass));
+        vm.setField(e, "declaringClass", vm.intern(at.klass.name.replace('/', '.')));
+        vm.setField(e, "methodName", vm.intern(at.method));
+        vm.setField(e, "fileName", at.klass.node == null || at.klass.node.sourceFile == null ? null : vm.intern(at.klass.node.sourceFile));
+        vm.setField(e, "lineNumber", at.line);
+        // What the JDK's own StackTraceElement.computeFormat finds out by the class's loader and module: whether they are to be printed.
+        String written = LoaderNatives.sourceName(vm, at.klass);
+        if (at.klass.file == null && vm.source.isJdks(written)) {
+            vm.setField(e, "moduleName", vm.intern(vm.source.module(written)));
+            vm.setField(e, "moduleVersion", vm.intern(vm.source.version(written)));
+            vm.setField(e, "format", 3); // a built-in loader, a module of the JDK's
+        } else if (at.klass.file == null) {
+            vm.setField(e, "classLoaderName", vm.intern("app"));
+            vm.setField(e, "format", 1);
+        }
+    }
+
+    /** Where a thread is, as new StackTraceElements, the latest frame first, no more than {@code most}. */
+    static Arr trace(Machine vm, GuestThread by, GuestThread of, int most) {
+        List<At> trace = where(of, null);
+        Klass element = vm.klass("java/lang/StackTraceElement");
+        Arr out = vm.newArray(by, vm.arrayOf(element), Math.min(most, trace.size()));
+        for (int i = 0; i < out.length; i++) {
+            Obj e = vm.newObject(by, element);
+            tell(vm, e, trace.get(i));
+            out.poke(i, e);
+        }
+        return out;
+    }
+
     /** Notes where the thread is, for the Throwable being filled in. */
     static void fill(Machine vm, GuestThread t, Obj throwable) {
+        List<At> trace = where(t, throwable);
+        throwable.vmData = trace;
+        vm.setField(throwable, "backtrace", throwable);
+        vm.setField(throwable, "depth", trace.size());
+    }
+
+    /** Whether a JVM leaves a method out of stack traces: the classes made for lambdas and method handles, and what the JDK marks. */
+    private static boolean hidden(Klass.Method m) {
+        return m.owner.name.contains("$$Written$") || m.owner.name.contains("$$Linked$") || m.owner.name.equals("nz/rd/determino/guest/Initializing")
+                || m.node.visibleAnnotations != null && m.node.visibleAnnotations.stream().anyMatch(a -> a.desc.equals("Ljdk/internal/vm/annotation/Hidden;"));
+    }
+
+    /** The frames of a thread, without those that are making the throwable, if there is one. */
+    private static List<At> where(GuestThread t, Obj throwable) {
         List<At> trace = new ArrayList<>();
-        boolean own = true;
+        boolean own = throwable != null;
         for (int i = t.frames.size() - 1; i >= 0; i--) {
             Frame f = t.frames.get(i);
             if (own && (f.m.name.equals("fillInStackTrace") || f.m.name.equals("<init>") && f.locals[0] == throwable)) {
                 continue;
             }
             own = false;
-            if (f.m.owner.name.contains("$$Written$")) {
-                continue; // the machine's own linkage of a method handle: no frame of the program's
+            if (hidden(f.m)) {
+                continue;
             }
             int line = -1;
             for (int pc = Math.min(f.inCall ? f.pc - 1 : f.pc, f.m.code.length - 1); pc >= 0 && line < 0; pc--) {
@@ -94,8 +138,6 @@ final class LangNatives {
             }
             trace.add(new At(f.m.owner, f.m.name, line));
         }
-        throwable.vmData = trace;
-        vm.setField(throwable, "backtrace", throwable);
-        vm.setField(throwable, "depth", trace.size());
+        return trace;
     }
 }

@@ -13,10 +13,11 @@
  Experimental.</description>
 
   <properties>
+    <skip.tags></skip.tags>
     <maven.compiler.release>21</maven.compiler.release>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <junit.version>5.11.4</junit.version>
-    <asm.version>9.7.1</asm.version>
+    <asm.version>9.8</asm.version>
   </properties>
 
   <dependencies>
@@ -49,8 +50,19 @@
           <!-- The JVM the tests run on is the judge of the grids (GridTest). The machine has no helpful
                NullPointerException messages yet, so the judge is asked for none either. -->
           <argLine>-XX:-ShowCodeDetailsInExceptionMessages</argLine>
+          <!-- mvn test -Dskip.tags=slow: without the long tests (some ten minutes in place of an hour). -->
+          <excludedGroups>${skip.tags}</excludedGroups>
         </configuration>
       </plugin>
     </plugins>
   </build>
+  <profiles>
+    <!-- mvn test -Pquick: the tests without those tagged "slow". -->
+    <profile>
+      <id>quick</id>
+      <properties>
+        <skip.tags>slow</skip.tags>
+      </properties>
+    </profile>
+  </profiles>
 </project>

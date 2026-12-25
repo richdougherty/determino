@@ -109,12 +109,12 @@ public abstract class AccessCode {
 
         @Override
         public Object read(int t, Loc loc, long va, Mode mode) {
-            return mem.load(t, loc, va, LoadKind.ACQUIRE);
+            return mem.load(t, loc, va, mode == Mode.PLAIN ? LoadKind.PLAIN : LoadKind.ACQUIRE);
         }
 
         @Override
         public void write(int t, Loc loc, Object v, long va, long vd, Mode mode) {
-            mem.store(t, loc, v, va, vd, StoreKind.RELEASE);
+            mem.store(t, loc, v, va, vd, mode == Mode.PLAIN ? StoreKind.PLAIN : StoreKind.RELEASE);
         }
 
         @Override

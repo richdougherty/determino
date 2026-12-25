@@ -47,6 +47,7 @@ class CompilerTest {
         Referee referee = new Referee(Platform.hotspot(Arch.X86_64, tier), PlainTest.SOURCE);
         referee.compile = compile;
         referee.states = true;
+        referee.maxSteps = 20_000_000;
         Referee.Search s = referee.search(program, 2_000);
         assertTrue(referee.nothingLeft, program + ": the search reached its bound");
         return s.outcomes().keySet();

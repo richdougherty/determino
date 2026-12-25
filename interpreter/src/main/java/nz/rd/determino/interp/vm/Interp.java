@@ -49,14 +49,10 @@ final class Interp {
 
     /** An array is where its innermost elements' class is; one of a primitive type is in java.base. */
     private String where(Klass k) {
-        String n = k.name;
-        while (n.startsWith("[")) {
-            n = n.substring(1);
+        while (k.isArray()) {
+            k = k.component;
         }
-        if (k.name.startsWith("[")) {
-            n = n.startsWith("L") ? n.substring(1, n.length() - 1) : "java/lang/Object";
-        }
-        return vm.source.whereIs(n);
+        return k.primitive ? vm.source.whereIs("java/lang/Object") : LoaderNatives.whereIs(vm, k);
     }
 
     void step(GuestThread t) {
@@ -904,7 +900,10 @@ final class Interp {
             }
             if (op != INVOKESPECIAL && !resolved.polymorphic && (resolved.node.access & ACC_PRIVATE) == 0) {
                 target = receiver.klass.select(in.name, in.desc);
-                if (target == null || target.isAbstract()) {
+                if (target == null || target.isAbstract() && vm.natives.model(target) == null) { // a model may stand for an abstract method (VarHandle has some)
+                    if (receiver.klass.name.startsWith("java/lang/invoke/")) { // the JDK's workings of a handle, which the machine's own handles don't have
+                        throw vm.unmodelled(receiver.klass.name + "." + in.name + in.desc);
+                    }
                     vm.throwNew(t, "java/lang/AbstractMethodError", receiver.klass.name + "." + in.name + in.desc);
                     return;
                 }
@@ -958,7 +957,7 @@ final class Interp {
             return;
         }
         if (target.isNative()) {
-            throw vm.unmodelled("native " + target.key() + (Boolean.getBoolean("interp.stacks") ? "\n" + vm.stack(t, 25) : ""));
+            throw vm.unmodelled("native " + target.key() + (Boolean.getBoolean("interp.stacks") ? "\n" + vm.stack(t, 60) : ""));
         }
         if (target.isAbstract()) {
             throw new Machine.GuestError("java/lang/AbstractMethodError", target.key());
@@ -1043,7 +1042,7 @@ final class Interp {
             }
             vm.pop(t);
             if (f.initializing != null) {
-                f.initializing.init = Klass.Init.FAILED;
+                vm.initFailed(t, f.initializing, (Obj) e);
                 if (!e.klass.isSubclassOf(vm.klass("java/lang/Error"))) {
                     // JLS 12.4.2: what an initializer throws, if not an Error, reaches the class's user inside an ExceptionInInitializerError.
                     Klass wrapper = vm.klass("java/lang/ExceptionInInitializerError");
@@ -1058,7 +1057,7 @@ final class Interp {
         // the run ends there, the exception its outcome, where the JDK would print it and carry on.
         Klass thread = vm.klass("java/lang/Thread");
         if (!t.dispatched && t.object != null
-                && (vm.getField(t.object, "uncaughtExceptionHandler") != null || thread.peek(thread.field("defaultUncaughtExceptionHandler").slot) != null)) {
+                && (vm.getField(t.object, "uncaughtExceptionHandler") != null || thread.peek(thread.field("defaultUncaughtExceptionHandler").slot) != null || hasOwnHandler(t.object))) {
             t.dispatched = true;
             vm.invoke.push(t, thread.methods.get("dispatchUncaughtException(Ljava/lang/Throwable;)V"), new Object[] {t.object, e}, v -> { });
             return;
@@ -1069,5 +1068,18 @@ final class Interp {
             return;
         }
         t.uncaught = e;
+    }
+
+    /** Whether the program's own class of threads, or of a group the thread is in, says what is done with an uncaught exception. */
+    private boolean hasOwnHandler(Obj thread) {
+        if (!thread.klass.select("getUncaughtExceptionHandler", "()Ljava/lang/Thread$UncaughtExceptionHandler;").owner.name.equals("java/lang/Thread")) {
+            return true;
+        }
+        for (Obj g = (Obj) vm.getField((Obj) vm.getField(thread, "holder"), "group"); g != null; g = (Obj) vm.getField(g, "parent")) {
+            if (!g.klass.select("uncaughtException", "(Ljava/lang/Thread;Ljava/lang/Throwable;)V").owner.name.equals("java/lang/ThreadGroup")) {
+                return true;
+            }
+        }
+        return false;
     }
 }

@@ -6,12 +6,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.Set;
 import nz.rd.determino.interp.Platform.Arch;
 import nz.rd.determino.interp.Platform.Tier;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 /**
  * What a monitor's entry and exit order goes by the monitor's state (jit.MonitorCode, from the spec's
  * spec/monitor-states.md). The three outcomes the page reports as seen on x86-64, and their controls.
  */
+@Tag("slow")
 class MonitorStatesTest {
     private static Set<String> outcomes(Arch arch, int jdk, String program) {
         Platform p = new Platform(arch, Platform.Vm.HOTSPOT, Tier.C2, jdk, Platform.Os.LINUX);

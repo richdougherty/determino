@@ -451,7 +451,7 @@ public class Objects {
         say("causes", wrapped.getCause().getMessage() + " " + wrapped.getSuppressed().length + " " + wrapped + " " + new RuntimeException(cause).getMessage() + " " + new Exception().getMessage() + " " + new Exception((String) null).getLocalizedMessage());
         java.io.StringWriter w = new java.io.StringWriter();
         wrapped.printStackTrace(new java.io.PrintWriter(w));
-        String[] printed = w.toString().split("\n");
+        String[] printed = w.toString().split("\\R"); // at any line end: the judge may be a JVM on Windows
         say("a printed trace", printed[0] + " / " + printed[1].trim() + " / lines " + (printed.length > 4));
         try {
             Object o = List.of(1).get(1);

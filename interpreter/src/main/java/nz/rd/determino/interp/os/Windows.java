@@ -39,6 +39,11 @@ public final class Windows extends Os {
     }
 
     @Override
+    public String version() {
+        return "10.0";
+    }
+
+    @Override
     public PathRules paths() {
         return new WindowsPaths();
     }
@@ -113,5 +118,15 @@ public final class Windows extends Os {
             case INVALID -> "The parameter is incorrect";
             case AFTER_CRASH -> "handle from before the power failed";
         };
+    }
+
+    @Override
+    public String unknownHost(String name) {
+        return "No such host is known (" + name + ")";
+    }
+
+    @Override
+    String programRoot() {
+        return "C:";
     }
 }

@@ -41,6 +41,9 @@ public interface Network {
 
     boolean listens(int fd);
 
+    /** False once it is closed. */
+    boolean isOpen(int fd);
+
     int localPort(int fd) throws Refused;
 
     int peerPort(int fd) throws Refused;
@@ -78,6 +81,12 @@ public interface Network {
     void setLinger(int fd, int seconds) throws Refused;
 
     int linger(int fd) throws Refused;
+
+    /** Remembers an option that has no effect here, for a program that asks for it again. */
+    void setOption(int fd, String option, int value) throws Refused;
+
+    /** The value an option was last given, or null. */
+    Integer option(int fd, String option) throws Refused;
 
     /** How many bytes a write could put in the peer's queue now: 0 if it must wait for the peer to read. */
     int writable(int fd) throws Refused;

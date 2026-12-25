@@ -10,7 +10,7 @@ import nz.rd.determino.interp.Platform;
 public final class Main {
     private static final String USAGE = """
             determino run CLASS[#METHOD] [options]          one run, each thread going as far as it can before the next
-            determino search CLASS[#METHOD] RUNS [options]  every outcome within RUNS runs
+            determino search CLASS[#METHOD] [RUNS] [options]  every outcome within RUNS runs (1,000)
             determino show FILE[@STEP]                      a run told step by step, or the world before a step
             determino show FILE[@STEP] PATH                 when a field changed, or what it holds there: Till.queue.items[2].name
             determino trace FILE                            what happened, one fact a line, for a diff
@@ -70,7 +70,7 @@ public final class Main {
         int wants = switch (command) {
             case "run", "trace" -> 2;
             case "show", "snapshot" -> words.size() == 3 ? 3 : 2;
-            case "search" -> 3;
+            case "search" -> Math.max(2, Math.min(3, words.size()));
             case "fork" -> script.length > 0 ? 2 : 3;
             default -> -1;
         };
@@ -87,7 +87,7 @@ public final class Main {
             if (command.equals("run")) {
                 return kept(setup.run(code), out);
             }
-            Search s = setup.search(code, Integer.parseInt(words.get(2)), java.time.Duration.ofSeconds(seconds), null);
+            Search s = setup.search(code, words.size() == 2 ? 1000 : Integer.parseInt(words.get(2)), java.time.Duration.ofSeconds(seconds), null);
             return s + (find == null ? "" : "\n\n" + kept(s.run(find), out));
         }
         String file = words.get(1);

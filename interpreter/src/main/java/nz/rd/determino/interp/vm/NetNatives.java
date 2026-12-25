@@ -28,13 +28,18 @@ import nz.rd.determino.interp.sched.Sleep.Footprint;
  * <p>Bodies replaced by models, each with its reason where it is registered: BootLoader.loadLibrary,
  * NioSocketImpl.tryRead and tryWrite, Class.getEnumConstantsShared, ExtendedSocketOptions's PlatformSocketOptions.create,
  * SocksSocketImpl$3.run, SdpProvider's constructor, SecurityProperties.includedInExceptions, CleanerImpl.start,
- * InetAddress.loadResolver, SelectorProvider$Holder.loadProviderAsService, Security.loadProps.
+ * InetAddress.loadResolver, SelectorProvider$Holder.loadProviderAsService.
  *
  * <p>Not here: selectors, datagram sockets, socket options but SO_LINGER (taken and without effect), a connect with
  * a time limit to a listener that holds all the connections it may, a thread blocked on a socket
  * that another closes or interrupts (sockets.md R2, R3).
  */
 final class NetNatives {
+    // Options of a socket, by the numbers of the stepped Linux image's natives.
+    private static final String REUSE_ADDRESS = "1/2";
+    private static final String SEND_BUFFER = "1/7";
+    private static final String RECEIVE_BUFFER = "1/8";
+
     private final Machine vm;
 
     private NetNatives(Machine vm) {
@@ -92,6 +97,8 @@ final class NetNatives {
         reg.accept("java/net/InetAddress.init()V", (t, a) -> null);
         reg.accept("java/net/Inet4Address.init()V", (t, a) -> null);
         reg.accept("java/net/Inet6Address.init()V", (t, a) -> null);
+        // The run's one host has no other name than this, and so no address but the loopback.
+        reg.accept("java/net/Inet4AddressImpl.getLocalHostName()Ljava/lang/String;", (t, a) -> vm.string(t, "localhost"));
         reg.accept("java/net/InetAddress.isIPv4Available()Z", (t, a) -> 1);
         reg.accept("java/net/InetAddress.isIPv6Supported()Z", (t, a) -> 0);
         reg.accept("sun/nio/ch/IOUtil.initIDs()V", (t, a) -> null);
@@ -175,22 +182,38 @@ final class NetNatives {
             vm.block(t, "a socket to be ready", ready);
             return Natives.RETRY;
         });
-        // Socket options are taken and have no effect: nothing they tune (buffers, Nagle, reuse) is modelled. But for
+        // Socket options are kept and have no effect: nothing they tune (buffers, Nagle, reuse) is modelled. But for
         // SO_LINGER, which the network keeps: the JDK's own close asks for it, and ends the output first unless it is 0.
         // (The numbers are the stepped Linux image's: level SOL_SOCKET 1, option SO_LINGER 13. Off is -1, as its native says it.)
         net(reg, n + "setIntOption0(Ljava/io/FileDescriptor;ZIIIZ)V", sock, (t, a) -> socket(t, a[0]), (t, a) -> {
             if ((Integer) a[2] == 1 && (Integer) a[3] == 13) {
                 vm.os.net.setLinger(fd(t, a[0]), (Integer) a[4]);
+            } else {
+                vm.os.net.setOption(fd(t, a[0]), a[2] + "/" + a[3], (Integer) a[4]);
             }
             return null;
         });
-        net(reg, n + "getIntOption0(Ljava/io/FileDescriptor;ZII)I", sock, (t, a) -> socket(t, a[0]), (t, a) -> (Integer) a[2] == 1 && (Integer) a[3] == 13 ? vm.os.net.linger(fd(t, a[0])) : 0);
+        net(reg, n + "getIntOption0(Ljava/io/FileDescriptor;ZII)I", sock, (t, a) -> socket(t, a[0]), (t, a) -> {
+            if ((Integer) a[2] == 1 && (Integer) a[3] == 13) {
+                return vm.os.net.linger(fd(t, a[0]));
+            }
+            Integer set = vm.os.net.option(fd(t, a[0]), a[2] + "/" + a[3]);
+            return set != null ? set : switch (a[2] + "/" + a[3]) { // else what a Linux JVM tells of a new socket
+                case RECEIVE_BUFFER -> 65536;
+                case SEND_BUFFER -> 8192;
+                default -> 0;
+            };
+        });
 
         net(reg, n + "socket0(ZZZZ)I", sock, (t, a) -> Footprint.of(NET, Network.NUMBERS, true), (t, a) -> {
             if ((Integer) a[1] == 0) {
                 throw vm.unmodelled("a datagram socket (the network model has TCP only)");
             }
-            return vm.os.net.open();
+            int fd = vm.os.net.open();
+            if ((Integer) a[2] != 0) { // for a listener: it may take a port that closed connections still have
+                vm.os.net.setOption(fd, REUSE_ADDRESS, 1);
+            }
+            return fd;
         });
         net(reg, n + "bind0(Ljava/io/FileDescriptor;ZZLjava/net/InetAddress;I)V", "java/net/BindException", (t, a) -> numbersAnd((Integer) a[4]), (t, a) -> {
             vm.os.net.bind(fd(t, a[0]), (Integer) a[4]);
@@ -218,6 +241,9 @@ final class NetNatives {
             int fd = fd(t, a[0]);
             if (!vm.visible(t, numbersAnd(vm.os.net.portOf(fd)))) {
                 return Natives.RETRY;
+            }
+            if (!vm.os.net.isOpen(fd)) {
+                return CLOSED_MEANWHILE;
             }
             try {
                 if (!vm.os.net.canAccept(fd)) {
@@ -271,11 +297,14 @@ final class NetNatives {
             vm.os.net.reset(choice - 1);
             return 1;
         });
-        net(reg, "sun/nio/ch/UnixDispatcher.close0(Ljava/io/FileDescriptor;)V", io, (t, a) -> vm.os.net.listens(fd(t, a[0])) ? Footprint.ALL : socket(t, a[0]), (t, a) -> {
-            vm.os.net.close(fd(t, a[0]));
-            return null;
-        });
-        reg.accept("sun/nio/ch/UnixDispatcher.preClose0(Ljava/io/FileDescriptor;)V", (t, a) -> null);
+        // A close while other threads are in a call on the socket has two halves: preClose0 ends the connection and wakes
+        // them, and the last of them to leave does close0, which then finds nothing left to do.
+        for (String close : new String[] {"preClose0", "close0"}) {
+            net(reg, "sun/nio/ch/UnixDispatcher." + close + "(Ljava/io/FileDescriptor;)V", io, (t, a) -> vm.os.net.listens(fd(t, a[0])) ? Footprint.ALL : socket(t, a[0]), (t, a) -> {
+                vm.os.net.close(fd(t, a[0]));
+                return null;
+            });
+        }
         // In place of its body, which asks for the default proxy selector (made by reflection from start-up properties):
         // there is none, so every connection is direct.
         reg.accept("java/net/SocksSocketImpl$3.run()Ljava/net/ProxySelector;", (t, a) -> null);
@@ -296,14 +325,11 @@ final class NetNatives {
             return vm.access.read(t.id, new Loc(k, k.field("BUILTIN_RESOLVER").slot), 0, Mode.PLAIN);
         });
         reg.accept("java/nio/channels/spi/SelectorProvider$Holder.loadProviderAsService()Ljava/nio/channels/spi/SelectorProvider;", (t, a) -> null);
-        // In place of its body, which reads the JDK's own security properties file from the host's disk: nothing is
-        // loaded, so every security property (here, how long looked-up names are remembered) has its default.
-        reg.accept("java/security/Security.loadProps(Ljava/io/File;Ljava/lang/String;Z)Z", (t, a) -> 1);
         // A name looked up: the network says what addresses it has.
         reg.accept("java/net/Inet4AddressImpl.lookupAllHostAddr(Ljava/lang/String;)[Ljava/net/InetAddress;", (t, a) -> {
             String name = vm.hostString(a[1]);
             if (!vm.os.net.knows(name)) {
-                vm.throwNew(t, "java/net/UnknownHostException", name);
+                vm.throwNew(t, "java/net/UnknownHostException", vm.os.unknownHost(name));
                 return null;
             }
             Arr addresses = vm.newArray(t, vm.arrayOf(vm.klass("java/net/InetAddress")), 1);
@@ -320,12 +346,21 @@ final class NetNatives {
     }
 
     /**
+     * What a call finds whose socket another thread has closed since it began: the JDK's own number for a call that a
+     * signal ended. Its classes then look whether the socket is still open, and say in their own words that it isn't.
+     */
+    private static final int CLOSED_MEANWHILE = -3;
+
+    /**
      * A read from a socket into an array of the program's: how many bytes; -1 at the end of the stream; with nothing
      * there, the thread waits, or on a socket that doesn't wait gets -2 (the JDK's own number for "nothing now").
      */
     Object read(GuestThread t, int fd, Arr into, int offset, int max) {
         if (!vm.visible(t, Footprint.of(NET, vm.os.net.place(fd), true))) {
             return Natives.RETRY;
+        }
+        if (!vm.os.net.isOpen(fd)) {
+            return CLOSED_MEANWHILE;
         }
         try {
             int waiting = vm.os.net.readable(fd);
@@ -358,6 +393,9 @@ final class NetNatives {
     Object write(GuestThread t, int fd, Arr from, int offset, int count) {
         if (!vm.visible(t, Footprint.of(NET, vm.os.net.place(fd), true))) {
             return Natives.RETRY;
+        }
+        if (!vm.os.net.isOpen(fd)) {
+            return CLOSED_MEANWHILE;
         }
         try {
             int room = vm.os.net.writable(fd);

@@ -40,7 +40,7 @@ public record Step(int number, String who, String what, Look.At where, String th
         Step first = steps.get(0);
         List<Step> writes = steps.stream().filter(Step::writes).toList(), reads = steps.stream().filter(Step::reads).toList();
         Step did = writes.size() == 1 ? writes.get(0) : writes.isEmpty() && !reads.isEmpty() ? reads.get(reads.size() - 1) : null;
-        return did == null ? first.saying(first.through.startsWith("Console.open") ? "begins" : "is in " + first.through) : did.saying(did.what + " (" + did.through + ")");
+        return did == null ? first.saying(first.number == 0 || first.through.startsWith("Console.open") ? "begins" : first.through.startsWith("Initializing.") ? "initializes a class" : "is in " + first.through) : did.saying(did.what + " (" + did.through + ")");
     }
 
     @Override

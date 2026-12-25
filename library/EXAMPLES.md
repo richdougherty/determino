@@ -1,60 +1,64 @@
-# Ten things to do with a run
+# Things to do with a run
 
-Written before the code; the names are a proposal. **Now** marks what runs today (FirstStepsTest, ToyExamplesTest, MomentTest, RunFileTest).
+The names may still change. Each of these is used in the library's own tests (`src/test/java/nz/rd/determino`).
 
-1. Run a piece of the test, in the test. **Now**
+1. Run a piece of the test, in the test.
 
-       Run run = Determino.run(() -> { list.add("a"); return "" + list.size(); });
+       Run run = Determino.run(() -> {
+           List<String> list = new ArrayList<>();       // made inside: a lambda may use numbers and Strings from around it, no other objects
+           list.add("a");
+           return list.size();
+       });
        assertEquals("1", run.outcome());
 
-2. Every outcome within a bound, and how far the search went. **Now**
+2. Every outcome within a bound, and how far the search went.
 
        Search s = Determino.search(CounterTest::twoAdds, 20_000);
        assertEquals(Set.of("1", "2"), s.outcomes());
        assertTrue(s.finished());                    // nothing left that it would try; toString() says what it skipped
 
-3. Something always holds, or can happen. **Now**
+3. Something always holds, or can happen.
 
        s.assertAlways(o -> !o.equals("0"));
        s.assertSometimes("1");
 
-4. The same program on another processor. **Now**
+4. The same program on another processor.
 
        Determino.on(Platform.hotspot(AARCH64, C2)).search(PublishTest::unsafe, 20_000).assertSometimes("seen empty");
 
-5. The power fails at any point. **Now**
+5. The power fails at any point.
 
        Determino.on(platform).with("crash").search(FileTest::save, 20_000);
 
-6. The run that gave an outcome, again. **Now**
+6. The run that gave an outcome, again.
 
        Run lost = s.run("1");
        assertEquals("1", lost.again().outcome());
 
-7. Look at the world at a step. **Now**
+7. Look at the world at a step.
 
        Moment m = lost.at(120);
        m.world().threads().forEach(System.out::println);
        m.world().field(CounterTest.class, "count");
        lost.told();                                // each step: who, what, and the source line
 
-8. The other way from there. **Now**
+8. The other way from there.
 
        lost.at(120).choices();
        lost.at(120).fork(1).outcome();
 
-9. A rule for every moment of every run. **Now**
+9. A rule for every moment of every run.
 
        Determino.search(LockTest::twoInside, 20_000).everywhere(LockTest::atMostOneInside);
 
-10. Keep a run in a file, and look at it from the command line. **Now** (`library/determino`)
+10. Keep a run in a file, and look at it from the command line. The script is `library/determino`.
 
         lost.save(Path.of("lost.run"));             // or lost.line(), to paste into a test
         determino show lost.run@120 -cp target/test-classes
         determino fork lost.run@120 1 -cp target/test-classes
         Determino.again(CounterTest::twoAdds, Files.readString(Path.of("lost.run")));
 
-And one that came later: steer a run by names and lines, with no search. **Now** (ScriptTest)
+Steer a run by names and lines, with no search.
 
         Run lost = Determino.run(TillTest::twoPay, "Ann to TillTest.java:15", "Bob to end", "Ann to end");
         determino run TillTest#twoPay --script "Ann to TillTest.java:15; Bob to end; Ann to end"

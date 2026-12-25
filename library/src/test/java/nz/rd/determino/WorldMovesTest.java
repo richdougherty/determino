@@ -10,6 +10,8 @@ import java.nio.file.Path;
 import java.util.Set;
 import nz.rd.determino.interp.Platform;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.DisabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 
 /** The world moves too: time, the power, a disk. By a script, by a search, and by both. */
 class WorldMovesTest {
@@ -152,6 +154,7 @@ class WorldMovesTest {
     }
 
     @Test
+    @DisabledOnOs(value = OS.WINDOWS, disabledReason = "the program's files and sockets aren't modelled on Windows yet")
     void thePowerFailsWhenALineWasPrinted() {
         Run run = calm().with("crash").run(WorldMovesTest::saves, "when it has printed saved", "the power fails");
         assertTrue(run.outcome().startsWith("crashed: "), run.outcome());

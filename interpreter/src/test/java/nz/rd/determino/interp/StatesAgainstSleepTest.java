@@ -6,6 +6,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -15,6 +16,7 @@ import org.junit.jupiter.api.Test;
  */
 /** Long (about 50 minutes at the default bound): run with -Dstates.test=true. */
 @org.junit.jupiter.api.condition.EnabledIfSystemProperty(named = "states.test", matches = "true")
+@Tag("slow")
 class StatesAgainstSleepTest {
     private static final Platform X86 = new Platform(Platform.Arch.X86_64, Platform.Vm.HOTSPOT, Platform.Tier.C2, 21, Platform.Os.LINUX);
     private static final Platform ARM = new Platform(Platform.Arch.AARCH64, Platform.Vm.HOTSPOT, Platform.Tier.C2, 21, Platform.Os.LINUX);

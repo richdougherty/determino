@@ -1,0 +1,351 @@
+package nz.rd.determino;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import java.util.Map;
+import java.util.Set;
+import java.util.TimerTask;
+import java.util.TreeMap;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Exchanger;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ForkJoinPool;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.Phaser;
+import java.util.concurrent.RecursiveTask;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.locks.ReentrantLock;
+import java.util.stream.IntStream;
+import java.util.stream.Stream;
+import nz.rd.determino.interp.Platform;
+import org.junit.jupiter.api.DynamicTest;
+import org.junit.jupiter.api.TestFactory;
+
+/**
+ * Programs with nothing wrong in them, that wait in the ways programs do: asleep, awake, with a time limit, for a pool, for a daemon.
+ * Each has one outcome, and a search must find that one and tell of no other: no end that isn't there, nobody stuck.
+ */
+class OrdinaryProgramsTest {
+    private static final int RUNS = 25;
+
+    private static final Map<String, Program> PROGRAMS = new TreeMap<>();
+    private static final Map<String, String> RIGHT = new TreeMap<>();
+
+    private static void has(String name, Program program, String right) {
+        PROGRAMS.put(name, program);
+        RIGHT.put(name, right);
+    }
+
+    static {
+        has("a scheduled task", OrdinaryProgramsTest::scheduled, "7");
+        has("a task at a fixed rate", OrdinaryProgramsTest::atAFixedRate, "true");
+        has("a timer", OrdinaryProgramsTest::timer, "ok");
+        has("tryLock until it is free", OrdinaryProgramsTest::tryLockInALoop, "ok");
+        has("compareAndSet until it is so", OrdinaryProgramsTest::compareAndSetInALoop, "2");
+        has("poll with a time limit in a loop", OrdinaryProgramsTest::pollWithALimit, "3");
+        has("poll in a loop", OrdinaryProgramsTest::pollInALoop, "3");
+        has("a future asked in a loop", OrdinaryProgramsTest::isDoneInALoop, "5");
+        has("sleeping in a loop", OrdinaryProgramsTest::sleepInALoop, "ok");
+        has("join with a time limit in a loop", OrdinaryProgramsTest::joinWithALimit, "ok");
+        has("wait with a time limit in a loop", OrdinaryProgramsTest::waitWithALimit, "ok");
+        has("a future that times out", OrdinaryProgramsTest::orTimeout, "TimeoutException");
+        has("a daemon that spins", OrdinaryProgramsTest::daemonSpins, "ok");
+        has("a daemon that takes", OrdinaryProgramsTest::daemonTakes, "ok");
+        has("spinning up to a deadline", OrdinaryProgramsTest::spinsUpToADeadline, "true");
+        has("spinning until interrupted", OrdinaryProgramsTest::spinsUntilInterrupted, "ok");
+        has("two that spin for each other", OrdinaryProgramsTest::spinningBarrier, "2");
+        has("a parallel stream", OrdinaryProgramsTest::parallelStream, "190");
+        has("fork and join", OrdinaryProgramsTest::forkAndJoin, "3");
+        has("a phaser", OrdinaryProgramsTest::phaser, "1");
+        has("an exchanger", OrdinaryProgramsTest::exchanger, "ab");
+    }
+
+    @TestFactory
+    Stream<DynamicTest> onlyTheRightOutcome() {
+        return Stream.of(Platform.sequential(), Platform.hotspot(Platform.Arch.AARCH64, Platform.Tier.C2)).flatMap(on -> PROGRAMS.entrySet().stream()
+                .map(p -> DynamicTest.dynamicTest(p.getKey() + ", " + on, () -> {
+                    Search s = Determino.on(on).search(p.getValue(), RUNS);
+                    assertEquals(Set.of(RIGHT.get(p.getKey())), s.outcomes(), s.toString());
+                })));
+    }
+
+    static volatile boolean go;
+
+    static void nap(long millis) {
+        try {
+            Thread.sleep(millis);
+        } catch (InterruptedException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    static Thread started(Runnable r) {
+        Thread t = new Thread(r, "other");
+        t.start();
+        return t;
+    }
+
+    /** Another thread that sleeps so long, and then sets the flag. */
+    static Thread goAfter(long millis) {
+        go = false;
+        return started(() -> {
+            nap(millis);
+            go = true;
+        });
+    }
+
+    static int scheduled() throws Exception {
+        ScheduledExecutorService s = Executors.newScheduledThreadPool(1);
+        try {
+            return s.schedule(() -> 7, 5, TimeUnit.MILLISECONDS).get();
+        } finally {
+            s.shutdown();
+        }
+    }
+
+    static boolean atAFixedRate() throws Exception {
+        ScheduledExecutorService s = Executors.newSingleThreadScheduledExecutor();
+        CountDownLatch three = new CountDownLatch(3);
+        s.scheduleAtFixedRate(three::countDown, 1, 1, TimeUnit.MILLISECONDS);
+        three.await();
+        s.shutdownNow();
+        return s.awaitTermination(1, TimeUnit.SECONDS);
+    }
+
+    static String timer() throws Exception {
+        CountDownLatch rang = new CountDownLatch(1);
+        new java.util.Timer(true).schedule(new TimerTask() {
+            @Override
+            public void run() {
+                rang.countDown();
+            }
+        }, 5);
+        rang.await();
+        return "ok";
+    }
+
+    static String tryLockInALoop() throws Exception {
+        ReentrantLock lock = new ReentrantLock();
+        lock.lock();
+        Thread t = started(() -> {
+            while (!lock.tryLock()) {}
+            lock.unlock();
+        });
+        nap(5);
+        lock.unlock();
+        t.join();
+        return "ok";
+    }
+
+    static int compareAndSetInALoop() throws Exception {
+        AtomicInteger a = new AtomicInteger(1);
+        Thread t = started(() -> {
+            nap(3);
+            a.set(0);
+        });
+        while (!a.compareAndSet(0, 2)) {
+            Thread.onSpinWait();
+        }
+        t.join();
+        return a.get();
+    }
+
+    static int pollWithALimit() throws Exception {
+        LinkedBlockingQueue<Integer> q = new LinkedBlockingQueue<>();
+        Thread t = started(() -> {
+            nap(5);
+            q.add(3);
+        });
+        Integer x;
+        do {
+            x = q.poll(1, TimeUnit.MILLISECONDS);
+        } while (x == null);
+        t.join();
+        return x;
+    }
+
+    static int pollInALoop() throws Exception {
+        ConcurrentLinkedQueue<Integer> q = new ConcurrentLinkedQueue<>();
+        Thread t = started(() -> {
+            nap(5);
+            q.add(3);
+        });
+        Integer x;
+        while ((x = q.poll()) == null) {
+            Thread.yield();
+        }
+        t.join();
+        return x;
+    }
+
+    static int isDoneInALoop() throws Exception {
+        CompletableFuture<Integer> f = CompletableFuture.supplyAsync(() -> {
+            nap(2);
+            return 5;
+        });
+        while (!f.isDone()) {}
+        return f.get();
+    }
+
+    static String sleepInALoop() throws Exception {
+        Thread t = goAfter(20);
+        while (!go) {
+            Thread.sleep(1);
+        }
+        t.join();
+        return "ok";
+    }
+
+    static String joinWithALimit() throws Exception {
+        Thread t = started(() -> nap(5));
+        while (t.isAlive()) {
+            t.join(1);
+        }
+        return "ok";
+    }
+
+    static String waitWithALimit() throws Exception {
+        Object lock = new Object();
+        Thread t = goAfter(5);
+        synchronized (lock) {
+            while (!go) {
+                lock.wait(1);
+            }
+        }
+        t.join();
+        return "ok";
+    }
+
+    static String orTimeout() {
+        try {
+            return "came: " + new CompletableFuture<Integer>().orTimeout(5, TimeUnit.MILLISECONDS).join();
+        } catch (CompletionException e) {
+            return e.getCause().getClass().getSimpleName();
+        }
+    }
+
+    static String daemonSpins() {
+        go = false;
+        Thread d = new Thread(() -> {
+            while (true) {
+                if (go) {
+                    Thread.onSpinWait();
+                } else {
+                    Thread.yield();
+                }
+            }
+        }, "daemon");
+        d.setDaemon(true);
+        d.start();
+        go = true;
+        return "ok";
+    }
+
+    static String daemonTakes() throws Exception {
+        ArrayBlockingQueue<Integer> q = new ArrayBlockingQueue<>(1);
+        Thread d = new Thread(() -> {
+            try {
+                while (true) {
+                    q.take();
+                }
+            } catch (InterruptedException e) {
+                throw new IllegalStateException(e);
+            }
+        }, "daemon");
+        d.setDaemon(true);
+        d.start();
+        q.put(1);
+        q.put(2);
+        return "ok";
+    }
+
+    static boolean spinsUpToADeadline() throws Exception {
+        Thread t = goAfter(1);
+        long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(1);
+        while (!go && System.nanoTime() < end) {
+            Thread.onSpinWait();
+        }
+        boolean came = go;
+        t.join();
+        return came;
+    }
+
+    static String spinsUntilInterrupted() throws Exception {
+        Thread t = started(() -> {
+            while (!Thread.currentThread().isInterrupted()) {
+                Thread.onSpinWait();
+            }
+        });
+        nap(3);
+        t.interrupt();
+        t.join();
+        return "ok";
+    }
+
+    static int spinningBarrier() throws Exception {
+        AtomicInteger here = new AtomicInteger();
+        Runnable r = () -> {
+            here.incrementAndGet();
+            while (here.get() < 2) {}
+        };
+        Thread a = started(r), b = started(r);
+        a.join();
+        b.join();
+        return here.get();
+    }
+
+    static int parallelStream() {
+        return IntStream.range(0, 20).parallel().sum();
+    }
+
+    static final class Fib extends RecursiveTask<Integer> {
+        private final int n;
+
+        Fib(int n) {
+            this.n = n;
+        }
+
+        @Override
+        protected Integer compute() {
+            if (n < 2) {
+                return n;
+            }
+            Fib one = new Fib(n - 1);
+            one.fork();
+            return new Fib(n - 2).compute() + one.join();
+        }
+    }
+
+    static int forkAndJoin() {
+        return new ForkJoinPool(2).invoke(new Fib(4));
+    }
+
+    static int phaser() throws Exception {
+        Phaser p = new Phaser(2);
+        Thread t = started(p::arriveAndAwaitAdvance);
+        p.arriveAndAwaitAdvance();
+        t.join();
+        return p.getPhase();
+    }
+
+    static String exchanger() throws Exception {
+        Exchanger<String> x = new Exchanger<>();
+        String[] got = new String[1];
+        Thread t = started(() -> {
+            try {
+                got[0] = x.exchange("a");
+            } catch (InterruptedException e) {
+                throw new IllegalStateException(e);
+            }
+        });
+        String mine = x.exchange("b");
+        t.join();
+        return mine + got[0];
+    }
+}

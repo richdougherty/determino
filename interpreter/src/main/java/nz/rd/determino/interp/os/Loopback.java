@@ -70,6 +70,8 @@ public abstract class Loopback implements Network {
         Socket peer;
         /** SO_LINGER in seconds; -1 is off, the default. */
         int linger = -1;
+        /** The options that were set and have no effect here. */
+        final java.util.TreeMap<String, Integer> options = new java.util.TreeMap<>();
         /** The reset that came from the peer, if one did. */
         PeerReset got;
         /** Whether a call on this socket has been told of that reset. */
@@ -143,6 +145,11 @@ public abstract class Loopback implements Network {
     }
 
     @Override
+    public boolean isOpen(int fd) {
+        return sockets.containsKey(fd);
+    }
+
+    @Override
     public boolean listens(int fd) {
         Socket s = sockets.get(fd);
         return s != null && s.toAccept != null;
@@ -174,6 +181,7 @@ public abstract class Loopback implements Network {
         Socket far = new Socket();
         far.port = port;
         far.peerPort = s.port;
+        far.options.putAll(l.options);
         s.peerPort = port;
         s.out = far.in = new Direction();
         s.in = far.out = new Direction();
@@ -331,6 +339,16 @@ public abstract class Loopback implements Network {
     }
 
     @Override
+    public void setOption(int fd, String option, int value) throws Refused {
+        socket(fd).options.put(option, value);
+    }
+
+    @Override
+    public Integer option(int fd, String option) throws Refused {
+        return socket(fd).options.get(option);
+    }
+
+    @Override
     public int linger(int fd) throws Refused {
         return socket(fd).linger;
     }
@@ -467,7 +485,7 @@ public abstract class Loopback implements Network {
             d.add(-2).add(seen);
             return;
         }
-        d.add(s.port).add(s.peerPort).add(s.inShut).add(s.connection).add(s.waits).add(s.backlog).add(s.linger).add(s.told).add(s.writeFailed);
+        d.add(s.port).add(s.peerPort).add(s.inShut).add(s.connection).add(s.waits).add(s.backlog).add(s.linger).add(s.options.toString()).add(s.told).add(s.writeFailed);
         d.add(s.got == null ? 0 : 1 + (s.got.endCameFirst ? 1 : 0) + (s.got.aborted ? 2 : 0));
         d.add(s.toAccept == null ? -1 : s.toAccept.size());
         if (s.toAccept != null) {

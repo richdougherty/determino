@@ -15,6 +15,7 @@ import nz.rd.determino.interp.World;
 import nz.rd.determino.interp.classes.ClassSource;
 import nz.rd.determino.interp.sched.Order;
 import nz.rd.determino.interp.sched.Recording;
+import nz.rd.determino.interp.vm.Look;
 import nz.rd.determino.interp.vm.Machine;
 
 /** What programs run on: a platform and a world. Classes are found where the program's own class loader finds them. */
@@ -184,7 +185,7 @@ public final class Setup {
             Script furthest = scripts.stream().max(java.util.Comparator.comparingInt(Script::followed)).orElseThrow();
             throw new IllegalStateException(furthest.gaveUp() != null ? furthest.gaveUp() : "the script can't be followed: none of " + scripts.size() + " runs came to \"" + script.get(furthest.followed()) + "\"");
         }
-        r.endings.forEach((outcome, ending) -> modelled(ending, outcome));
+        r.endings.forEach((outcome, ending) -> modelled(ending, outcome, r.notModelledAt));
         Map<String, Search.Found> found = new TreeMap<>();
         r.recordings.forEach((o, run) -> found.put(o, new Search.Found(run, r.counts.get(o), r.endings.get(o), r.firstIn.get(o))));
         List<Skips> skipped = new ArrayList<>(List.of(Skips.values()));
@@ -194,7 +195,7 @@ public final class Setup {
             skipped.remove(Skips.ORDERS_OF_INDEPENDENT_STEPS);
         }
         skipped.remove(r.wasByStates ? Skips.ORDERS_OF_INDEPENDENT_STEPS : Skips.STATES_SEEN);
-        return new Search(this, search, code, maxRuns, most, found, s.runs(), r.allRuns, r.otherRuns, r.startedAgain, r.nothingLeft, skipped, leftOut(), followed(gaveUp, waited));
+        return new Search(this, search, code, maxRuns, most, found, s.runs(), r.allRuns, r.otherRuns, r.otherRunsCut, r.startedAgain, r.nothingLeft, skipped, leftOut(), r.unordered, followed(gaveUp, waited));
     }
 
     private String followed(long gaveUp, long waited) {
@@ -230,9 +231,9 @@ public final class Setup {
     }
 
     /** A run that met something without a model says nothing of the program: it is no outcome, and fails here. */
-    static void modelled(Ending ending, String outcome) {
+    static void modelled(Ending ending, String outcome, Look.At at) {
         if (ending == Ending.NOT_MODELLED) {
-            throw new UnsupportedOperationException(outcome);
+            throw new UnsupportedOperationException(outcome + (at == null ? "" : ", asked for in " + at));
         }
     }
 

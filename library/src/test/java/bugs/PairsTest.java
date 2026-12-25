@@ -1,5 +1,6 @@
 package bugs;
 
+import org.junit.jupiter.api.Tag;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -21,6 +22,7 @@ import org.junit.jupiter.params.provider.MethodSource;
  * Each fault of {@link Pairs} is found by a search with the bound that it has by itself, and of the mended program no other outcome is found
  * than what the sources allow. Section numbers without a name are of the Java Language Specification, 21.
  */
+@Tag("slow")
 class PairsTest {
     /**
      * @param fault how a wrong run ends, as the start of its outcome; "cut" where it goes on for ever, and was stopped after very many steps

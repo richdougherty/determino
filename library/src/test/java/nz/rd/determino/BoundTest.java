@@ -81,6 +81,136 @@ class BoundTest {
     }
 
     /** Only the search that skips nothing says that every order was tried; the others name what they skipped. */
+    static String waitsAndCounts() throws InterruptedException {
+        go = false;
+        Thread other = new Thread(() -> go = true, "other");
+        other.start();
+        for (long turns = 0; !go; turns++) { // never twice in the same state
+            Thread.onSpinWait();
+        }
+        other.join();
+        return "went on";
+    }
+
+    static String waitsAtWork() throws InterruptedException {
+        go = false;
+        Thread other = new Thread(() -> go = true, "other");
+        other.start();
+        for (long turns = 0; !go; turns++) {}
+        other.join();
+        return "went on";
+    }
+
+    /** As the one below, without the hint to the processor. */
+    static int x, y;
+
+    static String storeBuffering() throws InterruptedException {
+        int[] r = new int[2];
+        Thread a = new Thread(() -> {
+            x = 1;
+            r[0] = y;
+        }), b = new Thread(() -> {
+            y = 1;
+            r[1] = x;
+        });
+        a.start();
+        b.start();
+        a.join();
+        b.join();
+        return "" + r[0] + r[1];
+    }
+
+    static volatile int v, w;
+
+    static String withVolatile() throws InterruptedException {
+        int[] r = new int[2];
+        Thread a = new Thread(() -> {
+            v = 1;
+            r[0] = w;
+        }), b = new Thread(() -> {
+            w = 1;
+            r[1] = v;
+        });
+        a.start();
+        b.start();
+        a.join();
+        b.join();
+        return "" + r[0] + r[1];
+    }
+
+    /** With threads that take turns 00 can't be found, and "always" would be wrong: Java allows it. */
+    @Test
+    void fieldsThatAProcessorMayShowLateAreNamed() {
+        Search s = Determino.search(BoundTest::storeBuffering);
+        assertEquals(java.util.Set.of("BoundTest.x", "BoundTest.y"), s.unordered());
+        assertTrue(s.toString().contains("Threads share BoundTest.x, BoundTest.y with neither volatile nor a lock"), s.toString());
+        String e = assertThrows(AssertionError.class, () -> s.assertAlways(o -> !o.equals("00"))).getMessage();
+        assertTrue(e.startsWith("held in every order that was tried, but only with threads that take turns"), e);
+        s.assertAlwaysWithinBound(o -> !o.equals("00"));
+        Determino.on(Platform.hotspot(Platform.Arch.X86_64, Platform.Tier.C2)).search(BoundTest::storeBuffering).assertSometimes("00");
+
+        Search ordered = Determino.search(BoundTest::withVolatile);
+        assertEquals(java.util.Set.of(), ordered.unordered());
+        ordered.assertAlways(o -> !o.equals("00"));
+    }
+
+    @Test
+    void aThreadThatGoesRoundForLongLetsTheOthersGo() {
+        Search s = Determino.on(Platform.sequential()).by(Orders.depthFirst()).search(BoundTest::waitsAtWork, 5);
+        assertEquals(Set.of("went on"), s.outcomes());
+    }
+
+    /** Depth first takes the step offered first. Were that the spinning thread's each time, no run of it would end. */
+    @Test
+    void aThreadThatSpinsLetsTheOthersGo() {
+        Search s = Determino.on(Platform.sequential()).by(Orders.depthFirst()).search(BoundTest::waitsAndCounts, 5);
+        assertEquals(Set.of("went on"), s.outcomes());
+    }
+
+    static String waitsForASleeper() throws InterruptedException {
+        go = false;
+        Thread other = new Thread(() -> {
+            try {
+                Thread.sleep(10);
+            } catch (InterruptedException e) {
+                throw new IllegalStateException(e);
+            }
+            go = true;
+        }, "other");
+        other.start();
+        while (!go) {}
+        other.join();
+        return "went on";
+    }
+
+    /** Time passes by itself only when no thread can go on. This one always can, and yet the other's sleep must end. */
+    @Test
+    void aSleepEndsWhileAnotherThreadGoesRound() {
+        Search s = Determino.search(BoundTest::waitsForASleeper);
+        assertEquals(Set.of("went on"), s.outcomes());
+        assertTrue(s.finished(), s.toString());
+        assertEquals("went on", Determino.again(BoundTest::waitsForASleeper, s.run("went on").text()).outcome());
+    }
+
+    static String takesWhatNeverComes() throws InterruptedException {
+        ArrayBlockingQueue<Integer> q = new ArrayBlockingQueue<>(1);
+        go = false;
+        Thread other = new Thread(() -> q.offer(go ? 1 : 2), "other");
+        other.start();
+        go = true;
+        other.join();
+        while (q.peek() == 2) {}
+        return "went on";
+    }
+
+    /** A run in a random order that goes round for ever says so, and isn't dropped as one that took too long. */
+    @Test
+    void oneThreadGoingRoundInARandomOrder() {
+        Search s = Determino.search(BoundTest::takesWhatNeverComes, 10);
+        assertEquals(2, s.outcomes().size(), s.toString());
+        assertFalse(s.toString().contains("went on for so many steps"), s.toString());
+    }
+
     @Test
     void theAnswerSaysWhatWasSkipped() {
         Search s = Determino.search(BoundTest::oneEach, 1000), plain = Determino.on(Platform.sequential()).plainly().search(BoundTest::oneEach, 100_000);
@@ -132,14 +262,28 @@ class BoundTest {
         assertTrue(Determino.on(Platform.sequential()).by(Orders.depthFirst()).search(BoundTest::locksInTwoOrders, 500).outcomes(Ending.STUCK).isEmpty());
     }
 
-    /** The search by independent steps tries the order in which other never comes to its turn; that run is cut, and is no failure of the program's. */
+    static volatile boolean never;
+
+    static String mayCountForEver() throws InterruptedException {
+        go = false;
+        Thread other = new Thread(() -> go = true, "other");
+        other.start();
+        if (!go) {
+            for (long turns = 0; !never; turns++) {} // each turn makes another state, so nothing comes back
+        }
+        other.join();
+        return "went on";
+    }
+
+    /** One order ends and one goes on until it is cut: what is known then is not "always". */
     @Test
     void aRunThatWasCutIsNotEverythingTried() {
         // One thread's reading looks as if nobody else touched the place, as long as the other never comes to its turn: so the place counts as shared.
         Determino.search(BoundTest::goesRound, 100).assertAlways("went on"::equals);
-        Search plain = Determino.on(Platform.sequential()).without(Skips.STATES_SEEN).search(BoundTest::goesRound, 3);
-        assertFalse(plain.outcomes(Ending.CUT).isEmpty(), plain.toString());
-        String e = assertThrows(AssertionError.class, () -> plain.assertAlways("went on"::equals)).getMessage();
+        Search s = Determino.on(Platform.sequential()).without(Skips.STATES_SEEN).search(BoundTest::mayCountForEver, 50);
+        assertEquals(1, s.outcomes(Ending.CUT).size(), s.toString());
+        assertTrue(s.outcomes().contains("went on"), s.toString());
+        String e = assertThrows(AssertionError.class, () -> s.assertAlways("went on"::equals)).getMessage();
         assertTrue(e.contains("some runs were cut"), e);
     }
 

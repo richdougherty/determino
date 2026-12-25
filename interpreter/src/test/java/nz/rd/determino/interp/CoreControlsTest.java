@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.Set;
 import nz.rd.determino.interp.Platform.Arch;
 import nz.rd.determino.interp.Platform.Tier;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -14,6 +15,7 @@ import org.junit.jupiter.api.Test;
  * through an address or through a branch is kept, and whether one place's writes are seen in one order. Every search
  * here ends, so "never" below is over every schedule the model has, each thread predicting at most one branch.
  */
+@Tag("slow")
 class CoreControlsTest {
     static final Platform X86 = Platform.hotspot(Arch.X86_64, Tier.C2), ARM = Platform.hotspot(Arch.AARCH64, Tier.C2), POWER = Platform.hotspot(Arch.PPC64, Tier.C2);
 

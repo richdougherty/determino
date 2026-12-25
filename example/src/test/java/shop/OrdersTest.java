@@ -4,8 +4,11 @@ import java.io.IOException;
 import nz.rd.determino.Determino;
 import nz.rd.determino.Setup;
 import nz.rd.determino.interp.Platform;
+import org.junit.jupiter.api.condition.DisabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.Test;
 
+@DisabledOnOs(value = OS.WINDOWS, disabledReason = "files and sockets aren't modelled on Windows yet")
 class OrdersTest {
     static final Setup POWER_MAY_FAIL = Determino.on(Platform.sequential()).with("crash");
 

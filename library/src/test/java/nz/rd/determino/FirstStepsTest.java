@@ -106,7 +106,7 @@ class FirstStepsTest {
         Search s = Determino.search(FirstStepsTest::twoAdds, 20_000);
         assertEquals(Set.of("1", "2"), s.outcomes());
         assertTrue(s.finished());
-        s.assertAlways(o -> !o.equals("0"));
+        s.assertAlwaysWithinBound(o -> !o.equals("0"));
         s.assertSometimes("1");
     }
 
@@ -121,7 +121,8 @@ class FirstStepsTest {
     @Test
     void bothLoadsMissTheStoresOnX86AndNotInTurns() {
         Search turns = Determino.search(FirstStepsTest::storeThenLoad, 20_000);
-        turns.assertAlways(o -> !o.equals("0,0"));
+        assertTrue(turns.finished());
+        turns.assertAlwaysWithinBound(o -> !o.equals("0,0"));
         Determino.on(Platform.hotspot(Platform.Arch.X86_64, Platform.Tier.C2)).search(FirstStepsTest::storeThenLoad, 20_000).assertSometimes("0,0");
     }
 
@@ -178,5 +179,49 @@ class FirstStepsTest {
         assertThrows(AssertionError.class, () -> s.assertNever(Ending.STUCK));
         assertThrows(AssertionError.class, () -> s.assertNever(Ending.THREW));
         s.assertNever(Ending.CUT);
+    }
+
+    static boolean yes() {
+        return true;
+    }
+
+    static char letter() {
+        return 'x';
+    }
+
+    static Object nothing() {
+        return null;
+    }
+
+    static java.util.List<Object> list() {
+        return java.util.List.of(1, "x");
+    }
+
+    /** A lambda's method has a name that no Java code can write. */
+    @Test
+    void aFailureOfALambdaSaysHowToRunItAgain() {
+        String e = assertThrows(AssertionError.class, () -> Determino.search(() -> 5).assertAlways("6"::equals)).getMessage();
+        assertTrue(e.contains("This run again: Determino.again(() -> ... the same lambda ..., \"run1:"), e);
+    }
+
+    record Point(int x, int y) {}
+
+    static Object point() {
+        return new Point(1, 2);
+    }
+
+    static double half() {
+        return 0.5;
+    }
+
+    /** An outcome reads as {@link String#valueOf} would have it, a boolean and a char too, which a JVM keeps as ints. */
+    @Test
+    void whatAMethodReturnsAsText() {
+        assertEquals("true", Determino.run(FirstStepsTest::yes).outcome());
+        assertEquals("x", Determino.run(FirstStepsTest::letter).outcome());
+        assertEquals("null", Determino.run(FirstStepsTest::nothing).outcome());
+        assertEquals("0.5", Determino.run(FirstStepsTest::half).outcome());
+        assertEquals("[1, x]", Determino.run(FirstStepsTest::list).outcome());
+        assertEquals("Point[x=1, y=2]", Determino.run(FirstStepsTest::point).outcome());
     }
 }

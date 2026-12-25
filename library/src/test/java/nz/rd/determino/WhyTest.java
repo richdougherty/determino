@@ -159,6 +159,43 @@ class WhyTest {
         return "done";
     }
 
+    static class Broken {
+        static final int VALUE = parse("x");
+
+        static int parse(String s) {
+            return Integer.parseInt(s);
+        }
+    }
+
+    static int usesABrokenClass() throws InterruptedException {
+        Thread ann = new Thread(() -> System.out.println(Broken.VALUE), "Ann");
+        ann.start();
+        ann.join();
+        return 7;
+    }
+
+    /** The outcome is the exception, though main returns 7; the text says who threw it, where, and why. */
+    @Test
+    void anExceptionHasItsPlaceAndItsCause() {
+        String at = " at WhyTest\\.", line = "\\(WhyTest\\.java:\\d+\\)\n";
+        String e = assertThrows(AssertionError.class, () -> Determino.search(WhyTest::usesABrokenClass).assertAlways("7"::equals)).getMessage();
+        assertTrue(e.matches("(?s).*Ann threw java\\.lang\\.ExceptionInInitializerError\n(  at \\S+\n)?" + " " + at + "lambda\\$\\w+\\$\\d+" + line
+                + "caused by java\\.lang\\.NumberFormatException: For input string: \"x\"\n  at NumberFormatException\\.forInputString\\(\\S+\n"
+                + " " + at.replace("WhyTest", "WhyTest\\$Broken") + "parse" + line + ".*"), e);
+    }
+
+    static int startsAProcess() throws java.io.IOException {
+        return new ProcessBuilder("ls").start().hashCode();
+    }
+
+    @Test
+    void whatIsNotModelledHasTheLineThatAskedForIt() {
+        for (org.junit.jupiter.api.function.Executable x : List.<org.junit.jupiter.api.function.Executable>of(() -> Determino.search(WhyTest::startsAProcess), () -> Determino.run(WhyTest::startsAProcess))) {
+            String e = assertThrows(UnsupportedOperationException.class, x).getMessage();
+            assertTrue(e.startsWith("not modelled: ") && e.matches(".*, asked for in WhyTest\\.startsAProcess\\(WhyTest\\.java:\\d+\\)"), e);
+        }
+    }
+
     static String nobodyOpens() throws InterruptedException {
         CountDownLatch one = new CountDownLatch(1);
         one.await();
@@ -174,6 +211,7 @@ class WhyTest {
         String at = "WhyTest\\.java:\\d+", e = stuck(WhyTest::twoAccounts);
         List<String> lines = e.lines().dropWhile(l -> !l.startsWith("A deadlock")).limit(3).toList();
         assertEquals("A deadlock: two threads wait for each other.", lines.get(0), e);
+        assertTrue(e.lines().anyMatch("T0 is main, T1 is Ann."::equals), e);
         assertTrue(lines.get(1).matches("  main waits at " + at + " for the lock of WhyTest\\$Account@\\w+, which Ann took at " + at), e);
         assertTrue(lines.get(2).matches("  Ann waits at " + at + " for the lock of WhyTest\\$Account@\\w+, which main took at " + at), e);
 

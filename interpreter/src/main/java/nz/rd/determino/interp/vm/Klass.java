@@ -143,11 +143,16 @@ public final class Klass implements Loc.Holder {
     boolean hasFinalInstanceFields;
     Init init = Init.NOT;
     GuestThread initThread;
+    /** If its initializer failed: what later uses of the class are told, and by what it failed; or null, and the cause that a use has made of these. */
+    String failure;
+    Obj failedWith;
     /** If it was initialized while other threads ran: the memory's stamp of what its initializer had done by the end. */
     long initStamp;
     /** What the initializing thread came after when it finished, for the search's ordering of accesses. */
     int[] initClock;
     Obj mirror;
+    /** The file of a class that the program defined while it ran (ClassLoader.defineClass); null for the others. */
+    nz.rd.determino.interp.classes.ClassFile file;
     /** Stable over runs: for naming places. */
     public final long id;
 
@@ -206,6 +211,12 @@ public final class Klass implements Loc.Holder {
             case 'D' -> 0d;
             default -> null;
         };
+    }
+
+    /** Whether a JVM would run a finalizer for an object of this class that is collected: a finalize() that does something. */
+    public boolean hasFinalizer() {
+        Method m = select("finalize", "()V");
+        return m != null && !m.owner.name.equals("java/lang/Object") && java.util.Arrays.stream(m.code).filter(i -> i.getOpcode() >= 0).count() > 1;
     }
 
     public boolean isInterface() {
@@ -312,6 +323,11 @@ public final class Klass implements Loc.Holder {
             return superKlass.isSubclassOf(other);
         }
         return superKlass != null && superKlass.isSubclassOf(other);
+    }
+
+    /** Whether a method whose name and parameters begin so returns this type. */
+    public boolean gives(String method, String type) {
+        return methods.keySet().stream().anyMatch(m -> m.startsWith(method) && m.endsWith(")" + type));
     }
 
     @Override

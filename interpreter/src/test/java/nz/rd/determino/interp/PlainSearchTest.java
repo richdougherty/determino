@@ -19,6 +19,7 @@ import nz.rd.determino.interp.Platform.Arch;
 import nz.rd.determino.interp.Platform.Tier;
 import nz.rd.determino.interp.Referee.LeavesOut;
 import nz.rd.determino.interp.classes.ClassSource;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -131,6 +132,7 @@ class PlainSearchTest {
         return p + (shows == null ? "" : " " + shows);
     }
 
+    @Tag("slow")
     @Test
     void nothingIsLostOnSmallPrograms() {
         long until = System.nanoTime() + SECONDS * 1_000_000_000L;
@@ -247,6 +249,7 @@ class PlainSearchTest {
     }
 
     /** The same for what threads take from one counter of the machine's: its clock (each reading is later) and identity hashes. */
+    @Tag("slow")
     @Test
     void theOrderOfClockReadingsAndHashes() {
         for (Platform on : List.of(SEQ, X86, ARM)) {
@@ -333,6 +336,7 @@ class PlainSearchTest {
     }
 
     /** A race that only one order of initializing a class shows. With that order lost, the place raced on stayed quiet (seed 477). */
+    @Tag("slow")
     @Test
     void aRaceThatOnlyOneInitializerShows() {
         SmallProgram p = new SmallProgram(false, 2, 0, new int[] {0, 0}, List.of(List.of(SmallProgram.write(0, 3), SmallProgram.lazy(0)), List.of(SmallProgram.lazy(0))));
@@ -345,6 +349,7 @@ class PlainSearchTest {
     }
 
     /** Two initializers that wait for each other, also where they touch nothing before they use each other: the plain search missed that one too. */
+    @Tag("slow")
     @Test
     void initializersThatWaitForEachOther() {
         for (String program : List.of("probe.left.InitDeadlock", "probe.left.InitDeadlockAtOnce")) {
@@ -368,6 +373,7 @@ class PlainSearchTest {
      * A thread's end waits for its stores, in program order. A quiet end was part of the step that reaches the last store,
      * so nobody saw that store before an earlier one (seed 2000081 on AArch64).
      */
+    @Tag("slow")
     @Test
     void theReorderingOfAThreadsLastStores() {
         SmallProgram p = new SmallProgram(true, 2, 0, new int[] {0, 0}, List.of(List.of(SmallProgram.get(1, "Acquire"), SmallProgram.read(0)), List.of(SmallProgram.write(0, 3), SmallProgram.write(1, 3))));

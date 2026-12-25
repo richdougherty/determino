@@ -187,6 +187,8 @@ jit.Wide.mode  fixed  set when made, from the platform
 jit.Wide.type  fixed  set when made, from the platform
 jit.Wide.where  fixed  set when made, from the platform
 
+nz.rd.determino.guest.ModuleFile.bytes  fixed  the guest's own code, stepped: its fields are in the machine's heap
+nz.rd.determino.guest.ProgramFiles.DOMAINS  fixed  the guest's own code, stepped: its fields are in the machine's heap
 nz.rd.determino.guest.Console.descriptor  fixed  the guest's own code, stepped: its fields are in the machine's heap
 
 os.Clock.nanos  told  Clock.state
@@ -271,6 +273,7 @@ os.Loopback$Socket.got  told  Loopback.state (of a socket)
 os.Loopback$Socket.in  told  Loopback.state (of a socket)
 os.Loopback$Socket.inShut  told  Loopback.state (of a socket)
 os.Loopback$Socket.linger  told  Loopback.state (of a socket)
+os.Loopback$Socket.options  told  Loopback.state (of a socket)
 os.Loopback$Socket.out  told  Loopback.state (of a socket)
 os.Loopback$Socket.peer  told  Loopback.state: the socket that shares its two directions; once that is closed nothing asks for it
 os.Loopback$Socket.peerPort  told  Loopback.state (of a socket)
@@ -382,6 +385,7 @@ vm.Events.powerFailures  harmless  only in a world where things happen by themse
 vm.Events.referentTouched  harmless  only in a world where things happen by themselves (World.eventful): Referee.search does not go by states there
 vm.Events.refusalChangesSeen  harmless  only in a world where things happen by themselves (World.eventful): Referee.search does not go by states there
 vm.Events.refusals  harmless  only in a world where things happen by themselves (World.eventful): Referee.search does not go by states there
+vm.Events.someTimeLimit  told  MachineState.thread: each thread's deadline
 vm.Events.vm  harmless  only in a world where things happen by themselves (World.eventful): Referee.search does not go by states there
 
 vm.Frame.bytes  fixed  follows from the method
@@ -421,8 +425,13 @@ vm.GuestThread.granted  harmless  used inside one step; set anew at the start of
 vm.GuestThread.id  fixed  names; told all the same
 vm.GuestThread.initsSeen  told  MachineState.thread
 vm.GuestThread.interrupted  told  MachineState.thread
+vm.GuestThread$Stood.method  fixed  a name
+vm.GuestThread$Stood.pc  fixed  a name
+vm.GuestThread.laps  told  MachineState.thread: up to ROUND; beyond it only the order in which steps are offered differs
+vm.GuestThread.letOthersGo  told  MachineState.thread: whether it did; when is only for the order in which steps are offered
 vm.GuestThread.lifeWord  told  MachineState.thread
 vm.GuestThread.next  told  MachineState.thread: whether there is one; what it touches is for sleep sets and for those who look on
+vm.GuestThread.named  told  MachineState.thread
 vm.GuestThread.notified  told  MachineState.thread
 vm.GuestThread.object  told  MachineState.thread
 vm.GuestThread.overflowing  told  MachineState.thread
@@ -483,7 +492,10 @@ vm.Klass$Method.tryHandler  fixed  set as the class is loaded
 vm.Klass$Method.tryStart  fixed  set as the class is loaded
 vm.Klass$Method.tryType  fixed  set as the class is loaded
 vm.Klass.component  fixed  set as the class is loaded; what a class the machine wrote was written for: MachineState.written
+vm.Klass.failedWith  told  MachineState.machine
+vm.Klass.failure  told  MachineState.machine
 vm.Klass.fieldDefaults  fixed  set as the class is loaded; what a class the machine wrote was written for: MachineState.written
+vm.Klass.file  fixed  set as the program defines the class, whose name is told
 vm.Klass.fields  fixed  set as the class is loaded; what a class the machine wrote was written for: MachineState.written
 vm.Klass.hasFinalInstanceFields  fixed  set as the class is loaded; what a class the machine wrote was written for: MachineState.written
 vm.Klass.id  fixed  set as the class is loaded; what a class the machine wrote was written for: MachineState.written
@@ -506,6 +518,9 @@ vm.LangNatives$At.klass  told  MachineState.kept
 vm.LangNatives$At.line  told  MachineState.kept
 vm.LangNatives$At.method  told  MachineState.kept
 
+vm.LoaderNatives.packages  told  through Machine.held: each module there has its descriptor, which has its packages
+vm.LoaderNatives.vm  fixed  the machine
+vm.ThreadNatives.vm  fixed  the machine
 vm.Look$At.className  fixed  what is shown to those who look on
 vm.Look$At.file  fixed  what is shown to those who look on
 vm.Look$At.line  fixed  what is shown to those who look on
@@ -533,6 +548,9 @@ vm.Machine$Result.steps  fixed  how a run ended
 vm.Machine$Result.stuck  fixed  how a run ended
 vm.Machine$Result.uncaught  fixed  how a run ended
 vm.Machine$Result.value  fixed  how a run ended
+vm.Machine.HAVE_WORDS  fixed  a constant
+vm.Machine.inHand  harmless  set at the start of each turn, read once the run has stopped
+vm.Machine.unordered  harmless  for the report only; no step depends on it
 vm.Machine.access  fixed  set when the machine is made (what is in it is on this list by itself)
 vm.Machine.after  harmless  set when this machine has stopped
 vm.Machine.arguments  fixed  set before the run
@@ -614,6 +632,7 @@ vm.SeenStates.nanos  harmless  the search's own memory, beside the machine
 vm.SeenStates.seen  harmless  the search's own memory, beside the machine
 vm.SeenStates.sinceChoice  harmless  the search's own memory, beside the machine
 vm.SeenStates.stretch  harmless  the search's own memory, beside the machine
+vm.SeenStates.stretchesOnly  harmless  a search's own memory of choices: the way to a state, not the state
 vm.SeenStates.trace  harmless  the search's own memory, beside the machine
 
 vm.VarHandles$Target.array  told  MachineState.kept
@@ -633,6 +652,7 @@ vm.SeenStates.choice  harmless  the search's own memory, beside the machine
 vm.SeenStates.made  harmless  the search's own memory, beside the machine
 vm.SeenStates.path  harmless  the search's own memory, beside the machine
 os.FileSystem.shelf  harmless  what is taken from it is then a file of the file system, which is told; what is left is the same in every run
+os.FileSystem.shelved  told  FileSystem.state
 vm.VarHandles$Target.big  told  MachineState.kept
 vm.VarHandles$Target.view  told  MachineState.kept
 sched.Offer.doer  fixed  a value made for one question to the chooser, and not kept
@@ -657,3 +677,4 @@ vm.Machine.internPlace  fixed  a name, as clockPlace; the table is told (interne
 vm.Machine.wakeSlack  fixed  set before the run (Referee.wakeSlack)
 vm.Machine.result  told  MachineState.machine: what main gave, once it has returned and other threads still run
 sched.Places.NO_CLOCK  fixed  an empty array: the clock that the places of a single run keep for a class, which says only that there is one
+vm.GuestThread.grantedFor  harmless  what the leave of the step in hand was asked for; null between steps

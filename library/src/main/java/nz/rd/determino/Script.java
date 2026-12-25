@@ -177,7 +177,7 @@ final class Script implements Steered.Driver, Machine.Watch {
                 return busy; // as main is in Thread.start, with a lock that Ann needs to begin
             }
             if (t != null) {
-                throw cant(p, t.ended() ? p.who + " has ended; it had steps at " + passed + " and passed the marks " + t.passed()
+                throw cant(p, t.ended() ? p.who + " has ended; it had steps at " + passed + (t.passed().isEmpty() ? "" : " and passed the marks " + t.passed())
                         : p.who + " can't go on" + (t.waitsFor() == null ? "" : " and waits for " + t.waitsFor()));
             }
             return somebodyElse(offers, p, p.who + " isn't there, and nobody can go on but those who were told to stop");
@@ -248,7 +248,7 @@ final class Script implements Steered.Driver, Machine.Watch {
     }
 
     private static String line(Look.Option o) {
-        return o.where() == null ? null : o.where().file() + ":" + o.where().line();
+        return o.where() == null || o.where().line() < 0 ? null : o.where().file() + ":" + o.where().line();
     }
 
     /** The run is over. What waited for something to be seen may have waited in vain; the rest may not. */
@@ -257,7 +257,9 @@ final class Script implements Steered.Driver, Machine.Watch {
             now++;
         }
         if (now < parts.size() && parts.get(now).when == null) {
-            throw cant(parts.get(now), "the run is over");
+            Part p = parts.get(now);
+            List<String> there = threads.stream().map(Look.Thread::name).toList();
+            throw cant(p, p.who == null || there.contains(p.who) ? "the run is over" : "there was no thread " + p.who + " in the whole run, only " + String.join(", ", there));
         }
     }
 

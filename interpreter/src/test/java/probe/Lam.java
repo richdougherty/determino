@@ -1,4 +1,5 @@
 package probe;
+// A probe from determino 0.4's own tests, without its main.
 import lib.*; import java.util.function.*;
 public class Lam { interface Mine extends Box {} static class K implements Mine { final Cell c=new Cell(); public Cell c(){ return c; } }
  static int[] mk(){ int[] x=new int[1]; x[0]=1; return x; }

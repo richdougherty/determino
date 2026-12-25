@@ -37,7 +37,7 @@ public final class Run {
         this.code = code;
         this.recording = made.recording();
         this.made = made.run();
-        Setup.modelled(this.made.ending(), this.made.outcome());
+        Setup.modelled(this.made.ending(), this.made.outcome(), made.notModelledAt());
     }
 
     /** What the program returned, or how else it ended: {@code throws ...}, {@code stuck: ...}, {@code crashed}. */
@@ -393,6 +393,35 @@ public final class Run {
         }
     }
 
+    /** The outcome of a run that got stuck calls the threads T0, T1 and so on, which are the same in every run: whom it means. */
+    private String named() {
+        List<String> said = java.util.regex.Pattern.compile("\\bT\\d+\\b").matcher(outcome()).results().map(java.util.regex.MatchResult::group).distinct().toList();
+        if (ending() == Ending.RETURNED || said.isEmpty()) {
+            return "";
+        }
+        String names = at(steps()).world().threads().stream().filter(t -> said.contains("T" + t.id())).map(t -> "T" + t.id() + " is " + t.name())
+                .collect(java.util.stream.Collectors.joining(", "));
+        return names.isEmpty() ? "" : names + ".\n\n";
+    }
+
+    /** Every exception that ended a thread, with where it was made, and its causes. The JDK's own methods are left out, but for the one that threw. */
+    private String thrown() {
+        StringBuilder b = new StringBuilder();
+        World end = at(steps()).world();
+        for (Look.Thrown first : end.thrown()) {
+            String who = end.threads().stream().filter(t -> t.id() == first.thread()).map(Look.Thread::name).findFirst().orElse("T" + first.thread());
+            for (Look.Thrown t = first; t != null; t = t.cause()) {
+                b.append(t == first ? who + " threw " : "caused by ").append(t.exception()).append("\n");
+                for (int i = 0; i < t.stack().size(); i++) {
+                    if (i == 0 || !t.stack().get(i).ofTheJdk()) {
+                        b.append("  at ").append(t.stack().get(i)).append("\n");
+                    }
+                }
+            }
+        }
+        return b.isEmpty() ? "" : b + "\n";
+    }
+
     /** For a failed assertion: the run told, the nearest that goes right, and the line that makes this one again. */
     String report(Predicate<Run> right) {
         // In a run beside one that goes round, whoever spins would go on alone, up to the bound.
@@ -402,9 +431,9 @@ public final class Run {
         String other = nearest != null ? shortened(nearest.toString()) : !looks || tried[0] == 0 ? null
                 : "No run beside this one was found to go right: " + (tried[0] == NEAREST_TRIES ? "of those that part from it at one step, the latest " : "all ") + tried[0] + " were tried"
                         + (tried[0] == NEAREST_TRIES ? "." : " that part from it at one step.");
-        String line = line(), program = code.name();
+        String line = line(), program = code.name().contains("::lambda$") ? "() -> ... the same lambda ..." : code.name();
         String why = Why.of(this, nearest);
-        return (why == null ? "" : why + "\n\n") + shortened(told(0, true)) + (other == null ? "" : "\n\n" + other) + "\n\nThis run again: Determino.again(" + program + ", "
+        return named() + thrown() + (why == null ? "" : why + "\n\n") + shortened(told(0, true)) + (other == null ? "" : "\n\n" + other) + "\n\nThis run again: Determino.again(" + program + ", "
                 + (line.length() <= LONG_LINE ? "\"" + line + "\")" : kept() + ")");
     }
 

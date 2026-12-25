@@ -31,15 +31,12 @@ jobs:
           distribution: ${{ endsWith(matrix.os, '-arm') && 'microsoft' || 'temurin' }}
           java-version: ${{ matrix.java }}
           cache: maven
-      # Without the searches that take minutes each.
-      - run: >
-          mvn -B install -DforkCount=1C -Dmaven.test.failure.ignore=true -Dsurefire.failIfNoSpecifiedTests=false
-          '-Dtest=!LitmusTest,!CoreAgainstViewsTest,!CoreControlsTest,!CopyTest,!TwoWordsTest,!nz.rd.determino.interp.GoesRoundTest,!MonitorStatesTest,!StatesAgainstSleepTest,!PlainSearchTest'
-          | tee mvn.log
+      # Without the searches that take minutes each (tag "slow").
+      - run: mvn -B install -Pquick -DforkCount=1C -Dmaven.test.failure.ignore=true | tee mvn.log
       - name: No test failed
         run: "! grep '^\\[ERROR\\]' mvn.log"
       - name: The example, a project of its own
-        run: mvn -B test -f example/pom.xml ${{ runner.os == 'Windows' && '-Dtest=TillTest,SafeTillTest' || '' }}
+        run: mvn -B test -f example/pom.xml ${{ runner.os != 'Linux' && '-Dtest=TillTest,SafeTillTest' || '' }}
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

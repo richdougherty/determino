@@ -43,6 +43,8 @@ class RunFileTest {
         String file = dir.resolve("lost.run").toString();
         String program = "nz.rd.determino.MomentTest#twoAdds";
         assertTrue(Main.answer("search", program, "1000", "--find", "1", "-o", file).contains("-> 1"));
+        assertTrue(Main.answer("search", program).contains("   1\n"));
+        assertEquals("no static method nix() in " + RunFileTest.class.getName(), assertThrows(IllegalArgumentException.class, () -> Main.answer("run", RunFileTest.class.getName() + "#nix")).getMessage());
         assertTrue(Main.answer("show", file).endsWith("-> 1"));
         String at = Main.answer("show", file + "@4");
         System.out.println(at);

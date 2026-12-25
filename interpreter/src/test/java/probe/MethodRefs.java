@@ -1,4 +1,5 @@
 package probe;
+// A probe from determino 0.4's own tests, without its main.
 import java.util.*; import java.util.concurrent.*; import java.util.concurrent.atomic.*; import java.util.function.*;
 public class MethodRefs {
   static class M extends ConcurrentHashMap<String,Object> {} static class Q extends ConcurrentLinkedQueue<Object> {} static class Ref extends AtomicReference<Object> {} static class L extends CopyOnWriteArrayList<Object> {}

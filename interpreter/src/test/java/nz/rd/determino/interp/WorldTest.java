@@ -5,9 +5,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.Set;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.DisabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 
 /** The world's imperfections as steps that may happen at any point (vm.Events): what each lets a search find. Every search here ends. */
 class WorldTest {
+    private static final String NOT_ON_WINDOWS = "the machine steps the JDK of the host, and the Windows JDK asks for natives of its own for files and sockets, which are not modelled yet";
+
     private static final String KEPT = "crashed: nothing acknowledged is lost";
     private static final String NO_CRASH = "no crash";
 
@@ -37,6 +41,7 @@ class WorldTest {
     }
 
     /** A journal that syncs each record and its own name keeps what it acknowledged, wherever the power fails: but not on macOS, where fsync does not reach the disk. */
+    @DisabledOnOs(value = OS.WINDOWS, disabledReason = NOT_ON_WINDOWS)
     @Test
     void powerFailsAnywhere() {
         assertEquals(Set.of(KEPT, NO_CRASH), journal(Platform.Os.LINUX, "posix", "Journal"));
@@ -54,6 +59,7 @@ class WorldTest {
         assertEquals(Set.of(KEPT, NO_CRASH), journal(Platform.Os.WINDOWS, "ntfs", "JournalNoNameSync"));
     }
 
+    @DisabledOnOs(value = OS.WINDOWS, disabledReason = NOT_ON_WINDOWS)
     @Test
     void withoutPowerFailuresNothingCrashes() {
         assertEquals(Set.of(NO_CRASH), outcomes(x86(Platform.Os.LINUX), "", "probe.world.JournalNoSync"));

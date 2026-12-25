@@ -122,6 +122,9 @@ final class MachineState implements Digest.Names {
                 Digest one = d.apart().in("class", k.name);
                 one.named("name").add(k.name).named("initialized").said(k.init, k.init.ordinal()).named("initialized by").value(k.initThread);
                 one.named("initialized at").add(k.initStamp).named("its Class object").value(k.mirror);
+                if (k.failedWith != null) {
+                    one.named("failed").add(k.failure).named("by").value(k.failedWith);
+                }
                 if (vm.seen != null && k.initClock != null) {
                     // The search's clock kept at the end of the initialization: the first other thread to use the
                     // class comes after it, so in a search by states it is state like the other clocks.
@@ -183,8 +186,12 @@ final class MachineState implements Digest.Names {
         d.named("asks for a step").add(t.wantsGrant).named("has a step waiting").add(t.next != null);
         d.named("park permit").add(t.permit).named("park permit in memory").value(t.permitWord.peek(0)).named("alive in memory").value(t.lifeWord.peek(0));
         d.named("interrupted").add(t.interrupted).named("in wait").add(t.waitingOn != null).named("monitor count kept over wait").add(t.waitCount);
-        d.named("notified").add(t.notified).named("objects made").add(t.allocations).named("threads made").add(t.spawned);
+        d.named("notified").add(t.notified).named("objects made").add(t.allocations).named("threads made").add(t.spawned).named("threads named").add(t.named);
         d.named("ended at").add(t.endStamp).named("branches predicted").add(t.predicted);
+        // The laps count for something only while somebody waits with a time limit; else they only put the threads in order.
+        java.util.Map<GuestThread.Stood, Integer> laps = vm.events.someTimeLimit ? t.laps : java.util.Map.of();
+        d.named("let others go").add(t.letOthersGo > 0).named("places stood at").add(laps.size());
+        laps.forEach((at, times) -> d.addUnordered(d.apart().add(at.method().key()).add(at.pc()).add(Math.min(GuestThread.ROUND, times))));
         d.named("array copy at").add(t.copy == null ? -1 : t.copy.at);
         if (t.copy != null) {
             d.in("array copy loaded");

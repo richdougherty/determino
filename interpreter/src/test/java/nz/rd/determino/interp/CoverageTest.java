@@ -12,31 +12,28 @@ import nz.rd.determino.interp.classes.ClassSource;
 import nz.rd.determino.interp.sched.Chooser;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.DisabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 
 /**
  * Ordinary Java, stepped from the JDK's own class files: each probe under probe.cov gives on the sequential machine
  * what it gives on the host, in what it returns and in what it prints.
  */
 class CoverageTest {
+    private static final String NOT_ON_WINDOWS = "the machine steps the JDK of the host, and the Windows JDK asks for natives of its own for files and sockets, which are not modelled yet";
+
     private static final ClassSource SOURCE = new ClassSource(Path.of("target/test-classes"));
 
     /** Probes whose outcome and output are the host's. Bsm is a class written by {@link probe.cov.BsmGen}: call sites with the program's own bootstrap methods. */
-    private static final List<String> SAME = List.of("Lang", "Text", "Coll", "Refl", "Invoke", "Out", "Threads", "Indy", "Bsm", "More", "InitFail", "Format");
+    private static final List<String> SAME = List.of("Lang", "Text", "Coll", "Refl", "Invoke", "Out", "Threads", "Indy", "Bsm", "More", "InitFail", "Format",
+        "Digest", "Annot", "ProxyP", "Props");
 
     /**
      * Probes known not to run, each with what ends it (asserted below, so a change shows):
-     * Digest - a message digest needs the security providers, whose set-up reads the java.security file of a JDK
-     *     installation; the JDK's own code throws InternalError("Error loading java.security file").
-     * Annot - reading an annotation by reflection: ends by name at the native Class.getConstantPool (members are made
-     *     without their annotation bytes).
-     * ProxyP - java.lang.reflect.Proxy: ends by name (a class defined while the program runs, in a module and a loader).
-     * Virtual - a virtual thread: ends by name at the native ContinuationSupport.isSupported0.
+     * Virtual - a virtual thread: ends by name.
      */
-    private static final List<String[]> NOT_YET = List.of(
-        new String[] {"Digest", "InternalError"},
-        new String[] {"Annot", "not modelled: native java/lang/Class.getConstantPool"},
-        new String[] {"ProxyP", "not modelled: dynamic proxies"},
-        new String[] {"Virtual", "not modelled: native jdk/internal/vm/ContinuationSupport.isSupported0"});
+    private static final List<String[]> NOT_YET = List.<String[]>of(
+        new String[] {"Virtual", "not modelled: virtual threads"});
 
     @BeforeAll
     static void writeTheGeneratedProbe() throws Exception {
@@ -59,6 +56,7 @@ class CoverageTest {
         }
     }
 
+    @DisabledOnOs(value = OS.WINDOWS, disabledReason = NOT_ON_WINDOWS)
     @Test
     void ordinaryJavaGivesWhatTheHostGives() throws Exception {
         StringBuilder different = new StringBuilder();
@@ -73,11 +71,31 @@ class CoverageTest {
         assertEquals("", different.toString());
     }
 
+    @DisabledOnOs(value = OS.WINDOWS, disabledReason = NOT_ON_WINDOWS)
     @Test
     void whatIsNotModelledEndsAsListed() {
         for (String[] probe : NOT_YET) {
             Referee.Run r = new Referee(Platform.sequential(), SOURCE).run("probe.cov." + probe[0], Chooser.FIRST);
             assertTrue(r.outcome().contains(probe[1]), probe[0] + ": " + r.outcome());
+        }
+    }
+
+    /**
+     * A search with a run that meets what has no model names it. The run is among the outcomes by that name, the
+     * search is not one of every schedule, and its words don't say that nothing else was found.
+     */
+    @Test
+    void aSearchNamesWhatIsNotModelledAndClaimsNoMore() {
+        for (Platform p : new Platform[] {Platform.sequential(), Platform.hotspot(Platform.Arch.X86_64, Platform.Tier.C2)}) {
+            for (boolean byStates : new boolean[] {false, true}) {
+                Referee referee = new Referee(p, SOURCE);
+                referee.states = byStates;
+                Referee.Search s = referee.search("probe.cov.Virtual", 1000);
+                assertTrue(s.notModelled() != null && s.notModelled().startsWith("virtual threads"), p + ": " + s.notModelled());
+                assertTrue(!s.exhaustive(), "it has not tried every schedule: what lies behind is not known");
+                assertEquals(java.util.Set.of("not modelled: virtual threads"), s.outcomes().keySet());
+                assertTrue(s.toString().contains("no model of: virtual threads") && !s.toString().contains("every schedule"), s.toString());
+            }
         }
     }
 }
