@@ -397,6 +397,9 @@ vm.Events.powerFailures  harmless  only in a world where things happen by themse
 vm.Events.referentTouched  harmless  only in a world where things happen by themselves (World.eventful): Referee.search does not go by states there
 vm.Events.refusalChangesSeen  harmless  only in a world where things happen by themselves (World.eventful): Referee.search does not go by states there
 vm.Events.refusals  harmless  only in a world where things happen by themselves (World.eventful): Referee.search does not go by states there
+vm.Events.laps  told  each thread's laps
+vm.Laps.once  harmless  which places are looked at for the next lap: at most one lap more or less
+vm.Laps.written  told  by its values, in GuestThread.laps
 vm.Events.someTimeLimit  told  MachineState.thread: each thread's deadline
 vm.Events.vm  harmless  only in a world where things happen by themselves (World.eventful): Referee.search does not go by states there
 
@@ -439,8 +442,11 @@ vm.GuestThread.initsSeen  told  MachineState.thread
 vm.GuestThread.interrupted  told  MachineState.thread
 vm.GuestThread$Stood.method  fixed  a name
 vm.GuestThread$Stood.pc  fixed  a name
+vm.GuestThread$Stood.seen  fixed  a name
 vm.GuestThread.laps  told  MachineState.thread: up to ROUND; beyond it only the order in which steps are offered differs
 vm.GuestThread.mostLaps  told  it follows from laps
+vm.GuestThread.stoodAt  harmless  a thread that comes back to a place in the same state comes round, and laps says so; else the state is another by what has changed
+vm.GuestThread.mostStood  harmless  it follows from stoodAt
 vm.GuestThread.letOthersGo  told  MachineState.thread: whether it did; when is only for the order in which steps are offered
 vm.GuestThread.lifeWord  told  MachineState.thread
 vm.GuestThread.next  told  MachineState.thread: whether there is one; what it touches is for sleep sets and for those who look on
@@ -734,6 +740,7 @@ vm.EarlyWatch.vm  harmless  the machine itself
 vm.EarlyWatch.now  harmless  set only while the early initializations run, which is before any state is told
 vm.EarlyWatch.madeFrom  harmless  the same in every run of a round: the first thread has made as much when it first starts another
 vm.EarlyWatch.touched  harmless  the same in every run of a round: what the early initializers touch, one thread, before any choice that differs
+vm.EarlyWatch.holds  harmless  a switch, set when the machine is made
 vm.EarlyWatch.open  harmless  how many classes have Klass.earlyUnused, which is told
 sched.Places.late  harmless  it changes only in a run that is then not kept (Places.notEarly), and decides the next round: which classes are early
 vm.EarlyWatch$Touch.by  harmless  see vm.EarlyWatch.touched

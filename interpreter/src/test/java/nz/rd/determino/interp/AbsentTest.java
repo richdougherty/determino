@@ -9,6 +9,7 @@ import java.util.Map;
 import java.util.TreeSet;
 import nz.rd.determino.interp.sched.Chooser;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.OS;
 
 /**
  * What the machine has no model of ends the run at once and is named: a program that catches everything doesn't get to
@@ -30,6 +31,9 @@ class AbsentTest {
                     wrong.add(thing + ": " + r.outcome());
                 }
                 continue;
+            }
+            if (thing.equals("a page of a web server") && OS.WINDOWS.isCurrentOs()) {
+                continue; // a refused connection: Windows words it otherwise, and the run's system is a Linux
             }
             String real = (String) probe.life.Absent.run(thing);
             if (r.ending() != Ending.RETURNED || !r.outcome().equals(real)) {

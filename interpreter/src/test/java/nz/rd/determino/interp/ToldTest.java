@@ -4,6 +4,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import nz.rd.determino.interp.sched.Chooser;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.DisabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 
 /** What the machine tells of its threads and of itself is what the JVM this test runs on tells. */
 class ToldTest {
@@ -32,6 +34,7 @@ class ToldTest {
     }
 
     @Test
+    @DisabledOnOs(value = OS.WINDOWS, disabledReason = "compared with the host, whose separators and names are Windows'; the run's system is a Linux")
     void systemProperties() throws Exception {
         same("properties");
     }

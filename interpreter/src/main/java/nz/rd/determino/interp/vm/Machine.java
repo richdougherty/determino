@@ -355,7 +355,7 @@ public final class Machine {
                 prepare(k);
                 if (name.equals("jdk/internal/misc/UnsafeConstants")) {
                     platformFacts(k);
-                } else if (name.equals("jdk/internal/misc/VM")) { // a JVM's start sets it, from its java.class.version
+                } else if (name.equals("jdk/internal/misc/VM") && k.field("classFileMajorVersion") != null) { // a JVM's start sets it, from its java.class.version (JDK 21 has the field, 25 has not)
                     k.poke(k.field("classFileMajorVersion").slot, (int) Double.parseDouble(os.property("java.class.version")));
                 }
             } else if (k.isArray()) {
@@ -617,6 +617,16 @@ public final class Machine {
      */
     boolean earlyDone(GuestThread t) {
         if (concurrent) {
+            return true;
+        }
+        Klass starts = early.insideOne();
+        if (starts != null) {
+            // An early initializer starts a thread itself. Its class is not taken early: the others would be
+            // initialized here, inside it, and the thread would run beside the rest of them. The search starts over
+            // (this run is not kept). No program is known that comes here: the JDK's classes that do it (the common
+            // cleaner's) are reached by what ends by name first, memory outside the heap for one.
+            places.notEarly(starts.name);
+            early.over();
             return true;
         }
         for (String name : List.copyOf(places.early())) {
@@ -951,6 +961,7 @@ public final class Machine {
         boolean sends = !loud && write && sends(t);
         if (!loud && !sends) {
             Ledger.accounted(holder, index, write);
+            wrote(holder, index, write);
             places.quietAccess(t, holder, index, write);
             return true;
         }
@@ -1012,8 +1023,16 @@ public final class Machine {
         return false;
     }
 
+    /** For telling whether a thread goes round: see {@link Laps}. */
+    private void wrote(Loc.Holder holder, int index, boolean write) {
+        if (write && index >= 0 && events.someTimeLimit) {
+            events.laps.written(holder, index);
+        }
+    }
+
     /** The access, on the search's clocks. */
     private void touch(GuestThread t, Loc.Holder holder, int index, boolean write) {
+        wrote(holder, index, write);
         if (places.loud(holder, index)) {
             Ledger.accounted(holder, index, write);
             places.loudAccess(t, holder, index, write);
@@ -1580,7 +1599,7 @@ public final class Machine {
         t.granted = t.next != null;
         t.grantedFor = t.next;
         t.wantsGrant = false;
-        t.letOthersGo = t.countLap() ? turns : 0;
+        t.letOthersGo = events.laps.stands(t, events.someTimeLimit) ? turns : 0;
         while (t.alive()) {
             if (t.blocker != null) {
                 if (!t.canRun()) {

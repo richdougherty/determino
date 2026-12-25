@@ -9,12 +9,14 @@ import java.util.Set;
 import java.util.TimerTask;
 import java.util.TreeMap;
 import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.LockSupport;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.concurrent.locks.StampedLock;
 import java.util.stream.Stream;
 import nz.rd.determino.interp.Platform;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
@@ -404,5 +406,28 @@ class HandedOverTest {
         assertEquals(Set.of(), turns.unordered(), way);
         assertEquals(Set.of("1"), turns.outcomes(), way);
         assertEquals(Set.of("1"), Determino.on(Platform.hotspot(Platform.Arch.AARCH64, Platform.Tier.C2)).search(program, 100).outcomes(), way);
+    }
+
+    static String eachWritesAndReadsTheOthers() throws InterruptedException {
+        AtomicInteger x = new AtomicInteger(), y = new AtomicInteger(), read = new AtomicInteger();
+        Thread t = new Thread(() -> {
+            x.setRelease(1);
+            read.set(y.getAcquire());
+        });
+        t.start();
+        y.setRelease(1);
+        int other = x.getAcquire();
+        t.join();
+        return read.get() + " " + other;
+    }
+
+    /** A gap that is known, and told in the README: where threads take turns nothing warns of accesses weaker than volatile. */
+    @Test
+    void weakAccessesAreNotWarnedOf() {
+        Search turns = Determino.search(HandedOverTest::eachWritesAndReadsTheOthers, 5_000);
+        turns.assertAlways(o -> !o.equals("0 0"));
+        assertEquals(Set.of("0 1", "1 0", "1 1"), turns.outcomes());
+        assertEquals(Set.of("0 0", "0 1", "1 0", "1 1"),
+                Determino.on(Platform.hotspot(Platform.Arch.X86_64, Platform.Tier.C2)).search(HandedOverTest::eachWritesAndReadsTheOthers, 5_000).outcomes());
     }
 }

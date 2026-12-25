@@ -704,10 +704,11 @@ final class Natives {
     }
 
     /** A copy between arrays of different types, lowest byte first, as one step: a real one is made of parts, which another thread may come between. */
-    private Object copyBytes(GuestThread t, Arr from, long at, Arr to, long into, long length) {
+    /** {@code turned}: the bytes are taken in groups of so many, each group back to front; 1: as they are. */
+    private Object copyBytes(GuestThread t, Arr from, long at, Arr to, long into, long length, int turned) {
         int read = scale(from.klass);
         int written = scale(to.klass);
-        if (into % written != 0 || length % written != 0) {
+        if (into % written != 0 || length % written != 0 || length % turned != 0) {
             throw vm.unmodelled("a copy of part of an array's element (Unsafe.copyMemory)");
         }
         if (!vm.visible(t, nz.rd.determino.interp.sched.Sleep.Footprint.ALL)) {
@@ -716,7 +717,8 @@ final class Natives {
         for (long i = 0; i < length; i += written) {
             long bits = 0;
             for (int j = 0; j < written; j++) {
-                long from1 = at + i + j;
+                long k = i + j; // the byte of the copy; taken from its group's other end where groups are turned
+                long from1 = at + k - k % turned + (turned - 1 - k % turned);
                 long element = bits(vm.access.read(t.id, new Loc(from, (int) (from1 / read)), 0, Mode.PLAIN));
                 bits |= (element >>> 8 * (from1 % read) & 0xff) << 8 * j;
             }
@@ -824,7 +826,14 @@ final class Natives {
             if (from.klass == to.klass && at % size == 0 && into % size == 0 && length % size == 0) {
                 return arraycopy(t, new Object[] {from, (int) (at / size), to, (int) (into / size), (int) (length / size)});
             }
-            return copyBytes(t, from, at, to, into, length);
+            return copyBytes(t, from, at, to, into, length, 1);
+        });
+        // The same with the bytes of each value turned round: a buffer of the other byte order, filled from or into an array.
+        reg(u + "copySwapMemory0(Ljava/lang/Object;JLjava/lang/Object;JJJ)V", (t, a) -> {
+            if (!(a[1] instanceof Arr from) || !(a[3] instanceof Arr to)) {
+                throw vm.unmodelled("memory outside the heap (Unsafe.copySwapMemory)");
+            }
+            return copyBytes(t, from, (Long) a[2] - 16, to, (Long) a[4] - 16, (Long) a[5], (int) (long) (Long) a[6]);
         });
 
         String[][] types = {{"Int", "I"}, {"Long", "J"}, {"Reference", "Ljava/lang/Object;"}, {"Boolean", "Z"}, {"Byte", "B"}, {"Short", "S"}, {"Char", "C"}, {"Float", "F"}, {"Double", "D"}};

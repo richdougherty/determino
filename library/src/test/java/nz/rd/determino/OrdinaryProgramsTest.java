@@ -16,8 +16,10 @@ import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Exchanger;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ForkJoinPool;
+import java.util.concurrent.Future;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.Phaser;
 import java.util.concurrent.RecursiveTask;
@@ -69,6 +71,10 @@ class OrdinaryProgramsTest {
         has("a parallel stream", OrdinaryProgramsTest::parallelStream, "190");
         has("fork and join", OrdinaryProgramsTest::forkAndJoin, "3");
         has("a phaser", OrdinaryProgramsTest::phaser, "1");
+        has("spinning for a while, by a count of its own", OrdinaryProgramsTest::spinsAWhile, "true");
+        has("spinning for a while, by a shared count", OrdinaryProgramsTest::spinsByASharedCount, "true");
+        has("a lock tried for an hour", OrdinaryProgramsTest::lockTriedForAnHour, "true");
+        has("a future waited for up to an hour", OrdinaryProgramsTest::futureWithinAnHour, "7");
         has("an exchanger", OrdinaryProgramsTest::exchanger, "ab");
     }
 
@@ -363,6 +369,66 @@ class OrdinaryProgramsTest {
         p.arriveAndAwaitAdvance();
         t.join();
         return p.getPhase();
+    }
+
+    static volatile boolean done;
+
+    /** The thread that spins is not waiting for the one with the time limit: no hour passes meanwhile. */
+    static boolean spinsAWhile() throws Exception {
+        done = false;
+        Thread t = started(() -> {
+            for (int i = 0; i < 30 && !go; i++) {
+                Thread.onSpinWait();
+            }
+            done = true;
+        });
+        t.join(TimeUnit.HOURS.toMillis(1));
+        return done;
+    }
+
+    static boolean spinsByASharedCount() throws Exception {
+        done = false;
+        AtomicInteger count = new AtomicInteger();
+        Thread t = started(() -> {
+            while (count.incrementAndGet() < 30) {
+                Thread.onSpinWait();
+            }
+            done = true;
+        });
+        t.join(TimeUnit.HOURS.toMillis(1));
+        return done && count.get() == 30;
+    }
+
+    /** A pool's thread on its way out spins for a lock, some times, and was taken for one that waits awake: "3 false". On AArch64 a pool's runs are too long to end in so few. */
+    @Test
+    void aPoolGivenAnHourToEnd() {
+        assertEquals(Set.of("3 true"), Determino.search(OrdinaryProgramsTest::poolGivenAnHour, 300).outcomes());
+    }
+
+    static String poolGivenAnHour() throws Exception {
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        Future<Integer> a = pool.submit(() -> 1), b = pool.submit(() -> 2);
+        int sum = a.get() + b.get();
+        pool.shutdown();
+        return sum + " " + pool.awaitTermination(1, TimeUnit.HOURS);
+    }
+
+    static boolean lockTriedForAnHour() throws Exception {
+        ReentrantLock lock = new ReentrantLock();
+        Thread t = started(() -> {
+            lock.lock();
+            lock.unlock();
+        });
+        boolean had = lock.tryLock(1, TimeUnit.HOURS);
+        if (had) {
+            lock.unlock();
+        }
+        t.join();
+        return had;
+    }
+
+    static int futureWithinAnHour() throws Exception {
+        return CompletableFuture.supplyAsync(() -> 7).get(1, TimeUnit.HOURS);
     }
 
     static String exchanger() throws Exception {

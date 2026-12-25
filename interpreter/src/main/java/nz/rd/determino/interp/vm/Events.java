@@ -174,9 +174,9 @@ final class Events {
     }
 
     /**
-     * Time passes also while every thread that can go on goes round ({@link GuestThread#ROUND}): they may be waiting,
+     * Time passes also while every thread that can go on goes round ({@link Laps}): they may be waiting,
      * awake, for one that sleeps. Offered as a step after theirs, as they may also be at work, and what is offered first
-     * is what a run does if nobody says otherwise. If they go on so for long ({@link GuestThread#LONG_ROUND}) it is
+     * is what a run does if nobody says otherwise. If they go on so for long ({@link Laps#LONG}) it is
      * offered before theirs: a run that takes what is offered first would else go round with them. It is offered and not done, so nothing is lost if they weren't waiting. Without
      * it a thread that spins until a sleeping one has done its work was told to have no end.
      */
@@ -186,24 +186,26 @@ final class Events {
         for (GuestThread t : vm.threads) {
             if (t.canRun()) {
                 some = true;
-                round &= t.goesRound(GuestThread.ROUND);
-                longRound &= t.goesRound(GuestThread.LONG_ROUND);
+                round &= Laps.goesRound(t, Laps.ROUND);
+                longRound &= Laps.goesRound(t, Laps.LONG);
             } else if (t.alive() && t.deadline >= 0 && (first == null || t.deadline < first.deadline)) {
                 first = t;
             }
         }
         if (first != null && !someTimeLimit) {
-            vm.threads.forEach(GuestThread::forgetLaps);
+            laps.begin(vm.threads);
             round = false;
         }
         someTimeLimit = first != null;
         if (first != null && some && round && longRound == beforeTheirs && !world().slow()) { // where time may pass at any point it is offered already
             add(sleep, actors, footprints, steps, (5L << 58) | first.id, Footprint.ALL, () -> {
-                vm.threads.forEach(GuestThread::forgetLaps);
+                laps.begin(vm.threads);
                 vm.timePasses();
             });
         }
     }
+
+    final Laps laps = new Laps();
 
     /** Whether, at the last step that was offered, a thread waited with a time limit. */
     boolean someTimeLimit;

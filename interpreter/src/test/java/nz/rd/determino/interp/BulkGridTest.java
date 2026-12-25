@@ -12,7 +12,7 @@ class BulkGridTest {
     private static void same(String... parts) throws Exception {
         List<String> differ = new ArrayList<>();
         for (String part : parts) {
-            String[] real = ((String) probe.grid.Bulk.run(part)).split("\n");
+            String[] real = ((String) probe.grid.Bulk.run(part)).replace(System.lineSeparator(), "\n").split("\n"); // a pattern's error is told in the host's lines
             Referee referee = new Referee(Platform.sequential(), PlainTest.SOURCE);
             referee.arguments = List.of(part);
             String[] ours = referee.run("probe.grid.Bulk#run(Ljava/lang/String;)Ljava/lang/Object;", Chooser.FIRST).outcome().split("\n");

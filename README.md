@@ -187,7 +187,7 @@ It finds the empty file that is left when a file is renamed before its content i
 
 Without `timeouts`, time passes only when nobody can go on. So a program that waits for another thread with `Thread.sleep(100)` passes, and with `timeouts` it doesn't.
 
-`Platform.sequential()`, where none is named, has threads take turns. A real processor and compiler may show a plain write late, or never, or before an earlier one: a stop flag that isn't `volatile` may stop nothing. `Platform.hotspot(Platform.Arch.AARCH64, Platform.Tier.C2)` models that, for programs of a few lines. `Platform.Arch.X86_64` is stricter, as such a processor is: that nothing is found there says something of x86 and that compiler, and not of the Java memory model.
+`Platform.sequential()`, where none is named, has threads take turns. A real processor and compiler may show a plain write late, or never, or before an earlier one: a stop flag that isn't `volatile` may stop nothing. `Platform.hotspot(Platform.Arch.AARCH64, Platform.Tier.C2)` models that, for programs of a few lines. The same goes for the weaker kinds of access that a program asks for itself, as `setRelease`, `getAcquire` and `getOpaque` of an `AtomicInteger` or a `VarHandle`: taking turns, they act as volatile ones, and `assertAlways` passes without a word where a processor could show more. Search a program that uses them on a processor too. `Platform.Arch.X86_64` is stricter, as such a processor is: that nothing is found there says something of x86 and that compiler, and not of the Java memory model.
 
 ## What it can do, and what it can't yet
 

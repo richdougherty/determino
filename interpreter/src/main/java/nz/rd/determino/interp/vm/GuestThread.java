@@ -32,46 +32,21 @@ public final class GuestThread {
     Copy copy;
 
     /**
-     * If its last step was Thread.yield or onSpinWait, or one it has made very often ({@link #LONG_ROUND}), which step of the run that
+     * If its last step was Thread.yield or onSpinWait, or one it has made very often ({@link Laps#LONG}), which step of the run that
      * was; else 0. It is then offered after the others.
      */
     long letOthersGo;
 
-    /** A place in the program: where a thread stood as a step of its began. */
-    record Stood(Klass.Method method, int pc) {}
+    /** Where a thread stood as a step of its began: the place in the program, and all it could go by there ({@link Laps#seen}), or 0 for the place alone. */
+    record Stood(Klass.Method method, int pc, long seen) {}
 
-    /** How often this one has begun a step at each place, up to {@link #LONG_ROUND}; from anew when some thread begins to wait with a time limit, and when time passes. */
+    /** How often it has begun a step at each place; up to {@link Laps#VERY_LONG}. */
+    final java.util.Map<Stood, Integer> stoodAt = new java.util.HashMap<>();
+    /** How often it came back to a place with everything there as it was, up to {@link Laps#LONG}: counted while some thread waits with a time limit. */
     final java.util.Map<Stood, Integer> laps = new java.util.HashMap<>();
-    /** The largest number in {@link #laps}: it is asked for at every step, and there can be thousands of places. */
-    private int mostLaps;
-    /** So many times at one place, and the thread is taken to go round. After Thread.yield or onSpinWait a time counts for seven. */
-    static final int ROUND = 20;
-    /** So many times, and it is not a thread that works in a loop and comes to its end. */
-    static final int LONG_ROUND = 400;
-
-    /** Whether it has been here very often. */
-    boolean countLap() {
-        if (!frames.isEmpty()) {
-            Frame f = frames.get(frames.size() - 1);
-            return LONG_ROUND == countLap(new Stood(f.m, f.pc));
-        }
-        return false;
-    }
-
-    int countLap(Stood at) {
-        int n = laps.merge(at, letOthersGo > 0 ? 7 : 1, (a, b) -> Math.min(LONG_ROUND, a + b));
-        mostLaps = Math.max(mostLaps, n);
-        return n;
-    }
-
-    void forgetLaps() {
-        laps.clear();
-        mostLaps = 0;
-    }
-
-    boolean goesRound(int times) {
-        return mostLaps >= times;
-    }
+    /** The largest numbers in the two: they are asked for at every step, and there can be thousands of places. */
+    int mostStood;
+    int mostLaps;
 
     /** Branches predicted on unfinished loads so far in this run. */
     int predicted;

@@ -191,8 +191,13 @@ final class MachineState implements Digest.Names {
         d.named("ended at").add(t.endStamp).named("branches predicted").add(t.predicted);
         // The laps count for something only while somebody waits with a time limit; else they only put the threads in order.
         java.util.Map<GuestThread.Stood, Integer> laps = vm.events.someTimeLimit ? t.laps : java.util.Map.of();
-        d.named("let others go").add(t.letOthersGo > 0).named("places stood at").add(laps.size());
-        laps.forEach((at, times) -> d.addUnordered(d.apart().add(at.method().key()).add(at.pc()).add(Math.min(GuestThread.ROUND, times))));
+        // A first time is no lap yet, and is left out: how a thread came to where it stands makes no other state of it.
+        d.named("let others go").add(t.letOthersGo > 0).named("came round to").add((int) laps.values().stream().filter(n -> n > 1).count());
+        laps.forEach((at, times) -> {
+            if (times > 1) {
+                d.addUnordered(d.apart().add(at.method().key()).add(at.pc()).add(Math.min(Laps.ROUND, times)));
+            }
+        });
         d.named("array copy at").add(t.copy == null ? -1 : t.copy.at);
         if (t.copy != null) {
             d.in("array copy loaded");

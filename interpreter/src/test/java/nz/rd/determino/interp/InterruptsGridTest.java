@@ -8,13 +8,25 @@ import java.util.List;
 import java.util.Set;
 import nz.rd.determino.interp.sched.Chooser;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.DisabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 
 /** Every wait against an interrupt before it and during it, each cell against the JVM this test runs on. */
 class InterruptsGridTest {
     @Test
     void everyWait() throws Throwable {
+        same("status", "waits");
+    }
+
+    @Test
+    @DisabledOnOs(value = OS.WINDOWS, disabledReason = "compared with the host, whose channels end otherwise on Windows; the run's system is a Linux")
+    void everyWaitOfAChannel() throws Throwable {
+        same("channels");
+    }
+
+    private static void same(String... parts) throws Throwable {
         List<String> differ = new ArrayList<>();
-        for (String part : new String[] {"status", "waits", "channels"}) {
+        for (String part : parts) {
             String[] real = ((String) probe.grid.Interrupts.run(part)).split("\n");
             Referee referee = new Referee(Platform.sequential(), PlainTest.SOURCE);
             referee.arguments = List.of(part);

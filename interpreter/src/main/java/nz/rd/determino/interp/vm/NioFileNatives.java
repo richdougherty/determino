@@ -322,6 +322,9 @@ final class NioFileNatives {
         String fd = "sun/nio/ch/UnixFileDispatcherImpl.";
         OsNatives.Touches ofDescriptor = (t, a) -> os.descriptor(os.fd(t, a[0]));
         os.file(reg, fd + "size0(Ljava/io/FileDescriptor;)J", io, ofDescriptor, (t, a) -> vm.os.files.size(os.fd(t, a[0])));
+        // What is left to read of a file (a later JDK's channels ask; seen in 25).
+        os.file(reg, fd + "available0(Ljava/io/FileDescriptor;)I", io, ofDescriptor,
+                (t, a) -> (int) Math.max(0, Math.min(Integer.MAX_VALUE, vm.os.files.size(os.fd(t, a[0])) - vm.os.files.position(os.fd(t, a[0])))));
         // With a position it moves there; with -1 it only says where it is.
         os.file(reg, fd + "seek0(Ljava/io/FileDescriptor;J)J", io, ofDescriptor, (t, a) -> {
             if ((Long) a[1] >= 0) {

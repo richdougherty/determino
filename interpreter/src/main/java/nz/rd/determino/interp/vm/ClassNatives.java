@@ -21,15 +21,33 @@ final class ClassNatives {
         return (Klass) ((Obj) mirror).vmData;
     }
 
+    /** Where a class is from, as getProtectionDomain0 gives it: null for the JDK's own; for the program's, made by code of the machine's own. */
+    private static Object domain(Machine vm, GuestThread t, Klass k) {
+        if (k.isArray() || k.primitive || vm.source.isJdks(LoaderNatives.sourceName(vm, k))) {
+            return null;
+        }
+        if (k.file != null) {
+            throw vm.unmodelled("getProtectionDomain of a class that the program has defined (" + k.name + ")");
+        }
+        Klass files = vm.klass("nz/rd/determino/guest/ProgramFiles");
+        if (!vm.ensureInit(t, files)) {
+            return Natives.RETRY;
+        }
+        int directory = vm.source.resources(LoaderNatives.sourceName(vm, k) + ".class").keySet().stream().findFirst().orElse(0);
+        Object[] where = {vm.string(t, vm.os.programDirectory(directory))};
+        vm.invoke.push(t, files.methods.get("domain(Ljava/lang/String;)Ljava/security/ProtectionDomain;"), where, null);
+        return Natives.CALLED;
+    }
+
     /** The models that are there only for some JDKs, registered once the machine has its classes' source. */
     static void registerForJdk(Machine vm, BiConsumer<String, Natives.Model> reg) {
         if (vm.source.find("java/lang/Class").fields.stream().anyMatch(f -> f.name.equals("protectionDomain"))) {
             // Later JDKs (seen in 25) have no native for it: a JVM writes where a class is from into a field of the
-            // Class when it defines it. So here the method itself has the model, with the same answers as above.
+            // Class when it defines it. So here the method itself has the model, with the answers of getProtectionDomain0.
             reg.accept("java/lang/Class.getProtectionDomain()Ljava/security/ProtectionDomain;", (t, a) -> {
-                Klass k = klass(a[0]);
-                if (k.node != null && !vm.source.isJdks(LoaderNatives.sourceName(vm, k))) {
-                    throw vm.unmodelled("where a class of the program's comes from (getProtectionDomain of " + k.name + ")");
+                Object from = domain(vm, t, klass(a[0]));
+                if (from != null) {
+                    return from; // made at each call: a JVM gives the same one each time
                 }
                 Klass holder = vm.klass("java/lang/Class$Holder");
                 return vm.ensureInit(t, holder) ? vm.getStatic(holder.name, "allPermDomain") : Natives.RETRY;
@@ -64,23 +82,7 @@ final class ClassNatives {
         reg.accept(c + "getClassFileVersion0()I", (t, a) -> klass(a[0]).primitive ? 44 + vm.source.jdk() : vm.file(klass(a[0])) == null ? 0 : vm.file(klass(a[0])).version());
         reg.accept(c + "getClassAccessFlagsRaw0()I", (t, a) -> klass(a[0]).primitive ? 0x411 : vm.file(klass(a[0])) == null ? 0 : vm.file(klass(a[0])).access()); // public final abstract
         reg.accept(c + "getSigners()[Ljava/lang/Object;", (t, a) -> null);
-        reg.accept(c + "getProtectionDomain0()Ljava/security/ProtectionDomain;", (t, a) -> {
-            Klass k = klass(a[0]);
-            if (k.isArray() || k.primitive || vm.source.isJdks(LoaderNatives.sourceName(vm, k))) {
-                return null;
-            }
-            if (k.file != null) {
-                throw vm.unmodelled("getProtectionDomain of a class that the program has defined (" + k.name + ")");
-            }
-            Klass files = vm.klass("nz/rd/determino/guest/ProgramFiles");
-            if (!vm.ensureInit(t, files)) {
-                return Natives.RETRY;
-            }
-            int directory = vm.source.resources(LoaderNatives.sourceName(vm, k) + ".class").keySet().stream().findFirst().orElse(0);
-            Object[] where = {vm.string(t, vm.os.programDirectory(directory))};
-            vm.invoke.push(t, files.methods.get("domain(Ljava/lang/String;)Ljava/security/ProtectionDomain;"), where, null);
-            return Natives.CALLED;
-        });
+        reg.accept(c + "getProtectionDomain0()Ljava/security/ProtectionDomain;", (t, a) -> domain(vm, t, klass(a[0])));
         reg.accept("java/security/AccessController.getProtectionDomain(Ljava/lang/Class;)Ljava/security/ProtectionDomain;", (t, a) -> null);
         reg.accept(c + "getDeclaredClasses0()[Ljava/lang/Class;", (t, a) -> {
             Klass k = klass(a[0]);

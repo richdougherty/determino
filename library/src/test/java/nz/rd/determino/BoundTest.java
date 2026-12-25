@@ -8,6 +8,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.time.Duration;
 import java.util.Set;
 import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
 import nz.rd.determino.interp.Ending;
 import nz.rd.determino.interp.Platform;
@@ -44,6 +47,24 @@ class BoundTest {
         assertTrue(s.runs() <= 60, s.toString());
         assertFalse(s.finished());
         assertTrue(s.toString().contains("(depth first, with random orders between) stopped at its bound, after 60 runs, 30 of them in random orders") && s.toString().contains("each time at a new place where threads meet"), s.toString());
+    }
+
+    static int counted;
+
+    static int twoTasksCount() throws InterruptedException {
+        counted = 0;
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        pool.submit(() -> counted++);
+        pool.submit(() -> counted++);
+        pool.shutdown();
+        assertTrue(pool.awaitTermination(1, TimeUnit.HOURS));
+        return counted;
+    }
+
+    /** The search began again 45 times, once for nearly every class it met something at, and none of the 1,000 runs was left to find it. */
+    @Test
+    void aLostUpdateInAPoolIsFoundWithinTheUsualBound() {
+        assertEquals(Set.of("1", "2"), Determino.search(BoundTest::twoTasksCount).outcomes());
     }
 
     @Test
