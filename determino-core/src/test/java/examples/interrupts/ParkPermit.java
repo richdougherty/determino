@@ -12,7 +12,7 @@ public final class ParkPermit {
     private static boolean waited() {
         long before = System.nanoTime();
         LockSupport.parkNanos(1_000_000_000L);
-        return System.nanoTime() - before >= 1_000_000_000L;
+        return System.nanoTime() - before >= 900_000_000L; // Windows counts in ticks, and may end a wait a little early.
     }
 
     /** "false true": one permit, which the first park takes. */
