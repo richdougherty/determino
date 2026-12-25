@@ -1,7 +1,6 @@
 package nz.rd.determino.internal.engine;
 
 import java.util.concurrent.ConcurrentLinkedDeque;
-import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.LockSupport;
 import java.util.function.Supplier;
@@ -116,7 +115,7 @@ final class Carrier extends Thread {
     static volatile Runnable beforeReuse;
 
     private volatile Runnable work;
-    private Supplier<CountDownLatch> left;
+    private Supplier<Runnable> left;
     /** As made: given back to each thread it carries, so that none finds what the one before it set. */
     private final ClassLoader loader;
     private final int priority;
@@ -156,9 +155,9 @@ final class Carrier extends Thread {
 
     /**
      * Runs {@code work} on this carrier under {@code name}, and then, when it is free again, {@code left}: what that
-     * gives is counted down last, if it isn't null, when the carrier holds nothing of the run.
+     * gives is run last, when the carrier holds nothing else of the run.
      */
-    void go(String name, Runnable work, Supplier<CountDownLatch> left) {
+    void go(String name, Runnable work, Supplier<Runnable> left) {
         setName(name);
         this.left = left;
         this.work = work;
@@ -216,16 +215,14 @@ final class Carrier extends Thread {
             setUncaughtExceptionHandler(null);
             work = null;
             w = null; // This frame's too, before the run is said to be over: whoever waits for that may look for what it held.
-            Supplier<CountDownLatch> l = left;
+            Supplier<Runnable> l = left;
             left = null;
             if (!forOne) {
                 idle.addFirst(this);
             }
-            CountDownLatch last = l.get();
+            Runnable leave = l.get();
             l = null;
-            if (last != null) {
-                last.countDown();
-            }
+            leave.run();
             if (forOne) {
                 return;
             }

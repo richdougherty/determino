@@ -229,7 +229,7 @@ final class ProgramThread extends Engine.Agent implements Ctx {
             if (Carrier.REUSE) {
                 ended = new CountDownLatch(1);
                 engine.carrierComes();
-                Supplier<CountDownLatch> left = () -> {
+                Supplier<Runnable> left = () -> {
                     ended.countDown();
                     return engine.carrierLeaves();
                 };

@@ -568,21 +568,38 @@ public final class Engine {
     final CountDownLatch ended = new CountDownLatch(1);
     /** Counted down once the run has ended and the last of its carriers has left it: what the host waits for. */
     final CountDownLatch over = new CountDownLatch(1);
-    /** How many carriers are the run's now. */
-    private final java.util.concurrent.atomic.AtomicInteger carriers = new java.util.concurrent.atomic.AtomicInteger();
+    /** The run's carriers now. */
+    private final Carriers carriers = new Carriers(ended, over);
+
+    /**
+     * How many carriers are a run's, and what the last to leave counts down once the run has ended. Apart from the engine,
+     * which it doesn't refer to: a carrier holds only this as it leaves, so when the last has left, none that left before it
+     * holds the run, wherever it was stopped.
+     */
+    private record Carriers(java.util.concurrent.atomic.AtomicInteger now, CountDownLatch ended, CountDownLatch over) implements Runnable {
+        Carriers(CountDownLatch ended, CountDownLatch over) {
+            this(new java.util.concurrent.atomic.AtomicInteger(), ended, over);
+        }
+
+        /** One has left. */
+        @Override
+        public void run() {
+            if (now.decrementAndGet() == 0 && ended.getCount() == 0) {
+                over.countDown();
+            }
+        }
+    }
 
     /** A carrier is given a thread of this run. */
     void carrierComes() {
-        carriers.incrementAndGet();
+        carriers.now.incrementAndGet();
     }
 
-    /**
-     * A carrier has left its thread, and the run: {@link #over} if it is the last to, for the carrier to count down once
-     * it holds nothing of the run, or null.
-     */
-    CountDownLatch carrierLeaves() {
-        return carriers.decrementAndGet() == 0 && ended.getCount() == 0 ? over : null;
+    /** For a carrier that has left its thread to run once it holds nothing of the run: it has left the run too. */
+    Runnable carrierLeaves() {
+        return carriers;
     }
+
     /** The run's virtual time ({@link Spi#now}). */
     long now;
     /** How many threads stand aside. */
@@ -1301,7 +1318,7 @@ public final class Engine {
             }
         }
         ended.countDown();
-        if (carriers.get() == 0) {
+        if (carriers.now.get() == 0) {
             over.countDown();
         }
     }
