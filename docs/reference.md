@@ -111,7 +111,7 @@ With Gradle, the build file has to hand them on: see [Install determino](start.m
 ```text
 determino schedule 1
 # edition: 2026-12-typical
-# engine: 0.4.4, format 1
+# engine: 0.4.9, format 1
 # options: X86_64 2026-12-typical
 t.0#3 -> t.1    # bob (begin) goes before ann (read Seats@t#1.sold at SeatsTest$Seats.book:18)
 t#4.0 = 1    # main: the compiler's place for the read of ...: scheduled earlier, 0 (usually: the latest, 42)
@@ -131,7 +131,7 @@ A replay uses the edition that the schedule names. With other options it goes on
 To run a program's `main` without JUnit:
 
 ```sh
-java -jar determino-core/target/determino-core-0.4.4-cli.jar -cp determino-core/target/test-classes --memory-model jmm --explore 2 examples.StoreBuffering
+java -jar determino-core/target/determino-core-0.4.9-cli.jar -cp determino-core/target/test-classes --memory-model jmm --explore 2 examples.StoreBuffering
 ```
 
 | Option | Effect |

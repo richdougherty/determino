@@ -228,6 +228,23 @@ class GeneratedLitmusTest {
     }
 
     /**
+     * In a lock, a thread reads the 2 that another is only going to write; the next thread in the lock swaps the variable. An
+     * update reads what has been made, but this one comes after the read of the 2, so it can't find what was there before it:
+     * ARM64 kept such a run (seed 440004, program 244). It asked what the updating thread had read itself, not what the lock
+     * told it.
+     */
+    @Test
+    @Tag("reproducer")
+    void anUpdateAfterAPromiseWasReadInTheLockIsBehindIt() throws Exception {
+        Lock enter = new Lock(true), exit = new Lock(false);
+        LitmusProgram p = new LitmusProgram(1, false, List.of(
+                List.of(enter, new Swap(0, Mode.VOLATILE, 1, 0), new Write(0, Mode.OPAQUE, 1, -1, -1, 0), exit),
+                List.of(enter, new Read(0, Mode.OPAQUE), exit),
+                List.of(new Write(0, Mode.PLAIN, 2, -1, -1, 0), new Read(0, Mode.OPAQUE))));
+        check("update after a promise read in the lock", false, List.of(p), 3, "SEQUENTIAL,X86_64,ARM64,JMM,ARM32,POWER");
+    }
+
+    /**
      * A thread reads y, then writes x in a lock; another that read that x wrote the y. On POWER the isync after a lock is
      * taken waits for the lock's own load, not for a plain one before it, so the write may go first, as the model has it.
      * The axioms here had every load wait, and called the model wrong (seed 15013, program 148).

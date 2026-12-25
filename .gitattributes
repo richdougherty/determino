@@ -1,0 +1,2 @@
+# Line ends as in the repository on every system: tests compare the sizes and texts of files here, and scripts are for sh.
+* text=auto eol=lf

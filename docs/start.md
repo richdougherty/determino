@@ -6,16 +6,16 @@ In about ten minutes you will write a test for a class with a concurrency bug, w
 
 You need a JDK, 21 or 25, and Maven or Gradle, on Linux, macOS or Windows.
 
-Open a project of your own that has JUnit 5 tests, or make an empty folder. Download `determino-0.4.4-maven-repository.zip` from the [releases page](https://github.com/richdougherty/determino/releases) and unzip it there:
+Open a project of your own that has JUnit 5 tests, or make an empty folder. Download `determino-0.4.9-maven-repository.zip` from the [releases page](https://github.com/richdougherty/determino/releases) and unzip it there:
 
 ```sh
-unzip determino-0.4.4-maven-repository.zip -d determino-repository
+unzip determino-0.4.9-maven-repository.zip -d determino-repository
 ```
 
 In PowerShell on Windows:
 
 ```powershell
-Expand-Archive determino-0.4.4-maven-repository.zip determino-repository
+Expand-Archive determino-0.4.9-maven-repository.zip determino-repository
 ```
 
 The folder is a small Maven repository, with _determino_ in it.
@@ -45,7 +45,7 @@ The folder is a small Maven repository, with _determino_ in it.
     <dependency>
       <groupId>nz.rd.determino</groupId>
       <artifactId>determino-junit</artifactId>
-      <version>0.4.4</version>
+      <version>0.4.9</version>
       <scope>test</scope>
     </dependency>
     <dependency>
@@ -83,7 +83,7 @@ repositories {
 }
 
 dependencies {
-    testImplementation("nz.rd.determino:determino-junit:0.4.4")
+    testImplementation("nz.rd.determino:determino-junit:0.4.9")
     testImplementation("org.junit.jupiter:junit-jupiter:5.11.4")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher:1.11.4")
 }
@@ -176,7 +176,7 @@ Replay it with:
     @DeterminoTest(replay = """
         determino schedule 1
         # edition: 2026-12-typical
-        # engine: 0.4.4, format 1
+        # engine: 0.4.9, format 1
         # options: X86_64 2026-12-typical
         t.0#3 -> t.1    # bob (begin) goes before ann (read Seats@t#1.sold at SeatsTest$Seats.book:18)
         """)
@@ -209,7 +209,7 @@ Copy the annotation from the message over the one in the test:
     @DeterminoTest(replay = """
         determino schedule 1
         # edition: 2026-12-typical
-        # engine: 0.4.4, format 1
+        # engine: 0.4.9, format 1
         # options: X86_64 2026-12-typical
         t.0#3 -> t.1    # bob (begin) goes before ann (read Seats@t#1.sold at SeatsTest$Seats.book:18)
         """)

@@ -168,6 +168,7 @@ final class Jmm implements Model {
         final List<Write> writes = new ArrayList<>();
         /** Per thread, the latest write it has read here, whatever it has read since: no opaque or stronger read of its goes behind that. */
         final Map<Integer, Long> lastRead = new HashMap<>();
+
         final Map<Integer, Integer> staleStreak = new HashMap<>();
         /** Spaced {@link #STRIDE} apart, so that a write placed before later ones (2+2W) has a {@code seq} between its neighbours'. */
         long nextSeq;
@@ -210,9 +211,9 @@ final class Jmm implements Model {
         final Clock clock;
         final AddressDependencies<Clock> tracker;
         /** Per object with finals, what the writes this thread got its reference from published of its freezes. */
-        final Map<Object, Clock> finalViews = new IdentityHashMap<>();
+        final WeakIdentityMap<Clock> finalViews = new WeakIdentityMap<>();
         /** Per object, the freeze its whole state is at least as new as (17.5.1's transitive guarantee). */
-        final Map<Object, Clock> deepViews = new IdentityHashMap<>();
+        final WeakIdentityMap<Clock> deepViews = new WeakIdentityMap<>();
         /** After a release fence: what later plain writes publish (C11's fence semantics). */
         Clock fenceRelease;
         /** What the plain reads since the last acquire fence saw released: an acquire fence takes it. */
@@ -226,7 +227,7 @@ final class Jmm implements Model {
         /** How much of {@link Jmm#floorsRaised} is in {@link #floor}, from the run's start: none yet. */
         long floorsTaken = -1;
         /** Per object, what this thread's last read at each site returned; and which of those reads are hoisted. */
-        final Map<Object, Copies> copies = new IdentityHashMap<>();
+        final WeakIdentityMap<Copies> copies = new WeakIdentityMap<>();
         /** The promises each of its writes derives from. */
         final WriteDependencies<Long> deps;
         /** The value its next read is to be promised, chosen before that step; null for none. */
@@ -252,6 +253,9 @@ final class Jmm implements Model {
         final Map<History, Long> cohBound = new IdentityHashMap<>();
         final Map<History, Map<Path, Long>> cohByPath = new IdentityHashMap<>();
 
+        /** With incoherent plain reads: per location, the latest write read since the last fence that keeps reads in order. */
+        final Map<History, Long> readSinceFence = new IdentityHashMap<>();
+
         ThreadState(int index, Clock clock, Sites sites) {
             this.index = index;
             this.clock = clock;
@@ -264,11 +268,11 @@ final class Jmm implements Model {
     private final boolean dependencyOrdering;
 
     private final Map<String, ThreadState> threads = new HashMap<>();
-    private final Map<Object, Map<String, History>> histories = new IdentityHashMap<>();
+    private final WeakIdentityMap<Map<String, History>> histories = new WeakIdentityMap<>();
     private final Map<String, History> statics = new HashMap<>();
-    private final Map<Object, Clock> syncs = new IdentityHashMap<>();
+    private final WeakIdentityMap<Clock> syncs = new WeakIdentityMap<>();
     /** Per object, per class of its whose constructor has ended, the clock at that freeze. */
-    private final Map<Object, Map<String, Clock>> freezes = new IdentityHashMap<>();
+    private final WeakIdentityMap<Map<String, Clock>> freezes = new WeakIdentityMap<>();
     /** A view meaning "published by a write the model didn't see": it covers every freeze. */
     private static final Clock PUBLISHED = new Clock();
 
@@ -304,7 +308,7 @@ final class Jmm implements Model {
     private final Map<Class<?>, Boolean> scopedOrdering = new HashMap<>();
     private final Promises.Order promiseOrder = new Promises.Order();
     /** The promises each lock, thread start and so on was released after, as bits; none where absent. */
-    private final Map<Object, Long> syncPromises = new IdentityHashMap<>();
+    private final WeakIdentityMap<Long> syncPromises = new WeakIdentityMap<>();
 
     private int promisesMade;
     private int promisesOpen;
@@ -375,7 +379,7 @@ final class Jmm implements Model {
     public void release(Ctx ctx, Object sync) {
         ThreadState s = state(ctx);
         s.clock.tick(s.index);
-        syncs.computeIfAbsent(sync, k -> new Clock()).join(s.clock);
+        syncs.computeIfAbsent(sync, Clock::new).join(s.clock);
         if (s.deps.all() != 0) {
             syncPromises.merge(sync, s.deps.all(), (a, b) -> a | b);
         }
@@ -425,17 +429,63 @@ final class Jmm implements Model {
         }
     }
 
+    @Override
+    public void collected() {
+        if (promisesOpen > 0) {
+            return;
+        }
+        histories.clear();
+        statics.clear();
+        syncs.clear();
+        syncPromises.clear();
+        freezes.clear(); // Whoever has a reference to an object sees it whole.
+        unseenRelease.clear();
+        fenceFloors.clear();
+        floorsForgotten += floorsRaised.size();
+        floorsRaised.clear();
+        for (ThreadState s : threads.values()) {
+            s.finalViews.clear();
+            s.deepViews.clear();
+            s.observed.clear();
+            s.observedRisen.clear();
+            s.floor.clear();
+            s.cohAll.clear();
+            s.cohRisen.clear();
+            s.cohBound.clear();
+            s.cohByPath.clear();
+            s.readSinceFence.clear();
+            s.tracker.forget();
+            for (Object o : s.copies.keys()) {
+                if (!s.copies.get(o).keepHoisted()) {
+                    s.copies.remove(o);
+                }
+            }
+        }
+    }
+
     private History history(Object o, String field) {
         return o == null
                 ? statics.computeIfAbsent(field, k -> new History())
-                : histories.computeIfAbsent(o, k -> new HashMap<>()).computeIfAbsent(field, k -> new History());
+                : histories.computeIfAbsent(o, HashMap::new).computeIfAbsent(field, k -> new History());
+    }
+
+    /** By array that the JDK's code writes: what the plain stores of the threads that called it release ({@link #writesUnseen}). */
+    private final WeakIdentityMap<Clock> unseenRelease = new WeakIdentityMap<>();
+
+    @Override
+    public void writesUnseen(Ctx ctx, Object array, Map<String, Object> elements) {
+        elements.forEach((element, value) -> sync(array, history(array, element), value));
+        Clock release = state(ctx).fenceRelease;
+        if (release != null) {
+            unseenRelease.merge(array, release.copy(), Clock::joined);
+        }
     }
 
     /** A write the model didn't see (unrewritten code, an initial value) is in memory, visible to everyone. */
-    private static void sync(History h, Object actual) {
+    private void sync(Object o, History h, Object actual) {
         if (!h.seen || !Atomics.same(h.real, actual)) {
             long seq = h.next();
-            h.writes.add(new Write(actual, EVERYONE, 0, seq, null, null));
+            h.writes.add(new Write(actual, EVERYONE, 0, seq, h.seen ? unseenRelease.get(o) : null, null));
             h.real = actual;
             if (h.seen) {
                 h.lastUnseen = seq;
@@ -467,6 +517,40 @@ final class Jmm implements Model {
     }
 
     /** The write a read sees; {@code latest}: the latest made, whatever the mode, or the one chosen before (a read-modify-write's read). */
+    @Override
+    public void readUnseen(Ctx ctx, Object o, String[] fields) {
+        ThreadState s = state(ctx);
+        Clock dependency = o != null && ordersDependencies(o) ? s.tracker.dependency(o, null, -1) : null;
+        for (Map.Entry<String, History> e :
+                Model.named(o == null ? statics : histories.get(o), fields).entrySet()) {
+            String field = e.getKey();
+            String finalOf = freezes.containsKey(o) ? finalOf(o.getClass(), field) : null;
+            Write seen = see(ctx, o, field, e.getValue().real, Mode.OPAQUE, -1, null, false, field, finalOf, true);
+            if (AddressDependencies.carries(seen.value()) && ordersDependencies(seen.value())) {
+                Clock published = joined(joined(seen.release(), seen.carried()), dependency);
+                if (published != null) {
+                    s.clock.join(published);
+                }
+            }
+        }
+    }
+
+    /** The class that declares {@code field} (a {@link Sites#key}) if it is a final one of {@code c}'s, else null. */
+    private static String finalOf(Class<?> c, String field) {
+        int dot = field.lastIndexOf('.');
+        for (Class<?> k = c; k != null && dot > 0; k = k.getSuperclass()) {
+            if (field.regionMatches(0, k.getName(), 0, dot) && k.getName().length() == dot) {
+                try {
+                    int m = k.getDeclaredField(field.substring(dot + 1)).getModifiers();
+                    return java.lang.reflect.Modifier.isFinal(m) ? k.getName() : null;
+                } catch (NoSuchFieldException e) {
+                    return null;
+                }
+            }
+        }
+        return null;
+    }
+
     private Write see(
             Ctx ctx,
             Object o,
@@ -488,7 +572,7 @@ final class Jmm implements Model {
             compilerBarrier(ctx);
         }
         History h = history(o, field);
-        sync(h, actual);
+        sync(o, h, actual);
         List<Write> w = h.writes;
         Clock dependency = o != null && ordersDependencies(o) ? s.tracker.dependency(o, sources, site) : null;
         Clock deep = o == null ? null : s.deepViews.get(o);
@@ -511,7 +595,7 @@ final class Jmm implements Model {
                 && site >= 0
                 && finalOf == null
                 && hoistingAt.test(site)) {
-            Copies copies = s.copies.get(o);
+            Copies copies = s.copies.get(o == null ? STATICS : o);
             Copy copy = copies == null ? null : copies.at(field, site);
             // Not past a write by the JDK's code: it may be a call of this thread's own (Arrays.fill in the loop).
             if (copy != null && copy.asOf >= h.lastUnseen) {
@@ -530,7 +614,8 @@ final class Jmm implements Model {
                 }
             }
         }
-        int start = latest ? updated(s, h) : h.written(); // A read-modify-write reads one that has been made: no promise.
+        int start =
+                latest ? updated(s, h) : h.written(); // A read-modify-write reads one that has been made: no promise.
         Path path = null;
         boolean choosing = !latest && !initialising;
         // A volatile read returns a write that has been made: the last volatile write to the location (they are in
@@ -545,7 +630,8 @@ final class Jmm implements Model {
                                                 s.floor.getOrDefault(h, -1L),
                                                 mode == Mode.VOLATILE ? fenceFloors.getOrDefault(h, -1L) : -1L)
                                         > w.get(h.written()).seq())) {
-            // It reads what has been made, behind what its thread has read, or a full fence before it saw: no execution.
+            // It reads what has been made, behind what its thread has read, or a full fence before it saw: no
+            // execution.
             brokenPromise = true;
         }
         if (choosing) {
@@ -567,9 +653,7 @@ final class Jmm implements Model {
             path = mode == Mode.PLAIN ? Path.of(sources) : null;
             Long last = path == null
                     ? h.lastRead.get(s.index)
-                    : max(
-                            s.cohBound.get(h),
-                            s.cohByPath.getOrDefault(h, Map.of()).get(path));
+                    : max(s.cohBound.get(h), readBy(path, s.cohByPath.getOrDefault(h, Map.of())));
             while (last != null
                     && (coherentPlainReads || mode != Mode.PLAIN)
                     && start < end
@@ -638,7 +722,7 @@ final class Jmm implements Model {
         }
         if (hoisting && mode == Mode.PLAIN && !latest && site >= 0 && finalOf == null && hoistingAt.test(site)) {
             s.copies
-                    .computeIfAbsent(o, k -> new Copies())
+                    .computeIfAbsent(o == null ? STATICS : o, Copies::new)
                     .read(field, site, seen.value(), w.get(w.size() - 1).seq());
         }
         h.lastRead.merge(s.index, seen.seq(), Math::max);
@@ -646,6 +730,10 @@ final class Jmm implements Model {
         if (had == null || had < seen.seq()) {
             s.cohAll.put(h, seen.seq());
             s.cohRisen.add(h);
+        }
+        if (!coherentPlainReads) {
+            (mode == Mode.ACQUIRE || mode == Mode.VOLATILE ? s.floor : s.readSinceFence)
+                    .merge(h, seen.seq(), Math::max);
         }
         if (mode == Mode.PLAIN && !latest) {
             s.cohByPath
@@ -679,7 +767,7 @@ final class Jmm implements Model {
             // from it, through plain fields too.
             Clock reach = frozen == null ? deep : deep == null ? frozen : Clock.joined(deep, frozen);
             if (reach != null) {
-                s.deepViews.computeIfAbsent(seen.value(), k -> new Clock()).join(reach);
+                s.deepViews.computeIfAbsent(seen.value(), Clock::new).join(reach);
             }
         }
         // What reads through the reference just loaded must see: what its write released, what its writer's reads
@@ -703,6 +791,9 @@ final class Jmm implements Model {
 
     /** A load site of a field: where a hoisted read is kept. */
     private record At(String field, int site) {}
+
+    /** What has the static fields' copies in {@link ThreadState#copies}. */
+    private static final Object STATICS = new Object();
 
     /** What a thread's last read at a site returned, and whether the compiler keeps it in a register from then on. */
     static final class Copy {
@@ -736,6 +827,15 @@ final class Jmm implements Model {
         /** A compiler keeps no stale register copy of a field across the thread's own store to it. */
         void wrote(String field) {
             bySimpleName.remove(simpleName(field));
+        }
+
+        /** Leaves the reads that a compiler has moved out of their loop; whether there are any. */
+        boolean keepHoisted() {
+            bySimpleName.values().removeIf(of -> {
+                of.values().removeIf(copy -> !copy.hoisted);
+                return of.isEmpty();
+            });
+            return !bySimpleName.isEmpty();
         }
 
         private static String simpleName(String field) {
@@ -773,6 +873,21 @@ final class Jmm implements Model {
     /** The join of two views, null for nothing: either one itself if it covers the other (views aren't changed once made). */
     private static Clock joined(Clock a, Clock b) {
         return a == null ? b : b == null || a.covers(b) ? a : b.covers(a) ? b : Clock.joined(a, b);
+    }
+
+    /**
+     * The latest write a read through {@code path} is bound by: what reads through it have read, and those that don't say where
+     * their reference came from (a VarHandle's), which may be through any path. Such a one itself is bound by every path's.
+     */
+    private static Long readBy(Path path, Map<Path, Long> byPath) {
+        if (path != Path.NONE) {
+            return max(byPath.get(path), byPath.get(Path.NONE));
+        }
+        Long latest = null;
+        for (Long read : byPath.values()) {
+            latest = max(latest, read);
+        }
+        return latest;
     }
 
     private static Long max(Long a, Long b) {
@@ -830,7 +945,7 @@ final class Jmm implements Model {
             return actual;
         }
         History h = history(o, field);
-        sync(h, actual);
+        sync(o, h, actual);
         List<Write> w = h.writes;
         int last = h.written();
         if (last == 0 || h.staleStreak.getOrDefault(s.index, 0) >= EVENTUAL_VISIBILITY) {
@@ -952,6 +1067,10 @@ final class Jmm implements Model {
         if (fence == Fence.ACQUIRE || fence == Fence.LOAD_LOAD || fence == Fence.FULL) {
             s.clock.join(s.seenReleases);
             s.acquireFences++;
+            // Plain reads may go backwards then, but not past a fence that keeps the reads before it before those after
+            // it.
+            s.readSinceFence.forEach((h, seq) -> s.floor.merge(h, seq, Math::max));
+            s.readSinceFence.clear();
         }
         if (fence != Fence.STORE_STORE) {
             // Each keeps the loads before it before the stores after it. (The JDK's loadLoadFence is specified to order
@@ -1005,7 +1124,8 @@ final class Jmm implements Model {
             return;
         }
         fenceFloors.put(h, seq);
-        if (floorsRaised.size() > 1024 + 2 * fenceFloors.size()) { // A thread that hasn't taken them takes every location's.
+        if (floorsRaised.size()
+                > 1024 + 2 * fenceFloors.size()) { // A thread that hasn't taken them takes every location's.
             floorsForgotten += floorsRaised.size();
             floorsRaised.clear();
         }
@@ -1028,7 +1148,7 @@ final class Jmm implements Model {
     public void freeze(Ctx ctx, Object o, String declaringClass, boolean initialising) {
         ThreadState s = state(ctx);
         s.clock.tick(s.index);
-        freezes.computeIfAbsent(o, k -> new HashMap<>())
+        freezes.computeIfAbsent(o, HashMap::new)
                 .putIfAbsent(declaringClass, initialising ? new Clock() : s.clock.copy());
     }
 
@@ -1201,8 +1321,7 @@ final class Jmm implements Model {
         for (int i = w.size() - 1; i >= 1 && n < depth; i--, n++) {
             Write x = w.get(i);
             if (x.thread() == EVERYONE
-                    || x.thread() != PROMISED
-                            && (x.thread() == s.index || x.epoch() <= s.clock.get(x.thread()))
+                    || x.thread() != PROMISED && (x.thread() == s.index || x.epoch() <= s.clock.get(x.thread()))
                     || x.seq() <= seen
                     || x.seq() - w.get(i - 1).seq() < 2) {
                 break;
@@ -1249,22 +1368,24 @@ final class Jmm implements Model {
             boolean exclusive) {
         ThreadState s = state(ctx);
         History h = history(o, field);
-        sync(h, old);
+        sync(o, h, old);
         h.real = value;
-        if (initialising) {
-            h.writes.add(new Write(
-                    value, EVERYONE, 0, h.next(), null, null)); // The class's initialisation lock publishes it.
-            return value;
-        }
+        // Before the return below: what an initialiser that is no step (an interface's) writes, its thread writes.
         if (hoisting) {
             if (mode != Mode.PLAIN) {
-                s.copies.clear(); // HotSpot's C2 keeps no field in a register across a volatile, release or opaque store.
+                s.copies.clear(); // HotSpot's C2 keeps no field in a register across a volatile, release or opaque
+                // store.
             } else {
-                Copies copies = s.copies.get(o);
+                Copies copies = s.copies.get(o == null ? STATICS : o);
                 if (copies != null) {
                     copies.wrote(field);
                 }
             }
+        }
+        if (initialising) {
+            h.writes.add(new Write(
+                    value, EVERYONE, 0, h.next(), null, null)); // The class's initialisation lock publishes it.
+            return value;
         }
         int epoch = s.clock.tick(s.index);
         Clock release = mode == Mode.RELEASE || mode == Mode.VOLATILE
@@ -1293,9 +1414,7 @@ final class Jmm implements Model {
                     byIndex(reader[0]).seenReleases.join(release);
                 }
             }
-            h.writes.set(
-                    kept,
-                    new Write(value, s.index, epoch, last.seq(), release, null, derives, null, dependent));
+            h.writes.set(kept, new Write(value, s.index, epoch, last.seq(), release, null, derives, null, dependent));
             promiseOrder.kept(last.promise().bit, derives);
             h.promises--;
             promisesOpen--;
@@ -1308,7 +1427,8 @@ final class Jmm implements Model {
         }
         // A read-modify-write's goes right after the one it read, so before any that is only promised.
         int at = exclusive ? updated(s, h) + 1 : place(ctx, s, h, field, mode);
-        if (at < h.writes.size() && h.writes.get(at).seq() - h.writes.get(at - 1).seq() < 2) {
+        if (at < h.writes.size()
+                && h.writes.get(at).seq() - h.writes.get(at - 1).seq() < 2) {
             brokenPromise = true; // Hundreds of read-modify-writes before one promise: no numbers are left there.
             at = h.writes.size();
         }

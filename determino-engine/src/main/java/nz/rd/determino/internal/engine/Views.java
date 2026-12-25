@@ -12,14 +12,15 @@ import nz.rd.determino.run.Choice;
  * run has gone on.
  */
 final class Views extends AbstractList<Choice.View> implements RandomAccess {
-    private final Engine.Agent[] agents;
+    /** Not the agents themselves, which would keep all of the run: a search keeps these lists long after it. */
+    private final Engine.Stack[] agents;
     private final Op[] ops;
     /** What each op is to be joined with ({@link ProgramThread#standing}); null if no agent's is. */
     private Op[] standing;
     /** For each thread about to take a machine agent's step, that agent's id; null if none is. */
     private String[] instead;
 
-    private final Engine.Agent self;
+    private final Engine.Stack self;
     private final Choice.View[] made;
 
     /** The first {@code size} of {@code agents}, as {@code self} (null for nobody), the thread at the choice, sees them. */
@@ -28,12 +29,14 @@ final class Views extends AbstractList<Choice.View> implements RandomAccess {
     }
 
     private Views(Engine.Agent[] from, int size, Engine.Agent self) {
-        this.self = self;
-        agents = java.util.Arrays.copyOf(from, size);
+        this.self = self == null ? null : self.frames;
+        agents = new Engine.Stack[size];
         ops = new Op[size];
         made = new Choice.View[size];
         for (int i = 0; i < size; i++) {
-            if (agents[i] instanceof ProgramThread t) {
+            Engine.Agent a = from[i];
+            agents[i] = a.frames;
+            if (a instanceof ProgramThread t) {
                 if (t.pendsPlainly()) {
                     // Its op as it stands, joined with what it stands aside on only if someone looks.
                     ops[i] = t.pending;
@@ -47,7 +50,7 @@ final class Views extends AbstractList<Choice.View> implements RandomAccess {
                     (instead == null ? instead = new String[size] : instead)[i] = t.instead.id;
                 }
             } else {
-                ops[i] = agents[i].pending();
+                ops[i] = a.pending();
             }
         }
     }
@@ -61,9 +64,9 @@ final class Views extends AbstractList<Choice.View> implements RandomAccess {
     public Choice.View get(int i) {
         Choice.View v = made[i];
         if (v == null) {
-            Engine.Agent a = agents[i];
+            Engine.Stack a = agents[i];
             Op op = standing == null || standing[i] == null ? ops[i] : ops[i].and(standing[i]);
-            v = new AgentView(a.id, a.name, a.rank, op, a == self, instead == null ? null : instead[i], a.frames);
+            v = new AgentView(a.id, a.name, a.rank, op, a == self, instead == null ? null : instead[i], a);
             made[i] = v;
         }
         return v;

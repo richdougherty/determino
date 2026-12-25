@@ -58,7 +58,7 @@ class ReleaseStoresTest {
      * A search the run limit stops is a failure at full depth: what it didn't try, it can't say is absent.
      */
     private static Set<String> searched2(Scenario s) {
-        SearchResult r = s.explore(2, Reduction.NEEDED_DEPARTURES, TestDepth.maxRuns(5_000));
+        SearchResult r = s.explore(2, Reduction.NEEDED_DEPARTURES, TestDepth.maxRuns(10_000));
         assertTrue(r.complete() || TestDepth.smoke(), s.describe() + ": " + r.summary());
         return r.outcomes().keySet();
     }

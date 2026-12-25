@@ -19,6 +19,7 @@ import java.util.function.Consumer;
 import java.util.regex.Pattern;
 import nz.rd.determino.internal.engine.Ctx;
 import nz.rd.determino.internal.engine.Op;
+import nz.rd.determino.internal.host.HostUnsafe;
 import nz.rd.determino.internal.sandbox.Sites.Site;
 
 /**
@@ -142,6 +143,11 @@ final class UnsafeAccess {
      * @param args the object, the offset, then the operation's own arguments
      */
     Object access(Ctx ctx, String unsafeName, Object[] args) {
+        return access(ctx, unsafeName, args, false);
+    }
+
+    /** @param indexed whether a load gave the offset, or part of it: an element is read after that load */
+    Object access(Ctx ctx, String unsafeName, Object[] args, boolean indexed) {
         VarHandle.AccessMode mode = unsafeAccessMode(unsafeName);
         if (mode == null) {
             throw new UnsupportedOperationException("Unsafe." + unsafeName);
@@ -167,7 +173,7 @@ final class UnsafeAccess {
                     operands,
                     index,
                     unsafeSite(unsafeName),
-                    -1);
+                    indexed ? AddressDependencies.UNSITED_ELEMENT : AddressDependencies.UNSITED);
         }
         FieldRef ref = offsets.get((int) offset - 1);
         if (ref.handle() == null) {
@@ -198,10 +204,18 @@ final class UnsafeAccess {
                 return machine.memory.read(ctx, receiver, site, Handles.vhMode(m), -1, null, "Unsafe." + unsafeName);
             }
             machine.memory.write(ctx, receiver, args[2], site, Handles.vhMode(m), "Unsafe." + unsafeName);
+            if (ref.isStatic() && machine.program.unfinalled.contains(Program.definedName(ref.owner()) + "." + ref.name())) {
+                // The program's code reads a static final field where it lies, and looks in no buffer. The thread that
+                // wrote it is to see what it wrote.
+                machine.tso.drainAll(ctx);
+            }
             return null;
         }
         if (!plain || machine.tso.on) {
             machine.drain(ctx); // A locked instruction (or, under SEQUENTIAL, nothing).
+        }
+        if (!rmw) {
+            machine.memory.barrierBefore(ctx, null, Handles.vhMode(m), !reads);
         }
         machine.step(
                 ctx,
@@ -359,18 +373,23 @@ final class UnsafeAccess {
     }
 
     /**
-     * A write through Unsafe to a final instance field, which a VarHandle can't make (the JDK's readObject methods set
-     * theirs so: CopyOnWriteArraySet's {@code al}): made by reflection, as a volatile write would be.
+     * A write through Unsafe to a final field, which a VarHandle can't make: made as a volatile write would be, an
+     * instance field's by reflection (the JDK's readObject methods set theirs so: CopyOnWriteArraySet's {@code al}), a
+     * static one's, which reflection refuses, through the host's Unsafe (Apache Ignite sets two of an interface's).
      */
     private static Object setFinal(FieldRef ref, Object[] operands) {
-        if (ref.isStatic() || operands.length != 2) {
+        if (operands.length != (ref.isStatic() ? 1 : 2)) {
             throw new UnsupportedOperationException("Unsafe access of that kind to the final field "
                     + ref.owner().getName() + "." + ref.name());
         }
         try {
             Field f = ref.owner().getDeclaredField(ref.name());
-            f.setAccessible(true);
-            f.set(operands[0], operands[1]);
+            if (ref.isStatic()) {
+                HostUnsafe.putStatic(f, operands[0]);
+            } else {
+                f.setAccessible(true);
+                f.set(operands[0], operands[1]);
+            }
         } catch (ReflectiveOperationException e) {
             throw new IllegalStateException(e);
         }
@@ -489,9 +508,10 @@ final class UnsafeAccess {
     /** What our offsets stand for, by real (class, offset): the same field always gets the same number in a run. */
     private final Map<Field, Long> fieldNumbers = new HashMap<>();
 
-    private final Map<Class<?>, Map<Long, Field>> realOffsets = new HashMap<>();
+    /** By the JVM's own offset, the instance fields of an object of a class; and a class's own static fields. */
+    private final Map<Class<?>, Map<Long, Field>> realOffsets = new HashMap<>(), realStaticOffsets = new HashMap<>();
 
-    Object sunAccess(Ctx ctx, String name, Object[] args) {
+    Object sunAccess(Ctx ctx, String name, Object[] args, boolean indexed) {
         if (name.endsWith("Address")) {
             name = name.replace("Address", "Long"); // An address is 8 bytes, on every JVM determino runs on.
         }
@@ -526,13 +546,24 @@ final class UnsafeAccess {
             }
             if (at % scale != 0 || width != scale || !reference && Bytes.accessType(name) != component) {
                 // Not one whole element of the array's own type: the bytes it covers, element by element.
-                return machine.spans.spanning(ctx, o, at, (int) scale, width, name, what, args, false, null);
+                return machine.spans.spanning(
+                        ctx,
+                        o,
+                        at,
+                        (int) scale,
+                        width,
+                        name,
+                        what,
+                        args,
+                        false,
+                        null,
+                        indexed ? AddressDependencies.UNSITED_ELEMENT : AddressDependencies.UNSITED);
             }
             mapped[1] = ARRAY_BASE + at / scale;
         } else {
             boolean isStatic = o instanceof Class<?>;
             Class<?> start = isStatic ? (Class<?>) o : o.getClass();
-            Field f = realOffsets
+            Field f = (isStatic ? realStaticOffsets : realOffsets)
                     .computeIfAbsent(start, c -> {
                         Map<Long, Field> byOffset = new HashMap<>();
                         for (Class<?> k = c; k != null; k = isStatic ? null : k.getSuperclass()) {
@@ -579,7 +610,7 @@ final class UnsafeAccess {
             }
             mapped[1] = fieldNumbers.computeIfAbsent(f, this::fieldOffset);
         }
-        return access(ctx, sunToInternal(name), mapped);
+        return access(ctx, sunToInternal(name), mapped, indexed);
     }
 
     /**
@@ -596,7 +627,7 @@ final class UnsafeAccess {
         if (swap && !reads) {
             a[2] = Bytes.reversed(a[2]);
         }
-        Object r = sunAccess(ctx, plain, a);
+        Object r = sunAccess(ctx, plain, a, false);
         return swap && reads ? Bytes.reversed(r) : r;
     }
 
@@ -700,9 +731,15 @@ final class UnsafeAccess {
         if (reads || name.startsWith("put") && params.startsWith("J") && args.length == 2) {
             Object[] access = new Object[args.length + 1];
             System.arraycopy(args, 0, access, 1, args.length);
-            return sunAccess(ctx, name, access);
+            return sunAccess(ctx, name, access, false);
         }
         return NOT_MEMORY;
+    }
+    /** {@link Model#readByTheJvm}, of what is read off the heap, in one read. */
+    void readByTheJvm(Ctx ctx, long address, int width) {
+        if (machine.model != null) {
+            machine.memory.readByTheJvm(ctx, OFF_HEAP, offHeap.place(ctx, address) + "/" + width);
+        }
     }
 
     /** The run's names for places outside the heap. */

@@ -6,8 +6,8 @@ import nz.rd.determino.internal.engine.Ctx;
 import nz.rd.determino.internal.engine.Op;
 
 /**
- * The run's names for objects, and the identity hashes made from them: the same object has the same name, and so the
- * same hash, in every run that reaches it the same way.
+ * The run's names for objects, and their identity hashes: the same object has the same name, and the same
+ * hash, in every run that reaches it the same way.
  */
 final class Names {
     private final Machine machine;
@@ -17,6 +17,11 @@ final class Names {
     private final Map<String, Integer> named = new HashMap<>();
 
     private static final Op HASHED = Op.use("identity hash", Op.ANYTHING);
+
+    /** What each object's hash is made from, by the first thread to ask for it. Weakly, as above. */
+    private final WeakIdentityMap<String> hashed = new WeakIdentityMap<>();
+    /** How many objects with no name each thread has had the hash of, by class and thread. */
+    private final Map<String, Integer> hashes = new HashMap<>();
 
     Names(Machine machine) {
         this.machine = machine;
@@ -51,13 +56,24 @@ final class Names {
     }
 
     /**
-     * A hash from the object's name: 31 bits and never 0, like HotSpot's. The name is given by the first thread to touch
-     * the object, if only to read it, so another run may give another hash though no steps conflict: a search is told
+     * A hash made from the object's name, or, of one that has none yet, from the thread that asks, the class, and how many
+     * such of that class the thread had asked for: 31 bits and never 0, like HotSpot's. It gives no name, as that would go
+     * by how many objects the thread had named: a thread names a lock, say, on its way to the step that takes it, if no
+     * other came to it first, so which of two began first showed in the hash of its next new object, and no step said so.
+     * An object that threads share may still have another hash in another run though no steps conflict: a search is told
      * that it goes by anything.
      */
     int identityHash(Ctx ctx, Object o) {
         ctx.engine().unseen(HASHED);
-        long x = (name(ctx, o).hashCode() ^ machine.config.options().hashSalt() * 0x9E3779B97F4A7C15L)
+        String from = hashed.computeIfAbsent(o, () -> {
+            String name = byObject.get(o);
+            if (name != null) {
+                return name;
+            }
+            String key = simpleName(o.getClass()) + "@" + ctx.id() + " hashed";
+            return key + "#" + hashes.merge(key, 1, Integer::sum);
+        });
+        long x = (from.hashCode() ^ machine.config.options().hashSalt() * 0x9E3779B97F4A7C15L)
                 * 0xBF58476D1CE4E5B9L;
         int h = (int) (x ^ x >>> 31);
         h ^= h >>> 16;

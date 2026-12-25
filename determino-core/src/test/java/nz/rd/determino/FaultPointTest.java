@@ -84,6 +84,36 @@ class FaultPointTest {
         org.junit.jupiter.api.Assertions.assertTrue(log.lines().count() >= 1 && log.startsWith("wall "), log);
     }
 
+    /**
+     * A snapshot that can't be put in place isn't the last: Windows doesn't let a file be replaced while someone reads it.
+     * Here a directory is in its way, until the first has been tried.
+     */
+    @Test
+    @org.junit.jupiter.api.Tag("reproducer")
+    void aSnapshotThatFailsIsNotTheLast(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
+        java.nio.file.Path file = dir.resolve("snapshot.txt"), inTheWay = file.resolve("in-the-way");
+        java.nio.file.Files.createDirectory(file);
+        java.nio.file.Files.createFile(inTheWay);
+        Thread clears = new Thread(() -> {
+            try {
+                while (!java.nio.file.Files.exists(dir.resolve("snapshot.txt.tmp"))) {
+                    Thread.sleep(1);
+                }
+                Thread.sleep(50);
+                java.nio.file.Files.delete(inTheWay);
+                java.nio.file.Files.delete(file);
+            } catch (java.io.IOException | InterruptedException e) {
+                throw new AssertionError(e);
+            }
+        });
+        clears.start();
+        Scenario.of(examples.threads.LongHold.class, "run", 200_000)
+                .snapshots(file, java.time.Duration.ofMillis(10)).run(Oracle.random(1, 0.3));
+        clears.interrupt();
+        clears.join();
+        org.junit.jupiter.api.Assertions.assertTrue(java.nio.file.Files.isRegularFile(file), "no snapshot after the one that failed");
+    }
+
     @Test
     void withoutAFaultPointNothingIsCalled() {
         Outcome o = Scenario.main(examples.faults.FaultPoints.class).run(Oracle.random(1, 0.3));

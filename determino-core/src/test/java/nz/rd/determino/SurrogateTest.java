@@ -11,6 +11,7 @@ import nz.rd.determino.run.Oracle;
 import nz.rd.determino.run.Outcome;
 import nz.rd.determino.run.Reduction;
 import nz.rd.determino.run.SearchResult;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -195,5 +196,23 @@ class SurrogateTest {
         assertEquals(Outcome.Kind.FINISHED, plain.kind(), plain.label());
         assertEquals(plain.label(), everyday.treat(Treatment.UNDER_TEST, JdkGroups.RACY_TEXT).run(Oracle.usual()).label());
         assertEquals(plain.label(), everyday.treat(Treatment.UNDER_TEST, JdkGroups.RACY_TEXT).treat(Treatment.UNDER_TEST, JdkGroups.RACY_COLLECTIONS).treat(Treatment.UNDER_TEST, JdkGroups.CONCURRENCY).run(Oracle.usual()).label());
+    }
+
+    /**
+     * A copy's {@code writeObject} that has just filled a collection for the stream to write: the stream, outside the run,
+     * read its size from memory while the last store to it was still in the thread's buffer, and wrote one element fewer.
+     */
+    @Test
+    @Tag("reproducer")
+    void aCopyThatSerializesWritesWhatItsThreadStored() {
+        assertEquals(
+                Set.of("3"),
+                Scenario.of(SurrogateReach.class, "queueWrittenAndRead")
+                        .edition(Edition.E2026_12_MAXIMAL)
+                        .memoryModel(MemoryModel.X86_64)
+                        .spuriousCasFailures(false)
+                        .explore(1)
+                        .outcomes()
+                        .keySet());
     }
 }

@@ -101,7 +101,7 @@ final class CopyBlocking {
             Type.getInternalName(ParkingRt.class), List.of("lockSupport_park", "lockSupport_unpark"),
             Type.getInternalName(UnsafeRt.class), List.of("unsafe_park", "unsafe_unpark"),
             Type.getInternalName(MonitorsRt.class), List.of("objWait"),
-            Type.getInternalName(ThreadsRt.class), List.of("spin", "threadStart", "threadJoin", "threadIsAlive"));
+            Type.getInternalName(ThreadsRt.class), List.of("spin", "yield", "threadStart", "threadJoin", "threadIsAlive"));
 
     /**
      * Another thread may run at a step the copy's code takes in the middle of a call, a clock's read as much as a park, and

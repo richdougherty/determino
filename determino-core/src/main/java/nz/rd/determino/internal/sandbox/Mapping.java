@@ -170,6 +170,15 @@ record Mapping(
         return left;
     }
 
+    /**
+     * Whether a monitor's entry comes after the reads of the thread's read-modify-writes, in every mode: on POWER each is a
+     * load-and-reserve, which waits for the earlier ones to commit, as there is one reservation. (The stepwise model of POWER
+     * has it; herd7's file doesn't.)
+     */
+    boolean updatesReadInOrder() {
+        return source.contains("cpu/ppc");
+    }
+
     Access load(Jmm.Mode mode) {
         return loads.getOrDefault(mode, Access.PLAIN);
     }

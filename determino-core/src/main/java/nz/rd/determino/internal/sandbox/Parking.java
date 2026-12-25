@@ -41,18 +41,18 @@ final class Parking {
      * status set.
      */
     void park(Ctx ctx, boolean absolute, long time) {
+        parkIt(ctx, absolute, time);
+        machine.wasNative(ctx);
+    }
+
+    private void parkIt(Ctx ctx, boolean absolute, long time) {
         machine.compiler.barrier(ctx); // A call the compiler can't see into.
         machine.drain(ctx);
         injectInterrupt(ctx, "park");
-        long deadline = time == 0 && !absolute
-                ? Engine.NEVER
-                : !absolute
-                        ? ctx.afterNanos(time)
-                        : time - TimeRt.EPOCH_MILLIS > Engine.NEVER / 1_000_000
-                                ? Engine.NEVER
-                                : (time - TimeRt.EPOCH_MILLIS) * 1_000_000;
+        long deadline = deadline(ctx, absolute, time);
         if (deadline != Engine.NEVER) {
             machine.step(ctx, Op.use("read the time", Op.TIME));
+            deadline = deadline(ctx, absolute, time); // Again: time may have passed before that step.
         }
         Thread me = machine.threads.currentThread(ctx);
         Permit permit = permit(ctx);
@@ -61,7 +61,7 @@ final class Parking {
         }
         machine.virtualThreads.block(
                 ctx,
-                Time.timed(machine.jdkSync.park(Op.change("park", "permit of " + ctx.id())), deadline),
+                Time.timed(machine.jdkSync.park(machine.nativeCall(Op.change("park", "permit of " + ctx.id()))), deadline),
                 () -> permit.given || isInterrupted(me),
                 deadline,
                 null);
@@ -73,6 +73,14 @@ final class Parking {
             }
             machine.uses.acquire(ctx, parker); // Always: what the hardware gives, so never a false report.
         }
+    }
+
+    private static long deadline(Ctx ctx, boolean absolute, long time) {
+        if (!absolute) {
+            return time == 0 ? Engine.NEVER : ctx.afterNanos(time);
+        }
+        long millis = time - TimeRt.EPOCH_MILLIS;
+        return millis > Engine.NEVER / 1_000_000 ? Engine.NEVER : millis * 1_000_000;
     }
 
     /** What each thread that is parked says it is parked for, if it does ({@code LockSupport.getBlocker}). */
@@ -115,13 +123,21 @@ final class Parking {
             return; // Not started: there is nobody to wake.
         }
         machine.drain(ctx);
-        machine.step(ctx, Op.change("unpark", "permit of " + target.id()).using(machine.threads.startOf(ctx, thread)));
+        machine.step(
+                ctx,
+                machine.nativeCall(Op.change("unpark", "permit of " + target.id()))
+                        .using(machine.threads.startOf(ctx, thread)));
+        unparked(ctx, target);
+    }
+
+    private void unparked(Ctx ctx, Ctx target) {
         Object parker = parkers.computeIfAbsent(target.id(), id -> "parker of " + id);
         if (machine.model != null && machine.model.parkingSynchronises()) {
             machine.model.release(ctx, parker);
         }
         machine.uses.release(ctx, parker);
         permit(target).given = true;
+        machine.wasNative(ctx);
     }
 
     // ---- interrupts: a status per thread, which blocking calls watch ----
@@ -157,7 +173,8 @@ final class Parking {
     /**
      * {@code Thread.interrupt}: sets the status and wakes the thread from whatever interruptible call it is
      * blocked in. It may wake anyone, so it is a step that conflicts with every other. Whoever sees the status
-     * has seen what the interrupter had.
+     * has seen what the interrupter had. As HotSpot does it, it also unparks the thread: one that isn't parked has a permit then,
+     * so its next park returns at once, even if the status has been cleared by then (an InterruptedException did, say).
      */
     void interrupt(Ctx ctx, Thread t) {
         machine.drain(ctx);
@@ -166,6 +183,10 @@ final class Parking {
         machine.release(ctx, t);
         boolean putBack = !isInterrupted(t);
         interrupted.put(t, true);
+        Ctx target = machine.threads.ctxOf.get(t);
+        if (target != null) { // Started: before that it has no permit to give.
+            unparked(ctx, target);
+        }
         if (t != machine.threads.currentThread(ctx)) {
             kept.remove(t);
         } else if (putBack) {
@@ -269,6 +290,7 @@ final class Parking {
                 && machine.config.options().interruptible().test(ctx.name())
                 && ctx.choose("an interrupt from outside, at " + where, List.of("none", "interrupted"), 0.1) == 1) {
             interrupted.put(machine.threads.currentThread(ctx), true);
+            permit(ctx).given = true;
         }
     }
 

@@ -229,15 +229,13 @@ class CrossingsTest {
     private static final String ENTERED_AGAIN = "enteredAgain_readsOutsides";
     private static final String CONSTRUCTOR_THREW = "constructorThrew_itReads";
 
-    /** Why a cell is wrong today, or null. A cell that comes right has to leave here: the test fails until it does. */
+    /**
+     * Why a cell is wrong today, or null. A cell that comes right has to leave here: the test fails until it does. A compiler
+     * may read a final field once, whatever reflection writes to it (JLS 17.5.3), and a loop's read of one may keep its value; not
+     * here, as each write goes through {@code p.self}, a load that gives the object again (CompilerLayer.loadedAnew).
+     */
     private static String known(Outside outside, Access a, String crossing, MemoryModel model) {
         boolean notSteppedInside = outside == Outside.THREAD_SAFE || outside == Outside.NOT_THREAD_SAFE;
-        if (a.name.equals("finalByReflection")
-                && model != MemoryModel.JMM
-                && (crossing.equals(ENTERED_AGAIN) && notSteppedInside
-                        || crossing.equals(LOOP) && outside == Outside.NOT_THREAD_SAFE)) {
-            return "accepted: a compiler may read a final field once, whatever reflection writes to it (JLS 17.5.3)";
-        }
         if (crossing.equals(CONSTRUCTOR_THREW) && model == MemoryModel.X86_64 && a.plainElement() && notSteppedInside) {
             return "a gap: what a constructor that throws has stored to an array may still wait in the thread's buffer";
         }

@@ -132,7 +132,7 @@ class CarrierTest {
         var caller = (java.util.function.Consumer<Runnable>)
                 program.loadClass(name).getDeclaredConstructor().newInstance();
         Lane lane = Lane.enter();
-        caller.accept(() -> taken[0] = Carrier.made(true, lane));
+        caller.accept(() -> taken[0] = Carrier.made(true, lane, 0));
         lane.leave();
         return new java.lang.ref.WeakReference<>(program);
     }
@@ -154,7 +154,7 @@ class CarrierTest {
         java.util.concurrent.CountDownLatch ended = new java.util.concurrent.CountDownLatch(1);
         Lane lane = Lane.enter();
         try {
-            Carrier.take(false, lane).go("carrier test", work, () -> ended);
+            Carrier.take(false, lane, 0).go("carrier test", work, () -> ended);
             ended.await();
         } finally {
             lane.leave();

@@ -74,7 +74,11 @@ public final class Outcome {
         return detail;
     }
 
-    /** The run's output, a line each: what the program printed. */
+    /**
+     * The run's output, a line each: what the program printed to {@code System.out} and {@code System.err}. A stack trace
+     * that {@code Throwable.printStackTrace()} prints isn't in it, as an outcome should not hang on one: it goes to the
+     * {@code System.err} the program has set, or else to the host's.
+     */
     public List<String> output() {
         return output;
     }

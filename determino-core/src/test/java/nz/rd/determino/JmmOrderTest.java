@@ -64,6 +64,16 @@ class JmmOrderTest {
         assertTrue(seen.contains("3 1 3"), seen.toString()); // The plain read may.
     }
 
+    /** With incoherent plain reads a later one may return an older write, but not past a fence that keeps reads in order. It did. */
+    @Test
+    void incoherentPlainReadsDontGoBackwardsPastAnAcquire() {
+        assertTrue(outcomes("readTwice", true).contains("2 1"));
+        for (String m : new String[] {"readTwiceWithAcquireFence", "readTwiceWithLoadLoadFence", "readTwiceWithFullFence", "readTwiceAcquiringFirst"}) {
+            Set<String> seen = outcomes(m, true);
+            assertEquals(Set.of("0 0", "0 1", "0 2", "1 1", "1 2", "2 2"), seen, m);
+        }
+    }
+
     /**
      * Today's behaviour, and no processor's: one thread read x = 2 and then published, another saw that and wrote x = 1, and
      * x = 2 is still the last. The model's letter allows it, as the two writes are unordered; ARM64 and X86_64 don't.
@@ -186,6 +196,24 @@ class JmmOrderTest {
             });
             assertEquals(done, o.label(), m.toString());
             assertTrue(older[0] > 0, "no update had an older write to read");
+        }
+    }
+
+    /**
+     * Accepted: under the JMM a plain read is made in its place before a volatile one, and a plain write in its place after
+     * one, though Java allows the other order. ARM64 processors have shown both, and the model of ARM64 has them. An
+     * outcome missed under the JMM alone; should this fail because it is there, all the better.
+     */
+    @Test
+    void aPlainAccessGoesPastAVolatileOneOnArm64ButNotYetUnderTheJmm() {
+        for (String[] missed : new String[][] {{"readAfterAVolatileRead", "1 0"}, {"writeBeforeAVolatileWrite", "2 2 1"}}) {
+            for (MemoryModel m : new MemoryModel[] {MemoryModel.ARM64, MemoryModel.JMM}) {
+                SearchResult r = Scenario.of(examples.jmm.PastAVolatile.class, missed[0])
+                        .memoryModel(m)
+                        .explore(5, nz.rd.determino.run.Reduction.NEEDED_DEPARTURES);
+                assertTrue(r.complete(), r.toString());
+                assertEquals(m == MemoryModel.ARM64, r.outcomes().containsKey(missed[1]), missed[0] + " " + m + ": " + r.outcomes().keySet());
+            }
         }
     }
 }

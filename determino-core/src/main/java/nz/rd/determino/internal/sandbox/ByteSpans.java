@@ -48,6 +48,8 @@ final class ByteSpans {
      * @param site the call that makes the access, whose class's code the scoped anomalies are decided by (a plain
      *     store's scheduling, a weak compare-and-set's spurious failure); null where it isn't known (through
      *     {@code Unsafe}): as for the whole program
+     * @param loadSite the call's site for the model, by which an index is known: {@link AddressDependencies#UNSITED} or {@link
+     *     AddressDependencies#UNSITED_ELEMENT} through {@code Unsafe}
      */
     Object spanning(
             Ctx ctx,
@@ -59,7 +61,8 @@ final class ByteSpans {
             String what,
             Object[] args,
             boolean swap,
-            Site site) {
+            Site site,
+            int loadSite) {
         Class<?> type = array.getClass().getComponentType();
         String vh =
                 UnsafeAccess.unsafeAccessMode(UnsafeAccess.sunToInternal(name)).methodName();
@@ -102,14 +105,14 @@ final class ByteSpans {
                 if (writes) {
                     storeBytes(ctx, array, from, w, scale, jm, (bits >>> shift) & Bytes.mask(w), name, false, site);
                 } else {
-                    bits |= loadBytes(ctx, array, from, w, scale, jm, name, false) << shift;
+                    bits |= loadBytes(ctx, array, from, w, scale, jm, name, false, loadSite) << shift;
                 }
             }
             return writes ? null : Bytes.fromBits(Bytes.swapped(bits, width, swap), name);
         }
         if (reads) {
             return Bytes.fromBits(
-                    Bytes.swapped(loadBytes(ctx, array, at, width, scale, jm, name, aligned), width, swap), name);
+                    Bytes.swapped(loadBytes(ctx, array, at, width, scale, jm, name, aligned, loadSite), width, swap), name);
         }
         if (writes) {
             storeBytes(
@@ -231,7 +234,7 @@ final class ByteSpans {
      * X86_64 from the thread's own buffered stores first. In the machine's byte order.
      */
     private long loadBytes(
-            Ctx ctx, Object array, long at, int width, int scale, Jmm.Mode jm, String name, boolean whole) {
+            Ctx ctx, Object array, long at, int width, int scale, Jmm.Mode jm, String name, boolean whole, int loadSite) {
         int first = (int) (at / scale);
         int last = (int) ((at + width - 1) / scale);
         int n = last - first + 1;
@@ -245,13 +248,22 @@ final class ByteSpans {
             machine.compiler.barrier(ctx); // After the access: no later load is scheduled above an acquiring one.
         }
         if (whole && machine.model != null) {
+            if (!machine.initialising(ctx)) {
+                String[] elements = new String[n];
+                Object[] hold = new Object[n];
+                for (int k = 0; k < n; k++) {
+                    elements[k] = "[" + (first + k) + "]";
+                    hold[k] = machine.memory.element(array).get(array, first + k);
+                }
+                machine.model.spanning(ctx, array, elements, hold, loadSite);
+            }
             return (Long) machine.model.read(
                     ctx,
                     array,
                     "[" + first + ".." + last + "]",
                     bytes(array, at, width, scale, first, n, null),
                     jm,
-                    -1,
+                    loadSite,
                     null,
                     machine.initialising(ctx),
                     location,
@@ -271,14 +283,18 @@ final class ByteSpans {
                         "[" + i + "]",
                         actual,
                         jm,
-                        -1,
+                        loadSite,
                         null,
                         machine.initialising(ctx),
                         machine.names.name(ctx, array) + "[" + i + "]",
                         null);
             }
         }
-        return bytes(array, at, width, scale, first, n, seen);
+        long bits = bytes(array, at, width, scale, first, n, seen);
+        if (machine.model == null) {
+            machine.compiler.loaded(ctx, bits, loadSite); // It may be an index.
+        }
+        return bits;
     }
 
     /**

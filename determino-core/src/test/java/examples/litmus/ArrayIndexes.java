@@ -51,6 +51,16 @@ public final class ArrayIndexes {
         });
     }
 
+    /** {@link #index}, with nothing stored until both have been read. */
+    public static String indexStoredLate() throws InterruptedException {
+        return run((s, data) -> {
+            int i = s.index;
+            int read = data[i];
+            s.seen = i;
+            s.read = read;
+        });
+    }
+
     public static String masked() throws InterruptedException {
         return run((s, data) -> {
             int i = s.index;

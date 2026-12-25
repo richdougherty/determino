@@ -54,4 +54,23 @@ public final class Retries {
         p.start();
         return p;
     }
+
+    private static int first;
+    private static int second;
+
+    /** A thread that notes what it reads, five rounds of it: no loop that waits. With {@code two}, a field that never changes too. */
+    public static String notes(boolean two) throws InterruptedException {
+        first = 0;
+        Thread t = new Thread(() -> first = 1);
+        t.start();
+        StringBuilder saw = new StringBuilder();
+        for (int i = 0; i < 5; i++) {
+            saw.append(first);
+            if (two) {
+                saw.append(second);
+            }
+        }
+        t.join();
+        return saw.toString();
+    }
 }

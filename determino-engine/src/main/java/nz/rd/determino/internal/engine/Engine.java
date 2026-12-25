@@ -288,6 +288,12 @@ public final class Engine {
         void uncaught(String thread, Throwable t);
 
         /**
+         * Output not yet emitted, which a run that is stopped where its threads are (a deadlock, a limit) has shown all the
+         * same: asked once, as such a run ends.
+         */
+        void outputPending(java.util.function.Supplier<List<String>> lines);
+
+        /**
          * Runs {@code action} on the host once the run is over and {@link Engine#run} has waited for its threads, with
          * whether the run left nothing behind: every thread that ran the program's code has left it (none still
          * unwinding, blocked outside the run's control, or abandoned), and no code of the program's was found running on a
@@ -395,13 +401,14 @@ public final class Engine {
         boolean onlyWhenQuiet;
         /** An eager agent that has arrived and not been passed since: ahead of every thread. */
         boolean fresh;
-        /** Its stack, when a view of it is asked for one: made once, not with each view. */
-        final Stack frames = new Stack(this instanceof ProgramThread t ? t : null);
+        /** What a view of it keeps. Made once, not with each view. */
+        final Stack frames;
 
         Agent(String id, String name, Rank rank) {
             this.id = id;
             this.name = name;
             this.rank = rank;
+            this.frames = new Stack(this);
         }
 
         abstract Op pending();
@@ -879,7 +886,10 @@ public final class Engine {
         boolean allDone = true;
         StringBuilder waiting = new StringBuilder();
         StringBuilder daemons = new StringBuilder();
-        for (ProgramThread t : threads) {
+        // By age, not as they were spawned: one deadlock is one outcome, whichever of two parents spawned first.
+        List<ProgramThread> byAge = new ArrayList<>(threads);
+        byAge.sort((a, b) -> AgentOrder.elder(a.age, b.age));
+        for (ProgramThread t : byAge) {
             if (!t.done) {
                 allDone &= t.daemon || idle(t);
                 // The daemon threads too: what the others wait for may be waiting there (a virtual thread, a
@@ -1125,14 +1135,21 @@ public final class Engine {
     }
 
     /**
-     * A thread's stack, when asked for; empty for an agent with no code. A search keeps views of a run's agents long after
-     * the run, and through its thread each would keep all the run had made: the thread is let go of as the run ends.
+     * An agent, for views to keep: who it is, and a thread's stack, when asked for; empty for an agent with no code. A search
+     * keeps views of a run's agents long after the run, and through its thread each would keep all the run had made: the
+     * thread is let go of as the run ends.
      */
     static final class Stack implements java.util.function.Supplier<StackTraceElement[]> {
+        final String id;
+        final String name;
+        final Rank rank;
         private volatile ProgramThread of;
 
-        private Stack(ProgramThread of) {
-            this.of = of;
+        private Stack(Agent of) {
+            this.id = of.id;
+            this.name = of.name;
+            this.rank = of.rank;
+            this.of = of instanceof ProgramThread t ? t : null;
         }
 
         @Override
@@ -1249,6 +1266,9 @@ public final class Engine {
     private synchronized void end(Outcome.Kind kind, String detail, OptionalInt exitStatus) {
         if (outcome == null) {
             boolean stalled = (kind == Outcome.Kind.STEP_LIMIT || kind == Outcome.Kind.TIME_LIMIT) && stall != null;
+            if (kind == Outcome.Kind.DEADLOCK || kind == Outcome.Kind.STEP_LIMIT || kind == Outcome.Kind.TIME_LIMIT) {
+                output.addAll(spi.outputPending());
+            }
             outcome = MAKING.outcome(
                     kind,
                     detail,

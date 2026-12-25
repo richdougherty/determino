@@ -11,10 +11,11 @@ import java.util.List;
  * runs, and the references whose probes it cleared are cleared: exactly those whose referents
  * nothing else in the guest (or the sandbox) still reaches.
  *
- * <p>That is as deterministic as the guest's reachability. Two things can keep an object
- * reachable when the program has dropped it: an old value in the memory model's write history
- * (a stale read could still return it, so that's fair), and a dead local variable still in a
- * frame (the JVM may or may not treat it as live; the interpreter does). Neither clears a
+ * <p>That is as deterministic as the guest's reachability. What the sandbox itself keeps of an
+ * object is let go first ({@link Model#collected}), at the run's collections only and never when
+ * the host's collector runs by itself. Two things can still keep an object that the program has
+ * dropped: a read that the compiler layer has hoisted out of its loop, and a dead local variable
+ * in a frame (the JVM may or may not treat it as live; the interpreter does). Neither clears a
  * reference whose referent is live.
  */
 public final class Gc {

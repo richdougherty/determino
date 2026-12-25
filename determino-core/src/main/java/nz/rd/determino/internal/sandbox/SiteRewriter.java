@@ -15,6 +15,7 @@ import java.util.Set;
 import nz.rd.determino.internal.host.HostAgent;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassWriter;
+import org.objectweb.asm.Handle;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.Type;
 import org.objectweb.asm.commons.ClassRemapper;
@@ -101,10 +102,10 @@ final class SiteRewriter {
         this.copies = new Surrogates(ctx, logging);
         this.jdk = new JdkCalls(ctx);
         this.crossings = new Crossings(ctx, jdk);
-        this.fields = new FieldSites(ctx, copies, crossings);
+        this.fields = new FieldSites(ctx, copies, crossings, jdk);
         this.seams = new Seams(program, facts);
         this.loaders = new LoaderCalls(ctx);
-        this.lambdas = new Lambdas(ctx);
+        this.lambdas = new Lambdas(ctx, jdk);
         this.inits = new StaticInits(ctx);
         this.randoms = new RandomCalls(ctx);
         this.streams = new StreamCalls(ctx, copies);
@@ -237,6 +238,20 @@ final class SiteRewriter {
                             && call.getOpcode() == Opcodes.INVOKESPECIAL
                             && seededConstructor(m, call)) {
                         // Collections.shuffle's own Random: seeded by the run, not the host's clock and counter.
+                    } else if (insn instanceof MethodInsnNode call
+                            && (call.name.equals("identityHashCode") || call.name.equals("availableProcessors"))
+                            && hooked(m, call, simple + "." + Lambdas.written(m.name) + ":" + line)) {
+                        // An IdentityHashMap's keys, and a HashMap's that share a hash. How many a ConcurrentHashMap's
+                        // resize is shared among, and whether a LinkedTransferQueue spins: the run's processors, not
+                        // the host's, so that a run is the same on another machine.
+                    } else if (insn instanceof MethodInsnNode call
+                            && call.owner.equals("java/lang/Thread")
+                            && (threadBuilderCall(call)
+                                    || !PAUSES.contains(call.name)
+                                            && JdkHooks.everywhere(call)
+                                            && hooked(m, call, simple + "." + Lambdas.written(m.name) + ":" + line))) {
+                        // Threads of its own (Gatherers.mapConcurrent's, one for each element): the run's, made, started,
+                        // asked and waited for as the program's are.
                     } else if (insn instanceof MethodInsnNode call) {
                         if (!jdk.elementRead(m, call, simple + "." + Lambdas.written(m.name) + ":" + line)) {
                             copies.hashCall(m, call);
@@ -276,8 +291,8 @@ final class SiteRewriter {
                 cn.methods.add(h);
             }
             // Its <clinit> is the JVM's. The hash collections' (reviewed) write only static finals: an Unsafe offset,
-            // a sentinel object, the processors' count, nothing of a run, so a reused loader may keep what they wrote.
-            // Statics that aren't final and that it doesn't write (Collections.shuffle's Random) are set back.
+            // a sentinel object, the processors' count, by which idle loaders are kept apart (Program.takeLoader). So a
+            // reused loader may keep what they wrote. Statics that aren't final and that it doesn't write (Collections.shuffle's Random) are set back.
             // It runs once per loader, so what it calls of the run (a stream's AbstractTask asks the run's common pool
             // for its parallelism) takes no step: else a run on new classes would take steps a reused run doesn't.
             // And the JVM holds the class's initialisation lock: no switching threads until it is done.
@@ -418,6 +433,7 @@ final class SiteRewriter {
         posixSeparators(cn);
         if (!ctx.isSurrogate()) {
             objectInputStreams(cn);
+            replacedInStreams(cn);
             byName(cn);
         }
         if (facts.inheritsIdentityHash(cn)) {
@@ -632,6 +648,23 @@ final class SiteRewriter {
         }
     }
 
+    /** What an {@code ObjectOutputStream.replaceObject} of the program's returns goes to the JDK's code: {@link SeamsRt#toStream}. */
+    private void replacedInStreams(ClassNode cn) {
+        for (MethodNode m : cn.methods) {
+            if (m.name.equals("replaceObject")
+                    && m.desc.equals("(Ljava/lang/Object;)Ljava/lang/Object;")
+                    && (m.access & Opcodes.ACC_STATIC) == 0
+                    && facts.isA(cn.superName, "java/io/ObjectOutputStream")) {
+                for (AbstractInsnNode insn : m.instructions.toArray()) {
+                    if (insn.getOpcode() == Opcodes.ARETURN) {
+                        m.instructions.insertBefore(
+                                insn, hook(SeamsRt.class, "toStream", "(Ljava/lang/Object;)Ljava/lang/Object;"));
+                    }
+                }
+            }
+        }
+    }
+
     /** Whether {@code call}, a constructor call in a constructor, is on {@code this}: no {@code NEW} of its class is open. */
     private static boolean superCall(MethodNode m, MethodInsnNode call) {
         int open = 0;
@@ -740,6 +773,8 @@ final class SiteRewriter {
         boolean atCalls = ctx.atCalls();
         boolean storesToArrays = Crossings.mayStoreToArrays(m); // As it is written: a hook is a call too.
         DependencySites dependencies = new DependencySites(ctx, cn, m);
+        atomics.indexed = dependencies::isIndexed;
+        Set<AbstractInsnNode> newAndStored = atCalls ? Set.of() : NewObjects.stored(cn, m);
         Map<AbstractInsnNode, Type> elementTypes = FieldSites.elementTypes(cn, m);
         sharedOutside = atCalls || ctx.isSurrogate() ? Set.of() : OutsideUses.shared(cn.name, m); // As it is written.
         Map<AbstractInsnNode, String> monitorHooks = atCalls ? Map.of() : monitors.monitorHooks(cn, m);
@@ -747,6 +782,7 @@ final class SiteRewriter {
             randoms.secureRandoms(m);
         }
         Map<AbstractInsnNode, Integer> siteOf = new IdentityHashMap<>();
+        accessSites.clear();
         LoopHooks.Counts counts = LoopHooks.counts(m);
         int ordinal = 0;
         String simple = cn.name.substring(cn.name.lastIndexOf('/') + 1);
@@ -791,6 +827,9 @@ final class SiteRewriter {
                 InsnList before = new InsnList();
                 before.add(new LdcInsnNode(sites.call(what, what, where, ctx.className())));
                 before.add(hook(FaultsRt.class, "allocation", "(I)V"));
+                if (newAndStored.contains(insn)) {
+                    before.add(hook(JdkCallsRt.class, "newObject", "()V"));
+                }
                 if (!cn.name.startsWith(Hooks.GC.substring(0, Hooks.GC.lastIndexOf('/')))) {
                     // And where a collection may happen, if the scenario has a collector: what it clears goes to
                     // the run's Reference Handler, which is guest code.
@@ -835,6 +874,23 @@ final class SiteRewriter {
                         siteOf.put(insn, fields.element(m, insn, elementTypes.get(insn), where, ordinal));
                     }
                 }
+                case Opcodes.LDC -> {
+                    if (!surrogate && ((LdcInsnNode) insn).cst instanceof Handle h && h.getTag() <= Opcodes.H_PUTSTATIC) {
+                        String handle = "Ljava/lang/invoke/MethodHandle;"; // On a field, as Lookup.findGetter's.
+                        if (h.getTag() == Opcodes.H_GETFIELD || h.getTag() == Opcodes.H_GETSTATIC) {
+                            InsnList getter = new InsnList();
+                            getter.add(new LdcInsnNode(Type.getObjectType(h.getOwner())));
+                            getter.add(new LdcInsnNode(h.getName()));
+                            getter.add(hook(
+                                    HandlesRt.class,
+                                    "getter",
+                                    "(" + handle + "Ljava/lang/Class;Ljava/lang/String;)" + handle));
+                            m.instructions.insert(insn, getter);
+                        } else {
+                            m.instructions.insert(insn, hook(HandlesRt.class, "onMemory", "(" + handle + ")" + handle));
+                        }
+                    }
+                }
                 case Opcodes.INVOKEDYNAMIC -> {
                     // A generated Unsafe facade (a library's own UnsafeApi class): each method is a call site whose
                     // bootstrap,
@@ -877,12 +933,16 @@ final class SiteRewriter {
                                 call,
                                 hook(ClassesRt.class, "forName", call.desc)); // Initialised, if at all, by the run.
                     } else {
+                        AbstractInsnNode next = atCalls && Crossings.storesForCaller(call) ? call.getNext() : null;
                         call(cn, m, call, where);
+                        if (next != null) {
+                            m.instructions.insertBefore(next, hook(CrossingsRt.class, "storedForOutside", "()V"));
+                        }
                         if (!atCalls) {
                             dependencies.called(call, where, ordinal);
                         }
                     }
-                    if (fresh && !atCalls && call.getNext() != null && faults.hostErrorMade(call.owner)) {
+                    if (fresh && call.getNext() != null && faults.hostErrorMade(call.owner)) {
                         // A new OutOfMemoryError is the run's own, marked so
                         // (FaultsRt.made): one a handler catches that wasn't so marked was the host JVM's
                         // (hostErrors). After the constructor, with the new object on the stack as before.
@@ -895,10 +955,9 @@ final class SiteRewriter {
                 default -> {}
             }
         }
+        faults.hostErrors(m);
         if (!atCalls) {
-            faults.hostErrors(m);
-        }
-        if (!atCalls) {
+            siteOf.putAll(accessSites);
             dependencies.record(siteOf, simple);
             loops.add(m, simple, counts);
         } else {
@@ -1138,11 +1197,32 @@ final class SiteRewriter {
         return false;
     }
 
+    /** {@code Thread}'s methods that code not stepped inside calls as they are: nothing else runs while it does. */
+    private static final Set<String> PAUSES = Set.of("yield", "onSpinWait");
+
+    /**
+     * The hooks' classes that see to the thread's stores and loads themselves, as what they stand for does: threads and what orders
+     * them, the atomics, copies of arrays. Every other hook is outside code, as the call it takes the place of.
+     */
+    private static final Set<String> ORDER_THEIR_OWN = Set.of(
+            Type.getInternalName(AtomicsRt.class),
+            Type.getInternalName(HandlesRt.class),
+            Type.getInternalName(MemoryRt.class),
+            Type.getInternalName(MonitorsRt.class),
+            Type.getInternalName(ParkingRt.class),
+            Type.getInternalName(ThreadsRt.class));
+
     /** A call that a hook of the run's takes the place of, as {@link JdkHooks} has it. */
     private boolean hooked(MethodNode m, MethodInsnNode call, String where) {
         JdkHooks.Hook hook = JdkHooks.of(call, ctx);
         if (hook == null) {
             return false;
+        }
+        if (!ORDER_THEIR_OWN.contains(hook.call().owner)) {
+            Crossings.Leaves leaves = crossings.callOut(call);
+            if (leaves != Crossings.Leaves.NOTHING) {
+                m.instructions.insertBefore(call, leaves.hook());
+            }
         }
         if (hook.site()) {
             int site = sites.call(call.owner.replace('/', '.'), call.name, where, ctx.className());
@@ -1236,6 +1316,10 @@ final class SiteRewriter {
         }
         boolean virtual = call.getOpcode() == Opcodes.INVOKEVIRTUAL || call.getOpcode() == Opcodes.INVOKEINTERFACE;
         if (virtual && THROWABLE_VIEW.contains(call.name + call.desc) && facts.isThrowable(call.owner)) {
+            if (call.desc.equals("()V")) {
+                m.instructions.set(call, hook(Rt.class, "printStackTrace", "(Ljava/lang/Throwable;)V"));
+                return;
+            }
             // The program's view of the stack first (Threads.throwableView); the call itself stands.
             throwableView(call, m);
             return;
@@ -1248,7 +1332,9 @@ final class SiteRewriter {
             atomics.newUpdater(m, call);
             return;
         }
-        if (atomics.atomic(m, call, virtual, where)) {
+        int atomicSite = atomics.atomic(m, call, where);
+        if (atomicSite >= 0) {
+            accessSites.put(call, atomicSite);
             return;
         }
         plainCall(cn, m, call, where);
@@ -1404,6 +1490,9 @@ final class SiteRewriter {
         return false;
     }
 
+    /** The accesses through a VarHandle and those of the JDK's atomics in the method being rewritten, as they were, and each one's site. */
+    private final Map<AbstractInsnNode, Integer> accessSites = new IdentityHashMap<>();
+
     /** A VarHandle's fence, or an access through one. */
     private boolean varHandleCall(ClassNode cn, MethodNode m, MethodInsnNode call, String where) {
         if (call.getOpcode() == Opcodes.INVOKESTATIC
@@ -1419,9 +1508,8 @@ final class SiteRewriter {
         }
         if (call.getOpcode() == Opcodes.INVOKEVIRTUAL
                 && call.owner.equals("java/lang/invoke/VarHandle")
-                && AtomicCalls.VAR_HANDLE_MODES.contains(call.name)
-                && (cn.access & Opcodes.ACC_INTERFACE) == 0) {
-            atomics.varHandle(cn, m, call, where);
+                && AtomicCalls.VAR_HANDLE_MODES.contains(call.name)) {
+            accessSites.put(call, atomics.varHandle(cn, m, call, where));
             return true;
         }
         return false;
@@ -1703,9 +1791,15 @@ final class SiteRewriter {
                 jdk.classValue(m, call);
                 jdk.threadSetting(m, call);
                 jdk.unsteppedCall(cn, m, call, where);
+                jdk.arraysGivenInItsStep(cn, m, call, where);
             } else if (ctx.isSurrogate() && program.view(ctx.className()).steppedInside()) {
                 jdk.elementRead(m, call, where); // Its hash was asked of before (specialCase's hashCall).
                 jdk.copysCall(cn, m, call, where);
+            } else if (ctx.atCalls() && jdk.libraryMayRunTheProgram(call)) {
+                jdk.libraryRan(m, call, where);
+            }
+            if (leaves != Crossings.Leaves.NOTHING && !ctx.atCalls() && m.instructions.contains(call)) {
+                jdk.buffersGiven(m, call);
             }
         }
     }

@@ -13,6 +13,8 @@ import nz.rd.determino.run.Oracle;
 import nz.rd.determino.run.Outcome;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 /**
  * TCP programs on the sandbox's sockets and NIO, in one process: TCP's ends, resets, half-closes and timeouts; a read
@@ -46,13 +48,44 @@ class NetworkTest {
         return Scenario.of(examples.net.Basics.class, method).run(Oracle.usual()).label();
     }
 
+    /** The other end of a closed connection, as on a JVM on Linux, whose answers {@code Resets.main} prints. */
+    @ParameterizedTest
+    @CsvSource({
+        "socket, -1, false, end end",
+        "socket, -1, true, end end",
+        "socket, 0, false, reset reset",
+        "socket, 0, true, reset reset",
+        "socket, 1, false, end end",
+        "socket, 1, true, end end",
+        "channel, -1, false, end end",
+        "channel, -1, true, reset reset",
+        "channel, 0, false, reset reset",
+        "channel, 0, true, reset reset",
+        "channel, 1, false, end end",
+        "channel, 1, true, reset reset",
+        "selected, -1, false, end end",
+        "selected, -1, true, end end",
+        "selected, 0, false, reset reset",
+        "selected, 0, true, reset reset",
+        "selected, 1, false, end end",
+        "selected, 1, true, end end"
+    })
+    @Tag("reproducer")
+    void theOtherEndSeesHowAConnectionWasClosed(String kind, int linger, boolean unread, String seen) {
+        assertEquals(seen, resets("closed", kind, linger, unread));
+    }
+
+    private static String resets(String method, Object... args) {
+        return Scenario.of(examples.net.Resets.class, method, args).run(Oracle.usual()).label();
+    }
+
     @Test
     void socketsBehaveAsTcpDoes() {
         assertEquals("refused", once("refused"));
         assertEquals("end of stream", once("endOfStream"));
         assertEquals("read 42", once("socketFactory"));
-        assertEquals("Connection reset", once("unreadDataResets"));
-        assertEquals("Connection reset by peer", once("writeAfterReset"));
+        assertEquals("read -1", once("unreadDataResets"));
+        assertEquals("Broken pipe", once("writeAfterReset"));
         assertEquals("read -1, then Broken pipe", once("writeAfterPeerClosed"));
         assertEquals("timed out after 25 ms", once("readTimeout"));
         assertEquals("got 12", once("halfClose"));

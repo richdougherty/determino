@@ -3,6 +3,7 @@ package nz.rd.determino.internal.sandbox;
 import java.util.AbstractSet;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.List;
@@ -17,8 +18,11 @@ import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.FieldInsnNode;
 import org.objectweb.asm.tree.InsnNode;
 import org.objectweb.asm.tree.InvokeDynamicInsnNode;
+import org.objectweb.asm.tree.LabelNode;
 import org.objectweb.asm.tree.LdcInsnNode;
 import org.objectweb.asm.tree.MethodInsnNode;
+import org.objectweb.asm.tree.TryCatchBlockNode;
+import org.objectweb.asm.tree.analysis.Frame;
 import org.objectweb.asm.tree.analysis.SourceInterpreter;
 import org.objectweb.asm.tree.analysis.SourceValue;
 
@@ -26,7 +30,8 @@ import org.objectweb.asm.tree.analysis.SourceValue;
  * {@link SourceInterpreter} for the references only: what {@link DependencySites} traces (receivers and reference
  * arguments, through ALOAD, ASTORE, DUP and CHECKCAST). A primitive value is one shared value of its size,
  * {@link #untracked}, whose only source is {@link #UNTRACKED}, not an instruction; so a join of primitives is the same
- * value, with no set made or compared. Each reference is as {@link SourceInterpreter} gives it.
+ * value, with no set made or compared. Each reference is as {@link SourceInterpreter} gives it, but that a parameter has a
+ * source of its own ({@link Given}), as a caught exception has.
  *
  * <p>A trace that meets {@link #UNTRACKED} gives up, as it does at the primitive's own instruction (an ISTORE, an
  * IADD) under {@link SourceInterpreter}; so a slot that is a primitive on one path and a reference on another traces
@@ -49,6 +54,34 @@ class ReferenceSources extends SourceInterpreter {
     /** Whether {@code v} is a primitive's: its sources aren't kept. */
     static boolean untracked(SourceValue v) {
         return v.insns.contains(UNTRACKED);
+    }
+
+    /** The source of what a method is given, by no instruction of its own: a reference parameter ({@code this} too), or a caught exception. */
+    static final class Given extends LabelNode {
+        /** The parameter's local slot; -1 for an exception. */
+        final int slot;
+
+        private Given(int slot) {
+            this.slot = slot;
+        }
+    }
+
+    private final Map<Integer, Given> given = new HashMap<>();
+
+    /**
+     * A reference parameter's own source. {@link SourceInterpreter} gives it none, and then a join with a value stored to its
+     * local ({@code while (n.next != null) n = n.next;}) would have only that one's, as if it never held the parameter.
+     */
+    @Override
+    public SourceValue newParameterValue(boolean isInstanceMethod, int local, Type type) {
+        return type.getSort() < Type.ARRAY
+                ? newValue(type)
+                : new SourceValue(1, Set.of(given.computeIfAbsent(local, Given::new)));
+    }
+
+    @Override
+    public SourceValue newExceptionValue(TryCatchBlockNode block, Frame<SourceValue> handler, Type type) {
+        return new SourceValue(1, Set.of(given.computeIfAbsent(-1, Given::new)));
     }
 
     private static SourceValue untracked(int size) {

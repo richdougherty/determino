@@ -37,7 +37,7 @@ public final class Program {
      * internal names under this prefix. (A stand-in under {@link #REPLACEMENT} is determino's own hand-written code
      * instead, loaded under the same prefix.)
      */
-    static final String SURROGATE = "determino/surrogate/";
+    public static final String SURROGATE = "determino/surrogate/";
 
     /** {@code java.util.logging}'s package, as internal names start. */
     static final String LOGGING = "java/util/logging/";

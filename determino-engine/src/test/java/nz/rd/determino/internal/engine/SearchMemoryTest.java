@@ -8,6 +8,8 @@ import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import nz.rd.determino.run.Choice;
@@ -28,6 +30,17 @@ class SearchMemoryTest {
     @Test
     void aSearchOnOneThreadLetsGoOfTheRunsItHasMade() {
         long held = held(1);
+        assertTrue(held < LOOK_AT / 10, held + " of " + LOOK_AT + " runs held");
+    }
+
+    /**
+     * Was: the runs that came after one still being made, made by the search's other threads meanwhile, were held whole until
+     * it ended, so one slow run could fill the memory: 805 of 1500 here. On a machine where threads pause now and then
+     * (Windows) the test above met it by itself.
+     */
+    @Test
+    void theRunsThatWaitForASlowOneAreLetGoOfToo() {
+        long held = held(4, LOOK_AT / 2);
         assertTrue(held < LOOK_AT / 10, held + " of " + LOOK_AT + " runs held");
     }
 
@@ -89,19 +102,39 @@ class SearchMemoryTest {
         return new WeakReference<>(made);
     }
 
+    /** Asked a few times: a JVM may take one {@code System.gc()} for no more than advice, and a run may be ending just then. */
+    private static int stillHeld(List<WeakReference<Object>> runs) {
+        int held = runs.size();
+        for (int i = 0; i < 5 && held >= LOOK_AT / 10; i++) {
+            System.gc();
+            held = (int) runs.stream().filter(r -> r.get() != null).count();
+        }
+        return held;
+    }
+
     /** How many runs' threads are still held as run {@link #LOOK_AT} starts. */
     private static long held(int threads) {
+        return held(threads, -1);
+    }
+
+    /** The same, where run {@code slow} goes on until then. */
+    private static long held(int threads, int slow) {
         List<WeakReference<Object>> runs = Collections.synchronizedList(new ArrayList<>());
         AtomicInteger made = new AtomicInteger();
         AtomicInteger held = new AtomicInteger(-1);
+        CountDownLatch looked = new CountDownLatch(1);
         Explorer.of(main -> {
                     Object run = new Object(); // Each thread's body holds it, as a program's threads hold its machine.
                     runs.add(new WeakReference<>(run));
-                    if (made.incrementAndGet() == LOOK_AT) {
+                    int n = made.incrementAndGet();
+                    if (n == slow) {
+                        awaitQuietly(looked);
+                    }
+                    if (n == LOOK_AT) {
                         // Those made so far: the other threads of the search go on making runs during and after it.
                         List<WeakReference<Object>> before = List.copyOf(runs);
-                        System.gc();
-                        held.set((int) before.stream().filter(r -> r.get() != null).count());
+                        held.set(stillHeld(before));
+                        looked.countDown();
                     }
                     boolean[] open = new boolean[1];
                     for (int t = 0; t < 4; t++) {
@@ -122,5 +155,13 @@ class SearchMemoryTest {
                 .run();
         assertTrue(held.get() >= 0, "the search made only " + made + " runs");
         return held.get();
+    }
+
+    private static void awaitQuietly(CountDownLatch latch) {
+        try {
+            latch.await(4, TimeUnit.SECONDS); // Less than what the engine takes for a run that hangs.
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 }

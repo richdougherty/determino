@@ -41,6 +41,8 @@ final class ProgramThread extends Engine.Agent implements Ctx {
     private int children;
     boolean done;
     final boolean daemon;
+    /** The stack its program asked for, in bytes: counts where it is larger than {@link Carrier#STACK}. */
+    private long stack;
     /** Its age, for the usual order: its place in the spawn tree (see {@link AgentOrder#age}), not when it was spawned. */
     final int[] age;
 
@@ -114,8 +116,23 @@ final class ProgramThread extends Engine.Agent implements Ctx {
         Engine.Hold holding = engine.config.holding();
         return !done
                 && (standing == null || disturbed || turned)
-                && (guard == null || engine.now >= deadline || guard.getAsBoolean())
+                && (guard == null || engine.now >= deadline || asked(guard))
                 && (holding == null || holding.held(name, op()) == null);
+    }
+
+    /**
+     * What {@code guard} says. In a run that is no run of the program ({@link Engine.Spi#discardIf}) it may throw, as it
+     * reads what was guessed: that ends the run as any other end of it would, and is no failure of the caller's.
+     */
+    private boolean asked(BooleanSupplier guard) {
+        try {
+            return guard.getAsBoolean();
+        } catch (RuntimeException | Error e) {
+            if (!Engine.signal(e) && engine.spi.discards()) {
+                engine.finish(Outcome.Kind.PRUNED, null);
+            }
+            throw e;
+        }
     }
 
     /** Why it is held where it stands, if it is (and would otherwise be able to step). */
@@ -217,12 +234,12 @@ final class ProgramThread extends Engine.Agent implements Ctx {
                     return engine.carrierLeaves();
                 };
                 // The carrier is the thread's before it runs: the thread may step and be resumed before this returns.
-                Carrier c = Carrier.take(daemon, engine.lane);
+                Carrier c = Carrier.take(daemon, engine.lane, stack);
                 carrier = c;
                 c.go("determino-" + id, this::main, left);
                 return;
             }
-            carrier = new Thread(null, this::main, "determino-" + id, 0, false);
+            carrier = new Thread(null, this::main, "determino-" + id, Math.max(stack, Carrier.STACK), false);
             // As the guest thread is: code that makes a Thread inherits its daemon status from the thread it is on.
             carrier.setDaemon(daemon);
             carrier.start();
@@ -433,7 +450,7 @@ final class ProgramThread extends Engine.Agent implements Ctx {
         engine.dispatch(this);
         boolean ready;
         try {
-            ready = guard == null || guard.getAsBoolean(); // The caller's guard: its failure is the caller's.
+            ready = guard == null || asked(guard); // The caller's guard: its failure is the caller's.
         } catch (RuntimeException | Error e) {
             if (Engine.signal(e)) {
                 throw e;
@@ -506,6 +523,11 @@ final class ProgramThread extends Engine.Agent implements Ctx {
         ProgramThread child = new ProgramThread(engine, childId, name == null ? childId : name, body, daemon);
         engine.add(child);
         return child;
+    }
+
+    @Override
+    public void asksForStack(long bytes) {
+        stack = bytes;
     }
 
     @Override

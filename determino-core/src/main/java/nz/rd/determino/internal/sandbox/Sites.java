@@ -262,14 +262,19 @@ public final class Sites {
 
     /** The load of an array's element at {@code id} has an index computed from what the loads {@code producedBy} returned. */
     synchronized void indexes(int id, int[] producedBy) {
-        int[][] all = indexes;
-        if (id >= all.length) {
-            all = Arrays.copyOf(all, Math.max(id + 1, all.length * 2));
+        if (id >= 0) { // One without a site is after every load that gives an index: no need to know which.
+            int[][] all = indexes;
+            if (id >= all.length) {
+                all = Arrays.copyOf(all, Math.max(id + 1, all.length * 2));
+            }
+            all[id] = producedBy;
+            indexes = all;
         }
-        all[id] = producedBy;
-        indexes = all;
         boolean[] makes = makesIndex;
         for (int load : producedBy) {
+            if (load < 0) {
+                continue;
+            }
             if (load >= makes.length) {
                 makes = Arrays.copyOf(makes, Math.max(load + 1, makes.length * 2));
             }

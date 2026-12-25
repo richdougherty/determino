@@ -137,10 +137,11 @@ final class JdkSync {
         Site s = machine.site(siteId);
         machine.step(
                 ctx,
-                Op.use(s.owner().substring(s.owner().lastIndexOf('.') + 1) + "." + s.name(), Op.ANYTHING)
+                looking(s.owner().substring(s.owner().lastIndexOf('.') + 1) + "." + s.name(), Op.ANYTHING)
                         .at(s.where()));
         looked = ctx;
         lookedAt = machine.engine().steps();
+        looked(ctx);
         resumed(ctx);
     }
 
@@ -163,6 +164,26 @@ final class JdkSync {
         }
         after(ctx, false);
     }
+
+    /**
+     * As {@link #goesOn}, for a library's code, once the program's has taken steps: unless this thread's library code went on,
+     * or waited, at the last of them.
+     */
+    void libraryGoesOn(Ctx ctx, int siteId, long before) {
+        if (!(wentOn == ctx && wentOnAt == machine.engine().steps())) {
+            goesOn(ctx, siteId, before);
+            wentOn(ctx);
+        }
+    }
+
+    private void wentOn(Ctx ctx) {
+        wentOn = ctx;
+        wentOnAt = machine.engine().steps();
+    }
+
+    private Ctx wentOn;
+
+    private long wentOnAt;
 
     /**
      * The JDK's code, unseen, has returned, and may have run the program's and kept what that made: all of it is published. No
@@ -194,17 +215,30 @@ final class JdkSync {
         machine.compiler.barrier(ctx);
     }
 
+    private void looked(Ctx ctx) {
+        if (machine.model != null && !machine.initialising(ctx)) {
+            machine.model.looked(ctx, UNSEEN_JDK);
+        }
+    }
+
+    /** A step that looks at what the JDK's code keeps, with a volatile load: with the barriers the model has round one. */
+    private Op looking(String what, Object target) {
+        return machine.barriers(Op.use(what, target), Model.Accessing.LOAD, Jmm.Mode.VOLATILE);
+    }
+
     /** What a call that may synchronise orders, once its step is taken. */
     private void after(Ctx ctx, boolean read) {
         looked = ctx;
         lookedAt = machine.engine().steps();
         machine.compiler.barrier(ctx);
         if (read) {
-            // An acquire load, no more: it sees what the calls before it published, and publishes nothing.
+            // A volatile load, no more: it sees what the calls before it published, and publishes nothing.
+            looked(ctx);
             resumed(ctx);
             return;
         }
         if (machine.model != null && !machine.initialising(ctx)) {
+            machine.model.changed(ctx, UNSEEN_JDK);
             machine.model.fence(ctx, Model.Fence.FULL);
             // The JDK code may publish to another thread through its own state, which is unseen (a map's put and
             // get): every such call synchronises with every other, as if through one lock. A fence alone orders
@@ -242,7 +276,7 @@ final class JdkSync {
         if (!read) {
             machine.drain(ctx);
         }
-        machine.step(ctx, (read ? Op.use(what, COPIES_SHARE) : Op.change(what, COPIES_SHARE)).at(s.where()));
+        machine.step(ctx, (read ? looking(what, COPIES_SHARE) : Op.change(what, COPIES_SHARE)).at(s.where()));
         if (LOOKS.contains(s.name())) {
             ctx.unchanged();
         }
@@ -263,6 +297,7 @@ final class JdkSync {
      * were called again. Not a step: waiting was.
      */
     void resumed(Ctx ctx) {
+        wentOn(ctx);
         if (machine.model != null && !machine.initialising(ctx)) {
             machine.model.acquire(ctx, UNSEEN_JDK);
         }

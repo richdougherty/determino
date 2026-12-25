@@ -202,10 +202,61 @@ final class JdkCalls {
      * call that is a step on anything already.
      */
     void arraysGiven(ClassNode cn, MethodNode m, MethodInsnNode call, String where) {
-        ClassView callee = program.view(call.owner);
-        if (callee.callSynchronises() && !callee.ownCopy() && facts.finalJdkClass(call.owner)) {
-            return; // The call is a step that may touch anything (unsteppedCall).
+        if (!synchronisesAnyway(call)) { // Else the call is a step that may touch anything (unsteppedCall).
+            boolean step = !ctx.isSurrogate() || writesArray(call);
+            arraysGiven(cn, m, call, where, step ? "jdkGivenArrays" : "copyReadsArrays");
         }
+    }
+
+    private boolean synchronisesAnyway(MethodInsnNode call) {
+        ClassView callee = program.view(call.owner);
+        return !call.name.equals("<init>") // A constructor is no step of its own.
+                && callee.callSynchronises() && !callee.ownCopy() && facts.finalJdkClass(call.owner);
+    }
+
+    /**
+     * As {@link #arraysGiven}, for a call that is a step on anything already ({@code StringBuffer.append(char[])}, {@code
+     * Formatter.format}): what it reads of the arrays is told as part of that step, so it goes nearer the call. A helper
+     * made for the call ({@link #unsteppedCall}) does so itself.
+     */
+    void arraysGivenInItsStep(ClassNode cn, MethodNode m, MethodInsnNode call, String where) {
+        if (m.instructions.contains(call) && synchronisesAnyway(call)) {
+            arraysGiven(cn, m, call, where, "copyReadsArrays");
+        }
+    }
+
+    /**
+     * Before a call that is given buffers over the program's arrays ({@code buffer.put(src)}), and after any step of its own: the
+     * JDK's code reads them.
+     */
+    void buffersGiven(MethodNode m, MethodInsnNode call) {
+        Type[] args = Type.getArgumentTypes(call.desc);
+        int first = 0;
+        while (first < args.length && !isBuffer(args[first])) {
+            first++;
+        }
+        if (first == args.length) {
+            return;
+        }
+        InsnList before = new InsnList();
+        Operands held = Operands.take(m, args, first, before);
+        for (int i = first; i < args.length; i++) {
+            if (isBuffer(args[i])) {
+                before.add(held.load(i));
+                before.add(hook(JdkCallsRt.class, "callReadsBuffer", "(Ljava/nio/Buffer;)V"));
+            }
+        }
+        held.back(before);
+        m.instructions.insertBefore(call, before);
+    }
+
+    private static boolean isBuffer(Type t) {
+        return t.getSort() == Type.OBJECT
+                && t.getInternalName().startsWith("java/nio/")
+                && t.getInternalName().endsWith("Buffer");
+    }
+
+    private void arraysGiven(ClassNode cn, MethodNode m, MethodInsnNode call, String where, String hook) {
         if ((cn.access & Opcodes.ACC_ENUM) != 0 && m.name.equals("values") && m.desc.startsWith("()")) {
             return; // An enum's values(), as javac writes it, copies an array that nothing changes.
         }
@@ -260,11 +311,7 @@ final class JdkCalls {
                 call.name.equals("<init>") ? "new" : call.name,
                 where,
                 ctx.className())));
-        boolean step = !ctx.isSurrogate() || writesArray(call);
-        before.add(hook(
-                JdkCallsRt.class,
-                step ? "jdkGivenArrays" : "copyReadsArrays",
-                "(Ljava/lang/Object;Ljava/lang/Object;ZI)V"));
+        before.add(hook(JdkCallsRt.class, hook, "(Ljava/lang/Object;Ljava/lang/Object;ZI)V"));
         if (held != null) {
             held.back(before);
         }
@@ -542,6 +589,18 @@ final class JdkCalls {
      * collection. The call into the collection published what came before it, not this ({@link JdkSync#goesOn}).
      */
     void programRan(MethodNode m, MethodInsnNode call, String where) {
+        programRan(m, call, where, "programRan");
+    }
+
+    /**
+     * As {@link #programRan}, for a call {@link #libraryMayRunTheProgram} says so of: a step only if the program's code took
+     * some, once for the library's calls it returns through ({@link JdkSync#libraryGoesOn}).
+     */
+    void libraryRan(MethodNode m, MethodInsnNode call, String where) {
+        programRan(m, call, where, "libraryRan");
+    }
+
+    private void programRan(MethodNode m, MethodInsnNode call, String where, String hook) {
         int before = m.maxLocals;
         m.maxLocals += 2;
         InsnList first = new InsnList();
@@ -552,8 +611,21 @@ final class JdkCalls {
         after.add(new VarInsnNode(Opcodes.LLOAD, before));
         after.add(new LdcInsnNode(sites.call(
                 Program.realName(ctx.className()).replace('/', '.'), Lambdas.written(m.name), where, ctx.className())));
-        after.add(hook(JdkCallsRt.class, "programRan", "(JI)V"));
+        after.add(hook(JdkCallsRt.class, hook, "(JI)V"));
         m.instructions.insert(call, after);
+    }
+
+    /**
+     * Whether a call, in a library's class whose calls synchronise and that isn't stepped inside, may run the program's
+     * code: by any interface ({@code Supplier.get}, the {@code List.get} of a list it was given), or of a method that a class
+     * of the program's may override.
+     */
+    boolean libraryMayRunTheProgram(MethodInsnNode call) {
+        return (call.getOpcode() == Opcodes.INVOKEINTERFACE
+                        || call.getOpcode() == Opcodes.INVOKEVIRTUAL
+                                && ClassFacts.isGuest(call.owner)
+                                && !call.owner.startsWith(Program.SURROGATE))
+                && program.view(ctx.className()).callSynchronises();
     }
 
     /** Before one of the {@link #THREAD_ATTRIBUTES} that has no hook of its own. */
@@ -562,6 +634,13 @@ final class JdkCalls {
             InsnList before = new InsnList();
             before.add(new InsnNode(Opcodes.DUP));
             before.add(hook(ThreadsRt.class, "threadAsked", "(Ljava/lang/Thread;)V"));
+            m.instructions.insertBefore(call, before);
+        } else if (call.name.equals("setPriority") && call.desc.equals("(I)V") && facts.isThread(call.owner)) {
+            InsnList before = new InsnList();
+            before.add(new InsnNode(Opcodes.DUP2));
+            before.add(hook(ThreadsRt.class, "threadPriority", "(Ljava/lang/Thread;I)I"));
+            before.add(new InsnNode(Opcodes.SWAP));
+            before.add(new InsnNode(Opcodes.POP));
             m.instructions.insertBefore(call, before);
         }
     }
@@ -724,32 +803,91 @@ final class JdkCalls {
     }
 
     /**
-     * The class not stepped inside (a copy, or the JDK's own) whose code a call through a class that is runs, where
-     * threads may meet in it: a class of the program's, or a copy brought inside, that extends it and doesn't override the
-     * method ({@code getState()} in an {@code AbstractQueuedSynchronizer}), or that calls {@code super}'s. Null for any
-     * other call.
+     * The class not stepped inside (a copy, the JDK's own, or a library's the scenario says so of) whose code a call
+     * through a class that is runs, where threads may meet in it: a class of the program's, or a copy brought inside, that
+     * extends it and doesn't override the method ({@code getState()} in an {@code AbstractQueuedSynchronizer}), or that
+     * calls {@code super}'s: a copy's, or the JDK's own ({@code LongAdder}). Null for any other call.
      */
     private String inherited(MethodInsnNode call) {
-        String runs = inheritedOutside(call);
+        String runs = superOfTheJdks(call) ? call.owner : inheritedOutside(call);
         return runs != null && program.view(runs).callSynchronises() ? runs : null;
+    }
+
+    /**
+     * Whether the program calls {@code super}'s method in a class of {@code java.util.concurrent}'s that is the JDK's own, not
+     * a copy nor a worker thread.
+     */
+    private boolean superOfTheJdks(MethodInsnNode call) {
+        return call.getOpcode() == Opcodes.INVOKESPECIAL
+                && !ctx.isSurrogate()
+                && !call.name.startsWith("<")
+                && !ClassFacts.isGuest(call.owner)
+                && call.owner.startsWith("java/util/concurrent/")
+                && !call.owner.equals("java/util/concurrent/ForkJoinWorkerThread");
     }
 
     /** As {@link #inherited}, whether threads may meet in it or not ({@code add}, in a program class that extends ArrayList). */
     String inheritedOutside(MethodInsnNode call) {
         if (call.name.startsWith("<")
-                || call.getOpcode() == Opcodes.INVOKEINTERFACE
                 || !ClassFacts.isGuest(call.owner)
                 || !program.view(call.owner).steppedInside() && call.getOpcode() != Opcodes.INVOKESPECIAL) {
             return null;
         }
-        String runs = facts.declaring(call.owner, call.name + call.desc, false);
+        String method = call.name + call.desc;
+        if (call.getOpcode() == Opcodes.INVOKEINTERFACE) {
+            return librarysInterface(call.owner, method);
+        }
+        String runs = facts.declaring(call.owner, method, false);
+        if (runs != null && !ClassFacts.isGuest(runs) && call.getOpcode() != Opcodes.INVOKESTATIC) {
+            // The JDK's class above the program's need not declare it: an interface of a library's may have the code.
+            String of = librarysInterface(call.owner, method);
+            runs = of == null ? runs : of;
+        }
         if (runs == null
-                || ClassFacts.isGuest(runs) && !runs.startsWith(Program.SURROGATE)
                 || runs.startsWith("[")
-                || facts.isThread(call.owner) && THREAD_ATTRIBUTES.contains(call.name + call.desc)) {
+                || facts.isThread(call.owner) && THREAD_ATTRIBUTES.contains(method)) {
             return null;
         }
         return program.view(runs).steppedInside() ? null : runs;
+    }
+
+    /**
+     * The interface of a library that isn't stepped inside whose default method a call through {@code owner} may run: one
+     * that declares it, where no class or interface of the program's that {@code owner} is does. Else null.
+     */
+    private String librarysInterface(String owner, String method) {
+        String found = facts.interfaceWith(owner, method);
+        return found != null && isLibrarys(found) ? found : null;
+    }
+
+    /** Whether a class is of a library that isn't stepped inside: the program's to the JVM, and no copy of the JDK's. */
+    private boolean isLibrarys(String c) {
+        return ClassFacts.isGuest(c)
+                && !c.startsWith(Program.SURROGATE)
+                && !program.view(c).steppedInside();
+    }
+
+    /** Whether a reference to {@code owner}'s {@code method} is to code where threads may meet, as a call of it would be. */
+    boolean refersOutside(int opcode, String owner, String method, String desc, boolean itf) {
+        if (ctx.atCalls() || !ClassFacts.isGuest(owner) || owner.startsWith(Program.SURROGATE)) {
+            return false;
+        }
+        String runs = isLibrarys(owner) ? owner : inheritedOutside(new MethodInsnNode(opcode, owner, method, desc, itf));
+        return runs != null && program.view(runs).callSynchronises();
+    }
+
+    /**
+     * Before the program reads or writes a volatile field that a library's class declares, which isn't a location of the
+     * run's: a step, as a call to a method that did it would be, since it may be how threads meet.
+     */
+    void librarysVolatile(MethodNode m, FieldInsnNode f, String declaring, String where) {
+        if (ctx.atCalls() || !isLibrarys(declaring) || !program.view(declaring).callSynchronises()) {
+            return;
+        }
+        InsnList before = new InsnList();
+        before.add(new LdcInsnNode(sites.call(declaring.replace('/', '.'), f.name, where, ctx.className())));
+        before.add(hook(JdkCallsRt.class, "jdkCall", "(I)V"));
+        m.instructions.insertBefore(f, before);
     }
 
     /**
@@ -758,7 +896,9 @@ final class JdkCalls {
      */
     private void inheritedUse(MethodNode m, MethodInsnNode call, String where) {
         String runs = inheritedOutside(call);
-        if (runs == null || !program.view(runs).useSeen()) {
+        if (runs == null
+                || ClassFacts.isGuest(runs) && !runs.startsWith(Program.SURROGATE) // A library's: as by its own type.
+                || !program.view(runs).useSeen()) {
             return;
         }
         Type[] args = Type.getArgumentTypes(call.desc);
@@ -845,12 +985,35 @@ final class JdkCalls {
      */
     void unsteppedCall(ClassNode cn, MethodNode m, MethodInsnNode call, String where) {
         String owner = call.owner;
+        if (locksUnseen(call)) {
+            lockedCall(cn, m, call, where);
+            return;
+        }
         ClassView callee = program.view(owner);
         String runs = inherited(call);
         if (runs != null) {
             InsnList before = new InsnList();
-            before.add(new LdcInsnNode(
-                    sites.call(Program.realName(runs).replace('/', '.'), call.name, where, ctx.className())));
+            int site = sites.call(Program.realName(runs).replace('/', '.'), call.name, where, ctx.className());
+            if (isLibrarys(runs)
+                    && (call.getOpcode() == Opcodes.INVOKEVIRTUAL || call.getOpcode() == Opcodes.INVOKEINTERFACE)) {
+                // A class of the program's further down may override it: the receiver says.
+                Operands held = Operands.take(m, Type.getArgumentTypes(call.desc), 0, before);
+                before.add(new InsnNode(Opcodes.DUP));
+                before.add(new LdcInsnNode(call.name + call.desc));
+                before.add(new LdcInsnNode(site));
+                before.add(hook(JdkCallsRt.class, "libraryCall", "(Ljava/lang/Object;Ljava/lang/String;I)V"));
+                held.back(before);
+                m.instructions.insertBefore(call, before);
+                return;
+            }
+            if (AtomicCalls.isAtomic(runs) && call.desc.startsWith("()")) { // toString, which reads what it holds.
+                before.add(new InsnNode(Opcodes.DUP));
+                before.add(new LdcInsnNode(site));
+                before.add(hook(JdkCallsRt.class, "jdkVirtual", "(Ljava/lang/Object;I)V"));
+                m.instructions.insertBefore(call, before);
+                return;
+            }
+            before.add(new LdcInsnNode(site));
             before.add(hook(JdkCallsRt.class, "jdkCall", "(I)V"));
             m.instructions.insertBefore(call, before);
             return;
@@ -905,20 +1068,49 @@ final class JdkCalls {
             }
             return;
         }
-        // A helper with the call's own shape, the receiver first and the site last, that asks about the receiver
-        // and then makes the call.
+        lockedCall(cn, m, call, where);
+    }
+
+    /**
+     * Whether a call by {@code super}, or by the program's class that extends the JDK's and has the method from it, runs code of
+     * the JDK's that takes the object's real monitor. Not a Throwable's, which runs no code of the program's under it.
+     */
+    private boolean locksUnseen(MethodInsnNode call) {
+        boolean ofSuper = call.getOpcode() == Opcodes.INVOKESPECIAL;
+        if (!ofSuper && call.getOpcode() != Opcodes.INVOKEVIRTUAL
+                || call.name.startsWith("<")
+                || call.owner.startsWith("[")
+                || !ofSuper && !ClassFacts.isGuest(call.owner)) {
+            return false;
+        }
+        String method = call.name + call.desc;
+        String runs = facts.declaring(call.owner, method, false);
+        return !ClassFacts.isGuest(runs)
+                && facts.locksMonitor(runs, method)
+                && !facts.locksMonitor("java/lang/Throwable", method);
+    }
+
+    /**
+     * Makes a call by a helper with the call's own shape, the receiver first and the site last, that asks about the receiver,
+     * takes the monitor the JDK's code would, and then makes the call. One by {@code super} needs a helper that isn't static.
+     */
+    private void lockedCall(ClassNode cn, MethodNode m, MethodInsnNode call, String where) {
+        String owner = call.owner;
+        boolean ofSuper = call.getOpcode() == Opcodes.INVOKESPECIAL;
         boolean itf = call.getOpcode() == Opcodes.INVOKEINTERFACE;
-        String desc = "(L" + owner + ";" + call.desc.substring(1, call.desc.indexOf(')')) + "I)"
+        String shape = call.desc.substring(1, call.desc.indexOf(')')) + "I)"
                 + Type.getReturnType(call.desc).getDescriptor();
+        String withReceiver = "(L" + (ofSuper ? cn.name : owner) + ";" + shape;
+        String desc = ofSuper ? "(" + shape : withReceiver;
         String name = HELPER + Integer.toHexString((call.getOpcode() + owner + call.name + call.desc).hashCode());
         boolean exists = false;
         for (MethodNode h : ctx.helpers()) {
             exists |= h.name.equals(name) && h.desc.equals(desc);
         }
         if (!exists) {
-            MethodNode h = new MethodNode(
-                    Opcodes.ACC_PRIVATE | Opcodes.ACC_STATIC | Opcodes.ACC_SYNTHETIC, name, desc, null, null);
-            Type[] args = Type.getArgumentTypes(desc);
+            int access = Opcodes.ACC_PRIVATE | Opcodes.ACC_SYNTHETIC | (ofSuper ? 0 : Opcodes.ACC_STATIC);
+            MethodNode h = new MethodNode(access, name, desc, null, null);
+            Type[] args = Type.getArgumentTypes(withReceiver);
             // The receiver's treatment; and if the method takes the receiver's real monitor (or a wrapper's
             // mutex), the sandbox's monitor on it around the call, so no guest thread ever waits on the real one.
             int lock = 0;
@@ -942,11 +1134,28 @@ final class JdkCalls {
             code.add(new VarInsnNode(Opcodes.ALOAD, 0));
             code.add(new LdcInsnNode(call.name + call.desc));
             code.add(new VarInsnNode(Opcodes.ILOAD, lock - 1));
-            code.add(hook(JdkCallsRt.class, "jdkLock", "(Ljava/lang/Object;Ljava/lang/String;I)Ljava/lang/Object;"));
+            code.add(hook(
+                    JdkCallsRt.class,
+                    ofSuper ? "jdkSuperLock" : "jdkLock",
+                    "(Ljava/lang/Object;Ljava/lang/String;I)Ljava/lang/Object;"));
             code.add(new VarInsnNode(Opcodes.ASTORE, lock));
             LabelNode start = new LabelNode(), end = new LabelNode(), handler = new LabelNode();
             code.add(start);
             int slot = 0;
+            for (Type arg : args) {
+                if (arg.getSort() == Type.ARRAY) { // Read as memory has it now, after the call's step.
+                    code.add(new VarInsnNode(Opcodes.ALOAD, slot));
+                    code.add(new InsnNode(Opcodes.ACONST_NULL));
+                    code.add(new InsnNode(Opcodes.ICONST_0));
+                    code.add(new VarInsnNode(Opcodes.ILOAD, lock - 1));
+                    code.add(hook(JdkCallsRt.class, "copyReadsArrays", "(Ljava/lang/Object;Ljava/lang/Object;ZI)V"));
+                } else if (slot > 0 && isBuffer(arg)) { // The receiver's step has said what is done with its own.
+                    code.add(new VarInsnNode(Opcodes.ALOAD, slot));
+                    code.add(hook(JdkCallsRt.class, "callReadsBuffer", "(Ljava/nio/Buffer;)V"));
+                }
+                slot += arg.getSize();
+            }
+            slot = 0;
             for (int i = 0; i < args.length - 1; i++) {
                 code.add(new VarInsnNode(args[i].getOpcode(Opcodes.ILOAD), slot));
                 slot += args[i].getSize();
@@ -983,7 +1192,11 @@ final class JdkCalls {
         InsnList code = new InsnList();
         code.add(new LdcInsnNode(sites.call(owner.replace('/', '.'), call.name, where, ctx.className())));
         code.add(new MethodInsnNode(
-                Opcodes.INVOKESTATIC, cn.name, name, desc, (cn.access & Opcodes.ACC_INTERFACE) != 0));
+                ofSuper ? Opcodes.INVOKESPECIAL : Opcodes.INVOKESTATIC,
+                cn.name,
+                name,
+                desc,
+                (cn.access & Opcodes.ACC_INTERFACE) != 0));
         m.instructions.insert(call, code);
         m.instructions.remove(call);
     }

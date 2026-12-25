@@ -25,6 +25,32 @@ public class PoolWork {
         }
     }
 
+    /** The numbers from one to another, less one: each half but the last given to the pool. */
+    private static final class Sum extends RecursiveTask<Integer> {
+        private final int from;
+        private final int to;
+
+        Sum(int from, int to) {
+            this.from = from;
+            this.to = to;
+        }
+
+        @Override
+        protected Integer compute() {
+            if (to - from == 1) {
+                return from;
+            }
+            int middle = (from + to) / 2;
+            Sum left = new Sum(from, middle);
+            left.fork();
+            return new Sum(middle, to).compute() + left.join();
+        }
+    }
+
+    public static String sumOfFive() {
+        return "" + ForkJoinPool.commonPool().invoke(new Sum(0, 5));
+    }
+
     public static String parallelStream() {
         return "" + IntStream.range(0, 4).parallel().sum();
     }

@@ -41,14 +41,16 @@ final class FieldSites {
     private final ClassFacts facts;
     private final Surrogates copies;
     private final Crossings crossings;
+    private final JdkCalls jdk;
 
-    FieldSites(RewriteContext ctx, Surrogates copies, Crossings crossings) {
+    FieldSites(RewriteContext ctx, Surrogates copies, Crossings crossings, JdkCalls jdk) {
         this.ctx = ctx;
         this.program = ctx.program;
         this.sites = ctx.sites;
         this.facts = ctx.facts;
         this.copies = copies;
         this.crossings = crossings;
+        this.jdk = jdk;
     }
 
     /** The loads of the method being rewritten that may be left pending ({@link PendingLoads}), and the site of each issued so. */
@@ -267,6 +269,9 @@ final class FieldSites {
         if (!declaring.startsWith(Program.SURROGATE) && !program.view(declaring).steppedInside()) {
             // A field of a program class not stepped inside (steps=AT_CALLS): not a location, from anywhere. Its
             // class's code reads and writes it as the JVM does, the call into it being the step.
+            if ((access & Opcodes.ACC_VOLATILE) != 0) {
+                jdk.librarysVolatile(m, f, declaring, where);
+            }
             return -1;
         }
         Type type = Type.getType(f.desc);

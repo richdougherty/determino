@@ -96,4 +96,29 @@ class JdkViewsTest {
                 .outcomes()
                 .keySet();
     }
+
+    /** A run has the JDK's collections as views of its own, which no stream could write: a marshaller of Apache Ignite's. */
+    @Test
+    @Tag("reproducer")
+    void theJdksCollectionsAreWrittenToAStream() throws Exception {
+        assertEquals("true all read back", examples.jdk.WrittenViews.written());
+        assertEquals(
+                "true all read back",
+                Scenario.of(examples.jdk.WrittenViews.class, "written")
+                        .run(Oracle.usual())
+                        .label());
+    }
+
+    /** {@code Throwable}'s list of suppressed exceptions is the JDK's, where a stream named the run's copy of its class. */
+    @Test
+    @Tag("reproducer")
+    void anExceptionIsReadFromAStream() throws Exception {
+        String jvm = examples.jdk.WrittenViews.exceptions();
+        assertEquals("plain 0, thrown cause first second 7", jvm);
+        assertEquals(
+                jvm,
+                Scenario.of(examples.jdk.WrittenViews.class, "exceptions")
+                        .run(Oracle.usual())
+                        .label());
+    }
 }

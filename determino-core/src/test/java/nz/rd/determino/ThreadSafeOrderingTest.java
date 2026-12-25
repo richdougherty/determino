@@ -7,9 +7,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import examples.jdk.ThreadSafeOrdering;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import nz.rd.determino.run.Reduction;
 import nz.rd.determino.run.Schedule;
 import nz.rd.determino.run.SearchResult;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -81,7 +83,47 @@ class ThreadSafeOrderingTest {
         for (MemoryModel model : WEAK) {
             SearchResult r = of("putThenGetPublishes", model).explore(2, Reduction.NEEDED_DEPARTURES);
             assertTrue(r.complete(), model.name());
-            assertEquals(java.util.Set.of("1", "-1"), r.outcomes().keySet(), model.name());
+            assertEquals(Set.of("1", "-1"), r.outcomes().keySet(), model.name());
         }
+    }
+
+    /** A look at a map that misses an entry, and a load that misses the flag raised before that look: on no machine both. */
+    @Test
+    @Tag("reproducer")
+    void aFlagRaisedBeforeALookAndAnEntryPutBeforeTheFlagIsReadDontMissEachOther() {
+        List<String> wrong = new ArrayList<>();
+        for (MemoryModel model : List.of(MemoryModel.ARM64, MemoryModel.POWER, MemoryModel.ARM32, MemoryModel.JMM)) {
+            for (String method : List.of("flagThenMapGet", "flagThenListSize", "fencedFlagThenMapGet")) {
+                SearchResult r = of(method, model).explore(2, Reduction.NEEDED_DEPARTURES);
+                assertTrue(r.complete(), model + " " + method);
+                if (!r.outcomes().keySet().equals(Set.of("false 1", "true 0", "true 1"))) {
+                    wrong.add(model + " " + method + ": " + r.outcomes().keySet());
+                }
+            }
+        }
+        assertEquals(List.of(), wrong);
+    }
+
+    /**
+     * HotSpot's wrapper round a native method has a full barrier on the way back, on every processor: with one between each
+     * thread's write and its read, one of them sees the other's. By the JMM's letter none of these calls orders anything.
+     */
+    @Test
+    @Tag("reproducer")
+    void aNativeCallBetweenAWriteAndAReadIsAFullFence() {
+        List<String> wrong = new ArrayList<>();
+        for (MemoryModel model : List.of(MemoryModel.X86_64, MemoryModel.ARM64, MemoryModel.ARM32, MemoryModel.POWER)) {
+            for (String call : List.of(
+                    "none", "unpark", "unpark, park", "parkNanos", "yield", "sleep", "sleep(0)", "interrupt", "start",
+                    "file")) {
+                SearchResult r = Scenario.of(ThreadSafeOrdering.class, "nativeCallBetween", call)
+                        .memoryModel(model)
+                        .explore(2, Reduction.NEEDED_DEPARTURES);
+                if (!r.complete() || r.outcomes().containsKey("0 0") != call.equals("none")) {
+                    wrong.add(model + " " + call + ": " + r.outcomes().keySet() + (r.complete() ? "" : " incomplete"));
+                }
+            }
+        }
+        assertEquals(List.of(), wrong);
     }
 }

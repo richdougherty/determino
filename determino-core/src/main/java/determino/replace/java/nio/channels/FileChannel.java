@@ -8,7 +8,6 @@ import java.nio.channels.NonReadableChannelException;
 import java.nio.channels.NonWritableChannelException;
 import java.nio.channels.ReadableByteChannel;
 import java.nio.channels.WritableByteChannel;
-import java.nio.file.NoSuchFileException;
 import java.nio.file.OpenOption;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
@@ -17,6 +16,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import nz.rd.determino.internal.sandbox.FilesRt;
+import nz.rd.determino.internal.sandbox.JdkCallsRt;
 import nz.rd.determino.internal.sandbox.OpenFile;
 
 /**
@@ -70,15 +70,16 @@ public class FileChannel
         if (append
                 && (read && options.contains(StandardOpenOption.READ)
                         || options.contains(StandardOpenOption.TRUNCATE_EXISTING))) {
-            throw new IllegalArgumentException("APPEND + "
-                    + (options.contains(StandardOpenOption.READ) ? "READ" : "TRUNCATE_EXISTING") + " not allowed");
+            throw new IllegalArgumentException(
+                    (options.contains(StandardOpenOption.READ) ? "READ + APPEND" : "APPEND + TRUNCATE_EXISTING")
+                            + " not allowed");
         }
         String p = FilesRt.path(path.toString());
         boolean createNew = write && options.contains(StandardOpenOption.CREATE_NEW);
         boolean create = write && options.contains(StandardOpenOption.CREATE);
         boolean truncate = write && options.contains(StandardOpenOption.TRUNCATE_EXISTING);
         if (!FilesRt.openFile(p, create, createNew, truncate)) {
-            throw new NoSuchFileException(p);
+            throw FilesRt.missing(p);
         }
         boolean sync = options.contains(StandardOpenOption.SYNC) || options.contains(StandardOpenOption.DSYNC);
         OpenFile file = FilesRt.opened(p);
@@ -138,6 +139,7 @@ public class FileChannel
         byte[] b = new byte[dst.remaining()];
         int n = b.length == 0 ? 0 : on(() -> FilesRt.read(file, at, b, 0, b.length));
         if (n > 0) {
+            JdkCallsRt.copyUsesBuffer(dst, n, true);
             dst.put(b, 0, n);
         }
         return n;
@@ -145,6 +147,7 @@ public class FileChannel
 
     private int writeAt(ByteBuffer src, long at) throws IOException {
         byte[] b = new byte[src.remaining()];
+        JdkCallsRt.copyUsesBuffer(src, b.length, false);
         src.get(b);
         if (b.length > 0) {
             on(() -> {
@@ -175,6 +178,7 @@ public class FileChannel
             throw new IllegalArgumentException("Negative position");
         }
         checkRead();
+        Buffers.checkWritable(new ByteBuffer[] {dst}, 0, 1);
         return readAt(dst, at);
     }
 
@@ -183,6 +187,7 @@ public class FileChannel
     public long read(ByteBuffer[] dsts, int offset, int length) throws IOException {
         java.util.Objects.checkFromIndexSize(offset, length, dsts.length);
         checkRead();
+        Buffers.checkWritable(dsts, offset, length);
         byte[] b = new byte[Buffers.remaining(dsts, offset, length)];
         int n = b.length == 0 ? 0 : on(() -> FilesRt.read(file, b, 0, b.length));
         Buffers.scatter(b, n, dsts, offset, length);
@@ -285,6 +290,7 @@ public class FileChannel
 
     public long transferTo(long at, long count, WritableByteChannel target) throws IOException {
         checkRead();
+        checkTransfer(at, count);
         long size = on(() -> FilesRt.size(file));
         if (at >= size) {
             return 0;
@@ -298,8 +304,15 @@ public class FileChannel
         return target.write(b);
     }
 
+    private static void checkTransfer(long at, long count) {
+        if (at < 0 || count < 0) {
+            throw new IllegalArgumentException();
+        }
+    }
+
     public long transferFrom(ReadableByteChannel src, long at, long count) throws IOException {
         checkWrite();
+        checkTransfer(at, count);
         if (at > on(() -> FilesRt.size(file))) {
             return 0;
         }

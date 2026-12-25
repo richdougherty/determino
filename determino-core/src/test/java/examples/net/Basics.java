@@ -129,7 +129,7 @@ public final class Basics {
         }
     }
 
-    /** The server closes with the client's request unread: TCP resets the connection. */
+    /** The server closes with the client's request unread: TCP resets the connection, once a {@code Socket} has sent the end. */
     public static String unreadDataResets() throws Exception {
         try (ServerSocket server = new ServerSocket(0)) {
             Object sent = new Object();

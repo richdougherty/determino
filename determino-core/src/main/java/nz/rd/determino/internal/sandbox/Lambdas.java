@@ -33,8 +33,10 @@ final class Lambdas {
     private final Program program;
     private final Sites sites;
     private final ClassFacts facts;
+    private final JdkCalls jdk;
 
-    Lambdas(RewriteContext ctx) {
+    Lambdas(RewriteContext ctx, JdkCalls jdk) {
+        this.jdk = jdk;
         this.ctx = ctx;
         this.program = ctx.program;
         this.sites = ctx.sites;
@@ -87,7 +89,21 @@ final class Lambdas {
                 // A copy that isn't stepped inside (a queue's offer) is called with a step, as the JDK's own code is.
                 boolean unstepped = impl.getOwner().startsWith(Program.SURROGATE)
                         && !program.view(impl.getOwner()).steppedInside();
-                if (!inherited && !initialises && !unstepped && SiteRewriter.isGuest(impl.getOwner())
+                // So is a library's, and what the program's class has from it, or from such a copy (mine::put).
+                boolean library = tag >= Opcodes.H_INVOKEVIRTUAL
+                        && tag != Opcodes.H_INVOKESPECIAL
+                        && tag != Opcodes.H_NEWINVOKESPECIAL
+                        && jdk.refersOutside(
+                                tag == Opcodes.H_INVOKESTATIC
+                                        ? Opcodes.INVOKESTATIC
+                                        : tag == Opcodes.H_INVOKEINTERFACE
+                                                ? Opcodes.INVOKEINTERFACE
+                                                : Opcodes.INVOKEVIRTUAL,
+                                impl.getOwner(),
+                                impl.getName(),
+                                impl.getDesc(),
+                                impl.isInterface());
+                if (!inherited && !initialises && !unstepped && !library && SiteRewriter.isGuest(impl.getOwner())
                         || impl.getOwner().startsWith(Program.SURROGATE) && !unstepped
                         || impl.getOwner().startsWith("[")
                         || tag == Opcodes.H_INVOKESPECIAL

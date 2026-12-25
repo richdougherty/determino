@@ -3,6 +3,11 @@ package nz.rd.determino.internal.sandbox;
 import static nz.rd.determino.internal.sandbox.Rt.TRUSTED;
 import static nz.rd.determino.internal.sandbox.Rt.ctx;
 
+import java.util.List;
+import java.util.Objects;
+import java.util.function.Consumer;
+import java.util.function.Function;
+import java.util.stream.Stream;
 import nz.rd.determino.internal.engine.Ctx;
 import nz.rd.determino.internal.engine.Engine;
 import nz.rd.determino.internal.engine.Op;
@@ -147,6 +152,13 @@ public final class ThreadsRt {
         }
     }
 
+    /** What to set, asked for {@code priority}: a virtual thread's stays as it is, and one out of range throws. */
+    public static int threadPriority(Thread t, int priority) {
+        return priority < Thread.MIN_PRIORITY || priority > Thread.MAX_PRIORITY || !VirtualThreads.isVirtual(t)
+                ? priority
+                : Thread.NORM_PRIORITY;
+    }
+
     @InsteadOf(value = "java.lang.Thread#isDaemon", in = InsteadOf.Code.ALL, subclasses = true)
     public static boolean threadIsDaemon(Thread t) {
         Ctx c = Engine.current();
@@ -170,7 +182,8 @@ public final class ThreadsRt {
     public static void threadSetHandler(Thread t, Thread.UncaughtExceptionHandler h) {
         Ctx c = ctx();
         Threads threads = Machine.of(c).threads;
-        Machine.of(c).share(c, Op.change("set an uncaught-exception handler", threads.handlerOf(c, t)));
+        String handler = threads.handlerOf(c, t);
+        Machine.of(c).shareInOrder(c, Op.change("set an uncaught-exception handler", handler), handler);
         threads.handlers.put(t, h);
     }
 
@@ -197,15 +210,16 @@ public final class ThreadsRt {
     public static Thread.UncaughtExceptionHandler threadGetHandler(Thread t) {
         Ctx c = ctx();
         Machine m = Machine.of(c);
-        m.share(c, Op.use("read an uncaught-exception handler", m.threads.handlerOf(c, t))
-                .using(m.threads.ends(c, t)));
+        String handler = m.threads.handlerOf(c, t);
+        m.shareInOrder(
+                c, Op.use("read an uncaught-exception handler", handler).using(m.threads.ends(c, t)), handler);
         Thread.UncaughtExceptionHandler h = m.threads.handlers.get(t);
-        // Without one of its own, the JDK's answer is the thread's group, until it ends: it passes the exception up
-        // to the default handler, or prints it (the run's: handlerUncaught).
-        if (h != null || m.threads.threadEnded(c, t)) {
-            return h;
+        // An ended thread has none, whatever was set. Without one of its own, the JDK's answer is the thread's group: it
+        // passes the exception up to the default handler, or prints it (the run's: handlerUncaught).
+        if (m.threads.threadEnded(c, t)) {
+            return null;
         }
-        return t.getThreadGroup();
+        return h != null ? h : t.getThreadGroup();
     }
 
     /**
@@ -265,6 +279,7 @@ public final class ThreadsRt {
         Ctx c = ctx();
         java.util.List<Thread> live = Machine.of(c).threads.groupThreads(c, g, recurse);
         int n = Math.min(into.length, live.size());
+        Machine.of(c).memory.arrayFilled(c, "ThreadGroup.enumerate", into, 0, n);
         for (int i = 0; i < n; i++) {
             into[i] = live.get(i);
         }
@@ -334,7 +349,8 @@ public final class ThreadsRt {
     public static void setDefaultHandler(Thread.UncaughtExceptionHandler h) {
         Ctx c = ctx();
         Threads threads = Machine.of(c).threads;
-        Machine.of(c).share(c, Op.change("set the default uncaught-exception handler", threads.defaultHandlerOf(c)));
+        String handler = threads.defaultHandlerOf(c);
+        Machine.of(c).shareInOrder(c, Op.change("set the default uncaught-exception handler", handler), handler);
         threads.groups(c).defaultHandler = h; // The process's, never the host JVM's.
     }
 
@@ -342,7 +358,8 @@ public final class ThreadsRt {
     public static Thread.UncaughtExceptionHandler getDefaultHandler() {
         Ctx c = ctx();
         Threads threads = Machine.of(c).threads;
-        Machine.of(c).share(c, Op.use("read the default uncaught-exception handler", threads.defaultHandlerOf(c)));
+        String handler = threads.defaultHandlerOf(c);
+        Machine.of(c).shareInOrder(c, Op.use("read the default uncaught-exception handler", handler), handler);
         return threads.groups(c).defaultHandler;
     }
 
@@ -418,6 +435,31 @@ public final class ThreadsRt {
     public static long threadGetIdSpecial(Thread t, Class<?> from) throws Throwable {
         java.lang.invoke.MethodHandle h = special(from, "getId", LONG);
         return h == null ? threadId(t) : (long) h.invoke(t);
+    }
+
+    /** The program's own walks of its stack, without the sandbox's frames ({@link Walks#shown}). */
+    @InsteadOf(value = "java.lang.StackWalker#walk", in = InsteadOf.Code.ALL)
+    public static Object stackWalk(StackWalker walker, Function<? super Stream<StackWalker.StackFrame>, ?> function) {
+        Objects.requireNonNull(function);
+        return walker.walk(frames -> function.apply(Walks.shown(frames.toList()).stream()));
+    }
+
+    @InsteadOf(value = "java.lang.StackWalker#forEach", in = InsteadOf.Code.ALL)
+    public static void stackForEach(StackWalker walker, Consumer<? super StackWalker.StackFrame> action) {
+        Objects.requireNonNull(action);
+        List<StackWalker.StackFrame> shown = walker.walk(frames -> Walks.shown(frames.toList()));
+        shown.forEach(action);
+    }
+
+    @InsteadOf(value = "java.lang.StackWalker#getCallerClass", in = InsteadOf.Code.ALL)
+    public static Class<?> stackCallerClass(StackWalker walker) {
+        List<StackWalker.StackFrame> shown = walker.walk(frames -> Walks.shown(frames.toList()));
+        try {
+            shown.get(0).getDeclaringClass();
+        } catch (UnsupportedOperationException notRetained) {
+            return walker.getCallerClass(); // Which says so in its own words.
+        }
+        return Walks.caller(shown);
     }
 
     @InsteadOf(value = "java.lang.Thread#getStackTrace", in = InsteadOf.Code.ALL, subclasses = true)
@@ -548,10 +590,16 @@ public final class ThreadsRt {
         return Machine.of(c).threads.currentThread(c);
     }
 
-    @InsteadOf(
-            value = {"java.lang.Thread.yield", "java.lang.Thread.onSpinWait"},
-            in = InsteadOf.Code.ALL,
-            subclasses = true)
+    @InsteadOf(value = "java.lang.Thread.yield", in = InsteadOf.Code.ALL, subclasses = true)
+    public static void yield() {
+        Ctx c = ctx();
+        Machine m = Machine.of(c);
+        m.pause(c, m.nativeCall(Op.local("spin")));
+        m.wasNative(c);
+    }
+
+    /** An instruction at most, where {@link #yield} is a native method. */
+    @InsteadOf(value = "java.lang.Thread.onSpinWait", in = InsteadOf.Code.ALL, subclasses = true)
     public static void spin() {
         Ctx c = ctx();
         Machine.of(c).pause(c, Op.local("spin"));

@@ -14,6 +14,13 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicIntegerArray;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicLongArray;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.atomic.AtomicReferenceArray;
 import nz.rd.determino.internal.engine.Ctx;
 import nz.rd.determino.internal.engine.Op;
 import nz.rd.determino.internal.sandbox.Sites.Site;
@@ -33,10 +40,20 @@ final class Atomics {
 
     /**
      * Whether two values are the same, as a compare-and-set compares them: a reference by identity, a boxed primitive
-     * by value (never a guest's {@code equals}).
+     * by value (never a guest's {@code equals}), a float or a double by its bits: two NaNs can differ.
      */
     static boolean same(Object a, Object b) {
-        return a == b || (a instanceof Number || a instanceof Boolean || a instanceof Character) && a.equals(b);
+        if (a == b) {
+            return true;
+        }
+        return switch (a) {
+            case Float f -> b instanceof Float g && Float.floatToRawIntBits(f) == Float.floatToRawIntBits(g);
+            case Double d -> b instanceof Double e && Double.doubleToRawLongBits(d) == Double.doubleToRawLongBits(e);
+            case Number n -> n.equals(b);
+            case Boolean x -> x.equals(b);
+            case Character c -> c.equals(b);
+            case null, default -> false;
+        };
     }
 
     /**
@@ -161,6 +178,8 @@ final class Atomics {
         final Class<?> base;
         final String kind;
         final On on;
+        /** Whether a class of the program's overrides it: its own code, which takes its own steps. */
+        final boolean overridden;
         /** Whether what it is on is a reference. */
         final boolean reference;
 
@@ -180,6 +199,7 @@ final class Atomics {
             this.desc = desc;
             base = atomicBase(type);
             kind = base.getSimpleName();
+            overridden = AtomicCalls.NUMBERS.contains(name) && type != base && overrides(type, base, name);
             on = kind.endsWith("FieldUpdater") ? On.FIELD : kind.endsWith("Array") ? On.ELEMENT : On.VALUE;
             reference = kind.startsWith("AtomicReference");
             String value = kind.startsWith("AtomicInteger")
@@ -193,6 +213,18 @@ final class Atomics {
             reads = ATOMIC_READS.contains(name);
             writes = ATOMIC_WRITES.contains(name);
             mode = atomicMode(name);
+        }
+
+        /** Whether {@code type}, or a class between it and {@code base}, has its own {@code name}, which takes nothing. */
+        private static boolean overrides(Class<?> type, Class<?> base, String name) {
+            for (Class<?> c = type; c != base; c = c.getSuperclass()) {
+                for (Method m : c.getDeclaredMethods()) {
+                    if (m.getName().equals(name) && m.getParameterCount() == 0) {
+                        return true;
+                    }
+                }
+            }
+            return false;
         }
     }
 
@@ -254,6 +286,23 @@ final class Atomics {
      */
     Object atomicOp(Ctx ctx, Object atomic, int siteId, String name, String desc, Object[] args) throws Throwable {
         Resolved op = resolved(atomic.getClass(), siteId, name, desc);
+        if (op.overridden) {
+            return call(op.real, atomic, args);
+        }
+        Object result = atomicOp(ctx, atomic, siteId, name, desc, args, op);
+        if (op.reads
+                && op.mode == Jmm.Mode.PLAIN
+                && op.reference
+                && machine.compiler.keepsRegisterCopies()
+                && machine.compiler.hoistingAt(siteId)) {
+            // A load of a reference that a compiler may move, as an element's.
+            machine.compiler.gave(ctx, atomic, args.length == 1 && args[0] instanceof Integer i ? i : -1, siteId, result);
+        }
+        return result;
+    }
+
+    private Object atomicOp(Ctx ctx, Object atomic, int siteId, String name, String desc, Object[] args, Resolved op)
+            throws Throwable {
         Class<?> base = op.base;
         String kind = op.kind;
         Object obj;
@@ -323,6 +372,10 @@ final class Atomics {
         }
         if (mode != Jmm.Mode.PLAIN || machine.tso.on) {
             machine.drain(ctx);
+        }
+        if (machine.model != null && (reads || writes)) {
+            call(getter, atomic, getterArgs); // An index out of bounds, an updater of another class: thrown first.
+            machine.memory.barrierBefore(ctx, where, mode, writes);
         }
         machine.step(
                 ctx,
@@ -403,6 +456,43 @@ final class Atomics {
             }
         }
         return tried(machine, ctx, name, result, rest.length == 0 ? null : rest[0], !op.reference);
+    }
+
+    /** Whether {@code o} is one of the JDK's atomics that hold values here, as {@link #atomicOp} has them. */
+    static boolean holdsValues(Object o) {
+        return o instanceof AtomicInteger
+                || o instanceof AtomicLong
+                || o instanceof AtomicBoolean
+                || o instanceof AtomicReference<?>
+                || o instanceof AtomicIntegerArray
+                || o instanceof AtomicLongArray
+                || o instanceof AtomicReferenceArray<?>;
+    }
+
+    /**
+     * After the step of a call where the JDK's code, unseen, reads what an atomic holds ({@code toString}, {@code byteValue},
+     * {@code "" + counter}): it does so by its {@code get}, so what the latest write there released is seen.
+     */
+    void readUnseen(Ctx ctx, Object atomic) {
+        if (machine.initialising(ctx)) {
+            return;
+        }
+        machine.memory.readAtomic(ctx, atomic);
+        String name = machine.uses.on ? machine.names.nameIfAny(atomic) : null;
+        if (name == null) {
+            return; // Nothing has been written to it by an operation of its own.
+        }
+        int length = atomic instanceof AtomicIntegerArray a
+                ? a.length()
+                : atomic instanceof AtomicLongArray l
+                        ? l.length()
+                        : atomic instanceof AtomicReferenceArray<?> r ? r.length() : -1;
+        if (length < 0) {
+            machine.uses.access(ctx, name + ".value", Jmm.Mode.VOLATILE, true, false);
+        }
+        for (int i = 0; i < length; i++) {
+            machine.uses.access(ctx, name + "[" + i + "]", Jmm.Mode.VOLATILE, true, false);
+        }
     }
 
     /** What a read of an atomic returns, given its value: {@code intValue} and the like convert it. */
@@ -491,6 +581,8 @@ final class Atomics {
             }
             if (early) {
                 value = machine.compiler.volatileRead(ctx, atomic, key, value, -1, null, location, loadsSince);
+            } else {
+                machine.compiler.loaded(ctx, value, siteId);
             }
             return asRead(name, value);
         }
@@ -578,16 +670,23 @@ final class Atomics {
                         + type + ")Z";
         Object[] prefix =
                 kind.endsWith("FieldUpdater") || kind.endsWith("Array") ? new Object[] {args[0]} : new Object[0];
-        while (true) {
-            Object prev = atomicOp(ctx, atomic, siteId, "get", getDesc, prefix);
-            apply.setAccessible(true);
-            Object next;
-            try {
-                // The function crossed as the host's, and so its result: the atomic keeps the program's own, as set
-                // does.
-                next = SeamsRt.runsOwn(accumulates ? apply.invoke(fn, prev, x) : apply.invoke(fn, prev));
-            } catch (InvocationTargetException e) {
-                throw e.getCause(); // What the program's function threw.
+        apply.setAccessible(true);
+        boolean updater = kind.endsWith("FieldUpdater");
+        boolean reference = kind.startsWith("AtomicReference");
+        Object prev = null;
+        Object next = null;
+        for (boolean tried = false; ; tried = true) {
+            Object was = prev;
+            prev = atomicOp(ctx, atomic, siteId, "get", getDesc, prefix);
+            // The JDK keeps the function's result if it finds the value it was made from again; an updater asks again.
+            if (!tried || updater || !(reference ? was == prev : same(was, prev))) {
+                try {
+                    // The function crossed as the host's, and so its result: the atomic keeps the program's own, as set
+                    // does.
+                    next = SeamsRt.runsOwn(accumulates ? apply.invoke(fn, prev, x) : apply.invoke(fn, prev));
+                } catch (InvocationTargetException e) {
+                    throw e.getCause(); // What the program's function threw.
+                }
             }
             Object[] casArgs = Arrays.copyOf(prefix, prefix.length + 2);
             casArgs[prefix.length] = prev;

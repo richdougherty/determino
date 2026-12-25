@@ -472,6 +472,7 @@ public final class Nodes {
                 .setContextClassLoader(loader); // Libraries load their plugins through it (metrics reporters, say).
         Threads.inherit(
                 null); // A program's first thread inherits nothing (not the host thread's that made its carrier).
+        Machine machine = Machine.of(ctx);
         Class<?> c = Class.forName(className, true, loader);
         Method m = ENTRY_METHODS.get(c).get(method + "/" + args.length);
         if (m == null) {
@@ -479,6 +480,7 @@ public final class Nodes {
             m.setAccessible(true);
             ENTRY_METHODS.get(c).put(method + "/" + args.length, m);
         }
+        machine.threads.carried(ctx);
         try {
             Object receiver = null;
             if (!Modifier.isStatic(m.getModifiers())) {
@@ -487,7 +489,6 @@ public final class Nodes {
                 receiver = k.newInstance();
             }
             Object result = m.invoke(receiver, args);
-            Machine machine = Machine.of(ctx);
             machine.output.endLine(ctx);
             Node n = machine.world.nodes.node(ctx);
             if (ctx.id().equals("t") && !method.equals("main")) {
@@ -506,10 +507,13 @@ public final class Nodes {
         } catch (InvocationTargetException e) {
             Throwable cause = e.getCause();
             Machine.of(ctx).nulls().explain(cause);
+            Machine.of(ctx).output.endLine(ctx);
             if (cause instanceof Exception x) {
                 throw x;
             }
             throw (Error) cause;
+        } finally {
+            machine.threads.left(ctx);
         }
     }
 
@@ -575,11 +579,21 @@ public final class Nodes {
         if (machine.threads.startedAs(hook) != null) {
             throw new IllegalArgumentException("Hook already running");
         }
-        if (n.hooks.contains(hook)) {
+        if (at(n.hooks, hook) >= 0) {
             throw new IllegalArgumentException("Hook previously registered");
         }
         machine.release(ctx, n.hooks); // ApplicationShutdownHooks' lock: what came before, the hook sees.
         n.hooks.add(hook);
+    }
+
+    /** Where {@code hook} is, by identity, as the JDK keeps them: a program's Thread may have an {@code equals}. */
+    private static int at(List<Thread> hooks, Thread hook) {
+        for (int i = 0; i < hooks.size(); i++) {
+            if (hooks.get(i) == hook) {
+                return i;
+            }
+        }
+        return -1;
     }
 
     boolean removeShutdownHook(Ctx ctx, Thread hook) {
@@ -591,7 +605,7 @@ public final class Nodes {
         if (n.shuttingDown) {
             throw new IllegalStateException("Shutdown in progress");
         }
-        int at = n.hooks.indexOf(hook);
+        int at = at(n.hooks, hook);
         if (at < 0) {
             return false;
         }

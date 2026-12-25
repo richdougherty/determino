@@ -2,6 +2,7 @@ package nz.rd.determino.internal.sandbox;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.util.ArrayList;
@@ -460,6 +461,39 @@ final class ClassFacts {
         return inInterface != null ? inInterface : declaringIn(supers.get(c), member, field);
     }
 
+    /**
+     * The interface that declares {@code method} (its name and descriptor), of those {@code c} and its superclasses inside
+     * have, the nearest first; null if there is none, or if one of those classes, or {@code c}, declares it itself.
+     */
+    String interfaceWith(String c, String method) {
+        for (String k = c; k != null && isGuest(k); k = supers.get(k)) {
+            fieldsOf(k);
+            if (methods.getOrDefault(k, Set.of()).contains(method)) {
+                return null;
+            }
+        }
+        for (String k = c; k != null && isGuest(k); k = supers.get(k)) {
+            String found = superinterfaceWith(k, method);
+            if (found != null) {
+                return found;
+            }
+        }
+        return null;
+    }
+
+    private String superinterfaceWith(String c, String method) {
+        for (String i : interfaces.getOrDefault(c, List.of())) {
+            if (isGuest(i)) {
+                fieldsOf(i);
+                String found = methods.getOrDefault(i, Set.of()).contains(method) ? i : superinterfaceWith(i, method);
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return null;
+    }
+
     /** The program's class's (or interface's) direct superinterfaces, as its class file names them. */
     List<String> interfaces(String internalName) {
         fieldsOf(internalName);
@@ -647,6 +681,31 @@ final class ClassFacts {
         });
     }
 
+    /**
+     * Whether a constructor of a public JDK class left outside is one a copy of its caller can no longer call: its own
+     * package's, or protected (JDK 25's {@code CompletableFuture} making a {@code CancellationException} with a cause).
+     */
+    boolean unreachableConstructor(MethodInsnNode init) {
+        if (init.owner.startsWith(Program.SURROGATE) || isGuest(init.owner) || init.owner.startsWith("[")) {
+            return false;
+        }
+        return unreachable.computeIfAbsent(init.owner + "." + init.name + init.desc, k -> {
+            try {
+                Class<?> c =
+                        Class.forName(init.owner.replace('/', '.'), false, ClassLoader.getPlatformClassLoader());
+                for (Constructor<?> constructor : c.getDeclaredConstructors()) {
+                    if (Type.getConstructorDescriptor(constructor).equals(init.desc)) {
+                        int mod = constructor.getModifiers();
+                        return !Modifier.isPublic(mod) && !Modifier.isPrivate(mod);
+                    }
+                }
+            } catch (ClassNotFoundException | LinkageError e) {
+                // Not the JDK's after all, or not loadable here: leave the call as it is.
+            }
+            return false;
+        });
+    }
+
     private final Map<String, Boolean> locking = new HashMap<>();
 
     /** Whether a JDK class's methods take a real monitor ({@code JdkMonitors}). */
@@ -659,6 +718,19 @@ final class ClassFacts {
                 return false;
             }
         });
+    }
+
+    /** Whether the JDK's class takes its real monitor for {@code method} (its name and descriptor). */
+    boolean locksMonitor(String internalName, String method) {
+        if (!locksMonitor(internalName)) {
+            return false;
+        }
+        try {
+            Class<?> c = Class.forName(internalName.replace('/', '.'), false, ClassLoader.getPlatformClassLoader());
+            return JdkMonitors.of(c).methods().contains(method.replace("L" + Program.SURROGATE, "L"));
+        } catch (ClassNotFoundException | LinkageError e) {
+            return false;
+        }
     }
 
     private final Map<String, Boolean> finalJdk = new HashMap<>();

@@ -12,9 +12,11 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 import nz.rd.determino.Fault;
+import nz.rd.determino.internal.engine.Body;
 import nz.rd.determino.internal.engine.Ctx;
 import nz.rd.determino.internal.engine.Engine;
 import nz.rd.determino.internal.engine.Op;
@@ -49,6 +51,19 @@ public final class Threads {
     private final Map<String, Thread> threads = new HashMap<>();
 
     private final Set<String> endedThreads = new HashSet<>();
+
+    /** The carrier of each thread whose code is running: it has the thread's thread-locals. */
+    private final Map<String, Thread> carriers = new ConcurrentHashMap<>();
+
+    /** {@code ctx}'s code begins, on the carrier that calls this. */
+    void carried(Ctx ctx) {
+        carriers.put(ctx.id(), Thread.currentThread());
+    }
+
+    /** {@code ctx}'s code has ended, and its thread-locals with it: its carrier may be another run's from now on. */
+    void left(Ctx ctx) {
+        carriers.remove(ctx.id());
+    }
 
     /**
      * Every thread of the run that has started and not ended, as a thread dump has it: its name, its state and where
@@ -208,7 +223,8 @@ public final class Threads {
         String label = labelOf(t);
         machine.drain(ctx);
         // Before it starts: whether it has is what another thread that has it may see, or start it itself.
-        ctx.step(Op.change("start " + (label == null ? unnamed(ctx) : label), startOf(ctx, t)));
+        ctx.step(machine.nativeCall(
+                Op.change("start " + (label == null ? unnamed(ctx) : label), startOf(ctx, t))));
         if (ctxOf.containsKey(t)) { // The first thread too, which nothing started.
             throw VirtualThreads.isVirtual(t)
                     ? new IllegalThreadStateException("Already started")
@@ -219,7 +235,7 @@ public final class Threads {
         }
         Ctx child = ctx.spawn(
                 label,
-                c -> {
+                carrying(c -> {
                     Thread.currentThread()
                             .setContextClassLoader(
                                     machine.world.nodes.node(c).loader); // The node's, as its JVM's application loader.
@@ -235,10 +251,10 @@ public final class Threads {
                         if (TRACES) {
                             e.printStackTrace();
                         }
-                        machine.share(
-                                c,
-                                Op.use("look for an uncaught-exception handler", handlerOf(c, t))
-                                        .using(defaultHandlerOf(c)));
+                        String own = handlerOf(c, t), byDefault = defaultHandlerOf(c);
+                        machine.shareInOrder(
+                                c, Op.use("look for an uncaught-exception handler", own).using(byDefault), own);
+                        machine.acquire(c, byDefault.intern());
                         // As the JVM: the thread's own getUncaughtExceptionHandler, if its class overrides it.
                         Thread.UncaughtExceptionHandler h = ThreadsRt.overriding(
                                                 t.getClass(),
@@ -274,8 +290,9 @@ public final class Threads {
                         machine.heap.collector.ended(c.id());
                     }
                     machine.virtualThreads.ended(c);
-                },
+                }),
                 t.isDaemon() || machine.world.nodes.ofACluster()); // A cluster's run ends with its harness, not its nodes.
+        child.asksForStack(stackAskedFor(t));
         machine.world.nodes.enter(child, machine.world.nodes.node(ctx));
         machine.started(ctx, child);
         startedSoFar++;
@@ -952,7 +969,8 @@ public final class Threads {
     }
 
     private static final VarHandle HOLDER = holder();
-    private static final long HOLDER_GROUP = holderGroup();
+    private static final long HOLDER_GROUP = holderField("group");
+    private static final long HOLDER_STACK = holderField("stackSize");
     private static final long TID = tid();
 
     private static VarHandle holder() {
@@ -967,13 +985,19 @@ public final class Threads {
     }
 
     @SuppressWarnings("removal")
-    private static long holderGroup() {
+    private static long holderField(String name) {
         try {
             return nz.rd.determino.internal.host.HostUnsafe.objectFieldOffset(
-                    Class.forName("java.lang.Thread$FieldHolder").getDeclaredField("group"));
+                    Class.forName("java.lang.Thread$FieldHolder").getDeclaredField(name));
         } catch (ReflectiveOperationException | RuntimeException e) {
             return -1;
         }
+    }
+
+    /** The stack size given where {@code t} was made, or 0. A virtual thread has none: nor has it a holder. */
+    private static long stackAskedFor(Thread t) {
+        Object holder = HOLDER == null || HOLDER_STACK < 0 ? null : HOLDER.get(t);
+        return holder == null ? 0 : nz.rd.determino.internal.host.HostUnsafe.getLong(holder, HOLDER_STACK);
     }
 
     /** Puts {@code t} in group {@code g}: the JDK's field is final, set once by the constructor (the carrier's group). */
@@ -989,13 +1013,19 @@ public final class Threads {
         machine.parking.throwIfSleepInterrupted(ctx, true);
         if (millis == 0) {
             // HotSpot's sleep(0) is a yield (os::naked_yield; a virtual thread's, Thread.yield): a loop of them waits.
-            machine.pause(ctx, Op.local("sleep(0)"));
+            machine.pause(ctx, machine.nativeCall(Op.local("sleep(0)")));
+            machine.wasNative(ctx);
             return;
         }
         ctx.step(Op.use("read the time", Op.TIME));
         Thread me = currentThread(ctx);
         machine.virtualThreads.block(
-                ctx, Op.use("wake", Op.TIME), () -> machine.parking.isInterrupted(me), ctx.afterMillis(millis), null);
+                ctx,
+                machine.nativeCall(Op.use("wake", Op.TIME)),
+                () -> machine.parking.isInterrupted(me),
+                ctx.afterMillis(millis),
+                null);
+        machine.wasNative(ctx);
         machine.parking.throwIfSleepInterrupted(ctx, false);
     }
 
@@ -1037,12 +1067,42 @@ public final class Threads {
         return false;
     }
 
-    /** For the collector: a live thread can always reach its own Thread, and one not yet run its task. */
+    private Body carrying(Body code) {
+        return c -> {
+            carried(c);
+            try {
+                code.run(c);
+            } finally {
+                left(c);
+            }
+        };
+    }
+
+    /** For the collector: what a thread that hasn't ended inherited from the one that made it, started or not. */
+    void inherited(Thread t, Consumer<Object> edge) {
+        Ctx of = ctxOf.get(t);
+        if (INHERITABLE != null && (of == null || !endedThreads.contains(of.id()))) {
+            Object locals = INHERITABLE.get(t);
+            if (locals != null) {
+                edge.accept(locals);
+            }
+        }
+    }
+
+    /** For the collector: a live thread can always reach its own Thread, and one not yet run its task; and its thread-locals. */
     void roots(Consumer<Object> root) {
         threads.forEach((id, t) -> {
             if (!endedThreads.contains(id)) {
                 root.accept(t);
             }
         });
+        for (Thread carrier : carriers.values()) {
+            for (VarHandle of : new VarHandle[] {LOCALS, INHERITABLE}) {
+                Object locals = of == null ? null : of.get(carrier);
+                if (locals != null) {
+                    root.accept(locals);
+                }
+            }
+        }
     }
 }

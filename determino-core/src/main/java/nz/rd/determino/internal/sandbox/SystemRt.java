@@ -60,20 +60,18 @@ public final class SystemRt {
         }
     }
 
-    /** What the threads that read and set the properties synchronise through: the map they are in. */
-    private static final Object MAP = "the system properties' map";
-
-    /** {@link #share}, for the properties. */
-    private static void shareMap(Op op) {
-        share(op);
+    /** {@link #share}, as {@link Machine#shareInOrder}. */
+    static void shareInOrder(Op op, String through) {
         Ctx c = Engine.current();
         Machine m = c == null ? null : Machine.of(c);
         if (m != null) {
-            m.acquire(c, MAP);
-            if (op.changesAnything()) {
-                m.release(c, MAP);
-            }
+            m.shareInOrder(c, op, through);
         }
+    }
+
+    /** {@link #share}, for the properties, which are in one map. */
+    private static void shareMap(Op op) {
+        shareInOrder(op, "the system properties' map");
     }
 
     private static Op readOf(String key) {
@@ -157,7 +155,7 @@ public final class SystemRt {
     /** This object from now on, with any defaults of its own, or (for null) the ones the node started with. */
     @InsteadOf("java.lang.System.setProperties")
     public static void setProperties(Properties props) {
-        shareMap(Op.change("set the system properties", Op.ANYTHING));
+        share(Op.change("set the system properties", Op.ANYTHING)); // A plain field of the JDK's.
         Nodes.Node n = node();
         if (n != null) {
             n.setProperties(props);

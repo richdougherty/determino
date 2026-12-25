@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import examples.litmus.ArrayIndexes;
+import examples.litmus.ElementIndexes;
 import java.util.List;
 import nz.rd.determino.run.Reduction;
 import nz.rd.determino.run.SearchResult;
@@ -17,11 +18,15 @@ class ArrayIndexTest {
             List.of(MemoryModel.X86_64, MemoryModel.ARM64, MemoryModel.ARM32, MemoryModel.POWER, MemoryModel.JMM);
 
     private static boolean stale(String program, MemoryModel model) {
+        return stale(program, model, 2);
+    }
+
+    private static boolean stale(String program, MemoryModel model, int bound) {
         SearchResult r = Scenario.of(ArrayIndexes.class, program)
                 .edition(Edition.E2026_12_TYPICAL)
                 .memoryModel(model)
                 .loadBuffering(model != MemoryModel.JMM) // See theJmmMayReadAnIndexBeforeItIsWritten.
-                .explore(2, Reduction.NEEDED_DEPARTURES);
+                .explore(bound, Reduction.NEEDED_DEPARTURES);
         assertTrue(r.complete(), r.summary());
         return r.outcomes().containsKey("1 0") || r.outcomes().containsKey("2 0");
     }
@@ -32,6 +37,55 @@ class ArrayIndexTest {
             for (String program : List.of("index", "masked", "remainder", "floorMod", "element")) {
                 assertEquals(false, stale(program, model), program + " under " + model);
             }
+        }
+    }
+
+    /** The element or its index read by a VarHandle or through one of the JDK's atomics, and an object that one gave. */
+    @Test
+    void anElementIsReadAfterItsIndexHoweverEachIsRead() {
+        for (MemoryModel model : MODELS) {
+            for (String program : List.of(
+                    "atomicArray",
+                    "atomicArrayOpaque",
+                    "handle",
+                    "handleOpaque",
+                    "indexByAHandle",
+                    "indexByAnAtomic",
+                    "twoOnALine",
+                    "objectInAnAtomic",
+                    "objectByAHandle")) {
+                assertEquals(false, readsOld(program, model), program + " under " + model);
+            }
+            if (model != MemoryModel.JMM) { // It has the write's fence order the two whatever they are.
+                assertEquals(true, readsOld("unrelated", model), "unrelated under " + model);
+            }
+        }
+    }
+
+    private static boolean readsOld(String program, MemoryModel model) {
+        SearchResult r = Scenario.of(ElementIndexes.class, program)
+                .edition(Edition.E2026_12_TYPICAL)
+                .memoryModel(model)
+                .loadBuffering(model != MemoryModel.JMM)
+                .explore(2, Reduction.NEEDED_DEPARTURES);
+        assertTrue(r.complete(), r.summary());
+        assertTrue(r.outcomes().containsKey("1 1"), r.summary());
+        return r.outcomes().containsKey("1 0");
+    }
+
+    /** The writer makes the index, after its barrier, when the reader has had both and stored neither. */
+    @Test
+    void anElementIsReadAfterAnIndexThatIsWrittenLate() {
+        for (MemoryModel model : MODELS) {
+            assertEquals(false, stale("indexStoredLate", model, 3), model.toString());
+        }
+    }
+
+    /** Or between the two. */
+    @Test
+    void anElementIsReadAfterAnIndexThatIsWrittenBeforeIt() {
+        for (MemoryModel model : List.of(MemoryModel.ARM32, MemoryModel.POWER)) {
+            assertEquals(false, stale("indexStoredLate", model, 4), model.toString());
         }
     }
 

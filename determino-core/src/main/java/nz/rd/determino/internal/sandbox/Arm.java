@@ -83,6 +83,10 @@ final class Arm implements Model {
         double floor;
         /** The last read-modify-write's message: nothing goes between it and the message it read. */
         double exclusive;
+        /** The place of a value that the model finds here and didn't write ({@link Arm#writesUnseen}); null: after all others, for every thread. */
+        Message unseen;
+        /** Whose call wrote it. */
+        ThreadState unseenBy;
 
         final Map<Integer, Integer> staleStreak = new HashMap<>();
         /** What real memory held after the last write here the model saw (the latest message may be a promise, or a write placed earlier). */
@@ -116,6 +120,7 @@ final class Arm implements Model {
         final int index;
         /** The message its read-modify-write is to read, chosen in that step ({@link Arm#toUpdate}); null: the latest written. */
         Message update;
+
         final Map<Messages, Double> coh = new IdentityHashMap<>();
         /**
          * With the compiler layer: per location, what binds every plain read whatever reference it goes through (what
@@ -185,9 +190,9 @@ final class Arm implements Model {
     private double global;
 
     private final Map<String, ThreadState> threads = new HashMap<>();
-    private final Map<Object, Map<String, Messages>> locations = new IdentityHashMap<>();
+    private final WeakIdentityMap<Map<String, Messages>> locations = new WeakIdentityMap<>();
     private final Map<String, Messages> statics = new HashMap<>();
-    private final Map<Object, Double> syncs = new IdentityHashMap<>();
+    private final WeakIdentityMap<Double> syncs = new WeakIdentityMap<>();
 
     private final Sites sites;
     /** Whether this run has loaded a class (by binary name): only the constants its stores write are promised. */
@@ -198,7 +203,7 @@ final class Arm implements Model {
     private int promised;
     /** How many reads were offered one ({@link Promises#chance}). */
     private int promisesOffered;
-    /** A read-modify-write went behind a promise its thread had read: the run is no execution, whoever keeps it. */
+    /** A read-modify-write went behind a promise that its thread had read, or came after a read of: the run is no execution, whoever keeps it. */
     private boolean brokenPromise;
 
     /** Whether C2 may reorder plain loads (load scheduling, a part of the compiler layer). */
@@ -260,8 +265,26 @@ final class Arm implements Model {
         }
     }
 
+    @Override
+    public void collected() {
+        if (promised > 0) {
+            return;
+        }
+        global = append(); // A location's first message is its initial value, and what is older than this binds nothing.
+        locations.clear();
+        statics.clear();
+        syncs.clear();
+        for (ThreadState s : threads.values()) {
+            s.coh.clear();
+            s.barrierLag.clear();
+            s.cohByPath.clear();
+            s.forwards.clear();
+            s.tracker.forget();
+        }
+    }
+
     private Messages messages(Object o, String field, Object actual) {
-        Map<String, Messages> byField = o == null ? statics : locations.computeIfAbsent(o, k -> new HashMap<>());
+        Map<String, Messages> byField = o == null ? statics : locations.computeIfAbsent(o, HashMap::new);
         Messages m = byField.get(field);
         if (m == null) {
             m = new Messages();
@@ -269,12 +292,51 @@ final class Arm implements Model {
             m.real = actual;
             byField.put(field, m);
         } else if (!Atomics.same(m.real, actual)) {
-            double ts = append();
-            m.list.add(new Message(actual, ts, GLOBAL));
+            Message unseen = m.unseen;
+            m.unseen = null;
+            if (unseen != null
+                    && unseen.ts() > Math.max(m.list.get(m.list.size() - 1).ts(), m.floor)) {
+                m.list.add(new Message(actual, unseen.ts(), GLOBAL, unseen.at()));
+                ThreadState by = m.unseenBy;
+                by.cohere(m, Math.max(by.coh.getOrDefault(m, 0.0), unseen.ts()), unseen.ts(), true);
+            } else {
+                double ts = append();
+                m.list.add(new Message(actual, ts, GLOBAL));
+                global = ts;
+            }
             m.real = actual;
-            global = ts;
+        } else {
+            m.unseen = null; // That call left it as it was, and what changes it later is another.
         }
         return m;
+    }
+
+    /**
+     * Each location gets its initial message, from before the write, and the write a place, as the thread's own plain stores
+     * would have: after all others, or (a departure) ahead of stores its thread has made and nothing orders it after
+     * ({@link #place}). All the call's have the one place, above all that its thread has read, as what is written may come of
+     * it. {@link #messages} puts the value there when it is found.
+     */
+    @Override
+    public void writesUnseen(Ctx ctx, Object array, Map<String, Object> elements) {
+        ThreadState s = state(ctx);
+        List<Messages> written = new ArrayList<>();
+        elements.forEach((element, value) -> written.add(messages(array, element, value)));
+        double bound = Math.max(Math.max(s.vrOld, s.vwNew), Math.max(global, s.deps.before(-1)));
+        Double later = stamps.higher(bound);
+        double ts = later == null ? Double.NaN : between(bound, later);
+        if (Double.isNaN(ts)
+                || ctx.choose("stores by the JDK's code", List.of("visible last", "visible before earlier stores"), 0.3)
+                        == 0) {
+            ts = append();
+        } else {
+            addStamp(ts);
+        }
+        s.vwOld = Math.max(s.vwOld, ts);
+        for (Messages m : written) {
+            m.unseen = new Message(null, ts, GLOBAL, ctx.now());
+            m.unseenBy = s;
+        }
     }
 
     private double append() {
@@ -420,6 +482,41 @@ final class Arm implements Model {
         }
         readBy(s, m, path, w.get(pick));
         return observe(s, m, w.get(pick), pre, mode, site, false).value();
+    }
+
+    @Override
+    public void readUnseen(Ctx ctx, Object o, String[] fields) {
+        ThreadState s = state(ctx);
+        for (Messages m :
+                Model.named(o == null ? statics : locations.get(o), fields).values()) {
+            Message made = m.written();
+            double pre = readPre(s, o, null, -1, Jmm.Mode.OPAQUE);
+            if (m.promises > 0 && promisedBetween(m, made.ts(), Math.max(pre, s.coh.getOrDefault(m, 0.0)))) {
+                brokenPromise =
+                        true; // As a read-modify-write: it reads what has been made, behind what its thread has seen.
+            }
+            m.staleStreak.remove(s.index);
+            observe(s, m, made, pre, Jmm.Mode.OPAQUE, -1, false);
+            if (AddressDependencies.carries(made.value())) {
+                s.vrNew = Math.max(s.vrNew, Math.max(pre, made.ts()));
+            }
+        }
+    }
+
+    @Override
+    public void readByTheJvm(Ctx ctx, Object o, String field) {
+        ThreadState s = state(ctx);
+        for (Messages m :
+                Model.named(o == null ? statics : locations.get(o), new String[] {field}).values()) {
+            Message made = m.written();
+            double pre = readPre(s, o, null, -1, Jmm.Mode.PLAIN);
+            if (m.promises > 0 && promisedBetween(m, made.ts(), Math.max(pre, s.coh.getOrDefault(m, 0.0)))) {
+                brokenPromise = true; // As in readUnseen.
+            }
+            m.staleStreak.remove(s.index);
+            readBy(s, m, compiled ? UNKNOWN_PATH : null, made);
+            observe(s, m, made, pre, Jmm.Mode.PLAIN, -1, false);
+        }
     }
 
     @Override
@@ -611,7 +708,9 @@ final class Arm implements Model {
         double seen = Math.max(Math.max(pre, s.coh.getOrDefault(m, 0.0)), Math.max(m.floor, m.exclusive));
         double bound = seen;
         double end = Double.POSITIVE_INFINITY; // An exclusive one goes below the message after the one it read.
-        boolean ahead = false; // That one is only promised: many updates may come before it, so they stay near the one they read.
+        boolean ahead =
+                false; // That one is only promised: many updates may come before it, so they stay near the one they
+        // read.
         for (int i = m.list.size() - 1; exclusive && m.list.get(i) != updated(s, m); i--) {
             end = m.list.get(i).ts();
             ahead = m.list.get(i).thread() == PROMISED;
@@ -688,7 +787,14 @@ final class Arm implements Model {
     }
 
     private void put(
-            Ctx ctx, ThreadState s, Messages m, Object value, double ts, double view, Jmm.Mode mode, boolean exclusive) {
+            Ctx ctx,
+            ThreadState s,
+            Messages m,
+            Object value,
+            double ts,
+            double view,
+            Jmm.Mode mode,
+            boolean exclusive) {
         int at = m.list.size();
         while (at > 0 && m.list.get(at - 1).ts() > ts) {
             at--;
@@ -768,6 +874,16 @@ final class Arm implements Model {
         state(ctx).update = null;
     }
 
+    /** Whether a write at {@code m} later than {@code after}, and no later than {@code upTo}, is only promised. */
+    private static boolean promisedBetween(Messages m, double after, double upTo) {
+        for (int i = m.list.size() - 1; i >= 0 && m.list.get(i).ts() > after; i--) {
+            if (m.list.get(i).ts() <= upTo && m.list.get(i).thread() == PROMISED) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** The message that a read-modify-write of {@code s} reads. */
     private static Message updated(ThreadState s, Messages m) {
         return s.update != null ? s.update : m.written();
@@ -819,6 +935,9 @@ final class Arm implements Model {
         barrier(s, rmw.before());
         Jmm.Mode reads = reads(rmw), writes = writes(rmw);
         double pre = readPre(s, o, null, -1, reads);
+        if (m.promises > 0 && promisedBetween(m, updated(s, m).ts(), pre)) {
+            brokenPromise = true; // Nor behind what it comes after: a lock's last holder may have read the promise.
+        }
         Message read = observe(s, m, updated(s, m), pre, reads, rmw.read(), site, false);
         if (wrote) {
             double v = Math.max(pre, read.ts());
@@ -854,6 +973,23 @@ final class Arm implements Model {
             s.vwNew = Math.max(s.vwNew, v);
             s.vrOld = Math.max(s.vrOld, v);
         }
+    }
+
+    /** By synchronising object, what the loads that looked at it came after. */
+    private final Map<Object, Double> looks = new IdentityHashMap<>();
+
+    /** An {@code LDAR}: after the thread's earlier {@code STLR}s and barriers, and so is a store that it didn't see. */
+    @Override
+    public void looked(Ctx ctx, Object state) {
+        monitorEntered(ctx);
+        looks.merge(state, state(ctx).vrNew, Math::max);
+    }
+
+    /** The store that changes it comes after what looked at it before; what the thread does next waits for that store at a barrier. */
+    @Override
+    public void changed(Ctx ctx, Object state) {
+        ThreadState s = state(ctx);
+        s.vwOld = Math.max(s.vwOld, looks.getOrDefault(state, 0.0));
     }
 
     /** Entered by an {@code LDAXR}, whichever way it is locked: like any {@code LDAR}, after the thread's earlier {@code STLR}s. */

@@ -17,7 +17,10 @@ public final class DeterminoGc {
 
     /** At an allocation: maybe a collection happens here (the scheduler decides). */
     public static void point() {
-        handOff(HeapRt.gcPoint(false));
+        Object[] cleared = HeapRt.gcPoint(false);
+        if (cleared != null && cleared.length > 0) { // Else no call: one given an array has the thread's stores to arrays go to memory.
+            handOff(cleared);
+        }
     }
 
     /** {@code System.gc()}: a collection happens now. */

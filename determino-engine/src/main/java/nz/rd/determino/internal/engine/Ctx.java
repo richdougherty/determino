@@ -145,6 +145,9 @@ public interface Ctx {
     /** As {@link #spawn(String, Body)}; a daemon thread doesn't keep the run going. */
     Ctx spawn(String name, Body body, boolean daemon);
 
+    /** Said of a thread before it first runs: it has a stack of {@code bytes} at the least, or the usual one if larger. */
+    void asksForStack(long bytes);
+
     /**
      * Counts one round of a loop that takes no step, and returns how many this thread has gone round since the run's
      * last choice, this one included: 1 after any choice. Code that can't step inside a loop counts it here, to see

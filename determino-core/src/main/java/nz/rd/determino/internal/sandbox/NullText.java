@@ -150,8 +150,8 @@ final class NullText {
     }
 
     private NullPointerException here(Predicate<AbstractInsnNode> is) {
-        StackWalker.StackFrame at = StackWalker.getInstance(StackWalker.Option.RETAIN_CLASS_REFERENCE)
-                .walk(frames -> frames.filter(f -> Program.loaderOf(f.getDeclaringClass()) instanceof Program.Loader
+        StackWalker.StackFrame at = Walks.walk(
+                frames -> frames.filter(f -> Program.loaderOf(f.getDeclaringClass()) instanceof Program.Loader
                                 && !isHelper(f.getMethodName()))
                         .findFirst()
                         .orElse(null));

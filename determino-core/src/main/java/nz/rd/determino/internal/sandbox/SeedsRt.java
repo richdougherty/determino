@@ -201,6 +201,11 @@ public final class SeedsRt {
         return Machine.of(c).seeds.mathRandom();
     }
 
+    /** {@link #hashCode}, of {@code Enum}'s method called by reflection or a handle: of an enum, or an exception as the JVM's. */
+    public static int enumsHashCode(Enum<?> e) {
+        return hashCode(e);
+    }
+
     /**
      * {@code o.hashCode()} from rewritten code: the object's own, unless its class hashes by identity (Object's,
      * Enum's, Class's or ScopedValue's hashCode) or by its parts' ({@link HashOfParts}), when it is the sandbox's, the same in every run. On null it throws, as the call does
@@ -214,6 +219,7 @@ public final class SeedsRt {
             }
             throw new NullPointerException("Cannot invoke \"Object.hashCode()\" because the receiver is null");
         }
+        JdkCallsRt.hashReads(o);
         return switch (HASHED.get(o.getClass())) {
             case ITS_OWN -> o.hashCode();
             case BY_IDENTITY -> identityHashCode(o);

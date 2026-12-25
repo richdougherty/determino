@@ -89,6 +89,7 @@ public final class JvmGlobals {
         if (g == null) {
             return;
         }
+        CrossingsRt.all(); // A volatile field of the JDK's.
         SystemRt.share(Op.change("set the URL stream handler factory", Op.ANYTHING)); // Read as those below are.
         if (g.urlFactory != null) {
             throw new Error("factory already defined");
@@ -288,7 +289,7 @@ public final class JvmGlobals {
 
     @InsteadOf(value = "java.util.TimeZone.getDefault", in = InsteadOf.Code.ALL)
     public static java.util.TimeZone timeZone_getDefault() {
-        SystemRt.share(READ_ZONE);
+        SystemRt.shareInOrder(READ_ZONE, "the default time zone");
         java.util.TimeZone z = zone();
         return (java.util.TimeZone) (z != null ? z : java.util.TimeZone.getDefault()).clone();
     }
@@ -296,7 +297,7 @@ public final class JvmGlobals {
     /** {@code TimeZone.setDefault}: the process's (null: back to {@code user.timezone}'s). */
     @InsteadOf(value = "java.util.TimeZone.setDefault", in = InsteadOf.Code.ALL)
     public static void timeZone_setDefault(java.util.TimeZone zone) {
-        SystemRt.share(SET_ZONE);
+        SystemRt.shareInOrder(SET_ZONE, "the default time zone");
         JvmGlobals g = current();
         if (g != null) {
             g.zone = zone == null ? null : (java.util.TimeZone) zone.clone();
@@ -305,14 +306,14 @@ public final class JvmGlobals {
 
     @InsteadOf(value = "java.time.ZoneId.systemDefault", in = InsteadOf.Code.ALL)
     public static java.time.ZoneId zoneId_systemDefault() {
-        SystemRt.share(READ_ZONE);
+        SystemRt.shareInOrder(READ_ZONE, "the default time zone");
         java.util.TimeZone z = zone();
         return z != null ? z.toZoneId() : java.time.ZoneId.systemDefault();
     }
 
     @InsteadOf(value = "java.util.Locale.getDefault", in = InsteadOf.Code.ALL)
     public static Locale locale_getDefault() {
-        SystemRt.share(READ_LOCALE);
+        SystemRt.shareInOrder(READ_LOCALE, "the default locale");
         Locale l = locale(null);
         return l != null ? l : Locale.getDefault();
     }
@@ -320,7 +321,7 @@ public final class JvmGlobals {
     @InsteadOf(value = "java.util.Locale.getDefault", in = InsteadOf.Code.ALL)
     public static Locale locale_getDefault(Locale.Category category) {
         java.util.Objects.requireNonNull(category);
-        SystemRt.share(READ_LOCALE);
+        SystemRt.shareInOrder(READ_LOCALE, "the default locale");
         Locale l = locale(category);
         return l != null ? l : Locale.getDefault(category);
     }
@@ -329,7 +330,7 @@ public final class JvmGlobals {
     @InsteadOf(value = "java.util.Locale.setDefault", in = InsteadOf.Code.ALL)
     public static void locale_setDefault(Locale locale) {
         java.util.Objects.requireNonNull(locale, "Can't set default locale to NULL");
-        SystemRt.share(SET_LOCALE);
+        SystemRt.shareInOrder(SET_LOCALE, "the default locale");
         JvmGlobals g = current();
         if (g != null) {
             locale(null);
@@ -341,7 +342,7 @@ public final class JvmGlobals {
     public static void locale_setDefault(Locale.Category category, Locale locale) {
         java.util.Objects.requireNonNull(category, "Category cannot be NULL");
         java.util.Objects.requireNonNull(locale, "Can't set default locale to NULL");
-        SystemRt.share(SET_LOCALE);
+        SystemRt.shareInOrder(SET_LOCALE, "the default locale");
         JvmGlobals g = current();
         if (g != null) {
             locale(null);
@@ -372,14 +373,22 @@ public final class JvmGlobals {
 
     // ---- the JDK's networking defaults ----
 
+    private static void share(Op op, String what) {
+        if (what.equals("HostnameVerifier")) { // A plain field of the JDK's.
+            SystemRt.share(op);
+        } else {
+            SystemRt.shareInOrder(op, "the default " + what);
+        }
+    }
+
     private static Object getDefault(String what, java.util.function.Supplier<Object> jdks) {
-        SystemRt.share(Op.use("read the JVM's default", "the default " + what));
+        share(Op.use("read the JVM's default", "the default " + what), what);
         JvmGlobals g = current();
         return g != null && g.defaults.containsKey(what) ? g.defaults.get(what) : jdks.get();
     }
 
     private static void setDefault(String what, Object value) {
-        SystemRt.share(Op.change("set the JVM's default", "the default " + what));
+        share(Op.change("set the JVM's default", "the default " + what), what);
         JvmGlobals g = current();
         if (g != null) {
             g.defaults.put(what, value);
@@ -545,7 +554,7 @@ public final class JvmGlobals {
     @InsteadOf(value = "javax.net.ssl.SSLContext.getDefault", in = InsteadOf.Code.ALL)
     public static javax.net.ssl.SSLContext sslContext_getDefault() throws java.security.NoSuchAlgorithmException {
         JvmGlobals g = current();
-        SystemRt.share(Op.use("read the JVM's default", "the default SSLContext"));
+        SystemRt.shareInOrder(Op.use("read the JVM's default", "the default SSLContext"), "the default SSLContext");
         if (g == null) {
             return javax.net.ssl.SSLContext.getDefault();
         }
@@ -603,7 +612,7 @@ public final class JvmGlobals {
         if (g == null) {
             return javax.management.MBeanServerFactory.createMBeanServer(domain);
         }
-        SystemRt.share(SET_SERVERS);
+        SystemRt.shareInOrder(SET_SERVERS, "the MBean servers");
         javax.management.MBeanServer made = javax.management.MBeanServerFactory.newMBeanServer(domain);
         g.mbeanServers.add(made);
         return made;
@@ -615,7 +624,7 @@ public final class JvmGlobals {
         if (g == null) {
             return javax.management.MBeanServerFactory.findMBeanServer(id);
         }
-        SystemRt.share(READ_SERVERS);
+        SystemRt.shareInOrder(READ_SERVERS, "the MBean servers");
         java.util.ArrayList<javax.management.MBeanServer> found = new java.util.ArrayList<>(g.mbeanServers);
         if (id != null) {
             found.removeIf(s -> !id.equals(serverId(s)));
@@ -638,7 +647,7 @@ public final class JvmGlobals {
             javax.management.MBeanServerFactory.releaseMBeanServer(server);
             return;
         }
-        SystemRt.share(SET_SERVERS);
+        SystemRt.shareInOrder(SET_SERVERS, "the MBean servers");
         if (!g.mbeanServers.removeIf(s -> s == server)) {
             throw new IllegalArgumentException("MBeanServer was not created by this factory");
         }
@@ -738,7 +747,7 @@ public final class JvmGlobals {
             },
             in = InsteadOf.Code.ALL)
     public static boolean urlConnection_getDefaultUseCaches(java.net.URLConnection c) {
-        SystemRt.share(Op.use("read the JVM's default", "the default useCaches"));
+        SystemRt.shareInOrder(Op.use("read the JVM's default", "the default useCaches"), "the default useCaches");
         JvmGlobals g = current();
         return g != null && g.defaultUseCaches != null ? g.defaultUseCaches : c.getDefaultUseCaches();
     }
@@ -752,7 +761,7 @@ public final class JvmGlobals {
             },
             in = InsteadOf.Code.ALL)
     public static void urlConnection_setDefaultUseCaches(java.net.URLConnection c, boolean use) {
-        SystemRt.share(Op.change("set the JVM's default", "the default useCaches"));
+        SystemRt.shareInOrder(Op.change("set the JVM's default", "the default useCaches"), "the default useCaches");
         JvmGlobals g = current();
         if (g != null) {
             g.defaultUseCaches = use;
@@ -761,7 +770,7 @@ public final class JvmGlobals {
 
     @InsteadOf(value = "java.net.URLConnection.getDefaultUseCaches", in = InsteadOf.Code.ALL)
     public static boolean urlConnection_getDefaultUseCaches(String protocol) {
-        SystemRt.share(Op.use("read the JVM's default", "the default useCaches"));
+        SystemRt.shareInOrder(Op.use("read the JVM's default", "the default useCaches"), "the default useCaches");
         JvmGlobals g = current();
         Boolean b = g == null ? null : g.defaultUseCachesBy.get(protocol.toLowerCase(Locale.ROOT));
         return b != null ? b : java.net.URLConnection.getDefaultUseCaches(protocol);
@@ -769,7 +778,7 @@ public final class JvmGlobals {
 
     @InsteadOf(value = "java.net.URLConnection.setDefaultUseCaches", in = InsteadOf.Code.ALL)
     public static void urlConnection_setDefaultUseCaches(String protocol, boolean use) {
-        SystemRt.share(Op.change("set the JVM's default", "the default useCaches"));
+        SystemRt.shareInOrder(Op.change("set the JVM's default", "the default useCaches"), "the default useCaches");
         JvmGlobals g = current();
         if (g != null) {
             g.defaultUseCachesBy.put(protocol.toLowerCase(Locale.ROOT), use);
@@ -846,7 +855,7 @@ public final class JvmGlobals {
     /** {@code Security.getProperty}: the process's, else the JDK's (which the JDK's own code reads, not these). */
     @InsteadOf(value = "java.security.Security.getProperty", in = InsteadOf.Code.ALL)
     public static String security_getProperty(String key) {
-        SystemRt.share(Op.use("read a security property", "security property " + key));
+        SystemRt.shareInOrder(Op.use("read a security property", "security property " + key), "the security properties");
         JvmGlobals g = current();
         if (g != null && g.security.containsKey(key)) {
             return g.security.get(key);
@@ -858,7 +867,7 @@ public final class JvmGlobals {
     public static void security_setProperty(String key, String value) {
         java.util.Objects.requireNonNull(key);
         java.util.Objects.requireNonNull(value);
-        SystemRt.share(Op.change("set a security property", "security property " + key));
+        SystemRt.shareInOrder(Op.change("set a security property", "security property " + key), "the security properties");
         JvmGlobals g = current();
         if (g != null) {
             g.security.put(key, value);
@@ -1090,6 +1099,7 @@ public final class JvmGlobals {
 
     @InsteadOf(value = "java.lang.System.setOut", in = InsteadOf.Code.ALL)
     public static void system_setOut(java.io.PrintStream out) {
+        CrossingsRt.all(); // Native code sets it, after the stores before the call.
         SystemRt.share(SET_STREAM);
         JvmGlobals g = current();
         if (g != null) {
@@ -1099,6 +1109,7 @@ public final class JvmGlobals {
 
     @InsteadOf(value = "java.lang.System.setErr", in = InsteadOf.Code.ALL)
     public static void system_setErr(java.io.PrintStream err) {
+        CrossingsRt.all(); // Native code sets it, after the stores before the call.
         SystemRt.share(SET_STREAM);
         JvmGlobals g = current();
         if (g != null) {
@@ -1108,6 +1119,7 @@ public final class JvmGlobals {
 
     @InsteadOf(value = "java.lang.System.setIn", in = InsteadOf.Code.ALL)
     public static void system_setIn(java.io.InputStream in) {
+        CrossingsRt.all(); // Native code sets it, after the stores before the call.
         SystemRt.share(SET_STREAM);
         JvmGlobals g = current();
         if (g != null) {

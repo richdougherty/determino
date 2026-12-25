@@ -244,4 +244,44 @@ class UnsafeTest {
         }
         assertEquals(List.of(), wrong);
     }
+
+    /** On the JVM too, a write through {@code Unsafe} reaches a static final field: Apache Ignite starts with two. */
+    @Test
+    @Tag("reproducer")
+    void aStaticFinalFieldIsSetThroughUnsafe() throws Exception {
+        String expected = "42 after 1099511627776 2.5 1.5 1048576 z -300 -3 true";
+        for (MemoryModel model : MemoryModel.values()) {
+            assertEquals(
+                    expected,
+                    Scenario.of(examples.UnsafeStaticFinals.class, "set").memoryModel(model).run(Oracle.usual()).label(),
+                    model.name());
+        }
+        assertEquals(expected, examples.UnsafeStaticFinals.set());
+    }
+
+    /** The old value was read under X86_64: the store waited in the thread's buffer, where a final field's read didn't look. */
+    @Test
+    void aThreadReadsTheFinalFieldItHasJustSetThroughUnsafe() throws Exception {
+        for (MemoryModel model : MemoryModel.values()) {
+            assertEquals(
+                    java.util.Set.of("after 2"),
+                    Scenario.of(examples.UnsafeStaticFinals.class, "readAtOnce")
+                            .memoryModel(model)
+                            .explore(1)
+                            .outcomes()
+                            .keySet(),
+                    model.name());
+        }
+        assertEquals("after 2", examples.UnsafeStaticFinals.readAtOnce());
+    }
+
+    /** A run initialised the class at its first use instead, and so set what the program had written since. */
+    @Test
+    @Tag("reproducer")
+    void ensureClassInitializedInitialisesTheClassThere() {
+        org.junit.jupiter.api.Assumptions.assumeTrue(Runtime.version().feature() < 22, "JDK 22 took it out");
+        assertEquals(
+                "before, initialised, after",
+                Scenario.of(examples.UnsafeStaticFinals.class, "ensureInitialised").run(Oracle.usual()).label());
+    }
 }

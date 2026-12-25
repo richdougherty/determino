@@ -11,6 +11,7 @@ import java.nio.channels.NotYetConnectedException;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
+import nz.rd.determino.internal.sandbox.JdkCallsRt;
 import nz.rd.determino.internal.sandbox.SocketsRt;
 
 /**
@@ -155,7 +156,9 @@ public class DatagramChannel extends determino.replace.java.nio.channels.spi.Abs
         if (data == null) {
             return null;
         }
-        dst.put(data, 0, Math.min(data.length, dst.remaining()));
+        int n = Math.min(data.length, dst.remaining());
+        JdkCallsRt.copyUsesBuffer(dst, n, true);
+        dst.put(data, 0, n);
         int colon = from[0].lastIndexOf(':');
         return new InetSocketAddress(
                 SocketsRt.known(from[0].substring(0, colon)), Integer.parseInt(from[0].substring(colon + 1)));
@@ -171,6 +174,7 @@ public class DatagramChannel extends determino.replace.java.nio.channels.spi.Abs
         }
         ensureBound();
         byte[] data = new byte[src.remaining()];
+        JdkCallsRt.copyUsesBuffer(src, data.length, false);
         src.get(data);
         if (blocking) {
             SocketsRt.interruptibly(this, () -> {

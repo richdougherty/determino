@@ -43,7 +43,7 @@ public class RandomAccessFile implements DataOutput, DataInput, java.io.Closeabl
         nz.rd.determino.internal.sandbox.OpenFile open;
         try {
             if (!FilesRt.openFile(path, writable, false, false)) {
-                throw new FileNotFoundException(path + " (No such file or directory)");
+                throw FilesRt.notFound(path);
             }
             open = FilesRt.opened(path);
             if (FilesRt.files_isDirectory(java.nio.file.Path.of(path))) {
@@ -88,6 +88,9 @@ public class RandomAccessFile implements DataOutput, DataInput, java.io.Closeabl
 
     public int read(byte[] b, int off, int len) throws IOException {
         java.util.Objects.checkFromIndexSize(off, len, b.length);
+        if (len == 0) {
+            return 0; // Closed too.
+        }
         checkOpen();
         return FilesRt.read(fd.open, b, off, len);
     }
@@ -132,6 +135,9 @@ public class RandomAccessFile implements DataOutput, DataInput, java.io.Closeabl
 
     public void write(byte[] b, int off, int len) throws IOException {
         java.util.Objects.checkFromIndexSize(off, len, b.length);
+        if (len == 0) {
+            return; // Closed too.
+        }
         checkOpen();
         if (!writable) {
             throw new IOException("Bad file descriptor");
@@ -169,7 +175,7 @@ public class RandomAccessFile implements DataOutput, DataInput, java.io.Closeabl
             throw new IOException("Bad file descriptor");
         }
         if (newLength < 0) {
-            throw new IOException("Invalid length");
+            throw new IOException("Invalid argument");
         }
         long len = FilesRt.size(fd.open);
         if (newLength <= len) {

@@ -18,6 +18,7 @@ import org.objectweb.asm.tree.MethodNode;
 import org.objectweb.asm.tree.TypeInsnNode;
 import org.objectweb.asm.tree.analysis.Analyzer;
 import org.objectweb.asm.tree.analysis.AnalyzerException;
+import org.objectweb.asm.tree.TryCatchBlockNode;
 import org.objectweb.asm.tree.analysis.Frame;
 import org.objectweb.asm.tree.analysis.SourceValue;
 
@@ -388,6 +389,16 @@ final class OutsideUses {
             return type == null || type.getSort() >= Type.ARRAY && type.getSort() != Type.METHOD
                     ? UNKNOWN
                     : super.newValue(type);
+        }
+
+        @Override
+        public SourceValue newParameterValue(boolean isInstanceMethod, int local, Type type) {
+            return newValue(type);
+        }
+
+        @Override
+        public SourceValue newExceptionValue(TryCatchBlockNode block, Frame<SourceValue> handler, Type type) {
+            return newValue(type);
         }
 
         private static SourceValue known(AbstractInsnNode insn, SourceValue v) {

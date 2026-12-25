@@ -2,7 +2,6 @@ package nz.rd.determino.internal.sandbox;
 
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
@@ -43,18 +42,18 @@ final class Monitors {
         }
     }
 
-    private final Map<Object, Monitor> monitors = new IdentityHashMap<>();
+    private final WeakIdentityMap<Monitor> monitors = new WeakIdentityMap<>();
 
-    /** The objects the run has a monitor for: each object ever locked, kept to the run's end. For tests. */
-    java.util.Set<Object> objects() {
-        return monitors.keySet();
+    /** The objects the run has a monitor for: each object ever locked that is still there. For tests. */
+    java.util.List<Object> objects() {
+        return monitors.keys();
     }
 
     /** Who has the monitor of the object of that name ({@link Names}), or null: for a deadlock's report. */
     Ctx ownerOf(Object name) {
-        for (Map.Entry<Object, Monitor> e : monitors.entrySet()) {
-            if (name.equals(machine.names.nameIfAny(e.getKey()))) {
-                return e.getValue().owner;
+        for (Object o : monitors.keys()) {
+            if (name.equals(machine.names.nameIfAny(o))) {
+                return monitors.get(o).owner;
             }
         }
         return null;
@@ -65,14 +64,14 @@ final class Monitors {
             throw machine.nulls().monitor();
         }
         if (machine.initialising(ctx)) {
-            Monitor free = monitors.computeIfAbsent(o, k -> new Monitor());
+            Monitor free = monitors.computeIfAbsent(o, Monitor::new);
             if (free.owner == null || free.owner == ctx) {
                 jdkEnter(ctx, o); // No place to switch, as nothing is there (ClassInit.clinit).
                 return;
             }
         }
         machine.drain(ctx);
-        Monitor m = monitors.computeIfAbsent(o, k -> new Monitor());
+        Monitor m = monitors.computeIfAbsent(o, Monitor::new);
         if (m.biased != ctx) {
             m.biased = null;
         }
@@ -256,7 +255,7 @@ final class Monitors {
         if (o == null) {
             throw new NullPointerException();
         }
-        Monitor m = monitors.computeIfAbsent(o, k -> new Monitor());
+        Monitor m = monitors.computeIfAbsent(o, Monitor::new);
         if (m.owner != null && m.owner != ctx) {
             monitorEnter(ctx, o);
             machine.jdkSync.resumed(ctx); // As after any step in the JDK's code (CopyBlocking.resumes).
@@ -437,8 +436,8 @@ final class Monitors {
     }
 
     boolean holdsMonitor(Ctx ctx) {
-        for (Monitor m : monitors.values()) {
-            if (m.heldBy(ctx)) {
+        for (Object o : monitors.keys()) {
+            if (monitors.get(o).heldBy(ctx)) {
                 return true;
             }
         }
@@ -447,13 +446,13 @@ final class Monitors {
 
     /** A process died: its threads hold no monitor and wait on none. */
     void released(List<Ctx> threads) {
-        for (Monitor m : monitors.values()) {
+        monitors.forEach((o, m) -> {
             if (m.owner != null && threads.contains(m.owner)) {
                 m.owner = null;
                 m.count = 0;
             }
             m.waiting.removeAll(threads);
-        }
+        });
     }
 
     /** For the collector: whoever holds or waits on a monitor can reach its object. */

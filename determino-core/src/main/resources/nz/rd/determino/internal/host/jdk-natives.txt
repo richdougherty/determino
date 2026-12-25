@@ -21,6 +21,7 @@ HOST        java.base              apple/security/KeychainStore._removeItemFromK
 HOST        java.base              apple/security/KeychainStore._scanKeychain()V
 HOST        java.base              apple/security/KeychainStore._scanKeychain(Ljava/lang/String;)V
 HOST        java.base              java/io/Console.encoding()Ljava/lang/String;
+HOST        java.base              java/io/Console.istty()Z
 HOST        java.base              java/io/Console.ttyStatus()I
 FD          java.base              java/io/FileCleanable.cleanupClose0(IJ)V
 FD          java.base              java/io/FileDescriptor.close0()V

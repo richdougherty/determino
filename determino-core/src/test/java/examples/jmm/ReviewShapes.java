@@ -75,4 +75,41 @@ public final class ReviewShapes {
                 }));
         return r[0] + " " + r[1] + " " + s.x;
     }
+
+    /** Two reads of a field, by itself or after an acquiring one, with {@code between} them. */
+    private static String readTwice(boolean acquiring, Runnable between) throws Exception {
+        ReviewShapes s = new ReviewShapes();
+        int[] r = new int[2];
+        all(
+                new Thread(() -> {
+                    s.x = 1;
+                    s.x = 2;
+                }),
+                new Thread(() -> {
+                    r[0] = acquiring ? (int) X.getAcquire(s) : s.x;
+                    between.run();
+                    r[1] = s.x;
+                }));
+        return r[0] + " " + r[1];
+    }
+
+    public static String readTwice() throws Exception {
+        return readTwice(false, () -> {});
+    }
+
+    public static String readTwiceWithAcquireFence() throws Exception {
+        return readTwice(false, VarHandle::acquireFence);
+    }
+
+    public static String readTwiceWithLoadLoadFence() throws Exception {
+        return readTwice(false, VarHandle::loadLoadFence);
+    }
+
+    public static String readTwiceWithFullFence() throws Exception {
+        return readTwice(false, VarHandle::fullFence);
+    }
+
+    public static String readTwiceAcquiringFirst() throws Exception {
+        return readTwice(true, () -> {});
+    }
 }

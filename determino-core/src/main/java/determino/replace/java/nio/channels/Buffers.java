@@ -1,10 +1,20 @@
 package determino.replace.java.nio.channels;
 
 import java.nio.ByteBuffer;
+import nz.rd.determino.internal.sandbox.JdkCallsRt;
 
 /** What the sandbox's channels do with the several buffers of one gathering write or scattering read: one operation. */
 final class Buffers {
     private Buffers() {}
+
+    /** For a read, which fills no read-only buffer, one with no room left either. */
+    static void checkWritable(ByteBuffer[] dsts, int offset, int length) {
+        for (int i = offset; i < offset + length; i++) {
+            if (dsts[i].isReadOnly()) {
+                throw new IllegalArgumentException("Read-only buffer");
+            }
+        }
+    }
 
     static int remaining(ByteBuffer[] buffers, int offset, int length) {
         long n = 0;
@@ -20,6 +30,7 @@ final class Buffers {
         int at = 0;
         for (int i = offset; i < offset + length && at < b.length; i++) {
             int n = Math.min(srcs[i].remaining(), b.length - at);
+            JdkCallsRt.copyUsesBuffer(srcs[i], n, false);
             srcs[i].get(b, at, n);
             at += n;
         }
@@ -48,6 +59,7 @@ final class Buffers {
         int at = 0;
         for (int i = offset; i < offset + length && at < n; i++) {
             int k = Math.min(dsts[i].remaining(), n - at);
+            JdkCallsRt.copyUsesBuffer(dsts[i], k, true);
             dsts[i].put(b, at, k);
             at += k;
         }

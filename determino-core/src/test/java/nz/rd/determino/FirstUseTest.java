@@ -61,7 +61,8 @@ class FirstUseTest {
             throw new AssertionError("the first run didn't finish: " + out);
         }
         assertEquals(0, p.exitValue(), out);
-        return out.lines().toList();
+        // On a loaded machine a run may say that it has gone on for 5 s: a notice, and no warning of the JVM's.
+        return out.lines().filter(l -> !l.startsWith("determino: a run has gone on for ")).toList();
     }
 
     @Test
@@ -84,6 +85,38 @@ class FirstUseTest {
         }
         assertEquals(List.of("[42, 0]"), other, String.join("\n", lines));
         assertEquals(5, lines.size(), String.join("\n", lines));
+    }
+
+    /** Two runs whose stack overflows in determino's own walk of it. */
+    public static final class Overflows {
+        public static void main(String[] args) {
+            for (int i = 0; i < 2; i++) {
+                System.out.println(Scenario.main(examples.release.HostErrors.RecursionThroughReaders.class)
+                        .edition(Edition.E2026_12_TYPICAL)
+                        .memoryModel(MemoryModel.SEQUENTIAL)
+                        .run(nz.rd.determino.run.Oracle.usual())
+                        .label());
+            }
+        }
+    }
+
+    /**
+     * Not as the InternalError that JDK 25's StackWalker makes of it ({@code Walks}). Interpreted, where the walker's
+     * frames are the large ones that the stack gives under, every time; compiled, it was one JVM in hundreds.
+     */
+    @Test
+    @org.junit.jupiter.api.Tag("reproducer")
+    void anOverflowInsideDeterminosWalkOfTheStackIsAStackOverflowError() throws Exception {
+        List<String> lines = new ArrayList<>(firstRun(
+                Overflows.class,
+                "-XX:+EnableDynamicAgentLoading",
+                "-Ddetermino.internal.stackSize=1048576", // Interpreted, the usual one takes many seconds to fill.
+                "-Xint"));
+        // The JVM's own notice, on stderr, where a class is loaded on a full stack while an agent is there.
+        lines.removeIf(l -> l.startsWith("*** java.lang.instrument ASSERTION FAILED ***"));
+        // Interpreted on a busy machine, a run takes longer than the 5 s after which determino says that it goes on.
+        lines.removeIf(l -> l.startsWith("determino: a run has gone on for "));
+        assertEquals(List.of("java.lang.StackOverflowError", "java.lang.StackOverflowError"), lines);
     }
 
     /** A first run that a program's thread ends, at the step limit, holding a lock and catching everything. */

@@ -77,6 +77,7 @@ public abstract class Pipe {
             if ($determino$closed()) {
                 throw new ClosedChannelException();
             }
+            Buffers.checkWritable(dsts, offset, length);
             byte[] b = new byte[Buffers.remaining(dsts, offset, length)];
             if (b.length == 0) {
                 return 0;

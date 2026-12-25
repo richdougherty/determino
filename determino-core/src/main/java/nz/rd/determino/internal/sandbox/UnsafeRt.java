@@ -78,7 +78,22 @@ public final class UnsafeRt {
     /** A memory access through {@code sun.misc.Unsafe}, by its name, with a real offset. */
     public static Object sunUnsafeAccess(String name, Object[] args) {
         Ctx x = ctx();
-        return Machine.of(x).unsafe.sunAccess(x, name, args);
+        return Machine.of(x).unsafe.sunAccess(x, name, args, false);
+    }
+
+    /** {@link #sunUnsafeAccess}, where a load gave the offset, or part of it. */
+    public static Object sunUnsafeAccessIndexed(String name, Object[] args) {
+        Ctx x = ctx();
+        return Machine.of(x).unsafe.sunAccess(x, name, args, true);
+    }
+
+    /** {@code sun.misc.Unsafe.ensureClassInitialized}: a program's class is the run's to initialise. */
+    public static void sunEnsureClassInitialized(Object unsafe, Class<?> c) {
+        if (unsafe == null || c == null) {
+            throw new NullPointerException();
+        }
+        ClassesRt.initialise(c);
+        ((sun.misc.Unsafe) unsafe).ensureClassInitialized(c);
     }
 
     /** {@code sun.misc.Unsafe.copyMemory} between arrays: see {@code UnsafeAccess.copyMemory}. */
@@ -98,6 +113,12 @@ public final class UnsafeRt {
     public static Object unsafeAccess(String name, Object[] args) {
         Ctx x = ctx();
         return Machine.of(x).unsafe.access(x, name, args);
+    }
+
+    /** {@link #unsafeAccess}, where a load gave the offset, or part of it. */
+    public static Object unsafeAccessIndexed(String name, Object[] args) {
+        Ctx x = ctx();
+        return Machine.of(x).unsafe.access(x, name, args, true);
     }
 
     public static void unsafe_park(Object u, boolean absolute, long time) {

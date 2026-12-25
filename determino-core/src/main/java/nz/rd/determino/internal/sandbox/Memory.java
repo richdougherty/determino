@@ -8,9 +8,9 @@ import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
 import nz.rd.determino.internal.engine.Ctx;
@@ -171,11 +171,11 @@ final class Memory {
     /**
      * A full barrier the model puts before an access to a field in {@code mode}, as a step of its own
      * ({@link Model#splitsBarrierBefore}): ARMv7's {@code DMB} before a release or volatile store, POWER's {@code sync}
-     * before a volatile load.
+     * before a volatile load. The access must follow, whatever it finds: what can throw comes first.
      */
-    private void barrierBefore(Ctx ctx, Site site, Jmm.Mode mode, boolean store) {
+    void barrierBefore(Ctx ctx, String where, Jmm.Mode mode, boolean store) {
         if (machine.model != null && !machine.initialising(ctx) && machine.model.splitsBarrierBefore(mode, store)) {
-            machine.step(ctx, Op.change("barrier", Op.ANYTHING).at(site.where()));
+            machine.step(ctx, Op.change("barrier", Op.ANYTHING).at(where));
             machine.fenced(ctx);
             machine.model.barrierBefore(ctx, mode, store);
         }
@@ -350,7 +350,7 @@ final class Memory {
         // hidden classes, and folds them only for a constant object): read through an escaped this, it may be kept in
         // a register and scheduled like any other.
         String location = machine.program.sites.location(site, o == null ? null : machine.names.name(ctx, o));
-        barrierBefore(ctx, site, mode, false);
+        barrierBefore(ctx, site.where(), mode, false);
         boolean promised = machine.model != null
                 && machine.compiler.loadBuffering(site)
                 && !site.isFinal()
@@ -400,7 +400,7 @@ final class Memory {
         }
         Object value = null;
         boolean buffered = false;
-        Object own = machine.compiler.held(ctx, o, site);
+        Object own = machine.compiler.held(ctx, o, site, loadSite);
         if (own != Tso.NOT_BUFFERED) {
             value = own;
             buffered = true;
@@ -498,7 +498,7 @@ final class Memory {
         String location = machine.program.sites.location(site, o == null ? null : machine.names.name(ctx, o));
         // Under X86_64 memory changes when the buffer steps, but the store declares the location: when it is made
         // decides when that can be.
-        barrierBefore(ctx, site, mode, true);
+        barrierBefore(ctx, site.where(), mode, true);
         machine.compiler.plainStep = mode == Jmm.Mode.PLAIN; // Of a volatile field too, by a VarHandle: C2 moves it.
         machine.step(
                 ctx,
@@ -602,7 +602,11 @@ final class Memory {
                     machine.names.name(ctx, array) + "[" + index + "]",
                     () -> arrayReadWhole(ctx, array, index, siteId, loadSite, what));
         }
-        return arrayReadWhole(ctx, array, index, siteId, loadSite, what);
+        Object value = arrayReadWhole(ctx, array, index, siteId, loadSite, what);
+        if (machine.compiler.keepsRegisterCopies() && machine.compiler.hoistingAt(siteId)) {
+            machine.compiler.gave(ctx, array, index, loadSite, value);
+        }
+        return value;
     }
 
     private Object arrayReadWhole(Ctx ctx, Object array, int index, int siteId, int loadSite, String what) {
@@ -719,7 +723,107 @@ final class Memory {
             return; // Copies nothing: the JVM's own exceptions.
         }
         machine.engine().unseen(elements("System.arraycopy", false, ctx, src, srcPos, length));
+        readUnseen(ctx, src, srcPos, length);
         machine.engine().unseen(elements("System.arraycopy", true, ctx, dest, destPos, length));
+    }
+
+    /**
+     * Before the run's own code writes {@code length} elements of the program's {@code array}, as part of a call's last step.
+     * More than {@link #NAMED_ELEMENTS} are not told to the search, to which each such step would conflict with every other.
+     */
+    void arrayFilled(Ctx ctx, String what, Object array, int from, int length) {
+        if (length > 0 && !machine.initialising(ctx)) {
+            CrossingsRt.arrays();
+            if (length <= NAMED_ELEMENTS) {
+                machine.engine().unseen(elements(what, true, ctx, array, from, length));
+            }
+            writesUnseen(ctx, array, from, length);
+        }
+    }
+
+    /** Before the run's own code reads them, as {@link #arrayFilled}: no later read of the program's is older. */
+    void arrayRead(Ctx ctx, String what, Object array, int from, int length) {
+        if (length > 0 && !machine.initialising(ctx)) {
+            CrossingsRt.arrays();
+            if (length <= NAMED_ELEMENTS) {
+                machine.engine().unseen(elements(what, false, ctx, array, from, length));
+            }
+            readUnseen(ctx, array, from, length);
+        }
+    }
+
+    /** Before the JDK's code reads all of the program's {@code array} for the hash of a list or a buffer over it: a step. */
+    void hashed(Ctx ctx, Object array) {
+        int length = Array.getLength(array);
+        if (length > 0 && !machine.initialising(ctx)) {
+            machine.step(ctx, elements("hashCode", false, ctx, array, 0, length));
+            readUnseen(ctx, array, 0, length);
+        }
+    }
+
+    /** The JDK's code reads elements of {@code array}, unseen, in a call that is no step on them: no later read is older. */
+    void readUnseen(Ctx ctx, Object array) {
+        if (!machine.initialising(ctx)) {
+            readUnseen(ctx, array, 0, Array.getLength(array));
+        }
+    }
+
+    /** Tells the model that code nobody sees inside reads elements of an array: {@link Model#readUnseen}. */
+    private void readUnseen(Ctx ctx, Object array, int from, int length) {
+        if (array == null) {
+            return;
+        }
+        String[] elements = null; // All of a longer one's.
+        if (length <= NAMED_ELEMENTS) {
+            elements = new String[length];
+            for (int i = 0; i < length; i++) {
+                elements[i] = "[" + (from + i) + "]";
+            }
+        }
+        readUnseen(ctx, array, elements);
+    }
+
+    /** {@link #readUnseen(Ctx, Object, int, int)}, of an object's fields or an array's elements by their keys; null: all. */
+    private void readUnseen(Ctx ctx, Object o, String[] fields) {
+        if (machine.model != null) {
+            machine.model.readUnseen(ctx, o, fields);
+        }
+        machine.compiler.readUnseen(ctx, o, fields);
+    }
+
+    /**
+     * Code nobody sees inside has read what one of the JDK's atomics holds, by volatile reads: they acquire what they saw
+     * released, and come after the thread's own volatile writes.
+     */
+    void readAtomic(Ctx ctx, Object atomic) {
+        readUnseen(ctx, atomic, null);
+        if (machine.model != null) {
+            machine.model.fence(ctx, Model.Fence.FULL);
+        }
+    }
+
+    /** {@link Model#readByTheJvm}. */
+    void readByTheJvm(Ctx ctx, Object o, String field) {
+        if (machine.model != null && !machine.initialising(ctx)) { // Of null, or out of bounds, it throws: nothing is known there.
+            machine.model.readByTheJvm(ctx, o, field);
+        }
+    }
+
+    /** Tells the model that such code writes an array: {@link Model#writesUnseen}. Not of one longer than a copy it follows. */
+    private void writesUnseen(Ctx ctx, Object array, int length) {
+        writesUnseen(ctx, array, 0, length);
+    }
+
+    private void writesUnseen(Ctx ctx, Object array, int from, int length) {
+        if (machine.model == null || length == 0 || length > MODELLED_COPY) {
+            return;
+        }
+        VarHandle element = element(array);
+        Map<String, Object> elements = new LinkedHashMap<>();
+        for (int i = from; i < from + length; i++) {
+            elements.put("[" + i + "]", element.get(array, i));
+        }
+        machine.model.writesUnseen(ctx, array, elements);
     }
 
     private Op elements(String what, boolean writes, Ctx ctx, Object array, int from, int length) {
@@ -767,6 +871,14 @@ final class Memory {
         } else {
             machine.engine().unseen(op);
         }
+        readUnseen(ctx, a, 0, first);
+        if (second > 0) {
+            readUnseen(ctx, b, 0, second);
+        }
+        if (writes) {
+            writesUnseen(ctx, a, first);
+            writesUnseen(ctx, b, second);
+        }
     }
 
     private static Op touching(String what, boolean writes, String[] targets) {
@@ -801,6 +913,7 @@ final class Memory {
         }
         String[] fields = FIELDS.get(o.getClass());
         if (fields.length == 0) {
+            readUnseen(ctx, o, null); // Its finals.
             return;
         }
         machine.drain(ctx);
@@ -812,6 +925,7 @@ final class Memory {
         machine.step(
                 ctx,
                 touching("Object.clone", false, targets).at(machine.site(siteId).where()));
+        readUnseen(ctx, o, null);
     }
 
     /** {@code GETFIELD} or {@code GETSTATIC} whose value can't be cast back ({@link Casts}): the step; the JVM reads. */
@@ -823,6 +937,9 @@ final class Memory {
         machine.drain(ctx); // The value read is memory's, so the thread's own stores must be there.
         String location = machine.program.sites.location(site, o == null ? null : machine.names.name(ctx, o));
         machine.step(ctx, Op.use("read", location).at(site.where()));
+        if (!machine.initialising(ctx)) {
+            readUnseen(ctx, o, new String[] {machine.program.sites.key(site)});
+        }
     }
 
     /** {@code AALOAD} where the rewriter couldn't tell the element's type: the step, and the load is the JVM's own. */
@@ -833,6 +950,9 @@ final class Memory {
                 ctx,
                 Op.use("read", machine.names.name(ctx, array) + "[" + index + "]")
                         .at(machine.site(siteId).where()));
+        if (!machine.initialising(ctx)) {
+            readUnseen(ctx, array, index, 1);
+        }
     }
 
     void arrayWrite(Ctx ctx, Object array, int index, Object value, int siteId) {
@@ -971,7 +1091,7 @@ final class Memory {
                 && was.value() != NOT_KNOWN
                 && !machine.initialising(ctx)
                 && (primitive
-                        ? Objects.equals(was.value(), value)
+                        ? Atomics.same(was.value(), value)
                         : value == null
                                 ? was.value() == null
                                 : was.value() instanceof WeakReference<?> w && w.get() == value)) {

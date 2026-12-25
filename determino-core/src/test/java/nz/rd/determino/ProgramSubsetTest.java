@@ -4,12 +4,14 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import examples.subset.OwnErrors;
 import examples.subset.Requests;
 import java.util.Set;
 import nz.rd.determino.run.Oracle;
 import nz.rd.determino.run.Outcome;
 import nz.rd.determino.run.Reduction;
 import nz.rd.determino.run.SearchResult;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -220,5 +222,18 @@ class ProgramSubsetTest {
         assertEquals(Outcome.Kind.LOST_CONTROL, o.kind(), o.toString());
         assertTrue(o.detail().startsWith("a loop at Worker.spinUntilReleased:"), o.detail());
         assertTrue(o.detail().contains("examples.subset.Worker is THREAD_SAFE (steps=AT_CALLS)"), o.detail());
+    }
+
+    /** An error that the library itself makes is the run's, whatever its code's steps: not the host JVM's heap giving out. */
+    @Test
+    @Tag("reproducer")
+    void anOutOfMemoryErrorOfTheLibrarysOwnIsCaughtAsOnAJvm() {
+        Scenario s = Scenario.of(OwnErrors.class, "caught");
+        assertEquals(OwnErrors.caught(), s.run(Oracle.usual()).label());
+        assertEquals(
+                OwnErrors.caught(),
+                s.treat(Treatment.THREAD_SAFE, "examples.subset.OwnErrors$Library")
+                        .run(Oracle.usual())
+                        .label());
     }
 }

@@ -17,7 +17,8 @@ import nz.rd.determino.internal.host.HostUnsafe;
  *
  * <p>Only guest and JDK objects are walked, never the host's: classes the sandbox loaded or the
  * bootstrap loader did, minus what leads out of the guest's graph into the host's (classes and
- * loaders, threads' internals, thread groups, modules, method handles and reflection). A
+ * loaders, threads' internals, thread groups, modules, reflection, and method handles but for the values bound to them and the
+ * handles they are made from). A thread's thread-locals are in its carrier: {@link Threads#roots}. A
  * {@code java.lang.ref.Reference}'s referent is the one edge that must not be strong, and the
  * sandbox's own references keep theirs outside the object anyway.
  */
@@ -34,12 +35,13 @@ final class Edges {
             if (!UNSAFE || !walked(c)) {
                 return new long[0];
             }
+            boolean handle = isHandle(c);
             List<Long> offsets = new ArrayList<>();
             for (Class<?> k = c;
                     k != null && k != Object.class && k != Thread.class && k != java.lang.ref.Reference.class;
                     k = k.getSuperclass()) {
                 for (Field f : k.getDeclaredFields()) {
-                    if (Modifier.isStatic(f.getModifiers()) || f.getType().isPrimitive()) {
+                    if (Modifier.isStatic(f.getModifiers()) || f.getType().isPrimitive() || handle && !ofAHandle(f)) {
                         continue;
                     }
                     try {
@@ -145,6 +147,10 @@ final class Edges {
 
     /** Calls {@code edge} with each non-null reference {@code o}'s fields or elements hold now. */
     static void forEach(Object o, Consumer<Object> edge) {
+        if (o instanceof SeamProxy) {
+            edge.accept(SeamsRt.crossedValue(o)); // The sandbox's own object, but JDK code holds the program's by it.
+            return;
+        }
         Class<?> c = o.getClass();
         if (o instanceof Thread && THREAD_TASK != null) {
             // A thread that has been started and not yet run holds its task, and what that captured, nowhere else.
@@ -182,6 +188,19 @@ final class Edges {
         }
     }
 
+    private static boolean isHandle(Class<?> c) {
+        return java.lang.invoke.MethodHandle.class.isAssignableFrom(c) || java.lang.invoke.CallSite.class.isAssignableFrom(c);
+    }
+
+    /**
+     * Whether a field of a method handle's class holds a value bound to it ({@code bindTo}, {@code insertArguments}: a
+     * {@code BoundMethodHandle}'s species has a field for each), or another handle.
+     */
+    private static boolean ofAHandle(Field f) {
+        return f.getDeclaringClass().getName().startsWith("java.lang.invoke.BoundMethodHandle$Species_")
+                || java.lang.invoke.MethodHandle.class.isAssignableFrom(f.getType());
+    }
+
     /** Guest or JDK, and not a way out into the host's graph. */
     private static boolean walked(Class<?> c) {
         Class<?> element = c;
@@ -193,6 +212,9 @@ final class Edges {
             return false; // The host's own classes, the sandbox's runtime included.
         }
         if (c.isArray()) {
+            return true;
+        }
+        if (isHandle(c)) {
             return true;
         }
         String name = Program.definedName(c); // A copy by its own name: jdk.internal.net.http's are walked.

@@ -1,5 +1,6 @@
 package nz.rd.determino;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import nz.rd.determino.run.Reduction;
@@ -26,6 +27,23 @@ class StoreBufferCostTest {
             assertTrue(r.runs() == 20, model + ": " + r.runs() + " runs");
             assertTrue(ms < BOUND_MS, model + ": " + r.runs() + " runs took " + ms + " ms");
         }
+    }
+
+    /**
+     * Nor does a method's end, where the thread's stores to arrays leave the buffer if the JDK called the method: each looked
+     * through the whole buffer for one, and a recursion 80,000 deep that stores at every level took so long to come back that
+     * the run was given up.
+     */
+    @Test
+    void aLongBufferDoesNotMakeEachMethodsEndWalkIt() {
+        Scenario s = Scenario.of(examples.threads.DeepRecursion.class, "withAFieldAndAStackOfItsOwn", 80_000)
+                .memoryModel(MemoryModel.X86_64)
+                .stepLimit(1_000_000);
+        long start = System.nanoTime();
+        assertEquals("80000", s.run(nz.rd.determino.run.Oracle.random(7, 0.1)).label());
+        long ms = (System.nanoTime() - start) / 1_000_000;
+        System.out.println("StoreBufferCostTest deep: " + ms + " ms");
+        assertTrue(ms < 3 * BOUND_MS, ms + " ms");
     }
 
     /** Many times the cost with the fix (half a second here, warm), half the cost without it (14 to 15 s). */

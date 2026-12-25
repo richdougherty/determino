@@ -1,10 +1,10 @@
 package nz.rd.determino.internal.sandbox;
 
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -235,6 +235,31 @@ final class CompilerLayer {
         barrier(ctx);
     }
 
+    /**
+     * {@link Model#collected}, for the loads and register copies kept here. What a compiler has in a register is held on a JVM too,
+     * and a loop that never sees a change goes on so after the collection: a read that was hoisted stays so.
+     */
+    void collected() {
+        if (!openPromises.isEmpty()) {
+            return;
+        }
+        histories.clear();
+        floors.clear();
+        loadTimes.clear();
+        given.clear();
+        lastRead.forEach((thread, objects) -> {
+            WeakIdentityMap<Set<String>> hoisted = hoistedRead.get(thread);
+            for (Object o : objects.keys()) {
+                Set<String> kept = hoisted == null ? null : hoisted.get(o);
+                if (kept == null || kept.isEmpty()) {
+                    objects.remove(o);
+                } else {
+                    objects.get(o).keySet().retainAll(kept);
+                }
+            }
+        });
+    }
+
     /** A barrier the compiler can't keep a register copy across: an acquire, a volatile read, a fence, a call it can't see into. */
     void barrier(Ctx ctx) {
         storeBarrier(ctx); // Nor move a store across,
@@ -243,6 +268,7 @@ final class CompilerLayer {
             lastRead.remove(ctx.id());
             hoistedRead.remove(ctx.id());
             hoistedAt.remove(ctx.id());
+            given.remove(ctx.id());
         }
     }
 
@@ -253,6 +279,14 @@ final class CompilerLayer {
      */
     void storeBarrier(Ctx ctx) {
         settlePromises(ctx);
+        machine.tso.storeBarrier(ctx);
+    }
+
+    /**
+     * The thread makes an object that others may find: C2 has all its earlier stores made by then, so no later store goes ahead of
+     * them. Loads aren't held. Only X86_64's stores: what C2 does here on ARM64 hasn't been looked at.
+     */
+    void newObject(Ctx ctx) {
         machine.tso.storeBarrier(ctx);
     }
 
@@ -281,8 +315,8 @@ final class CompilerLayer {
     // ---- hoisted reads under SEQUENTIAL, X86_64 and ARM64: the compiler's register copy of a plain field, as the
     // JMM's are ----
 
-    private final Map<String, Map<Object, Map<String, Object>>> lastRead = new HashMap<>();
-    private final Map<String, Map<Object, Set<String>>> hoistedRead = new HashMap<>();
+    private final Map<String, WeakIdentityMap<Map<String, Object>>> lastRead = new HashMap<>();
+    private final Map<String, WeakIdentityMap<Set<String>>> hoistedRead = new HashMap<>();
     private static final Object STATICS = new Object();
 
     /**
@@ -295,15 +329,15 @@ final class CompilerLayer {
         }
         Object key = o == null ? STATICS : o;
         String at = machine.program.sites.key(site) + "@" + loadSite;
-        Map<String, Object> last = lastRead.computeIfAbsent(ctx.id(), k -> new IdentityHashMap<>())
-                .computeIfAbsent(key, k -> new HashMap<>());
+        Map<String, Object> last = lastRead.computeIfAbsent(ctx.id(), k -> new WeakIdentityMap<>())
+                .computeIfAbsent(key, HashMap::new);
         Set<String> kept = hoistedRead
-                .computeIfAbsent(ctx.id(), k -> new IdentityHashMap<>())
-                .computeIfAbsent(key, k -> new HashSet<>());
+                .computeIfAbsent(ctx.id(), k -> new WeakIdentityMap<>())
+                .computeIfAbsent(key, HashSet::new);
         if (kept.contains(at)) {
             return last.get(at);
         }
-        hoistedAt.computeIfAbsent(ctx.id(), k -> new HashMap<>()).put(location, key);
+        hoistedAt.computeIfAbsent(ctx.id(), k -> new HashMap<>()).put(location, new WeakReference<>(key));
         Object before = last.get(at);
         if (last.containsKey(at)
                 && !Atomics.same(before, value)
@@ -316,8 +350,67 @@ final class CompilerLayer {
             kept.add(at);
             return before;
         }
+        if (before != value && AddressDependencies.carries(value)) {
+            loadedAnew(ctx, value);
+        }
         last.put(at, value);
         return value;
+    }
+
+    /**
+     * What a load of an element gave last. Weakly: a collection in the run takes what only this still holds, and an object that
+     * is gone isn't the one that a later load reads.
+     */
+    private record Given(WeakReference<Object> array, int index, WeakReference<Object> value) {
+        boolean is(Object array, int index, Object value) {
+            return this.index == index && this.array.refersTo(array) && this.value.refersTo(value);
+        }
+    }
+
+    /** By thread and load site: one each, however many arrays the site reads. */
+    private final Map<String, Map<Integer, Given>> given = new HashMap<>();
+
+    /**
+     * An element's load, in code whose reads may be hoisted, gave {@code value}: as {@link #hoisted} has it of a field's, but that
+     * an element's own value isn't kept. Of another array or another index than last time, it can't have been moved out of a
+     * loop: it was loaded anew, whatever it gave.
+     */
+    void gave(Ctx ctx, Object array, int index, int loadSite, Object value) {
+        if (loadSite < 0 || !AddressDependencies.carries(value) || machine.initialising(ctx)) {
+            return;
+        }
+        Map<Integer, Given> bySite = given.computeIfAbsent(ctx.id(), k -> new HashMap<>());
+        Given before = bySite.get(loadSite);
+        if (before == null || !before.is(array, index, value)) {
+            bySite.put(loadSite, new Given(new WeakReference<>(array), index, new WeakReference<>(value)));
+            loadedAnew(ctx, value);
+        }
+    }
+
+    /** How many objects and loads of elements are kept for {@link #hoisted}, for the tests. */
+    int keptForHoisting() {
+        return lastRead.values().stream().mapToInt(WeakIdentityMap::size).sum() + given.values().stream().mapToInt(Map::size).sum();
+    }
+
+    /**
+     * A load gave the reference {@code to}, and what it gave at that place before, if anything, was another: a compiler doesn't
+     * know that they are the same object, so it reads the object's fields through this one again. (Where it gave the same, it
+     * may have been hoisted itself.) A read through a copy of the older reference would still be hoisted: not found.
+     */
+    private void loadedAnew(Ctx ctx, Object to) {
+        Map<String, Object> last = of(lastRead, ctx, to);
+        if (last != null) {
+            last.clear(); // Not taken out: to may be the object just read.
+        }
+        Set<String> kept = of(hoistedRead, ctx, to);
+        if (kept != null) {
+            kept.clear();
+        }
+    }
+
+    private static <V> V of(Map<String, WeakIdentityMap<V>> byThread, Ctx ctx, Object o) {
+        WeakIdentityMap<V> its = byThread.get(ctx.id());
+        return its == null ? null : its.get(o);
     }
 
     /**
@@ -331,19 +424,20 @@ final class CompilerLayer {
     }
 
     /** Per thread, the locations it has read at a site that may be hoisted, with the object (its key above). */
-    private final Map<String, Map<String, Object>> hoistedAt = new HashMap<>();
+    private final Map<String, Map<String, WeakReference<Object>>> hoistedAt = new HashMap<>();
 
     /**
      * The thread writes {@code location}: a compiler keeps no stale register copy of a field across its own store to
      * it (the load after is the value stored, or is made again), so its reads of it are no longer hoisted.
      */
     private void forgetHoisted(Ctx ctx, String location) {
-        Object key = hoistedAt.get(ctx.id()).remove(location);
+        WeakReference<Object> at = hoistedAt.get(ctx.id()).remove(location);
+        Object key = at == null ? null : at.get();
         if (key == null) {
             return;
         }
         String field = "." + location.substring(location.lastIndexOf('.') + 1) + "@";
-        Map<String, Object> last = lastRead.getOrDefault(ctx.id(), Map.of()).get(key);
+        Map<String, Object> last = of(lastRead, ctx, key);
         if (last != null && !last.isEmpty()) {
             // A plain loop rather than removeIf: this is on every write.
             for (java.util.Iterator<String> it = last.keySet().iterator(); it.hasNext(); ) {
@@ -352,9 +446,9 @@ final class CompilerLayer {
                 }
             }
         }
-        Set<String> kept = hoistedRead.getOrDefault(ctx.id(), Map.of()).get(key);
+        Set<String> kept = of(hoistedRead, ctx, key);
         if (kept != null) {
-            kept.removeIf(at -> at.contains(field));
+            kept.removeIf(site -> site.contains(field));
         }
     }
 
@@ -379,14 +473,14 @@ final class CompilerLayer {
     /** How many writes have reached memory (that {@link #written} was told of). */
     private long clock;
     /** Each location's recent writes, oldest first: by object ({@link #STATICS} for statics), then field or {@code [i]}. */
-    private final Map<Object, Map<String, List<Written>>> histories = new IdentityHashMap<>();
+    private final WeakIdentityMap<Map<String, List<Written>>> histories = new WeakIdentityMap<>();
     /** Each thread's {@link #clock} at its last compiler barrier: no load of it is scheduled before that. */
     private final Map<String, Long> loadBarriers = new HashMap<>();
     /**
      * Each thread's coherence floors: the time of the newest write it has read at a location, by object, then by field
      * and the sites its receiver came from ({@code #*}: its own writes, which bound every read of the location).
      */
-    private final Map<String, Map<Object, Map<String, Long>>> floors = new HashMap<>();
+    private final Map<String, WeakIdentityMap<Map<String, Long>>> floors = new HashMap<>();
     /** Each thread's address dependencies: no load through a reference is scheduled before the load that gave it. */
     private final Map<String, AddressDependencies<Long>> loadTimes = new HashMap<>();
     /** Writes kept per location: older ones are forgotten, so never returned (fewer outcomes, never a wrong one). */
@@ -403,7 +497,7 @@ final class CompilerLayer {
     void written(String thread, Object o, String field, Object old, Object value) {
         Object key = o == null ? STATICS : o;
         List<Written> h =
-                histories.computeIfAbsent(key, k -> new HashMap<>()).computeIfAbsent(field, k -> new ArrayList<>());
+                histories.computeIfAbsent(key, HashMap::new).computeIfAbsent(field, k -> new ArrayList<>());
         if (h.isEmpty() || !Atomics.same(h.get(h.size() - 1).value(), old)) {
             h.clear(); // Written where it wasn't told (a read-modify-write, the JDK's own): only what memory holds now.
             h.add(new Written(old, 0));
@@ -412,13 +506,20 @@ final class CompilerLayer {
         if (h.size() > HISTORY) {
             h.remove(0);
         }
-        floors.computeIfAbsent(thread, k -> new IdentityHashMap<>())
-                .computeIfAbsent(key, k -> new HashMap<>())
+        floors.computeIfAbsent(thread, k -> new WeakIdentityMap<>())
+                .computeIfAbsent(key, HashMap::new)
                 .put(own(field), clock);
     }
 
     private AddressDependencies<Long> loadTimes(String thread) {
         return loadTimes.computeIfAbsent(thread, k -> new AddressDependencies<>(machine.program.sites, 0L, Math::max));
+    }
+
+    /** The load at {@code loadSite} has returned {@code value}, from memory as it is: what is loaded by way of it is later. */
+    void loaded(Ctx ctx, Object value, int loadSite) {
+        if (loadScheduling() && !machine.initialising(ctx)) {
+            loadTimes(ctx.id()).loaded(value, loadSite, clock);
+        }
     }
 
     /**
@@ -460,9 +561,7 @@ final class CompilerLayer {
                 h.clear(); // Written where it wasn't told: only what memory holds.
                 loadedFrom(thread, clock);
             }
-            if (loadSite >= 0) {
-                deps.loaded(value, loadSite, clock);
-            }
+            deps.loaded(value, loadSite, clock);
             return value;
         }
         long earliest = loadBarriers.getOrDefault(thread, 0L);
@@ -475,15 +574,13 @@ final class CompilerLayer {
         boolean unknown = sources == null;
         String path = unknown ? own(field) : machine.program.sites.path(loadSite, field, sources);
         Map<String, Long> seen =
-                floors.computeIfAbsent(thread, k -> new IdentityHashMap<>()).computeIfAbsent(key, k -> new HashMap<>());
+                floors.computeIfAbsent(thread, k -> new WeakIdentityMap<>()).computeIfAbsent(key, HashMap::new);
         long floor = Math.max(
                 unknown ? seen.getOrDefault(field, 0L) : seen.getOrDefault(path, 0L), seen.getOrDefault(own(field), 0L));
         if (!scheduled) {
             saw(seen, field, path, h.get(h.size() - 1).time());
             loadedFrom(thread, h.get(h.size() - 1).time());
-            if (loadSite >= 0) {
-                deps.loaded(value, loadSite, clock);
-            }
+            deps.loaded(value, loadSite, clock);
             return value;
         }
         int oldest = h.size(); // The writes from here on are the ones it may return.
@@ -509,9 +606,7 @@ final class CompilerLayer {
         chosenAt = chosen.time();
         loadedFrom(thread, chosenAt);
         saw(seen, field, path, chosen.time());
-        if (loadSite >= 0) {
-            deps.loaded(chosen.value(), loadSite, Math.max(earliest, chosen.time()));
-        }
+        deps.loaded(chosen.value(), loadSite, Math.max(earliest, chosen.time()));
         return chosen.value();
     }
 
@@ -521,6 +616,32 @@ final class CompilerLayer {
         if (!path.equals(own(field))) {
             seen.merge(field, time, Math::max);
         }
+    }
+
+    /**
+     * {@link Model#readUnseen}, for loads that C2 schedules: a copy's, whose code nobody sees inside, returned what memory
+     * held. So no later load of those locations is older, by any path. One that finds a reference there gives it to the copy, and
+     * nothing says which later loads go through that: none is from before the reference was written.
+     */
+    void readUnseen(Ctx ctx, Object o, String[] fields) {
+        if (!machine.tso.on || !loadScheduling()) {
+            return;
+        }
+        Map<String, List<Written>> known = histories.get(o);
+        if (known == null) {
+            return;
+        }
+        Map<String, Long> seen = floors.computeIfAbsent(ctx.id(), k -> new WeakIdentityMap<>())
+                .computeIfAbsent(o, HashMap::new);
+        Model.named(known, fields).forEach((field, writes) -> {
+            if (!writes.isEmpty()) {
+                Written latest = writes.get(writes.size() - 1);
+                saw(seen, field, own(field), latest.time());
+                if (AddressDependencies.carries(latest.value())) {
+                    loadBarriers.merge(ctx.id(), latest.time(), Math::max);
+                }
+            }
+        });
     }
 
     /** Whether C2 may put a read of a field declared volatile, in {@code site}'s code, ahead of the plain loads before it. */
@@ -609,7 +730,10 @@ final class CompilerLayer {
     /** How many reads were offered one ({@link Promises#chance}). */
     private int promisesOffered;
     /** Each thread's stores held back by its promises (they derive from one, or go to its location), oldest first; null until one is. */
-    private Map<String, List<Tso.Store>> held;
+    private Map<String, List<Held>> held;
+    /** A store held back, and the promises ({@link Promise#bit}) that what it stores derives from. */
+    private record Held(Tso.Store store, long derives) {}
+
     /** What each thread's stores derive from: promise bits, through the loads that read promises. */
     private final Map<String, WriteDependencies<Long>> promiseDeps = new HashMap<>();
     /** Each thread's locations it has read where a promise could have been made: only the first read is offered one. */
@@ -631,20 +755,25 @@ final class CompilerLayer {
         if (open == null) {
             return NO_PROMISE;
         }
+        promiseDeps(ctx.id()).loaded(loadSite, open.bit); // As the first read's.
         open.loads.add(loadSite);
         return open.value;
     }
 
-    /** The newest of the thread's held stores to field {@code f} of {@code o}, or {@link Tso#NOT_BUFFERED}. */
-    Object held(Ctx ctx, Object o, Site f) {
-        List<Tso.Store> mine = held == null ? null : held.get(ctx.id());
+    /**
+     * The newest of the thread's held stores to field {@code f} of {@code o}, which the load at {@code loadSite} (-1: none)
+     * returns, or {@link Tso#NOT_BUFFERED}.
+     */
+    Object held(Ctx ctx, Object o, Site f, int loadSite) {
+        List<Held> mine = held == null ? null : held.get(ctx.id());
         if (mine != null) {
             for (int i = mine.size() - 1; i >= 0; i--) {
-                Tso.Store s = mine.get(i);
+                Tso.Store s = mine.get(i).store();
                 if (s.index() < 0
                         && s.site().name().equals(f.name())
                         && s.site().owner().equals(f.owner())
                         && s.object() == o) {
+                    promiseDeps(ctx.id()).loaded(loadSite, mine.get(i).derives()); // The value is what the store's was.
                     return s.value();
                 }
             }
@@ -748,18 +877,21 @@ final class CompilerLayer {
      * goes where one was promised, or follows a held store to its location (one location's stores stay in order).
      */
     boolean holds(Ctx ctx, Tso.Store store) {
-        List<Tso.Store> mine = held == null ? null : held.get(ctx.id());
+        List<Held> mine = held == null ? null : held.get(ctx.id());
         if (openPromises.isEmpty() && mine == null) {
             return false;
         }
         boolean hold = false;
         long open = openBits(ctx.id());
+        long derives = 0;
         if (open != 0) {
-            hold = (promiseDeps(ctx.id()).before(store.site().id()) & open) != 0
+            derives = promiseDeps(ctx.id()).before(store.site().id()) & open;
+            hold = derives != 0
                     || promiseAt(ctx.id(), store.object(), machine.program.sites.key(store.site())) != null;
         }
         if (!hold && mine != null) {
-            for (Tso.Store s : mine) {
+            for (Held h : mine) {
+                Tso.Store s = h.store();
                 hold |= s.object() == store.object()
                         && s.index() == store.index()
                         // The field, whichever of the program's stores to it each is.
@@ -771,7 +903,7 @@ final class CompilerLayer {
             if (held == null) {
                 held = new HashMap<>();
             }
-            held.computeIfAbsent(ctx.id(), k -> new ArrayList<>()).add(store);
+            held.computeIfAbsent(ctx.id(), k -> new ArrayList<>()).add(new Held(store, derives));
         }
         return hold;
     }
@@ -790,8 +922,8 @@ final class CompilerLayer {
                 p.kept = true;
                 it.remove();
                 // The load ran now: the reader's later loads there are no older than this write.
-                floors.computeIfAbsent(p.reader, k -> new IdentityHashMap<>())
-                        .computeIfAbsent(key, k -> new HashMap<>())
+                floors.computeIfAbsent(p.reader, k -> new WeakIdentityMap<>())
+                        .computeIfAbsent(key, HashMap::new)
                         .merge(own(field), clock, Math::max);
                 loadedFrom(p.reader, clock);
                 // And so an element whose index it gave, which hasn't been read yet, is no older either.
@@ -828,20 +960,20 @@ final class CompilerLayer {
 
     /** The thread's held stores go into its buffer, in order: a step of its own, as each store is. */
     private void flushHeld(Ctx ctx) {
-        List<Tso.Store> mine = held == null ? null : held.remove(ctx.id());
+        List<Held> mine = held == null ? null : held.remove(ctx.id());
         if (mine == null) {
             return;
         }
         if (held.isEmpty()) {
             held = null;
         }
-        Op op = Op.change("held stores", mine.get(0).location()).changing(machine.tso.buffer(ctx).queue);
-        for (Tso.Store s : mine) {
-            op = op.changing(s.location());
+        Op op = Op.change("held stores", mine.get(0).store().location()).changing(machine.tso.buffer(ctx).queue);
+        for (Held h : mine) {
+            op = op.changing(h.store().location());
         }
         ctx.step(reachingMemory(op));
-        for (Tso.Store s : mine) {
-            machine.tso.buffered(ctx, s, true);
+        for (Held h : mine) {
+            machine.tso.buffered(ctx, h.store(), true);
         }
     }
 }

@@ -58,7 +58,8 @@ final class CollectorHooks {
         boolean isStatic = (m.access & Opcodes.ACC_STATIC) != 0;
         boolean init = m.name.equals("<init>");
         AbstractInsnNode[] insns = m.instructions.toArray();
-        // Where the operand stack is empty at the start of a statement: just after a label or a line number.
+        // Where the operand stack is empty again: just after a label or a line number, and after what the frame saw. A
+        // class compiled without line numbers has few labels, and a line may hold several statements.
         Set<AbstractInsnNode> statements = Collections.newSetFromMap(new IdentityHashMap<>());
         // With locals that die at their last use: the reads after which a slot is live on no path, and the stores no
         // path reads.
@@ -87,16 +88,19 @@ final class CollectorHooks {
             if (program.rewriting.lastUse()) {
                 deadAfter(insns, frames, successors, lastReads, deadStores);
             }
-            boolean boundary = true;
+            boolean boundary = true, seen = false;
             for (int i = 0; i < insns.length; i++) {
                 AbstractInsnNode insn = insns[i];
                 if (insn instanceof LabelNode || insn instanceof LineNumberNode) {
                     boundary = true;
                 } else if (!(insn instanceof FrameNode)) {
-                    if (boundary && frames[i] != null && frames[i].getStackSize() == 0) {
+                    boolean empty = frames[i] != null && frames[i].getStackSize() == 0;
+                    if (empty && (boundary || seen)) {
                         statements.add(insn);
+                        seen = false;
                     }
                     boundary = false;
+                    seen |= shows(insn);
                 }
             }
         } catch (AnalyzerException | RuntimeException e) {
@@ -224,6 +228,17 @@ final class CollectorHooks {
         m.instructions.add(hook(HeapRt.class, "gcExit", "()V"));
         m.instructions.add(new InsnNode(Opcodes.ATHROW));
         m.tryCatchBlocks.add(new TryCatchBlockNode(start, end, handler, null));
+    }
+
+    /** Whether {@code insn} leaves a reference on the operand stack that the frame is told of. */
+    private static boolean shows(AbstractInsnNode insn) {
+        return switch (insn.getOpcode()) {
+            case Opcodes.NEW, Opcodes.NEWARRAY, Opcodes.ANEWARRAY, Opcodes.MULTIANEWARRAY -> true;
+            case Opcodes.INVOKEDYNAMIC -> Type.getReturnType(((InvokeDynamicInsnNode) insn).desc).getSort() >= Type.ARRAY;
+            case Opcodes.INVOKEVIRTUAL, Opcodes.INVOKESPECIAL, Opcodes.INVOKESTATIC, Opcodes.INVOKEINTERFACE ->
+                Type.getReturnType(((MethodInsnNode) insn).desc).getSort() >= Type.ARRAY;
+            default -> false;
+        };
     }
 
     /** Liveness of local slots, backwards to a fixed point over the control-flow graph, exception edges included. */

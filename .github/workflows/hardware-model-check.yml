@@ -1,0 +1,64 @@
+name: Hardware model check
+
+# Compares determino's memory models with what a real processor and JVM do: small generated programs, each run natively
+# millions of times and searched by determino (scripts/litmus-on-jvm.sh). Nightly, and on demand. What the JVM did and a model
+# lacks is listed in the job's summary and doesn't fail the job; an outcome not seen says nothing. The job fails only if it
+# couldn't run to its end.
+on:
+  schedule:
+    - cron: '23 4 * * *'
+  workflow_dispatch:
+    inputs:
+      programs:
+        description: 'programs for each machine'
+        default: '300'
+
+permissions:
+  contents: read
+
+jobs:
+  hardware-model-check:
+    name: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: ${{ endsWith(matrix.os, '-arm') && 'microsoft' || 'temurin' }}
+          java-version: '21'
+          cache: maven
+      - run: mvn -B -q -pl determino-core -am test-compile
+      # The run's number as the seed: other programs each time, and the log says which.
+      - name: Run the programs
+        run: |
+          scripts/litmus-on-jvm.sh "${PROGRAMS:-300}" "$SEED" | tee hardware-model-check.log || true
+          grep -q '^JVM LITMUS seed' hardware-model-check.log # Its last line: it ran to its end.
+        env:
+          PROGRAMS: ${{ inputs.programs }}
+          SEED: ${{ github.run_number }}
+      - name: List what the models lack
+        run: |
+          python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import re
+          log = open('hardware-model-check.log', encoding='utf-8').read()
+          found = re.findall(r'^(?:GAP|NOT FOUND) p.*?(?=^\.\.\. |^p\d|^DEEP |^GAP |^NOT FOUND |^JVM LITMUS |\Z)', log, re.M | re.S)
+          # First what Java forbids, then what the model of the machine lacks, then the Java memory model.
+          kinds = [('Forbidden by the Java memory model', lambda f: 'FORBIDS' in f.split('\n')[0]),
+                   ("Not given by the model of this processor", lambda f: ': JMM ' not in f.split('\n')[0]),
+                   ('Not given by the model of the Java memory model', lambda f: True)]
+          print(re.search(r'^JVM LITMUS .*', log, re.M).group() + '\n')
+          for title, belongs in kinds:
+              these = [f for f in found if belongs(f)]
+              found = [f for f in found if not belongs(f)]
+              print(f'### {title}: {len(these)}\n')
+              for f in these:
+                  print('```\n' + f.strip() + '\n```\n')
+          PY

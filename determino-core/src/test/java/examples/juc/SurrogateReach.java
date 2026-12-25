@@ -42,4 +42,9 @@ public class SurrogateReach {
             return (T) in.readObject();
         }
     }
+
+    /** Its writeObject copies it to a PriorityQueue, whose size is stored last, right before the stream writes that. */
+    public static String queueWrittenAndRead() throws Exception {
+        return "" + roundTrip(new PriorityBlockingQueue<>(java.util.List.of(3, 1, 2))).size();
+    }
 }

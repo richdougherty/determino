@@ -272,7 +272,7 @@ class CompilerTest {
     @Test
     void adjacentSynchronizedBlocksAreCoarsenedOnceCompiled() {
         for (Compiled m : HOTSPOT) {
-            LibRuns.finds(m.on(litmus("MP_lockedWriterVolatileReader")), "1 0"::equals, 4000, "coarsened blocks under " + m);
+            LibRuns.finds(m.on(litmus("MP_lockedWriterVolatileReader")), "1 0"::equals, 30_000, "coarsened blocks under " + m); // Under HOTSPOT_X86 one run in some 4,000.
         }
         assertFalse(LibRuns.outcomes(litmus("MP_lockedWriterVolatileReader").memoryModel(MemoryModel.X86_64), 300).contains("1 0"));
     }

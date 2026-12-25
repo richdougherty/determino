@@ -129,6 +129,7 @@ public class SocketChannel extends determino.replace.java.nio.channels.spi.Abstr
         if (inputShut && SocketsRt.found()) {
             return -1;
         }
+        Buffers.checkWritable(dsts, offset, length);
         byte[] b = new byte[Buffers.remaining(dsts, offset, length)];
         if (b.length == 0) {
             return 0;
@@ -271,7 +272,8 @@ public class SocketChannel extends determino.replace.java.nio.channels.spi.Abstr
     @Override
     protected void implClose() throws IOException {
         if (id >= 0) {
-            SocketsRt.close(this, id);
+            int linger = (Integer) options.getOrDefault(java.net.StandardSocketOptions.SO_LINGER, -1);
+            SocketsRt.close(this, id, linger, $determino$registered());
         } else {
             SocketsRt.sets(this);
         }

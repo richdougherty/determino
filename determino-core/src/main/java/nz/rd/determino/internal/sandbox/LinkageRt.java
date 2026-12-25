@@ -182,7 +182,8 @@ public final class LinkageRt {
     }
 
     /** {@code JavaLangAccess.join}, for a copy: the first {@code size} of the elements. */
-    public static String join(Object access, String prefix, String suffix, String delimiter, String[] elements, int size) {
+    public static String join(
+            Object access, String prefix, String suffix, String delimiter, String[] elements, int size) {
         StringBuilder all = new StringBuilder(prefix);
         for (int i = 0; i < size; i++) {
             all.append(i == 0 ? "" : delimiter).append(elements[i]);
@@ -333,11 +334,10 @@ public final class LinkageRt {
      * (the frame after it), as the JDK's own {@code @CallerSensitive} method would have it.
      */
     public static Class<?> surrogateCallerClass() {
-        return StackWalker.getInstance(StackWalker.Option.RETAIN_CLASS_REFERENCE)
-                .walk(frames -> frames.skip(2)
-                        .findFirst()
-                        .map(StackWalker.StackFrame::getDeclaringClass)
-                        .orElse(null));
+        return Walks.walk(frames -> frames.skip(2)
+                .findFirst()
+                .map(StackWalker.StackFrame::getDeclaringClass)
+                .orElse(null));
     }
 
     /** {@code MethodHandles.privateLookupIn} in a copy of a JDK class: the access the original had inside java.base. */

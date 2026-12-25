@@ -88,6 +88,19 @@ final class DependencySites {
         }
     }
 
+    /** Whether a load gave the index, or the offset, of the element that the call {@code element} accesses, or may have. */
+    boolean isIndexed(AbstractInsnNode element) {
+        return !stores.analysed
+                || stores.indexes.getOrDefault(element, Set.of()).stream().anyMatch(load -> !isConstant(load));
+    }
+
+    /** A static final field's load, an array's base offset as a rule: the same whenever it is made. */
+    private boolean isConstant(AbstractInsnNode load) {
+        return load.getOpcode() == Opcodes.GETSTATIC
+                && load instanceof FieldInsnNode f
+                && (ctx.facts.fieldsOf(f.owner).getOrDefault(f.name, 0) & Opcodes.ACC_FINAL) != 0;
+    }
+
     /**
      * After the rewrite, with {@code siteOf} each rewritten instruction's site: the sources of each read and store,
      * the hand-overs before calls, and the parameters' sites on entry. {@code simple} is the class's simple name.
@@ -175,17 +188,25 @@ final class DependencySites {
         // What each element's index was computed from.
         List<AbstractInsnNode> elements = new ArrayList<>(stores.indexes.keySet());
         elements.sort(java.util.Comparator.comparingInt(index::get));
+        // Calls on one line are one site, which is after what gave any of their indexes.
+        Map<Integer, java.util.TreeSet<Integer>> producers = new TreeMap<>();
         for (AbstractInsnNode element : elements) {
-            Integer site = siteOf.get(element);
+            Integer site = StoreSources.isUnsafe(element)
+                    ? Integer.valueOf(AddressDependencies.UNSITED_ELEMENT)
+                    : siteOf.get(element);
             if (site != null && stores.analysed) {
-                sites.indexes(
-                        site,
-                        sorted(stores.indexes.get(element).stream()
-                                .filter(l -> siteOf.get(l) != null)
-                                .mapToInt(siteOf::get)
-                                .toArray()));
+                java.util.TreeSet<Integer> from = producers.computeIfAbsent(site, k -> new java.util.TreeSet<>());
+                for (AbstractInsnNode load : stores.indexes.get(element)) {
+                    if (siteOf.get(load) != null) {
+                        from.add(siteOf.get(load));
+                    } else if (StoreSources.isUnsafe(load)) {
+                        from.add(AddressDependencies.UNSITED);
+                    }
+                }
             }
         }
+        producers.forEach((site, from) ->
+                sites.indexes(site, from.stream().mapToInt(i -> i).toArray()));
         // What each field store's value was computed from, and the loads that go nowhere else (for the models that
         // order a write after only what it depends on).
         if (stores.analysed) {
@@ -254,7 +275,6 @@ final class DependencySites {
             return; // Nothing traced: every read falls back.
         }
         // Constructors' and initialisers' parameters aren't tracked: `this` can't be handed to a hook before super().
-        Map<Integer, AbstractInsnNode> bySlot = new HashMap<>();
         if (!m.name.startsWith("<")) {
             int[] slots = parameterSlots(m);
             Type[] types = Type.getArgumentTypes(m.desc);
@@ -262,9 +282,7 @@ final class DependencySites {
             for (int a = 0; a < slots.length; a++) {
                 int t = isStatic ? a : a - 1;
                 if (t < 0 || types[t].getSort() >= Type.ARRAY) {
-                    AbstractInsnNode marker = new LabelNode();
-                    bySlot.put(slots[a], marker);
-                    parameters.put(marker, a);
+                    parameters.put(frames[0].getLocal(slots[a]).insns.iterator().next(), a);
                 }
             }
         }
@@ -273,7 +291,7 @@ final class DependencySites {
                 List<AbstractInsnNode> found = new ArrayList<>();
                 var receiver = frames[i].getStack(frames[i].getStackSize() - 1);
                 out.add(new Traced(
-                        insns[i], trace(receiver, frames, index, found, new HashSet<>(), bySlot) ? found : null));
+                        insns[i], trace(receiver, frames, index, found, new HashSet<>(), parameters) ? found : null));
             } else if (insns[i] instanceof MethodInsnNode call
                     && frames[i] != null
                     && !call.name.startsWith("<")
@@ -295,7 +313,7 @@ final class DependencySites {
                                                     index,
                                                     found,
                                                     new HashSet<>(),
-                                                    bySlot)
+                                                    parameters)
                                     ? found
                                     : null);
                 }
@@ -336,18 +354,25 @@ final class DependencySites {
             Map<AbstractInsnNode, Integer> index,
             List<AbstractInsnNode> found,
             Set<AbstractInsnNode> seen,
-            Map<Integer, AbstractInsnNode> parameters) {
+            Map<AbstractInsnNode, Integer> parameters) {
         if (v.insns.isEmpty()) {
-            return false; // A parameter, not through its local.
+            return false; // Not known.
         }
         if (ReferenceSources.untracked(v)) {
             return false; // A primitive on some path: not followed, as at its own instruction.
         }
         // In code order: a value merged from more than two places holds them in a HashSet, in identity-hash order.
         List<AbstractInsnNode> from = new ArrayList<>(v.insns);
-        from.sort(java.util.Comparator.comparingInt(index::get));
+        from.sort(java.util.Comparator.comparingInt(p -> index.getOrDefault(p, -1))); // At most one is a parameter's.
         for (AbstractInsnNode p : from) {
             if (!seen.add(p)) {
+                continue;
+            }
+            if (p instanceof ReferenceSources.Given) {
+                if (!parameters.containsKey(p)) {
+                    return false; // A constructor's, or a caught exception: not tracked.
+                }
+                found.add(p);
                 continue;
             }
             var frame = frames[index.get(p)];
@@ -361,9 +386,7 @@ final class DependencySites {
                         Opcodes.MULTIANEWARRAY -> {} // Made here.
                 case Opcodes.ALOAD -> {
                     int var = ((VarInsnNode) p).var;
-                    if (frame != null && frame.getLocal(var).insns.isEmpty() && parameters.containsKey(var)) {
-                        found.add(parameters.get(var)); // The parameter as the method was entered with it.
-                    } else if (frame == null || !trace(frame.getLocal(var), frames, index, found, seen, parameters)) {
+                    if (frame == null || !trace(frame.getLocal(var), frames, index, found, seen, parameters)) {
                         return false;
                     }
                 }

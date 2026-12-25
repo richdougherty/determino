@@ -35,7 +35,10 @@ public final class JdkCallsRt {
         System.arraycopy(src, srcPos, dest, destPos, length);
     }
 
-    /** Before a call in a copy's code that reads arrays where nobody sees: told as part of the step before. */
+    /**
+     * Before a call that reads arrays where nobody sees, in a copy's code or after the call's own step: told as part of the
+     * step before.
+     */
     public static void copyReadsArrays(Object a, Object b, boolean writes, int site) {
         Ctx c = Engine.current();
         if (c != null) {
@@ -63,35 +66,95 @@ public final class JdkCallsRt {
         }
     }
 
+    /** Before a copy's code reads what remains of {@code buffer}, a buffer of the program's, or writes there: as part of its last step. */
+    public static void copyUsesBuffer(java.nio.Buffer buffer, int length, boolean writes) {
+        Ctx c = Engine.current();
+        Object array = c == null ? null : underBuffer(buffer);
+        if (array != null) {
+            int from = buffer.hasArray() ? buffer.arrayOffset() + buffer.position() : 0;
+            length = buffer.hasArray() ? length : java.lang.reflect.Array.getLength(array); // Where it starts isn't told.
+            if (writes) {
+                Machine.of(c).memory.arrayFilled(c, "put", array, from, length);
+            } else {
+                Machine.of(c).memory.arrayRead(c, "get", array, from, length);
+            }
+        }
+    }
+
+    /** Before a call that is given {@code buffer}, whose code may read what remains of it. */
+    public static void callReadsBuffer(java.nio.Buffer buffer) {
+        if (buffer != null) {
+            copyUsesBuffer(buffer, buffer.remaining(), false);
+        }
+    }
+
+    /**
+     * Before {@code o.hashCode()}, where a hook makes the call: the thread's stores to the array under {@code o} are in memory,
+     * and no later read of it is older than what the JDK's code reads, which is a step.
+     */
+    static void hashReads(Object o) {
+        Ctx c = CrossingsRt.forAHash(o) ? Engine.current() : null;
+        Object array = c == null ? null : arrayUnder(o);
+        if (array != null) {
+            Machine.of(c).memory.hashed(c, array);
+        }
+    }
+
     private static Object arrayUnder(Object used) {
         return used instanceof java.nio.Buffer b ? underBuffer(b) : underList(ConcurrentUse.shown(used));
     }
 
     private static Object underList(Object shown) {
         long offset = ARRAY_UNDER.get(shown.getClass());
-        return offset < 0 ? null : nz.rd.determino.internal.host.HostUnsafe.getReference(shown, offset);
+        return offset <= 0 ? null : nz.rd.determino.internal.host.HostUnsafe.getReference(shown, offset);
     }
 
-    /** Where {@code Arrays.asList}'s list, or its iterator, has its array; -1 for any other class. */
+    /**
+     * Where {@code Arrays.asList}'s list, or its iterator, has its array; less than 0 where a stream has the one it reads, which
+     * the program gave it: that far below; 0 for any other class.
+     */
     private static final ClassValue<Long> ARRAY_UNDER = new ClassValue<>() {
         @Override
         protected Long computeValue(Class<?> type) {
             String name = jdkClass(type);
             if (!nz.rd.determino.internal.host.HostUnsafe.available()
-                    || !name.equals("java.util.Arrays$ArrayList") && !name.equals("java.util.Arrays$ArrayItr")) {
-                return -1L;
+                    || !name.equals("java.util.Arrays$ArrayList")
+                            && !name.equals("java.util.Arrays$ArrayItr")
+                            && !name.equals("java.io.ByteArrayInputStream")
+                            && !name.equals("java.io.CharArrayReader")) {
+                return 0L;
             }
             try {
-                return nz.rd.determino.internal.host.HostUnsafe.objectFieldOffset(type.getDeclaredField("a"));
+                return name.startsWith("java.io.")
+                        ? -nz.rd.determino.internal.host.HostUnsafe.objectFieldOffset(type.getDeclaredField("buf"))
+                        : nz.rd.determino.internal.host.HostUnsafe.objectFieldOffset(type.getDeclaredField("a"));
             } catch (ReflectiveOperationException e) {
-                return -1L;
+                return 0L;
             }
         }
     };
 
-    /** A heap buffer's array, or null: for a direct one, a view as another type, or one that can only be read. */
+    /** A heap buffer's array, or null: for a direct one, or a view as another type. */
     private static Object underBuffer(java.nio.Buffer b) {
-        return b.hasArray() ? b.array() : null;
+        return b.hasArray()
+                ? b.array()
+                : BYTES_UNDER > 0 && b.isReadOnly() && b instanceof java.nio.ByteBuffer
+                        ? nz.rd.determino.internal.host.HostUnsafe.getReference(b, BYTES_UNDER)
+                        : null;
+    }
+
+    /** Where a {@code ByteBuffer} has its array, which one that can only be read doesn't give; 0 if that can't be asked. */
+    private static final long BYTES_UNDER = bytesUnder();
+
+    private static long bytesUnder() {
+        try {
+            return nz.rd.determino.internal.host.HostUnsafe.available()
+                    ? nz.rd.determino.internal.host.HostUnsafe.objectFieldOffset(
+                            java.nio.ByteBuffer.class.getDeclaredField("hb"))
+                    : 0;
+        } catch (ReflectiveOperationException e) {
+            return 0;
+        }
     }
 
     /** The methods, up to their arguments, that write the array under a list or a buffer: they have no others. */
@@ -101,15 +164,12 @@ public final class JdkCallsRt {
                 : method.startsWith("set(") || method.startsWith("sort(") || method.startsWith("replaceAll(");
     }
 
-    /** The methods that read no element, of a list, an iterator or a buffer. */
+    /** The methods that read no element, of a list, an iterator or a buffer. A stream reads them later: it is told as it is made. */
     private static final java.util.Set<String> READ_NO_ELEMENT = java.util.Set.of(
             "size",
             "isEmpty",
             "iterator",
             "listIterator",
-            "spliterator",
-            "stream",
-            "parallelStream",
             "subList",
             "reversed",
             "hasNext",
@@ -140,7 +200,23 @@ public final class JdkCallsRt {
 
     /** Every call on a JDK object comes here: whether there is an array is asked first, before the method's name is read. */
     private static void elementsUsed(Ctx c, Object receiver, String method, int site) {
-        Object array = arrayUnder(receiver);
+        Object array;
+        if (receiver instanceof java.nio.Buffer b) {
+            array = underBuffer(b);
+        } else {
+            Object shown = ConcurrentUse.shown(receiver);
+            long offset = ARRAY_UNDER.get(shown.getClass());
+            if (offset == 0) {
+                return;
+            }
+            array = nz.rd.determino.internal.host.HostUnsafe.getReference(shown, Math.abs(offset));
+            if (offset < 0) {
+                if (array != null) { // No step: a stream is read a byte at a time.
+                    Machine.of(c).memory.readUnseen(c, array);
+                }
+                return;
+            }
+        }
         if (array == null) {
             return;
         }
@@ -155,6 +231,14 @@ public final class JdkCallsRt {
         Ctx c = Engine.current();
         if (c != null) {
             Machine.of(c).compiler.compiledCall(c);
+        }
+    }
+
+    /** Where the method makes an object that it then stores ({@link NewObjects}). Takes no step. */
+    public static void newObject() {
+        Ctx c = Engine.current();
+        if (c != null) {
+            Machine.of(c).compiler.newObject(c);
         }
     }
 
@@ -182,7 +266,7 @@ public final class JdkCallsRt {
     /** The steps the run has taken, before a collection's code, unseen, runs the program's ({@link JdkCalls#programRan}). */
     public static long steps() {
         Ctx c = Engine.current();
-        return c == null ? 0 : Machine.of(c).engine().steps();
+        return c == null ? 0 : c.engine().steps();
     }
 
     /** After it: {@code before} is what {@link #steps} gave. */
@@ -190,6 +274,14 @@ public final class JdkCallsRt {
         Ctx c = Engine.current();
         if (c != null) {
             Machine.of(c).jdkSync.goesOn(c, site, before);
+        }
+    }
+
+    /** After a library's call that may have run the program's code ({@link JdkCalls#libraryRan}). */
+    public static void libraryRan(long before, int site) {
+        Ctx c = Engine.current();
+        if (c != null && c.engine().steps() != before) { // Mostly none: the machine's lookup is dear for so many calls.
+            Machine.of(c).jdkSync.libraryGoesOn(c, site, before);
         }
     }
 
@@ -465,6 +557,7 @@ public final class JdkCallsRt {
         if (element instanceof String || element instanceof Integer) {
             return element.hashCode();
         }
+        CrossingsRt.forAHash(element); // Before the step, which says what is read.
         if (element != null && !readsValue(element, site) && COMPARES_AS.get(element.getClass()) != null) {
             usesValue(element, site);
         }
@@ -513,9 +606,17 @@ public final class JdkCallsRt {
             return;
         }
         if (given instanceof Object[] several) {
+            if (several.length > 0
+                    && Engine.current() instanceof Ctx c
+                    && Machine.of(c).site(site).name().equals("deepEquals")) { // Given as Objects, by Objects.deepEquals.
+                Machine.of(c).memory.arraysGiven(c, several, null, false, true, site);
+            }
             for (Object one : several) {
                 if (!(one instanceof Object[])) {
                     jdkUses(one, false, site);
+                } else if (Engine.current() instanceof Ctx c
+                        && Machine.of(c).site(site).name().startsWith("deep")) { // The others don't look inside.
+                    Machine.of(c).memory.arraysGiven(c, one, null, false, true, site);
                 }
             }
             return;
@@ -528,9 +629,9 @@ public final class JdkCallsRt {
         given = ConcurrentUse.shown(given);
         Callee callee = CALLEES.get(given.getClass());
         if (!forSharing(callee.jdkClass())) {
-            Ctx c = changes ? Engine.current() : null;
+            Ctx c = Engine.current();
             if (c != null) {
-                usesUnderlying(c, given, true, site);
+                usesUnderlying(c, given, changes, site);
             }
             return;
         }
@@ -541,11 +642,16 @@ public final class JdkCallsRt {
         Machine machine = Machine.of(c);
         ClassView view = view(callee, machine);
         if (view.callSynchronises()) {
-            if (changes) {
+            boolean holdsValue = Atomics.holdsValues(given);
+            if (changes || !holdsValue && callee.jdkClass().startsWith("java.util.concurrent.atomic.")) {
+                // An adder's text too: volatile reads of what no model sees, so as strong as a call of its toString.
                 machine.jdkSync.call(
                         c, site, callee.jdkClass(), given.getClass().getName());
             } else {
                 machine.jdkSync.reads(c, site);
+                if (holdsValue) {
+                    machine.atomics.readUnseen(c, given);
+                }
             }
         }
     }
@@ -581,6 +687,9 @@ public final class JdkCallsRt {
                         ? callee.jdkClass()
                         : receiver.getClass().getName();
                 Machine.of(c).jdkSync.call(c, site, callee.jdkClass(), className);
+                if (Atomics.holdsValues(receiver)) {
+                    Machine.of(c).atomics.readUnseen(c, receiver);
+                }
             } else {
                 shownIsCalled(receiver, site);
             }
@@ -591,6 +700,116 @@ public final class JdkCallsRt {
                     .call(c, site, callee.jdkClass(), receiver.getClass().getName());
         } else {
             shownIsCalled(receiver, site);
+        }
+    }
+
+    /**
+     * Before a call of a method that the program's class or interface has from a library not stepped inside: as {@link
+     * #jdkCall}, unless {@code receiver}'s class overrides it with code that is stepped inside.
+     */
+    public static void libraryCall(Object receiver, String method, int site) {
+        Runs runs = receiver == null ? null : RUNS.get(receiver.getClass()).of(method);
+        if (runs != null) {
+            called(receiver, runs, site);
+        }
+    }
+
+    private static void called(Object receiver, Runs runs, int site) {
+        if (!runs.view().steppedInside() && runs.view().callSynchronises()) {
+            Ctx c = ctx();
+            Machine.of(c)
+                    .jdkSync
+                    .call(c, site, runs.in(), receiver.getClass().getName());
+        }
+    }
+
+    /** The class of the program's or of a library's whose code a call runs, and how it is treated. */
+    private record Runs(ClassView view, String in) {}
+
+    private static final ClassValue<Libraries> RUNS = new ClassValue<>() {
+        @Override
+        protected Libraries computeValue(Class<?> c) {
+            return new Libraries(c);
+        }
+    };
+
+    /**
+     * What an object of the program's class {@code c} runs, where that class extends a library's that isn't stepped inside or
+     * implements an interface of one: the library's code, or its own that overrides it.
+     */
+    private static final class Libraries {
+        private final Class<?> of;
+        /** It has code of a library's, and isn't a library's class itself. */
+        private final boolean mixed;
+
+        private final java.util.Map<String, java.util.Optional<Runs>> runs =
+                new java.util.concurrent.ConcurrentHashMap<>();
+
+        Libraries(Class<?> c) {
+            of = c;
+            boolean has = false;
+            if (isPrograms(c) && !isLibrarys(c)) {
+                for (Class<?> k = c; k != null && isPrograms(k); k = k.getSuperclass()) {
+                    has |= isLibrarys(k);
+                }
+                for (Class<?> i : interfaces(c)) {
+                    has |= isLibrarys(i);
+                }
+            }
+            mixed = has;
+        }
+
+        /** What a call of {@code method} (its name and descriptor) runs; null if this has nothing to say of it. */
+        Runs of(String method) {
+            return mixed
+                    ? runs.computeIfAbsent(method, m -> java.util.Optional.ofNullable(find(m)))
+                            .orElse(null)
+                    : null;
+        }
+
+        private Runs find(String method) {
+            for (Class<?> k = of; k != null && isPrograms(k); k = k.getSuperclass()) {
+                if (declares(k, method)) {
+                    return new Runs(Program.view(k), k.getName());
+                }
+            }
+            Class<?> nearest = null;
+            for (Class<?> i : interfaces(of)) {
+                if (isPrograms(i) && (nearest == null || nearest.isAssignableFrom(i)) && declares(i, method)) {
+                    nearest = i;
+                }
+            }
+            return nearest == null ? null : new Runs(Program.view(nearest), nearest.getName());
+        }
+
+        /** Whether a class has code of its own for it. Not, if a class that its methods name is missing. */
+        private static boolean declares(Class<?> k, String method) {
+            java.util.Set<String> declared = new java.util.HashSet<>();
+            return Inherited.declared(k, k.getSuperclass(), declared, true) && declared.contains(method);
+        }
+
+        private static java.util.Set<Class<?>> interfaces(Class<?> c) {
+            java.util.Set<Class<?>> all = new java.util.LinkedHashSet<>();
+            for (Class<?> k = c; k != null; k = k.getSuperclass()) {
+                add(k, all);
+            }
+            return all;
+        }
+
+        private static void add(Class<?> c, java.util.Set<Class<?>> all) {
+            for (Class<?> i : c.getInterfaces()) {
+                if (all.add(i)) {
+                    add(i, all);
+                }
+            }
+        }
+
+        private static boolean isPrograms(Class<?> c) {
+            return !c.isArray() && !JdkClasses.isJdk(c) && !Program.isCopy(c) && Program.view(c) != null;
+        }
+
+        private static boolean isLibrarys(Class<?> c) {
+            return isPrograms(c) && !Program.view(c).steppedInside();
         }
     }
 
@@ -626,7 +845,12 @@ public final class JdkCallsRt {
      */
     public static Object jdkLock(Object receiver, String method, int site) {
         receiver = SeamsRt.hostOf(receiver);
-        jdkVirtual(receiver, site);
+        Runs runs = receiver == null ? null : RUNS.get(receiver.getClass()).of(method);
+        if (runs == null) {
+            jdkVirtual(receiver, site);
+        } else {
+            called(receiver, runs, site);
+        }
         Ctx c = Engine.current();
         if (receiver == null || c == null) {
             return null;
@@ -653,6 +877,24 @@ public final class JdkCallsRt {
         if (t != null) {
             t.lock = lock;
             return t;
+        }
+        return lock;
+    }
+
+    /**
+     * Before the program calls {@code super}'s method in a class of the JDK's that takes the object's real monitor for it: a
+     * step, and the run's monitor. Gives the object, for {@link #jdkUnlock}; null if it takes none here.
+     */
+    public static Object jdkSuperLock(Object receiver, String method, int site) {
+        Ctx c = Engine.current();
+        Object lock = c == null
+                ? null
+                : JdkMonitors.of(receiver.getClass())
+                        .superLock(receiver, method.replace("L" + Program.SURROGATE, "L"));
+        if (lock != null) {
+            jdkVirtual(receiver, site);
+            Machine.of(c).monitors.jdkEnter(c, lock);
+            Machine.of(c).uses.locked(c);
         }
         return lock;
     }
@@ -802,7 +1044,7 @@ public final class JdkCallsRt {
                     && !java.lang.reflect.Modifier.isAbstract(k.getModifiers())
                     && Program.view(k) instanceof ClassView v
                     && v.useSeen();
-            copy = seen && declared(c, k, overridden) ? k : null;
+            copy = seen && declared(c, k, overridden, false) ? k : null;
         }
 
         /** Whether a virtual call of {@code method} runs the copy's code. */
@@ -818,7 +1060,7 @@ public final class JdkCallsRt {
         private boolean holdsState(String method) {
             for (Class<?> k = copy; k != null && !JdkClasses.isJdk(k); k = k.getSuperclass()) {
                 java.util.Set<String> declared = new java.util.HashSet<>();
-                if (declared(k, k.getSuperclass(), declared) && declared.contains(method)) {
+                if (declared(k, k.getSuperclass(), declared, false) && declared.contains(method)) {
                     return !java.lang.reflect.Modifier.isAbstract(k.getModifiers());
                 }
             }
@@ -827,12 +1069,17 @@ public final class JdkCallsRt {
 
         /**
          * Adds the methods of the classes from {@code k} up to {@code end}, not its own, as a call names them. Asking loads the
-         * classes that they name, so only of a class that extends a checked copy. False if one of those is missing.
+         * classes that they name, so only of a class that extends a checked copy or a library's. {@code codeOnly}: not the abstract ones. False if one of
+         * those is missing.
          */
-        private static boolean declared(Class<?> k, Class<?> end, java.util.Set<String> into) {
+        private static boolean declared(
+                Class<?> k, Class<?> end, java.util.Set<String> into, boolean codeOnly) {
             try {
                 for (; k != end; k = k.getSuperclass()) {
                     for (java.lang.reflect.Method m : k.getDeclaredMethods()) {
+                        if (codeOnly && java.lang.reflect.Modifier.isAbstract(m.getModifiers())) {
+                            continue;
+                        }
                         StringBuilder method = new StringBuilder(m.getName()).append('(');
                         for (Class<?> p : m.getParameterTypes()) {
                             method.append(descriptor(p));

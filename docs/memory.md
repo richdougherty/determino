@@ -87,7 +87,9 @@ Memory models are compared by tiny programs called litmus tests. Here `x` and `y
 
 The columns look alike because the JIT compiler is in all but the first. For the CPU alone, use `edition = "2026-12-minimal"`. Then x86-64 allows only the first program, store buffering.
 
-One order is kept in every column. If a thread needs the result of one read to know where to read next, the second read doesn't go first. That holds for an object's field after the reference to the object, and for an array's element after its index. Under `JMM` it is the default edition that keeps it, as the specification doesn't ask for it, and with load buffering a thread may still read an index before another thread has written it.
+This version finds load buffering only between fields that the threads read and write directly, as in `s.x = 1`, and only when each thread stores what it read in a field. It misses the outcome if the threads share array elements, or reach the fields through a `VarHandle`, `Unsafe` or an atomic's plain methods. It also misses it if your test puts the result in an array, as in `r[0] = y`, or prints it.
+
+One order is kept in every column. If a thread needs the result of one read to know where to read next, the second read doesn't go first. That holds for an object's field after the reference to the object, and for an array's element after its index. An index is followed only within one method. If it goes through a call or a box between the read and the array access, a run can show an element older than its index, which no processor allows. To avoid that false alarm, make the index `volatile`, or read the index and the element in the same method. Under `JMM` it is the default edition that keeps it, as the specification doesn't ask for it, and with load buffering a thread may still read an index before another thread has written it.
 
 ## Editions
 
