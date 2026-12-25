@@ -1,15 +1,23 @@
 package nz.rd.determino.interp.vm;
 
+import java.util.HashMap;
 import java.util.Map;
+import java.util.function.UnaryOperator;
+import nz.rd.determino.interp.cpu.Late;
 import nz.rd.determino.interp.cpu.Loc;
+import nz.rd.determino.interp.cpu.Memory;
+import nz.rd.determino.interp.jit.AccessCode;
+import nz.rd.determino.interp.jit.Wide;
+import nz.rd.determino.interp.sched.Places;
 import nz.rd.determino.interp.vm.GuestThread.Stood;
 
 /**
  * Whether threads go round, waiting awake for what another will do. Time may pass then for one that sleeps
  * ({@link Events#offerTime}), so a thread that only takes a while must not be taken for one that goes round: else an
  * hour passes beside a pool's thread that is about to end, and a program is blamed for a time limit it never comes to.
- * A thread has come round when it stands where it stood, its own variables are as they were, and so is every
- * place that any thread has written to meanwhile. A loop that counts comes round only after very many times.
+ * A thread has come round when it stands where it stood, its own variables are as they were, and so is all that it has
+ * read and written itself meanwhile. What others do is not looked at: that would be a read the thread never offered.
+ * A loop that counts comes round only after very many times.
  */
 final class Laps {
     /** So many laps, and the thread is taken to go round. After Thread.yield or onSpinWait a lap counts for seven. */
@@ -19,21 +27,119 @@ final class Laps {
     /** So many times at one place, whatever has changed: a loop that waits and counts its turns. */
     static final int VERY_LONG = 2000;
 
-    /**
-     * The places written to since the laps began: once, and more often. Only those of the second kind are looked at. A
-     * loop that counts in a place writes there each time; the fields of new objects are many, and most are written once.
-     */
-    private final Map<Loc.Holder, java.util.Set<Integer>> once = new java.util.IdentityHashMap<>();
-    private final Map<Loc.Holder, java.util.Set<Integer>> written = new java.util.IdentityHashMap<>();
+    /** What one thread read or wrote at a place since the laps began: the first value and the last. */
+    private static final class Held {
+        long first;
+        long last;
+    }
 
-    void written(Loc.Holder holder, int index) {
-        if (!once.computeIfAbsent(holder, k -> new java.util.HashSet<>()).add(index)) {
-            written.computeIfAbsent(holder, k -> new java.util.HashSet<>()).add(index);
+    /** One thread's places, and one number for those where the last value isn't the first: the fields of new objects, written once, don't count. */
+    private static final class Own {
+        final Map<Loc, Held> places = new HashMap<>();
+        long sum;
+
+        void sees(Loc loc, long value) {
+            Held h = places.get(loc);
+            if (h == null) {
+                h = new Held();
+                h.first = h.last = value;
+                places.put(loc, h);
+            } else if (h.last != value) {
+                sum += part(loc, h.first, value) - part(loc, h.first, h.last);
+                h.last = value;
+            }
         }
+
+        private static long part(Loc loc, long first, long value) {
+            return value == first ? 0 : mix(mix(mix(7, Places.holderId(loc.base)), 4L * loc.index + loc.half), value);
+        }
+    }
+
+    private final Map<Integer, Own> own = new HashMap<>();
+    /** Whether some thread waits with a time limit: only then is anything kept. */
+    private boolean on;
+    /** For values written that their processor doesn't have yet: each is taken for a new one. */
+    private long unknown;
+
+    private void sees(int thread, Loc loc, Object value) {
+        if (on) {
+            own.computeIfAbsent(thread, t -> new Own()).sees(loc, value(value));
+        }
+    }
+
+    private void writes(int thread, Loc loc, Object value) {
+        if (on) {
+            own.computeIfAbsent(thread, t -> new Own()).sees(loc, value instanceof Late ? mix(3, ++unknown) : value(value));
+        }
+    }
+
+    /** The same code for each access, and what it reads and writes is kept here. */
+    AccessCode listening(AccessCode code) {
+        return new AccessCode(code.memory()) {
+            @Override
+            public Object read(int thread, Loc loc, long addressDep, Mode mode) {
+                Object v = code.read(thread, loc, addressDep, mode);
+                sees(thread, loc, v);
+                return v;
+            }
+
+            @Override
+            public void write(int thread, Loc loc, Object value, long addressDep, long dataDep, Mode mode) {
+                code.write(thread, loc, value, addressDep, dataDep, mode);
+                writes(thread, loc, value);
+            }
+
+            @Override
+            public Object update(int thread, Loc loc, long addressDep, long dataDep, UnaryOperator<Object> update, Mode mode) {
+                Object[] written = {Memory.NO_WRITE};
+                return updated(thread, loc, code.update(thread, loc, addressDep, dataDep, old -> written[0] = update.apply(old), mode), written[0]);
+            }
+
+            @Override
+            public Object swap(int thread, Loc loc, long addressDep, long dataDep, UnaryOperator<Object> update, Mode mode) {
+                Object[] written = {Memory.NO_WRITE};
+                return updated(thread, loc, code.swap(thread, loc, addressDep, dataDep, old -> written[0] = update.apply(old), mode), written[0]);
+            }
+
+            private Object updated(int thread, Loc loc, Object old, Object written) {
+                if (written == Memory.NO_WRITE) {
+                    sees(thread, loc, old);
+                } else {
+                    writes(thread, loc, written);
+                }
+                return old;
+            }
+
+            @Override
+            public void fence(int thread, Fence fence) {
+                code.fence(thread, fence);
+            }
+
+            @Override
+            public Wide.Words words(Wide access) {
+                return code.words(access);
+            }
+
+            @Override
+            public boolean highFirst(Wide.Words words) {
+                return code.highFirst(words);
+            }
+
+            @Override
+            public boolean splitsWide() {
+                return code.splitsWide();
+            }
+
+            @Override
+            public void finalFieldsSet(int thread) {
+                code.finalFieldsSet(thread);
+            }
+        };
     }
 
     /** The thread begins a step. Whether it has been at this place very often. */
     boolean stands(GuestThread t, boolean someTimeLimit) {
+        on = someTimeLimit;
         if (t.frames.isEmpty()) {
             return false;
         }
@@ -52,8 +158,8 @@ final class Laps {
     }
 
     void begin(Iterable<GuestThread> threads) {
-        once.clear();
-        written.clear();
+        on = true;
+        own.clear();
         for (GuestThread t : threads) {
             t.stoodAt.clear();
             t.laps.clear();
@@ -62,7 +168,7 @@ final class Laps {
         }
     }
 
-    /** One number for the thread's variables, in all its calls, and for what stands in the places written. */
+    /** One number for the thread's variables, in all its calls, and for what it has read and written. */
     private long seen(GuestThread t) {
         long h = 1;
         for (Frame f : t.frames) {
@@ -75,19 +181,13 @@ final class Laps {
                 h = mix(h, value(f.stack[i]));
             }
         }
-        long places = 0;
-        for (Map.Entry<Loc.Holder, java.util.Set<Integer>> e : written.entrySet()) {
-            long id = nz.rd.determino.interp.sched.Places.holderId(e.getKey());
-            for (int index : e.getValue()) {
-                places += mix(mix(mix(7, id), index), value(e.getKey().peek(index))); // in any order
-            }
-        }
-        return mix(h, places);
+        Own o = own.get(t.id);
+        return mix(h, o == null ? 0 : o.sum);
     }
 
     /** A value as a number: an object by its name. One that its processor hasn't loaded yet says nothing. */
     private static long value(Object v) {
-        return v == null ? 0 : v instanceof Ref r ? r.id : v instanceof nz.rd.determino.interp.cpu.Late ? 1 : v instanceof Number || v instanceof String ? v.hashCode() : 2;
+        return v == null ? 0 : v instanceof Ref r ? r.id : v instanceof Late ? 1 : v instanceof Number || v instanceof String ? v.hashCode() : 2;
     }
 
     private static long mix(long h, long v) {

@@ -398,8 +398,13 @@ vm.Events.referentTouched  harmless  only in a world where things happen by them
 vm.Events.refusalChangesSeen  harmless  only in a world where things happen by themselves (World.eventful): Referee.search does not go by states there
 vm.Events.refusals  harmless  only in a world where things happen by themselves (World.eventful): Referee.search does not go by states there
 vm.Events.laps  told  each thread's laps
-vm.Laps.once  harmless  which places are looked at for the next lap: at most one lap more or less
-vm.Laps.written  told  by its values, in GuestThread.laps
+vm.Laps$Held.first  harmless  what the thread has read and written since the laps began: it follows from the run's steps, and matters only through GuestThread.laps, which is told; a state left out for it differs in when time is offered, not in what the program can do
+vm.Laps$Held.last  harmless  what the thread has read and written since the laps began: it follows from the run's steps, and matters only through GuestThread.laps, which is told; a state left out for it differs in when time is offered, not in what the program can do
+vm.Laps$Own.places  harmless  what the thread has read and written since the laps began: it follows from the run's steps, and matters only through GuestThread.laps, which is told; a state left out for it differs in when time is offered, not in what the program can do
+vm.Laps$Own.sum  harmless  what the thread has read and written since the laps began: it follows from the run's steps, and matters only through GuestThread.laps, which is told; a state left out for it differs in when time is offered, not in what the program can do
+vm.Laps.on  told  it is Events.someTimeLimit
+vm.Laps.own  harmless  what the thread has read and written since the laps began: it follows from the run's steps, and matters only through GuestThread.laps, which is told; a state left out for it differs in when time is offered, not in what the program can do
+vm.Laps.unknown  harmless  a count that makes numbers differ
 vm.Events.someTimeLimit  told  MachineState.thread: each thread's deadline
 vm.Events.vm  harmless  only in a world where things happen by themselves (World.eventful): Referee.search does not go by states there
 

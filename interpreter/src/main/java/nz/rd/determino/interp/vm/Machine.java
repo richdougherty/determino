@@ -229,7 +229,7 @@ public final class Machine {
         this.source = source;
         this.chooser = chooser;
         this.mem = Memory.of(platform.arch(), chooser);
-        this.access = AccessCode.of(platform, mem, chooser);
+        this.access = events.laps.listening(AccessCode.of(platform, mem, chooser));
         if (mem instanceof nz.rd.determino.interp.cpu.Sequential s) {
             s.ask(new Unordered(this));
         }
@@ -961,7 +961,6 @@ public final class Machine {
         boolean sends = !loud && write && sends(t);
         if (!loud && !sends) {
             Ledger.accounted(holder, index, write);
-            wrote(holder, index, write);
             places.quietAccess(t, holder, index, write);
             return true;
         }
@@ -1023,16 +1022,8 @@ public final class Machine {
         return false;
     }
 
-    /** For telling whether a thread goes round: see {@link Laps}. */
-    private void wrote(Loc.Holder holder, int index, boolean write) {
-        if (write && index >= 0 && events.someTimeLimit) {
-            events.laps.written(holder, index);
-        }
-    }
-
     /** The access, on the search's clocks. */
     private void touch(GuestThread t, Loc.Holder holder, int index, boolean write) {
-        wrote(holder, index, write);
         if (places.loud(holder, index)) {
             Ledger.accounted(holder, index, write);
             places.loudAccess(t, holder, index, write);
