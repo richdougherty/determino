@@ -34,6 +34,13 @@ class GridTest {
         }
     }
 
+    /** The grid's threads were to give one answer, and one cell had two, the second seen once on a real machine. The search finds both. */
+    @Test
+    void anInterruptedJoinHasTwoAnswers() {
+        Referee.Search s = new Referee(Platform.sequential(), PlainTest.SOURCE).search("probe.grid.Ends#joinedInterrupted", 1_000);
+        assertEquals(java.util.Set.of("returned", "InterruptedException"), s.outcomes().keySet());
+    }
+
     /**
      * Every arithmetic, shift, comparison and conversion instruction at the edges of each type, and the library's
      * intrinsics on the same values. 24,683 lines; the first that differs is given.

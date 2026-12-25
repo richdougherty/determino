@@ -12,6 +12,8 @@ public final class GuestThread {
     public final int stableId;
     public Obj object;
     final List<Frame> frames = new ArrayList<>();
+    /** The JDK's class whose initializer this thread runs as one step, with no stops inside ({@code Machine.inOneStep}); null: none. */
+    Klass oneStep;
     /** The bytes its frames take, the most they may take (jit.StackUse), and: a StackOverflowError is being made. */
     long stackBytes;
     long stackLimit = Long.MAX_VALUE;
@@ -44,6 +46,9 @@ public final class GuestThread {
     final java.util.Map<Stood, Integer> stoodAt = new java.util.HashMap<>();
     /** How often it came back to a place with everything there as it was, up to {@link Laps#LONG}: counted while some thread waits with a time limit. */
     final java.util.Map<Stood, Integer> laps = new java.util.HashMap<>();
+    /** Where it has stood since somebody waits with a time limit, and up to which of all threads' news its laps are counted ({@link Laps}). */
+    final java.util.Set<Stood> known = new java.util.HashSet<>();
+    long lapsAfter;
     /** The largest numbers in the two: they are asked for at every step, and there can be thousands of places. */
     int mostStood;
     int mostLaps;
@@ -89,6 +94,11 @@ public final class GuestThread {
     }
     /** A virtual time (nanoseconds) at which the wait ends by itself, or -1. */
     long deadline = -1;
+    /** Bytecodes it has run: its own time, as if each thread had a processor to itself. */
+    long worked;
+    /** When its wait with a time limit began: what each thread had run by then, and how many turns there had been. */
+    java.util.Map<GuestThread, Long> workedThen = java.util.Map.of();
+    long turnsThen;
     boolean timedOut;
     Ref pendingThrow;
     Ref uncaught;

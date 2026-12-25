@@ -59,7 +59,10 @@ class LedgerTest {
                 }
             }
         }
-        for (String program : new String[] {"probe.SB", "probe.left.HashGiven", "probe.left.Wake#parks", "probe.left.KnownValue", "probe.LockCounter"}) {
+        for (String program : new String[] {"probe.SB", "probe.left.HashGiven", "probe.left.Wake#parks", "probe.left.KnownValue", "probe.LockCounter",
+                "probe.left.SyncThrows", "probe.mon.Counter", "probe.world.WaitLoop", "probe.SyncRun",
+                "probe.left.InterruptClears#sleeps", "probe.left.InterruptClears#waits", "probe.left.InterruptClears#joins",
+                "probe.left.InterruptClears#woken"}) {
             for (Platform p : platforms) {
                 new Referee(p, PlainTest.SOURCE).search(program, 150);
                 searches++;

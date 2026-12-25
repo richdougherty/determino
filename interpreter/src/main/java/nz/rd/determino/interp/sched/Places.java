@@ -95,6 +95,8 @@ public class Places {
     public static final long CLOCK = 3L << 60 | 1, IDENTITY_HASHES = 3L << 60 | 2, INTERNED_STRINGS = 3L << 60 | 3;
     /** The state of a class's initialization, as a place of the class: beside its static fields, which are numbered from 0. */
     public static final int INITIALIZATION = -1;
+    /** An object's monitor, as a place of the object: who owns it, who waits. */
+    public static final int MONITOR = -1;
 
     private static final int[] NO_CLOCK = {};
 
@@ -152,6 +154,62 @@ public class Places {
 
     /** Classes that were initialized early and met the program there (see {@code vm.EarlyWatch}): never early again. */
     private final Set<String> late = new java.util.HashSet<>();
+
+    /**
+     * Whether a class that was taken out of the early ones is initialized as one step: the thread that first uses it
+     * runs its initializer to the end without stopping inside ({@code Machine.inOneStep}). That is a schedule a JVM
+     * has, which the early one was not; and it costs a fraction of what the initializer costs step by step (a
+     * property that ForkJoinPool's initializer reads, set by another thread, on x86: 3,452 runs step by step, 246 as
+     * one step, the same outcomes). Off with {@code -Dinterp.lateInit=steps}.
+     */
+    private final boolean lateInOneStep = !"steps".equals(System.getProperty("interp.lateInit"));
+
+    /** The loud places that a class's one-step initialization was seen to touch: its step is offered as touching them. */
+    private final Map<String, Sleep.Footprint> stepTouches = new HashMap<>();
+
+    /** Classes whose one step waited, or did what has no single place: the step is offered as touching everything. */
+    private final Set<String> wide = new HashSet<>();
+
+    /** The classes taken out of the early ones, by name, in order. */
+    public List<String> notEarly() {
+        return late.stream().sorted().toList();
+    }
+
+    /**
+     * Not in a search that stops at every place ({@link #everywhere}): the one step would have to be offered as
+     * touching everything, and that cost three times the runs of the initializer step by step (the property race,
+     * sequential: 11,410 against 3,696).
+     */
+    public boolean oneStep(String klass) {
+        return lateInOneStep && !everywhere && late.contains(klass);
+    }
+
+    /** What the class's one step is to be offered with, besides its own place; null: nothing known. */
+    public Sleep.Footprint stepTouches(String klass) {
+        return stepTouches.get(klass);
+    }
+
+    /** The one step of a class's initialization comes to a loud place: from the next round on its offer says so. */
+    public void stepTouches(String klass, long holder, int index, boolean write) {
+        Sleep.Footprint f = stepTouches.getOrDefault(klass, Sleep.Footprint.NOTHING);
+        for (long[] p : f.places()) {
+            if (p[0] == holder && p[1] == index && (p[2] == 1 || !write)) {
+                return;
+            }
+        }
+        stepTouches.put(klass, f.and(holder, index, write));
+        foundNew = true;
+    }
+
+    public boolean wide(String klass) {
+        return wide.contains(klass);
+    }
+
+    public void widen(String klass) {
+        if (wide.add(klass)) {
+            foundNew = true;
+        }
+    }
 
     /**
      * An early initialization touched what the program touched before it first used the class: the run is not one

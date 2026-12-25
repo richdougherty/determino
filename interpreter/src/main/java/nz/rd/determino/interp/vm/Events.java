@@ -181,31 +181,48 @@ final class Events {
      * it a thread that spins until a sleeping one has done its work was told to have no end.
      */
     void offerTime(Sleep sleep, List<Long> actors, List<Footprint> footprints, List<Runnable> steps, boolean beforeTheirs) {
-        GuestThread first = null;
-        boolean round = true, longRound = true, some = false;
-        for (GuestThread t : vm.threads) {
-            if (t.canRun()) {
-                some = true;
-                round &= Laps.goesRound(t, Laps.ROUND);
-                longRound &= Laps.goesRound(t, Laps.LONG);
-            } else if (t.alive() && t.deadline >= 0 && (first == null || t.deadline < first.deadline)) {
-                first = t;
-            }
-        }
+        GuestThread first = firstToWake();
         if (first != null && !someTimeLimit) {
             laps.begin(vm.threads);
-            round = false;
         }
         someTimeLimit = first != null;
-        if (first != null && some && round && longRound == beforeTheirs && !world().slow()) { // where time may pass at any point it is offered already
+        if (first != null && !world().slow() && timeMayPass(first) == (beforeTheirs ? 2 : 1)) { // where time may pass at any point it is offered already
+            boolean beforeItsEnd = !laps.allGoRound(vm.threads, Laps.ROUND, false) && !Laps.outlasted(first, vm);
             add(sleep, actors, footprints, steps, (5L << 58) | first.id, Footprint.ALL, () -> {
+                counted |= beforeItsEnd;
                 laps.begin(vm.threads);
                 vm.timePasses();
             });
         }
     }
 
+    private GuestThread firstToWake() {
+        GuestThread first = null;
+        for (GuestThread t : vm.threads) {
+            if (t.alive() && t.deadline >= 0 && !t.canRun() && (first == null || t.deadline < first.deadline)) {
+                first = t;
+            }
+        }
+        return first;
+    }
+
+    /** Whether the first wait may end now though threads can go on: 0 if not, 1 if so, 2 if it is time that it did. For the state's digest too. */
+    int timeMayPass() {
+        GuestThread first = firstToWake();
+        return first == null ? 0 : timeMayPass(first);
+    }
+
+    private int timeMayPass(GuestThread first) {
+        if (!vm.mem.pending().isEmpty()) {
+            return 0; // a store on its way lands before any wait with a time limit is over
+        }
+        boolean longEnough = vm.turns - first.turnsThen >= (counted ? 0 : vm.countingTurns) || Laps.outlasted(first, vm);
+        return !laps.allGoRound(vm.threads, Laps.ROUND, longEnough) ? 0 : laps.allGoRound(vm.threads, Laps.LONG, longEnough) ? 2 : 1;
+    }
+
     final Laps laps = new Laps();
+    /** Whether time has passed beside a thread that only counted, before its work had lasted as long as the wait. */
+    private boolean counted;
 
     /** Whether, at the last step that was offered, a thread waited with a time limit. */
     boolean someTimeLimit;

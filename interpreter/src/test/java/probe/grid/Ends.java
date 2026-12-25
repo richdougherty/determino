@@ -1,5 +1,6 @@
 package probe.grid;
 
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.locks.LockSupport;
 
 /**
@@ -210,16 +211,38 @@ public class Ends {
         say("park with a permit", "returned");
         LockSupport.parkNanos(1_000_000);
         say("park with a time", "returned");
+        // One that hasn't ended yet: a join of an ended thread doesn't ask for the interrupt (joinedInterrupted).
+        CountDownLatch end = new CountDownLatch(1);
+        Thread ends = new Thread(() -> {
+            try {
+                end.await();
+            } catch (InterruptedException e) {
+                throw new IllegalStateException(e);
+            }
+        });
+        ends.start();
         main.interrupt();
-        Thread ended = new Thread(() -> { });
-        ended.start();
         try {
-            ended.join();
+            ends.join();
             say("join, interrupted before", "returned");
         } catch (InterruptedException e) {
             say("join, interrupted before", "InterruptedException, interrupted " + main.isInterrupted());
         }
-        ended.join();
+        end.countDown();
+        ends.join();
+    }
+
+    /** An interrupted thread joins one that may have ended by then: this was in {@link #waits} and had two answers on a real JVM. */
+    public static Object joinedInterrupted() {
+        Thread.currentThread().interrupt();
+        Thread ended = new Thread(() -> { });
+        ended.start();
+        try {
+            ended.join();
+            return "returned";
+        } catch (InterruptedException e) {
+            return "InterruptedException";
+        }
     }
 
     // ---- the ways a thread ends ----
@@ -317,8 +340,9 @@ public class Ends {
             say("a thread asleep", sleeper.getState());
             sleeper.interrupt();
             sleeper.join();
-            lock.wait(1); // lets the blocked one in
-            blocked.join(1);
+            while (blocked.isAlive()) {
+                lock.wait(1); // lets the blocked one in
+            }
         }
         Thread parked = new Thread(LockSupport::park);
         parked.start();

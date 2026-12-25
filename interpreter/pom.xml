@@ -6,7 +6,7 @@
 
   <groupId>nz.rd.determino</groupId>
   <artifactId>determino-interpreter</artifactId>
-  <version>0.6.0-alpha.1</version>
+  <version>0.6.0-alpha.2</version>
   <name>determino-interpreter</name>
   <description>A referee: an interpreter that steps every bytecode of a small program, the JDK's own classes included,
     over models of the JIT's access code, the processor's memory, the runtime, the collector and the operating system.

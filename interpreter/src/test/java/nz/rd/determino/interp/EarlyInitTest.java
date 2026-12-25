@@ -23,4 +23,20 @@ class EarlyInitTest {
             assertEquals(true, early.leftOut().contains(Referee.LeavesOut.JDK_INITIALIZATION), p + ": " + early);
         }
     }
+
+    /**
+     * The same as a race: both outcomes, and the class that was taken out of the early ones is initialized as one
+     * step where a thread first uses it. Step by step its initializer cost x86 some three thousand runs.
+     */
+    @Test
+    void aRaceWithAnInitializerHasBothOutcomesInFewRuns() {
+        for (Platform p : List.of(Platform.sequential(), Platform.hotspot(Arch.X86_64, Tier.C2))) {
+            Referee r = new Referee(p, PlainTest.SOURCE);
+            Referee.Search race = r.search("probe.left.EarlyRace", 2_000);
+            assertEquals(Set.of("2", "3"), race.outcomes().keySet(), p + ": " + race);
+            assertEquals(true, race.exhaustive(), p + ": " + race);
+            assertEquals(true, r.allRuns < 1_000, p + ": " + r.allRuns + " runs");
+            assertEquals(List.of("java/util/concurrent/ForkJoinPool"), r.notEarly, p.toString());
+        }
+    }
 }

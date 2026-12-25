@@ -87,7 +87,14 @@ public final class Machine {
     public long maxSteps = 200_000_000L;
     /** The same for steps that are scheduled: a thread that goes round reading what another writes makes one each time, and they cost more. */
     public long maxTurns = Long.MAX_VALUE;
-    private long turns;
+    long turns;
+    /**
+     * So many turns after a wait with a time limit began, it may end beside a thread that only counts, whatever the
+     * limit: else a loop that counts would be cut beside a long sleep. A number of its own and no part of
+     * {@link #maxTurns}, which differs from run to run of a search: a run told again would let time pass elsewhere.
+     * Once time has passed so in a run, {@link Laps#VERY_LONG} times at one place are enough.
+     */
+    public long countingTurns = 10_000;
     int identityHashes = 1;
     /**
      * What the program's method returned, once it has: the run's outcome. Other threads may still run then, and two
@@ -511,6 +518,16 @@ public final class Machine {
      * where some go to loud places.
      */
     private boolean mayTouchInit(GuestThread t, Klass k) {
+        if (concurrent && t.oneStep == null && k.init == Klass.Init.NOT && places.oneStep(k.name)) {
+            // The whole initializer is this step: it is offered with what earlier rounds saw it touch.
+            if (places.wide(k.name)) {
+                return visible(t, Footprint.ALL);
+            }
+            Footprint more = places.stepTouches(k.name);
+            if (more != null) {
+                return visible(t, more.and(Places.holderId(k), Places.INITIALIZATION, true));
+            }
+        }
         return !concurrent || visible(t, k, Places.INITIALIZATION, k.init == Klass.Init.NOT);
     }
 
@@ -543,6 +560,9 @@ public final class Machine {
                 k.initInEarly = early.running();
                 if (concurrent) {
                     places.initializing(k.name);
+                    if (t.oneStep == null && places.oneStep(k.name)) {
+                        t.oneStep = k;
+                    }
                 }
                 Klass.Method clinit = k.methods.get("<clinit>()V");
                 boolean supersReady = supersOf(k).stream().allMatch(s -> knownReady(t, s));
@@ -606,6 +626,9 @@ public final class Machine {
     }
 
     void initDone(GuestThread t, Klass k) {
+        if (t.oneStep == k) {
+            t.oneStep = null;
+        }
         k.init = Klass.Init.DONE;
         k.initStamp = concurrent ? mem.published(t.id) : 0;
         k.initClock = concurrent ? places.clockOf(t) : null;
@@ -843,9 +866,17 @@ public final class Machine {
     void block(GuestThread t, String on, GuestThread.Waits waits, BooleanSupplier until) {
         t.waits = waits;
         t.blocker = until;
+        if (t.deadline >= 0) {
+            events.laps.waitBegins(t, threads, turns);
+        }
         t.blockedOn = on;
         // When it can go on it does the same instruction again: what that touches is what this step touched, if known.
         t.next = t.doing != null ? t.doing : Footprint.ALL;
+        if (t.oneStep != null) {
+            // It waits inside its one step: what follows is a step of its own, which may touch anything.
+            places.widen(t.oneStep.name);
+            t.next = Footprint.ALL;
+        }
     }
 
     /**
@@ -862,7 +893,10 @@ public final class Machine {
      * the first one offered first would else let a thread that spins go round until the bound, and nobody else go.
      */
     boolean letsOthersGo(GuestThread t) {
-        boolean now = visible(t);
+        if (t.oneStep != null && concurrent) {
+            places.widen(t.oneStep.name); // it gives way inside its one step: the others must come to their turn here
+        }
+        boolean now = t.oneStep != null && concurrent ? asks(t, Footprint.ALL) : visible(t);
         if (now) {
             t.letOthersGo = turns;
         }
@@ -880,11 +914,44 @@ public final class Machine {
         return threads;
     }
 
+    /**
+     * A thread that runs the initializer of a JDK class as one step ({@code Places.oneStep}) goes on without stopping:
+     * nothing between the first use of the class and the end of its initializer is a step of its own. The search
+     * loses nothing it has not already said it leaves out (what others do while a class of the JDK's is
+     * initialized), and every run is one a JVM has. A leave the thread was given (it had waited inside, and was
+     * chosen to go on) is spent here, as one for a step that may touch anything.
+     */
+    private boolean inOneStep(GuestThread t) {
+        if (t.granted) {
+            t.granted = false;
+            t.doing = Footprint.ALL;
+            t.next = null;
+        }
+        return true;
+    }
+
+    /** The one step comes to a place: if others stop there, the step's offer must name it. */
+    private void stepTouches(GuestThread t, Loc.Holder holder, int index, boolean write) {
+        if (places.loud(holder, index)) {
+            places.stepTouches(t.oneStep.name, Places.holderId(holder), index, write);
+        }
+    }
+
     /** As {@link #visible(GuestThread)}, for a step that touches what {@code f} says. */
     boolean visible(GuestThread t, Footprint f) {
         if (!concurrent && !events.on()) {
             return true;
         }
+        if (t.oneStep != null && concurrent) {
+            if (f != Footprint.NOTHING) {
+                places.widen(t.oneStep.name); // what this touches has no place that the class's offer could name
+            }
+            return inOneStep(t);
+        }
+        return asks(t, f);
+    }
+
+    private boolean asks(GuestThread t, Footprint f) {
         onlyForWhatWasAsked(t, f);
         if (t.granted) {
             t.granted = false;
@@ -948,6 +1015,21 @@ public final class Machine {
         if (!concurrent && !events.on()) {
             return true;
         }
+        if (t.oneStep != null && concurrent) {
+            if (write) {
+                for (Loc l : mem.buffered(t.id)) {
+                    stepTouches(t, l.base, l.index, true); // this write may send the thread's stores that are on their way
+                }
+            }
+            if (!(holder == t.oneStep && index == Places.INITIALIZATION)) {
+                stepTouches(t, holder, index, write);
+            }
+            if (write && knows != null && index >= 0 && !(holder instanceof Arr) && !(holder instanceof Loc.Cell)) {
+                knows.written(t.id, new Loc(holder, index)); // as below: the compiler's model must know of this write too
+            }
+            touch(t, holder, index, write);
+            return inOneStep(t);
+        }
         if (stopsEverywhere != null && stopsEverywhere.test(t.id)) {
             places.stopAt(holder, index);
         }
@@ -985,9 +1067,16 @@ public final class Machine {
      * As {@link #visible(GuestThread, Loc.Holder, int, boolean)}, for a step of the runtime's that touches several
      * places of its own at once (classes' initializations, the identity hashes): nothing to see if all are quiet.
      */
-    private boolean visible(GuestThread t, List<Loc> all, boolean write) {
+    boolean visible(GuestThread t, List<Loc> all, boolean write) {
         if (!concurrent && !events.on()) {
             return true;
+        }
+        if (t.oneStep != null && concurrent) {
+            for (Loc l : all) {
+                stepTouches(t, l.base, l.index, write);
+                touch(t, l.base, l.index, write);
+            }
+            return inOneStep(t);
         }
         boolean seen = write && sends(t);
         Footprint f = Footprint.NOTHING;
@@ -1023,7 +1112,18 @@ public final class Machine {
     }
 
     /** The access, on the search's clocks. */
-    private void touch(GuestThread t, Loc.Holder holder, int index, boolean write) {
+    /**
+     * What a waiting thread does when it goes on may touch more than what it did when it began to wait: a wait that
+     * an interrupt ends clears the thread's interrupt status. Said after {@link #block}, it is part of the offer of
+     * the step that goes on.
+     */
+    void goingOnTouches(GuestThread t, Loc.Holder holder, int index, boolean write) {
+        if (t.next != null && !t.next.all()) {
+            t.next = t.next.and(Places.holderId(holder), index, write);
+        }
+    }
+
+    void touch(GuestThread t, Loc.Holder holder, int index, boolean write) {
         if (places.loud(holder, index)) {
             Ledger.accounted(holder, index, write);
             places.loudAccess(t, holder, index, write);
@@ -1046,6 +1146,7 @@ public final class Machine {
      */
     boolean enter(GuestThread t, Ref r) {
         Monitor m = monitor(r);
+        Ledger.touched(r, Places.MONITOR, true);
         if (m.owner == t) {
             m.count++;
             monitors.enter(t.id, m.word.loc(), m.inflated ? MonitorCode.State.INFLATED_NESTED : MonitorCode.State.THIN_NESTED, old -> old);
@@ -1091,6 +1192,7 @@ public final class Machine {
         if (m.owner != t) {
             return false;
         }
+        Ledger.touched(r, Places.MONITOR, true);
         if (--m.count == 0) {
             m.owner = null;
             // The monitor is free for others from here. What its exit orders goes by its state.
@@ -1422,6 +1524,7 @@ public final class Machine {
             for (int i = 0; i < pending.size(); i++) {
                 if (!places.loud(pending.get(i).loc().base, pending.get(i).loc().index)) {
                     mem.runPending(i);
+                    events.laps.news();
                     pending = mem.pending();
                     i = -1;
                 }
@@ -1442,7 +1545,10 @@ public final class Machine {
                     }
                     footprints.add(f.by(p.thread(), p.dependsOnThread() || mem.ownStepsDependOnThread()));
                     int index = i;
-                    steps.add(() -> mem.runPending(index));
+                    steps.add(() -> {
+                        mem.runPending(index);
+                        events.laps.news();
+                    });
                 }
             }
             events.offerTime(sleep, actors, footprints, steps, true);
@@ -1591,6 +1697,7 @@ public final class Machine {
         t.grantedFor = t.next;
         t.wantsGrant = false;
         t.letOthersGo = events.laps.stands(t, events.someTimeLimit) ? turns : 0;
+        long stood = events.someTimeLimit ? os.files.positions() + os.net.taken() : 0;
         while (t.alive()) {
             if (t.blocker != null) {
                 if (!t.canRun()) {
@@ -1598,6 +1705,7 @@ public final class Machine {
                 }
                 t.blocker = null;
                 t.waits = null;
+                events.laps.goesOn(t);
             }
             if (t.frames.isEmpty()) {
                 if (!threadEnds(t)) {
@@ -1632,6 +1740,13 @@ public final class Machine {
         }
         t.granted = false;
         t.grantedFor = null;
+        t.worked += steps - began;
+        if (t.blocker != null) {
+            events.laps.waits(t);
+        }
+        if (events.someTimeLimit) {
+            events.laps.moves(t, os.files.positions() + os.net.taken() - stood);
+        }
     }
 
     /** Everything strongly reachable: from the threads' frames, the statics, the interned strings and what the machine holds. Weak references' referents are not followed. */

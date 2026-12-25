@@ -7,7 +7,7 @@
   <!-- Builds both modules in order: mvn verify. -->
   <groupId>nz.rd.determino</groupId>
   <artifactId>determino-experimental</artifactId>
-  <version>0.6.0-alpha.1</version>
+  <version>0.6.0-alpha.2</version>
   <packaging>pom</packaging>
 
   <modules>

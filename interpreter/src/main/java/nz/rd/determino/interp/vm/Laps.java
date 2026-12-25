@@ -17,6 +17,8 @@ import nz.rd.determino.interp.vm.GuestThread.Stood;
  * hour passes beside a pool's thread that is about to end, and a program is blamed for a time limit it never comes to.
  * A thread has come round when it stands where it stood, its own variables are as they were, and so is all that it has
  * read and written itself meanwhile. What others do is not looked at: that would be a read the thread never offered.
+ * Laps count only since the last time that any thread stood where it hadn't stood before, or ended, or a store landed: a thread that went round while
+ * another was on its way hasn't yet looked at what that one has done.
  * A loop that counts comes round only after very many times.
  */
 final class Laps {
@@ -37,6 +39,8 @@ final class Laps {
     private static final class Own {
         final Map<Loc, Held> places = new HashMap<>();
         long sum;
+        /** How far the thread has moved on in its files and connections: a loop that only reads shows it nowhere else. */
+        long moved;
 
         void sees(Loc loc, long value) {
             Held h = places.get(loc);
@@ -58,8 +62,22 @@ final class Laps {
     private final Map<Integer, Own> own = new HashMap<>();
     /** Whether some thread waits with a time limit: only then is anything kept. */
     private boolean on;
+    /** How often a thread came to stand where it hadn't stood before, or ended, or a store landed: laps count from the last of these, whosever it was. */
+    private long news;
     /** For values written that their processor doesn't have yet: each is taken for a new one. */
     private long unknown;
+
+    /** Something happened that a thread which goes round may not have looked at yet. */
+    void news() {
+        news++;
+    }
+
+    /** The thread's step is over, and the open files and connections stand this much further. */
+    void moves(GuestThread t, long by) {
+        if (by != 0) {
+            own.computeIfAbsent(t.id, i -> new Own()).moved += by;
+        }
+    }
 
     private void sees(int thread, Loc loc, Object value) {
         if (on) {
@@ -141,11 +159,21 @@ final class Laps {
     boolean stands(GuestThread t, boolean someTimeLimit) {
         on = someTimeLimit;
         if (t.frames.isEmpty()) {
+            news(); // it ends
             return false;
         }
         Frame f = t.top();
         if (someTimeLimit) {
-            int n = t.laps.merge(new Stood(f.m, f.pc, seen(t)), t.letOthersGo > 0 ? 7 : 1, (a, b) -> Math.min(LONG, a + b));
+            Stood at = new Stood(f.m, f.pc, seen(t));
+            if (t.known.add(at)) {
+                news++;
+            }
+            if (t.lapsAfter != news) {
+                t.lapsAfter = news;
+                t.laps.clear();
+                t.mostLaps = 0;
+            }
+            int n = t.laps.merge(at, t.letOthersGo > 0 ? 7 : 1, (a, b) -> Math.min(LONG, a + b));
             t.mostLaps = Math.max(t.mostLaps, n);
         }
         int n = t.stoodAt.merge(new Stood(f.m, f.pc, 0), 1, (a, b) -> Math.min(VERY_LONG, a + b));
@@ -153,8 +181,58 @@ final class Laps {
         return n >= LONG;
     }
 
-    static boolean goesRound(GuestThread t, int laps) {
-        return t.mostLaps >= laps || t.mostStood >= VERY_LONG;
+    /** @param longEnough whether the threads have worked as long as the wait takes ({@link #outlasted}), or very long: only then is a thread that has been very often at one place taken to go round */
+    boolean goesRound(GuestThread t, int laps, boolean longEnough) {
+        return t.mostLaps >= laps && t.lapsAfter == news && t.blocker == null || t.mostStood >= VERY_LONG && longEnough;
+    }
+
+    /** It has waited and goes on: its laps from before say nothing of what it was woken for. */
+    void goesOn(GuestThread t) {
+        t.laps.clear();
+        t.mostLaps = 0;
+    }
+
+    /** It begins to wait. What it did in the step that ends so is news like any other: it stands nowhere else first. */
+    void waits(GuestThread t) {
+        if (on && !t.frames.isEmpty() && t.known.add(new Stood(t.top().m, t.top().pc, seen(t)))) {
+            news();
+        }
+    }
+
+    /** Whether there are threads that can go on, and each goes round. */
+    boolean allGoRound(Iterable<GuestThread> threads, int laps, boolean longEnough) {
+        boolean some = false;
+        for (GuestThread t : threads) {
+            if (t.canRun()) {
+                some = true;
+                if (!goesRound(t, laps, longEnough)) {
+                    return false;
+                }
+            }
+        }
+        return some;
+    }
+
+    /** A bytecode takes ten nanoseconds, as far as a wait's time limit is held against the work beside it. */
+    static final long NANOS = 10;
+    void waitBegins(GuestThread t, Iterable<GuestThread> threads, long turns) {
+        Map<GuestThread, Long> then = new java.util.IdentityHashMap<>();
+        for (GuestThread g : threads) {
+            then.put(g, g.worked);
+        }
+        t.workedThen = then;
+        t.turnsThen = turns;
+    }
+
+    /** Whether the busiest of the threads that can go on has worked for as long as the wait still has to go. */
+    static boolean outlasted(GuestThread waiter, Machine vm) {
+        long busiest = 0;
+        for (GuestThread t : vm.threads) {
+            if (t.canRun()) {
+                busiest = Math.max(busiest, t.worked - waiter.workedThen.getOrDefault(t, 0L));
+            }
+        }
+        return busiest * NANOS >= waiter.deadline - vm.os.clock.peekNanos();
     }
 
     void begin(Iterable<GuestThread> threads) {
@@ -163,9 +241,15 @@ final class Laps {
         for (GuestThread t : threads) {
             t.stoodAt.clear();
             t.laps.clear();
+            t.known.clear();
             t.mostStood = 0;
             t.mostLaps = 0;
         }
+    }
+
+    /** Its laps, as far as they still count. */
+    Map<Stood, Integer> of(GuestThread t) {
+        return t.lapsAfter == news ? t.laps : Map.of();
     }
 
     /** One number for the thread's variables, in all its calls, and for what it has read and written. */
@@ -181,8 +265,11 @@ final class Laps {
                 h = mix(h, value(f.stack[i]));
             }
         }
+        if (t.copy != null) {
+            h = mix(h, t.copy.at); // how far an array's copy is, element by element, is no variable of the thread's
+        }
         Own o = own.get(t.id);
-        return mix(h, o == null ? 0 : o.sum);
+        return o == null ? h : mix(mix(h, o.sum), o.moved);
     }
 
     /** A value as a number: an object by its name. One that its processor hasn't loaded yet says nothing. */

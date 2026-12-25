@@ -3,6 +3,13 @@ package nz.rd.determino;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Locale;
@@ -73,6 +80,9 @@ class OrdinaryProgramsTest {
         has("a phaser", OrdinaryProgramsTest::phaser, "1");
         has("spinning for a while, by a count of its own", OrdinaryProgramsTest::spinsAWhile, "true");
         has("spinning for a while, by a shared count", OrdinaryProgramsTest::spinsByASharedCount, "true");
+        has("a file read byte by byte", OrdinaryProgramsTest::readsAFile, "true");
+        has("a connection read byte by byte", OrdinaryProgramsTest::readsAConnection, "true");
+        has("waiting for a file to be filled", OrdinaryProgramsTest::looksIntoAFile, "ok");
         has("a lock tried for an hour", OrdinaryProgramsTest::lockTriedForAnHour, "true");
         has("a future waited for up to an hour", OrdinaryProgramsTest::futureWithinAnHour, "7");
         has("an exchanger", OrdinaryProgramsTest::exchanger, "ab");
@@ -411,6 +421,67 @@ class OrdinaryProgramsTest {
         int sum = a.get() + b.get();
         pool.shutdown();
         return sum + " " + pool.awaitTermination(1, TimeUnit.HOURS);
+    }
+
+    static boolean readsAFile() throws Exception {
+        done = false;
+        try (FileOutputStream out = new FileOutputStream("bytes")) {
+            out.write(new byte[30]);
+        }
+        Thread t = started(() -> {
+            try (FileInputStream in = new FileInputStream("bytes")) {
+                while (in.read() != -1) {
+                }
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+            done = true;
+        });
+        t.join(TimeUnit.HOURS.toMillis(1));
+        return done;
+    }
+
+    static boolean readsAConnection() throws Exception {
+        done = false;
+        try (ServerSocket server = new ServerSocket(0, 1, InetAddress.getLoopbackAddress());
+                Socket to = new Socket(server.getInetAddress(), server.getLocalPort()); Socket from = server.accept()) {
+            to.getOutputStream().write(new byte[30]);
+            to.shutdownOutput();
+            Thread t = started(() -> {
+                try {
+                    while (from.getInputStream().read() != -1) {
+                    }
+                } catch (IOException e) {
+                    throw new UncheckedIOException(e);
+                }
+                done = true;
+            });
+            t.join(TimeUnit.HOURS.toMillis(1));
+            return done;
+        }
+    }
+
+    /** It reads the file again and again, and does wait for the one that sleeps. */
+    static String looksIntoAFile() throws Exception {
+        try (FileOutputStream out = new FileOutputStream("word")) {
+            out.write('-');
+        }
+        Thread t = started(() -> {
+            nap(20);
+            try (FileOutputStream out = new FileOutputStream("word")) {
+                out.write('+');
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        });
+        int read;
+        do {
+            try (FileInputStream in = new FileInputStream("word")) {
+                read = in.read();
+            }
+        } while (read != '+');
+        t.join();
+        return "ok";
     }
 
     static boolean lockTriedForAnHour() throws Exception {

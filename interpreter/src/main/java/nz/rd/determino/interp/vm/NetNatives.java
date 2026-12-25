@@ -47,6 +47,32 @@ final class NetNatives {
         Object run(GuestThread t, Object[] a) throws Network.Refused;
     }
 
+    private static java.util.Set<String> inExceptions;
+
+    /**
+     * What the stepped JDK puts into the words of its exceptions (a host's name, say): its security property
+     * {@code jdk.includeInExceptions}, as its own {@code conf/security/java.security} sets it. JDK 21 sets nothing
+     * there, JDK 25 {@code hostInfoExclSocket}.
+     */
+    private static java.util.Set<String> inExceptions() {
+        if (inExceptions == null) {
+            java.util.Set<String> in = new java.util.HashSet<>();
+            try {
+                for (String line : java.nio.file.Files.readAllLines(java.nio.file.Path.of(System.getProperty("java.home"), "conf", "security", "java.security"))) {
+                    if (line.startsWith("jdk.includeInExceptions=")) {
+                        for (String word : line.substring(line.indexOf('=') + 1).split(",")) {
+                            in.add(word.trim());
+                        }
+                    }
+                }
+            } catch (java.io.IOException e) {
+                // a JDK without the file: nothing is included, as without the property
+            }
+            inExceptions = in;
+        }
+        return inExceptions;
+    }
+
     static void register(Machine vm, BiConsumer<String, Natives.Model> reg) {
         new NetNatives(vm).register(reg);
     }
@@ -313,8 +339,8 @@ final class NetNatives {
         // configured, and the provider's hooks then do nothing.
         reg.accept("sun/net/sdp/SdpProvider.<init>()V", (t, a) -> null);
         // In place of its body, which reads the security properties (a file of the JDK's, through start-up state not
-        // built here) for what an exception's message may name: the default, nothing more.
-        reg.accept("sun/security/util/SecurityProperties.includedInExceptions(Ljava/lang/String;)Z", (t, a) -> 0);
+        // built here) for what an exception's message may name: as that file of the stepped JDK says.
+        reg.accept("sun/security/util/SecurityProperties.includedInExceptions(Ljava/lang/String;)Z", (t, a) -> inExceptions().contains(vm.hostString(a[0])) ? 1 : 0);
         // In place of its body, which starts the thread that runs cleaning actions of forgotten objects: no such thread, so
         // a socket that is forgotten stays open; one that is closed is cleaned by its close as before.
         reg.accept("jdk/internal/ref/CleanerImpl.start(Ljava/lang/ref/Cleaner;Ljava/util/concurrent/ThreadFactory;)V", (t, a) -> null);

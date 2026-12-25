@@ -4,6 +4,7 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.function.UnaryOperator;
 import nz.rd.determino.interp.cpu.Loc;
+import nz.rd.determino.interp.sched.Places;
 import nz.rd.determino.interp.cpu.Memory;
 import nz.rd.determino.interp.jit.AccessCode.Fence;
 import nz.rd.determino.interp.jit.AccessCode.Mode;
@@ -471,6 +472,7 @@ final class Natives {
             vm.throwNew(t, "java/lang/IllegalMonitorStateException", "current thread is not owner");
             return null;
         }
+        Ledger.touched(r, Places.MONITOR, true);
         while (!m.waiters.isEmpty()) {
             int pick = all || m.waiters.size() == 1 ? 0 : vm.chooser.choose("notify", m.waiters.size());
             m.waiters.remove(pick).notified = true;
@@ -488,7 +490,8 @@ final class Natives {
         }
         Monitor m = vm.monitor(r);
         if (t.waitingOn == null) {
-            if (!vm.visible(t, r, -1, true)) {
+            // Interrupted already, the wait throws at once and clears the status: the step touches that too.
+            if (!(t.interrupted ? vm.visible(t, java.util.List.of(new Loc(r, Places.MONITOR), interruptStatus(t)), true) : vm.visible(t, r, Places.MONITOR, true))) {
                 return RETRY;
             }
             if (m.owner != t) {
@@ -507,17 +510,21 @@ final class Natives {
             m.count = 1;
             m.inflated = true;
             vm.exit(t, r);
+            Ledger.touched(r, Places.MONITOR, true);
             m.waiters.add(t);
             t.deadline = millis > 0 ? vm.os.clock.peekNanos() + millis * 1_000_000 : -1;
             vm.block(t, "a notify on " + r, GuestThread.Waits.WAIT, () -> (t.notified || t.interrupted) && vm.canBeTaken(m));
+            vm.goingOnTouches(t, t.object, interruptStatus(t).index, true); // ended by an interrupt, it clears the status
             return RETRY;
         }
         // Woken: the monitor is free (the blocker saw to it, or the time ran out and it may not be).
+        Ledger.touched(r, Places.MONITOR, true);
         if (!vm.canBeTaken(m)) {
             t.timedOut = false;
             t.deadline = -1;
             m.waiters.remove(t); // whether by a notify is kept: one that was interrupted is told so once it has the monitor
             vm.block(t, "monitor of " + r, GuestThread.Waits.MONITOR, () -> vm.canBeTaken(m));
+            vm.goingOnTouches(t, t.object, interruptStatus(t).index, true);
             return RETRY;
         }
         m.waiters.remove(t);
@@ -527,6 +534,7 @@ final class Natives {
         t.waitingOn = null;
         m.count = t.waitCount;
         if (t.interrupted && !t.notified) {
+            vm.touch(t, t.object, interruptStatus(t).index, true);
             clearInterrupt(t);
             vm.throwNew(t, "java/lang/InterruptedException", null);
         }
@@ -560,6 +568,14 @@ final class Natives {
                 }
                 // A thread that has ended is not waited for, and only a wait asks for an interrupt. One that has ended by
                 // the time an interrupted joiner goes on: the joiner may as well have come only now.
+                if (t.interrupted) {
+                    // Which of the two it is hangs on the other's end, and the status may be cleared: a step that touches both,
+                    // whatever comes of it. Without the end named, no search tried the other order (GridTest.anInterruptedJoinHasTwoAnswers).
+                    Loc end = new Loc(target.object, target.object.klass.field("eetop").slot);
+                    if (!vm.visible(t, java.util.List.of(end, interruptStatus(t)), true)) {
+                        return RETRY;
+                    }
+                }
                 if (t.interrupted && !target.ended) {
                     clearInterrupt(t);
                     vm.throwNew(t, "java/lang/InterruptedException", null);
@@ -610,6 +626,7 @@ final class Natives {
         reg("java/lang/Thread.interrupt0()V", (t, a) -> {
             GuestThread target = (GuestThread) ((Obj) a[0]).vmData;
             if (target != null) {
+                Ledger.touched(target.permitWord, 0, true); // the interrupt wakes a parked, sleeping or waiting thread
                 target.interrupted = true;
                 target.permit = true;
             }
@@ -628,6 +645,7 @@ final class Natives {
                 return RETRY;
             }
             if (target != null) {
+                Ledger.touched(target.permitWord, 0, true);
                 target.permit = true;
                 vm.access.write(t.id, target.permitWord.loc(), 1, 0, 0, Mode.VOLATILE);
             }
@@ -640,15 +658,22 @@ final class Natives {
 
     /** A sleep ends when its time has passed, and time passes when nothing else can happen. */
     /** The interrupt status is cleared where InterruptedException is thrown: the machine's note of it, and the Thread's own volatile field. */
+    /** A thread's interrupt status as a place: the Thread's own volatile field, which other threads read and write. */
+    private static Loc interruptStatus(GuestThread t) {
+        return new Loc(t.object, t.object.klass.field("interrupted").slot);
+    }
+
     private void clearInterrupt(GuestThread t) {
         t.interrupted = false;
         vm.access.write(t.id, new Loc(t.object, t.object.klass.field("interrupted").slot), 0, 0, 0, Mode.VOLATILE);
     }
 
     private Object sleep(GuestThread t, long nanos) {
+        Ledger.touched(t.permitWord, 0, false); // whether it has been interrupted
         if (t.interrupted) {
-            // An interrupt, before the sleep or during it, ends it (Thread.sleep's contract): the status is cleared.
-            if (!vm.visible(t)) {
+            // An interrupt, before the sleep or during it, ends it (Thread.sleep's contract): the status is cleared,
+            // which is a write of the Thread's field that another thread may be reading (isInterrupted).
+            if (!vm.visible(t, t.object, interruptStatus(t).index, true)) {
                 return RETRY;
             }
             clearInterrupt(t);
@@ -684,6 +709,7 @@ final class Natives {
         if (!vm.visible(t, t.permitWord, 0, true)) {
             return RETRY;
         }
+        Ledger.touched(t.permitWord, 0, true);
         if (t.permit || t.interrupted) {
             t.permit = false;
             t.deadline = -1;

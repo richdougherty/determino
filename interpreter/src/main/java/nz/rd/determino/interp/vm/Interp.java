@@ -1038,6 +1038,13 @@ final class Interp {
                 return;
             }
             if (f.locked != null) {
+                // Leaving a synchronized method by an exception lets its monitor go: a step of its own where others
+                // want the monitor, as at a return. (Without the question it was let go inside whatever step the
+                // throw fell into, which had offered something else: found by the ledger once it watched monitors.)
+                if (!vm.visible(t, f.locked, nz.rd.determino.interp.sched.Places.MONITOR, true)) {
+                    t.pendingThrow = e;
+                    return;
+                }
                 vm.exit(t, f.locked);
             }
             vm.pop(t);

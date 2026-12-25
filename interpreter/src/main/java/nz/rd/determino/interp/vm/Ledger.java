@@ -20,7 +20,8 @@ import nz.rd.determino.interp.sched.Sleep.Footprint;
  *
  * <p>It is a check and changes nothing in a run. Off unless {@link #on} is set (LedgerTest does, for its searches) or
  * the property {@code interp.ledger} or the environment variable {@code INTERP_LEDGER} names a file to report to.
- * Only memory is noted: not monitors, threads' states, the clock, files. A String's fields are left out: they are
+ * Memory is noted, and monitors (taking, letting go, waiting, notifying: as the object's place for its monitor) and
+ * a thread's permit to go on from a park: not threads' states, the clock, files. A String's fields are left out: they are
  * written once, as it is made, and the machine reads them for its own purposes (interning, names).
  *
  */

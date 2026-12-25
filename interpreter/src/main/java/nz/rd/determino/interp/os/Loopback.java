@@ -254,6 +254,17 @@ public abstract class Loopback implements Network {
         return s == null || s.toAccept == null || !s.toAccept.isEmpty();
     }
 
+    @Override
+    public long taken() {
+        long sum = 0;
+        for (Map.Entry<Integer, Socket> e : sockets.entrySet()) {
+            if (e.getValue().in != null) {
+                sum += (31L * e.getKey() + 1) * e.getValue().in.taken;
+            }
+        }
+        return sum;
+    }
+
     /** Takes {@code n} bytes, at most {@link #readable}. */
     @Override
     public byte[] read(int fd, int n) throws Refused {

@@ -211,7 +211,7 @@ final class NioFileNatives {
             vm.os.files.setModified((int) (Integer) a[0], Math.floorDiv((Long) a[2], 1000));
             return null;
         });
-        // A Mac's JDK asks by nanoseconds.
+        // The same in nanoseconds: a Mac's JDK asks so, and a later JDK's on Linux (seen in 25).
         onOpen(reg, "futimens0(IJJ)V", (t, a) -> {
             vm.os.files.setModified((int) (Integer) a[0], Math.floorDiv((Long) a[2], 1_000_000));
             return null;
@@ -322,6 +322,8 @@ final class NioFileNatives {
         String fd = "sun/nio/ch/UnixFileDispatcherImpl.";
         OsNatives.Touches ofDescriptor = (t, a) -> os.descriptor(os.fd(t, a[0]));
         os.file(reg, fd + "size0(Ljava/io/FileDescriptor;)J", io, ofDescriptor, (t, a) -> vm.os.files.size(os.fd(t, a[0])));
+        // Neither a file, a directory nor a link (a device, a pipe): there are none here. A later JDK's channels ask (seen in 25).
+        os.file(reg, fd + "isOther0(Ljava/io/FileDescriptor;)Z", io, ofDescriptor, (t, a) -> 0);
         // What is left to read of a file (a later JDK's channels ask; seen in 25).
         os.file(reg, fd + "available0(Ljava/io/FileDescriptor;)I", io, ofDescriptor,
                 (t, a) -> (int) Math.max(0, Math.min(Integer.MAX_VALUE, vm.os.files.size(os.fd(t, a[0])) - vm.os.files.position(os.fd(t, a[0])))));

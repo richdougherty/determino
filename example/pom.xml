@@ -18,7 +18,7 @@
     <dependency>
       <groupId>nz.rd.determino</groupId>
       <artifactId>determino-library</artifactId>
-      <version>0.6.0-alpha.1</version>
+      <version>0.6.0-alpha.2</version>
       <scope>test</scope>
     </dependency>
     <dependency>

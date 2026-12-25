@@ -89,8 +89,9 @@ public final class Referee {
      * <li>{@code jdkEarly}: a class of the JDK's that a run initializes while threads run is initialized before the
      *     first thread starts, from the search's next round on (sched.Places.early); so which thread initializes it,
      *     and that another waits for it, is left out. The program's own classes are not. A class whose initializer
-     *     meets what the program does before it uses the class is not taken early (vm.EarlyWatch).
-     *     {@code -Dinterp.jdkEarly=false}.
+     *     meets what the program does before it uses the class is not taken early (vm.EarlyWatch): the thread that
+     *     first uses it initializes it there, as one step, so which thread does is tried for it, and what the others
+     *     do meanwhile is left out. {@code -Dinterp.jdkEarly=false}.
      * </ul>
      * With all off ({@link #plain()}, {@code -Dinterp.search=plain}) a search is every choice at every access: for
      * very small programs only. {@link Search#leftOut} says which were on.
@@ -131,6 +132,12 @@ public final class Referee {
     public long maxNanos = Long.MAX_VALUE;
     /** Of the last search: the runs of all its rounds, and how often it started again since a run had shown one more place that threads race on. */
     public int allRuns, startedAgain;
+    /**
+     * Of the last search: the JDK's classes that were not initialized early because the program met what their
+     * initializers touch (vm.EarlyWatch). For whoever wonders where a search's runs went: which thread initializes
+     * each of these was tried.
+     */
+    public List<String> notEarly = List.of();
     /** Of all the runs of the last search, those that were none of a depth-first search's; and in which run each outcome was first met. */
     public int otherRuns;
     /** How many of those were cut at a bound on their steps; they count for no outcome. */
@@ -150,6 +157,8 @@ public final class Referee {
     /** A run is cut after so many bytecodes, or so many scheduled steps. */
     public long maxSteps = 200_000_000L;
     public long maxTurns = Long.MAX_VALUE;
+    /** See {@link Machine#countingTurns}: to be more where every place is a stop and a run may take long. */
+    public long countingTurns = 10_000;
 
     /** Of the last search, on the sequential machine: what the program's threads share without volatile, lock, start or join between them. */
     public java.util.Set<String> unordered = new java.util.TreeSet<>();
@@ -257,6 +266,7 @@ public final class Referee {
         vm.arguments = arguments;
         vm.maxSteps = maxSteps;
         vm.maxTurns = maxTurns;
+        vm.countingTurns = countingTurns;
         Run r = ended(className, vm, new int[0]);
         if (r.ending() != Ending.LEFT) {
             follow.ended();
@@ -278,6 +288,7 @@ public final class Referee {
         vm.arguments = arguments; // as a search and a recording's run have them: one run was left without
         vm.maxSteps = maxSteps;
         vm.maxTurns = maxTurns;
+        vm.countingTurns = countingTurns;
         vm.wakeSlack = wakeSlack;
         Run r = ended(className, vm, null);
         return new Run(r.outcome(), trace.script(), r.out(), r.modelsMet(), r.steps(), r.ending());
@@ -482,6 +493,7 @@ public final class Referee {
                     endingsBefore.forEach(endings::putIfAbsent);
                 }
                 // A search with a run that met something without a model has not tried what lies behind it.
+                notEarly = places.notEarly();
                 return new Search(outcomes, runs, exhaustive && notModelled == null, List.copyOf(places.names()), java.util.Collections.unmodifiableSet(leftOut), notModelled);
             }
         }
@@ -505,6 +517,7 @@ public final class Referee {
         vm.arguments = arguments;
         vm.maxSteps = maxSteps;
         vm.maxTurns = maxTurns;
+        vm.countingTurns = countingTurns;
         vm.promises = promises;
         vm.promiseAnywhere = promiseAnywhere;
         vm.watch = script == null ? null : script.watch;

@@ -106,6 +106,7 @@ final class MachineState implements Digest.Names {
         d.in("machine");
         d.named("more than one thread").add(vm.concurrent).named("identity hashes given").add(vm.identityHashes).named("output").add(vm.stdout);
         d.named("main gave").value(vm.result);
+        d.named("time may pass").add(vm.events.timeMayPass()); // it goes by how much the threads have worked, which is not told
         d.in("classes written");
         written(d);
         d.out();
@@ -190,7 +191,8 @@ final class MachineState implements Digest.Names {
         d.named("notified").add(t.notified).named("objects made").add(t.allocations).named("threads made").add(t.spawned).named("threads named").add(t.named);
         d.named("ended at").add(t.endStamp).named("branches predicted").add(t.predicted);
         // The laps count for something only while somebody waits with a time limit; else they only put the threads in order.
-        java.util.Map<GuestThread.Stood, Integer> laps = vm.events.someTimeLimit ? t.laps : java.util.Map.of();
+        java.util.Map<GuestThread.Stood, Integer> laps = vm.events.someTimeLimit ? vm.events.laps.of(t) : java.util.Map.of();
+        d.named("one step").add(t.oneStep == null ? "" : t.oneStep.name);
         // A first time is no lap yet, and is left out: how a thread came to where it stands makes no other state of it.
         d.named("let others go").add(t.letOthersGo > 0).named("came round to").add((int) laps.values().stream().filter(n -> n > 1).count());
         laps.forEach((at, times) -> {

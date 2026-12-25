@@ -637,6 +637,15 @@ public abstract class FileSystem {
         return part(file(fd).node, at, max);
     }
 
+    /** How far the open descriptors stand in their files, as one number. */
+    public long positions() {
+        long sum = 0;
+        for (Map.Entry<Integer, Open> e : open.entrySet()) {
+            sum += (31L * e.getKey() + 1) * e.getValue().position;
+        }
+        return sum;
+    }
+
     public long position(int fd) throws Refused {
         return descriptor(fd).position;
     }

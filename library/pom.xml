@@ -6,7 +6,7 @@
 
   <groupId>nz.rd.determino</groupId>
   <artifactId>determino-library</artifactId>
-  <version>0.6.0-alpha.1</version>
+  <version>0.6.0-alpha.2</version>
   <description>Runs and searches of a program under the interpreter, from a test. Experimental.</description>
 
   <properties>
@@ -18,7 +18,7 @@
     <dependency>
       <groupId>nz.rd.determino</groupId>
       <artifactId>determino-interpreter</artifactId>
-      <version>0.6.0-alpha.1</version>
+      <version>0.6.0-alpha.2</version>
     </dependency>
     <dependency>
       <groupId>org.junit.jupiter</groupId>

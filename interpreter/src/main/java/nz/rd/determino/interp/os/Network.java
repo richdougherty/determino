@@ -107,4 +107,7 @@ public interface Network {
 
     /** The {@code which}th connection (from 0) is reset. */
     void reset(int which);
+
+    /** How much has been read from the open connections, as one number. */
+    long taken();
 }

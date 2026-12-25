@@ -2,6 +2,7 @@ package nz.rd.determino.interp.vm;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.function.Supplier;
 import nz.rd.determino.interp.cpu.Late;
 import nz.rd.determino.interp.cpu.Loc;
@@ -344,6 +345,34 @@ public final class Look {
         return all;
     }
 
+    /** When a wait ends though somebody could go on, a reader should be able to tell whether that one was only waiting awake, or at work. */
+    private static String thoughOthersCanGoOn(Machine vm, GuestThread waiter) {
+        if (vm.world.slow()) {
+            return ""; // asked for
+        }
+        StringBuilder all = new StringBuilder();
+        for (GuestThread t : vm.threads) {
+            if (t.canRun() && !t.frames.isEmpty()) {
+                all.append(all.isEmpty() ? " though " : ", ").append(name(vm, t))
+                        .append(vm.events.laps.goesRound(t, Laps.ROUND, false) ? " (going round at " : " (at one place " + String.format(Locale.ROOT, "%,d", Laps.VERY_LONG) + " times, at ").append(where(t)).append(")");
+            }
+        }
+        return all.isEmpty() ? "" : all + " could go on, with " + length(waiter.deadline - vm.os.clock.peekNanos()) + " left";
+    }
+
+    private static At where(GuestThread t) {
+        for (int i = t.frames.size() - 1; i >= 0; i--) {
+            if (!ofTheJdk(t.frames.get(i).m.owner)) {
+                return at(t.frames.get(i));
+            }
+        }
+        return at(t.top());
+    }
+
+    private static String length(long nanos) {
+        return nanos >= 1_000_000_000 ? String.format(Locale.ROOT, "%,d s", nanos / 1_000_000_000) : nanos >= 1_000_000 ? nanos / 1_000_000 + " ms" : Math.max(0, nanos) + " ns";
+    }
+
     private static Option option(Machine vm, long actor, Footprint f) {
         int kind = (int) (actor >>> 58);
         if (kind == 3) {
@@ -353,7 +382,7 @@ public final class Look {
             return new Option(actor, "the collector", "collects", null);
         }
         if (kind == 5) {
-            return new Option(actor, "the clock", "ends the timed wait of " + name(vm, vm.threads.get((int) actor)), null);
+            return new Option(actor, "the clock", "ends the timed wait of " + name(vm, vm.threads.get((int) actor)) + thoughOthersCanGoOn(vm, vm.threads.get((int) actor)), null);
         }
         if (kind == 6) {
             return new Option(actor, "the clock", "is set " + ((actor & 1) == 0 ? "forward" : "back"), null);
