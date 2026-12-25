@@ -218,7 +218,7 @@ class BoundTest {
         assertEquals(Set.of("1,1", "1,2", "2,1"), plain.outcomes());
         assertEquals(plain.outcomes(), s.outcomes());
         assertTrue(plain.toString().contains("Every order was tried, in ") && plain.skipped().isEmpty(), plain.toString());
-        assertTrue(s.toString().contains("Every order was tried but for those skipped, in ") && s.toString().contains("Skipped, as nothing new: states seen before, stops at places not found raced on"), s.toString());
+        assertTrue(s.toString().contains("Every order was tried but for those skipped, in ") && s.toString().contains("Skipped, as nothing new: states seen before, stops at places where no two threads were found to meet"), s.toString());
     }
 
     /** Another search comes in as one class; what it finds is made again like any other run, and it doesn't claim to have tried everything. */

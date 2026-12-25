@@ -39,13 +39,19 @@ final class Indy {
         this.vm = vm;
     }
 
+    /** Whether a class (its name with slashes or with dots) is one that is made here. */
+    static boolean made(String className) {
+        return className.contains("$$Linked$") || className.contains("$$Lambda+0x");
+    }
+
     /** {@code at}: the call site, as its method and place there. */
     Klass.Method link(Klass caller, InvokeDynamicInsnNode in, String at) {
         String bsm = in.bsm.getOwner() + "." + in.bsm.getName();
         ClassNode c = new ClassNode();
         c.version = V21;
         c.access = ACC_FINAL | ACC_SYNTHETIC;
-        c.name = caller.name + "$$Linked$" + linked.size();
+        // A lambda's class is hidden, and named as HotSpot names one, a number in the place of an address.
+        c.name = caller.name + (bsm.startsWith("java/lang/invoke/LambdaMetafactory.") ? "$$Lambda+0x%016x".formatted(linked.size() + 1) : "$$Linked$" + linked.size());
         linked.add(at);
         c.superName = "java/lang/Object";
         MethodNode site;
@@ -158,7 +164,8 @@ final class Indy {
      */
     private MethodNode record(ClassNode c, InvokeDynamicInsnNode in) {
         String owner = ((Type) in.bsmArgs[0]).getInternalName();
-        String simple = owner.substring(Math.max(owner.lastIndexOf('/'), owner.lastIndexOf('$')) + 1);
+        String simple = vm.klass(owner).node.innerClasses.stream().filter(i -> i.name.equals(owner) && i.innerName != null).map(i -> i.innerName).findFirst()
+                .orElse(owner.substring(owner.lastIndexOf('/') + 1));
         MethodNode m = method(c, ACC_STATIC, in.name, in.desc);
         InsnList il = m.instructions;
         String sb = "java/lang/StringBuilder";
@@ -254,11 +261,13 @@ final class Indy {
         Handle impl = (Handle) in.bsmArgs[1];
         Type instantiated = (Type) in.bsmArgs[2];
         List<Type> bridges = new ArrayList<>();
+        boolean serializable = false;
         if (in.bsm.getName().equals("altMetafactory")) {
             int flags = (Integer) in.bsmArgs[3];
             int i = 4;
             if ((flags & 1) != 0) {
                 c.interfaces.add("java/io/Serializable");
+                serializable = true;
             }
             if ((flags & 2) != 0) {
                 int n = (Integer) in.bsmArgs[i++];
@@ -275,6 +284,9 @@ final class Indy {
         }
         for (int i = 0; i < captured.length; i++) {
             c.fields.add(new FieldNode(ACC_PRIVATE | ACC_FINAL, "c" + i, captured[i].getDescriptor(), null, null));
+        }
+        if (serializable) {
+            writeReplace(c, in, iface, sam, impl, instantiated, captured);
         }
         MethodNode make = method(c, ACC_STATIC, "make", in.desc);
         make.instructions.add(new TypeInsnNode(NEW, c.name));
@@ -293,6 +305,32 @@ final class Indy {
             }
         }
         return make;
+    }
+
+    /** What a stream writes in the place of a serializable lambda: a SerializedLambda, by which the class that made it makes it again. */
+    private void writeReplace(ClassNode c, InvokeDynamicInsnNode in, Type iface, Type sam, Handle impl, Type instantiated, Type[] captured) {
+        String serialized = "java/lang/invoke/SerializedLambda";
+        MethodNode m = method(c, ACC_PRIVATE | ACC_FINAL, "writeReplace", "()Ljava/lang/Object;");
+        m.instructions.add(new TypeInsnNode(NEW, serialized));
+        m.instructions.add(new InsnNode(DUP));
+        Object[] facts = {Type.getObjectType(c.name.substring(0, c.name.indexOf("$$Lambda"))), iface.getInternalName(), in.name, sam.getDescriptor(),
+            impl.getTag(), impl.getOwner(), impl.getName(), impl.getDesc(), instantiated.getDescriptor(), captured.length};
+        for (Object fact : facts) {
+            m.instructions.add(new LdcInsnNode(fact));
+        }
+        m.instructions.add(new TypeInsnNode(ANEWARRAY, "java/lang/Object"));
+        for (int i = 0; i < captured.length; i++) {
+            m.instructions.add(new InsnNode(DUP));
+            m.instructions.add(new LdcInsnNode(i));
+            m.instructions.add(new VarInsnNode(ALOAD, 0));
+            m.instructions.add(new FieldInsnNode(GETFIELD, c.name, "c" + i, captured[i].getDescriptor()));
+            adapt(m, captured[i], captured[i], Type.getObjectType("java/lang/Object"));
+            m.instructions.add(new InsnNode(AASTORE));
+        }
+        m.instructions.add(new MethodInsnNode(INVOKESPECIAL, serialized, "<init>", "(Ljava/lang/Class;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;"
+                + "ILjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;[Ljava/lang/Object;)V", false));
+        m.instructions.add(new InsnNode(ARETURN));
+        m.maxStack = 16; // the two objects, nine facts, and an array with a value being put in it
     }
 
     /** The interface's method: the captured values, then the arguments made into what the body takes; the call; the result made into what the interface returns. */
@@ -347,7 +385,7 @@ final class Indy {
         return t.getSort() != Type.OBJECT && t.getSort() != Type.ARRAY;
     }
 
-    private static String box(Type primitive) {
+    static String box(Type primitive) {
         return switch (primitive.getSort()) {
             case Type.BOOLEAN -> "java/lang/Boolean";
             case Type.BYTE -> "java/lang/Byte";
@@ -360,7 +398,7 @@ final class Indy {
         };
     }
 
-    private static Type unboxed(Type box) {
+    static Type unboxed(Type box) {
         return switch (box.getInternalName()) {
             case "java/lang/Boolean" -> Type.BOOLEAN_TYPE;
             case "java/lang/Byte" -> Type.BYTE_TYPE;

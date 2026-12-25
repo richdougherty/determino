@@ -79,6 +79,7 @@ class LitmusTest {
 
     /** A hand-over by a volatile field and park is never stuck: a random run once found it stuck, by a fault in the AArch64 table. */
     @Test
+    @Tag("slow")
     void handOverByVolatileAndPark() {
         for (Platform p : new Platform[] {X86, ARM}) {
             Referee referee = new Referee(p, PlainTest.SOURCE);

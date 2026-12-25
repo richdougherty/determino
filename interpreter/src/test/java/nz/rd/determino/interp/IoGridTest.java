@@ -27,7 +27,7 @@ class IoGridTest {
         same((String) probe.grid.Net.run(part), "Net", part);
     }
 
-    private static void same(String onTheJvm, String grid, String part) {
+    static void same(String onTheJvm, String grid, String part) {
         String[] real = onTheJvm.split("\n");
         Referee referee = new Referee(Platform.sequential(), PlainTest.SOURCE);
         referee.arguments = List.of(part);

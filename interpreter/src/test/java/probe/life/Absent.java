@@ -233,6 +233,16 @@ public final class Absent {
         ALL.put("an inherited channel", () -> System.inheritedChannel() == null);
         ALL.put("the load of the machine", () -> java.lang.management.ManagementFactory.getOperatingSystemMXBean().getAvailableProcessors() > 0);
         ALL.put("the garbage collectors", () -> !java.lang.management.ManagementFactory.getGarbageCollectorMXBeans().isEmpty());
+        ALL.put("a direct handle's method", () -> java.lang.invoke.MethodHandles.lookup().revealDirect(java.lang.invoke.MethodHandles.lookup()
+                .findStatic(Math.class, "abs", java.lang.invoke.MethodType.methodType(int.class, int.class))).getName());
+        ALL.put("a VarHandle's handle", () -> java.lang.invoke.MethodHandles.arrayElementVarHandle(int[].class)
+                .toMethodHandle(java.lang.invoke.VarHandle.AccessMode.GET).type().toString());
+        ALL.put("a lambda made by hand", () -> java.lang.invoke.LambdaMetafactory.metafactory(java.lang.invoke.MethodHandles.lookup(), "run",
+                java.lang.invoke.MethodType.methodType(Runnable.class), java.lang.invoke.MethodType.methodType(void.class),
+                java.lang.invoke.MethodHandles.lookup().findStatic(System.class, "gc", java.lang.invoke.MethodType.methodType(void.class)),
+                java.lang.invoke.MethodType.methodType(void.class)) != null);
+        ALL.put("the JDK's modules", () -> java.lang.module.ModuleFinder.ofSystem().find("java.base").isPresent());
+        ALL.put("the JDK's own files", () -> java.nio.file.Files.exists(java.nio.file.Path.of(java.net.URI.create("jrt:/java.base/java/lang/Object.class"))));
         ALL.put("a script engine", () -> Class.forName("javax.script.ScriptEngineManager").getConstructor().newInstance() != null);
     }
 

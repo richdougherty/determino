@@ -19,7 +19,7 @@ The names may still change. Each of these is used in the library's own tests (`s
 
 3. Something always holds, or can happen.
 
-       s.assertAlways(o -> !o.equals("0"));
+       s.assertAlways(o -> !o.equals("0"));         // count is volatile: with a plain field "always" isn't said, as a real JVM may do more
        s.assertSometimes("1");
 
 4. The same program on another processor.

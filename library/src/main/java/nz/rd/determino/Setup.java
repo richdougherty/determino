@@ -262,6 +262,11 @@ public final class Setup {
         return code.file(file);
     }
 
+    /** Whether threads take turns, with no processor between them. */
+    boolean turns() {
+        return platform.arch() == Platform.Arch.SEQUENTIAL;
+    }
+
     /** The platform and the world, as lines of a run's file. */
     List<String> lines() {
         return List.of("platform " + platform.arch() + " " + platform.vm() + " " + platform.tier() + " " + platform.jdk() + " " + platform.os(), "world " + words);

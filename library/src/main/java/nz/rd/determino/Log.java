@@ -12,11 +12,14 @@ import nz.rd.determino.interp.vm.Machine;
 
 /**
  * What determino is doing, on standard error, for one who waits and can't tell whether anything has begun: a few plain lines, each with the
- * seconds since the JVM started. Off unless {@code -Ddetermino.log=true}, or {@code DETERMINO_LOG=true} in the environment. It only looks
- * on: a run is the same with it and without.
+ * seconds since the JVM started. All of them with {@code -Ddetermino.log=true}, or {@code DETERMINO_LOG=true} in the environment, and none with
+ * {@code false}. Where nothing is said of it, a search or run of more than ten seconds has one line. It only looks on: a run is the same with it
+ * and without.
  */
 final class Log {
     private static final long EVERY_NANOS = 5_000_000_000L;
+    /** When one who didn't ask is told. */
+    static long patience = 10_000_000_000L;
     private static boolean begun;
 
     private final String program;
@@ -27,13 +30,23 @@ final class Log {
     private boolean stepped;
     private long said = System.nanoTime();
 
+    /** False: not asked for, and it says one line at most. */
+    private final boolean all = asked().equalsIgnoreCase("true");
+    private boolean told;
+    private String atMost = "";
+
     private Log(String program, Referee search) {
         this.program = program;
         this.search = search;
     }
 
+    private static String asked() {
+        String is = System.getProperty("determino.log", System.getenv("DETERMINO_LOG"));
+        return is == null ? "" : is;
+    }
+
     private static boolean on() {
-        return Boolean.getBoolean("determino.log") || "true".equalsIgnoreCase(System.getenv("DETERMINO_LOG"));
+        return !asked().equalsIgnoreCase("false");
     }
 
     /** Null if the log is off. */
@@ -43,7 +56,12 @@ final class Log {
 
     /** Null if the log is off. */
     static Log ofSearch(String program, Referee search, String how, int maxRuns) {
-        return on() ? new Log(program, search).say(String.format(Locale.ROOT, "search begins: %s, %s, at most %,d runs", program, how, maxRuns)) : null;
+        if (!on()) {
+            return null;
+        }
+        Log log = new Log(program, search);
+        log.atMost = String.format(Locale.ROOT, "at most %,d runs", maxRuns);
+        return log.say("search begins: " + program + ", " + how + ", " + log.atMost);
     }
 
     /** A run of the search begins, with whoever else looks on. */
@@ -62,7 +80,12 @@ final class Log {
                     stepped = true;
                     say("the program's first step");
                 }
-                if (System.nanoTime() - said >= EVERY_NANOS) {
+                if (!all && !told && System.nanoTime() - said >= patience) {
+                    told = true;
+                    write(String.format(Locale.ROOT, search == null ? "still running %s: %,d steps" : "still searching %s: %,d runs so far of " + atMost + ", " + outcomes.size() + " outcomes", program,
+                            search == null ? steps : runs - 1) + " (-Ddetermino.log=true says more, false nothing)");
+                }
+                if (all && System.nanoTime() - said >= EVERY_NANOS) {
                     say(search == null ? String.format(Locale.ROOT, "still running: %,d steps", steps)
                             : String.format(Locale.ROOT, "still searching: %,d runs, %d outcomes, step %,d of the next", runs - 1, outcomes.size(), steps));
                 }
@@ -84,6 +107,9 @@ final class Log {
     }
 
     private Log say(String line) {
+        if (!all) {
+            return this;
+        }
         synchronized (Log.class) {
             if (!begun) {
                 begun = true;

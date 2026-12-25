@@ -26,14 +26,14 @@ class CoverageTest {
 
     /** Probes whose outcome and output are the host's. Bsm is a class written by {@link probe.cov.BsmGen}: call sites with the program's own bootstrap methods. */
     private static final List<String> SAME = List.of("Lang", "Text", "Coll", "Refl", "Invoke", "Out", "Threads", "Indy", "Bsm", "More", "InitFail", "Format",
-        "Digest", "Annot", "ProxyP", "Props");
+        "Digest", "Annot", "ProxyP", "Virtual", "Props");
 
     /**
      * Probes known not to run, each with what ends it (asserted below, so a change shows):
-     * Virtual - a virtual thread: ends by name.
+     * Selecting - a selector over channels: ends by name at the first native of the JDK's epoll.
      */
     private static final List<String[]> NOT_YET = List.<String[]>of(
-        new String[] {"Virtual", "not modelled: virtual threads"});
+        new String[] {"Selecting", "not modelled: waiting for channels with a Selector (native sun/nio/ch/"});
 
     @BeforeAll
     static void writeTheGeneratedProbe() throws Exception {
@@ -90,11 +90,11 @@ class CoverageTest {
             for (boolean byStates : new boolean[] {false, true}) {
                 Referee referee = new Referee(p, SOURCE);
                 referee.states = byStates;
-                Referee.Search s = referee.search("probe.cov.Virtual", 1000);
-                assertTrue(s.notModelled() != null && s.notModelled().startsWith("virtual threads"), p + ": " + s.notModelled());
+                Referee.Search s = referee.search("probe.cov.Selecting", 1000);
+                assertTrue(s.notModelled() != null && s.notModelled().startsWith("waiting for channels with a Selector"), p + ": " + s.notModelled());
                 assertTrue(!s.exhaustive(), "it has not tried every schedule: what lies behind is not known");
-                assertEquals(java.util.Set.of("not modelled: virtual threads"), s.outcomes().keySet());
-                assertTrue(s.toString().contains("no model of: virtual threads") && !s.toString().contains("every schedule"), s.toString());
+                assertEquals(java.util.Set.of("not modelled: " + s.notModelled()), s.outcomes().keySet());
+                assertTrue(s.toString().contains("no model of: waiting for channels") && !s.toString().contains("every schedule"), s.toString());
             }
         }
     }

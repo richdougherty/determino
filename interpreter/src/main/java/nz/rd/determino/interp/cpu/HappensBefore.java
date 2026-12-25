@@ -16,10 +16,18 @@ import java.util.Map;
  * never says that there are none.
  */
 public final class HappensBefore {
+    public enum Plain {
+        /** To be looked at. */
+        ASKED,
+        /** Of code that hands things over by plain accesses between fences, and knows what it does: it orders, as if it were volatile. */
+        ORDERS,
+        NOTHING
+    }
+
     /** Told by the machine, which knows whose code it is. */
     public interface Asker {
-        /** Whether this access is one to look at: the program's own code, a field that isn't final. */
-        boolean asks(int thread, Loc loc);
+        /** What a plain access is. */
+        Plain is(int thread, Loc loc);
 
         void unordered(int thread, Loc loc);
     }
@@ -71,7 +79,11 @@ public final class HappensBefore {
     }
 
     void plain(int thread, Loc loc, boolean write) {
-        if (!asker.asks(thread, loc)) {
+        Plain is = asker.is(thread, loc);
+        if (is == Plain.ORDERS && (write || places.containsKey(loc))) {
+            orders(thread, loc);
+        }
+        if (is != Plain.ASKED) {
             return;
         }
         int[] c = clock(thread);

@@ -12,6 +12,15 @@ World.jumpMillis  fixed  what may happen is given before the run
 World.powerFailures  fixed  what may happen is given before the run
 World.slow  fixed  what may happen is given before the run
 
+cpu.HappensBefore$Seen.reads  harmless  what was told in order so far, for a remark beside the outcomes; no step looks at it
+cpu.HappensBefore$Seen.writes  harmless  what was told in order so far, for a remark beside the outcomes; no step looks at it
+cpu.HappensBefore.handed  harmless  what was told in order so far, for a remark beside the outcomes; no step looks at it
+cpu.HappensBefore.places  harmless  what was told in order so far, for a remark beside the outcomes; no step looks at it
+cpu.HappensBefore.seen  harmless  what was told in order so far, for a remark beside the outcomes; no step looks at it
+cpu.HappensBefore.threads  harmless  what was told in order so far, for a remark beside the outcomes; no step looks at it
+cpu.HappensBefore.asker  fixed  set when it is made
+cpu.Sequential.asker  fixed  set when the machine is made
+cpu.Sequential.order  harmless  what was told in order so far, for a remark beside the outcomes; no step looks at it
 cpu.Arm64Views$Promise.loc  harmless  a model that has no digest (Memory.hasState): it is not searched by states
 cpu.Arm64Views$Promise.thread  harmless  a model that has no digest (Memory.hasState): it is not searched by states
 cpu.Arm64Views$Promise.time  harmless  a model that has no digest (Memory.hasState): it is not searched by states
@@ -428,6 +437,7 @@ vm.GuestThread.interrupted  told  MachineState.thread
 vm.GuestThread$Stood.method  fixed  a name
 vm.GuestThread$Stood.pc  fixed  a name
 vm.GuestThread.laps  told  MachineState.thread: up to ROUND; beyond it only the order in which steps are offered differs
+vm.GuestThread.mostLaps  told  it follows from laps
 vm.GuestThread.letOthersGo  told  MachineState.thread: whether it did; when is only for the order in which steps are offered
 vm.GuestThread.lifeWord  told  MachineState.thread
 vm.GuestThread.next  told  MachineState.thread: whether there is one; what it touches is for sleep sets and for those who look on
@@ -464,6 +474,7 @@ vm.InvokeNatives$Handle.kind  told  MachineState.kept
 vm.InvokeNatives$Handle.method  told  MachineState.kept
 vm.InvokeNatives$Handle.pos  told  MachineState.kept
 vm.InvokeNatives$Handle.refc  told  MachineState.kept
+vm.InvokeNatives.WORKINGS  fixed  names of the JDK's classes
 vm.InvokeNatives.made  told  the number of written
 vm.InvokeNatives.pending  harmless  used inside one call
 vm.InvokeNatives.types  told  through Machine.held; an object there says its own type
@@ -635,6 +646,11 @@ vm.SeenStates.stretch  harmless  the search's own memory, beside the machine
 vm.SeenStates.stretchesOnly  harmless  a search's own memory of choices: the way to a state, not the state
 vm.SeenStates.trace  harmless  the search's own memory, beside the machine
 
+vm.VarHandles$Fit.allowed  fixed  what a call site found of the handle it last saw; it follows from the two
+vm.VarHandles$Fit.own  fixed  what a call site found of the handle it last saw; it follows from the two
+vm.VarHandles$Fit.sameValues  fixed  what a call site found of the handle it last saw; it follows from the two
+vm.VarHandles$Fit.supported  fixed  what a call site found of the handle it last saw; it follows from the two
+vm.VarHandles$Fit.target  fixed  what a call site found of the handle it last saw; it follows from the two
 vm.VarHandles$Target.array  told  MachineState.kept
 vm.VarHandles$Target.field  told  MachineState.kept
 sched.Places.askedAreLoud  fixed  a script's; states are taken only from its end on
@@ -651,6 +667,7 @@ vm.SeenStates$Met.next  harmless  the search's own memory, beside the machine
 vm.SeenStates.choice  harmless  the search's own memory, beside the machine
 vm.SeenStates.made  harmless  the search's own memory, beside the machine
 vm.SeenStates.path  harmless  the search's own memory, beside the machine
+os.FileSystem.look  fixed  finds the program's own files, which are the same in every run
 os.FileSystem.shelf  harmless  what is taken from it is then a file of the file system, which is told; what is left is the same in every run
 os.FileSystem.shelved  told  FileSystem.state
 vm.VarHandles$Target.big  told  MachineState.kept
@@ -676,5 +693,11 @@ vm.Machine.hashPlace  fixed  a name, as clockPlace; the hashes given are told (i
 vm.Machine.internPlace  fixed  a name, as clockPlace; the table is told (interned)
 vm.Machine.wakeSlack  fixed  set before the run (Referee.wakeSlack)
 vm.Machine.result  told  MachineState.machine: what main gave, once it has returned and other threads still run
+vm.Look$Thrown.cause  fixed  what a look at the machine found; the machine doesn't keep it
+vm.Look$Thrown.exception  fixed  what a look at the machine found; the machine doesn't keep it
+vm.Look$Thrown.stack  fixed  what a look at the machine found; the machine doesn't keep it
+vm.Look$Thrown.thread  fixed  what a look at the machine found; the machine doesn't keep it
+vm.Missing.WORDS  fixed  a table of words
+vm.Unordered.vm  fixed  the machine it belongs to
 sched.Places.NO_CLOCK  fixed  an empty array: the clock that the places of a single run keep for a class, which says only that there is one
 vm.GuestThread.grantedFor  harmless  what the leave of the step in hand was asked for; null between steps

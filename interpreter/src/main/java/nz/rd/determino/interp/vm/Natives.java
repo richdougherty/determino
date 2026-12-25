@@ -42,6 +42,7 @@ final class Natives {
         InvokeNatives.register(vm, this::reg);
         ReflectNatives.register(vm, this::reg);
         LangNatives.register(vm, this::reg);
+        StackWalkNatives.register(vm, this::reg);
         ClassNatives.register(vm, this::reg);
         LoaderNatives.register(vm, this::reg);
         ThreadNatives.register(vm, this::reg);
@@ -169,7 +170,7 @@ final class Natives {
         reg("java/lang/Class.isArray()Z", (t, a) -> bool(klassOf(a[0]).isArray()));
         reg("java/lang/Class.isPrimitive()Z", (t, a) -> bool(klassOf(a[0]).primitive));
         reg("java/lang/Class.isInterface()Z", (t, a) -> bool(klassOf(a[0]).isInterface()));
-        reg("java/lang/Class.isHidden()Z", (t, a) -> bool(klassOf(a[0]).name.contains("$$Linked$"))); // a lambda's class
+        reg("java/lang/Class.isHidden()Z", (t, a) -> bool(klassOf(a[0]).name.contains("$$Lambda+0x"))); // a lambda's class
         reg("java/lang/Class.isRecord0()Z", (t, a) -> bool(klassOf(a[0]).node != null && klassOf(a[0]).node.recordComponents != null));
         reg("java/lang/Class.getRecordComponents0()[Ljava/lang/reflect/RecordComponent;", (t, a) -> {
             Klass k = klassOf(a[0]);
@@ -209,7 +210,7 @@ final class Natives {
         reg("java/lang/Class.isInstance(Ljava/lang/Object;)Z", (t, a) -> bool(a[1] != null && ((Ref) a[1]).klass.isSubclassOf(klassOf(a[0]))));
         reg("java/lang/Class.initClassName()Ljava/lang/String;", (t, a) -> {
             Klass k = klassOf(a[0]);
-            Obj s = vm.intern(k.name.replace('/', '.'));
+            Obj s = vm.intern(k.name.replace('/', '.').replace("$$Lambda+0x", "$$Lambda/0x")); // as a hidden class's name is told
             vm.setField((Obj) a[0], "name", s);
             return s;
         });
@@ -531,6 +532,8 @@ final class Natives {
     private void threads() {
         reg("java/lang/Thread.currentThread()Ljava/lang/Thread;", (t, a) -> t.object);
         reg("java/lang/Thread.currentCarrierThread()Ljava/lang/Thread;", (t, a) -> t.object);
+        // Virtual threads are the JDK's own for a JVM without continuations: each has a thread of the machine to itself.
+        reg("jdk/internal/vm/ContinuationSupport.isSupported0()Z", (t, a) -> 0);
         reg("java/lang/Thread.start0()V", (t, a) -> {
             if (!vm.earlyDone(t)) {
                 return RETRY;
@@ -578,10 +581,19 @@ final class Natives {
             if (of != null && of != t && !vm.visible(t, nz.rd.determino.interp.sched.Sleep.Footprint.ALL)) {
                 return RETRY;
             }
+            if (of != null && of.ended) {
+                vm.joined(t, of); // who finds a thread ended comes after all it did (JLS 17.4.4)
+            }
             return states.statics[states.field(of == null ? "NEW" : of.state()).slot];
         });
         reg("java/lang/Thread.onSpinWait()V", (t, a) -> vm.letsOthersGo(t) ? null : RETRY);
-        reg("java/lang/Thread.holdsLock(Ljava/lang/Object;)Z", (t, a) -> bool(vm.monitor((Ref) a[0]).owner == t));
+        reg("java/lang/Thread.holdsLock(Ljava/lang/Object;)Z", (t, a) -> {
+            if (a[0] == null) {
+                vm.throwNew(t, "java/lang/NullPointerException", null);
+                return CALLED;
+            }
+            return bool(vm.monitor((Ref) a[0]).owner == t);
+        });
         reg("java/lang/Thread.setPriority0(I)V", (t, a) -> null);
         reg("java/lang/Thread.setNativeName(Ljava/lang/String;)V", (t, a) -> null);
         reg("java/lang/Thread.ensureMaterializedForStackWalk(Ljava/lang/Object;)V", (t, a) -> null);
@@ -636,7 +648,7 @@ final class Natives {
             clearInterrupt(t);
             t.timedOut = false;
             t.deadline = -1;
-            vm.throwNew(t, "java/lang/InterruptedException", "sleep interrupted");
+            vm.throwNew(t, "java/lang/InterruptedException", t.virtual() ? null : "sleep interrupted");
             return null;
         }
         if (t.timedOut) {
@@ -683,6 +695,41 @@ final class Natives {
 
     private long offsetOf(Klass.Field f) {
         return 16 + 8L * f.slot + (f.isStatic() ? STATIC : 0);
+    }
+
+    /** A copy between arrays of different types, lowest byte first, as one step: a real one is made of parts, which another thread may come between. */
+    private Object copyBytes(GuestThread t, Arr from, long at, Arr to, long into, long length) {
+        int read = scale(from.klass);
+        int written = scale(to.klass);
+        if (into % written != 0 || length % written != 0) {
+            throw vm.unmodelled("a copy of part of an array's element (Unsafe.copyMemory)");
+        }
+        if (!vm.visible(t, nz.rd.determino.interp.sched.Sleep.Footprint.ALL)) {
+            return RETRY;
+        }
+        for (long i = 0; i < length; i += written) {
+            long bits = 0;
+            for (int j = 0; j < written; j++) {
+                long from1 = at + i + j;
+                long element = bits(vm.access.read(t.id, new Loc(from, (int) (from1 / read)), 0, Mode.PLAIN));
+                bits |= (element >>> 8 * (from1 % read) & 0xff) << 8 * j;
+            }
+            vm.access.write(t.id, new Loc(to, (int) ((into + i) / written)), value(to.klass.name.charAt(1), bits), 0, 0, Mode.PLAIN);
+        }
+        return null;
+    }
+
+    private static long bits(Object v) {
+        return v instanceof Float f ? Float.floatToRawIntBits(f) : v instanceof Double d ? Double.doubleToRawLongBits(d) : ((Number) v).longValue();
+    }
+
+    private static Object value(char type, long bits) {
+        return switch (type) {
+            case 'J' -> bits;
+            case 'D' -> Double.longBitsToDouble(bits);
+            case 'F' -> Float.intBitsToFloat((int) bits);
+            default -> Interp.narrow(String.valueOf(type), (int) bits);
+        };
     }
 
     private static int scale(Klass arrayKlass) {
@@ -758,6 +805,21 @@ final class Natives {
         reg("java/lang/invoke/VarHandle.releaseFence()V", (t, a) -> fence(t, Fence.RELEASE));
         reg("java/lang/invoke/VarHandle.loadLoadFence()V", (t, a) -> fence(t, Fence.LOAD_LOAD));
         reg("java/lang/invoke/VarHandle.storeStoreFence()V", (t, a) -> fence(t, Fence.STORE_STORE));
+
+        // Between the program's arrays. One of memory outside the heap has no base object, and is not modelled.
+        reg(u + "copyMemory0(Ljava/lang/Object;JLjava/lang/Object;JJ)V", (t, a) -> {
+            if (!(a[1] instanceof Arr from) || !(a[3] instanceof Arr to)) {
+                throw vm.unmodelled("memory outside the heap (Unsafe.copyMemory)");
+            }
+            long at = (Long) a[2] - 16;
+            long into = (Long) a[4] - 16;
+            long length = (Long) a[5];
+            int size = scale(to.klass);
+            if (from.klass == to.klass && at % size == 0 && into % size == 0 && length % size == 0) {
+                return arraycopy(t, new Object[] {from, (int) (at / size), to, (int) (into / size), (int) (length / size)});
+            }
+            return copyBytes(t, from, at, to, into, length);
+        });
 
         String[][] types = {{"Int", "I"}, {"Long", "J"}, {"Reference", "Ljava/lang/Object;"}, {"Boolean", "Z"}, {"Byte", "B"}, {"Short", "S"}, {"Char", "C"}, {"Float", "F"}, {"Double", "D"}};
         for (String[] ty : types) {
@@ -900,36 +962,17 @@ final class Natives {
         // print at the first use of sun.misc.Unsafe's memory methods (found by a walk of the stack) is not printed.
         reg("jdk/internal/misc/VM.getSavedProperty(Ljava/lang/String;)Ljava/lang/String;", (t, a) ->
             "sun.misc.unsafe.memory.access".equals(vm.hostString(a[0])) ? vm.intern("allow") : property.call(t, a));
-        // The machine has no continuations, as HotSpot without them (-XX:-VMContinuations, or a port that lacks them).
-        // The JDK asks this for ordinary threads too (from JDK 22 on, when an executor starts one). A real JVM would
-        // then run a virtual thread on a thread of its own; here a virtual thread is not modelled and ends by name.
-        reg("jdk/internal/vm/ContinuationSupport.isSupported0()Z", (t, a) -> 0);
-        reg("java/lang/ThreadBuilders.newVirtualThread(Ljava/util/concurrent/Executor;Ljava/lang/String;ILjava/lang/Runnable;)Ljava/lang/Thread;", (t, a) -> {
-            throw vm.unmodelled("virtual threads");
-        });
-        // The program's System.getProperty: once the start-up has filled System's own Properties (guest.Console.open),
-        // it is their answer, as in a JVM, so that a property the program sets is read back and one it clears is gone.
-        Model ofSystem = (t, a) -> {
-            Klass system = vm.klass("java/lang/System");
-            Object props = system.peek(system.field("props").slot);
-            if (props == null) {
-                return property.call(t, a);
-            }
-            if (a[0] == null) {
-                vm.throwNew(t, "java/lang/NullPointerException", "key can't be null");
-                return null;
-            }
-            if (vm.hostString(a[0]).isEmpty()) {
-                vm.throwNew(t, "java/lang/IllegalArgumentException", "key can't be empty");
-                return null;
-            }
-            Klass properties = vm.klass("java/util/Properties");
-            String get = a.length > 1 ? "getProperty(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;" : "getProperty(Ljava/lang/String;)Ljava/lang/String;";
-            vm.invoke.push(t, properties.methods.get(get), a.length > 1 ? new Object[] {props, a[0], a[1]} : new Object[] {props, a[0]}, null);
-            return CALLED;
-        };
-        reg("java/lang/System.getProperty(Ljava/lang/String;)Ljava/lang/String;", ofSystem);
-        reg("java/lang/System.getProperty(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;", ofSystem);
+        // Once the table of properties is there the program may change it, and the JDK's own body reads it.
+        for (String get : new String[] {"getProperty(Ljava/lang/String;)Ljava/lang/String;", "getProperty(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;"}) {
+            reg("java/lang/System." + get, (t, a) -> {
+                Klass system = vm.klass("java/lang/System");
+                if (system.statics[system.field("props").slot] == null) {
+                    return property.call(t, a);
+                }
+                vm.invoke.push(t, system.methods.get(get), a, null);
+                return CALLED;
+            });
+        }
         reg("jdk/internal/util/StaticProperty.getProperty(Ljava/util/Properties;Ljava/lang/String;)Ljava/lang/String;", (t, a) -> {
             String v = property(vm.hostString(a[1]));
             return vm.intern(v == null ? "" : v);
@@ -1006,7 +1049,7 @@ final class Natives {
         Klass.Method m = new Klass.Method(owner, n);
         m.polymorphic = true;
         m.modelLooked = true;
-        m.model = methodHandle ? (t, a) -> vm.invoke.call(t, name, desc, a) : (t, a) -> VarHandles.call(vm, t, name, desc, a);
+        m.model = methodHandle ? (t, a) -> vm.invoke.call(t, name, desc, a) : VarHandles.at(vm, name, desc);
         return m;
     }
 }

@@ -148,7 +148,7 @@ final class OsNatives {
     /** Registers one of java.io.File's questions, whose answer to a refusal is false, 0 or null. */
     private void asked(BiConsumer<String, Natives.Model> reg, String key, boolean changes, FileOp op) {
         reg.accept(key, (t, a) -> {
-            String path = a[1] instanceof Obj o && o.klass.name.equals("java/io/File") ? path(t, o) : string(t, a[1]);
+            String path = a[1] instanceof Obj o && !o.klass.name.equals("java/lang/String") ? path(t, o) : string(t, a[1]);
             if (!vm.visible(t, changes ? names(path) : looks(path))) {
                 return Natives.RETRY;
             }
@@ -161,6 +161,7 @@ final class OsNatives {
     }
 
     private void register(BiConsumer<String, Natives.Model> reg) {
+        checksums(reg);
         String io = "java/io/IOException";
         String out = "java/io/FileOutputStream.";
         String in = "java/io/FileInputStream.";
@@ -419,6 +420,31 @@ final class OsNatives {
             return null;
         });
 
+        reg.accept("java/security/SecureRandom.generateSeed(I)[B", (t, a) -> {
+            int n = (Integer) a[1];
+            if (n < 0) {
+                vm.throwNew(t, "java/lang/IllegalArgumentException", "numBytes cannot be negative");
+                return Natives.CALLED;
+            }
+            if (!vm.visible(t, Footprint.of(ENTROPY, 0, true))) {
+                return Natives.RETRY;
+            }
+            return ClassNatives.bytes(vm, t, vm.os.entropy.bytes(n));
+        });
+        reg.accept("java/security/SecureRandom.setSeed([B)V", (t, a) -> null); // it adds to what is random already
+        reg.accept("java/security/SecureRandom.getAlgorithm()Ljava/lang/String;", (t, a) -> {
+            Object given = vm.getField((Obj) a[0], "algorithm"); // null for one made by new SecureRandom()
+            return given != null ? given : vm.intern(vm.platform.os() == nz.rd.determino.interp.Platform.Os.WINDOWS ? "DRBG" : "NativePRNG");
+        });
+
+        // The JDK's own image of its modules, which is no file of this system.
+        reg.accept("jdk/internal/jrtfs/SystemImage.open()Ljdk/internal/jrtfs/SystemImage;", (t, a) -> {
+            throw vm.unmodelled("the JDK's own classes as files (jrt:/)");
+        });
+        reg.accept("jdk/internal/module/SystemModuleFinders.ofSystem()Ljava/lang/module/ModuleFinder;", (t, a) -> {
+            throw vm.unmodelled("ModuleFinder.ofSystem");
+        });
+
         // ---- the referee's services ----
         reg.accept("nz/rd/determino/guest/Power.mayFail()Z", (t, a) -> {
             if (!vm.visible(t, Footprint.ALL)) {
@@ -478,6 +504,37 @@ final class OsNatives {
         reg.accept(fs + "hashCode(Ljava/io/File;)I", (t, a) -> path(t, a[1]).toLowerCase(java.util.Locale.ENGLISH).hashCode() ^ 1234321);
     }
 
+    /** The checksums of java.util.zip, over bytes as the thread sees them. (Compression is not modelled.) */
+    private void checksums(BiConsumer<String, Natives.Model> reg) {
+        reg.accept("java/util/zip/CRC32.update(II)I", (t, a) -> crc((Integer) a[0], new byte[] {(byte) (int) (Integer) a[1]}));
+        reg.accept("java/util/zip/CRC32.updateBytes0(I[BII)I", (t, a) -> crc((Integer) a[0], bytes(t, (Arr) a[1], (Integer) a[2], (Integer) a[3])));
+        reg.accept("java/util/zip/Adler32.update(II)I", (t, a) -> adler((Integer) a[0], new byte[] {(byte) (int) (Integer) a[1]}));
+        reg.accept("java/util/zip/Adler32.updateBytes(I[BII)I", (t, a) -> adler((Integer) a[0], bytes(t, (Arr) a[1], (Integer) a[2], (Integer) a[3])));
+    }
+
+    /** The polynomial of ISO 3309, as RFC 1952 has it, least significant bit first. */
+    private static int crc(int crc, byte[] bytes) {
+        int c = ~crc;
+        for (byte b : bytes) {
+            c ^= b & 0xff;
+            for (int i = 0; i < 8; i++) {
+                c = c >>> 1 ^ ((c & 1) != 0 ? 0xEDB88320 : 0);
+            }
+        }
+        return ~c;
+    }
+
+    /** RFC 1950's two sums modulo 65521. */
+    private static int adler(int adler, byte[] bytes) {
+        int one = adler & 0xffff;
+        int two = adler >>> 16;
+        for (byte b : bytes) {
+            one = (one + (b & 0xff)) % 65521;
+            two = (two + one) % 65521;
+        }
+        return two << 16 | one;
+    }
+
     // ---- reading and writing the program's objects, as its thread sees them ----
 
     Object field(GuestThread t, Obj o, String name) {
@@ -515,7 +572,7 @@ final class OsNatives {
     private int input(GuestThread t, Obj stream) {
         int fd = descriptor(t, stream);
         if (fd == 0) {
-            throw vm.unmodelled("input: a run has none to read from FileDescriptor.in");
+            throw vm.unmodelled("reading input by FileDescriptor.in (System.in is there, and has nothing in it)");
         }
         return fd;
     }

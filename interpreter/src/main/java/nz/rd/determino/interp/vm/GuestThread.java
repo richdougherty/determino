@@ -42,6 +42,8 @@ public final class GuestThread {
 
     /** How often this one has begun a step at each place, up to {@link #LONG_ROUND}; from anew when some thread begins to wait with a time limit, and when time passes. */
     final java.util.Map<Stood, Integer> laps = new java.util.HashMap<>();
+    /** The largest number in {@link #laps}: it is asked for at every step, and there can be thousands of places. */
+    private int mostLaps;
     /** So many times at one place, and the thread is taken to go round. After Thread.yield or onSpinWait a time counts for seven. */
     static final int ROUND = 20;
     /** So many times, and it is not a thread that works in a loop and comes to its end. */
@@ -51,18 +53,24 @@ public final class GuestThread {
     boolean countLap() {
         if (!frames.isEmpty()) {
             Frame f = frames.get(frames.size() - 1);
-            return LONG_ROUND == laps.merge(new Stood(f.m, f.pc), letOthersGo > 0 ? 7 : 1, (a, b) -> Math.min(LONG_ROUND, a + b));
+            return LONG_ROUND == countLap(new Stood(f.m, f.pc));
         }
         return false;
     }
 
+    int countLap(Stood at) {
+        int n = laps.merge(at, letOthersGo > 0 ? 7 : 1, (a, b) -> Math.min(LONG_ROUND, a + b));
+        mostLaps = Math.max(mostLaps, n);
+        return n;
+    }
+
+    void forgetLaps() {
+        laps.clear();
+        mostLaps = 0;
+    }
+
     boolean goesRound(int times) {
-        for (int n : laps.values()) {
-            if (n >= times) {
-                return true;
-            }
-        }
-        return false;
+        return mostLaps >= times;
     }
 
     /** Branches predicted on unfinished loads so far in this run. */
@@ -146,6 +154,16 @@ public final class GuestThread {
 
     Frame top() {
         return frames.get(frames.size() - 1);
+    }
+
+    /** Whether its Thread object is a virtual one, which lists of a JVM's threads leave out. */
+    boolean virtual() {
+        return object.klass.name.equals("java/lang/ThreadBuilders$BoundVirtualThread");
+    }
+
+    /** Alive, and not virtual. */
+    boolean listed() {
+        return alive() && !virtual();
     }
 
     boolean alive() {

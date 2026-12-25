@@ -193,13 +193,13 @@ final class Events {
             }
         }
         if (first != null && !someTimeLimit) {
-            vm.threads.forEach(t -> t.laps.clear());
+            vm.threads.forEach(GuestThread::forgetLaps);
             round = false;
         }
         someTimeLimit = first != null;
         if (first != null && some && round && longRound == beforeTheirs && !world().slow()) { // where time may pass at any point it is offered already
             add(sleep, actors, footprints, steps, (5L << 58) | first.id, Footprint.ALL, () -> {
-                vm.threads.forEach(t -> t.laps.clear());
+                vm.threads.forEach(GuestThread::forgetLaps);
                 vm.timePasses();
             });
         }

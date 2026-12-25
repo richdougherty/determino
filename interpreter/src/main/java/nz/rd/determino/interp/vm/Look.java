@@ -22,7 +22,7 @@ public final class Look {
     /** Where a thread is: a method of its stack and the line in it ({@code -1}: not known). What the machine links for a string's concatenation or a lambda, and what it has in place of a part of the JDK, count as the JDK's. */
     public record At(String className, String method, String file, int line) {
         public boolean ofTheJdk() {
-            return className.startsWith("java.") || className.startsWith("jdk.") || className.startsWith("sun.") || className.contains("$$Linked$") || className.startsWith("nz.rd.determino.guest.");
+            return className.startsWith("java.") || className.startsWith("jdk.") || className.startsWith("sun.") || Indy.made(className) || className.startsWith("nz.rd.determino.guest.");
         }
 
         @Override

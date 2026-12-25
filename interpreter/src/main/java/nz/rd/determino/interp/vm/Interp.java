@@ -957,7 +957,7 @@ final class Interp {
             return;
         }
         if (target.isNative()) {
-            throw vm.unmodelled("native " + target.key() + (Boolean.getBoolean("interp.stacks") ? "\n" + vm.stack(t, 60) : ""));
+            throw vm.unmodelled(Missing.words(target.owner.name, target.name, target.key().substring(target.key().indexOf('('))) + (Boolean.getBoolean("interp.stacks") ? "\n" + vm.stack(t, 60) : ""));
         }
         if (target.isAbstract()) {
             throw new Machine.GuestError("java/lang/AbstractMethodError", target.key());

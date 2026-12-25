@@ -237,6 +237,7 @@ public final class Machine {
         this.copies = new nz.rd.determino.interp.jit.CopyCode(platform);
         this.stackUse = nz.rd.determino.interp.jit.StackUse.of(platform);
         this.os = os;
+        os.programFiles(source::resources, source::hasDirectory);
         natives.systemIsKnown();
         this.collector = new Collector(this);
         this.places = places;
@@ -343,7 +344,7 @@ public final class Machine {
         if (k == null) {
             k = load(name);
             klasses.put(name, k);
-            if (name.startsWith("java/lang/invoke/MethodHandles") || name.equals("java/lang/invoke/VarHandle")) {
+            if (name.startsWith("java/lang/invoke/MethodHandles") || name.equals("java/lang/invoke/VarHandle") || name.equals("java/lang/invoke/MethodHandleImpl$ArrayAccessor")) {
                 k.init = Klass.Init.DONE; // the machine's own: see VarHandles
             }
             if (k.node != null) {
@@ -745,6 +746,9 @@ public final class Machine {
 
     /** Makes the exception, runs its constructor on the thread, and throws it there when the constructor is done. */
     Frame throwNew(GuestThread t, String className, String message) {
+        if (className.equals("java/lang/NullPointerException") && t.top() != null && InvokeNatives.workings(t.top().m.owner.name)) {
+            throw unmodelled(t.top().m.owner.name + "." + t.top().m.name + " (the JDK's workings of handles)"); // not the program's fault
+        }
         Klass k = klass(className);
         Obj e = newObject(t, k);
         Klass.Method ctor = k.methods.get(message == null ? "<init>()V" : "<init>(Ljava/lang/String;)V");

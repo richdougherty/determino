@@ -45,7 +45,7 @@ class AbsentTest {
     @Test
     void endsAndCollections() {
         Map<String, List<String>> expected = Map.of(
-            "exit", List.of("not modelled: the end of the JVM by System.exit"),
+            "exit", List.of("not modelled: ending the JVM (System.exit)"),
             "leavesAHook", List.of("not modelled: a shutdown hook (probe/life/Absent"),
             "finalizer", List.of("false", "not modelled: the finalizer of an object that is collected (probe/life/Absent$Closed)"),
             "cleaner", List.of("false", "not modelled: the action of a Cleaner for an object that is collected"),

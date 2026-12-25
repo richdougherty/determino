@@ -12,7 +12,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 @DisabledOnOs(value = OS.WINDOWS, disabledReason = "the program's files and sockets aren't modelled on Windows yet")
 class SurroundingsTest {
     @ParameterizedTest
-    @ValueSource(strings = {"files", "ownClassFile", "domain", "date", "environment", "host", "versionOfAClass", "output", "options", "handlers", "groups"})
+    @ValueSource(strings = {"files", "ownClassFile", "domain", "date", "environment", "host", "versionOfAClass", "output", "options", "handlers", "groups", "lambda", "ownFile", "ownDirectory", "setProperties", "seeds", "serializedLambdas", "arrayHandles", "holdsLockOfNull", "checksums"})
     void asOnAJvm(String program) throws Exception {
         String real = String.valueOf(probe.life.Surroundings.class.getMethod(program).invoke(null));
         Referee.Run r = new Referee(Platform.sequential(), PlainTest.SOURCE).run("probe.life.Surroundings#" + program, Chooser.FIRST);

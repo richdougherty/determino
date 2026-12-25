@@ -20,6 +20,25 @@ class LogTest {
         return "" + n;
     }
 
+    /** One who didn't ask has one line, once it takes long, and a search is the same with it. */
+    @Test
+    void aSearchThatTakesLongSaysSoOnce() {
+        long patience = Log.patience;
+        PrintStream before = System.err;
+        ByteArrayOutputStream said = new ByteArrayOutputStream();
+        System.setErr(new PrintStream(said));
+        try {
+            Determino.search(LogTest::twoAdd, 1000);
+            assertEquals("", said.toString());
+            Log.patience = 0;
+            Determino.search(LogTest::twoAdd, 1000);
+        } finally {
+            Log.patience = patience;
+            System.setErr(before);
+        }
+        assertTrue(said.toString().lines().count() == 1 && said.toString().contains("s  still searching LogTest::twoAdd: 0 runs so far of at most 1,000 runs, 0 outcomes (-Ddetermino.log=true says more, false nothing)"), said.toString());
+    }
+
     private static String err(String on, Supplier<Object> work, Object[] gave) {
         PrintStream before = System.err;
         ByteArrayOutputStream said = new ByteArrayOutputStream();

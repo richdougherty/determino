@@ -107,7 +107,7 @@ All of this is in [example/](example), a project apart from this one that you ca
 
 - **"Every order was tried but for those skipped"**: nothing is left that this search would try. The lines after it name what it skipped, and what can happen in earnest and wasn't let happen, such as a power failure.
 - **"Threads share Till.balance with neither volatile nor a lock"**: threads take turns here, and each sees at once what the others wrote. A real JVM needn't do that for a plain field, so `assertAlways` doesn't pass such a program. Make the field `volatile`, or lock it, or see [below](#the-world-moves-too) for a search on a processor.
-- **"stopped at its bound"**: only so many runs were made, 1,000 if you don't say. `assertAlways` then fails, even if nothing was found, since it can't say "always". Ask for more runs, `Determino.search(program, 20_000)`, or use `assertAlwaysWithinBound` if what was tried is enough for you. Then a pass means "not found in so many runs", and no more. With a lock of `java.util.concurrent`, a pool or a `CompletableFuture`, begin with `assertAlwaysWithinBound`: 20,000 runs often don't reach the end either.
+- **"stopped at its bound"**: only so many runs were made, 1,000 if you don't say. `assertAlways` then fails, even if nothing was found, since it can't say "always". Ask for more runs, `Determino.search(program, 20_000)`, or use `assertAlwaysWithinBound` if what was tried is enough for you. Then a pass means "not found in so many runs", and no more. With a lock of `java.util.concurrent`, a pool or a `CompletableFuture`, begin with `assertAlwaysWithinBound`: 20,000 runs often don't reach the end either. For two threads that take a `ReentrantLock` once each, `Determino.on(Platform.sequential()).without(Skips.STATES_SEEN).search(program, 20_000)` does, in about 5,000 runs and 40 seconds.
 - **"stuck: ..."**: the threads wait for each other, or for something that nobody will do. `search.assertNever(Ending.STUCK)` looks for that.
 - **"throws ..."**: an exception that nobody caught, in any thread, is the outcome, whatever the method returned. The text says who threw it, and where.
 - **"no end from some state"**: threads can come to where no order of steps ends, as two that wait for each other in loops.
@@ -166,4 +166,4 @@ It finds the empty file that is left when a file is renamed before its content i
 
 ## When you wait and see nothing
 
-`-Ddetermino.log=true`, or `DETERMINO_LOG=true` in the environment, says on standard error what it is doing.
+`-Ddetermino.log=true`, or `DETERMINO_LOG=true` in the environment, says on standard error what it is doing. Without it, a search that takes more than ten seconds has one line there.

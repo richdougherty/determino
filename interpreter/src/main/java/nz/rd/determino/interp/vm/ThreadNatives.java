@@ -49,7 +49,7 @@ final class ThreadNatives {
     }
 
     private Arr living(GuestThread t) {
-        List<Obj> all = vm.threads.stream().filter(GuestThread::alive).map(g -> g.object).toList();
+        List<Obj> all = vm.threads.stream().filter(GuestThread::listed).map(g -> g.object).toList();
         Arr out = vm.newArray(t, vm.klass("[Ljava/lang/Thread;"), all.size());
         for (int i = 0; i < out.length; i++) {
             out.poke(i, all.get(i));
@@ -75,7 +75,7 @@ final class ThreadNatives {
         reg.accept(machine + "getVmArguments0()[Ljava/lang/String;", (t, a) -> vm.newArray(t, vm.klass("[Ljava/lang/String;"), 0));
         reg.accept(machine + "getAvailableProcessors()I", (t, a) -> vm.os.processors());
         reg.accept(machine + "getLiveThreadCount()I", looking((t, a) -> living(t).length));
-        reg.accept(machine + "getDaemonThreadCount()I", looking((t, a) -> (int) vm.threads.stream().filter(g -> g.alive() && g.daemon).count()));
+        reg.accept(machine + "getDaemonThreadCount()I", looking((t, a) -> (int) vm.threads.stream().filter(g -> g.listed() && g.daemon).count()));
         reg.accept(machine + "getTotalThreadCount()J", looking((t, a) -> vm.threads.stream().filter(g -> g.started).count()));
         String bean = "sun/management/ThreadImpl.";
         reg.accept(bean + "getThreads()[Ljava/lang/Thread;", looking((t, a) -> living(t)));
@@ -94,7 +94,7 @@ final class ThreadNatives {
             if ((Integer) a[1] != 0 || (Integer) a[2] != 0) {
                 throw vm.unmodelled("the monitors and synchronizers a thread holds (ThreadMXBean.dumpAllThreads)");
             }
-            List<GuestThread> of = a[0] == null ? vm.threads.stream().filter(GuestThread::alive).toList()
+            List<GuestThread> of = a[0] == null ? vm.threads.stream().filter(GuestThread::listed).toList()
                     : java.util.stream.IntStream.range(0, ((Arr) a[0]).length).mapToObj(i -> byId((Long) ((Arr) a[0]).peek(i))).toList();
             Arr out = vm.newArray(t, vm.klass("[Ljava/lang/management/ThreadInfo;"), of.size());
             t.top().push(out, 0); // the call's value; the constructors now run above it
@@ -107,7 +107,7 @@ final class ThreadNatives {
 
     private GuestThread byId(long id) {
         for (GuestThread g : vm.threads) {
-            if (g.alive() && vm.getField(g.object, "tid").equals(id)) {
+            if (g.listed() && vm.getField(g.object, "tid").equals(id)) {
                 return g;
             }
         }

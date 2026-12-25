@@ -19,10 +19,9 @@ import org.objectweb.asm.tree.LineNumberNode;
  * Its contract lets it check no elements and say so (it returns the complement of how many are left for its caller's
  * own element-by-element loop), and that is what the model does.
  *
- * <p>And a fact of the pretended system, its locale's number symbols. The JDK finds them through locale providers,
- * resource bundles and class loaders, none of which the machine has: DecimalFormatSymbols.getInstance is modelled for
- * English and the root locale (digits from '0', '.', ',', '-'), and any other use of locale data
- * (LocaleProviderAdapter: grouping sizes, dates, other languages) ends the run by name.
+ * <p>And a shorter way: DecimalFormatSymbols.getInstance for English and the root locale (digits from '0', '.', ',',
+ * '-'), which String.format asks for at every number. The JDK's own way through its locale providers and resource
+ * bundles, some six million steps the first time, is the one every other use of locale data takes.
  */
 final class LangNatives {
     private LangNatives() {}
@@ -32,7 +31,7 @@ final class LangNatives {
 
     static void register(Machine vm, BiConsumer<String, Natives.Model> reg) {
         reg.accept("java/lang/Shutdown.beforeHalt()V", (t, a) -> {
-            throw vm.unmodelled("the end of the JVM by System.exit");
+            throw vm.unmodelled("ending the JVM (System.exit)");
         });
         reg.accept("java/lang/StackTraceElement.initStackTraceElements([Ljava/lang/StackTraceElement;Ljava/lang/Object;I)V", (t, a) -> {
             Arr elements = (Arr) a[0];
@@ -47,10 +46,13 @@ final class LangNatives {
         reg.accept("jdk/internal/util/ArraysSupport.vectorizedMismatch(Ljava/lang/Object;JLjava/lang/Object;JII)I", (t, a) -> ~(Integer) a[4]);
         reg.accept("java/text/DecimalFormatSymbols.getInstance(Ljava/util/Locale;)Ljava/text/DecimalFormatSymbols;", (t, a) -> {
             String language = vm.hostString(vm.getField((Obj) vm.getField((Obj) a[0], "baseLocale"), "language"));
+            Klass symbols = vm.klass("java/text/DecimalFormatSymbols");
+            Obj s = vm.newObject(t, symbols);
             if (!language.isEmpty() && !language.equals("en")) {
-                throw vm.unmodelled("number symbols of the locale " + language);
+                t.top().push(s, 0); // the call's value, once the constructor has run
+                vm.invoke.push(t, symbols.methods.get("<init>(Ljava/util/Locale;)V"), new Object[] {s, a[0]}, null);
+                return Natives.CALLED;
             }
-            Obj s = vm.newObject(t, vm.klass("java/text/DecimalFormatSymbols"));
             Object[][] fields = {{"zeroDigit", '0'}, {"groupingSeparator", ','}, {"decimalSeparator", '.'}, {"perMill", '\u2030'}, {"percent", '%'}, {"digit", '#'},
                 {"patternSeparator", ';'}, {"minusSign", '-'}, {"monetarySeparator", '.'}, {"monetaryGroupingSeparator", ','}, {"exponential", 'E'},
                 {"infinity", "\u221e"}, {"NaN", "NaN"}, {"exponentialSeparator", "E"}, {"perMillText", "\u2030"}, {"percentText", "%"}, {"minusSignText", "-"}};
@@ -61,9 +63,6 @@ final class LangNatives {
             vm.setField(s, "serialVersionOnStream", 5);
             return s;
         });
-        reg.accept("sun/util/locale/provider/LocaleProviderAdapter.getAdapter(Ljava/lang/Class;Ljava/util/Locale;)Lsun/util/locale/provider/LocaleProviderAdapter;", (t, a) -> {
-            throw vm.unmodelled("locale data (" + ((Klass) ((Obj) a[0]).vmData).name + "): only the number symbols of English are modelled");
-        });
         // In place of its body, which asks the class for its loader and module; tell, below, has done its work.
         reg.accept("java/lang/StackTraceElement.computeFormat()V", (t, a) -> {
             vm.setField((Obj) a[0], "declaringClassObject", null);
@@ -72,7 +71,7 @@ final class LangNatives {
     }
 
     /** Puts a frame into its StackTraceElement. */
-    private static void tell(Machine vm, Obj e, At at) {
+    static void tell(Machine vm, Obj e, At at) {
         vm.setField(e, "declaringClassObject", vm.mirror(at.klass));
         vm.setField(e, "declaringClass", vm.intern(at.klass.name.replace('/', '.')));
         vm.setField(e, "methodName", vm.intern(at.method));
@@ -112,8 +111,8 @@ final class LangNatives {
     }
 
     /** Whether a JVM leaves a method out of stack traces: the classes made for lambdas and method handles, and what the JDK marks. */
-    private static boolean hidden(Klass.Method m) {
-        return m.owner.name.contains("$$Written$") || m.owner.name.contains("$$Linked$") || m.owner.name.equals("nz/rd/determino/guest/Initializing")
+    static boolean hidden(Klass.Method m) {
+        return m.owner.name.contains("$$Written$") || Indy.made(m.owner.name) || m.owner.name.equals("nz/rd/determino/guest/Initializing") || m.owner.name.equals("nz/rd/determino/guest/Unboxing")
                 || m.node.visibleAnnotations != null && m.node.visibleAnnotations.stream().anyMatch(a -> a.desc.equals("Ljdk/internal/vm/annotation/Hidden;"));
     }
 
@@ -130,14 +129,22 @@ final class LangNatives {
             if (hidden(f.m)) {
                 continue;
             }
-            int line = -1;
-            for (int pc = Math.min(f.inCall ? f.pc - 1 : f.pc, f.m.code.length - 1); pc >= 0 && line < 0; pc--) {
-                if (f.m.code[pc] instanceof LineNumberNode n) {
-                    line = n.line;
-                }
-            }
-            trace.add(new At(f.m.owner, f.m.name, line));
+            trace.add(new At(f.m.owner, f.m.name, line(f.m, at(f))));
         }
         return trace;
+    }
+
+    /** The instruction a frame is at, or whose call it waits for. */
+    static int at(Frame f) {
+        return Math.min(f.inCall ? f.pc - 1 : f.pc, f.m.code.length - 1);
+    }
+
+    static int line(Klass.Method m, int pc) {
+        for (; pc >= 0; pc--) {
+            if (m.code[pc] instanceof LineNumberNode n) {
+                return n.line;
+            }
+        }
+        return -1;
     }
 }

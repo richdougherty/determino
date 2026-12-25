@@ -1,6 +1,7 @@
 package nz.rd.determino.interp.vm;
 
 import nz.rd.determino.interp.cpu.HappensBefore;
+import nz.rd.determino.interp.cpu.HappensBefore.Plain;
 import nz.rd.determino.interp.cpu.Loc;
 
 /** Which plain accesses are looked at, and what the places are called: those of the program's own code. The JDK has such places on purpose. */
@@ -12,13 +13,20 @@ final class Unordered implements HappensBefore.Asker {
     }
 
     @Override
-    public boolean asks(int thread, Loc loc) {
+    public Plain is(int thread, Loc loc) {
         GuestThread t = vm.threads.get(thread);
-        if (t.frames.isEmpty() || Look.ofTheJdk(t.top().m.owner)) {
-            return false;
+        if (t.frames.isEmpty()) {
+            return Plain.NOTHING;
+        }
+        Klass by = t.top().m.owner;
+        if (by.name.startsWith("java/util/concurrent/") || by.name.startsWith("java/lang/Thread") || by.name.startsWith("jdk/internal/misc/VM")) {
+            return Plain.ORDERS; // ForkJoinPool's queues, ConcurrentSkipListMap, what Thread.getState reads
+        }
+        if (Look.ofTheJdk(by)) {
+            return Plain.NOTHING;
         }
         Klass.Field f = field(loc);
-        return f == null ? loc.base instanceof Arr : !f.isFinal();
+        return (f == null ? loc.base instanceof Arr : !f.isFinal()) ? Plain.ASKED : Plain.NOTHING;
     }
 
     @Override

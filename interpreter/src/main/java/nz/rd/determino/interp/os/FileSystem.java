@@ -197,8 +197,16 @@ public abstract class FileSystem {
         }
     }
 
+    /** Told of every path that is looked for, and may put a file on the shelf for it. */
+    private java.util.function.Consumer<String> look = path -> { };
+
+    void onLook(java.util.function.Consumer<String> look) {
+        this.look = look;
+    }
+
     /** Puts in the file of this path, or, for a directory, those in it. */
     private void fromShelf(String path) {
+        look.accept(path);
         for (String in : List.copyOf(shelf.keySet())) {
             if (in.startsWith(path) && in.length() > path.length() && "/\\".indexOf(in.charAt(path.length())) >= 0) {
                 putIn(in);

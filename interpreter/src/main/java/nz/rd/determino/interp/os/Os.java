@@ -117,6 +117,24 @@ public abstract class Os {
         return url;
     }
 
+    /** Has the program's own files found by their names too, whoever looks for one. */
+    public void programFiles(java.util.function.Function<String, java.util.Map<Integer, byte[]>> files, java.util.function.Predicate<String> isDirectory) {
+        java.util.regex.Pattern own = java.util.regex.Pattern.compile("(?:" + programRoot() + "/)?/?program/classes([0-9]*)/+(.+)");
+        this.files.onLook(path -> {
+            java.util.regex.Matcher m = own.matcher(path.replace(paths().separator(), '/'));
+            if (!m.matches()) {
+                return;
+            }
+            int directory = m.group(1).isEmpty() ? 0 : Integer.parseInt(m.group(1));
+            byte[] found = files.apply(m.group(2)).get(directory);
+            if (found != null) {
+                programFile(directory, m.group(2), found);
+            } else if (isDirectory.test(m.group(2))) {
+                throw new nz.rd.determino.interp.Unmodelled("the directory of the program's own classes (" + path + ")");
+            }
+        });
+    }
+
     /** What this system calls the file of a URL. */
     private String here(String url) {
         return (programRoot().isEmpty() ? url : url.substring(1)).replace("/", String.valueOf(paths().separator()));

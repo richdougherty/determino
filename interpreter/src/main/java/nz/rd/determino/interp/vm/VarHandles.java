@@ -76,8 +76,16 @@ final class VarHandles {
             boolean big = vm.hostString(vm.getField((Obj) a[1], "name")).equals("BIG_ENDIAN");
             return handle(vm, t, new Target(null, null, element.charAt(0), big));
         });
-        for (String same : new String[] {"withInvokeExactBehavior", "withInvokeBehavior"}) {
-            reg.accept("java/lang/invoke/VarHandle." + same + "()Ljava/lang/invoke/VarHandle;", (t, a) -> a[0]);
+        for (boolean exact : new boolean[] {true, false}) {
+            reg.accept("java/lang/invoke/VarHandle." + (exact ? "withInvokeExactBehavior" : "withInvokeBehavior") + "()Ljava/lang/invoke/VarHandle;", (t, a) -> {
+                Obj h = (Obj) a[0];
+                if (exact(vm, h) == exact) {
+                    return h;
+                }
+                Obj other = handle(vm, t, (Target) h.vmData);
+                vm.setField(other, "exact", exact ? 1 : 0);
+                return other;
+            });
         }
         reg.accept("java/lang/invoke/VarHandle.isAccessModeSupported(Ljava/lang/invoke/VarHandle$AccessMode;)Z",
                 (t, a) -> supports((Target) ((Obj) a[0]).vmData, vm.hostString(vm.getField((Obj) a[1], "name"))) ? 1 : 0);
@@ -123,11 +131,74 @@ final class VarHandles {
         return h;
     }
 
-    static Object call(Machine vm, GuestThread t, String name, String desc, Object[] a) {
-        Target target = (Target) ((Obj) a[0]).vmData;
-        if (target == null) {
-            throw vm.unmodelled("a VarHandle made in a way the machine has no model of, used by " + name);
+    private static boolean exact(Machine vm, Obj handle) {
+        return vm.getField(handle, "exact") instanceof Integer n && n != 0;
+    }
+
+    /** How a call's type goes with a handle's: {@code own}, the handle's for this access; whether it has the access at all, and whether values must be converted, or can't be. */
+    private record Fit(Target target, String own, boolean supported, boolean sameValues, boolean allowed) {}
+
+    /** The access {@code name} as called at one place with the type {@code desc}. */
+    static Natives.Model at(Machine vm, String name, String desc) {
+        Fit[] last = new Fit[1]; // nearly every place sees one handle only
+        return (t, a) -> {
+            Obj h = (Obj) a[0];
+            if (!(h.vmData instanceof Target target)) {
+                throw vm.unmodelled("a VarHandle made in a way the machine has no model of, used by " + name);
+            }
+            Fit fit = last[0];
+            if (fit == null || fit.target != target) {
+                String own = type(target, name.startsWith("get") ? name.startsWith("getAnd") ? "GET_AND_UPDATE" : "GET"
+                        : name.startsWith("set") ? "SET" : name.startsWith("compareAndExchange") ? "COMPARE_AND_EXCHANGE" : "COMPARE_AND_SET");
+                boolean same = Conversions.sameValues(desc, own);
+                fit = new Fit(target, own, supports(target, name.replaceAll("([A-Z])", "_$1").toUpperCase(java.util.Locale.ROOT)), same, same || Conversions.allowed(vm, desc, own));
+                last[0] = fit;
+            }
+            String refused = null;
+            if (!desc.equals(fit.own) && exact(vm, h)) {
+                refused = "handle's method type " + Conversions.words(fit.own) + " but found " + Conversions.words(desc);
+            } else if (!fit.supported) {
+                vm.throwNew(t, "java/lang/UnsupportedOperationException", name);
+                return null;
+            } else if (!fit.allowed) {
+                refused = "cannot convert MethodHandle" + withHandle(fit.own) + " to " + withHandle(desc);
+            }
+            if (refused != null) {
+                vm.throwNew(t, "java/lang/invoke/WrongMethodTypeException", refused);
+                return null;
+            }
+            if (!fit.sameValues) {
+                vm.invoke.access(t, name, desc, fit.own, a);
+                return Natives.CALLED;
+            }
+            if (desc.equals(fit.own)) {
+                return call(vm, t, target, name, desc, a);
+            }
+            Type[] ps = Type.getArgumentTypes(fit.own);
+            for (int i = 0; i < ps.length; i++) {
+                if (!cast(vm, t, a[i + 1], ps[i])) {
+                    return null;
+                }
+            }
+            Object v = call(vm, t, target, name, fit.own, a);
+            return v == Natives.RETRY || t.pendingThrow != null || cast(vm, t, v, Type.getReturnType(desc)) ? v : null;
+        };
+    }
+
+    private static String withHandle(String desc) {
+        return Conversions.words("(Ljava/lang/invoke/VarHandle;" + desc.substring(1));
+    }
+
+    /** Whether a reference is of a type that a call or a handle has for it; if not, that is thrown. */
+    private static boolean cast(Machine vm, GuestThread t, Object v, Type to) {
+        if (!(v instanceof Ref r) || to.getSort() < Type.ARRAY || r.klass.isSubclassOf(vm.klass(to.getInternalName()))) {
+            return true;
         }
+        vm.throwNew(t, "java/lang/ClassCastException", "Cannot cast " + r.klass.name.replace('/', '.') + " to " + to.getInternalName().replace('/', '.'));
+        return false;
+    }
+
+    private static Object call(Machine vm, GuestThread t, Target target, String name, String desc, Object[] a) {
         if (target.view != 0) {
             return view(vm, t, target, name, a);
         }
@@ -156,6 +227,11 @@ final class VarHandles {
             }
             loc = new Loc(arr, index);
             type = arr.klass.name.substring(1);
+            int stored = name.startsWith("set") || name.startsWith("getAndSet") ? i : i + 1;
+            if (stored < a.length && a[stored] instanceof Ref r && !r.klass.isSubclassOf(arr.klass.component)) {
+                vm.throwNew(t, "java/lang/ArrayStoreException", name.equals("set") ? r.klass.name.replace('/', '.') : null);
+                return null;
+            }
         }
         Mode mode = name.endsWith("Volatile") ? Mode.VOLATILE : name.endsWith("Opaque") ? Mode.OPAQUE : name.endsWith("Acquire") ? Mode.ACQUIRE
             : name.endsWith("Release") ? Mode.RELEASE : name.endsWith("Plain") || name.equals("get") || name.equals("set") ? Mode.PLAIN : Mode.VOLATILE;
@@ -180,7 +256,12 @@ final class VarHandles {
         } else if (name.startsWith("getAndSet")) {
             f = v -> x;
         } else if (name.startsWith("getAndAdd")) {
-            f = v -> Interp.narrow(type, v instanceof Integer n ? (Object) (n + (Integer) x) : (Object) ((Long) v + (Long) x));
+            f = v -> switch (v) {
+                case Integer n -> Interp.narrow(type, n + (Integer) x);
+                case Long n -> n + (Long) x;
+                case Float n -> n + (Float) x;
+                default -> (Double) v + (Double) x;
+            };
         } else if (name.startsWith("getAndBitwiseOr")) {
             f = v -> v instanceof Integer n ? (Object) (n | (Integer) x) : (Object) ((Long) v | (Long) x);
         } else if (name.startsWith("getAndBitwiseAnd")) {

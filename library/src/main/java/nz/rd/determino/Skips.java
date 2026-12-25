@@ -7,7 +7,7 @@ public enum Skips {
     /** Of two steps that don't touch each other, one order is enough. Used where {@link #STATES_SEEN} isn't. */
     ORDERS_OF_INDEPENDENT_STEPS("orders of independent steps"),
     /** A thread isn't stopped at a place that no two threads were found to race on. */
-    STOPS_AT_QUIET_PLACES("stops at places not found raced on"),
+    STOPS_AT_QUIET_PLACES("stops at places where no two threads were found to meet"),
     /** A class of the JDK's that a run initializes while threads run is initialized before the first starts: who does it, and that another waits for it, isn't tried. */
     WHO_INITIALIZES_THE_JDK("which thread initializes a class of the JDK's");
 

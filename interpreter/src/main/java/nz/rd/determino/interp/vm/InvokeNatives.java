@@ -132,14 +132,23 @@ final class InvokeNatives {
             return n.bind(t, (Obj) a[0], (Integer) a[1], bound);
         });
         reg.accept(MH + ".bindTo(Ljava/lang/Object;)L" + MH + ";", (t, a) -> n.bind(t, (Obj) a[0], 0, new Object[] {a[1]}));
+        reg.accept("java/lang/invoke/MethodHandles$Lookup.revealDirect(L" + MH + ";)Ljava/lang/invoke/MethodHandleInfo;", (t, a) -> {
+            throw vm.unmodelled("MethodHandles.Lookup.revealDirect");
+        });
+        for (String m : new String[] {"metafactory", "altMetafactory"}) { // an invokedynamic is linked without them: here a program calls them
+            String last = m.equals("metafactory") ? "L" + MT + ";L" + MH + ";L" + MT + ";" : "[Ljava/lang/Object;";
+            reg.accept("java/lang/invoke/LambdaMetafactory." + m + "(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;L" + MT + ";" + last + ")Ljava/lang/invoke/CallSite;", (t, a) -> {
+                throw vm.unmodelled("a call of LambdaMetafactory." + m);
+            });
+        }
         reg.accept(MH + ".asType(L" + MT + ";)L" + MH + ";", (t, a) -> {
             String to = n.desc((Obj) a[1]);
             Handle from = handle(vm, a[0]);
             if (to.equals(from.desc)) {
                 return a[0];
             }
-            if (Type.getArgumentTypes(to).length != Type.getArgumentTypes(from.desc).length) {
-                vm.throwNew(t, "java/lang/invoke/WrongMethodTypeException", "cannot convert " + from.desc + " to " + to);
+            if (!Conversions.allowed(vm, to, from.desc)) {
+                vm.throwNew(t, "java/lang/invoke/WrongMethodTypeException", "cannot convert MethodHandle" + Conversions.words(from.desc) + " to " + Conversions.words(to));
                 return null;
             }
             Handle h = new Handle(Kind.ASTYPE, to);
@@ -202,6 +211,18 @@ final class InvokeNatives {
         });
         reg.accept(PARTS + ".inner(L" + MH + ";)L" + MH + ";", (t, a) -> handle(vm, a[0]).inner);
         reg.accept(PARTS + ".bound(L" + MH + ";I)Ljava/lang/Object;", (t, a) -> handle(vm, a[0]).bound[(Integer) a[1]]);
+    }
+
+    private static final String[] WORKINGS = {"BoundMethodHandle", "ClassSpecializer", "DelegatingMethodHandle", "DirectMethodHandle", "InnerClassLambdaMetafactory", "InvokerBytecodeGenerator",
+        "Invokers", "LambdaForm", "MethodHandleImpl", "MethodHandleNatives", "MethodHandles$Lookup$Class", "VarForm", "VarHandle"};
+
+    /**
+     * Whether a class is one of those the JDK makes handles of. The machine's handles have nothing of what these keep in
+     * them, so that their code meets nulls where a JVM's has none.
+     */
+    static boolean workings(String className) {
+        return className.startsWith("java/lang/invoke/") && !className.equals("java/lang/invoke/MethodHandleImpl$ArrayAccessor")
+                && java.util.Arrays.stream(WORKINGS).anyMatch(w -> className.startsWith(w, "java/lang/invoke/".length()));
     }
 
     /** The class whose two methods the written code reads a handle's parts by. */
@@ -383,8 +404,11 @@ final class InvokeNatives {
         Klass.Method code;
         if (desc.equals(h.desc)) {
             code = written.computeIfAbsent(h.shape(), s -> write(h));
-        } else if (name.equals("invokeExact") || Type.getArgumentTypes(desc).length != Type.getArgumentTypes(h.desc).length) {
-            vm.throwNew(t, "java/lang/invoke/WrongMethodTypeException", "handle's method type " + h.desc + " but found " + desc);
+        } else if (name.equals("invokeExact")) {
+            vm.throwNew(t, "java/lang/invoke/WrongMethodTypeException", "handle's method type " + Conversions.words(h.desc) + " but found " + Conversions.words(desc));
+            return null;
+        } else if (!Conversions.allowed(vm, desc, h.desc)) {
+            vm.throwNew(t, "java/lang/invoke/WrongMethodTypeException", "cannot convert MethodHandle" + Conversions.words(h.desc) + " to " + Conversions.words(desc));
             return null;
         } else {
             code = written.computeIfAbsent("convert " + desc + " " + h.desc, s -> convert(desc, h.desc, false));
@@ -398,7 +422,8 @@ final class InvokeNatives {
         Handle h = handle(vm, target);
         int n = args == null ? 0 : args.length;
         if (n != Type.getArgumentTypes(h.desc).length) {
-            vm.throwNew(t, wrap ? "java/lang/IllegalArgumentException" : "java/lang/invoke/WrongMethodTypeException", "wrong number of arguments: " + n);
+            vm.throwNew(t, wrap ? "java/lang/IllegalArgumentException" : "java/lang/invoke/WrongMethodTypeException", wrap ? "wrong number of arguments: " + n
+                    : "cannot convert MethodHandle" + Conversions.words(h.desc) + " to " + Conversions.words("(" + "Ljava/lang/Object;".repeat(n) + ")Ljava/lang/Object;"));
             return null;
         }
         String d = "(" + "Ljava/lang/Object;".repeat(n) + ")Ljava/lang/Object;";
@@ -534,7 +559,7 @@ final class InvokeNatives {
             }
             case ASTYPE -> {
                 String innerDesc = ((Handle) h.inner.vmData).desc;
-                converted(m, ps, r, innerDesc);
+                converted(m, ps, r, new MethodInsnNode(INVOKEVIRTUAL, MH, "invokeExact", innerDesc));
             }
         }
         m.instructions.add(new InsnNode(r.getOpcode(IRETURN)));
@@ -547,15 +572,15 @@ final class InvokeNatives {
         m.instructions.add(new MethodInsnNode(INVOKESTATIC, PARTS, "bound", "(L" + MH + ";I)Ljava/lang/Object;"));
     }
 
-    /** With the inner handle on the stack: its call with the arguments {@code ps} converted to its own, and its result converted to {@code r}. */
-    private static void converted(MethodNode m, Type[] ps, Type r, String innerDesc) {
-        Type[] inner = Type.getArgumentTypes(innerDesc);
-        Type innerR = Type.getReturnType(innerDesc);
+    /** With the inner handle on the stack: its {@code call} with the arguments {@code ps} converted to its own, and its result converted to {@code r}. */
+    private void converted(MethodNode m, Type[] ps, Type r, MethodInsnNode call) {
+        Type[] inner = Type.getArgumentTypes(call.desc);
+        Type innerR = Type.getReturnType(call.desc);
         for (int i = 0; i < ps.length; i++) {
             load(m, ps, i);
-            Indy.adapt(m, ps[i], ps[i], inner[i]);
+            Conversions.convert(vm, m, ps[i], inner[i]);
         }
-        m.instructions.add(new MethodInsnNode(INVOKEVIRTUAL, MH, "invokeExact", innerDesc));
+        m.instructions.add(call);
         if (r.getSort() == Type.VOID) {
             if (innerR.getSort() != Type.VOID) {
                 m.instructions.add(new InsnNode(innerR.getSize() == 2 ? POP2 : POP));
@@ -569,8 +594,20 @@ final class InvokeNatives {
                 default -> ICONST_0;
             }));
         } else {
-            Indy.adapt(m, innerR, innerR, r);
+            Conversions.convert(vm, m, innerR, r);
         }
+    }
+
+    /** A VarHandle's access with one descriptor by a call with another, whose values must be converted. */
+    void access(GuestThread t, String name, String desc, String own, Object[] a) {
+        push(t, written.computeIfAbsent("access " + name + " " + desc + " " + own, s -> {
+            MethodNode m = start(desc);
+            m.instructions.add(new VarInsnNode(ALOAD, 0));
+            Type r = Type.getReturnType(desc);
+            converted(m, Type.getArgumentTypes(desc), r, new MethodInsnNode(INVOKEVIRTUAL, "java/lang/invoke/VarHandle", name, own));
+            m.instructions.add(new InsnNode(r.getOpcode(IRETURN)));
+            return finish(m);
+        }), a, null);
     }
 
     /** A call with one descriptor of a handle with another; for reflection, what the member throws is wrapped. */
@@ -582,7 +619,7 @@ final class InvokeNatives {
         Type r = Type.getReturnType(from);
         m.instructions.add(start);
         m.instructions.add(new VarInsnNode(ALOAD, 0));
-        converted(m, Type.getArgumentTypes(from), r, to);
+        converted(m, Type.getArgumentTypes(from), r, new MethodInsnNode(INVOKEVIRTUAL, MH, "invokeExact", to));
         m.instructions.add(end);
         m.instructions.add(new InsnNode(r.getOpcode(IRETURN)));
         if (wrap) {

@@ -82,9 +82,6 @@ final class ReflectNatives {
             system.poke(system.field("in").slot, a[0]);
             return null;
         });
-        reg.accept(console + "input0()I", (t, a) -> {
-            throw vm.unmodelled("input: a run has none to read from System.in");
-        });
         reg.accept(console + "set0(Ljava/io/PrintStream;Ljava/io/PrintStream;)V", (t, a) -> {
             Klass system = vm.klass("java/lang/System");
             system.poke(system.field("out").slot, a[0]);

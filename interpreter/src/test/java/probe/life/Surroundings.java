@@ -145,4 +145,153 @@ public class Surroundings {
         }
         return main.getParent().getName() + " " + main.getParent().getParent() + " " + main.getParent().parentOf(main) + " " + main.getParent().getMaxPriority();
     }
+
+    /** What a library looks at to tell a lambda's class from others. */
+    public static Object lambda() {
+        Runnable r = () -> { };
+        Class<?> c = r.getClass();
+        String found;
+        try {
+            found = Class.forName(c.getName()).getName();
+        } catch (ClassNotFoundException e) {
+            found = "not found by its name";
+        }
+        return c.getName().replaceAll("0x[0-9a-f]{16}$", "0x..") + " " + c.getSimpleName().replaceAll("0x[0-9a-f]{16}$", "0x..") + " " + c.getPackageName() + " " + c.isHidden() + c.isSynthetic()
+                + c.isAnonymousClass() + " " + found + " " + (c.getClassLoader() == Surroundings.class.getClassLoader());
+    }
+
+    private static class OwnFile extends java.io.File {
+        OwnFile(String name) {
+            super(name);
+        }
+
+        @Override
+        public long length() {
+            return super.length() + 100;
+        }
+    }
+
+    /** A File of the program's own class. */
+    public static Object ownFile() throws IOException {
+        java.nio.file.Path there = java.nio.file.Files.writeString(java.nio.file.Files.createTempFile("own", "file"), "hi");
+        java.io.File f = new OwnFile(there.toString());
+        String s = f.exists() + " " + f.length() + " " + f.isFile() + " " + f.canRead() + " " + f.delete() + " " + f.exists() + " " + f.length();
+        return s + " " + new OwnFile(there + "/none").mkdir();
+    }
+
+    /** A program's own class found again as a file, by the directory that its URL names. */
+    public static Object ownDirectory() throws Exception {
+        String self = Surroundings.class.getResource("Surroundings.class").toString();
+        java.net.URL directory = new java.net.URL(self.substring(0, self.length() - "probe/life/Surroundings.class".length()));
+        java.io.File f = new java.io.File(directory.getPath(), "probe/life/Surroundings.class");
+        java.net.URL found = new java.net.URLClassLoader(new java.net.URL[] {directory}, null).getResource("probe/life/Surroundings.class");
+        return f.exists() + " " + (f.length() > 1000) + " " + new java.io.File(directory.getPath(), "probe/life/None.class").exists() + " " + found.toString().equals(self);
+    }
+
+    /** The table of the system's properties, changed in each way and read in each. */
+    public static Object setProperties() {
+        StringBuilder s = new StringBuilder();
+        s.append(System.setProperty("own.p", "1")).append(System.getProperty("own.p")).append(Integer.getInteger("own.p")).append(System.getProperties().get("own.p"));
+        s.append(System.setProperty("own.p", "2")).append(System.getProperty("own.p", "no")).append(System.clearProperty("own.p")).append(System.getProperty("own.p", "no"));
+        System.getProperties().put("own.q", "3");
+        s.append(System.getProperty("own.q"));
+        System.getProperties().remove("own.q");
+        java.util.Properties before = System.getProperties();
+        String separator = System.getProperty("path.separator");
+        try {
+            System.setProperties(new java.util.Properties());
+            s.append(System.getProperty("path.separator"));
+        } finally {
+            System.setProperties(before);
+        }
+        for (String key : new String[] {null, ""}) {
+            try {
+                s.append(System.getProperty(key));
+            } catch (RuntimeException e) {
+                s.append(' ').append(e);
+            }
+        }
+        return s.append(separator.equals(System.getProperty("path.separator"))).toString();
+    }
+
+    /** What is asked of a SecureRandom beside random bytes. */
+    public static Object seeds() {
+        java.security.SecureRandom r = new java.security.SecureRandom();
+        r.setSeed(5);
+        r.setSeed(new byte[] {1, 2});
+        String refused = "";
+        try {
+            r.generateSeed(-1);
+        } catch (IllegalArgumentException e) {
+            refused = e.toString();
+        }
+        return r.generateSeed(5).length + " " + java.security.SecureRandom.getSeed(3).length + " " + r.getAlgorithm() + " " + refused;
+    }
+
+    interface Joins extends java.io.Serializable {
+        String join(int a, String b);
+    }
+
+    /** Lambdas and method references written to a stream and read again. */
+    public static Object serializedLambdas() throws Exception {
+        long n = 1L << 40;
+        String text = "x";
+        byte small = 3;
+        Joins[] all = {(a, b) -> a + b, (a, b) -> a + b + n + text + small, Surroundings::joined, new Joined(4)::join};
+        StringBuilder s = new StringBuilder();
+        for (Joins j : all) {
+            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+            try (java.io.ObjectOutputStream o = new java.io.ObjectOutputStream(out)) {
+                o.writeObject(j);
+            }
+            Joins again = (Joins) new java.io.ObjectInputStream(new java.io.ByteArrayInputStream(out.toByteArray())).readObject();
+            s.append(again != j).append(again.join(1, "b")).append(' ');
+        }
+        return s.toString();
+    }
+
+    static String joined(int a, String b) {
+        return b + a;
+    }
+
+    record Joined(int times) implements java.io.Serializable {
+        String join(int a, String b) {
+            return b.repeat(times) + a;
+        }
+    }
+
+    public static Object arrayHandles() throws Throwable {
+        String[] a = {"a", "b"};
+        java.lang.invoke.MethodHandles.arrayElementSetter(String[].class).invoke(a, 1, "c");
+        return a[1] + (String) java.lang.invoke.MethodHandles.arrayElementGetter(String[].class).invoke(a, 0);
+    }
+
+    public static Object holdsLockOfNull() {
+        try {
+            return Thread.holdsLock(null);
+        } catch (NullPointerException e) {
+            return "refused";
+        }
+    }
+
+    public static Object checksums() {
+        StringBuilder s = new StringBuilder();
+        for (java.util.zip.Checksum c : new java.util.zip.Checksum[] {new java.util.zip.CRC32(), new java.util.zip.Adler32(), new java.util.zip.CRC32C()}) {
+            s.append(c.getValue());
+            c.update(200);
+            s.append(' ').append(c.getValue());
+            byte[] b = new byte[7000];
+            for (int i = 0; i < b.length; i++) {
+                b[i] = (byte) (i * 31);
+            }
+            c.update(b, 3, 6990);
+            s.append(' ').append(c.getValue());
+            c.update(java.nio.ByteBuffer.wrap(b, 10, 100));
+            s.append(' ').append(c.getValue());
+            c.reset();
+            c.update("abc".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            s.append(' ').append(c.getValue()).append('\n');
+        }
+        return s.toString();
+    }
 }

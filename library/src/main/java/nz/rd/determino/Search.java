@@ -219,7 +219,7 @@ public final class Search {
         b.append(!finished ? "The search " + stopped() : (!finished() ? "Some runs were cut, and what they would have come to was not tried. All else was" : "Every order was tried" + left + (skipped.isEmpty() ? "" : " but for those skipped")) + ", in " + allRuns + " runs" + random());
         int givenUp = runs - found.values().stream().mapToInt(Found::runs).sum();
         b.append(startedAgain == 0 ? "" : ". It began again " + (startedAgain == 1 ? "once" : (startedAgain == 2 ? "twice" : startedAgain + " times")) + ", each time at a new place where threads meet; the last time it made " + runs + " runs");
-        b.append(givenUp <= 0 ? "" : ". " + givenUp + " of " + (startedAgain == 0 ? "them" : "those") + " given up on the way: they came to where another run had been, or are none that a processor makes" + (script == null ? "" : ", or could not follow the script"));
+        b.append(givenUp <= 0 ? "" : ". " + givenUp + " of " + (startedAgain == 0 ? "them" : "those") + " given up on the way: they came to where another run had been" + (setup.turns() ? "" : ", or the processor would have begun them again") + (script == null ? "" : ", or could not follow the script"));
         b.append(otherRunsCut == 0 ? "" : ". " + otherRunsCut + " in random orders went on for so many steps that they were stopped, and count for nothing: perhaps threads go round");
         b.append(script == null ? "" : ".\n" + script);
         b.append(unordered.isEmpty() ? "" : ".\n" + moreOnAProcessor().replaceFirst("\\.$", ""));
