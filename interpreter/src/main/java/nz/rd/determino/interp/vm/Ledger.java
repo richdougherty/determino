@@ -23,7 +23,6 @@ import nz.rd.determino.interp.sched.Sleep.Footprint;
  * Only memory is noted: not monitors, threads' states, the clock, files. A String's fields are left out: they are
  * written once, as it is made, and the machine reads them for its own purposes (interning, names).
  *
- * <p>What it found when it was first run is in sched/AGENTS.md.
  */
 public final class Ledger {
     /** Set while one machine's step runs on this host thread; null otherwise, and then nothing is noted. */

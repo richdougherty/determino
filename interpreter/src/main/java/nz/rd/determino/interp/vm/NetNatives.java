@@ -35,15 +35,12 @@ import nz.rd.determino.interp.sched.Sleep.Footprint;
  * that another closes or interrupts (sockets.md R2, R3).
  */
 final class NetNatives {
-    // Options of a socket, by the numbers of the stepped Linux image's natives.
-    private static final String REUSE_ADDRESS = "1/2";
-    private static final String SEND_BUFFER = "1/7";
-    private static final String RECEIVE_BUFFER = "1/8";
-
     private final Machine vm;
+    private final AgreedNumbers numbers;
 
     private NetNatives(Machine vm) {
         this.vm = vm;
+        numbers = new AgreedNumbers();
     }
 
     private interface NetOp {
@@ -184,25 +181,24 @@ final class NetNatives {
         });
         // Socket options are kept and have no effect: nothing they tune (buffers, Nagle, reuse) is modelled. But for
         // SO_LINGER, which the network keeps: the JDK's own close asks for it, and ends the output first unless it is 0.
-        // (The numbers are the stepped Linux image's: level SOL_SOCKET 1, option SO_LINGER 13. Off is -1, as its native says it.)
+        // (Off is -1, as its native says it.)
         net(reg, n + "setIntOption0(Ljava/io/FileDescriptor;ZIIIZ)V", sock, (t, a) -> socket(t, a[0]), (t, a) -> {
-            if ((Integer) a[2] == 1 && (Integer) a[3] == 13) {
+            String option = a[2] + "/" + a[3];
+            if (option.equals(numbers.socket("SO_LINGER"))) {
                 vm.os.net.setLinger(fd(t, a[0]), (Integer) a[4]);
             } else {
-                vm.os.net.setOption(fd(t, a[0]), a[2] + "/" + a[3], (Integer) a[4]);
+                vm.os.net.setOption(fd(t, a[0]), option, (Integer) a[4]);
             }
             return null;
         });
         net(reg, n + "getIntOption0(Ljava/io/FileDescriptor;ZII)I", sock, (t, a) -> socket(t, a[0]), (t, a) -> {
-            if ((Integer) a[2] == 1 && (Integer) a[3] == 13) {
+            String option = a[2] + "/" + a[3];
+            if (option.equals(numbers.socket("SO_LINGER"))) {
                 return vm.os.net.linger(fd(t, a[0]));
             }
-            Integer set = vm.os.net.option(fd(t, a[0]), a[2] + "/" + a[3]);
-            return set != null ? set : switch (a[2] + "/" + a[3]) { // else what a Linux JVM tells of a new socket
-                case RECEIVE_BUFFER -> 65536;
-                case SEND_BUFFER -> 8192;
-                default -> 0;
-            };
+            Integer set = vm.os.net.option(fd(t, a[0]), option);
+            // Else what a Linux JVM tells of a new socket.
+            return set != null ? set : option.equals(numbers.socket("SO_RCVBUF")) ? 65536 : option.equals(numbers.socket("SO_SNDBUF")) ? 8192 : 0;
         });
 
         net(reg, n + "socket0(ZZZZ)I", sock, (t, a) -> Footprint.of(NET, Network.NUMBERS, true), (t, a) -> {
@@ -211,7 +207,7 @@ final class NetNatives {
             }
             int fd = vm.os.net.open();
             if ((Integer) a[2] != 0) { // for a listener: it may take a port that closed connections still have
-                vm.os.net.setOption(fd, REUSE_ADDRESS, 1);
+                vm.os.net.setOption(fd, numbers.socket("SO_REUSEADDR"), 1);
             }
             return fd;
         });

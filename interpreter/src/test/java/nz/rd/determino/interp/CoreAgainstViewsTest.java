@@ -10,7 +10,7 @@ import org.junit.jupiter.api.Test;
 /**
  * Two models of each processor written apart, held against each other: the out-of-order core (cpu.Core) and the
  * earlier ones (a store buffer for x86-64; views and promises for AArch64). Each search must end, and the two sets of
- * outcomes must be the same. If the earlier models are ever removed, this goes with them: see cpu/AGENTS.md.
+ * outcomes must be the same. If the earlier models are ever removed, this goes with them.
  */
 class CoreAgainstViewsTest {
     private static final Platform X86 = new Platform(Platform.Arch.X86_64, Platform.Vm.HOTSPOT, Platform.Tier.C2, 21, Platform.Os.LINUX);

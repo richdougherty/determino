@@ -175,7 +175,7 @@ public final class Core implements Memory {
 
     /**
      * POWER with its own storage (PropagatingStorage): a write reaches each thread separately. Not the default yet
-     * (-Dinterp.power=storage): see cpu/AGENTS.md for what was checked and the fault that stands.
+     * (-Dinterp.power=storage).
      */
     public static final Order POWER_STORAGE = new Weak() {
         @Override

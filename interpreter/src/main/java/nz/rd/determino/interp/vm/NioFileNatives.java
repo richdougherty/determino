@@ -37,29 +37,32 @@ final class NioFileNatives {
     private final Machine vm;
     private final OsNatives os;
 
+    private final AgreedNumbers numbers;
+
     private NioFileNatives(Machine vm, OsNatives os) {
         this.vm = vm;
         this.os = os;
+        numbers = new AgreedNumbers();
     }
 
     static void register(Machine vm, OsNatives os, BiConsumer<String, Natives.Model> reg) {
         new NioFileNatives(vm, os).register(reg);
     }
 
-    /** The error number the stepped (Linux) classes know a refusal by. */
-    private static int errno(Why why) {
+    /** The error number the stepped classes know a refusal by; those they have no name for are the same on Linux and a Mac. */
+    private int errno(Why why) {
         return switch (why) {
-            case NO_SUCH_FILE -> 2;
+            case NO_SUCH_FILE -> numbers.file("ENOENT");
             case IO_ERROR, AFTER_CRASH -> 5;
             case BAD_DESCRIPTOR -> 9;
-            case DENIED -> 13;
+            case DENIED -> numbers.file("EACCES");
             case IN_USE -> 16;
-            case EXISTS -> 17;
-            case NOT_A_DIRECTORY -> 20;
-            case IS_A_DIRECTORY -> 21;
-            case INVALID -> 22;
-            case NO_SPACE -> 28;
-            case NOT_EMPTY -> 39;
+            case EXISTS -> numbers.file("EEXIST");
+            case NOT_A_DIRECTORY -> numbers.file("ENOTDIR");
+            case IS_A_DIRECTORY -> numbers.file("EISDIR");
+            case INVALID -> numbers.file("EINVAL");
+            case NO_SPACE -> numbers.file("ENOSPC");
+            case NOT_EMPTY -> numbers.file("ENOTEMPTY");
         };
     }
 
@@ -127,6 +130,10 @@ final class NioFileNatives {
         }
     }
 
+    private boolean has(int flags, String flag) {
+        return (flags & numbers.file(flag)) != 0;
+    }
+
     private void register(BiConsumer<String, Natives.Model> reg) {
         String io = "java/io/IOException";
         String d = "sun/nio/fs/UnixNativeDispatcher.";
@@ -142,12 +149,12 @@ final class NioFileNatives {
             return guestBytes(t, "error " + a[0]);
         });
 
-        // The flags are the Linux image's: 0, 1, 2 read, write, both; 0100 create; 0200 exclusive; 01000 truncate; 02000 append; 010000 (in both "sync" flags) each write is a sync.
+        // The flags: 0, 1, 2 for read, write, both, and the rest by their names.
         // NIO opens with leave for others to delete (files.md M12): the last flag.
         onPath(reg, "open(Lsun/nio/fs/UnixPath;II)I", true, (t, a) -> {
             int flags = (Integer) a[1];
             int access = flags & 3;
-            return vm.os.files.open(path(t, a[0]), new How(access != 1, access != 0, (flags & 0100) != 0, (flags & 0200) != 0, (flags & 01000) != 0, (flags & 02000) != 0, (flags & 010000) != 0, true));
+            return vm.os.files.open(path(t, a[0]), new How(access != 1, access != 0, has(flags, "O_CREAT"), has(flags, "O_EXCL"), has(flags, "O_TRUNC"), has(flags, "O_APPEND"), has(flags, "O_SYNC") || has(flags, "O_DSYNC"), true));
         });
         os.file(reg, d + "close0(I)V", io, (t, a) -> os.descriptor((Integer) a[0]).and(OsNatives.FILES, OsNatives.NAMES, true), (t, a) -> {
             vm.os.files.close((Integer) a[0]);
@@ -204,12 +211,22 @@ final class NioFileNatives {
             vm.os.files.setModified((int) (Integer) a[0], Math.floorDiv((Long) a[2], 1000));
             return null;
         });
+        // A Mac's JDK asks by nanoseconds.
+        onOpen(reg, "futimens0(IJJ)V", (t, a) -> {
+            vm.os.files.setModified((int) (Integer) a[0], Math.floorDiv((Long) a[2], 1_000_000));
+            return null;
+        });
+        reg.accept("sun/nio/fs/BsdNativeDispatcher.initIDs()V", (t, a) -> null);
+        // In place of its body, which has a Mac's file system share the blocks of the two files: IOStatus.UNSUPPORTED_CASE, as where that system can't. The JDK then copies.
+        reg.accept("sun/nio/fs/BsdFileSystem.clone(Lsun/nio/fs/UnixPath;Lsun/nio/fs/UnixPath;Z)I", (t, a) -> -6);
         // Whose a file is and who may do what with it aren't modelled: a copy asks for both to be as the original's.
         onOpen(reg, "fchown0(III)V", (t, a) -> null);
         onOpen(reg, "fchmod0(II)V", (t, a) -> null);
         String linux = "sun/nio/fs/LinuxNativeDispatcher.";
         reg.accept(linux + "init()V", (t, a) -> null);
-        reg.accept("sun/nio/fs/LinuxFileSystem.copyNonPosixAttributes(II)V", (t, a) -> null); // files have no attributes of the program's own
+        for (String system : new String[] {"Linux", "Bsd"}) {
+            reg.accept("sun/nio/fs/" + system + "FileSystem.copyNonPosixAttributes(II)V", (t, a) -> null); // files have no attributes of the program's own
+        }
         reg.accept("sun/nio/fs/UnixFileSystem.temporaryBufferSize(Lsun/nio/fs/UnixPath;Lsun/nio/fs/UnixPath;)I", (t, a) -> 8192); // asks the file system for its blocks' size; the buffer isn't used
         // The JDK's copy of a file gets itself a buffer outside the heap, for systems without a direct copy: here one with
         // no memory behind it, so that whoever does use it comes to an access that isn't modelled.
@@ -236,6 +253,7 @@ final class NioFileNatives {
             }
         };
         reg.accept(linux + "directCopy0(IIJ)I", copy);
+        reg.accept("sun/nio/fs/BsdFileSystem.directCopy0(IIJ)I", copy);
         reg.accept("sun/nio/fs/UnixFileSystem.bufferedCopy0(IIJIJ)V", copy);
         onPath(reg, "mkdir(Lsun/nio/fs/UnixPath;I)V", true, (t, a) -> {
             vm.os.files.makeDirectory(path(t, a[0]));
@@ -316,10 +334,12 @@ final class NioFileNatives {
             return 0;
         });
         // Which of the system's calls a force is, is the system's to say (files.md M1). It may store names: so it touches them.
-        os.file(reg, fd + "force0(Ljava/io/FileDescriptor;Z)I", io, (t, a) -> os.descriptor(os.fd(t, a[0])).and(OsNatives.FILES, OsNatives.NAMES, true), (t, a) -> {
-            vm.os.files.sync(os.fd(t, a[0]), vm.os.channelForce((Integer) a[1] != 0));
-            return 0;
-        });
+        for (String dispatcher : new String[] {fd, "sun/nio/ch/FileDispatcherImpl."}) { // a Mac's JDK has one of its own, below the common one
+            os.file(reg, dispatcher + "force0(Ljava/io/FileDescriptor;Z)I", io, (t, a) -> os.descriptor(os.fd(t, a[0])).and(OsNatives.FILES, OsNatives.NAMES, true), (t, a) -> {
+                vm.os.files.sync(os.fd(t, a[0]), vm.os.channelForce((Integer) a[1] != 0));
+                return 0;
+            });
+        }
         os.file(reg, fd + "closeIntFD(I)V", io, (t, a) -> os.descriptor((Integer) a[0]).and(OsNatives.FILES, OsNatives.NAMES, true), (t, a) -> {
             vm.os.files.close((Integer) a[0]);
             return null;

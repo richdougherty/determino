@@ -27,7 +27,7 @@ import nz.rd.determino.interp.cpu.Memory.StoreKind;
  *
  * <p>What this is not. It is not the Java Language Specification's memory model, which is given as conditions on
  * whole executions and not as steps; it is the weakest machine this design can state. Still stronger than the
- * language in places: one variable's writes reach every thread in one order (cpu/AGENTS.md, storage); a thread's
+ * language in places: one variable's writes reach every thread in one order; a thread's
  * plain stores to one variable keep their order and none is dropped; a dependency in the bytecode is kept.
  */
 final class JavaWords extends AccessCode {

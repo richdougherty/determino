@@ -5,6 +5,7 @@ import java.util.Map;
 import java.util.function.BiConsumer;
 import nz.rd.determino.interp.cpu.Loc;
 import nz.rd.determino.interp.jit.AccessCode.Mode;
+import nz.rd.determino.interp.classes.ClassSource;
 import nz.rd.determino.interp.os.FileSystem;
 import nz.rd.determino.interp.os.FileSystem.How;
 import nz.rd.determino.interp.os.FileSystem.Refused;
@@ -422,7 +423,7 @@ final class OsNatives {
 
         // A Windows JDK's form of the same.
         reg.accept("java/lang/ProcessEnvironment.environmentBlock()Ljava/lang/String;", (t, a) -> vm.string(t, environmentBlock(vm.os.environment())));
-        if (ClassLoader.getSystemResource("java/io/WinNTFileSystem.class") != null) {
+        if (ClassSource.jdkHas("java/io/WinNTFileSystem")) {
             // The classes stepped are the host's JDK's. A Windows JDK's Path knows only paths with a drive, whichever system the run pretends to be on.
             reg.accept("jdk/internal/util/StaticProperty.userDir()Ljava/lang/String;", (t, a) -> vm.intern(windowsDirectory(vm.os.workingDirectory())));
         }

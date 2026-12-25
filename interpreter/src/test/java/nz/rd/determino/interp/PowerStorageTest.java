@@ -16,7 +16,7 @@ import org.junit.jupiter.api.Test;
 /**
  * POWER's own storage (cpu.PropagatingStorage, {@code -Dinterp.power=storage}): the quick checks. The first four drive
  * the storage alone, each choice written out; the last two run programs on it. The searches that say which outcome
- * sets it gives take minutes each and are not here: see cpu/AGENTS.md for those made by hand.
+ * sets it gives take minutes each and are not here.
  */
 class PowerStorageTest {
     /** A storage whose choices ("arrives": which write, the last number for none) are these, in turn. */

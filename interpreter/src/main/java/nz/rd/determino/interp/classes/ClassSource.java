@@ -46,8 +46,7 @@ public final class ClassSource {
         if (n != NONE) {
             return n;
         }
-        n = JDK.computeIfAbsent(name, k -> parse(read(jdkPath(k))));
-        return n == NONE ? null : n;
+        return ofJdk(name);
     }
 
     /** The class's file as it is, or null if there is no such class. */
@@ -116,6 +115,17 @@ public final class ClassSource {
     /** Whether the class is one of the JDK's, and not the program's or the referee's service to it. */
     public boolean isJdks(String name) {
         return find(name) != null && own.get(name) == NONE;
+    }
+
+    /** Whether the JDK stepped has the class: some are only in a Mac's, or in one for Windows. */
+    public static boolean jdkHas(String name) {
+        return jdkPath(name) != null;
+    }
+
+    /** The class as {@link #find} gives it, of the JDK's and nowhere else. */
+    public static ClassNode ofJdk(String name) {
+        ClassNode n = JDK.computeIfAbsent(name, k -> parse(read(jdkPath(k))));
+        return n == NONE ? null : n;
     }
 
     /** The module that has a class of the JDK's. */
