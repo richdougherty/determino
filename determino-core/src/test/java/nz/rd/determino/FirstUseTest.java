@@ -110,7 +110,7 @@ class FirstUseTest {
         List<String> lines = new ArrayList<>(firstRun(
                 Overflows.class,
                 "-XX:+EnableDynamicAgentLoading",
-                "-Ddetermino.internal.stackSize=1048576", // Interpreted, the usual one takes many seconds to fill.
+                "-Ddetermino.internal.stackSize=524288", // Interpreted, the usual one takes many seconds to fill.
                 "-Xint"));
         // The JVM's own notice, on stderr, where a class is loaded on a full stack while an agent is there.
         lines.removeIf(l -> l.startsWith("*** java.lang.instrument ASSERTION FAILED ***"));
