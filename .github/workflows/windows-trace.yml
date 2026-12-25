@@ -1,0 +1,56 @@
+name: Windows trace
+
+# Temporary: how long a JVM's first run takes on Windows, alone and beside busy JVMs, and where it is if it hangs.
+on:
+  push:
+    branches: [windows-trace]
+
+permissions:
+  contents: read
+
+jobs:
+  trace:
+    runs-on: windows-2025
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      DETERMINO_LOG: 'true'
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+      - run: mvn -B -q test-compile dependency:build-classpath -Dmdep.outputFile=cp.txt -pl determino-core -am
+      - name: Starts
+        run: |
+          CP="determino-core/target/classes;determino-core/target/test-classes;determino-engine/target/classes;$(cat determino-core/cp.txt)"
+          export CLASSPATH="$CP"
+          main='nz.rd.determino.FirstUseTest$FirstRunStalls'
+          mkdir -p out
+          start() { # $1: its name
+            t0=$(date +%s%3N)
+            java -XX:+EnableDynamicAgentLoading "$main" > out/$1.txt 2>&1 &
+            local p=$! i=0
+            while kill -0 $p 2>/dev/null && [ $i -lt 600 ]; do sleep 0.2; i=$((i+1)); done
+            if kill -0 $p 2>/dev/null; then
+              echo "$1: NOT ENDED after 2 minutes"; cat out/$1.txt
+              for j in $(jps -l | grep FirstRunStalls | cut -d' ' -f1); do jstack $j; done
+              kill -9 $p
+            else
+              echo "$1: $(( $(date +%s%3N) - t0 )) ms; $(grep -c STEP_LIMIT out/$1.txt) ended at the step limit"
+            fi
+          }
+          nproc
+          for n in $(seq 1 10); do start alone-$n; done
+          cat out/alone-1.txt out/alone-10.txt
+          busy() { while [ ! -e stop ]; do java -XX:+EnableDynamicAgentLoading "$main" > /dev/null 2>&1; done; }
+          for b in 1 2 3; do busy & done
+          for n in $(seq 1 30); do start beside3-$n; done
+          for b in 4 5 6 7; do busy & done
+          for n in $(seq 1 30); do start beside7-$n; done
+          touch stop
+          cat out/beside3-30.txt out/beside7-30.txt
