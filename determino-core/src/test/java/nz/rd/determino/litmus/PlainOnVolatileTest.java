@@ -48,7 +48,7 @@ class PlainOnVolatileTest {
     @Tag("reproducer")
     void aHandlesReadAndAnInstructionsKeepTheirOrder() {
         Set<String> ordered = Set.of("0 0", "0 1", "1 1");
-        for (MemoryModel m : new MemoryModel[] {MemoryModel.X86_64, MemoryModel.ARM64}) {
+        for (MemoryModel m : new MemoryModel[] {MemoryModel.X86_64, MemoryModel.ARM64, MemoryModel.JMM}) {
             assertEquals(ordered, outcomes("fieldThenHandle", Edition.E2026_12_TYPICAL, m), m.name());
             assertEquals(ordered, outcomes("handleThenField", Edition.E2026_12_TYPICAL, m), m.name());
         }

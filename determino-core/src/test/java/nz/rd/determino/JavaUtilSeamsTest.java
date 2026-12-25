@@ -8,6 +8,8 @@ import nz.rd.determino.run.Oracle;
 import nz.rd.determino.run.Outcome;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 /**
  * With java.util inside ({@link JavaUtilInsideTest}), values of the group cross between the run's copies and the
@@ -28,12 +30,12 @@ class JavaUtilSeamsTest {
             Map.entry("ownIterable", "x0,x1,x2 12"),
             Map.entry("inheritedFromOutside", "[a, b] 6"),
             Map.entry("implementersAsObjects", "x;y; [a, b] z 13"),
-            Map.entry("erasedResult", "erasedResult 5"),
+            Map.entry("erasedResult", "ab true 2"),
             Map.entry("pathAsIterable", "ab 10"),
             Map.entry("propertiesAsAMap", "1 4"),
             Map.entry("collatorAsAComparator", "[a, b] 3"),
             Map.entry("propertiesCopied", "2 2 true {a=1, b=2} 4"),
-            Map.entry("ownProperties", "{a=<1>} 5"),
+            Map.entry("ownProperties", "{a=<1>} 6"),
             Map.entry("pathIterator", "ab 10"),
             Map.entry("passedOut", "a-b xAyBz 2"),
             Map.entry("madeOutside", "[a, b, c] 294 true x+y 2"),
@@ -98,6 +100,12 @@ class JavaUtilSeamsTest {
     @Test
     void anErasedResultCrosses() {
         same("erasedResult");
+    }
+
+    /** A StackWalker's walk calls the program's function on the program's frames, and gives what it gave. */
+    @Test
+    void aWalkGivesWhatItsFunctionGave() {
+        assertEquals("walked", run("walked").label());
     }
 
     /** A value that goes out and comes back is the same object: the proxy is unwrapped, not wrapped again. */
@@ -269,5 +277,19 @@ class JavaUtilSeamsTest {
                 Scenario.of(examples.jdk.PrefixedLibrary.class, "run")
                         .run(nz.rd.determino.run.Oracle.usual())
                         .label());
+    }
+
+    /** A library that isn't stepped inside got the host's clock and properties, by reflection: 0.4.4 and before. */
+    @ParameterizedTest
+    @EnumSource(
+            value = Treatment.class,
+            names = {"UNDER_TEST", "THREAD_SAFE", "NOT_THREAD_SAFE"})
+    @Tag("reproducer")
+    void reflectionInALibraryNotSteppedInsideFindsTheRuns(Treatment treatment) {
+        Outcome o = Scenario.of(examples.jdk.ReflectingLibrary.class, "all")
+                .treat(treatment, "examples.jdk.ReflectingLibrary$Library", "examples.jdk.ReflectingLibrary$LibraryLoader")
+                .memoryModel(MemoryModel.SEQUENTIAL)
+                .run(Oracle.usual());
+        assertEquals("0 0 0 guest {k=v} false", o.label());
     }
 }

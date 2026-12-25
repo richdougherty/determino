@@ -86,7 +86,7 @@ final class Watchdog {
                 if (blockedOutside()) {
                     continue; // Ended the run.
                 }
-                if (!quiet.hung(now, cpuNanos())) {
+                if (!quiet.hung(now, cpuNanos(), inNativeCode() != null)) {
                     continue;
                 }
                 String hang = hang();
@@ -124,7 +124,8 @@ final class Watchdog {
      * A stretch with no step, and whether it is a hang yet. A thread that loops for good is one after
      * {@link #HANG_NANOS}. On a machine with more to do than processors a thread may take as long to get to its next step
      * without being stuck, having had a processor for a part of it only (loading and rewriting a class, say): so it
-     * is given {@link #HANG_NANOS} of processor time, as long as it gets some, and {@link #MOST} times as long at most.
+     * is given {@link #HANG_NANOS} of processor time, as long as it gets some, and {@link #MOST} times as long at most. So
+     * long also has one that gets none in native code: it may wait for the disk, as while a library is loaded.
      */
     static final class Quiet {
         static final int MOST = 10;
@@ -138,19 +139,28 @@ final class Watchdog {
         private long lookedAt;
         private long cpuThen;
         private boolean running = true;
+        private boolean wasInNative;
 
         Quiet(long since) {
             this.since = since;
         }
 
-        /** @param cpu the processor time that the run's threads have had, in all, or -1 if it can't be told */
-        boolean hung(long now, long cpu) {
+        /**
+         * @param cpu the processor time that the run's threads have had, in all, or -1 if it can't be told
+         * @param inNative whether one of them is in native code now
+         */
+        boolean hung(long now, long cpu, boolean inNative) {
             long quiet = now - since;
             if (cpu < 0) {
-                return quiet >= HANG_NANOS;
+                wasInNative |= inNative;
+                return quiet >= (wasInNative ? MOST * HANG_NANOS : HANG_NANOS);
             }
             if (cpuAtFirst < 0) {
                 cpuAtFirst = cpu;
+                cpuThen = cpu;
+                lookedAt = now;
+            } else if (inNative) {
+                running = true; // Or as good as: and once it is back, it has yet to show that it doesn't run.
                 cpuThen = cpu;
                 lookedAt = now;
             } else if (now - lookedAt >= LOOK_NANOS) {
@@ -162,6 +172,21 @@ final class Watchdog {
             return quiet >= HANG_NANOS
                     && (!running || cpu - cpuAtFirst >= HANG_NANOS - 2 * BLOCKED_NANOS || quiet >= MOST * HANG_NANOS);
         }
+    }
+
+    /** The native method that a thread of the run is in, or null. */
+    private String inNativeCode() {
+        for (ProgramThread t : new ArrayList<>(engine.threads)) {
+            Thread c = t.carrier;
+            if (t.done || c == null || c.getState() != Thread.State.RUNNABLE) {
+                continue;
+            }
+            StackTraceElement[] stack = c.getStackTrace();
+            if (stack.length > 0 && stack[0].isNativeMethod()) {
+                return stack[0].getClassName() + "." + stack[0].getMethodName();
+            }
+        }
+        return null;
     }
 
     /** The processor time the run's threads have had, or -1 if this JVM doesn't say. */
@@ -235,6 +260,10 @@ final class Watchdog {
                     sb.append(": ").append(running);
                 }
             }
+        }
+        String inNative = inNativeCode();
+        if (inNative != null) {
+            sb.append("\n  in native code: ").append(inNative);
         }
         Engine.Agent last = engine.last;
         return sb.append("\n  last to step: ")

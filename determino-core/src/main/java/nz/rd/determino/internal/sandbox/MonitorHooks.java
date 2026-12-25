@@ -500,6 +500,17 @@ final class MonitorHooks {
             return null;
         }
         AbstractInsnNode p = v.insns.iterator().next();
+        if (p instanceof ReferenceSources.Given parameter) {
+            if (parameter.slot < 0) {
+                return null; // A caught exception.
+            }
+            for (AbstractInsnNode i : m.instructions) {
+                if (i instanceof VarInsnNode s && s.getOpcode() == Opcodes.ASTORE && s.var == parameter.slot) {
+                    return null; // A parameter the method assigns: not one object throughout.
+                }
+            }
+            return "parameter " + parameter.slot;
+        }
         var f = frames[index.get(p)];
         if (f == null) {
             return null;
@@ -509,17 +520,7 @@ final class MonitorHooks {
                 return origin(f.getStack(f.getStackSize() - 1), frames, index, m, depth + 1);
             }
             case Opcodes.ALOAD -> {
-                int slot = ((VarInsnNode) p).var;
-                var local = f.getLocal(slot);
-                if (!local.insns.isEmpty()) {
-                    return origin(local, frames, index, m, depth + 1);
-                }
-                for (AbstractInsnNode i : m.instructions) {
-                    if (i instanceof VarInsnNode s && s.getOpcode() == Opcodes.ASTORE && s.var == slot) {
-                        return null; // A parameter the method assigns: not one object throughout.
-                    }
-                }
-                return "parameter " + slot;
+                return origin(f.getLocal(((VarInsnNode) p).var), frames, index, m, depth + 1);
             }
             default -> {
                 return null;

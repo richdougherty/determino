@@ -4,7 +4,6 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -162,8 +161,6 @@ final class ConcurrentUse {
      */
     private record Use(int thread, int at, String threadName, String call, int site, StackWalker.StackFrame from) {}
 
-    private static final StackWalker CALLERS = StackWalker.getInstance(StackWalker.Option.RETAIN_CLASS_REFERENCE);
-
     /**
      * How many of a run's uses from the JDK's code have the program's place found: each looks at the stack, and a program
      * may hash a great many lists.
@@ -179,7 +176,7 @@ final class ConcurrentUse {
             return null;
         }
         placesFound++;
-        return CALLERS.walk(frames -> frames.filter(
+        return Walks.walk(frames -> frames.filter(
                         f -> f.getLineNumber() > 0 && programClass(f.getDeclaringClass()))
                 .findFirst()
                 .orElse(null));
@@ -211,7 +208,7 @@ final class ConcurrentUse {
 
     private final Map<String, ThreadClock> threads = new HashMap<>();
     /** Monitors, threads and other objects, by identity: a program's own equals or hashCode isn't run here. */
-    private final Map<Object, Clock> syncs = new IdentityHashMap<>();
+    private final WeakIdentityMap<Clock> syncs = new WeakIdentityMap<>();
     /** Volatile and atomic locations, by the name their steps give them. */
     private final Map<String, Clock> locations = new HashMap<>();
 
@@ -247,11 +244,18 @@ final class ConcurrentUse {
 
     /** Leaving a monitor, or anything else that publishes through {@code sync}. */
     void release(Ctx ctx, Object sync) {
-        release(ctx, syncs, sync);
+        if (on) {
+            ThreadClock t = thread(ctx);
+            syncs.computeIfAbsent(sync, Clock::new).join(t.clock);
+            t.clock.tick(t.index);
+        }
     }
 
     void acquire(Ctx ctx, Object sync) {
-        acquire(ctx, syncs, sync);
+        Clock c = on ? syncs.get(sync) : null;
+        if (c != null) {
+            thread(ctx).clock.join(c);
+        }
     }
 
     private <K> void release(Ctx ctx, Map<K, Clock> clocks, K sync) {

@@ -108,7 +108,16 @@ final class Tso {
         /** How many of the oldest stores a new one may not go ahead of: those before the last compiler barrier. */
         int fenced;
 
+        /** How many of {@link #stores} are to array elements: asked at the end of every method, too often to look through all. */
+        private int elements;
+
+        /** Whether a store to an array element is in the buffer. */
+        boolean holdsElements() {
+            return elements > 0;
+        }
+
         void added(Store s) {
+            elements += s.isElements() ? 1 : 0;
             if (s.apply() == null && s.span() == null && s.index() < 0) {
                 fields.computeIfAbsent(s.object(), k -> new HashMap<>())
                         .merge(machine.program.sites.key(s.site()), 1, Integer::sum);
@@ -116,6 +125,7 @@ final class Tso {
         }
 
         void removed(Store s) {
+            elements -= s.isElements() ? 1 : 0;
             if (s.apply() == null && s.span() == null && s.index() < 0) {
                 Map<String, Integer> m = fields.get(s.object());
                 String key = machine.program.sites.key(s.site());
@@ -131,6 +141,7 @@ final class Tso {
         void cleared() {
             stores.clear();
             fields.clear();
+            elements = 0;
         }
 
         /** Whether a store to field {@code f} of {@code o} is in the buffer. */
@@ -280,7 +291,7 @@ final class Tso {
         boolean scheduled = plain && machine.compiler.storeScheduling(store.site()) && !machine.initialising(ctx);
         List<String> ahead = new ArrayList<>();
         var it = b.stores.listIterator(at);
-        for (int i = at - 1; i >= earliest; i--) {
+        for (int i = at - 1; scheduled && i >= earliest; i--) {
             Store s = it.previous();
             if (s.overlaps(store)) {
                 earliest = i + 1; // One location's stores stay in order.
@@ -373,7 +384,7 @@ final class Tso {
      */
     Object forwarded(Ctx ctx, Object array, int index, Object memory) {
         Buffer b = buffers.get(ctx.id());
-        if (b == null) {
+        if (b == null || !b.holdsElements()) {
             return NOT_BUFFERED;
         }
         Object value = NOT_BUFFERED;
@@ -430,7 +441,7 @@ final class Tso {
     /** Waits for this thread's stores to arrays to reach memory (and those before them): the JDK may read or write the arrays directly. */
     void drainArrays(Ctx ctx) {
         Buffer b = buffers.get(ctx.id());
-        while (b != null && holdsElements(b)) {
+        while (b != null && b.holdsElements()) {
             if (machine.initialising(ctx)) {
                 b.step(machine.engine());
             } else {
@@ -458,17 +469,7 @@ final class Tso {
 
     boolean buffersArrays(Ctx ctx) {
         Buffer b = buffers.get(ctx.id());
-        return b != null && holdsElements(b);
-    }
-
-    /** Whether a buffer holds a store to an array element. */
-    private static boolean holdsElements(Buffer b) {
-        for (Store st : b.stores) {
-            if (st.isElements()) {
-                return true;
-            }
-        }
-        return false;
+        return b != null && b.holdsElements();
     }
 
     /** The thread was killed with its node: what its buffer held is lost with the process. */

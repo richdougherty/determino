@@ -315,7 +315,7 @@ class OptionTest {
         }
         // Without coarsening, two synchronized blocks keep their stores in order.
         Scenario locked = hotspotX86(Scenario.of(Litmus.class, "MP_lockedWriterVolatileReader"));
-        LibRuns.finds(locked, "1 0"::equals, 4000, "coarsened");
+        LibRuns.finds(locked, "1 0"::equals, 30_000, "coarsened"); // One run in some 4,000, as in CompilerTest.
         assertFalse(LibRuns.outcomes(locked.lockCoarsening(false), 300).contains("1 0"));
         // Without hoisting, a plain spin ends.
         LibRuns.assertOnly("1", 60, hotspotX86(Scenario.of(Litmus.class, "Spin")).hoistedReads(false)

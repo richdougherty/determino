@@ -7,7 +7,7 @@
 
   <groupId>nz.rd.determino</groupId>
   <artifactId>determino-parent</artifactId>
-  <version>0.4.4</version>
+  <version>0.4.9</version>
   <packaging>pom</packaging>
 
   <name>determino (parent)</name>

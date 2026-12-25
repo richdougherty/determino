@@ -105,6 +105,9 @@ public final class SystemProperties {
     /** How many turns a thread spins for the baton before it parks (0: none), where the run's threads fit the processors. */
     public static final String INTERNAL_SPINS_BEFORE_PARK = "determino.internal.spinsBeforePark";
 
+    /** How large a stack a run's thread has at the least, in bytes (2 MB). */
+    public static final String INTERNAL_STACK_SIZE = "determino.internal.stackSize";
+
     /** {@code true}: on Linux, a run's threads and the one that waits for it share one processor (an experiment). */
     public static final String INTERNAL_PIN_RUNS = "determino.internal.pinRuns";
 

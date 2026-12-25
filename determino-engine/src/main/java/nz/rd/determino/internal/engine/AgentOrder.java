@@ -66,8 +66,7 @@ final class AgentOrder implements Iterable<Engine.Agent> {
      * hold itself, as it has to declare what it waits for.)
      */
     private boolean on(Engine.Agent a) {
-        return a.enabled()
-                && (holding == null || !(a instanceof Engine.Internal) || !holding.held(a));
+        return a.enabled() && (holding == null || !(a instanceof Engine.Internal) || !holding.held(a));
     }
 
     @Override
@@ -314,7 +313,7 @@ final class AgentOrder implements Iterable<Engine.Agent> {
         return age;
     }
 
-    private static int elder(int[] a, int[] b) {
+    static int elder(int[] a, int[] b) {
         if (a.length != b.length) {
             return Integer.compare(a.length, b.length);
         }

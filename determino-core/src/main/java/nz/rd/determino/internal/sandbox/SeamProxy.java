@@ -62,6 +62,11 @@ public abstract class SeamProxy {
         return (String) object(TO_STRING, null);
     }
 
+    /** What serialization writes: the value this stands for, not a class of the sandbox's. */
+    protected final Object writeReplace() {
+        return SeamsRt.crossedValue(this);
+    }
+
     private Object object(Method m, Object[] args) {
         try {
             return handler.invoke(this, m, args);

@@ -7,6 +7,7 @@ import java.lang.reflect.InvocationTargetException;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import nz.rd.determino.internal.engine.Ctx;
 import nz.rd.determino.internal.engine.Engine;
@@ -16,13 +17,23 @@ import nz.rd.determino.internal.sandbox.Nodes.Node;
 /**
  * The program's standard output, made the run's output a line at a time. Each line is a step of the thread that
  * wrote its end, so two threads' lines are ordered by the schedule and no real lock is held across a switch. A line
- * left without a newline is emitted when its thread ends or its process exits.
+ * left without a newline is emitted when its thread ends (by an exception too) or its process exits, or when the run is
+ * stopped with its threads where they are: a deadlock, a limit.
  */
 final class Output {
     private final Machine machine;
 
     Output(Machine machine) {
         this.machine = machine;
+    }
+
+    /** The unended lines as the run is stopped, by thread: which of them began first is no part of the schedule. */
+    List<String> pending() {
+        return partial.entrySet().stream()
+                .filter(e -> e.getValue().size() > 0)
+                .sorted(Map.Entry.comparingByKey())
+                .map(e -> e.getValue().toString(StandardCharsets.UTF_8))
+                .toList();
     }
 
     private final Map<String, PrintStream> outs = new HashMap<>();

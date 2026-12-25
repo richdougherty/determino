@@ -535,7 +535,7 @@ public final class RunFileSystem extends FileSystem {
         public URI toUri() {
             String abs = ((RunPath) toAbsolutePath()).path;
             try {
-                return new URI("file", null, abs.startsWith("//") ? "//" + abs : abs, null);
+                return FilesRt.uri(new URI("file", null, abs.startsWith("//") ? "//" + abs : abs, null));
             } catch (URISyntaxException e) {
                 throw new IllegalStateException(e);
             }

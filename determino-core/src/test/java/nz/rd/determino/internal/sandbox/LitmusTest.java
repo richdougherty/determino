@@ -973,6 +973,7 @@ class LitmusTest {
         forbidden("AcquireLoads.WRC_acquirePlain", "1 1 0", Model.ARM32, Model.ARM64);
         forbidden("AcquireLoads.ISA2_acquirePlain", "1 1 0", Model.POWER, Model.ARM32, Model.ARM64);
         allowed("AcquireLoads.ISA2_acquirePlain", "1 1 0", Model.JMM);
+        forbidden("AcquireLoads.ISA2_volatileField", "1 1 0", Model.POWER, Model.ARM32, Model.ARM64);
         // The same with volatile reads (PPC64: sync before, isync after) and in WWC; a release on the chain, or
         // acquireFence (an lwsync), forbids them. herd7 agrees on every cell (batch6.py in the notes).
         allowed("AcquireLoads.WRC_volatilePlain", "1 1 0", Model.POWER, Model.JMM);

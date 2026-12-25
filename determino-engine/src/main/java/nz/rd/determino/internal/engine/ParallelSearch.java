@@ -9,7 +9,6 @@ import java.util.List;
 import java.util.PriorityQueue;
 import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
-import nz.rd.determino.internal.engine.EngineStats;
 import nz.rd.determino.run.Search;
 
 /**
@@ -115,6 +114,7 @@ final class ParallelSearch {
             if (!foretold && (explorer.limitBeforeRun() != null || interrupted())) {
                 return; // Seen here too: with the next run made already, nothing waits below.
             }
+            boolean done;
             lock.lock();
             try {
                 while (!t.done) {
@@ -129,6 +129,7 @@ final class ParallelSearch {
                         changed.awaitNanos(left);
                     }
                 }
+                done = t.done; // Under the lock: with it come its run and children.
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 explorer.stop("an interrupt");
@@ -136,7 +137,7 @@ final class ParallelSearch {
             } finally {
                 lock.unlock();
             }
-            if (t.done) {
+            if (done) {
                 walk.pop();
                 if (t.made == null && t.failed == null) {
                     t.made = explorer.make(t.at); // The workers' guess was that it would be dropped.
@@ -218,7 +219,7 @@ final class ParallelSearch {
             Throwable failed = null;
             try {
                 if (!t.dropped && !guessedPruned(t)) {
-                    made = explorer.make(t.at);
+                    made = explorer.toWait(explorer.make(t.at));
                 }
             } catch (Throwable x) {
                 failed = x;
@@ -241,7 +242,10 @@ final class ParallelSearch {
                     }
                     Task task = new Task(path, child, child.leaf() == null ? null : guess);
                     Task before = i == 0 ? null : children.get(i - 1);
-                    if (before != null && before.at.did() != null && child.did() != null && before.at.cut() == child.cut()) {
+                    if (before != null
+                            && before.at.did() != null
+                            && child.did() != null
+                            && before.at.cut() == child.cut()) {
                         before.next = task; // From the same choice, where that one's agent may be asleep.
                     } else {
                         ready.add(task);

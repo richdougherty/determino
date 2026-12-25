@@ -99,7 +99,13 @@ class ReferenceSourcesTest {
                         continue; // Unset, or one type on one path and another on another: never read.
                     }
                     if (type.getSort() >= Type.ARRAY) {
-                        assertEquals(a.insns, r.insns, where);
+                        // SourceInterpreter gives a parameter or an exception no source, also where it is joined with a value that has one.
+                        assertEquals(
+                                a.insns,
+                                r.insns.stream()
+                                        .filter(s -> !(s instanceof ReferenceSources.Given))
+                                        .collect(java.util.stream.Collectors.toSet()),
+                                where);
                     } else {
                         assertTrue(ReferenceSources.untracked(r), where);
                         assertEquals(1, r.insns.size(), where);

@@ -80,6 +80,11 @@ public abstract class SelectableChannel implements java.nio.channels.Interruptib
         return !keys.isEmpty();
     }
 
+    /** {@link #isRegistered}, for the channel's own use: no step. */
+    protected final boolean $determino$registered() {
+        return !keys.isEmpty();
+    }
+
     public SelectionKey keyFor(Selector sel) {
         SocketsRt.asks(this);
         return key(sel);

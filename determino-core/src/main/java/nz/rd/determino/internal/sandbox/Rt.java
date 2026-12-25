@@ -25,6 +25,7 @@ public final class Rt {
             ParkingRt.class,
             TimeRt.class,
             AtomicsRt.class,
+            HandlesRt.class,
             UnsafeRt.class,
             ClassesRt.class,
             LinkageRt.class,
@@ -69,8 +70,7 @@ public final class Rt {
                         + " common pool) runs the program's tasks on threads of its own. Bring the JDK's concurrency classes"
                         + " inside as a package: treat(Treatment." + nz.rd.determino.Treatment.UNDER_TEST
                         + ", \"java.util.concurrent.**\")";
-        StackWalker.getInstance(StackWalker.Option.RETAIN_CLASS_REFERENCE)
-                .walk(frames -> frames.filter(f -> Program.loaderOf(f.getDeclaringClass()) instanceof Program.Loader)
+        Walks.walk(frames -> frames.filter(f -> Program.loaderOf(f.getDeclaringClass()) instanceof Program.Loader)
                         .findFirst())
                 .ifPresent(f -> {
                     Machine m = ((Program.Loader) f.getDeclaringClass().getClassLoader()).machine;
@@ -95,6 +95,32 @@ public final class Rt {
      */
     public static void throwableStack(Throwable t, boolean wholeChain) {
         Threads.throwableView(t, wholeChain);
+    }
+
+    /**
+     * {@code Throwable.printStackTrace()}: to the {@code System.err} that the program set, if it did. A class's own is
+     * called as it is.
+     */
+    public static void printStackTrace(Throwable t) {
+        if (t == null) { // As the JVM says it of the program's call, not of one in here.
+            Ctx c = Engine.current();
+            throw c == null ? new NullPointerException() : Machine.of(c).nulls().call("printStackTrace", "()V");
+        }
+        Threads.throwableView(t, true);
+        java.io.PrintStream err = JvmGlobals.programsErr();
+        if (err != null && printsAsThrowable(t.getClass())) {
+            t.printStackTrace(err); // What Throwable's own does, with the System.err it would find.
+        } else {
+            t.printStackTrace();
+        }
+    }
+
+    private static boolean printsAsThrowable(Class<?> c) {
+        try {
+            return c.getMethod("printStackTrace").getDeclaringClass() == Throwable.class;
+        } catch (NoSuchMethodException e) {
+            throw new AssertionError(e); // It is Throwable's, and public.
+        }
     }
 
     /** In front of something a surrogate class does that the sandbox has no model of: fails the run, saying what. */

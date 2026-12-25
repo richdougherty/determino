@@ -291,8 +291,17 @@ public final class UtilSeams {
         return name + " " + back + " " + servers.size();
     }
 
-    /** An Optional the JDK's code outside returns as an object: a StackWalker's walk gives what its function gave. */
+    /** An Optional the JDK's code outside returns as an object: a ThreadLocal's first value is what its supplier gave. */
     public static String erasedResult() {
-        return StackWalker.getInstance().walk(s -> s.findFirst()).map(StackWalker.StackFrame::getMethodName).orElse("none");
+        ThreadLocal<Optional<String>> first = ThreadLocal.withInitial(() -> Optional.of("a"));
+        return first.get().map(s -> s + "b").orElse("none") + " " + first.get().equals(first.get()); // By value: not the same one.
+    }
+
+    /** What the program's own function made of its frames. */
+    public static String walked() {
+        return StackWalker.getInstance()
+                .walk(s -> s.findFirst())
+                .map(StackWalker.StackFrame::getMethodName)
+                .orElse("none");
     }
 }

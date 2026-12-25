@@ -17,6 +17,7 @@ public final class JdkHooks {
     /** The classes whose public static methods may be such hooks. */
     static final List<Class<?>> CLASSES = List.of(
             AtomicsRt.class,
+            HandlesRt.class,
             BeansRt.class,
             ClassesRt.class,
             ClocksRt.class,
@@ -71,6 +72,18 @@ public final class JdkHooks {
         }
     }
 
+    /** For {@code Object}'s and {@code Enum}'s {@code hashCode()}: a call of one that code names is rewritten elsewhere. */
+    private static final Method HASH_CODE, ENUMS_HASH_CODE;
+
+    static {
+        try {
+            HASH_CODE = SeedsRt.class.getMethod("hashCode", Object.class);
+            ENUMS_HASH_CODE = SeedsRt.class.getMethod("enumsHashCode", Enum.class);
+        } catch (NoSuchMethodException e) {
+            throw new ExceptionInInitializerError(e);
+        }
+    }
+
     /** The overload of {@code hook} that takes no site; null if it has none. */
     private static Method withoutSite(Method hook) {
         Class<?>[] types = hook.getParameterTypes();
@@ -102,18 +115,29 @@ public final class JdkHooks {
                 + Type.getMethodDescriptor(Type.getReturnType(hook), own.toArray(Type[]::new));
     }
 
-    /** The hook in the place of {@code call}; null if it has none. */
-    static Hook of(MethodInsnNode call, RewriteContext ctx) {
-        if (call.name.equals("<init>")) {
-            return null;
-        }
+    /** What {@code call} calls, as a key of the table has it after the class. */
+    private static String member(MethodInsnNode call) {
         char how =
                 switch (call.getOpcode()) {
                     case Opcodes.INVOKESTATIC -> '.';
                     case Opcodes.INVOKESPECIAL -> '^';
                     default -> '#';
                 };
-        String member = how + call.name + call.desc;
+        return how + call.name + call.desc;
+    }
+
+    /** Whether {@code call}'s own class and method have a hook for all code, the copies' too. */
+    static boolean everywhere(MethodInsnNode call) {
+        Hook hook = TABLE.get(call.owner + member(call));
+        return hook != null && hook.in == InsteadOf.Code.ALL;
+    }
+
+    /** The hook in the place of {@code call}; null if it has none. */
+    static Hook of(MethodInsnNode call, RewriteContext ctx) {
+        if (call.name.equals("<init>")) {
+            return null;
+        }
+        String member = member(call);
         Hook hook = TABLE.get(call.owner + member);
         if (hook == null) {
             for (String declares : INHERITED.getOrDefault(member, List.of())) {
@@ -140,6 +164,13 @@ public final class JdkHooks {
      * static method, which takes an instance method's receiver first. Null if it has none.
      */
     static Method of(Method method, Class<?> from) {
+        if (method.getName().equals("hashCode") && method.getParameterCount() == 0 && !Program.isCopy(from)) {
+            if (method.getDeclaringClass() == Object.class) {
+                return HASH_CODE;
+            } else if (method.getDeclaringClass() == Enum.class) {
+                return ENUMS_HASH_CODE;
+            }
+        }
         char how = java.lang.reflect.Modifier.isStatic(method.getModifiers()) ? '.' : '#';
         Hook hook = TABLE.get(Type.getInternalName(method.getDeclaringClass()) + how + method.getName()
                 + Type.getMethodDescriptor(method));

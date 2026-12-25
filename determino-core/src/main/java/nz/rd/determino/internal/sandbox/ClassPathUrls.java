@@ -82,11 +82,9 @@ public final class ClassPathUrls {
                                 + " (RealIo.allow(\"java.net.URLClassLoader\"))"));
     }
 
-    private static final StackWalker WALKER = StackWalker.getInstance(StackWalker.Option.RETAIN_CLASS_REFERENCE);
-
     /** Not the application's loader, which has the jars of the JVM's agents too. */
     private static boolean byUrlClassLoader() {
-        return WALKER.walk(frames -> frames.map(StackWalker.StackFrame::getDeclaringClass)
+        return Walks.walk(frames -> frames.map(StackWalker.StackFrame::getDeclaringClass)
                 .filter(k -> ClassLoader.class.isAssignableFrom(k))
                 .findFirst()
                 .map(k -> k == java.net.URLClassLoader.class)

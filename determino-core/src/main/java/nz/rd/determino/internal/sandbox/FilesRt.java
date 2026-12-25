@@ -103,8 +103,12 @@ public final class FilesRt {
             return java.nio.file.FileSystems.newFileSystem(uri, env, loader);
         }
         String jar = jarOf(uri);
-        JarSystems systems = Machine.of(ctx()).jarSystems;
-        synchronized (systems) {
+        Ctx c = ctx();
+        Machine machine = Machine.of(c);
+        JarSystems systems = machine.jarSystems;
+        machine.share(c, Op.change("open a jar as a file system", "the jars open as file systems"));
+        machine.monitors.jdkEnter(c, systems); // The JDK's provider holds a lock while it opens one, which takes steps here.
+        try {
             java.nio.file.FileSystem open = systems.byUri.get(jar);
             if (open != null && open.isOpen()) {
                 throw new java.nio.file.FileSystemAlreadyExistsException(jar);
@@ -112,6 +116,8 @@ public final class FilesRt {
             java.nio.file.FileSystem fs = fileSystems_newFileSystem(Path.of(jar), env, loader);
             systems.byUri.put(jar, fs);
             return fs;
+        } finally {
+            machine.monitors.jdkExit(c, systems);
         }
     }
 
@@ -120,13 +126,20 @@ public final class FilesRt {
         if (!"jar".equalsIgnoreCase(uri.getScheme())) {
             return java.nio.file.FileSystems.getFileSystem(uri);
         }
-        JarSystems systems = Machine.of(ctx()).jarSystems;
-        synchronized (systems) {
-            java.nio.file.FileSystem open = systems.byUri.get(jarOf(uri));
+        String jar = jarOf(uri);
+        Ctx c = ctx();
+        Machine machine = Machine.of(c);
+        JarSystems systems = machine.jarSystems;
+        machine.share(c, Op.use("look for a jar's file system", "the jars open as file systems"));
+        machine.monitors.jdkEnter(c, systems);
+        try {
+            java.nio.file.FileSystem open = systems.byUri.get(jar);
             if (open == null || !open.isOpen()) {
                 throw new java.nio.file.FileSystemNotFoundException();
             }
             return open;
+        } finally {
+            machine.monitors.jdkExit(c, systems);
         }
     }
 
@@ -268,7 +281,23 @@ public final class FilesRt {
         if (foreign(p)) {
             return p.toUri();
         }
-        return file_toURI(new File(path_toAbsolutePath(p).toString()));
+        return uri(file_toURI(new File(path_toAbsolutePath(p).toString())));
+    }
+
+    /**
+     * A File's as a Path gives it: with an empty authority, and ASCII only. The name's own characters are encoded, as they
+     * are: {@code URI.toASCIIString} would compose an e and its accent to one, which names another file.
+     */
+    static java.net.URI uri(java.net.URI ofFile) {
+        StringBuilder uri = new StringBuilder("file://");
+        for (byte b : ofFile.toString().substring("file:".length()).getBytes(java.nio.charset.StandardCharsets.UTF_8)) {
+            if (b >= 0) {
+                uri.append((char) b);
+            } else {
+                uri.append('%').append(java.util.HexFormat.of().withUpperCase().toHexDigits(b));
+            }
+        }
+        return java.net.URI.create(uri.toString());
     }
 
     /** Without links, a real path is the absolute one, normalised, of a file that exists. */
@@ -278,7 +307,9 @@ public final class FilesRt {
             return p.toRealPath(options);
         }
         if (!files_exists(p)) {
-            throw new java.nio.file.NoSuchFileException(p.toString());
+            throw disks(ctx()).belowAFile(ctx(), path(p)) == null
+                    ? new NoSuchFileException(p.toString())
+                    : new java.nio.file.FileSystemException(p.toString(), null, "Not a directory");
         }
         return Path.of(path(p));
     }
@@ -500,7 +531,32 @@ public final class FilesRt {
         HostRt.opensJar(false);
     }
 
+    /**
+     * What to throw where nothing is at {@code path} and the JDK finds out by reading its attributes: from JDK 25 on that
+     * says no such file, also where the path goes on through a file; before, "Not a directory", as every other call does.
+     */
+    private static IOException noAttributes(Ctx c, String path) {
+        return Runtime.version().feature() >= 25 ? new NoSuchFileException(path) : disks(c).missing(c, path);
+    }
+
+    /** What a stream throws for a path where nothing is. */
+    public static java.io.FileNotFoundException notFound(String path) {
+        return disks(ctx()).notFound(ctx(), path);
+    }
+
+    /** What to throw for a path where nothing is. */
+    public static IOException missing(String path) {
+        return disks(ctx()).missing(ctx(), path);
+    }
+
     // ---- java.io.File: file_method(the file, its arguments) ----
+
+    /** Whether a File of no name is the current directory (from JDK 25) or nothing at all. */
+    private static final boolean EMPTY_IS_HERE = Runtime.version().feature() >= 25;
+
+    private static boolean nothing(File f) {
+        return !EMPTY_IS_HERE && f.getPath().isEmpty();
+    }
 
     @InsteadOf("java.io.File#exists")
     public static boolean file_exists(File f) {
@@ -508,7 +564,7 @@ public final class FilesRt {
             return f.exists();
         }
         Ctx c = ctx();
-        return disks(c).exists(c, path(f));
+        return !nothing(f) && disks(c).exists(c, path(f));
     }
 
     @InsteadOf("java.io.File#isFile")
@@ -526,7 +582,7 @@ public final class FilesRt {
             return f.isDirectory();
         }
         Ctx c = ctx();
-        return disks(c).isDirectory(c, path(f));
+        return !nothing(f) && disks(c).isDirectory(c, path(f));
     }
 
     @InsteadOf("java.io.File#length")
@@ -584,6 +640,9 @@ public final class FilesRt {
         if (overrides(f, "list()")) {
             return f.list();
         }
+        if (nothing(f)) {
+            return null;
+        }
         Ctx c = ctx();
         List<String> names = disks(c).list(c, path(f));
         return names == null ? null : names.toArray(String[]::new);
@@ -624,6 +683,8 @@ public final class FilesRt {
             return disks(c).createNew(c, path(f));
         } catch (java.nio.file.NoSuchFileException e) {
             throw new IOException("No such file or directory"); // java.io.File's own words.
+        } catch (java.nio.file.FileSystemException e) {
+            throw new IOException(e.getReason());
         }
     }
 
@@ -858,7 +919,9 @@ public final class FilesRt {
         if (foreign(p)) {
             return Files.notExists(p, options);
         }
-        return !files_exists(p, options);
+        // Before JDK 25 it can't tell where the path goes on through a file: neither is said of that.
+        return !files_exists(p, options)
+                && (Runtime.version().feature() >= 25 || disks(ctx()).belowAFile(ctx(), path(p)) == null);
     }
 
     @InsteadOf("java.nio.file.Files.isDirectory")
@@ -922,7 +985,7 @@ public final class FilesRt {
         }
         Ctx c = ctx();
         List<OpenOption> o = writing(options);
-        disks(c).writeAll(c, path(p), bytes, o.isEmpty() ? Disks.REPLACE : o);
+        disks(c).writeAll(c, path(p), bytes, o.isEmpty() ? Disks.REPLACE : o, true);
         return p;
     }
 
@@ -968,16 +1031,29 @@ public final class FilesRt {
         return files_write(p, encoded(s, cs), options);
     }
 
+    /** What a new file is to have from the start: its permissions, which the run's disk doesn't keep; the JDK knows no others here. */
+    private static void initial(java.nio.file.attribute.FileAttribute<?>... attrs) {
+        for (java.nio.file.attribute.FileAttribute<?> attr : given(attrs)) {
+            if (!attr.name().equals("posix:permissions")) {
+                throw new UnsupportedOperationException("'" + attr.name() + "' not supported as initial attribute");
+            }
+        }
+    }
+
     @InsteadOf("java.nio.file.Files.createDirectories")
     public static Path files_createDirectories(Path p, java.nio.file.attribute.FileAttribute<?>... attrs)
             throws IOException {
         if (foreign(p)) {
             return Files.createDirectories(p, attrs);
         }
+        initial(attrs);
         Ctx c = ctx();
         String path = path(p);
         if (!disks(c).mkdirs(c, path) && !disks(c).isDirectory(c, path)) {
-            throw new FileAlreadyExistsException(path);
+            String below = disks(c).belowAFile(c, path); // The first that can't be made.
+            throw disks(c).exists(c, path)
+                    ? new FileAlreadyExistsException(path)
+                    : disks(c).missing(c, below == null ? path : below);
         }
         return p;
     }
@@ -988,10 +1064,11 @@ public final class FilesRt {
         if (foreign(p)) {
             return Files.createDirectory(p, attrs);
         }
+        initial(attrs);
         Ctx c = ctx();
         String path = path(p);
         if (!disks(c).mkdir(c, path)) {
-            throw disks(c).exists(c, path) ? new FileAlreadyExistsException(path) : new NoSuchFileException(path);
+            throw disks(c).exists(c, path) ? new FileAlreadyExistsException(path) : disks(c).missing(c, path);
         }
         return p;
     }
@@ -1001,6 +1078,7 @@ public final class FilesRt {
         if (foreign(p)) {
             return Files.createFile(p, attrs);
         }
+        initial(attrs);
         Ctx c = ctx();
         if (!disks(c).createNew(c, path(p))) {
             throw new FileAlreadyExistsException(path(p));
@@ -1016,7 +1094,7 @@ public final class FilesRt {
         }
         Ctx c = ctx();
         if (!disks(c).delete(c, path(p))) {
-            throw new NoSuchFileException(path(p));
+            throw disks(c).missing(c, path(p));
         }
     }
 
@@ -1026,7 +1104,12 @@ public final class FilesRt {
             return Files.deleteIfExists(p);
         }
         Ctx c = ctx();
-        return disks(c).delete(c, path(p));
+        String path = path(p);
+        boolean deleted = disks(c).delete(c, path);
+        if (!deleted && disks(c).belowAFile(c, path) != null) {
+            throw disks(c).missing(c, path);
+        }
+        return deleted;
     }
 
     @InsteadOf("java.nio.file.Files.size")
@@ -1037,7 +1120,7 @@ public final class FilesRt {
         Ctx c = ctx();
         long n = disks(c).length(c, path(p));
         if (n < 0) {
-            throw new NoSuchFileException(path(p));
+            throw noAttributes(c, path(p));
         }
         return n;
     }
@@ -1051,7 +1134,7 @@ public final class FilesRt {
         String a = path(from);
         String b = path(to);
         if (!disks(c).exists(c, a)) {
-            throw new NoSuchFileException(a);
+            throw noAttributes(c, a);
         }
         List<java.nio.file.CopyOption> o = given(options);
         boolean replace = o.contains(java.nio.file.StandardCopyOption.REPLACE_EXISTING)
@@ -1059,10 +1142,13 @@ public final class FilesRt {
         if (!a.equals(b) && disks(c).exists(c, b) && !replace) {
             throw new FileAlreadyExistsException(b);
         }
+        if (b.startsWith(a.equals("/") ? a : a + "/") && !a.equals(b) && disks(c).isDirectory(c, a)) {
+            throw new java.nio.file.FileSystemException(a, b, "Invalid argument"); // Into itself.
+        }
         if (!a.equals(b) && !disks(c).rename(c, a, b)) {
             throw disks(c).isDirectory(c, b)
                     ? new java.nio.file.DirectoryNotEmptyException(b)
-                    : new NoSuchFileException(b);
+                    : disks(c).missing(c, a, b);
         }
         return to;
     }
@@ -1071,6 +1157,11 @@ public final class FilesRt {
     public static java.io.InputStream files_newInputStream(Path p, OpenOption... options) throws IOException {
         if (foreign(p)) {
             return Files.newInputStream(p, options);
+        }
+        for (OpenOption o : given(options)) {
+            if (o == StandardOpenOption.APPEND || o == StandardOpenOption.WRITE) {
+                throw new UnsupportedOperationException("'" + o + "' not allowed");
+            }
         }
         String path = path(p);
         if (disks(ctx()).isDirectory(ctx(), path)) {
@@ -1090,7 +1181,7 @@ public final class FilesRt {
         try {
             return new determino.replace.java.io.FileInputStream(path);
         } catch (java.io.FileNotFoundException e) {
-            throw new NoSuchFileException(path); // The JDK's own: as a channel would say it.
+            throw disks(ctx()).missing(ctx(), path); // The JDK's own: as a channel would say it.
         }
     }
 
@@ -1120,7 +1211,7 @@ public final class FilesRt {
             if (files_isDirectory(p)) {
                 throw Disks.isADirectory(path);
             }
-            throw files_exists(p) ? new java.nio.file.AccessDeniedException(path) : new NoSuchFileException(path);
+            throw files_exists(p) ? new java.nio.file.AccessDeniedException(path) : disks(ctx()).missing(ctx(), path);
         }
     }
 
@@ -1140,6 +1231,7 @@ public final class FilesRt {
         if (foreign(p)) {
             return Files.newByteChannel(p, options, attrs);
         }
+        initial(attrs);
         return determino.replace.java.nio.channels.FileChannel.open(p, options);
     }
 
@@ -1219,9 +1311,9 @@ public final class FilesRt {
         Ctx c = ctx();
         List<String> names = disks(c).list(c, path(dir));
         if (names == null) {
-            throw disks(c).exists(c, path(dir))
-                    ? new java.nio.file.NotDirectoryException(path(dir))
-                    : new NoSuchFileException(path(dir));
+            throw disks(c).missing(c, path(dir)) instanceof NoSuchFileException none && !disks(c).exists(c, path(dir))
+                    ? none
+                    : new java.nio.file.NotDirectoryException(path(dir));
         }
         return names.stream().map(dir::resolve);
     }
@@ -1247,12 +1339,23 @@ public final class FilesRt {
         Ctx c = ctx();
         String a = path(from);
         String b = path(to);
-        boolean replace = given(options).contains(java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        List<java.nio.file.CopyOption> o = given(options);
+        if (o.contains(java.nio.file.StandardCopyOption.ATOMIC_MOVE)) {
+            throw new UnsupportedOperationException("Unsupported copy option: ATOMIC_MOVE");
+        }
+        boolean replace = o.contains(java.nio.file.StandardCopyOption.REPLACE_EXISTING);
         boolean directory = disks(c).isDirectory(c, a);
         if (a.equals(b) && (directory || disks(c).exists(c, a))) {
             return to; // Itself: nothing to do.
         }
-        byte[] data = directory ? null : disks(c).readAll(c, a);
+        byte[] data;
+        try {
+            data = directory ? null : disks(c).readAll(c, a);
+        } catch (NoSuchFileException e) {
+            throw e;
+        } catch (java.nio.file.FileSystemException e) {
+            throw noAttributes(c, a); // Its attributes are what the JDK reads first.
+        }
         if (replace) {
             disks(c).delete(c, b); // A directory only if it is empty.
         }
@@ -1348,7 +1451,7 @@ public final class FilesRt {
         }
         long n = d.length(c, path);
         if (n < 0) {
-            throw new NoSuchFileException(path);
+            throw noAttributes(c, path);
         }
         return new Attributes(false, n, d.modified(c, path), path);
     }
@@ -1654,7 +1757,7 @@ public final class FilesRt {
         }
         Ctx c = ctx();
         if (!disks(c).setModified(c, path(p), time.toMillis())) {
-            throw new NoSuchFileException(path(p));
+            throw disks(c).missing(c, path(p));
         }
         return p;
     }
@@ -1667,8 +1770,13 @@ public final class FilesRt {
         if (path(a).equals(path(b))) {
             return true;
         }
-        attributes(path(a));
-        attributes(path(b));
+        for (String path : new String[] {path(a), path(b)}) {
+            try {
+                attributes(path);
+            } catch (NoSuchFileException e) {
+                throw missing(path); // The JDK asks for these in another way than for a file's attributes.
+            }
+        }
         return false;
     }
 
@@ -1732,13 +1840,25 @@ public final class FilesRt {
             }
         }
         return new java.nio.file.DirectoryStream<>() {
+            private boolean closed;
+            private boolean obtained;
+
             @Override
             public java.util.Iterator<Path> iterator() {
+                if (closed) {
+                    throw new IllegalStateException("Directory stream is closed");
+                }
+                if (obtained) {
+                    throw new IllegalStateException("Iterator already obtained");
+                }
+                obtained = true;
                 return kept.iterator();
             }
 
             @Override
-            public void close() {}
+            public void close() {
+                closed = true;
+            }
         };
     }
 
@@ -1859,7 +1979,7 @@ public final class FilesRt {
     @InsteadOf("java.nio.file.Files.createTempFile")
     public static Path files_createTempFile(
             String prefix, String suffix, java.nio.file.attribute.FileAttribute<?>... attrs) throws IOException {
-        return files_createFile(temp(null, prefix, suffix));
+        return files_createFile(temp(null, prefix, suffix), attrs);
     }
 
     @InsteadOf("java.nio.file.Files.createTempFile")
@@ -1869,13 +1989,13 @@ public final class FilesRt {
         if (foreign(dir)) {
             return Files.createTempFile(dir, prefix, suffix, attrs);
         }
-        return files_createFile(temp(dir, prefix, suffix));
+        return files_createFile(temp(dir, prefix, suffix), attrs);
     }
 
     @InsteadOf("java.nio.file.Files.createTempDirectory")
     public static Path files_createTempDirectory(String prefix, java.nio.file.attribute.FileAttribute<?>... attrs)
             throws IOException {
-        return files_createDirectory(temp(null, prefix, ""));
+        return files_createDirectory(temp(null, prefix, ""), attrs);
     }
 
     @InsteadOf("java.nio.file.Files.createTempDirectory")
@@ -1884,7 +2004,7 @@ public final class FilesRt {
         if (foreign(dir)) {
             return Files.createTempDirectory(dir, prefix, attrs);
         }
-        return files_createDirectory(temp(dir, prefix, ""));
+        return files_createDirectory(temp(dir, prefix, ""), attrs);
     }
 
     @InsteadOf("java.nio.file.Files.copy")

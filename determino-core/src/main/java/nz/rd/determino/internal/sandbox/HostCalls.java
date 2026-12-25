@@ -137,9 +137,32 @@ final class HostCalls {
         if (call.owner.equals("java/lang/reflect/Field") || call.owner.equals("java/lang/reflect/Member")) {
             return fieldCall(m, call);
         }
+        if (call.owner.equals("java/lang/reflect/Array")
+                && call.name.startsWith("get")
+                && call.desc.startsWith("(Ljava/lang/Object;I)")) {
+            // The model is told what it read, once it has: another thread may step as the call is made.
+            int array = m.maxLocals, index = array + 1;
+            m.maxLocals = index + 1;
+            InsnList before = new InsnList();
+            before.add(new VarInsnNode(Opcodes.ISTORE, index));
+            before.add(new InsnNode(Opcodes.DUP));
+            before.add(new VarInsnNode(Opcodes.ASTORE, array));
+            before.add(new VarInsnNode(Opcodes.ILOAD, index));
+            m.instructions.insertBefore(call, before);
+            InsnList after = new InsnList();
+            after.add(new VarInsnNode(Opcodes.ALOAD, array));
+            after.add(new VarInsnNode(Opcodes.ILOAD, index));
+            after.add(hook(HandlesRt.class, "elementRead", "(Ljava/lang/Object;I)V"));
+            m.instructions.insert(call, after);
+            return false;
+        }
         if (call.owner.equals("java/lang/invoke/LambdaMetafactory")
                 && (call.name.equals("metafactory") || call.name.equals("altMetafactory"))) {
             // A lambda a library makes itself: its types may be copies, as javac's may (Lambdas.copiesLambdas).
+            if (call.name.equals("altMetafactory")) {
+                // It reads its arguments from an array: under X86_64 the thread's own stores to it go first.
+                m.instructions.insertBefore(call, Crossings.Leaves.ALL.hook());
+            }
             m.instructions.set(call, hook(LinkageRt.class, call.name, call.desc));
             return true;
         }
@@ -222,15 +245,22 @@ final class HostCalls {
                 && call.name.startsWith("get")
                 && call.desc.startsWith("(Ljava/lang/Object;)")) {
             // A static field's class is initialised by the read, as by the JVM's (Field.get): the field under its
-            // target, asked about, the target back.
-            int target = m.maxLocals;
-            m.maxLocals = target + 1;
+            // target, asked about, the target back. And the model is told what it read.
+            int target = m.maxLocals, field = target + 1;
+            m.maxLocals = field + 1;
             InsnList code = new InsnList();
             code.add(new VarInsnNode(Opcodes.ASTORE, target));
+            code.add(new InsnNode(Opcodes.DUP));
+            code.add(new VarInsnNode(Opcodes.ASTORE, field));
             code.add(new InsnNode(Opcodes.DUP));
             code.add(hook(ClassesRt.class, "fieldAccess", "(Ljava/lang/reflect/Field;)V"));
             code.add(new VarInsnNode(Opcodes.ALOAD, target));
             m.instructions.insertBefore(call, code);
+            InsnList after = new InsnList();
+            after.add(new VarInsnNode(Opcodes.ALOAD, field));
+            after.add(new VarInsnNode(Opcodes.ALOAD, target));
+            after.add(hook(HandlesRt.class, "fieldRead", "(Ljava/lang/reflect/Field;Ljava/lang/Object;)V"));
+            m.instructions.insert(call, after);
             return false;
         }
         String hook =

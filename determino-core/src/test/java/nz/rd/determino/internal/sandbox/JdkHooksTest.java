@@ -11,9 +11,16 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
+import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.Type;
+import org.objectweb.asm.tree.AbstractInsnNode;
+import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.MethodInsnNode;
+import org.objectweb.asm.tree.MethodNode;
 
 class JdkHooksTest {
     /** One that named no method would never be called: the JDK's own would run, and reach the host. */
@@ -21,6 +28,44 @@ class JdkHooksTest {
     void eachHookNamesAMethodOfThisJdk() {
         List<String> wrong = JdkHooks.keys().stream().filter(key -> !inTheJdk(key)).sorted().toList();
         assertEquals(List.of(), wrong);
+    }
+
+    /**
+     * Copies that aren't stepped inside are rewritten on a path of their own, which doesn't look in the table: what a hook
+     * of {@link InsteadOf.Code#ALL} stands for and they still call. An identity hash was among them, and an
+     * {@code IdentityHashMap} had another order in every run. The ones left: a pause that isn't needed where nothing
+     * else runs, and handles on a copy's own fields.
+     */
+    @Test
+    void whatCopiesNotSteppedInsideCallAsItIs() throws Exception {
+        Program p = new Program(JdkHooksTest.class.getClassLoader(), Rewriting.NONE);
+        Set<String> found = new TreeSet<>();
+        int copies = 0;
+        try (Stream<Path> files = Files.walk(FileSystems.getFileSystem(URI.create("jrt:/")).getPath("/modules/java.base/java"))) {
+            for (Path file : (Iterable<Path>) files.filter(f -> f.toString().endsWith(".class"))::iterator) {
+                String name = file.toString().substring("/modules/java.base/".length()).replace(".class", "");
+                if (!p.hasSurrogate(name) || p.view(Program.SURROGATE + name).steppedInside()) {
+                    continue;
+                }
+                copies++;
+                ClassNode copy = new ClassNode();
+                new ClassReader(p.guestClass((Program.SURROGATE + name).replace('/', '.'))).accept(copy, 0);
+                for (MethodNode m : copy.methods) {
+                    for (AbstractInsnNode i : m.instructions) {
+                        if (i instanceof MethodInsnNode call && JdkHooks.everywhere(call)) {
+                            found.add(call.owner + "." + call.name);
+                        }
+                    }
+                }
+            }
+        }
+        assertTrue(copies > 900, copies + " copies");
+        assertEquals(
+                Set.of(
+                        "java/lang/Thread.onSpinWait",
+                        "java/lang/Thread.yield",
+                        "java/lang/invoke/MethodHandles$Lookup.findVarHandle"),
+                found);
     }
 
     /** What has neither a hook nor a use as it is ends a run by name: a method that a new JDK brings shows here. */

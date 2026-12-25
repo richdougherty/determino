@@ -51,6 +51,9 @@ public class FileInputStream extends InputStream {
     @Override
     public int read(byte[] b, int off, int len) throws IOException {
         java.util.Objects.checkFromIndexSize(off, len, b.length);
+        if (len == 0) {
+            return 0; // Closed too.
+        }
         if (closed()) {
             throw new IOException("Stream Closed");
         }

@@ -227,6 +227,32 @@ public final class HostUnsafe {
         return getReference(staticFieldBase(f), staticFieldOffset(f));
     }
 
+    /** Sets a static field, a final one too, to {@code v}, which is of the field's type, or its box. */
+    public static void putStatic(Field f, Object v) {
+        Object base = staticFieldBase(f);
+        long offset = staticFieldOffset(f);
+        Class<?> type = f.getType();
+        if (type == long.class) {
+            putLong(base, offset, (long) v);
+        } else if (type == double.class) {
+            putLong(base, offset, Double.doubleToRawLongBits((double) v));
+        } else if (type == int.class) {
+            putInt(base, offset, (int) v);
+        } else if (type == float.class) {
+            putInt(base, offset, Float.floatToRawIntBits((float) v));
+        } else if (type == short.class) {
+            putShort(base, offset, (short) v);
+        } else if (type == char.class) {
+            putShort(base, offset, (short) (char) v);
+        } else if (type == byte.class) {
+            putByte(base, offset, (byte) v);
+        } else if (type == boolean.class) {
+            putByte(base, offset, (byte) ((boolean) v ? 1 : 0));
+        } else {
+            putReference(base, offset, v);
+        }
+    }
+
     public static Object getReference(Object o, long offset) {
         try {
             return (Object) required(GET_REFERENCE).invokeExact(o, offset);

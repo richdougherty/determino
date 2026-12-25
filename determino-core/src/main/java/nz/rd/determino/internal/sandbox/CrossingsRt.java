@@ -19,6 +19,36 @@ public final class CrossingsRt {
         }
     }
 
+    /**
+     * Before {@code o.hashCode()}, where a hook makes the call: {@link #arrays}, if outside code answers it, which may read an
+     * array of the program's through {@code o} ({@code Arrays.asList(a)}, {@code ByteBuffer.wrap(b)}, a list of those).
+     *
+     * @return whether it may
+     */
+    static boolean forAHash(Object o) {
+        if (o == null || !HASH_READS_ARRAYS.get(o.getClass())) {
+            return false;
+        }
+        arrays();
+        return true;
+    }
+
+    private static final ClassValue<Boolean> HASH_READS_ARRAYS = new ClassValue<>() {
+        @Override
+        protected Boolean computeValue(Class<?> c) {
+            if (c == String.class
+                    || java.lang.invoke.MethodType.methodType(c).unwrap().returnType() != c
+                    || SeedsRt.hashesByIdentity(c)) {
+                return false;
+            }
+            try {
+                return !stepped(c.getMethod("hashCode").getDeclaringClass());
+            } catch (NoSuchMethodException e) {
+                return false;
+            }
+        }
+    };
+
     /** Before a lookup ({@code Map.get}): {@link #arrays}, and the thread's later loads stay after the call. */
     public static void forALookup() {
         Ctx c = Engine.current();
@@ -71,22 +101,33 @@ public final class CrossingsRt {
         return c == null || Machine.of(c).engine().over() ? null : c;
     }
 
-    private static final StackWalker CALLERS = StackWalker.getInstance(StackWalker.Option.RETAIN_CLASS_REFERENCE);
-
     private static final String SANDBOX = CrossingsRt.class.getPackageName();
 
-    /** Whether outside code called the method that ends. */
+    /** Whether outside code called the method that ends: a method handle's own frames count, reflection's don't. */
     private static boolean calledFromOutside() {
-        return CALLERS.walk(frames -> frames.map(StackWalker.StackFrame::getDeclaringClass)
-                .filter(k -> !k.getPackageName().equals(SANDBOX))
-                .skip(1) // The method that ends.
-                .findFirst()
-                .map(caller -> !stepped(caller))
-                .orElse(false));
+        return Walks.walkAll(frames -> {
+            java.util.Iterator<Class<?>> callers = frames.<Class<?>>map(StackWalker.StackFrame::getDeclaringClass)
+                    .filter(k -> !k.getPackageName().equals(SANDBOX))
+                    .skip(1) // The method that ends.
+                    .iterator();
+            boolean handle = false;
+            while (callers.hasNext()) {
+                Class<?> k = callers.next();
+                String in = k.getPackageName();
+                if (in.equals("java.lang.invoke")) {
+                    handle = true; // Its next part may read what the method stored.
+                } else if (in.equals("java.lang.reflect") || in.equals("jdk.internal.reflect")) {
+                    handle = false; // Reflection's own handle, on that method alone.
+                } else if (!k.isHidden() || !k.getName().contains("$$Lambda")) {
+                    return handle || !stepped(k);
+                }
+            }
+            return false;
+        });
     }
 
     /** Whether a class is the program's or a copy, stepped inside: a stand-in is outside, as the JDK is. */
-    private static boolean stepped(Class<?> k) {
+    static boolean stepped(Class<?> k) {
         String name = Program.definedName(k).replace('.', '/');
         return Program.loaderOf(k) instanceof Program.Loader loader
                 && ClassFacts.isGuest(name)

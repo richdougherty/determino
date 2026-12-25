@@ -55,7 +55,8 @@ import nz.rd.determino.internal.engine.Ctx;
  * isn't ordered after the read (by dependencies, load-store barriers and what other threads read, and by way of other
  * promises: {@link Promises.Order}) and hasn't been made to see it (a barrier after reading it, or a write that carried
  * it). A write bound by a view keeps no promise whose reader has passed a load-store barrier since its read, or has made
- * a write that derives from it: that write was placed without the view.
+ * a write that derives from it: that write was placed without the view. Nor one that would carry a later write than some
+ * read returned whose address came of the promise.
  */
 final class NonMca implements Model {
     /**
@@ -273,8 +274,13 @@ final class NonMca implements Model {
         }
     }
 
+    /** A read of {@code h} that returned the write {@code seq}. */
+    private record Returned(History h, long seq) {}
+
     private static final class Promise {
         final long bit;
+        /** The reads whose address came of it: each is after whatever keeps it carries, so that carries no later write there. */
+        final List<Returned> dependent = new ArrayList<>();
         /** Thread index, its barrier count at the read. */
         final List<int[]> readers = new ArrayList<>();
         /** Whether a write deriving from it has been made: it would be after whatever keeps it carries. */
@@ -359,14 +365,19 @@ final class NonMca implements Model {
         final WriteDependencies<Long> derives;
 
         final AddressDependencies<View> tracker;
+        /** The promises each of its reads' addresses came of. Told nothing until the run has one. */
+        final AddressDependencies<Long> early;
         Object[] promise;
         int barriers;
         /** Its next access's leading barrier has been taken in a step of its own ({@link #barrierBefore}). */
         boolean beforeTaken;
+        /** What its read-modify-writes have read, and what that carried: see {@link Mapping#updatesReadInOrder}. */
+        View updated = View.NONE;
 
         ThreadState(int index, Sites sites) {
             this.index = index;
             this.tracker = new AddressDependencies<>(sites, View.NONE, View::join);
+            this.early = new AddressDependencies<>(sites, 0L, (a, b) -> a | b);
             this.carriedByDeps = new WriteDependencies<>(sites, View.NONE, View::join);
             this.derives = new WriteDependencies<>(sites, 0L, (a, b) -> a | b);
         }
@@ -374,11 +385,11 @@ final class NonMca implements Model {
 
     private final Map<String, ThreadState> threads = new HashMap<>();
     private final List<ThreadState> byIndex = new ArrayList<>();
-    private final Map<Object, Map<String, History>> histories = new IdentityHashMap<>();
+    private final WeakIdentityMap<Map<String, History>> histories = new WeakIdentityMap<>();
     private final Map<String, History> statics = new HashMap<>();
-    private final Map<Object, View> syncs = new IdentityHashMap<>();
+    private final WeakIdentityMap<View> syncs = new WeakIdentityMap<>();
     /** What each lock's holders so far bind the writes of the next to follow ({@link ThreadState#coRelease}). */
-    private final Map<Object, View> syncBounds = new IdentityHashMap<>();
+    private final WeakIdentityMap<View> syncBounds = new WeakIdentityMap<>();
     /** What every barrier so far has seen: a thread past a later barrier sees it too (barriers are SC). */
     private View barriers = View.NONE;
     /** The locations where a write has been placed before others: few, and only theirs need {@link #boundAt} followed. */
@@ -391,7 +402,7 @@ final class NonMca implements Model {
     private final boolean loadBuffering;
     private final Promises.Order promiseOrder = new Promises.Order();
     /** The promises each lock was released after, as bits; none where absent. */
-    private final Map<Object, Long> syncPromises = new IdentityHashMap<>();
+    private final WeakIdentityMap<Long> syncPromises = new WeakIdentityMap<>();
 
     private int promisesMade;
     private final List<Promise> promisesRead = new ArrayList<>();
@@ -452,15 +463,55 @@ final class NonMca implements Model {
         }
     }
 
+    @Override
+    public void collected() {
+        if (promisesOpen > 0) {
+            return;
+        }
+        histories.clear();
+        statics.clear();
+        syncs.clear();
+        syncBounds.clear();
+        syncPromises.clear();
+        placedBefore.clear();
+        unseen.clear();
+        for (ThreadState s : threads.values()) {
+            s.coh.clear();
+            s.tracker.forget();
+            s.early.forget();
+        }
+    }
+
+    /** What a write by the JDK's code brings along, as {@link Write} has it. */
+    private record Unseen(View carries, View coBound) {}
+
+    /** By array that such code writes: that of the threads that called it. */
+    private final WeakIdentityMap<Unseen> unseen = new WeakIdentityMap<>();
+
+    @Override
+    public void writesUnseen(Ctx ctx, Object array, Map<String, Object> elements) {
+        elements.forEach((element, value) -> history(array, element, value));
+        ThreadState s = state(ctx);
+        before(s, mapping.store(Jmm.Mode.PLAIN));
+        unseen.merge(
+                array,
+                new Unseen(s.release, View.join(s.release, s.coRelease)),
+                (a, b) -> new Unseen(View.join(a.carries(), b.carries()), View.join(a.coBound(), b.coBound())));
+    }
+
     private History history(Object o, String field, Object actual) {
         History h = o == null
                 ? statics.computeIfAbsent(field, k -> new History(historyCount++))
                 : histories
-                        .computeIfAbsent(o, k -> new HashMap<>())
+                        .computeIfAbsent(o, HashMap::new)
                         .computeIfAbsent(field, k -> new History(historyCount++));
         if (!h.seen || !Atomics.same(h.real, actual)) {
             // A write the model didn't see (an initial value, unrewritten code): in memory, seen by everyone.
-            h.writes.add(new Write(actual, EVERYONE, h.next(), View.NONE, 0, null));
+            Unseen by = h.seen ? unseen.get(o) : null;
+            h.writes.add(
+                    by == null
+                            ? new Write(actual, EVERYONE, h.next(), View.NONE, 0, null)
+                            : new Write(actual, EVERYONE, h.next(), by.carries(), 0, null, by.coBound()));
             h.real = actual;
             h.seen = true;
         }
@@ -530,7 +581,8 @@ final class NonMca implements Model {
     }
 
     /** For every run: a search compares one run's ops with the next's. */
-    private static final Object BARRIERS = new nz.rd.determino.internal.engine.Op.Ordering("the order of full barriers");
+    private static final Object BARRIERS =
+            new nz.rd.determino.internal.engine.Op.Ordering("the order of full barriers");
 
     @Override
     public Object barrierOrder(Accessing what, Jmm.Mode mode) {
@@ -611,9 +663,19 @@ final class NonMca implements Model {
         }
     }
 
+    /** The load's barriers: a full one before it on POWER, and after it on ARMv7. What changes the state has one too. */
+    @Override
+    public void looked(Ctx ctx, Object state) {
+        ThreadState s = state(ctx);
+        barrier(s, mapping.load(Jmm.Mode.VOLATILE).before());
+        barrier(s, mapping.load(Jmm.Mode.VOLATILE).after());
+    }
+
     @Override
     public void monitorEntered(Ctx ctx) {
-        barrier(state(ctx), mapping.monitorEnter());
+        ThreadState s = state(ctx);
+        barrier(s, mapping.monitorEnter());
+        s.floor = View.join(s.floor, s.updated); // POWER: its load-and-reserve comes after theirs, and an isync follows.
     }
 
     @Override
@@ -634,13 +696,83 @@ final class NonMca implements Model {
     // ---- reads ----
 
     @Override
+    public void readUnseen(Ctx ctx, Object o, String[] fields) {
+        ThreadState s = state(ctx);
+        View dependency = o == null ? null : s.tracker.dependency(o, null, -1);
+        for (History h :
+                Model.named(o == null ? statics : histories.get(o), fields).values()) {
+            Write seen = h.writes.get(h.written());
+            h.staleStreak.remove(s.index);
+            readMade(s, h, seen);
+            dependent(early(s, o, null, -1), h, seen);
+            if (AddressDependencies.carries(seen.value())) {
+                s.floor = View.join(s.floor, View.join(seen.carries(), dependency));
+            }
+        }
+    }
+
+    @Override
+    public void readByTheJvm(Ctx ctx, Object o, String field) {
+        ThreadState s = state(ctx);
+        for (History h :
+                Model.named(o == null ? statics : histories.get(o), new String[] {field}).values()) {
+            Write seen = h.writes.get(h.written());
+            h.staleStreak.remove(s.index);
+            readMade(s, h, seen);
+            dependent(early(s, o, null, -1), h, seen);
+        }
+    }
+
+    /** The thread reads the latest write made at {@code h}, whatever it might have read there: no load site, no choice. */
+    private void readMade(ThreadState s, History h, Write seen) {
+        if (h.promises > 0 && floor(s, h, null) > seen.seq()) {
+            brokenPromise = true; // It reads what has been made, behind what its thread has read.
+        }
+        s.coh.merge(h, seen.seq(), Math::max);
+        s.observed = View.join(s.observed.with(h, seen.seq()), seen.carries());
+        s.coSeen = View.join(s.coSeen, seen.coBound());
+        s.derives.loaded(-1, seen.derives());
+        s.carriedByDeps.loaded(-1, seen.carries());
+    }
+
+    @Override
     public void handOver(Ctx ctx, Sites.HandOver call) {
-        state(ctx).tracker.handOver(call);
+        ThreadState s = state(ctx);
+        s.tracker.handOver(call);
+        if (promisesMade > 0) {
+            s.early.handOver(call);
+        }
     }
 
     @Override
     public void parameter(Ctx ctx, Object value, Sites.Parameter parameter) {
-        state(ctx).tracker.parameter(value, parameter);
+        ThreadState s = state(ctx);
+        s.tracker.parameter(value, parameter);
+        if (promisesMade > 0) {
+            s.early.parameter(value, parameter);
+        }
+    }
+
+    /** The promises that the address of a read through {@code o} came of, as bits. */
+    private long early(ThreadState s, Object o, int[] sources, int site) {
+        Long promises = promisesMade == 0 || o == null ? null : s.early.dependency(o, sources, site);
+        return promises == null ? 0 : promiseOrder.closure(promises);
+    }
+
+    /** A read whose address came of {@code promises} returned {@code seen}. */
+    private void dependent(long promises, History h, Write seen) {
+        for (long rest = promises; rest != 0; rest &= rest - 1) {
+            promisesRead.get(Long.numberOfTrailingZeros(rest)).dependent.add(new Returned(h, seen.seq()));
+        }
+    }
+
+    @Override
+    public void spanning(Ctx ctx, Object array, String[] elements, Object[] values, int site) {
+        long promises = early(state(ctx), array, null, site);
+        for (int i = 0; promises != 0 && i < elements.length; i++) {
+            History h = history(array, elements[i], values[i]);
+            dependent(promises, h, h.writes.get(h.written()));
+        }
     }
 
     /** The oldest write at {@code h} a read by {@code s} may return, given what the read is ordered after. */
@@ -673,6 +805,10 @@ final class NonMca implements Model {
         View dependency = o == null ? null : s.tracker.dependency(o, sources, site);
         if (dependency != null) {
             s.carriedByDeps.raise(dependency); // A load that might fault orders the writes after it.
+        }
+        long early = early(s, o, sources, site);
+        for (long rest = early; rest != 0; rest &= rest - 1) { // Kept since: after what the write that kept it carried.
+            dependency = View.join(dependency, promisesRead.get(Long.numberOfTrailingZeros(rest)).carries);
         }
         int end = h.written();
         int pick = end;
@@ -746,8 +882,15 @@ final class NonMca implements Model {
             s.observed = View.join(s.observed.with(h, seen.seq()), seen.carries());
         }
         s.coSeen = View.join(s.coSeen, seen.coBound());
+        dependent(early, h, seen);
+        if (promisesMade > 0) {
+            s.early.loaded(seen.value(), site, early | (seen.thread() == PROMISED ? seen.promise().bit : 0));
+        }
         s.derives.loaded(site, derives);
         s.carriedByDeps.loaded(site, seen.carries());
+        if (access.after().loadStore) { // An acquiring load: every later write is after it, whatever comes of its value.
+            s.carriedByDeps.raise(seen.carries());
+        }
         s.tracker.loaded(seen.value(), site, View.join(seen.carries(), dependency));
         barrier(s, access.after()); // ARMv7: LDR; DMB. POWER: ld; twi; isync.
         return seen.value();
@@ -791,14 +934,15 @@ final class NonMca implements Model {
             carries = View.join(carries, p.carries);
             coBound = View.join(coBound, p.coBound);
         }
-        View bound = View.join(coBound, s.received);
+        View bound = View.join(coBound, s.received), bringing = carries;
         Write last = h.writes.get(h.writes.size() - 1);
         if (!exclusive
                 && (mode == Jmm.Mode.PLAIN || mode == Jmm.Mode.OPAQUE)
                 && last.thread() == PROMISED
                 && Atomics.same(last.value(), value)
                 && carries.get(h) < last.seq()
-                && keeps(s, h, last, derives, coBound)) {
+                && keeps(s, h, last, derives, coBound)
+                && last.promise().dependent.stream().allMatch(read -> read.seq() >= bringing.get(read.h()))) {
             follows(s, h, h.writes.size() - 1);
             h.writes.set(
                     h.writes.size() - 1,
@@ -971,14 +1115,14 @@ final class NonMca implements Model {
         // LDREX: the latest write; STREX: right after it.
         Write seen = h.writes.get(h.written());
         if (!initialising) {
-            if (h.promises > 0 && floor(s, h, null) > seen.seq()) {
-                brokenPromise = true; // It reads what has been made, behind what its thread has read.
+            readMade(s, h, seen);
+            if (mapping.updatesReadInOrder()) { // The next one's read needs no telling: it is of the latest write.
+                s.updated = View.join(s.updated.with(h, seen.seq()), seen.carries());
             }
-            s.coh.merge(h, seen.seq(), Math::max);
-            s.observed = View.join(s.observed.with(h, seen.seq()), seen.carries());
-            s.coSeen = View.join(s.coSeen, seen.coBound());
-            s.derives.loaded(-1, seen.derives());
-            s.carriedByDeps.loaded(-1, seen.carries());
+            if (!wrote) { // What its address came of isn't known here. A write of its own is after every load anyway.
+                dependent(promiseOrder.closure(s.derives.all()), h, seen);
+            }
+            s.tracker.loaded(seen.value(), site, seen.carries()); // An index, or a reference to read through.
         }
         if (wrote) {
             write(ctx, o, field, before, after, Jmm.Mode.PLAIN, initialising, -1, true);

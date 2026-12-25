@@ -43,6 +43,7 @@ public final class ThreadBuilders {
         ThreadGroup group;
         UncaughtExceptionHandler handler;
         boolean inherit = true;
+        long stackSize;
 
         Config(boolean virtual) {
             this.virtual = virtual;
@@ -58,6 +59,7 @@ public final class ThreadBuilders {
             c.group = group;
             c.handler = handler;
             c.inherit = inherit;
+            c.stackSize = stackSize;
             return c;
         }
 
@@ -166,6 +168,7 @@ public final class ThreadBuilders {
             if (stackSize < 0) {
                 throw new IllegalArgumentException();
             }
+            c.stackSize = stackSize;
             return this;
         }
     }
@@ -212,12 +215,16 @@ public final class ThreadBuilders {
                         ? new Virtual(c.group, task, name == null ? "" : name)
                         : new Virtual(c.group, task, name == null ? "" : name, false)
                 : c.inherit
-                        ? name == null ? new java.lang.Thread(c.group, task) : new java.lang.Thread(c.group, task, name)
+                        ? new java.lang.Thread(
+                                c.group,
+                                task,
+                                name == null ? nz.rd.determino.internal.sandbox.ThreadsRt.nextThreadName() : name,
+                                c.stackSize)
                         : new java.lang.Thread(
                                 c.group,
                                 task,
                                 name == null ? nz.rd.determino.internal.sandbox.ThreadsRt.nextThreadName() : name,
-                                0,
+                                c.stackSize,
                                 false);
         if (c.virtual) {
             t.setDaemon(true);

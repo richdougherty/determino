@@ -132,7 +132,7 @@ class CarrierTest {
         var caller = (java.util.function.Consumer<Runnable>)
                 program.loadClass(name).getDeclaredConstructor().newInstance();
         Lane lane = Lane.enter();
-        caller.accept(() -> taken[0] = Carrier.made(true, lane));
+        caller.accept(() -> taken[0] = Carrier.made(true, lane, 0));
         lane.leave();
         return new java.lang.ref.WeakReference<>(program);
     }
@@ -150,11 +150,67 @@ class CarrierTest {
         java.lang.ref.Reference.reachabilityFence(taken);
     }
 
+    /**
+     * Was: a carrier counted itself out of the run while its frames still held the run, so if it was stopped there and
+     * the last one left, the run was said to be over and was still held (once in 150 runs, on a busy Windows machine).
+     */
+    @Test
+    void aCarrierHoldsNothingOfTheRunAsItLeaves() throws Exception {
+        java.util.concurrent.CountDownLatch leaving = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch looked = new java.util.concurrent.CountDownLatch(1);
+        Lane lane = Lane.enter();
+        try {
+            java.lang.ref.WeakReference<Object> run = leavesSlowly(lane, leaving, looked);
+            leaving.await(); // It stands in its last step, as if the machine had taken its processor away.
+            for (int i = 0; i < 50 && run.get() != null; i++) {
+                System.gc();
+                Thread.sleep(10);
+            }
+            org.junit.jupiter.api.Assertions.assertNull(run.get());
+        } finally {
+            looked.countDown();
+            lane.leave();
+        }
+    }
+
+    private static java.lang.ref.WeakReference<Object> leavesSlowly(
+            Lane lane, java.util.concurrent.CountDownLatch leaving, java.util.concurrent.CountDownLatch looked) {
+        Object run = new Object();
+        Runnable leave = () -> {
+            leaving.countDown();
+            try {
+                looked.await();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        };
+        Carrier.take(false, lane, 0).go("carrier test", run::hashCode, () -> {
+            run.hashCode();
+            return leave;
+        });
+        return new java.lang.ref.WeakReference<>(run);
+    }
+
+    /** And what an engine gives a carrier to leave with doesn't lead back to the engine. */
+    @Test
+    void whatACarrierLeavesWithDoesNotHoldTheEngine() {
+        Engine[] engine = new Engine[1];
+        Engine.run(t -> engine[0] = ((ProgramThread) t).engine, new Config(Oracle.usual()));
+        Runnable leave = engine[0].carrierLeaves();
+        java.lang.ref.WeakReference<Engine> held = new java.lang.ref.WeakReference<>(engine[0]);
+        engine[0] = null;
+        for (int i = 0; i < 50 && held.get() != null; i++) {
+            System.gc();
+        }
+        org.junit.jupiter.api.Assertions.assertNull(held.get());
+        java.lang.ref.Reference.reachabilityFence(leave);
+    }
+
     private static void run(Runnable work) throws InterruptedException {
         java.util.concurrent.CountDownLatch ended = new java.util.concurrent.CountDownLatch(1);
         Lane lane = Lane.enter();
         try {
-            Carrier.take(false, lane).go("carrier test", work, () -> ended);
+            Carrier.take(false, lane, 0).go("carrier test", work, () -> ended::countDown);
             ended.await();
         } finally {
             lane.leave();

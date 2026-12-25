@@ -3,6 +3,7 @@ package examples;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -128,5 +129,40 @@ public final class HashOrders {
             sb.append(i.name);
         }
         return sb.toString();
+    }
+
+    /** What identifies its keys by the object alone: made here, of a JDK class, and the JVM's own (a constant, a class). */
+    public static String identities() {
+        Map<Object, String> map = new IdentityHashMap<>();
+        for (int i = 0; i < 6; i++) {
+            map.put(new Object(), "o" + i);
+            map.put(new AtomicInteger(i), "a" + i);
+            map.put(i, "i" + i);
+        }
+        for (Object k : new Object[] {"x", "y", HashOrders.class, Inner1.class, String.class, Thread.State.NEW}) {
+            map.put(k, k.toString());
+        }
+        return String.join(" ", map.values());
+    }
+
+    private static final class SameHash {
+        @Override
+        public int hashCode() {
+            return 1;
+        }
+    }
+
+    /** Keys of one hash that can't be compared: a HashMap's tree orders them by their identity hashes. */
+    public static String collisions() {
+        Map<Object, Integer> map = new HashMap<>(256);
+        List<Object> keys = new ArrayList<>();
+        for (int i = 0; i < 40; i++) {
+            keys.add(new SameHash());
+            map.put(keys.get(i), i);
+        }
+        for (int i = 0; i < 40; i += 3) {
+            map.remove(keys.get(i));
+        }
+        return map.values().toString();
     }
 }

@@ -243,10 +243,10 @@ final class Net {
             Ctx ctx, String self, String target, String host, int port, int timeoutMillis, long deadline)
             throws IOException {
         boolean own = timeoutMillis != 0;
+        machine.step(ctx, Op.use("connect to", target).using(Op.TIME));
         if (!own) {
             deadline = ctx.afterMillis(SYN_RETRIES_MILLIS);
         }
-        machine.step(ctx, Op.use("connect to", target).using(Op.TIME));
         ctx.await(Time.timed(Op.use("connect to", target).changing(self), deadline), () -> interrupts(ctx), deadline);
         throwIfInterrupted(ctx);
         if (own) {
@@ -307,8 +307,13 @@ final class Net {
         machine.networkSync(ctx, sync);
     }
 
-    private static long deadline(Ctx ctx, int timeoutMillis) {
-        return timeoutMillis > 0 ? ctx.now() + timeoutMillis * 1_000_000L : Engine.NEVER;
+    /** When a call that begins now gives up, the time read in a step of its own; never, if {@code timeoutMillis} is 0. */
+    private long deadline(Ctx ctx, int timeoutMillis) {
+        if (timeoutMillis <= 0) {
+            return Engine.NEVER;
+        }
+        machine.step(ctx, Op.use("read the time", Op.TIME));
+        return ctx.afterMillis(timeoutMillis);
     }
 
     // ---- listening ----
@@ -348,9 +353,6 @@ final class Net {
             throw new SocketException("Socket is closed");
         }
         long deadline = deadline(ctx, timeoutMillis);
-        if (deadline != Engine.NEVER) {
-            machine.step(ctx, Op.use("read the time", Op.TIME));
-        }
         if (!ctx.await(
                 Time.timed(Op.change("accept", l.name()), deadline),
                 () -> !l.backlog.isEmpty() || l.closed || interrupts(ctx),
@@ -397,9 +399,6 @@ final class Net {
         Nodes.Node me = machine.world.nodes.node(ctx);
         String host = host(ctx, given);
         long deadline = deadline(ctx, timeoutMillis);
-        if (deadline != Engine.NEVER) {
-            machine.step(ctx, Op.use("read the time", Op.TIME));
-        }
         String target = "listener " + host + ":" + port;
         if (dropsSyns(host)) {
             connectNowhere(ctx, self, target, host, port, timeoutMillis, deadline);
@@ -460,9 +459,6 @@ final class Net {
             return 0;
         }
         long deadline = deadline(ctx, timeoutMillis);
-        if (deadline != Engine.NEVER) {
-            machine.step(ctx, Op.use("read the time", Op.TIME));
-        }
         if (!ctx.await(
                 Time.timed(Op.change("read", e.name), deadline),
                 () -> !e.in.isEmpty() || e.eof || e.reset || e.closed || e.inputShut || interrupts(ctx),
@@ -503,6 +499,7 @@ final class Net {
         while (got < n) {
             byte[] head = e.in.peek();
             int take = Math.min(head.length, n - got);
+            machine.memory.arrayFilled(ctx, "read", b, off + got, take);
             System.arraycopy(head, 0, b, off + got, take);
             got += take;
             e.in.poll();
@@ -589,17 +586,19 @@ final class Net {
             sync(ctx);
             return;
         }
-        long deadline = timeoutMillis > 0 ? ctx.now() + timeoutMillis * 1_000_000L : Engine.NEVER;
+        long deadline = Engine.NEVER;
         if (begin != null) {
             machine.step(ctx, Op.change("select " + selector, Op.ANYTHING));
+            deadline = timeoutMillis > 0 ? ctx.afterMillis(timeoutMillis) : Engine.NEVER;
             begin.run();
             if (ready.getAsBoolean() || machine.parking.interruptPending(ctx)) {
                 machine.parking.interruptSeen(ctx);
                 sync(ctx);
                 return;
             }
-        } else if (deadline != Engine.NEVER) {
+        } else if (timeoutMillis > 0) {
             machine.step(ctx, Op.use("read the time", Op.TIME));
+            deadline = ctx.afterMillis(timeoutMillis);
         }
         if (!ready.getAsBoolean() && machine.parking.spurious(ctx, "select on " + selector)) {
             // Selector.select may return 0 with no key ready and nobody having woken it (the JDK says so; epoll does).
@@ -697,6 +696,7 @@ final class Net {
                 throw new SocketException("Connection reset");
             }
             mayCut(ctx, e);
+            machine.memory.arrayRead(ctx, "write", b, off + done, n);
             e.out.send(ctx, java.util.Arrays.copyOfRange(b, off + done, off + done + n));
             done += n;
         }
@@ -790,7 +790,12 @@ final class Net {
         machine.step(ctx, sets ? Op.change("set up", socket).changing(self) : Op.use("look at", socket));
     }
 
-    void close(Ctx ctx, String self, int id) {
+    /**
+     * Closes an end of a connection. With data unread or no {@code linger} (0), TCP resets the connection rather than ending
+     * it. {@code shuts}: as the JDK closes a {@code Socket}, and a channel that a selector has: unless it has no linger, it
+     * shuts its output down first, so that its peer reads the end, whatever comes after.
+     */
+    void close(Ctx ctx, String self, int id, int linger, boolean shuts) {
         Endpoint e = endpoints.get(id);
         if (e.closed) {
             return;
@@ -803,9 +808,12 @@ final class Net {
         e.closed = true;
         boolean unread = !e.in.isEmpty();
         e.in.clear();
-        if (unread) {
-            // Closed with data unread: TCP resets the connection rather than ending it, and Linux discards what this
-            // end hadn't yet sent. Whether that was any of what is still in flight depends on timing: usually it had
+        if (unread || linger == 0) {
+            if (shuts && linger != 0 && !e.outputShut) {
+                e.out.send(ctx, FIN);
+            }
+            // Linux discards what this end hadn't yet sent, its end included. Whether that was any of what is still in
+            // flight depends on timing: usually it had
             // gone; as a departure, the reset overtakes it.
             if (!e.out.chunks.isEmpty()
                     && ctx.choose(
@@ -1013,9 +1021,6 @@ final class Net {
             throw new SocketException("Socket closed");
         }
         long deadline = deadline(ctx, timeoutMillis);
-        if (deadline != Engine.NEVER) {
-            machine.step(ctx, Op.use("read the time", Op.TIME));
-        }
         if (!ctx.await(
                 Time.timed(Op.change("receive", s.name()), deadline),
                 () -> !s.inbox.isEmpty() || s.closed || interrupts(ctx),

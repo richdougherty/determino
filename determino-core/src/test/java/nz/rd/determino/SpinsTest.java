@@ -124,4 +124,35 @@ class SpinsTest {
         assertEquals(Set.of("other"), outcomes(search(Retries.class, "exactCount", Spins.FIBONACCI, 10_000)));
         assertEquals(Set.of("other"), outcomes(search(Retries.class, "exactCount", Spins.DOUBLING, 10_000)));
     }
+
+    private static SearchResult notes(boolean two, Spins spins, Reduction reduction) {
+        return Scenario.of(Retries.class, "notes", two).search().bound(1).reduction(reduction).spins(spins).run();
+    }
+
+    /**
+     * An accepted gap: the fourth read in a row of one field is sampled out as a waiting loop's is, though the thread keeps
+     * what each gave, so a search by default doesn't find the change just before it.
+     */
+    @Test
+    void theFourthReadInARowOfOneFieldIsLeftOut() {
+        SearchResult every = notes(false, Spins.EVERY, Reduction.NEEDED_DEPARTURES);
+        SearchResult fib = notes(false, Spins.FIBONACCI, Reduction.NEEDED_DEPARTURES);
+        assertEquals(Set.of("00000", "00001", "00011", "00111", "01111", "11111"), outcomes(every));
+        assertEquals(Set.of("00000", "00001", "00111", "01111", "11111"), outcomes(fib));
+        assertEquals(1, fib.spinsSkipped());
+    }
+
+    /**
+     * An accepted gap: with another read in between, a run that leaves before that one ends the same, and a search with no
+     * reduction makes it. NEEDED_DEPARTURES leaves it out in favour of the one that is sampled out, so neither is made. The checked
+     * build ({@code -Pchecked}) reports that.
+     */
+    @Test
+    void aRunIsLeftOutInFavourOfOneThatIsSampledOut() {
+        org.junit.jupiter.api.Assumptions.assumeTrue(System.getProperty("determino.internal.searchForesight") == null);
+        String lost = "0000001010";
+        assertTrue(outcomes(notes(true, Spins.EVERY, Reduction.NEEDED_DEPARTURES)).contains(lost));
+        assertTrue(!outcomes(notes(true, Spins.FIBONACCI, Reduction.NEEDED_DEPARTURES)).contains(lost));
+        assertTrue(outcomes(notes(true, Spins.FIBONACCI, Reduction.NONE)).contains(lost));
+    }
 }

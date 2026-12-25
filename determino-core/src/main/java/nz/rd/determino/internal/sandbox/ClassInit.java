@@ -210,8 +210,9 @@ final class ClassInit {
         Init in = i;
         String target = "class " + i.name;
         boolean waits = in.by != null;
-        if (!unstepped) {
-            // Compiled code has no check for a class initialised before it was compiled: no compiler barrier.
+        if (!unstepped && !i.done) {
+            // To take the lock. A class initialised already is only looked at, if that (compiled code has no check for one
+            // initialised before it was compiled): neither a fence nor a compiler barrier.
             machine.compiler.drainStores(ctx);
         }
         // Inside an initialiser the JVM runs, or a copy's (unstepped), no switching (unless there is no choice: another

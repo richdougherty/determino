@@ -38,16 +38,23 @@ public class ServerSocket implements java.io.Closeable {
         return channel != null ? channel.listenerId() : id;
     }
 
+    private static int inRange(int port) {
+        if (port < 0 || port > 0xFFFF) {
+            throw new IllegalArgumentException("Port value out of range: " + port);
+        }
+        return port;
+    }
+
     public ServerSocket(int port) throws IOException {
-        bind(new InetSocketAddress(port));
+        bind(new InetSocketAddress(inRange(port)));
     }
 
     public ServerSocket(int port, int backlog) throws IOException {
-        bind(new InetSocketAddress(port), backlog);
+        bind(new InetSocketAddress(inRange(port)), backlog);
     }
 
     public ServerSocket(int port, int backlog, InetAddress bindAddr) throws IOException {
-        bind(new InetSocketAddress(bindAddr, port), backlog);
+        bind(new InetSocketAddress(bindAddr, inRange(port)), backlog);
     }
 
     /** An implementation of the program's own: the run's network has none, so there is nothing to make a socket of. */

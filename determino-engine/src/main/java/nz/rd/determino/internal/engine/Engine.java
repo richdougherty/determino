@@ -288,6 +288,12 @@ public final class Engine {
         void uncaught(String thread, Throwable t);
 
         /**
+         * Output not yet emitted, which a run that is stopped where its threads are (a deadlock, a limit) has shown all the
+         * same: asked once, as such a run ends.
+         */
+        void outputPending(java.util.function.Supplier<List<String>> lines);
+
+        /**
          * Runs {@code action} on the host once the run is over and {@link Engine#run} has waited for its threads, with
          * whether the run left nothing behind: every thread that ran the program's code has left it (none still
          * unwinding, blocked outside the run's control, or abandoned), and no code of the program's was found running on a
@@ -395,13 +401,14 @@ public final class Engine {
         boolean onlyWhenQuiet;
         /** An eager agent that has arrived and not been passed since: ahead of every thread. */
         boolean fresh;
-        /** Its stack, when a view of it is asked for one: made once, not with each view. */
-        final Stack frames = new Stack(this instanceof ProgramThread t ? t : null);
+        /** What a view of it keeps. Made once, not with each view. */
+        final Stack frames;
 
         Agent(String id, String name, Rank rank) {
             this.id = id;
             this.name = name;
             this.rank = rank;
+            this.frames = new Stack(this);
         }
 
         abstract Op pending();
@@ -561,21 +568,38 @@ public final class Engine {
     final CountDownLatch ended = new CountDownLatch(1);
     /** Counted down once the run has ended and the last of its carriers has left it: what the host waits for. */
     final CountDownLatch over = new CountDownLatch(1);
-    /** How many carriers are the run's now. */
-    private final java.util.concurrent.atomic.AtomicInteger carriers = new java.util.concurrent.atomic.AtomicInteger();
+    /** The run's carriers now. */
+    private final Carriers carriers = new Carriers(ended, over);
+
+    /**
+     * How many carriers are a run's, and what the last to leave counts down once the run has ended. Apart from the engine,
+     * which it doesn't refer to: a carrier holds only this as it leaves, so when the last has left, none that left before it
+     * holds the run, wherever it was stopped.
+     */
+    private record Carriers(java.util.concurrent.atomic.AtomicInteger now, CountDownLatch ended, CountDownLatch over) implements Runnable {
+        Carriers(CountDownLatch ended, CountDownLatch over) {
+            this(new java.util.concurrent.atomic.AtomicInteger(), ended, over);
+        }
+
+        /** One has left. */
+        @Override
+        public void run() {
+            if (now.decrementAndGet() == 0 && ended.getCount() == 0) {
+                over.countDown();
+            }
+        }
+    }
 
     /** A carrier is given a thread of this run. */
     void carrierComes() {
-        carriers.incrementAndGet();
+        carriers.now.incrementAndGet();
     }
 
-    /**
-     * A carrier has left its thread, and the run: {@link #over} if it is the last to, for the carrier to count down once
-     * it holds nothing of the run, or null.
-     */
-    CountDownLatch carrierLeaves() {
-        return carriers.decrementAndGet() == 0 && ended.getCount() == 0 ? over : null;
+    /** For a carrier that has left its thread to run once it holds nothing of the run: it has left the run too. */
+    Runnable carrierLeaves() {
+        return carriers;
     }
+
     /** The run's virtual time ({@link Spi#now}). */
     long now;
     /** How many threads stand aside. */
@@ -879,7 +903,10 @@ public final class Engine {
         boolean allDone = true;
         StringBuilder waiting = new StringBuilder();
         StringBuilder daemons = new StringBuilder();
-        for (ProgramThread t : threads) {
+        // By age, not as they were spawned: one deadlock is one outcome, whichever of two parents spawned first.
+        List<ProgramThread> byAge = new ArrayList<>(threads);
+        byAge.sort((a, b) -> AgentOrder.elder(a.age, b.age));
+        for (ProgramThread t : byAge) {
             if (!t.done) {
                 allDone &= t.daemon || idle(t);
                 // The daemon threads too: what the others wait for may be waiting there (a virtual thread, a
@@ -1125,14 +1152,21 @@ public final class Engine {
     }
 
     /**
-     * A thread's stack, when asked for; empty for an agent with no code. A search keeps views of a run's agents long after
-     * the run, and through its thread each would keep all the run had made: the thread is let go of as the run ends.
+     * An agent, for views to keep: who it is, and a thread's stack, when asked for; empty for an agent with no code. A search
+     * keeps views of a run's agents long after the run, and through its thread each would keep all the run had made: the
+     * thread is let go of as the run ends.
      */
     static final class Stack implements java.util.function.Supplier<StackTraceElement[]> {
+        final String id;
+        final String name;
+        final Rank rank;
         private volatile ProgramThread of;
 
-        private Stack(ProgramThread of) {
-            this.of = of;
+        private Stack(Agent of) {
+            this.id = of.id;
+            this.name = of.name;
+            this.rank = of.rank;
+            this.of = of instanceof ProgramThread t ? t : null;
         }
 
         @Override
@@ -1249,6 +1283,9 @@ public final class Engine {
     private synchronized void end(Outcome.Kind kind, String detail, OptionalInt exitStatus) {
         if (outcome == null) {
             boolean stalled = (kind == Outcome.Kind.STEP_LIMIT || kind == Outcome.Kind.TIME_LIMIT) && stall != null;
+            if (kind == Outcome.Kind.DEADLOCK || kind == Outcome.Kind.STEP_LIMIT || kind == Outcome.Kind.TIME_LIMIT) {
+                output.addAll(spi.outputPending());
+            }
             outcome = MAKING.outcome(
                     kind,
                     detail,
@@ -1281,7 +1318,7 @@ public final class Engine {
             }
         }
         ended.countDown();
-        if (carriers.get() == 0) {
+        if (carriers.now.get() == 0) {
             over.countDown();
         }
     }

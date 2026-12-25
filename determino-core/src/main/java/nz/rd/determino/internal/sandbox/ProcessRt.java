@@ -79,7 +79,7 @@ public final class ProcessRt {
                 return;
             }
         }
-        Class<?> caller = WALKER.walk(frames -> frames.map(StackWalker.StackFrame::getDeclaringClass)
+        Class<?> caller = Walks.walk(frames -> frames.map(StackWalker.StackFrame::getDeclaringClass)
                 .filter(c -> c != ProcessRt.class)
                 .findFirst()
                 .orElse(ProcessRt.class));
@@ -87,8 +87,6 @@ public final class ProcessRt {
             throw new UnsatisfiedLinkError("no " + name + " in java.library.path: " + path);
         }
     }
-
-    private static final StackWalker WALKER = StackWalker.getInstance(StackWalker.Option.RETAIN_CLASS_REFERENCE);
 
     /** Whether a class loader of the program's says itself where a library is ({@code ClassLoader.findLibrary}). */
     private static boolean findsLibraries(ClassLoader loader) {

@@ -4,8 +4,15 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import examples.gc.Heap;
 import examples.gc.HostHeld;
+import java.net.URL;
+import java.net.URLClassLoader;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import javax.tools.ToolProvider;
 import nz.rd.determino.run.Oracle;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /**
  * The run's own tracing collector ({@code preciseGc()}): roots from statics, live frames and what the memory model
@@ -72,6 +79,39 @@ class PreciseGcTest {
         org.junit.jupiter.api.Assertions.assertTrue(first.startsWith("soft cleared, kept "), first);
         for (long seed = 1; seed < 8; seed++) {
             assertEquals(first, s.run(Oracle.random(seed, 0.3)).label(), "seed " + seed);
+        }
+    }
+
+    /**
+     * What was on the operand stack is let go when the stack is empty, not only at the next line: here each program is one
+     * line, and its class has no line numbers.
+     */
+    @Test
+    @Tag("reproducer")
+    void whatWasOnTheStackIsLetGoWithinALine(@TempDir Path dir) throws Exception {
+        Path source = Files.writeString(dir.resolve("OneLine.java"), """
+                import java.lang.ref.WeakReference;
+                public class OneLine {
+                    static Object field;
+                    static WeakReference<Object> last;
+                    static Object collect(Object o) { last = new WeakReference<>(o); System.gc(); return null; }
+                    static String was(WeakReference<Object> r) { return r.get() == null ? "cleared" : "kept"; }
+                    public static String made() { WeakReference<Object> r = new WeakReference<>(new Object()); System.gc(); return was(r); }
+                    public static String array() { WeakReference<Object> r = new WeakReference<>(new int[3]); System.gc(); return was(r); }
+                    public static String local() { Object o = new Object(); WeakReference<Object> r = new WeakReference<>(o); o = null; System.gc(); return was(r); }
+                    public static String dropped() { field = new Object(); WeakReference<Object> r = new WeakReference<>(field); field = null; System.gc(); return was(r); }
+                    public static String returned() { WeakReference<Object> r = new WeakReference<>(Integer.toHexString(12345)); System.gc(); return was(r); }
+                    public static String held() { Object o = new Object(); WeakReference<Object> r = new WeakReference<>(o); System.gc(); return was(r) + (o == null); }
+                    public static String onTheStack() { return new Object().equals(collect(new Object())) + was(last) + new int[] {1, System.identityHashCode(collect(field))}.length; }
+                }
+                """);
+        assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, "-g:none", "-d", dir.toString(), source.toString()));
+        try (URLClassLoader program = new URLClassLoader(new URL[] {dir.toUri().toURL()}, getClass().getClassLoader())) {
+            for (String method : new String[] {"made", "array", "local", "dropped", "returned"}) {
+                assertEquals("cleared", run(Scenario.of(program, "OneLine", method).preciseGc()), method);
+            }
+            assertEquals("keptfalse", run(Scenario.of(program, "OneLine", "held").preciseGc()));
+            assertEquals("falsekept2", run(Scenario.of(program, "OneLine", "onTheStack").preciseGc()));
         }
     }
 
@@ -257,5 +297,20 @@ class PreciseGcTest {
     void aReferenceOnTheOperandStackIsARoot() {
         assertEquals("kept", run(Scenario.of(examples.gc.Reachability.class, "lastUseOnTheStack").shortLivedLocals()));
         assertEquals("kept", run(Scenario.of(examples.gc.Reachability.class, "fieldOnTheStack").preciseGc()));
+    }
+
+    /**
+     * What only a thread-local, a method handle or JDK code given a callback holds is held: a reference to it used to be
+     * cleared, and the run went on.
+     */
+    @Test
+    @Tag("reproducer")
+    void whatAThreadLocalAHandleOrTheJdkHoldsIsKept() {
+        for (String how : new String[] {"threadLocal", "inheritable", "initial", "bound", "inserted", "wrapped"}) {
+            assertEquals("kept", run(Scenario.of(examples.gc.Holders.class, "kept", how).preciseGc()), how);
+        }
+        assertEquals("cleared", run(Scenario.of(examples.gc.Holders.class, "kept", "removed").preciseGc()));
+        assertEquals("kept, then cleared", run(Scenario.of(examples.gc.Holders.class, "anotherThreads").preciseGc()));
+        assertEquals("kept, payload", run(Scenario.of(examples.gc.Holders.class, "notStarted").preciseGc()));
     }
 }

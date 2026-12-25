@@ -65,7 +65,8 @@ final class Seams {
     private boolean isEnum(String jdkClass) {
         return enums.computeIfAbsent(jdkClass, n -> {
             try {
-                return Class.forName(n.replace('/', '.'), false, ClassLoader.getPlatformClassLoader()).isEnum();
+                return Class.forName(n.replace('/', '.'), false, ClassLoader.getPlatformClassLoader())
+                        .isEnum();
             } catch (ClassNotFoundException | LinkageError e) {
                 return false;
             }
@@ -82,6 +83,11 @@ final class Seams {
         overrides(cn);
     }
 
+    /** Whether a class is the program's, whether or not it is stepped inside, or a copy that is stepped inside. */
+    private boolean crossesAsProgram(ClassNode cn) {
+        return !cn.name.startsWith(Program.SURROGATE) || program.view(cn.name).steppedInside();
+    }
+
     /**
      * A program's class (or a copy written as one) that overrides a method of a class or interface outside ({@code
      * ClassLoader.findResources}) has the method under the copies' descriptor, which the JDK's code doesn't call: a
@@ -90,7 +96,7 @@ final class Seams {
      * down that has both.
      */
     private void overrides(ClassNode cn) {
-        if ((cn.access & Opcodes.ACC_INTERFACE) != 0 || !program.view(cn.name).steppedInside()) {
+        if ((cn.access & Opcodes.ACC_INTERFACE) != 0 || !crossesAsProgram(cn)) {
             return;
         }
         Set<String> above = new LinkedHashSet<>();
@@ -228,7 +234,7 @@ final class Seams {
     void cross(ClassNode cn, MethodNode m) {
         int size = m.instructions.size();
         implementers(cn, m);
-        boolean erased = program.view(cn.name).steppedInside();
+        boolean erased = crossesAsProgram(cn);
         for (AbstractInsnNode insn : m.instructions.toArray()) {
             if (insn instanceof MethodInsnNode call && hostCall(call) instanceof String host) {
                 call(m, call, host);
@@ -237,9 +243,7 @@ final class Seams {
                 if (erased) {
                     reflective(cn, m, call);
                 }
-                if (call.name.equals("equals")
-                        && call.desc.equals("(Ljava/lang/Object;)Z")
-                        && jdksMap(call.owner)) {
+                if (call.name.equals("equals") && call.desc.equals("(Ljava/lang/Object;)Z") && jdksMap(call.owner)) {
                     // properties.equals(aMapOfTheRuns): the host's code asks whether it is a Map, the host's.
                     m.instructions.insertBefore(call, rt("toHostErased", "(Ljava/lang/Object;)Ljava/lang/Object;"));
                 }
@@ -302,7 +306,21 @@ final class Seams {
                 before.add(new VarInsnNode(Opcodes.ALOAD, method));
                 before.add(new VarInsnNode(Opcodes.ALOAD, receiver));
                 before.add(new VarInsnNode(Opcodes.ALOAD, args));
-                before.add(rt("invokeArguments", "(" + EXECUTABLE + "Ljava/lang/Object;[Ljava/lang/Object;)[Ljava/lang/Object;"));
+                before.add(rt(
+                        "invokeArguments",
+                        "(" + EXECUTABLE + "Ljava/lang/Object;[Ljava/lang/Object;)[Ljava/lang/Object;"));
+                before.add(new VarInsnNode(Opcodes.ASTORE, args));
+                before.add(new VarInsnNode(Opcodes.ASTORE, receiver));
+                before.add(new InsnNode(Opcodes.POP));
+                given(before, cn, method, receiver, args);
+                before.add(rt(
+                        "invokedNow",
+                        "(Ljava/lang/reflect/Method;Ljava/lang/Object;[Ljava/lang/Object;Ljava/lang/Class;)Ljava/lang/reflect/Method;"));
+                before.add(new VarInsnNode(Opcodes.ALOAD, receiver));
+                given(before, cn, method, receiver, args);
+                before.add(rt(
+                        "givenNow",
+                        "(Ljava/lang/reflect/Method;Ljava/lang/Object;[Ljava/lang/Object;Ljava/lang/Class;)[Ljava/lang/Object;"));
             }
             case "java/lang/reflect/Constructor.newInstance([Ljava/lang/Object;)Ljava/lang/Object;" -> {
                 int args = m.maxLocals++;
@@ -345,6 +363,13 @@ final class Seams {
             after.add(rt("runHandle", "(" + HANDLE + "Ljava/lang/Class;)" + HANDLE));
             m.instructions.insert(call, after);
         }
+    }
+
+    private static void given(InsnList code, ClassNode cn, int method, int receiver, int args) {
+        code.add(new VarInsnNode(Opcodes.ALOAD, method));
+        code.add(new VarInsnNode(Opcodes.ALOAD, receiver));
+        code.add(new VarInsnNode(Opcodes.ALOAD, args));
+        code.add(new LdcInsnNode(Type.getObjectType(cn.name)));
     }
 
     private static final String HOST_TYPE =

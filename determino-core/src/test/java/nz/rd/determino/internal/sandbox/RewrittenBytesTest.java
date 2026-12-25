@@ -2,6 +2,7 @@ package nz.rd.determino.internal.sandbox;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -158,6 +159,9 @@ class RewrittenBytesTest {
                     byJdk("224571d2eb35aa3b0898a5985928e9692d31079198d23a94815059fd3b1b4029", "be08ef4f0484a41e8d995b90b67871d666804342fd951e5844ce8ec01002b6aa"),
                     SUBSET));
 
+    /** The first line of a recorded file: the JDK it was recorded on, to the update. */
+    private static final String UPDATE = "# JDK ";
+
     /**
      * Each class's digest under each case, recorded for the running JDK's release ({@code rewritten-bytes/jdk21.txt}, {@code jdk25.txt}):
      * a change names the classes it changed, where the combined digests ({@link #CASES}) only say that something did.
@@ -186,12 +190,17 @@ class RewrittenBytesTest {
         if (Boolean.getBoolean("determino.record")) {
             Path file = Path.of("src/test/resources").resolve(perClassFile());
             Files.createDirectories(file.getParent());
-            Files.writeString(file, text);
+            Files.writeString(file, UPDATE + Runtime.version() + "\n" + text);
             return;
         }
         if (recorded != null) {
             Map<String, String> want = new java.util.TreeMap<>();
+            String recordedOn = null;
             for (String line : recorded.split("\n")) {
+                if (line.startsWith(UPDATE)) {
+                    recordedOn = line.substring(UPDATE.length());
+                    continue;
+                }
                 int eq = line.lastIndexOf('=');
                 if (eq > 0) {
                     want.put(line.substring(0, eq), line.substring(eq + 1));
@@ -208,6 +217,14 @@ class RewrittenBytesTest {
                     differ.add(k + " (gone)");
                 }
             }
+            // Another update's class files may differ, as 25.0.2's ForkJoinTask does from 25.0.5's: then this can't say
+            // whether the rewriter's output changed.
+            assumeTrue(
+                    differ.isEmpty()
+                            || recordedOn == null
+                            || recordedOn.equals(Runtime.version().toString()),
+                    "Not compared: " + perClassFile() + " was recorded on " + recordedOn + ", and this is "
+                            + Runtime.version() + ", where " + differ.size() + " classes differ: " + differ);
             assertEquals(
                     List.of(),
                     differ.size() > 40 ? differ.subList(0, 40) : differ,

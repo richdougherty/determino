@@ -9,6 +9,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import nz.rd.determino.RealIo;
 import nz.rd.determino.internal.jdk.JdkClasses;
 import nz.rd.determino.internal.sandbox.HostRt;
+import nz.rd.determino.internal.sandbox.Walks;
 
 /**
  * Determino's side of the real I/O checks the host agent puts into the JDK (see {@link RealIo}, {@link JdkNatives}):
@@ -19,7 +20,6 @@ import nz.rd.determino.internal.sandbox.HostRt;
 public final class RealIoGuard {
     private RealIoGuard() {}
 
-    private static final StackWalker WALKER = StackWalker.getInstance(StackWalker.Option.RETAIN_CLASS_REFERENCE);
     private static final ClassLoader DETERMINO = RealIoGuard.class.getClassLoader();
     private static final ThreadLocal<Boolean> BUSY = new ThreadLocal<>();
 
@@ -49,7 +49,7 @@ public final class RealIoGuard {
         }
         BUSY.set(Boolean.TRUE);
         try {
-            check(kind, what, WALKER.walk(s -> s.toList()));
+            check(kind, what, Walks.walk(s -> s.toList()));
         } finally {
             BUSY.remove();
         }

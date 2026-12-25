@@ -129,11 +129,9 @@ public final class HostRt {
      * run would take their locks or not by what the JVM did before it.
      */
     private static boolean inJdkInitialiser() {
-        return JDK_FRAMES.walk(frames -> frames.takeWhile(f -> hostsOwn(f.getDeclaringClass()))
+        return Walks.walk(frames -> frames.takeWhile(f -> hostsOwn(f.getDeclaringClass()))
                 .anyMatch(f -> f.getMethodName().equals("<clinit>") && JdkClasses.isJdk(f.getDeclaringClass())));
     }
-
-    private static final StackWalker JDK_FRAMES = StackWalker.getInstance(StackWalker.Option.RETAIN_CLASS_REFERENCE);
 
     /** The JDK's own class or determino's: not one a run's loader defined, or a loader of the program's. */
     private static boolean hostsOwn(Class<?> c) {

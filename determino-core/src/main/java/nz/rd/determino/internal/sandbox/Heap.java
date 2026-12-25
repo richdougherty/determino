@@ -78,6 +78,9 @@ final class Heap {
     /** What an object reaches that its own fields don't show: fields kept aside for it. */
     void edges(Object o, Consumer<Object> edge) {
         machine.unsafe.kept(o, edge);
+        if (o instanceof Thread t) {
+            machine.threads.inherited(t, edge);
+        }
         if (machine.model != null) {
             machine.model.held(o, edge); // What a stale read of one of its fields could still return.
         }
@@ -107,6 +110,13 @@ final class Heap {
             machine.share(ctx, COLLECTS);
         } else {
             machine.engine().unseen(COLLECTS);
+        }
+        if (forced && collector == null) {
+            // System.gc() is a call: its thread keeps no register copy of a field across it.
+            if (machine.model != null) {
+                machine.model.compilerBarrier(ctx);
+            }
+            machine.compiler.barrier(ctx);
         }
         Object[] cleared = collect(ctx, false);
         finalizers(ctx);
@@ -190,7 +200,14 @@ final class Heap {
         Object process = machine.world.nodes.node(ctx).loader;
         collecting = true;
         try {
-            return collector != null ? collector.collect(soft, gc, process) : gc.collect(soft, process);
+            if (collector != null) {
+                return collector.collect(soft, gc, process);
+            }
+            machine.compiler.collected();
+            if (machine.model != null) {
+                machine.model.collected();
+            }
+            return gc.collect(soft, process);
         } finally {
             collecting = false;
         }

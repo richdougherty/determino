@@ -136,6 +136,57 @@ public final class Disks {
         }
     }
 
+    /** What a change to each thing on a disk (a name, a file's contents, a directory's entries) is shown and seen through. */
+    private final Map<Object, Object> changes = new HashMap<>();
+
+    /**
+     * A step on the disk that finds {@code paths} by name, or none. Under a processor's model, what a thread did before
+     * it changed something here is seen by a thread that then sees the change ({@link Machine#systemCallsOrder}). A file that
+     * wasn't there yet, or another file, hands nothing over; but each call is a full barrier for its own thread.
+     */
+    private void step(Ctx ctx, Op op, String... paths) {
+        boolean orders = machine.systemCallsOrder(ctx);
+        if (orders) {
+            machine.drain(ctx); // Before a change can be seen; and no store waits longer than a native method's barrier.
+        }
+        machine.step(ctx, orders ? machine.nativeCall(op) : op);
+        if (!orders) {
+            return;
+        }
+        machine.systemCall(ctx);
+        String whole = whole(ctx);
+        boolean names = false;
+        for (Op.Touch t : op.touches()) {
+            if (t.target().equals(whole)) {
+                names = t.changes(); // The whole disk, for the search; which name it was is in paths.
+            } else {
+                change(ctx, t.target(), t.changes());
+            }
+        }
+        for (String path : paths) {
+            change(ctx, new Entries(whole, names ? parent(path) : path), names);
+            change(ctx, new Name(whole, path), names);
+            for (String at = path; !at.equals("/"); ) {
+                at = parent(at);
+                change(ctx, new Name(whole, at), false); // Found through its directories.
+            }
+        }
+    }
+
+    private void change(Ctx ctx, Object thing, boolean changes) {
+        Object through = this.changes.computeIfAbsent(thing, k -> new Object());
+        machine.seeing(ctx, through);
+        if (changes) {
+            machine.showing(ctx, through);
+        }
+    }
+
+    /** Whether something is at a path, and what. */
+    private record Name(String disk, String path) {}
+
+    /** Which names a directory has in it. */
+    private record Entries(String disk, String directory) {}
+
     /** Makes a file and its mappings one: each mapping's changes into the file, then the file into each mapping. */
     private void share(FileState f) {
         if (f != null) {
@@ -199,9 +250,12 @@ public final class Disks {
      */
     java.nio.MappedByteBuffer map(Ctx ctx, OpenFile open, String mode, long position, long size) throws IOException {
         if (position < 0 || size < 0 || size > Integer.MAX_VALUE || position + size > Integer.MAX_VALUE - 8) {
-            throw new IllegalArgumentException("mapping " + size + " bytes at " + position + " on the simulated disk");
+            throw new IllegalArgumentException(
+                    position < 0
+                            ? "Negative position"
+                            : size < 0 ? "Negative size" : "mapping " + size + " bytes at " + position);
         }
-        machine.step(ctx, writing(ctx, "map", open).using(name(ctx, open)));
+        step(ctx, writing(ctx, "map", open).using(name(ctx, open)));
         open.check();
         FileState f = file(open);
         boolean shared = mode.equals("READ_WRITE");
@@ -246,7 +300,7 @@ public final class Disks {
                     if (a >= m.address && a < m.address + Math.max(1, m.seen.length)) {
                         FileState f = e.getValue();
                         String path = e.getKey();
-                        machine.step(
+                        step(
                                 ctx,
                                 touching(
                                                 ctx,
@@ -574,9 +628,9 @@ public final class Disks {
     /** Opening for writing: creates the file (its directory must exist), empty unless appending. */
     void open(Ctx ctx, String path, boolean append) throws IOException {
         Disk d = disk(ctx, path);
-        machine.step(ctx, changing(ctx, "open for writing", d, path));
+        step(ctx, changing(ctx, "open for writing", d, path), path);
         if (!d.dirs.contains(parent(path))) {
-            throw new FileNotFoundException(path + " (No such file or directory)");
+            throw notFound(d, path);
         }
         if (d.dirs.contains(path)) {
             throw new FileNotFoundException(path + " (Is a directory)");
@@ -598,8 +652,9 @@ public final class Disks {
     }
 
     void append(Ctx ctx, OpenFile open, byte[] b, int off, int len) throws IOException {
-        machine.step(ctx, writing(ctx, "write", open).using(name(ctx, open)));
+        step(ctx, writing(ctx, "write", open).using(name(ctx, open)));
         open.check();
+        machine.memory.arrayRead(ctx, "write", b, off, len);
         appendNow(ctx, open, b, off, len);
     }
 
@@ -617,23 +672,24 @@ public final class Disks {
 
     /** What the file holds now, from {@code position}, at most {@code len}; -1 at the end. */
     int read(Ctx ctx, OpenFile open, long position, byte[] b, int off, int len) throws IOException {
-        machine.step(ctx, reading(ctx, "read", open).using(name(ctx, open)));
+        step(ctx, reading(ctx, "read", open).using(name(ctx, open)));
         open.check();
-        return readNow(open, position, b, off, len);
+        return readNow(null, open, position, b, off, len);
     }
 
     /** As {@link #read(Ctx, OpenFile, long, byte[], int, int)}, from where {@code open} is, which moves on. */
     int read(Ctx ctx, OpenFile open, byte[] b, int off, int len) throws IOException {
-        machine.step(ctx, reading(ctx, "read", open).changing(name(ctx, open)));
+        step(ctx, reading(ctx, "read", open).changing(name(ctx, open)));
         open.check();
-        int n = readNow(open, open.at, b, off, len);
+        int n = readNow(ctx, open, open.at, b, off, len);
         if (n > 0) {
             open.at += n;
         }
         return n;
     }
 
-    private int readNow(OpenFile open, long position, byte[] b, int off, int len) throws IOException {
+    /** @param ctx whose array {@code b} is; null: the run's own */
+    private int readNow(Ctx ctx, OpenFile open, long position, byte[] b, int off, int len) throws IOException {
         FileState f = file(open);
         if (open.path.equals(Disk.ZERO)) {
             Arrays.fill(b, off, off + len, (byte) 0);
@@ -643,6 +699,9 @@ public final class Disks {
             return len == 0 ? 0 : -1;
         }
         int n = (int) Math.min(len, f.current.length - position);
+        if (ctx != null) {
+            machine.memory.arrayFilled(ctx, "read", b, off, n);
+        }
         System.arraycopy(f.current, (int) position, b, off, n);
         return n;
     }
@@ -650,12 +709,12 @@ public final class Disks {
     /** Checks a file can be read: it exists, and isn't a directory. */
     void openRead(Ctx ctx, String path) throws IOException {
         Disk d = disk(ctx, path);
-        machine.step(ctx, Op.use("open for reading", whole(ctx)));
+        step(ctx, Op.use("open for reading", whole(ctx)), path);
         if (d.dirs.contains(path)) {
             throw new FileNotFoundException(path + " (Is a directory)");
         }
         if (!present(d.files.get(path))) {
-            throw new FileNotFoundException(path + " (No such file or directory)");
+            throw notFound(d, path);
         }
     }
 
@@ -680,15 +739,15 @@ public final class Disks {
     /** Opens a file and reads it: two steps, as the JDK's. What is at the path in between is another file. */
     byte[] readAll(Ctx ctx, String path) throws IOException {
         Disk d = disk(ctx, path);
-        machine.step(ctx, Op.use("open for reading", whole(ctx)));
+        step(ctx, Op.use("open for reading", whole(ctx)), path);
         if (d.dirs.contains(path)) {
             throw new IOException("Is a directory"); // It opens, and then can't be read.
         }
         if (!present(d.files.get(path))) {
-            throw new NoSuchFileException(path);
+            throw missing(d, path);
         }
         OpenFile open = opened(ctx, path);
-        machine.step(ctx, reading(ctx, "read", open));
+        step(ctx, reading(ctx, "read", open));
         return file(open).current.clone();
     }
 
@@ -704,8 +763,15 @@ public final class Disks {
      */
     void writeAll(Ctx ctx, String path, byte[] data, java.util.Collection<? extends OpenOption> options)
             throws IOException {
+        writeAll(ctx, path, data, options, false);
+    }
+
+    /** @param programs whether {@code data} is an array of the program's */
+    void writeAll(
+            Ctx ctx, String path, byte[] data, java.util.Collection<? extends OpenOption> options, boolean programs)
+            throws IOException {
         Disk d = disk(ctx, path);
-        machine.step(ctx, changing(ctx, "open for writing", d, path));
+        step(ctx, changing(ctx, "open for writing", d, path), path);
         boolean createNew = options.contains(StandardOpenOption.CREATE_NEW);
         FileState there = d.files.get(path);
         if (createNew && (d.dirs.contains(path) || present(there))) {
@@ -716,7 +782,7 @@ public final class Disks {
         }
         if (!d.dirs.contains(parent(path))
                 || !present(there) && !createNew && !options.contains(StandardOpenOption.CREATE)) {
-            throw new NoSuchFileException(path);
+            throw missing(d, path);
         }
         if (present(there) && there.readOnly) {
             throw new java.nio.file.AccessDeniedException(path);
@@ -739,7 +805,10 @@ public final class Disks {
         int most = Math.max(8192, (data.length + WRITES - 1) / WRITES);
         for (int at = 0; at < data.length; at += most) {
             int n = Math.min(most, data.length - at);
-            machine.step(ctx, writing(ctx, "write", open));
+            step(ctx, writing(ctx, "write", open));
+            if (programs) {
+                machine.memory.arrayRead(ctx, "write", data, at, n);
+            }
             if (append) {
                 appendNow(ctx, open, data, at, n);
             } else {
@@ -752,13 +821,13 @@ public final class Disks {
 
     /** {@code fsync}: what the file holds is what it holds durably. */
     void sync(Ctx ctx, String path) {
-        machine.step(ctx, syncing(ctx, path, disk(ctx, path).files.get(path)));
+        step(ctx, syncing(ctx, path, disk(ctx, path).files.get(path)));
         syncNow(ctx, path, shared(disk(ctx, path), path));
     }
 
     /** As {@link #sync(Ctx, String)}, through an open file. */
     void sync(Ctx ctx, OpenFile open) throws IOException {
-        machine.step(ctx, syncing(ctx, open.path, open.file).using(name(ctx, open)));
+        step(ctx, syncing(ctx, open.path, open.file).using(name(ctx, open)));
         open.check();
         share(open.file);
         syncNow(ctx, open.path, open.file);
@@ -827,11 +896,12 @@ public final class Disks {
     boolean openFile(Ctx ctx, String path, boolean create, boolean createNew, boolean truncate) throws IOException {
         Disk d = disk(ctx, path);
         boolean changes = create || createNew || truncate;
-        machine.step(
+        step(
                 ctx,
                 truncate
                         ? changing(ctx, "open", d, path)
-                        : changes ? Op.change("open", whole(ctx)) : Op.use("open", whole(ctx)));
+                        : changes ? Op.change("open", whole(ctx)) : Op.use("open", whole(ctx)),
+                path);
         if (d.dirs.contains(path)) {
             if (changes) {
                 throw isADirectory(path);
@@ -857,7 +927,7 @@ public final class Disks {
             return false;
         }
         if (!d.dirs.contains(parent(path))) {
-            throw new NoSuchFileException(path);
+            throw missing(d, path);
         }
         FileState made = toMake(ctx, d, path);
         made.current = new byte[0];
@@ -874,15 +944,16 @@ public final class Disks {
 
     /** Writes at {@code position}, past the end too (the gap reads as zeros). */
     void writeAt(Ctx ctx, OpenFile open, long position, byte[] b, int off, int len) throws IOException {
-        machine.step(ctx, writing(ctx, "write", open).using(name(ctx, open)));
+        step(ctx, writing(ctx, "write", open).using(name(ctx, open)));
         open.check();
         writeNow(ctx, open, position, b, off, len);
     }
 
     /** As {@link #writeAt(Ctx, OpenFile, long, byte[], int, int)}, where {@code open} is, which moves on. */
     void writeAt(Ctx ctx, OpenFile open, byte[] b, int off, int len) throws IOException {
-        machine.step(ctx, writing(ctx, "write", open).changing(name(ctx, open)));
+        step(ctx, writing(ctx, "write", open).changing(name(ctx, open)));
         open.check();
+        machine.memory.arrayRead(ctx, "write", b, off, len);
         writeNow(ctx, open, open.at, b, off, len);
         open.at += len;
     }
@@ -907,13 +978,13 @@ public final class Disks {
 
     /** Whether {@code open} is. */
     boolean isOpen(Ctx ctx, OpenFile open) {
-        machine.step(ctx, Op.use("is it open:", name(ctx, open)));
+        step(ctx, Op.use("is it open:", name(ctx, open)));
         return open.open;
     }
 
     /** Closes it; false if it was closed. */
     boolean close(Ctx ctx, OpenFile open) {
-        machine.step(ctx, Op.change("close", name(ctx, open)));
+        step(ctx, Op.change("close", name(ctx, open)));
         boolean was = open.open;
         open.open = false;
         return was;
@@ -921,20 +992,20 @@ public final class Disks {
 
     /** Where an open file's next read or write is. */
     long at(Ctx ctx, OpenFile open) throws IOException {
-        machine.step(ctx, Op.use("position of", name(ctx, open)));
+        step(ctx, Op.use("position of", name(ctx, open)));
         open.check();
         return open.at;
     }
 
     void seek(Ctx ctx, OpenFile open, long to) throws IOException {
-        machine.step(ctx, Op.change("seek", name(ctx, open)));
+        step(ctx, Op.change("seek", name(ctx, open)));
         open.check();
         open.at = to;
     }
 
     /** Moves on by {@code n}, not past the file's end; by how much it did. */
     long skip(Ctx ctx, OpenFile open, long n) throws IOException {
-        machine.step(ctx, reading(ctx, "skip", open).changing(name(ctx, open)));
+        step(ctx, reading(ctx, "skip", open).changing(name(ctx, open)));
         open.check();
         long skipped = Math.max(0, Math.min(n, file(open).current.length - open.at));
         open.at += skipped;
@@ -943,14 +1014,14 @@ public final class Disks {
 
     /** How many bytes there are from where {@code open} is to the file's end. */
     long available(Ctx ctx, OpenFile open) throws IOException {
-        machine.step(ctx, reading(ctx, "available", open).using(name(ctx, open)));
+        step(ctx, reading(ctx, "available", open).using(name(ctx, open)));
         open.check();
         return Math.max(0, file(open).current.length - open.at);
     }
 
     /** Cuts a file to {@code size}, if it's longer, and brings {@code open} back to it if it's further. */
     void truncate(Ctx ctx, OpenFile open, long size) throws IOException {
-        machine.step(ctx, writing(ctx, "truncate", open).changing(name(ctx, open)));
+        step(ctx, writing(ctx, "truncate", open).changing(name(ctx, open)));
         open.check();
         truncateNow(open, size);
         open.at = Math.min(open.at, size);
@@ -967,7 +1038,7 @@ public final class Disks {
 
     /** A file's size, a step on its contents (where {@link #length} is one on what exists). */
     long size(Ctx ctx, OpenFile open) throws IOException {
-        machine.step(ctx, reading(ctx, "size of", open).using(name(ctx, open)));
+        step(ctx, reading(ctx, "size of", open).using(name(ctx, open)));
         open.check();
         return file(open).current.length;
     }
@@ -1003,15 +1074,22 @@ public final class Disks {
             return h == null || !h.alive || h == me;
         };
         if (wait) {
+            if (machine.systemCallsOrder(ctx)) {
+                machine.drain(ctx);
+            }
             // Inside FileChannel.lock, an interruptible channel's operation: an interrupt wakes it
             // (SocketsRt.interruptibly).
             ctx.await(
-                    onLock(ctx, "lock", open, true).using(name(ctx, open)),
+                    machine.nativeCall(onLock(ctx, "lock", open, true).using(name(ctx, open))),
                     () -> free.getAsBoolean() || machine.world.net.interrupts(ctx),
                     nz.rd.determino.internal.engine.Engine.NEVER);
             machine.world.net.throwIfInterrupted(ctx);
+            if (machine.systemCallsOrder(ctx)) {
+                machine.systemCall(ctx);
+                change(ctx, new Op.Unsaid("lock on " + file(ctx, open.path)), true);
+            }
         } else {
-            machine.step(ctx, onLock(ctx, "try to lock", open, true).using(name(ctx, open)));
+            step(ctx, onLock(ctx, "try to lock", open, true).using(name(ctx, open)));
         }
         open.check();
         Nodes.Node h = f.lockHolder;
@@ -1031,14 +1109,14 @@ public final class Disks {
      * @throws java.nio.channels.OverlappingFileLockException if this process holds the lock already
      */
     void checkOverlap(Ctx ctx, OpenFile open) {
-        machine.step(ctx, onLock(ctx, "look at", open, false));
+        step(ctx, onLock(ctx, "look at", open, false));
         if (open.file != null && open.file.lockHolder == machine.world.nodes.node(ctx)) {
             throw new java.nio.channels.OverlappingFileLockException();
         }
     }
 
     void unlock(Ctx ctx, OpenFile open) {
-        machine.step(ctx, onLock(ctx, "unlock", open, true));
+        step(ctx, onLock(ctx, "unlock", open, true));
         if (open.file != null && open.file.lockHolder == machine.world.nodes.node(ctx)) {
             open.file.lockHolder = null;
         }
@@ -1048,26 +1126,76 @@ public final class Disks {
 
     boolean exists(Ctx ctx, String path) {
         Disk d = disk(ctx, path);
-        machine.step(ctx, Op.use("look for", whole(ctx)));
+        step(ctx, Op.use("look for", whole(ctx)), path);
         return d.dirs.contains(path) || present(d.files.get(path));
     }
 
     boolean isDirectory(Ctx ctx, String path) {
         Disk d = disk(ctx, path);
-        machine.step(ctx, Op.use("look for", whole(ctx)));
+        step(ctx, Op.use("look for", whole(ctx)), path);
         return d.dirs.contains(path);
     }
 
     boolean isFile(Ctx ctx, String path) {
         Disk d = disk(ctx, path);
-        machine.step(ctx, Op.use("look for", whole(ctx)));
+        step(ctx, Op.use("look for", whole(ctx)), path);
         return present(d.files.get(path));
+    }
+
+    /** What to throw for {@code path}, where nothing is: another thing if a file stands where one of its directories should. */
+    IOException missing(Ctx ctx, String path) {
+        return missing(disk(ctx, path), path);
+    }
+
+    /** The same of a move from {@code from}, which names both. */
+    IOException missing(Ctx ctx, String from, String to) {
+        return throughAFile(disk(ctx, to), to)
+                ? new java.nio.file.FileSystemException(from, to, "Not a directory")
+                : new NoSuchFileException(from, to, null);
+    }
+
+    private static IOException missing(Disk d, String path) {
+        return throughAFile(d, path)
+                ? new java.nio.file.FileSystemException(path, null, "Not a directory")
+                : new NoSuchFileException(path);
+    }
+
+    /** The same as a stream says it. */
+    FileNotFoundException notFound(Ctx ctx, String path) {
+        return notFound(disk(ctx, path), path);
+    }
+
+    private static FileNotFoundException notFound(Disk d, String path) {
+        return new FileNotFoundException(
+                path + (throughAFile(d, path) ? " (Not a directory)" : " (No such file or directory)"));
+    }
+
+    private static boolean throughAFile(Disk d, String path) {
+        return belowAFile(d, path) != null;
+    }
+
+    /** Where {@code path} goes on through a file, itself or the first directory of it that would be in that file; or null. */
+    String belowAFile(Ctx ctx, String path) {
+        return belowAFile(disk(ctx, path), path);
+    }
+
+    private static String belowAFile(Disk d, String path) {
+        String below = path;
+        String p = parent(path);
+        while (!d.dirs.contains(p)) {
+            if (present(d.files.get(p))) {
+                return below;
+            }
+            below = p;
+            p = parent(p);
+        }
+        return null;
     }
 
     /** A file's size, or -1 if there is none. */
     long length(Ctx ctx, String path) {
         Disk d = disk(ctx, path);
-        machine.step(ctx, looking(ctx, "size of", d, path));
+        step(ctx, looking(ctx, "size of", d, path), path);
         FileState f = d.files.get(path);
         return present(f) ? f.length() : -1;
     }
@@ -1075,7 +1203,7 @@ public final class Disks {
     /** Deletes a file or an empty directory: false if there is none, or the directory isn't empty. */
     boolean delete(Ctx ctx, String path) throws IOException {
         Disk d = disk(ctx, path);
-        machine.step(ctx, Op.change("delete", whole(ctx)));
+        step(ctx, Op.change("delete", whole(ctx)), path);
         if (d.dirs.contains(path)) {
             if (!children(d, path).isEmpty()) {
                 throw new DirectoryNotEmptyException(path);
@@ -1104,7 +1232,7 @@ public final class Disks {
     /** {@code mkdir}: false if it exists, or its parent doesn't. Directories are durable at once. */
     boolean mkdir(Ctx ctx, String path) {
         Disk d = disk(ctx, path);
-        machine.step(ctx, Op.change("make directory", whole(ctx)));
+        step(ctx, Op.change("make directory", whole(ctx)), path);
         if (d.dirs.contains(path) || present(d.files.get(path)) || !d.dirs.contains(parent(path))) {
             return false;
         }
@@ -1114,7 +1242,7 @@ public final class Disks {
 
     boolean mkdirs(Ctx ctx, String path) {
         Disk d = disk(ctx, path);
-        machine.step(ctx, Op.change("make directories", whole(ctx)));
+        step(ctx, Op.change("make directories", whole(ctx)), path);
         if (d.dirs.contains(path)) {
             return false;
         }
@@ -1132,7 +1260,7 @@ public final class Disks {
     /** The names in a directory, sorted; null if it isn't one. */
     List<String> list(Ctx ctx, String path) {
         Disk d = disk(ctx, path);
-        machine.step(ctx, Op.use("list", whole(ctx)));
+        step(ctx, Op.use("list", whole(ctx)), path);
         return d.dirs.contains(path) ? children(d, path) : null;
     }
 
@@ -1164,7 +1292,7 @@ public final class Disks {
     boolean rename(Ctx ctx, String from, String to) {
         Disk d = disk(ctx, from);
         mount(d, to);
-        machine.step(ctx, Op.change("rename", whole(ctx)).changing(durable(ctx)));
+        step(ctx, Op.change("rename", whole(ctx)).changing(durable(ctx)), from, to);
         if (d.dirs.contains(from) && !from.equals("/")) {
             // A directory, and everything under it: atomic, and durable at once.
             if (!d.dirs.contains(parent(to))
@@ -1228,9 +1356,9 @@ public final class Disks {
 
     boolean createNew(Ctx ctx, String path) throws IOException {
         Disk d = disk(ctx, path);
-        machine.step(ctx, Op.change("create", whole(ctx)));
+        step(ctx, Op.change("create", whole(ctx)), path);
         if (!d.dirs.contains(parent(path))) {
-            throw new NoSuchFileException(path);
+            throw missing(d, path);
         }
         FileState f = toMake(ctx, d, path);
         if (f.current != null || d.dirs.contains(path)) {
@@ -1246,14 +1374,14 @@ public final class Disks {
     /** A file's time ({@link FileState#modified}); a directory's, which isn't kept, is the run's start; 0 if there is neither. */
     long modified(Ctx ctx, String path) {
         Disk d = disk(ctx, path);
-        machine.step(ctx, looking(ctx, "look at", d, path));
+        step(ctx, looking(ctx, "look at", d, path), path);
         FileState f = d.files.get(path);
         return present(f) ? f.modified : d.dirs.contains(path) ? TimeRt.EPOCH_MILLIS : 0;
     }
 
     boolean setModified(Ctx ctx, String path, long millis) {
         Disk d = disk(ctx, path);
-        machine.step(ctx, changing(ctx, "set the time of", d, path));
+        step(ctx, changing(ctx, "set the time of", d, path), path);
         FileState f = d.files.get(path);
         if (!present(f)) {
             return d.dirs.contains(path);
@@ -1265,14 +1393,14 @@ public final class Disks {
     /** Whether a file can be written: false if it's read-only or isn't there; a directory can. */
     boolean writable(Ctx ctx, String path) {
         Disk d = disk(ctx, path);
-        machine.step(ctx, Op.use("look at", whole(ctx)));
+        step(ctx, Op.use("look at", whole(ctx)), path);
         FileState f = d.files.get(path);
         return present(f) ? !f.readOnly : d.dirs.contains(path);
     }
 
     boolean setReadOnly(Ctx ctx, String path, boolean readOnly) {
         Disk d = disk(ctx, path);
-        machine.step(ctx, Op.change("set the mode of", whole(ctx)));
+        step(ctx, Op.change("set the mode of", whole(ctx)), path);
         FileState f = d.files.get(path);
         if (!present(f)) {
             return d.dirs.contains(path);
@@ -1284,7 +1412,7 @@ public final class Disks {
     /** Whether the owner can run a file, or look in a directory. */
     boolean executable(Ctx ctx, String path) {
         Disk d = disk(ctx, path);
-        machine.step(ctx, Op.use("look at", whole(ctx)));
+        step(ctx, Op.use("look at", whole(ctx)), path);
         FileState f = d.files.get(path);
         return present(f) ? (f.execute & OWNER) != 0 : d.dirs.contains(path);
     }
@@ -1292,7 +1420,7 @@ public final class Disks {
     /** Lets {@code who} run a file, or no longer; false if there is no such file. A directory's modes stay as they are. */
     boolean setExecutable(Ctx ctx, String path, boolean executable, int who) {
         Disk d = disk(ctx, path);
-        machine.step(ctx, Op.change("set the mode of", whole(ctx)));
+        step(ctx, Op.change("set the mode of", whole(ctx)), path);
         FileState f = d.files.get(path);
         if (!present(f)) {
             return d.dirs.contains(path);

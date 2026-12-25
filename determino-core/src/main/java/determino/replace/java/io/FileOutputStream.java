@@ -66,12 +66,15 @@ public class FileOutputStream extends OutputStream {
     @Override
     public void write(byte[] b, int off, int len) throws IOException {
         java.util.Objects.checkFromIndexSize(off, len, b.length);
+        if (len == 0) {
+            return; // Closed too.
+        }
         if (closed()) {
             throw new IOException("Stream Closed");
         }
         if (path == null) {
             nz.rd.determino.internal.sandbox.ProcessRt.out().write(b, off, len);
-        } else if (len > 0) {
+        } else {
             if (append) {
                 FilesRt.write(fd.open, b, off, len);
             } else {

@@ -18,6 +18,7 @@ public final class AcquireLoads {
         int x;
         int y;
         int z;
+        volatile int v;
         int r1 = -1;
         int r2 = -1;
         int r3 = -1;
@@ -65,6 +66,15 @@ public final class AcquireLoads {
         Shared s = new Shared();
         run(() -> { s.x = 1; Y.setRelease(s, 1); },
                 () -> { s.r1 = (int) Y.getAcquire(s); s.z = 1; },
+                () -> { s.r2 = (int) Z.getAcquire(s); s.r3 = s.x; });
+        return s.r1 + " " + s.r2 + " " + s.r3;
+    }
+
+    /** ISA2 with y a volatile field, whose load is a field's and no handle's: 1 1 0. */
+    public static String ISA2_volatileField() throws InterruptedException {
+        Shared s = new Shared();
+        run(() -> { s.x = 1; s.v = 1; },
+                () -> { s.r1 = s.v; s.z = 1; },
                 () -> { s.r2 = (int) Z.getAcquire(s); s.r3 = s.x; });
         return s.r1 + " " + s.r2 + " " + s.r3;
     }

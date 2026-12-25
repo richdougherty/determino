@@ -136,7 +136,8 @@ final class StoreSources {
                     || op == Opcodes.GETSTATIC
                     || op == Opcodes.PUTFIELD
                     || op == Opcodes.PUTSTATIC
-                    || mayBeIndex(op)) {
+                    || mayBeIndex(op)
+                    || isAccess(i)) {
                 return true;
             }
         }
@@ -151,13 +152,65 @@ final class StoreSources {
         };
     }
 
-    /** An element's load: its array and index go into an address, and its value may go into another's. */
-    private Derived element(AbstractInsnNode insn, int size, Derived array, Derived index) {
-        escape(array, index);
+    /**
+     * A call that reads a whole number through a {@code VarHandle}, {@code Unsafe} or one of the JDK's atomics: an index can be computed from
+     * it, as from a field's load. Every later write is after it, as after an element's.
+     */
+    static boolean isAccess(AbstractInsnNode insn) {
+        if (!(insn instanceof MethodInsnNode call) || call.getOpcode() != Opcodes.INVOKEVIRTUAL) {
+            return false;
+        }
+        int result = Type.getReturnType(call.desc).getSort();
+        return result >= Type.BOOLEAN
+                && result <= Type.LONG
+                && result != Type.FLOAT
+                && (call.owner.equals("java/lang/invoke/VarHandle")
+                        || call.owner.startsWith(ATOMICS)
+                        || isUnsafe(call));
+    }
+
+    /** An access through {@code Unsafe}, which has no site of its own ({@link AddressDependencies#UNSITED}). */
+    static boolean isUnsafe(AbstractInsnNode insn) {
+        return insn instanceof MethodInsnNode call
+                && (call.owner.equals("sun/misc/Unsafe") || call.owner.equals(AtomicCalls.INTERNAL_UNSAFE))
+                && call.desc.startsWith("(Ljava/lang/Object;J");
+    }
+
+    private static final String ATOMICS = "java/util/concurrent/atomic/Atomic";
+
+    /**
+     * Which of the {@code values} of a call ({@code this} first) is the index of the array's element that it accesses: through a
+     * {@code VarHandle} or {@code Unsafe} (an offset, then), or in one of the JDK's atomic arrays. -1 for none.
+     */
+    private static int indexOf(AbstractInsnNode insn) {
+        if (!(insn instanceof MethodInsnNode call) || call.getOpcode() != Opcodes.INVOKEVIRTUAL) {
+            return -1;
+        }
+        if (call.owner.startsWith(ATOMICS)) {
+            return call.owner.endsWith("Array") && call.desc.startsWith("(I") ? 1 : -1;
+        }
+        if (isUnsafe(call)) {
+            return 2;
+        }
+        if (!call.owner.equals("java/lang/invoke/VarHandle")) {
+            return -1;
+        }
+        Type[] args = Type.getArgumentTypes(call.desc);
+        // Of a field of an int, a value to set is there too: it is no index, and one more load to be after orders nothing.
+        return args.length > 1 && args[1].getSort() == Type.INT && args[0].getSort() >= Type.ARRAY ? 2 : -1;
+    }
+
+    private void indexed(AbstractInsnNode insn, Derived index) {
         if (!index.loads().isEmpty()) {
             indexes.computeIfAbsent(insn, k -> java.util.Collections.newSetFromMap(new IdentityHashMap<>()))
                     .addAll(index.loads());
         }
+    }
+
+    /** An element's load: its array and index go into an address, and its value may go into another's. */
+    private Derived element(AbstractInsnNode insn, int size, Derived array, Derived index) {
+        escape(array, index);
+        indexed(insn, index);
         return mayBeIndex(insn.getOpcode()) ? new Derived(size, Set.of(insn), MANY) : plain(size);
     }
 
@@ -519,6 +572,13 @@ final class StoreSources {
         public Derived naryOperation(AbstractInsnNode insn, List<? extends Derived> values) {
             for (Derived v : values) {
                 escape(v);
+            }
+            int at = indexOf(insn);
+            if (at >= 0) {
+                indexed(insn, values.get(at));
+            }
+            if (isAccess(insn)) {
+                return new Derived(Type.getReturnType(((MethodInsnNode) insn).desc).getSize(), Set.of(insn), MANY);
             }
             Type result = insn instanceof MethodInsnNode call
                     ? Type.getReturnType(call.desc)

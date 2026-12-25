@@ -1,7 +1,6 @@
 package nz.rd.determino.internal.engine;
 
 import java.util.concurrent.ConcurrentLinkedDeque;
-import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.LockSupport;
 import java.util.function.Supplier;
@@ -54,6 +53,48 @@ final class Carrier extends Thread {
         }
     }
 
+    private static final java.util.regex.Pattern TOLD =
+            java.util.regex.Pattern.compile("(-Xss|-XX:ThreadStackSize=)(\\d{1,10})([kKmMgG]?)");
+
+    /**
+     * How large a stack a run's thread has at the least, in bytes. A program's calls take several times the stack they do
+     * on the JVM, as its code calls into determino and is compiled less: with the usual megabyte it overflowed at a tenth of
+     * the depth. Not much more, though: endless recursion must fill it well before the step limit, or the program never sees
+     * its StackOverflowError. With 16 MB, or 8, some runs did reach the limit first. A larger one that the JVM is told to use
+     * ({@code -Xss}) is kept to, as is one that the program's thread asks for.
+     */
+    static final long STACK = Math.max(
+            SystemProperties.number(SystemProperties.INTERNAL_STACK_SIZE, 2L << 20), asTheJvmIsTold(arguments()));
+
+    @SuppressWarnings("removal")
+    private static java.util.List<String> arguments() {
+        try {
+            return java.security.AccessController.doPrivileged((java.security.PrivilegedAction<java.util.List<String>>) () ->
+                    java.lang.management.ManagementFactory.getRuntimeMXBean().getInputArguments());
+        } catch (RuntimeException | LinkageError e) {
+            return java.util.List.of(); // A JVM that doesn't say.
+        }
+    }
+
+    /** The stack size in a JVM's arguments, in bytes, or 0: the last counts. */
+    static long asTheJvmIsTold(java.util.List<String> arguments) {
+        long told = 0;
+        for (String a : arguments) {
+            java.util.regex.Matcher m = TOLD.matcher(a);
+            if (m.matches()) {
+                long n = Long.parseLong(m.group(2));
+                boolean kilobytes = m.group(1).startsWith("-XX");
+                told = switch (m.group(3).toLowerCase(java.util.Locale.ROOT)) {
+                    case "k" -> n << 10;
+                    case "m" -> n << 20;
+                    case "g" -> n << 30;
+                    default -> n;
+                } << (kilobytes ? 10 : 0);
+            }
+        }
+        return told;
+    }
+
     /** What an idle carrier is called: not a name of a run's thread, which starts {@code determino-}. */
     static final String IDLE_NAME = "idle determino carrier";
 
@@ -74,13 +115,17 @@ final class Carrier extends Thread {
     static volatile Runnable beforeReuse;
 
     private volatile Runnable work;
-    private Supplier<CountDownLatch> left;
+    private Supplier<Runnable> left;
     /** As made: given back to each thread it carries, so that none finds what the one before it set. */
     private final ClassLoader loader;
     private final int priority;
 
-    private Carrier(boolean daemon, Lane lane) {
-        super(null, null, IDLE_NAME, 0, false);
+    /** It has a larger stack than others, which its thread asked for: it carries that one and ends. */
+    private final boolean forOne;
+
+    private Carrier(boolean daemon, Lane lane, long stack) {
+        super(null, null, IDLE_NAME, Math.max(stack, STACK), false);
+        forOne = stack > STACK;
         setDaemon(daemon);
         this.lane = lane;
         loader = getContextClassLoader();
@@ -92,10 +137,10 @@ final class Carrier extends Thread {
         return daemon ? lane.idleDaemons : lane.idle;
     }
 
-    /** An idle carrier, or a new one, to {@link #go}. */
-    static Carrier take(boolean daemon, Lane lane) {
-        Carrier c = idle(daemon, lane).pollFirst();
-        return c != null ? c : made(daemon, lane);
+    /** An idle carrier, or a new one, to {@link #go}, with a stack of {@code stack} bytes at the least. */
+    static Carrier take(boolean daemon, Lane lane, long stack) {
+        Carrier c = stack > STACK ? null : idle(daemon, lane).pollFirst();
+        return c != null ? c : made(daemon, lane, stack);
     }
 
     /**
@@ -103,16 +148,16 @@ final class Carrier extends Thread {
      * the stack, and through them the loader of the program whose thread starts another.
      */
     @SuppressWarnings("removal") // The security manager's. Where it is gone, so is the context a thread keeps.
-    static Carrier made(boolean daemon, Lane lane) {
+    static Carrier made(boolean daemon, Lane lane, long stack) {
         return java.security.AccessController.doPrivileged(
-                (java.security.PrivilegedAction<Carrier>) () -> new Carrier(daemon, lane));
+                (java.security.PrivilegedAction<Carrier>) () -> new Carrier(daemon, lane, stack));
     }
 
     /**
      * Runs {@code work} on this carrier under {@code name}, and then, when it is free again, {@code left}: what that
-     * gives is counted down last, if it isn't null, when the carrier holds nothing of the run.
+     * gives is run last, when the carrier holds nothing else of the run.
      */
-    void go(String name, Runnable work, Supplier<CountDownLatch> left) {
+    void go(String name, Runnable work, Supplier<Runnable> left) {
         setName(name);
         this.left = left;
         this.work = work;
@@ -170,13 +215,16 @@ final class Carrier extends Thread {
             setUncaughtExceptionHandler(null);
             work = null;
             w = null; // This frame's too, before the run is said to be over: whoever waits for that may look for what it held.
-            Supplier<CountDownLatch> l = left;
+            Supplier<Runnable> l = left;
             left = null;
-            idle.addFirst(this);
-            CountDownLatch last = l.get();
+            if (!forOne) {
+                idle.addFirst(this);
+            }
+            Runnable leave = l.get();
             l = null;
-            if (last != null) {
-                last.countDown();
+            leave.run();
+            if (forOne) {
+                return;
             }
         }
     }

@@ -12,7 +12,6 @@ import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.InsnList;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
-import org.objectweb.asm.tree.VarInsnNode;
 
 /**
  * The edge between stepped code (the program, and copies stepped inside), whose reads and writes go through the run's
@@ -34,11 +33,15 @@ import org.objectweb.asm.tree.VarInsnNode;
  *       fields, and stores let go at each of the JDK's calls would lose what a machine shows.
  *   <li>But a field of a class not stepped inside ({@code modCount} of {@code AbstractList}), which that class's code does
  *       name: in memory at the store ({@link #storedForOutside}).
+ *   <li>And what the run stores for a caller that isn't stepped inside ({@link #storesForCaller}): in memory by the call's end.
  *   <li>And the methods that serialization calls, after which it reads every field ({@link #SERIALIZATION}).
  *   <li>A static call, or one of {@link #NO_VIEWS}, given only such: it can reach no array.
  *   <li>{@code ThreadLocal.set}: it reads nothing of what it keeps.
+ *   <li>{@link #LOOKS_AT_THE_REFERENCE}: nor do these, and C2 inlines them.
+ *   <li>{@link #COMPARES}: the stores to arrays alone.
  *   <li>A lookup ({@link #LOOKUPS}): the stores to arrays alone.
- *   <li>A copy's own calls: the stores to arrays alone.
+ *   <li>A copy's own calls: the stores to arrays alone, but to an {@link #OBJECT_STREAMS object stream}, which reads and writes
+ *       the fields of what it is given, and of whose {@code writeObject} it is in.
  *   <li>A constructor that throws: no handler may go around one. What it left in an array that others have may still wait.
  * </ul>
  * Reflection, handles and {@code Unsafe} are accesses the model sees. What a call is to a search (a step on what it is
@@ -91,8 +94,21 @@ final class Crossings {
             if (runs == null || runs.equals("java/lang/Object") || runs.equals("java/lang/Enum")) {
                 return Leaves.NOTHING;
             }
+            if (ClassFacts.isGuest(runs) && !runs.startsWith(Program.SURROGATE)) {
+                return ctx.isSurrogate() ? Leaves.ARRAYS : Leaves.ALL; // A library's, as below.
+            }
         } else if (ClassFacts.isGuest(call.owner) && !call.owner.startsWith(Program.SURROGATE)) {
             return ctx.isSurrogate() ? Leaves.ARRAYS : Leaves.ALL; // The program's own, which reads its fields too.
+        }
+        String called = Program.realName(call.owner) + "." + call.name + call.desc;
+        if (LOOKS_AT_THE_REFERENCE.contains(called)) {
+            return Leaves.NOTHING;
+        }
+        if (COMPARES.contains(called)) {
+            return Leaves.ARRAYS;
+        }
+        if (ctx.isSurrogate() && OBJECT_STREAMS.contains(call.owner)) {
+            return Leaves.ALL;
         }
         if (!givenAny(call)) {
             return reachesArrays(call) ? Leaves.ARRAYS : Leaves.NOTHING;
@@ -143,6 +159,36 @@ final class Crossings {
             "getOrDefault(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;",
             "contains(Ljava/lang/Object;)Z");
 
+    /**
+     * Calls that are given an {@code Object} and read nothing of it but what class it is, or a box's value. C2 inlines them, and
+     * then the thread's stores before one and after it may swap as if it weren't there: seen in its code for each (21, x86-64).
+     * Not {@code String.equals} or {@code List.of}, around which it kept them; nor {@code Optional.of}, whose object, if it
+     * is stored, is made after the stores before it.
+     */
+    private static final Set<String> LOOKS_AT_THE_REFERENCE = Set.of(
+            "java/util/Objects.requireNonNull(Ljava/lang/Object;)Ljava/lang/Object;",
+            "java/util/Objects.requireNonNull(Ljava/lang/Object;Ljava/lang/String;)Ljava/lang/Object;",
+            "java/util/Objects.requireNonNullElse(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;",
+            "java/util/Objects.isNull(Ljava/lang/Object;)Z",
+            "java/util/Objects.nonNull(Ljava/lang/Object;)Z",
+            "java/lang/System.identityHashCode(Ljava/lang/Object;)I",
+            "java/lang/Integer.equals(Ljava/lang/Object;)Z",
+            "java/lang/Long.equals(Ljava/lang/Object;)Z",
+            "java/lang/Short.equals(Ljava/lang/Object;)Z",
+            "java/lang/Byte.equals(Ljava/lang/Object;)Z",
+            "java/lang/Character.equals(Ljava/lang/Object;)Z");
+
+    /**
+     * Calls that run the {@code equals} or {@code hashCode} of what they are given, which C2 inlines too. A list's may read the
+     * array it is a view of; the program's own read through the model.
+     */
+    private static final Set<String> COMPARES = Set.of(
+            "java/util/Objects.equals(Ljava/lang/Object;Ljava/lang/Object;)Z",
+            "java/util/Objects.hashCode(Ljava/lang/Object;)I");
+
+    /** {@code PriorityBlockingQueue.writeObject} fills a {@code PriorityQueue}, and has the stream write it, size and all. */
+    private static final Set<String> OBJECT_STREAMS = Set.of("java/io/ObjectOutputStream", "java/io/ObjectInputStream");
+
     /** Classes whose objects never hold on to an array they were given: they copy it, or never take one. */
     private static final Set<String> NO_VIEWS = Set.of(
             "java/lang/String",
@@ -189,6 +235,23 @@ final class Crossings {
             }
         }
         return false;
+    }
+
+    /**
+     * Whether a call may store, as the run's own step, where the code that calls it stores by its own instructions too. In
+     * code whose steps are at calls those are the JVM's own, in memory at once: the call's stores are to be there before
+     * them, or they would land on top.
+     */
+    static boolean storesForCaller(MethodInsnNode call) {
+        return switch (Program.realName(call.owner)) {
+            case "java/lang/System" -> call.name.equals("arraycopy");
+            case "java/lang/invoke/VarHandle", "sun/misc/Unsafe", "jdk/internal/misc/Unsafe" -> true;
+            case "java/lang/reflect/Field", "java/lang/reflect/Array" -> call.name.startsWith("set");
+            case "java/util/concurrent/atomic/AtomicIntegerFieldUpdater",
+                    "java/util/concurrent/atomic/AtomicLongFieldUpdater",
+                    "java/util/concurrent/atomic/AtomicReferenceFieldUpdater" -> true;
+            default -> false;
+        };
     }
 
     /** The ends of a method that outside code may have called, once its body is rewritten. */

@@ -138,7 +138,9 @@ public final class SeamsRt {
 
     /** Whether {@code type} is the run's copy of an interface the host's {@code v} implements. */
     private static boolean isRunsInterfaceToTheHost(Object v, Class<?> type) {
-        return (type.isInterface() || v instanceof java.util.Properties) && Program.isCopy(type) && host(type).isInstance(v);
+        return (type.isInterface() || v instanceof java.util.Properties)
+                && Program.isCopy(type)
+                && host(type).isInstance(v);
     }
 
     /** The host's value a proxy of the run's stands for ({@link #toRun}); anything else as it is. */
@@ -146,6 +148,14 @@ public final class SeamsRt {
         return v instanceof SeamProxy p && p.handler instanceof HostAsRun h
                 ? h.value
                 : v instanceof HostTable t ? t.determino$host() : v;
+    }
+
+    /**
+     * What the program's {@code ObjectOutputStream.replaceObject} returns, to the JDK's stream: that takes it as it is,
+     * and asks it no {@code writeReplace}. The run's own objects stay so, as a stream takes them.
+     */
+    public static Object toStream(Object v) {
+        return hostOf(v);
     }
 
     /** The run's value a proxy of the host's stands for ({@link #toHost}); anything else as it is. */
@@ -235,8 +245,7 @@ public final class SeamsRt {
             of = Class.forName(SiteRewriter.BUILDERS.replace('/', '.'), true, loader);
         } else if (isJdksBuilder(of)) {
             of = run(of, loader);
-        } else if (!nz.rd.determino.internal.jdk.JdkClasses.isJdk(of)
-                && !Program.isCopy(of)) {
+        } else if (!nz.rd.determino.internal.jdk.JdkClasses.isJdk(of) && !Program.isCopy(of)) {
             return m;
         } else {
             Method hook = JdkHooks.of(m, from);
@@ -285,9 +294,7 @@ public final class SeamsRt {
         try {
             REFUSE = java.lang.invoke.MethodHandles.lookup()
                     .findStatic(
-                            Rt.class,
-                            "unsupported",
-                            java.lang.invoke.MethodType.methodType(void.class, String.class));
+                            Rt.class, "unsupported", java.lang.invoke.MethodType.methodType(void.class, String.class));
         } catch (ReflectiveOperationException e) {
             throw new ExceptionInInitializerError(e);
         }
@@ -305,6 +312,11 @@ public final class SeamsRt {
             Method hook = called instanceof Method m ? JdkHooks.of(m, from) : null;
             if (hook != null) {
                 return java.lang.invoke.MethodHandles.lookup().unreflect(hook).asType(h.type());
+            }
+            java.lang.invoke.MethodHandle atomic = called instanceof Method m ? AtomicsRt.handle(h, m, from) : null;
+            if (atomic != null) {
+                HandlesRt.standsFor(atomic, h);
+                return atomic;
             }
             String refused = called instanceof Method m
                     ? JdkRefusals.of(m, from)
@@ -328,9 +340,22 @@ public final class SeamsRt {
         return isOutside(m.getDeclaringClass()) ? toHostIfCan(receiver, m.getDeclaringClass()) : receiver;
     }
 
+    /** The method that {@code m.invoke(receiver, args)} calls, all as they crossed: an atomic's operation is the run's own. */
+    public static Method invokedNow(Method m, Object receiver, Object[] args, Class<?> caller) {
+        return m != null && AtomicsRt.invocation(m, caller, receiver, args) != null ? AtomicsRt.INVOKED : m;
+    }
+
+    /** What {@link #invokedNow}'s method is given. */
+    public static Object[] givenNow(Method m, Object receiver, Object[] args, Class<?> caller) {
+        Object[] given = m == null ? null : AtomicsRt.invocation(m, caller, receiver, args);
+        return given == null ? args : given;
+    }
+
     /** {@link #invokeArguments(java.lang.reflect.Executable, Object[])} of {@code m.invoke}: a hook takes the receiver of an instance method first. */
     public static Object[] invokeArguments(java.lang.reflect.Executable m, Object receiver, Object[] args) {
-        if (m instanceof Method hook && JdkHooks.isHook(hook) && m.getParameterCount() == (args == null ? 0 : args.length) + 1) {
+        if (m instanceof Method hook
+                && JdkHooks.isHook(hook)
+                && m.getParameterCount() == (args == null ? 0 : args.length) + 1) {
             Object[] all = new Object[m.getParameterCount()];
             all[0] = java.util.Objects.requireNonNull(receiver);
             if (args != null) {
@@ -632,6 +657,9 @@ public final class SeamsRt {
         if (interfaces.isEmpty() && type == null) {
             throw new IllegalArgumentException(
                     "determino: the JDK's " + v.getClass().getName() + " can't come into the run");
+        }
+        if (v instanceof java.io.Serializable) {
+            interfaces.add(java.io.Serializable.class); // SeamProxy.writeReplace: a stream takes the value itself.
         }
         return crossing(v, type, interfaces, loader, new HostAsRun(v, loader));
     }

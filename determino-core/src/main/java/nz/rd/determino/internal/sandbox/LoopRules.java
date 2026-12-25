@@ -53,10 +53,13 @@ public record LoopRules(List<String> spins, List<String> working, List<String> a
      * ForkJoinPool} that sees a task in a queue, whose taker has yet to say that it took it, goes idle and wakes itself,
      * again and again, until it has: a run where the taker was held back there never ended.
      * A thread that waits for a parallel computation looks through the queues for a task of it to help with
-     * ({@code helpComplete}), and sees such a task, not yet taken, in the same way.
+     * ({@code helpComplete}), and sees such a task, not yet taken, in the same way. So does a worker that joins a task
+     * another took ({@code helpJoin}), where one of the other's has a slot and isn't in it yet.
      */
     private static final java.util.Set<String> KNOWN_SPINS = java.util.Set.of(
-            "java.util.concurrent.ForkJoinPool#runWorker[1]", "java.util.concurrent.ForkJoinPool#helpComplete[1]");
+            "java.util.concurrent.ForkJoinPool#runWorker[1]",
+            "java.util.concurrent.ForkJoinPool#helpComplete[1]",
+            "java.util.concurrent.ForkJoinPool#helpJoin[1]");
 
     public static final LoopRules NONE = new LoopRules(List.of(), List.of(), List.of(), true);
 

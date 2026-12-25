@@ -7,6 +7,7 @@ import java.util.Map;
 import java.util.concurrent.locks.LockSupport;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 import nz.rd.determino.run.Outcome;
 import nz.rd.determino.run.Thrown;
 
@@ -147,6 +148,17 @@ final class RunSpi implements Engine.Spi {
     @Override
     public void endFromOutside(Outcome.Kind kind, String detail) {
         engine.end(kind, detail);
+    }
+
+    @Override
+    public void outputPending(Supplier<List<String>> lines) {
+        outputPending = lines;
+    }
+
+    private Supplier<List<String>> outputPending = List::of;
+
+    List<String> outputPending() {
+        return outputPending.get();
     }
 
     @Override

@@ -172,6 +172,7 @@ public final class Machine {
                         return program.runningUnstepped(stack);
                     }
                 });
+        engine.outputPending(output::pending);
         engine.whenOver(world.nodes::giveBack); // Its classes, for another run, if it left nothing running.
         this.memoryOrder = model == null ? null : model.order();
         boolean loadBuffering = config.memory().on(ScopedAnomaly.LOAD_BUFFERING);
@@ -231,10 +232,10 @@ public final class Machine {
         if (promising) {
             promisesInTime();
         }
+        compiler.stepping(ctx, op); // In an initialiser too: what it writes, its thread has written.
         if (initialising(ctx)) {
             engine().unseen(ordered(op));
         } else {
-            compiler.stepping(ctx, op);
             ctx.step(compiler.ordered(ordered(op)));
             uses.stepped(ctx);
         }
@@ -273,10 +274,43 @@ public final class Machine {
         }
     }
 
+    /**
+     * {@link #share}, for what the JDK keeps in a volatile field, or behind a lock: who finds it as another left it has seen
+     * what that one did before.
+     *
+     * @param through what they synchronise through: one string for each thing kept
+     */
+    void shareInOrder(Ctx ctx, Op op, String through) {
+        if (op.changesAnything()) {
+            drain(ctx);
+        }
+        share(ctx, op);
+        String sync = through.intern();
+        acquire(ctx, sync);
+        if (op.changesAnything()) {
+            release(ctx, sync);
+        }
+    }
+
     /** {@code op}, an access's step or a monitor's, also changing the order of full barriers if the model takes one in it. */
     Op barriers(Op op, Model.Accessing what, Jmm.Mode mode) {
         Object order = model == null ? null : model.barrierOrder(what, mode);
         return order == null ? op : op.changing(order);
+    }
+
+    /**
+     * After a native method of the JVM's: HotSpot's wrapper round one has a full barrier on the way back, on every processor
+     * ({@code DMB ISH}, {@code sync}), whatever the method did. By the JMM's letter it orders nothing.
+     */
+    void wasNative(Ctx ctx) {
+        if (model != null && model.parkingSynchronises() && !initialising(ctx)) {
+            model.fence(ctx, Model.Fence.FULL);
+        }
+    }
+
+    /** {@code op}, with the barrier of {@link #wasNative} in the same step. */
+    Op nativeCall(Op op) {
+        return barriers(op, Model.Accessing.READ_MODIFY_WRITE, Jmm.Mode.VOLATILE);
     }
 
     /** A spin hint or a yield: a step after which the thread stands aside until someone else has stepped. */
@@ -397,6 +431,35 @@ public final class Machine {
         uses.release(ctx, sync);
     }
 
+    /**
+     * Whether a call into the operating system orders the thread's memory with that of a thread that sees what it did
+     * there. On a processor it does: the kernel locks what it changes, and the compiler can't see into the call. Java's
+     * own model promises nothing, so under it, and for the concurrent-use check, such a hand-over is still a race.
+     */
+    boolean systemCallsOrder(Ctx ctx) {
+        return (tso.on || model != null && config.memory().model() != MemoryModel.JMM) && !initialising(ctx);
+    }
+
+    /** What others did before {@code change} was last {@link #showing shown} is seen from now on. */
+    void seeing(Ctx ctx, Object change) {
+        if (model != null) {
+            model.acquire(ctx, change);
+        }
+    }
+
+    /** What the thread has done is seen by whoever sees {@code change}. Under X86_64 its stores are in memory by then: {@link #drain} first. */
+    void showing(Ctx ctx, Object change) {
+        if (model != null) {
+            model.release(ctx, change);
+        }
+    }
+
+    /** The compiler moves nothing across a call it can't see into, nor does the processor: one is made by a native method. */
+    void systemCall(Ctx ctx) {
+        learned(ctx);
+        wasNative(ctx);
+    }
+
     // ---- happens-before: the model's, and the concurrent-use check's ----
 
     /**
@@ -454,6 +517,7 @@ public final class Machine {
         if (model != null) {
             model.started(parent, child);
         }
+        wasNative(parent);
         uses.started(parent, child);
     }
 

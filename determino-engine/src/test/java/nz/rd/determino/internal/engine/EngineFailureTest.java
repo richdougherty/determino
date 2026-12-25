@@ -82,6 +82,27 @@ class EngineFailureTest {
         assertSame(bug, assertThrows(IllegalStateException.class, () -> Engine.run(two(), new Config(Oracle.usual()).listening(listener))));
     }
 
+    /** The run is none of the program's, as a value was guessed that nothing made: what a guard makes of it is no failure. */
+    @Test
+    void aGuardThatThrowsInARunToDiscardEndsIt() {
+        for (int asked : new int[] {1, 2}) { // By the loop, and by the thread as it goes on.
+            int[] times = new int[1];
+            Body waits = main -> {
+                main.engine().discardIf(() -> true);
+                main.await(
+                        Op.use("wait", "flag"),
+                        () -> {
+                            if (++times[0] == asked) {
+                                throw boom("a guard");
+                            }
+                            return true;
+                        },
+                        Engine.NEVER);
+            };
+            assertEquals(Outcome.Kind.PRUNED, Engine.run(waits, new Config(Oracle.usual())).kind());
+        }
+    }
+
     @Test
     void aGuardThatThrowsFailsTheCaller() {
         IllegalStateException bug = boom("a guard");

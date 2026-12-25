@@ -30,7 +30,7 @@ import nz.rd.determino.litmus.LitmusProgram.Write;
  * <ul>
  *   <li>SEQUENTIAL: Lamport's; X86_64: TSO (Owens, Sarkar and Sewell); ARM64: the Arm ARM's external and internal
  *       visibility (Pulte et al., {@code aarch64.cat}); ARM32 and POWER: Alglave, Maranget and Tautschnig, "Herding
- *       cats". Each with the instructions HotSpot emits, written out again here.</li>
+ *       cats", with POWER's one reservation. Each with the instructions HotSpot emits, written out again here.</li>
  *   <li>JMM: what no JVM may show ({@link Exec#jmm}). The JMM has no agreed axioms, so this is an upper bound: an outcome
  *       outside it is wrong; one inside may be missed. What it must reach is what the hardware does.</li>
  * </ul>
@@ -652,7 +652,9 @@ final class Axioms {
             Rel rdw = fre.then(rfe).where((a, b) -> poLoc.has(a, b)), detour = coe.then(rfe).where((a, b) -> poLoc.has(a, b));
             data = data.or(rmw, address); // The store-conditional follows its load.
             control = control.or(address.then(rel(this::po)));
-            Rel ii = data.or(rdw, rfi), ci = isync.or(detour), ic = new Rel(n), cc = power ? data.or(poLoc, control) : data.or(control);
+            // POWER has one reservation: a load-and-reserve waits for the earlier ones (the stepwise model's; not in herd7's).
+            Rel reserves = rel((a, b) -> power && po(a, b) && a + 1 < n && b + 1 < n && rmw.has(a, a + 1) && rmw.has(b, b + 1));
+            Rel ii = data.or(rdw, rfi, reserves), ci = isync.or(detour), ic = new Rel(n), cc = power ? data.or(poLoc, control) : data.or(control);
             Rel ii0 = ii, ci0 = ci, cc0 = cc;
             while (true) {
                 Rel ii1 = ii0.or(ci, ic.then(ci), ii.then(ii)), ic1 = ic.or(ii, cc, ic.then(cc), ii.then(ic));

@@ -1,5 +1,7 @@
 package nz.rd.determino.internal.sandbox;
 
+import java.util.LinkedHashMap;
+import java.util.Map;
 import nz.rd.determino.internal.engine.Ctx;
 
 /**
@@ -77,6 +79,54 @@ interface Model {
             boolean initialising,
             String describe,
             String finalOf);
+
+    /**
+     * Code nobody sees inside ({@code Object.clone}, {@code Arrays.copyOf}) reads fields or elements of {@code o} from
+     * memory as it is: the latest writes made. The thread's later reads of them go no further back, and since nothing
+     * tells which reads go through a reference it was given so (a copy's field), all of them come after what published
+     * that reference. More than hardware orders, never less.
+     *
+     * @param fields the fields' or elements' keys, or null for all of the object's
+     */
+    void readUnseen(Ctx ctx, Object o, String[] fields);
+
+    /**
+     * The load at {@code site} is about to read several elements of {@code array} as one location: those at the keys {@code
+     * elements}, which hold {@code values}. If its index was promised, it can't have missed what the write that keeps the
+     * promise comes after.
+     */
+    default void spanning(Ctx ctx, Object array, String[] elements, Object[] values, int site) {}
+
+    /**
+     * The JVM has read a field as the program asked it to, through a {@code MethodHandle} or reflection, and it returned what
+     * memory held: a plain read, as {@code VarHandle.get} is, so where the hardware keeps one location's reads in order, no later
+     * read of the field is older. Nothing to tell where a plain read holds no other back.
+     */
+    default void readByTheJvm(Ctx ctx, Object o, String field) {}
+
+    /**
+     * Code nobody sees inside is about to write elements of {@code array}, as part of {@code ctx}'s step ({@code Arrays.fill},
+     * {@code sort}, a buffer's {@code put}). The model finds a value it didn't write at its next look, and takes it for a
+     * write that every thread sees; what that one has to bring along, as the thread's own plain store would, is noted now.
+     *
+     * @param elements the elements' names and values, as memory holds them before
+     */
+    void writesUnseen(Ctx ctx, Object array, Map<String, Object> elements);
+
+    /** Those of an object's locations that {@code fields} names (null: all), as {@code known} has them: the others have never been stored to. */
+    static <T> Map<String, T> named(Map<String, T> known, String[] fields) {
+        if (known == null || fields == null) {
+            return known == null ? Map.of() : known;
+        }
+        Map<String, T> named = new LinkedHashMap<>();
+        for (String field : fields) {
+            T location = known.get(field);
+            if (location != null) {
+                named.put(field, location);
+            }
+        }
+        return named;
+    }
 
     /**
      * A call into instrumented code is about to be made, its arguments produced by {@code call}'s load sites; the
@@ -230,6 +280,17 @@ interface Model {
 
     void acquire(Ctx ctx, Object sync);
 
+    /**
+     * Code that isn't stepped looked at {@code state} with a volatile load ({@code ConcurrentHashMap.get}), before its {@link
+     * #acquire}: what this thread did that such a load waits for comes before whatever then changes the state ({@link
+     * #changed}). So a thread that stores a volatile and doesn't find an entry, and one that puts the entry and loads the
+     * volatile, don't both miss the other's.
+     */
+    default void looked(Ctx ctx, Object state) {}
+
+    /** Code that isn't stepped is to change {@code state}, before the fence of its call: after all that {@link #looked}. */
+    default void changed(Ctx ctx, Object state) {}
+
     /** A monitor was entered (not one the thread held already), after its {@link #acquire}: the barrier the CPU's code has there. */
     default void monitorEntered(Ctx ctx) {}
 
@@ -263,6 +324,18 @@ interface Model {
      * return, old ones included. A stale read may yet show any of them, so each is as reachable as {@code o} is.
      */
     default void held(Object o, java.util.function.Consumer<Object> edge) {}
+
+    /**
+     * A collection that the run makes, by the host's collector, has stopped every thread: each has seen what was written so
+     * far, and reads nothing older from now on. So what the model knows of any location goes, and memory as it is takes its
+     * place: else an object that the program has dropped would live on in a value that a read might still have returned.
+     *
+     * <p>Outcomes given up: the Java memory model's letter would let a thread read an older value all the same (a run without
+     * the collection shows it), and in a run of several JVMs ({@code Nodes}) all their threads count as stopped. A read
+     * already hoisted out of its loop stays so. With promises open nothing goes, as they are kept by writes to come. The
+     * run's own collector asks {@link #held} instead.
+     */
+    default void collected() {}
 
     /**
      * Whether {@code unpark} happens before the {@code park} it ends returns. The JMM doesn't promise it (a plain flag

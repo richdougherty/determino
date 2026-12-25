@@ -2,10 +2,12 @@ package nz.rd.determino;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import examples.jdk.PoolWork;
 import java.util.Set;
 import nz.rd.determino.run.Outcome;
+import nz.rd.determino.run.Schedule;
 import nz.rd.determino.run.SearchResult;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -44,5 +46,20 @@ class PoolWorkTest {
         for (Outcome o : r.outcomes().values()) {
             assertTrue(o.steps() < 5_000, () -> o.steps() + " steps");
         }
+    }
+
+    /**
+     * A worker that joins a task another took looks for one of the other's to help with ({@code helpJoin}), and sees a slot
+     * that the other has yet to fill, again and again. Held back there, the other never went on, and the run had no end.
+     */
+    @org.junit.jupiter.api.Test
+    void aWorkerThatJoinsWaitsForATaskToBePushed() {
+        // The steps of JDK 21's pool: on another the same two departures come elsewhere, or not at all.
+        assumeTrue(Runtime.version().feature() == 21);
+        Outcome o = Scenario.of(PoolWork.class, "sumOfFive")
+                .memoryModel(MemoryModel.SEQUENTIAL)
+                .stepLimit(5_000)
+                .replay(Schedule.parse("determino schedule 1\nt.0#80 -> t.0.0\nt.0.0#53 -> t.0\n"));
+        assertEquals("10", o.label());
     }
 }

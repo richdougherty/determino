@@ -12,6 +12,7 @@ import examples.jdk.OwnSignatures;
 import examples.jdk.JdkTour;
 import examples.jdk.NullTexts;
 import java.util.List;
+import java.util.TimeZone;
 import nz.rd.determino.run.Oracle;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -68,7 +69,14 @@ class SameAsTheJvmTest {
                 "regex", "big", "nio", "io", "reflect", "time", "xml", "random", "misc"
             })
     void ofTheJdksAreas(String program) throws Exception {
-        String jvm = (String) JdkTour.class.getMethod(program).invoke(null);
+        String jvm;
+        TimeZone zone = TimeZone.getDefault();
+        TimeZone.setDefault(TimeZone.getTimeZone("UTC")); // As in a run, wherever this machine is.
+        try {
+            jvm = (String) JdkTour.class.getMethod(program).invoke(null);
+        } finally {
+            TimeZone.setDefault(zone);
+        }
         for (MemoryModel m : List.of(MemoryModel.SEQUENTIAL, MemoryModel.X86_64, MemoryModel.ARM64, MemoryModel.JMM)) {
             assertEquals(jvm, Scenario.of(JdkTour.class, program).memoryModel(m).run(Oracle.usual()).label(), m.name());
         }
@@ -150,6 +158,19 @@ class SameAsTheJvmTest {
                 "[b] [b] true 1 held",
                 Scenario.of(examples.names.MakesLambdas.class, "made")
                         .treat(Treatment.UNDER_TEST, inside)
+                        .run(Oracle.usual())
+                        .label());
+    }
+
+    /** Under X86_64 the factory read its array of arguments before the thread's own stores to it had reached memory. */
+    @ParameterizedTest
+    @EnumSource(MemoryModel.class)
+    @Tag("reproducer")
+    void ofLambdasMadeByCallingTheirFactoryUnderEachModel(MemoryModel model) {
+        assertEquals(
+                "[b] [b] true 1 held",
+                Scenario.of(examples.names.MakesLambdas.class, "made")
+                        .memoryModel(model)
                         .run(Oracle.usual())
                         .label());
     }

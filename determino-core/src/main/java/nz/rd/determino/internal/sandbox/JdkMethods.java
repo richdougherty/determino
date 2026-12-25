@@ -58,6 +58,7 @@ final class JdkMethods {
             Map.entry("hash", Reads.HASH),
             Map.entry("hashCode", Reads.HASH),
             Map.entry("deepEquals", Reads.EQUALITY),
+            Map.entry("deepHashCode", Reads.HASH),
             Map.entry("equals", Reads.EQUALITY));
 
     /** The static methods of {@code Collections} that change what they are given: their first argument. */

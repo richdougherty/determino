@@ -135,10 +135,63 @@ final class Handles {
         return new Described(vh, mode, kind, owner, described.constantName());
     }
 
+    /** {@link Model#readByTheJvm}, of what {@code vh} reads at {@code coordinates}. */
+    void readByTheJvm(Ctx ctx, VarHandle vh, Object[] coordinates) {
+        Described d = describe(vh, "get");
+        switch (d.kind) {
+            case "staticFieldVarHandle" -> machine.memory.readByTheJvm(ctx, null, d.owner + "." + d.field);
+            case "fieldVarHandle" -> {
+                if (coordinates[0] != null) { // Else it throws.
+                    machine.memory.readByTheJvm(ctx, coordinates[0], d.owner + "." + d.field);
+                }
+            }
+            case "arrayVarHandle" -> machine.memory.readByTheJvm(ctx, coordinates[0], "[" + coordinates[1] + "]");
+            default -> viewReadByTheJvm(ctx, vh, coordinates);
+        }
+    }
+
+    /** How many bytes a view of {@code type}, not of single bytes, reads or writes at once. */
+    private static int viewWidth(Class<?> type) {
+        return type == long.class || type == double.class ? 8 : type == int.class || type == float.class ? 4 : 2;
+    }
+
+    /** The same for a byte view: every byte it covers, and all of them as the one location that {@link ByteSpans} makes of them. */
+    private void viewReadByTheJvm(Ctx ctx, VarHandle vh, Object[] coordinates) {
+        if (coordinates.length != 2 || !(coordinates[1] instanceof Integer index) || !vh.varType().isPrimitive()) {
+            return;
+        }
+        int width = viewWidth(vh.varType());
+        Object bytes = coordinates[0];
+        if (bytes instanceof ByteBuffer b) {
+            if (index < 0 || index > b.limit() - width) {
+                return; // It throws.
+            }
+            if (b.isDirect()) {
+                machine.unsafe.readByTheJvm(ctx, address(b) + index, width);
+                return;
+            }
+            if (!b.hasArray()) {
+                return; // Read-only: its array isn't to be had.
+            }
+            bytes = b.array();
+            index += b.arrayOffset();
+        }
+        if (bytes instanceof byte[]) {
+            for (int i = index; i < index + width; i++) {
+                machine.memory.readByTheJvm(ctx, bytes, "[" + i + "]");
+            }
+            machine.memory.readByTheJvm(ctx, bytes, "[" + index + ".." + (index + width - 1) + "]");
+        }
+    }
+
     private int handleSite(Ctx ctx, Described handle, int callSite) {
         return handleSites.computeIfAbsent(handle.owner + "." + handle.field + "@" + callSite, k -> {
             try {
-                int modifiers = machine.world.nodes.node(ctx).loader.owner(handle.owner)
+                int modifiers = machine.world
+                        .nodes
+                        .node(ctx)
+                        .loader
+                        .owner(handle.owner)
                         .getDeclaredField(handle.field)
                         .getModifiers();
                 return machine.program.sites.field(
@@ -201,7 +254,7 @@ final class Handles {
                                 ? Jmm.Mode.RELEASE
                                 : mode.endsWith("Opaque") ? Jmm.Mode.OPAQUE : Jmm.Mode.PLAIN;
         if (mode.startsWith("get") && !mode.startsWith("getAnd")) {
-            return machine.memory.read(ctx, receiver, site, m, fieldSite, null, handle.label);
+            return machine.memory.read(ctx, receiver, site, m, callSite, null, handle.label);
         }
         if (mode.startsWith("set")) {
             machine.memory.write(ctx, receiver, args[args.length - 1], site, m, handle.label);
@@ -243,7 +296,8 @@ final class Handles {
                         () -> call(vh, strongest, args));
         Object after = machine.memory.get(site, machine.world.nodes.node(ctx), receiver);
         machine.compiler.readModifyWrote(ctx, receiver, machine.program.sites.key(site), before, after);
-        boolean wrote = Atomics.wrote(mode, result, args[isStatic ? 0 : 1], vh.varType().isPrimitive());
+        boolean wrote =
+                Atomics.wrote(mode, result, args[isStatic ? 0 : 1], vh.varType().isPrimitive());
         machine.uses.access(ctx, location, rmwMode(mode), true, wrote);
         if (machine.model != null) {
             Object holds = machine.model.readModifyWrite(
@@ -254,7 +308,7 @@ final class Handles {
                     after,
                     wrote,
                     rmwMode(mode),
-                    fieldSite,
+                    callSite,
                     machine.initialising(ctx),
                     location);
             if (holds != after) { // It came before later writes: memory keeps the last.
@@ -384,7 +438,7 @@ final class Handles {
                 return NOT_A_VIEW; // Not of the view's type, nor of one that widens to it.
             }
         }
-        int width = type == long.class || type == double.class ? 8 : type == int.class || type == float.class ? 4 : 2;
+        int width = viewWidth(type);
         boolean plain = mode.equals("get") || mode.equals("set");
         boolean big = viewOrders.computeIfAbsent(vh, h -> {
             byte[] probe = new byte[8];
@@ -446,7 +500,7 @@ final class Handles {
         }
         unsafeArgs[1] = address;
         return machine.spans.spanning(
-                ctx, array, index, 1, width, name, what, unsafeArgs, swap, machine.site(callSite));
+                ctx, array, index, 1, width, name, what, unsafeArgs, swap, machine.site(callSite), callSite);
     }
 
     /**
@@ -499,6 +553,7 @@ final class Handles {
             }
             // On x86 an acquire or volatile load is a plain mov too: it reads the thread's own buffered stores, else
             // memory.
+            machine.memory.barrierBefore(ctx, where, m, false);
             machine.step(ctx, machine.barriers(Op.use(label, location).at(where), Model.Accessing.LOAD, m));
             machine.uses.access(ctx, location, m, true, false);
             machine.compiler.barrier(ctx); // After the access: no later load is scheduled above an acquiring one.
@@ -538,6 +593,7 @@ final class Handles {
                 return null;
             }
             machine.drain(ctx);
+            machine.memory.barrierBefore(ctx, where, m, true);
             machine.step(ctx, machine.barriers(Op.change(label, location).at(where), Model.Accessing.STORE, m));
             machine.uses.access(ctx, location, m, false, true);
             machine.memory.rewrote(ctx, location, machine.memory.stored(type, value), type.isPrimitive());

@@ -299,7 +299,8 @@ Their javadoc has the details.
 - A loop that waits for another thread is recognised and not run for ever. One that isn't recognised ends the run at a limit, `STEP_LIMIT`, and the message says how to name the loop.
 - In a loop that repeats the same question, a search doesn't interrupt every turn. It tries the 1st, 2nd, 3rd, 5th, 8th and so on, and the last.
 - No memory model has everything that real hardware does. A read may see a value written later only if that value is a constant in the program. Of the older writes to a place, the 32 latest can be seen. A `long` or `double` is read in halves only if you ask for it.
-- `X86_64` and `ARM64` can show a plain write made just before a `new` as coming after another thread has seen the new object. It takes a data race, and Java allows it, but HotSpot doesn't do it on x86-64.
+- `ARM64` can show a plain write made just before a `new` as coming after another thread has seen the new object; so can `X86_64`, if another method made the object. It takes a data race, and Java allows it, but HotSpot doesn't do it on x86-64.
+- A JVM's own bugs aren't in the models. One to know of if you use `VarHandle.fullFence()`: before JDK 27, HotSpot can leave out the first of two on x86-64 ([internals](internals.md#where-the-models-are-stricter-than-the-real-thing)).
 - Identity hash codes are one fixed set for each run, unless you ask for others.
 
 **Replays**

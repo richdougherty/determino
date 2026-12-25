@@ -74,6 +74,21 @@ public final class HostErrors {
         }
     }
 
+    /** Recursion that makes a reader, whose lock is the run's, at each level: determino walks the stack to make it. */
+    public static final class RecursionThroughReaders {
+        private static int down(int n) {
+            return new java.io.StringReader("x").hashCode() + down(n + 1);
+        }
+
+        public static void main(String[] args) {
+            try {
+                down(0);
+            } catch (Throwable e) {
+                System.out.println(e.getClass().getName());
+            }
+        }
+    }
+
     /** One allocation no heap holds, and one the JVM refuses by size: each the host's answer. */
     public static final class HostAllocation {
         public static void main(String[] args) throws Exception {

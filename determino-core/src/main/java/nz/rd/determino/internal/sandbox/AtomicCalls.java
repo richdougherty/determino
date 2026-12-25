@@ -30,6 +30,9 @@ final class AtomicCalls {
     private final Sites sites;
     private final ClassFacts facts;
 
+    /** Whether a load gave the index, or the offset, of the element that a call of the method being rewritten accesses. */
+    java.util.function.Predicate<MethodInsnNode> indexed = call -> false;
+
     AtomicCalls(RewriteContext ctx) {
         this.ctx = ctx;
         this.sites = ctx.sites;
@@ -38,19 +41,26 @@ final class AtomicCalls {
 
     /**
      * A call of a modelled operation of one of the JDK's atomics (or of a guest subclass of one), in the program's own
-     * code: rewritten to the run's own, in the operation's mode, the receiver and the arguments boxed. Says whether.
+     * code, {@code super}'s in a subclass too: rewritten to the run's own, in the operation's mode, the receiver and the
+     * arguments boxed. Its site; -1 if it isn't one. A method that a subclass can override ({@code intValue}) isn't one where
+     * the call is of {@code super}'s, or of a subclass's own.
      */
-    boolean atomic(MethodNode m, MethodInsnNode call, boolean virtual, String where) {
-        String atomic = virtual ? atomicKind(call.owner) : null;
+    int atomic(MethodNode m, MethodInsnNode call, String where) {
+        boolean ofSuper = call.getOpcode() == Opcodes.INVOKESPECIAL;
+        String atomic = call.getOpcode() == Opcodes.INVOKESTATIC ? null : atomicKind(call.owner);
+        if (atomic != null
+                && NUMBERS.contains(call.name)
+                && (ofSuper || isGuest(facts.declaring(call.owner, call.name + call.desc, false)))) {
+            return -1;
+        }
         if (atomic != null
                 && !ctx.isSurrogate()
                 && !OBJECT_METHODS.contains(call.name)
                 && atomicMethod(ATOMICS.get(atomic), call.name + call.desc)) {
             // One modelled operation of the atomic, in its own mode, the receiver and the arguments boxed.
-            atomicCall(m, call, ATOMICS.get(atomic), where);
-            return true;
+            return atomicCall(m, call, ATOMICS.get(atomic), where);
         }
-        return false;
+        return -1;
     }
 
     private static final Map<String, String> ATOMICS = Map.of(
@@ -74,6 +84,16 @@ final class AtomicCalls {
             "java/util/concurrent/atomic/AtomicLongFieldUpdater",
             "refUpdater",
             "java/util/concurrent/atomic/AtomicReferenceFieldUpdater");
+
+    /** Whether a class is one of the JDK's atomics here (none of them extends another). */
+    static boolean isAtomic(String internalName) {
+        return ATOMICS.containsValue(internalName);
+    }
+
+    /** Whether {@code owner}, by its internal name, is one of the JDK's atomics and the method a modelled operation of it. */
+    static boolean isOperation(String owner, String name, String desc) {
+        return isAtomic(owner) && !OBJECT_METHODS.contains(name) && atomicMethod(owner, name + desc);
+    }
 
     /** Which of the JDK's atomics a class is (itself, or a guest subclass of one), or null. */
     private String atomicKind(String internalName) {
@@ -104,9 +124,9 @@ final class AtomicCalls {
 
     /**
      * A VarHandle access is signature-polymorphic, so no one hook fits: the call goes to a method added to this class,
-     * with the call's own descriptor, that boxes the arguments for {@code AtomicsRt.varHandle} and names the site.
+     * with the call's own descriptor, that boxes the arguments for {@code AtomicsRt.varHandle} and names the site: returned.
      */
-    void varHandle(ClassNode cn, MethodNode m, MethodInsnNode call, String where) {
+    int varHandle(ClassNode cn, MethodNode m, MethodInsnNode call, String where) {
         String desc = "(Ljava/lang/invoke/VarHandle;" + call.desc.substring(1);
         String name = "$determino$vh" + ctx.helpers().size();
         MethodNode h = new MethodNode(
@@ -125,7 +145,8 @@ final class AtomicCalls {
             g.box(args[i]);
             g.arrayStore(object);
         }
-        g.push(sites.call("java.lang.invoke.VarHandle", call.name, where, ctx.className()));
+        int site = sites.call("java.lang.invoke.VarHandle", call.name, where, ctx.className());
+        g.push(site);
         g.invokeStatic(
                 Type.getType(AtomicsRt.class),
                 new org.objectweb.asm.commons.Method(
@@ -145,7 +166,8 @@ final class AtomicCalls {
         g.returnValue();
         g.endMethod();
         ctx.helpers().add(h);
-        m.instructions.set(call, new MethodInsnNode(Opcodes.INVOKESTATIC, cn.name, name, desc, false));
+        m.instructions.set(call, new MethodInsnNode(Opcodes.INVOKESTATIC, cn.name, name, desc, ctx.isInterface()));
+        return site;
     }
 
     static final String INTERNAL_UNSAFE = "jdk/internal/misc/Unsafe";
@@ -199,7 +221,8 @@ final class AtomicCalls {
      * and mode): the call goes to a method added to this class, with the call's own descriptor and the null
      * receiver first, that boxes the arguments for {@code UnsafeRt.unsafeAccess}. Its name says the rest.
      */
-    private void unsafeAccess(MethodNode m, MethodInsnNode call, String desc, String rtMethod) {
+    private void unsafeAccess(MethodNode m, MethodInsnNode call, String desc, String access) {
+        String rtMethod = indexed.test(call) ? access + "Indexed" : access;
         String name = "$determino$" + rtMethod + "$" + call.name + "$" + Integer.toHexString(call.desc.hashCode());
         String owner = ctx.className();
         boolean exists = false;
@@ -252,6 +275,10 @@ final class AtomicCalls {
         String desc = "(Ljava/lang/Object;" + call.desc.substring(1);
         if (call.name.endsWith("Fence") && call.desc.equals("()V")) {
             m.instructions.set(call, hook(UnsafeRt.class, "unsafe_" + call.name, desc));
+            return true;
+        }
+        if (call.name.equals("ensureClassInitialized")) { // JDK 22 took it out.
+            m.instructions.set(call, hook(UnsafeRt.class, "sunEnsureClassInitialized", desc));
             return true;
         }
         if (UnsafeAccess.unsafeAccessMode(UnsafeAccess.sunToInternal(call.name)) != null
@@ -373,6 +400,9 @@ final class AtomicCalls {
                 call, new MethodInsnNode(Opcodes.INVOKESTATIC, ctx.className(), name, desc, ctx.isInterface()));
     }
 
+    /** The atomics' methods that aren't final. */
+    static final Set<String> NUMBERS = Set.of("intValue", "longValue", "floatValue", "doubleValue");
+
     private static final Set<String> OBJECT_METHODS = Set.of("toString", "hashCode", "equals", "getClass");
 
     private static final Map<String, Set<String>> ATOMIC_METHODS = new ConcurrentHashMap<>();
@@ -398,7 +428,7 @@ final class AtomicCalls {
     }
 
     /** A call on one of the JDK's atomics: to a helper of the call's shape that boxes it for {@code AtomicsRt.atomicOp}. */
-    private void atomicCall(MethodNode m, MethodInsnNode call, String base, String where) {
+    private int atomicCall(MethodNode m, MethodInsnNode call, String base, String where) {
         String ret = call.desc.substring(call.desc.indexOf(')') + 1);
         String desc = "(L" + base + ";" + call.desc.substring(1, call.desc.indexOf(')')) + "I)" + ret;
         String name = "$determino$atomic$" + call.name + "$" + Integer.toHexString((base + call.desc).hashCode());
@@ -440,10 +470,12 @@ final class AtomicCalls {
             ctx.helpers().add(h);
         }
         InsnList code = new InsnList();
-        code.add(new LdcInsnNode(sites.call(base.replace('/', '.'), call.name, where, ctx.className())));
+        int site = sites.call(base.replace('/', '.'), call.name, where, ctx.className());
+        code.add(new LdcInsnNode(site));
         code.add(new MethodInsnNode(Opcodes.INVOKESTATIC, ctx.className(), name, desc, ctx.isInterface()));
         m.instructions.insert(call, code);
         m.instructions.remove(call);
+        return site;
     }
 
     /**

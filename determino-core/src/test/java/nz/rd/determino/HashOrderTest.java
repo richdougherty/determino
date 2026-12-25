@@ -31,6 +31,18 @@ class HashOrderTest {
         assertTrue(orders.size() > 3, orders.toString());
     }
 
+    /** Where a copy of the JDK's that isn't stepped inside asks for an identity hash itself, it is the sandbox's too. */
+    @Test
+    void mapsThatGoByIdentityReplay() {
+        for (String method : new String[] {"identities", "collisions"}) {
+            Scenario s = Scenario.of(examples.HashOrders.class, method);
+            String first = s.run(Oracle.usual()).toString();
+            for (int i = 0; i < 5; i++) {
+                assertEquals(first, s.run(Oracle.usual()).toString(), "the same order in every run");
+            }
+        }
+    }
+
     /**
      * {@code super.hashCode()} named on a JDK superclass that inherits Object's (javac names Object; other compilers
      * the superclass): the identity hash, the sandbox's.

@@ -43,7 +43,7 @@ Replay it with:
     @DeterminoTest(replay = """
         determino schedule 1
         # edition: 2026-12-typical
-        # engine: 0.4.4, format 1
+        # engine: 0.4.9, format 1
         # options: X86_64 2026-12-typical
         t.0#2 -> t.1    # t.1 (begin) goes before t.0 (store CounterTest@t.0#1.count at CounterTest.lambda$bothVisitsAreCounted$0:12)
         """)
@@ -57,13 +57,13 @@ The last line of the schedule is the bug: the second thread ran after the first 
 
 You need a JDK, 21 or 25, on Linux, macOS or Windows. This version is tested on Linux on x86-64, macOS on Apple silicon and Windows 11 on ARM, but not on Windows on x86-64.
 
-It isn't on Maven Central yet. Download `determino-0.4.4-maven-repository.zip` from the [releases page](https://github.com/richdougherty/determino/releases) and unzip it into your project, as `determino-repository`. Then add that folder as a repository, and this beside JUnit 5:
+It isn't on Maven Central yet. Download `determino-0.4.9-maven-repository.zip` from the [releases page](https://github.com/richdougherty/determino/releases) and unzip it into your project, as `determino-repository`. Then add that folder as a repository, and this beside JUnit 5:
 
 ```xml
 <dependency>
   <groupId>nz.rd.determino</groupId>
   <artifactId>determino-junit</artifactId>
-  <version>0.4.4</version>
+  <version>0.4.9</version>
   <scope>test</scope>
 </dependency>
 ```

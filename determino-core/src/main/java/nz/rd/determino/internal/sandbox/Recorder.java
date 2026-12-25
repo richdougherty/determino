@@ -157,9 +157,13 @@ public final class Recorder {
                             }
                             String when = "wall " + (System.nanoTime() - start) / 1_000_000 + " ms, virtual "
                                     + engine.now() / 1_000_000 + " ms";
-                            Files.writeString(tmp, when + "\n" + report);
-                            Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-                            Files.writeString(log, when + "\n", StandardOpenOption.APPEND);
+                            try {
+                                Files.writeString(tmp, when + "\n" + report);
+                                Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+                                Files.writeString(log, when + "\n", StandardOpenOption.APPEND);
+                            } catch (IOException e) {
+                                // Windows doesn't replace a file that someone is reading: the next one may do.
+                            }
                         }
                     } catch (InterruptedException | IOException e) {
                         // The snapshots stop; the run goes on.

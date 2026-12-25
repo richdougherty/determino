@@ -34,16 +34,21 @@ import nz.rd.determino.internal.sandbox.Program;
  * covers calls {@code wait()} while holding the monitor (which would keep the sandbox's held while the real one is
  * released); classes that do ({@code Thread}) or that the sandbox models itself are left out.
  *
- * <p>Not covered: JDK code calling these methods itself on the guest's behalf ({@code Collections.addAll(vector, x)}),
- * calls through reflection or method handles, and {@code super} calls from a guest subclass. The stall detector names
- * those (see {@code StallDetector}).
+ * <p>A guest subclass that overrides such a method takes no monitor by it (unless its own is {@code synchronized}): the
+ * JDK's lock is for the JDK's code, also when that is called by {@code super} ({@link Policy#superLock}).
+ *
+ * <p>Not covered: JDK code calling these methods itself on the guest's behalf ({@code Collections.addAll(vector, x)}), and
+ * calls through reflection or method handles. The stall detector names those (see {@code StallDetector}).
  */
 public final class JdkMonitors {
     private JdkMonitors() {}
 
-    /** How calls on a JDK class lock: never (most), the receiver for some methods, or a field for every method. */
-    public record Policy(Set<String> methods, MethodHandle field) {
-        static final Policy NONE = new Policy(Set.of(), null);
+    /**
+     * How calls on a JDK class lock: never (most), the receiver for some methods, or a field for every method. {@code
+     * overridden}: the methods that the receiver's class, a guest's, has code of its own for.
+     */
+    public record Policy(Set<String> methods, Set<String> overridden, MethodHandle field) {
+        static final Policy NONE = new Policy(Set.of(), Set.of(), null);
 
         public boolean none() {
             return this == NONE;
@@ -58,6 +63,11 @@ public final class JdkMonitors {
                     return receiver;
                 }
             }
+            return methods.contains(method) && !overridden.contains(method) ? receiver : null;
+        }
+
+        /** The object the JDK's own code for {@code method} locks, which a guest's override calls by {@code super}; or null. */
+        public Object superLock(Object receiver, String method) {
             return methods.contains(method) ? receiver : null;
         }
     }
@@ -93,44 +103,72 @@ public final class JdkMonitors {
                 }
                 k = k.getSuperclass();
             }
-            return policy(k);
+            Policy policy = policy(k, Set.of());
+            if (k == c || policy.none() || policy.field() != null) {
+                return policy;
+            }
+            Set<String> overridden = declared(c, k);
+            return overridden.isEmpty() ? policy : policy(k, overridden);
         }
     };
+
+    /**
+     * The methods that the guest's classes from {@code c} up to {@code jdk} have, by the JDK's names for the types. None if a
+     * class that they name is missing. Asking loads those classes: only for a class whose JDK superclass locks.
+     */
+    private static Set<String> declared(Class<?> c, Class<?> jdk) {
+        Set<String> methods = new HashSet<>();
+        try {
+            for (Class<?> k = c; k != jdk; k = k.getSuperclass()) {
+                for (java.lang.reflect.Method m : k.getDeclaredMethods()) {
+                    StringBuilder method = new StringBuilder(m.getName()).append('(');
+                    for (Class<?> p : m.getParameterTypes()) {
+                        method.append(p.descriptorString());
+                    }
+                    method.append(')').append(m.getReturnType().descriptorString());
+                    methods.add(method.toString().replace("L" + Program.SURROGATE, "L"));
+                }
+            }
+        } catch (LinkageError e) {
+            return Set.of();
+        }
+        return methods;
+    }
 
     public static Policy of(Class<?> receiverClass) {
         return POLICIES.get(receiverClass);
     }
 
-    /** The policy for a JDK class (its nearest JDK ancestor's, for a guest class). */
-    private static Policy policy(Class<?> jdk) {
+    /** The policy for a JDK class (its nearest JDK ancestor's, for a guest class, which has {@code overridden} methods). */
+    private static Policy policy(Class<?> jdk, Set<String> overridden) {
         String name = jdk.getName();
         for (String n : NEVER) {
             if (name.equals(n) || (n.endsWith(".") && name.startsWith(n))) {
-                return name.startsWith("java.io.") ? ioPolicy(jdk) : Policy.NONE;
+                return name.startsWith("java.io.") ? ioPolicy(jdk, overridden) : Policy.NONE;
             }
         }
         if (name.startsWith("java.util.Collections$Synchronized")) {
             MethodHandle mutex = field(jdk, "mutex");
-            return mutex == null ? Policy.NONE : new Policy(Set.of(), mutex);
+            return mutex == null ? Policy.NONE : new Policy(Set.of(), Set.of(), mutex);
         }
         String outer = FIELDS.get(name);
         if (outer != null) {
             MethodHandle f = field(jdk, outer);
-            return f == null ? Policy.NONE : new Policy(Set.of(), f);
+            return f == null ? Policy.NONE : new Policy(Set.of(), Set.of(), f);
         }
         Set<String> methods = new HashSet<>();
         for (Class<?> k = jdk; k != null; k = k.getSuperclass()) {
-            methods.addAll(locking(k));
+            methods.addAll(locking(k, overridden));
         }
-        return methods.isEmpty() ? Policy.NONE : new Policy(Set.copyOf(methods), null);
+        return methods.isEmpty() ? Policy.NONE : new Policy(Set.copyOf(methods), overridden, null);
     }
 
     /**
      * A class's instance methods that lock {@code this}: synchronized ones, ones with a {@code synchronized (this)}
      * block ({@code Properties.store}), and ones that call one of those in the same class ({@code Vector.removeIf},
-     * through the private {@code bulkRemove}). Read from the class file.
+     * through the private {@code bulkRemove}), but not by way of an {@code overridden} one. Read from the class file.
      */
-    static Set<String> locking(Class<?> k) {
+    static Set<String> locking(Class<?> k, Set<String> overridden) {
         String internal = k.getName().replace('.', '/');
         org.objectweb.asm.tree.ClassNode cn = new org.objectweb.asm.tree.ClassNode();
         try (java.io.InputStream in = Object.class.getResourceAsStream("/" + internal + ".class")) {
@@ -155,7 +193,9 @@ public final class JdkMonitors {
                     blockOnThis = true;
                 } else if (i instanceof org.objectweb.asm.tree.MethodInsnNode mi
                         && mi.owner.equals(internal)
-                        && mi.getOpcode() != org.objectweb.asm.Opcodes.INVOKESTATIC) {
+                        && mi.getOpcode() != org.objectweb.asm.Opcodes.INVOKESTATIC
+                        && !(mi.getOpcode() == org.objectweb.asm.Opcodes.INVOKEVIRTUAL
+                                && overridden.contains(mi.name + mi.desc))) {
                     callees.add(mi.name + mi.desc);
                 }
             }
@@ -186,7 +226,7 @@ public final class JdkMonitors {
      * ({@code FilterOutputStream.write(byte[])} calls {@code write(byte[], int, int)}). By what the class files have:
      * JDK 21's streams have no such methods, and keep {@link Policy#NONE}. Their monitors are never waited on.
      */
-    private static Policy ioPolicy(Class<?> jdk) {
+    private static Policy ioPolicy(Class<?> jdk, Set<String> overridden) {
         Set<String> locks = new HashSet<>();
         Map<String, Set<String>> calls = new java.util.HashMap<>();
         for (Class<?> k = jdk; k != null; k = k.getSuperclass()) {
@@ -204,7 +244,8 @@ public final class JdkMonitors {
                 for (org.objectweb.asm.tree.AbstractInsnNode i : m.instructions) {
                     if (i instanceof org.objectweb.asm.tree.MethodInsnNode mi
                             && mi.owner.equals(internal)
-                            && mi.getOpcode() == org.objectweb.asm.Opcodes.INVOKEVIRTUAL) {
+                            && mi.getOpcode() == org.objectweb.asm.Opcodes.INVOKEVIRTUAL
+                            && !overridden.contains(mi.name + mi.desc)) {
                         callees.add(mi.name + mi.desc);
                     }
                 }
@@ -226,7 +267,7 @@ public final class JdkMonitors {
                 }
             }
         }
-        return new Policy(Set.copyOf(locks), null);
+        return new Policy(Set.copyOf(locks), overridden, null);
     }
 
     private static org.objectweb.asm.tree.ClassNode classNode(String internal) {

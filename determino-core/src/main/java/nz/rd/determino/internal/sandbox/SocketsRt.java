@@ -7,6 +7,7 @@ import nz.rd.determino.NetworkInterfaces;
 import nz.rd.determino.internal.engine.Ctx;
 import nz.rd.determino.internal.engine.Engine;
 import nz.rd.determino.internal.engine.Op;
+import nz.rd.determino.internal.jdk.JdkClasses;
 
 /**
  * What the guest's stand-in sockets ({@code determino.replace.java.net}) call: {@link Net}, for the run their
@@ -212,10 +213,11 @@ public final class SocketsRt {
         }
     }
 
-    public static void close(Object socket, int id) {
+    /** {@link Net#close}. */
+    public static void close(Object socket, int id, int linger, boolean shuts) {
         Ctx c = ctx();
         if (!c.engine().over()) {
-            net(c).close(c, name(c, socket), id);
+            net(c).close(c, name(c, socket), id, linger, shuts);
         }
     }
 
@@ -596,6 +598,9 @@ public final class SocketsRt {
         if (!(o instanceof java.net.URL v)) {
             return false;
         }
+        if (handlerHas(u, "equals", java.net.URL.class, java.net.URL.class)) {
+            return u.equals(o);
+        }
         return java.util.Objects.equals(u.getRef(), v.getRef())
                 && java.util.Objects.equals(u.getProtocol(), v.getProtocol())
                 && java.util.Objects.equals(u.getFile(), v.getFile())
@@ -605,6 +610,9 @@ public final class SocketsRt {
 
     @InsteadOf("java.net.URL#hashCode")
     public static int url_hashCode(java.net.URL u) {
+        if (handlerHas(u, "hashCode", java.net.URL.class)) {
+            return u.hashCode();
+        }
         String host = u.getHost();
         String where;
         try {
@@ -615,6 +623,35 @@ public final class SocketsRt {
             return -1; // The JDK's own: a host it can't resolve.
         }
         return java.util.Objects.hash(u.getProtocol(), where, port(u), u.getFile(), u.getRef());
+    }
+
+    private static final long URL_HANDLER;
+
+    static {
+        try {
+            URL_HANDLER = nz.rd.determino.internal.host.HostUnsafe.objectFieldOffset(
+                    java.net.URL.class.getDeclaredField("handler"));
+        } catch (NoSuchFieldException e) {
+            throw new ExceptionInInitializerError(e);
+        }
+    }
+
+    /** The class of the handler that the program made {@code u} with ({@code new URL(null, spec, handler)}); null if it is the JDK's. */
+    private static Class<?> programsHandler(java.net.URL u) {
+        Object handler = nz.rd.determino.internal.host.HostUnsafe.getReference(u, URL_HANDLER);
+        return handler == null || JdkClasses.isJdk(handler.getClass()) ? null : handler.getClass();
+    }
+
+    /** Whether {@code u}'s handler is the program's, with a {@code method} of its own. */
+    private static boolean handlerHas(java.net.URL u, String method, Class<?>... types) {
+        for (Class<?> c = programsHandler(u); c != null && !JdkClasses.isJdk(c); c = c.getSuperclass()) {
+            for (java.lang.reflect.Method m : c.getDeclaredMethods()) {
+                if (m.getName().equals(method) && java.util.Arrays.equals(m.getParameterTypes(), types)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private static int port(java.net.URL u) {
@@ -638,8 +675,8 @@ public final class SocketsRt {
     // ---- URLs and names: the JDK's code, kept off the real network ----
 
     /**
-     * The connection of a URL the program opens: of a protocol the run's own factory gives a handler for, the
-     * program's own; of the class path ({@link ClassPath}), the JDK's, which reads the host's class path; of a
+     * The connection of a URL the program opens: of one made with a handler of the program's, or of a protocol the run's own
+     * factory gives a handler for, the program's own; of the class path ({@link ClassPath}), the JDK's, which reads the host's class path; of a
      * {@code file:} URL of anywhere else, the run's disk ({@link FileUrls}) and never the host's; of the JDK's own
      * image ({@code jrt:}), the JDK's; of {@code http:}, the run's copy of the JDK's client. Anything else is the JDK's
      * own client on real sockets, refused.
@@ -647,6 +684,9 @@ public final class SocketsRt {
      * @param proxy the one the program names; null for none, which leaves it to the process's selector
      */
     private static java.net.URLConnection open(java.net.URL u, java.net.Proxy proxy) throws java.io.IOException {
+        if (programsHandler(u) != null) {
+            return proxy == null ? u.openConnection() : u.openConnection(proxy);
+        }
         String protocol = u.getProtocol();
         if (JvmGlobals.urlHandler(protocol) != null) {
             return u.openConnection(); // A protocol of the run's own factory's: its handler is the program's code.

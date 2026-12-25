@@ -11,6 +11,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
@@ -437,7 +438,26 @@ public final class Explorer {
             long steps,
             long stepLimit,
             Siblings.Shown did,
-            Outcome needless) {}
+            Outcome needless) {
+        private Made racing(Supplier<List<String>> raced) {
+            return new Made(shown, raced, recovered, recoveryRuns, children, spinsSkipped, steps, stepLimit, did, needless);
+        }
+    }
+
+    /** The labels of {@link #outcomes}, for {@link #toWait}, which other threads call. */
+    private final Set<String> counted = ConcurrentHashMap.newKeySet();
+
+    /**
+     * {@code m}, made ahead of its turn to be counted, without the run: a slow run may have thousands wait for it, each of
+     * which would keep what its run looked at. What raced in it is wanted only if its outcome is a new one.
+     */
+    Made toWait(Made m) {
+        if (m.shown() == null || counted.contains(m.shown().label())) {
+            return m.racing(List::of);
+        }
+        List<String> raced = m.raced().get();
+        return m.racing(() -> raced);
+    }
 
     /** Whether a run that is left out is made all the same, for {@link #checkForetold} and {@link #checkNeedless} to look at. */
     boolean checksForesight() {
@@ -582,6 +602,7 @@ public final class Explorer {
             mostSteps = Math.max(mostSteps, m.steps());
         }
         if (outcomes.putIfAbsent(shown.label(), shown) == null) {
+            counted.add(shown.label());
             schedules.put(shown.label(), shown.schedule());
             races.put(shown.label(), m.raced().get());
         }

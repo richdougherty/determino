@@ -213,7 +213,7 @@ public class Socket implements java.io.Closeable {
         }
         if (!closed) {
             if (id >= 0) {
-                SocketsRt.close(this, id); // Its step first, then what other threads see of it.
+                SocketsRt.close(this, id, linger, true); // Its step first, then what other threads see of it.
             } else {
                 SocketsRt.sets(this);
             }

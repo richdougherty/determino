@@ -13,6 +13,7 @@ public final class MonitorsRt {
     private MonitorsRt() {}
 
     public static void monitorEnter(Object o) {
+        StackRoom.toLeaveAMonitor();
         Ctx c = ctx();
         Machine.of(c).monitors.monitorEnter(c, o);
     }
@@ -44,6 +45,7 @@ public final class MonitorsRt {
 
     /** A lock on an object that never escapes its method: C2 elides it. {@code code}: the class the block is in ({@link Sites#codeId}). */
     public static void monitorEnterUnshared(Object o, int code) {
+        StackRoom.toLeaveAMonitor();
         Ctx c = ctx();
         Machine.of(c).monitors.monitorEnterUnshared(c, o, code);
     }
@@ -68,6 +70,7 @@ public final class MonitorsRt {
     }
 
     public static void monitorEnterCoarsenable(Object o) {
+        StackRoom.toLeaveAMonitor();
         Ctx c = ctx();
         Machine.of(c).monitors.monitorEnterCoarsenable(c, o);
     }

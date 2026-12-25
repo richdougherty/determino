@@ -1,7 +1,6 @@
 package nz.rd.determino.internal.sandbox;
 
 import java.util.HashMap;
-import java.util.IdentityHashMap;
 import java.util.Map;
 import java.util.function.BinaryOperator;
 
@@ -26,6 +25,12 @@ import java.util.function.BinaryOperator;
  * call for the next to find.
  */
 final class AddressDependencies<L> {
+    /** The site of a load that has none, as one through {@code Unsafe}: all of a thread's are one. */
+    static final int UNSITED = -1;
+
+    /** The site of the load of an array's element through {@code Unsafe} at an offset that a load gave: it is after every load that gave one. */
+    static final int UNSITED_ELEMENT = -2;
+
     private static final class Carried<L> {
         L any;
         final Map<Integer, L> bySite = new HashMap<>();
@@ -33,7 +38,7 @@ final class AddressDependencies<L> {
 
     private final BinaryOperator<L> join;
     private final L bottom;
-    private final Map<Object, Carried<L>> carried = new IdentityHashMap<>();
+    private final WeakIdentityMap<Carried<L>> carried = new WeakIdentityMap<>();
 
     private final Sites sites;
     /** What the loads that indexes are computed from ({@link Sites#makesIndex}) carried, by site. */
@@ -46,15 +51,22 @@ final class AddressDependencies<L> {
         this.join = join;
     }
 
+    /** Every view it has is one that all threads have now ({@link Model#collected}). */
+    void forget() {
+        carried.clear();
+        index.clear();
+    }
+
     /** The load at {@code site} returned {@code value}, carrying {@code view} (null: nothing). */
     void loaded(Object value, int site, L view) {
-        if (view != null && sites.makesIndex(site)) {
-            index.merge(site, view, join);
+        // One with no site always is: whether anything makes an index of it could depend on what earlier runs loaded.
+        if (view != null && (site < 0 || sites.makesIndex(site))) {
+            index.merge(site < 0 ? UNSITED : site, view, join);
         }
         if (!carries(value)) {
             return;
         }
-        Carried<L> c = carried.computeIfAbsent(value, k -> new Carried<>());
+        Carried<L> c = carried.computeIfAbsent(value, Carried::new);
         L v = view == null ? bottom : view;
         c.bySite.merge(site, v, join);
         if (view != null) {
@@ -68,6 +80,12 @@ final class AddressDependencies<L> {
      */
     L dependency(Object receiver, int[] sources, int site) {
         L v = dependency(receiver, sources);
+        if (site == UNSITED_ELEMENT) {
+            for (L carried : index.values()) {
+                v = v == null ? carried : join.apply(v, carried);
+            }
+            return v;
+        }
         int[] from = sites.indexes(site);
         if (from != null) {
             for (int load : from) {
@@ -151,7 +169,7 @@ final class AddressDependencies<L> {
             }
             exact = join.apply(exact, v);
         }
-        carried.computeIfAbsent(value, k -> new Carried<>()).bySite.merge(parameter.site(), exact, join);
+        carried.computeIfAbsent(value, Carried::new).bySite.merge(parameter.site(), exact, join);
     }
 
     /** A value as a choice's label shows it: an object by its class, never by the program's {@code toString}. */
@@ -161,10 +179,20 @@ final class AddressDependencies<L> {
                 : value.getClass().getSimpleName();
     }
 
-    /** Whether reads through a value can be told apart at all: boxes and strings have no fields the model tracks. */
+    /**
+     * Whether reads through a value can be told apart at all: boxes and strings have no fields the model tracks. Other
+     * {@code Number}s may: an {@code AtomicInteger}, a {@code LongAdder}, a class of the program's own.
+     */
     static boolean carries(Object v) {
         return v != null
-                && !(v instanceof Number
+                && !(v instanceof Integer
+                        || v instanceof Long
+                        || v instanceof Double
+                        || v instanceof Float
+                        || v instanceof Short
+                        || v instanceof Byte
+                        || v.getClass() == java.math.BigInteger.class
+                        || v.getClass() == java.math.BigDecimal.class
                         || v instanceof String
                         || v instanceof Boolean
                         || v instanceof Character

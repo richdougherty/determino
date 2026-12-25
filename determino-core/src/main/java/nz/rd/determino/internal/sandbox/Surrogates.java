@@ -210,9 +210,10 @@ final class Surrogates {
 
     /**
      * A copy's {@code new} of a JDK class it can no longer name ({@code AbstractStringBuilder.chars()} making a
-     * {@code StringUTF16.CharsSpliterator}, {@code Arrays.LegacyMergeSort} a {@code GetBooleanAction}): the {@code NEW},
-     * {@code DUP} and constructor call become one call of the constructor, linked for it by
-     * {@link nz.rd.determino.internal.jdk.Bridges}, the object held as an {@code Object}.
+     * {@code StringUTF16.CharsSpliterator}, {@code Arrays.LegacyMergeSort} a {@code GetBooleanAction}), or by a
+     * constructor it can no longer call ({@link ClassFacts#unreachableConstructor}): the {@code NEW}, {@code DUP} and
+     * constructor call become one call of the constructor, linked for it by
+     * {@link nz.rd.determino.internal.jdk.Bridges}, an object of a class it can't name held as an {@code Object}.
      * Only where nothing between them is a branch target (no stack map frame holds the uninitialised object).
      *
      * @param internals whether a class of {@code sun.} or {@code jdk.internal.} is bridged too: for a copy not stepped inside,
@@ -224,8 +225,8 @@ final class Surrogates {
         for (AbstractInsnNode insn : m.instructions.toArray()) {
             if (!(insn instanceof TypeInsnNode t)
                     || t.getOpcode() != Opcodes.NEW
-                    || facts.typeAccessible(t.desc)
                     || !internals
+                            && !facts.typeAccessible(t.desc)
                             && (t.desc.startsWith("jdk/internal/") || t.desc.startsWith("sun/"))
                             // Given at once to doPrivileged: Arrays.LegacyMergeSort's GetBooleanAction.
                             && !t.desc.startsWith("sun/security/action/")
@@ -250,7 +251,7 @@ final class Surrogates {
                     depth--;
                 }
             }
-            if (init == null) {
+            if (init == null || facts.typeAccessible(t.desc) && !facts.unreachableConstructor(init)) {
                 continue;
             }
             String real = init.desc;
