@@ -63,7 +63,7 @@ int main() {
         close(p[0]); close(p[1]);
     }
     pipe(p); write(p[1], "abc", 3); write(p[1], "de", 2); n = read(p[0], buf, 100); printf("3. pipe, writes of 3 and 2, one read of 100: %s\n", said(n));
-    write(p[1], "xyz", 3); close(p[1]); printf("   writer gone with 3 left: poll %#x, reads %s", events(p[0], POLLIN), said(read(p[0], buf, 100))); printf(", %s, %s; poll %#x\n", said(read(p[0], buf, 100)), said(read(p[0], buf, 100)), events(p[0], POLLIN)); close(p[0]);
+    write(p[1], "xyz", 3); close(p[1]); { int left = events(p[0], POLLIN); printf("   writer gone with 3 left: poll %#x, reads %s", left, said(read(p[0], buf, 100))); const char *more = said(read(p[0], buf, 100)); printf(", %s", more); more = said(read(p[0], buf, 100)); printf(", %s; poll %#x\n", more, events(p[0], POLLIN)); } close(p[0]);
     pipe(p); close(p[0]); printf("   reader gone: write %s, poll %#x\n", said(write(p[1], "a", 1)), events(p[1], POLLOUT)); close(p[1]);
     { pipe(p); struct job j = {p[1], 'x', 200000, 1}; (void)j; int q[3] = {p[1], 0, 0}; pid_t c = fork(); if (!c) { close(p[1]); ms(100); _exit(0); } close(p[0]); n = write(q[0], big, 200000); int w = n; printf("   a write of 200000 waits for room, the reader goes: %d, the next %s\n", w, said(write(p[1], big, 1))); close(p[1]); }
 

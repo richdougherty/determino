@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The machine code OpenJ9's JIT makes of each method of a probe, from its own trace (no disassembler needed).
 
-  j9.py Probe.java --java /path/to/semeru [--n 30000] [--opt warm|hot|scorching|...] [--run 'qemu-... -L root'] --out dir
+  openj9.py Probe.java --java /path/to/semeru [--n 30000] [--opt warm|hot|scorching|...] [--run 'qemu-... -L root'] --out dir
 
 Runs the probe's main with one argument (the rounds) under
   -Xjit:count=N,disableAsyncCompilation,{Probe.*}(traceCG,log=...)   (with optLevel=... if --opt is given)
@@ -36,7 +36,7 @@ def main():
     blocks = re.findall(r'title="Post Binary Instructions"\s+method="([^"]+)"\s+hotness="([^"]+)">(.*?)</instructions>', text, re.S)
     seen = 0
     for method, hot, body in blocks:
-        short = method.split("(")[0].split(".")[-1]
+        short = method.split("(")[0].split(".")[-1].strip("<>")  # init for <init>: GitHub refuses the brackets in a file name
         lines, started = [], False
         for line in body.splitlines():
             m = re.match(r"\s*0x[0-9a-f]+\s+[0-9a-f]+\s+\[[^\]]*\]\s?(.*)", line)
