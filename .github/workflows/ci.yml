@@ -46,10 +46,7 @@ jobs:
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
-          # The last is the default one.
-          java-version: |
-            25
-            21
+          java-version: '21'
       - uses: actions/setup-python@v6
         with:
           python-version: '3.13'
@@ -59,15 +56,15 @@ jobs:
             ~/.cargo/registry
             target
           key: ${{ matrix.os }}-${{ hashFiles('Cargo.lock') }}
-      - name: Where the JDKs are
-        run: |
-          echo "JDK25=$(printenv | sed -n 's/^JAVA_HOME_25_[A-Z0-9]*=//p' | head -1)" >> "$GITHUB_ENV"
+      # The emulated systems' own, the same on each computer. The bindings' tests take this computer's.
+      - run: sh scripts/jdks.sh "$HOME/jdks" >> "$GITHUB_ENV"
       - name: The machine
         shell: bash
         run: |
+          export JAVA_HOME=$LINUX_JDK21 JDK25=$LINUX_JDK25
           cargo test --profile quick --locked -- --show-output 2>&1 | tee log
-          # A test that finds no JDK 25 says so and passes.
-          ! grep -q 'not run: no JDK 25' log
+          # A test that finds no JDK of its kind says so and passes.
+          ! grep 'not run: ' log
       - run: make python
       - run: make java
 

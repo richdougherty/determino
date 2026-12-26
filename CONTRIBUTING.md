@@ -18,7 +18,15 @@ make test       # all tests, some ten minutes on four cores
 
 `make world`, `make python` and `make java` do one part. One test: `cargo test --profile quick --test worlds NAME`.
 
-For the tests of macOS and Windows programs, `JDK21_MAC`, `JDK25_MAC`, `JDK21_WINDOWS` and `JDK25_WINDOWS` name unpacked JDKs for those systems. Any computer will do, as only their class files are read.
+For the tests of macOS and Windows programs, `JDK21_MAC`, `JDK25_MAC`, `JDK21_WINDOWS` and `JDK25_WINDOWS` name unpacked JDKs for those systems. Any computer will do, as only their class files are read. `scripts/jdks.sh` gets them all, some 2 GB:
+
+```sh
+sh scripts/jdks.sh ~/jdks > jdks.env
+set -a; . ./jdks.env; set +a
+JAVA_HOME=$LINUX_JDK21 JDK25=$LINUX_JDK25 make world
+```
+
+The last line is how to test on a Mac: the emulated machine has the system of the JDK that it is given, and most tests are of Linux.
 
 ## Where things are
 
