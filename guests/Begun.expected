@@ -1,0 +1,13 @@
+wrote 5 9
+read 8 a, behind it -1
+locked true
+size 14
+begun and done
+connected null
+each other's true
+yet false, wrote 5, read 5 hello
+yet true, all of it false
+closed: java.nio.channels.AsynchronousCloseException
+the end -1
+closed: java.nio.channels.AsynchronousCloseException
+nobody: java.net.ConnectException: Connection refused

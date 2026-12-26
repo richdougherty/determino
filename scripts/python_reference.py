@@ -1,0 +1,70 @@
+#!/usr/bin/env python3
+"""Writes docs/reference/python.md from what the Python library says of itself. With --check: is it up to date?"""
+import inspect
+import pathlib
+import re
+import sys
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "python"))
+import determino  # noqa: E402
+
+PAGE = ROOT / "docs" / "reference" / "python.md"
+CLASSES = ["World", "Machine", "Thread", "Call", "Object", "Array", "Ended", "Compiled", "Goes", "Idle", "Point"]
+FUNCTIONS = ["begins", "says", "method", "line", "instruction", "place", "new", "text"]
+
+
+def signature(name, of):
+    words = inspect.signature(of)
+    kept = [p.replace(annotation=p.empty) for p in words.parameters.values() if p.name != "self"]
+    return f"{name}{words.replace(parameters=kept, return_annotation=words.empty)}"
+
+
+def said(of):
+    """The words, with each `name: what it is` as an item of a list."""
+    items = re.compile(r"(?:^|(?<=\. ))([a-z_]+(?: of \w+)?): (?=\S)", re.M)
+    text = inspect.getdoc(of) or ""
+    names = set(inspect.signature(of).parameters) if inspect.isfunction(of) else set()
+    text = items.sub(lambda m: f"\n- `{m[1]}`: " if m[1] in names else m[0], text)
+    text = re.sub(r"\n\n+(?=- `)", "\n", re.sub(r"[ \t]+\n", "\n", text))
+    return re.sub(r"(?<!\n)\n(- `)", r"\n\n\1", text, count=1).strip()
+
+
+def members(of):
+    for name, member in vars(of).items():
+        if name.startswith("_"):
+            continue
+        if isinstance(member, property):
+            yield name, member.fget
+        elif isinstance(member, staticmethod):
+            yield signature(f"{of.__name__}.{name}", member.__func__), member.__func__
+        elif inspect.isfunction(member):
+            yield signature(name, member), member
+
+
+def page():
+    out = ["# Python API", "", "Written from the library's own words by `scripts/python_reference.py`. "
+           "`help(determino)` shows the same. Everything here is in the module `determino`.", ""]
+    out += ["[" + c + f"](#{c.lower()})" + (" ·" if c != CLASSES[-1] else "") for c in CLASSES] + [""]
+    for c in CLASSES:
+        of = getattr(determino, c)
+        out += [f"## {c}", ""]
+        if of.__doc__:
+            out += [said(of), ""]
+        for name, member in members(of):
+            out += [f"**`{name}`**", ""] + ([said(member), ""] if member.__doc__ else [])
+    out += ["## Points", "", "See [points and steps](points-and-steps.md).", ""]
+    for f in FUNCTIONS:
+        out += [f"**`{signature(f, getattr(determino, f))}`**", "", said(getattr(determino, f)), ""]
+    out += ["**`ENDS`**", "", "A thread is gone: `world.run(until={thread: determino.ENDS})`.", "",
+            "## Errors", "", f"**`NotReached`**: {said(determino.NotReached)}", "",
+            "**`NotModelled`**: the program wants something that isn't emulated; the message names it.", "",
+            "## Names", "", "**`CHOICES`**, for `Machine.compile`: " + ", ".join(f"`{c}`" for c in determino.CHOICES) + ".", "",
+            "**`COMPONENTS`**, for `Machine.look`: " + ", ".join(f"`{c}`" for c in determino.COMPONENTS) + "."]
+    return "\n".join(out) + "\n"
+
+
+if __name__ == "__main__":
+    if "--check" in sys.argv:
+        sys.exit(None if PAGE.read_text() == page() else f"{PAGE} is out of date: python3 {sys.argv[0]}")
+    PAGE.write_text(page())

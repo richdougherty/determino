@@ -1,0 +1,2 @@
+[Cut$Small, java.lang.ClassFormatError: Truncated class file] true
+java.lang.ClassFormatError: Incompatible magic value 33471166 in class file Cut$Small

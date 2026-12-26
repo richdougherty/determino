@@ -1,13 +1,13 @@
 # Security
 
-**The sandbox isn't a security boundary.** It exists so that a run is controlled and repeatable, and it stops a program that would touch the real machine by accident. It isn't made to hold a program that tries to get out. Run only code that you would run as an ordinary test on the same machine.
+A program on an emulated machine has no way to the computer it runs on: no file, socket or process of it. This hasn't been reviewed as a security boundary, though, so don't rely on it for hostile code.
 
-A run's `SecureRandom` is deterministic by design. Never keep a key, a token or a password that was made in a run.
+Random numbers in a world are the same in each run, `SecureRandom`'s too. Never keep a key or a password that was made there.
 
 ## Reporting a vulnerability in determino
 
 Please don't open a public issue. Use "Report a vulnerability" on the repository's Security tab, which only the maintainers can read. Fixes go into the latest version.
 
-## Vulnerabilities that determino finds in other software
+## Vulnerabilities that you find in other software
 
-If a test of yours shows a vulnerability in another project, report it to that project privately, by its own security policy, before you publish the test or its schedule.
+Report them to that project privately, by its own security policy, before you publish the test or its script.

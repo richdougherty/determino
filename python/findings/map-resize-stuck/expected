@@ -1,0 +1,9 @@
+12 keys
+1000 keys, size 1000
+at the end: a table of 2048, the next one None, sizeCtl 1536
+
+before the object that there is no room for: a table of 16, the next one 32, sizeCtl -2145714174
+put 11: java.lang.OutOfMemoryError: Java heap space; the map has it: true
+12 keys
+1000 keys, size 1000
+at the end: a table of 16, the next one 32, sizeCtl -2145714174

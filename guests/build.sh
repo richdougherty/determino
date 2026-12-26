@@ -1,0 +1,47 @@
+#!/bin/sh
+# Compiles the guests' Java, and has a real JVM say what the guests that are held against it print. Needs a JDK 21.
+set -e
+cd "$(dirname "$0")"
+# A JVM that is given options so says it among its output.
+unset JAVA_TOOL_OPTIONS _JAVA_OPTIONS
+# One guest asks the JDK's own Unsafe, another its continuations.
+inside="--add-exports java.base/jdk.internal.misc=ALL-UNNAMED --add-exports java.base/jdk.internal.vm.annotation=ALL-UNNAMED --add-exports java.base/jdk.internal.vm=ALL-UNNAMED"
+javac $inside --add-exports java.base/sun.net.dns=ALL-UNNAMED -g:lines -d classes ./*.java near/*.java far/*.java
+javac --enable-preview --release 21 -g:lines -d classes preview/*.java
+mkdir -p classes/META-INF/services
+echo 'Loads$Runs' > classes/META-INF/services/java.lang.Runnable
+echo 'A file beside the classes.' > classes/loads.txt
+# With what the compiler writes of parameters if it is told to.
+javac -nowarn -parameters -g:lines -d classes Told.java
+for g in Arithmetic Library Wider Timed Streams Paths States Places Owners Bytes Layout Reflects Formats Elements Loads Handles Proxies Vars Dyn Notes Kept Fails Loaders Apart Carried Walks Resumes Zips Logs Cut Told Pairs Devices; do java $inside -Dstdout.encoding=UTF-8 -cp classes $g > $g.expected 2>&1; done
+# OpenFiles and Winsock are held against what a real Windows 11 printed, in onwindows; nothing makes those files here.
+java -cp classes Mapped "$(mktemp)" > Mapped.expected
+# The model has no IPv6 yet.
+for g in Sockets Web Begun; do java -Djava.net.preferIPv4Stack=true -cp classes $g > $g.expected 2>&1; done
+# Its answers are those of the interpreter, whose frames hold their objects to the end, and of a collector that stops the
+# program for all of a collection.
+java -Xint -XX:+UseSerialGC -cp classes Cleared > Cleared.expected
+# The test gives it the same heap, and a stack of some depth: that isn't promised, so nothing of it is printed.
+java -Xint -Xmx8m -XX:+UseSerialGC -cp classes Limits > Limits.expected 2>&1
+java --enable-preview -cp classes Scoped > Scoped.expected
+java -XX:TieredStopAtLevel=0 -cp classes Traces > Traces.expected 2>&1 || true
+java -cp classes Ends > Ends.expected 2>&1 || true
+# The classes under bytecodes/classes/programs aren't made here: see its README.
+javac -g:lines -cp bytecodes/classes -d bytecodes/classes bytecodes/Each.java bytecodes/Twice.java
+java -Dstdout.encoding=UTF-8 -cp bytecodes/classes Each > bytecodes/Each.expected
+# What a real JDK 25 says of the same classes, if there is one and it says something else.
+j25=${JDK25:-/usr/lib/jvm/java-25-openjdk-amd64}
+if [ -x "$j25/bin/java" ]; then
+  for g in Layout Loads Paths Reflects Walks Zips Owned Resumes Carried; do
+    "$j25/bin/java" $inside -Dstdout.encoding=UTF-8 -cp classes $g > on25/$g.expected 2>&1
+  done
+  # A class file with 21's preview features runs on 21 alone.
+  "$j25/bin/javac" -g:lines -d on25/classes preview/Arenas.java
+  "$j25/bin/java" -Djava.net.preferIPv4Stack=true -cp classes Sockets > on25/Sockets.expected 2>&1
+fi
+# A program and classes that have changed since it was compiled.
+sh changed/build.sh
+# What was null, with the names of the locals and without.
+sh nulls/build.sh
+# Programs in jars.
+sh jars/build.sh

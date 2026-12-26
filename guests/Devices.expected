@@ -1,0 +1,39 @@
+/dev/null
+what: true false true 0 0
+reads: 0 -1 0
+writes: done
+a channel: -1 0 0
+sync: java.io.SyncFailedException: sync failed
+made again: java.nio.file.FileAlreadyExistsException: /dev/null
+/dev/zero
+what: true false true 0 0
+reads: 0 16 noughts 0
+writes: done
+a channel: 8 0 0
+sync: java.io.SyncFailedException: sync failed
+made again: java.nio.file.FileAlreadyExistsException: /dev/zero
+/dev/full
+what: true false true 0 0
+reads: 0 16 noughts 0
+writes: java.io.IOException: No space left on device
+a channel: 8 0 0
+sync: java.io.SyncFailedException: sync failed
+made again: java.nio.file.FileAlreadyExistsException: /dev/full
+/dev/random
+what: true false true 0 0
+reads: 0 16 0
+writes: done
+a channel: 8 0 0
+sync: java.io.SyncFailedException: sync failed
+made again: java.nio.file.FileAlreadyExistsException: /dev/random
+/dev/urandom
+what: true false true 0 0
+reads: 0 16 0
+writes: done
+a channel: 8 0 0
+sync: java.io.SyncFailedException: sync failed
+made again: java.nio.file.FileAlreadyExistsException: /dev/urandom
+whole: 0
+below: false true
+another way: /dev/null
+false

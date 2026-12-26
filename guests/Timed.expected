@@ -1,0 +1,18 @@
+slept: true
+slept again: true
+nobody notified: true
+parked: true
+a condition: false
+a condition's rest: true
+tryLock: false
+poll: null
+offer: false
+tryAcquire: false
+a latch: false
+get: java.util.concurrent.TimeoutException
+joined in time: false
+joined in the end: true
+sleeper: java.lang.InterruptedException: sleep interrupted false
+scheduled: later true
+terminated: true
+instants: true

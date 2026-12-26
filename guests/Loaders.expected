@@ -1,0 +1,27 @@
+lambda 17basepart'struetwoPair[a=1, b=b]true
+lambda 17basepart'struetwoPair[a=1, b=b]true
+lambda 27basepart'struetwoPair[a=1, b=b]true
+lambda 17basepart'struetwoPair[a=1, b=b]true
+[Loaders$Part, Loaders$Says, Loaders$Base, java.lang.Object, java.lang.invoke.LambdaMetafactory, java.util.function.Supplier, Loaders, Loaders$Kind, java.lang.Enum, Loaders$Part$Inner, java.lang.invoke.StringConcatFactory, java.lang.String, Loaders$Pair, java.lang.Record, java.lang.runtime.ObjectMethods, Loaders$Part]
+class Loaders$Part Loaders$Part falsefalse
+true
+one null true
+false
+true
+true
+class [LLoaders$Part; class Loaders false
+[static int Loaders$Part.made, final int Loaders$Part.number, private int Loaders$Part.secret]
+class Loaders$Part cannot be cast to class Loaders$Part (Loaders$Part is in unnamed module of loader 'one' @; Loaders$Part is in unnamed module of loader 'app')
+class Loaders$Part cannot be cast to class Loaders$Part (Loaders$Part is in unnamed module of loader Loaders$Own @; Loaders$Part is in unnamed module of loader 'app')
+caught Gone
+java.lang.NoClassDefFoundError: Loaders$Missing java.lang.ClassNotFoundException: without Loaders$Missing
+java.lang.NoClassDefFoundError: Loaders$Missing java.lang.ClassNotFoundException: without Loaders$Missing
+[Loaders$Lacks, Loaders$Missing, Loaders$Lacks]
+java.lang.NoClassDefFoundError: Loaders$Missing java.lang.ClassNotFoundException: without Loaders$Missing
+java.lang.ClassNotFoundException: without Loaders$Missing null
+TWO
+one
+true
+java.lang.LinkageError: loader 'one' @ attempted duplicate class definition for Loaders$Base. (Loaders$Base is in unnamed module of loader 'one' @, parent loader 'app')
+Loaders$Part.throwsNothing()
+true

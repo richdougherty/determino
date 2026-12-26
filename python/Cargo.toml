@@ -1,0 +1,18 @@
+[package]
+name = "determino-python"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "determino's emulated world for Python"
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+name = "_determino"
+crate-type = ["cdylib"]
+
+[dependencies]
+determino = { path = ".." }
+# MIT or Apache-2.0. One build for every Python from 3.9 on.
+pyo3 = { version = "0.30", features = ["extension-module", "abi3-py39"] }

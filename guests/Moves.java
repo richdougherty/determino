@@ -1,0 +1,209 @@
+import java.lang.invoke.VarHandle;
+
+/** Two threads each, for the compiler: what one of them can see when it moves, joins or drops loads and stores of the
+ * other. Every one has run once before, so that all names are found. */
+public class Moves {
+    abstract static class Move extends Shapes.Shape {
+        @Override
+        String end() {
+            return r + "," + s + " " + x + y;
+        }
+    }
+
+    static final class LoadPassesStore extends Move {
+        int a() { x = 1; return y; }
+        int b() { y = 1; return x; }
+        public static void main(String[] args) throws Exception { new LoadPassesStore().run(new LoadPassesStore()); }
+    }
+
+    /** One stores in this order, one loads in the other. */
+    static final class TwoAndTwo extends Move {
+        int a() { x = 1; y = 1; return 0; }
+        int b() { int i = y, j = x; return 10 * i + j; }
+        public static void main(String[] args) throws Exception { new TwoAndTwo().run(new TwoAndTwo()); }
+    }
+
+    static final class StorePassesLoad extends Move {
+        int a() { int i = x; y = 1; return i; }
+        int b() { int i = y; x = 1; return i; }
+        public static void main(String[] args) throws Exception { new StorePassesLoad().run(new StorePassesLoad()); }
+    }
+
+    static final class Volatile extends Move {
+        int a() { x = 1; v = 1; return 0; }
+        int b() { int i = v, j = x; return 10 * i + j; }
+        public static void main(String[] args) throws Exception { new Volatile().run(new Volatile()); }
+    }
+
+    /** A plain load may go behind a volatile one that comes after it. */
+    static final class LoadThenVolatile extends Move {
+        int a() { v = 1; x = 1; return 0; }
+        int b() { int i = x, j = v; return 10 * i + j; }
+        public static void main(String[] args) throws Exception { new LoadThenVolatile().run(new LoadThenVolatile()); }
+    }
+
+    /** But not behind one by a VarHandle. */
+    static final class LoadThenGetVolatile extends Move {
+        int a() { x = 1; y = 1; return 0; }
+        int b() { int i = y, j = (int) X.getVolatile(this); return 10 * i + j; }
+        public static void main(String[] args) throws Exception { new LoadThenGetVolatile().run(new LoadThenGetVolatile()); }
+    }
+
+    /** The third load may be the first one. */
+    static final class LoadsAgain extends Move {
+        int a() { x = 1; y = 1; return 0; }
+        int b() { int i = x, j = y, k = x; return 100 * i + 10 * j + k; }
+        public static void main(String[] args) throws Exception { new LoadsAgain().run(new LoadsAgain()); }
+    }
+
+    /** What it stored itself it need not load. */
+    static final class LoadsItsOwn extends Move {
+        int a() { x = 1; int i = y; return 10 * i + x; }
+        int b() { x = 2; y = 1; return 0; }
+        public static void main(String[] args) throws Exception { new LoadsItsOwn().run(new LoadsItsOwn()); }
+    }
+
+    static final class WritesOver extends Move {
+        int a() { x = 1; y = 1; x = 2; return 0; }
+        int b() { int i = y, j = x; return 10 * i + j; }
+        public static void main(String[] args) throws Exception { new WritesOver().run(new WritesOver()); }
+    }
+
+    /** It waits for the other. */
+    static final class Waits extends Move {
+        int a() { while (x == 0) { } return 1; }
+        int b() { x = 1; return 1; }
+        void run(Shapes.Shape first) throws Exception {
+            first.x = 1;
+            super.run(first);
+        }
+        public static void main(String[] args) throws Exception { new Waits().run(new Waits()); }
+    }
+
+    static final class StoreBehindLoop extends Move {
+        int a() { for (int i = 1; i < 3; i++) { x = i; y = i; } return 0; }
+        int b() { int i = y, j = x; return 10 * i + j; }
+        public static void main(String[] args) throws Exception { new StoreBehindLoop().run(new StoreBehindLoop()); }
+    }
+
+    /** Two regions with the same lock. */
+    static final class Regions extends Move {
+        int a() {
+            synchronized (this) { x = 1; }
+            synchronized (this) { y = 1; }
+            return 0;
+        }
+        int b() { int i = y, j = x; return 10 * i + j; }
+        public static void main(String[] args) throws Exception { new Regions().run(new Regions()); }
+    }
+
+    /** The first value is needed only where the compiler thinks it never comes. */
+    static final class NeededLate extends Move {
+        int a() { int i = x, j = y; if (j == 0) { return 10 + i; } return 5; }
+        int b() { y = 1; x = 1; return 0; }
+        public static void main(String[] args) throws Exception { new NeededLate().run(new NeededLate()); }
+    }
+
+    /** If OTHER were null nobody would ask for i. */
+    static final class SureToThrow extends Move {
+        static final Move OTHER = new Regions();
+        int a() { Move o = OTHER; int i = x; o.box = null; y = 1; return i; }
+        int b() { int i = y; x = 1; return i; }
+        public static void main(String[] args) throws Exception { new SureToThrow().run(new SureToThrow()); }
+    }
+
+    /** Here somebody would, but OTHER can't be null any more. */
+    static final class AskedBefore extends Move {
+        static final Move OTHER = new Regions();
+        int a() {
+            Move o = OTHER;
+            if (o == null) { return 5; }
+            int i = x;
+            try { o.box = null; } catch (NullPointerException e) { return i; }
+            y = 1;
+            return i;
+        }
+        int b() { int i = y; x = 1; return i; }
+        public static void main(String[] args) throws Exception { new AskedBefore().run(new AskedBefore()); }
+    }
+
+    /** Where the ways meet x is what it stored itself, or what is there. */
+    static final class StoresOnOneWay extends Move {
+        int a() { if (box == null) { x = 1; } int i = y; return 10 * i + x; }
+        int b() { x = 2; y = 1; return 0; }
+        public static void main(String[] args) throws Exception { new StoresOnOneWay().run(new StoresOnOneWay()); }
+    }
+
+    /** Whichever way it goes, it loads x. */
+    static final class OnBothWays extends Move {
+        int a() { if (y == 1) { return 10 + x; } else { return 20 + x; } }
+        int b() { x = 1; y = 1; return 0; }
+        public static void main(String[] args) throws Exception {
+            // Both ways have been gone before.
+            OnBothWays before = new OnBothWays();
+            before.b();
+            before.a();
+            new OnBothWays().run(new OnBothWays());
+        }
+    }
+
+    /** Of one field, but of two objects. */
+    static class TwoObjects extends Move {
+        static final Move OTHER = new Regions();
+        int a() { Move o = OTHER; int k = o.y, i = x; o.x = 1; return i + k; }
+        int b() { int i = OTHER.x; VarHandle.fullFence(); x = 1; return i; }
+        void run(Shapes.Shape first) throws Exception {
+            super.run(new TwoObjects() {
+                int b() {
+                    super.b();
+                    return OTHER.x = 0;
+                }
+            });
+        }
+        public static void main(String[] args) throws Exception { new TwoObjects().run(new TwoObjects()); }
+    }
+
+    /** Only the last of a group of stores is made, but each one's value is in it. */
+    static final class Sums extends Move {
+        int a() { for (int i = 0; i < 4; i++) { x += 1; } return 0; }
+        int b() { return x; }
+        public static void main(String[] args) throws Exception { new Sums().run(new Sums()); }
+    }
+
+    /** Between the store and the load is a lock that nobody else can come by. */
+    static final class OwnLock extends Move {
+        int a() { x = 1; synchronized (new Object()) { } return y; }
+        int b() { y = 1; VarHandle.fullFence(); return x; }
+        public static void main(String[] args) throws Exception { new OwnLock().run(new OwnLock()); }
+    }
+
+    static final class OwnVolatile extends Move {
+        int a() { Mine m = new Mine(); x = 1; m.v = 2; return y + m.v; }
+        int b() { y = 1; VarHandle.fullFence(); return x; }
+        public static void main(String[] args) throws Exception { new OwnVolatile().run(new OwnVolatile()); }
+    }
+
+    static final class Mine {
+        volatile int v;
+    }
+
+    static final class Publishes extends Move {
+        int a() { box = new Shapes.Box(1); return 0; }
+        int b() { Shapes.Box o = box; return o == null ? 2 : o.in; }
+        void run(Shapes.Shape first) throws Exception {
+            first.a();
+            super.run(first);
+        }
+        public static void main(String[] args) throws Exception { new Publishes().run(new Publishes()); }
+    }
+
+    static final class PublishesFinal extends Move {
+        int a() { kept = new Shapes.Kept(1); return 0; }
+        int b() { Shapes.Kept o = kept; return o == null ? 2 : o.in; }
+        void run(Shapes.Shape first) throws Exception {
+            first.a();
+            super.run(first);
+        }
+        public static void main(String[] args) throws Exception { new PublishesFinal().run(new PublishesFinal()); }
+    }
+}

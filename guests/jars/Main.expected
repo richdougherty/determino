@@ -1,0 +1,35 @@
+main.Main app file:main.jar
+package main Jars 1.2 false
+dep.Where app file:lib/dep.jar
+package dep Dependency null true
+the one for 21
+one
+jar:file:main.jar!/main/words.txt
+Words in the other jar.
+jar:file:main.jar!/META-INF/MANIFEST.MF
+jar:file:lib/dep.jar!/META-INF/MANIFEST.MF
+run by the one for 21
+java.lang.ClassNotFoundException: dep.Absent
+Dependency true
+META-INF/ 0 false
+META-INF/MANIFEST.MF 126 true
+META-INF/services/ 0 false
+META-INF/services/java.lang.Runnable 10 true
+dep/ 0 false
+dep/Where.class 1048 true
+dep/words.txt 24 true
+META-INF/versions/21/ 0 false
+META-INF/versions/21/dep/ 0 false
+META-INF/versions/21/dep/Where.class 1045 true
+dep/Where.class META-INF/versions/21/dep/Where.class
+dep null
+zip file is empty
+zip END header not found
+117 117
+/
+/d
+/d/a.txt
+the one for 21 false mine
+Exception in thread "main" java.lang.IllegalStateException: on purpose
+	at dep.Where.fail(Unknown Source)
+	at main.Main.main(Unknown Source)

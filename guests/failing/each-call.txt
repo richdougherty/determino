@@ -1,0 +1,34 @@
+synchronized: StackOverflowError, 0 free
+synchronized: done, 1 free
+lock: StackOverflowError (Delayed), locked
+lock: StackOverflowError, free
+lock: done, locked
+read lock: StackOverflowError (Delayed), 1 readers
+read lock: StackOverflowError, 0 readers
+read lock: done, 1 readers
+semaphore: StackOverflowError, 1 permits
+semaphore: done, 0 permits
+deque: StackOverflowError, 0 elements
+deque: StackOverflowError, 2 elements
+deque: done, 3 elements
+hash map: StackOverflowError, new key absent, size 12, entries 12
+hash map: StackOverflowError, new key present, size 13, entries 13
+hash map: done, new key present, size 13, entries 13
+concurrent map: StackOverflowError, new key absent, size 12, entries 12
+concurrent map: StackOverflowError, new key present, size 12, entries 13
+concurrent map: done, new key present, size 13, entries 13
+skip list: StackOverflowError, new key absent, size 12, entries 12
+skip list: StackOverflowError, new key present, size 12, entries 13
+skip list: done, new key present, size 13, entries 13
+task: StackOverflowError, isn't new, completed
+task: StackOverflowError, isn't new, not completed
+task: StackOverflowError, new, not completed
+task: done, isn't new, completed
+task: done, isn't new, not completed
+future: StackOverflowError, false and then false
+future: StackOverflowError, true and then false
+future: StackOverflowError, true and then true
+future: done, true and then true
+initializer: StackOverflowError, [one, two]
+initializer: StackOverflowError, java.lang.NoClassDefFoundError: Could not initialize class Deep$Fresh, cause java.lang.ExceptionInInitializerError: Exception java.lang.StackOverflowError [in thread "main"]
+initializer: done, [one, two]

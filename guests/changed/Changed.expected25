@@ -1,0 +1,516 @@
+a static field that is gone: java.lang.NoSuchFieldError: Class Things does not have member field 'int gone'
+    Changed.lambda$main$0(Unknown Source)
+    Changed.tries(Unknown Source)
+a static field that is gone: java.lang.NoSuchFieldError: Class Things does not have member field 'int gone'
+    Changed.lambda$main$0(Unknown Source)
+    Changed.tries(Unknown Source)
+a put to it: java.lang.NoSuchFieldError: Class Things does not have member field 'int gone'
+    Changed.lambda$main$1(Unknown Source)
+    Changed.tries(Unknown Source)
+a put to it: java.lang.NoSuchFieldError: Class Things does not have member field 'int gone'
+    Changed.lambda$main$1(Unknown Source)
+    Changed.tries(Unknown Source)
+a field that is gone: java.lang.NoSuchFieldError: Class Things does not have member field 'int goneToo'
+    Changed.lambda$main$2(Unknown Source)
+    Changed.tries(Unknown Source)
+a field that is gone: java.lang.NoSuchFieldError: Class Things does not have member field 'int goneToo'
+    Changed.lambda$main$2(Unknown Source)
+    Changed.tries(Unknown Source)
+a put to it: java.lang.NoSuchFieldError: Class Things does not have member field 'int goneToo'
+    Changed.lambda$main$3(Unknown Source)
+    Changed.tries(Unknown Source)
+a put to it: java.lang.NoSuchFieldError: Class Things does not have member field 'int goneToo'
+    Changed.lambda$main$3(Unknown Source)
+    Changed.tries(Unknown Source)
+a static field of another type: java.lang.NoSuchFieldError: Class Things does not have member field 'int retyped'
+    Changed.lambda$main$4(Unknown Source)
+    Changed.tries(Unknown Source)
+a static field of another type: java.lang.NoSuchFieldError: Class Things does not have member field 'int retyped'
+    Changed.lambda$main$4(Unknown Source)
+    Changed.tries(Unknown Source)
+a field of another type: java.lang.NoSuchFieldError: Class Things does not have member field 'int retypedToo'
+    Changed.lambda$main$5(Unknown Source)
+    Changed.tries(Unknown Source)
+a field of another type: java.lang.NoSuchFieldError: Class Things does not have member field 'int retypedToo'
+    Changed.lambda$main$5(Unknown Source)
+    Changed.tries(Unknown Source)
+a field that isn't static now: java.lang.IncompatibleClassChangeError: Expected static field Things.nowOfObjects
+    Changed.lambda$main$6(Unknown Source)
+    Changed.tries(Unknown Source)
+a field that isn't static now: java.lang.IncompatibleClassChangeError: Expected static field Things.nowOfObjects
+    Changed.lambda$main$6(Unknown Source)
+    Changed.tries(Unknown Source)
+a put to it: java.lang.IncompatibleClassChangeError: Expected static field Things.nowOfObjects
+    Changed.lambda$main$7(Unknown Source)
+    Changed.tries(Unknown Source)
+a put to it: java.lang.IncompatibleClassChangeError: Expected static field Things.nowOfObjects
+    Changed.lambda$main$7(Unknown Source)
+    Changed.tries(Unknown Source)
+a field that is static now: java.lang.IncompatibleClassChangeError: Expected non-static field Things.nowStatic
+    Changed.lambda$main$8(Unknown Source)
+    Changed.tries(Unknown Source)
+a field that is static now: java.lang.IncompatibleClassChangeError: Expected non-static field Things.nowStatic
+    Changed.lambda$main$8(Unknown Source)
+    Changed.tries(Unknown Source)
+a put to it: java.lang.IncompatibleClassChangeError: Expected non-static field Things.nowStatic
+    Changed.lambda$main$9(Unknown Source)
+    Changed.tries(Unknown Source)
+a put to it: java.lang.IncompatibleClassChangeError: Expected non-static field Things.nowStatic
+    Changed.lambda$main$9(Unknown Source)
+    Changed.tries(Unknown Source)
+a private field: java.lang.IllegalAccessError: class Changed tried to access private field Things.hidden (Changed and Things are in unnamed module of loader 'app')
+    Changed.lambda$main$10(Unknown Source)
+    Changed.tries(Unknown Source)
+a private field: java.lang.IllegalAccessError: class Changed tried to access private field Things.hidden (Changed and Things are in unnamed module of loader 'app')
+    Changed.lambda$main$10(Unknown Source)
+    Changed.tries(Unknown Source)
+a put to a static final field: java.lang.IllegalAccessError: Update to static final field Things.nowFinal attempted from a different class (Changed) than the field's declaring class
+    Changed.lambda$main$11(Unknown Source)
+    Changed.tries(Unknown Source)
+a put to a static final field: java.lang.IllegalAccessError: Update to static final field Things.nowFinal attempted from a different class (Changed) than the field's declaring class
+    Changed.lambda$main$11(Unknown Source)
+    Changed.tries(Unknown Source)
+a put to a final field: java.lang.IllegalAccessError: Update to non-static final field Things.nowFinalToo attempted from a different class (Changed) than the field's declaring class
+    Changed.lambda$main$12(Unknown Source)
+    Changed.tries(Unknown Source)
+a put to a final field: java.lang.IllegalAccessError: Update to non-static final field Things.nowFinalToo attempted from a different class (Changed) than the field's declaring class
+    Changed.lambda$main$12(Unknown Source)
+    Changed.tries(Unknown Source)
+a field above one of the same name: 1
+a field above one of the same name: 1
+a field of null that is gone: java.lang.NoSuchFieldError: Class Things does not have member field 'int goneToo'
+    Changed.lambda$main$14(Unknown Source)
+    Changed.tries(Unknown Source)
+a field of null that is gone: java.lang.NoSuchFieldError: Class Things does not have member field 'int goneToo'
+    Changed.lambda$main$14(Unknown Source)
+    Changed.tries(Unknown Source)
+a constructor that is gone: java.lang.NoSuchMethodError: 'void Things.<init>(int, java.lang.String[])'
+    Changed.lambda$main$15(Unknown Source)
+    Changed.tries(Unknown Source)
+a constructor that is gone: java.lang.NoSuchMethodError: 'void Things.<init>(int, java.lang.String[])'
+    Changed.lambda$main$15(Unknown Source)
+    Changed.tries(Unknown Source)
+a static method that is gone: java.lang.NoSuchMethodError: 'void Things.lost(int, java.lang.String, long[][])'
+    Changed.lambda$main$16(Unknown Source)
+    Changed.tries(Unknown Source)
+a static method that is gone: java.lang.NoSuchMethodError: 'void Things.lost(int, java.lang.String, long[][])'
+    Changed.lambda$main$16(Unknown Source)
+    Changed.tries(Unknown Source)
+a method that is gone: java.lang.NoSuchMethodError: 'int Things.lostToo()'
+    Changed.lambda$main$17(Unknown Source)
+    Changed.tries(Unknown Source)
+a method that is gone: java.lang.NoSuchMethodError: 'int Things.lostToo()'
+    Changed.lambda$main$17(Unknown Source)
+    Changed.tries(Unknown Source)
+a method of null that is gone: java.lang.NoSuchMethodError: 'int Things.lostToo()'
+    Changed.lambda$main$18(Unknown Source)
+    Changed.tries(Unknown Source)
+a method of null that is gone: java.lang.NoSuchMethodError: 'int Things.lostToo()'
+    Changed.lambda$main$18(Unknown Source)
+    Changed.tries(Unknown Source)
+a method that answers something else: java.lang.NoSuchMethodError: 'int Things.answersOther()'
+    Changed.lambda$main$19(Unknown Source)
+    Changed.tries(Unknown Source)
+a method that answers something else: java.lang.NoSuchMethodError: 'int Things.answersOther()'
+    Changed.lambda$main$19(Unknown Source)
+    Changed.tries(Unknown Source)
+a method that isn't static now: java.lang.IncompatibleClassChangeError: Expected static method 'void Things.nowOnAnObject()'
+    Changed.lambda$main$20(Unknown Source)
+    Changed.tries(Unknown Source)
+a method that isn't static now: java.lang.IncompatibleClassChangeError: Expected static method 'void Things.nowOnAnObject()'
+    Changed.lambda$main$20(Unknown Source)
+    Changed.tries(Unknown Source)
+a method that is static now: java.lang.IncompatibleClassChangeError: Expecting non-static method 'void Things.nowOnNone()'
+    Changed.lambda$main$21(Unknown Source)
+    Changed.tries(Unknown Source)
+a method that is static now: java.lang.IncompatibleClassChangeError: Expecting non-static method 'void Things.nowOnNone()'
+    Changed.lambda$main$21(Unknown Source)
+    Changed.tries(Unknown Source)
+a private method: java.lang.IllegalAccessError: class Changed tried to access private method 'void Things.nowHidden()' (Changed and Things are in unnamed module of loader 'app')
+    Changed.lambda$main$22(Unknown Source)
+    Changed.tries(Unknown Source)
+a private method: java.lang.IllegalAccessError: class Changed tried to access private method 'void Things.nowHidden()' (Changed and Things are in unnamed module of loader 'app')
+    Changed.lambda$main$22(Unknown Source)
+    Changed.tries(Unknown Source)
+a method that is only above now: from Above
+a method that is only above now: from Above
+a method below that is gone: java.lang.NoSuchMethodError: 'void Below.inBelow()'
+    Changed.lambda$main$24(Unknown Source)
+    Changed.tries(Unknown Source)
+a method below that is gone: java.lang.NoSuchMethodError: 'void Below.inBelow()'
+    Changed.lambda$main$24(Unknown Source)
+    Changed.tries(Unknown Source)
+a static method of what is an interface now: java.lang.IncompatibleClassChangeError: Method 'void NowAnInterface.of()' must be InterfaceMethodref constant
+    Changed.lambda$main$25(Unknown Source)
+    Changed.tries(Unknown Source)
+a static method of what is an interface now: java.lang.IncompatibleClassChangeError: Method 'void NowAnInterface.of()' must be InterfaceMethodref constant
+    Changed.lambda$main$25(Unknown Source)
+    Changed.tries(Unknown Source)
+a method of what is an interface now: java.lang.IncompatibleClassChangeError: Found interface NowAnInterface, but class was expected
+    Changed.lambda$main$26(Unknown Source)
+    Changed.tries(Unknown Source)
+a method of what is an interface now: java.lang.IncompatibleClassChangeError: Found interface NowAnInterface, but class was expected
+    Changed.lambda$main$26(Unknown Source)
+    Changed.tries(Unknown Source)
+an object of what is an interface now: java.lang.InstantiationError: NowAnInterface
+    Changed.lambda$main$27(Unknown Source)
+    Changed.tries(Unknown Source)
+an object of what is an interface now: java.lang.InstantiationError: NowAnInterface
+    Changed.lambda$main$27(Unknown Source)
+    Changed.tries(Unknown Source)
+a static method of what is a class now: java.lang.IncompatibleClassChangeError: Method 'void NowAClass.of()' must be Methodref constant
+    Changed.lambda$main$28(Unknown Source)
+    Changed.tries(Unknown Source)
+a static method of what is a class now: java.lang.IncompatibleClassChangeError: Method 'void NowAClass.of()' must be Methodref constant
+    Changed.lambda$main$28(Unknown Source)
+    Changed.tries(Unknown Source)
+a method of what is a class now: java.lang.IncompatibleClassChangeError: Found class NowAClass, but interface was expected
+    Changed.lambda$main$29(Unknown Source)
+    Changed.tries(Unknown Source)
+a method of what is a class now: java.lang.IncompatibleClassChangeError: Found class NowAClass, but interface was expected
+    Changed.lambda$main$29(Unknown Source)
+    Changed.tries(Unknown Source)
+an object of what is abstract now: java.lang.InstantiationError: NowAbstract
+    Changed.lambda$main$30(Unknown Source)
+    Changed.tries(Unknown Source)
+an object of what is abstract now: java.lang.InstantiationError: NowAbstract
+    Changed.lambda$main$30(Unknown Source)
+    Changed.tries(Unknown Source)
+a method that is abstract now: java.lang.AbstractMethodError: Receiver class Round does not define or inherit an implementation of the resolved method 'abstract java.lang.String name()' of abstract class Shape.
+    Changed.names(Unknown Source)
+    Changed.lambda$main$31(Unknown Source)
+a method that is abstract now: java.lang.AbstractMethodError: Receiver class Round does not define or inherit an implementation of the resolved method 'abstract java.lang.String name()' of abstract class Shape.
+    Changed.names(Unknown Source)
+    Changed.lambda$main$31(Unknown Source)
+another that has it: a square
+another that has it: a square
+the first, later: java.lang.AbstractMethodError: Missing implementation of resolved method 'abstract java.lang.String name()' of abstract class Shape.
+    Changed.names(Unknown Source)
+    Changed.lambda$main$33(Unknown Source)
+the first, later: java.lang.AbstractMethodError: Missing implementation of resolved method 'abstract java.lang.String name()' of abstract class Shape.
+    Changed.names(Unknown Source)
+    Changed.lambda$main$33(Unknown Source)
+the same of null: java.lang.NullPointerException: Cannot invoke "Shape.name()" because "<parameter1>" is null
+    Changed.names(Unknown Source)
+    Changed.lambda$main$34(Unknown Source)
+the same of null: java.lang.NullPointerException: Cannot invoke "Shape.name()" because "<parameter1>" is null
+    Changed.names(Unknown Source)
+    Changed.lambda$main$34(Unknown Source)
+one that isn't of the interface now, at first: java.lang.IncompatibleClassChangeError: Class Stone does not implement the requested interface Speaks
+    Changed.speaks(Unknown Source)
+    Changed.lambda$main$35(Unknown Source)
+one that isn't of the interface now, at first: java.lang.IncompatibleClassChangeError: Class Stone does not implement the requested interface Speaks
+    Changed.speaks(Unknown Source)
+    Changed.lambda$main$35(Unknown Source)
+an interface's method: woof
+an interface's method: woof
+one that isn't of the interface now, later: java.lang.IncompatibleClassChangeError: Class Stone does not implement the requested interface Speaks
+    Changed.speaks(Unknown Source)
+    Changed.lambda$main$37(Unknown Source)
+one that isn't of the interface now, later: java.lang.IncompatibleClassChangeError: Class Stone does not implement the requested interface Speaks
+    Changed.speaks(Unknown Source)
+    Changed.lambda$main$37(Unknown Source)
+the same of null: java.lang.NullPointerException: Cannot invoke "Speaks.says()" because "<parameter1>" is null
+    Changed.speaks(Unknown Source)
+    Changed.lambda$main$38(Unknown Source)
+the same of null: java.lang.NullPointerException: Cannot invoke "Speaks.says()" because "<parameter1>" is null
+    Changed.speaks(Unknown Source)
+    Changed.lambda$main$38(Unknown Source)
+a new method of an interface: java.lang.AbstractMethodError: Method Dog.another()Ljava/lang/String; is abstract
+    Dog.another(Unknown Source)
+    Speaks.twice(Unknown Source)
+a new method of an interface: java.lang.AbstractMethodError: Method Dog.another()Ljava/lang/String; is abstract
+    Dog.another(Unknown Source)
+    Speaks.twice(Unknown Source)
+a plain interface's method, of class OfPlain: java.lang.AbstractMethodError: Receiver class OfPlain does not define or inherit an implementation of the resolved method 'abstract java.lang.String b()' of interface Plain.
+    Changed.b(Unknown Source)
+    Changed.lambda$main$40(Unknown Source)
+a plain interface's method, of class OfPlain: java.lang.AbstractMethodError: Receiver class OfPlain does not define or inherit an implementation of the resolved method 'abstract java.lang.String b()' of interface Plain.
+    Changed.b(Unknown Source)
+    Changed.lambda$main$40(Unknown Source)
+a plain interface's method, of class HidesPlain: java.lang.IllegalAccessError: 'java.lang.String HidesPlain.b()'
+    Changed.b(Unknown Source)
+    Changed.lambda$main$40(Unknown Source)
+a plain interface's method, of class HidesPlain: java.lang.IllegalAccessError: 'java.lang.String HidesPlain.b()'
+    Changed.b(Unknown Source)
+    Changed.lambda$main$40(Unknown Source)
+a plain interface's method, of class Whole: b
+a plain interface's method, of class Whole: b
+a plain interface's method, of class OfPlain: java.lang.AbstractMethodError: Receiver class OfPlain does not define or inherit an implementation of the resolved method 'abstract java.lang.String b()' of interface Plain.
+    Changed.b(Unknown Source)
+    Changed.lambda$main$40(Unknown Source)
+a plain interface's method, of class OfPlain: java.lang.AbstractMethodError: Receiver class OfPlain does not define or inherit an implementation of the resolved method 'abstract java.lang.String b()' of interface Plain.
+    Changed.b(Unknown Source)
+    Changed.lambda$main$40(Unknown Source)
+a plain interface's method, of class HidesPlain: java.lang.IllegalAccessError
+    java.base/jdk.internal.misc.Unsafe.throwIllegalAccessError(Unsafe.java:3479)
+    Changed.b(Unknown Source)
+a plain interface's method, of class HidesPlain: java.lang.IllegalAccessError
+    java.base/jdk.internal.misc.Unsafe.throwIllegalAccessError(Unsafe.java:3479)
+    Changed.b(Unknown Source)
+one of an interface with a default, of class OfRich: java.lang.AbstractMethodError: Method OfRich.b()Ljava/lang/String; is abstract
+    OfRich.b(Unknown Source)
+    Changed.b(Unknown Source)
+one of an interface with a default, of class OfRich: java.lang.AbstractMethodError: Method OfRich.b()Ljava/lang/String; is abstract
+    OfRich.b(Unknown Source)
+    Changed.b(Unknown Source)
+one of an interface with a default, of class HidesRich: java.lang.IllegalAccessError
+    java.base/jdk.internal.misc.Unsafe.throwIllegalAccessError(Unsafe.java:3479)
+    Changed.b(Unknown Source)
+one of an interface with a default, of class HidesRich: java.lang.IllegalAccessError
+    java.base/jdk.internal.misc.Unsafe.throwIllegalAccessError(Unsafe.java:3479)
+    Changed.b(Unknown Source)
+one of an interface with a default, of class Whole: b
+one of an interface with a default, of class Whole: b
+one of an interface with a default, of class OfRich: java.lang.AbstractMethodError: Method OfRich.b()Ljava/lang/String; is abstract
+    OfRich.b(Unknown Source)
+    Changed.b(Unknown Source)
+one of an interface with a default, of class OfRich: java.lang.AbstractMethodError: Method OfRich.b()Ljava/lang/String; is abstract
+    OfRich.b(Unknown Source)
+    Changed.b(Unknown Source)
+one of an interface with a default, of class HidesRich: java.lang.IllegalAccessError
+    java.base/jdk.internal.misc.Unsafe.throwIllegalAccessError(Unsafe.java:3479)
+    Changed.b(Unknown Source)
+one of an interface with a default, of class HidesRich: java.lang.IllegalAccessError
+    java.base/jdk.internal.misc.Unsafe.throwIllegalAccessError(Unsafe.java:3479)
+    Changed.b(Unknown Source)
+the method that a class lacks: java.lang.AbstractMethodError: Receiver class OfPlain does not define or inherit an implementation of the resolved method 'abstract java.lang.String b()' of interface Plain.
+    Changed.lambda$main$42(Unknown Source)
+    Changed.tries(Unknown Source)
+the method that a class lacks: java.lang.AbstractMethodError: Receiver class OfPlain does not define or inherit an implementation of the resolved method 'abstract java.lang.String b()' of interface Plain.
+    Changed.lambda$main$42(Unknown Source)
+    Changed.tries(Unknown Source)
+the same with a default beside it: java.lang.AbstractMethodError: Method OfRich.b()Ljava/lang/String; is abstract
+    OfRich.b(Unknown Source)
+    Changed.lambda$main$43(Unknown Source)
+the same with a default beside it: java.lang.AbstractMethodError: Method OfRich.b()Ljava/lang/String; is abstract
+    OfRich.b(Unknown Source)
+    Changed.lambda$main$43(Unknown Source)
+a hidden method: hidden
+a hidden method: hidden
+a reference to it: java.lang.AbstractMethodError: Receiver class OfPlain does not define or inherit an implementation of the resolved method 'abstract java.lang.String b()' of interface Plain.
+    Changed.lambda$main$45(Unknown Source)
+    Changed.tries(Unknown Source)
+a reference to it: java.lang.AbstractMethodError: Receiver class OfPlain does not define or inherit an implementation of the resolved method 'abstract java.lang.String b()' of interface Plain.
+    Changed.lambda$main$45(Unknown Source)
+    Changed.tries(Unknown Source)
+a reference to one of an interface with a default: java.lang.AbstractMethodError: Method OfRich.b()Ljava/lang/String; is abstract
+    OfRich.b(Unknown Source)
+    Changed.lambda$main$46(Unknown Source)
+a reference to one of an interface with a default: java.lang.AbstractMethodError: Method OfRich.b()Ljava/lang/String; is abstract
+    OfRich.b(Unknown Source)
+    Changed.lambda$main$46(Unknown Source)
+a handle to an abstract method: java.lang.AbstractMethodError: Missing implementation of resolved method 'abstract java.lang.String name()' of abstract class Shape.
+    Changed.lambda$main$47(Unknown Source)
+    Changed.tries(Unknown Source)
+a handle to an abstract method: java.lang.AbstractMethodError: Missing implementation of resolved method 'abstract java.lang.String name()' of abstract class Shape.
+    Changed.lambda$main$47(Unknown Source)
+    Changed.tries(Unknown Source)
+a handle to an interface's method: b
+a handle to an interface's method: b
+the same of a class without it: java.lang.AbstractMethodError
+    Changed.lambda$main$49(Unknown Source)
+    Changed.tries(Unknown Source)
+the same of a class without it: java.lang.AbstractMethodError
+    Changed.lambda$main$49(Unknown Source)
+    Changed.tries(Unknown Source)
+the same of one that hides it: java.lang.IllegalAccessError
+    java.base/jdk.internal.misc.Unsafe.throwIllegalAccessError(Unsafe.java:3479)
+    Changed.lambda$main$50(Unknown Source)
+the same of one that hides it: java.lang.IllegalAccessError
+    java.base/jdk.internal.misc.Unsafe.throwIllegalAccessError(Unsafe.java:3479)
+    Changed.lambda$main$50(Unknown Source)
+the same with a default beside it: java.lang.AbstractMethodError: Method OfRich.b()Ljava/lang/String; is abstract
+    OfRich.b(Unknown Source)
+    Changed.lambda$main$51(Unknown Source)
+the same with a default beside it: java.lang.AbstractMethodError: Method OfRich.b()Ljava/lang/String; is abstract
+    OfRich.b(Unknown Source)
+    Changed.lambda$main$51(Unknown Source)
+a handle to a method that is gone: java.lang.NoSuchMethodException: no such method: Things.lostToo()int/invokeVirtual
+    java.base/java.lang.invoke.MemberName.makeAccessException(MemberName.java:910)
+    java.base/java.lang.invoke.MemberName$Factory.resolveOrFail(MemberName.java:989)
+  because of java.lang.NoSuchMethodError: 'int Things.lostToo()'
+    java.base/java.lang.invoke.MethodHandleNatives.resolve(Native Method)
+    java.base/java.lang.invoke.MemberName$Factory.resolve(MemberName.java:957)
+a handle to a method that is gone: java.lang.NoSuchMethodException: no such method: Things.lostToo()int/invokeVirtual
+    java.base/java.lang.invoke.MemberName.makeAccessException(MemberName.java:910)
+    java.base/java.lang.invoke.MemberName$Factory.resolveOrFail(MemberName.java:989)
+  because of java.lang.NoSuchMethodError: 'int Things.lostToo()'
+    java.base/java.lang.invoke.MethodHandleNatives.resolve(Native Method)
+    java.base/java.lang.invoke.MemberName$Factory.resolve(MemberName.java:957)
+a handle to a field that is gone: java.lang.NoSuchFieldException: no such field: Things.goneToo/int/getField
+    java.base/java.lang.invoke.MemberName.makeAccessException(MemberName.java:912)
+    java.base/java.lang.invoke.MemberName$Factory.resolveOrFail(MemberName.java:989)
+  because of java.lang.NoSuchFieldError: Class Things does not have member field 'int goneToo'
+    java.base/java.lang.invoke.MethodHandleNatives.resolve(Native Method)
+    java.base/java.lang.invoke.MemberName$Factory.resolve(MemberName.java:957)
+a handle to a field that is gone: java.lang.NoSuchFieldException: no such field: Things.goneToo/int/getField
+    java.base/java.lang.invoke.MemberName.makeAccessException(MemberName.java:912)
+    java.base/java.lang.invoke.MemberName$Factory.resolveOrFail(MemberName.java:989)
+  because of java.lang.NoSuchFieldError: Class Things does not have member field 'int goneToo'
+    java.base/java.lang.invoke.MethodHandleNatives.resolve(Native Method)
+    java.base/java.lang.invoke.MemberName$Factory.resolve(MemberName.java:957)
+a handle to one that isn't static now: java.lang.IllegalAccessException: no such method: Things.nowOnAnObject()void/invokeStatic
+    java.base/java.lang.invoke.MemberName.makeAccessException(MemberName.java:906)
+    java.base/java.lang.invoke.MemberName$Factory.resolveOrFail(MemberName.java:989)
+  because of java.lang.IncompatibleClassChangeError: Expected static method 'void Things.nowOnAnObject()'
+    java.base/java.lang.invoke.MethodHandleNatives.resolve(Native Method)
+    java.base/java.lang.invoke.MemberName$Factory.resolve(MemberName.java:957)
+a handle to one that isn't static now: java.lang.IllegalAccessException: no such method: Things.nowOnAnObject()void/invokeStatic
+    java.base/java.lang.invoke.MemberName.makeAccessException(MemberName.java:906)
+    java.base/java.lang.invoke.MemberName$Factory.resolveOrFail(MemberName.java:989)
+  because of java.lang.IncompatibleClassChangeError: Expected static method 'void Things.nowOnAnObject()'
+    java.base/java.lang.invoke.MethodHandleNatives.resolve(Native Method)
+    java.base/java.lang.invoke.MemberName$Factory.resolve(MemberName.java:957)
+a handle to one that is static now: java.lang.IllegalAccessException: no such method: Turns.turned()void/invokeInterface
+    java.base/java.lang.invoke.MemberName.makeAccessException(MemberName.java:906)
+    java.base/java.lang.invoke.MemberName$Factory.resolveOrFail(MemberName.java:989)
+  because of java.lang.IncompatibleClassChangeError: Expected instance not static method 'void Turns.turned()'
+    java.base/java.lang.invoke.MethodHandleNatives.resolve(Native Method)
+    java.base/java.lang.invoke.MemberName$Factory.resolve(MemberName.java:957)
+a handle to one that is static now: java.lang.IllegalAccessException: no such method: Turns.turned()void/invokeInterface
+    java.base/java.lang.invoke.MemberName.makeAccessException(MemberName.java:906)
+    java.base/java.lang.invoke.MemberName$Factory.resolveOrFail(MemberName.java:989)
+  because of java.lang.IncompatibleClassChangeError: Expected instance not static method 'void Turns.turned()'
+    java.base/java.lang.invoke.MethodHandleNatives.resolve(Native Method)
+    java.base/java.lang.invoke.MemberName$Factory.resolve(MemberName.java:957)
+a method by reflection: java.lang.reflect.InvocationTargetException
+    java.base/jdk.internal.reflect.DirectMethodHandleAccessor.invoke(DirectMethodHandleAccessor.java:119)
+    java.base/java.lang.reflect.Method.invoke(Method.java:565)
+  because of java.lang.AbstractMethodError
+    java.base/jdk.internal.reflect.DirectMethodHandleAccessor.invoke(DirectMethodHandleAccessor.java:104)
+    java.base/java.lang.reflect.Method.invoke(Method.java:565)
+a method by reflection: java.lang.reflect.InvocationTargetException
+    java.base/jdk.internal.reflect.DirectMethodHandleAccessor.invoke(DirectMethodHandleAccessor.java:119)
+    java.base/java.lang.reflect.Method.invoke(Method.java:565)
+  because of java.lang.AbstractMethodError
+    java.base/jdk.internal.reflect.DirectMethodHandleAccessor.invoke(DirectMethodHandleAccessor.java:104)
+    java.base/java.lang.reflect.Method.invoke(Method.java:565)
+a method that asks above for what is abstract now: java.lang.AbstractMethodError: 'java.lang.String Shape.name()'
+    Echoes.name(Unknown Source)
+    Changed.lambda$main$57(Unknown Source)
+a method that asks above for what is abstract now: java.lang.AbstractMethodError: 'java.lang.String Shape.name()'
+    Echoes.name(Unknown Source)
+    Changed.lambda$main$57(Unknown Source)
+a constructor that is only above now: java.lang.NoSuchMethodError: Makes: method 'void <init>(int)' not found
+    Changed.lambda$main$58(Unknown Source)
+    Changed.tries(Unknown Source)
+a constructor that is only above now: java.lang.NoSuchMethodError: Makes: method 'void <init>(int)' not found
+    Changed.lambda$main$58(Unknown Source)
+    Changed.tries(Unknown Source)
+an interface's method that is static now: java.lang.IncompatibleClassChangeError: Expected instance not static method 'void Turns.turned()'
+    Changed.lambda$main$59(Unknown Source)
+    Changed.tries(Unknown Source)
+an interface's method that is static now: java.lang.IncompatibleClassChangeError: Expected instance not static method 'void Turns.turned()'
+    Changed.lambda$main$59(Unknown Source)
+    Changed.tries(Unknown Source)
+an interface's method that isn't static now: java.lang.IncompatibleClassChangeError: Expected static method 'void Turns.turnedToo()'
+    Changed.lambda$main$60(Unknown Source)
+    Changed.tries(Unknown Source)
+an interface's method that isn't static now: java.lang.IncompatibleClassChangeError: Expected static method 'void Turns.turnedToo()'
+    Changed.lambda$main$60(Unknown Source)
+    Changed.tries(Unknown Source)
+an interface's method that is private now: java.lang.IllegalAccessError: class Changed tried to access private method 'void Turns.hidden()' (Changed and Turns are in unnamed module of loader 'app')
+    Changed.lambda$main$61(Unknown Source)
+    Changed.tries(Unknown Source)
+an interface's method that is private now: java.lang.IllegalAccessError: class Changed tried to access private method 'void Turns.hidden()' (Changed and Turns are in unnamed module of loader 'app')
+    Changed.lambda$main$61(Unknown Source)
+    Changed.tries(Unknown Source)
+a private constructor: java.lang.IllegalAccessError: class Changed tried to access private method 'void NowPrivate.<init>()' (Changed and NowPrivate are in unnamed module of loader 'app')
+    Changed.lambda$main$62(Unknown Source)
+    Changed.tries(Unknown Source)
+a private constructor: java.lang.IllegalAccessError: class Changed tried to access private method 'void NowPrivate.<init>()' (Changed and NowPrivate are in unnamed module of loader 'app')
+    Changed.lambda$main$62(Unknown Source)
+    Changed.tries(Unknown Source)
+two defaults, of a class below: java.lang.IncompatibleClassChangeError: Conflicting default methods: Left.side Right.side
+    OfBoth.side(Unknown Source)
+    Changed.lambda$main$63(Unknown Source)
+two defaults, of a class below: java.lang.IncompatibleClassChangeError: Conflicting default methods: Left.side Right.side
+    OfBoth.side(Unknown Source)
+    Changed.lambda$main$63(Unknown Source)
+two defaults: java.lang.IncompatibleClassChangeError: Conflicting default methods: Left.side Right.side
+    Both.side(Unknown Source)
+    Changed.side(Unknown Source)
+two defaults: java.lang.IncompatibleClassChangeError: Conflicting default methods: Left.side Right.side
+    Both.side(Unknown Source)
+    Changed.side(Unknown Source)
+two defaults, of the class: java.lang.IncompatibleClassChangeError: Conflicting default methods: Left.side Right.side
+    Both.side(Unknown Source)
+    Changed.lambda$main$65(Unknown Source)
+two defaults, of the class: java.lang.IncompatibleClassChangeError: Conflicting default methods: Left.side Right.side
+    Both.side(Unknown Source)
+    Changed.lambda$main$65(Unknown Source)
+a switch over RED: red
+a switch over RED: red
+a switch over BLUE: blue
+a switch over BLUE: blue
+a switch over BLACK: none of these
+a switch over BLACK: none of these
+a reference to a static method that is gone: java.lang.NoSuchMethodError: 'int Things.answersOther()'
+    Changed.lambda$main$67(Unknown Source)
+    Changed.tries(Unknown Source)
+a reference to a static method that is gone: java.lang.NoSuchMethodError: 'int Things.answersOther()'
+    Changed.lambda$main$67(Unknown Source)
+    Changed.tries(Unknown Source)
+a reference to a method that is gone: java.lang.NoSuchMethodError: 'int Things.lostToo()'
+    Changed.lambda$main$68(Unknown Source)
+    Changed.tries(Unknown Source)
+a reference to a method that is gone: java.lang.NoSuchMethodError: 'int Things.lostToo()'
+    Changed.lambda$main$68(Unknown Source)
+    Changed.tries(Unknown Source)
+a reference to a constructor that is gone: java.lang.InstantiationError: NowAbstract
+    Changed.lambda$main$69(Unknown Source)
+    Changed.tries(Unknown Source)
+a reference to a constructor that is gone: java.lang.InstantiationError: NowAbstract
+    Changed.lambda$main$69(Unknown Source)
+    Changed.tries(Unknown Source)
+a reference to a static method of what is an interface now: java.lang.IncompatibleClassChangeError: Inconsistent constant pool data in classfile for class NowAnInterface. Method 'void of()' at index 999 is CONSTANT_MethodRef and should be CONSTANT_InterfaceMethodRef
+    Changed.lambda$main$70(Unknown Source)
+    Changed.tries(Unknown Source)
+a reference to a static method of what is an interface now: java.lang.IncompatibleClassChangeError: Inconsistent constant pool data in classfile for class NowAnInterface. Method 'void of()' at index 999 is CONSTANT_MethodRef and should be CONSTANT_InterfaceMethodRef
+    Changed.lambda$main$70(Unknown Source)
+    Changed.tries(Unknown Source)
+a reference to a static method of what is a class now: java.lang.IncompatibleClassChangeError: Inconsistent constant pool data in classfile for class NowAClass. Method 'void of()' at index 998 is CONSTANT_InterfaceMethodRef and should be CONSTANT_MethodRef
+    Changed.lambda$main$71(Unknown Source)
+    Changed.tries(Unknown Source)
+a reference to a static method of what is a class now: java.lang.IncompatibleClassChangeError: Inconsistent constant pool data in classfile for class NowAClass. Method 'void of()' at index 998 is CONSTANT_InterfaceMethodRef and should be CONSTANT_MethodRef
+    Changed.lambda$main$71(Unknown Source)
+    Changed.tries(Unknown Source)
+a reference to a method that is there: a method
+a reference to a method that is there: a method
+a class above that is final now: java.lang.IncompatibleClassChangeError: class OfFinal cannot inherit from final class NowFinalClass
+    java.base/java.lang.ClassLoader.defineClass1(Native Method)
+    java.base/java.lang.ClassLoader.defineClass(ClassLoader.java:962)
+a class above that is final now: java.lang.IncompatibleClassChangeError: class OfFinal cannot inherit from final class NowFinalClass
+    Changed.lambda$main$73(Unknown Source)
+    Changed.tries(Unknown Source)
+a class above that is an interface now: java.lang.IncompatibleClassChangeError: class OfSupers has interface Supers as super class
+    java.base/java.lang.ClassLoader.defineClass1(Native Method)
+    java.base/java.lang.ClassLoader.defineClass(ClassLoader.java:962)
+a class above that is an interface now: java.lang.IncompatibleClassChangeError: class OfSupers has interface Supers as super class
+    Changed.lambda$main$74(Unknown Source)
+    Changed.tries(Unknown Source)
+an interface that is a class now: java.lang.IncompatibleClassChangeError: class OfInter can not implement Inter, because it is not an interface (Inter is in unnamed module of loader 'app')
+    java.base/java.lang.ClassLoader.defineClass1(Native Method)
+    java.base/java.lang.ClassLoader.defineClass(ClassLoader.java:962)
+an interface that is a class now: java.lang.IncompatibleClassChangeError: class OfInter can not implement Inter, because it is not an interface (Inter is in unnamed module of loader 'app')
+    Changed.lambda$main$75(Unknown Source)
+    Changed.tries(Unknown Source)
+a class above that is sealed now: java.lang.IncompatibleClassChangeError: Failed listed permitted subclass check: class OfSealed is not a permitted subclass of NowSealed
+    java.base/java.lang.ClassLoader.defineClass1(Native Method)
+    java.base/java.lang.ClassLoader.defineClass(ClassLoader.java:962)
+a class above that is sealed now: java.lang.IncompatibleClassChangeError: Failed listed permitted subclass check: class OfSealed is not a permitted subclass of NowSealed
+    Changed.lambda$main$76(Unknown Source)
+    Changed.tries(Unknown Source)
+an interface that is sealed now: java.lang.IncompatibleClassChangeError: Failed listed permitted subclass check: class OfSealedToo is not a permitted subclass of NowSealedToo
+    java.base/java.lang.ClassLoader.defineClass1(Native Method)
+    java.base/java.lang.ClassLoader.defineClass(ClassLoader.java:962)
+an interface that is sealed now: java.lang.IncompatibleClassChangeError: Failed listed permitted subclass check: class OfSealedToo is not a permitted subclass of NowSealedToo
+    Changed.lambda$main$77(Unknown Source)
+    Changed.tries(Unknown Source)
+a final method that is overridden: java.lang.IncompatibleClassChangeError: class OfHasFinal overrides final method HasFinal.fixed(Ljava/lang/String;)I
+    java.base/java.lang.ClassLoader.defineClass1(Native Method)
+    java.base/java.lang.ClassLoader.defineClass(ClassLoader.java:962)
+a final method that is overridden: java.lang.IncompatibleClassChangeError: class OfHasFinal overrides final method HasFinal.fixed(Ljava/lang/String;)I
+    Changed.lambda$main$78(Unknown Source)
+    Changed.tries(Unknown Source)

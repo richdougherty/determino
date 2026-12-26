@@ -1,0 +1,218 @@
+//! A machine with Windows 11: the class files of a JDK for it, and its kernel's own ways. JDK21_WINDOWS and JDK25_WINDOWS
+//! say where such JDKs are (the directory with `lib/modules`); without them these tests do nothing but say so.
+
+use std::path::Path;
+use world::drive::{java_machine_on, started};
+use world::guest::Request;
+use world::image::Image;
+use world::memory::Memory;
+use world::system::System;
+use world::world::{Step, World};
+
+const MAIN: Step = Step::Thread(0, 0, 0);
+
+fn image(variable: &str) -> Option<Image> {
+    match std::env::var(variable) {
+        Ok(home) => Some(Image::of(Path::new(&home)).unwrap()),
+        Err(_) => {
+            eprintln!("not run: {variable} doesn't say where a JDK for Windows is");
+            None
+        }
+    }
+}
+
+/// Worlds of one machine for each of the JDKs that are here. The JVM has started.
+fn windows(main: &str, arguments: &[&str]) -> Vec<World> {
+    let jdks = ["JDK21_WINDOWS", "JDK25_WINDOWS"].into_iter().filter_map(image);
+    let classes = Path::new(env!("CARGO_MANIFEST_DIR")).join("guests/classes");
+    let world = |jdk| {
+        let mut m = java_machine_on(jdk, "win", Memory::plain(), &classes, None, main).unwrap();
+        m.arguments(&arguments.iter().map(|a| a.to_string()).collect::<Vec<_>>());
+        let mut w = World::default();
+        w.add(started(m).unwrap());
+        assert_eq!(w.machines[0].system, System::Windows);
+        w
+    };
+    jdks.map(world).collect()
+}
+
+/// What stands in `onwindows` if there is something, or as Linux's JDK prints it; with these words in place of those.
+fn gives(main: &str, arguments: &[&str], changes: &[(&str, &str)]) {
+    for mut w in windows(main, arguments) {
+        let is_25 = w.jvm(0, 0).unwrap().version.0 == 25;
+        let guests = Path::new(env!("CARGO_MANIFEST_DIR")).join("guests");
+        let of_25 = ["onwindows/on25", "onwindows", "on25", ""];
+        let files = if is_25 { &of_25[..] } else { &["onwindows", ""] };
+        let mut files = files.iter().map(|d| guests.join(d).join(format!("{main}.expected")));
+        let mut expected = std::fs::read_to_string(files.find(|f| f.exists()).unwrap()).unwrap();
+        for (theirs, ours) in changes {
+            assert!(expected.contains(theirs), "{theirs}");
+            expected = expected.replace(theirs, ours);
+        }
+        w.finish().unwrap();
+        let got = w.console(0);
+        let (got, expected): (Vec<_>, Vec<_>) = (got.lines().collect(), expected.lines().collect());
+        for (g, e) in got.iter().zip(&expected) {
+            assert_eq!(g, e, "{main}");
+        }
+        assert_eq!(got.len(), expected.len(), "{main}");
+    }
+}
+
+#[test]
+fn what_doesnt_depend_on_the_system_is_the_same_on_windows() {
+    gives("Library", &[], &[]);
+    gives("Zips", &[], &[]);
+    gives("Web", &[], &[]);
+}
+
+/// A listing on Windows begins with the directory itself and the one above. That of the JDK's own failed at them, and with
+/// it whatever asked for ciphers.
+#[test]
+fn a_directory_of_the_jdks_has_itself_and_the_one_above() {
+    for w in windows("Hello", &[]) {
+        let find = |path| w.machines[0].disk.find(path);
+        assert_eq!(find("/jdk/conf/."), find("/jdk/conf"));
+        assert_eq!(find("/jdk/conf/.."), find("/jdk"));
+        assert_eq!(find("/jdk/.."), find("/"));
+        assert!(find("/jdk/conf/security/policy").is_ok());
+    }
+}
+
+/// The names, the refusals and what deleting, moving and cutting an open file does are those that a real Windows 11 gave.
+/// Only `a:b`, which there writes a second stream of the file `a`, isn't modelled.
+#[test]
+fn open_files_and_odd_names_do_what_a_real_windows_said() {
+    let long = "m".repeat(256);
+    gives(
+        "OpenFiles",
+        &["/tmp"],
+        &[
+            (
+                "  new FileOutputStream(File): ok\n  the directory then has: [a]",
+                "  new FileOutputStream(File): java.io.FileNotFoundException: <dir>\\d83\\a:b (The filename, directory \
+                 name, or volume label syntax is incorrect)\n  the directory then has: []",
+            ),
+            ("<256 m>", &long),
+        ],
+    );
+}
+
+/// The numbers and the words are those that a real Windows 11 gave.
+#[test]
+fn closing_resetting_and_filling_sockets_does_what_a_real_windows_said() {
+    gives("Winsock", &[], &[]);
+}
+
+/// Completion ports tell what came of it. A write is done when all of it is taken, and the JDK's class doesn't ask for its
+/// own address again once it is connected. Simple: the words of what is refused come from Windows's list.
+#[test]
+fn windows_channels_begin_and_are_told() {
+    let changes = [
+        ("each other's true", "each other's false"),
+        ("yet true, all of it false", "yet false, all of it true"),
+        (
+            "java.net.ConnectException: Connection refused",
+            "java.io.IOException: The remote computer refused the network connection",
+        ),
+    ];
+    gives("Begun", &[], &changes);
+}
+
+/// The kernel stores what was read by itself; who is told of it sees it in a memory that shows older values, too.
+#[test]
+fn who_hears_from_a_completion_port_has_seen_what_was_read() {
+    use world::memory::{Key, Order};
+    let mut m = Memory::views();
+    (0..3).for_each(|t| m.begin(0, t));
+    m.arrives(64, &[7], Key::Told(8));
+    assert_eq!(m.older(2, 64, 1, Order::Plain, 64), 1);
+    m.take_last(1, Key::Told(8));
+    assert_eq!((m.older(1, 64, 1, Order::Plain, 64), m.seen(1, 64, 1)), (0, 7));
+}
+
+/// What it says here is what the model gave: only parts of it were seen on a real one.
+#[test]
+fn windows_sockets_say_the_same_in_its_own_words() {
+    gives("Sockets", &[], &[]);
+}
+
+/// The power fails when the program has said that its byte is safe. All of the JDK's ways flush the drive there.
+#[test]
+fn on_windows_whatever_java_forces_is_safe() {
+    for how in ["sync", "rwd", "mapped", "force"] {
+        for mut w in windows("Syncs", &[how]) {
+            while w.console(0).is_empty() {
+                w.must(MAIN).unwrap();
+            }
+            w.machines[0].disk.power();
+            assert!(w.machines[0].disk.find("/tmp/safe").is_ok(), "{how}");
+        }
+    }
+}
+
+/// Real ones ended by up to 0.92 ms early at a wait of 1 ms, and by 50 ms at a park of a second.
+#[test]
+fn on_windows_a_timed_park_or_wait_can_end_before_its_time_and_a_sleep_cant() {
+    for (how, is_early) in [("park", true), ("wait", true), ("sleep", false)] {
+        for mut w in windows("Parks", &[how]) {
+            let waits = |r: &Request| {
+                matches!(r, Request::Park(Some(_)) | Request::Woken { until: Some(_), .. } | Request::Sleep(_))
+            };
+            while !(w.stands((0, 0, 0)).unwrap().is_some_and(|r| waits(&r)) && !w.can().unwrap().contains(&MAIN)) {
+                w.must(MAIN).unwrap();
+            }
+            let early = Step::Early(0, 0, 0);
+            assert!(!w.step(early).unwrap(), "{how}: too early");
+            let mut usual = w.clone();
+            usual.finish().unwrap();
+            assert_eq!(usual.console(0).trim(), "1000", "{how}");
+            let ticks =
+                |w: &World| w.can().unwrap().into_iter().filter(|s| matches!(s, Step::Tick(..))).collect::<Vec<_>>();
+            assert_eq!(ticks(&w).len(), 1 + is_early as usize, "{how}");
+            let soon = *ticks(&w).last().unwrap();
+            w.must(soon).unwrap();
+            assert_eq!(w.step(early).unwrap(), is_early, "{how}");
+            w.finish().unwrap();
+            let took: u32 = w.console(0).trim().parse().unwrap();
+            assert_eq!(took, if is_early { 984 } else { 1000 }, "{how}");
+        }
+    }
+}
+
+/// The same program twice on a machine, with these arguments.
+fn twice(main: &str, arguments: [&str; 2]) -> Vec<World> {
+    let mut all = windows(main, &[]);
+    for w in &mut all {
+        let (memory, program) = w.machines[0].starts[0].clone();
+        w.machines[0].start(memory, program);
+        for (p, a) in w.machines[0].processes.iter_mut().zip(arguments) {
+            let world::os::Program::Jvm(j) = &mut p.program else { unreachable!("Java's") };
+            j.arguments = vec![a.to_string()];
+        }
+    }
+    all
+}
+
+/// Microsoft's documentation, and the JDK's words for the error; no real one was asked. Closing another stream for the
+/// file takes nothing away, and who has no lock can't use what is locked.
+#[test]
+fn on_windows_a_locked_part_of_a_file_cant_be_read_or_written_by_others() {
+    let no = "The process cannot access the file because another process has locked a portion of the file";
+    let expected = format!(
+        "no no yes yes no yes\nread {no}, 1\nwrite {no}, {no}, 1\nclosed another: no\nwaited: released true\n\
+         begun: false, then true\n"
+    );
+    for mut w in twice("Ranges", ["holds", "asks"]) {
+        w.finish().unwrap();
+        assert_eq!(w.console(0).replace("\r\n", "\n"), expected);
+        assert!(w.machines[0].file_locks.held.is_empty());
+    }
+}
+
+/// By the JDK's source and Microsoft's documentation: 21's `File.delete` takes a file that is only to be read, 25's
+/// doesn't. That a file is hidden isn't kept here, but doesn't make it one that can't be written to.
+#[test]
+fn on_windows_a_file_only_to_be_read_isnt_written_and_goes_by_the_jdks_version() {
+    gives("Marks", &[], &[]);
+}

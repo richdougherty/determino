@@ -1,0 +1,4 @@
+Exception in thread "main" java.lang.IllegalStateException: main throws
+	at Ends.main(Unknown Source)
+another, after main: false
+hook: main is TERMINATED, the hook

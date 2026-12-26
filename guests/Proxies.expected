@@ -1,0 +1,28 @@
+call greet [bob, 3] of Greeter
+hi bobbobbob
+call add [1099511627776, 2, 3.5] of Greeter
+1099511627781
+call yes null of Greeter
+true
+call nothing null of Greeter
+call toString null of Object
+call hashCode null of Object
+call toString null of Object
+call equals [a proxy] of Object
+call equals [no] of Object
+a proxy 42 true false
+call twice [x] of Greeter
+call greet [x, 2] of Greeter
+hi xx
+jdk.proxy1.$Proxy0 true true
+public final class java.lang.reflect.Proxy [interface Proxies$Greeter]
+call letter [1, 2, 3.0] of Own
+q $Proxy1 true
+true
+null for a boolean
+null
+not a String
+declared
+java.lang.Exception: checked
+java.lang.String is not an interface
+supplied true

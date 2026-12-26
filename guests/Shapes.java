@@ -1,0 +1,290 @@
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.VarHandle;
+
+/** Small programs for two threads, each a class of its own: what they print depends on the order of their loads and
+ * stores. The names are those that the literature on processors has for them. */
+public class Shapes {
+    static class Box {
+        int in;
+
+        Box(int in) {
+            this.in = in;
+        }
+
+        /** Not final, so a call has to ask the object for its class. */
+        int in() {
+            return in;
+        }
+    }
+
+    static final class Kept {
+        final int in;
+
+        Kept(int in) {
+            this.in = in;
+        }
+    }
+
+    abstract static class Shape {
+        int x, y, r, s;
+        volatile int v, w;
+        Box box;
+        Kept kept;
+        final int[] all = new int[2];
+
+        static final VarHandle X;
+
+        static {
+            try {
+                X = MethodHandles.lookup().findVarHandle(Shape.class, "x", int.class);
+            } catch (ReflectiveOperationException e) {
+                throw new Error(e);
+            }
+        }
+
+        /** What the thread saw. */
+        abstract int a();
+
+        abstract int b();
+
+        String end() {
+            return r + "," + s;
+        }
+
+        /** What another one does first is linked when it comes to it. */
+        void run(Shape first) throws Exception {
+            first.a();
+            first.b();
+            run();
+        }
+
+        void run() throws Exception {
+            // So that what is loaded or looked up the first time is there.
+            new Box(0);
+            new Kept(0);
+            VarHandle.fullFence();
+            VarHandle.storeStoreFence();
+            VarHandle.loadLoadFence();
+            Thread a = new Thread(() -> {
+                r = a();
+            });
+            Thread b = new Thread(() -> {
+                s = b();
+            });
+            a.start();
+            b.start();
+            a.join();
+            b.join();
+            System.out.println(end());
+        }
+    }
+
+    static final class StoreBuffering extends Shape {
+        int a() { x = 1; return y; }
+        int b() { y = 1; return x; }
+        public static void main(String[] args) throws Exception { new StoreBuffering().run(); }
+    }
+
+    static final class StoreBufferingVolatile extends Shape {
+        int a() { v = 1; return w; }
+        int b() { w = 1; return v; }
+        public static void main(String[] args) throws Exception { new StoreBufferingVolatile().run(); }
+    }
+
+    /** The store is in a method of its own. */
+    static final class StoreBufferingMixed extends Shape {
+        void sets() { v = 1; }
+        int a() { sets(); return w; }
+        int b() { w = 1; VarHandle.fullFence(); return v; }
+        public static void main(String[] args) throws Exception { new StoreBufferingMixed().run(new StoreBufferingMixed()); }
+    }
+
+    /** A plain load can pass the volatile store before it, if that is only a releasing one. */
+    static final class StoreBufferingPlainLoads extends Shape {
+        int a() { v = 1; return x; }
+        int b() { x = 1; VarHandle.fullFence(); return v; }
+        public static void main(String[] args) throws Exception { new StoreBufferingPlainLoads().run(); }
+    }
+
+    static final class MessagePassing extends Shape {
+        int a() { x = 1; y = 1; return 0; }
+        int b() { int i = y, j = x; return 10 * i + j; }
+        public static void main(String[] args) throws Exception { new MessagePassing().run(); }
+    }
+
+    static final class MessagePassingVolatile extends Shape {
+        int a() { x = 1; v = 1; return 0; }
+        int b() { int i = v, j = x; return 10 * i + j; }
+        public static void main(String[] args) throws Exception { new MessagePassingVolatile().run(); }
+    }
+
+    /** The place of the second load is made from what the first gave. */
+    static final class MessagePassingIndex extends Shape {
+        int a() { all[1] = 1; VarHandle.storeStoreFence(); y = 1; return 0; }
+        int b() { int i = y, j = all[i]; return 10 * i + j; }
+        public static void main(String[] args) throws Exception { new MessagePassingIndex().run(); }
+    }
+
+    /** Whether the second load is done depends on the first, and not its place. */
+    static final class MessagePassingBranch extends Shape {
+        int a() { x = 1; VarHandle.storeStoreFence(); y = 1; return 0; }
+        int b() { int i = y; return i == 1 ? x : 2; }
+        public static void main(String[] args) throws Exception { new MessagePassingBranch().run(); }
+    }
+
+    static final class Publishes extends Shape {
+        int a() { box = new Box(1); return 0; }
+        int b() { Box b = box; return b == null ? 2 : b.in; }
+        public static void main(String[] args) throws Exception { new Publishes().run(); }
+    }
+
+    /** The call needs an object that is only just being loaded, the first time that it is come to. */
+    static final class CallsLoaded extends Shape {
+        int a() { box = new Box(1); return 0; }
+        int b() { return box.in(); }
+        public static void main(String[] args) throws Exception {
+            CallsLoaded s = new CallsLoaded();
+            s.box = new Box(2);
+            s.run();
+        }
+    }
+
+    static final class PublishesFinal extends Shape {
+        int a() { kept = new Kept(1); return 0; }
+        int b() { Kept b = kept; return b == null ? 2 : b.in; }
+        public static void main(String[] args) throws Exception { new PublishesFinal().run(); }
+    }
+
+    /** The constructor of a final field ends with a barrier: for what comes after it, one for all or one for stores. */
+    static final class FinalThenLoads extends Shape {
+        int a() { x = 1; new Kept(1); return y; }
+        int b() { y = 1; VarHandle.fullFence(); return x; }
+        public static void main(String[] args) throws Exception { new FinalThenLoads().run(); }
+    }
+
+    static final class LoadBuffering extends Shape {
+        int a() { int i = x; y = 1; return i; }
+        int b() { int i = y; x = 1; return i; }
+        public static void main(String[] args) throws Exception { new LoadBuffering().run(); }
+    }
+
+    /** What is stored was loaded before: a number can't come from nowhere. */
+    static final class LoadBufferingData extends Shape {
+        int a() { int i = x; y = i; return i; }
+        int b() { int i = y; x = 1; return i; }
+        public static void main(String[] args) throws Exception { new LoadBufferingData().run(); }
+    }
+
+    static final class LoadBufferingVolatile extends Shape {
+        int a() { int i = v; y = 1; return i; }
+        int b() { int i = y; v = 1; return i; }
+        public static void main(String[] args) throws Exception { new LoadBufferingVolatile().run(); }
+    }
+
+    static final class TwoLoadsOfOne extends Shape {
+        int a() { x = 1; return 0; }
+        int b() { int i = x, j = x; return 10 * i + j; }
+        public static void main(String[] args) throws Exception { new TwoLoadsOfOne().run(); }
+    }
+
+    static final class TwoStoresEach extends Shape {
+        int a() { x = 1; y = 2; return 0; }
+        int b() { y = 1; x = 2; return 0; }
+        String end() { return x + "," + y; }
+        public static void main(String[] args) throws Exception { new TwoStoresEach().run(); }
+    }
+
+    /** Two stores beside a store and a load, all volatile: 0,2 needs an order that isn't that of either thread. */
+    static final class StoresBesideLoad extends Shape {
+        int a() { v = 1; w = 1; return 0; }
+        int b() { w = 2; return v; }
+        String end() { return s + "," + w; }
+        public static void main(String[] args) throws Exception { new StoresBesideLoad().run(); }
+    }
+
+    static final class StoreBufferingLocked extends Shape {
+        int a() { synchronized (this) { x = 1; return y; } }
+        int b() { synchronized (this) { y = 1; return x; } }
+        public static void main(String[] args) throws Exception { new StoreBufferingLocked().run(); }
+    }
+
+    /** The stores before the monitor can go into it, if entering only acquires. */
+    static final class StoresIntoMonitor extends Shape {
+        int a() { x = 1; synchronized (all) { y = 1; } return 0; }
+        int b() { int i = y; VarHandle.loadLoadFence(); int j = x; return 10 * i + j; }
+        public static void main(String[] args) throws Exception { new StoresIntoMonitor().run(); }
+    }
+
+    /** The store after the monitor can be seen before what was done in it, unless leaving it is a barrier. */
+    static final class StoreAfterMonitor extends Shape {
+        int a() { synchronized (all) { x = 1; } y = 1; return 0; }
+        int b() { int i = y; VarHandle.loadLoadFence(); int j = x; return 10 * i + j; }
+        public static void main(String[] args) throws Exception { new StoreAfterMonitor().run(); }
+    }
+
+    /** The same after a compare-and-swap: as the JDK's own queues have it, a place is taken and then filled. */
+    static final class StoreAfterSwap extends Shape {
+        int a() { X.compareAndSet(this, 0, 1); y = 1; return 0; }
+        int b() { int i = y; VarHandle.loadLoadFence(); int j = x; return 10 * i + j; }
+        public static void main(String[] args) throws Exception { new StoreAfterSwap().run(new StoreAfterSwap()); }
+    }
+
+    static final class StoreAfterSwapAcquire extends Shape {
+        int a() { X.weakCompareAndSetAcquire(this, 0, 1); y = 1; return 0; }
+        int b() { int i = y; VarHandle.loadLoadFence(); int j = x; return 10 * i + j; }
+        public static void main(String[] args) throws Exception { new StoreAfterSwapAcquire().run(new StoreAfterSwapAcquire()); }
+    }
+
+    /** What is stored before it is seen before it. */
+    static final class StoreBeforeSwapPlain extends Shape {
+        int a() { y = 1; X.weakCompareAndSetPlain(this, 0, 1); return 0; }
+        int b() { int i = x; VarHandle.loadLoadFence(); int j = y; return 10 * i + j; }
+        public static void main(String[] args) throws Exception { new StoreBeforeSwapPlain().run(new StoreBeforeSwapPlain()); }
+    }
+
+    static final class SwapThenLoad extends Shape {
+        int a() { X.compareAndSet(this, 0, 1); return y; }
+        int b() { y = 1; VarHandle.fullFence(); return x; }
+        public static void main(String[] args) throws Exception { new SwapThenLoad().run(new SwapThenLoad()); }
+    }
+
+    static final class SwapThenLoadRelease extends Shape {
+        int a() { X.weakCompareAndSetRelease(this, 0, 1); return y; }
+        int b() { y = 1; VarHandle.fullFence(); return x; }
+        public static void main(String[] args) throws Exception { new SwapThenLoadRelease().run(new SwapThenLoadRelease()); }
+    }
+
+    /** Nobody else is at that place: a strong one can't fail, a weak one can on a processor without atomics. */
+    static final class SwapFails extends Shape {
+        int a() { return X.weakCompareAndSetPlain(this, 0, 1) ? 1 : 0; }
+        int b() { return 0; }
+        public static void main(String[] args) throws Exception { new SwapFails().run(new SwapFails()); }
+    }
+
+    static final class SwapFailsStrong extends Shape {
+        int a() { return X.compareAndSet(this, 0, 1) ? 1 : 0; }
+        int b() { return 0; }
+        public static void main(String[] args) throws Exception { new SwapFailsStrong().run(new SwapFailsStrong()); }
+    }
+
+    /** Of two that take one place, one does; and what was there can be known late, after a later store is seen. */
+    static final class SwapBoth extends Shape {
+        int a() { return (int) X.compareAndExchange(this, 0, 1); }
+        int b() { return (int) X.compareAndExchange(this, 0, 2); }
+        public static void main(String[] args) throws Exception { new SwapBoth().run(new SwapBoth()); }
+    }
+
+    /** The store doesn't wait for the number that something else is made of. */
+    static final class LoadBufferingBeside extends Shape {
+        int a() { int i = x; long k = (i * 2L + 1) << 1; y = 1; return (int) k; }
+        int b() { int i = y; x = 1; return i; }
+        public static void main(String[] args) throws Exception { new LoadBufferingBeside().run(); }
+    }
+
+    /** Here it is made from it. */
+    static final class LoadBufferingMade extends Shape {
+        int a() { int i = x; y = i + 1; return i; }
+        int b() { int i = y; x = 1; return i; }
+        public static void main(String[] args) throws Exception { new LoadBufferingMade().run(); }
+    }
+}

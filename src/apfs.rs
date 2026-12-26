@@ -1,0 +1,340 @@
+//! A disk with macOS's APFS on it, and a drive with a memory of its own: what the kernel hands to the drive isn't safe
+//! before the drive has written it, and that goes in any order.
+//!
+//! - `fsync`, which is Java's `FileDescriptor.sync`, hands over the file's pages and all that was done to names, sizes and
+//!   modes so far. So do `msync` and each write to a file that was opened to be always safe. After a failure of the power
+//!   any part of that can be there, and a later part without an earlier one.
+//! - `F_FULLFSYNC`, Java's `FileChannel.force`, does the same and then waits until the drive has written all that it was
+//!   given, of any file.
+//! - What was done to names, sizes and modes is there up to one moment, all of it. A page that isn't there reads as it was
+//!   before, or as noughts where the file had nothing. A copy that the file system made shares its pages, until
+//!   one of the two is written to.
+//!
+//! The first two are from Apple's manual pages and the kernel's source, read for facts. APFS itself has no open source: that
+//! names go all together and pages one by one is an assumption, after what Apple says of it.
+
+use crate::disk::{Contents, File, Node, What};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+
+type Nodes = BTreeMap<Node, File>;
+/// Of a file's pages: where on the disk each is. Those that aren't here are noughts.
+type Places = BTreeMap<u32, u32>;
+
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+struct Stored {
+    /// A folder's names.
+    names: Option<BTreeMap<String, Node>>,
+    size: usize,
+    mode: u32,
+    changed: i64,
+}
+
+/// All that isn't contents, at one moment.
+#[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+struct Tree {
+    files: BTreeMap<Node, Stored>,
+    places: BTreeMap<Node, Places>,
+}
+
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+enum Given {
+    Page { place: u32, bytes: Vec<u8> },
+    Tree(Tree),
+}
+
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct Apfs {
+    pub page: usize,
+    count: u32,
+    /// Pages that the drive doesn't have as they are in memory.
+    waiting: BTreeSet<(Node, u32)>,
+    places: BTreeMap<Node, Places>,
+    /// Places that two files have had: who writes takes another.
+    shared: BTreeSet<u32>,
+    /// Something but contents was changed since the drive was told.
+    changed: bool,
+    /// What the drive has only in its own memory, the oldest first.
+    given: BTreeMap<u32, Given>,
+    /// What is safe; and which of those that were given its names are from.
+    safe: Tree,
+    since: u32,
+    pages: BTreeMap<u32, Vec<u8>>,
+}
+
+impl Tree {
+    fn of(nodes: &Nodes, places: &BTreeMap<Node, Places>) -> Tree {
+        let stored = |f: &File| {
+            let (names, size) = match &f.what {
+                What::Directory(names) => (Some(names.clone()), 0),
+                What::File(b) => (None, b.len()),
+            };
+            Stored { names, size, mode: f.mode, changed: f.changed }
+        };
+        Tree { files: nodes.iter().map(|(n, f)| (*n, stored(f))).collect(), places: places.clone() }
+    }
+}
+
+impl Apfs {
+    /// All that there is is safe.
+    pub fn new(page: usize, nodes: &Nodes) -> Apfs {
+        let mut a = Apfs {
+            page,
+            count: 0,
+            waiting: BTreeSet::new(),
+            places: BTreeMap::new(),
+            shared: BTreeSet::new(),
+            changed: false,
+            given: BTreeMap::new(),
+            safe: Tree::default(),
+            since: 0,
+            pages: BTreeMap::new(),
+        };
+        for (n, f) in nodes {
+            if let What::File(b) = &f.what {
+                a.written(*n, 0, b.len());
+            }
+        }
+        a.fsync(nodes, None);
+        a.full();
+        a
+    }
+
+    // What is done to files, after it was done.
+
+    pub fn changed(&mut self) {
+        self.changed = true;
+    }
+
+    pub fn written(&mut self, n: Node, from: usize, to: usize) {
+        if from == to {
+            return;
+        }
+        self.changed = true;
+        for p in (from / self.page) as u32..=((to - 1) / self.page) as u32 {
+            self.waiting.insert((n, p));
+            let places = self.places.entry(n).or_default();
+            if places.get(&p).is_none_or(|at| self.shared.contains(at)) {
+                self.count += 1;
+                places.insert(p, self.count);
+            }
+        }
+    }
+
+    /// A page that is cut goes elsewhere, so that nobody finds what was behind the cut.
+    pub fn resized(&mut self, n: Node, was: usize, size: usize) {
+        self.changed = true;
+        if size < was {
+            let end = (size / self.page) as u32;
+            let places = self.places.entry(n).or_default();
+            let cut = !size.is_multiple_of(self.page) && places.contains_key(&end);
+            places.retain(|p, _| *p < end);
+            self.waiting.retain(|w| w.0 != n || w.1 < end);
+            if cut {
+                self.written(n, size - 1, size);
+            }
+        }
+    }
+
+    pub fn copied(&mut self, from: Node, to: Node) {
+        self.changed = true;
+        let places = self.places.get(&from).cloned().unwrap_or_default();
+        self.shared.extend(places.values());
+        self.places.insert(to, places);
+        let waiting: Vec<_> = self.waiting.iter().filter(|w| w.0 == from).map(|w| (to, w.1)).collect();
+        self.waiting.extend(waiting);
+    }
+
+    pub fn gone(&mut self, n: Node) {
+        self.changed = true;
+        self.places.remove(&n);
+        self.waiting.retain(|w| w.0 != n);
+    }
+
+    // What the kernel and the drive do.
+
+    pub fn pages(&self) -> impl Iterator<Item = (Node, u32)> + '_ {
+        self.waiting.iter().copied()
+    }
+
+    pub fn can_commit(&self) -> bool {
+        self.changed
+    }
+
+    /// What the drive can write, by number.
+    pub fn given(&self) -> impl Iterator<Item = u32> + '_ {
+        self.given.keys().copied()
+    }
+
+    /// The drive is given a page.
+    pub fn hands(&mut self, nodes: &Nodes, n: Node, p: u32) -> bool {
+        if !self.waiting.remove(&(n, p)) {
+            return false;
+        }
+        let Some(What::File(b)) = nodes.get(&n).map(|f| &f.what) else { return false };
+        let at = (p as usize * self.page).min(b.len());
+        let bytes = b[at..(at + self.page).min(b.len())].to_vec();
+        let place = self.places[&n][&p];
+        // Its memory has each place once.
+        self.given.retain(|_, g| !matches!(g, Given::Page { place: q, .. } if *q == place));
+        self.count += 1;
+        self.given.insert(self.count, Given::Page { place, bytes });
+        true
+    }
+
+    /// The drive is given all that was done to names, sizes and modes.
+    pub fn commit(&mut self, nodes: &Nodes) -> bool {
+        if self.changed {
+            self.count += 1;
+            self.given.insert(self.count, Given::Tree(Tree::of(nodes, &self.places)));
+        }
+        std::mem::take(&mut self.changed)
+    }
+
+    /// The drive writes one thing that it was given.
+    pub fn writes(&mut self, number: u32) -> bool {
+        match self.given.remove(&number) {
+            None => return false,
+            Some(Given::Page { place, bytes }) => _ = self.pages.insert(place, bytes),
+            // An older one than it has: nobody will look at that.
+            Some(Given::Tree(_)) if number < self.since => {}
+            Some(Given::Tree(tree)) => {
+                (self.safe, self.since) = (tree, number);
+                // What nobody can come to any more.
+                let trees =
+                    self.given.values().filter_map(|g| if let Given::Tree(t) = g { Some(&t.places) } else { None });
+                let all = [&self.places, &self.safe.places].into_iter().chain(trees);
+                let used: BTreeSet<u32> = all.flat_map(|p| p.values()).flat_map(|p| p.values()).copied().collect();
+                self.pages.retain(|p, _| used.contains(p));
+                self.shared.retain(|p| used.contains(p));
+            }
+        }
+        true
+    }
+
+    /// This file's pages and all else are given to the drive; or all files' pages; or of this file only these.
+    pub fn fsync(&mut self, nodes: &Nodes, of: Option<(Node, std::ops::RangeInclusive<u32>)>) {
+        let among = |w: &(Node, u32)| of.as_ref().is_none_or(|(n, pages)| w.0 == *n && pages.contains(&w.1));
+        let pages: Vec<_> = self.pages().filter(among).collect();
+        for (n, p) in pages {
+            self.hands(nodes, n, p);
+        }
+        self.commit(nodes);
+    }
+
+    /// The drive writes all that it was given.
+    pub fn full(&mut self) {
+        while let Some(first) = self.given.keys().next().copied() {
+            self.writes(first);
+        }
+    }
+
+    /// Of a safe file.
+    fn contents(&self, n: Node, size: usize) -> Vec<u8> {
+        let mut bytes = vec![0; size];
+        for (p, place) in self.safe.places.get(&n).into_iter().flatten() {
+            let at = (*p as usize * self.page).min(size);
+            if let Some(b) = self.pages.get(place) {
+                let end = (at + b.len()).min(size);
+                bytes[at..end].copy_from_slice(&b[..end - at]);
+            }
+        }
+        bytes
+    }
+
+    /// The power failed.
+    pub fn after_failure(&self, root: Node) -> Nodes {
+        let mut names: BTreeMap<Node, u32> = BTreeMap::from([(root, 1)]);
+        for n in self.safe.files.values().filter_map(|f| f.names.as_ref()).flat_map(|d| d.values()) {
+            *names.entry(*n).or_default() += 1;
+        }
+        let named = self.safe.files.iter().filter_map(|(n, f)| Some((*n, f, *names.get(n)?)));
+        let file = |(n, f, names): (Node, &Stored, u32)| {
+            let what = match &f.names {
+                Some(d) => What::Directory(d.clone()),
+                None => What::File(self.contents(n, f.size)),
+            };
+            (n, File { what, names, mode: f.mode, changed: f.changed })
+        };
+        named.map(file).collect()
+    }
+
+    /// What could be there if the power failed now, the kernel and the drive having done any part of what waits before: the
+    /// first is that where they did none. `of` picks files by the names that are left; only those get their contents.
+    /// None: there are more than so many.
+    ///
+    /// The drive writes pages, and all that isn't contents as it was at some moment, in any order. So each of those moments
+    /// goes with each choice of what was written to each page.
+    pub fn after_failures(
+        &self,
+        nodes: &Nodes,
+        root: Node,
+        most: usize,
+        of: impl Fn(&Nodes) -> Vec<(String, Node)>,
+    ) -> Option<Vec<Contents>> {
+        let mut trees = vec![self.safe.clone()];
+        trees.extend(self.given.iter().filter(|g| *g.0 > self.since).filter_map(|g| match g.1 {
+            Given::Tree(t) => Some(t.clone()),
+            Given::Page { .. } => None,
+        }));
+        if self.changed {
+            trees.push(Tree::of(nodes, &self.places));
+        }
+        // What each place can have that isn't safe there: as the drive was given it, and as it is in memory.
+        let mut later: BTreeMap<u32, BTreeSet<Vec<u8>>> = BTreeMap::new();
+        for g in self.given.values() {
+            if let Given::Page { place, bytes } = g {
+                later.entry(*place).or_default().insert(bytes.clone());
+            }
+        }
+        for (n, p) in &self.waiting {
+            if let Some(What::File(b)) = nodes.get(n).map(|f| &f.what) {
+                let at = (*p as usize * self.page).min(b.len());
+                let bytes = b[at..(at + self.page).min(b.len())].to_vec();
+                later.entry(self.places[n][p]).or_default().insert(bytes);
+            }
+        }
+        let (mut out, mut known) = (Vec::new(), BTreeSet::new());
+        for safe in trees {
+            let mut then = Apfs { safe, ..self.clone() };
+            let files = of(&then.after_failure(root));
+            let of_files = files.iter().filter_map(|f| then.safe.places.get(&f.1)).flat_map(|p| p.values());
+            let open: Vec<(u32, Vec<Option<Vec<u8>>>)> = of_files
+                .collect::<BTreeSet<_>>()
+                .into_iter()
+                .filter_map(|p| Some((*p, later.get(p)?.iter().cloned().map(Some))))
+                .map(|(p, later)| (p, std::iter::once(self.pages.get(&p).cloned()).chain(later).collect()))
+                .collect();
+            let mut choice = vec![0; open.len()];
+            loop {
+                for ((place, all), i) in open.iter().zip(&choice) {
+                    match &all[*i] {
+                        Some(b) => _ = then.pages.insert(*place, b.clone()),
+                        None => _ = then.pages.remove(place),
+                    }
+                }
+                let contents = files.iter().map(|(path, n)| {
+                    let f = &then.safe.files[n];
+                    (path.clone(), f.names.is_none().then(|| then.contents(*n, f.size)))
+                });
+                let contents: Contents = contents.collect();
+                if known.insert(contents.clone()) {
+                    out.push(contents);
+                }
+                if out.len() > most {
+                    return None;
+                }
+                // The next choice, as one counts.
+                let Some(i) = (0..open.len()).find(|i| choice[*i] + 1 < open[*i].1.len()) else { break };
+                choice[i] += 1;
+                choice[..i].fill(0);
+            }
+        }
+        Some(out)
+    }
+
+    /// For who looks at it: pages that the drive wasn't given, and things that it has but didn't write.
+    pub fn waiting(&self) -> (usize, usize) {
+        (self.waiting.len(), self.given.len())
+    }
+}

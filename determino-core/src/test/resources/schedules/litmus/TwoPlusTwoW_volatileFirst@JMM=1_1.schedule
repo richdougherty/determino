@@ -1,7 +1,0 @@
-determino schedule 1
-# edition: 2026-12-minimal
-# engine: 0.2.0-SNAPSHOT, format 1
-# options: JMM 2026-12-minimal
-t.0#2 -> t.1    # T2 (begin) goes before T1 (VarHandle.setVolatile Shared@t#1.x at Litmus.lambda$TwoPlusTwoW_volatileFirst$210:1382)
-t.1#4 -> t.0    # T1 (VarHandle.setVolatile Shared@t#1.x at Litmus.lambda$TwoPlusTwoW_volatileFirst$210:1382) goes before T2 (end thread t.1)
-t.0#4.0 = 1    # T1: coherence order of the write to examples.litmus.Litmus$Shared.y: before 1 later write(s) (usually: last)

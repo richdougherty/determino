@@ -1,0 +1,12 @@
+1 d800 true true
+1 dc00 true true
+3 61 dbff 62 true true
+2 dc00 d800 true true
+2 d83d de00 true true
+2 dbff dfff true true
+3 dbff dfff d800 true true
+2 db80 dc00 true true
+4 dbff dfff db80 dc00 true true
+2 ffff 0 true true
+1 e000 true true
+true

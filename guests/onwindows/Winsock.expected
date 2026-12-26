@@ -1,0 +1,27 @@
+  its write: ok
+5: 5, then the end
+  its write: ok
+5 and one unread: 5, then the end
+  its write: ok
+100000 and one unread: 100000, then the end
+  its write: Socket closed
+1000000: 393216, then the end
+  its write: Socket closed
+1000000 and one unread: 0, then Connection reset
+linger 0: 0, then Connection reset
+closed: ok; An established connection was aborted by the software in your host machine; An established connection was aborted by the software in your host machine; 0, then An established connection was aborted by the software in your host machine
+closed, one unread: An established connection was aborted by the software in your host machine; An established connection was aborted by the software in your host machine; An established connection was aborted by the software in your host machine; 0, then An established connection was aborted by the software in your host machine
+backlog 2: true
+backlog 2: true
+backlog 2: Connection refused: connect
+with time: Connection refused: getsockopt
+reset before accept: 0, then Connection reset
+again at its port: ok
+without waiting: 524284 0
+65,536 are read: true
+datagrams, room 65536
+kept 66
+65508: The message is larger than the maximum supported by the underlying transport: sendto
+to nobody: ok
+to nobody: ok
+and then: java.net.PortUnreachableException

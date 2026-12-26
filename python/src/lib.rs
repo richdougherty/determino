@@ -1,0 +1,425 @@
+//! The world for Python, as thin as can be: numbers, texts and tuples. What is pleasant to use is in `determino/__init__.py`.
+
+use pyo3::exceptions::{PyRuntimeError, PyValueError};
+use pyo3::prelude::*;
+use pyo3::types::PyBytes;
+use pyo3::IntoPyObjectExt;
+use std::collections::{BTreeMap, HashMap};
+use std::path::PathBuf;
+use std::sync::Mutex;
+use world::collect::Collects;
+use world::compile::Compiled;
+use world::disk::Contents;
+use world::drive::{java_machine_on, started, toy_machine, Who};
+use world::graph::{About, Choice};
+use world::guest::Stop;
+use world::image::Image;
+use world::limits::Fails;
+use world::memory::Memory;
+use world::script::{Ended, Point, Run, Thing, Value};
+use world::world::{Step, World};
+
+pyo3::create_exception!(_determino, NotModelled, PyRuntimeError, "Something that isn't modelled, by its name.");
+
+fn stopped(s: Stop) -> PyErr {
+    NotModelled::new_err(s.0)
+}
+
+fn wrong(s: impl Into<String>) -> PyErr {
+    PyValueError::new_err(s.into())
+}
+
+/// Reading a JDK takes a moment, so each is read once.
+static JDKS: Mutex<Option<HashMap<Option<PathBuf>, Image>>> = Mutex::new(None);
+
+fn jdk(home: Option<PathBuf>) -> PyResult<Image> {
+    let mut all = JDKS.lock().map_err(|e| wrong(e.to_string()))?;
+    let all = all.get_or_insert_with(HashMap::new);
+    if let Some(i) = all.get(&home) {
+        return Ok(i.clone());
+    }
+    let image = home.as_deref().map_or_else(Image::of_this_computer, Image::of).map_err(wrong)?;
+    all.insert(home, image.clone());
+    Ok(image)
+}
+
+fn step(s: &str) -> PyResult<Step> {
+    s.parse().map_err(wrong)
+}
+
+fn point(words: Vec<String>) -> PyResult<Point> {
+    Point::of(&words.iter().map(String::as_str).collect::<Vec<_>>()).map_err(wrong)
+}
+
+/// (what, value): a reference is told from a number.
+type Told = (&'static str, Py<PyAny>);
+
+fn told(py: Python, v: Value) -> PyResult<Told> {
+    Ok(match v {
+        Value::Truth(b) => ("truth", b.into_py_any(py)?),
+        Value::Char(c) => ("char", char::from_u32(c as u32).unwrap_or('\u{fffd}').into_py_any(py)?),
+        Value::Whole(n) => ("whole", n.into_py_any(py)?),
+        Value::Float(f) => ("float", f.into_py_any(py)?),
+        Value::Reference(r) => ("reference", r.into_py_any(py)?),
+    })
+}
+
+/// Class, method, descriptor, line, place in the bytecode, next instruction, locals, operands, names of locals.
+type Call = (String, String, String, Option<u16>, Option<u16>, String, Vec<i64>, Vec<i64>, Vec<(String, u16)>);
+
+/// Paths and what is in each file; a directory has nothing.
+type Files<'p> = BTreeMap<String, Option<Bound<'p, PyBytes>>>;
+
+#[pyclass(name = "World", module = "_determino")]
+struct PyWorld(World);
+
+impl PyWorld {
+    fn has(&self, m: u32) -> PyResult<()> {
+        ((m as usize) < self.0.machines.len()).then_some(()).ok_or_else(|| wrong(format!("there is no machine {m}")))
+    }
+}
+
+#[pymethods]
+impl PyWorld {
+    #[new]
+    fn new() -> PyWorld {
+        PyWorld(World::default())
+    }
+
+    /// A machine with a JVM. Answers its number.
+    #[pyo3(signature = (files, main, class_path, memory, jdk_home, name, seed, stack, heap, gc, disk, pace, options, arguments, processors, start))]
+    #[allow(clippy::too_many_arguments)]
+    fn java(
+        &mut self,
+        py: Python,
+        files: PathBuf,
+        main: &str,
+        class_path: Option<&str>,
+        memory: &str,
+        jdk_home: Option<PathBuf>,
+        name: &str,
+        seed: Option<u64>,
+        stack: u32,
+        heap: u64,
+        gc: Option<bool>,
+        disk: Option<&str>,
+        pace: Option<u64>,
+        options: Vec<String>,
+        arguments: Vec<String>,
+        processors: Option<u32>,
+        start: bool,
+    ) -> PyResult<u32> {
+        let memory = Memory::named(memory).ok_or_else(|| wrong(format!("there is no memory {memory}")))?;
+        let made = py.detach(|| -> PyResult<_> {
+            let mut m = java_machine_on(jdk(jdk_home)?, name, memory, &files, class_path, main).map_err(wrong)?;
+            if let Some(n) = pace {
+                m.counter.pace = n;
+            }
+            if let Some(n) = seed {
+                m.seed(n);
+            }
+            if let Some(on) = gc {
+                m.collects(if on { Collects::Always } else { Collects::Never });
+            }
+            m.limits(stack, heap);
+            match disk {
+                None => (),
+                Some("ext4") => m.disk.with_ext4(4096),
+                Some("btrfs") => m.disk.with_btrfs(4096),
+                Some("apfs") => m.disk.with_apfs(4096),
+                Some(other) => return Err(wrong(format!("there is no disk {other}: ext4, btrfs or apfs"))),
+            }
+            m.arguments(&arguments);
+            if let Some(n) = processors {
+                m.processors(n);
+            }
+            options.iter().try_for_each(|o| m.option(o)).map_err(wrong)?;
+            if start {
+                started(m).map_err(wrong)
+            } else {
+                Ok(m)
+            }
+        })?;
+        Ok(self.0.add(made))
+    }
+
+    /// A machine that runs a program of the small assembler's.
+    fn toy(&mut self, name: &str, memory: &str, program: &str) -> PyResult<u32> {
+        let memory = Memory::named(memory).ok_or_else(|| wrong(format!("there is no memory {memory}")))?;
+        Ok(self.0.add(toy_machine(name, memory, program)))
+    }
+
+    #[getter]
+    fn machines(&self) -> usize {
+        self.0.machines.len()
+    }
+
+    #[getter]
+    fn get_lossy(&self) -> bool {
+        self.0.network.lossy
+    }
+
+    #[setter]
+    fn set_lossy(&mut self, lossy: bool) {
+        self.0.network.lossy = lossy;
+    }
+
+    fn copy(&self) -> PyWorld {
+        PyWorld(self.0.clone())
+    }
+
+    fn __eq__(&self, other: &PyWorld) -> bool {
+        self.0 == other.0
+    }
+
+    fn save(&self, py: Python<'_>, path: PathBuf) -> PyResult<()> {
+        py.detach(|| self.0.save(&path)).map_err(wrong)
+    }
+
+    #[staticmethod]
+    fn load(py: Python<'_>, path: PathBuf) -> PyResult<PyWorld> {
+        py.detach(|| World::load(&path)).map(PyWorld).map_err(wrong)
+    }
+
+    fn can(&self) -> PyResult<Vec<String>> {
+        Ok(self.0.can().map_err(stopped)?.iter().map(Step::to_string).collect())
+    }
+
+    fn step(&mut self, s: &str) -> PyResult<bool> {
+        self.0.step(step(s)?).map_err(stopped)
+    }
+
+    fn describe(&self, s: &str) -> PyResult<String> {
+        Ok(self.0.describe(step(s)?))
+    }
+
+    fn threads(&self) -> Vec<Who> {
+        self.0.threads()
+    }
+
+    fn is_gone(&self, who: Who) -> bool {
+        self.0.is_gone(who)
+    }
+
+    fn can_go(&self, who: Who) -> PyResult<bool> {
+        self.0.can_go(who).map_err(stopped)
+    }
+
+    fn thread_name(&self, who: Who) -> Option<String> {
+        self.0.thread_name(who)
+    }
+
+    fn calls(&self, who: Who) -> Vec<Call> {
+        let told = |c: world::script::Call| {
+            (c.class, c.method, c.descriptor, c.line, c.bytecode, c.instruction, c.locals, c.operands, c.names)
+        };
+        self.0.calls(who).into_iter().map(told).collect()
+    }
+
+    /// Text, array, object or class, its class, and what is in it. None: there is nothing at this reference.
+    fn thing(&self, py: Python, of: (u32, u32), reference: i64) -> PyResult<Option<(&'static str, String, Py<PyAny>)>> {
+        Ok(match self.0.thing(of, reference) {
+            None => None,
+            Some(Thing::Text(t)) => Some(("text", "java.lang.String".into(), t.into_py_any(py)?)),
+            Some(Thing::Class(name)) => Some(("class", "java.lang.Class".into(), name.into_py_any(py)?)),
+            Some(Thing::Array(class, all)) => {
+                let all: Vec<Told> = all.into_iter().map(|v| told(py, v)).collect::<PyResult<_>>()?;
+                Some(("array", class, all.into_py_any(py)?))
+            }
+            Some(Thing::Object(class, all)) => {
+                let one = |(name, v)| told(py, v).map(|v| (name, v));
+                let all: Vec<(String, Told)> = all.into_iter().map(one).collect::<PyResult<_>>()?;
+                Some(("object", class, all.into_py_any(py)?))
+            }
+        })
+    }
+
+    /// What the next collection of a process clears: object and reference, each its number and where it is.
+    fn would_go(&self, of: (u32, u32), soft: bool) -> Vec<((u32, i64), (u32, i64))> {
+        let process = self.0.machines.get(of.0 as usize).and_then(|m| m.processes.get(of.1 as usize));
+        let (Some(p), Some(j)) = (process, self.0.jvm(of.0, of.1)) else { return vec![] };
+        let one = |n: u32| (n, j.place_of_object(n).unwrap_or(0));
+        p.would_go(soft).into_iter().map(|g| (one(g.object), one(g.reference))).collect()
+    }
+
+    /// The locals that hold what nothing reads any more: frame, local, the method, and where the object is.
+    fn idle(&self, who: Who) -> Vec<(u32, u32, String, i64)> {
+        let process = self.0.machines.get(who.0 as usize).and_then(|m| m.processes.get(who.1 as usize));
+        let (Some(p), Some(j)) = (process, self.0.jvm(who.0, who.1)) else { return vec![] };
+        let told = |i: world::collect::Idle| {
+            (i.frame, i.local, j.name_of(i.method).unwrap_or_default(), j.place_of_object(i.object).unwrap_or(0))
+        };
+        p.idle(who.2).into_iter().map(told).collect()
+    }
+
+    fn static_field(&self, py: Python, of: (u32, u32), name: &str) -> PyResult<Option<Told>> {
+        self.0.static_field(of, name).map(|v| told(py, v)).transpose()
+    }
+
+    fn is_at(&self, who: Who, points: Vec<Vec<String>>) -> PyResult<Option<usize>> {
+        let points = points.into_iter().map(point).collect::<PyResult<Vec<_>>>()?;
+        self.0.is_at(who, &points).map_err(stopped)
+    }
+
+    /// Why it ended ("at", "rests" or "limit"), which thread and which point, and how many steps it was.
+    #[allow(clippy::too_many_arguments, clippy::type_complexity)]
+    fn run(
+        &mut self,
+        py: Python,
+        hold: Vec<Who>,
+        only: Vec<Who>,
+        points: Vec<(Vec<Who>, Vec<String>)>,
+        turn: u64,
+        most: Option<u64>,
+        time: bool,
+        arrives: bool,
+        disk: bool,
+    ) -> PyResult<(&'static str, Option<Who>, Option<usize>, u64)> {
+        let points = points.into_iter().map(|(who, p)| Ok((who, point(p)?))).collect::<PyResult<_>>()?;
+        let run = Run { hold, only, points, turn, most: most.unwrap_or(u64::MAX), time, arrives, disk };
+        let world = &mut self.0;
+        let (ended, n) = py.detach(|| world.run(&run)).map_err(stopped)?;
+        Ok(match ended {
+            Ended::At(who, i) => ("at", Some(who), Some(i), n),
+            Ended::Rests => ("rests", None, None, n),
+            Ended::Long => ("limit", None, None, n),
+        })
+    }
+
+    /// The thread alone until it stands before a call ("stack"), a new object ("heap") or a thread's start ("start") that
+    /// the step `fail` can let fail.
+    fn until_it_can_fail(&mut self, who: Who, what: &str) -> PyResult<bool> {
+        let what = match what {
+            "stack" => Fails::Stack,
+            "heap" => Fails::Heap,
+            "start" => Fails::Start,
+            _ => return Err(wrong("stack, heap or start")),
+        };
+        Ok(self.0.until_it_can_fail(who, what).map_err(stopped)?.0)
+    }
+
+    /// The methods of this name: their numbers and whole names.
+    fn methods(&self, of: (u32, u32), name: &str) -> Vec<(u32, String)> {
+        self.0.methods_named(of, name)
+    }
+
+    /// The thread alone until it stands where a loop of its method begins again: the method and the place.
+    fn until_a_loop(&mut self, who: Who) -> PyResult<Option<(u32, u32)>> {
+        self.0.until_a_loop(who).map_err(stopped)
+    }
+
+    /// The numbers of all code that this method becomes with these choices free, the others as usual.
+    fn compiles(
+        &self,
+        py: Python,
+        of: (u32, u32),
+        method: u32,
+        at: u32,
+        free: Vec<String>,
+        most: usize,
+    ) -> PyResult<Vec<u64>> {
+        let Some(jvm) = self.0.jvm(of.0, of.1) else { return Err(wrong("no JVM")) };
+        let free = |c: &Choice| free.iter().any(|f| c.about.to_string() == *f);
+        py.detach(|| jvm.compiles(method, at, free, most)).map_err(stopped)
+    }
+
+    /// The number that takes these ways: `way` is asked at each choice with what it is about, of how many, and at what.
+    fn number_for(&self, of: (u32, u32), method: u32, at: u32, way: Bound<PyAny>) -> PyResult<u64> {
+        let Some(jvm) = self.0.jvm(of.0, of.1) else { return Err(wrong("no JVM")) };
+        let mut failed = None;
+        let ask = |c: &Choice| {
+            let way = way.call1((c.about.to_string(), c.of, &c.what)).and_then(|w| w.extract());
+            way.unwrap_or_else(|e| {
+                failed.get_or_insert(e);
+                0
+            })
+        };
+        let number = jvm.number_for(method, at, ask).map_err(stopped);
+        failed.map_or(number, Err)
+    }
+
+    /// A method's instructions, and those of all that was compiled of it.
+    fn code(&self, of: (u32, u32), method: u32) -> PyResult<String> {
+        let name = self.0.jvm(of.0, of.1).and_then(|j| j.name_of(method)).ok_or_else(|| wrong("no such method"))?;
+        self.0.code(of.0, of.1, &name).map_err(stopped)
+    }
+
+    /// What is compiled of a method now: from which instruction, with which number, whether it was thrown away, and each choice:
+    /// what it is about, which was taken, of how many, and at what.
+    #[allow(clippy::type_complexity)]
+    fn compiled(&self, of: (u32, u32), method: u32) -> Vec<(u32, u64, bool, Vec<(String, u32, u32, String)>)> {
+        let choice = |c: &Choice| (c.about.to_string(), c.taken, c.of, c.what.clone());
+        let told = |c: &Compiled| (c.entry, c.number, c.gone, c.choices.iter().map(choice).collect());
+        self.0.jvm(of.0, of.1).map(|j| j.compiled_of(method).map(|c| told(c.1)).collect()).unwrap_or_default()
+    }
+
+    fn look(&self, component: &str, m: u32) -> PyResult<String> {
+        self.has(m)?;
+        self.0.look(component, m).ok_or_else(|| wrong(format!("no {component} on machine {m}")))
+    }
+
+    fn console(&self, m: u32) -> PyResult<String> {
+        self.has(m)?;
+        Ok(self.0.console(m))
+    }
+
+    fn types(&mut self, m: u32, text: &str) -> PyResult<()> {
+        self.has(m)?;
+        self.0.types(m, text);
+        Ok(())
+    }
+
+    /// How the machine's first process ended; None: it runs.
+    fn status(&self, m: u32) -> PyResult<Option<i32>> {
+        self.has(m)?;
+        Ok(self.0.machines[m as usize].processes.first().and_then(|p| p.ended))
+    }
+
+    /// The names of the files that aren't the JDK's.
+    fn files(&self, m: u32) -> PyResult<Vec<String>> {
+        self.has(m)?;
+        Ok(self.0.machines[m as usize].disk.all().into_iter().map(|f| f.0).collect())
+    }
+
+    fn after_power_cuts<'p>(
+        &self,
+        py: Python<'p>,
+        m: u32,
+        under: &str,
+        most: usize,
+    ) -> PyResult<Option<Vec<Files<'p>>>> {
+        self.has(m)?;
+        let all = self.0.machines[m as usize].disk.after_power_cuts(under, most);
+        let known = |c: Contents| c.into_iter().map(|(path, b)| (path, b.map(|b| PyBytes::new(py, &b)))).collect();
+        Ok(all.map(|all| all.into_iter().map(known).collect()))
+    }
+
+    fn file<'p>(&self, py: Python<'p>, m: u32, path: &str) -> PyResult<Option<Bound<'p, PyBytes>>> {
+        self.has(m)?;
+        let disk = &self.0.machines[m as usize].disk;
+        let bytes = disk.find(path).ok().and_then(|p| disk.bytes(&p).ok().map(|b| PyBytes::new(py, b)));
+        Ok(bytes)
+    }
+
+    fn put(&mut self, m: u32, path: &str, bytes: Option<Vec<u8>>) -> PyResult<()> {
+        self.has(m)?;
+        let disk = &mut self.0.machines[m as usize].disk;
+        let done = if let Some(b) = bytes { disk.put(path, b) } else { disk.put_directory(path) };
+        done.map_err(|e| wrong(format!("{path}: {e:?}")))
+    }
+
+    fn replace(&mut self, m: u32, directory: &str, files: BTreeMap<String, Option<Vec<u8>>>) -> PyResult<()> {
+        self.has(m)?;
+        let disk = &mut self.0.machines[m as usize].disk;
+        disk.replace(directory, files).map_err(|e| wrong(format!("{directory}: {e:?}")))
+    }
+}
+
+#[pymodule]
+fn _determino(m: &Bound<PyModule>) -> PyResult<()> {
+    m.add_class::<PyWorld>()?;
+    m.add("NotModelled", m.py().get_type::<NotModelled>())?;
+    m.add("CHOICES", About::NAMED.map(|a| a.0))?;
+    m.add("COMPONENTS", world::drive::COMPONENTS.to_vec())?;
+    Ok(())
+}

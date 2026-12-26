@@ -1,8 +1,0 @@
-determino schedule 1
-# edition: 2026-12-typical
-# engine: 0.2.0-SNAPSHOT, format 1
-# options: JMM 2026-12-typical treat(java.util.concurrent.*)=UNDER_TEST treat(java.util.concurrent.locks.*)=UNDER_TEST treat(java.util.concurrent.atomic.*)=UNDER_TEST treat(java.sql.*)=UNDER_TEST treat(javax.sql.*)=UNDER_TEST faults=0.05,!main,OUT_OF_MEMORY
-t.0#10 -> t.1    # t2 (begin) goes before t1 (read HalfUpdate@t#1.a at HalfUpdate.transfer:35)
-t.0#25 -> t.1    # t2 (lock HalfUpdate@t#1) goes before t1 (end thread t.0)
-t.1#6.0 = 1    # t2: read of HalfUpdate@t#1.b: 100, not written yet (usually: what is there)
-t.1#8 -> t.0    # t1 (end thread t.0) goes before t2 (unlock HalfUpdate@t#1)

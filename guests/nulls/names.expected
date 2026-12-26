@@ -1,0 +1,124 @@
+element 0: Cannot load from int array because "a" is null
+element 1: Cannot load from long array because "l" is null
+element 2: Cannot load from float array because "f" is null
+element 3: Cannot load from double array because "d" is null
+element 4: Cannot load from object array because "o" is null
+element 5: Cannot load from byte/boolean array because "b" is null
+element 6: Cannot load from char array because "c" is null
+element 7: Cannot load from short array because "s" is null
+element 8: Cannot load from byte/boolean array because "z" is null
+element 9: Cannot store to int array because "a" is null
+element 10: Cannot store to long array because "l" is null
+element 11: Cannot store to float array because "f" is null
+element 12: Cannot store to double array because "d" is null
+element 13: Cannot store to object array because "o" is null
+element 14: Cannot store to byte/boolean array because "b" is null
+element 15: Cannot store to char array because "c" is null
+element 16: Cannot store to short array because "s" is null
+element 17: Cannot store to byte/boolean array because "z" is null
+element 18: Cannot read the array length because "a" is null
+element 19: Cannot read the array length because "o" is null
+enter: Cannot enter synchronized block because "o" is null
+throw: Cannot throw exception because "e" is null
+throw null: Cannot throw exception because "null" is null
+unbox: Cannot invoke "java.lang.Boolean.booleanValue()" because "b" is null
+private: Cannot invoke "Nulls$Node.own()" because "n" is null
+static: Cannot read field "text" because "Nulls$Node.none" is null
+static assigned: Cannot assign field "wide" because "Nulls$Node.none" is null
+array's clone: Cannot invoke "[I.clone()" because "a" is null
+array's class: Cannot invoke "Object.getClass()" because "a[0]" is null
+chain 1: Cannot read field "next" because "n" is null
+chain 2: Cannot read field "next" because "n.next" is null
+chain 3: Cannot read field "next" because "n.next.next" is null
+chain 4: Cannot read field "next" because "n.next.next.next" is null
+chain 5: Cannot read field "next" because "n.next.next.next.next" is null
+chain 6: Cannot read field "text" because "next.next.next.next.next" is null
+many: Cannot read field "text" because "n[i][...]" is null
+many, the array: Cannot load from object array because "n[i]" is null
+indexes: Cannot read field "many" because "n[i[i[k]]]" is null
+indexes 2: Cannot load from object array because "n[i[i[k]]].many" is null
+indexes 3: Cannot read field "next" because "n[i[i[k]]].many[i[0]]" is null
+constant 0: Cannot load from object array because "o[5]" is null
+constant 1: Cannot load from object array because "o[100]" is null
+constant 2: Cannot load from object array because "o[300]" is null
+minus: Cannot load from object array because "o[...]" is null
+deep: Cannot read field "text" because "<array>[2][3][4][5][6]" is null
+deep 6: Cannot load from object array because "<array>[1][2][3][4][5]" is null
+deep 5: Cannot load from object array because "<array>[0][1][2][3][4]" is null
+deep 4: Cannot load from object array because "n[0][1][2][3]" is null
+deep index: Cannot read field "many" because "n.many[i[i[0][0]][i[0][1]]]" is null
+calls: Cannot read field "text" because the return value of "Nulls$Node.at(int, String, Object[])" is null
+calls 1: Cannot invoke "Nulls$Node.at(int, String, Object[])" because the return value of "Nulls$Node.at(int, String, Object[])" is null
+long call: Cannot assign field "wide" because the return value of "Nulls$Node.of(String[], long, StringBuilder, java.util.List)" is null
+cast: Cannot invoke "String.length()" because "o" is null
+choice: Cannot read field "text"
+same choice: Cannot read field "text"
+stored: Cannot read field "text" because "a" is null
+stored elsewhere: Cannot read field "text" because "a" is null
+stored later: Cannot read field "text" because "a" is null
+stored later 2: Cannot read field "text" because "a" is null
+stored in a loop before: Cannot read field "text" because "a" is null
+wide first: Cannot read field "text" because "a" is null
+wide first 2: Cannot read field "text" because "b" is null
+own: Cannot read field "text" because "a" is null
+own 2: Cannot read field "text" because "b" is null
+me: Cannot invoke "Nulls.own(Nulls$Node, long, Nulls$Node)" because "n" is null
+scopes: Cannot read field "text" because "first.next" is null
+scopes 2: Cannot invoke "String.length()" because "second" is null
+caught: Cannot invoke "java.lang.Throwable.getMessage()" because the return value of "java.lang.NullPointerException.getCause()" is null
+finally: Cannot assign field "next" because "a.next" is null
+switched: Cannot read field "text" because "c" is null
+switched far: Cannot read field "text" because "a" is null
+local 62: Cannot read field "text" because "at62" is null
+local 63: Cannot read field "text" because "at63" is null
+local 64: Cannot read field "text" because "at64" is null
+dups: Cannot load from int array because "a.next.ints" is null
+dups 2: Cannot read field "ints" because "a.next" is null
+dups wide: Cannot read field "wide" because "a.next" is null
+assigned: Cannot assign field "next" because "a" is null
+assigned 2: Cannot assign field "next" because "b" is null
+assigned twice: Cannot read field "text" because "a.next" is null
+made: null
+made with words: mine
+a class of its own: null
+a class of its own with words: mine
+made by reflection: null
+made by a reference: null
+required: null
+filled again: Cannot read field "next" because "n" is null
+filled again after it was asked: Cannot read field "next" because "n" is null
+made, and filled again: null
+the same text twice: nothing thrown, true
+the same words: nothing thrown, true java.lang.NullPointerException: Cannot read field "next" because "n" is null
+lambda: Cannot read field "text" because "n" is null
+reference: null
+reference to something null: null
+a function that is null: Cannot invoke "java.util.function.Function.apply(Object)" because "f" is null
+a record's: Cannot invoke "java.lang.Integer.intValue()" because the return value of "Nulls$Pair.b()" is null
+a record's 2: Cannot read field "text" because the return value of "Nulls$Pair.a()" is null
+generic: Cannot invoke "String.length()" because the return value of "Nulls.same(Object)" is null
+switch on a text: Cannot invoke "String.hashCode()" because "<local1>" is null
+switch on an enum: Cannot invoke "java.lang.Thread$State.ordinal()" because "s" is null
+for: Cannot invoke "java.util.List.iterator()" because "l" is null
+for an array: Cannot read the array length because "<local1>" is null
+invoked: Cannot invoke "Object.getClass()" because "obj" is null
+a field got: Cannot invoke "Object.getClass()" because "obj" is null
+a future's: nothing thrown, java.lang.NullPointerException: Cannot read field "next" because "n" is null
+map: Cannot invoke "java.lang.Comparable.compareTo(Object)" because "k1" is null
+concurrent map: null
+array deque: null
+list: null
+text: Cannot read field "value" because "anotherString" is null
+text 2: Cannot invoke "String.isEmpty()" because "str" is null
+text 3: Cannot read the array length because "value" is null
+integer: Cannot read field "value" because "anotherInteger" is null
+copy: null
+handle: Cannot invoke "java.lang.invoke.MethodHandle.invoke()" because "h" is null
+wait: Cannot invoke "Object.wait()" because "o" is null
+resources: Cannot invoke "java.lang.AutoCloseable.hashCode()" because "c" is null
+an invokedynamic's: Cannot invoke "String.length()" because "
+a hidden class's: java.lang.IllegalArgumentException java.lang.NullPointerException
+java.lang.NullPointerException: Cannot read field "next" because "n.next" is null
+Exception in thread "main" java.lang.NullPointerException: Cannot read field "next" because "n.next" is null
+	at Nulls.chain(Nulls.java:32)
+	at Nulls.main(Nulls.java:199)

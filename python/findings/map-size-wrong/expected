@@ -1,0 +1,4 @@
+a: java.util.concurrent.ConcurrentHashMap.fullAddCount:2643 java.util.concurrent.ConcurrentHashMap.addCount:2334 java.util.concurrent.ConcurrentHashMap.putVal:1075
+put a: java.lang.OutOfMemoryError: Java heap space
+[a, b, first], size 2
+[new], size 0, empty: true

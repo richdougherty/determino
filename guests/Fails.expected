@@ -1,0 +1,83 @@
+A0
+java.lang.ExceptionInInitializerError
+	at Fails.lambda$main$0(Unknown Source)
+	at Fails.go(Unknown Source)
+	at Fails.main(Unknown Source)
+Caused by: java.lang.IllegalStateException: no
+	at Fails$A.boom(Unknown Source)
+	at Fails$A.<clinit>(Unknown Source)
+	... 3 more
+Caused by: java.lang.RuntimeException: why
+	... 5 more
+class java.lang.IllegalStateException|no|java.lang.RuntimeException: why
+A1
+java.lang.NoClassDefFoundError: Could not initialize class Fails$A
+	at Fails.lambda$main$0(Unknown Source)
+	at Fails.go(Unknown Source)
+	at Fails.main(Unknown Source)
+Caused by: java.lang.ExceptionInInitializerError: Exception java.lang.IllegalStateException: no [in thread "main"]
+	at Fails$A.boom(Unknown Source)
+	at Fails$A.<clinit>(Unknown Source)
+	... 3 more
+class java.lang.ExceptionInInitializerError|Exception java.lang.IllegalStateException: no [in thread "main"]|null
+B0
+java.lang.StackOverflowError
+	at Fails$B.<clinit>(Unknown Source)
+	at Fails.lambda$main$1(Unknown Source)
+	at Fails.go(Unknown Source)
+	at Fails.main(Unknown Source)
+none
+B1
+java.lang.NoClassDefFoundError: Could not initialize class Fails$B
+	at Fails.lambda$main$1(Unknown Source)
+	at Fails.go(Unknown Source)
+	at Fails.main(Unknown Source)
+Caused by: java.lang.ExceptionInInitializerError: Exception java.lang.StackOverflowError [in thread "main"]
+	at Fails$B.<clinit>(Unknown Source)
+	... 3 more
+class java.lang.ExceptionInInitializerError|Exception java.lang.StackOverflowError [in thread "main"]|null
+D0
+java.lang.NoClassDefFoundError: Could not initialize class Fails$A
+	at Fails.lambda$main$2(Unknown Source)
+	at Fails.go(Unknown Source)
+	at Fails.main(Unknown Source)
+Caused by: java.lang.ExceptionInInitializerError: Exception java.lang.IllegalStateException: no [in thread "main"]
+	at Fails$A.boom(Unknown Source)
+	at Fails$A.<clinit>(Unknown Source)
+	at Fails.lambda$main$0(Unknown Source)
+	... 2 more
+class java.lang.ExceptionInInitializerError|Exception java.lang.IllegalStateException: no [in thread "main"]|null
+D1
+java.lang.NoClassDefFoundError: Could not initialize class Fails$D
+	at Fails.lambda$main$2(Unknown Source)
+	at Fails.go(Unknown Source)
+	at Fails.main(Unknown Source)
+Caused by: java.lang.ExceptionInInitializerError: Exception java.lang.NoClassDefFoundError: Could not initialize class Fails$A [in thread "main"]
+	... 3 more
+class java.lang.ExceptionInInitializerError|Exception java.lang.NoClassDefFoundError: Could not initialize class Fails$A [in thread "main"]|null
+newD0
+java.lang.NoClassDefFoundError: Could not initialize class Fails$D
+	at Fails.lambda$main$3(Unknown Source)
+	at Fails.go(Unknown Source)
+	at Fails.main(Unknown Source)
+Caused by: java.lang.ExceptionInInitializerError: Exception java.lang.NoClassDefFoundError: Could not initialize class Fails$A [in thread "main"]
+	at Fails.lambda$main$2(Unknown Source)
+	... 2 more
+class java.lang.ExceptionInInitializerError|Exception java.lang.NoClassDefFoundError: Could not initialize class Fails$A [in thread "main"]|null
+newD1
+java.lang.NoClassDefFoundError: Could not initialize class Fails$D
+	at Fails.lambda$main$3(Unknown Source)
+	at Fails.go(Unknown Source)
+	at Fails.main(Unknown Source)
+Caused by: java.lang.ExceptionInInitializerError: Exception java.lang.NoClassDefFoundError: Could not initialize class Fails$A [in thread "main"]
+	at Fails.lambda$main$2(Unknown Source)
+	... 2 more
+class java.lang.ExceptionInInitializerError|Exception java.lang.NoClassDefFoundError: Could not initialize class Fails$A [in thread "main"]|null
+begins M
+begins I
+begins K
+begins N
+begins O
+1
+begins Q
+1

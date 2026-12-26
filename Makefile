@@ -1,0 +1,30 @@
+# What there is to do in this repository. `make` alone says so.
+# JAVA_HOME is a JDK 21 with its latest update; JDK25, if set, one of 25. Their classes are read and never run.
+
+# Builds in a third of the time of `release`, for programs that run some percent slower.
+PROFILE ?= quick
+export PROFILE
+
+help:              ## this list
+	@sed -n 's/^\([a-z-]*\): *[a-z ]*## /  make \1	/p' Makefile | expand -t 20
+
+test: world python java    ## all tests
+
+world:             ## the tests of the machine itself (Rust)
+	cargo test --profile $(PROFILE) --locked
+
+python:            ## the Python binding, built in place, and its tests
+	sh python/build.sh
+	cd python && python3 -m unittest discover tests
+
+java:              ## the Java binding as a jar, and its tests
+	sh java/build.sh
+
+check:             ## formatting and lints
+	cargo fmt --all --check
+	cargo clippy --workspace --all-targets --locked -- -D warnings
+
+programs:          ## the test programs' class files and what a real JVM prints of them, made anew
+	sh guests/build.sh
+
+.PHONY: help test world python java check programs

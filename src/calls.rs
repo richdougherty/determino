@@ -1,0 +1,519 @@
+//! The kernel's calls about what isn't a file: see [`crate::sockets`].
+
+use crate::clock::Clock;
+use crate::disk::{Error, Place};
+use crate::guest::{Answer, Bytes, Make, NetCall, Of, PortCall, Request};
+use crate::memory::Key;
+use crate::os::{flags, Call, Machine, Open, Thing};
+use crate::ports::{Act, Begun, Completion};
+use crate::sockets::{events, options, Address, Kind, Outcome, Sockets, State, Waits};
+
+/// What can be said of an open thing now, for `poll` and `epoll`.
+fn events_of(open: &std::collections::BTreeMap<u32, Open>, sockets: &Sockets, n: u32) -> u32 {
+    let always = events::IN | events::OUT;
+    match open.get(&n).map(|o| &o.thing) {
+        None => events::NO_NUMBER,
+        Some(Thing::Socket(s)) => sockets.socket_events(*s),
+        Some(Thing::Pipe { of, writes }) => sockets.pipe_events(*of, *writes),
+        Some(Thing::Counter(c)) => events::OUT | if sockets.counters[c] > 0 { events::IN } else { 0 },
+        // Simple: one that watches another says that there is something, as soon as there is.
+        Some(Thing::Watch(w)) if sockets.has_any(*w, |s, n| events_of(open, s, n)) => events::IN,
+        Some(Thing::Watch(_)) => 0,
+        Some(Thing::Queue(q)) if sockets.has_queued(*q, |s, n, writes| tells_queue(open, s, n, writes)) => events::IN,
+        Some(Thing::Queue(_) | Thing::Port(_)) => 0,
+        Some(Thing::File(_) | Thing::Console) => always,
+    }
+}
+
+/// Has the open thing something for who waits with macOS's kqueue to read it, or to write? The end and an error count as
+/// something, as whoever goes to it is told.
+fn tells_queue(open: &std::collections::BTreeMap<u32, Open>, sockets: &Sockets, n: u32, writes: bool) -> bool {
+    let what = if writes { events::OUT } else { events::IN };
+    events_of(open, sockets, n) & (what | events::ERROR | events::GONE) != 0
+}
+
+impl Machine {
+    pub(crate) fn now(&self) -> i64 {
+        self.clocks.read(&self.counter, Clock::Monotonic)
+    }
+
+    /// Is there something for a thread that sleeps in this call, or comes to it?
+    pub(crate) fn goes(&self, open: u32, r: &Request) -> bool {
+        let said = |of: u32| events_of(&self.open, &self.sockets, open) & of != 0;
+        let socket = match self.open.get(&open).map(|o| &o.thing) {
+            Some(Thing::Socket(s)) => Some(&self.sockets.sockets[s]),
+            _ => None,
+        };
+        match r {
+            Request::Read { .. } | Request::Scatter { .. } => said(events::IN | events::ERROR | events::GONE),
+            // Any room will do, and that isn't yet enough for `poll`.
+            Request::Write { .. } => match socket {
+                Some(s) if s.state == State::Connecting => false,
+                Some(s) if s.state != State::Connected || s.shut_sending || s.error.is_some() => true,
+                Some(s) if s.kind == Kind::Path => self.sockets.has_room_by_path(s),
+                Some(s) => s.way.bytes.len() < self.sockets.sends(),
+                None => said(events::OUT | events::ERROR),
+            },
+            Request::Net { call: NetCall::Accept, .. } => said(events::IN) || socket.is_none_or(|s| !s.listens()),
+            Request::Net { call: NetCall::Receive { .. }, .. } => said(events::IN | events::ERROR),
+            Request::Net { call: NetCall::Connect(_), .. } => socket.is_none_or(|s| s.state != State::Connecting),
+            Request::Net { call: NetCall::ConnectPath(_), .. } => {
+                socket.and_then(|s| s.waits_at).is_none_or(|f| self.sockets.lets_in_by_path(f))
+            }
+            Request::Poll { events, .. } => said(events | events::ERROR | events::GONE | events::NO_NUMBER),
+            Request::Watched { .. } => match self.open.get(&open).map(|o| &o.thing) {
+                Some(Thing::Watch(w)) => self.sockets.has_any(*w, |s, n| events_of(&self.open, s, n)),
+                _ => true,
+            },
+            Request::Queued { .. } => match self.open.get(&open).map(|o| &o.thing) {
+                Some(Thing::Queue(q)) => {
+                    self.sockets.has_queued(*q, |s, n, writes| tells_queue(&self.open, s, n, writes))
+                }
+                _ => true,
+            },
+            Request::LockPart { .. } => unreachable!("[`Machine::ready`] asks for the thread's"),
+            Request::Port { call: PortCall::Take, .. } => match self.open.get(&open).map(|o| &o.thing) {
+                Some(Thing::Port(n)) => !self.sockets.ports[n].is_empty(),
+                _ => true,
+            },
+            _ => true,
+        }
+    }
+
+    /// Whatever has something to tell since the last step is on the lists of who watches it.
+    pub(crate) fn notice(&mut self) {
+        self.all_go_on();
+        let open = &self.open;
+        self.sockets.notice(|s, n| events_of(open, s, n));
+        self.sockets.notice_queues(|s, n, writes| tells_queue(open, s, n, writes));
+    }
+
+    /// The calls about what isn't a file. None: it's about one, or about the console.
+    pub(crate) fn kernel(&mut self, p: u32, t: u32, r: &Request) -> Option<Result<Answer, Error>> {
+        let process = &mut self.processes[p as usize];
+        let fd = match r {
+            Request::Make(m) => return Some(self.makes(p, *m)),
+            Request::Signal(o) => {
+                if let Some(c) = process.calls.get_mut(o) {
+                    c.signalled = true;
+                }
+                return Some(Ok(Answer::Done));
+            }
+            Request::Same { from, to } => return Some(self.same(p, *from, *to)),
+            Request::Stat(Of::Number(fd)) => *fd,
+            Request::Read { fd, .. }
+            | Request::Scatter { fd, .. }
+            | Request::Write { fd, .. }
+            | Request::Left { fd }
+            | Request::Seek { fd, .. }
+            | Request::Resize { fd, .. }
+            | Request::Changed { fd, .. }
+            | Request::Mode { fd, .. }
+            | Request::PathOf { fd }
+            | Request::Twin { fd }
+            | Request::Sync { fd, .. }
+            | Request::Net { fd, .. }
+            | Request::Watch { fd, .. }
+            | Request::Watched { fd, .. }
+            | Request::Change { fd, .. }
+            | Request::Queued { fd, .. }
+            | Request::Port { fd, .. }
+            | Request::LockPart { fd, .. }
+            | Request::UnlockPart { fd, .. }
+            | Request::Poll { fd, .. } => *fd,
+            _ => return None,
+        };
+        let asleep = process.calls.get(&t).copied();
+        let Some(open) = asleep.map(|c| c.open).or(process.number(fd)) else {
+            // To `poll` that is no error.
+            let none = Ok(Answer::Word(events::NO_NUMBER as i64));
+            return Some(if matches!(r, Request::Poll { .. }) { none } else { Err("EBADF") });
+        };
+        let is_net =
+            matches!(r, Request::Net { .. } | Request::Watch { .. } | Request::Watched { .. } | Request::Poll { .. })
+                || matches!(r, Request::Change { .. } | Request::Queued { .. } | Request::Port { .. })
+                || matches!(r, Request::LockPart { .. } | Request::UnlockPart { .. });
+        if matches!(self.open[&open].thing, Thing::File(_) | Thing::Console) && !is_net {
+            return None;
+        }
+        let done = asleep.map_or(0, |c| c.done);
+        // There a signal means that the socket was closed.
+        let is_gone = self.sockets.system.is_windows() && asleep.is_some_and(|c| c.signalled);
+        let outcome = match is_gone {
+            true => Err("EINTR"),
+            false => self.attempt(p, t, r, open, asleep.is_some(), done as usize),
+        };
+        let answer = match outcome {
+            Ok(Ok(a)) => Ok(a),
+            Err(e) => Err(e),
+            Ok(Err(Waits(n))) => {
+                let done = done + n as u32;
+                let waits_anyway = matches!(r, Request::Poll { .. } | Request::Watched { .. } | Request::Queued { .. });
+                let waits_anyway = waits_anyway || matches!(r, Request::Port { .. } | Request::LockPart { .. });
+                let over = r.deadline().is_some_and(|d| self.clocks.reached(&self.counter, d));
+                let may_wait = asleep.is_some() || waits_anyway || self.open[&open].flags & flags::NO_WAIT == 0;
+                if over {
+                    Ok(if let Request::Poll { .. } = r { Answer::Word(0) } else { Answer::Words(vec![]) })
+                } else if asleep.is_some_and(|c| c.signalled) {
+                    if done > 0 {
+                        Ok(Answer::Word(done as i64))
+                    } else {
+                        Err("EINTR")
+                    }
+                } else if may_wait {
+                    if asleep.is_none() {
+                        self.open.get_mut(&open).expect("the same").users += 1;
+                    }
+                    let c = Call { open, done, signalled: false };
+                    self.processes[p as usize].calls.insert(t, c);
+                    self.notice();
+                    return Some(Ok(Answer::Asleep));
+                } else if done > 0 {
+                    Ok(Answer::Word(done as i64))
+                } else if let Request::Net { call: NetCall::Connect(_), .. } = r {
+                    Err("EINPROGRESS")
+                } else {
+                    Err("EAGAIN")
+                }
+            }
+        };
+        self.file_locks.wanted.remove(&(p, t));
+        if asleep.is_some() {
+            self.processes[p as usize].calls.remove(&t);
+            self.closed(open);
+        }
+        self.notice();
+        Some(answer)
+    }
+
+    fn makes(&mut self, p: u32, m: Make) -> Result<Answer, Error> {
+        self.processes[p as usize].free_number()?;
+        let flags = flags::READ_AND_WRITE;
+        let thing = match m {
+            Make::Socket(kind) => Thing::Socket(self.sockets.socket(kind)),
+            Make::Dead => Thing::Socket(self.sockets.dead()),
+            Make::Watch => Thing::Watch(self.sockets.watch()),
+            Make::Queue => Thing::Queue(self.sockets.queue()),
+            Make::Counter => Thing::Counter(self.sockets.counter()),
+            Make::Port => Thing::Port(self.sockets.port_of_completions()),
+            Make::Pipe { waits } => {
+                let flags = if waits { flags } else { flags | flags::NO_WAIT };
+                let of = self.sockets.pipe();
+                let reads = self.leads_to(p, Thing::Pipe { of, writes: false }, flags)?;
+                let writes = self.leads_to(p, Thing::Pipe { of, writes: true }, flags)?;
+                return Ok(Answer::Words(vec![reads as i64, writes as i64]));
+            }
+        };
+        Ok(Answer::Word(self.leads_to(p, thing, flags)? as i64))
+    }
+
+    fn same(&mut self, p: u32, from: u32, to: u32) -> Result<Answer, Error> {
+        let process = &mut self.processes[p as usize];
+        let n = process.number(from).ok_or("EBADF")?;
+        let old = process.number(to);
+        if from != to {
+            process.put_number(to as usize, n);
+            self.open.get_mut(&n).expect("the same").users += 1;
+            if let Some(old) = old {
+                self.has_closed(p, old);
+                self.closed(old);
+            }
+            self.notice();
+        }
+        Ok(Answer::Word(to as i64))
+    }
+
+    /// The call as far as it can go now. `again`: the thread slept in it, and had taken so many bytes.
+    fn attempt(&mut self, p: u32, t: u32, r: &Request, open: u32, again: bool, done: usize) -> Outcome<Answer> {
+        let bytes = |b| self.processes[p as usize].bytes(t, b);
+        let word = |o: Outcome<usize>| o.map(|o| o.map(|n| Answer::Word((done + n) as i64)));
+        let thing = self.open[&open].thing.clone();
+        if let Request::Scatter { fd, from, count } = r {
+            let list = self.processes[p as usize].parts(t, *from, *count);
+            let max = list.iter().map(|l| l.1).sum::<u64>().min(i32::MAX as u64) as u32;
+            let read = self.attempt(p, t, &Request::Read { fd: *fd, max, at: None }, open, again, done)?;
+            return Ok(read.map(|answer| {
+                let Answer::Bytes(mut bytes) = answer else { unreachable!("it read") };
+                let mut out = Vec::new();
+                for (at, n) in list {
+                    let left = bytes.split_off(bytes.len().min(n as usize));
+                    out.push((at, std::mem::replace(&mut bytes, left)));
+                }
+                out.retain(|p: &(u64, Vec<u8>)| !p.1.is_empty());
+                Answer::Parts(out)
+            }));
+        }
+        match (r, &thing) {
+            (Request::Poll { events, .. }, _) => {
+                let wanted = events | events::ERROR | events::GONE;
+                let said = events_of(&self.open, &self.sockets, open) & wanted;
+                Ok(if said == 0 { Err(Waits(0)) } else { Ok(Answer::Word(said as i64)) })
+            }
+            (Request::Watch { what, of, events, .. }, Thing::Watch(w)) => {
+                let of_open = self.processes[p as usize].number(*of).ok_or("EBADF")?;
+                if let Thing::File(_) = self.open[&of_open].thing {
+                    return Err("EPERM");
+                }
+                self.sockets.watches(*w, *what, *of, of_open, *events)?;
+                Ok(Ok(Answer::Done))
+            }
+            (Request::Watched { most, .. }, Thing::Watch(w)) => {
+                let open = &self.open;
+                let all = self.sockets.watched(*w, *most as usize, |s, n| events_of(open, s, n));
+                let words = all.into_iter().flat_map(|(n, e)| [n as i64, e as i64]).collect::<Vec<_>>();
+                Ok(if words.is_empty() { Err(Waits(0)) } else { Ok(Answer::Words(words)) })
+            }
+            (Request::Change { of, writes, what, .. }, Thing::Queue(q)) => {
+                let of_open = self.processes[p as usize].number(*of).ok_or("EBADF")?;
+                if let Thing::File(_) | Thing::Console = self.open[&of_open].thing {
+                    return Err("EINVAL");
+                }
+                self.sockets.queues.get_mut(q).expect("open").change(*of, of_open, *writes, *what)?;
+                Ok(Ok(Answer::Done))
+            }
+            (Request::Queued { most, .. }, Thing::Queue(q)) => {
+                let open = &self.open;
+                let all = self.sockets.queued(*q, *most as usize, |s, n, writes| tells_queue(open, s, n, writes));
+                let words = all.into_iter().flat_map(|(n, w)| [n as i64, w as i64]).collect::<Vec<_>>();
+                Ok(if words.is_empty() { Err(Waits(0)) } else { Ok(Answer::Words(words)) })
+            }
+            (Request::Port { call, .. }, _) => self.about_port(p, t, call, open),
+            (Request::LockPart { fd, from, count, shared, waits }, _) => {
+                let has = self.locks_file((p, t), open, (*from, *count), (*shared, *waits))?;
+                // Another thread closed it meanwhile.
+                if has && !self.system.is_windows() && self.processes[p as usize].number(*fd) != Some(open) {
+                    self.unlocks_file(p, open, (*from, *count))?;
+                    return Err("EBADF");
+                }
+                Ok(if has { Ok(Answer::Word(1)) } else { Err(Waits(0)) })
+            }
+            (Request::UnlockPart { from, count, .. }, _) => {
+                self.unlocks_file(p, open, (*from, *count))?;
+                Ok(Ok(Answer::Done))
+            }
+            (Request::Watch { .. } | Request::Watched { .. }, _) => Err("EINVAL"),
+            (Request::Change { .. } | Request::Queued { .. }, _) => Err("EINVAL"),
+            (Request::Read { max, at: None, .. }, Thing::Pipe { of, writes: false }) => {
+                Ok(self.sockets.pipe_reads(*of, *max as usize)?.map(Answer::Bytes))
+            }
+            (Request::Read { max, at: None, .. }, Thing::Socket(s)) => {
+                if self.sockets.at(*s).kind == Kind::Datagram {
+                    return Ok(self.sockets.receive(*s, *max as usize)?.map(|d| Answer::Bytes(d.1)));
+                }
+                Ok(self.sockets.read(*s, *max as usize)?.map(Answer::Bytes))
+            }
+            (Request::Read { .. }, Thing::Counter(c)) => {
+                let n = std::mem::take(self.sockets.counters.get_mut(c).expect("open"));
+                Ok(if n == 0 { Err(Waits(0)) } else { Ok(Answer::Bytes(n.to_le_bytes().to_vec())) })
+            }
+            (Request::Write { bytes: b, at: None, .. }, Thing::Pipe { of, writes: true }) => {
+                let b = &bytes(b)[done..];
+                if done > 0 && self.sockets.pipes[of].readers == 0 {
+                    return Ok(Ok(Answer::Word(done as i64)));
+                }
+                word(self.sockets.pipe_writes(*of, b, again))
+            }
+            (Request::Write { bytes: b, at: None, .. }, Thing::Socket(s)) => {
+                let b = &bytes(b)[done..];
+                let socket = &self.sockets.sockets[s];
+                // What stopped it is told to the next call.
+                let is_over = socket.shut_sending || socket.error.is_some();
+                if done > 0 && is_over && !self.sockets.system.is_windows() {
+                    return Ok(Ok(Answer::Word(done as i64)));
+                }
+                word(self.sockets.write(*s, b))
+            }
+            (Request::Write { bytes: b, .. }, Thing::Counter(c)) => {
+                let b: [u8; 8] = bytes(b).try_into().map_err(|_| "EINVAL")?;
+                *self.sockets.counters.get_mut(c).expect("open") += u64::from_le_bytes(b);
+                Ok(Ok(Answer::Word(8)))
+            }
+            (Request::Read { .. } | Request::Write { .. }, Thing::Pipe { .. }) => Err("EBADF"),
+            (Request::Left { .. }, Thing::Socket(s)) => Ok(Ok(Answer::Word(self.sockets.left(*s)? as i64))),
+            (Request::Left { .. }, Thing::Pipe { of, .. }) => {
+                Ok(Ok(Answer::Word(self.sockets.pipes[of].pages.iter().map(|p| p.1.len() as i64).sum())))
+            }
+            (Request::Seek { .. }, _) => Err("ESPIPE"),
+            // When it was changed, its size, names, number, and mode.
+            (Request::Stat(_), of) => {
+                let mode = match of {
+                    Thing::Socket(_) => 0o140777,
+                    Thing::Pipe { .. } => 0o010600,
+                    _ => 0o600,
+                };
+                Ok(Ok(Answer::Words(vec![mode, open as i64, 1, 0, 0])))
+            }
+            (Request::Net { call: NetCall::Waits(yes), .. }, _) => {
+                let o = self.open.get_mut(&open).expect("the same");
+                o.flags = if *yes { o.flags & !flags::NO_WAIT } else { o.flags | flags::NO_WAIT };
+                Ok(Ok(Answer::Done))
+            }
+            (Request::Net { call, .. }, Thing::Socket(s)) => self.about_socket(p, t, call, *s, again),
+            (Request::Net { .. }, _) => Err("ENOTSOCK"),
+            _ => Err("EINVAL"),
+        }
+    }
+
+    fn about_port(&mut self, p: u32, t: u32, call: &PortCall, open: u32) -> Outcome<Answer> {
+        let process = &self.processes[p as usize];
+        let port = match self.open[&open].thing {
+            Thing::Port(n) => Ok(n),
+            _ => Err("EINVAL"),
+        };
+        let (overlapped, act) = match *call {
+            PortCall::Join { of, key } => {
+                let of = process.number(of).ok_or("EBADF")?;
+                if self.sockets.joined.contains_key(&of) {
+                    return Err("EINVAL");
+                }
+                self.sockets.joined.insert(of, (port?, key));
+                return Ok(Ok(Answer::Done));
+            }
+            PortCall::Post { key } => {
+                let told = Completion { error: 0, bytes: 0, key, overlapped: 0 };
+                self.processes[p as usize].memory.hand(t, Key::Told(0));
+                self.sockets.ports.get_mut(&port?).expect("open").push_back(told);
+                return Ok(Ok(Answer::Done));
+            }
+            PortCall::Take => {
+                let Some(c) = self.sockets.ports.get_mut(&port?).expect("open").pop_front() else {
+                    return Ok(Err(Waits(0)));
+                };
+                self.processes[p as usize].memory.take_last(t, Key::Told(c.overlapped));
+                let told = vec![c.overlapped as i64, c.key as i32 as i64, c.bytes as i32 as i64, c.error];
+                return Ok(Ok(Answer::Words(told)));
+            }
+            PortCall::Receive { overlapped, from, count } => {
+                (overlapped, Act::Receive(process.buffers(t, from, count)))
+            }
+            PortCall::Send { overlapped, from, count } => {
+                let all = process.buffers(t, from, count).into_iter();
+                let bytes = all.flat_map(|(from, n)| process.bytes(t, &Bytes::At { from, count: n as u32 })).collect();
+                (overlapped, Act::Send(bytes, 0))
+            }
+            PortCall::Lock { overlapped, from, count, shared } => (overlapped, Act::Lock((from, count), shared)),
+            PortCall::Connect { overlapped, to } => (overlapped, Act::Connect(to)),
+            PortCall::Accept { overlapped, by } => (overlapped, Act::Accept(process.number(by).ok_or("EBADF")?)),
+            PortCall::Done { overlapped, bytes } => (overlapped, Act::Done(bytes)),
+        };
+        self.processes[p as usize].memory.hand(t, Key::Told(overlapped));
+        let is_done = self.begins(Begun { open, process: p, overlapped, act })?;
+        Ok(Ok(Answer::Word(is_done as i64)))
+    }
+
+    fn about_socket(&mut self, p: u32, t: u32, call: &NetCall, s: u32, again: bool) -> Outcome<Answer> {
+        let (now, system) = (self.now(), self.sockets.system);
+        let done = |()| Ok(Answer::Done);
+        let text = |b| self.processes[p as usize].bytes(t, b);
+        match call {
+            NetCall::Bind(a) => self.sockets.bind(s, *a, now).map(done),
+            NetCall::BindPath(path) => {
+                let path = text(path);
+                if self.sockets.at(s).file.is_some() {
+                    return Err("EINVAL");
+                }
+                let name = self.disk.here(&String::from_utf8_lossy(&path))?;
+                let (d, name) = self.in_directory(&name)?;
+                if self.disk.has(d, name) {
+                    return Err("EADDRINUSE");
+                }
+                let time = self.clocks.read(&self.counter, Clock::Real);
+                let file = self.disk.make((d, name), false, 0o140755, time);
+                let socket = self.sockets.at(s);
+                (socket.path, socket.file, socket.bound) = (path, Some(file), true);
+                Ok(Ok(Answer::Done))
+            }
+            NetCall::Listen(backlog) => self.sockets.listen(s, *backlog, now).map(done),
+            NetCall::Connect(_) if again => Ok(self.sockets.connected(s)?.map(|()| Answer::Done)),
+            NetCall::Connect(to) => Ok(self.sockets.connect(s, *to, now)?.map(|()| Answer::Done)),
+            NetCall::ConnectPath(path) => {
+                let path = self.disk.here(&String::from_utf8_lossy(&text(path)))?;
+                let found = self.disk.find(&path);
+                if found.is_err() && system.is_windows() {
+                    return Err("ECONNREFUSED");
+                }
+                let Place::Node(file) = found? else {
+                    return Err("ECONNREFUSED");
+                };
+                self.may(&Place::Node(file), 2)?;
+                Ok(self.sockets.connect_by_path(s, file)?.map(|()| Answer::Done))
+            }
+            NetCall::Accept => {
+                self.processes[p as usize].free_number()?;
+                let Ok(new) = self.sockets.accept(s)? else { return Ok(Err(Waits(0))) };
+                let fd = self.leads_to(p, Thing::Socket(new), flags::READ_AND_WRITE)?;
+                let from = self.sockets.at(new).remote.unwrap_or_default();
+                Ok(Ok(Answer::Words(vec![fd as i64, from.ip as i32 as i64, from.port as i64])))
+            }
+            NetCall::Shutdown { receiving, sending } => self.sockets.shutdown(s, *receiving, *sending).map(done),
+            NetCall::Name { other } => {
+                let socket = self.sockets.at(s);
+                let is_there = socket.kind == Kind::Datagram || socket.state == State::Connected;
+                let a = match other {
+                    false => socket.local,
+                    true => socket.remote.filter(|_| is_there).ok_or("ENOTCONN")?,
+                };
+                Ok(Ok(Answer::Words(vec![a.ip as i32 as i64, a.port as i64])))
+            }
+            NetCall::Path { other } => {
+                let socket = self.sockets.at(s);
+                Ok(Ok(Answer::Bytes(if *other { socket.remote_path.clone() } else { socket.path.clone() })))
+            }
+            NetCall::Option(options::ERROR) => {
+                let error = self.sockets.at(s).error.take();
+                Ok(Ok(Answer::Word(error.map_or(0, |e| crate::sys::number_of(&e)))))
+            }
+            NetCall::Option(o) => {
+                Ok(Ok(Answer::Word(self.sockets.at(s).option(*o, system).ok_or("ENOPROTOOPT")? as i64)))
+            }
+            NetCall::SetOption(o, value) => {
+                let socket = self.sockets.at(s);
+                socket.option(*o, system).ok_or("ENOPROTOOPT")?;
+                socket.options.insert(*o, *value);
+                Ok(Ok(Answer::Done))
+            }
+            NetCall::Receive { max } => Ok(self.sockets.receive(s, *max as usize)?.map(|(a, b)| Answer::From(a, b))),
+            NetCall::Send { .. } => unreachable!("the world's"),
+            NetCall::Waits(_) => unreachable!("done before"),
+        }
+    }
+
+    /// A datagram that a thread sends, for the world to take on its way: from whom, to whom, and what.
+    pub(crate) fn sends(&mut self, p: u32, t: u32, r: &Request) -> Result<Option<(Address, Address, Vec<u8>)>, Error> {
+        let (fd, to, bytes) = match r {
+            Request::Net { fd, call: NetCall::Send { to, bytes } } => (*fd, to.as_ref(), bytes),
+            Request::Write { fd, bytes, at: None } => (*fd, None, bytes),
+            _ => return Ok(None),
+        };
+        let process = &self.processes[p as usize];
+        let Some(open) = process.number(fd) else { return Ok(None) };
+        let Thing::Socket(s) = self.open[&open].thing else { return Ok(None) };
+        if self.sockets.sockets[&s].kind != Kind::Datagram {
+            return Ok(None);
+        }
+        let (bytes, now) = (process.bytes(t, bytes), self.now());
+        // Family, port and address, the last two with their first byte first.
+        let to = match to.map(|to| self.processes[p as usize].bytes(t, to)).as_deref() {
+            // On macOS the first of the family's two is how long it is.
+            Some([2, 0, a, b, ip @ ..] | [_, 2, a, b, ip @ ..]) if ip.len() >= 4 => {
+                let ip = u32::from_be_bytes([ip[0], ip[1], ip[2], ip[3]]);
+                Some(Address { ip, port: u16::from_be_bytes([*a, *b]) })
+            }
+            Some(_) => return Err("EINVAL"),
+            None => None,
+        };
+        let (from, to) = self.sockets.send(s, to, bytes.len(), now)?;
+        Ok(Some((from, to, bytes)))
+    }
+
+    /// What a way to this end holds that can arrive, or none of it. `n`: so many bytes at the most, or all.
+    pub(crate) fn taken_in(&self, s: u32, n: usize) -> usize {
+        let is_deaf = self.sockets.sockets.get(&s).is_none_or(|s| s.is_deaf());
+        let most = if is_deaf { self.sockets.holds() } else { self.sockets.room(s) };
+        if n == 0 {
+            most
+        } else {
+            n.min(most)
+        }
+    }
+}

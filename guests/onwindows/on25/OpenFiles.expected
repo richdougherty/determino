@@ -1,0 +1,177 @@
+open with FileInputStream
+  Files.delete: java.nio.file.FileSystemException: <dir>\d0\f: The process cannot access the file because it is being used by another process; close: ok; after it exists true
+  File.delete: false, exists true; close: ok; after it exists true
+  Files.move to a new name: java.nio.file.FileSystemException: <dir>\d2\f -> <dir>\d2\new: The process cannot access the file because it is being used by another process; close: ok; after it exists true
+  File.renameTo a new name: false; close: ok; after it exists true
+  Files.move another onto it, REPLACE_EXISTING: java.nio.file.FileSystemException: <dir>\d4\f: The process cannot access the file because it is being used by another process; close: ok; after it exists true
+  Files.move another onto it, ATOMIC_MOVE: java.nio.file.AccessDeniedException: <dir>\d5\other -> <dir>\d5\f; close: ok; after it exists true
+  File.renameTo another onto it: false, now old-f; close: ok; after it exists true
+  Files.move its directory: java.nio.file.AccessDeniedException: <dir>\d7 -> <dir>\moved8; close: ok; after it exists true
+  new FileOutputStream, truncating: ok, size 0; close: ok; after it exists true
+  Files.writeString: ok, size 1; close: ok; after it exists true
+  Files.delete, then read by the open one: java.nio.file.FileSystemException: <dir>\d10\f: The process cannot access the file because it is being used by another process; read: old-f; close: ok; after it exists true
+open with FileOutputStream(append)
+  Files.delete: java.nio.file.FileSystemException: <dir>\d11\f: The process cannot access the file because it is being used by another process; close: ok; after it exists true
+  File.delete: false, exists true; close: ok; after it exists true
+  Files.move to a new name: java.nio.file.FileSystemException: <dir>\d13\f -> <dir>\d13\new: The process cannot access the file because it is being used by another process; close: ok; after it exists true
+  File.renameTo a new name: false; close: ok; after it exists true
+  Files.move another onto it, REPLACE_EXISTING: java.nio.file.FileSystemException: <dir>\d15\f: The process cannot access the file because it is being used by another process; close: ok; after it exists true
+  Files.move another onto it, ATOMIC_MOVE: java.nio.file.AccessDeniedException: <dir>\d16\other -> <dir>\d16\f; close: ok; after it exists true
+  File.renameTo another onto it: false, now old-f; close: ok; after it exists true
+  Files.move its directory: java.nio.file.AccessDeniedException: <dir>\d18 -> <dir>\moved19; close: ok; after it exists true
+  new FileOutputStream, truncating: ok, size 0; close: ok; after it exists true
+  Files.writeString: ok, size 1; close: ok; after it exists true
+  Files.delete, then read by the open one: java.nio.file.FileSystemException: <dir>\d21\f: The process cannot access the file because it is being used by another process; read: -; close: ok; after it exists true
+open with RandomAccessFile rw
+  Files.delete: java.nio.file.FileSystemException: <dir>\d22\f: The process cannot access the file because it is being used by another process; close: ok; after it exists true
+  File.delete: false, exists true; close: ok; after it exists true
+  Files.move to a new name: java.nio.file.FileSystemException: <dir>\d24\f -> <dir>\d24\new: The process cannot access the file because it is being used by another process; close: ok; after it exists true
+  File.renameTo a new name: false; close: ok; after it exists true
+  Files.move another onto it, REPLACE_EXISTING: java.nio.file.FileSystemException: <dir>\d26\f: The process cannot access the file because it is being used by another process; close: ok; after it exists true
+  Files.move another onto it, ATOMIC_MOVE: java.nio.file.AccessDeniedException: <dir>\d27\other -> <dir>\d27\f; close: ok; after it exists true
+  File.renameTo another onto it: false, now old-f; close: ok; after it exists true
+  Files.move its directory: java.nio.file.AccessDeniedException: <dir>\d29 -> <dir>\moved30; close: ok; after it exists true
+  new FileOutputStream, truncating: ok, size 0; close: ok; after it exists true
+  Files.writeString: ok, size 1; close: ok; after it exists true
+  Files.delete, then read by the open one: java.nio.file.FileSystemException: <dir>\d32\f: The process cannot access the file because it is being used by another process; read: old-f; close: ok; after it exists true
+open with Files.newInputStream
+  Files.delete: ok, exists false, new file of that name ok, its directory's delete ok; close: ok; after it exists false
+  File.delete: true, exists false; close: ok; after it exists false
+  Files.move to a new name: ok, exists false; close: ok; after it exists false
+  File.renameTo a new name: true; close: ok; after it exists false
+  Files.move another onto it, REPLACE_EXISTING: ok, now old-other; close: ok; after it exists true
+  Files.move another onto it, ATOMIC_MOVE: java.nio.file.AccessDeniedException: <dir>\d38\other -> <dir>\d38\f; close: ok; after it exists true
+  File.renameTo another onto it: false, now old-f; close: ok; after it exists true
+  Files.move its directory: java.nio.file.AccessDeniedException: <dir>\d40 -> <dir>\moved41; close: ok; after it exists true
+  new FileOutputStream, truncating: ok, size 0; close: ok; after it exists true
+  Files.writeString: ok, size 1; close: ok; after it exists true
+  Files.delete, then read by the open one: deleted; read: old-f; close: ok; after it exists false
+open with Files.newByteChannel READ
+  Files.delete: ok, exists false, new file of that name ok, its directory's delete ok; close: ok; after it exists false
+  File.delete: true, exists false; close: ok; after it exists false
+  Files.move to a new name: ok, exists false; close: ok; after it exists false
+  File.renameTo a new name: true; close: ok; after it exists false
+  Files.move another onto it, REPLACE_EXISTING: ok, now old-other; close: ok; after it exists true
+  Files.move another onto it, ATOMIC_MOVE: java.nio.file.AccessDeniedException: <dir>\d49\other -> <dir>\d49\f; close: ok; after it exists true
+  File.renameTo another onto it: false, now old-f; close: ok; after it exists true
+  Files.move its directory: java.nio.file.AccessDeniedException: <dir>\d51 -> <dir>\moved52; close: ok; after it exists true
+  new FileOutputStream, truncating: ok, size 0; close: ok; after it exists true
+  Files.writeString: ok, size 1; close: ok; after it exists true
+  Files.delete, then read by the open one: deleted; read: size 5; close: ok; after it exists false
+open with Files.newByteChannel WRITE
+  Files.delete: ok, exists false, new file of that name ok, its directory's delete ok; close: ok; after it exists false
+  File.delete: true, exists false; close: ok; after it exists false
+  Files.move to a new name: ok, exists false; close: ok; after it exists false
+  File.renameTo a new name: true; close: ok; after it exists false
+  Files.move another onto it, REPLACE_EXISTING: ok, now old-other; close: ok; after it exists true
+  Files.move another onto it, ATOMIC_MOVE: java.nio.file.AccessDeniedException: <dir>\d60\other -> <dir>\d60\f; close: ok; after it exists true
+  File.renameTo another onto it: false, now old-f; close: ok; after it exists true
+  Files.move its directory: java.nio.file.AccessDeniedException: <dir>\d62 -> <dir>\moved63; close: ok; after it exists true
+  new FileOutputStream, truncating: ok, size 0; close: ok; after it exists true
+  Files.writeString: ok, size 1; close: ok; after it exists true
+  Files.delete, then read by the open one: deleted; read: size 5; close: ok; after it exists false
+open with mapped, channel closed
+  Files.delete: ok, exists false, new file of that name ok, its directory's delete ok; close: ok; after it exists false
+  File.delete: true, exists false; close: ok; after it exists false
+  Files.move to a new name: ok, exists false; close: ok; after it exists false
+  File.renameTo a new name: true; close: ok; after it exists false
+  Files.move another onto it, REPLACE_EXISTING: ok, now old-other; close: ok; after it exists true
+  Files.move another onto it, ATOMIC_MOVE: java.nio.file.AccessDeniedException: <dir>\d71\other -> <dir>\d71\f; close: ok; after it exists true
+  File.renameTo another onto it: false, now old-f; close: ok; after it exists true
+  Files.move its directory: java.nio.file.AccessDeniedException: <dir>\d73 -> <dir>\moved74; close: ok; after it exists true
+  new FileOutputStream, truncating: java.io.FileNotFoundException: <dir>\d74\f (The requested operation cannot be performed on a file with a user-mapped section open); close: ok; after it exists true
+  Files.writeString: java.nio.file.FileSystemException: <dir>\d75\f: The requested operation cannot be performed on a file with a user-mapped section open; close: ok; after it exists true
+  Files.delete, then read by the open one: deleted; read: -; close: ok; after it exists false
+names that differ only in case
+  Files.exists(abc): true
+  Files.createFile(abc): java.nio.file.FileAlreadyExistsException: <dir>\case\abc
+  Path Abc equals abc: true
+  File Abc equals abc: true
+  toRealPath(abc): Abc
+  Files.move(Abc, abc): [Abc]
+  the directory has: [Abc]
+name "CON"
+  Path.of: CON
+  Files.writeString: ok
+  Files.exists, File.exists: true true
+  new FileOutputStream(File): ok
+  the directory then has: [CON]
+  Files.delete: ok
+name "NUL"
+  Path.of: NUL
+  Files.writeString: ok
+  Files.exists, File.exists: false false
+  new FileOutputStream(File): ok
+  the directory then has: []
+  Files.delete: java.nio.file.FileSystemException: <dir>\d78\NUL: The parameter is incorrect
+name "con.txt"
+  Path.of: con.txt
+  Files.writeString: ok
+  Files.exists, File.exists: true true
+  new FileOutputStream(File): ok
+  the directory then has: [con.txt]
+  Files.delete: ok
+name "COM1"
+  Path.of: COM1
+  Files.writeString: ok
+  Files.exists, File.exists: true true
+  new FileOutputStream(File): ok
+  the directory then has: [COM1]
+  Files.delete: ok
+name "end."
+  Path.of: end.
+  Files.writeString: ok
+  Files.exists, File.exists: true true
+  new FileOutputStream(File): ok
+  the directory then has: [end]
+  Files.delete: ok
+name "end "
+  Path.of: java.nio.file.InvalidPathException: Trailing char < > at index 3: end 
+  Files.writeString: java.nio.file.InvalidPathException: Trailing char < > at index 3: end 
+  Files.exists, File.exists: java.nio.file.InvalidPathException: Trailing char < > at index 3: end 
+  new FileOutputStream(File): java.io.FileNotFoundException: Invalid file path
+  the directory then has: []
+  Files.delete: java.nio.file.InvalidPathException: Trailing char < > at index 3: end 
+name "a:b"
+  Path.of: b
+  Files.writeString: java.io.IOException: Unable to get working directory of drive 'A'
+  Files.exists, File.exists: false false
+  new FileOutputStream(File): ok
+  the directory then has: [a]
+  Files.delete: java.io.IOException: Unable to get working directory of drive 'A'
+name "a*b"
+  Path.of: java.nio.file.InvalidPathException: Illegal char <*> at index 1: a*b
+  Files.writeString: java.nio.file.InvalidPathException: Illegal char <*> at index 1: a*b
+  Files.exists, File.exists: java.nio.file.InvalidPathException: Illegal char <*> at index 1: a*b
+  new FileOutputStream(File): java.io.FileNotFoundException: <dir>\d84\a*b (The filename, directory name, or volume label syntax is incorrect)
+  the directory then has: []
+  Files.delete: java.nio.file.InvalidPathException: Illegal char <*> at index 1: a*b
+name "a\b"
+  Path.of: b
+  Files.writeString: java.nio.file.NoSuchFileException: <dir>\d85\a\b
+  Files.exists, File.exists: false false
+  new FileOutputStream(File): java.io.FileNotFoundException: <dir>\d85\a\b (The system cannot find the path specified)
+  the directory then has: []
+  Files.delete: java.nio.file.NoSuchFileException: <dir>\d85\a\b
+name "é"
+  Path.of: é
+  Files.writeString: ok
+  Files.exists, File.exists: true true
+  new FileOutputStream(File): ok
+  the directory then has: [é]
+  Files.delete: ok
+long paths, the length in all
+  255 Files.createDirectories, writeString: ok, length 255
+  255 File.mkdirs, FileOutputStream: ok, length 256
+  259 Files.createDirectories, writeString: ok, length 259
+  259 File.mkdirs, FileOutputStream: ok, length 260
+  260 Files.createDirectories, writeString: ok, length 260
+  260 File.mkdirs, FileOutputStream: ok, length 261
+  300 Files.createDirectories, writeString: ok, length 300
+  300 File.mkdirs, FileOutputStream: ok, length 301
+  1000 Files.createDirectories, writeString: ok, length 1000
+  1000 File.mkdirs, FileOutputStream: ok, length 1001
+  5000 Files.createDirectories, writeString: ok, length 5000
+  5000 File.mkdirs, FileOutputStream: ok, length 5001
+  a name of 256 characters: java.nio.file.FileSystemException: <dir>\<256 m>: The filename, directory name, or volume label syntax is incorrect
+left over: 0

@@ -1,0 +1,213 @@
+# Memory models
+
+Each machine has one memory model, chosen with `memory=` in `world.java(...)`, which decides what a thread's load can
+give.
+
+| `memory=` | Models | Loads and stores can | `os.arch` |
+|---|---|---|---|
+| `"plain"` (default) | one memory | act in program order only | `amd64` |
+| `"x86"` | store buffers | have a store wait while later loads go on | `amd64` |
+| `"views"` | C11-style views; weaker than x86, near ARM | also give an older value | `amd64` |
+| `"arm"` | 64-bit ARM, code of HotSpot's C2 | also be put off, and load buffering | `aarch64` |
+| `"arm-interpreted"` | the same, code of HotSpot's interpreter | as `arm`, with other barriers | `aarch64` |
+| `"arm-8.0"`, `"arm-8.0-interpreted"` | ARMv8.0, no atomic instructions | as `arm` | `aarch64` |
+| `"arm-neoverse"`, `"arm-neoverse-interpreted"` | where JDK 25 makes some barriers of two weaker ones | as `arm` | `aarch64` |
+| `"arm-mixed"`, `"arm-8.0-mixed"`, `"arm-neoverse-mixed"` | each thread by how its method runs | as `arm` | `aarch64` |
+| `"power"`, `"power-interpreted"`, `"power-mixed"` | 64-bit POWER, the same three ways of running | as `arm`, and reach one thread before another | `ppc64le` |
+
+## Accesses
+
+- Memory is bytes. A load or store is of 1, 2, 4 or 8 bytes, at an address that is a multiple of its size, and is
+  never seen in part.
+- The JDK's Java code splits unaligned accesses into aligned ones, and that code runs as it is; HotSpot's compiled
+  code may do one access instead.
+- A plain `Unsafe` access that is not at such a multiple goes through the same code, so another thread can see a part
+  of it. One with an ordering, or a compare-and-swap, stops by name.
+- Native method returns and class initialization have their own ordering: see [jvm.md](jvm.md#native-methods).
+
+## `plain`
+
+One memory that all threads see at once.
+
+## `x86`
+
+Store buffers, as in the Intel SDM. If the newest waiting store that overlaps a load holds only a part of its bytes,
+the load cannot happen until that store has reached memory (Intel's optimization manual, on store forwarding). The step
+`drain 0/0/1` (machine/process/thread) lets a thread's oldest waiting store reach memory.
+
+## `views`
+
+A load may see an older value unless something orders it after a newer one. It is in the manner of C11 models with
+views.
+
+- It has plain, acquire/release and volatile accesses; full, load and store fences; compare-and-swap; `final` fields,
+  through the constructor's store fence; and dependent loads through a reference.
+- Histories are kept for each cell of eight bytes, but what a thread has seen is kept for each byte. So a store to one
+  byte says nothing about its neighbour. A load over several bytes can see one half new and the other old.
+- A plain store stays behind an acquiring load before it, and so behind a volatile store before a volatile load or a
+  compare-and-swap.
+- All volatile accesses, locks and full fences have one order (JLS 17.4.4).
+- Compare-and-swap is always as volatile. The end of a class's initialization is seen by all threads at once.
+- `thread.older(n)`, the step `older 0/0/1/1`, makes a thread's load see the value n stores older (here one).
+
+Checked: all programs of two threads with three volatile accesses each, and of three threads with two each, on two
+words (4,096 programs each), in all interleavings with all older values, give the same outcomes as on `plain`. So do
+all interleavings of programs that mix halves and whole words: two threads with two volatile accesses each, and three
+with one each. Larger programs are not covered.
+
+## `arm` and its variants
+
+An ARM processor, running what HotSpot makes of Java's accesses, with JDK 21 or 25. `arm` is HotSpot's compiled code
+(C2) and `arm-interpreted` its interpreter.
+
+- `arm-8.0` is a processor without atomic instructions (a Raspberry Pi 4, the first Graviton), where a
+  compare-and-swap is a loop of a load-exclusive and a store-exclusive.
+- With the `-mixed` memories each thread's accesses go by what its current method is run by (see
+  [compiler.md](compiler.md)). The others treat all code as compiled, or all as interpreted with `-interpreted`.
+
+### What can happen
+
+- There is one memory. A store goes out at some moment and is then seen by all.
+- A load may give the newest value or an older one, but none older than what the thread must already have seen.
+- A thread may put a load or store off and go on: the store goes out later, and the load gets its value later. So may
+  it with a compare-and-swap (all of it, or only its store) and with leaving a monitor, where HotSpot's instructions
+  allow that.
+- A value that is not loaded yet can be moved about and calculated with; what is made of it is not there yet either.
+  The thread waits for it when it needs it for a branch or an address.
+- A load whose address came from another load stays behind that one; a load behind a branch does not have to.
+- `arm` can show load buffering: a load that sees a store made later in the run.
+
+### Steps
+
+| Step | In Python | What it does |
+|---|---|---|
+| `later 0/0/1` | `thread.put_off()` | thread 1 puts its next load, store, compare-and-swap or unlock off |
+| `late 0/0/1/0/0` | `world.step(...)` | something put off happens now: 4th number which (0 oldest), 5th which value a load sees (0 newest) |
+| `older 0/0/1/1` | `thread.older(1)` | as on `views`, for a load, and also for a compare-and-swap |
+
+`world.can()` lists these when they are possible. `machine.look("threads")` shows a value that is not loaded yet as 0.
+
+### Compiled code, interpreter and JDK versions
+
+- A volatile store and then a plain load of another place can be out of order in compiled code, not in the
+  interpreter.
+- After the constructor of an object with a `final` field, JDK 21's compiled code has a barrier for everything. The
+  interpreter and JDK 25 have one for stores only, so a later load can be early.
+- On JDK 25, entering a monitor lets an earlier plain store into the monitor; on JDK 21 it does not. This was read in
+  HotSpot's sources; it has not been seen in compiled code.
+- A store after a monitor can be seen before what was stored in it, but not with JDK 21's interpreter, which leaves a
+  monitor by an atomic instruction that is a barrier.
+- `compareAndSet` is a barrier on `arm`. In compiled code on `arm-8.0` it is not: a store before it and one after it
+  can be seen the other way round, and so can a store in it and a later load.
+- Compiled code has weaker instructions for the plain, acquire and release forms of `weakCompareAndSet`; the
+  interpreter has one for all. A weak one fails for no reason only in compiled code on `arm-8.0`.
+
+### How it was checked
+
+- The processor alone: 73 named small programs and 6,200 random ones (3,200 of them mix accesses of 4 and 8 bytes)
+  have the same outcomes as an earlier model of ours, which was itself compared with Arm's published model (herd7). With
+  compare-and-swaps of every kind, 110 named and 4,561 random programs were compared, and one differs: the first
+  of `arm`'s [differences](#not-modelled-or-simpler). Larger programs are not covered.
+- Through the JVM: small Java programs of two threads (store buffering, message passing, load buffering, and forms
+  with volatiles, monitors, `final` fields, compare-and-swaps and arithmetic) are run in all orders of their loads and
+  stores, with everything that can be put off or seen old, and the sets of results compared. In two cases, which ask
+  only whether `0,0` or `0,10` can come up, the search stops when that result is found. The JDK's own code is not
+  varied: its loads and stores act in program order in these tests.
+- The JDK's library, thread pools, timed waits, virtual threads and the monitors of JDK 25: output was held against a
+  real JVM's in 60 random orders each on `arm`. The test suite runs 2 or 3 orders of each.
+
+## `power`
+
+A POWER processor, running what HotSpot makes of Java's accesses, with JDK 21 or 25: compiled code (C2), the interpreter, or each thread by what it runs now.
+
+Here a store reaches each thread by itself. So two threads can disagree about which of two stores, to different places, came first; on x86 and ARM they can't.
+
+### Barriers
+
+| Instruction | What it does |
+|---|---|
+| `lwsync` | what its thread had before it reaches any other thread before what comes after; it doesn't keep a load behind a store |
+| `sync` | the thread waits until all threads have what it had |
+| `isync`, after a load or a compare-and-swap | later loads aren't older than that |
+
+| Java | Compiled | Interpreted, if different |
+|---|---|---|
+| volatile load | `sync` before, `isync` after | |
+| volatile store | `lwsync` before, nothing after | |
+| acquiring load | `isync` after | as a volatile load |
+| releasing store | `lwsync` before | |
+| `compareAndSet` | `sync`, a loop, `isync` | `sync`, a loop, `sync` |
+| `fullFence` | `sync` | |
+| other fences | `lwsync` | `sync` |
+| end of a constructor with `final` fields | `lwsync` | |
+| taking a monitor | a loop and `isync`; on JDK 21 with `lwsync` before | |
+| leaving a monitor | `lwsync`, then a store | |
+
+So:
+
+- After a compiled `compareAndSet` of `x`, a plain store of `y` can be seen by another thread before `x` is.
+- A volatile store and a plain load after it can be the other way round.
+- With volatile `v` and `w`, `v = 1; w = 1` beside `w = 2; r = v` can end with `r` 0 and `w` 2, which no single order of the four gives. Java doesn't allow it; this is [JDK-8262877](https://bugs.openjdk.org/browse/JDK-8262877).
+
+### Steps
+
+- `reach 0/0/7/2` (machine/process/number/thread): the store or barrier with number 7 reaches thread 2. `world.can()` lists those that can, and `machine.look("memory")` who hasn't got what.
+- A store can be done in two ways. As usual (`thread.step()`) all threads get it at once, so a plain run is as with plain memory. With `thread.older(1)` only its own thread has it. A `sync` before an access can go out by itself, by the last of its `older` steps, and the thread then waits.
+- `later` and `late` put off loads and stores, as on `arm`.
+
+### How it was checked
+
+There was no real POWER machine to compare with.
+
+- The processor alone has the same outcomes as an earlier model of ours, on 11 programs with HotSpot's volatile accesses, a chain of three threads and about 3,900 random programs. That model was compared with herd7 and with published results from real machines.
+- Through the JVM: 30 small programs of two threads, in all orders of their accesses and of what reaches whom. What to expect was worked out from HotSpot's barriers beforehand. The JDK's own code isn't varied.
+
+## Settling
+
+`views` keeps every older value, and each store with an ordering carries a copy of its thread's view, so a long run
+gets slow and large. The memory leaves nothing out by itself. `machine.settle()`, the step `settle 0`, puts all the
+machine's stores in memory and lets all its threads see them. That is one of the ways the run could have gone; older
+values from before it cannot be seen any more. On `x86` it empties the store buffers; on `arm` what was put off is done
+first, and on `power` everything on its way arrives. `world.can()` does not list it.
+
+## Other effects on memory
+
+- A [collection](jvm.md#references-finalizers-and-garbage-collection) needs all stores in memory, and all threads
+  have then seen them.
+- A store to a [mapped file](files.md#mapped-files) is in the file with the step in which it reaches memory.
+- [Compiled code](compiler.md) loads and stores through the memory model, so its reorderings add to the processor's.
+
+## Not modelled, or simpler
+
+Our `views` model cannot reproduce some things that a processor may do:
+
+- a load that sees a store made later in the run (load buffering);
+- two stores to one cell taking another order than the one they were made in;
+- two threads that each load all eight bytes of a cell disagreeing about which half was stored first (stores to a cell
+  have one order, which a load over several of them sees: a simplification);
+- a weak compare-and-swap failing for no reason.
+
+`views` is also too weak in one place: a load whose address was made from an earlier load by a number, such as an array
+index, can see an older value here, and on AArch64 it cannot. `arm` does not show this.
+
+Our `arm` model cannot reproduce some things that a processor or HotSpot may do:
+
+- a compare-and-swap that fails, in a thread that has gone on without it, by a value that came after a later store of
+  that thread was seen. The two must be only a barrier for stores apart, and the compare-and-swap a plain or a release
+  one on a processor with atomic instructions;
+- a load that takes the new value of its thread's own compare-and-swap before that has loaded the old one;
+- a system call going ahead while the thread has something put off.
+
+Our `power` model cannot reproduce:
+
+- a compare-and-swap that is put off: it is done whole;
+- a system call, or a thread's end, while a store that the thread made or saw is not everywhere yet;
+- bytes from the kernel that some threads have before others.
+
+It also allows a little more than the processor: an `isync` waits only for the load or compare-and-swap before it, not
+for every earlier branch. And it is slow where one place is stored to very often without a barrier.
+
+With the image of an x86 JDK, the JDK's platform constants (such as `UnixConstants`) stay those of x86 on an ARM
+memory; an ARM JDK can be given with `jdk=`.
+
+In the code: `src/memory.rs`, `src/arm.rs`, `src/power.rs`, `src/hotspot.rs`, `src/slots.rs`.

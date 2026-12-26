@@ -1,0 +1,61 @@
+String.value: java.lang.reflect.InaccessibleObjectException: Unable to make field private final byte[] java.lang.String.value accessible: module java.base does not "opens java.lang" to unnamed module @?
+ClassLoader.defineClass: java.lang.reflect.InaccessibleObjectException: Unable to make protected final java.lang.Class java.lang.ClassLoader.defineClass(byte[],int,int) throws java.lang.ClassFormatError accessible: module java.base does not "opens java.lang" to unnamed module @?
+trySetAccessible: false
+ArrayList.elementData: java.lang.reflect.InaccessibleObjectException: Unable to make field transient java.lang.Object[] java.util.ArrayList.elementData accessible: module java.base does not "opens java.util" to unnamed module @?
+a public method of a public class: 4
+a public method of a class inside: java.lang.IllegalAccessException: class Main cannot access a member of class java.util.ImmutableCollections$List12 (in module java.base) with modifiers "public"
+a field without asking: java.lang.IllegalAccessException: class Main cannot access a member of class java.lang.String (in module java.base) with modifiers "private final"
+a class that isn't exported: java.lang.IllegalAccessException: class Main cannot access class jdk.internal.misc.VM (in module java.base) because module java.base does not export jdk.internal.misc to unnamed module @?
+its own: 2147483647
+Unsafe: java.lang.IllegalAccessError: class Main$Inside (in unnamed module @0x?) cannot access class jdk.internal.misc.Unsafe (in module java.base) because module java.base does not export jdk.internal.misc to unnamed module @0x?
+Unsafe[]: java.lang.IllegalAccessError: class Main$Inside (in unnamed module @0x?) cannot access class jdk.internal.misc.Unsafe (in module java.base) because module java.base does not export jdk.internal.misc to unnamed module @0x?
+Unsafe again: java.lang.IllegalAccessError: class Main$Inside (in unnamed module @0x?) cannot access class jdk.internal.misc.Unsafe (in module java.base) because module java.base does not export jdk.internal.misc to unnamed module @0x?
+Providers: java.lang.IllegalAccessError: class Main$Other (in unnamed module @0x?) cannot access class sun.security.jca.Providers (in module java.base) because module java.base does not export sun.security.jca to unnamed module @0x?
+privateLookupIn: java.lang.IllegalAccessException: module java.base does not open java.lang to unnamed module @?
+findVirtual inside: java.lang.IllegalAccessException: symbolic reference class is not accessible: class jdk.internal.misc.VM, from class Main (unnamed module @?)
+findClass inside: java.lang.IllegalAccessException: access violation: class jdk.internal.misc.VM, from class Main (unnamed module @?)
+accessClass: java.lang.IllegalAccessException: access violation: class sun.security.jca.Providers, from class Main (unnamed module @?)
+unreflect: java.lang.IllegalAccessException: member is private to package: java.lang.String.coder[Ljava.lang.Object;@?/invokeSpecial, from class Main (unnamed module @?)
+a proxy's: jdk.proxy1.$Proxy0 in module jdk.proxy1 true false
+a proxy's for one's own: $Proxy1 in unnamed module @?
+unnamed module @? null false null null
+java.lang.Object in module java.base of null java.lang
+java.util.logging.Logger in module java.logging of null java.util.logging
+java.sql.Driver in module java.sql of platform java.sql
+com.sun.tools.javac.Main in module jdk.compiler of app com.sun.tools.javac
+javax.xml.parsers.SAXParser in module java.xml of null javax.xml.parsers
+[I in module java.base of null java.lang
+[Ljava.sql.Driver; in module java.sql of platform java.sql
+module java.base true
+java.lang truetruefalsefalse
+jdk.internal.misc falsefalsefalsefalse
+jdk.internal.access falsefalsefalsefalse
+sun.security.jca falsefalsefalsefalse
+false true false
+4 false []
+[java.base, java.compiler, java.datatransfer, java.desktop, java.instrument, java.logging, java.management, java.management.rmi, java.naming, java.net.http, java.prefs, java.rmi, java.scripting, java.security.jgss, java.security.sasl, java.smartcardio, java.sql, java.sql.rowset, java.transaction.xa, java.xml, java.xml.crypto, jdk.accessibility, jdk.attach, jdk.charsets, jdk.compiler, jdk.crypto.cryptoki, jdk.crypto.ec, jdk.dynalink, jdk.editpad, jdk.httpserver, jdk.internal.ed, jdk.internal.jvmstat, jdk.internal.le, jdk.internal.opt, jdk.jartool, jdk.javadoc, jdk.jconsole, jdk.jdeps, jdk.jdi, jdk.jdwp.agent, jdk.jfr, jdk.jlink, jdk.jpackage, jdk.jshell, jdk.jsobject, jdk.jstatd, jdk.localedata, jdk.management, jdk.management.agent, jdk.management.jfr, jdk.naming.dns, jdk.naming.rmi, jdk.net, jdk.nio.mapmode, jdk.random, jdk.sctp, jdk.security.auth, jdk.security.jgss, jdk.unsupported, jdk.unsupported.desktop, jdk.xml.dom, jdk.zipfs]
+java.base@V package java.lang package java.sql
+an export of another's: java.lang.IllegalCallerException: unnamed module @? != module java.base
+a class of a module: interface java.sql.Driver
+not of that module: null
+by the first loader: java.lang.ClassNotFoundException: java/sql/Driver
+by the platform's: java.lang.ClassNotFoundException: Main
+[one, two]
+reads nothing, Shown: java.lang.IllegalAccessError: class two.Asks$Shown (in module two) cannot access class one.open.Shown (in module one) because module two does not read module one
+reads nothing, Kept: java.lang.IllegalAccessError: class two.Asks$Kept (in module two) cannot access class one.closed.Kept (in module one) because module two does not read module one
+reads nothing, Outside: java.lang.IllegalAccessError: class two.Asks$Outside (in module two) cannot access class beside.Beside (in unnamed module @0x?) because module two does not read unnamed module @0x?
+shown
+reads, Shown: ran
+reads, Kept: java.lang.IllegalAccessError: class two.Asks$Kept (in module two) cannot access class one.closed.Kept (in module one) because module one does not export one.closed to module two
+exports, Kept: java.lang.IllegalAccessError: class two.Asks$Kept (in module two) cannot access class one.closed.Kept (in module one) because module one does not export one.closed to module two
+a private field of one: java.lang.reflect.InaccessibleObjectException: Unable to make field private int one.open.Shown.secret accessible: module one does not "opens one.open" to unnamed module @?
+a cast: java.lang.ClassCastException: Cannot cast one.open.Shown to beside.Beside
+a cast by an instruction: java.lang.ClassCastException: class one.open.Shown cannot be cast to class beside.Beside (one.open.Shown is in module one of loader jdk.internal.loader.Loader @?; beside.Beside is in unnamed module of loader 'app')
+a cast of the platform's: java.lang.ClassCastException: class java.util.logging.SimpleFormatter cannot be cast to class Main (java.util.logging.SimpleFormatter is in module java.logging of loader 'bootstrap'; Main is in unnamed module of loader 'app')
+java/lang/Object.class jrt:/java.base/java/lang/Object.class 202
+java/sql/Driver.class jrt:/java.sql/java/sql/Driver.class 202
+no/such null null
+jrt:/java.base/java/lang/Object.class -54
+java.logging/java.util.logging.Level.parse(Level.java:527) | java.logging V null
+Main.traces(Main.java:203) | null null app
+Main.main(Main.java:54) | null null app

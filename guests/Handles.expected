@@ -1,0 +1,56 @@
+42
+120
+(int,long,double,float,byte,char,short,boolean)long 8
+Base base
+Sub sub 7
+Base sub
+5
+99
+Sub renamed 99
+2.25
+9.0
+area 4.0
+1.0
+4
+1-b-2.5
+true false
+x.y.3
+1.2.3.4.5
+16
+10
+6
+p+q
+little 3, large 30
+12 16
+little 8
+hello world
+12
+same
+60
+119
+[a, 1, null]
+145
+18
+handle's method type (int)int but found (int)Object
+cannot convert MethodHandle(int)int to (String)void
+no Integer
+null
+java.lang.NoSuchMethodException: no such method: Handles.none()void/invokeStatic | java.lang.NoSuchMethodError: 'void Handles.none()'
+java.lang.IllegalAccessException: no such method: Handles.twice(int)int/invokeVirtual | java.lang.IncompatibleClassChangeError: Expecting non-static method 'int Handles.twice(int)'
+java.lang.NoSuchFieldException: no such field: Handles$Sub.nothing/int/getField | java.lang.NoSuchFieldError: Class Handles$Sub does not have member field 'int nothing'
+unexpected set of a final field: Handles$Sub.number/long/putField, from class Handles (unnamed module @)
+no such method: Handles.twice(int)int/invokeStatic
+no handle
+no object
+deep fails wrong
+8
+Sub sub 1
+5
+2.25
+invokeVirtual Handles$Base.who:()String invokeVirtual
+MethodHandle(int)int
+([ILjava/lang/String;)V
+(Object,Object,Object)Object
+little 1
+large 1
+2

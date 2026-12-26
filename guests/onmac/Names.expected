@@ -1,0 +1,19 @@
+another case: 1
+made again: FileAlreadyExistsException
+its real name: Abc
+canonical: /tmp/names/Abc
+written over: abc
+there: [Abc]
+a new name for it: true
+there: [abc]
+the accent apart: true
+listed: [abc, e{301}te{301}]
+a file's list: [abc, {e9}t{e9}]
+large: true
+without: false
+copied: /tmp/names/copy
+its bytes and time: 2 true
+copied onto: FileAlreadyExistsException
+long: true
+deleted: true false
+store: apfs

@@ -1,7 +1,0 @@
-determino schedule 1
-# edition: 2026-12-minimal
-# engine: 0.2.0-SNAPSHOT, format 1
-# options: X86_64 2026-12-minimal compilerReorderings storeScheduling=false loadScheduling=false loadScheduling(examples.scoped.lib.Reader)
-t#2 -> t    # main (store State@t#1.r2, the order of writes at State.<init>:11) goes before buffer of t (store reaches memory: State@t#1.r1, the order of writes)
-t#3 -> buffer of t    # buffer of t (store reaches memory: State@t#1.r1, the order of writes) goes before main (read State@t#1.y, the order of writes at Reader.read:10)
-t.1#4.0 = 1    # t.1: the compiler's place for the read of State@t#1.x: scheduled earlier, 0 (usually: the latest, 1)

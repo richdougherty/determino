@@ -1,0 +1,283 @@
+Ints.addsAndWraps: 5,-2147483648,2147483647,-2,0
+Ints.andOrXor: 61440,65520,4080,-2147483648,-1,-2147483648,0
+Ints.byteShortAndPoolConstants: 6,-2,127,-128,128,-129,32767,-32768,32768,-32769,2147483647,-2147483648
+Ints.comparesAcrossTheSign: tfftttfft
+Ints.comparesTwo: tf ft tff ftt ftf tft
+Ints.comparesWithNought: tf ft tff ftt fft ttf tt
+Ints.dividesByNought: div threw, rem threw, 0/0 threw
+Ints.dividesTowardsNought: 3,-3,-3,3,0,0,-1
+Ints.divisionByNoughtSaysSo: / by zero
+Ints.incrementsALocal: 6,-2147483648,2147483647,127,-128
+Ints.incrementsALocalByMoreThanAByte: 1005,-32763,-2147450882
+Ints.loopsAndSums: 5050,689956897
+Ints.multipliesAndWraps: 42,0,-2147479015,-2147483648,1,-15
+Ints.narrowsToByte: 127,-128,-56,127,0,0,-1,-1
+Ints.narrowsToChar: 65,65535,65,0,65535,0
+Ints.narrowsToShort: 32767,-32768,-25536,32767,0,0,-1
+Ints.negates: -5,5,0,-2147483648,-2147483647
+Ints.remainderHasTheSignOfTheDividend: 1,-1,1,-1,5,-5,-1
+Ints.shiftsLeftByTheLowFiveBits: 1,-2147483648,1,2,-2147483648,-2147483648,-2147483648,-2
+Ints.shiftsRightWithTheSign: -4,-4,-8,-1,0,-1,4
+Ints.shiftsRightWithoutTheSign: 2147483644,-8,1,1,2147483647,2,1
+Ints.smallConstants: -1,0,1,2,3,4,5
+Ints.subtractsAndWraps: -1,2147483647,-2147483648,-2147483648,-2147483648
+Ints.theSmallestDividedByMinusOne: -2147483648,0,-2147483648,0
+Ints.truthsAreInts: false,true,false,true,false,true
+Longs.addsAndWraps: 5,-9223372036854775808,9223372036854775807,-2,8589934592,2147483648
+Longs.andOrXor: 1030807879920,1099259965695,68452085775,-9223372036854775808,-1,-9223372036854775808
+Longs.compares: tff ftt ftf tft tf ft
+Longs.comparesWhatAnIntCannotTell: ttftffftt
+Longs.constants: 0,1,2,-1,4294967296,9223372036854775807,-9223372036854775808,2147483647,2147483648
+Longs.dividesByNought: div threw, rem threw
+Longs.dividesTowardsNought: 3,-3,-3,3,0,-1,-9223372036854775808,0
+Longs.localsInEveryPlace: 6,8,-3,12,2
+Longs.loopsAndSums: 47618333278571,2293070008301402073
+Longs.multipliesAndWraps: 42,0,-9223372036709301616,-9223372036854775808,1,4294967296
+Longs.negates: -5,5,0,-9223372036854775808,-9223372036854775807
+Longs.parametersOfOneAndTwoPlaces: 2413,-1010
+Longs.remainderHasTheSignOfTheDividend: 1,-1,1,-1,5,-1,1099511627775
+Longs.shiftsLeftByTheLowSixBits: 1,2147483648,4294967296,-9223372036854775808,1,2,-9223372036854775808,-9223372036854775808,-2
+Longs.shiftsRightWithTheSign: -4,-4,-8,-1,0,-1,-2147483648
+Longs.shiftsRightWithoutTheSign: 9223372036854775804,-8,1,1,9223372036854775807,4294967295,1
+Longs.subtractsAndWraps: -1,9223372036854775807,-9223372036854775808,-9223372036854775808,-2147483649
+Floats.adds: 3.75,0.3,Infinity,NaN,1.6777216E7,0.0,-0.0
+Floats.compares: tff tft ftf ftt tf ft
+Floats.constants: 0.0,1.0,2.0,3.0,-1.0,0.1,1.0E10,1.0E-10,123456.79,3.4028235E38,1.4E-45
+Floats.divides: 0.33333334,Infinity,-Infinity,-Infinity,NaN,NaN,0.0,0.0
+Floats.localsInEveryPlace: 6.0,8.0,-3.0,0.5,2.0
+Floats.multiplies: 3.375,Infinity,0.0,NaN,-0.0,Infinity,1.21
+Floats.nanComparesAsNothing: fffffffttf
+Floats.negatesTheSignOnly: -1.5,-0.0,0.0,-Infinity,NaN,-2147483648,0
+Floats.noughtsAreEqualAndInfinitiesOrdered: tftttttft
+Floats.remainderIsNotIeeeRemainder: 1.5,-1.5,1.5,5.0,NaN,NaN,-0.0,2.0
+Floats.roundsToNearestEven: 1266679808,1266679810,1266679810,1051372203,0,2,4194304
+Floats.subtracts: -0.75,NaN,0.0,-0.0,0.0,-Infinity
+Floats.sumsInOrder: 1089440010,1089439996
+Floats.theBitsOfSpecialValues: 0,-2147483648,1065353216,2139095040,-8388608,2143289344,1,2139095039,-4194304
+Doubles.adds: 3.75,0.30000000000000004,Infinity,NaN,9.007199254740992E15,0.0,-0.0
+Doubles.compares: tff tft ftf ftt tf ft
+Doubles.constants: 0.0,1.0,2.0,-1.0,0.1,1.0E100,1.0E-100,1.2345678912345679E8,1.7976931348623157E308,4.9E-324,3.141592653589793
+Doubles.divides: 0.3333333333333333,Infinity,-Infinity,-Infinity,NaN,NaN,0.0,0.0
+Doubles.localsInEveryPlace: 6.0,8.0,-3.0,0.5,2.0
+Doubles.multiplies: 3.375,Infinity,0.0,NaN,-0.0,Infinity,1.2100000000000002
+Doubles.nanComparesAsNothing: fffffffttf
+Doubles.negatesTheSignOnly: -1.5,-0.0,0.0,-Infinity,NaN,-9223372036854775808,0
+Doubles.noughtsAreEqualAndInfinitiesOrdered: tftttttft
+Doubles.parametersOfOneAndTwoPlaces: 2517.0,9.223372036854776E18
+Doubles.remainderIsNotIeeeRemainder: 1.5,-1.5,1.5,5.0,NaN,NaN,-0.0,0.0,0.09999999999999998
+Doubles.roundsToNearestEven: 4845873199050653696,4845873199050653698,4599676419421066581,0,2,4599075939470750516,2251799813685248
+Doubles.subtracts: -0.75,NaN,0.0,-0.0,0.0,-Infinity,0.19999999999999998
+Doubles.sumsInOrder: 4620113909371954712,4620113909371954709,7.485470860550343
+Doubles.theBitsOfSpecialValues: 0,-9223372036854775808,4607182418800017408,9218868437227405312,-4503599627370496,9221120237041090560,1,9218868437227405311,-2251799813685248
+Conversions.doubleToFloatRounds: 0.1,Infinity,-Infinity,0.0,-0.0,NaN,1.6777216E7,Infinity,3.4028235E38,-2147483648,1,0
+Conversions.doubleToIntOfWhatDoesNotFit: 0,2147483647,-2147483648,2147483647,-2147483648,2147483647,-2147483648,2147483647
+Conversions.doubleToIntTowardsNought: 1,-1,0,0,2147483647,-2147483648,1000000000
+Conversions.doubleToLong: 1,-1,0,9223372036854775807,-9223372036854775808,9223372036854774784,9223372036854775807,-9223372036854775808,4294967297
+Conversions.floatToDoubleIsExact: 0.10000000149011612,-0.0,NaN,Infinity,1.401298464324817E-45,3.4028234663852886E38,-9223372036854775808
+Conversions.floatToIntOfWhatDoesNotFit: 0,2147483647,-2147483648,2147483647,-2147483648,2147483647,-2147483648,0
+Conversions.floatToIntTowardsNought: 1,-1,0,0,0,2147483520,16777216
+Conversions.floatToLong: 1,-1,0,9223372036854775807,-9223372036854775808,9223372036854775807,9223372036854775807,-9223372036854775808,4294967296
+Conversions.intToDoubleIsExact: 0.0,-1.0,1.6777217E7,2.147483647E9,-2.147483648E9
+Conversions.intToFloatRounds: 0.0,-1.0,1.6777216E7,1.6777216E7,1.677722E7,2.1474836E9,-2.1474836E9,1275068416
+Conversions.intToLongKeepsTheSign: 0,-1,2147483647,-2147483648
+Conversions.longToDoubleRounds: 0.0,-1.0,9.007199254740992E15,9.223372036854776E18,-9.223372036854776E18,9.007199254740996E15,4890909195324358655
+Conversions.longToFloatRounds: 0.0,-1.0,1.6777216E7,9.223372E18,-9.223372E18,1.0995116E12,1.0995116E12,1593835520
+Conversions.longToIntKeepsTheLowBits: 0,-1,0,1,-2147483648,-1,0,2147483647
+Conversions.narrowsInTwoSteps: 65,65535,65535,-1,0,-25536,-1,0
+Stack.chainedStores: 4,4,4,4,-9,-9,-9,-9
+Stack.dup2OfOneLong: 8589934592,8589934592,7,1.5
+Stack.dup2OfTwoValues: 1,12,24
+Stack.dup2X1ALongUnderAnObject: 1099511627776,1099511627776
+Stack.dup2X2ALongUnderAnArrayAndIndex: -1099511627776,0,-1099511627776,2.5,2.5,0.0
+Stack.dupForANewObject: 7
+Stack.dupX1UnderAnObject: 5,5
+Stack.dupX2UnderAnArrayAndIndex: 9,0,9
+Stack.incrementsWhereTheyStand: 0,2,2,0,1,20,21,100,102,102
+Stack.popDropsACallsAnswer: dropped
+Locals.floatsGoRound: 2.0,3.0,4.0,5.0,1.0
+Locals.intsGoRound: 2,3,4,5,1
+Locals.longsAndDoublesAtOddAndEvenPlaces: -2,1099511627776,7;2.5,3.5,1.5;-0.0,0.25,8
+Locals.moreThan255Locals: 1041,1042.5,1045.0,1050,s1050,132639526578911041170
+Locals.referencesGoRound: bcdea
+Locals.thisIsTheFirstLocal: 1111
+Jumps.aLongLoop: 111,118,0
+Jumps.andOrStopEarly: true,true,false,false
+Jumps.comparesReferences: tffttf fttf
+Jumps.comparesWithNull: ftf tf
+Jumps.conditionsInConditions: minus,nought,plus
+Jumps.loopsOfEveryShape: 10,15,99
+Switches.aTable: nought,one,two,three,other,other,other,other
+Switches.aTableFromBelowNought: -abcd-
+Switches.aTableWithGaps: gap,ten,gap,twelve,thirteen,gap,gap,sixteen,gap
+Switches.asAnExpression: 10,30,102,-7
+Switches.fallsThrough: 123,23,3,4d5,5,d5
+Switches.onAString: 12Aa!BB!?
+Switches.onAnEnum: rotherb
+Switches.onSmallerKinds: ABlast?lowhighmid
+Switches.oneCaseAndNoneButDefault: five,not five,default 3
+Switches.pairsLookedThrough: far below,minus one,seven,a thousand,largest,smallest,none,none,none
+Switches.withoutADefault: 10,20,-1
+Arrays.arraysAreObjects: true,true,true,true,2
+Arrays.beginAtNought: false,0,0,0,0,0,0.0,0.0,null
+Arrays.copiedByClone: 1,9,3,false
+Arrays.dimensionsOfNoughtAndBelow: 2x0,0,negative,negative,negative,negative,1x1x1
+Arrays.initialized: 28,xy,7
+Arrays.lengthOfNull: 4,null
+Arrays.lengths: 0,3,7,1,2,2
+Arrays.longsFloatsAndDoubles: 1099511627776,-9223370937343148032,-9223372036854775808,3.0,-0.0,NaN,1.0E301,-0.0,4.9E-324
+Arrays.negativeSizes: 0,negative: -1,negative: -2147483648,negative,2
+Arrays.ofManyDimensions: 3,4,7,0,4,1099511627776,0,wnull,false,true
+Arrays.ofReferences: true,true,true,abnull
+Arrays.outOfBounds: 5,6,out,out,out,out,null;stored,out,out,null
+Arrays.outOfBoundsSaysWhere: Index 5 out of bounds for length 3
+Arrays.someDimensionsLeftOpen: 3,true,5,3,true
+Arrays.storeRefusedSaysWhat: programs.bytecodes.Arrays$Cat
+Arrays.storesCutDownToTheElement: -56,127,127,65535,65,65,-25536,32767,-1
+Arrays.storesLookAtTheArraysOwnClass: stored,stored,refused,refused,stored,stored,stored,refused,refused
+Arrays.truthsAndBytes: false,true,0,-1,1
+Casts.aFailedCastThrowsAndLeavesTheObject: tt
+Casts.arraysAreCloneableAndSerializable: tttttff
+Casts.castsToArrays: ints,no,no,null,no;animals,animals,no,no,no;objects,no,objects,no
+Casts.castsToClassesAndInterfaces: dog,dog,no,no,null,no;named,no,null,no
+Casts.genericsCastWhereTheyAreUsed: failed at the caller, t
+Casts.instanceOfArrays: ttfff ttttfff ttfff
+Casts.instanceOfClasses: ttff ttfft
+Casts.instanceOfInterfaces: ttttff
+Casts.nullIsAnInstanceOfNothing: ffff
+Fields.aFieldOfNull: 0,null,stored,null
+Fields.beginAtNought: false,0,0,0,0,0,0.0,0.0,null,true
+Fields.finals: 42,43,folded,7,9
+Fields.foundInTheClassAbove: 2,20,10,30,101,2
+Fields.holdEachKind: true,-100,65535,-30000,-2147483648,-9223372036854775808,-0.0,4.9E-324,true,4
+Fields.initializedAtFirstUse: start constant First Second second Third third Marked 5243
+Fields.newObjectsAreApart: 1,2,102,4,2,false
+Fields.staticsOfEachKind: false,0,d,-3,100001,2251799813685248,1.5,-0.999,null,text,0
+Exceptions.aReturnInFinallyAndAValueKeptOverIt: 7,1
+Exceptions.anExceptionsText: programs.bytecodes.Exceptions$Problem: a message;null
+Exceptions.caughtByAClassAbove: a problem,a smaller,another
+Exceptions.finallyRunsEveryWay: try after finally | try rethrown finally | try caught finally | try finally | 1U2T
+Exceptions.nested: inner-finally outer again two
+Exceptions.outOfASynchronizedBlock: thrown,false,true,false,1
+Exceptions.outOfASynchronizedMethod: in a synchronized method,false,true,1,false
+Exceptions.theCauseIsKept: from a catch <- one,true,true
+Exceptions.theFirstRowThatFits: none,problem,smaller,runtime
+Exceptions.theMachinesAreOfTheseClasses: true,true,true,false
+Exceptions.theStackTraceIsAsDeepAsTheCalls: 5
+Exceptions.throughManyFrames: bottom
+Exceptions.throwingNull: NullPointerException
+Exceptions.thrownAgain: true,first
+Exceptions.thrownAndCaught: one,1
+Exceptions.tryWithResources: open a open b body close b close a body suppressed 1 closing b
+Exceptions.whatTheMachineThrowsItself: NPE NPE NPE NPE NPE NPE Arithmetic Arithmetic Bounds Cast Size Store NPE NPE nothing 
+Calls.anonymousAndLocalClasses: <local4><anonymous4!>
+Calls.anyNumberOfArguments: 0,11,63
+Calls.argumentsAreWorkedOutLeftToRight: 1|1|2.0|3.0|e|5|g|7|true|9|10.0|11 0.1.2.3.5.7.8.9.10.11.
+Calls.callsItself: 3628800,1932053504,610,true,true,false
+Calls.callsOnNull: virtual on null, interface on null, again
+Calls.constructorsRunFromTheTop: Animal(dog rex 0 over animal rex) Dog Animal(animal unnamed) 
+Calls.defaultStaticAndPrivateInInterfaces: a square of 1.0,hidden in Shape,shape+named,a shape+named of 2.0
+Calls.innerClassesHoldTheirOuter: inner of outer
+Calls.interfaceMethods: 9.0,a square of 9.0,a shape of 0.5,a rounded of 3.0
+Calls.manyArgumentsOfEveryKind: 1|2199023255552|3.5|4.5|five|-6|g|-8|true|-10|-0.0|12
+Calls.objectsOwnMethods: true,false,true,true,true,true,false
+Calls.privateMethodsAreNotOverridden: dog's secret and animal's secret;animal's secret
+Calls.returnsOfEveryKind: false,-128,b,-32768,-2147483648,-9223372036854775808,1.5,1.5,true,null,v
+Calls.staticMethodsGoByTheNamedClass: Animal.kind,Dog.kind,Dog.kind
+Calls.superCallsTheClassAbove: woof dog pup 5 over animal pup;dog pup 5 over animal pup
+Calls.synchronizedBlocks: false,truefalse,truetrue,true,false,false
+Calls.synchronizedMethods: 5,40,false,1,2,false
+Calls.theObjectsClassChooses: ...,woof,yip,......,yipyip
+Dynamic.aBoundReferenceToNull: null when it is made
+Dynamic.aLambdaForAnInterfaceWithDefaults: square,square!,square!
+Dynamic.aLambdaThatCapturesLocals: 10,1099511627776,0.5,s,1;10,1099511627776,0.5,s,2
+Dynamic.aLambdaThatCapturesNothing: 5,6,21
+Dynamic.aLambdaThatCapturesThis: 103
+Dynamic.aLambdaWithWideArguments: 8589934599
+Dynamic.aRecordsEquals: true,false,false,false,true,true,true,true,1,2
+Dynamic.aRecordsText: Point[x=1, y=-2];Line[from=Point[x=0, y=0], to=null, label=l, width=0.5, dashed=true]
+Dynamic.aSwitchOnPatterns: 2
+Dynamic.aSwitchOnPatternsWithGuardsAndNull: null;a point on the axis;a point 1,5;a text t;ints 2;something
+Dynamic.aSwitchOverAllOfAnEnum: lowmidhighMID2LOW
+Dynamic.boxedInAndOut: 42,5/0.5,21
+Dynamic.eachEvaluationHasItsOwnCaptures: 2,102
+Dynamic.instanceofWithPatterns: point 3,other,text s,other
+Dynamic.joinsEveryKind: ztrue b-5 cc s-300 i-7 l-9223372036854775808 f1.5 d-0.0 null text a Named
+Dynamic.joinsInALoop: 0e1o2e3o4e
+Dynamic.joinsOddTexts: null| and |1|null||nullnull
+Dynamic.lambdasInLambdas: 23
+Dynamic.referencesToConstructors: no arguments,a text,3,false
+Dynamic.referencesToMethods: 42,2,dynamic 7
+Dynamic.referencesToSuperAndThis: base,derived
+Dynamic.theJdksOwnFunctionTypes: supplied,ran,-2,n4
+Constants.classes: true,false,true,true,true
+Constants.classesOfArraysAndSmallKinds: true,true,false,true,true,false
+Constants.moreThan255Constants: 293930,a text that is loaded with ldc_w,987654321,false
+Constants.namesOfClasses: programs.bytecodes.Constants$Thing,[I,[[Lprograms.bytecodes.Constants$Thing;,int,true
+Constants.nullIsAConstant: null,true,true
+Constants.numbersFromThePool: 123456789,3.4028235E38,1234567890123456789,2.718281828459045
+Constants.oneTextIsOneObject: true,true,false
+Constants.texts: |plain|tab	here "quoted" \ é中😀 end|a b
+Shuffles.dup2OfOneOfTwoPlaces: 10000000000,10000000000
+Shuffles.dup2OfTwoOfOnePlace: 1,2,1,2
+Shuffles.dup2X1ALongUnderOne: 10000000000,1,10000000000
+Shuffles.dup2X1TwoUnderOne: 2,3,1,2,3
+Shuffles.dup2X2ADoubleUnderALong: 2.5,10000000000,2.5
+Shuffles.dup2X2ALongUnderALong: 20000000000,10000000000,20000000000
+Shuffles.dup2X2ALongUnderTwo: 10000000000,1,2,10000000000
+Shuffles.dup2X2TwoUnderALong: 1,2,10000000000,1,2
+Shuffles.dup2X2TwoUnderTwo: 3,4,1,2,3,4
+Shuffles.dupOnceMore: 5,5
+Shuffles.dupX1UnderOne: 2,1,2
+Shuffles.dupX2UnderOneOfTwoPlaces: 5,10000000000,5
+Shuffles.dupX2UnderTwoOfOnePlace: 3,1,2,3
+Shuffles.nopDoesNothing: 3
+Shuffles.pop2DropsOneOfTwoPlaces: 1
+Shuffles.pop2DropsTwoOfOnePlace: 1
+Shuffles.popDropsOne: 1
+Shuffles.swapsTheTopTwo: 2,7
+Subroutines.aSubroutineInASubroutine: 43
+Subroutines.gotoWForwardsAndBack: 13
+Subroutines.jsrAndRetFromTwoPlaces: 212
+Subroutines.jsrWAndWideRet: 212
+Wides.wideDouble: 2.5
+Wides.wideFloat: 1.5
+Wides.wideIincByAllOfAShort: 32766
+Wides.wideIntAndIinc: 1002
+Wides.wideLong: 10000000000
+Wides.wideReference: kept
+Wides.wideWhereItIsNotNeeded: 4
+Switched.aTableAfter0Nops: 0,1,2,1,0
+Switched.aTableAfter1Nops: 0,1,2,1,0
+Switched.aTableAfter2Nops: 0,1,2,1,0
+Switched.aTableAfter3Nops: 0,1,2,1,0
+Switched.aTableAtTheHighestInts: 2,1,0,0,0
+Switched.aTableAtTheLowestInts: 1,2,0,0,0
+Switched.pairsAfter0Nops: 1,2,3,0,0
+Switched.pairsAfter1Nops: 1,2,3,0,0
+Switched.pairsAfter2Nops: 1,2,3,0,0
+Switched.pairsAfter3Nops: 1,2,3,0,0
+Switched.pairsWithNothingButADefault: 9
+Pooled.ldcAndLdcWOfAClassAreOne: 1
+Pooled.ldcWOfAFloat: 0.1
+Pooled.ldcWOfAText: a text
+Pooled.ldcWOfAnInt: 123456
+Narrowed.anIntIntoAByteArray: 44
+Narrowed.anIntIntoAByteField: 44
+Narrowed.anIntIntoACharArray: 65535
+Narrowed.anIntIntoACharField: 65535
+Narrowed.anIntIntoAShortArray: -25536
+Narrowed.anIntIntoAShortField: -25536
+Narrowed.anIntPassedAsAByte: 65836
+Narrowed.anIntPassedAsAChar: -1
+Narrowed.anIntPassedAsAShort: 105536
+Narrowed.anIntReturnedAsAByte: 44
+Narrowed.anIntReturnedAsAChar: 65535
+Narrowed.anIntReturnedAsAShort: -25536
+Narrowed.twoAndThreeIntoABooleanArray: 0,1
+Narrowed.twoAndThreeIntoABooleanField: 0,1
+Narrowed.twoAndThreeReturnedAsABoolean: 0,1
+Narrowed.twoPassedAsABoolean: 1
+Loaded.aConstantMadeAtFirstUse: made x #1|made y #2|made x #1
+Loaded.aLongMadeAtFirstUse: 1099511627776
+Loaded.aMethodHandleConstantCalled: 42
+Loaded.aMethodTypeConstant: (int,long)String

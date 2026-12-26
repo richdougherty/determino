@@ -1,0 +1,39 @@
+method: java.lang.String one named true 0 falsefalsefalse [@Told.On("one")]
+method: int... rest named true 0 falsefalsetrue []
+[@Told.On("given")]
+[@Told.On("thrown")]
+[]
+valueOf:  java.lang.String name named true 32768 truefalsefalse []
+[]
+Uses: final int named named true 16 falsefalsefalse []
+Uses: java.lang.String text named true 0 falsefalsefalse [@Told.On("taken")]
+Pair: java.lang.String left named true 0 falsefalsefalse [@Told.On("left")]
+Pair: int right named true 0 falsefalsefalse []
+Kinds:  java.lang.String $enum$name named true 4096 falsetruefalse []
+Kinds:  int $enum$ordinal named true 4096 falsetruefalse []
+[][@Told.On("above")]
+[@Told.On("beside")]
+[@Told.On("a field")]
+[@Told.On("static")]
+[@Told.On("in the base")]
+[]
+[][@Told.On("inside")]
+[@Told.On("left")]
+[]
+8102030405060788 -1851608124 -32382 37266 -1.5 -2.5 33752069
+8102030405060789 -1851608124 -32382 37266 -1.5 -2.5 33752069
+810203040506078a -1851608124 -32382 37266 -1.5 -2.5 33752069
+810203040506078b -1851608124 -32382 37266 -1.5 -2.5 33752069
+810203040506078c -1851608124 -32382 37266 -1.5 -2.5 33752069
+810203040506078d -1851608124 -32382 37266 -1.5 -2.5 33752069
+810203040506078e -1851608124 -32382 37266 -1.5 -2.5 33752069
+810203040506078f -1851608124 -32382 37266 -1.5 -2.5 33752069
+8102030405060790 -1851608124 -32382 37266 -1.5 -2.5 33752069
+[-1757017890, -1411437342, -701056323, -335164186, -99960381, 1674747236, 1788182207, 1964448608, 2109387713]
+-5 -7 -1
+true false
+true
+true true true
+false
+true
+libisnt_there.so

@@ -1,0 +1,97 @@
+# The compiler
+
+HotSpot's C2 compiler moves, joins and drops a method's loads and stores; the machine does this only when a script asks
+it to compile a method.
+
+## How it works
+
+- No step compiles by itself; nothing counts calls to find out what is hot.
+- One compile is one step. It takes a method's instructions, makes a graph of values and states of memory, rewrites it,
+  and writes the result as instructions of the same kind. So stepping and looking at a thread work on compiled code as
+  on any.
+- Compiled code loads and stores through the machine's [memory model](memory.md), so its reorderings add to the
+  processor's. This holds on any processor.
+- The rules follow C2's behaviour as read in its sources and seen in compiled code.
+
+## Choices
+
+Everywhere C2 could do one thing or another there is a choice. A compile has a number that says how all are taken. The
+same number gives the same code. 0 is mostly what C2 does by itself.
+
+In Python:
+
+- `machine.compile("Main.run")` compiles a method; calls from then on run that code. As on a real JVM, what the method
+  has never come to is left to the interpreter, so let it run once before.
+- `machine.compile(method, number)` or `machine.compile(method, branch=1)` picks the choices. `determino.CHOICES` names
+  the kinds: `loop`, `poll`, `branch`, `call`, `load`, `store`, `leaves`, `lock`, `object`, `index`, `place`, `next`.
+  A value is a way counted from 0, or a function of the text of what a choice is about.
+- The result has `number` and `choices`.
+- `machine.compiles(method, "load", "store")` gives the numbers of all different code that comes of letting those kinds
+  vary. It is an error if there are more than `most`.
+- `machine.code(method)` shows the method's instructions and those of each compile, for a person.
+- `thread.compile_loop()` lets a thread go on alone until its loop begins again, compiles there and moves the thread
+  over to the compiled code.
+- `machine.discard(method)` throws the code away.
+
+## Steps
+
+| Step | What it does |
+|---|---|
+| `compile 0/0/METHOD/ENTRY/NUMBER` | machine, process, method number (shown by `code`), entry (0, or where a loop begins), choices. With entry 0, later calls take this code |
+| `over 0/0/THREAD` | a thread in the interpreter at the head of a loop compiled for that entry goes into the code (on-stack replacement); `world.can()` lists it when possible |
+| `discard 0/0/METHOD` | throws the code away; threads in it go back to the interpreter at their next poll (a loop's end) or when a call they are in returns |
+
+## Leaving compiled code
+
+A check in compiled code that fails (null, index, division by zero, cast, a branch that was thought never taken) leaves
+for the interpreter at that instruction, with the locals and locks that it needs there. If the check is sure to throw
+and nothing in the method catches that, it needs no locals, and so holds no load. A check for null goes if the program
+has asked already. So does an exception that comes out of a call.
+
+## What it does
+
+- A load gets the value of the thread's own store, or of an equal load before it. Where paths meet and only one of them
+  has the value, the load is made on the others. Equal loads on two paths become one, ahead of the branch.
+- A store is left out if it is written over before anything could read it, or if it changes nothing.
+- Loads and stores of different fields swap when nothing with an ordering, no lock and no call is between them.
+- Loads or stores move past branches, into the way out where only that needs them, and out of loops. So a loop that
+  waits for a plain field may go on for ever, and a store can wait until its loop has ended.
+- A plain load can go behind a volatile load by bytecode that comes after it; not behind one by a `VarHandle`.
+- Loops are as they are, or have the test behind, the first turn apart, two or four turns in a row, or groups of two or
+  four turns with one test (then only the group's last store to a field is made). Counted loops may have no poll.
+- A lock that the thread holds already is left out. Two regions one after the other on the same object become one.
+- In an object that never leaves its method, locks, volatile fields and the constructor's fence order nothing.
+- Methods without calls of their own that make no objects are inlined. Virtual ones are inlined if only one method can
+  be meant, with a check.
+
+## How it was checked
+
+- One thread: 21 small methods give what the interpreter gives, exceptions included: on `plain` with 60 sets of choices
+  (a run of 3,000 found no difference), and on `arm`, `arm-mixed` and `views` with 3 each.
+- Code thrown away at many points of a run, and entered by `over` at many turns: same output.
+- Two threads: for most of the rewrites above a small program is compiled in all the ways that the choices in question
+  give, run in all orders of the two threads' loads and stores on `plain` memory, and its set of results compared with
+  the expected one.
+
+## Not modelled, or simpler
+
+Our model cannot reproduce some things that real C2 may do:
+
+- loads and stores of array elements that vector instructions make together, over turns of a loop;
+- an object that stays in its method but is kept in another such object, or joined with another value, or locked during
+  a call: it counts as one that leaves;
+- inlining of methods that have calls left in them or make objects: here each stays a call;
+- compiled exception handlers: here the interpreter goes on;
+- counted loops other than an `int` going up or down by a constant to a fixed limit: here they keep their polls and
+  their turns do not come in groups;
+- inlining of the intrinsic methods (compare-and-swap, `VarHandle`, `Unsafe`): each is a call, which nothing moves past.
+
+Nor can it reproduce what the quick compiler C1 does. C1 moves much less, but has a known fault ([JDK-8391181](https://bugs.openjdk.org/browse/JDK-8391181)): on JDK 21 and 25 it
+hands a thread's own store on to its load past a volatile access.
+
+- Neighbouring small stores are not made into one wide one. That gives nothing new to see (they would be seen together
+  instead of one by one).
+- A method can have more choices than one number holds: those at the end of the list are then always taken the usual
+  way.
+
+In the code: `src/graph.rs`, `src/rewrite.rs`, `src/compile.rs`, `src/flow.rs`; tests in `tests/compiler.rs`.

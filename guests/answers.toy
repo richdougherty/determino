@@ -1,0 +1,4 @@
+# Waits for a question on port 7 and answers it to machine 0, port 8.
+recv 7
+print asked: {msg}
+send 0 8 yes

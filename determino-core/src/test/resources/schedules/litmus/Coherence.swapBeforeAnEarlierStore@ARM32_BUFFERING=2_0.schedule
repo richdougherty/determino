@@ -1,6 +1,0 @@
-determino schedule 1
-# edition: 2026-12-minimal
-# engine: 0.3.2-SNAPSHOT, format 1
-# options: ARM32 2026-12-minimal loadBuffering
-t#18 -> t.0    # T1 (begin) goes before main (read Thread[]@t#1[0] at Coherence.run:42)
-t.0#2.0 = 2    # T1: read of Shared@t#1.y: 2, not written yet (usually: what is there)

@@ -1,7 +1,0 @@
-determino schedule 1
-# edition: 2026-12-minimal
-# engine: 0.2.0-SNAPSHOT, format 1
-# options: JMM 2026-12-minimal
-t.0#2 -> t.1    # T2 (begin) goes before T1 (VarHandle.setRelease Shared@t#1.x at Litmus.lambda$SEQLOCK_releaseAcquire$19:195)
-t.1#4 -> t.0    # T1 (VarHandle.setRelease Shared@t#1.x at Litmus.lambda$SEQLOCK_releaseAcquire$19:195) goes before T2 (VarHandle.getOpaque Shared@t#1.y at Litmus.lambda$SEQLOCK_releaseAcquire$20:196)
-t.1#7.0 = 2    # T2: read of Shared@t#1.x: 0 (usually: 2)

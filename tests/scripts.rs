@@ -1,0 +1,221 @@
+//! What whoever drives a world by a program needs: `script.rs`, and what a JVM can be given before it starts.
+
+use std::path::Path;
+use world::clock::{Clock, Counter};
+use world::drive::{java_machine, started, Who};
+use world::graph::About;
+use world::memory::Memory;
+use world::os::Machine;
+use world::script::{Ended, Point, Run, Thing, Value};
+use world::world::{Step, World};
+
+const MAIN: Who = (0, 0, 0);
+const A: Who = (0, 0, 1);
+const B: Who = (0, 0, 2);
+
+fn java(main: &str, memory: Memory, with: impl Fn(&mut Machine)) -> World {
+    let classes = Path::new(env!("CARGO_MANIFEST_DIR")).join("guests/classes");
+    let mut m = java_machine("m0", memory, &classes, main).unwrap();
+    with(&mut m);
+    let mut w = World::default();
+    w.add(started(m).unwrap());
+    w
+}
+
+/// As `java -XX:ActiveProcessorCount=2 -Dstdout.encoding=UTF-8 -Da.b=1 ... Given one "two words" "" ö` prints it on real JDKs 21 and 25, but for
+/// those two options.
+#[test]
+fn a_program_is_given_arguments_properties_options_and_processors() {
+    let options = ["-Da.b=1", "-Da.b=x=y", "-Dempty=", "-Dbare", "--add-opens=java.base/java.lang=ALL-UNNAMED"];
+    let mut w = java("Given", Memory::plain(), |m| {
+        options.iter().for_each(|o| m.option(o).unwrap());
+        m.arguments(&["one", "two words", "", "ö"].map(String::from));
+        m.processors(2);
+    });
+    w.finish().unwrap();
+    let expected =
+        format!("[one, two words, , ö] String[]\na.b=x=y\nempty=\nbare=\nnone=null\n2\n[{}]\n", options.join(", "));
+    assert_eq!(w.console(0), expected);
+}
+
+#[test]
+fn a_property_that_a_real_jvm_ignores_is_refused() {
+    let classes = Path::new(env!("CARGO_MANIFEST_DIR")).join("guests/classes");
+    let mut m = java_machine("m0", Memory::plain(), &classes, "Given").unwrap();
+    assert!(m.option("-Djdk.module.addopens.0=x").is_err() && m.option("-verbose").is_err());
+}
+
+#[test]
+fn a_run_stops_when_a_thread_ends_and_at_once_if_it_has() {
+    let of_a = || vec![(vec![A], Point::Ends)];
+    // Turns of all lengths: the last step can be the last of a turn.
+    for turn in [1, 2, 3, 10_000] {
+        let mut w = java("Buffers", Memory::plain(), |_| ());
+        let begins = Point::Begins(String::new());
+        assert!(matches!(w.run(&Run { points: vec![(vec![A], begins)], ..Run::default() }), Ok((Ended::At(A, 0), _))));
+        let (ended, n) = w.run(&Run { points: of_a(), turn, hold: vec![B], ..Run::default() }).unwrap();
+        assert_eq!((ended, w.is_gone(A), n > 0), (Ended::At(A, 0), true, true));
+        assert_eq!(w.run(&Run { points: of_a(), ..Run::default() }).unwrap(), (Ended::At(A, 0), 0));
+        // Of any thread: not of one that was gone before.
+        let (ended, _) = w.run(&Run { points: vec![(vec![], Point::Ends)], turn, ..Run::default() }).unwrap();
+        assert_eq!(ended, Ended::At(B, 0));
+    }
+}
+
+/// A volatile store isn't the end of a thread's turn. If it were, the others would look at a lock always before it is seen to be let go.
+#[test]
+fn a_lock_that_is_let_go_again_and_again_can_be_taken_by_another() {
+    let mut w = java("Starves", Memory::x86(), |_| ());
+    let (ended, _) = w.run(&Run { most: 20_000_000, ..Run::default() }).unwrap();
+    assert_eq!((ended, w.is_gone(MAIN)), (Ended::Rests, true));
+}
+
+/// One thread's store waits while that thread stands still, though all others go on for as long as they can.
+#[test]
+fn a_thread_that_is_held_keeps_its_stores_to_itself() {
+    let mut w = java("Buffers", Memory::x86(), |_| ());
+    let point = vec![(vec![A], Point::Place("Buffers.y".into(), "load".into()))];
+    let (ended, _) = w.run(&Run { points: point, ..Run::default() }).unwrap();
+    assert_eq!(ended, Ended::At(A, 0));
+    assert_eq!(w.static_field((0, 0), "Buffers.x"), Some(Value::Whole(0)));
+    let held = w.clone();
+    let (ended, _) = w.run(&Run { hold: vec![A], ..Run::default() }).unwrap();
+    assert_eq!((ended, w.is_gone(B), w.is_gone(MAIN)), (Ended::Rests, true, false));
+    assert_eq!(w.static_field((0, 0), "Buffers.y"), Some(Value::Whole(1)));
+    assert_eq!(w.static_field((0, 0), "Buffers.x"), Some(Value::Whole(0)));
+    w.run(&Run::default()).unwrap();
+    assert_eq!(w.console(0), "1,0\n");
+    // And if it loads before the other has stored, both read 0.
+    let mut w = held;
+    w.step(Step::Thread(0, 0, 1)).unwrap();
+    let ends = vec![(vec![B], Point::Method("Object.notifyAll".into())), (vec![], Point::Begins("nobody".into()))];
+    w.run(&Run { only: vec![MAIN, B], points: ends, ..Run::default() }).unwrap();
+    w.run(&Run::default()).unwrap();
+    assert_eq!(w.console(0), "0,0\n");
+}
+
+/// Its lines and calls, and what they lead to.
+#[test]
+fn a_run_stops_at_a_line_and_shows_the_calls_there() {
+    let mut w = java("Buffers", Memory::plain(), |_| ());
+    let (ended, _) =
+        w.run(&Run { points: vec![(vec![], Point::Line("Buffers".into(), 16))], ..Run::default() }).unwrap();
+    assert_eq!(ended, Ended::At(MAIN, 0));
+    let calls = w.calls(MAIN);
+    assert_eq!((&*calls[0].class, &*calls[0].method, calls[0].line), ("Buffers", "main", Some(16)));
+    let Some(Thing::Array(class, given)) = w.thing((0, 0), calls[0].locals[0]) else { panic!("{calls:?}") };
+    assert_eq!((&*class, given.len()), ("java.lang.String[]", 0));
+    assert_eq!(w.thread_name(MAIN).as_deref(), Some("main"));
+    // The first thread that begins after that stands at its very beginning.
+    let (ended, _) = w.run(&Run { points: vec![(vec![], Point::Begins(String::new()))], ..Run::default() }).unwrap();
+    assert_eq!((ended, w.thread_name(A).as_deref()), (Ended::At(A, 0), Some("Thread-0")));
+}
+
+/// A lock's state is a field of `AbstractQueuedSynchronizer`, and the object is of a class two below that. The instruction
+/// is the call in `compareAndSetState`, after the five that push what it needs, of which a long takes two places.
+#[test]
+fn a_run_stops_at_a_field_by_the_class_that_declares_it_and_at_an_instruction_by_its_number() {
+    let stops_at = |point: Point| {
+        let mut w = java("Locks", Memory::plain(), |_| ());
+        let (ended, _) = w.run(&Run { points: vec![(vec![MAIN], point)], ..Run::default() }).unwrap();
+        assert_eq!(ended, Ended::At(MAIN, 0));
+        w
+    };
+    let swap = |class: &str| Point::Place(format!("{class}.state"), "swap".into());
+    let w = stops_at(swap("AbstractQueuedSynchronizer"));
+    assert!(w.describe(Step::Thread(0, 0, 0)).contains("$NonfairSync@"), "{}", w.describe(Step::Thread(0, 0, 0)));
+    assert!(w == stops_at(swap("ReentrantLock$NonfairSync")) && w == stops_at(swap("ReentrantLock$Sync")));
+    let name = "AbstractQueuedSynchronizer.compareAndSetState";
+    let first = stops_at(Point::Method(name.into()));
+    assert_eq!(first.calls(MAIN)[0].bytecode, Some(0));
+    let at = stops_at(Point::Instruction(name.into(), 9));
+    assert_eq!((at.calls(MAIN)[0].bytecode, at.calls(MAIN)[0].operands.len()), (Some(9), 6));
+}
+
+/// On x86 and ARM a store can wait while its thread goes on. If both only spin, nothing else would ever let it reach memory.
+#[test]
+fn threads_that_spin_see_a_store_that_waits_in_the_end() {
+    for memory in ["x86", "arm", "arm-8.0"].map(|name| Memory::named(name).unwrap()) {
+        let mut w = java("Meets", memory, |_| ());
+        let ended = w.run(&Run { most: 1_000_000, ..Run::default() }).unwrap();
+        assert_eq!(ended.0, Ended::Rests);
+    }
+}
+
+/// On x86 the stores of a thread that goes on alone wait. Each load looks through them, so they mustn't become more and more:
+/// this program copies 200,000 bytes one by one, and took minutes.
+#[test]
+fn a_thread_that_goes_on_alone_keeps_no_more_stores_waiting_than_a_processor_has_room_for() {
+    let mut w = java("Copies", Memory::x86(), |_| ());
+    let (ended, n) = w.run(&Run { only: vec![MAIN], most: 10_000_000, ..Run::default() }).unwrap();
+    assert!(ended == Ended::Rests && n > 1_000_000, "{ended:?} after {n}");
+    assert_eq!(w.console(0), "200000\n");
+    assert!(w.machines[0].processes[0].memory.waiting(0).len() <= 64);
+}
+
+/// A loop is compiled where its thread stands, with ways that are chosen by what each choice is about, and the thread goes
+/// over to that code.
+#[test]
+fn a_loop_that_a_thread_is_in_is_compiled_in_the_ways_that_were_asked_for() {
+    let mut w = java("Moves$Waits", Memory::plain(), |_| ());
+    let named = w.methods_named((0, 0), "Moves$Waits.a");
+    assert!(named.is_empty(), "its class isn't there yet");
+    let point = vec![(vec![A], Point::Method("Moves$Waits.a".into()))];
+    let (ended, _) = w.run(&Run { points: point, ..Run::default() }).unwrap();
+    assert_eq!(ended, Ended::At(A, 0));
+    let (method, at) = w.until_a_loop(A).unwrap().expect("it waits in a loop");
+    assert_eq!(w.methods_named((0, 0), "Moves$Waits.a"), [(method, "Moves$Waits.a()I".to_string())]);
+    assert!(w.methods_named((0, 0), "Moves.a").is_empty() && w.methods_named((0, 0), "Moves$Waits.a(I)I").is_empty());
+    let jvm = w.jvm(0, 0).unwrap();
+    assert_eq!(jvm.number_for(method, at, |_| 0).unwrap(), 0);
+    let mut asked = vec![];
+    let number = jvm.number_for(method, at, |c| {
+        asked.push((c.about, c.of));
+        (c.about == About::Loop) as u32
+    });
+    let number = number.unwrap();
+    assert_eq!(asked[0].0, About::Loop);
+    w.must(Step::Compile(0, 0, method, at, number)).unwrap();
+    let choices = |w: &World| w.jvm(0, 0).unwrap().compiled_of(method).next().unwrap().1.choices.clone();
+    let taken = choices(&w).iter().map(|c| (c.about, c.of)).collect::<Vec<_>>();
+    assert_eq!(asked, taken, "each choice is asked about once");
+    assert!(choices(&w).iter().all(|c| c.taken == (c.about == About::Loop) as u32));
+    w.must(Step::Over(0, 0, 1)).unwrap();
+    assert!(w.until_a_loop(MAIN).unwrap().is_none(), "main waits, or leaves its method");
+}
+
+/// Two machines that wait again and again: neither's time stands still while the other's goes on.
+#[test]
+fn time_goes_by_on_all_machines_alike() {
+    let classes = Path::new(env!("CARGO_MANIFEST_DIR")).join("guests/classes");
+    let mut w = World::default();
+    for name in ["m0", "m1"] {
+        w.add(started(java_machine(name, Memory::plain(), &classes, "Timed").unwrap()).unwrap());
+    }
+    // The second's processor counts three times as fast.
+    w.machines[1].counter = Counter { cycles: 3_000_000_000, hertz: 3_000_000_000, pace: 0 };
+    let now = |w: &World, m: usize| w.machines[m].clocks.read(&w.machines[m].counter, Clock::Monotonic);
+    let mut apart = 0;
+    while w.run(&Run { most: 20_000, ..Run::default() }).unwrap().0 == Ended::Long {
+        apart = apart.max((now(&w, 0) - now(&w, 1)).abs());
+    }
+    assert!(now(&w, 0) > 1_030_000_000 && apart < 1_000, "{} {apart}", now(&w, 0));
+    assert_eq!(w.console(0), w.console(1));
+}
+
+/// A copy is a load and a store for each element, one after the other, and one step more to count: the start of a big library
+/// copies millions. Another thread can come at any of these.
+#[test]
+fn a_copy_of_an_array_takes_three_steps_for_each_element_and_can_be_seen_half_done() {
+    let mut w = java("HalfCopied", Memory::plain(), |_| ());
+    let to_the_copy =
+        Run { points: vec![(vec![MAIN], Point::Line("HalfCopied.main".into(), 14))], hold: vec![A], ..Run::default() };
+    assert!(matches!(w.run(&to_the_copy), Ok((Ended::At(MAIN, 0), _))));
+    w.run(&Run { only: vec![MAIN], most: 1_500, ..Run::default() }).unwrap();
+    w.run(&Run { hold: vec![MAIN], time: false, ..Run::default() }).unwrap();
+    let seen: u32 = w.console(0).trim().parse().unwrap();
+    assert!((400..=500).contains(&seen), "{seen}");
+    let copied = Run { points: vec![(vec![MAIN], Point::Line("HalfCopied.main".into(), 15))], ..Run::default() };
+    let (ended, n) = w.run(&copied).unwrap();
+    assert!(ended == Ended::At(MAIN, 0) && n < 1_700, "{ended:?} after {n}");
+}

@@ -1,0 +1,7 @@
+notify: current thread is not owner
+notifyAll: current thread is not owner
+wait: current thread is not owner
+wait, interrupted: current thread is not owner
+notify with it went on
+interrupted
+wait with it, interrupted went on

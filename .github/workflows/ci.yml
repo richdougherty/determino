@@ -1,22 +1,74 @@
 name: CI
-
-# Pushes and pull requests: the quick suite (all but the slow classes, about 8 minutes on four cores) on each
-# supported JDK. Nightly, and on demand: the full suite. The soak tests are weekly (soak.yml).
 on:
   push:
-    branches: [main]
+    branches: [main, 'experimental-*']
   pull_request:
-  schedule:
-    - cron: '41 2 * * *'
   workflow_dispatch:
-    inputs:
-      suite:
-        description: 'quick or full'
-        default: quick
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  CARGO_TERM_COLOR: always
 
 jobs:
-  # Every jar Central needs (sources, javadoc), unsigned: a broken javadoc link fails here, not at release time.
-  release-build:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: check-${{ hashFiles('Cargo.lock') }}
+      - run: make check
+      - run: cargo doc --no-deps --locked
+        env:
+          RUSTDOCFLAGS: -D warnings
+
+  # The emulated machine is the same on each of these; that is what is tested.
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          # The last is the default one.
+          java-version: |
+            25
+            21
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: ${{ matrix.os }}-${{ hashFiles('Cargo.lock') }}
+      - name: Where the JDKs are
+        run: |
+          echo "JDK25=$(printenv | sed -n 's/^JAVA_HOME_25_[A-Z0-9]*=//p')" >> "$GITHUB_ENV"
+      - name: The machine
+        shell: bash
+        run: |
+          cargo test --profile quick --locked -- --show-output 2>&1 | tee log
+          # A test that finds no JDK 25 says so and passes.
+          ! grep -q 'not run: no JDK 25' log
+      - run: make python
+      - run: make java
+
+  # The way the README says.
+  install:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -25,48 +77,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-          cache: maven
-      - run: mvn -B -Prelease -Dgpg.skip package -DskipTests
-
-  test:
-    runs-on: ubuntu-24.04
-    strategy:
-      fail-fast: false
-      matrix:
-        java: ['21', '25']
-    timeout-minutes: 150
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: ${{ matrix.java }}
-          cache: maven
-      - name: Build and test
-        run: |
-          if [ "${{ github.event_name }}" = schedule ] || [ "${{ inputs.suite }}" = full ]; then
-            mvn -B test
-          else
-            mvn -B -Pquick test
-          fi
-      - name: Report failing tests
-        if: failure()
-        run: |
-          # One annotation per failing test, readable without downloading artifacts.
-          shopt -s nullglob # No reports at all (a build that failed before the tests): not a literal pattern to parse.
-          for f in */target/surefire-reports/TEST-*.xml; do
-            python3 - "$f" <<'PY'
-          import sys, xml.etree.ElementTree as ET
-          for case in ET.parse(sys.argv[1]).getroot().iter('testcase'):
-              for kind in ('failure', 'error'):
-                  for e in case.findall(kind):
-                      msg = (e.get('message') or '').replace('\n', ' ')[:900]
-                      print(f"::error title={case.get('classname')}.{case.get('name')}::{kind}: {msg}")
-          PY
-          done
-      - name: Upload test reports on failure
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: surefire-reports-jdk${{ matrix.java }}
-          path: "*/target/surefire-reports"
+      - run: pip install ./python
+      - run: |
+          javac -g -d /tmp/classes guests/Hello.java
+          cd /tmp && echo go | python3 -m determino classes Hello

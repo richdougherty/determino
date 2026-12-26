@@ -1,0 +1,42 @@
+0 2
+3 5
+4 6
+5 7
+20 22
+100 102
+class Walks.frames(I)Ljava/util/List;(int)List 22 16 null false
+class Walks.frames(I)Ljava/util/List;(int)List 7 14 null false
+class Walks.frames(I)Ljava/util/List;(int)List 7 14 null false
+class Walks.frames(I)Ljava/util/List;(int)List 7 14 null false
+class Walks.frames(I)Ljava/util/List;(int)List 7 14 null false
+class Walks.frames(I)Ljava/util/List;(int)List 7 14 null false
+class Walks.frames(I)Ljava/util/List;(int)List 7 14 null false
+class Walks.frames(I)Ljava/util/List;(int)List 7 14 null false
+class Walks.frames(I)Ljava/util/List;(int)List 7 14 null false
+class Walks.main([Ljava/lang/String;)V(String[])void 72 37 null false
+class Walks
+[Walks.main(Unknown Source)]
+[main]
+This stack walker does not have RETAIN_CLASS_REFERENCE access
+Walks.reflected(Unknown Source)
+Walks.main(Unknown Source)
+class Walks
+Walks.reflected(Unknown Source)
+java.base/jdk.internal.reflect.DirectMethodHandleAccessor.invoke(DirectMethodHandleAccessor.java:104)
+java.base/java.lang.reflect.Method.invoke(Method.java:565)
+Walks.main(Unknown Source)
+java.lang.Throwable: by reflection
+	at Walks.reflected(Unknown Source)
+	at java.base/jdk.internal.reflect.DirectMethodHandleAccessor.invoke(DirectMethodHandleAccessor.java:104)
+	at java.base/java.lang.reflect.Method.invoke(Method.java:565)
+	at Walks.main(Unknown Source)
+[]
+java.base/jdk.internal.misc.Unsafe.park(Native Method)
+java.base/java.util.concurrent.locks.LockSupport.park(LockSupport.java:223)
+java.base/java.util.concurrent.locks.AbstractQueuedSynchronizer.acquire(AbstractQueuedSynchronizer.java:790)
+java.base/java.util.concurrent.locks.AbstractQueuedSynchronizer.acquireSharedInterruptibly(AbstractQueuedSynchronizer.java:1139)
+java.base/java.util.concurrent.CountDownLatch.await(CountDownLatch.java:230)
+Walks.lambda$main$7(Unknown Source)
+java.base/java.lang.Thread.run(Thread.java:1474)
+park dumpThreads
+0 false

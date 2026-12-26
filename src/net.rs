@@ -1,0 +1,345 @@
+//! What is between machines, and between the sockets of one: datagrams on their way, each delivered at some time and in
+//! any order; and of each connection, what one end has sent and the other hasn't got yet, which stays in order.
+
+use crate::clock::{Clock, Deadline};
+use crate::guest::{Answer, Bytes, NetCall, Request, Stop};
+use crate::os::Machine;
+use crate::sockets::{is_loopback, Address, Kind, State, REPEATS};
+use crate::world::{Step, World};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
+
+/// By machines.
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct Packet {
+    pub number: u32,
+    pub from: u32,
+    pub to: u32,
+    pub what: What,
+}
+
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub enum What {
+    /// The toy's: to a port, and nobody asks whose it is.
+    ToPort(u32, Vec<u8>),
+    Datagram(Address, Address, Vec<u8>),
+    /// Nobody has the port that a datagram from the first went to, which is the second.
+    Unreachable(Address, Address),
+}
+
+#[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+pub struct Network {
+    /// The second backend: a packet may also be lost, or come twice.
+    pub lossy: bool,
+    pub travelling: Vec<Packet>,
+    /// Links that are cut, from one machine to another: nothing gets through that way.
+    pub cut: BTreeSet<(u32, u32)>,
+    sent: u32,
+}
+
+impl std::fmt::Display for Packet {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        let text = String::from_utf8_lossy;
+        match &self.what {
+            What::ToPort(port, b) => write!(f, "from {} to {}:{port} {:?}", self.from, self.to, text(b)),
+            What::Datagram(from, to, b) => write!(f, "from {from} to {to} {:?}", text(b)),
+            What::Unreachable(from, to) => write!(f, "to {from}: nobody is at {to}"),
+        }
+    }
+}
+
+impl Network {
+    pub fn send(&mut self, from: u32, to: u32, what: What) {
+        self.sent += 1;
+        self.travelling.push(Packet { number: self.sent, from, to, what });
+    }
+
+    pub fn find(&self, number: u32) -> Option<&Packet> {
+        self.travelling.iter().find(|p| p.number == number)
+    }
+
+    pub fn take(&mut self, number: u32) -> Option<Packet> {
+        let i = self.travelling.iter().position(|p| p.number == number)?;
+        Some(self.travelling.remove(i))
+    }
+
+    pub fn is_cut(&self, from: u32, to: u32) -> bool {
+        self.cut.contains(&(from, to))
+    }
+}
+
+/// What can happen to what a socket has sent, and to the socket.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Next {
+    /// Its request for a connection comes to this machine.
+    Request(u32),
+    /// What stands next arrives at the other end, there or gone.
+    More(u32, u32),
+    Nothing,
+}
+
+impl World {
+    /// The machine that has this address, for one that asks from there.
+    pub fn machine_at(&self, from: u32, ip: u32) -> Option<u32> {
+        if self.machines.get(from as usize).is_some_and(|m| m.sockets.is_itself(ip)) {
+            return Some(from);
+        }
+        self.machines.iter().position(|m| m.sockets.ip == ip).map(|m| m as u32)
+    }
+
+    fn next_of(&self, m: u32, s: u32) -> Next {
+        let Some(machine) = self.machines.get(m as usize) else { return Next::Nothing };
+        let Some(socket) = machine.sockets.sockets.get(&s).filter(|s| s.kind == Kind::Stream) else {
+            return Next::Nothing;
+        };
+        if socket.state == State::Connecting {
+            let to = socket.remote.and_then(|r| self.machine_at(m, r.ip));
+            return match to {
+                Some(to) if !self.is_apart(m, to) && self.takes_request(to, socket.remote) => Next::Request(to),
+                _ => Next::Nothing,
+            };
+        }
+        let Some((to, other)) = socket.peer.filter(|_| !socket.way.is_empty()) else { return Next::Nothing };
+        let there = &self.machines[to as usize].sockets;
+        if self.network.is_cut(m, to) || !there.lets_in(other, &socket.way) {
+            return Next::Nothing;
+        }
+        Next::More(to, other)
+    }
+
+    /// Asking and answering needs both ways.
+    fn is_apart(&self, a: u32, b: u32) -> bool {
+        self.network.is_cut(a, b) || self.network.is_cut(b, a)
+    }
+
+    fn takes_request(&self, to: u32, address: Option<Address>) -> bool {
+        address.is_some_and(|a| self.machines[to as usize].sockets.takes_request(a))
+    }
+
+    /// Whether a reset that is on its way to this socket can arrive.
+    fn reset_comes(&self, m: u32, s: u32) -> bool {
+        let Some(socket) = self.machines.get(m as usize).and_then(|m| m.sockets.sockets.get(&s)) else { return false };
+        let Some((from, other)) = socket.peer.filter(|_| socket.kind == Kind::Stream) else { return false };
+        let there = &self.machines[from as usize].sockets;
+        // Windows sends the end first, if it sends both.
+        let is_later = |o: &crate::sockets::Socket| o.way.end && there.system.is_windows();
+        let sent = there.sockets.get(&other).is_some_and(|o| o.way.reset && !is_later(o));
+        (socket.refused || sent) && !self.network.is_cut(from, m)
+    }
+
+    /// Until when a socket's kernel goes on sending what doesn't get through.
+    pub(crate) fn patience(&self, m: u32, s: u32) -> Option<Deadline> {
+        let machine = self.machines.get(m as usize)?;
+        let socket = machine.sockets.sockets.get(&s).filter(|s| s.kind == Kind::Stream)?;
+        let until = |time: i64| Some(Deadline { clock: Clock::Monotonic, at: socket.since.saturating_add(time) });
+        if socket.state == State::Connecting {
+            return if self.next_of(m, s) == Next::Nothing { until(machine.sockets.asks()) } else { None };
+        }
+        let (to, _) = socket.peer.filter(|_| !socket.way.is_empty() && !socket.way.reset)?;
+        // Who has no room for more answers all the same.
+        if self.is_apart(m, to) {
+            until(REPEATS)
+        } else {
+            None
+        }
+    }
+
+    /// What can happen to the sockets by themselves, and the cycles until a kernel's patience ends.
+    pub(crate) fn sockets_can(&self, out: &mut Vec<Step>, ticks: &mut Vec<Step>) {
+        for (m, machine) in (0..).zip(&self.machines) {
+            for (s, socket) in &machine.sockets.sockets {
+                let s = *s;
+                match self.next_of(m, s) {
+                    Next::Nothing => {}
+                    Next::More(..) if !socket.way.greeting && socket.way.bytes.len() > 1 => {
+                        out.extend([Step::Arrive(m, s, 0), Step::Arrive(m, s, 1)]);
+                    }
+                    _ => out.push(Step::Arrive(m, s, 0)),
+                }
+                if self.reset_comes(m, s) {
+                    out.push(Step::Reset(m, s));
+                }
+                if let Some(d) = self.patience(m, s) {
+                    match machine.clocks.left(&machine.counter, d) {
+                        Some(0) => out.push(Step::GiveUp(m, s)),
+                        n => ticks.extend(n.map(|n| Step::Tick(m, n))),
+                    }
+                }
+            }
+        }
+    }
+
+    /// The first arrival that can be, if there is any.
+    pub(crate) fn arriving(&self) -> Option<Step> {
+        for (m, machine) in (0..).zip(&self.machines) {
+            for s in machine.sockets.sockets.keys() {
+                if self.next_of(m, *s) != Next::Nothing {
+                    return Some(Step::Arrive(m, *s, 0));
+                }
+                if self.reset_comes(m, *s) {
+                    return Some(Step::Reset(m, *s));
+                }
+            }
+        }
+        None
+    }
+
+    /// The next of what this socket has sent arrives: so many bytes, or all that the other end has room for; and with
+    /// the last of them the end, if that is next.
+    pub(crate) fn arrives(&mut self, m: u32, s: u32, n: u32) -> bool {
+        let next = self.next_of(m, s);
+        let now = |m: &Machine| m.clocks.read(&m.counter, Clock::Monotonic);
+        match next {
+            Next::Nothing => return false,
+            Next::Request(to) => {
+                let caller = &self.machines[m as usize].sockets.sockets[&s];
+                let (from, there) = (caller.local, caller.remote.expect("it asks for one"));
+                let came = self.machines[to as usize].sockets.request(from, there, (m, s));
+                let machine = &mut self.machines[m as usize];
+                let time = now(machine);
+                match came {
+                    Err(_) => return false,
+                    Ok(None) => machine.sockets.reset(s),
+                    Ok(Some(new)) => {
+                        let caller = machine.sockets.at(s);
+                        (caller.state, caller.peer) = (State::Connected, Some((to, new)));
+                        caller.way.greeting = true;
+                        caller.since = time;
+                    }
+                }
+                self.notice(&[m, to]);
+            }
+            Next::More(to, other) => {
+                let most = self.machines[to as usize].taken_in(other, n as usize);
+                let is_there = self.machines[to as usize].sockets.sockets.contains_key(&other);
+                let way = &mut self.machines[m as usize].sockets.at(s).way;
+                if way.reset && !is_there {
+                    // Both ends have gone, and nobody asks what the reset was about.
+                    *way = Default::default();
+                }
+                let greeting = std::mem::take(&mut way.greeting);
+                let bytes: Vec<u8> = if greeting {
+                    vec![]
+                } else {
+                    let of = most.min(way.bytes.len());
+                    way.bytes.drain(..of).collect()
+                };
+                let end = !greeting && way.bytes.is_empty() && n == 0 && std::mem::take(&mut way.end);
+                let had = greeting || !bytes.is_empty();
+                let is_there = self.machines[to as usize].sockets.arrives(other, greeting, bytes, end);
+                let machine = &mut self.machines[m as usize];
+                if !is_there && had {
+                    machine.sockets.at(s).refused = true;
+                }
+                let time = now(machine);
+                machine.sockets.sent(s, time);
+                self.notice(&[m, to]);
+            }
+        }
+        true
+    }
+
+    /// A reset arrives at this socket.
+    pub(crate) fn is_reset(&mut self, m: u32, s: u32) -> bool {
+        if !self.reset_comes(m, s) {
+            return false;
+        }
+        let (from, other) = self.machines[m as usize].sockets.at(s).peer.expect("it came from there");
+        self.machines[m as usize].sockets.reset(s);
+        let there = &mut self.machines[from as usize].sockets;
+        if there.sockets.contains_key(&other) {
+            there.at(other).way = Default::default();
+            there.sent(other, 0);
+        }
+        self.notice(&[m, from]);
+        true
+    }
+
+    pub(crate) fn gives_up(&mut self, m: u32, s: u32) -> bool {
+        let Some(d) = self.patience(m, s) else { return false };
+        let machine = &mut self.machines[m as usize];
+        if !machine.clocks.reached(&machine.counter, d) {
+            return false;
+        }
+        machine.sockets.gives_up(s, "ETIMEDOUT");
+        machine.notice();
+        true
+    }
+
+    fn notice(&mut self, all: &[u32]) {
+        all.iter().for_each(|m| self.machines[*m as usize].notice());
+    }
+
+    /// The packet arrives, and stays on its way too if it comes twice.
+    pub(crate) fn delivers(&mut self, number: u32, twice: bool) -> bool {
+        let Some(p) = self.network.find(number).cloned() else { return false };
+        if self.network.is_cut(p.from, p.to) || (twice && !self.network.lossy) {
+            return false;
+        }
+        if !twice {
+            self.network.take(number);
+        }
+        let to = &mut self.machines[p.to as usize];
+        match p.what {
+            What::ToPort(port, bytes) => to.inbox.entry(port).or_default().push_back(bytes),
+            What::Datagram(from, there, bytes) => {
+                if !to.sockets.datagram(from, there, bytes) {
+                    self.network.send(p.to, p.from, What::Unreachable(from, there));
+                }
+            }
+            What::Unreachable(from, there) => to.sockets.unreachable(from, there),
+        }
+        self.notice(&[p.to]);
+        true
+    }
+
+    /// What a thread asks that is not its machine's alone. None: it is.
+    pub(crate) fn asks(&mut self, (m, p, t): (u32, u32, u32), r: &Request) -> Result<Option<Answer>, Stop> {
+        let machine = &mut self.machines[m as usize];
+        let text = |b: &Bytes| String::from_utf8_lossy(&machine.processes[p as usize].bytes(t, b)).into_owned();
+        Ok(Some(match r {
+            Request::Send { machine: to, port, bytes } => {
+                let bytes = machine.processes[p as usize].bytes(t, bytes);
+                if *to as usize >= self.machines.len() {
+                    return crate::guest::stop(format!("a packet to machine {to}, which isn't there"));
+                }
+                self.network.send(m, *to, What::ToPort(*port, bytes));
+                Answer::Done
+            }
+            // As if each machine had a file with the names of all.
+            Request::LookUp(name) => {
+                let name = text(name);
+                let own = |m: &&Machine| m.name.eq_ignore_ascii_case(&name);
+                let itself = self.machines.get(m as usize).filter(own);
+                let ip = match itself.or_else(|| self.machines.iter().find(own)) {
+                    _ if name.eq_ignore_ascii_case("localhost") => Some(127 << 24 | 1),
+                    Some(m) => Some(m.sockets.ip),
+                    None => None,
+                };
+                Answer::Words(ip.map(|ip| ip as i32 as i64).into_iter().collect())
+            }
+            Request::NameOf(ip) => {
+                let name = match self.machines.iter().find(|m| m.sockets.ip == *ip) {
+                    _ if is_loopback(*ip) => "localhost".into(),
+                    Some(m) => m.name.clone(),
+                    None => return Ok(Some(Answer::Error("ENOENT".into()))),
+                };
+                Answer::Bytes(name.into_bytes())
+            }
+            Request::Write { .. } | Request::Net { call: NetCall::Send { .. }, .. } => match machine.sends(p, t, r) {
+                Ok(None) if matches!(r, Request::Write { .. }) => return Ok(None),
+                Ok(None) => Answer::Error("ENOTSOCK".into()),
+                Err(e) => Answer::Error(e.into()),
+                Ok(Some((from, to, bytes))) => {
+                    let n = bytes.len() as i64;
+                    // To nobody's address it goes all the same, and is never heard of.
+                    if let Some(other) = self.machine_at(m, to.ip) {
+                        self.network.send(m, other, What::Datagram(from, to, bytes));
+                    }
+                    Answer::Word(n)
+                }
+            },
+            _ => return Ok(None),
+        }))
+    }
+}

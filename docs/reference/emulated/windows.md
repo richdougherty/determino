@@ -1,0 +1,88 @@
+# Windows
+
+With `jdk="DIRECTORY"` of a JDK for Windows, the machine is a Windows 11 machine. JDK 21 and 25 for Windows work (x64
+class files were tried).
+
+## Files
+
+- There is one drive, `C:`. Paths may use `\` or `/`, a drive letter or `\\?\`.
+- Names keep their case but are found by any case. Dots and spaces at the end of a name are dropped. The characters
+  `<>"|?*:` are refused.
+- `NUL` is the null device in every directory. Other old device names (`CON`, `COM1`) are ordinary names, as on
+  Windows 11.
+- The only attribute kept is read-only.
+- An open file cannot be deleted, moved or replaced unless whoever opened it allowed that (`java.io` does not,
+  `java.nio.file` does). A mapped file cannot be cut or replaced. A directory with open files in it cannot be moved.
+- Error numbers and words are Windows's own.
+
+## Locks
+
+Locks on parts of a file belong to whoever opened it, and also hinder others from reading and writing there. This, and
+what a read-only file refuses, follow the JDK's source and Windows's documentation; no real Windows was asked.
+
+## Power failures
+
+`FileDescriptor.sync`, `"rwd"`, `FileChannel.force` and `MappedByteBuffer.force` all end in Windows's one flush, which
+has the drive write, so all of them outlast a power failure. What is not flushed is lost as our Linux disk loses it
+(the default disk, or ext4's rules with `disk="ext4"`), not by NTFS's own rules.
+
+## Sockets
+
+- A listener with a backlog of n lets in n that wait; the next is refused at once (on Linux it waits).
+- The sender keeps 64 KB and the receiver holds 384 KB.
+- A long write waits until less than 64 KB of it are left; a real one until the other side has all.
+- After a reset, what had arrived is lost.
+- When a socket is closed with something unread, the other side first gets the end, then a reset.
+- Closing wakes threads that sleep in a call about that socket.
+- UDP keeps up to 64 KB for a receiver and drops the rest. A datagram to a port with nobody is told only to a connected
+  socket.
+
+## Selectors and asynchronous channels
+
+- Selectors use Windows's own way (`WEPoll`). Opening one takes tens of millions of steps here: the JDK looks for a
+  random-number algorithm that Windows does not have and loads all security providers. A real JDK does that too.
+- Asynchronous channels use completion ports; `machine.look("net")` shows them and what was begun. This follows the
+  JDK's source and Windows's documentation; no real Windows was asked.
+
+## Time
+
+The kernel ends timed waits by a clock that steps 64 times a second (every 15.6 ms). So a timed park or `Object.wait`
+can end before its time by `nanoTime`. This was seen on real Windows: up to 0.92 ms early when 1 ms was asked, and
+50 ms early when 1 s was asked.
+
+- The step `early 0/0/1` (machine/process/thread) does this, by up to 15.6 ms. `world.run()` never takes it by itself.
+- `Thread.sleep` is never short.
+- Our model cannot reproduce the 50 ms.
+
+## Held against a real Windows 11
+
+A virtual machine on ARM, with JDK 21.0.13 and 25.0.5:
+
+| Test program | Covers | Result |
+|---|---|---|
+| `OpenFiles`, 177 lines | open files and odd names | all equal on both versions but for the name `a:b` (below); one name is shown in full where the real record shortens it |
+| `Winsock`, 27 lines | closes, resets, full queues, datagrams | written after behaviours measured there with other programs; its expected file is this model's output, and each behaviour in it was seen on the real one |
+| `Sockets` | sockets | its expected file for Windows is this model's output; only parts of it were seen on a real one |
+
+The tests need Windows JDKs with `lib/modules` and `conf`, given by `JDK21_WINDOWS` and `JDK25_WINDOWS`.
+
+## Not modelled, or simpler
+
+These stop the run by name:
+
+- access control lists and owners;
+- `WatchService`;
+- symbolic links and junctions;
+- starting processes;
+- Windows's own locale data, its DNS configuration and NTLM.
+
+Also:
+
+- A long write waits only until less than 64 KB of it are left, where a real one waits until the other side has all.
+- `a:b`, for a second stream `b` of file `a`, is refused (real Windows makes it).
+- Cancelling a file copy is not heard.
+- With asynchronous channels, a file is read or written before the call returns and only its outcome comes later; what
+  a socket is to send is taken from memory at once.
+- NTFS's own crash rules are not modelled.
+
+In the code: `src/windows.rs`, `src/native_windows.rs`, `src/ports.rs`, `src/locks.rs`; tests in `tests/windows.rs`.

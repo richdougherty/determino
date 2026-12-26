@@ -1,0 +1,10 @@
+32 16
+hidden: true 0123456789
+false true true
+true false false 33
+write: java.io.FileNotFoundException: b.txt (Access is denied)
+delete: java.nio.file.AccessDeniedException: b.txt
+File.delete: true
+number: null
+a link: java.nio.file.NotLinkException: The file or directory is not a reparse point
+loaded false

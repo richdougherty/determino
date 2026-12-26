@@ -1,0 +1,80 @@
+-- streams
+came from /127.0.0.1 to /127.0.0.1
+you said one
+true true true
+you said two
+bye null
+write after shutdown: java.net.SocketException: Socket output is shutdown
+-- options
+linger -1, no delay false, alive false, reuse false true, timeout 0, class 0, urgent false
+linger 7, no delay true, alive true, class 16
+linger -1
+buffers 10000 20000
+datagrams: broadcast true, reuse false
+[IP_TOS, SO_INCOMING_NAPI_ID, SO_KEEPALIVE, SO_LINGER, SO_RCVBUF, SO_REUSEADDR, SO_REUSEPORT, SO_SNDBUF, TCP_KEEPCOUNT, TCP_KEEPIDLE, TCP_KEEPINTERVAL, TCP_NODELAY, TCP_QUICKACK]
+-- refusals
+bind again: java.net.BindException: Address already in use
+accept: java.net.SocketTimeoutException: Accept timed out
+bind elsewhere: java.net.BindException: Cannot assign requested address
+connect: java.net.ConnectException: Connection refused
+connect with time: java.net.ConnectException: Connection refused (connect failed)
+connect a channel: java.net.ConnectException: Connection refused
+ready 1
+connect later: java.net.ConnectException: Connection refused (connect failed)
+read unconnected: java.net.SocketException: Socket is not connected
+a name: java.net.UnknownHostException: nobody.invalid: Name or service not known
+connect to a name: java.net.UnknownHostException: nobody.invalid
+-- closing
+accept, and closed: java.net.SocketException: Socket closed
+read, and closed: java.net.SocketException: Socket closed
+the other reads -1
+read with time: java.net.SocketTimeoutException: Read timed out
+read after reset: java.net.SocketException: Connection reset
+write after reset: java.net.SocketException: Broken pipe
+a channel, and interrupted: java.nio.channels.ClosedByInterruptException
+open false
+a channel, and closed: java.nio.channels.AsynchronousCloseException
+-- channels
+wrote 6
+read 6 abcd ef
+nothing 0
+the end -1
+nobody null
+accept unbound: java.nio.channels.NotYetBoundException
+accept closed: java.nio.channels.AsynchronousCloseException
+-- selector
+now 0, in time 0
+[hello, I am ann, hello, I am bob, hello, I am cat]
+woken 0
+keys 1
+-- datagrams
+hi t true
+receive: java.net.SocketTimeoutException: Receive timed out
+too long: java.net.SocketException: Message too long
+sent 3
+nobody there: java.net.PortUnreachableException
+sent 3
+xyz true
+nothing null
+-- pipes
+wrote 14
+read 7 through
+read 7  a pipe -1
+nobody reads: java.io.IOException: Broken pipe
+a pipe holds 54096
+-- paths
+at /tmp/sockets-guest true
+bind again: java.net.BindException: Address already in use
+from [] to /tmp/sockets-guest
+read 9 by a path
+read -1
+write: java.io.IOException: Broken pipe
+nobody listens: java.net.ConnectException: Connection refused
+nothing there: java.net.SocketException: No such file or directory
+-- names
+localhost/127.0.0.1
+localhost
+name:lo (lo) true true 65536 lo
+lo null null
+-- virtuals
+[0 gives 1, 10 gives 11, 20 gives 21, 30 gives 31]

@@ -1,0 +1,263 @@
+//! Where the stack ends, the heap is full, or the system has no more threads. Nothing of it is by itself: a limit is set
+//! before the first step (`Jvm::stack`, `Jvm::heap`), or whoever drives lets one call, one object or one start fail
+//! (`Step::Fail`). A real JVM's depths and sizes aren't promised, differ from run to run, and aren't copied.
+//!
+//! As in HotSpot, a StackOverflowError comes on entry to a Java method, after all that its caller did and before anything
+//! of its own; an OutOfMemoryError where something is made, after a look for room that clears soft references too.
+
+use crate::guest::Stop;
+use crate::jvm::{First, If, Ins, Jvm, Kind, Method, Ref, Thread, Trouble};
+use crate::native_files::{label, Code};
+use Ins::*;
+
+/// The messages, HotSpot's.
+pub(crate) const HEAP: &str = "Java heap space";
+pub(crate) const ARRAY: &str = "Requested array size exceeds VM limit";
+pub(crate) const THREADS: &str =
+    "unable to create native thread: possibly out of memory or process/resource limits reached";
+const DELAYED: &str = "Delayed StackOverflowError due to ReservedStackAccess annotated method";
+
+const WARNING: &str =
+    "OpenJDK 64-Bit Server VM warning: Potentially dangerous stack overflow in ReservedStackAccess annotated method";
+
+/// So many OutOfMemoryErrors have a trace; the others for a full heap are one object for each message.
+pub(crate) const ERRORS: u8 = 4;
+
+/// How many calls deeper a method with `@ReservedStackAccess` may go. Simple: HotSpot has a page of 4 KB for it, some 25 to
+/// 30 small frames of its interpreter.
+const RESERVED: usize = 25;
+
+const NO_MEMORY: &str = "java/lang/OutOfMemoryError";
+const NO_STACK: &str = "java/lang/StackOverflowError";
+const THROWABLE: &str = "java/lang/Throwable";
+const OBJECT: &str = "Ljava/lang/Object;";
+
+/// What there isn't enough of.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Fails {
+    Stack,
+    Heap,
+    Start,
+}
+
+impl Kind {
+    /// Statics aren't counted, though HotSpot has them in the Class object.
+    pub(crate) fn is_in_heap(&self) -> bool {
+        matches!(self, Kind::Instance | Kind::Array(_) | Kind::Lambda(_) | Kind::Mirror(_))
+    }
+}
+
+impl Jvm {
+    pub(crate) fn fits(&self, size: u64) -> bool {
+        // Not even without a limit is there room for this: it is how whoever drives lets it fail.
+        size != u64::MAX && (self.heap == 0 || self.used.saturating_add(size) <= self.heap)
+    }
+
+    /// Whether a frame of this method is one on a real JVM's stack, too.
+    fn is_real(&self, method: u32) -> bool {
+        self.methods[method as usize].member.is_some()
+    }
+
+    fn is_reserved(&self, method: u32) -> bool {
+        self.member_of(&self.methods[method as usize]).is_some_and(|m| m.reserved)
+    }
+
+    /// The classes and the texts of these errors are there before the first of them. Simple: the texts are interned.
+    pub(crate) fn prepares_errors(&mut self) -> Vec<Ins> {
+        let classes = [NO_MEMORY, NO_STACK].map(|c| [self.refer(Ref::Mirror(c.into())), InitClass]);
+        let texts = [HEAP, ARRAY, DELAYED].map(|t| [self.refer(Ref::Text(t.into())), Pop(1)]);
+        classes.into_iter().chain(texts).flatten().collect()
+    }
+
+    /// The OutOfMemoryError for this message, of those that have been kept ready: no room is asked for. True if it has no
+    /// trace yet.
+    pub(crate) fn error(&mut self, message: i64) -> Result<(i64, bool), Trouble> {
+        let text = self.literal(message)?.to_string();
+        if self.errors > 0 {
+            self.errors -= 1;
+            return Ok((self.unmade(NO_MEMORY), true));
+        }
+        Ok((self.shared(&text, NO_MEMORY), false))
+    }
+
+    /// One that no constructor saw.
+    fn unmade(&mut self, class: &str) -> i64 {
+        let c = self.class_names[class];
+        self.make(c, self.classes[c as usize].size as u64, Kind::Instance)
+    }
+
+    fn shared(&mut self, name: &str, class: &str) -> i64 {
+        if let Some(e) = self.last_errors.get(name) {
+            return *e;
+        }
+        let e = self.unmade(class);
+        self.last_errors.insert(name.into(), e);
+        e
+    }
+
+    pub(crate) fn shared_error(&mut self, of_stack: bool) -> i64 {
+        if of_stack {
+            self.shared(NO_STACK, NO_STACK)
+        } else {
+            self.shared(HEAP, NO_MEMORY)
+        }
+    }
+
+    /// Adds: the shared error that is like the one in local 0 is the answer, or it goes on there. Uses label 2.
+    pub(crate) fn shares_error(&mut self, code: &mut Code, otherwise: u32) {
+        let text = self.refer(Ref::Text(HEAP.into()));
+        let put = self.put(THROWABLE, "detailMessage", "Ljava/lang/String;");
+        let mut is = |class: &str| self.refer(Ref::InstanceOf(class.into()));
+        let (stack, heap) = (is(NO_STACK), is(NO_MEMORY));
+        code.add(&[Local(0), stack, If(self::If::Eq, label(2)), Shared(true), ReturnValue]).mark(2);
+        code.add(&[Local(0), heap, If(self::If::Eq, otherwise), Shared(false), Dup(1, 0), text, put, ReturnValue]);
+    }
+
+    /// What is thrown is in local 0, its trace's length in local 1. No constructor runs, so nothing can be suppressed by it.
+    fn throws_what_is_made(&mut self, code: &mut Code, message: Option<&str>) {
+        if let Some(m) = message {
+            code.add(&[
+                Local(0),
+                self.refer(Ref::Text(m.into())),
+                self.put(THROWABLE, "detailMessage", "Ljava/lang/String;"),
+            ]);
+        }
+        code.add(&[Local(1), If(self::If::Eq, label(0))]);
+        code.add(&[Local(0), Local(0), self.put(THROWABLE, "backtrace", OBJECT)]);
+        code.add(&[Local(0), Local(1), self.put(THROWABLE, "depth", "I")]).mark(0);
+        // HotSpot forgets the bindings of scoped values then; who asks for one looks through the stack again.
+        code.add(&[CurrentThread, Const(0), self.put("java/lang/Thread", "scopedValueBindings", OBJECT)]);
+        code.add(&[Local(0), Throw]);
+    }
+
+    /// The method that throws the OutOfMemoryError with this message.
+    pub(crate) fn exhausted(&mut self, message: &str) -> u32 {
+        let name = format!("throw {NO_MEMORY}: {message}");
+        if let Some(m) = self.method_names.get(name.as_str()) {
+            return *m;
+        }
+        let text = self.refer(Ref::Text(message.into()));
+        let mut code = Code::new(&[text, Exhausted, SetLocal(1), SetLocal(0)]);
+        self.throws_what_is_made(&mut code, Some(message));
+        self.made(&name, 0, 2, code.end())
+    }
+
+    /// The method that throws a StackOverflowError. It is given the method that there was no room for, or 0.
+    pub(crate) fn overflowed(&mut self, delayed: bool) -> u32 {
+        let name = format!("throw {NO_STACK}{}", if delayed { ", delayed" } else { "" });
+        if let Some(m) = self.method_names.get(name.as_str()) {
+            return *m;
+        }
+        let new = self.refer(Ref::New(NO_STACK.into()));
+        let mut code = Code::new(&[new, Dup(1, 0), Local(0), Overflowed, SetLocal(1), SetLocal(0)]);
+        self.throws_what_is_made(&mut code, delayed.then_some(DELAYED));
+        self.made(&name, 1, 2, code.end())
+    }
+}
+
+impl Thread {
+    /// Asked on entry to every method. Counted only near the end, so the JVM's own frames, which have no part in it, are
+    /// looked at only there.
+    pub(crate) fn enough_stack(&mut self, jvm: &Jvm, method: u32) -> Result<(), Trouble> {
+        if !jvm.is_real(method) {
+            return Ok(());
+        }
+        let most = jvm.stack as usize + if self.reserved.is_some() { RESERVED } else { 0 };
+        let full = jvm.stack > 0
+            && self.frames.len() >= most
+            && self.frames.iter().filter(|f| jvm.is_real(f.method)).count() >= most;
+        if !std::mem::take(&mut self.fails) && !full {
+            return Ok(());
+        }
+        // A thread that carries a virtual one has no such reserve.
+        if self.reserved.is_none() && !self.entries.iter().any(|e| e.is_virtual) {
+            let all = self.frames.iter().map(|f| f.method).chain([method]).enumerate();
+            let all: Vec<_> = all.filter(|(_, m)| jvm.is_reserved(*m)).collect();
+            // The outermost: all of it is to be finished.
+            if let Some((outermost, _)) = all.first() {
+                self.reserved = Some(*outermost as u32);
+                let says = all.iter().rev().zip(1..).map(|((_, m), n)| {
+                    let m = &jvm.methods[*m as usize].name;
+                    let (class, rest) = m.split_at(m.find('.').unwrap_or(0));
+                    format!("{WARNING} {}{rest} [{n}]\n", class.replace('/', "."))
+                });
+                self.first = Some(First::Say(1, says.collect()));
+                return Ok(());
+            }
+        }
+        Err(Trouble::Overflow(method))
+    }
+
+    /// Whether the innermost frame, which is through, is the one that the end of the stack had to wait for.
+    pub(crate) fn was_reserved(&mut self) -> bool {
+        let is = self.reserved.is_some_and(|n| n as usize + 1 == self.frames.len());
+        if is {
+            self.reserved = None;
+        }
+        is
+    }
+
+    /// Keeps where the thread is, for this exception; first a method that it was about to enter. Answers the length.
+    pub(crate) fn keep_trace(&self, jvm: &mut Jvm, e: i64, first: Option<u32>) -> Result<i64, Trouble> {
+        let above = jvm.class_of(e)?.all.clone();
+        // Not the JVM's own frames, nor the exception's own making.
+        // Where a frame's call is: before the next instruction.
+        // In a virtual thread, not its carrier's.
+        let carriers = self.entries.iter().rev().find(|e| e.is_virtual).map_or(0, |e| e.frame as usize + 1);
+        let all = self.frames[carriers..].iter().rev().map(|f| (f.method, f.at.saturating_sub(1)));
+        let made = |m: &Method| {
+            let of = |n| m.name.contains(n) && above.contains(&m.class);
+            of(".fillInStackTrace(") || of(".<init>(")
+        };
+        // The JDK would have made a hidden class for it.
+        let is_lambda = |f: &(u32, u32)| {
+            let m = &jvm.methods[f.0 as usize];
+            m.member.is_none() && m.name.contains("$$Lambda/")
+        };
+        let real = first.map(|m| (m, 0)).into_iter().chain(all).filter(|f| jvm.is_told(f.0, true) || is_lambda(f));
+        let mut trace = real.skip_while(|f| made(&jvm.methods[f.0 as usize])).peekable();
+        let is_hidden = trace.peek().is_some_and(|f| !jvm.is_told(f.0, false));
+        let trace = trace.filter(|f| jvm.is_told(f.0, false));
+        // HotSpot's MaxJavaStackTraceDepth.
+        let trace: Vec<_> = trace.take(1024).collect();
+        let depth = trace.len() as i64;
+        jvm.traces.insert(e, trace);
+        if is_hidden {
+            jvm.hidden_tops.insert(e);
+        } else {
+            jvm.hidden_tops.remove(&e);
+        }
+        Ok(depth)
+    }
+
+    pub(crate) fn can_fail(&self, jvm: &Jvm) -> Option<Fails> {
+        if !self.is_at_its_own(jvm) {
+            return None;
+        }
+        let ins = self.instruction(jvm);
+        match ins {
+            New(_) | NewArray(_) | NewLike | Lambda(..) => Some(self::Fails::Heap),
+            Ins::Fails => Some(self::Fails::Start),
+            Call(m) | CallDirect(m) | Linked(m, _) | LinkedOn(m, _) if !jvm.is_real(m) => None,
+            Call(_) | CallDirect(_) | Linked(..) | LinkedOn(..) | CallVirtual(..) | CallInterface(..) | Jump(_)
+            | CallMain => Some(self::Fails::Stack),
+            _ => None,
+        }
+    }
+
+    /// Lets that fail which it stands before. False, and nothing was done: it came to something else, as a call of null.
+    pub(crate) fn fail(&mut self, jvm: &mut Jvm, t: u32) -> Result<bool, Stop> {
+        if self.can_fail(jvm) == Some(self::Fails::Heap) {
+            self.first = Some(First::Room(u64::MAX));
+            return Ok(true);
+        }
+        let before = self.clone();
+        self.fails = true;
+        let done = self.done(jvm, t, crate::guest::Answer::Own);
+        let failed = !self.fails;
+        if !failed || done.is_err() {
+            *self = before;
+        }
+        done.map(|_| failed)
+    }
+}

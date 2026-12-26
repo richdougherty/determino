@@ -1,0 +1,15 @@
+1 2 1099511627776 p
+[1, 1, 2, 3, 4][2, 3, 4, 5, 5]
+java.lang.ArrayIndexOutOfBoundsException: arraycopy: last source index 6 out of bounds for int[5]
+java.lang.ArrayIndexOutOfBoundsException: arraycopy: source index -1 out of bounds for int[5]
+java.lang.ArrayStoreException: arraycopy: type mismatch: can not copy int[] into long[]
+java.lang.ArrayIndexOutOfBoundsException: arraycopy: last destination index 3 out of bounds for object array[2]
+java.lang.ArrayStoreException: arraycopy: source type java.lang.String is not an array
+java.lang.ArrayIndexOutOfBoundsException: arraycopy: length -1 is negative
+[s0, s3, s6, s9]
+STRASSE, NAÏVE
+12 6 done [4, 8] 1 2
+interrupted false, interrupted
+14 java.lang.IllegalStateException: in the pool x21
+named: java.lang.IllegalStateException: nobody takes it
+end false TERMINATED

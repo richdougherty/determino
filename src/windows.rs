@@ -1,0 +1,241 @@
+//! What Windows has beside what its kernel does as others do: paths with a drive, and how an open file is shared.
+//!
+//! The disk here has paths as Linux's: `C:\tmp\a` is its `/tmp/a`. Java's native methods give paths in Windows's way and
+//! are given such; they are translated where they come to the kernel (`inside`) and where they leave (`outside`).
+//!
+//! Who opens a file says what others may do with it meanwhile: read it, write to it, or take its name away. `java.io`
+//! never allows the last. So deletes and renames fail there that go well elsewhere, and only while the file is open.
+//!
+//! Known from the JDK's sources, read for facts, from Microsoft's pages, and from what a Windows 11 did with NTFS.
+
+use crate::clock::Deadline;
+use crate::disk::{Error, Node, Place};
+use crate::guest::Request;
+use crate::os::{flags, Machine};
+
+/// The path as the disk has it. Simple: one drive, C, and its root is where every process is.
+pub(crate) fn inside(path: &str) -> Result<String, Error> {
+    let plain = path.strip_prefix(r"\\?\").or(path.strip_prefix(r"\\.\"));
+    let as_it_is = plain.is_some();
+    let path = plain.unwrap_or(path);
+    if plain.is_none() && path.starts_with(r"\\") {
+        return Err("ENOSHARE");
+    }
+    let below = match path.as_bytes() {
+        [b'c' | b'C', b':', ..] => &path[2..],
+        [d, b':', ..] if d.is_ascii_alphabetic() && path.len() == 2 => return Err("ENOTDIR"),
+        [d, b':', b'\\' | b'/', ..] if d.is_ascii_alphabetic() => return Err("ENOTDIR"),
+        _ => path,
+    };
+    let is_end = |c: char| c == '\\' || (c == '/' && !as_it_is);
+    let mut out = String::new();
+    for name in below.split(is_end) {
+        if name.chars().any(|c| c < ' ' || "<>\"|?*:/".contains(c)) {
+            return Err("ENONAME");
+        }
+        // Its last points and blanks aren't part of a name, but for these two.
+        let name = if as_it_is || name == "." || name == ".." { name } else { name.trim_end_matches(['.', ' ']) };
+        if !name.is_empty() {
+            out += "/";
+            out += name;
+        }
+    }
+    if out.is_empty() || (below.ends_with(is_end) && !out.ends_with('/')) {
+        out += "/";
+    }
+    Ok(out)
+}
+
+/// The disk's path as Windows has it.
+pub(crate) fn outside(path: &str) -> String {
+    format!("C:{}", if path == "/" { "\\".into() } else { path.replace('/', "\\") })
+}
+
+/// What `CreateFile` is told, as flags for the kernel here: what for, what others may, what if it is there or isn't, and
+/// the rest.
+pub(crate) fn flags_of(access: u32, shares: u32, what: u32, more: u32) -> u32 {
+    let (read, write) = (access & 0x8000_0001 != 0, access & 0x4000_0002 != 0);
+    let append = access & 4 != 0 && !write;
+    let mut out = match (read, write || append) {
+        (true, true) => flags::READ_AND_WRITE,
+        (false, true) => flags::WRITE,
+        (true, false) => 0,
+        // Only to ask about it, or to give it another time.
+        (false, false) => flags::ASKS,
+    };
+    out |= if append { flags::APPEND } else { 0 };
+    for (bit, flag) in [(1, flags::NO_READING), (2, flags::NO_WRITING), (4, flags::NO_DELETING)] {
+        out |= if shares & bit == 0 && out & flags::ASKS == 0 { flag } else { 0 };
+    }
+    out |= match what {
+        1 => flags::MAKE | flags::NEW,
+        2 => flags::MAKE | flags::CUT,
+        4 => flags::MAKE,
+        5 => flags::CUT,
+        _ => 0,
+    };
+    // Directories open only if one says so.
+    out |= if more & 0x0200_0000 == 0 { flags::NO_DIRECTORY } else { 0 };
+    out |= if more & 0x0400_0000 != 0 { flags::GOES } else { 0 };
+    out | if more & 0x8000_0000 != 0 { flags::ALL_SAFE } else { 0 }
+}
+
+/// A time in nanoseconds since 1970 as Windows keeps it: in tenths of a millionth of a second, since 1601.
+pub(crate) fn file_time(nanos: i64) -> i64 {
+    nanos.div_euclid(100) + 116_444_736_000_000_000
+}
+
+/// A file's attributes, by its mode here.
+pub(crate) fn attributes(mode: i64) -> u32 {
+    if mode & 0o170000 == 0o040000 {
+        0x10
+    } else {
+        // To be archived; and only to be read.
+        0x20 | (mode & 0o200 == 0) as u32
+    }
+}
+
+/// How `GetFileInformationByHandle` and its like lay out what `Stat` says of a file: mode, number, names, size, time.
+pub(crate) enum Layout {
+    /// WIN32_FILE_ATTRIBUTE_DATA, and the beginning of WIN32_FIND_DATA.
+    ByPath,
+    ByHandle,
+}
+
+pub(crate) fn laid_out(stat: &[i64], layout: Layout) -> Vec<u8> {
+    let time = file_time(stat[4]).to_le_bytes();
+    let is_directory = stat[0] & 0o170000 == 0o040000;
+    let size = if is_directory { 0 } else { stat[3] };
+    let mut out = attributes(stat[0]).to_le_bytes().to_vec();
+    (0..3).for_each(|_| out.extend(time));
+    if let Layout::ByHandle = layout {
+        out.extend(VOLUME.to_le_bytes());
+    }
+    out.extend(((size >> 32) as u32).to_le_bytes());
+    out.extend((size as u32).to_le_bytes());
+    if let Layout::ByHandle = layout {
+        out.extend((stat[2] as u32).to_le_bytes());
+        out.extend(0u32.to_le_bytes());
+        out.extend((stat[1] as u32).to_le_bytes());
+    }
+    out
+}
+
+/// Each user has a folder of their own for that.
+pub(crate) const TEMPORARY: &str = "/Users/user/AppData/Local/Temp";
+
+/// The disk's number.
+pub(crate) const VOLUME: u32 = 0x0C0C_0C0C;
+
+/// How long one step of the clock is by which the kernel ends waits, in nanoseconds: 64 in a second.
+const TICK: i64 = 15_625_000;
+
+impl Machine {
+    /// Before when a timed park or wait can't be over: Windows counts its time from the last step of the coarse clock,
+    /// which was up to one step ago. `Thread.sleep` waits on when that happens.
+    fn at_the_earliest(&self, r: &Request) -> Option<Deadline> {
+        let (Request::Park(until) | Request::Woken { until, .. }) = r else { return None };
+        let until = until.filter(|_| self.disk.system.is_windows())?;
+        Some(Deadline { at: until.at.saturating_sub(TICK), ..until })
+    }
+
+    /// How many cycles until a wait can be over early.
+    pub(crate) fn nearly(&self, r: &Request) -> Option<u64> {
+        self.clocks.left(&self.counter, self.at_the_earliest(r)?).filter(|n| *n > 0)
+    }
+
+    /// Could it be over now, though its time by the finer clock hasn't come?
+    pub(crate) fn is_nearly_over(&self, p: u32, t: u32, r: &Request) -> bool {
+        self.at_the_earliest(r).is_some_and(|nearly| self.clocks.reached(&self.counter, nearly))
+            && self.timer(r).is_some()
+            && !self.processes[p as usize].roused.contains(&t)
+    }
+
+    /// May it be opened like that, beside those who have it open?
+    pub(crate) fn shares(&self, place: &Place, wants: u32) -> Result<(), Error> {
+        let (reads, writes) = (wants & 3 != flags::WRITE, wants & 3 != 0);
+        if wants & flags::ASKS != 0 {
+            return Ok(());
+        }
+        for o in self.open.values().filter(|o| o.place() == Some(place) && o.flags & flags::ASKS == 0) {
+            let (read, written) = (o.flags & 3 != flags::WRITE, o.flags & 3 != 0);
+            let no = |flags: u32, reads: bool, writes: bool| {
+                (flags & flags::NO_READING != 0 && reads) || (flags & flags::NO_WRITING != 0 && writes)
+            };
+            if no(o.flags, reads, writes) || no(wants, read, written) {
+                return Err("ESHARED");
+            }
+        }
+        self.may_cut(place, wants & flags::CUT != 0)
+    }
+
+    /// Nobody makes a file shorter that is mapped.
+    pub(crate) fn may_cut(&self, place: &Place, cuts: bool) -> Result<(), Error> {
+        let Place::Node(n) = place else { return Ok(()) };
+        if cuts && self.processes.iter().any(|p| p.memory.space.file(*n).is_some()) {
+            return Err("EMAPPED");
+        }
+        Ok(())
+    }
+
+    /// May the file's name go, or become another?
+    pub(crate) fn may_go(&self, n: Node) -> Result<(), Error> {
+        let mut has = self.open.values().filter(|o| o.place() == Some(&Place::Node(n)));
+        if has.any(|o| o.flags & flags::NO_DELETING != 0) {
+            return Err("ESHARED");
+        }
+        Ok(())
+    }
+
+    /// Something else is to have this one's name: not while it is in use, however it was opened.
+    pub(crate) fn may_be_replaced(&self, n: Node) -> Result<(), Error> {
+        let is_open = self.open.values().any(|o| o.place() == Some(&Place::Node(n)));
+        let is_mapped = self.processes.iter().any(|p| p.memory.space.file(n).is_some());
+        if is_open || is_mapped || self.disk.directory(n).is_some() || self.disk.nodes[&n].mode & 0o200 == 0 {
+            return Err("EACCES");
+        }
+        Ok(())
+    }
+
+    /// A directory keeps its name while anything below it is open.
+    pub(crate) fn holds_nothing_open(&self, n: Node) -> Result<(), Error> {
+        let mut below: Vec<Node> = self.disk.directory(n).into_iter().flat_map(|d| d.values().copied()).collect();
+        while let Some(n) = below.pop() {
+            if self.open.values().any(|o| o.place() == Some(&Place::Node(n))) {
+                return Err("EACCES");
+            }
+            below.extend(self.disk.directory(n).into_iter().flat_map(|d| d.values()));
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_path_goes_in_and_out() {
+        for (path, there) in [
+            (r"C:\tmp\a", Ok("/tmp/a")),
+            (r"c:/tmp/a.", Ok("/tmp/a")),
+            (r"\\?\C:\tmp\a.", Ok("/tmp/a.")),
+            (r"C:\", Ok("/")),
+            ("a", Ok("/a")),
+            (r"C:\tmp\", Ok("/tmp/")),
+            (r"\tmp\..\a", Ok("/tmp/../a")),
+            (r"D:\a", Err("ENOTDIR")),
+            (r"C:\a*b", Err("ENONAME")),
+            (r"\\server\share", Err("ENOSHARE")),
+        ] {
+            assert_eq!(inside(path), there.map(String::from), "{path}");
+        }
+        assert_eq!((outside("/tmp/a"), outside("/")), (r"C:\tmp\a".into(), r"C:\".into()));
+    }
+
+    #[test]
+    fn a_time_is_kept_in_tenths_of_a_millionth_of_a_second() {
+        assert_eq!(file_time(1_234_567_899), 116_444_736_000_000_000 + 12_345_678);
+        assert_eq!(file_time(0), 116_444_736_000_000_000);
+    }
+}

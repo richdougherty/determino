@@ -1,0 +1,19 @@
+another case: NoSuchFileException
+made again: /tmp/names/abc
+its real name: NoSuchFileException
+canonical: /TMP/names/abc
+written over: abc
+there: [Abc, abc]
+a new name for it: true
+there: [abc]
+the accent apart: false
+listed: [abc, e{301}te{301}]
+a file's list: [abc, e{301}te{301}]
+large: false
+without: false
+copied: /tmp/names/copy
+its bytes and time: 1 true
+copied onto: /tmp/names/COPY
+long: FileSystemException
+deleted: false true
+store: ext4

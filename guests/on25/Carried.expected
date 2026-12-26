@@ -1,0 +1,16 @@
+12 12
+55
+[0, 1, 2, 3, 4]
+NEW false
+v true true 5 VirtualThreads RUNNABLE set
+java.base/java.lang.VirtualThread.run(VirtualThread.java:460) [Thread.getStackTrace, Carried.trace, Carried.lambda$main$6, VirtualThread.run]
+[lambda$main$6, run]
+TERMINATED false its own []
+[VirtualThread.parkNanos, VirtualThread.sleepNanos, Thread.sleepNanos, Thread.sleep, Carried.lambda$main$7, VirtualThread.run]
+[VirtualThread.park, System$1.parkVirtualThread, LockSupport.park, Carried.lambda$main$9, VirtualThread.run]
+[null false, null false, parked true, in time false]
+[VirtualThread.park, System$1.parkVirtualThread, LockSupport.park, AbstractQueuedSynchronizer.acquire, AbstractQueuedSynchronizer.acquireShared, Semaphore.acquireUninterruptibly, Carried.lambda$main$10, VirtualThread.run]
+has the monitor
+java.lang.ExceptionInInitializerError
+8
+false

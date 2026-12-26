@@ -1,0 +1,14 @@
+ park parkVirtualThread park lambda$parked$0 run; lambda$parked$1 run
+parked: [holds true, wants]
+ enters lambda$blocked$3 run
+blocked: [v0, v1, v2, v3, v4]
+ wait0 wait wait lambda$notified$4 run
+all notified: [w0, w1, w2, w3]
+ wait0 wait wait lambda$notified$4 run
+one by one: [w0, w1, w2]
+interrupted: [null, true false, still true, no more false]
+out of time: [went on, true false, still true, no more false]
+notified, then interrupted: [went on, true true, still true, no more false]
+interrupted before: [null, true false, still true, no more false]
+told: [after it]
+24 60
