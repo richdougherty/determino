@@ -2,11 +2,11 @@
 //! has been done the guest is given the [`Answer`] and stands before the next. A guest never sees the machine, and
 //! the machine never looks inside a guest.
 
-use crate::arm::Known;
-use crate::clock::{Clock, Deadline};
-use crate::hotspot::Stays;
+use crate::memory::arm::Known;
+use crate::memory::hotspot::Stays;
 use crate::memory::{Order, Swap};
-use crate::sockets::{Address, Kind};
+use crate::net::sockets::{Address, Kind};
+use crate::os::clock::{Clock, Deadline};
 use serde::{Deserialize, Serialize};
 
 /// Something that isn't modelled, by its name. A run stops there; nothing is guessed.
@@ -367,7 +367,7 @@ pub enum Make {
     Port,
 }
 
-/// See [`crate::ports`]. What is begun is known by the address that the program gives for it.
+/// See [`crate::os::ports`]. What is begun is known by the address that the program gives for it.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum PortCall {
     /// The port tells of all that is begun with that file or socket, with this key.
@@ -437,7 +437,7 @@ pub enum NetCall {
     Path {
         other: bool,
     },
-    /// See [`crate::sockets::options`].
+    /// See [`crate::net::sockets::options`].
     Option(u32),
     SetOption(u32, i32),
     /// Whether calls about it may wait.
@@ -471,10 +471,14 @@ pub enum PathCall {
     /// A new file with the contents of this one, all at once.
     Clone(Bytes),
     Mode(u32),
+    /// Windows's: what `SetFileAttributes` is told.
+    Attributes(u32),
     /// When it was changed, in nanoseconds since 1970.
     Time(i64),
     /// May the process read (4), write (2), run (1) it?
     May(u32),
+    /// Is there a program of that name? Looked for where a shell does if it has no `/`.
+    Program,
     /// The path without detours. `must`: it is an error if it leads nowhere.
     Real {
         must: bool,

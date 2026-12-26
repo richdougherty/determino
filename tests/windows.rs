@@ -1,13 +1,13 @@
 //! A machine with Windows 11: the class files of a JDK for it, and its kernel's own ways. JDK21_WINDOWS and JDK25_WINDOWS
 //! say where such JDKs are (the directory with `lib/modules`); without them these tests do nothing but say so.
 
+use determino::drive::{java_machine_on, started};
+use determino::guest::Request;
+use determino::jvm::image::Image;
+use determino::memory::Memory;
+use determino::os::system::System;
+use determino::world::{Step, World};
 use std::path::Path;
-use world::drive::{java_machine_on, started};
-use world::guest::Request;
-use world::image::Image;
-use world::memory::Memory;
-use world::system::System;
-use world::world::{Step, World};
 
 const MAIN: Step = Step::Thread(0, 0, 0);
 
@@ -66,6 +66,41 @@ fn what_doesnt_depend_on_the_system_is_the_same_on_windows() {
     gives("Web", &[], &[]);
 }
 
+/// Each write says that it is for the end: the file wasn't opened so.
+#[test]
+fn two_who_append_to_one_file_on_windows_go_on_behind_each_other() {
+    gives("Appends", &[], &[]);
+}
+
+/// Real ones say that a hidden file can be written and that `FileOutputStream`, which makes files anew, is refused it;
+/// that the mark of a directory hinders nothing in it is Microsoft's word.
+#[test]
+fn a_hidden_file_isnt_made_anew_and_a_directorys_marks_hinder_nothing() {
+    let expected = "\
+new: done, 32
+hidden: done, 34 hidden
+archive: done, 2 hidden
+new: done, 16
+hidden: done, 18 hidden
+archive: done, 50 hidden
+written: done, 2 hidden
+made anew: FileNotFoundException, 2 hidden
+in it: done, 50 hidden
+readonly: done, 51 hidden
+in it: done, 51 hidden
+no more: done, 128
+readonly: done, 1 only to read
+written: AccessDeniedException, 1 only to read
+made anew: FileNotFoundException, 1 only to read
+writable: done, 128
+made anew: done, 128
+";
+    for mut w in windows("Attributes", &[]) {
+        w.finish().unwrap();
+        assert_eq!(w.console(0).replace("\r\n", "\n"), expected);
+    }
+}
+
 /// A listing on Windows begins with the directory itself and the one above. That of the JDK's own failed at them, and with
 /// it whatever asked for ciphers.
 #[test]
@@ -122,7 +157,7 @@ fn windows_channels_begin_and_are_told() {
 /// The kernel stores what was read by itself; who is told of it sees it in a memory that shows older values, too.
 #[test]
 fn who_hears_from_a_completion_port_has_seen_what_was_read() {
-    use world::memory::{Key, Order};
+    use determino::memory::{Key, Order};
     let mut m = Memory::views();
     (0..3).for_each(|t| m.begin(0, t));
     m.arrives(64, &[7], Key::Told(8));
@@ -187,7 +222,7 @@ fn twice(main: &str, arguments: [&str; 2]) -> Vec<World> {
         let (memory, program) = w.machines[0].starts[0].clone();
         w.machines[0].start(memory, program);
         for (p, a) in w.machines[0].processes.iter_mut().zip(arguments) {
-            let world::os::Program::Jvm(j) = &mut p.program else { unreachable!("Java's") };
+            let determino::os::Program::Jvm(j) = &mut p.program else { unreachable!("Java's") };
             j.arguments = vec![a.to_string()];
         }
     }

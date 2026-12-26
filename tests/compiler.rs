@@ -1,12 +1,12 @@
 //! What the compiler makes of a method, and what other threads can see of that. Each test says which methods are compiled
 //! and with which choices; nothing here waits for a method to get hot.
 
+use determino::compiler::graph::{About, Choice};
+use determino::drive::{java_machine, started, Who};
+use determino::memory::Memory;
+use determino::world::{Step, World};
 use std::collections::BTreeSet;
 use std::path::Path;
-use world::drive::{java_machine, started, Who};
-use world::graph::{About, Choice};
-use world::memory::Memory;
-use world::world::{Step, World};
 
 const MAIN: Who = (0, 0, 0);
 
@@ -244,11 +244,18 @@ fn a_thread_goes_over_to_compiled_code_with_all_that_it_has() {
 const A: Who = (0, 0, 1);
 const B: Who = (0, 0, 2);
 
+/// What it stored reaches memory only when it can't go on without.
+fn until(w: &mut World, t: Who, text: &str) {
+    while !w.until(t, text).unwrap() {
+        w.must(Step::Drain(t.0, t.1, t.2)).unwrap();
+    }
+}
+
 /// Main has started both threads and does nothing more; neither has begun.
 fn two_threads(name: &str, memory: &str) -> World {
     let mut w = java(&format!("Moves${name}"), memory);
     for _ in 0..2 {
-        assert!(w.until(MAIN, "spawn").unwrap());
+        until(&mut w, MAIN, "spawn");
         w.must(step(MAIN)).unwrap();
     }
     w
@@ -430,6 +437,45 @@ fn what_nobody_else_can_come_by_orders_nothing() {
 fn two_regions_of_one_lock_become_one() {
     gives("Regions", "", &[], &["0,0 11", "0,1 11", "0,11 11"]);
     gives("Regions", "a", &[About::Next, About::Place], &["0,0 11", "0,1 11", "0,10 11", "0,11 11"]);
+}
+
+/// C2 has a load that follows a region find the fields as they are before the unlock, so it may be made ahead of that. On
+/// x86 the region's store can still be on its way then: neither thread sees the other's (`0,0`).
+#[test]
+fn a_load_behind_a_region_can_be_made_before_the_unlock() {
+    let of = |m: char| format!("Moves$LoadBehindRegion.{m}()I");
+    let w = two_threads("LoadBehindRegion", "x86");
+    let numbers = all(&w, &of('a'), 0, &[About::Next, About::Place]);
+    let mut found = BTreeSet::new();
+    for n in [None].into_iter().chain(numbers.into_iter().map(Some)) {
+        let mut w = w.clone();
+        if let Some(n) = n {
+            ['a', 'b'].iter().for_each(|m| compile(&mut w, &of(*m), 0, n));
+        }
+        // Each as far as it comes with its store still to go out: up to its unlock.
+        for t in [A, B] {
+            until(&mut w, t, " Moves$");
+            until(&mut w, t, " unlock");
+        }
+        w.finish().unwrap();
+        found.insert((n.is_some(), w.console(0).trim().to_string()));
+    }
+    let neither = |compiled| found.contains(&(compiled, "0,0 11".to_string()));
+    assert!(neither(true) && !neither(false), "{found:?}");
+}
+
+/// Stores to that field of other objects may stand between the two.
+#[test]
+fn a_store_that_is_written_over_behind_another_objects_is_left_out() {
+    gives("WritesOverBehind", "", &[], &["0,0 20", "0,1 20", "0,11 20", "0,12 20", "0,2 20"]);
+    gives("WritesOverBehind", "a", &[About::Store], &["0,0 20", "0,1 20", "0,10 20", "0,11 20", "0,12 20", "0,2 20"]);
+}
+
+/// `11,0`: the other has written over it since, but this thread has its own 1.
+#[test]
+fn a_thread_has_its_own_element_past_a_store_to_another_number() {
+    gives("OtherElement", "", &[], &["1,0 00", "1,0 01", "12,0 01", "2,0 01"]);
+    gives("OtherElement", "a", &[About::Load], &["1,0 00", "1,0 01", "11,0 01", "12,0 01", "2,0 01"]);
 }
 
 /// The first load's value is only for the interpreter, so it is made on the way out, after the second (`11,0`).

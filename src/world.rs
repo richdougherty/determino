@@ -56,15 +56,15 @@ pub enum Step {
     /// All stores of the machine's threads are in memory, and all its threads have seen them.
     Settle(u32),
     /// A process's garbage collector: machine, process, and whether it lets go of what only soft references lead to. Only of
-    /// a JVM that is set to have such ones ([`crate::collect::Collects`]).
+    /// a JVM that is set to have such ones ([`crate::jvm::collect::Collects`]).
     Collect(u32, u32, bool),
     /// The next collection leaves this object, and all that it leads to, though nobody may be able to reach it: machine,
-    /// process, the object's number. See [`crate::collect::Wishes`].
+    /// process, the object's number. See [`crate::jvm::collect::Wishes`].
     Keep(u32, u32, u32),
     /// This reference comes first on the list of the next collection, after those that were named so before.
     First(u32, u32, u32),
     /// A thread lets go of an object in a local that nothing reads any more: machine, process, thread, frame, local. See
-    /// [`crate::collect::Idle`].
+    /// [`crate::jvm::collect::Idle`].
     Forget(u32, u32, u32, u32, u32),
     /// What a thread stands before fails: a call as if the stack ended there, a new object as if the heap were full, the
     /// start of a thread as if the system had no more. Only the first and the last throw at once: for the second the
@@ -74,7 +74,7 @@ pub enum Step {
     /// large steps: machine, process, thread. Then the thread's own step can come.
     Early(u32, u32, u32),
     /// A JVM's compiler makes code of a method: machine, process, method, the instruction that it begins with (0, or
-    /// where a loop begins), and what it chooses. See [`crate::compile`].
+    /// where a loop begins), and what it chooses. See [`crate::compiler`].
     Compile(u32, u32, u32, u32, u64),
     /// That code is thrown away: machine, process, method.
     Discard(u32, u32, u32),

@@ -1,6 +1,15 @@
 //! The world for Java. There is one native method, `Native.ask`: a world's number, a question and its words, and the answer
 //! as words. What is pleasant to use is in `java/nz/rd/determino/world`.
 
+use determino::compiler::graph::{About, Choice};
+use determino::drive::{java_machine_on, started, toy_machine, Who, COMPONENTS};
+use determino::guest::Stop;
+use determino::jvm::collect::Collects;
+use determino::jvm::image::Image;
+use determino::jvm::limits::Fails;
+use determino::memory::Memory;
+use determino::script::{Ended, Point, Run, Thing, Value};
+use determino::world::{Step, World};
 use jni::errors::ThrowRuntimeExAndDefault;
 use jni::objects::{JClass, JObjectArray, JString};
 use jni::sys::jlong;
@@ -8,15 +17,6 @@ use jni::EnvUnowned;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
-use world::collect::Collects;
-use world::drive::{java_machine_on, started, toy_machine, Who, COMPONENTS};
-use world::graph::{About, Choice};
-use world::guest::Stop;
-use world::image::Image;
-use world::limits::Fails;
-use world::memory::Memory;
-use world::script::{Ended, Point, Run, Thing, Value};
-use world::world::{Step, World};
 
 /// The worlds by their numbers: a number that Java kept too long finds none, and nothing else goes wrong.
 static WORLDS: Mutex<Vec<Option<Arc<Mutex<World>>>>> = Mutex::new(Vec::new());
@@ -218,7 +218,7 @@ fn thing(t: Thing) -> Vec<String> {
     }
 }
 
-fn call(c: world::script::Call) -> Vec<String> {
+fn call(c: determino::script::Call) -> Vec<String> {
     let some = |n: Option<u16>| n.map_or(String::new(), |n| n.to_string());
     let numbers = |all: Vec<i64>| all.iter().map(i64::to_string).collect::<Vec<_>>().join(" ");
     let names = c.names.iter().map(|(name, slot)| format!("{slot} {name}")).collect::<Vec<_>>().join("\n");

@@ -11,7 +11,7 @@ that run, or by leaving out steps that lead nowhere new. In a component:
 
 ## In the components
 
-- [ ] **POWER: a thread's own last store hides what came before it.** In `src/power.rs`, each thread keeps every store that
+- [ ] **POWER: a thread's own last store hides what came before it.** In `src/memory/power.rs`, each thread keeps every store that
   reached it, by place, until a barrier lets older ones go. A thread that stores to one place many times (a counter, an
   index) without a barrier gets a long list, and each load looks through it. The idea: when a thread's own store comes,
   take out the older entries for the same bytes, since its later loads can't see behind it.

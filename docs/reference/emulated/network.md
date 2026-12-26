@@ -56,9 +56,9 @@ macOS and Windows have their own sizes and rules: see [macos.md](macos.md) and [
 
 ## Not modelled, or simpler
 
-- No IPv6.
+- No IPv6: a socket to or on one of its addresses throws `SocketException`, as with a kernel that hasn't got it.
 - Edge-triggered epoll, joining multicast groups, urgent data and `isReachable` stop the run by name.
 - `SO_LINGER` with a time does not wait.
 - Buffer-size options do not change the room.
 
-In the code: `src/sockets.rs`, `src/calls.rs`, `src/net.rs`, `src/native_net.rs`.
+In the code: `src/net/sockets.rs`, `src/os/calls.rs`, `src/net/mod.rs`, `src/jvm/native/net.rs`.

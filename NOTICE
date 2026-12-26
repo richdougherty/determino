@@ -3,11 +3,11 @@ Copyright 2026 Rich Dougherty
 
 Licensed under the Apache License, Version 2.0 (see LICENSE).
 
-src/deflate.rs and src/inflate.rs are written anew in Rust and follow the algorithms of zlib 1.3
+src/zip/deflate.rs and src/zip/inflate.rs are written anew in Rust and follow the algorithms of zlib 1.3
 (https://zlib.net/), so that a program gets the same bytes and messages. They are not the original software.
 zlib's licence is in licenses/zlib.txt.
 
-src/letters.txt is made from the Unicode Character Database 15.1.0. Its licence is in licenses/Unicode.txt.
+src/disk/letters.txt is made from the Unicode Character Database 15.1.0. Its licence is in licenses/Unicode.txt.
 
 Some examples in python/examples/java are derived from works under the Apache License 2.0, as each file's header says:
 - examples/dcl/Memoize.java: Guava (Copyright The Guava Authors).

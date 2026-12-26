@@ -1,13 +1,13 @@
 //! A machine with macOS: the class files of a JDK for it, and its kernel's own ways. JDK21_MAC and JDK25_MAC say where such
 //! JDKs are (the directory with `lib/modules`); without them these tests do nothing but say so.
 
+use determino::drive::{java_machine_on, started};
+use determino::guest::Request;
+use determino::jvm::image::Image;
+use determino::memory::Memory;
+use determino::os::system::System;
+use determino::world::{Step, World};
 use std::path::Path;
-use world::drive::{java_machine_on, started};
-use world::guest::Request;
-use world::image::Image;
-use world::memory::Memory;
-use world::system::System;
-use world::world::{Step, World};
 
 type Who = (u32, u32, u32);
 const MAIN: Who = (0, 0, 0);
@@ -182,7 +182,7 @@ fn a_mac_has_the_same_locks_on_parts_of_files() {
             let (memory, program) = w.machines[0].starts[0].clone();
             w.machines[0].start(memory, program);
             for (p, a) in w.machines[0].processes.iter_mut().zip([one, other]) {
-                let world::os::Program::Jvm(j) = &mut p.program else { unreachable!("Java's") };
+                let determino::os::Program::Jvm(j) = &mut p.program else { unreachable!("Java's") };
                 j.arguments = a.split(' ').map(String::from).collect();
             }
             w.finish().unwrap();

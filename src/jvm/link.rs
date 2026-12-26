@@ -1,0 +1,1407 @@
+//! What the JVM does with class files: makes classes of them, turns a method's bytecode into the interpreter's
+//! instructions when it is first called, and finds what an instruction names when a thread first comes to it. What
+//! isn't modelled becomes an instruction that stops by name, if a run comes to it.
+
+use crate::guest::{stop, Stop};
+use crate::jvm::classfile::{units_of, ClassFile, Const};
+use crate::jvm::layout::{self, Wanted, ARRAY_HEADER, HEADER};
+use crate::jvm::loaders::{package, seen_by, shown};
+use crate::jvm::native::files::{label, Code};
+use crate::jvm::native::invoke::{HANDLE, VAR_HANDLE};
+use crate::jvm::{
+    Class, Do, Element, Field, Handler, If, Init, Ins, Jvm, Kind, Method, Must, Narrow, Ref, Switch, Trouble, Ty,
+};
+use crate::memory::Order;
+use std::collections::BTreeSet;
+use std::sync::Arc;
+
+const PRIVATE: u16 = 0x2;
+pub(crate) const STATIC: u16 = 0x8;
+pub(crate) const FINAL: u16 = 0x10;
+pub(crate) const SYNCHRONIZED: u16 = 0x20;
+const VOLATILE: u16 = 0x40;
+pub(crate) const NATIVE: u16 = 0x100;
+const IS_INTERFACE: u16 = 0x200;
+pub(crate) const ABSTRACT: u16 = 0x400;
+
+/// What an instruction's name turned out to be.
+pub(crate) enum Found {
+    /// The instruction from now on, for everybody.
+    Keep(Ins),
+    /// For this thread, this time: it is initializing the class, and others must not go on yet.
+    Once(Ins),
+    /// First this class has to be loaded.
+    Load(String),
+    /// First this class has to be initialized.
+    Init(u32),
+    /// First there has to be a String of this text.
+    Text(String),
+    /// First this method has to find out what it stands for.
+    Ask(u32),
+}
+
+/// The types of the arguments, and what is given back.
+pub(crate) fn types(descriptor: &str) -> (Vec<&str>, &str) {
+    let mut out = Vec::new();
+    let mut rest = descriptor.strip_prefix('(').unwrap_or(descriptor);
+    while !rest.is_empty() && !rest.starts_with(')') {
+        let dims = rest.bytes().take_while(|b| *b == b'[').count();
+        let n = match rest.as_bytes().get(dims) {
+            Some(b'L') => rest.find(';').unwrap_or(rest.len() - 1) + 1,
+            _ => dims + 1,
+        };
+        let (one, more) = rest.split_at(n.min(rest.len()));
+        out.push(one);
+        rest = more;
+    }
+    (out, rest.strip_prefix(')').unwrap_or(""))
+}
+
+fn wide(descriptor: &str) -> bool {
+    matches!(descriptor, "J" | "D")
+}
+
+pub(crate) fn slots(types: &[&str]) -> u32 {
+    types.iter().map(|t| 1 + wide(t) as u32).sum()
+}
+
+/// The class that a descriptor of a class or an array names.
+pub(crate) fn class_in(descriptor: &str) -> &str {
+    descriptor.strip_prefix('L').map_or(descriptor, |d| &d[..d.len() - 1])
+}
+
+pub(crate) fn descriptor_of(class: &str) -> String {
+    if class.starts_with('[') {
+        class.into()
+    } else {
+        format!("L{class};")
+    }
+}
+
+pub(crate) fn call(op: u8, class: &str, name: &str) -> Ref {
+    Ref::Method { op, class: class.into(), name: name.into(), as_interfaces: None }
+}
+
+pub(crate) const VIRTUAL: u8 = 0xb6;
+pub(crate) const SPECIAL: u8 = 0xb7;
+pub(crate) const STATICALLY: u8 = 0xb8;
+pub(crate) const INTERFACE: u8 = 0xb9;
+
+/// Public or protected.
+const OPEN: u16 = 0x5;
+
+impl Jvm {
+    pub(crate) fn refer(&mut self, r: Ref) -> Ins {
+        self.refs.push(r);
+        Ins::Find(self.refs.len() as u32 - 1)
+    }
+
+    pub(crate) fn refuse(&mut self, what: String) -> Ins {
+        self.texts.push(what);
+        Ins::Stop(self.texts.len() as u32 - 1)
+    }
+
+    fn selector(&mut self, name: &str) -> u32 {
+        let next = self.selectors.len() as u32;
+        match self.selectors.get(name) {
+            Some(s) => *s,
+            None => *self.selectors.entry(name.into()).or_insert(next),
+        }
+    }
+
+    fn method(&mut self, m: Method) -> u32 {
+        self.method_names.insert(m.name.clone(), self.methods.len() as u32);
+        self.methods.push(m);
+        self.methods.len() as u32 - 1
+    }
+
+    /// A method that no class file has.
+    pub(crate) fn made(&mut self, name: &str, arguments: u32, locals: u32, code: Vec<Ins>) -> u32 {
+        let (bytecode, handlers) = (vec![], vec![]);
+        self.method(Method {
+            name: name.into(),
+            class: 0,
+            flags: 0,
+            member: None,
+            arguments,
+            locals,
+            fences: false,
+            code,
+            bytecode,
+            handlers,
+        })
+    }
+
+    /// Is it one of VarHandle's that take whatever they are given (JVMS 2.9.3)?
+    pub(crate) fn takes_any(&self, c: u32, method: &str) -> bool {
+        let named = |m: &&crate::jvm::classfile::Member| method.split('(').next() == Some(&m.name);
+        let found = self.classes[c as usize].file.as_ref().and_then(|f| f.methods.iter().find(named));
+        found.is_some_and(|m| m.flags & NATIVE != 0)
+    }
+
+    /// The method that makes and throws one of the JVM's own exceptions.
+    pub(crate) fn thrower(&mut self, class: &str, message: Option<String>) -> u32 {
+        let name = format!("throw {class} {message:?}");
+        if let Some(m) = self.method_names.get(name.as_str()) {
+            return *m;
+        }
+        let mut code = vec![self.refer(Ref::New(class.into())), Ins::Dup(1, 0)];
+        let with = message.is_some();
+        if let Some(m) = message {
+            code.push(self.refer(Ref::Text(m)));
+        }
+        code.push(self.refer(call(SPECIAL, class, if with { "<init>(Ljava/lang/String;)V" } else { "<init>()V" })));
+        code.push(Ins::Throw);
+        self.made(&name, 0, 0, code)
+    }
+
+    pub(crate) fn needs_init(&self, c: u32, thread: u32) -> bool {
+        !matches!(self.classes[c as usize].init, Init::Done) && self.classes[c as usize].init != Init::By(thread)
+    }
+
+    /// The method that initializes a class (JVMS 5.5), as HotSpot 21 does it: the class's lock is held only to look at
+    /// how far the class is and to say so. Whoever finds another thread at it waits, and no interrupt ends that.
+    pub(crate) fn initializer(&mut self, c: u32) -> u32 {
+        let of = &self.classes[c as usize];
+        let class = of.name.clone();
+        let name = format!("initialization of {class}");
+        if let Some(m) = self.method_names.get(name.as_str()) {
+            return *m;
+        }
+        let (at, file) = (of.statics_at, of.file.clone());
+        let of_file: Vec<u32> = of.statics.iter().map(|f| f.at).collect();
+        let [again, waits, ours, failed] = [0, 1, 2, 3].map(label);
+        let mut code = Code::new(&[Ins::InitEnter(c)]);
+        code.mark(0).add(&[Ins::InitBegins(c), Ins::SetLocal(1)]);
+        for (state, to) in [(Must::Initialize, ours), (Must::Wait, waits), (Must::Fail, failed)] {
+            code.add(&[Ins::Local(1), Ins::Const(state as i64), Ins::IfTwo(If::Eq, to)]);
+        }
+        code.add(&[Ins::InitLeave(c), Ins::Return]);
+        let wait = [
+            Ins::Wait(false),
+            Ins::Const(at as i64),
+            Ins::Const(0),
+            Ins::Const(0),
+            Ins::Woken(false),
+            Ins::SetLocal(1),
+        ];
+        code.mark(1).add(&[Ins::Const(at as i64)]).add(&wait).add(&[Ins::Const(at as i64), Ins::Again]);
+        code.add(&self.says_runnable()).add(&[Ins::Goto(again)]);
+        let throw = Ins::Call(self.not_initialized(c, &class));
+        code.mark(3).add(&[Ins::InitLeave(c), throw]).mark(2).add(&[Ins::InitLeave(c)]);
+        let from = code.len();
+        // First the constants that the class file gives, then the classes above.
+        let statics = file.iter().flat_map(|f| f.fields.iter().filter(|f| f.flags & STATIC != 0));
+        for (i, f) in statics.enumerate() {
+            let Some(k) = f.constant else { continue };
+            let file = file.as_ref().expect("it has fields");
+            let v = match file.get(k) {
+                Ok(Const::Int(v)) => Ins::Const(*v as i64),
+                Ok(Const::Float(v)) => Ins::Const(*v as i32 as i64),
+                Ok(Const::Long(v)) => Ins::ConstWide(*v),
+                Ok(Const::Double(v)) => Ins::ConstWide(*v as i64),
+                _ => self.refer(Ref::Text(file.text(k).unwrap_or("").into())),
+            };
+            code.add(&[v, Ins::PutStatic(at + of_file[i] as u64, Order::Plain, Element::of(&f.descriptor))]);
+        }
+        if self.classes[c as usize].flags & IS_INTERFACE == 0 {
+            let mut above: Vec<u32> = self.classes[c as usize].above.into_iter().collect();
+            self.with_bodies(c, &mut above);
+            code.add(&above.into_iter().map(Ins::InitThat).collect::<Vec<_>>());
+        }
+        if let Some(m) = self.method_names.get(format!("{class}.<clinit>()V").as_str()) {
+            code.add(&[Ins::Call(*m)]);
+        }
+        let to = code.len();
+        let tells = Ins::Call(self.tells_the_initialized());
+        code.add(&[Ins::InitEnter(c), Ins::InitEnds(c), Ins::Const(at as i64), tells, Ins::InitLeave(c), Ins::Return]);
+        // An Error goes on as it is, and what isn't one within one.
+        const WITHIN: &str = "java/lang/ExceptionInInitializerError";
+        let handler = code.len();
+        let kept = Ins::Call(self.kept_failure());
+        code.add(&[Ins::SetLocal(0), Ins::Local(0), kept, Ins::InitEnter(c), Ins::InitFails(c)]);
+        code.add(&[Ins::Const(at as i64), tells, Ins::InitLeave(c), Ins::Local(0)]);
+        code.add(&[self.refer(Ref::InstanceOf("java/lang/Error".into())), Ins::If(If::Eq, label(4))]);
+        code.add(&[Ins::Local(0), Ins::Throw]).mark(4);
+        let init = self.refer(call(SPECIAL, WITHIN, "<init>(Ljava/lang/Throwable;)V"));
+        code.add(&[self.refer(Ref::New(WITHIN.into())), Ins::Dup(1, 0), Ins::Local(0), init, Ins::Throw]);
+        let m = self.made(&name, 0, 2, code.end());
+        self.methods[m as usize].handlers.push(Handler { from, to, at: handler, class: None });
+        m
+    }
+
+    /// Those of the interfaces above that declare a method with a body, each after its own.
+    fn with_bodies(&self, c: u32, out: &mut Vec<u32>) {
+        for i in &self.classes[c as usize].interfaces {
+            self.with_bodies(*i, out);
+            let of = self.classes[*i as usize].file.as_ref();
+            if of.is_some_and(|f| f.methods.iter().any(|m| m.flags & (ABSTRACT | STATIC) == 0)) && !out.contains(i) {
+                out.push(*i);
+            }
+        }
+    }
+
+    /// Throws what a class gives whose initialization has failed.
+    fn not_initialized(&mut self, c: u32, class: &str) -> u32 {
+        const NONE: &str = "java/lang/NoClassDefFoundError";
+        let text = self.refer(Ref::Text(format!("Could not initialize class {}", shown(class))));
+        let init = self.refer(call(SPECIAL, NONE, "<init>(Ljava/lang/String;Ljava/lang/Throwable;)V"));
+        let new = self.refer(Ref::New(NONE.into()));
+        let code = vec![new, Ins::Dup(1, 0), text, Ins::InitFailure(c), init, Ins::Throw];
+        self.made(&format!("throw that {class} isn't initialized"), 0, 0, code)
+    }
+
+    /// Of what an initializer threw: what is kept of it, for all who come to the class later. HotSpot keeps no other
+    /// object of the program's by it. If that can't be made: null, or in 25 one that all share.
+    fn kept_failure(&mut self) -> u32 {
+        let name = "the JVM's note of a failed initialization";
+        if let Some(m) = self.method_names.get(name) {
+            return *m;
+        }
+        const WITHIN: &str = "java/lang/ExceptionInInitializerError";
+        const THROWABLE: &str = "java/lang/Throwable";
+        const TRACE: &str = "[Ljava/lang/StackTraceElement;";
+        let mut on = |class: &str, method: &str| self.refer(call(VIRTUAL, class, method));
+        let concat = on("java/lang/String", "concat(Ljava/lang/String;)Ljava/lang/String;");
+        let class = on("java/lang/Object", "getClass()Ljava/lang/Class;");
+        let class_name = on("java/lang/Class", "getName()Ljava/lang/String;");
+        let thread = on("java/lang/Thread", "getName()Ljava/lang/String;");
+        let trace = on(THROWABLE, &format!("getStackTrace(){TRACE}"));
+        let set_trace = on(THROWABLE, &format!("setStackTrace({TRACE})V"));
+        let mut text = |t: &str| self.refer(Ref::Text(t.into()));
+        let [begins, colon, within, ends] = ["Exception ", ": ", " [in thread \"", "\"]"].map(&mut text);
+        let message = self.get(THROWABLE, "detailMessage", "Ljava/lang/String;");
+        let init = self.refer(call(SPECIAL, WITHIN, "<init>(Ljava/lang/String;)V"));
+        let mut code = Code::new(&[begins, Ins::Local(0), class, class_name, concat]);
+        code.add(&[Ins::Local(0), message, Ins::If(If::Eq, label(0))]);
+        code.add(&[colon, concat, Ins::Local(0), message, concat]).mark(0);
+        code.add(&[within, concat, Ins::CurrentCarrier, thread, concat, ends, concat, Ins::SetLocal(1)]);
+        code.add(&[self.refer(Ref::New(WITHIN.into())), Ins::SetLocal(2), Ins::Local(2), Ins::Local(1), init]);
+        code.add(&[Ins::Local(2), Ins::Local(0), trace, set_trace, Ins::Local(2), Ins::ReturnValue]);
+        let to = code.len();
+        code.add(&[Ins::Pop(1)]);
+        if self.version.keeps_what_there_was_no_room_to_tell() {
+            self.shares_error(&mut code, label(1));
+        }
+        code.mark(1).add(&[Ins::Const(0), Ins::ReturnValue]);
+        let m = self.made(name, 1, 3, code.end());
+        self.methods[m as usize].handlers.push(Handler { from: 0, to, at: to, class: None });
+        m
+    }
+
+    /// A class of its class file, all above it being there.
+    pub(crate) fn define(&mut self, file: Arc<ClassFile>) -> Result<(), Stop> {
+        if self.class_names.contains_key(file.name.as_str()) {
+            return Ok(());
+        }
+        let known = |j: &Jvm, n: &String| j.class_names[n.as_str()];
+        let above = (!file.super_name.is_empty()).then(|| known(self, &file.super_name));
+        let interfaces: Vec<u32> = file.interfaces.iter().map(|n| known(self, n)).collect();
+        let is = |f: &crate::jvm::classfile::Member, s: bool| (f.flags & STATIC != 0) == s;
+        let mut all = above.map_or(vec![], |a| (*self.classes[a as usize].fields).clone());
+        let mut hidden_above = above.map_or(vec![], |a| self.classes[a as usize].hidden.clone());
+        let placed = |s: bool, above: &[Field], from: u32, apart: bool, above_apart: bool| {
+            let these: Vec<_> = file.fields.iter().filter(|f| is(f, s)).collect();
+            let size = |d: &str| Element::of(d).size() as u32;
+            let mut wanted: Vec<Wanted> = these
+                .iter()
+                .map(|f| Wanted {
+                    size: size(&f.descriptor),
+                    reference: Element::of(&f.descriptor) == Element::Reference,
+                    contended: f.contended.clone(),
+                })
+                .collect();
+            let mut above: Vec<_> = above.iter().map(|f| (f.at, size(&f.descriptor))).collect();
+            let hidden = if s { &[][..] } else { layout::hidden(&file.name, self.version) };
+            above.extend(hidden_above.iter().filter(|_| !s));
+            wanted.extend(hidden.iter().map(|&(size, reference)| Wanted { size, reference, contended: None }));
+            // The last field above; those that Java doesn't see are never references where a class can be below.
+            let last = above.iter().max().map(|l| l.0);
+            let joins = self.version.joins_references()
+                && all.iter().any(|f| Some(f.at) == last && Element::of(&f.descriptor) == Element::Reference);
+            let out = layout::place(&above, from, &wanted, apart, above_apart, joins && !s);
+            let hidden = out.at[these.len()..].iter().zip(hidden).map(|(at, h)| (*at, h.0)).collect::<Vec<_>>();
+            let fields = these.iter().zip(out.at).map(|(f, at)| Field {
+                name: f.name.clone(),
+                descriptor: f.descriptor.clone(),
+                flags: f.flags,
+                at,
+            });
+            (fields.collect::<Vec<_>>(), hidden, out.size)
+        };
+        let above_apart = above.is_some_and(|a| self.classes[a as usize].apart);
+        let (own, hidden, size) = placed(false, &all, HEADER, file.contended, above_apart);
+        let (statics, ..) = placed(true, &[], ARRAY_HEADER, false, false);
+        let apart = above_apart || file.contended || file.fields.iter().any(|f| is(f, false) && f.contended.is_some());
+        all.extend(own);
+        // What `java.lang.invoke`'s own objects are told by the JVM moves with a copy of them.
+        let told = match &*file.name {
+            "java/lang/invoke/MemberName" => Some("vmindex"),
+            "java/lang/invoke/ResolvedMethodName" => Some("vmtarget"),
+            _ => None,
+        };
+        if let Some(name) = told {
+            all.push(Field { name: name.into(), descriptor: "J".into(), flags: 0, at: hidden[0].0 });
+        }
+        let c = self.class(&file.name, file.flags, above, interfaces, all, statics, Some(file.clone()));
+        hidden_above.extend(hidden);
+        let k = &mut self.classes[c as usize];
+        (k.size, k.apart, k.hidden) = (size, apart, hidden_above);
+        for (i, m) in file.methods.iter().enumerate() {
+            let short = format!("{}{}", m.name, m.descriptor);
+            let is_static = m.flags & STATIC != 0;
+            let arguments = slots(&types(&m.descriptor).0) + !is_static as u32;
+            let id = self.method(Method {
+                name: format!("{}.{short}", file.name).into(),
+                class: c,
+                flags: m.flags,
+                member: Some(i as u32),
+                arguments,
+                locals: m.code.as_ref().map_or(arguments, |c| c.locals as u32),
+                // The JDK marks these two as well, and HotSpot calls them all the same.
+                fences: m.flags & NATIVE != 0 && (!m.in_place || matches!(&*m.name, "park" | "unpark")),
+                code: vec![],
+                bytecode: vec![],
+                handlers: vec![],
+            });
+            if !is_static && m.flags & PRIVATE == 0 && !m.name.starts_with('<') {
+                self.replace(c, &short, id);
+            }
+        }
+        // One that is empty doesn't count, as in HotSpot.
+        let finalize = self.selectors.get("finalize()V").copied();
+        let virtuals = &self.classes[c as usize].virtuals;
+        let found = finalize.and_then(|f| virtuals.binary_search_by_key(&f, |v| v.0).ok()).map(|i| virtuals[i].1);
+        let does = |m: u32| {
+            let m = &self.methods[m as usize];
+            let file = self.classes[m.class as usize].file.as_ref()?;
+            Some(file.methods[m.member? as usize].code.as_ref()?.bytes != [0xb1])
+        };
+        self.classes[c as usize].finalizes = found.and_then(does).unwrap_or(false);
+        Ok(())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn class(
+        &mut self,
+        name: &str,
+        flags: u16,
+        above: Option<u32>,
+        interfaces: Vec<u32>,
+        fields: Vec<Field>,
+        statics: Vec<Field>,
+        file: Option<Arc<ClassFile>>,
+    ) -> u32 {
+        let id = self.classes.len() as u32;
+        let mut all = BTreeSet::from([id]);
+        let mut virtuals = above.map_or(vec![], |a| self.classes[a as usize].virtuals.clone());
+        for a in above.iter().chain(&interfaces) {
+            all.extend(&self.classes[*a as usize].all);
+        }
+        // An interface's method is there unless a class above has one, or there is one from an interface below it.
+        let mut in_doubt = vec![];
+        for i in &interfaces {
+            for (s, m) in self.classes[*i as usize].virtuals.clone() {
+                let new = &self.methods[m as usize];
+                match virtuals.binary_search_by_key(&s, |v| v.0) {
+                    Err(at) => {
+                        in_doubt.extend(self.within.contains_key(&s).then_some(s));
+                        virtuals.insert(at, (s, m));
+                    }
+                    Ok(at) => {
+                        in_doubt.extend((virtuals[at].1 != m).then_some(s));
+                        let old = &self.methods[virtuals[at].1 as usize];
+                        let of_interface = self.classes[old.class as usize].flags & 0x200 != 0;
+                        let below = self.classes[new.class as usize].all.contains(&old.class);
+                        let better = old.flags & ABSTRACT != 0 && new.flags & ABSTRACT == 0;
+                        if of_interface && (below || better) {
+                            virtuals[at].1 = m;
+                        }
+                    }
+                }
+            }
+        }
+        let end = |f: &Field| f.at + Element::of(&f.descriptor).size() as u32;
+        let size = statics.iter().map(end).max().unwrap_or(ARRAY_HEADER) as u64;
+        self.class_names.insert(name.into(), id);
+        self.classes.push(Class {
+            name: name.into(),
+            flags,
+            above,
+            interfaces,
+            all: all.into_iter().collect(),
+            fields: Arc::new(fields),
+            size: HEADER,
+            apart: false,
+            hidden: vec![],
+            statics: Arc::new(statics),
+            statics_at: 0,
+            finalizes: false,
+            virtuals,
+            init: if file.is_some() { Init::No } else { Init::Done },
+            file,
+            mirror: 0,
+            element: name.strip_prefix('[').map(Arc::from),
+            each: name.strip_prefix('[').map_or(Element::Reference, Element::of),
+        });
+        self.classes[id as usize].statics_at = self.make(id, size, Kind::Statics) as u64;
+        self.mend_defaults(id, &in_doubt);
+        id
+    }
+
+    /// The selector of a method: a package-private one has its package's own.
+    pub(crate) fn selector_of(&mut self, method: u32) -> u32 {
+        let m = &self.methods[method as usize];
+        let (name, open) = (m.name.clone(), m.flags & OPEN != 0);
+        let (class, short) = name.split_once('.').expect("a class and a method");
+        let all = self.selector(short);
+        if open {
+            return all;
+        }
+        let own = self.selector(&format!("{short} within {}", package(class)));
+        let within = self.within.entry(all).or_default();
+        if !within.contains(&own) {
+            within.push(own);
+        }
+        own
+    }
+
+    /// A class's own method takes the places of those that it overrides (JVMS 5.4.5): the public and protected ones,
+    /// the package-private ones of its own package, and what a method that it overrides had overridden.
+    fn replace(&mut self, class: u32, short: &str, method: u32) {
+        let own = self.selector_of(method);
+        let all = self.selector(short);
+        let mine = self.selector(&format!("{short} within {}", package(&self.classes[class as usize].name)));
+        for s in [all].into_iter().chain(self.within.get(&all).cloned().unwrap_or_default()) {
+            let virtuals = &self.classes[class as usize].virtuals;
+            let Ok(i) = virtuals.binary_search_by_key(&s, |v| v.0) else { continue };
+            if s == all || s == mine || self.methods[virtuals[i].1 as usize].flags & OPEN != 0 {
+                self.declare(class, s, method);
+            }
+        }
+        self.declare(class, own, method);
+    }
+
+    fn declare(&mut self, class: u32, selector: u32, method: u32) {
+        let all = &mut self.classes[class as usize].virtuals;
+        match all.binary_search_by_key(&selector, |v| v.0) {
+            Ok(i) => all[i].1 = method,
+            Err(i) => all.insert(i, (selector, method)),
+        }
+    }
+
+    /// A class by its name, or the name of the one that has to be loaded first. An array's class is made here.
+    pub(crate) fn known(&mut self, name: &str) -> Result<u32, String> {
+        if let Some(c) = self.class_names.get(name) {
+            return Ok(*c);
+        }
+        let Some(of) = name.strip_prefix('[') else { return Err(name.into()) };
+        if of.len() > 1 {
+            let of = self.known(class_in(of))?;
+            if let Some(c) = self.known_array(name, of) {
+                return c;
+            }
+        }
+        let object = self.known("java/lang/Object")?;
+        let interfaces = vec![self.known("java/lang/Cloneable")?, self.known("java/io/Serializable")?];
+        Ok(self.class(name, 0, Some(object), interfaces, vec![], vec![], None))
+    }
+
+    pub(crate) fn array_of(&mut self, c: u32) -> Result<u32, Stop> {
+        let k = &self.classes[c as usize];
+        let of = match k.above.is_none() && k.file.is_none() {
+            true => primitive_letter(&k.name).to_string(),
+            false => descriptor_of(&k.name),
+        };
+        self.known(&format!("[{of}")).map_err(|n| Stop(format!("an array made by reflection before {n} was loaded")))
+    }
+
+    pub(crate) fn primitive_name(letter: &str) -> &'static str {
+        let names = ["int", "long", "float", "double", "byte", "char", "short", "boolean"];
+        names.into_iter().find(|n| primitive_letter(n) == letter).unwrap_or("void")
+    }
+
+    pub(crate) fn class_by_descriptor(&mut self, d: &str) -> Result<u32, Stop> {
+        match d {
+            _ if d.len() > 1 => self.known(class_in(d)).map_err(|n| Stop(format!("the class {n}, not loaded yet"))),
+            _ => Ok(self.primitive(Jvm::primitive_name(d))),
+        }
+    }
+
+    /// `byte[]`: there from the first String on.
+    pub(crate) fn array_of_bytes(&self) -> u32 {
+        self.class_names["[B"]
+    }
+
+    pub(crate) fn primitive(&mut self, name: &str) -> u32 {
+        match self.class_names.get(name) {
+            Some(c) => *c,
+            None => self.class(name, 0, None, vec![], vec![], vec![], None),
+        }
+    }
+
+    /// The Class object. `java.lang.Class` has been loaded: nothing asks before.
+    pub(crate) fn mirror(&mut self, c: u32) -> i64 {
+        if self.classes[c as usize].mirror == 0 {
+            let k = self.class_names["java/lang/Class"];
+            let size = self.classes[k as usize].size as u64;
+            self.classes[c as usize].mirror = self.make(k, size, Kind::Mirror(c));
+        }
+        self.classes[c as usize].mirror
+    }
+
+    /// The text of a String that is a constant.
+    pub(crate) fn literal(&self, reference: i64) -> Result<&str, Stop> {
+        let found = self.interned.iter().find(|t| *t.1 == reference);
+        found.map(|t| t.0.as_str()).ok_or_else(|| Stop("a native method given a String that isn't a constant".into()))
+    }
+
+    /// A new String of a text, with its bytes: where it is, and all its bytes from there on. Or the class to load first.
+    #[allow(clippy::type_complexity)]
+    pub(crate) fn new_text(&mut self, text: &str) -> Result<Result<(i64, Vec<u8>), String>, Stop> {
+        let (string, array) = match (self.known("java/lang/String"), self.known("[B")) {
+            (Ok(s), Ok(a)) => (s, a),
+            (Err(n), _) | (_, Err(n)) => return Ok(Err(n)),
+        };
+        // Latin-1 if it can be: a byte for a character; else two, the low one first.
+        let narrow = text.chars().all(|c| (c as u32) < 256);
+        let bytes: Vec<u8> = match narrow {
+            true => text.chars().map(|c| c as u32 as u8).collect(),
+            false => units_of(text).into_iter().flat_map(|u| u.to_le_bytes()).collect(),
+        };
+        let fields = self.classes[string as usize].fields.clone();
+        let s = self.make(string, self.classes[string as usize].size as u64, Kind::Instance);
+        let value = self.make_array(array, bytes.len() as u32);
+        let mut all = vec![0; (value - s) as usize + ARRAY_HEADER as usize];
+        for f in fields.iter() {
+            let at = f.at as usize;
+            match f.name.as_str() {
+                "value" => all[at..at + 4].copy_from_slice(&(value as u32).to_le_bytes()),
+                "coder" => all[at] = !narrow as u8,
+                _ => {}
+            }
+        }
+        all.extend(bytes);
+        Ok(Ok((s, all)))
+    }
+
+    /// `by`: the method that the instruction is in.
+    pub(crate) fn find(&mut self, r: u32, thread: u32, by: u32) -> Result<Found, Trouble> {
+        let caller = self.methods[by as usize].class;
+        let site = r;
+        let r = match self.refs[r as usize].clone() {
+            Ref::Main => Ref::Text(self.main.clone()),
+            Ref::MainMethod => call(STATICALLY, &self.main.replace('.', "/"), "main([Ljava/lang/String;)V"),
+            Ref::Arguments if self.arguments.is_empty() => Ref::NewArray("[Ljava/lang/String;".into()),
+            Ref::Arguments => {
+                let all = self.arguments.clone();
+                let all: Vec<_> = (0..).zip(all.iter().map(String::as_str)).collect();
+                let code = self.texts(all.len() as i64, &all);
+                return Ok(Found::Keep(Ins::Call(self.made("the arguments of main", 1, 1, code))));
+            }
+            r => r,
+        };
+        let loader = self.loader_of(caller);
+        let seen;
+        let name = match &r {
+            Ref::Field { class, .. } | Ref::Method { class, .. } => class,
+            Ref::New(c) | Ref::NewArray(c) | Ref::Cast(c) | Ref::InstanceOf(c) | Ref::Mirror(c) => c,
+            Ref::Text(t) => {
+                return Ok(match self.interned.get(t) {
+                    Some(s) => Found::Keep(Ins::Const(*s)),
+                    None => Found::Text(t.clone()),
+                })
+            }
+            Ref::Lambda { interface, .. } => interface,
+            Ref::Main | Ref::MainMethod | Ref::Arguments => unreachable!("above"),
+            // What follows returns.
+            Ref::Constant { class, index } => {
+                let file = self.classes[*class as usize].file.clone().expect("it has a constant");
+                let wide = matches!(self.constant(*class, &file, *index)?.1.as_str(), "J" | "D");
+                return Ok(match self.resolved.get(&(((*class as u64) << 16) | *index as u64)) {
+                    Some(v) => Found::Keep(if wide { Ins::ConstWide(*v) } else { Ins::Const(*v) }),
+                    None => {
+                        if let Const::Pair(15, _, member) = file.get(*index)? {
+                            let (of, name, descriptor) = file.member(*member)?;
+                            let c = match self.known(&self.seen(*class, of)) {
+                                Ok(c) => c,
+                                Err(missing) => return Ok(Found::Load(missing)),
+                            };
+                            let tag = |n| matches!(file.get(*member), Ok(Const::Pair(t, ..)) if *t == n);
+                            if tag(if self.is_interface(c) { 10 } else { 11 }) {
+                                return Err(self.wrong_kind(c, &format!("{name}{descriptor}"), *index));
+                            }
+                        }
+                        Found::Ask(self.link_constant(*class, *index)?)
+                    }
+                });
+            }
+            Ref::Site { class, index } => {
+                return Ok(match self.linked.get(&site) {
+                    Some((m, with)) => Found::Keep(Ins::Linked(*m, *with)),
+                    None => Found::Ask(self.link_site(site, *class, *index)?),
+                });
+            }
+        };
+        // A class that a class file names is the one that its loader finds.
+        let name = match loader {
+            0 => name,
+            n => {
+                seen = seen_by(n, name);
+                &seen
+            }
+        };
+        let c = match self.known(name) {
+            Ok(c) => c,
+            Err(n) => return Ok(Found::Load(n)),
+        };
+        let programs = caller > 0 && self.classes[caller as usize].file.as_ref().is_some_and(|f| f.program);
+        if programs {
+            self.may_name(caller, c)?;
+        }
+        let initialized = |j: &Jvm, c: u32, ins: Ins| match j.classes[c as usize].init {
+            Init::Done => Found::Keep(ins),
+            Init::By(t) if t == thread => Found::Once(ins),
+            _ => Found::Init(c),
+        };
+        Ok(match r {
+            Ref::New(_) => {
+                self.may_be_made(c)?;
+                initialized(self, c, Ins::New(c))
+            }
+            Ref::NewArray(_) => Found::Keep(Ins::NewArray(c)),
+            Ref::Cast(_) => Found::Keep(Ins::Cast(c)),
+            Ref::InstanceOf(_) => Found::Keep(Ins::InstanceOf(c)),
+            Ref::Mirror(_) => {
+                if let Err(n) = self.known("java/lang/Class") {
+                    return Ok(Found::Load(n));
+                }
+                Found::Keep(Ins::Const(self.mirror(c)))
+            }
+            Ref::Field { op, name, descriptor, .. } => {
+                let short = self.methods[by as usize].name.split('(').next().unwrap_or("").to_string();
+                let within = short.rsplit('.').next().unwrap_or("");
+                let (k, i) = self.field_for(c, op, &name, &descriptor, programs.then_some((caller, within)))?;
+                let of = &self.classes[k as usize];
+                let field = if op < 0xb4 { &of.statics[i] } else { &of.fields[i] };
+                let order = if field.flags & VOLATILE != 0 { Order::Volatile } else { Order::Plain };
+                let (at, e) = (of.statics_at + field.at as u64, Element::of(&descriptor));
+                match op {
+                    0xb2 => initialized(self, k, Ins::GetStatic(at, order, e)),
+                    0xb3 => initialized(self, k, Ins::PutStatic(at, order, e)),
+                    0xb4 => Found::Keep(Ins::GetField(field.at, order, e)),
+                    _ => Found::Keep(Ins::PutField(field.at, order, e)),
+                }
+            }
+            // Those that take whatever they are given (JVMS 2.9.3).
+            Ref::Method { op, class, name, .. }
+                if matches!(&*class, HANDLE | VAR_HANDLE) && self.takes_any(c, &name) =>
+            {
+                match self.jump(&name) {
+                    Some(m) if class == HANDLE => {
+                        Found::Keep(if op == VIRTUAL { Ins::CallDirect(m) } else { Ins::Call(m) })
+                    }
+                    _ => match self.linked.get(&site) {
+                        Some((m, with)) => Found::Keep(Ins::LinkedOn(*m, *with)),
+                        None => Found::Ask(self.link_call(site, caller, &class, &name)),
+                    },
+                }
+            }
+            Ref::Method { op, name, as_interfaces, .. } => {
+                let m = match as_interfaces {
+                    Some(_) => self.method_for(c, op, as_interfaces, &name, programs.then_some(caller))?,
+                    // The JVM's own calls say what they mean: one for a constructor may do with that of the class above.
+                    None => match self.resolve_method(c, &name) {
+                        Some(m) => m,
+                        None => return Ok(stop(format!("the method {}.{name}", self.classes[c as usize].name))?),
+                    },
+                };
+                let of = &self.methods[m as usize];
+                match op {
+                    STATICALLY => {
+                        if of.flags & SYNCHRONIZED != 0 {
+                            let k = of.class;
+                            if let Err(n) = self.known("java/lang/Class") {
+                                return Ok(Found::Load(n));
+                            }
+                            self.mirror(k);
+                        }
+                        initialized(self, self.methods[m as usize].class, Ins::Call(m))
+                    }
+                    SPECIAL => Found::Keep(Ins::CallDirect(self.special(c, m, caller)?)),
+                    _ if of.flags & PRIVATE != 0 => Found::Keep(Ins::CallDirect(m)),
+                    INTERFACE => Found::Keep(Ins::CallInterface(self.selector_of(m), m, c)),
+                    _ => Found::Keep(Ins::CallVirtual(self.selector_of(m), m)),
+                }
+            }
+            Ref::Lambda {
+                method, checked, captured, kind, as_interfaces, class, target, site: (of, index), ..
+            } => {
+                if let Some((m, with)) = self.linked.get(&site) {
+                    return Ok(Found::Keep(Ins::Linked(*m, *with)));
+                }
+                let there = match self.target_is_there(kind, as_interfaces, &class, &target) {
+                    Ok(there) => there,
+                    Err(missing) => return Ok(Found::Load(missing)),
+                };
+                let made = there.then(|| self.lambda(c, &method, &checked, &captured, kind, &class, &target));
+                match made.flatten() {
+                    Some(found) => found,
+                    None => Found::Ask(self.link_site(site, of, index)?),
+                }
+            }
+            Ref::Main | Ref::MainMethod | Ref::Arguments | Ref::Text(_) | Ref::Constant { .. } | Ref::Site { .. } => {
+                unreachable!("above")
+            }
+        })
+    }
+
+    /// Makes a value of one type into one of another, as a lambda's caller or its method needs it.
+    fn adapt(&mut self, from: &str, to: &str, code: &mut Vec<Ins>) -> bool {
+        const BOXES: [(&str, &str, &str); 8] = [
+            ("I", "java/lang/Integer", "int"),
+            ("J", "java/lang/Long", "long"),
+            ("F", "java/lang/Float", "float"),
+            ("D", "java/lang/Double", "double"),
+            ("Z", "java/lang/Boolean", "boolean"),
+            ("B", "java/lang/Byte", "byte"),
+            ("C", "java/lang/Character", "char"),
+            ("S", "java/lang/Short", "short"),
+        ];
+        let of = |d: &str| BOXES.iter().find(|b| b.0 == d);
+        match (of(from), of(to)) {
+            (None, None) => {}
+            (Some((p, class, _)), None) => {
+                code.push(self.refer(call(STATICALLY, class, &format!("valueOf({p})L{class};"))));
+            }
+            (None, Some((p, class, word))) if class_in(from) == *class => {
+                code.push(self.refer(call(VIRTUAL, class, &format!("{word}Value(){p}"))));
+            }
+            (Some(_), Some(_)) if from == to => {}
+            (Some(_), Some(_)) if from == "I" && to == "J" => code.push(Ins::Convert(Ty::Int, Ty::Long)),
+            (Some(_), Some(_)) if from == "I" && to == "D" => code.push(Ins::Convert(Ty::Int, Ty::Double)),
+            _ => return false,
+        }
+        true
+    }
+
+    /// A class for one lambda or method reference, with one method that calls what it stands for. Nothing of
+    /// java.lang.invoke runs. `method` is the interface's; `checked` its types as javac knows them here. None if a type
+    /// needs a conversion that isn't here: the JDK then makes the class.
+    #[allow(clippy::too_many_arguments)]
+    fn lambda(
+        &mut self,
+        interface: u32,
+        method: &str,
+        checked: &str,
+        captured: &[String],
+        kind: u8,
+        class: &str,
+        target: &str,
+    ) -> Option<Found> {
+        let (arguments, back) = types(&method[method.find('(').unwrap_or(0)..]);
+        let (takes, gives) = types(&target[target.find('(').unwrap_or(0)..]);
+        let on = descriptor_of(class);
+        // What the target is called on is the first of what it takes.
+        let on_one = (kind != 6 && kind != 8).then_some(on.as_str());
+        let takes: Vec<&str> = on_one.into_iter().chain(takes).collect();
+        let gives = if kind == 8 { on.as_str() } else { gives };
+        let mut code = Vec::new();
+        if kind == 8 {
+            code.extend([self.refer(Ref::New(class.into())), Ins::Dup(1, 0)]);
+        }
+        code.push(Ins::Captured);
+        let mut fits = takes.len() == captured.len() + arguments.len();
+        let mut at = 1;
+        for (i, (a, b)) in arguments.iter().zip(types(checked).0).enumerate() {
+            code.push(if wide(a) { Ins::LocalWide(at) } else { Ins::Local(at) });
+            at += 1 + wide(a) as u16;
+            if a != &b {
+                code.push(self.refer(Ref::Cast(class_in(b).into())));
+            }
+            fits = fits && self.adapt(b, takes[captured.len() + i], &mut code);
+        }
+        let op = match kind {
+            5 => VIRTUAL,
+            6 => STATICALLY,
+            7 | 8 => SPECIAL,
+            _ => INTERFACE,
+        };
+        code.push(self.refer(call(op, class, target)));
+        match back {
+            "V" if gives == "V" => {}
+            "V" => code.push(Ins::Pop(1 + wide(gives) as u8)),
+            _ => fits = fits && self.adapt(gives, back, &mut code),
+        }
+        code.push(match back {
+            "V" => Ins::Return,
+            b if wide(b) => Ins::ReturnWide,
+            _ => Ins::ReturnValue,
+        });
+        if !fits {
+            return None;
+        }
+        let object = self.class_names["java/lang/Object"];
+        let name = format!("{class}$$Lambda/{}", self.classes.len());
+        let k = self.class(&name, 0, Some(object), vec![interface], vec![], vec![], None);
+        const PUBLIC: u16 = 1;
+        let n = slots(&arguments) + 1;
+        let m = self.made(&format!("{name}.{method}"), n, n, code);
+        (self.methods[m as usize].class, self.methods[m as usize].flags) = (k, PUBLIC);
+        let s = self.selector(method);
+        self.declare(k, s, m);
+        if captured.is_empty() {
+            // One object for this place in the code, as HotSpot has it.
+            return Some(Found::Keep(Ins::Const(self.make(k, HEADER as u64, Kind::Lambda(vec![])))));
+        }
+        let captured: Vec<&str> = captured.iter().map(String::as_str).collect();
+        Some(Found::Keep(Ins::Lambda(k, slots(&captured))))
+    }
+
+    /// The line of the source that an instruction is from.
+    pub(crate) fn line(&self, m: &Method, at: usize) -> Option<u16> {
+        let member = m.member? as usize;
+        let file = self.classes[m.class as usize].file.as_ref()?;
+        let lines = &file.methods[member].code.as_ref()?.lines;
+        let b = *m.bytecode.get(at)?;
+        lines.iter().filter(|l| l.0 <= b).max_by_key(|l| l.0).map(|l| l.1)
+    }
+
+    /// An instruction with names in place of numbers.
+    pub(crate) fn named(&self, i: Ins) -> String {
+        match i {
+            Ins::Call(m) | Ins::CallDirect(m) => format!("call {}", self.methods[m as usize].name),
+            Ins::CallVirtual(s, _) | Ins::CallInterface(s, ..) => {
+                format!("call virtual {}", self.selectors.iter().find(|x| *x.1 == s).map_or("?", |x| x.0))
+            }
+            Ins::Own(c) => format!("own new {}", self.classes[c as usize].name),
+            Ins::New(c) | Ins::NewArray(c) => format!("new {}", self.classes[c as usize].name),
+            Ins::GetStatic(a, ..) => format!("get {}", self.place(a).unwrap_or_default()),
+            Ins::PutStatic(a, ..) => format!("put {}", self.place(a).unwrap_or_default()),
+            // Not linked yet: what it will be.
+            Ins::Find(r) => match &self.refs[r as usize] {
+                Ref::Field { op, class, name, .. } => {
+                    let does = if matches!(op, 0xb2 | 0xb4) { "get" } else { "put" };
+                    format!("links {does} {class}.{name}")
+                }
+                Ref::Method { class, name, .. } => format!("links call {class}.{name}"),
+                Ref::New(class) => format!("links new {class}"),
+                Ref::Text(text) => format!("links {text:?}"),
+                other => format!("links {other:?}"),
+            },
+            Ins::Stop(t) => format!("not modelled: {}", self.texts[t as usize]),
+            i => format!("{i:?}"),
+        }
+    }
+
+    pub(crate) fn translate(&mut self, id: u32) -> Result<(), Stop> {
+        let m = self.methods[id as usize].clone();
+        if let Some(code) = self.native(&m.name) {
+            let to = &mut self.methods[id as usize];
+            to.locals += 8;
+            to.code = code;
+            return Ok(());
+        }
+        let file = self.classes[m.class as usize].file.clone().expect("only a class file's method has no code yet");
+        let Some(code) = &file.methods[m.member.expect("the same") as usize].code else {
+            let what = if m.flags & NATIVE != 0 { "native" } else { "abstract" };
+            return stop(format!("the {what} method {}", m.name));
+        };
+        // A constructor of a class with final fields ends with a fence, so that who gets the object sees them (JLS 17.5).
+        let finals = file.fields.iter().any(|f| f.flags & (FINAL | STATIC) == FINAL);
+        let freeze = finals && m.name.contains(".<init>(");
+        let (ins, bytecode) =
+            self.instructions(m.class, &file, &code.bytes, types(&m.name[m.name.find('(').unwrap_or(0)..]).1, freeze)?;
+        let place = |b: u16| bytecode.iter().position(|x| *x >= b).unwrap_or(bytecode.len()) as u32;
+        let mut handlers = Vec::new();
+        for [from, to, at, class] in &code.handlers {
+            let class = if *class == 0 { None } else { Some(file.text(*class)?.into()) };
+            handlers.push(Handler { from: place(*from), to: place(*to), at: place(*at), class });
+        }
+        let to = &mut self.methods[id as usize];
+        (to.code, to.bytecode, to.handlers) = (ins, bytecode, handlers);
+        Ok(())
+    }
+
+    fn instructions(
+        &mut self,
+        class: u32,
+        c: &ClassFile,
+        b: &[u8],
+        back: &str,
+        freeze: bool,
+    ) -> Result<(Vec<Ins>, Vec<u16>), Stop> {
+        let (mut code, mut from) = (Vec::new(), Vec::new());
+        let first_switch = self.switches.len();
+        let mut at = 0;
+        const IFS: [If; 6] = [If::Eq, If::Ne, If::Lt, If::Ge, If::Gt, If::Le];
+        const TYPES: [Ty; 4] = [Ty::Int, Ty::Long, Ty::Float, Ty::Double];
+        let byte = |i: usize| b.get(i).copied().unwrap_or(0);
+        let two = |i: usize| (byte(i) as u16) << 8 | byte(i + 1) as u16;
+        let four = |i: usize| ((two(i) as u32) << 16 | two(i + 2) as u32) as i32;
+        while at < b.len() {
+            let op = byte(at);
+            let to = || (at as i32 + two(at + 1) as i16 as i32) as u32;
+            // Long and double are the second and the fourth of the five kinds of local.
+            let get = |k: u8, i: u16| if k == 1 || k == 3 { Ins::LocalWide(i) } else { Ins::Local(i) };
+            let set = |k: u8, i: u16| if k == 1 || k == 3 { Ins::SetLocalWide(i) } else { Ins::SetLocal(i) };
+            let (ins, size) = match op {
+                0x00 => (Ins::Pop(0), 1),
+                0x01 => (Ins::Const(0), 1),
+                0x02..=0x08 => (Ins::Const(op as i64 - 3), 1),
+                0x09 | 0x0a => (Ins::ConstWide(op as i64 - 9), 1),
+                0x0b..=0x0d => (Ins::Const(((op - 0x0b) as f32).to_bits() as i64), 1),
+                0x0e | 0x0f => (Ins::ConstWide(((op - 0x0e) as f64).to_bits() as i64), 1),
+                0x10 => (Ins::Const(byte(at + 1) as i8 as i64), 2),
+                0x11 => (Ins::Const(two(at + 1) as i16 as i64), 3),
+                0x12..=0x14 => {
+                    let i = if op == 0x12 { byte(at + 1) as u16 } else { two(at + 1) };
+                    let ins = self.constant(class, c, i)?.0;
+                    (ins, if op == 0x12 { 2 } else { 3 })
+                }
+                0x15..=0x19 => (get(op - 0x15, byte(at + 1) as u16), 2),
+                0x1a..=0x2d => (get((op - 0x1a) / 4, ((op - 0x1a) % 4) as u16), 1),
+                0x2e..=0x35 => {
+                    use Element::*;
+                    (Ins::GetElement([Int, Wide, Int, Wide, Reference, Byte, Char, Short][op as usize - 0x2e]), 1)
+                }
+                0x36..=0x3a => (set(op - 0x36, byte(at + 1) as u16), 2),
+                0x3b..=0x4e => (set((op - 0x3b) / 4, ((op - 0x3b) % 4) as u16), 1),
+                0x4f..=0x56 => {
+                    use Element::*;
+                    (Ins::PutElement([Int, Wide, Int, Wide, Reference, Byte, Char, Short][op as usize - 0x4f]), 1)
+                }
+                0x57 | 0x58 => (Ins::Pop(op - 0x56), 1),
+                0x59..=0x5b => (Ins::Dup(1, op - 0x59), 1),
+                0x5c..=0x5e => (Ins::Dup(2, op - 0x5c), 1),
+                0x5f => (Ins::Swap, 1),
+                0x60..=0x73 => {
+                    let what = [Do::Add, Do::Sub, Do::Mul, Do::Div, Do::Rem][(op as usize - 0x60) / 4];
+                    (Ins::Do(TYPES[op as usize % 4], what), 1)
+                }
+                0x74..=0x77 => (Ins::Neg(TYPES[op as usize % 4]), 1),
+                0x78..=0x83 => {
+                    let what = [Do::Shl, Do::Shr, Do::Ushr, Do::And, Do::Or, Do::Xor][(op as usize - 0x78) / 2];
+                    (Ins::Do(TYPES[op as usize % 2], what), 1)
+                }
+                0x84 => (Ins::Inc(byte(at + 1) as u16, byte(at + 2) as i8 as i16), 3),
+                0x85..=0x90 => {
+                    let (i, j) = ((op as usize - 0x85) / 3, (op as usize - 0x85) % 3);
+                    (Ins::Convert(TYPES[i], TYPES[j + (j >= i) as usize]), 1)
+                }
+                0x91..=0x93 => (Ins::Narrow([Narrow::Byte, Narrow::Char, Narrow::Short][op as usize - 0x91]), 1),
+                0x94 => (Ins::Compare(Ty::Long, 0), 1),
+                0x95 | 0x96 => (Ins::Compare(Ty::Float, if op == 0x95 { -1 } else { 1 }), 1),
+                0x97 | 0x98 => (Ins::Compare(Ty::Double, if op == 0x97 { -1 } else { 1 }), 1),
+                0x99..=0x9e => (Ins::If(IFS[op as usize - 0x99], to()), 3),
+                0x9f..=0xa4 => (Ins::IfTwo(IFS[op as usize - 0x9f], to()), 3),
+                0xa5 | 0xa6 => (Ins::IfTwo(IFS[op as usize - 0xa5], to()), 3),
+                0xa7 => (Ins::Goto(to()), 3),
+                0xa8 => (Ins::Jsr(to()), 3),
+                0xa9 => (Ins::Ret(byte(at + 1) as u16), 2),
+                0xc6 | 0xc7 => (Ins::If(IFS[op as usize - 0xc6], to()), 3),
+                0xaa | 0xab => {
+                    let p = (at + 4) & !3;
+                    let to = |i: usize| (at as i32 + four(i)) as u32;
+                    let (cases, size): (Vec<_>, usize) = if op == 0xaa {
+                        let (low, n) = (four(p + 4), (four(p + 8) as i64 - four(p + 4) as i64 + 1) as usize);
+                        ((0..n).map(|i| (low.wrapping_add(i as i32), to(p + 12 + 4 * i))).collect(), 12 + 4 * n)
+                    } else {
+                        let n = four(p + 4) as usize;
+                        ((0..n).map(|i| (four(p + 8 + 8 * i), to(p + 12 + 8 * i))).collect(), 8 + 8 * n)
+                    };
+                    self.switches.push(Switch { other: to(p), cases });
+                    (Ins::Switch(self.switches.len() as u32 - 1), p - at + size)
+                }
+                0xac => match back {
+                    "I" => (Ins::ReturnValue, 1),
+                    _ => (Ins::ReturnCut(Element::of(back)), 1),
+                },
+                0xae | 0xb0 => (Ins::ReturnValue, 1),
+                0xad | 0xaf => (Ins::ReturnWide, 1),
+                0xb1 => (Ins::Return, 1),
+                0xb2..=0xb5 => {
+                    let (class, name, descriptor) = c.member(two(at + 1))?;
+                    let (class, name, descriptor): (String, String, _) = (class.into(), name.into(), descriptor.into());
+                    // HotSpot fills these two. Here they stay empty, and the JVM is asked.
+                    let asks = match (&*class, &*name) {
+                        ("java/lang/Class", "classLoader") => "getClassLoader0()Ljava/lang/ClassLoader;",
+                        ("java/lang/Class", "module") => "getModule()Ljava/lang/Module;",
+                        _ => "",
+                    };
+                    let ins = match op == 0xb4 && !asks.is_empty() {
+                        true => call(VIRTUAL, "java/lang/Class", asks),
+                        false => Ref::Field { op, class, name, descriptor },
+                    };
+                    (self.refer(ins), 3)
+                }
+                0xb6..=0xb9 => {
+                    let (class, name, descriptor) = c.member(two(at + 1))?;
+                    let as_interfaces = Some(matches!(c.get(two(at + 1))?, Const::Pair(11, ..)));
+                    let (class, name) = (class.into(), format!("{name}{descriptor}"));
+                    (self.refer(Ref::Method { op, class, name, as_interfaces }), if op == 0xb9 { 5 } else { 3 })
+                }
+                0xba => (self.dynamic(class, c, two(at + 1))?, 5),
+                0xbb => (self.refer(Ref::New(c.text(two(at + 1))?.into())), 3),
+                0xbc => {
+                    let of = ["Z", "C", "F", "D", "B", "S", "I", "J"].get((byte(at + 1) as usize).wrapping_sub(4));
+                    (self.refer(Ref::NewArray(format!("[{}", of.unwrap_or(&"?")))), 2)
+                }
+                0xbd => (self.refer(Ref::NewArray(format!("[{}", descriptor_of(c.text(two(at + 1))?)))), 3),
+                0xbe => (Ins::Length, 1),
+                0xbf => (Ins::Throw, 1),
+                0xc0 => (self.refer(Ref::Cast(c.text(two(at + 1))?.into())), 3),
+                0xc1 => (self.refer(Ref::InstanceOf(c.text(two(at + 1))?.into())), 3),
+                0xc2 => (Ins::Enter, 1),
+                0xc3 => (Ins::Leave, 1),
+                0xc4 => {
+                    // The bytecode after it, with an index of two bytes.
+                    let (op, i) = (byte(at + 1), two(at + 2));
+                    match op {
+                        0x15..=0x19 => (get(op - 0x15, i), 4),
+                        0x36..=0x3a => (set(op - 0x36, i), 4),
+                        0x84 => (Ins::Inc(i, two(at + 4) as i16), 6),
+                        0xa9 => (Ins::Ret(i), 4),
+                        _ => (self.refuse(format!("the wide bytecode {op:#04x}")), 4),
+                    }
+                }
+                0xc5 => (Ins::Call(self.arrays(&self.seen(class, c.text(two(at + 1))?), byte(at + 3))), 4),
+                0xc9 => (Ins::Jsr((at as i32 + four(at + 1)) as u32), 5),
+                0xc8 => (Ins::Goto((at as i32 + four(at + 1)) as u32), 5),
+                _ => (self.refuse(format!("the bytecode {op:#04x}")), 1),
+            };
+            if freeze && ins == Ins::Return {
+                code.push(Ins::StoreFence(crate::memory::hotspot::Stays::Final));
+                from.push(at as u16);
+            }
+            code.push(ins);
+            from.push(at as u16);
+            at += size;
+        }
+        // Jumps were to places in the bytes.
+        let place = |to: &mut u32| match from.iter().position(|f| *f as u32 == *to) {
+            Some(p) => {
+                *to = p as u32;
+                Ok(())
+            }
+            None => stop(format!("a jump in {} to the middle of a bytecode", c.name)),
+        };
+        for i in &mut code {
+            if let Ins::If(_, to) | Ins::IfTwo(_, to) | Ins::Goto(to) | Ins::Jsr(to) = i {
+                place(to)?;
+            }
+        }
+        for s in &mut self.switches[first_switch..] {
+            place(&mut s.other)?;
+            s.cases.iter_mut().try_for_each(|c| place(&mut c.1))?;
+        }
+        Ok((code, from))
+    }
+
+    /// An invokedynamic. What javac makes for joined texts, lambdas, records and switches is made here, without
+    /// `java.lang.invoke`; for any other the JDK is asked.
+    fn dynamic(&mut self, id: u32, c: &ClassFile, i: u16) -> Result<Ins, Stop> {
+        let (bootstrap, name) = c.pair(i)?;
+        let (name, descriptor) = c.pair(name)?;
+        let (name, descriptor) = (c.text(name)?, c.text(descriptor)?);
+        let Some((handle, rest)) = c.bootstraps.get(bootstrap as usize) else {
+            return stop("an invokedynamic without its bootstrap");
+        };
+        let general = Ref::Site { class: id, index: i };
+        let (factory, how, _) = c.member(c.pair(*handle)?.1)?;
+        let (captured, made) = types(descriptor);
+        // The classes that would be made here are in none of the program's own loaders: for those the JDK makes them.
+        if self.loader_of(id) > 0 {
+            return Ok(self.refer(general));
+        }
+        match (factory, how) {
+            ("java/lang/invoke/StringConcatFactory", "makeConcatWithConstants") => {
+                let mut constants = Vec::new();
+                for r in &rest[1..] {
+                    match c.get(*r)? {
+                        Const::Text(8, _) => constants.push(c.text(*r)?),
+                        _ => return Ok(self.refer(general)),
+                    }
+                }
+                let recipe = c.text(rest[0])?;
+                Ok(Ins::Call(self.joining(&captured, recipe, &constants)))
+            }
+            ("java/lang/invoke/LambdaMetafactory", "metafactory") => {
+                let erased = c.text(rest[0])?;
+                let (kind, target) = c.pair(rest[1])?;
+                let as_interfaces = matches!(c.get(target)?, Const::Pair(11, ..));
+                let (class, target, d) = c.member(target)?;
+                Ok(self.refer(Ref::Lambda {
+                    interface: class_in(made).into(),
+                    method: format!("{name}{erased}"),
+                    checked: c.text(rest[2])?.into(),
+                    captured: captured.iter().map(|s| s.to_string()).collect(),
+                    kind: kind as u8,
+                    as_interfaces,
+                    class: class.into(),
+                    target: format!("{target}{d}"),
+                    site: (id, i),
+                }))
+            }
+            ("java/lang/runtime/ObjectMethods", "bootstrap") => {
+                let mut fields = Vec::new();
+                for r in &rest[2..] {
+                    let (class, name, descriptor) = c.member(c.pair(*r)?.1)?;
+                    fields.push((class, name, descriptor));
+                }
+                Ok(Ins::Call(self.of_record(c, name, &fields)))
+            }
+            ("java/lang/runtime/SwitchBootstraps", "typeSwitch") => {
+                let mut labels = Vec::new();
+                for r in rest {
+                    labels.push(match c.get(*r)? {
+                        Const::Text(7, _) => Ref::InstanceOf(c.text(*r)?.into()),
+                        Const::Text(8, _) => Ref::Text(c.text(*r)?.into()),
+                        _ => return Ok(self.refer(general)),
+                    });
+                }
+                Ok(Ins::Call(self.type_switch(labels)))
+            }
+            _ => Ok(self.refer(general)),
+        }
+    }
+
+    /// The method for an array of arrays, so many levels of it made at once: its arguments are their sizes.
+    fn arrays(&mut self, class: &str, levels: u8) -> u32 {
+        let name = format!("new {class} of {levels} sizes");
+        if let Some(m) = self.method_names.get(name.as_str()) {
+            return *m;
+        }
+        let n = levels as u16;
+        let mut code: Vec<Ins> = (0..n).flat_map(|i| [Ins::Local(i), Ins::CheckSize]).collect();
+        self.array_level(class, 0, n, &mut code);
+        code.push(Ins::ReturnValue);
+        self.made(&name, n as u32, 3 * n as u32, code)
+    }
+
+    /// Leaves the array of one level, filled with those of the next.
+    fn array_level(&mut self, class: &str, level: u16, n: u16, code: &mut Vec<Ins>) {
+        code.extend([Ins::Local(level), self.refer(Ref::NewArray(class.into()))]);
+        if level + 1 == n {
+            return;
+        }
+        let (array, i) = (n + level, 2 * n + level);
+        code.extend([Ins::SetLocal(array), Ins::Const(0), Ins::SetLocal(i)]);
+        let again = code.len() as u32;
+        code.extend([Ins::Local(i), Ins::Local(level), Ins::IfTwo(If::Ge, 0), Ins::Local(array), Ins::Local(i)]);
+        self.array_level(&class[1..], level + 1, n, code);
+        code.extend([Ins::PutElement(Element::Reference), Ins::Inc(i, 1), Ins::Goto(again)]);
+        code[again as usize + 2] = Ins::IfTwo(If::Ge, code.len() as u32);
+        code.push(Ins::Local(array));
+    }
+
+    /// A record's equals, hashCode or toString: the JDK makes them with method handles, field by field.
+    fn of_record(&mut self, c: &ClassFile, what: &str, fields: &[(&str, &str, &str)]) -> u32 {
+        let name = format!("{what} of the record {}", c.name);
+        if let Some(m) = self.method_names.get(name.as_str()) {
+            return *m;
+        }
+        let get = |j: &mut Jvm, (class, name, descriptor): &(&str, &str, &str)| {
+            let (class, name, descriptor) = (class.to_string(), name.to_string(), descriptor.to_string());
+            j.refer(Ref::Field { op: 0xb4, class, name, descriptor })
+        };
+        // The class whose static hashCode and compare are for this type.
+        let of = |d: &str| match d {
+            "I" => "Integer",
+            "J" => "Long",
+            "F" => "Float",
+            "D" => "Double",
+            "Z" => "Boolean",
+            "B" => "Byte",
+            "C" => "Character",
+            "S" => "Short",
+            _ => "",
+        };
+        let mut code = Vec::new();
+        let mut arguments = 1;
+        match what {
+            "toString" => {
+                let simple =
+                    c.name.rsplit(['/', '$']).next().unwrap_or("").trim_start_matches(|c: char| c.is_ascii_digit());
+                let all: Vec<_> = fields.iter().map(|f| format!("{}=\u{1}", f.1)).collect();
+                for f in fields {
+                    code.extend([Ins::Local(0), get(self, f)]);
+                }
+                let types: Vec<&str> = fields.iter().map(|f| f.2).collect();
+                code.push(Ins::Call(self.joining(&types, &format!("{simple}[{}]", all.join(", ")), &[])));
+            }
+            "hashCode" => {
+                code.push(Ins::Const(0));
+                for f in fields {
+                    code.extend([Ins::Const(31), Ins::Do(Ty::Int, Do::Mul), Ins::Local(0), get(self, f)]);
+                    let hash = match of(f.2) {
+                        "" => call(STATICALLY, "java/util/Objects", "hashCode(Ljava/lang/Object;)I"),
+                        class => call(STATICALLY, &format!("java/lang/{class}"), &format!("hashCode({})I", f.2)),
+                    };
+                    code.extend([self.refer(hash), Ins::Do(Ty::Int, Do::Add)]);
+                }
+            }
+            _ => {
+                arguments = 2;
+                code.extend([Ins::Local(1), self.refer(Ref::InstanceOf(c.name.clone())), Ins::If(If::Eq, 0)]);
+                for f in fields {
+                    code.extend([Ins::Local(0), get(self, f), Ins::Local(1), get(self, f)]);
+                    let (same, c) = match of(f.2) {
+                        "" => (
+                            call(STATICALLY, "java/util/Objects", "equals(Ljava/lang/Object;Ljava/lang/Object;)Z"),
+                            If::Eq,
+                        ),
+                        class => {
+                            (call(STATICALLY, &format!("java/lang/{class}"), &format!("compare({0}{0})I", f.2)), If::Ne)
+                        }
+                    };
+                    code.extend([self.refer(same), Ins::If(c, 0)]);
+                }
+                code.extend([Ins::Const(1), Ins::ReturnValue]);
+                let no = code.len() as u32;
+                for i in &mut code {
+                    if let Ins::If(_, to) = i {
+                        *to = no;
+                    }
+                }
+                code.push(Ins::Const(0));
+            }
+        }
+        code.push(Ins::ReturnValue);
+        self.made(&name, arguments, arguments, code)
+    }
+
+    /// Which label from a place on fits an object: the number of them all if none, -1 for null.
+    fn type_switch(&mut self, labels: Vec<Ref>) -> u32 {
+        let name = format!("a switch on {labels:?}");
+        if let Some(m) = self.method_names.get(name.as_str()) {
+            return *m;
+        }
+        let mut code = vec![Ins::Local(0), Ins::If(If::Ne, 4), Ins::Const(-1), Ins::ReturnValue];
+        let n = labels.len() as i64;
+        for (i, l) in (0..).zip(labels) {
+            let next = code.len() as u32 + if matches!(l, Ref::Text(_)) { 9 } else { 8 };
+            code.extend([Ins::Local(1), Ins::Const(i), Ins::IfTwo(If::Gt, next)]);
+            if let Ref::Text(_) = l {
+                let equals = self.refer(call(VIRTUAL, "java/lang/String", "equals(Ljava/lang/Object;)Z"));
+                code.extend([self.refer(l), Ins::Local(0), equals]);
+            } else {
+                code.extend([Ins::Local(0), self.refer(l)]);
+            }
+            code.extend([Ins::If(If::Eq, next), Ins::Const(i), Ins::ReturnValue]);
+        }
+        code.extend([Ins::Const(n), Ins::ReturnValue]);
+        self.made(&name, 2, 2, code)
+    }
+
+    /// The method that fills an array of trace elements for an exception.
+    pub(crate) fn trace_elements(&mut self, exception: i64) -> u32 {
+        const ELEMENT: &str = "java/lang/StackTraceElement";
+        let put = |j: &mut Jvm, name: &str, descriptor: &str| {
+            let (class, name, descriptor) = (ELEMENT.into(), name.into(), descriptor.into());
+            j.refer(Ref::Field { op: 0xb5, class, name, descriptor })
+        };
+        const STRING: &str = "Ljava/lang/String;";
+        let mut code = Vec::new();
+        for (i, (m, at)) in (0..).zip(self.traces.get(&exception).cloned().unwrap_or_default()) {
+            let m = self.methods[m as usize].clone();
+            let k = &self.classes[m.class as usize];
+            let (class, loader) = (shown(&k.name), self.loader_object(&k.name));
+            let app = k.file.as_ref().is_some_and(|f| f.program) && loader == 0;
+            let method = m.name[k.name.len() + 1..].split('(').next().unwrap_or("").to_string();
+            let source = k.file.as_ref().and_then(|f| f.source.clone());
+            let line = if m.flags & NATIVE != 0 { -2 } else { self.line(&m, at as usize).map_or(-1, |l| l as i64) };
+            let (module, version) = self.module_names(m.class);
+            let loader = if loader == 0 { self.loader_of_module(m.class) } else { loader };
+            let texts = [
+                ("declaringClass", Some(class)),
+                ("methodName", Some(method)),
+                ("fileName", source),
+                ("moduleName", module),
+                ("moduleVersion", version),
+                ("classLoaderName", app.then(|| "app".to_string())),
+            ];
+            for (field, text) in texts {
+                let Some(text) = text else { continue };
+                let text = self.refer(Ref::Text(text));
+                code.extend([
+                    Ins::Local(0),
+                    Ins::Const(i),
+                    Ins::GetElement(Element::Reference),
+                    text,
+                    put(self, field, STRING),
+                ]);
+            }
+            if loader != 0 {
+                let name = self.get("java/lang/ClassLoader", "name", STRING);
+                code.extend([Ins::Local(0), Ins::Const(i), Ins::GetElement(Element::Reference)]);
+                code.extend([Ins::Const(loader), name, put(self, "classLoaderName", STRING)]);
+            }
+            // From the class the JDK's code finds what of this isn't worth showing.
+            let class = Ins::Const(self.mirror(m.class));
+            for (field, d, v) in
+                [("lineNumber", "I", Ins::Const(line)), ("declaringClassObject", "Ljava/lang/Class;", class)]
+            {
+                code.extend([Ins::Local(0), Ins::Const(i), Ins::GetElement(Element::Reference), v]);
+                code.push(put(self, field, d));
+            }
+        }
+        code.push(Ins::Return);
+        self.made(&format!("the trace of {exception}"), 1, 1, code)
+    }
+
+    /// Texts are joined with the JDK's StringBuilder, as javac did it before Java 9.
+    fn joining(&mut self, arguments: &[&str], recipe: &str, constants: &[&str]) -> u32 {
+        let name = format!("joining {recipe:?} with {arguments:?} and {constants:?}");
+        if let Some(m) = self.method_names.get(name.as_str()) {
+            return *m;
+        }
+        const BUILDER: &str = "java/lang/StringBuilder";
+        let append = |of: &str| call(VIRTUAL, BUILDER, &format!("append({of})Ljava/lang/StringBuilder;"));
+        const STRING: &str = "Ljava/lang/String;";
+        let mut code = vec![self.refer(Ref::New(BUILDER.into())), Ins::Dup(1, 0)];
+        code.push(self.refer(call(SPECIAL, BUILDER, "<init>()V")));
+        let (mut arguments_left, mut constants_left) = (arguments.iter(), constants.iter());
+        let mut at = 0;
+        let mut text = String::new();
+        for ch in recipe.chars().map(Some).chain([None]) {
+            match ch {
+                Some('\u{2}') => text += constants_left.next().unwrap_or(&""),
+                Some(ch) if ch != '\u{1}' => text.push(ch),
+                _ => {
+                    if !text.is_empty() {
+                        code.push(self.refer(Ref::Text(std::mem::take(&mut text))));
+                        code.push(self.refer(append(STRING)));
+                    }
+                    let Some(a) = ch.and(arguments_left.next()) else { continue };
+                    code.push(if wide(a) { Ins::LocalWide(at) } else { Ins::Local(at) });
+                    at += 1 + wide(a) as u16;
+                    let of = match *a {
+                        "B" | "S" => "I",
+                        a if a.len() == 1 || a == STRING => a,
+                        _ => "Ljava/lang/Object;",
+                    };
+                    code.push(self.refer(append(of)));
+                }
+            }
+        }
+        code.push(self.refer(call(VIRTUAL, BUILDER, "toString()Ljava/lang/String;")));
+        code.push(Ins::ReturnValue);
+        let n = slots(arguments);
+        self.made(&name, n, n, code)
+    }
+}
+
+pub(crate) fn primitive_letter(name: &str) -> &'static str {
+    match name {
+        "int" => "I",
+        "long" => "J",
+        "float" => "F",
+        "double" => "D",
+        "byte" => "B",
+        "char" => "C",
+        "short" => "S",
+        "boolean" => "Z",
+        _ => "V",
+    }
+}

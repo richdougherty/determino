@@ -1,0 +1,697 @@
+//! C2 as a component. A compile is one step of whoever drives: it makes other instructions of a method's, with one order
+//! of one set of loads and stores, and from then on whoever calls the method runs those. What C2 leaves open is in the
+//! number that the step has: see [`Choice`]. The instructions are the interpreter's own, so all else in the machine sees
+//! what it always sees: a thread that loads and stores.
+//!
+//! `compiler/graph.rs` makes the graph, `compiler/rewrite.rs` leaves out and joins, and here each access gets its place: as late as it can
+//! be, but not in a loop that it can stay out of.
+
+pub(crate) mod flow;
+pub mod graph;
+pub(crate) mod rewrite;
+
+use crate::compiler::flow::{Tree, B};
+use crate::compiler::graph::{About, Choice, Draw, End, Exit, Graph, Op, N};
+use crate::compiler::rewrite::User;
+use crate::guest::{stop, Stop};
+use crate::jvm::{Check, Frame, Ins, Jvm, Method, Switch, Thread, Trouble};
+use crate::memory::hotspot::Runs;
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+
+/// A method's code as it was compiled. It is one more method, with locals of its own.
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct Compiled {
+    /// The method, and the instruction that it begins with: 0, or the first of a loop.
+    pub of: u32,
+    pub entry: u32,
+    pub number: u64,
+    /// What that number chose.
+    pub choices: Vec<Choice>,
+    /// What the interpreter goes on with, by the numbers that [`Ins::Trap`] has for it.
+    pub(crate) exits: Vec<Ready>,
+    /// The same if what is called before this instruction throws.
+    pub(crate) thrown: BTreeMap<u32, u32>,
+    /// It was thrown away: who is still in it leaves it.
+    pub gone: bool,
+}
+
+/// The interpreter's frames, the outermost first.
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub(crate) struct Ready(Vec<ReadyFrame>);
+
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+struct ReadyFrame {
+    method: u32,
+    at: u32,
+    values: Vec<From>,
+    /// Of a synchronized method that was taken in.
+    monitor: Option<From>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub(crate) enum From {
+    Const(i64),
+    Local(u32),
+}
+
+impl Graph {
+    pub(crate) fn number(&self, n: N) -> Option<i64> {
+        if let Op::Const(v) = self.nodes[n].op {
+            Some(v)
+        } else {
+            None
+        }
+    }
+}
+
+/// Where everything is.
+struct Placed {
+    block: BTreeMap<N, B>,
+    /// Of each loop, its blocks.
+    loops: Vec<BTreeSet<B>>,
+    tree: Tree,
+    users: BTreeMap<N, Vec<User>>,
+}
+
+impl Placed {
+    fn of(g: &Graph, jvm: &Jvm, draw: &mut Draw) -> Result<Placed, Stop> {
+        let tree = g.tree()?;
+        let loops = tree.loops.iter().map(|l| l.1.clone()).collect();
+        let mut p = Placed { block: BTreeMap::new(), loops, tree, users: g.users() };
+        for n in g.alive() {
+            p.place(g, jvm, draw, n)?;
+        }
+        Ok(p)
+    }
+
+    /// The deepest of the blocks that it can't come before.
+    fn first(&self, g: &Graph, n: N) -> B {
+        let node = &g.nodes[n];
+        match node.op {
+            Op::Const(_) | Op::Param(_) | Op::Start => 0,
+            Op::Pure(_) | Op::Load(..) => {
+                let of = node.of.iter().chain(&node.states).chain(&node.behind).map(|n| self.first(g, *n));
+                of.chain(node.guards.iter().copied()).fold(0, |a, b| self.tree.later(a, b))
+            }
+            // What a call gives is there behind it.
+            Op::Result | Op::After => match g.blocks[node.block].end {
+                End::Call(_, _, _, next, _) => next,
+                _ => node.block,
+            },
+            _ => node.block,
+        }
+    }
+
+    /// Whether a block is in no loop that this one isn't in.
+    fn no_deeper(&self, b: B, than: B) -> bool {
+        self.loops.iter().all(|l| !l.contains(&b) || l.contains(&than))
+    }
+
+    /// Whoever takes it is placed before it is.
+    fn place(&mut self, g: &Graph, jvm: &Jvm, draw: &mut Draw, n: N) -> Result<(), Stop> {
+        if self.block.contains_key(&n) {
+            return Ok(());
+        }
+        let node = &g.nodes[n];
+        let users = self.users.get(&n).cloned().unwrap_or_default();
+        // Those that write what a load reads.
+        let writes: Vec<User> = match node.op {
+            Op::Load(_, s) => {
+                let all = self.users.get(&node.states[0]).into_iter().flatten().copied();
+                all.filter(|u| match *u {
+                    User::Node(w) => match g.nodes[w].op {
+                        Op::Store(_, of) => of == s,
+                        Op::Wide(_) => s.is_held(),
+                        _ => false,
+                    },
+                    User::Joins(w, _) => g.nodes[w].op == Op::Phi(Some(s)),
+                    // A call that isn't taken in.
+                    User::End(b) => {
+                        s.is_held() && matches!(g.blocks[b].end, End::Call(i, ..) if !matches!(i, Ins::New(_) | Ins::NewArray(_)))
+                    }
+                })
+                .collect()
+            }
+            _ => vec![],
+        };
+        for u in users.iter().chain(&writes) {
+            if let User::Node(u) = u {
+                self.place(g, jvm, draw, *u)?;
+            }
+        }
+        let block = |p: &Placed, u: &User| match *u {
+            User::Node(u) => p.block[&u],
+            User::Joins(_, b) | User::End(b) => b,
+        };
+        let last = users.iter().map(|u| block(self, u)).reduce(|a, b| self.tree.common(a, b));
+        let to = match node.op {
+            Op::Pure(_) => last.expect("somebody takes it"),
+            Op::Load(..) | Op::Store(..) => {
+                let is_load = matches!(node.op, Op::Load(..));
+                let first = if is_load { self.first(g, n) } else { node.block };
+                let last = last.unwrap_or(node.block);
+                let passed = self.after(g, &writes, node.states[0]);
+                let (mut b, mut can) = (last, vec![]);
+                loop {
+                    if self.no_deeper(b, node.block) && !passed.contains(&b) {
+                        can.push(b);
+                    }
+                    if b == first {
+                        break;
+                    }
+                    if b == 0 {
+                        return stop(format!(
+                            "the compiler found no way from {first} to {last} for {}",
+                            g.named(jvm, n)
+                        ));
+                    }
+                    b = self.tree.above(b);
+                }
+                // Simple: as if each block ran as often as those round it, but for loops.
+                let turns = |b: &B| self.tree.turns[*b];
+                let least = can.first().map(&turns);
+                can.retain(|b| Some(turns(b)) <= least);
+                can.sort_by_key(&turns);
+                if can.is_empty() {
+                    return stop(format!("the compiler found no place for {}", g.named(jvm, n)));
+                }
+                can[draw.pick(About::Place, can.len(), || g.named(jvm, n))]
+            }
+            _ => node.block,
+        };
+        self.block.insert(n, to);
+        Ok(())
+    }
+
+    /// The blocks that can only be come to when one of these has written, without the state being made anew.
+    fn after(&self, g: &Graph, writes: &[User], state: N) -> BTreeSet<B> {
+        let mut seen = BTreeSet::new();
+        let mut to_do: Vec<B> = vec![];
+        for w in writes {
+            let b = match *w {
+                User::Node(w) => self.block[&w],
+                User::Joins(_, b) | User::End(b) => b,
+            };
+            to_do.extend(g.blocks[b].end.next());
+        }
+        let anew = match g.nodes[state].op {
+            Op::Start => None,
+            Op::After => Some(self.first(g, state)),
+            _ => Some(g.nodes[state].block),
+        };
+        while let Some(b) = to_do.pop() {
+            if Some(b) != anew && seen.insert(b) {
+                to_do.extend(g.blocks[b].end.next());
+            }
+        }
+        seen
+    }
+}
+
+struct Writer<'a> {
+    g: &'a Graph,
+    placed: Placed,
+    code: Vec<Ins>,
+    bytecode: Vec<u16>,
+    /// The local that each value has.
+    locals: BTreeMap<N, u32>,
+    count: u32,
+    /// Where each block begins.
+    begins: BTreeMap<B, u32>,
+    exits: Vec<Ready>,
+    thrown: BTreeMap<u32, u32>,
+}
+
+impl Writer<'_> {
+    fn local(&mut self, n: N) -> u32 {
+        if let Op::Param(i) = self.g.nodes[n].op {
+            return i;
+        }
+        let next = self.count;
+        *self.locals.entry(n).or_insert_with(|| {
+            self.count += 1;
+            next
+        })
+    }
+
+    fn write(&mut self, jvm: &Jvm, at: (usize, u32), ins: Ins) {
+        let bytecode = &jvm.methods[self.g.parts[at.0].method as usize].bytecode;
+        // Of what was taken in, a trace knows nothing: there is no call in it.
+        self.bytecode.push(if at.0 == 0 { bytecode[at.1 as usize] } else { 0 });
+        self.code.push(ins);
+    }
+
+    fn push(&mut self, jvm: &Jvm, at: (usize, u32), n: N) {
+        let ins = match self.g.number(n) {
+            Some(v) => Ins::Const(v),
+            None => Ins::Local(self.local(n) as u16),
+        };
+        self.write(jvm, at, ins);
+    }
+
+    fn from(&mut self, n: N) -> From {
+        self.g.number(n).map_or_else(|| From::Local(self.local(n)), From::Const)
+    }
+
+    fn exit(&mut self, e: &Exit) -> u32 {
+        let mut frames = vec![];
+        for f in &e.frames {
+            let values = f.values.iter().map(|n| self.from(*n)).collect();
+            frames.push(ReadyFrame { method: f.method, at: f.at, values, monitor: f.monitor.map(|n| self.from(n)) });
+        }
+        self.exits.push(Ready(frames));
+        self.exits.len() as u32 - 1
+    }
+
+    /// The loads, stores and fences of a block in the order that is drawn, each with what it needs calculated before it.
+    fn body(&mut self, jvm: &Jvm, draw: &mut Draw, b: B) {
+        let g = self.g;
+        let here: BTreeSet<N> = self.placed.block.iter().filter(|p| *p.1 == b).map(|p| *p.0).collect();
+        let acts = |n: &N| matches!(g.nodes[*n].op, Op::Load(..) | Op::Store(..) | Op::Wide(_) | Op::Free | Op::Own(_));
+        let mut left: Vec<N> = here.iter().copied().filter(|n| acts(n)).collect();
+        // What has to be done before each.
+        let mut needs: BTreeMap<N, BTreeSet<N>> = BTreeMap::new();
+        for &n in &left {
+            let (mut all, mut seen, mut to_do) = (BTreeSet::new(), BTreeSet::new(), vec![n]);
+            while let Some(m) = to_do.pop() {
+                let node = &g.nodes[m];
+                for of in node.of.iter().chain(&node.states).chain(&node.behind).filter(|x| here.contains(x)) {
+                    if acts(of) {
+                        all.insert(*of);
+                    } else if matches!(g.nodes[*of].op, Op::Pure(_)) && seen.insert(*of) {
+                        to_do.push(*of);
+                    }
+                }
+            }
+            needs.entry(n).or_default().extend(all);
+        }
+        // Behind a lock's exit stays all but loads. The numbers are in the program's order.
+        for &n in left.iter().filter(|n| matches!(g.nodes[**n].op, Op::Store(..) | Op::Wide(_) | Op::Free)) {
+            let exits = left.iter().filter(|m| **m < n && g.nodes[**m].op == Op::Free);
+            needs.get_mut(&n).expect("it acts here").extend(exits);
+        }
+        // A load comes before the next that writes what it reads.
+        for &n in &left {
+            let Op::Load(_, s) = g.nodes[n].op else { continue };
+            for u in self.placed.users.get(&g.nodes[n].states[0]).into_iter().flatten() {
+                let User::Node(w) = u else { continue };
+                let writes = match g.nodes[*w].op {
+                    Op::Store(_, of) => of == s,
+                    Op::Wide(_) => s.is_held(),
+                    _ => false,
+                };
+                if writes && here.contains(w) {
+                    needs.get_mut(w).expect("it acts here").insert(n);
+                }
+            }
+        }
+        let mut done = BTreeSet::new();
+        while !left.is_empty() {
+            let ready: Vec<N> = left.iter().copied().filter(|n| needs[n].is_subset(&done)).collect();
+            // What has no instruction is nothing to choose, nor are fences: nothing that isn't done can pass them.
+            // When its own object is made nobody can see.
+            let wide = ready.iter().position(|n| matches!(g.nodes[*n].op, Op::Wide(_) | Op::Own(_)));
+            let i = wide.unwrap_or_else(|| {
+                draw.pick(About::Next, ready.len(), || {
+                    ready.iter().map(|n| g.named(jvm, *n)).collect::<Vec<_>>().join(" or ")
+                })
+            });
+            let n = *ready.get(i).expect("something is always ready");
+            self.does(jvm, b, n);
+            left.retain(|m| *m != n);
+            done.insert(n);
+        }
+    }
+
+    /// Calculates what is still missing of these values.
+    fn calculates(&mut self, jvm: &Jvm, b: B, of: &[N]) {
+        for &n in of {
+            let node = &self.g.nodes[n];
+            if matches!(node.op, Op::Pure(_)) && self.placed.block.get(&n) == Some(&b) && !self.locals.contains_key(&n)
+            {
+                self.does(jvm, b, n);
+            }
+        }
+    }
+
+    fn does(&mut self, jvm: &Jvm, b: B, n: N) {
+        let node = &self.g.nodes[n];
+        if let Op::Own(c) = node.op {
+            self.write(jvm, node.at, Ins::Own(c));
+            let to = self.local(n) as u16;
+            self.write(jvm, node.at, Ins::SetLocal(to));
+        }
+        let (ins, of) = match node.op {
+            Op::Wide(Some(Ins::Leave)) => return,
+            Op::Free => (Ins::Leave, &node.of[..1]),
+            Op::Pure(ins) | Op::Load(ins, _) | Op::Store(ins, _) | Op::Wide(Some(ins)) => (ins, &node.of[..]),
+            _ => return,
+        };
+        self.calculates(jvm, b, of);
+        for of in of {
+            self.push(jvm, node.at, *of);
+        }
+        self.write(jvm, node.at, ins);
+        let wide = match node.op {
+            Op::Pure(ins) => Thread::calculates(ins).is_some_and(|c| c.1),
+            Op::Load(ins, _) => crate::compiler::rewrite::element(ins).expect("a load").0.wide() > 0,
+            _ => return,
+        };
+        let to = self.local(n) as u16;
+        self.write(jvm, node.at, if wide { Ins::SetLocalWide(to) } else { Ins::SetLocal(to) });
+    }
+
+    /// A block's end. The jumps have the numbers of blocks until all is written.
+    fn end(&mut self, jvm: &mut Jvm, b: B, next: Option<B>) {
+        let g = self.g;
+        let block = &g.blocks[b];
+        let at = block.at;
+        // What the end takes, and what others need that come after it.
+        let here: Vec<N> = self.placed.block.iter().filter(|p| *p.1 == b).map(|p| *p.0).collect();
+        self.calculates(jvm, b, &here);
+        match &block.end {
+            End::None => {}
+            End::Goto(to) => {
+                let is_joined = |(n, node): (N, &crate::compiler::graph::Node)| {
+                    let is =
+                        matches!(node.op, Op::Phi(None)) && node.block == *to && self.placed.block.contains_key(&n);
+                    let from = if is { node.from.iter().position(|f| *f == b) } else { None };
+                    from.map(|f| (n, node.of[f])).filter(|(n, of)| n != of)
+                };
+                let joined: Vec<(N, N)> = g.nodes.iter().enumerate().filter_map(is_joined).collect();
+                joined.iter().for_each(|j| self.push(jvm, at, j.1));
+                for (n, _) in joined.iter().rev() {
+                    let to = self.local(*n) as u16;
+                    self.write(jvm, at, Ins::SetLocal(to));
+                }
+                self.goes(jvm, at, *to, next);
+            }
+            End::Branch(ins, of, yes, no) => {
+                of.iter().for_each(|n| self.push(jvm, at, *n));
+                let to = *yes as u32;
+                let ins = match *ins {
+                    Ins::If(c, _) => Ins::If(c, to),
+                    Ins::IfTwo(c, _) => Ins::IfTwo(c, to),
+                    Ins::Unless(c, _) => Ins::Unless(c, to),
+                    i => i,
+                };
+                self.write(jvm, at, ins);
+                self.goes(jvm, at, *no, next);
+            }
+            End::Switch(of, other, cases) => {
+                of.iter().for_each(|n| self.push(jvm, at, *n));
+                let cases = cases.iter().map(|c| (c.0, c.1 as u32)).collect();
+                jvm.switches.push(Switch { other: *other as u32, cases });
+                self.write(jvm, at, Ins::Switch(jvm.switches.len() as u32 - 1));
+            }
+            End::Call(ins, of, gives, to, e) => {
+                of.iter().for_each(|n| self.push(jvm, at, *n));
+                self.write(jvm, at, *ins);
+                let exit = self.exit(e);
+                self.thrown.insert(self.code.len() as u32, exit);
+                let result = |n: &N| g.nodes[*n].op == Op::Result && g.nodes[*n].block == b;
+                match self.placed.block.keys().copied().find(result) {
+                    Some(n) => {
+                        let to = self.local(n) as u16;
+                        self.write(jvm, at, if *gives > 1 { Ins::SetLocalWide(to) } else { Ins::SetLocal(to) });
+                    }
+                    None if *gives > 0 => self.write(jvm, at, Ins::Pop(*gives)),
+                    None => {}
+                }
+                self.goes(jvm, at, *to, next);
+            }
+            End::Return(ins, of) => {
+                of.iter().for_each(|n| self.push(jvm, at, *n));
+                self.write(jvm, at, *ins);
+            }
+            End::Leaves(e) => {
+                for n in &e.again {
+                    self.push(jvm, at, *n);
+                    self.write(jvm, at, Ins::Enter);
+                }
+                let exit = self.exit(e);
+                self.write(jvm, at, Ins::Trap(exit));
+            }
+        }
+    }
+
+    fn goes(&mut self, jvm: &Jvm, at: (usize, u32), to: B, next: Option<B>) {
+        if next != Some(to) {
+            self.write(jvm, at, Ins::Goto(to as u32));
+        }
+    }
+}
+
+impl Jvm {
+    /// Compiles a method, or one of its loops by the instruction that it begins with, with these choices. From now on
+    /// whoever calls it runs that code; who is in the loop can go over to it.
+    pub fn compile(&mut self, method: u32, entry: u32, number: u64) -> Result<u32, Stop> {
+        self.compiled_by(method, entry, Draw::new(number))
+    }
+
+    fn compiled_by(&mut self, method: u32, entry: u32, draw: Draw) -> Result<u32, Stop> {
+        let Some(m) = self.methods.get(method as usize) else { return stop("a compile of a method that isn't there") };
+        if m.member.is_none() || self.compiled.contains_key(&method) || self.native(&m.name.clone()).is_some() {
+            return stop(format!("{} has no bytecode to compile", self.methods[method as usize].name));
+        }
+        if self.methods[method as usize].code.is_empty() {
+            self.translate(method)?;
+        }
+        if entry as usize >= self.methods[method as usize].code.len() {
+            return stop("a compile from an instruction that isn't there");
+        }
+        let (mut g, mut draw) = Graph::of(self, method, entry, draw)?;
+        g.rewrite(self, &mut draw)?;
+        let placed = Placed::of(&g, self, &mut draw)?;
+        let order = placed.tree.order.clone();
+        let count = self.methods[method as usize].locals;
+        let (locals, begins) = (BTreeMap::new(), BTreeMap::new());
+        let (code, bytecode, exits, thrown) = Default::default();
+        let mut w = Writer { g: &g, placed, code, bytecode, locals, count, begins, exits, thrown };
+        let first_switch = self.switches.len();
+        for (i, &b) in order.iter().enumerate() {
+            w.begins.insert(b, w.code.len() as u32);
+            w.body(self, &mut draw, b);
+            w.end(self, b, order.get(i + 1).copied());
+        }
+        let Writer { mut code, bytecode, count, begins, exits, thrown, .. } = w;
+        let place = |to: &mut u32| *to = begins[&(*to as usize)];
+        for i in &mut code {
+            if let Ins::If(_, to) | Ins::IfTwo(_, to) | Ins::Goto(to) | Ins::Unless(_, to) = i {
+                place(to);
+            }
+        }
+        for s in &mut self.switches[first_switch..] {
+            place(&mut s.other);
+            s.cases.iter_mut().for_each(|c| place(&mut c.1));
+        }
+        if count > u16::MAX as u32 {
+            return stop("a compile with too many values");
+        }
+        let own = &self.methods[method as usize];
+        let arguments = if entry == 0 { own.arguments } else { own.locals };
+        let new = Method { code, bytecode, arguments, locals: count, handlers: vec![], ..own.clone() };
+        let id = self.methods.len() as u32;
+        self.methods.push(new);
+        let choices = draw.choices;
+        let (mut number, mut unit) = (0, Some(1u64));
+        for c in &choices {
+            // What comes when a number is used up is always the first.
+            if c.taken > 0 {
+                let part = unit.and_then(|u: u64| u.checked_mul(c.taken as u64)?.checked_add(number));
+                let Some(n) = part else { return stop("a compile with too many choices for one number") };
+                number = n;
+            }
+            unit = unit.and_then(|u| u.checked_mul(c.of as u64));
+        }
+        self.compiled.insert(id, Compiled { of: method, entry, number, choices, exits, thrown, gone: false });
+        self.versions.insert((method, entry), id);
+        Ok(id)
+    }
+
+    /// Throws a method's compiled code away. False: there is none.
+    pub fn discard(&mut self, method: u32) -> bool {
+        let there = self.versions.len();
+        let all = self.compiled.values_mut().filter(|c| c.of == method);
+        all.for_each(|c| c.gone = true);
+        self.versions.retain(|v, _| v.0 != method);
+        there > self.versions.len()
+    }
+
+    /// A method's number, by its name as in `Main.run(I)V`.
+    pub fn method_named(&self, name: &str) -> Option<u32> {
+        self.method_names.get(name).copied()
+    }
+
+    pub fn name_of(&self, method: u32) -> Option<String> {
+        self.methods.get(method as usize).map(|m| m.name.to_string())
+    }
+
+    pub fn compiled_of(&self, method: u32) -> impl Iterator<Item = (u32, &Compiled)> {
+        self.compiled.iter().filter(move |c| c.1.of == method).map(|c| (*c.0, c.1))
+    }
+
+    /// Its instructions, one in a line.
+    pub fn code_shown(&self, method: u32) -> Vec<String> {
+        let shown = |i: &Ins| match *i {
+            Ins::Switch(s) => format!("{:?}", self.switches[s as usize]),
+            i => self.named(i),
+        };
+        self.methods[method as usize].code.iter().map(shown).collect()
+    }
+
+    /// The number that takes these ways: `way` is asked at each choice, in their order; what it gives past the last way
+    /// counts as the last.
+    pub fn number_for(&self, method: u32, entry: u32, mut way: impl FnMut(&Choice) -> u32) -> Result<u64, Stop> {
+        let mut own = self.clone();
+        let mut taken: Vec<u32> = vec![];
+        loop {
+            let id = own.compiled_by(method, entry, Draw::taking(taken.clone()))?;
+            let of = &own.compiled[&id];
+            // A way that was taken changes which choices come after it, so go up to the first that isn't the first way.
+            let asked = taken.len();
+            for c in &of.choices[asked.min(of.choices.len())..] {
+                taken.push(way(c).min(c.of - 1));
+                if taken.last() != Some(&0) {
+                    break;
+                }
+            }
+            if taken.len() == asked || taken[asked..].iter().all(|t| *t == 0) {
+                return Ok(of.number);
+            }
+        }
+    }
+
+    /// The numbers with which this method gives different code: each of the choices that `free` lets go through all that
+    /// it can be, the others at their first. An error if there are more than `most`.
+    pub fn compiles(
+        &self,
+        method: u32,
+        entry: u32,
+        free: impl Fn(&Choice) -> bool,
+        most: usize,
+    ) -> Result<Vec<u64>, Stop> {
+        let mut own = self.clone();
+        let (mut seen, mut out, mut taken) = (BTreeSet::new(), vec![], vec![]);
+        for _ in 0..most * 50 {
+            let id = own.compiled_by(method, entry, Draw::taking(std::mem::take(&mut taken)))?;
+            let of = &own.compiled[&id];
+            if seen.insert((own.code_shown(id), format!("{:?}", of.exits))) {
+                out.push(of.number);
+            }
+            if out.len() > most {
+                break;
+            }
+            // The next: the last that can go on does, and those after it begin anew.
+            taken = of.choices.iter().map(|c| c.taken).collect();
+            loop {
+                let Some(t) = taken.pop() else { return Ok(out) };
+                let c = &of.choices[taken.len()];
+                if free(c) && t + 1 < c.of {
+                    taken.push(t + 1);
+                    break;
+                }
+            }
+        }
+        stop(format!("{} can be compiled in too many ways", self.methods[method as usize].name))
+    }
+}
+
+impl Compiled {
+    /// The locals that its ways out read, by instruction.
+    pub(crate) fn read_by_exits(&self, code: &[Ins]) -> BTreeMap<u32, Vec<u32>> {
+        let traps = (0..).zip(code).filter_map(|(at, i)| if let Ins::Trap(e) = i { Some((at, *e)) } else { None });
+        // What is called stands before.
+        let all = traps.chain(self.thrown.iter().map(|(at, e)| (at - 1, *e)));
+        let local = |f: &From| if let From::Local(i) = f { Some(*i) } else { None };
+        let of = |e: u32| {
+            let frames = self.exits[e as usize].0.iter();
+            frames.flat_map(|f| f.values.iter().chain(&f.monitor)).filter_map(local).collect()
+        };
+        all.map(|(at, e)| (at, of(e))).collect()
+    }
+}
+
+impl Thread {
+    /// What runs the method that it is in. A native one counts as its caller's: those that load or store are made a part of
+    /// that.
+    pub(crate) fn runs(&self, jvm: &Jvm) -> Runs {
+        let is_own = |f: &&Frame| {
+            let m = &jvm.methods[f.method as usize];
+            m.member.is_some() && !m.bytecode.is_empty()
+        };
+        match self.frames.iter().rev().find(is_own) {
+            Some(f) if jvm.compiled.contains_key(&f.method) => Runs::Compiled,
+            _ => Runs::Interpreter,
+        }
+    }
+
+    /// If it stands where a loop begins that was compiled, that code.
+    pub(crate) fn can_go_over(&self, jvm: &Jvm) -> Option<u32> {
+        let f = self.frames.last()?;
+        let to = *jvm.versions.get(&(f.method, f.at))?;
+        let empty = self.slots.len() == f.base as usize + jvm.methods[f.method as usize].locals as usize;
+        (empty && self.is_between()).then_some(to)
+    }
+
+    pub(crate) fn goes_over(&mut self, jvm: &Jvm) -> bool {
+        let Some(to) = self.can_go_over(jvm) else { return false };
+        let f = self.frames.last_mut().expect("it stands in it");
+        (f.method, f.at) = (to, 0);
+        let base = f.base as usize;
+        self.slots.fill_up(base + jvm.methods[to as usize].locals as usize);
+        true
+    }
+
+    /// Whether the innermost frame is one of compiled code whose call threw something.
+    pub(crate) fn throws_in_compiled(&self, jvm: &Jvm) -> Option<u32> {
+        let f = self.frames.last()?;
+        jvm.compiled.get(&f.method)?.thrown.get(&f.at).copied()
+    }
+
+    /// Leaves compiled code: its frame becomes those of the interpreter.
+    pub(crate) fn leaves(&mut self, jvm: &Jvm, exit: u32) -> Result<(), Trouble> {
+        let Some(f) = self.frames.pop() else { return stop("a way out of no frame")? };
+        let Some(ready) = jvm.compiled.get(&f.method).and_then(|c| c.exits.get(exit as usize)) else {
+            return stop("a way out of what isn't compiled")?;
+        };
+        let base = f.base as usize;
+        let value = |t: &Thread, from: &From| match *from {
+            From::Const(v) => (v, Default::default()),
+            From::Local(i) => (t.slots[base + i as usize], t.slots.known_at(base + i as usize)),
+        };
+        let mut slots = vec![];
+        let mut frames = vec![];
+        for (i, r) in ready.0.iter().enumerate() {
+            let own = Frame { method: r.method, at: r.at, base: (base + slots.len()) as u32, ..f };
+            slots.extend(r.values.iter().map(|v| value(self, v)));
+            let monitor = r.monitor.as_ref().map_or(0, |m| value(self, m).0);
+            frames.push(if i == 0 { own } else { Frame { monitor, fences: false, ..own } });
+        }
+        self.slots.truncate(base);
+        slots.into_iter().for_each(|(v, k)| self.slots.put(v, k));
+        self.frames.extend(frames);
+        Ok(())
+    }
+
+    /// Whether the check that compiled code makes holds, of the operands on top.
+    pub(crate) fn checks(&self, jvm: &Jvm, c: Check) -> Result<bool, Trouble> {
+        let top = |n: usize| self.slots[self.slots.len() - 1 - n];
+        Ok(match c {
+            Check::NotNull => top(0) != 0,
+            Check::NotNegative => top(0) >= 0,
+            // A long's second slot is on top.
+            Check::NotZero(wide) => top(wide as usize) != 0,
+            Check::Index => (0..jvm.length(top(1))?).contains(&top(0)),
+            Check::Is(k) => top(0) == 0 || jvm.is_a(jvm.object(top(0))?.class, k),
+            Check::Takes => jvm.takes(top(1), top(0))?,
+            Check::Has(selector, m) => jvm.virtual_method(top(0), selector)? == m,
+            Check::NotFinalized => !jvm.class_of(top(0))?.finalizes,
+            Check::Kept => {
+                let f = self.frames.last().expect("a frame");
+                jvm.compiled.get(&f.method).is_none_or(|c| !c.gone)
+            }
+        })
+    }
+}

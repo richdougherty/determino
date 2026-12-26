@@ -210,4 +210,4 @@ for every earlier branch. And it is slow where one place is stored to very often
 With the image of an x86 JDK, the JDK's platform constants (such as `UnixConstants`) stay those of x86 on an ARM
 memory; an ARM JDK can be given with `jdk=`.
 
-In the code: `src/memory.rs`, `src/arm.rs`, `src/power.rs`, `src/hotspot.rs`, `src/slots.rs`.
+In the code: `src/memory/mod.rs`, `src/memory/arm.rs`, `src/memory/power.rs`, `src/memory/hotspot.rs`, `src/jvm/slots.rs`.

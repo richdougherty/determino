@@ -8,12 +8,11 @@ These were tried with JDK 21.0.13 and 25.0.5 for Linux, alike on both.
 
 | What a program wants | Stops at |
 |---|---|
-| **To start a process**: `ProcessBuilder`, `Runtime.exec` | `ProcessImpl.forkAndExec` |
-| **To watch itself**: a JVM's uptime, thread counts and dumps, `findDeadlockedThreads`, a thread's CPU time, load average, the machine's free memory, VM options | `VMManagementImpl`, `ThreadImpl`, `OperatingSystemImpl`, `Flag` and others |
+| **To start a process**: `ProcessBuilder`, `Runtime.exec` of a program that is on the machine's disk. For one that isn't, Java's `IOException` comes, as it should | `ProcessImpl.forkAndExec` |
+| **To watch itself**: thread dumps, `findDeadlockedThreads`, the highest count of threads, processor time, load average, the count of open files, VM options | `ThreadImpl`, `OperatingSystemImpl`, `Flag` and others |
 | **To record itself**: Java Flight Recorder | `jdk.jfr.internal.JVM` |
 | Symbolic links | `UnixNativeDispatcher.symlink0` |
 | `WatchService` | `LinuxWatchService.inotifyInit` |
-| `FileChannel.write` of several buffers at once | `UnixFileDispatcherImpl.writev0` |
 | Native code by `java.lang.foreign` | `ForeignLinkerSupport.isSupported0` |
 | Multicast groups; `InetAddress.isReachable` | `Net.joinOrDrop4`; `isReachable0` |
 
@@ -21,14 +20,16 @@ These were tried with JDK 21.0.13 and 25.0.5 for Linux, alike on both.
 
 - **Libraries with native code** (JNI) can't be loaded: `UnsatisfiedLinkError`. So `java.awt` doesn't work, headless either.
 - **No class is verified.** A class file that a real JVM refuses may run.
-- **No IPv6.** A machine has IPv4 addresses alone.
-- `getGarbageCollectorMXBeans` is empty.
+- **No IPv6.** A machine has IPv4 addresses alone. A socket to or on another throws `SocketException`, as on a real machine whose kernel has none.
+- The memory beans give a total, and tell of no pools and no collectors: `getMemoryPoolMXBeans` and `getGarbageCollectorMXBeans` are empty.
+- A collection does all of its work in one step.
+- On Windows, a write through a mapping doesn't change the file's time.
 
 ## What a script can't bring about
 
 - A read that sees half of what one system call writes: each call is one step.
 - A full disk, and a page that is half written at a power cut.
-- A plain end of the connection for a client that a closing listener never accepted: on Linux it can come before the reset; here only the reset does.
+- A plain end of the connection for a client that a closing listener never accepted. On Linux a listener's close is two steps, and one who connects between them can see the end before the reset; here it is one step, and only the reset comes.
 - On JDK 21, a `notify` that is lost to an interrupt of the same moment, as a real one was seen to do. Here it always goes on to another thread.
 - All that a compiler may do. Only HotSpot's C2 is there, not C1, only where the script asks for it, and only [these choices](emulated/compiler.md).
 - An older processor's or another vendor's memory than [the ones there are](emulated/memory.md): no RISC-V or s390x.
@@ -39,12 +40,12 @@ Sixty known Java libraries, each with a small program, compared with a real JVM 
 
 | | Same output | Stopped by name | Another output |
 |---|---|---|---|
-| JDK 21 | 54 | 6 | 0 |
-| JDK 25 | 53 | 6 | 1 |
+| JDK 21 | 57 | 2 | 1 |
+| JDK 25 | 57 | 2 | 1 |
 
 - Among those that go: Spring, Guava, Caffeine, Netty, Jackson, Reactor, RxJava, JUnit, Mockito, Tomcat, Undertow, gRPC, Derby, H2, Quartz and Pekko. A small program says little about all of a library.
-- Stopped: Jetty, Micrometer, Ehcache, Lucene, Commons IO's copy with attributes, and JGit, which looks for the program `git`.
-- Another output: Hibernate Validator on 25.
+- Stopped: Lucene, which reads VM options, and JGit, which tries whether the disk has symbolic links.
+- Another output: Micrometer, which reports each memory pool; the machine tells of none.
 
 ## Speed
 

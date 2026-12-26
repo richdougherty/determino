@@ -97,6 +97,46 @@ public class Moves {
         public static void main(String[] args) throws Exception { new Regions().run(new Regions()); }
     }
 
+    /** The load may be made while the lock is still held, and the store in the region hasn't reached the other yet. */
+    static final class LoadBehindRegion extends Move {
+        static final Object ONE = new Object(), TWO = new Object();
+        int a() { synchronized (ONE) { x = 1; } return y; }
+        int b() { synchronized (TWO) { y = 1; } return x; }
+        public static void main(String[] args) throws Exception { new LoadBehindRegion().run(new LoadBehindRegion()); }
+    }
+
+    /** The first store is written over, though one to another object's field of that name stands between. */
+    static class WritesOverBehind extends Move {
+        static final Move OTHER = new Regions();
+        int a() { Move o = OTHER; int k = o.y; x = 1; o.x = 1; x = 2; return k; }
+        int b() { int i = OTHER.x, j = x; return 10 * i + j; }
+        void run(Shapes.Shape first) throws Exception {
+            super.run(new WritesOverBehind() {
+                int b() {
+                    super.b();
+                    return OTHER.x = 0;
+                }
+            });
+        }
+        public static void main(String[] args) throws Exception { new WritesOverBehind().run(new WritesOverBehind()); }
+    }
+
+    /** Its own element, though it stored to another number of another array since. */
+    static class OtherElement extends Move {
+        static final int[] P = new int[4], Q = new int[4];
+        int a() { int[] p = P, q = Q; p[1] = 1; q[3] = 1; int i = y; return 10 * i + p[1]; }
+        int b() { if (Q[3] == 1) { P[1] = 2; y = 1; } return 0; }
+        void run(Shapes.Shape first) throws Exception {
+            super.run(new OtherElement() {
+                int b() {
+                    super.b();
+                    return Q[3] = 0;
+                }
+            });
+        }
+        public static void main(String[] args) throws Exception { new OtherElement().run(new OtherElement()); }
+    }
+
     /** The first value is needed only where the compiler thinks it never comes. */
     static final class NeededLate extends Move {
         int a() { int i = x, j = y; if (j == 0) { return 10 + i; } return 5; }

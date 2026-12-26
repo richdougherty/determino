@@ -1,13 +1,13 @@
 //! What whoever drives a world by a program needs: `script.rs`, and what a JVM can be given before it starts.
 
+use determino::compiler::graph::About;
+use determino::drive::{java_machine, java_machine_with, started, Who};
+use determino::memory::Memory;
+use determino::os::clock::{Clock, Counter};
+use determino::os::Machine;
+use determino::script::{Ended, Point, Run, Thing, Value};
+use determino::world::{Step, World};
 use std::path::Path;
-use world::clock::{Clock, Counter};
-use world::drive::{java_machine, started, Who};
-use world::graph::About;
-use world::memory::Memory;
-use world::os::Machine;
-use world::script::{Ended, Point, Run, Thing, Value};
-use world::world::{Step, World};
 
 const MAIN: Who = (0, 0, 0);
 const A: Who = (0, 0, 1);
@@ -218,4 +218,26 @@ fn a_copy_of_an_array_takes_three_steps_for_each_element_and_can_be_seen_half_do
     let copied = Run { points: vec![(vec![MAIN], Point::Line("HalfCopied.main".into(), 15))], ..Run::default() };
     let (ended, n) = w.run(&copied).unwrap();
     assert!(ended == Ended::At(MAIN, 0) && n < 1_700, "{ended:?} after {n}");
+}
+
+/// One thread links a lambda expression and stands still at once. What the JDK made for that is known to a thread that
+/// comes later, though other stores of the first may not be: HotSpot tells of a link by a store that releases.
+#[test]
+fn a_call_that_another_thread_has_just_linked_is_whole() {
+    let guests = Path::new(env!("CARGO_MANIFEST_DIR")).join("guests");
+    for name in ["x86", "views", "arm", "arm-interpreted", "power", "power-interpreted"] {
+        // With a class path of its own the JDK's code links it.
+        let memory = Memory::named(name).unwrap();
+        let mut w = World::default();
+        w.add(started(java_machine_with("m0", memory, &guests, "classes", "LinkedByAnother").unwrap()).unwrap());
+        let to = |t: Who, method: &str| vec![(vec![t], Point::Method(method.into()))];
+        for (t, hold) in [(A, vec![]), (B, vec![A])] {
+            let ended = w.run(&Run { points: to(t, "LinkedByAnother.go"), hold, ..Run::default() }).unwrap();
+            assert_eq!(ended.0, Ended::At(t, 0));
+        }
+        let points = to(A, "java/lang/invoke/Invokers$Holder.linkToTargetMethod");
+        assert_eq!(w.run(&Run { points, hold: vec![B], ..Run::default() }).unwrap().0, Ended::At(A, 0));
+        w.run(&Run { hold: vec![A], time: false, ..Run::default() }).unwrap();
+        assert_eq!(w.console(0), "b has it\n", "{name}");
+    }
 }

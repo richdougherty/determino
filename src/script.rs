@@ -4,9 +4,9 @@
 
 use crate::drive::Who;
 use crate::guest::{Request, Stop};
+use crate::jvm::layout::ARRAY_HEADER;
+use crate::jvm::loaders::told;
 use crate::jvm::{Element, Field, Ins, Jvm, Kind};
-use crate::layout::ARRAY_HEADER;
-use crate::loaders::told;
 use crate::memory::{Memory, Swap};
 use crate::os::{Body, Process, Program};
 use crate::world::{Step, World};

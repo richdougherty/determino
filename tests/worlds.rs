@@ -1,20 +1,20 @@
 //! Worlds driven a step at a time, each to a place that is asked for. The class files in `guests/classes` are made
 //! from the Java beside them (`guests/build.sh`). The JDK's come from the JDK 21 on this computer, which is only read.
 
+use determino::compiler::graph::About;
+use determino::disk::Disk;
+use determino::drive::{java_machine, java_machine_on, java_machine_with, started, toy_machine, Who};
+use determino::guest::Request;
+use determino::jvm::collect::Collects;
+use determino::jvm::image::Image;
+use determino::jvm::limits::Fails;
+use determino::memory::hotspot::Runs;
+use determino::memory::Memory;
+use determino::os::clock::{Clock, Clocks};
+use determino::os::{Body, Program};
+use determino::world::{Step, World};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::Path;
-use world::clock::{Clock, Clocks};
-use world::collect::Collects;
-use world::disk::Disk;
-use world::drive::{java_machine, java_machine_on, java_machine_with, started, toy_machine, Who};
-use world::graph::About;
-use world::guest::Request;
-use world::hotspot::Runs;
-use world::image::Image;
-use world::limits::Fails;
-use world::memory::Memory;
-use world::os::{Body, Program};
-use world::world::{Step, World};
 
 const MAIN: Who = (0, 0, 0);
 const A: Who = (0, 0, 1);
@@ -49,7 +49,7 @@ fn from_the_start(classes: &str, main: &str, memory: Memory) -> World {
 }
 
 /// Two guests use classes that `java.base` keeps to itself.
-fn uses_the_inside(m: &mut world::os::Machine, main: &str) {
+fn uses_the_inside(m: &mut determino::os::Machine, main: &str) {
     if matches!(main, "Layout" | "Resumes") {
         for package in ["misc", "vm"] {
             m.option(&format!("--add-exports=java.base/jdk.internal.{package}=ALL-UNNAMED")).unwrap();
@@ -144,6 +144,23 @@ fn reflection_and_a_failed_initializer_give_a_real_jvms_output() {
     let mut w = java("Reflects", Memory::plain());
     w.finish().unwrap();
     assert_eq!(w.console(0), include_str!("../guests/Reflects.expected"));
+}
+
+/// A record's field that reflection doesn't set, programs that aren't there, what a JVM says of its threads and its time,
+/// a write of several buffers, a copy with all that a file has, and addresses of IPv6 on a machine without it.
+#[test]
+fn small_things_that_libraries_ask_for_give_a_real_jvms_output() {
+    let mut w = java("Wants", Memory::plain());
+    w.finish().unwrap();
+    assert_eq!(w.console(0), include_str!("../guests/Wants.expected"));
+    on_25("Wants", include_str!("../guests/Wants.expected"));
+}
+
+#[test]
+fn two_who_append_to_one_file_go_on_behind_each_other() {
+    let mut w = java("Appends", Memory::plain());
+    w.finish().unwrap();
+    assert_eq!(w.console(0), include_str!("../guests/Appends.expected"));
 }
 
 #[test]
@@ -495,8 +512,10 @@ fn a_lost_packet_leaves_both_waiting() {
 #[test]
 fn what_isnt_modelled_stops_by_its_name_when_a_run_comes_to_it() {
     let mut w = java("Refused", Memory::plain());
+    // Of a machine without that program Java says so.
+    w.machines[0].disk.put("/bin/true", vec![0]).unwrap();
     let e = w.finish().unwrap_err();
-    assert_eq!(e.0, "the native method java/lang/ProcessImpl.forkAndExec(I[B[B[BI[BI[B[IZ)I");
+    assert_eq!(e.0, "java.lang.ProcessImpl.forkAndExec, of a program that is there");
     assert_eq!(w.console(0), "before\n");
     // The thread still stands there, and the world can be looked at.
     assert!(w.look("threads", 0).unwrap().contains("forkAndExec"));
@@ -546,6 +565,24 @@ fn a_step_of_what_isnt_there_is_refused_and_described() {
         assert!(!w.step(s).unwrap());
     }
     assert!(!w.step(Step::Deliver(1)).unwrap());
+}
+
+/// The first time an instruction is come to its class file's names are looked up. What it will be is shown already.
+#[test]
+fn an_instruction_that_isnt_linked_yet_is_shown_as_what_it_will_be() {
+    let mut w = java("Hello", Memory::plain());
+    let mut linked = vec![];
+    while linked.len() < 3 {
+        let shown = w.describe(step(MAIN));
+        if let Some((_, links)) = shown.split_once(": links ").filter(|s| s.0.contains("own Hello.main")) {
+            linked.push(links.split("; locals").next().unwrap().to_string());
+            // It stands before a constant twice: at first to have it made.
+            linked.dedup();
+        }
+        w.must(step(MAIN)).unwrap();
+    }
+    let call = "call java/io/PrintStream.println(Ljava/lang/String;)V";
+    assert_eq!(linked, ["get java/lang/System.out", "\"Hello, world\"", call]);
 }
 
 /// The reader comes to a load of this field: how many older values may it see?
@@ -1434,7 +1471,8 @@ fn a_collection_can_leave_what_nobody_reaches_and_go_in_any_order() {
     let order = [first(other.reference), first(below.reference)];
     assert_eq!(gives(&order), "above gone; below gone; other gone; mine there;  above below other");
     let idle = w.machines[0].processes[0].idle(0);
-    let is_mine = |i: &&world::collect::Idle| w.jvm(0, 0).unwrap().class_of_object(i.object) == Some("Goes$Node");
+    let is_mine =
+        |i: &&determino::jvm::collect::Idle| w.jvm(0, 0).unwrap().class_of_object(i.object) == Some("Goes$Node");
     let mine: Vec<_> = idle.iter().filter(is_mine).collect();
     let [mine] = *mine else { panic!("main holds one: {idle:?}") };
     let forget = Step::Forget(0, 0, 0, mine.frame, mine.local);
@@ -1489,15 +1527,15 @@ fn collections_at_any_moment_change_nothing_that_a_program_prints() {
 }
 
 /// A machine with a JDK 25, if this computer has one: where JDK25 says, or where Debian puts it.
-fn machine_25(main: &str) -> Option<world::os::Machine> {
+fn machine_25(main: &str) -> Option<determino::os::Machine> {
     machine_25_on(Memory::plain(), main)
 }
 
-fn machine_25_on(memory: Memory, main: &str) -> Option<world::os::Machine> {
+fn machine_25_on(memory: Memory, main: &str) -> Option<determino::os::Machine> {
     Some(started(new_25(memory, main)?).unwrap())
 }
 
-fn new_25(memory: Memory, main: &str) -> Option<world::os::Machine> {
+fn new_25(memory: Memory, main: &str) -> Option<determino::os::Machine> {
     let home = std::env::var("JDK25").unwrap_or("/usr/lib/jvm/java-25-openjdk-amd64".into());
     let Ok(jdk) = Image::of(Path::new(&home)) else {
         eprintln!("not run: no JDK 25 at {home}");
@@ -1708,7 +1746,7 @@ fn a_wait_with_a_time_below_zero_throws_and_from_where_each_jdk_does() {
     on_25("Negative", &"timeout value is negative, from wait\n".repeat(2));
 }
 
-fn jvm(w: &mut World) -> &mut world::jvm::Jvm {
+fn jvm(w: &mut World) -> &mut determino::jvm::Jvm {
     match &mut w.machines[0].processes[0].program {
         Program::Jvm(j) => j,
         _ => unreachable!("a JVM"),
@@ -2613,7 +2651,7 @@ fn channels_that_begin_and_tell_later_give_a_real_jvms_output() {
 fn machines(part: &str, order: &str) -> (String, String) {
     let mut w = from_the_start(CLASSES, "Machines", Memory::plain());
     let second = World { machines: w.machines.clone(), ..World::default() }.machines.remove(0);
-    w.add(world::os::Machine { name: "m1".into(), ..second });
+    w.add(determino::os::Machine { name: "m1".into(), ..second });
     w.machines.iter_mut().for_each(|m| m.arguments(&[part.into()]));
     w.network.lossy = true;
     let mut w = start(w);
@@ -2677,7 +2715,7 @@ fn who_asks_for_the_flight_recorder_is_told_that_there_is_none() {
 /// Of `Arenas`: the first thread alone until it comes to this method, then the second for as long as it can, and then
 /// all that is left. Before the first the two threads are started; the names of the methods are those of both JDKs.
 fn arenas(mut w: World, method: &str) -> String {
-    use world::script::{Ended, Point, Run};
+    use determino::script::{Ended, Point, Run};
     for _ in 0..2 {
         until(&mut w, MAIN, "spawn");
         w.must(step(MAIN)).unwrap();
@@ -2747,7 +2785,7 @@ fn a_store_to_a_mapped_file_is_in_the_file_once_it_has_left_the_buffer_and_safe_
     let goes = |w: &mut World| _ = w.step(step(MAIN)).unwrap() || w.step(Step::Drain(0, 0, 0)).unwrap();
     let mut w = pages(Memory::x86(), "force");
     w.machines[0].disk.with_ext4(4096);
-    while w.machines[0].processes[0].memory.waiting(0).iter().all(|s| s.at < world::mapped::FILES) {
+    while w.machines[0].processes[0].memory.waiting(0).iter().all(|s| s.at < determino::os::mapped::FILES) {
         goes(&mut w);
     }
     assert_eq!(byte(&w, 0), 0);
@@ -2778,7 +2816,7 @@ fn twice(mut w: World, arguments: [&[&str]; 2]) -> World {
     let (memory, program) = w.machines[0].starts[0].clone();
     w.machines[0].start(memory, program);
     for (p, a) in w.machines[0].processes.iter_mut().zip(arguments) {
-        let world::os::Program::Jvm(j) = &mut p.program else { unreachable!("Java's") };
+        let determino::os::Program::Jvm(j) = &mut p.program else { unreachable!("Java's") };
         j.arguments = a.iter().map(|a| a.to_string()).collect();
     }
     w

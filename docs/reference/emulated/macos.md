@@ -50,4 +50,4 @@ shortened long paths. The tests need macOS JDKs (Temurin's were used), given by 
 - A selector says "can write" as soon as 2,048 bytes are free, where real Macs were seen to wait until about 262,144
   bytes had been read.
 
-In the code: `src/system.rs`, `src/kqueue.rs`, `src/letters.rs`; tests in `tests/mac.rs`.
+In the code: `src/os/system.rs`, `src/os/kqueue.rs`, `src/disk/letters.rs`; tests in `tests/mac.rs`.

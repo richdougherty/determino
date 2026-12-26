@@ -10,7 +10,8 @@ class files were tried).
   `<>"|?*:` are refused.
 - `NUL` is the null device in every directory. Other old device names (`CON`, `COM1`) are ordinary names, as on
   Windows 11.
-- The only attribute kept is read-only.
+- Files and directories keep the attributes read-only, hidden, system and archive. A hidden or system file isn't made
+  anew over itself: `FileOutputStream` is refused it.
 - An open file cannot be deleted, moved or replaced unless whoever opened it allowed that (`java.io` does not,
   `java.nio.file` does). A mapped file cannot be cut or replaced. A directory with open files in it cannot be moved.
 - Error numbers and words are Windows's own.
@@ -85,4 +86,4 @@ Also:
   a socket is to send is taken from memory at once.
 - NTFS's own crash rules are not modelled.
 
-In the code: `src/windows.rs`, `src/native_windows.rs`, `src/ports.rs`, `src/locks.rs`; tests in `tests/windows.rs`.
+In the code: `src/os/windows.rs`, `src/jvm/native/windows.rs`, `src/os/ports.rs`, `src/os/locks.rs`; tests in `tests/windows.rs`.

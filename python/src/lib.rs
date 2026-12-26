@@ -1,5 +1,16 @@
 //! The world for Python, as thin as can be: numbers, texts and tuples. What is pleasant to use is in `determino/__init__.py`.
 
+use determino::compiler::graph::{About, Choice};
+use determino::compiler::Compiled;
+use determino::disk::Contents;
+use determino::drive::{java_machine_on, started, toy_machine, Who};
+use determino::guest::Stop;
+use determino::jvm::collect::Collects;
+use determino::jvm::image::Image;
+use determino::jvm::limits::Fails;
+use determino::memory::Memory;
+use determino::script::{Ended, Point, Run, Thing, Value};
+use determino::world::{Step, World};
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyBytes;
@@ -7,17 +18,6 @@ use pyo3::IntoPyObjectExt;
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::sync::Mutex;
-use world::collect::Collects;
-use world::compile::Compiled;
-use world::disk::Contents;
-use world::drive::{java_machine_on, started, toy_machine, Who};
-use world::graph::{About, Choice};
-use world::guest::Stop;
-use world::image::Image;
-use world::limits::Fails;
-use world::memory::Memory;
-use world::script::{Ended, Point, Run, Thing, Value};
-use world::world::{Step, World};
 
 pyo3::create_exception!(_determino, NotModelled, PyRuntimeError, "Something that isn't modelled, by its name.");
 
@@ -210,7 +210,7 @@ impl PyWorld {
     }
 
     fn calls(&self, who: Who) -> Vec<Call> {
-        let told = |c: world::script::Call| {
+        let told = |c: determino::script::Call| {
             (c.class, c.method, c.descriptor, c.line, c.bytecode, c.instruction, c.locals, c.operands, c.names)
         };
         self.0.calls(who).into_iter().map(told).collect()
@@ -246,7 +246,7 @@ impl PyWorld {
     fn idle(&self, who: Who) -> Vec<(u32, u32, String, i64)> {
         let process = self.0.machines.get(who.0 as usize).and_then(|m| m.processes.get(who.1 as usize));
         let (Some(p), Some(j)) = (process, self.0.jvm(who.0, who.1)) else { return vec![] };
-        let told = |i: world::collect::Idle| {
+        let told = |i: determino::jvm::collect::Idle| {
             (i.frame, i.local, j.name_of(i.method).unwrap_or_default(), j.place_of_object(i.object).unwrap_or(0))
         };
         p.idle(who.2).into_iter().map(told).collect()
@@ -420,6 +420,6 @@ fn _determino(m: &Bound<PyModule>) -> PyResult<()> {
     m.add_class::<PyWorld>()?;
     m.add("NotModelled", m.py().get_type::<NotModelled>())?;
     m.add("CHOICES", About::NAMED.map(|a| a.0))?;
-    m.add("COMPONENTS", world::drive::COMPONENTS.to_vec())?;
+    m.add("COMPONENTS", determino::drive::COMPONENTS.to_vec())?;
     Ok(())
 }

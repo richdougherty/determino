@@ -1,20 +1,20 @@
 //! Helpers for whoever drives a world by hand, a step at a time: a test, or a person at the command line. Nothing
 //! here is part of a world. What proves useful in tests is what a debugger's commands could be.
 
-use crate::arm::{Barrier, Later};
-use crate::clock::{Clock, Deadline};
-use crate::collect::Idle;
 use crate::disk::{Disk, Error, Own, Place, What};
 use crate::guest::{stop, Answer, Bytes, Of, PathCall, Request, Stop};
-use crate::image::Image;
+use crate::jvm::collect::Idle;
+use crate::jvm::image::Image;
+use crate::jvm::limits::Fails;
+use crate::jvm::version;
 use crate::jvm::Jvm;
-use crate::limits::Fails;
+use crate::memory::arm::{Barrier, Later};
+use crate::memory::power;
 use crate::memory::{Memory, Order, Swap};
+use crate::net::sockets::{Socket, State};
+use crate::os::clock::{Clock, Deadline};
+use crate::os::ports::Act;
 use crate::os::{Body, Machine, Process, Program};
-use crate::ports::Act;
-use crate::power;
-use crate::sockets::{Socket, State};
-use crate::version;
 use crate::world::{Step, World};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -609,7 +609,7 @@ impl World {
                 for (n, o) in &machine.open {
                     out += &format!("open file {n}: {:?} at {}, {} numbers\n", o.thing, o.at, o.users);
                 }
-                let lock = |l: &crate::locks::FileLock| {
+                let lock = |l: &crate::os::locks::FileLock| {
                     let how = if l.shared { ", shared" } else { "" };
                     format!("{:?} has locked {:?} from {} to {}{how}\n", l.holder, l.place, l.from, l.to)
                 };
@@ -771,7 +771,7 @@ impl Process {
                     }
                 }
                 if let Program::Jvm(j) = &self.program {
-                    *out += &crate::continuations::shown(j);
+                    *out += &crate::jvm::continuations::shown(j);
                 }
                 for (fd, n) in self.numbers.iter().enumerate() {
                     if let Some(n) = n {

@@ -363,9 +363,10 @@ The memory beans tell how much of the heap is used, and of no pools or collector
 - No address is used again, so a run can make 4 GB of objects in all; more stops by name.
 - Native code by JNI cannot be loaded (`UnsatisfiedLinkError`), so `java.awt` does not work, headless either.
 - Native calls through `java.lang.foreign` stop by name.
-- Starting a process (`ProcessBuilder`, `Runtime.exec`) stops by name.
-- A JVM watching itself (uptime, thread counts and dumps, CPU time, load average, the machine's free memory, VM
-  options) and Java Flight Recorder stop by name.
+- Starting a process (`ProcessBuilder`, `Runtime.exec`) stops by name. If the machine's disk has no such program, it
+  throws Java's `IOException` with `error: 2`, as it should. The disk has none unless you put it there.
+- The management beans tell a JVM's uptime, its threads and classes and the machine's free memory. Thread dumps,
+  `findDeadlockedThreads`, processor time, load average and VM options stop by name, and so does Java Flight Recorder.
 
 **Collection**
 
@@ -388,6 +389,6 @@ The memory beans tell how much of the heap is used, and of no pools or collector
 - The `java` command's own look at a jar before the JVM starts is not there, so a file that is no jar gives another
   message.
 
-In the code: `src/jvm.rs`, `src/native.rs`, `src/native_invoke.rs`, `src/resolve.rs`, `src/loaders.rs`,
-`src/modules.rs`, `src/collect.rs`, `src/continuations.rs`, `src/limits.rs`, `src/layout.rs`, `src/nulls.rs`,
-`src/version.rs`, `src/deflate.rs`, `src/inflate.rs`.
+In the code: `src/jvm/mod.rs`, `src/jvm/native/mod.rs`, `src/jvm/native/invoke.rs`, `src/jvm/resolve.rs`, `src/jvm/loaders.rs`,
+`src/jvm/modules.rs`, `src/jvm/collect.rs`, `src/jvm/continuations.rs`, `src/jvm/limits.rs`, `src/jvm/layout.rs`, `src/jvm/nulls.rs`,
+`src/jvm/version.rs`, `src/zip/deflate.rs`, `src/zip/inflate.rs`.

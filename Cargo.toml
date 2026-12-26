@@ -22,7 +22,7 @@ repository.workspace = true
 publish.workspace = true
 
 [lib]
-name = "world"
+name = "determino"
 
 [[bin]]
 name = "determino"

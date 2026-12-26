@@ -32,7 +32,7 @@ The last line is how to test on a Mac: the emulated machine has the system of th
 
 | | |
 |---|---|
-| `src/` | the machine: `world.rs` is the place to begin, then `guest.rs` |
+| `src/` | the machine. Begin with `world.rs`, then `guest.rs`: the line between a machine and what runs on it. Below that line are `os/`, `disk/`, `net/` and `memory/`; above it is `jvm/`, with `compiler/` and `zip/`. `drive.rs` and `script.rs` are for whoever drives |
 | `tests/` | worlds driven to one place each, in Rust |
 | `guests/` | the Java programs that the tests run, their class files, and what a real JVM printed |
 | `python/` | the Python library, its debugger, examples, and `findings/`: faults in the JDK's own classes |

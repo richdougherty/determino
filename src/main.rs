@@ -1,14 +1,14 @@
 //! A world by hand, a command a line. Plain text in and out, so that a program can hold it as well as a person.
 
+use determino::drive::{java_machine_on, toy_machine, COMPONENTS};
+use determino::jvm::collect::Collects;
+use determino::jvm::image::Image;
+use determino::jvm::limits::Fails;
+use determino::memory::Memory;
+use determino::world::{Step, World};
 use std::collections::BTreeMap;
 use std::io::{BufRead, Write};
 use std::path::Path;
-use world::collect::Collects;
-use world::drive::{java_machine_on, toy_machine, COMPONENTS};
-use world::image::Image;
-use world::limits::Fails;
-use world::memory::Memory;
-use world::world::{Step, World};
 
 const USAGE: &str =
     "determino [x86 | arm[-8.0 | -neoverse][-interpreted] | power[-interpreted] | views] [lossy] [ext4 | btrfs | apfs] [pace:N] [seed:N] [gc:off | gc:on] [stack:N] [heap:N] [jdk:DIRECTORY]
@@ -199,7 +199,7 @@ fn main() -> Result<(), String> {
     let mut world = World::default();
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args == ["versions"] {
-        print!("{}", world::version::shown());
+        print!("{}", determino::jvm::version::shown());
         return Ok(());
     }
     let memory = args.iter().find_map(|a| Memory::named(a)).unwrap_or(Memory::plain());
@@ -207,7 +207,7 @@ fn main() -> Result<(), String> {
     for a in &args {
         let memory = memory.clone();
         let name = format!("m{}", world.machines.len());
-        if world::modules::is_option(a) {
+        if determino::jvm::modules::is_option(a) {
             continue;
         }
         match a.split(':').collect::<Vec<_>>()[..] {
@@ -266,7 +266,7 @@ fn main() -> Result<(), String> {
     if args.iter().any(|a| a == "apfs") {
         world.machines.iter_mut().for_each(|m| m.disk.with_apfs(4096));
     }
-    for a in args.iter().filter(|a| world::modules::is_option(a)) {
+    for a in args.iter().filter(|a| determino::jvm::modules::is_option(a)) {
         world.machines.iter_mut().try_for_each(|m| m.option(a))?;
     }
     let given: Vec<String> = args.iter().filter_map(|a| a.strip_prefix("give:")).map(String::from).collect();

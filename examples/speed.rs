@@ -1,12 +1,12 @@
 //! How fast one path goes, and what a copy costs. `cargo run --release --example speed`
 //! With the name of a part it does that alone, so many times, and says no times: for `cost.sh`, which counts.
 
+use determino::drive::java_machine;
+use determino::memory::Memory;
+use determino::world::{Step, World};
 use std::hint::black_box;
 use std::path::Path;
 use std::time::Instant;
-use world::drive::java_machine;
-use world::memory::Memory;
-use world::world::{Step, World};
 
 /// The first thread stands before this. On x86 it can't go on by itself while its stores wait: they are let through.
 fn reach(w: &mut World, text: &str) {

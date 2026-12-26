@@ -11,10 +11,10 @@
 //! print text {r0} {msg}   send machine port text   recv port
 //! ```
 
-use crate::arm::Known;
-use crate::clock::{Clock, Deadline};
 use crate::guest::{stop, Answer, By, Bytes, Request, Stop};
+use crate::memory::arm::Known;
 use crate::memory::{Order, Swap, Swaps};
+use crate::os::clock::{Clock, Deadline};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]

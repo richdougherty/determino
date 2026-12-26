@@ -52,7 +52,9 @@ has asked already. So does an exception that comes out of a call.
 
 - A load gets the value of the thread's own store, or of an equal load before it. Where paths meet and only one of them
   has the value, the load is made on the others. Equal loads on two paths become one, ahead of the branch.
-- A store is left out if it is written over before anything could read it, or if it changes nothing.
+- A store is left out if it is written over before anything could read it, or if it changes nothing. Stores to the same
+  field of other objects between the two don't hinder that.
+- A load right after a locked region can be made before the unlock.
 - Loads and stores of different fields swap when nothing with an ordering, no lock and no call is between them.
 - Loads or stores move past branches, into the way out where only that needs them, and out of loops. So a loop that
   waits for a plain field may go on for ever, and a store can wait until its loop has ended.
@@ -94,4 +96,4 @@ hands a thread's own store on to its load past a volatile access.
 - A method can have more choices than one number holds: those at the end of the list are then always taken the usual
   way.
 
-In the code: `src/graph.rs`, `src/rewrite.rs`, `src/compile.rs`, `src/flow.rs`; tests in `tests/compiler.rs`.
+In the code: `src/compiler/mod.rs`, `src/compiler/graph.rs`, `src/compiler/rewrite.rs`, `src/compiler/flow.rs`; tests in `tests/compiler.rs`.
