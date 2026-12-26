@@ -1,0 +1,28 @@
+name: Linux
+
+# What Linux itself does with files, pipes and TCP: linux/run.sh on two processors.
+on:
+  push:
+    branches: [probes]
+    paths: [linux/**, .github/workflows/linux.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - run: linux/run.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ matrix.os }}-linux
+          path: linux/out

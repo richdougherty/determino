@@ -1,10 +1,16 @@
-# machine JDK
+# machine JDK [vendor, if it isn't the usual OpenJDK]
 ubuntu-24.04 21
 ubuntu-24.04 25
+ubuntu-24.04 21 semeru
+ubuntu-24.04 25 semeru
+ubuntu-24.04-arm 21
 ubuntu-24.04-arm 25
+ubuntu-24.04-arm 21 semeru
+ubuntu-24.04-arm 25 semeru
 windows-2025 21
 windows-2025 25
 windows-11-arm 25
 macos-15 21
 macos-15 25
+macos-15 21 semeru
 macos-15-intel 25

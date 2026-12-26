@@ -7,10 +7,13 @@ import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** Runs every program in probes/, or those named, each in a JVM of its own, and writes what they printed to out/. */
+/**
+ * Runs every program in the folders of probes/, or those named, each in a JVM of its own, and writes what they printed to out/.
+ * A program's first line says how: the JVM's flags, a time limit and, where it takes arguments, one run for each set of them.
+ */
 public class Run {
     private static final Path OUT = Path.of("out");
-    private static final Pattern FIRST_LINE = Pattern.compile("// flags:([^;]*); seconds: *(\\d+)");
+    private static final Pattern FIRST_LINE = Pattern.compile("// flags:([^;]*); seconds: *(\\d+)(?:; arguments:(.*))?");
     private static final Path BIN = Path.of(System.getProperty("java.home"), "bin");
 
     public static void main(String[] args) throws Exception {
@@ -19,7 +22,7 @@ public class Run {
         run("machine", 60, machine());
         run("flags", 60, List.of(BIN.resolve("java").toString(), "-XX:+PrintFlagsFinal", "-version"));
         List<Path> probes;
-        try (var all = Files.list(Path.of("probes"))) {
+        try (var all = Files.walk(Path.of("probes"))) {
             probes = all.filter(p -> p.toString().endsWith(".java")).sorted().toList();
         }
         Path classes = Files.createTempDirectory("probes");
@@ -30,24 +33,29 @@ public class Run {
             }
             Matcher first = FIRST_LINE.matcher(Files.readAllLines(p).get(0));
             if (!first.matches()) {
-                throw new IllegalArgumentException(p + ": its first line isn't \"// flags: ...; seconds: N\"");
+                throw new IllegalArgumentException(p + ": its first line isn't \"// flags: ...; seconds: N\", perhaps with \"; arguments: ... | ...\"");
             }
             String how = run(name, 60, List.of(BIN.resolve("javac").toString(), "-d", classes.toString(), p.toString()));
-            if (how.startsWith("exit 0")) {
-                List<String> java = new ArrayList<>(List.of(BIN.resolve("java").toString()));
-                String flags = first.group(1).trim();
-                if (!flags.isEmpty()) {
-                    java.addAll(List.of(flags.split(" +")));
-                }
-                java.addAll(List.of("-cp", classes.toString(), name));
-                how = run(name, Integer.parseInt(first.group(2)), java);
-            } else {
-                how = "not compiled: " + how;
+            if (!how.startsWith("exit 0")) {
+                summary += name + ": not compiled: " + how + "\n";
+                continue;
             }
-            summary += name + ": " + how + "\n";
+            String[] sets = first.group(3) == null ? new String[] {""} : first.group(3).split("\\|");
+            for (int i = 0; i < sets.length; i++) {
+                List<String> java = new ArrayList<>(List.of(BIN.resolve("java").toString()));
+                java.addAll(words(first.group(1)));
+                java.addAll(List.of("-cp", classes.toString(), name));
+                java.addAll(words(sets[i]));
+                String run = sets.length == 1 ? name : name + "-" + (i + 1);
+                summary += run + (sets[i].isBlank() ? "" : " (" + sets[i].trim() + ")") + ": " + run(run, Integer.parseInt(first.group(2)), java) + "\n";
+            }
         }
         Files.writeString(OUT.resolve("summary.txt"), summary);
         System.out.print(summary);
+    }
+
+    private static List<String> words(String line) {
+        return line.isBlank() ? List.of() : List.of(line.trim().split(" +"));
     }
 
     /** What the system says of itself, each in its own way. */

@@ -4,6 +4,7 @@ name: Probes
 on:
   push:
     branches: [probes]
+    paths: [probes/**, run.txt, Run.java, .github/workflows/probes.yml]
 
 permissions:
   contents: read
@@ -17,26 +18,26 @@ jobs:
       - uses: actions/checkout@v5
       - id: read
         run: |
-          grep -vE '^ *(#|$)' run.txt | jq -Rnc '[inputs | split(" ") | {os: .[0], java: .[1]}] | "list=" + tojson' -r >> "$GITHUB_OUTPUT"
+          grep -vE '^ *(#|$)' run.txt | jq -Rnc '[inputs | split(" ") | {os: .[0], java: .[1], jdk: (.[2] // (if .[0] | endswith("-arm") then "microsoft" else "temurin" end))}] | "list=" + tojson' -r >> "$GITHUB_OUTPUT"
 
   probes:
     needs: machines
-    name: ${{ matrix.on.os }}, JDK ${{ matrix.on.java }}
+    name: ${{ matrix.on.os }}, ${{ matrix.on.jdk }} ${{ matrix.on.java }}
     strategy:
       fail-fast: false
       matrix:
         on: ${{ fromJson(needs.machines.outputs.list) }}
     runs-on: ${{ matrix.on.os }}
-    timeout-minutes: 30
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-java@v5
         with:
-          distribution: ${{ endsWith(matrix.on.os, '-arm') && 'microsoft' || 'temurin' }}
+          distribution: ${{ matrix.on.jdk }}
           java-version: ${{ matrix.on.java }}
       - run: java Run.java
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: ${{ matrix.on.os }}-jdk${{ matrix.on.java }}
+          name: ${{ matrix.on.os }}-${{ matrix.on.jdk }}${{ matrix.on.java }}
           path: out

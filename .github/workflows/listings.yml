@@ -1,0 +1,59 @@
+name: Listings
+
+# The machine code that each JDK and processor of listings.txt makes of the methods in code/.
+on:
+  push:
+    branches: [probes]
+    paths: [code/**, tools/**, listings.txt, .github/workflows/listings.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  which:
+    runs-on: ubuntu-24.04
+    outputs:
+      list: ${{ steps.read.outputs.list }}
+    steps:
+      - uses: actions/checkout@v5
+      - id: read
+        run: |
+          grep -vE '^ *(#|$)' listings.txt | jq -Rnc '[inputs | split(" ") | {jdk: .[0], java: .[1], arch: .[2], cpu: .[3]}] | "list=" + tojson' -r >> "$GITHUB_OUTPUT"
+
+  listings:
+    needs: which
+    name: ${{ matrix.on.jdk }} ${{ matrix.on.java }}, ${{ matrix.on.arch }} ${{ matrix.on.cpu }}
+    strategy:
+      fail-fast: false
+      matrix:
+        on: ${{ fromJson(needs.which.outputs.list) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      JDK: ${{ matrix.on.jdk }}
+      VERSION: ${{ matrix.on.java }}
+      ARCH: ${{ matrix.on.arch }}
+      CPU: ${{ matrix.on.cpu }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 25
+      - run: sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends qemu-user-static binutils-multiarch
+      - run: tools/jdk.sh "$JDK" "$VERSION" "$ARCH" /tmp/jdk
+      - if: matrix.on.cpu != 'native'
+        run: python3 tools/sysroot.py "$ARCH" /tmp/sysroot
+      - run: |
+          run=
+          [ "$CPU" = native ] || run="qemu-$ARCH-static -cpu $CPU -L /tmp/sysroot"
+          jvm=hotspot
+          [ "$JDK" = temurin ] || jvm=openj9
+          mkdir out
+          lscpu > out/machine.txt
+          tools/listings.sh $jvm /tmp/jdk "$ARCH" out "$run"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ matrix.on.jdk }}${{ matrix.on.java }}-${{ matrix.on.arch }}-${{ matrix.on.cpu }}
+          path: out
