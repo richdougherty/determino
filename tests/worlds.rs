@@ -1056,6 +1056,23 @@ fn file(w: &World, path: &str) -> String {
     String::from_utf8(disk.bytes(&disk.find(path).unwrap()).unwrap().to_vec()).unwrap()
 }
 
+/// A file has one position for all who use it: another's `seek` between a thread's own and its write takes the write there.
+#[test]
+fn a_seek_between_anothers_seek_and_write_takes_that_write_to_its_place() {
+    let mut w = two_threads("Seeks", Memory::plain());
+    until(&mut w, A, "write fd 3");
+    until(&mut w, B, "write fd 3");
+    w.alone(A).unwrap();
+    w.finish().unwrap();
+    // A's word went to 5, and B's behind it.
+    assert_eq!(w.console(0), "-----leftright\n");
+    // One after the other each has its place.
+    let mut w = two_threads("Seeks", Memory::plain());
+    w.alone(A).unwrap();
+    w.finish().unwrap();
+    assert_eq!(w.console(0), "left-right\n");
+}
+
 #[test]
 fn a_read_between_the_calls_of_set_length_is_undone_and_the_byte_read_twice() {
     let mut w = two_threads("Lengths", Memory::plain());
