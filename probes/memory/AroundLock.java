@@ -10,7 +10,8 @@ import java.util.concurrent.RecursiveAction;
  *
  * nothing: without the lock between them; shows that the program can see two stores in the other order at all.
  * lock:    the reader doesn't take the lock; it reads the second place with acquire, then the first.
- * fork:    the first store is to a field of a task, and ForkJoinTask.fork() from a thread outside the pool does the rest.
+ * fork:    the first store is to a field that a task reads, and ForkJoinTask.fork() from a thread outside the pool does the rest.
+ *          The tasks are new each time: see threads/ForkAgain.java for the same ones again.
  *
  * -XX:-UseLSE makes a compareAndSet on 64-bit ARM a loop of ldaxr and stlxr, as on processors without the atomic
  * instructions. Arm's published model allows the other order with it, and not with casal. Elsewhere the flag is ignored.
@@ -67,21 +68,24 @@ public class AroundLock {
         reader.join();
     }
 
+    static class Cell { int plain; int seen; }
+
     static class Task extends RecursiveAction {
-        int plain; int seen; volatile boolean ran;
-        @Override protected void compute() { seen = plain; ran = true; }
+        final Cell cell;
+        Task(Cell cell) { this.cell = cell; }
+        @Override protected void compute() { cell.seen = cell.plain; }
     }
 
-    static void fork(Task t, int v) { t.plain = v; t.fork(); }
+    static void fork(Task t, Cell c, int v) { c.plain = v; t.fork(); }
 
-    /** The same tasks again and again, so only the field can be old. */
+    /** The same cells again and again, so a field can be old; the task is there before the store, so nothing is made between it and the lock. */
     static void forks(long until) {
-        Task[] all = new Task[N];
-        for (int i = 0; i < N; i++) { all[i] = new Task(); }
+        Cell[] cells = new Cell[N]; Task[] all = new Task[N];
+        for (int i = 0; i < N; i++) { cells[i] = new Cell(); }
         for (int v = 1; System.nanoTime() < until; v++) {
-            for (Task t : all) { t.reinitialize(); t.ran = false; }
-            for (Task t : all) { fork(t, v); }
-            for (Task t : all) { while (!t.ran || !t.isDone()) { Thread.onSpinWait(); } pairs++; if (t.seen != v) { older++; } }
+            for (int i = 0; i < N; i++) { all[i] = new Task(cells[i]); }
+            for (int i = 0; i < N; i++) { fork(all[i], cells[i], v); }
+            for (int i = 0; i < N; i++) { while (!all[i].isDone()) { Thread.onSpinWait(); } pairs++; if (cells[i].seen != v) { older++; } }
         }
     }
 
