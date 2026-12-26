@@ -1,5 +1,5 @@
 #!/bin/bash
-# What Linux itself does with files, pipes and TCP: every program of this folder, into out/. Needs gcc, python3 and root (power.py and far.c).
+# What Linux itself does with files, pipes and TCP: every program of this folder, into out/. Needs gcc, python3, a JDK 21 or later and root (power.py, far.c, a priority, a limit).
 set -u
 cd "$(dirname "$0")"; mkdir -p out; T=$(mktemp -d)
 { uname -a; lscpu; free -m; df -T . /dev/shm; } > out/machine.txt
@@ -18,6 +18,14 @@ run running-disk 300 "$T/running" "$T/disk" 5 1 2 3 4 5 6 7 8
 run running-memory 300 "$T/running" /dev/shm/running 5 1 2 3 4 5 6 7 8
 info=$(ls /proc/fs/jbd2/*/info 2>/dev/null | head -1)
 [ -n "$info" ] && (cd "$T/disk" && timeout 300 sudo "$T/dsync" "$info") > out/dsync.txt 2>&1
+# Which thread runs: one processor; a priority; a limit of one and a half processors; real-time threads.
+java=$(command -v java)
+javac -d "$T" ../probes/threads/Turns.java ../probes/threads/Queues.java || echo "threads: not compiled" | tee -a out/summary.txt
+for part in start unpark before yield sleep slices buffer late; do run "one-processor-$part" 120 taskset -c 0 "$java" -cp "$T" Turns $part; done
+run one-processor-overtake 120 taskset -c 0 "$java" -cp "$T" Queues overtake
+run one-processor-priorities 60 sudo taskset -c 0 "$java" -XX:ThreadPriorityPolicy=1 -cp "$T" Queues priorities
+run limit-slices 60 sudo systemd-run --scope -q -p CPUQuota=150% "$java" -cp "$T" Turns slices 3
+run fifo-slices 60 sudo taskset -c 0 chrt -f 1 "$java" -cp "$T" Turns slices 2
 run far 300 sudo "$T/far"
 run power-quick-disk 900 sudo python3 power.py "$T/quick" 0 6 300
 run power-slow-disk 900 sudo python3 power.py "$T/slow" 0.05 6 300
