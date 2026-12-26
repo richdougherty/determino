@@ -24,10 +24,14 @@ jobs:
             ~/.cargo/registry
             target
           key: check-${{ hashFiles('Cargo.lock') }}
+      # One version, so that a new Rust's new lints don't fail an old commit.
+      - run: rustup toolchain install 1.97 --profile minimal --component clippy,rustfmt && rustup default 1.97
       - run: make check
       - run: cargo doc --no-deps --locked
         env:
           RUSTDOCFLAGS: -D warnings
+      - name: The oldest Rust that the README names
+        run: rustup toolchain install 1.88 --profile minimal && cargo +1.88 check --workspace --locked
 
   # The emulated machine is the same on each of these; that is what is tested.
   test:
@@ -57,7 +61,7 @@ jobs:
           key: ${{ matrix.os }}-${{ hashFiles('Cargo.lock') }}
       - name: Where the JDKs are
         run: |
-          echo "JDK25=$(printenv | sed -n 's/^JAVA_HOME_25_[A-Z0-9]*=//p')" >> "$GITHUB_ENV"
+          echo "JDK25=$(printenv | sed -n 's/^JAVA_HOME_25_[A-Z0-9]*=//p' | head -1)" >> "$GITHUB_ENV"
       - name: The machine
         shell: bash
         run: |

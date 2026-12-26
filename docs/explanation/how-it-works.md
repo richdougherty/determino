@@ -32,7 +32,7 @@ So mind what a run says:
 ## How it is held against real machines
 
 - The test programs in [guests/](../../guests) print hundreds of details, and the expected output is what a real JDK printed. Every JVM instruction is run and compared.
-- Doug Lea's tests of `java.util.concurrent` (the JSR 166 TCK), 4,131 of them, each once in one order: on JDK 21 all but three ended as on a real JVM. Two of the three were due to the plain order that we ran them in, since changed; the third is a fault of ours in how a lambda is linked.
+- Doug Lea's tests of `java.util.concurrent` (the JSR 166 TCK), 4,131 of them, each once in one order: on JDK 21 all but three ended as on a real JVM. Two of the three were due to the plain order that we ran them in, since changed; the third is a fault of ours in how a lambda is linked. On `arm` memory all of them ended as on a real JVM.
 - The ARM memory gave the same outcomes as an earlier model of ours on some 11,000 small programs but one, whose difference is [known](../reference/emulated/memory.md#not-modelled-or-simpler). That model was compared with the one that Arm publishes. So was POWER's, on fewer programs. x86's is the usual one with a store buffer per processor.
 - Disks and networks follow Linux's sources and what real machines answered. The rules for macOS's APFS are partly an assumption, as its source isn't open: the [reference](../reference/emulated/README.md) says where.
 

@@ -28,7 +28,9 @@ These were tried with JDK 21.0.13 and 25.0.5 for Linux, alike on both.
 
 - A read that sees half of what one system call writes: each call is one step.
 - A full disk, and a page that is half written at a power cut.
-- All that a compiler may do. Only HotSpot's C2 is there, only where the script asks for it, and only [these choices](emulated/compiler.md).
+- A plain end of the connection for a client that a closing listener never accepted: on Linux it can come before the reset; here only the reset does.
+- On JDK 21, a `notify` that is lost to an interrupt of the same moment, as a real one was seen to do. Here it always goes on to another thread.
+- All that a compiler may do. Only HotSpot's C2 is there, not C1, only where the script asks for it, and only [these choices](emulated/compiler.md).
 - An older processor's or another vendor's memory than [the ones there are](emulated/memory.md): no RISC-V or s390x.
 
 ## Libraries that were tried
