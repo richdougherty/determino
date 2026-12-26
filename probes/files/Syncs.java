@@ -24,6 +24,7 @@ public class Syncs {
 
     public static void main(String[] args) throws IOException {
         File file = File.createTempFile("syncs", null);
+        file.deleteOnExit(); // Windows deletes no file that is still mapped.
         Path path = file.toPath();
         System.out.println("on " + Files.getFileStore(path).type() + "; " + ROUNDS + " writes of 4096 bytes each; us: shortest, half, nine tenths, longest");
         try (RandomAccessFile plain = new RandomAccessFile(file, "rw"); FileChannel channel = plain.getChannel();
@@ -53,7 +54,6 @@ public class Syncs {
                 });
             }
         }
-        Files.delete(path);
     }
 
     private static void write(FileChannel channel, int round) throws IOException {
