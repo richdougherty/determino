@@ -1498,6 +1498,28 @@ fn calculate(ins: Ins, of: &[i64]) -> i64 {
     }
 }
 
+/// Which bits a result has that isn't a number. Java leaves that open, and processors differ, so it isn't left to the one
+/// that this runs on: they are those of HotSpot's interpreter on x86-64, as a real one printed them (guest `Nans`).
+enum Nan {
+    First,
+    Second,
+    FirstWithoutSign,
+    SecondWithoutSign,
+    /// Of two numbers, such as 0 / 0.
+    Made,
+}
+
+fn not_a_number(what: Do, first: bool, second: bool) -> Nan {
+    match (what, first, second) {
+        (_, false, false) => Nan::Made,
+        (Do::Rem, true, false) => Nan::FirstWithoutSign,
+        (Do::Rem, true, true) => Nan::SecondWithoutSign,
+        (Do::Sub | Do::Div, true, _) => Nan::First,
+        (_, _, true) => Nan::Second,
+        _ => Nan::First,
+    }
+}
+
 fn calculated(ty: Ty, what: Do, a: i64, b: i64) -> Result<i64, Trouble> {
     let whole = matches!(ty, Ty::Int | Ty::Long);
     if whole && matches!(what, Do::Div | Do::Rem) && b == 0 {
@@ -1523,22 +1545,34 @@ fn calculated(ty: Ty, what: Do, a: i64, b: i64) -> Result<i64, Trouble> {
         }};
     }
     macro_rules! floating {
-        ($from:ident, $to:ident) => {
-            $to(match what {
-                Do::Add => $from(a) + $from(b),
-                Do::Sub => $from(a) - $from(b),
-                Do::Mul => $from(a) * $from(b),
-                Do::Div => $from(a) / $from(b),
-                Do::Rem => $from(a) % $from(b),
+        ($from:ident, $to:ident, $sign:expr, $quiet:expr, $made:expr) => {{
+            let (x, y) = ($from(a), $from(b));
+            let v = match what {
+                Do::Add => x + y,
+                Do::Sub => x - y,
+                Do::Mul => x * y,
+                Do::Div => x / y,
+                Do::Rem => x % y,
                 _ => unreachable!("no such bytecode"),
-            })
-        };
+            };
+            if !v.is_nan() {
+                $to(v)
+            } else {
+                $to($from(match not_a_number(what, x.is_nan(), y.is_nan()) {
+                    Nan::First => a | $quiet,
+                    Nan::Second => b | $quiet,
+                    Nan::FirstWithoutSign => (a | $quiet) & !$sign,
+                    Nan::SecondWithoutSign => (b | $quiet) & !$sign,
+                    Nan::Made => $sign | $made,
+                }))
+            }
+        }};
     }
     Ok(match ty {
         Ty::Int => whole!(i32, u32),
         Ty::Long => whole!(i64, u64),
-        Ty::Float => floating!(fl, of_f),
-        Ty::Double => floating!(db, of_d),
+        Ty::Float => floating!(fl, of_f, 1 << 31, 1 << 22, 0x7fc0_0000),
+        Ty::Double => floating!(db, of_d, i64::MIN, 1 << 51, 0x7ff8 << 48),
     })
 }
 

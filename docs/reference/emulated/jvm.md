@@ -292,6 +292,9 @@ bytes, and the order of cleared references.
   file's order. So a real JVM's order can differ, for example in the text of an annotation.
 - `seed=N` gives another choice of all of them; the same N gives the same choice. The seed picks among answers; it does
   not list them all. Without `seed`, the second machine of a world has seed 1, the third 2, and so on.
+- The bits of a floating result that isn't a number, such as `0.0 / 0.0`, are those that HotSpot's interpreter gives on
+  x86-64, on every emulated processor and whatever computer determino runs on. A real ARM machine gives others.
+  `Math.fma` gives the plain `NaN`. `floatToRawIntBits` and `doubleToRawLongBits` show them.
 - The order in which threads print follows from the steps, which whoever drives the world picks.
 
 ## Zip and jar files

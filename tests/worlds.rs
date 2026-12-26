@@ -510,6 +510,14 @@ fn arithmetic_is_a_real_jvms() {
     assert_eq!(w.console(0), include_str!("../guests/Arithmetic.expected"));
 }
 
+/// The same on whatever computer this runs: an x86 processor and an ARM one give other bits for 0 / 0.
+#[test]
+fn a_result_that_isnt_a_number_has_the_bits_that_a_real_jvm_gives_it_on_x86() {
+    let mut w = java("Nans", Memory::plain());
+    w.finish().unwrap();
+    assert_eq!(w.console(0), include_str!("../guests/Nans.expected"));
+}
+
 #[test]
 fn each_bytecode_does_what_a_real_jvm_does_with_it() {
     let mut w = java_from("guests/bytecodes/classes", "Each", Memory::plain());
