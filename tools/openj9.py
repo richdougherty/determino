@@ -28,7 +28,10 @@ def main():
         opt = f",optLevel={a.opt}" if a.opt else ""
         xjit = f"-Xjit:count={a.count},disableAsyncCompilation{opt},{{{name}.*}}(traceCG,log={log})"
         cmd = a.run.split() + [os.path.join(a.java, "bin", "java"), "-Xshareclasses:none", xjit, "-cp", d, name, a.n]
-        r = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=3600)
+        try:
+            r = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=600)
+        except subprocess.TimeoutExpired:
+            sys.exit(f"{name}: no end after 10 minutes")
         version = subprocess.run(a.run.split() + [os.path.join(a.java, "bin", "java"), "-version"], env=env, capture_output=True, text=True).stderr
         vm = next((l.strip() for l in version.splitlines() if "OpenJ9" in l), version.strip().splitlines()[-1] if version.strip() else "?")
         text = "".join(open(f, errors="replace").read() for f in sorted(glob.glob(log + "*")))
