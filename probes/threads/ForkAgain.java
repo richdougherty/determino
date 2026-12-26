@@ -1,7 +1,7 @@
-// flags: ; seconds: 240; arguments: same 180 | new 180
+// flags: --add-opens=java.base/java.util.concurrent=ALL-UNNAMED; seconds: 240; arguments: same 180 | new 180
+import java.lang.reflect.Field;
 import java.util.concurrent.ForkJoinPool;
 import java.util.concurrent.RecursiveAction;
-import java.util.concurrent.RejectedExecutionException;
 
 /**
  * Forks 256 tasks into the common pool, waits until all are done, and again. Is each of them always run?
@@ -9,7 +9,7 @@ import java.util.concurrent.RejectedExecutionException;
  *   java ForkAgain <same|new> <seconds>
  *
  * same: the same 256 tasks each time, after reinitialize(). new: 256 new ones each time.
- * If a task isn't done for 5 seconds, it prints the pool and ends.
+ * If no task is done for 5 seconds, it prints the pool's queues that aren't empty, and ends.
  */
 public class ForkAgain {
     static final int N = 256;
@@ -17,28 +17,52 @@ public class ForkAgain {
         volatile boolean ran;
         @Override protected void compute() { ran = true; }
     }
+    static long done;
 
-    public static void main(String[] args) {
-        boolean same = args[0].equals("same");
-        long start = System.nanoTime(), until = start + Long.parseLong(args[1]) * 1_000_000_000L, rounds = 0;
+    static void forks(boolean same, long until) {
         Task[] all = new Task[N];
         for (int i = 0; i < N; i++) { all[i] = new Task(); }
-        String end = "every task was run";
-        rounds: for (; System.nanoTime() < until; rounds++) {
-            for (int i = 0; i < N; i++) { if (same) { all[i].reinitialize(); all[i].ran = false; } else { all[i] = new Task(); } }
-            try { for (Task t : all) { t.fork(); } } catch (RejectedExecutionException e) { end = "fork threw " + e; break; }
-            long since = System.nanoTime();
-            for (Task t : all) {
-                while (!t.ran || !t.isDone()) {
-                    Thread.onSpinWait();
-                    if (System.nanoTime() - since > 5_000_000_000L) {
-                        int left = 0; for (Task u : all) { if (!u.isDone()) { left++; } }
-                        end = left + " of " + N + " tasks not run for 5 s"; break rounds;
-                    }
-                }
-            }
+        while (System.nanoTime() < until) {
+            if (same) { for (Task t : all) { t.reinitialize(); t.ran = false; } } else { for (int i = 0; i < N; i++) { all[i] = new Task(); } }
+            for (Task t : all) { t.fork(); }
+            for (Task t : all) { while (!t.ran || !t.isDone()) { Thread.onSpinWait(); } done++; }
         }
-        System.out.println(args[0] + ": " + rounds + " rounds in " + (System.nanoTime() - start) / 1_000_000 + " ms, then: " + end + "; " + ForkJoinPool.commonPool());
+    }
+
+    static Object get(Object of, String field) throws ReflectiveOperationException {
+        Field f = of.getClass().getDeclaredField(field);
+        f.setAccessible(true);
+        return f.get(of);
+    }
+
+    static void queues() throws ReflectiveOperationException {
+        System.out.println(ForkJoinPool.commonPool());
+        for (Object q : (Object[]) get(ForkJoinPool.commonPool(), "queues")) {
+            if (q == null || get(q, "array") == null) { continue; }
+            Object[] slots = (Object[]) get(q, "array");
+            int base = ((Number) get(q, "base")).intValue(), top = ((Number) get(q, "top")).intValue(), full = 0;
+            for (Object t : slots) { if (t != null) { full++; } }
+            if (top != base || full > 0) { System.out.println("a queue: top is " + (top - base) + " after base, " + full + " tasks in " + slots.length + " slots"); }
+        }
+    }
+
+    static void watch() {
+        try {
+            for (long last = -1, since = 0; ; Thread.sleep(200)) {
+                long now = done, time = System.nanoTime();
+                if (now != last) { last = now; since = time; } else if (time - since > 5_000_000_000L) { break; }
+            }
+            System.out.println("nothing is done any more after " + done + " tasks");
+            queues();
+        } catch (ReflectiveOperationException | InterruptedException e) { System.out.println(e); }
+        System.out.flush(); Runtime.getRuntime().halt(1);
+    }
+
+    public static void main(String[] args) {
+        Thread watch = new Thread(ForkAgain::watch);
+        watch.setDaemon(true); watch.start();
+        try { forks(args[0].equals("same"), System.nanoTime() + Long.parseLong(args[1]) * 1_000_000_000L); System.out.println(args[0] + ": all " + done + " tasks were run"); }
+        catch (java.util.concurrent.RejectedExecutionException e) { System.out.println(args[0] + ": after " + done + " tasks fork() threw " + e); }
         System.out.flush(); Runtime.getRuntime().halt(0);
     }
 }
