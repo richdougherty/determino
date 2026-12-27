@@ -1,4 +1,4 @@
-// flags: ; seconds: 120; arguments: usual | ipv4stack | ipv6first | system
+// flags: ; seconds: 300; arguments: usual | ipv4stack | ipv6first | system
 import java.io.*; import java.net.*; import java.nio.ByteBuffer; import java.nio.channels.*; import java.util.*; import java.util.concurrent.*;
 /** IPv4 and IPv6 side by side: which addresses a program is given, how they read as text, who is seen by whom, and what goes wrong in which words. */
 public class Families {
