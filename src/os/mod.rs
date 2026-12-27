@@ -140,6 +140,11 @@ pub mod flags {
     pub const GOES: u32 = 1 << 29;
 }
 
+/// A JVM has the file with all of the JDK's classes open from its start: one that has no number left can load them still.
+fn is_of_the_jvm(p: &Place) -> bool {
+    matches!(p, Place::Jdk(name) if name.ends_with(".class"))
+}
+
 /// How many numbers a process may have open.
 pub(crate) const MOST_OPEN: usize = 1024;
 
@@ -516,6 +521,7 @@ impl Machine {
         self.disk.power();
         self.processes.clear();
         self.open.clear();
+        self.file_locks = Default::default();
         self.sockets = self.sockets.restarted();
         self.typed.clear();
         self.inbox.clear();
@@ -542,7 +548,9 @@ impl Machine {
 
     /// A new number of the process's, to this.
     pub(crate) fn leads_to(&mut self, p: u32, thing: Thing, flags: u32) -> Result<u32, Error> {
-        let fd = self.processes[p as usize].free_number()?;
+        let process = &self.processes[p as usize];
+        let is_free = matches!(&thing, Thing::File(place) if is_of_the_jvm(place));
+        let fd = if is_free { process.lowest_number() } else { process.free_number()? };
         let told = if let Thing::File(place) = &thing { self.disk.told(place) } else { 0 };
         let n = self.opened(Open { thing, at: 0, flags, users: 1, told, by: None, wrote: false });
         self.processes[p as usize].put_number(fd, n);
@@ -1225,7 +1233,10 @@ impl Machine {
                     }
                     None => self.kernel(p, t, &r).unwrap_or_else(|| self.file(p, t, r, None)),
                 };
-                Ok(known.unwrap_or_else(|e| Answer::Error(e.into())))
+                match known {
+                    Err(crate::disk::TOO_LONG) => stop(crate::disk::TOO_LONG),
+                    known => Ok(known.unwrap_or_else(|e| Answer::Error(e.into()))),
+                }
             }
         }
     }
@@ -1242,8 +1253,10 @@ impl Machine {
         let its_own = |fd: u32| half.as_ref().map_or_else(|| number(fd), |h| Ok(h.open));
         match r {
             Request::Open { path, flags, mode } => {
-                process.free_number()?;
                 let path = text(&path)?;
+                if !matches!(self.disk.find(&path), Ok(place) if is_of_the_jvm(&place)) {
+                    process.free_number()?;
+                }
                 if system.is_windows() {
                     if let Ok(place) = self.disk.find(&path) {
                         if flags & flags::NO_DIRECTORY != 0 && self.disk.bytes(&place).is_err() {
@@ -1258,13 +1271,10 @@ impl Machine {
                 }
                 let place = self.place(&path, flags, mode, now)?;
                 let by = self.name_in(&path);
-                if let (Place::Node(n), true) = (&place, flags & flags::CUT > 0) {
-                    if self.disk.bytes(&place).is_ok_and(|b| !b.is_empty()) {
-                        self.resizes(*n, 0, now);
-                    }
-                    if was_there {
-                        self.tells_change(*n, by.clone(), happens::WRITTEN);
-                    }
+                // It has been written now also if it was empty.
+                if let (Place::Node(n), true) = (&place, was_there && flags & flags::CUT > 0) {
+                    self.resizes(*n, 0, now);
+                    self.tells_change(*n, by.clone(), happens::WRITTEN);
                 }
                 let fd = self.leads_to(p, Thing::File(place), flags)?;
                 let n = self.processes[p as usize].number(fd).expect("it was given");
@@ -1288,6 +1298,9 @@ impl Machine {
                         bytes.iter_mut().for_each(|b| *b = self.random_byte());
                     }
                     return Ok(Answer::Bytes(bytes));
+                }
+                if at.is_some_and(|at| at + max as u64 > i64::MAX as u64) && !system.is_windows() {
+                    return Err("EINVAL");
                 }
                 self.may_use(n, at.unwrap_or(o.at), max as u64, false)?;
                 // Simple: all that there is and was asked for, never fewer; and a write writes all.
@@ -1385,7 +1398,8 @@ impl Machine {
                     1 => o.at as i64,
                     _ => self.disk.bytes(place)?.len() as i64,
                 };
-                o.at = base.checked_add(to).and_then(|n| u64::try_from(n).ok()).ok_or("EINVAL")?;
+                let to = base.checked_add(to).and_then(|n| u64::try_from(n).ok());
+                o.at = to.filter(|n| *n <= self.disk.longest()).ok_or("EINVAL")?;
                 Ok(Answer::Word(o.at as i64))
             }
             Request::Left { fd } => {
@@ -1398,6 +1412,7 @@ impl Machine {
                 let o = &self.open[&n];
                 match o.place().cloned() {
                     Some(Place::Node(f)) if o.flags & 3 != 0 && self.disk.directory(f).is_none() => {
+                        self.disk.allows(size)?;
                         let shorter = self.disk.bytes(&Place::Node(f))?.len() > size as usize;
                         self.may_cut(&Place::Node(f), system.is_windows() && shorter)?;
                         let by = self.open[&n].by.clone();
@@ -1658,17 +1673,14 @@ impl Machine {
                         return Ok(Answer::Words(vec![free as i64, all as i64]));
                     }
                     PathCall::MakeDirectory(mode) => {
-                        let (d, name) = self.in_directory(&path)?;
-                        if self.disk.has(d, name) {
-                            return Err("EEXIST");
-                        }
+                        let (d, name) = self.new_name(&path)?;
                         self.disk.fits_directory()?;
                         self.tells_directory(&path);
                         self.disk.make((d, name), true, mode & !0o022, now);
                         self.tells((d, name), happens::MADE, true);
                     }
                     PathCall::Remove { directory } => {
-                        let name = self.in_directory(&path)?;
+                        let name = self.old_name(&path)?;
                         if let (true, Ok(Place::Node(n))) = (system.is_windows(), self.disk.find(&path)) {
                             self.may_go(n)?;
                             if self.disk.nodes[&n].mode & 0o200 == 0 {
@@ -1682,7 +1694,8 @@ impl Machine {
                     }
                     PathCall::Rename(to) => {
                         let to_path = text(&to)?;
-                        let (from, to) = (self.in_directory(&path)?, self.in_directory(&to_path)?);
+                        self.disk.name(&path).and(self.disk.name(&to_path))?;
+                        let (from, to) = (self.old_name(&path)?, self.in_directory(&to_path)?);
                         let n = self.disk.itself(&path)?;
                         let is_same = self.disk.itself(&path).ok() == self.disk.itself(&to_path).ok();
                         let old = self.disk.rename(from, to, now)?;
@@ -1699,7 +1712,7 @@ impl Machine {
                         // Linux gives a link itself another name, macOS what it leads to.
                         let place = if system.is_mac() { self.disk.find(&path) } else { self.disk.itself(&path) };
                         let Place::Node(n) = place? else { return Err("EXDEV") };
-                        let to = self.in_directory(&to)?;
+                        let to = self.new_name(&to)?;
                         self.disk.link(n, to, now)?;
                         self.tells(to, happens::MADE, false);
                     }
@@ -1708,10 +1721,7 @@ impl Machine {
                         if to.is_empty() {
                             return Err("ENOENT");
                         }
-                        let (d, name) = self.in_directory(&path)?;
-                        if self.disk.has(d, name) {
-                            return Err("EEXIST");
-                        }
+                        let (d, name) = self.new_name(&path)?;
                         self.disk.make_link((d, name), &to, now);
                         self.tells((d, name), happens::MADE, false);
                     }
@@ -1824,7 +1834,37 @@ impl Machine {
             return Err("ENOTDIR");
         }
         self.may(&place, if flags & 3 != flags::WRITE { 4 } else { 0 } | if writes { 2 } else { 0 })?;
-        Ok(place)
+        match place {
+            Place::Node(n) if self.disk.nodes[&n].mode & 0o170000 == 0o140000 => match self.system {
+                System::Linux => Err("ENXIO"),
+                System::Mac => Err("EOPNOTSUPP"),
+                System::Windows => Ok(place),
+            },
+            _ => Ok(place),
+        }
+    }
+
+    /// A name to be made. That it is taken comes before that the directory may not be written to.
+    pub(crate) fn new_name<'a>(&self, path: &'a str) -> Result<(crate::disk::Node, &'a str), Error> {
+        match self.disk.itself(path) {
+            Ok(Place::Node(crate::disk::ROOT)) if self.system.is_mac() => return Err("EISDIR"),
+            Ok(_) if !self.system.is_windows() => return Err("EEXIST"),
+            _ => {}
+        }
+        let (d, name) = self.in_directory(path)?;
+        if self.disk.has(d, name) {
+            return Err("EEXIST");
+        }
+        Ok((d, name))
+    }
+
+    /// A name to be taken away. That there is none comes before that the directory may not be written to.
+    fn old_name<'a>(&self, path: &'a str) -> Result<(crate::disk::Node, &'a str), Error> {
+        self.disk.name(path)?;
+        if !self.system.is_windows() {
+            self.disk.itself(path)?;
+        }
+        self.in_directory(path)
     }
 
     /// A name to be made or taken away, in a directory that may be written to.
@@ -1941,9 +1981,23 @@ impl Machine {
 impl Process {
     /// POSIX: the lowest number that isn't open.
     pub(crate) fn free_number(&self) -> Result<usize, Error> {
-        let fd = self.numbers.iter().position(Option::is_none).unwrap_or(self.numbers.len());
+        let fd = self.lowest_number();
         if fd < MOST_OPEN {
             Ok(fd)
+        } else {
+            Err("EMFILE")
+        }
+    }
+
+    fn lowest_number(&self) -> usize {
+        self.numbers.iter().position(Option::is_none).unwrap_or(self.numbers.len())
+    }
+
+    /// Whether so many more can be had.
+    pub(crate) fn has_numbers(&self, count: usize) -> Result<(), Error> {
+        let taken = self.numbers.iter().flatten().count();
+        if taken + count <= MOST_OPEN {
+            Ok(())
         } else {
             Err("EMFILE")
         }

@@ -727,7 +727,7 @@ impl Memory {
                 }
             }
         }
-        self.all_have(at, bytes);
+        self.all_have(None, at, bytes);
         self.space.put(at, bytes);
     }
 
@@ -743,17 +743,19 @@ impl Memory {
                 self.space.put_by_kernel(a, &[*b]);
             }
         }
-        self.all_have(at, bytes);
+        self.all_have(thread, at, bytes);
         self.space.put_by_kernel(at, bytes);
     }
 
-    /// The kernel puts these there. Simple: on ARM and POWER every thread has them then.
-    fn all_have(&mut self, at: u64, bytes: &[u8]) {
+    /// The kernel puts these there, by a call of this thread. Simple: on ARM and POWER every thread has them then.
+    fn all_have(&mut self, by: Option<u32>, at: u64, bytes: &[u8]) {
         for (a, b) in (at..).zip(bytes) {
             let part = Bytes::of(a, 1);
             match &mut self.backend {
-                Backend::Arm { arm, .. } => arm.is_put(part, *b as i64),
-                Backend::Power { power, .. } => power.is_put(part, *b as i64),
+                Backend::Arm { arm, .. } => arm.is_put(part, *b as i64, by),
+                Backend::Power { power, .. } => {
+                    power.is_put(part, *b as i64, by, &|cell| number(&self.space, 8 * cell, 8) as u64)
+                }
                 _ => return,
             }
         }
@@ -2026,6 +2028,34 @@ mod tests {
                 assert_eq!((m.seen(t, X, 4), read), (7, 7), "{name}, {t}");
             }
         }
+    }
+
+    /// `write` to a file that the thread has mapped too: its own call is behind it when it looks there.
+    #[test]
+    fn what_a_threads_own_call_put_there_it_sees() {
+        for name in ["views", "arm", "power", "armv7"] {
+            let (mut m, none) = (Memory::named(name).unwrap(), Known::default());
+            (1..3).for_each(|t| m.begin(0, t));
+            let x = m.space.map(crate::disk::Place::Node(1), &[0; 8], None, true, (0, 8)).unwrap();
+            m.write(1, x, 4, 1, Plain, none, none, 0);
+            m.kernel_stores(Some(2), x, &7i32.to_le_bytes());
+            for way in 0..m.ways_to_load(2, x, 4, Plain, 0, none) {
+                assert_eq!(m.clone().read(2, x, 4, Plain, 0, false, none, way).0, 7, "{name}, {way}");
+            }
+        }
+    }
+
+    /// Or the last value of all would be another for one than for the others.
+    #[test]
+    fn a_store_on_its_way_on_power_doesnt_come_after_what_the_kernel_put_there() {
+        let (mut m, none) = (Memory::named("power").unwrap(), Known::default());
+        (1..3).for_each(|t| m.begin(0, t));
+        m.write(1, X, 4, 1, Plain, none, none, 1);
+        m.kernel_stores(None, X, &7i32.to_le_bytes());
+        while let Some((n, t)) = m.power().unwrap().can_reach().first().copied() {
+            assert!(m.reaches(n, t));
+        }
+        assert_eq!([0, 1, 2].map(|t| m.seen(t, X, 4)), [7; 3]);
     }
 
     /// The other's store is out and hasn't come here: the thread can't see that it fails, nor store.

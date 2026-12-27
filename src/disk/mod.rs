@@ -109,6 +109,10 @@ const DEVICES: [(&str, Device); 5] = [
     ("zero", Device::Zero),
 ];
 
+/// The longest file that is modelled, and what the run stops with at a longer one.
+const MOST_BYTES: u64 = 16 << 30;
+pub(crate) const TOO_LONG: Error = "a file of more than 16 GiB";
+
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub struct Disk {
     /// By which names are compared.
@@ -223,6 +227,7 @@ enum Change {
 struct Safe {
     /// A directory's names.
     names: Option<BTreeMap<String, Node>>,
+    streams: BTreeMap<String, Node>,
     size: usize,
     mode: u32,
     changed: i64,
@@ -300,10 +305,11 @@ impl Default for Disk {
 }
 
 impl Disk {
-    /// What the kernel answers of a path that is only asked about: what is there (stat), or its name without links, which
-    /// has to be there or not.
     /// What a program's path is on the disk.
     pub(crate) fn here(&self, path: &str) -> Result<String, Error> {
+        if self.system == System::Linux && path.len() >= self.system.longest_path() {
+            return Err("ENAMETOOLONG");
+        }
         if self.system.is_windows() {
             windows::inside(path)
         } else {
@@ -348,6 +354,8 @@ impl Disk {
         plain(path)
     }
 
+    /// What the kernel answers of a path that is only asked about: what is there (stat), or its name without links, which
+    /// has to be there or not.
     pub(crate) fn asked(&self, path: &str, real: Option<bool>) -> Result<Answer, Error> {
         let path = &self.here(path)?;
         match real {
@@ -475,6 +483,9 @@ impl Disk {
         while let Some(name) = names.next() {
             let d = above[above.len() - 1];
             self.directory(d).ok_or("ENOTDIR")?;
+            if !self.is_way(d) {
+                return Err("EACCES");
+            }
             let length = match self.system {
                 System::Linux => name.len(),
                 System::Mac | System::Windows => name.encode_utf16().count(),
@@ -496,6 +507,11 @@ impl Disk {
         Ok((above, None))
     }
 
+    /// Whether the mode of this directory lets a path go through it.
+    fn is_way(&self, d: Node) -> bool {
+        self.system.is_windows() || self.nodes[&d].mode & 0o100 > 0
+    }
+
     pub fn is_link(&self, n: Node) -> bool {
         self.nodes.get(&n).is_some_and(File::is_link)
     }
@@ -511,7 +527,8 @@ impl Disk {
                 ".." if above.len() > 1 => _ = above.pop(),
                 ".." => {}
                 _ => {
-                    let n = self.entry(above[above.len() - 1], name)?.1;
+                    let d = above[above.len() - 1];
+                    let n = self.entry(d, name).filter(|_| self.is_way(d))?.1;
                     if self.is_link(n) && (last || to < path.len()) {
                         let What::File(there) = &self.nodes[&n].what else { return None };
                         let there = String::from_utf8_lossy(there);
@@ -607,7 +624,7 @@ impl Disk {
         let Some(name) = name else { return Ok(Place::Node(d)) };
         self.directory(d).ok_or("ENOTDIR")?;
         let n = self.entry(d, name).ok_or("ENOENT")?.1;
-        if path.ends_with('/') && self.directory(n).is_none() {
+        if (path.ends_with('/') || path.ends_with("/.")) && self.directory(n).is_none() {
             return Err("ENOTDIR");
         }
         Ok(Place::Node(n))
@@ -728,7 +745,15 @@ impl Disk {
 
     // Changes. Each says whether it may, first; and then does all of it.
 
-    fn journal(&mut self, of: Node, change: Change) {
+    fn journal(&mut self, of: Node, mut change: Change) {
+        if let Change::Names(names) = &mut change {
+            for (d, name, _) in names {
+                let stream = self.stream(name).and_then(|(file, of)| Some((self.entry(*d, file)?.1, of.to_string())));
+                if let Some(stream) = stream {
+                    (*d, *name) = stream;
+                }
+            }
+        }
         if let Some(e) = &mut self.ext4 {
             e.journal.push(Entry { of, change });
         }
@@ -764,9 +789,7 @@ impl Disk {
             if stream.is_empty() {
                 return n;
             }
-            let new = self.loose(mode, now);
-            self.point_stream(n, stream, Some(new));
-            return new;
+            return self.new_stream(n, stream, mode, now);
         }
         let n = self.next;
         self.next += 1;
@@ -783,12 +806,14 @@ impl Disk {
         n
     }
 
-    /// A file without a name in a directory.
-    fn loose(&mut self, mode: u32, now: i64) -> Node {
+    /// A file without a name in a directory, that hangs from another by this one.
+    fn new_stream(&mut self, of: Node, name: &str, mode: u32, now: i64) -> Node {
         let n = self.next;
         self.next += 1;
         let what = What::File(Vec::new());
         self.nodes.insert(n, File { what, names: 1, mode, changed: now, attributes: vec![], streams: BTreeMap::new() });
+        self.point_stream(of, name, Some(n));
+        self.journal(n, Change::New { directory: false, size: 0, name: (of, name.into()), mode, changed: now });
         n
     }
 
@@ -827,6 +852,29 @@ impl Disk {
     }
 
     /// Bytes past the end leave noughts before them.
+    /// Whether a file can have so many bytes. Simple: holes take memory here like all else, so there is an end to that.
+    pub(crate) fn allows(&self, size: u64) -> Result<(), Error> {
+        if i64::try_from(size).is_err() {
+            Err("EINVAL")
+        } else if size > self.longest() {
+            Err("EFBIG")
+        } else if size > MOST_BYTES {
+            Err(TOO_LONG)
+        } else {
+            Ok(())
+        }
+    }
+
+    /// The longest file that the file system has: ext4's 2^32 blocks but one.
+    pub(crate) fn longest(&self) -> u64 {
+        let is_ext4 = self.system == System::Linux && self.btrfs.is_none();
+        if is_ext4 {
+            u32::MAX as u64 * 4096
+        } else {
+            i64::MAX as u64
+        }
+    }
+
     pub fn write(&mut self, n: Node, at: usize, bytes: &[u8], now: i64) {
         let Some(File { what: What::File(b), changed, .. }) = self.nodes.get_mut(&n) else { return };
         if bytes.is_empty() {
@@ -1073,8 +1121,17 @@ impl Disk {
                     (None, b.len())
                 }
             };
-            e.files
-                .insert(*n, Safe { names, size, mode: f.mode, changed: f.changed, attributes: f.attributes.clone() });
+            e.files.insert(
+                *n,
+                Safe {
+                    names,
+                    streams: f.streams.clone(),
+                    size,
+                    mode: f.mode,
+                    changed: f.changed,
+                    attributes: f.attributes.clone(),
+                },
+            );
         }
     }
 
@@ -1445,6 +1502,9 @@ impl Disk {
         for n in e.files.values().filter_map(|f| f.names.as_ref()).flat_map(|d| d.values()) {
             *names.entry(*n).or_default() += 1;
         }
+        let streams = |(n, f): (&Node, &'_ Safe)| names.contains_key(n).then(|| f.streams.clone());
+        let hang: Vec<_> = e.files.iter().filter_map(streams).flat_map(BTreeMap::into_values).collect();
+        names.extend(hang.into_iter().map(|n| (n, 1)));
         self.nodes = BTreeMap::new();
         for (n, f) in &e.files {
             // Without a name and not cleared away: the kernel does that when it starts.
@@ -1469,7 +1529,7 @@ impl Disk {
                     mode: f.mode,
                     changed: f.changed,
                     attributes: f.attributes.clone(),
-                    streams: BTreeMap::new(),
+                    streams: f.streams.clone(),
                 },
             );
         }
@@ -1490,17 +1550,28 @@ impl Ext4 {
 
     fn commit(&mut self, Entry { of, change }: Entry) {
         let point = |files: &mut BTreeMap<Node, Safe>, d: &Node, name: String, to: Option<Node>| {
-            if let Some(names) = files.get_mut(d).and_then(|d| d.names.as_mut()) {
-                match to {
-                    Some(n) => names.insert(name, n),
-                    None => names.remove(&name),
-                };
+            if let Some(d) = files.get_mut(d) {
+                match (d.names.as_mut(), to) {
+                    (Some(names), Some(n)) => _ = names.insert(name, n),
+                    (Some(names), None) => _ = names.remove(&name),
+                    (None, Some(n)) => _ = d.streams.insert(name, n),
+                    (None, None) => d.streams.retain(|k, _| letters::large(k) != letters::large(&name)),
+                }
             }
         };
         match change {
             Change::New { directory, size, name, mode, changed } => {
-                self.files
-                    .insert(of, Safe { names: directory.then(BTreeMap::new), size, mode, changed, attributes: vec![] });
+                self.files.insert(
+                    of,
+                    Safe {
+                        names: directory.then(BTreeMap::new),
+                        streams: BTreeMap::new(),
+                        size,
+                        mode,
+                        changed,
+                        attributes: vec![],
+                    },
+                );
                 point(&mut self.files, &name.0, name.1, Some(of));
             }
             Change::Names(names) => {

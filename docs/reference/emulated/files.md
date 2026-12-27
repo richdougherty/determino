@@ -6,7 +6,8 @@ classes, which run unmodified down to their native methods.
 ## The file system
 
 - Inodes: a file lives as long as it has a name or somebody has it open.
-- Directories, hard links, rename, permission bits (only the owner's are checked) and times of last change.
+- Directories, hard links, rename, permission bits (only the owner's are checked, on Linux and macOS also those by which a
+  directory can be searched) and times of last change. A file of more than 16 GiB stops the run by name.
 - What a program keeps beside a file by names (`UserDefinedFileAttributeView`), on Linux and macOS; on Windows see
   [streams](windows.md#streams). It is as safe as the permission bits are; ext4 has room for about 4,000 bytes a file,
   btrfs for 16,000 in each.

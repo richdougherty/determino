@@ -1,5 +1,19 @@
 # Changes
 
+## 0.7.3, 27 December 2026
+
+- On `power` and `armv7` a plain run could go on until its limit where a script had kept a store to its own thread and another thread spun for it. The store now comes to that thread after each round, as those that wait on the other processors do.
+- `setLength` and `write` with a size or place that no file has throw the `IOException` of a real JVM. `setLength(-1)` ended determino itself. A file of more than 16 GiB stops the run by name.
+- Directories whose mode doesn't let a user search them are closed on Linux and macOS: what is below can't be read, made or removed.
+- Making a name that is taken says so also where the directory can't be written to, and `deleteIfExists` of one that isn't there gives `false`. Both threw `AccessDeniedException`, `Files.createDirectories` on a directory that was there among them.
+- `DatagramSocket.disconnect` on Linux gives a socket back the address that it was bound to. It kept that of the connection.
+- No file lock outlasts a power failure.
+- A Windows machine with `disk="ext4"` keeps the [streams](docs/reference/emulated/windows.md#streams) of files that were synced. A `force` of one ended determino itself.
+- A program that has 1,024 files open gets its `IOException` also if the JVM has yet to load a class for that. It went round for ever.
+- On ARM and POWER a thread that writes to a file which it has mapped too sees those bytes there. It could read older ones, and on POWER threads could disagree for good about such a place.
+- `Class.getModifiers` of an array is that of its elements' class: an array of a private class was public. `Array.newInstance` refuses `void` and more than 255 dimensions, and `Class.forName` names of arrays that none has.
+- Opening the file of a UNIX-domain socket fails, as does `Pipe.open` with one file number left, which it no longer uses up.
+
 ## 0.7.2, 27 December 2026
 
 - IPv6, if a machine is made with [`ipv6=True`](docs/reference/emulated/network.md#ipv6): `::1`, sockets that speak both kinds, and each system's own words for what fails. It is off by default.

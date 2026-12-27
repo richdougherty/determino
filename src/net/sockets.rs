@@ -184,6 +184,8 @@ pub struct Socket {
     pub local: Address,
     /// The program chose its port, or let it be chosen, by a call for that.
     pub bound: bool,
+    /// The program chose the port itself.
+    pub chose_port: bool,
     pub remote: Option<Address>,
     /// Of a datagram socket that speaks with one alone: as whom it spoke before that. Windows gives it that back.
     pub spoke_as: Ip,
@@ -354,6 +356,7 @@ impl Socket {
             state: State::New,
             local: Address::default(),
             bound: false,
+            chose_port: false,
             remote: None,
             spoke_as: Ip::default(),
             peer: None,
@@ -809,13 +812,14 @@ impl Sockets {
         if self.system.is_mac() && !a.ip.is_any() && (1..1_024).contains(&a.port) {
             return Err("EACCES");
         }
-        if a.port == 0 {
+        let chose_port = a.port != 0;
+        if !chose_port {
             a.port = self.port(kind, a.ip, now)?;
         } else if !self.is_free(kind, a, reuse, reuse_port, now) {
             return Err("EADDRINUSE");
         }
         let s = self.at(n);
-        (s.local, s.bound) = (a, true);
+        (s.local, s.bound, s.chose_port) = (a, true, chose_port);
         Ok(())
     }
 
@@ -899,6 +903,14 @@ impl Sockets {
             let was = s.remote.take();
             if is_windows && was.is_some() {
                 s.local.ip = s.spoke_as;
+            } else if !is_windows && !is_mac && s.bound {
+                // An address that wasn't one goes, and a port that the system chose. The JDK then takes that port again.
+                if was.is_some() {
+                    s.local.ip = s.spoke_as;
+                }
+                if !s.chose_port {
+                    s.local.port = 0;
+                }
             } else if !s.bound && !is_windows {
                 s.local = s.everywhere(s.six);
             }

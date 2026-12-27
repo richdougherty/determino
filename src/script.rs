@@ -542,17 +542,26 @@ impl World {
                     return Ok((Ended::At(who, i), n));
                 }
             }
-            let waits = |s: &Step| matches!(*s, Step::Drain(m, p, t) | Step::Late(m, p, t, ..) if goes(&(m, p, t)));
+            let waits = |s: &Step| match *s {
+                Step::Drain(m, p, t) | Step::Late(m, p, t, ..) | Step::Reach(m, p, _, t) => goes(&(m, p, t)),
+                _ => false,
+            };
             if n > before {
-                while threads > 1 && n < run.most {
+                // One that has ended may have left a store that hasn't come to the only one there is.
+                let is_awaited = threads > 1
+                    || self
+                        .machines
+                        .iter()
+                        .flat_map(|m| &m.processes)
+                        .any(|p| p.memory.power().is_some_and(|p| !p.can_reach().is_empty()));
+                while is_awaited && n < run.most {
                     let Some(s) = self.can()?.into_iter().find(waits) else { break };
                     n += self.step(s)? as u64;
                 }
                 continue;
             }
             let own = |s: &Step| match *s {
-                Step::Reach(m, p, _, t) => goes(&(m, p, t)),
-                Step::Drain(..) | Step::Late(..) => waits(s),
+                Step::Drain(..) | Step::Late(..) | Step::Reach(..) => waits(s),
                 Step::Deliver(_) => true,
                 Step::Disk(..) => run.disk,
                 Step::Arrive(..) | Step::Reset(..) => run.arrives,

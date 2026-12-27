@@ -67,10 +67,16 @@ pub(crate) fn stands_in(name: &str) -> String {
 }
 
 /// Can there be a class of this name? An array's says what it is of.
+pub(crate) const MOST_DIMENSIONS: usize = 255;
+
 pub(crate) fn is_name(name: &str) -> bool {
     match name.trim_start_matches('[') {
         of if of.len() == name.len() => true,
-        of => matches!(of, "Z" | "B" | "C" | "S" | "I" | "J" | "F" | "D") || of.starts_with('L') && of.ends_with(';'),
+        of if name.len() - of.len() > MOST_DIMENSIONS => false,
+        of => {
+            let is_object = of.len() > 2 && of.starts_with('L') && of.ends_with(';');
+            is_object || matches!(of, "Z" | "B" | "C" | "S" | "I" | "J" | "F" | "D")
+        }
     }
 }
 

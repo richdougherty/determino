@@ -120,7 +120,12 @@ impl Thread {
             return Ok(Request::Loaded(n));
         }
         // Each of its places has eight bytes.
-        let place = |i: usize| v(i).map(|n| 8 * n as u64);
+        let place = |i: usize| {
+            v(i).and_then(|n| match u32::try_from(n) {
+                Ok(n) => Ok(8 * n as u64),
+                Err(_) => stop(format!("the toy's place {n}")),
+            })
+        };
         Ok(match w[0] {
             "load" => {
                 Request::Load { at: place(2)?, size: 8, order: Order::Plain, base: 0, leads: false, address: known(2) }

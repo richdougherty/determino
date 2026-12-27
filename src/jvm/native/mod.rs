@@ -764,7 +764,13 @@ impl Jvm {
                 code.add(&[If(self::If::Ne, label(0)), Local(2), If(self::If::Ne, label(4))]);
                 // Then it is the JVM that says so, in its own way.
                 let replace = self.refer(call(VIRTUAL, "java/lang/String", "replace(CC)Ljava/lang/String;"));
-                code.add(&[Local(0), Const('.' as i64), Const('/' as i64), replace, SetLocal(0)]).mark(4);
+                code.add(&[Local(0), Const('.' as i64), Const('/' as i64), replace, SetLocal(0), Goto(label(5))]);
+                // A loader was asked for the class of what the array holds.
+                let part = self.refer(call(VIRTUAL, "java/lang/String", "substring(II)Ljava/lang/String;"));
+                let length = self.refer(call(VIRTUAL, "java/lang/String", "length()I"));
+                code.mark(4).add(&[Local(0), intern, ElementFrom, SetLocal(5), Local(5), If(self::If::Eq, label(5))]);
+                code.add(&[Local(0), Local(5), Local(0), length, Const(-1), Ins::Do(Ty::Int, Do::Add), part]);
+                code.add(&[SetLocal(0)]).mark(5);
                 code.add(&[new, Dup(1, 0), Local(0), init, Throw]).mark(0);
                 code.add(&[Local(1), If(self::If::Eq, label(1)), Local(4), InitClass]).mark(1);
                 code.add(&[Local(4), ReturnValue]).end()
