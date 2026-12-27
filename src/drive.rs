@@ -708,6 +708,7 @@ impl World {
             Request::Room(u64::MAX) => "room, in vain".into(),
             Request::Room(n) => format!("room for {n} bytes"),
             Request::TakeList(a) => format!("take {}", at(a)),
+            Request::TakeFreed => "take those who wait for what is free".into(),
             Request::Again(a) => format!("again {}", at(a)),
             Request::Notify { at: a, all } => format!("notify{} {}", if *all { " all" } else { "" }, at(a)),
             Request::TryLock(a, _) => format!("try lock {}", at(a)),
@@ -977,24 +978,24 @@ impl Process {
                 }
             }
             "locks" => {
-                let name = |who: &crate::os::Owner| match who.0 {
+                let name = |who: &crate::os::monitors::Owner| match who.0 {
                     t if t < 0 => self.place(-t as u64),
                     t => format!("thread {t}"),
                 };
-                for (a, (who, n)) in &self.locks {
+                for (a, (who, n)) in &self.monitors.locks {
                     *out += &format!("{}: {}, {n} times\n", self.place(*a), name(who));
                 }
-                for (a, q) in &self.queues {
+                for (a, q) in &self.monitors.queues {
                     let all: Vec<_> = q.all.iter().map(|w| name(&w.who)).collect();
                     let next = q.next.iter().map(|n| format!("; {} is told", name(n))).collect::<String>();
                     *out += &format!("{}: wanted by {}{next}\n", self.place(*a), all.join(", "));
                 }
-                for (a, w) in &self.waiting {
+                for (a, w) in &self.monitors.waiting {
                     let all: Vec<_> = w.iter().map(|w| name(&w.who)).collect();
                     *out += &format!("{}: to be notified: {}\n", self.place(*a), all.join(", "));
                 }
-                if !self.permits.is_empty() {
-                    *out += &format!("permits to park: threads {:?}\n", self.permits);
+                if !self.monitors.permits.is_empty() {
+                    *out += &format!("permits to park: threads {:?}\n", self.monitors.permits);
                 }
             }
             "jvm" => {

@@ -219,8 +219,7 @@ impl Thread {
         let mut trace = real.skip_while(|f| made(&jvm.methods[f.0 as usize])).peekable();
         let is_hidden = trace.peek().is_some_and(|f| !jvm.is_told(f.0, false));
         let trace = trace.filter(|f| jvm.is_told(f.0, false));
-        // HotSpot's MaxJavaStackTraceDepth.
-        let trace: Vec<_> = trace.take(1024).collect();
+        let trace: Vec<_> = trace.take(jvm.flavour.frames_of_a_trace()).collect();
         let depth = trace.len() as i64;
         jvm.traces.insert(e, trace);
         if is_hidden {

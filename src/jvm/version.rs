@@ -5,6 +5,9 @@
 //!
 //! [`DIFFERENCES`] is the list of what is known to differ, with what is done about it.
 
+use crate::jvm::flavour::Flavour;
+use crate::os::monitors::Rules;
+use crate::quirks::Quirk;
 use serde::{Deserialize, Serialize};
 
 /// The first number of a JDK's version: 21, 25.
@@ -49,8 +52,13 @@ impl Version {
 
     /// Who lets a monitor go wakes one who waits for it. In 21 all that wait are threads of the machine: it makes no
     /// difference there which is woken, and any may be quicker, so there is no account of them.
-    pub(crate) fn queues_for_monitors(self) -> bool {
+    fn queues_for_monitors(self) -> bool {
         self.is_later()
+    }
+
+    /// `ReferenceQueue` has a subclass that is locked in another way than by a monitor, and so waits by a method of its own.
+    pub(crate) fn may_lock_queues_by_conditions(self) -> bool {
+        !self.is_later()
     }
 
     /// Where the class above ends with a reference, its own begin with those.
@@ -86,6 +94,26 @@ impl Version {
             4
         } else {
             3
+        }
+    }
+}
+
+impl crate::jvm::Jvm {
+    /// Where a Thread object says that it is interrupted, from its beginning.
+    pub(crate) fn interrupted_at(&self) -> u64 {
+        let class = &self.classes[self.class_names["java/lang/Thread"] as usize];
+        class.fields.iter().find(|f| f.name == "interrupted").map_or(0, |f| f.at as u64)
+    }
+
+    /// What its monitors do of their own.
+    pub(crate) fn rules(&self) -> Rules {
+        Rules {
+            wakes_too_late: self.flavour.can_wake_too_late(),
+            queues: self.version.queues_for_monitors() && self.flavour == Flavour::HotSpot,
+            virtual_apart: self.version.threads_own_monitors() && self.flavour == Flavour::OpenJ9,
+            strands: self.quirks.contains(&Quirk::PlatformThreadStranded),
+            notifies_in_two_steps: self.quirks.contains(&Quirk::InterruptTakesNotify),
+            looks_at_the_time_first: self.quirks.contains(&Quirk::WindowsParkUntil),
         }
     }
 }

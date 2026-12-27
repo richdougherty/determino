@@ -3,9 +3,9 @@
 //! then, too, though the system may do that later.
 
 use crate::disk::Error;
+use crate::jvm::native::sys::number_of;
 use crate::memory::Key;
 use crate::net::sockets::{Address, Waits};
-use crate::os::sys::number_of;
 use crate::os::{Machine, Thing};
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;

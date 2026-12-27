@@ -1,0 +1,237 @@
+//! The code of `System`, `Runtime` and what else asks about the JVM and the machine that it runs on, and of processes.
+
+use crate::jvm::classfile::Const as Constant;
+use crate::jvm::layout::Width;
+use crate::jvm::link::{call, SPECIAL, STATICALLY, VIRTUAL};
+use crate::jvm::native::files::{label, Code};
+use crate::jvm::native::sys::Sys as Kernel;
+use crate::jvm::native::*;
+use crate::jvm::{Do, Element, If, Ins, Jvm, Now, Ref, Ty};
+use crate::memory::Order;
+use crate::os::start;
+use crate::os::system::System;
+use std::collections::BTreeMap;
+use Ins::*;
+
+impl Jvm {
+    pub(super) fn system_native(&mut self, class: &str, method: &str) -> Option<Vec<Ins>> {
+        Some(match (class, method) {
+            ("java/lang/System", "nanoTime()J") if self.system.is_mac() => vec![Call(self.nanos_on_mac()), ReturnWide],
+            ("java/lang/System", "nanoTime()J") => vec![Now(self::Now::Nanos), Const(0), ReturnWide],
+            ("java/lang/System", "currentTimeMillis()J") => vec![Now(self::Now::Millis), Const(0), ReturnWide],
+            ("jdk/internal/misc/VM", "getNanoTimeAdjustment(J)J") => {
+                vec![Local(0), Now(self::Now::Since), Const(0), ReturnWide]
+            }
+            ("java/lang/System", "identityHashCode(Ljava/lang/Object;)I") => vec![Local(0), IdentityHash, ReturnValue],
+            // The machine has neither a TZ nor an /etc/localtime.
+            ("java/util/TimeZone", "getSystemTimeZoneID(Ljava/lang/String;)Ljava/lang/String;") => {
+                vec![Const(0), ReturnValue]
+            }
+            ("java/util/TimeZone", "getSystemGMTOffsetID()Ljava/lang/String;") => {
+                vec![self.refer(Ref::Text("GMT".into())), ReturnValue]
+            }
+            ("java/lang/System", "arraycopy(Ljava/lang/Object;ILjava/lang/Object;II)V") => self.array_copy(),
+            ("java/lang/System", "setIn0(Ljava/io/InputStream;)V") => {
+                vec![Local(0), self.field_of(0xb3, class, "in", "Ljava/io/InputStream;"), Return]
+            }
+            ("java/lang/System", "setOut0(Ljava/io/PrintStream;)V") => {
+                vec![Local(0), self.field_of(0xb3, class, "out", "Ljava/io/PrintStream;"), Return]
+            }
+            ("java/lang/System", "setErr0(Ljava/io/PrintStream;)V") => {
+                vec![Local(0), self.field_of(0xb3, class, "err", "Ljava/io/PrintStream;"), Return]
+            }
+            ("jdk/internal/util/SystemProps$Raw", "vmProperties()[Ljava/lang/String;") => {
+                let (path, version) = (self.class_path.clone(), self.version.to_string());
+                let there = |path: &str| path.split(':').map(|p| self.there(p)).collect::<Vec<_>>().join(";");
+                let windows = [
+                    ("java.home", there("/jdk")),
+                    ("sun.boot.library.path", there("/jdk/bin")),
+                    ("java.library.path", LIBRARIES.into()),
+                ];
+                let is_windows = self.system.is_windows();
+                let path = if is_windows { there(&path) } else { path };
+                let only_64 = |p: &&(&str, &str)| self.width == Width::Bits64 || p.0 != "java.vm.compressedOopsMode";
+                let all = JVM_PROPERTIES.iter().filter(only_64).map(|p| {
+                    match windows.iter().find(|w| is_windows && w.0 == p.0) {
+                        Some(w) => (w.0, &*w.1),
+                        None => *p,
+                    }
+                });
+                let all = all.chain([("java.class.path", &*path)]);
+                let all = all.chain([("java.vm.specification.version", &*version)]);
+                // As HotSpot calls itself: programs look which JVM they are on.
+                let bits = if self.width == Width::Bits64 { "64-Bit " } else { "" };
+                let [whole_version, vendor] = self.build.clone();
+                let own = [
+                    ("java.vm.name", format!("OpenJDK {bits}Server VM")),
+                    ("java.vm.version", whole_version),
+                    ("java.vm.vendor", vendor),
+                ];
+                let of_flavour = self.flavour.properties(&self.build[0], &self.architecture);
+                let is_not_said_again =
+                    |p: &(&str, &str)| !of_flavour.iter().any(|o| o.0 == p.0) && !self.flavour.lacks(p.0);
+                let all = all.chain(own.iter().map(|o| (o.0, &*o.1))).filter(is_not_said_again);
+                let all = all.chain(of_flavour.iter().map(|o| (o.0, &*o.1)));
+                let options = self.options.clone();
+                let all = all.chain(options.iter().map(|o| (&*o.0, &*o.1)));
+                let all = all.flat_map(|p| [p.0, p.1]).enumerate();
+                let all: Vec<_> = all.map(|(i, t)| (i as i64, t)).collect();
+                // A null after the last.
+                self.texts(all.len() as i64 + 2, &all)
+            }
+            ("jdk/internal/util/SystemProps$Raw", "platformProperties()[Ljava/lang/String;") => {
+                let architecture = self.architecture.clone();
+                let bits = if self.width == Width::Bits32 { "32" } else { "64" };
+                let own = match self.system {
+                    System::Linux => &OF_LINUX[..],
+                    System::Mac => &OF_MAC,
+                    System::Windows => &OF_WINDOWS,
+                };
+                let all = PLATFORM_PROPERTIES.iter().copied().chain(own.iter().copied());
+                let directory = self.directory.clone();
+                let mut all: BTreeMap<_, _> =
+                    all.chain([("os_arch", &*architecture), ("sun_arch_data_model", bits)]).collect();
+                if !(self.system.is_windows() && directory == "/") {
+                    all.insert("user_dir", &directory);
+                }
+                let raw = self.class_names.get(class).and_then(|c| self.classes[*c as usize].file.clone());
+                let (mut texts, mut n) = (vec![], 0);
+                for f in raw.iter().flat_map(|r| &r.fields) {
+                    let Some(Ok(Constant::Int(at))) = f.constant.map(|k| raw.as_ref().expect("it has fields").get(k))
+                    else {
+                        continue;
+                    };
+                    if f.name == "FIXED_LENGTH" {
+                        n = *at as i64;
+                    }
+                    let name = f.name.strip_prefix('_').and_then(|n| n.strip_suffix("_NDX"));
+                    texts.extend(name.and_then(|n| all.get(n)).map(|t| (*at as i64, *t)));
+                }
+                self.texts(n, &texts)
+            }
+            // Counters that a tool outside the JVM could read: none does.
+            ("jdk/internal/perf/Perf", "createLong(Ljava/lang/String;IIJ)Ljava/nio/ByteBuffer;") => {
+                let make = "allocateDirect(I)Ljava/nio/ByteBuffer;";
+                vec![Const(8), self.refer(call(STATICALLY, "java/nio/ByteBuffer", make)), ReturnValue]
+            }
+            // There are no hooks at the end but the JDK's own, and no logger to tell of it.
+            ("java/lang/Shutdown", "beforeHalt()V" | "logRuntimeExit(I)V") => vec![Return],
+            ("java/lang/Shutdown", "halt0(I)V") => vec![Local(0), Sys(crate::jvm::native::sys::Sys::End), Return],
+            // HotSpot puts these there itself. The size of a page, and that numbers may lie across the ends of words.
+            ("jdk/internal/misc/UnsafeConstants", "<clinit>()V") => {
+                let (page, address) = (self.system.page(&self.architecture), self.width.address());
+                let mut put = |name: &str, d: &str| self.field_of(0xb3, class, name, d);
+                let sizes = [Const(address), put("ADDRESS_SIZE0", "I"), Const(page), put("PAGE_SIZE", "I")];
+                let (across, end) = (put("UNALIGNED_ACCESS", "Z"), [Const(0), put("BIG_ENDIAN", "Z"), Return]);
+                [&sizes[..], &[Const(1), across], &end].concat()
+            }
+            ("jdk/internal/misc/PreviewFeatures", "isPreviewEnabled()Z") => vec![Const(0), ReturnValue],
+            ("java/lang/ProcessImpl", "init()V") => vec![Return],
+            ("java/lang/ProcessImpl", "forkAndExec(I[B[B[BI[BI[B[IZ)I") => self.forks(),
+            ("java/lang/ProcessImpl", _) if self.system.is_windows() => return self.windows_process(method),
+            ("java/lang/ProcessHandleImpl", "waitForProcessExit0(JZ)I") => self.waits_for_child(),
+            ("java/lang/ProcessHandleImpl", "destroy0(JJZ)Z") => {
+                // Windows has only the one that asks nobody.
+                let ask = if self.system.is_windows() { start::KILL } else { start::TERMINATE };
+                let (kill, terminate) = (Const(start::KILL as i64), Const(ask as i64));
+                let mut code = Code::new(&[Local(0), Local(4), If(self::If::Ne, label(0)), terminate, Goto(label(1))]);
+                code.mark(0).add(&[kill]).mark(1).add(&[Sys(Kernel::Signals), If(self::If::Lt, label(2))]);
+                code.add(&[Const(1), ReturnValue]).mark(2).add(&[Const(0), ReturnValue]).end()
+            }
+            ("java/lang/ProcessHandleImpl", "initNative()V") => vec![Return],
+            ("java/lang/ProcessHandleImpl", "getCurrentPid0()J") => vec![Sys(Kernel::Me), Const(0), ReturnWide],
+            ("java/lang/ProcessHandleImpl", "isAlive0(J)J") => {
+                vec![Local(0), Sys(Kernel::Since), Const(0), ReturnWide]
+            }
+            // Who was started by none has a parent of number 0, as in a container.
+            ("java/lang/ProcessHandleImpl", "parent0(JJ)J") => {
+                vec![Local(0), Sys(Kernel::Parent), Const(0), ReturnWide]
+            }
+            ("java/lang/ProcessHandleImpl", "getProcessPids0(J[J[J[J)I") => self.processes(),
+            ("java/lang/ProcessHandleImpl$Info", "initIDs()V") => vec![Return],
+            // There is no screen.
+            ("sun/awt/PlatformGraphicsInfo", "isInAquaSession()Z") => vec![Const(0), ReturnValue],
+            ("java/lang/ProcessHandleImpl$Info", "info0(J)V") => self.process_info(class),
+            // Nobody sits before it.
+            ("java/io/Console", "ttyStatus()I") => vec![Const(0), ReturnValue],
+            // No limits but the machine's own.
+            ("jdk/internal/platform/CgroupMetrics", "isUseContainerSupport()Z") => vec![Const(0), ReturnValue],
+            ("java/net/InetAddress" | "java/net/Inet4Address" | "java/net/Inet6Address", "init()V") => vec![Return],
+            ("java/net/InetAddress", "isIPv4Available()Z") => vec![Const(1), ReturnValue],
+            // Most kernels have IPv6 too, and this one may.
+            ("java/net/InetAddress", "isIPv6Supported()Z") if self.ipv6 => {
+                let property = self.refer(Ref::Text("java.net.preferIPv4Stack".into()));
+                let is_set = self.refer(call(STATICALLY, "java/lang/Boolean", "getBoolean(Ljava/lang/String;)Z"));
+                vec![property, is_set, Const(1), Do(Ty::Int, self::Do::Xor), ReturnValue]
+            }
+            ("java/net/InetAddress", "isIPv6Supported()Z") => vec![Const(0), ReturnValue],
+            ("java/net/Inet4AddressImpl" | "java/net/Inet6AddressImpl", "getLocalHostName()Ljava/lang/String;") => {
+                let init = self.refer(call(SPECIAL, "java/lang/String", "<init>([B)V"));
+                let made = [self.refer(Ref::New("java/lang/String".into())), Dup(1, 0), Local(1), init, ReturnValue];
+                [&[Sys(Kernel::Host), SetLocal(1)][..], &made].concat()
+            }
+            // As a JVM for a processor that the JDK has no linker for: `Linker.nativeLinker()` throws.
+            ("jdk/internal/vm/ForeignLinkerSupport", "isSupported0()Z") => vec![Const(0), ReturnValue],
+            ("java/lang/ProcessEnvironment", "environ()[[B") => self.environment_words(),
+            // Random bytes are the kernel's: no provider of the JDK's comes in between. It keeps no algorithm's name.
+            ("java/security/SecureRandom", "getDefaultPRNG(Z[B)V" | "setSeed([B)V") => vec![Return],
+            ("java/security/SecureRandom", "nextBytes([B)V") => {
+                vec![Local(1), Const(0), Local(1), Length, Sys(crate::jvm::native::sys::Sys::Random), Return]
+            }
+            ("jdk/internal/misc/Signal", "findSignal0(Ljava/lang/String;)I") => self.finds_signal(),
+            ("jdk/internal/misc/Signal", "handle0(IJ)J") => {
+                let mut code = Code::new(&[]);
+                // The JVM's own, and one that nobody can say anything of. On macOS also a wrong address.
+                let its_own: &[i64] =
+                    if self.system.is_mac() { &[3, 4, 8, 9, 10, 11, 17] } else { &[3, 4, 8, 9, 11, 19] };
+                for n in its_own {
+                    code.add(&[Local(0), Const(*n), IfTwo(self::If::Eq, label(0))]);
+                }
+                code.add(&[Local(0), Local(1), Sys(Kernel::Heeds), Const(0), ReturnWide]).mark(0);
+                code.add(&[ConstWide(-1), ReturnWide]).end()
+            }
+            ("jdk/internal/misc/Signal", "raise0(I)V") => {
+                vec![Sys(Kernel::Me), Local(0), Sys(Kernel::Signals), Pop(1), Return]
+            }
+            ("java/lang/Runtime", "availableProcessors()I") => vec![Const(self.processors as i64), ReturnValue],
+            ("java/lang/Runtime", "maxMemory()J") if self.heap == 0 => vec![ConstWide(i64::MAX), ReturnWide],
+            // Without a limit there is always as much more.
+            ("java/lang/Runtime", "totalMemory()J") if self.heap == 0 => {
+                vec![Used, ConstWide(SPARE), Do(Ty::Long, self::Do::Add), ReturnWide]
+            }
+            ("java/lang/Runtime", "freeMemory()J") if self.heap == 0 => vec![ConstWide(SPARE), ReturnWide],
+            // Simple: the heap has its full size from the beginning.
+            ("java/lang/Runtime", "maxMemory()J" | "totalMemory()J") if self.heap > 0 => {
+                vec![ConstWide(self.heap as i64), ReturnWide]
+            }
+            ("java/lang/Runtime", "freeMemory()J") if self.heap > 0 => {
+                vec![ConstWide(self.heap as i64), Used, Do(Ty::Long, self::Do::Sub), ReturnWide]
+            }
+            ("jdk/internal/misc/VM", "latestUserDefinedLoader0()Ljava/lang/ClassLoader;") => {
+                let loader = "getClassLoader0()Ljava/lang/ClassLoader;";
+                let loader = self.refer(call(VIRTUAL, "java/lang/Class", loader));
+                vec![ProgramCalls, If(self::If::Ne, 4), Const(0), ReturnValue, ProgramCalls, loader, ReturnValue]
+            }
+            ("jdk/internal/misc/VM", "initialize()V") => vec![Return],
+            // Ours: no JDK has it.
+            ("Net", "send0(II[B)V") => vec![Local(0), Local(1), Local(2), Send, Return],
+            ("Net", "receive0(I)[B") => vec![Local(0), Receive, ReturnValue],
+            _ => return None,
+        })
+    }
+
+    /// `System.nanoTime` as HotSpot has it on macOS: it never says less than it has said, to any thread. So whenever time
+    /// has gone on it swaps in the new one, and that is a barrier.
+    pub(super) fn nanos_on_mac(&mut self) -> u32 {
+        let name = "the JVM's nanoTime";
+        if let Some(m) = self.method_names.get(name) {
+            return *m;
+        }
+        let mut code = Code::new(&[Now(self::Now::Nanos), SetLocal(0)]);
+        code.add(&[GetStatic(crate::jvm::collect::TIME, Order::Plain, Element::Wide), Pop(1), SetLocal(1)]);
+        code.add(&[Local(0), Local(1), IfTwo(self::If::Gt, label(0)), Local(1), Const(0), ReturnWide]).mark(0);
+        code.add(&[Local(1), Local(0), SwapTime, SetLocal(2), Local(2), Local(1), IfTwo(self::If::Eq, label(1))]);
+        code.add(&[Local(2), Const(0), ReturnWide]).mark(1).add(&[Local(0), Const(0), ReturnWide]);
+        self.made(name, 0, 3, code.end())
+    }
+}

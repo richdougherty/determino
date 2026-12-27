@@ -1,0 +1,703 @@
+//! What methods are made of here: a class file's bytecodes, linked, and what native methods and compiled code have beside them.
+
+use crate::jvm::ciphers::Cipher;
+use crate::jvm::digests::Digest;
+use crate::jvm::native::sys::Sys;
+use crate::jvm::numbers::Number;
+use crate::jvm::rows::Row;
+use crate::jvm::scans::Scan;
+use crate::jvm::sums::Sum;
+use crate::jvm::texts::Text;
+use crate::jvm::*;
+use crate::memory::hotspot::Stays;
+use crate::memory::{Order, Swaps};
+use crate::os::clock::{Clock, Deadline};
+use crate::quirks::Quirk;
+use serde::{Deserialize, Serialize};
+
+/// Which method a jump of `java.lang.invoke` goes to: the one it is given, or that of the object's class.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub(crate) enum Tail {
+    Static,
+    Special,
+    Virtual,
+    Interface,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub(crate) enum If {
+    Eq,
+    Ne,
+    Lt,
+    Ge,
+    Gt,
+    Le,
+}
+
+impl If {
+    pub fn opposite(self) -> If {
+        match self {
+            If::Eq => If::Ne,
+            If::Ne => If::Eq,
+            If::Lt => If::Ge,
+            If::Ge => If::Lt,
+            If::Gt => If::Le,
+            If::Le => If::Gt,
+        }
+    }
+}
+
+/// What a Class object is asked for that its class file says.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub(crate) enum About {
+    Interfaces,
+    Declared,
+    Declaring,
+    Permitted,
+    Enclosing,
+    SimpleName,
+    Signature,
+    Annotated,
+    /// The annotations of the types that it is made of.
+    Typed,
+    IsRecord,
+    Flags,
+    /// Whether it is the program's, not the JDK's.
+    Program,
+    /// The object of its loader, if that is the program's own.
+    Loader,
+    /// What it was defined with.
+    Domain,
+    Hidden,
+    /// Those of a record.
+    Parts,
+    /// The host of a nest and its members.
+    Nest,
+    HasInitializer,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub(crate) enum Do {
+    Add,
+    Sub,
+    Mul,
+    Div,
+    Rem,
+    Shl,
+    Shr,
+    Ushr,
+    And,
+    Or,
+    Xor,
+}
+
+/// What an operand is. A long or a double takes two slots, the second of them 0; a float and a double are their bits.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub(crate) enum Ty {
+    Int,
+    Long,
+    Float,
+    Double,
+}
+
+impl Ty {
+    pub(crate) fn wide(self) -> bool {
+        matches!(self, Ty::Long | Ty::Double)
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub(crate) enum Narrow {
+    Byte,
+    Char,
+    Short,
+}
+
+/// What a field or an element is: how long, and what a store does to the value.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub(crate) enum Element {
+    /// An int, or a float's bits.
+    Int,
+    /// A long, or a double's bits.
+    Wide,
+    /// The same at an address of its own, in one piece whatever the processor's width: as Java's opaque mode has it.
+    Whole,
+    /// Into a byte or a boolean array; into a byte field.
+    Byte,
+    /// Into a boolean field.
+    Truth,
+    Char,
+    Short,
+    Reference,
+    /// Whatever is there: in one slot, a long too.
+    Any,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub(crate) enum Now {
+    Nanos,
+    Millis,
+    /// Nanoseconds since so many seconds after 1970.
+    Since,
+}
+
+/// How a method of Java's says how long to wait.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub(crate) enum Until {
+    /// Milliseconds; 0 is forever.
+    Wait,
+    /// Is the thread interrupted, is the time absolute, and the time: milliseconds since 1970, or nanoseconds from now
+    /// and 0 is forever.
+    Park,
+    /// Nanoseconds.
+    Sleep,
+    /// Milliseconds, and below 0 is forever.
+    Poll,
+}
+
+impl Until {
+    pub(super) fn operands(self) -> usize {
+        if self == Until::Park {
+            3
+        } else {
+            1
+        }
+    }
+
+    /// The deadline, and whether it still has to be put onto the present; none is forever.
+    pub(super) fn from(self, slots: &[i64], jvm: &Jvm) -> (Option<Deadline>, bool) {
+        // On macOS a thread waits by the wall clock, but where it waits for the kernel's things.
+        let clock = if jvm.system.is_mac() { Clock::Real } else { Clock::Monotonic };
+        // HotSpot waits this long at the most.
+        const MOST: i64 = 100_000_000 * 1_000_000_000;
+        let top = |n: usize| slots[slots.len() - 1 - n];
+        let on = |clock, at| Some(Deadline { clock, at });
+        let time = top(0);
+        match self {
+            Until::Wait if time == 0 => (None, false),
+            Until::Wait => (on(clock, time.saturating_mul(1_000_000).min(MOST)), true),
+            Until::Sleep => (on(clock, time), true),
+            Until::Poll if time < 0 => (None, false),
+            Until::Poll => (on(Clock::Monotonic, time.saturating_mul(1_000_000).min(MOST)), true),
+            // It takes the permit if there is one, and goes on in any case.
+            Until::Park if jvm.quirks.contains(&Quirk::WindowsParkUntil) && top(2) == 0 && top(1) != 0 && time <= 0 => {
+                (on(Clock::Real, i64::MIN), false)
+            }
+            Until::Park if top(2) != 0 || time < 0 || (top(1) != 0 && time == 0) => {
+                (on(Clock::Monotonic, i64::MIN), false)
+            }
+            Until::Park if top(1) != 0 => (on(Clock::Real, time.saturating_mul(1_000_000)), false),
+            Until::Park if time == 0 => (None, false),
+            Until::Park => (on(clock, time.min(MOST)), true),
+        }
+    }
+}
+
+impl Element {
+    /// What a field of this descriptor does.
+    pub(crate) fn of(descriptor: &str) -> Element {
+        match descriptor {
+            "Z" => Element::Truth,
+            "B" => Element::Byte,
+            "C" => Element::Char,
+            "S" => Element::Short,
+            "J" | "D" => Element::Wide,
+            "I" | "F" => Element::Int,
+            _ => Element::Reference,
+        }
+    }
+
+    pub(crate) fn wide(self) -> usize {
+        (self == Element::Wide) as usize
+    }
+
+    pub(crate) fn size(self) -> u8 {
+        match self {
+            Element::Truth | Element::Byte => 1,
+            Element::Char | Element::Short => 2,
+            Element::Int | Element::Reference => 4,
+            Element::Wide | Element::Whole => 8,
+            Element::Any => unreachable!("looked up before"),
+        }
+    }
+
+    /// The number that these low bits are.
+    pub(crate) fn cut(self, v: i64) -> i64 {
+        match self {
+            Element::Int => v as i32 as i64,
+            Element::Reference => v as u32 as i64,
+            Element::Truth => v & 1,
+            Element::Byte => v as i8 as i64,
+            Element::Char => v as u16 as i64,
+            Element::Short => v as i16 as i64,
+            _ => v,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub(crate) enum Ins {
+    // The thread's own.
+    Const(i64),
+    ConstWide(i64),
+    Local(u16),
+    LocalWide(u16),
+    SetLocal(u16),
+    SetLocalWide(u16),
+    Inc(u16, i16),
+    Do(Ty, Do),
+    Neg(Ty),
+    Convert(Ty, Ty),
+    Narrow(Narrow),
+    /// The high half of a long as an int, and a long made of two halves. No code has them: see [`Halves`].
+    High,
+    Join,
+    /// With what the answer is if one isn't a number.
+    Compare(Ty, i8),
+    /// Against zero.
+    If(If, u32),
+    IfTwo(If, u32),
+    Goto(u32),
+    /// Leaves where to come back to, for a Ret of the local that it is put in.
+    Jsr(u32),
+    Ret(u16),
+    Switch(u32),
+    Pop(u8),
+    /// So many slots, put under so many more.
+    Dup(u8, u8),
+    Swap,
+    New(u32),
+    /// One that never leaves its method, in compiled code: HotSpot has it in registers, so it never lacks room.
+    Own(u32),
+    /// Of this array class.
+    NewArray(u32),
+    NewLike,
+    Length,
+    Cast(u32),
+    InstanceOf(u32),
+    Call(u32),
+    /// The selector, and the slots of the arguments with the object.
+    CallVirtual(u32, u32),
+    /// The same by an interface, the last of these.
+    CallInterface(u32, u32, u32),
+    /// The object isn't null, and the method is known.
+    CallDirect(u32),
+    Return,
+    ReturnValue,
+    /// Of a method that gives back less than an int.
+    ReturnCut(Element),
+    ReturnWide,
+    Throw,
+    /// What it names isn't found yet: that is done first, step by step, and then this becomes another instruction.
+    Find(u32),
+    /// Calls the method, with this object after the arguments if it isn't 0.
+    Linked(u32, u32),
+    /// The same, on a handle that mustn't be null.
+    LinkedOn(u32, u32),
+    /// The method on top, or a selector: it takes the place of the method that jumps, with its first arguments.
+    Jump(Tail),
+    /// From a MemberName's method and an array with one object: what the call of this number stands for.
+    Links(u32),
+    /// The value of a class's constant.
+    Keeps(u32, u16),
+    /// Class, name, descriptor, flags, who asks (or null), and whether it is only a question: see jvm/native/invoke.rs for what it leaves.
+    FindMember,
+    /// Of a method, as a MemberName holds it: its name, or its descriptor.
+    MethodText(bool),
+    /// Of a Class object: the array or null; or keeps that.
+    Signers,
+    SetSigners,
+    Zip(crate::jvm::native::zip::Zip),
+    Digest(Digest),
+    Cipher(Cipher),
+    Number(Number),
+    Row(Row),
+    Sum(Sum),
+    Scan(Scan),
+    Text(Text),
+    /// Of a stream of zlib's: what is wrong with its data.
+    ZipMessage,
+    /// The same for a Field (true), Method or Constructor object's class, slot and modifiers.
+    MemberOfSlot(bool),
+    /// The class's name or null, loader, class of the nest, an array of bytes, from where and how many, flags: loads a class of them.
+    Define,
+    /// Leaves the Class object of what was defined.
+    Defined,
+    /// A new array of these bytes.
+    NewBytes(u32),
+    /// Of a Class object and a number: the constant of its class file.
+    ConstantAt,
+    /// An object of this class with so many captured slots.
+    Lambda(u32, u32),
+    Captured,
+    /// 1: this thread is to initialize the class; 0: somebody has.
+    InitBegins(u32),
+    /// Initializes that class if it needs it.
+    InitThat(u32),
+    /// A class of a program is looked at before it is used: see [`verify`].
+    Check(u32),
+    /// The same if that has still to be done.
+    CheckThat(u32),
+    /// Of the class whose object this is, which stays.
+    CheckClass,
+    CurrentThread,
+    CurrentCarrier,
+    /// From now on this is the current thread.
+    CarriesThread,
+    /// Why the innermost continuation can't yield, as HotSpot numbers it: 0 if it can.
+    Refusal,
+    /// The innermost continuation, or null.
+    Continuation,
+    /// Of a continuation, its scope, and whether it is a virtual thread's: this method runs it.
+    EnterContinuation,
+    LeaveContinuation,
+    /// Puts the innermost continuation's frames away under this object, and goes on in the method that runs it.
+    Freeze,
+    /// Brings them back.
+    Thaw,
+    /// One more reason not to yield, or one less.
+    Pin(bool),
+    /// The scoped values that are bound here.
+    Bindings,
+    /// This thread's cache for them.
+    ScopedCache,
+    SetScopedCache,
+    /// Of a Thread, the continuation that it carries if that is meant, and whether with hidden frames: its trace is
+    /// kept by the object below them. Answers how long it is.
+    Look,
+    /// Of an object that what is told is kept by, an array of threads' numbers or null, how many frames, and whether with
+    /// their monitors and with their locks: see [`Report::Some`]. Then [`Ins::NextTold`] has the words.
+    Report,
+    /// Of such an object, and whether locks count as well: see [`Report::Circles`].
+    Circles,
+    /// The next word that is kept by this object.
+    NextTold,
+    /// Of such an object: the next words are a trace, which another object keeps from here on. Answers its length.
+    TraceTold,
+    /// This Thread waits, or if not is blocked, once more.
+    Counts {
+        waits: bool,
+    },
+    /// It isn't blocked any more, and doesn't wait.
+    Waited,
+    /// From now on it is measured how long threads wait, or it isn't.
+    TimesWaits,
+    /// Each time so far is forgotten, also of who waits now.
+    ForgetsTimes,
+    /// The most threads at one time.
+    Peak,
+    /// From now on it is this.
+    SetPeak,
+    /// How many files and sockets are open.
+    OpenNumbers,
+    /// A thread's number: how long it has run, or how many bytes it has made.
+    Spent {
+        bytes: bool,
+    },
+    /// The same, of a Thread, a session that is being closed, and an error or null: see [`Request::LookInside`].
+    LookInside,
+    /// The Thread that began after this one, or the first after null. Null after the last.
+    ThreadAfter,
+    /// Of a walker: null, or a continuation and its frames' object; a scope; how many frames to leave out; and whether
+    /// with those that are hidden.
+    WalkBegins,
+    /// The same walker goes on in this continuation.
+    WalkGoesOn,
+    /// Of a walker, and an object that the frame is kept by, or null: a 0 if there are no more. Else, with an object the
+    /// frame's method, as a MemberName is told of it, its bytecode and a 1; without one its class and a 1.
+    WalkNext,
+    /// Of the method that called the one that asks.
+    CallerClass,
+    /// The class of the innermost method of the program's on the stack: null if there is none.
+    ProgramCalls,
+    /// Of a mirror: a loader has given it for the name that is this text. Leaves whether it is of that name.
+    Initiated(u32),
+    /// Of an exception: this class asked in vain for the one that has this text as its name.
+    Unresolved(u32, u32),
+    /// Of a name and a loader, one of the program's or not: its class of that name. If the JVM doesn't know of one, the
+    /// loader is asked, or not, and then it leaves null.
+    LoadedBy(bool),
+    /// The host of a class's nest.
+    HostOf,
+    /// Of an exception: that is why this class has no host.
+    Hostless(u32),
+    /// Leaves the class that it finds: throws if this class may not name it.
+    Sees(u32),
+    LoaderNumber,
+    /// Writes down where the exception is made, and says how many calls deep.
+    Trace,
+    /// Eight bytes outside every object: their address.
+    RawWord,
+    /// How many bytes: an address outside the heap.
+    Allocate,
+    Free,
+    /// Object and offset, how many, a byte: stores it in all of them.
+    StoreBytes,
+    Sys(Sys),
+    Superclass,
+    StaticBase,
+    /// The Field objects of a class, or of its public ones alone.
+    FieldsOf,
+    /// The Method objects of a class, or its Constructor objects.
+    MethodsOf(bool),
+    /// An object, an array of arguments, a class and the number of one of its methods: calls it as reflection does.
+    Invoker,
+    /// From the last two: does it ask who calls it?
+    IsSensitive,
+    /// A class, and the slot and the modifiers of one of its members: what the class file says of that.
+    AboutMember(crate::jvm::native::reflect::Told),
+    /// The name of a library's file: the same if it is one of the JDK's, which are built in here, or else null.
+    BuiltIn,
+    AboutClass(About),
+    /// What the JVM is told of modules, or asked.
+    Modules(crate::jvm::modules::Told),
+    NestMates,
+    FieldCount,
+    /// An object, and 1 for its first field: that field's offset.
+    FieldAt,
+    /// Of an array's class: how long each element is, or if it is so, how far into an array the first is.
+    Scale {
+        first: bool,
+    },
+    /// A size of an array of arrays, none of which is made if one is below zero.
+    CheckSize,
+    Holds,
+    /// A collection. See `jvm/collect.rs`.
+    Collect,
+    /// Whether this is the first.
+    CollectorBegins,
+    /// Goes back, unless the object in the first local has a finalizer.
+    UnlessFinalized,
+    /// The lock of the list of cleared references: takes it, or lets it go.
+    ListLock(bool),
+    /// Waits for the other threads that aren't daemons to be gone.
+    Last,
+    /// The method that fills in the elements of this exception's trace.
+    TraceElements,
+    /// A String, its bytes and its coder: leaves the one String of that text.
+    Intern,
+    /// Of a name: null if there is none.
+    ClassForName,
+    /// Of an array's name: where the class of what it holds in the end begins in it; 0 if that isn't one of objects.
+    ElementFrom,
+    Modifiers,
+    /// All of an enum's constants; null of another class.
+    EnumConstants,
+    InitClass,
+    /// Its arguments, and a Class object: its main method.
+    CallMain,
+    /// Whether nobody is through with initializing this class yet.
+    NeedsInit,
+    /// Three arguments of a copy from one array to another. 1: it has to begin at the end.
+    CopyChecks,
+    /// The next element that `arraycopy` goes to: 1 up or 1 down from where local 5 says, for a load and a store at this place.
+    /// Past the last nothing is left to do.
+    CopyNext(i16, u32),
+    SetCurrentThread,
+    // About Class objects, for native methods.
+    ClassOf,
+    IdentityHash,
+    ClassName,
+    /// For a `NullPointerException`: the text of what the JVM says was null, or null.
+    WhatWasNull,
+    IsInstance,
+    IsAssignable,
+    IsArray,
+    IsInterface,
+    IsPrimitive,
+    ComponentType,
+    PrimitiveClass,
+    ArrayOfClass,
+    /// An object of a Class object's class, without a constructor.
+    NewOfClass,
+    Descriptor,
+    FieldOffset,
+    // The machine's.
+    GetStatic(u64, Order, Element),
+    PutStatic(u64, Order, Element),
+    /// By offset.
+    GetField(u32, Order, Element),
+    PutField(u32, Order, Element),
+    GetElement(Element),
+    PutElement(Element),
+    /// An object and an offset, or 0 and an address, as Unsafe has it: one slot of value. A field or an element may be
+    /// taken in parts, or several at once.
+    GetAt(Element, Order),
+    PutAt(Element, Order),
+    SwapAt(Element, Swapping),
+    Fence,
+    LoadFence,
+    StoreFence(Stays),
+    /// If another has it, by the JVM's method for that.
+    Enter,
+    /// Waits for it.
+    EnterBlocked,
+    Leave,
+    InitEnter(u32),
+    InitEnds(u32),
+    /// Before the JDK's code links a call or makes a constant. What it read and stored for that, all threads know once
+    /// `Links`, `Keeps` or `LinkFails` ends it: HotSpot tells of a link by a store that releases.
+    LinkBegins,
+    LinkFails,
+    /// Of what is kept of the failure.
+    InitFails(u32),
+    /// Leaves that.
+    InitFailure(u32),
+    InitLeave(u32),
+    /// True: a virtual thread, that leaves its carrier for it.
+    Wait(bool),
+    /// From an object and a deadline: was it notified?
+    /// Whether an interrupt ends the wait too.
+    Woken(bool),
+    Again,
+    /// The same if it is free. Gives 1 if so. True: a virtual thread, which leaves its carrier if not.
+    TryAgain(bool),
+    /// By that it has entered a monitor.
+    Entered,
+    /// Gives 1 if the thread carries a virtual one that can leave it now.
+    MayLeave,
+    /// Waits for virtual threads that are to be told of a free monitor. Gives the first of them; the others hang on it.
+    TakeTold,
+    /// The same where the JVM itself has the list: gives them all, and how many.
+    TakeFreed,
+    /// Puts another in the first's place. Gives 1 if the first is still the one expected.
+    SwapTold,
+    /// The same of the JVM's last time, a long, with what is expected and what is new as longs.
+    SwapTime,
+    /// Gives the Thread objects of those it woke, and how many.
+    Notify(bool),
+    /// If that one is a virtual thread, deals with it and gives 1; if not, leaves it and gives 0.
+    NotifiedVirtual,
+    /// Until a deadline.
+    Park,
+    Sleep,
+    /// Reads a clock.
+    Now(Now),
+    /// What was asked for becomes a deadline.
+    Until(Until),
+    /// The deadline on the stack is one of the wall clock's: it is made a length at once, and counted from now on the other
+    /// clock. That is how macOS waits.
+    AsLength,
+    /// Of the Thread object. Nothing, if that hasn't been started.
+    Unpark,
+    Interrupt,
+    /// Of a Thread object that has been started: one more than its number in the process.
+    ThreadNumber,
+    ClearInterrupt,
+    /// Is it a daemon? And its Thread object.
+    Spawn,
+    /// The thread's name and what was thrown while it dealt with an exception that nothing took: it says so.
+    Uncaught,
+    /// Before a thread is started: whoever drives can let it fail here.
+    Fails,
+    /// The message: an OutOfMemoryError, and the length of its trace; 0 if it is one that all share.
+    Exhausted,
+    /// The StackOverflowError that is kept ready as a cause, or the OutOfMemoryError.
+    Shared(bool),
+    /// A StackOverflowError, and the method that there was no room for, or 0: the length of its trace.
+    Overflowed,
+    /// The bytes of the heap that are used.
+    Used,
+    /// The most that were.
+    MostUsed,
+    /// From now on.
+    MostUsedAnew,
+    /// How many classes were loaded, and how many threads began.
+    ClassesLoaded,
+    ThreadsBegun,
+    Send,
+    Receive,
+    // Of compiled code alone.
+    /// Goes there unless this holds.
+    Unless(Check, u32),
+    /// The interpreter goes on, with what this way out has for it.
+    Trap(u32),
+    /// What isn't modelled, by its name.
+    Stop(u32),
+}
+
+impl Ins {
+    /// One of those that never ask anything of the machine, whatever their operands are: for them [`Thread::machine`] gives
+    /// [`Request::Own`]. Not all of them, but the most frequent.
+    #[inline]
+    pub(crate) fn is_plain(self) -> bool {
+        matches!(
+            self,
+            Ins::Const(_)
+                | Ins::ConstWide(_)
+                | Ins::Local(_)
+                | Ins::LocalWide(_)
+                | Ins::SetLocal(_)
+                | Ins::SetLocalWide(_)
+                | Ins::Inc(..)
+                | Ins::Do(..)
+                | Ins::Neg(_)
+                | Ins::Convert(..)
+                | Ins::Narrow(_)
+                | Ins::Compare(..)
+                | Ins::If(..)
+                | Ins::IfTwo(..)
+                | Ins::Goto(_)
+                | Ins::Switch(_)
+                | Ins::Pop(_)
+                | Ins::Dup(..)
+                | Ins::Swap
+                | Ins::Length
+                | Ins::Cast(_)
+                | Ins::InstanceOf(_)
+                | Ins::Call(_)
+                | Ins::CallVirtual(..)
+                | Ins::CallInterface(..)
+                | Ins::CallDirect(_)
+                | Ins::Digest(_)
+                | Ins::Cipher(_)
+                | Ins::Number(_)
+        )
+    }
+}
+
+/// What compiled code looks at before it goes on, of the operands on top.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
+pub(crate) enum Check {
+    NotNull,
+    /// Of a new array's length.
+    NotNegative,
+    /// Of an int, or of a long: true.
+    NotZero(bool),
+    /// An array and an index in it.
+    Index,
+    /// Null, or of this class.
+    Is(u32),
+    /// An array and what it can have as an element.
+    Takes,
+    /// An object for which this selector is this method.
+    Has(u32, u32),
+    /// An object without a finalizer.
+    NotFinalized,
+    /// This code wasn't thrown away.
+    Kept,
+}
+
+impl Check {
+    /// How many operands.
+    pub(crate) fn takes(self) -> usize {
+        match self {
+            Check::Kept => 0,
+            Check::Index | Check::Takes | Check::NotZero(true) => 2,
+            _ => 1,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub(crate) struct Swapping {
+    /// It leaves what was there; if not, whether it did it.
+    pub tells: bool,
+    pub order: Swaps,
+    pub weak: bool,
+}
+
+impl Swapping {
+    /// `compareAndSet`.
+    pub const DID: Swapping = Swapping { tells: false, order: Swaps::Volatile, weak: false };
+}

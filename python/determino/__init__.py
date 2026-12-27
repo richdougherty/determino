@@ -942,13 +942,15 @@ class World:
              pace: Optional[int] = None, options: Iterable[str] = (), arguments: Iterable[str] = (),
              environment: Mapping[str, str] = {},
              processors: Optional[int] = None, bits: Optional[int] = None, ipv6: bool = False,
-             quirks: Mapping[str, bool] = {}, start: bool = True) -> Machine:
+             quirks: Mapping[str, bool] = {}, jvm: str = "hotspot", start: bool = True) -> Machine:
         """A machine that runs a Java program.
 
         files: a directory of class files, or a jar. class_path: names within that directory, with commas between.
         memory: plain, x86, views, arm, arm-8.0, arm-neoverse, armv7, power; and the last five with -interpreted or -mixed.
         jdk: the directory of a JDK, from 21 on; JAVA_HOME's if there is none. The machine has the system that this JDK is for:
         Linux, macOS or Windows 11.
+        jvm: hotspot, or openj9 for OpenJ9's rules under the JDK's classes: who gets a monitor and a notice, how references come, and
+        what the JVM says of itself and in its messages. With JDK 21 or 25 for Linux.
         options: of the `java` command, -Dname=value and those for modules. arguments: what `main` is given.
         processors: how many a program is told of; 4 if it isn't said.
         bits: 32 for a processor of 32 bits, x86 or ARM by the memory. So it is anyway with a JDK for one, or on armv7. The JDK has to
@@ -968,7 +970,7 @@ class World:
         if seed is None and self._w.machines:
             seed = self._w.machines
         n = self._w.java(files, main, class_path, memory, jdk, name or f"m{self._w.machines}", seed, stack, heap, gc,
-                         disk, pace, list(options), list(arguments), _environment(environment), processors, bits, ipv6, list(quirks.items()), start)
+                         disk, pace, list(options), list(arguments), _environment(environment), processors, bits, ipv6, list(quirks.items()), start, jvm)
         return Machine(self, n)
 
     def machine(self, name: Optional[str] = None) -> Machine:

@@ -204,6 +204,21 @@ class Binding(unittest.TestCase):
         with self.assertRaises(ValueError):
             world("TwoWords", bits=16)
 
+    def test_two_threads_remove_from_a_queue_of_openj9s(self):
+        # Both are woken for the one reference. The second goes on without, but for HotSpot.
+        folder = str(HERE.parent.parent / "guests" / "openj9" / "classes")
+        for options, nothing in ({"jvm": "openj9"}, 1), ({"jvm": "openj9", "quirks": {"openj9-remove-null": False}}, 0), ({}, 0):
+            w = determino.World()
+            try:
+                jvm = w.java(folder, "Removes", **options)
+            except ValueError as e:
+                self.assertIn("is here only for Linux on 64 bits", str(e))
+                continue
+            w.run()
+            self.assertEqual(said(jvm), f"a reference: 1, nothing: {nothing}\n", options)
+        with self.assertRaises(ValueError):
+            world("Given", jvm="jikes")
+
     def test_a_full_disk_takes_a_part_of_a_write_and_then_nothing(self):
         w, jvm = world("Full", arguments=["/tmp"])
         # JAVA_HOME's JDK may be one for macOS or Windows, whose disks always have room.

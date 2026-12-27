@@ -154,6 +154,9 @@ fn java(w: &mut World, words: &[&str]) -> Result<Vec<String>, No> {
     let name = of("name").map_or(format!("m{}", w.machines.len()), String::from);
     let jdk = jdk(of("jdk").unwrap_or(""))?;
     let mut m = java_machine_on(jdk, &name, memory, &PathBuf::from(files), of("class_path"), main)?;
+    if let Some(name) = of("jvm") {
+        m.has_jvm(name)?;
+    }
     if let Some(n) = of("pace") {
         m.counter.pace = number(n)?;
     }

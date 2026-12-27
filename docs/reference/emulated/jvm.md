@@ -491,6 +491,6 @@ The memory beans tell how much of the heap is used. They have a pool for the hea
 - The `java` command's own look at a jar before the JVM starts is not there, so a file that is no jar gives another
   message.
 
-In the code: `src/jvm/mod.rs`, `src/jvm/native/mod.rs`, `src/jvm/native/invoke.rs`, `src/jvm/resolve.rs`, `src/jvm/loaders.rs`,
+In the code: `src/jvm/mod.rs`, `src/jvm/thread.rs`, `src/jvm/heap.rs`, `src/os/monitors.rs`, `src/os/jvms.rs`, `src/jvm/native/mod.rs`, `src/jvm/native/invoke.rs`, `src/jvm/resolve.rs`, `src/jvm/loaders.rs`,
 `src/jvm/modules.rs`, `src/jvm/collect.rs`, `src/jvm/continuations.rs`, `src/jvm/limits.rs`, `src/jvm/layout.rs`, `src/jvm/nulls.rs`,
 `src/jvm/version.rs`, `src/zip/deflate.rs`, `src/zip/inflate.rs`.

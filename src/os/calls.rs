@@ -507,7 +507,7 @@ impl Machine {
             }
             NetCall::Option(options::ERROR) => {
                 let error = self.sockets.at(s).error.take();
-                Ok(Ok(Answer::Word(error.map_or(0, |e| crate::os::sys::number_of(&e)))))
+                Ok(Ok(Answer::Word(error.map_or(0, |e| crate::jvm::native::sys::number_of(&e)))))
             }
             NetCall::Option(o) => {
                 Ok(Ok(Answer::Word(self.sockets.at(s).option(*o, system).ok_or("ENOPROTOOPT")? as i64)))

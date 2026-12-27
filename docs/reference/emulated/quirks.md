@@ -16,6 +16,7 @@ isn't the program's own.
 | `windows-park-until` | `LockSupport.parkUntil` with a time that is over leaves the thread's permit. | none known | JDK 21 and 25 on Windows |
 | `macos-sync` | Only `FileChannel.force` makes a file safe. After `FileDescriptor.sync`, a write to a file opened `"rwd"` or `"rws"`, or a mapped file's `force`, a power failure can lose what was added. See [the disk](files.md#apfs). | none known | JDK 21 and 25 on macOS |
 | `linux-listener-end` | A client that connects while the listener closes can read a plain end before the reset. Only the step `shut` does it. | none known | Linux |
+| `openj9-remove-null` | `ReferenceQueue.remove()` can give `null`: it waits only once, and all threads that wait are woken for each reference. | none known | [OpenJ9](openj9.md) |
 
 A machine has the quirks that its JDK's exact release has, such as 25.0.5.1, and those of its system. To choose otherwise:
 

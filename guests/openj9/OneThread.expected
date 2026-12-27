@@ -1,0 +1,5 @@
+out of the queue: 0 1 2
+finalized by Finalizer thread
+cleared true
+queued while a finalizer waits false
+queued

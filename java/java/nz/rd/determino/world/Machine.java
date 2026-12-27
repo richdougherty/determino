@@ -100,6 +100,14 @@ public final class Machine extends Runs {
             return with("bits", n);
         }
 
+        /**
+         * {@code hotspot}, or {@code openj9} for OpenJ9's rules under the JDK's classes: who gets a monitor and a notice, how
+         * references come, and what the JVM says. It is hotspot if it isn't said.
+         */
+        public Settings jvm(String name) {
+            return with("jvm", name);
+        }
+
         /** The machine has IPv6 too, with ::1 for itself, as most real ones have. It is off if it isn't said. */
         public Settings ipv6(boolean on) {
             return with("ipv6", on);

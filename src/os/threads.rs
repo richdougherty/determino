@@ -109,7 +109,7 @@ impl Process {
 
     /// The Thread object of the platform thread that has a monitor.
     fn has_monitor(&self, monitor: i64) -> i64 {
-        let who = self.locks.get(&(monitor as u64)).map_or(-1, |l| l.0 .0);
+        let who = self.monitors.locks.get(&(monitor as u64)).map_or(-1, |l| l.0 .0);
         match self.threads.get(usize::try_from(who).unwrap_or(usize::MAX)) {
             Some(Thread { body: Body::Jvm(o), .. }) => o.object,
             _ => 0,

@@ -68,6 +68,8 @@ impl Stack {
 
 /// A method's bytecode with the names in it.
 struct Reader<'a> {
+    /// `String` and `Object` stand without their package.
+    shortens: bool,
     file: &'a ClassFile,
     code: &'a Code,
     /// Whether it is static, and its descriptor.
@@ -303,8 +305,8 @@ impl<'a> Reader<'a> {
 
     fn method(&self, at: usize) -> String {
         let (class, name, descriptor) = self.member(at);
-        let takes: Vec<_> = types(descriptor).0.iter().map(|t| short_name(&type_shown(t), true)).collect();
-        format!("{}.{name}({})", short_name(&shown(class), false), takes.join(", "))
+        let takes: Vec<_> = types(descriptor).0.iter().map(|t| self.named(type_shown(t), true)).collect();
+        format!("{}.{name}({})", self.named(shown(class).to_string(), false), takes.join(", "))
     }
 
     /// The instruction that a slot's value is from, counted from the top, before this instruction.
@@ -337,7 +339,7 @@ impl<'a> Reader<'a> {
             }
             0xb2 => {
                 let (class, name, _) = self.member(source);
-                format!("{}.{name}", short_name(&shown(class), false))
+                format!("{}.{name}", self.named(shown(class).to_string(), false))
             }
             0xb4 => {
                 let of = self.value(source, 0, deep - 1).map_or(String::new(), |o| o + ".");
@@ -346,6 +348,14 @@ impl<'a> Reader<'a> {
             0xb6..=0xb9 => self.method(source),
             _ => return None,
         })
+    }
+
+    fn named(&self, name: String, begins: bool) -> String {
+        if self.shortens {
+            short_name(&name, begins)
+        } else {
+            name
+        }
     }
 
     /// What this instruction couldn't do, and in which slot, from the top, the null must have been. None: it can't fail
@@ -392,7 +402,14 @@ impl Jvm {
         let code = member.code.as_ref().filter(|_| m.flags & NATIVE == 0)?;
         let at = *m.bytecode.get(at as usize)? as usize;
         let is_static = m.flags & STATIC != 0;
-        let mut r = Reader { file, code, is_static, descriptor: &member.descriptor, stacks: Vec::new() };
+        let mut r = Reader {
+            shortens: self.flavour.shortens_names(),
+            file,
+            code,
+            is_static,
+            descriptor: &member.descriptor,
+            stacks: Vec::new(),
+        };
         let (mut says, slot) = r.failed(at)?;
         r.follow(at);
         let Some(source) = r.source(at, slot) else { return Some(says) };
@@ -420,7 +437,8 @@ mod tests {
             for m in &file.methods {
                 let Some(code) = &m.code else { continue };
                 let is_static = m.flags & STATIC != 0;
-                let mut r = Reader { file: &file, code, is_static, descriptor: &m.descriptor, stacks: Vec::new() };
+                let (descriptor, stacks) = (&m.descriptor, Vec::new());
+                let mut r = Reader { file: &file, code, is_static, descriptor, shortens: true, stacks };
                 r.follow(usize::MAX);
                 let mut at = 0;
                 while at < code.bytes.len() {

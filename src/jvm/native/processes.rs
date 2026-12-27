@@ -1,8 +1,8 @@
 //! What the JDK asks of the system to start a process and to look after it, and the signals.
 
 use super::*;
+use crate::jvm::native::sys::{Sys, What};
 use crate::os::flags;
-use crate::os::sys::{Sys, What};
 
 /// Signals by name on Linux, macOS and Windows; 0: there is none.
 const SIGNALS: [(&str, [i64; 3]); 31] = [

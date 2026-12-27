@@ -428,7 +428,7 @@ impl World {
                 if !machine.stands(p, t)?.is_some_and(|r| machine.is_nearly_over(p, t, &r)) {
                     return Ok(false);
                 }
-                machine.processes[p as usize].roused.insert(t);
+                machine.processes[p as usize].monitors.roused.insert(t);
             }
             Step::Shut(m, p, t) => {
                 let Some(machine) = self.machines.get_mut(m as usize) else { return Ok(false) };
@@ -447,7 +447,7 @@ impl World {
                 let Some(machine) = self.machines.get_mut(m as usize) else { return Ok(false) };
                 let Some(r) = machine.stands(p, t)? else { return Ok(false) };
                 let Some(who) = machine.may_be_overlooked(p, &r)? else { return Ok(false) };
-                machine.processes[p as usize].unaware.insert(who);
+                machine.processes[p as usize].monitors.unaware.insert(who);
                 return self.step(Step::Thread(m, p, t));
             }
             Step::High(m, p, t) => {
