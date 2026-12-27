@@ -14,3 +14,4 @@ macos-15 21
 macos-15 25
 macos-15 21 semeru
 macos-15-intel 25
+macos-26 25
