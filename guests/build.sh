@@ -20,11 +20,14 @@ java -cp classes Mapped "$(mktemp)" > Mapped.expected
 java -cp classes Links "$(mktemp -d)" > Links.expected
 # The model has no IPv6 yet.
 for g in Sockets Web Begun; do java -Djava.net.preferIPv4Stack=true -cp classes $g > $g.expected 2>&1; done
+# By an ordinary user, whom rights bind, and who can have as many files open as the model lets a process have.
+(ulimit -n 1024; setpriv --reuid=65534 --regid=65534 --clear-groups "$(which java)" -cp classes Edges > Edges.expected 2>&1)
 # Its answers are those of the interpreter, whose frames hold their objects to the end, and of a collector that stops the
 # program for all of a collection.
 java -Xint -XX:+UseSerialGC -cp classes Cleared > Cleared.expected
 # Which operand's bits a result keeps is the interpreter's way on x86-64: compiled code can have them the other way round.
 java -Xint -cp classes Nans > Nans.expected
+java -Xint -Dstdout.encoding=UTF-8 -cp classes Odd > Odd.expected
 # The test gives it the same heap, and a stack of some depth: that isn't promised, so nothing of it is printed.
 java -Xint -Xmx8m -XX:+UseSerialGC -cp classes Limits > Limits.expected 2>&1
 java --enable-preview -cp classes Scoped > Scoped.expected
@@ -45,6 +48,7 @@ if [ -x "$j25/bin/java" ]; then
   for g in Layout Loads Paths Reflects Walks Zips Owned Resumes Carried; do
     "$j25/bin/java" $inside -Dstdout.encoding=UTF-8 -cp classes $g > on25/$g.expected 2>&1
   done
+  (ulimit -n 1024; setpriv --reuid=65534 --regid=65534 --clear-groups "$j25/bin/java" -cp classes Edges > on25/Edges.expected 2>&1)
   # A class file with 21's preview features runs on 21 alone.
   "$j25/bin/javac" -g:lines -d on25/classes preview/Arenas.java
   "$j25/bin/java" -Djava.net.preferIPv4Stack=true -cp classes Sockets > on25/Sockets.expected 2>&1

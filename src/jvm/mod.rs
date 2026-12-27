@@ -29,7 +29,7 @@ use crate::jvm::collect::{Collects, Wishes};
 use crate::jvm::continuations::{Entry, Frozen, Walk};
 use crate::jvm::layout::{Width, OUTSIDE};
 use crate::jvm::link::{class_in, descriptor_of, primitive_letter, Found};
-use crate::jvm::loaders::{is_lambda, is_name, plain, seen_by, shown, told, For};
+use crate::jvm::loaders::{is_lambda, is_name, plain, seen_by, shown, told, For, MOST_DIMENSIONS};
 use crate::jvm::modules::Told;
 use crate::jvm::slots::Slots;
 use crate::jvm::version::Version;
@@ -757,7 +757,6 @@ pub(crate) enum Ins {
     WalkNext,
     /// Of the method that called the one that asks.
     CallerClass,
-    /// Whether any method of the program's, not the JDK's, is among those that called.
     /// The class of the innermost method of the program's on the stack: null if there is none.
     ProgramCalls,
     /// Of a mirror: a loader has given it for the name that is this text. Leaves whether it is of that name.
@@ -828,6 +827,8 @@ pub(crate) enum Ins {
     Intern,
     /// Of a name: null if there is none.
     ClassForName,
+    /// Of an array's name: where the class of what it holds in the end begins in it; 0 if that isn't one of objects.
+    ElementFrom,
     Modifiers,
     /// All of an enum's constants; null of another class.
     EnumConstants,
@@ -1865,6 +1866,16 @@ fn converted(from: Ty, to: Ty, v: i64) -> i64 {
         (Ty::Int | Ty::Long, Ty::Double) => of_d(v as f64),
         (Ty::Float, Ty::Int) => fl(v) as i32 as i64,
         (Ty::Float, Ty::Long) => fl(v) as i64,
+        // Of what isn't a number the sign stays and as many of its bits as fit, and it is a quiet one, as processors do it.
+        // Rust leaves that open.
+        (Ty::Float, Ty::Double) if fl(v).is_nan() => {
+            let bits = v as u32 as u64;
+            ((bits >> 31) << 63 | 0xfff << 51 | (bits & 0x7f_ffff) << 29) as i64
+        }
+        (Ty::Double, Ty::Float) if db(v).is_nan() => {
+            let bits = v as u64;
+            ((bits >> 63) << 31 | 0x1ff << 22 | (bits >> 29) & 0x7f_ffff) as i32 as i64
+        }
         (Ty::Float, Ty::Double) => of_d(fl(v) as f64),
         (Ty::Double, Ty::Int) => db(v) as i32 as i64,
         (Ty::Double, Ty::Long) => db(v) as i64,
@@ -1913,7 +1924,6 @@ impl Thread {
         *m.name == *STARTS && m.handlers[0].from == f.at
     }
 
-    /// The virtual thread as which it takes monitors.
     fn has_entered(&mut self, frame: usize, monitor: i64) {
         self.held += 1;
         if !self.lends {
@@ -1928,6 +1938,7 @@ impl Thread {
         }
     }
 
+    /// The virtual thread as which it takes monitors.
     pub(crate) fn owns_as(&self) -> Option<i64> {
         self.lends.then_some(self.current)
     }
@@ -3219,9 +3230,20 @@ impl Thread {
             Ins::Modifiers => {
                 let c = &jvm.classes[jvm.mirrored(self.pop())? as usize];
                 let of = c.file.as_ref().map(|f| f.inner_flags.unwrap_or(f.flags));
-                // A lambda's is final and synthetic. Public, final and abstract, for arrays and primitives. Simple: an
-                // array of a class that isn't public is.
-                let none = if c.is_hidden() { 0x1010 } else { 0x411 };
+                let is_hidden = c.is_hidden();
+                // An array's is as open as the class of what it holds in the end.
+                let holds = match c.name.trim_start_matches('[') {
+                    of if of.len() > 1 && of.len() < c.name.len() => Some(class_in(of).to_string()),
+                    _ => None,
+                };
+                let open = match holds.map(|of| jvm.known(&of)) {
+                    Some(Ok(of)) => {
+                        jvm.classes[of as usize].file.as_ref().map(|f| f.inner_flags.unwrap_or(f.flags) & 7)
+                    }
+                    _ => None,
+                };
+                // A lambda's is final and synthetic. Final and abstract, for arrays and primitives.
+                let none = if is_hidden { 0x1010 } else { 0x410 | open.unwrap_or(1) };
                 self.slots.push((of.unwrap_or(none) & !0x20) as i64);
             }
             Ins::EnumConstants => {
@@ -3234,9 +3256,20 @@ impl Thread {
                     self.slots.push(0);
                 }
             }
+            Ins::ElementFrom => {
+                let name = jvm.literal(self.pop())?;
+                let from = name.trim_start_matches('[').len();
+                let is_one = name.starts_with('[') && name.ends_with(';') && is_name(name) && !name.contains('/');
+                self.slots.push(if is_one { (name.len() - from + 1) as i64 } else { 0 });
+            }
             Ins::ClassForName => {
                 let asked = jvm.literal(self.top(0))?.to_string();
                 let name = asked.replace('.', "/");
+                if !is_name(&name) {
+                    self.drop(1);
+                    self.slots.push(0);
+                    return Ok(());
+                }
                 match jvm.known(&name) {
                     Ok(c) => {
                         // The primitives' aren't found so, nor any by its name with slashes.
@@ -3314,7 +3347,11 @@ impl Thread {
                 if at != 0 {
                     jvm.bytes_at(0, at, 0)?;
                     let n = jvm.owners[at as usize / 8] as usize - 1;
-                    jvm.objects[n].kind = Kind::Bytes(0);
+                    let o = &mut jvm.objects[n];
+                    if o.kind == Kind::Bytes(0) || at != o.at as i64 + OUTSIDE as i64 {
+                        return stop("freeing memory twice, or from its middle")?;
+                    }
+                    o.kind = Kind::Bytes(0);
                 }
             }
             Ins::StoreBytes => {
@@ -3565,6 +3602,10 @@ impl Thread {
             Ins::ArrayOfClass => {
                 let n = self.top(0);
                 let c = jvm.mirrored(self.top(1))?;
+                let name = &jvm.classes[c as usize].name;
+                if &**name == "void" || name.bytes().take_while(|b| *b == b'[').count() == MOST_DIMENSIONS {
+                    return Err(Trouble::Throw("java/lang/IllegalArgumentException", None));
+                }
                 let array = jvm.array_of(c)?;
                 self.drop(2);
                 self.slots.push(n);
@@ -3884,7 +3925,6 @@ impl Thread {
     fn find(&mut self, jvm: &mut Jvm, t: u32, r: u32) -> Result<(), Trouble> {
         // The class isn't even looked for (JVMS 6.5), and may be one that isn't there.
         match jvm.refs[r as usize] {
-            Ref::Cast(_) if self.top(0) == 0 => return Ok(()),
             // What comes of it is that null, or false: 0 either way.
             Ref::Cast(_) | Ref::InstanceOf(_) if self.top(0) == 0 => return Ok(()),
             _ => (),

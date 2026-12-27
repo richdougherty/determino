@@ -1,0 +1,57 @@
+setLength(-1): java.io.IOException: Invalid argument
+setLength(max): java.io.IOException: File too large
+setLength(1<<45): java.io.IOException: File too large
+write at max: java.io.IOException: Invalid argument
+write at 1<<45: java.io.IOException: Invalid argument
+channel write at max: java.io.IOException: Invalid argument
+read at max: java.io.IOException: Invalid argument
+disconnected, bound to none: null /127.0.0.1 /0.0.0.0 true
+disconnected, bound to 0.0.0.0:0: /0.0.0.0 /127.0.0.1 /0.0.0.0 true
+disconnected, bound to 0.0.0.0:5000: /0.0.0.0 /127.0.0.1 /0.0.0.0 true
+disconnected, bound to 127.0.0.1:0: /127.0.0.1 /127.0.0.1 /127.0.0.1 true
+disconnected, bound to 127.0.0.1:5000: /127.0.0.1 /127.0.0.1 /127.0.0.1 true
+mkdir /: java.nio.file.FileAlreadyExistsException: /
+mkdir there: java.nio.file.FileAlreadyExistsException: /tmp/edges
+long path: java.nio.file.FileSystemException: /././..: File name too long
+unix file: java.nio.file.FileSystemException: /tmp/edges/s: No such device or address
+lock(0, 0): sun.nio.ch.FileLockImpl[0:9223372036854775807 exclusive valid]
+lock(0, 0) and another: java.nio.channels.OverlappingFileLockException
+file/.: false false true
+nio file/..: java.nio.file.FileSystemException: /tmp/edges/f/../f: Not a directory
+mkdir there: java.nio.file.FileAlreadyExistsException: /tmp/edges/shut/d
+mkdirs there: /tmp/edges/shut/d
+mkdir new: java.nio.file.AccessDeniedException: /tmp/edges/shut/n
+link there: java.nio.file.FileAlreadyExistsException: /tmp/edges/shut/f
+hard link there: java.nio.file.FileAlreadyExistsException: /tmp/edges/shut/f -> /tmp/edges/shut/f
+new file there: java.nio.file.FileAlreadyExistsException: /tmp/edges/shut/f
+new file: java.nio.file.AccessDeniedException: /tmp/edges/shut/n
+delete none: false
+delete: java.nio.file.AccessDeniedException: /tmp/edges/shut/f
+move none: java.nio.file.NoSuchFileException: /tmp/edges/shut/n
+move: java.nio.file.AccessDeniedException: /tmp/edges/shut/f -> /tmp/edges/shut/m
+move in: java.nio.file.AccessDeniedException: /tmp/edges/f -> /tmp/edges/shut/m
+read: x
+read below: false 4096
+exists: true false
+list: [2]
+mkdir there: java.nio.file.AccessDeniedException: /tmp/edges/dark/d
+mkdirs there: java.nio.file.AccessDeniedException: /tmp/edges/dark/d
+mkdir new: java.nio.file.AccessDeniedException: /tmp/edges/dark/n
+link there: java.nio.file.AccessDeniedException: /tmp/edges/dark/f
+hard link there: java.nio.file.AccessDeniedException: /tmp/edges/dark/f -> /tmp/edges/dark/f
+new file there: java.nio.file.AccessDeniedException: /tmp/edges/dark/f
+new file: java.nio.file.AccessDeniedException: /tmp/edges/dark/n
+delete none: java.nio.file.AccessDeniedException: /tmp/edges/dark/n
+delete: java.nio.file.AccessDeniedException: /tmp/edges/dark/f
+move none: java.nio.file.AccessDeniedException: /tmp/edges/dark/n
+move: java.nio.file.AccessDeniedException: /tmp/edges/dark/f
+move in: java.nio.file.AccessDeniedException: /tmp/edges/f -> /tmp/edges/dark/m
+read: java.nio.file.AccessDeniedException: /tmp/edges/dark/f
+read below: java.nio.file.AccessDeniedException: /tmp/edges/dark/d/..
+exists: false false
+list: [2]
+cut: true
+same length: true
+too many: java.io.FileNotFoundException: /tmp/edges/a (Too many open files)
+a pipe with one number left: java.io.IOException: Too many open files
+a file then: opened

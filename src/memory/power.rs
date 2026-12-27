@@ -883,10 +883,19 @@ impl Power {
         }
     }
 
-    /// The kernel put these bytes there: everyone has them.
-    pub fn is_put(&mut self, part: Part, value: i64) {
+    /// The kernel put these bytes there: everyone has them, after what was on its way to that place. The thread whose call
+    /// that was sees nothing older.
+    pub fn is_put(&mut self, part: Part, value: i64, by: Option<u32>, last: &impl Fn(u64) -> u64) {
+        let meets =
+            |s: &Sent| matches!(s.what, What::Store { part: p, .. } if p.cell == part.cell && p.mask & part.mask != 0);
+        let before: Vec<_> = self.sent.iter().filter(|(_, s)| meets(s)).map(|(n, _)| *n).collect();
+        before.into_iter().for_each(|n| self.brings_to_all(n, last));
         for c in self.cores.iter_mut().filter(|c| c.came.contains_key(&part.cell)) {
             c.comes(0, part, part.put(0, value), None, 0);
+        }
+        if let Some(t) = by {
+            let c = self.core(t);
+            c.reads_from(part, c.now);
         }
     }
 

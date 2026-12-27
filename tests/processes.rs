@@ -106,7 +106,11 @@ fn a_process_that_is_played_holds_a_lock_until_it_is_killed() {
         assert_eq!(w.plays(0, p, lock(true)).unwrap(), Some(Told::Truth(true)));
         rests(&mut w);
         assert_eq!(w.console(0), "");
-        let mut lets_go = w.clone();
+        let (mut lets_go, mut dark) = (w.clone(), w.clone());
+        // Nor does a lock outlast the machine.
+        dark.must(Step::Power(0)).unwrap();
+        dark.finish().unwrap();
+        assert!(said(&dark.machines[0].console).ends_with("one is done\n"));
         w.must(Step::Kill(0, p)).unwrap();
         assert!(w.plays(0, p, lock(true)).is_err(), "it has ended");
         w.finish().unwrap();

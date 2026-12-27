@@ -11,7 +11,7 @@ use std::io::{BufRead, Write};
 use std::path::Path;
 
 const USAGE: &str =
-    "determino [x86 | arm[-8.0 | -neoverse][-interpreted] | armv7[-interpreted] | power[-interpreted] | views] [lossy] [ext4 | btrfs | apfs] [pace:N] [seed:N] [gc:off | gc:on] [stack:N] [heap:N] [jdk:DIRECTORY]
+    "determino [x86 | arm[-8.0 | -neoverse][-interpreted | -mixed] | armv7[-interpreted | -mixed] | power[-interpreted | -mixed] | views] [lossy] [ext4 | btrfs | apfs] [pace:N] [seed:N] [gc:off | gc:on] [stack:N] [heap:N] [jdk:DIRECTORY]
             [processors:N] [bits:32] [ipv6] [quirk:NAME[:off]]... [give:ARGUMENT]... [-Dname=value | --add-exports=... | --add-opens=... | --add-reads=... | --add-modules=...] MACHINE...
   MACHINE: java:DIRECTORY:MAIN or toy:FILE; each is one machine, numbered from 0;
   java:FILE.jar[:MAIN], java:DIRECTORY:FILE.jar, java:DIRECTORY:PATH:MAIN with a class path as a.jar,lib/b.jar,. ;
@@ -286,7 +286,8 @@ fn main() -> Result<(), String> {
             n.parse().map(|n: u32| n as u64 * unit).map_err(|_| USAGE)
         }
     };
-    let (stack, heap) = (number("stack:")? as u32, number("heap:")?);
+    let small = |name: &str| number(name).and_then(|n| u32::try_from(n).map_err(|_| USAGE));
+    let (stack, heap) = (small("stack:")?, number("heap:")?);
     world.machines.iter_mut().for_each(|m| m.limits(stack, heap));
     if args.iter().any(|a| a == "ext4") {
         world.machines.iter_mut().for_each(|m| m.disk.with_ext4(4096));
@@ -303,7 +304,7 @@ fn main() -> Result<(), String> {
     let given: Vec<String> = args.iter().filter_map(|a| a.strip_prefix("give:")).map(String::from).collect();
     world.machines.iter_mut().for_each(|m| m.arguments(&given));
     if args.iter().any(|a| a.starts_with("processors:")) {
-        let n = number("processors:")?.max(1) as u32;
+        let n = small("processors:")?.max(1);
         world.machines.iter_mut().for_each(|m| m.processors(n));
     }
     if world.machines.is_empty() {

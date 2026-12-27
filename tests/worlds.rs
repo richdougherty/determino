@@ -1630,6 +1630,8 @@ fn a_jdk_25_beside_a_21_each_lays_out_objects_as_its_own_jvm_does() {
 
 #[test]
 fn a_jdk_25s_files_stack_walks_and_references_give_a_real_jvms_output() {
+    on_25("Odd", include_str!("../guests/Odd.expected"));
+    on_25("Edges", include_str!("../guests/on25/Edges.expected"));
     on_25("Paths", include_str!("../guests/on25/Paths.expected"));
     on_25("Walks", include_str!("../guests/on25/Walks.expected"));
     on_25("Loads", include_str!("../guests/on25/Loads.expected"));
@@ -2593,6 +2595,22 @@ fn the_library_gives_a_real_jvms_output_in_mixed_orders_on_an_arm_without_atomic
 fn a_jdk_25s_monitors_give_a_real_jvms_output_in_mixed_orders_on_an_arm_without_atomics() {
     mixed_monitors_on_25("arm-8.0");
     mixed_monitors_on_25("arm-neoverse");
+}
+
+/// Arrays by reflection, texts that aren't whole, and casts.
+#[test]
+fn odd_arrays_names_and_numbers_give_a_real_jvms_output() {
+    let mut w = java("Odd", Memory::plain());
+    w.finish().unwrap();
+    assert_eq!(w.console(0), include_str!("../guests/Odd.expected"));
+}
+
+/// Sizes and places that no file has, names that are taken or not there, rights, a pipe with one number left.
+#[test]
+fn what_a_kernel_refuses_and_in_which_order_is_as_an_ordinary_user_meets_it() {
+    let mut w = java("Edges", Memory::plain());
+    w.finish().unwrap();
+    assert_eq!(w.console(0), include_str!("../guests/Edges.expected"));
 }
 
 #[test]

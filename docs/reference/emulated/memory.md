@@ -241,8 +241,10 @@ Our `views` model cannot reproduce some things that a processor may do:
   have one order, which a load over several of them sees: a simplification);
 - a weak compare-and-swap failing for no reason.
 
-`views` is also too weak in one place: a load whose address was made from an earlier load by a number, such as an array
-index, can see an older value here, and on AArch64 it cannot. `arm` does not show this.
+`views` is also too weak in two places: a load whose address was made from an earlier load by a number, such as an array
+index, can see an older value here, and on AArch64 it cannot. `arm` does not show this. After `VarHandle.acquireFence` or
+`loadLoadFence` alone, who sees a plain store of this thread may still not see what this one had read before it. The rules
+of C11, which Java's fences name, allow that, and AArch64 doesn't do it.
 
 Our `arm` model cannot reproduce some things that a processor or HotSpot may do:
 

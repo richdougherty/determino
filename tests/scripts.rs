@@ -1,7 +1,7 @@
 //! What whoever drives a world by a program needs: `script.rs`, and what a JVM can be given before it starts.
 
 use determino::compiler::graph::About;
-use determino::drive::{java_machine, java_machine_with, started, Who};
+use determino::drive::{java_machine, java_machine_with, started, toy_machine, Who};
 use determino::memory::Memory;
 use determino::os::clock::{Clock, Counter};
 use determino::os::Machine;
@@ -239,5 +239,20 @@ fn a_call_that_another_thread_has_just_linked_is_whole() {
         assert_eq!(w.run(&Run { points, hold: vec![B], ..Run::default() }).unwrap().0, Ended::At(A, 0));
         w.run(&Run { hold: vec![A], time: false, ..Run::default() }).unwrap();
         assert_eq!(w.console(0), "b has it\n", "{name}");
+    }
+}
+
+/// The script had the store go to its own thread alone, and one that spins for it moves in each round.
+#[test]
+fn a_run_brings_a_store_to_one_that_spins_for_it() {
+    let program = "spawn r7 spins\nstore 0 1\nexit\nspins:\nload r0 0\njnz r0 seen\njmp spins\nseen:\nprint seen";
+    for memory in ["power", "armv7"] {
+        let mut w = World::default();
+        w.add(toy_machine("m", Memory::named(memory).unwrap(), program));
+        assert!(w.until(MAIN, "store").unwrap());
+        w.must(Step::Older(0, 0, 0, 1)).unwrap();
+        assert!(w.can().unwrap().iter().any(|s| matches!(s, Step::Reach(..))));
+        let (ended, _) = w.run(&Run { turn: 100, most: 10_000, ..Run::default() }).unwrap();
+        assert_eq!((ended, w.console(0).as_str()), (Ended::Rests, "seen\n"), "{memory}");
     }
 }

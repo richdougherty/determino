@@ -62,9 +62,37 @@ impl Disk {
         for (name, of) in file.streams.clone() {
             let bytes = self.bytes(&crate::disk::Place::Node(of)).unwrap_or_default().to_vec();
             let mode = self.nodes[&of].mode;
-            let new = self.loose(mode, now);
-            self.point_stream(to, &name, Some(new));
+            let new = self.new_stream(to, &name, mode, now);
             self.write(new, 0, &bytes, now);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::disk::Place;
+
+    /// The journal holds a stream's name, its size and that it goes, as any file's.
+    #[test]
+    fn a_stream_that_was_synced_is_there_after_a_power_failure_with_ext4s_rules() {
+        let mut d = Disk { system: System::Windows, ..Disk::default() };
+        d.with_ext4(4096);
+        for name in ["a:safe", "a:gone", "a:late"] {
+            let n = d.make((crate::disk::ROOT, name), false, 0o644, 0);
+            d.write(n, 0, b"123", 0);
+            if name != "a:late" {
+                d.resize(n, 2, 0);
+                d.sync(n, false);
+            }
+        }
+        d.unlink((crate::disk::ROOT, "A:GONE"), false, 0).unwrap();
+        let Ok(Place::Node(a)) = d.find("/a") else { panic!("no file") };
+        d.sync(a, false);
+        d.power();
+        assert_eq!(d.find("/a:safe").and_then(|s| d.bytes(&s).map(<[u8]>::to_vec)), Ok(b"12".to_vec()));
+        assert_eq!(d.stream_names(a), ["::$DATA", ":late:$DATA", ":safe:$DATA"]);
+        let Ok(late) = d.find("/a:late") else { panic!("its name was safe with the file's") };
+        assert_eq!(d.bytes(&late).unwrap(), b"");
     }
 }

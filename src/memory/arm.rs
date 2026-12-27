@@ -879,12 +879,16 @@ impl Arm {
         }
     }
 
-    /// The kernel puts these bytes there.
-    pub fn is_put(&mut self, part: Part, value: i64) {
+    /// The kernel puts these bytes there. The thread whose call that was sees nothing older.
+    pub fn is_put(&mut self, part: Part, value: i64, by: Option<u32>) {
         if let Some(h) = self.history.get_mut(&part.cell) {
             self.now += 1;
             let last = h.last().expect("it has the first").cell;
             h.push(Store { moment: self.now, by: u32::MAX, mask: part.mask, cell: part.put(last, value) });
+            let now = self.now;
+            if let Some(t) = by {
+                self.core(t).reads_from(part, now);
+            }
         }
     }
 

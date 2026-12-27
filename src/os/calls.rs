@@ -220,6 +220,7 @@ impl Machine {
             Make::Changes => Thing::Changes(self.sockets.watch_of_files()),
             Make::Port => Thing::Port(self.sockets.port_of_completions()),
             Make::Pipe { waits } => {
+                self.processes[p as usize].has_numbers(2)?;
                 let flags = if waits { flags } else { flags | flags::NO_WAIT };
                 let of = self.sockets.pipe();
                 let reads = self.leads_to(p, Thing::Pipe { of, writes: false }, flags)?;
@@ -455,10 +456,7 @@ impl Machine {
                     return Err("EINVAL");
                 }
                 let name = self.disk.here(&whole(&path))?;
-                let (d, name) = self.in_directory(&name)?;
-                if self.disk.has(d, name) {
-                    return Err("EADDRINUSE");
-                }
+                let (d, name) = self.new_name(&name).map_err(|e| if e == "EEXIST" { "EADDRINUSE" } else { e })?;
                 let time = self.clocks.read(&self.counter, Clock::Real);
                 let file = self.disk.make((d, name), false, 0o140755, time);
                 self.tells((d, name), happens::MADE, false);
