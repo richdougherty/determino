@@ -5,7 +5,7 @@
 //! stores after it are ordinary ones, each a step, so that the memory model says what they see. The JDK's Java code is what
 //! each is tested against.
 //!
-//! HotSpot stops no thread inside such code: no collection comes there ([`Jvm::is_in_own_code`]).
+//! HotSpot stops no thread inside such code: no collection comes there.
 
 use crate::jvm::ciphers::Cipher;
 use crate::jvm::digests::Digest;
