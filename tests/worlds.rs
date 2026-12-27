@@ -2645,7 +2645,9 @@ fn who_watches_a_directory_is_told_as_by_a_real_jvm() {
 /// Programs choose by them what they do.
 #[test]
 fn a_jvm_calls_itself_what_its_jdks_hotspot_does() {
-    let mut w = java("Whose", Memory::plain());
+    let mut w = from_the_start(CLASSES, "Whose", Memory::plain());
+    w.machines[0].option("--add-exports=java.base/jdk.internal.misc=ALL-UNNAMED").unwrap();
+    let mut w = start(w);
     w.finish().unwrap();
     let said = w.console(0);
     let lines: Vec<_> = said.lines().collect();
@@ -2828,6 +2830,53 @@ fn javas_sockets_give_a_real_jvms_output() {
     on_25("Sockets", include_str!("../guests/on25/Sockets.expected"));
 }
 
+/// The expected lines are a real JVM's, of 21 and of 25, in tenths of a second.
+#[test]
+fn a_bean_tells_how_long_threads_were_blocked_and_waited_since_that_was_switched_on() {
+    let mut w = java("Contended", Memory::plain());
+    w.finish().unwrap();
+    assert_eq!(w.console(0), include_str!("../guests/Contended.expected"));
+    on_25("Contended", include_str!("../guests/Contended.expected"));
+}
+
+/// The expected lines are a real JVM's on Linux 6.18; on macOS and Windows see `mac.rs` and `windows.rs`.
+#[test]
+fn a_read_ends_before_an_urgent_byte() {
+    let mut w = java("Urgent", Memory::plain());
+    w.finish().unwrap();
+    assert_eq!(w.console(0), include_str!("../guests/Urgent.expected"));
+}
+
+/// The expected lines are a real JVM's on Linux 6.18: tenths of a second.
+#[test]
+fn a_close_with_a_linger_time_waits_until_all_has_arrived_or_the_time_is_over() {
+    let mut w = java("Lingers", Memory::plain());
+    w.finish().unwrap();
+    assert_eq!(w.console(0), include_str!("../guests/Lingers.expected"));
+}
+
+/// A machine with IPv6, where [`java`] has none.
+fn java_with_ipv6(main: &str) -> World {
+    let mut w = from_the_start(CLASSES, main, Memory::plain());
+    w.machines[0].has_ipv6();
+    start(w)
+}
+
+/// Each expected line is one that a real JVM printed on Ubuntu 24.04; on macOS and Windows see `mac.rs` and `windows.rs`.
+#[test]
+fn with_ipv6_who_hears_whom_and_what_is_said_if_not_is_as_on_a_real_linux() {
+    let mut w = java_with_ipv6("BothKinds");
+    w.finish().unwrap();
+    assert_eq!(w.console(0), include_str!("../guests/BothKinds.expected"));
+}
+
+#[test]
+fn what_stands_upon_sockets_works_over_ipv6() {
+    let mut w = java_with_ipv6("OverSix");
+    w.finish().unwrap();
+    assert_eq!(w.console(0), include_str!("../guests/OverSix.expected"));
+}
+
 /// As on a real JVM: only its own reads end, and the other can go on writing.
 #[test]
 fn bytes_after_shutdown_input_are_thrown_away() {
@@ -2941,13 +2990,14 @@ fn a_machine_that_lost_its_power_answers_an_old_connection_with_a_reset() {
     assert_eq!(machines("stream", order).1, "SocketException: Connection reset");
 }
 
-/// As a real JVM says with `-XX:-FlightRecorder`.
+/// The expected lines are a real JVM's, of 21 and of 25, started with `-Djfr.unsupported.vm=true`: what the JDK does itself
+/// on a JVM that was built without the recorder.
 #[test]
-fn who_asks_for_the_flight_recorder_is_told_that_there_is_none() {
+fn who_uses_the_flight_recorder_is_told_that_there_is_none() {
     let mut w = java("Recorder", Memory::plain());
     w.finish().unwrap();
-    assert_eq!(w.console(0), "false\n");
-    on_25("Recorder", "false\n");
+    assert_eq!(w.console(0), include_str!("../guests/Recorder.expected"));
+    on_25("Recorder", include_str!("../guests/Recorder.expected"));
 }
 
 /// Of `Arenas`: the first thread alone until it comes to this method, then the second for as long as it can, and then
@@ -3503,4 +3553,46 @@ fn an_option_switches_verification_off() {
     w.finish().unwrap();
     let said = w.console(0);
     assert!(said.starts_with("Shapes is right, asked for [Shapes, -, -, Base, Left, Unused]\n"), "{said}");
+}
+
+/// Libraries ask so for classes that needn't be there. The expected lines are a real JVM's.
+#[test]
+fn null_is_of_every_type_and_no_class_is_looked_for() {
+    for memory in ["plain", "arm"] {
+        let mut w = java("OfGone", Memory::named(memory).unwrap());
+        w.finish().unwrap();
+        assert_eq!(w.console(0), include_str!("../guests/OfGone.expected"), "{memory}");
+    }
+}
+
+/// `javac --release` reads one, whoever trusts a certificate another, and Eclipse's compiler the third.
+#[test]
+fn the_jdks_other_files_are_there_as_well() {
+    let names = ["release", "lib/ct.sym", "lib/security/cacerts", "lib/jrt-fs.jar"];
+    let mut w = from_the_start(CLASSES, "OwnFiles", Memory::plain());
+    w.machines[0].arguments(&names.map(String::from));
+    let jdk = Image::of_this_computer().unwrap();
+    let size = |n: &str| std::fs::metadata(jdk.home().join(n)).map_or(-1, |m| m.len() as i64);
+    let mut w = start(w);
+    w.finish().unwrap();
+    let expected: String = names.iter().map(|n| format!("{n}: {}\n", size(n))).collect();
+    assert_eq!(w.console(0), expected);
+}
+
+/// By the class where it stands, not by the one whose method it calls. Byte Buddy defines classes as the guest does.
+#[test]
+fn a_lambda_is_of_the_class_that_makes_it() {
+    let mut w = from_the_start(CLASSES, "StandsIn", Memory::plain());
+    w.machines[0].option("--add-exports=java.base/jdk.internal.misc=ALL-UNNAMED").unwrap();
+    let mut w = start(w);
+    w.finish().unwrap();
+    assert_eq!(w.console(0), include_str!("../guests/StandsIn.expected"));
+}
+
+/// Written and read again; the JDK does that in Java.
+#[test]
+fn an_image_that_nothing_is_drawn_on_is_as_on_a_real_jvm() {
+    let mut w = java("Images", Memory::plain());
+    w.finish().unwrap();
+    assert_eq!(w.console(0), include_str!("../guests/Images.expected"));
 }

@@ -172,6 +172,16 @@ class Binding(unittest.TestCase):
         w.run()
         self.assertEqual(said(jvm), "0,0\n")
 
+    def test_a_machine_has_ipv6_if_it_is_told_to(self):
+        said_first = {}
+        for ipv6 in (False, True):
+            w, jvm = world("BothKinds", ipv6=ipv6)
+            w.run()
+            said_first[ipv6] = said(jvm).splitlines()[0]
+        self.assertEqual(said_first, {
+            False: 'every address of "localhost": [localhost/127.0.0.1]',
+            True: 'every address of "localhost": [localhost/127.0.0.1, localhost/0:0:0:0:0:0:0:1]'})
+
     def test_a_long_comes_in_two_halves_on_32_bits(self):
         # The one thread has stored the high half when the other loads both.
         for memory in "x86", "armv7":

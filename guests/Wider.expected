@@ -4,6 +4,10 @@ java.lang.ArrayIndexOutOfBoundsException: arraycopy: last source index 6 out of 
 java.lang.ArrayIndexOutOfBoundsException: arraycopy: source index -1 out of bounds for int[5]
 java.lang.ArrayStoreException: arraycopy: type mismatch: can not copy int[] into long[]
 java.lang.ArrayIndexOutOfBoundsException: arraycopy: last destination index 3 out of bounds for object array[2]
+java.lang.ArrayStoreException: arraycopy: element type mismatch: can not cast one of the elements of java.lang.Object[] to the type of the destination array, java.lang.String
+nothing
+java.lang.ArrayStoreException: arraycopy: type mismatch: can not copy java.lang.Integer[] into java.lang.String[]
+java.lang.ArrayStoreException: arraycopy: element type mismatch: can not cast one of the elements of java.lang.Object[] to the type of the destination array, [I
 java.lang.ArrayStoreException: arraycopy: source type java.lang.String is not an array
 java.lang.ArrayIndexOutOfBoundsException: arraycopy: length -1 is negative
 [s0, s3, s6, s9]

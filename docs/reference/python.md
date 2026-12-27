@@ -19,7 +19,7 @@ Written from the library's own words by `scripts/python_reference.py`. `help(det
 
 ## World
 
-**`java(files, main='', *, class_path=None, memory='plain', jdk=None, name=None, seed=None, stack=0, heap=0, gc=None, disk=None, pace=None, options=(), arguments=(), environment={}, processors=None, bits=None, quirks={}, start=True)`**
+**`java(files, main='', *, class_path=None, memory='plain', jdk=None, name=None, seed=None, stack=0, heap=0, gc=None, disk=None, pace=None, options=(), arguments=(), environment={}, processors=None, bits=None, ipv6=False, quirks={}, start=True)`**
 
 A machine that runs a Java program.
 
@@ -33,6 +33,7 @@ Linux, macOS or Windows 11.
 - `processors`: how many a program is told of; 4 if it isn't said.
 - `bits`: 32 for a processor of 32 bits, x86 or ARM by the memory. So it is anyway with a JDK for one, or on armv7. The JDK has to
 be one for Linux.
+ipv6: the machine has IPv6 too, with ::1 for itself, as most real ones have.
 - `environment`: what `System.getenv` tells. Nothing, if it isn't said.
 - `quirks`: faults of the JVM and the system by name, to switch on or off: {"c1-keeps-own-stores": False}. Those not said
 are as in the JDK's release. `machine.quirks` lists them.

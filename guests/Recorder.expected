@@ -1,0 +1,9 @@
+available: false
+initialized: false
+an event: false false
+register: ok
+configurations: []
+a configuration: java.io.IOException: Flight Recorder is not supported on this VM
+type: java.lang.InternalError: Flight Recorder is not supported on this VM
+recording: java.lang.IllegalStateException: Flight Recorder is not supported on this VM
+the recorder: java.lang.IllegalStateException: Flight Recorder is not supported on this VM

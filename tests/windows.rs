@@ -59,6 +59,33 @@ fn gives(main: &str, arguments: &[&str], changes: &[(&str, &str)]) {
     }
 }
 
+/// By Microsoft's pages, that a close which waited in vain resets the connection. Seen on a Windows 11: a channel that never
+/// waits can't be closed so, and the other end never hears of it.
+#[test]
+fn on_windows_a_close_with_a_linger_time_ends_in_a_reset_or_is_refused() {
+    gives("Lingers", &[], &[]);
+}
+
+/// Its listeners have a backlog of one, which its one connection fills and still gets through.
+#[test]
+fn on_windows_nothing_shows_where_an_urgent_byte_was() {
+    gives("Urgent", &[], &[]);
+}
+
+/// Each line is one that a real JVM printed on Windows 11.
+#[test]
+fn with_ipv6_who_hears_whom_and_what_is_said_if_not_is_as_on_windows() {
+    for jdk in ["JDK21_WINDOWS", "JDK25_WINDOWS"].into_iter().filter_map(image) {
+        let classes = Path::new(env!("CARGO_MANIFEST_DIR")).join("guests/classes");
+        let mut m = java_machine_on(jdk, "win", Memory::plain(), &classes, None, "BothKinds").unwrap();
+        m.has_ipv6();
+        let mut w = World::default();
+        w.add(started(m).unwrap());
+        w.finish().unwrap();
+        assert_eq!(w.console(0).replace("\r\n", "\n"), include_str!("../guests/onwindows/BothKinds.expected"));
+    }
+}
+
 #[test]
 fn what_doesnt_depend_on_the_system_is_the_same_on_windows() {
     gives("Library", &[], &[]);

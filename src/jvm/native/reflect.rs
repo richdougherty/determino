@@ -437,7 +437,7 @@ impl Jvm {
                 let all: Vec<String> = match f {
                     Some(f) => f.interfaces.clone(),
                     None if class.starts_with('[') => vec!["java/lang/Cloneable".into(), "java/io/Serializable".into()],
-                    None => vec![],
+                    None => k.interfaces.iter().map(|i| self.classes[*i as usize].name.to_string()).collect(),
                 };
                 let all: Vec<_> = all.iter().map(|n| format!("L{n};")).collect();
                 self.mirrors(all.iter().map(|n| n.as_str()))
@@ -477,7 +477,7 @@ impl Jvm {
                 let has = f.as_ref().is_some_and(|f| f.methods.iter().any(|m| m.name == "<clinit>"));
                 vec![Const(has as i64)]
             }
-            (About::Hidden, f) => vec![Const(f.as_ref().is_some_and(|f| f.hidden) as i64)],
+            (About::Hidden, _) => vec![Const(self.classes[c as usize].is_hidden() as i64)],
             (About::Nest, f) => {
                 let members = f.iter().flat_map(|f| &f.nest_members).map(|n| descriptor_of(&self.seen(c, n)));
                 let all: Vec<_> = [descriptor_of(&class)].into_iter().chain(members).collect();

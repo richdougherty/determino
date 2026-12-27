@@ -17,6 +17,7 @@
 **To look something up**
 - [Python API](reference/python.md)
 - [Points and steps](reference/points-and-steps.md): the words for where a thread stops, and for what can happen
+- [What works, and what is still to do](features.md), and the [software that runs](software.md)
 - [What is emulated](reference/emulated/README.md), part by part, and [what isn't](reference/limits.md)
 
 **To understand it**

@@ -100,6 +100,11 @@ public final class Machine extends Runs {
             return with("bits", n);
         }
 
+        /** The machine has IPv6 too, with ::1 for itself, as most real ones have. It is off if it isn't said. */
+        public Settings ipv6(boolean on) {
+            return with("ipv6", on);
+        }
+
         /** How many processors a program is told of; 4 if it isn't said. */
         public Settings processors(int n) {
             return with("processors", n);

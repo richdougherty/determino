@@ -347,6 +347,12 @@ pub enum Request {
     Me,
     /// When the process of this number began, in milliseconds since 1970, or -1 if there is none.
     Since(i64),
+    /// Whoever closed this socket waits, as `Close` answered: until when; and it does.
+    LingersUntil(i64),
+    Lingers {
+        socket: i64,
+        until: Deadline,
+    },
     /// How long the threads of this process have run, in nanoseconds, or -1.
     Ran(i64),
     /// What this process was started with, the program first, with a nought after each word.
@@ -413,7 +419,7 @@ impl Request {
             | Request::Poll { until, .. }
             | Request::Watched { until, .. }
             | Request::Queued { until, .. } => *until,
-            Request::Sleep(until) => Some(*until),
+            Request::Sleep(until) | Request::Lingers { until, .. } => Some(*until),
             _ => None,
         }
     }
@@ -422,6 +428,8 @@ impl Request {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Make {
     Socket(Kind),
+    /// One of IPv6, if the machine has that.
+    SocketOfIpv6(Kind),
     /// One that is connected with nobody any more.
     Dead,
     Pipe {
@@ -619,6 +627,8 @@ pub enum Bytes {
     Wide { from: u64 },
     /// What it keeps outside its memory.
     Own(Vec<u8>),
+    /// One, to a TCP socket, that is marked as urgent.
+    Urgent(u8),
 }
 
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -632,7 +642,8 @@ pub enum Answer {
     Words(Vec<i64>),
     Bytes(Vec<u8>),
     Names(Vec<String>, Vec<Vec<i64>>),
-    From(Address, Vec<u8>),
+    /// A datagram: from whom, whether it came to a socket of IPv6, and what.
+    From(Address, bool, Vec<u8>),
     Parts(Vec<(u64, Vec<u8>)>),
     /// None yet: the thread sleeps in the call, and will be asked again.
     Asleep,

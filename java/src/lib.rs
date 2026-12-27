@@ -174,6 +174,9 @@ fn java(w: &mut World, words: &[&str]) -> Result<Vec<String>, No> {
         Some("32") => m.has_32_bits()?,
         Some(n) => return Err(format!("there is no processor of {n} bits: 32 or 64").into()),
     }
+    if of("ipv6") == Some("true") {
+        m.has_ipv6();
+    }
     m.limits(number(of("stack").unwrap_or("0"))?, number(of("heap").unwrap_or("0"))?);
     match of("disk") {
         None => (),

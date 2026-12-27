@@ -14,6 +14,10 @@ use Ins::*;
 const INET: &str = "java/net/InetAddress";
 const HOLDER: &str = "java/net/InetAddress$InetAddressHolder";
 const INET4: &str = "java/net/Inet4Address";
+const INET6: &str = "java/net/Inet6Address";
+/// Who looks up names if there is IPv6.
+const IMPLEMENTATION: &str = "java/net/Inet6AddressImpl";
+const HOLDER6: &str = "java/net/Inet6Address$Inet6AddressHolder";
 const INTERFACE: &str = "java/net/NetworkInterface";
 const BINDING: &str = "java/net/InterfaceAddress";
 const UNREACHABLE: &str = "java/net/PortUnreachableException";
@@ -34,9 +38,30 @@ const ADDRESS_SIZE: i64 = 16;
 
 /// The address that this local's array of four bytes is.
 fn ip_of_bytes(local: u16) -> Vec<Ins> {
+    number_of_bytes(local, 0)
+}
+
+/// The four numbers of the address that this local's array of 16 bytes is, or of 4.
+fn numbers_of_bytes(local: u16, six: bool) -> Vec<Ins> {
+    if six {
+        return [0, 4, 8, 12].into_iter().flat_map(|i| number_of_bytes(local, i)).collect();
+    }
+    [Const(0), Const(0), Const(0xffff)].into_iter().chain(ip_of_bytes(local)).collect()
+}
+
+fn number_of_bytes(local: u16, from: i64) -> Vec<Ins> {
     let (shift, and, or) = (Do(Ty::Int, self::Do::Shl), Do(Ty::Int, self::Do::And), Do(Ty::Int, self::Do::Or));
     let byte = |i| [Const(8), shift, Local(local), Const(i), GetElement(Element::Byte), Const(255), and, or];
-    [Const(0)].into_iter().chain((0..4).flat_map(byte)).collect()
+    [Const(0)].into_iter().chain((from..from + 4).flat_map(byte)).collect()
+}
+
+/// What is said before and after a name that nobody has.
+fn unknown_words(system: System) -> (&'static str, &'static str) {
+    match system {
+        System::Linux => ("", ": Name or service not known"),
+        System::Mac => ("", ": nodename nor servname provided, or not known"),
+        System::Windows => ("No such host is known (", ")"),
+    }
 }
 
 impl Jvm {
@@ -86,7 +111,10 @@ impl Jvm {
                     let io = self.throw_io(IO_EXCEPTION);
                     let mut code = Code::new(&self.fd(0));
                     code.add(&[Const(-1), IfTwo(self::If::Eq, label(0))]).add(&self.fd(0));
-                    code.add(&[Sys(Sys::Close)]).or(io, &[]).add(&[Pop(1)]).mark(0).add(&[Return]).end()
+                    // It answers if it isn't over yet.
+                    code.add(&[Sys(Sys::Close)]).or(io, &[]).add(&[SetLocal(1), Local(1), If(self::If::Eq, label(0))]);
+                    code.add(&[Local(1), Local(1), Sys(Sys::LingersUntil), Sys(Sys::Lingers), Pop(1)]);
+                    code.mark(0).add(&[Return]).end()
                 }
                 // The number leads to a dead socket from now on: whoever uses it finds the end, and nobody else gets it.
                 ("sun/nio/ch/UnixDispatcher", "preClose0(Ljava/io/FileDescriptor;)V") => {
@@ -125,6 +153,7 @@ impl Jvm {
                 }
                 // Nobody has a desktop here that knows of proxies.
                 ("sun/net/spi/DefaultProxySelector", "init()Z") => vec![Const(0), ReturnValue],
+                (IMPLEMENTATION, m) => return self.inet6(m),
                 ("java/net/Inet4AddressImpl", "lookupAllHostAddr(Ljava/lang/String;)[Ljava/net/InetAddress;") => {
                     self.look_up()
                 }
@@ -134,29 +163,170 @@ impl Jvm {
                     code.add(&[Sys(Sys::NameOf), If(self::If::Lt, label(0)), SetLocal(2)]);
                     code.add(&self.text_of(2)).add(&[ReturnValue]).mark(0).add(&[Call(none)]).end()
                 }
-                // As for a user who may send no other packets: is there an answer from port 7, if only that nobody listens?
-                // Simple: on Windows too, and however many hops it may take.
                 ("java/net/Inet4AddressImpl", "isReachable0([BI[BI)Z") => {
-                    let net = self.throw_net();
-                    let mut code = Code::new(&[Sys(Sys::Make(What::Stream))]);
-                    code.or(net, &[]).add(&[SetLocal(6), Local(6), Const(0), Sys(Sys::Waits), Pop(1)]);
-                    code.add(&[Local(3), If(self::If::Eq, label(0)), Local(6)]).add(&ip_of_bytes(3));
-                    code.add(&[Const(0), Sys(Sys::Bind), If(self::If::Lt, label(2))]).mark(0).add(&[Local(6)]);
-                    code.add(&ip_of_bytes(1)).add(&[Const(7), Sys(Sys::Connect), SetLocal(7)]);
-                    code.add(&[Local(7), Const(-number_of("EINPROGRESS")), IfTwo(self::If::Ne, label(1))]);
-                    code.add(&[Local(6), Const(events::OUT as i64), Local(2), Until(self::Until::Poll)]);
-                    code.add(&[Sys(Sys::Poll), If(self::If::Le, label(2)), Local(6)]);
-                    code.add(&[Const((options::ERROR >> 16) as i64), Const((options::ERROR & 0xffff) as i64)]);
-                    code.add(&[Sys(Sys::Option), Pop(1), SetLocal(7), Const(0), Local(7)]);
-                    code.add(&[Do(Ty::Int, self::Do::Sub), SetLocal(7)]).mark(1).add(&[Local(7)]);
-                    code.add(&[If(self::If::Ge, label(3)), Local(7), Const(-number_of("ECONNREFUSED"))]);
-                    code.add(&[IfTwo(self::If::Eq, label(3))]).mark(2);
-                    code.add(&[Local(6), Sys(Sys::Close), Pop(1), Const(0), ReturnValue]).mark(3);
-                    code.add(&[Local(6), Sys(Sys::Close), Pop(1), Const(1), ReturnValue]).end()
+                    vec![Local(1), Local(2), Local(3), Call(self.reaches(false)), ReturnValue]
                 }
                 _ => return None,
             }),
         }
+    }
+
+    /// Of an address in bytes, and the time for it, and an address of this machine's or none. As for a user who may send no
+    /// other packets: is there an answer from port 7, if only that nobody listens? Simple: on Windows too, and however many
+    /// hops it may take.
+    fn reaches(&mut self, six: bool) -> u32 {
+        let name = if six { "whether an address of IPv6 answers" } else { "whether an address answers" };
+        if let Some(m) = self.method_names.get(name) {
+            return *m;
+        }
+        let net = self.throw_net();
+        let mut code = Code::new(&[Sys(Sys::Make(if six { What::StreamOfSix } else { What::Stream }))]);
+        code.or(net, &[]).add(&[SetLocal(3), Local(3), Const(0), Sys(Sys::Waits), Pop(1)]);
+        code.add(&[Local(2), If(self::If::Eq, label(0)), Local(3)]).add(&numbers_of_bytes(2, six));
+        code.add(&[Const(0), Sys(Sys::Bind), If(self::If::Lt, label(2))]).mark(0).add(&[Local(3)]);
+        code.add(&numbers_of_bytes(0, six)).add(&[Const(7), Sys(Sys::Connect), SetLocal(4)]);
+        code.add(&[Local(4), Const(-number_of("EINPROGRESS")), IfTwo(self::If::Ne, label(1))]);
+        code.add(&[Local(3), Const(events::OUT as i64), Local(1), Until(self::Until::Poll)]);
+        code.add(&[Sys(Sys::Poll), If(self::If::Le, label(2)), Local(3)]);
+        code.add(&[Const((options::ERROR >> 16) as i64), Const((options::ERROR & 0xffff) as i64)]);
+        code.add(&[Sys(Sys::Option), Pop(1), SetLocal(4), Const(0), Local(4)]);
+        code.add(&[Do(Ty::Int, self::Do::Sub), SetLocal(4)]).mark(1).add(&[Local(4)]);
+        code.add(&[If(self::If::Ge, label(3)), Local(4), Const(-number_of("ECONNREFUSED"))]);
+        code.add(&[IfTwo(self::If::Eq, label(3))]).mark(2);
+        code.add(&[Local(3), Sys(Sys::Close), Pop(1), Const(0), ReturnValue]).mark(3);
+        code.add(&[Local(3), Sys(Sys::Close), Pop(1), Const(1), ReturnValue]);
+        let code = code.end();
+        self.made(name, 3, 6, code)
+    }
+
+    /// Of a JDK that speaks IPv6. Only `localhost` has an address of that.
+    fn inet6(&mut self, method: &str) -> Option<Vec<Ins>> {
+        let mut code = Code::new(&[]);
+        Some(match method {
+            // A name, and what is wanted of it: 1, addresses of IPv4; 2, of IPv6; 4 and 8, those or these first.
+            "lookupAllHostAddr(Ljava/lang/String;I)[Ljava/net/InetAddress;" => {
+                let all = match self.method_names.get("the addresses of a name") {
+                    Some(m) => *m,
+                    None => {
+                        let code = self.look_up();
+                        self.made("the addresses of a name", 2, 8, code)
+                    }
+                };
+                let and = Do(Ty::Int, self::Do::And);
+                let array = self.refer(Ref::NewArray("[Ljava/net/InetAddress;".into()));
+                let holder = self.get(INET, "holder", &format!("L{HOLDER};"));
+                let linux = ("", ": No address associated with hostname");
+                let words = if self.system == System::Linux { linux } else { unknown_words(self.system) };
+                let none = self.unknown_host(words);
+                code.add(&[Local(0), Local(1), Call(all), SetLocal(3)]);
+                code.add(&[Local(3), Const(0), GetElement(Element::Reference), SetLocal(4)]).add(&self.ip(4));
+                code.add(&[Const(LOOPBACK), IfTwo(self::If::Eq, label(0)), Local(2), Const(1), and]);
+                code.add(&[If(self::If::Ne, label(1)), Local(1), Call(none)]).mark(1).add(&[Local(3), ReturnValue]);
+                code.mark(0).add(&[Local(2), Const(2), and, If(self::If::Eq, label(1))]);
+                code.add(&[Const(0), Const(0), Const(0), Const(1), self.inet_of(), SetLocal(5)]);
+                for field in ["hostName", "originalHostName"] {
+                    code.add(&[Local(5), holder, Local(1), self.put(HOLDER, field, "Ljava/lang/String;")]);
+                }
+                code.add(&[Local(2), Const(1), and, If(self::If::Ne, label(2)), Const(1), array, Dup(1, 0)]);
+                code.add(&[Const(0), Local(5), PutElement(Element::Reference), ReturnValue]).mark(2);
+                // The system has that of IPv6 first.
+                code.add(&[Local(2), Const(4), and, If(self::If::Eq, label(3))]);
+                code.add(&[Local(4), Local(5), SetLocal(4), SetLocal(5)]).mark(3);
+                code.add(&[Const(2), array, SetLocal(3)]);
+                for (i, from) in [(0, 5), (1, 4)] {
+                    code.add(&[Local(3), Const(i), Local(from), PutElement(Element::Reference)]);
+                }
+                code.add(&[Local(3), ReturnValue]).end()
+            }
+            "getHostByAddr([B)Ljava/lang/String;" => {
+                let none = self.thrower("java/net/UnknownHostException", None);
+                code.add(&[Local(1), Length, Const(4), IfTwo(self::If::Eq, label(1)), Const(LOOPBACK), SetLocal(3)]);
+                for (i, want) in [(0, 0), (4, 0), (8, 0), (12, 1)] {
+                    code.add(&number_of_bytes(1, i)).add(&[Const(want), IfTwo(self::If::Ne, label(0))]);
+                }
+                code.add(&[Goto(label(2))]).mark(1).add(&ip_of_bytes(1)).add(&[SetLocal(3)]).mark(2);
+                code.add(&[Local(3), Sys(Sys::NameOf), If(self::If::Lt, label(0)), SetLocal(2)]);
+                code.add(&self.text_of(2)).add(&[ReturnValue]).mark(0).add(&[Call(none)]).end()
+            }
+            "isReachable0([BII[BII)Z" => {
+                code.add(&[Local(1), Length, Const(4), IfTwo(self::If::Eq, label(0))]);
+                code.add(&[Local(1), Local(3), Local(4), Call(self.reaches(true)), ReturnValue]).mark(0);
+                code.add(&[Local(1), Local(3), Local(4), Call(self.reaches(false)), ReturnValue]).end()
+            }
+            _ => return None,
+        })
+    }
+
+    /// Throws that a name, which is given, isn't known.
+    fn unknown_host(&mut self, (before, after): (&str, &str)) -> u32 {
+        let name = format!("throw that a host is unknown: {before}{after}");
+        if let Some(m) = self.method_names.get(name.as_str()) {
+            return *m;
+        }
+        let concat = self.refer(call(VIRTUAL, "java/lang/String", "concat(Ljava/lang/String;)Ljava/lang/String;"));
+        let class = "java/net/UnknownHostException";
+        let init = self.refer(call(SPECIAL, class, "<init>(Ljava/lang/String;)V"));
+        let mut code = Code::new(&[self.refer(Ref::New(class.into())), Dup(1, 0)]);
+        code.add(&[self.refer(Ref::Text(before.into())), Local(0), concat, self.refer(Ref::Text(after.into()))]);
+        let code = code.add(&[concat, init, Throw]).end();
+        self.made(&name, 1, 1, code)
+    }
+
+    /// The four numbers of the InetAddress in this local, for a socket of IPv6 if the local `six` says so. With such a socket
+    /// all of the machine's addresses are all of both kinds. Labels from 90 on.
+    fn address(&mut self, code: &mut Code, local: u16, six: u16, scratch: u16) {
+        if !self.ipv6 {
+            code.add(&self.only_ipv4(local)).add(&[Const(0), Const(0), Const(0xffff)]).add(&self.ip(local));
+            return;
+        }
+        let throw = self.thrower("java/net/SocketException", Some("IPv6 protocol family unavailable".into()));
+        code.add(&self.family(local)).add(&[Const(2), IfTwo(self::If::Eq, label(90)), Const(0), Const(0)]);
+        code.add(&[Local(six), If(self::If::Eq, label(91))]).add(&self.ip(local)).add(&[If(self::If::Ne, label(91))]);
+        code.add(&[Const(0), Const(0), Goto(label(92))]).mark(91).add(&[Const(0xffff)]).add(&self.ip(local));
+        code.add(&[Goto(label(92))]).mark(90).add(&[Local(six), If(self::If::Ne, label(93)), Call(throw)]).mark(93);
+        let holder = self.get(INET6, "holder6", &format!("L{HOLDER6};"));
+        code.add(&[Local(local), holder, self.get(HOLDER6, "ipaddress", "[B"), SetLocal(scratch)]);
+        code.add(&numbers_of_bytes(scratch, true)).mark(92);
+    }
+
+    /// Of the address in this local: 1 for IPv4, and 2 for IPv6.
+    fn family(&mut self, local: u16) -> [Ins; 3] {
+        [Local(local), self.get(INET, "holder", &format!("L{HOLDER};")), self.get(HOLDER, "family", "I")]
+    }
+
+    /// An InetAddress of the four numbers on top.
+    fn inet_of(&mut self) -> Ins {
+        let name = "an address of four numbers";
+        if let Some(m) = self.method_names.get(name) {
+            return Call(*m);
+        }
+        let mut code = Code::new(&[]);
+        for (local, want) in [(0, 0), (1, 0), (2, 0xffff)] {
+            code.add(&[Local(local), Const(want), IfTwo(self::If::Ne, label(0))]);
+        }
+        code.add(&[Local(3), self.inet(), ReturnValue]).mark(0);
+        code.add(&[Const(16), self.refer(Ref::NewArray("[B".into())), SetLocal(4)]);
+        for i in 0..16 {
+            code.add(&[Local(4), Const(i), Local(i as u16 / 4), Const(24 - i % 4 * 8), Do(Ty::Int, self::Do::Shr)]);
+            code.add(&[PutElement(Element::Byte)]);
+        }
+        code.add(&[self.refer(Ref::New(INET6.into())), Dup(1, 0), self.refer(call(SPECIAL, INET6, "<init>()V"))]);
+        code.add(&[SetLocal(5), Local(5), self.get(INET6, "holder6", &format!("L{HOLDER6};"))]);
+        code.add(&[Local(4), self.put(HOLDER6, "ipaddress", "[B"), Local(5), ReturnValue]);
+        let code = code.end();
+        Call(self.made(name, 4, 6, code))
+    }
+
+    /// Whether the JDK speaks IPv6: a property that it reads when it begins with the network may forbid that.
+    fn speaks_ipv6(&mut self) -> Ins {
+        let name = "whether IPv6 is spoken";
+        if let Some(m) = self.method_names.get(name) {
+            return Call(*m);
+        }
+        let which = self.field_of(0xb2, INET, "impl", "Ljava/net/InetAddressImpl;");
+        let is_six = self.refer(Ref::InstanceOf(IMPLEMENTATION.into()));
+        let code = if self.ipv6 { vec![which, is_six, ReturnValue] } else { vec![Const(0), ReturnValue] };
+        Call(self.made(name, 0, 0, code))
     }
 
     /// The number that the FileDescriptor in this local has.
@@ -269,6 +439,10 @@ impl Jvm {
         let is = |n: i64| Some(vec![Const(n), ReturnValue]);
         // The JDK's list of what it may do on this system.
         match name {
+            "isIPv6Available0" => return Some(vec![self.speaks_ipv6(), ReturnValue]),
+            "shouldSetBothIPv4AndIPv6Options0" => return is(!self.system.is_mac() as i64),
+            "canUseIPv6OptionsWithIPv4LocalAddress0" => return is(!is_windows as i64),
+            "canJoin6WithIPv4Group0" => return is(self.system.is_mac() as i64),
             "isReusePortAvailable0" if is_windows => return is(0),
             "isExclusiveBindAvailable" | "shouldShutdownWriteBeforeClose0" if is_windows => return is(1),
             "pollinValue" if is_windows => return is(READS),
@@ -276,9 +450,8 @@ impl Jvm {
             "pollerrValue" if is_windows => return is(1),
             "pollhupValue" if is_windows => return is(2),
             "pollnvalValue" if is_windows => return is(4),
-            "isIPv6Available0" | "shouldShutdownWriteBeforeClose0" | "canJoin6WithIPv4Group0" => return is(0),
-            "isReusePortAvailable0" | "shouldSetBothIPv4AndIPv6Options0" => return is(1),
-            "canIPv6SocketJoinIPv4Group0" | "canUseIPv6OptionsWithIPv4LocalAddress0" => return is(1),
+            "shouldShutdownWriteBeforeClose0" => return is(0),
+            "isReusePortAvailable0" | "canIPv6SocketJoinIPv4Group0" => return is(1),
             "isExclusiveBindAvailable" => return is(-1),
             "pollinValue" => return is(events::IN as i64),
             "polloutValue" | "pollconnValue" => return is(events::OUT as i64),
@@ -290,6 +463,11 @@ impl Jvm {
         let option = |of: u32| [Const((of >> 16) as i64), Const((of & 0xffff) as i64)];
         Some(match name {
             "socket0" => {
+                if self.ipv6 {
+                    code.add(&[Local(0), If(self::If::Eq, label(3)), Local(1), If(self::If::Eq, label(4))]);
+                    code.add(&[Sys(Sys::Make(What::StreamOfSix)), Goto(label(1))]).mark(4);
+                    code.add(&[Sys(Sys::Make(What::DatagramOfSix)), Goto(label(1))]).mark(3);
+                }
                 code.add(&[Local(1), If(self::If::Eq, label(0)), Sys(Sys::Make(What::Stream)), Goto(label(1))]);
                 code.mark(0).add(&[Sys(Sys::Make(What::Datagram))]).mark(1).or(net, &[]).add(&[SetLocal(4)]);
                 if !is_windows {
@@ -299,21 +477,23 @@ impl Jvm {
                 code.mark(2).add(&[Local(4), ReturnValue]).end()
             }
             "bind0" => {
-                code.add(&self.only_ipv4(3)).add(&fd).add(&self.ip(3)).add(&[Local(4), Sys(Sys::Bind)]).or(net, &[]);
+                code.add(&fd);
+                self.address(&mut code, 3, 1, 5);
+                code.add(&[Local(4), Sys(Sys::Bind)]).or(net, &[]);
                 code.add(&[Pop(1), Return]).end()
             }
             "listen" => code.add(&fd).add(&[Local(1), Sys(Sys::Listen)]).or(net, &[]).add(&[Pop(1), Return]).end(),
             "connect0" => {
-                let (fd, ip) = (self.fd(1), self.ip(2));
-                let only = self.only_ipv4(2);
-                self.connects(net, code.add(&only).add(&fd).add(&ip).add(&[Local(3), Sys(Sys::Connect)]))
+                code.add(&self.fd(1));
+                self.address(&mut code, 2, 0, 6);
+                self.connects(net, code.add(&[Local(3), Sys(Sys::Connect)]))
             }
             "accept" => {
                 // One that was called off before it was taken doesn't count.
                 let mut code = self.accepts(&fd, "ECONNABORTED");
                 let make = self.refer(Ref::New("java/net/InetSocketAddress".into()));
                 let init = self.refer(call(SPECIAL, "java/net/InetSocketAddress", "<init>(Ljava/net/InetAddress;I)V"));
-                code.add(&[SetLocal(4), SetLocal(5), Local(2), Const(0), make, Dup(1, 0), Local(4), self.inet()]);
+                code.add(&[self.inet_of(), SetLocal(4), SetLocal(5), Local(2), Const(0), make, Dup(1, 0), Local(4)]);
                 code.add(&[Local(5), init, PutElement(Element::Reference), Const(1), ReturnValue]).end()
             }
             "shutdown" => {
@@ -324,11 +504,11 @@ impl Jvm {
             }
             "localPort" | "remotePort" => {
                 let name = Sys::Name { other: name == "remotePort" };
-                code.add(&fd).add(&[Sys(name)]).or(net, &[]).add(&[Pop(2), ReturnValue]).end()
+                code.add(&fd).add(&[Sys(name)]).or(net, &[]).add(&[Pop(5), ReturnValue]).end()
             }
             "localInetAddress" | "remoteInetAddress" => {
                 let name = Sys::Name { other: name == "remoteInetAddress" };
-                code.add(&fd).add(&[Sys(name)]).or(net, &[]).add(&[Pop(1), self.inet(), ReturnValue]).end()
+                code.add(&fd).add(&[Sys(name)]).or(net, &[]).add(&[Pop(1), self.inet_of(), ReturnValue]).end()
             }
             "getIntOption0" => {
                 let bad = if is_windows { net } else { self.throw_io("java/net/SocketException") };
@@ -391,7 +571,12 @@ impl Jvm {
                 code.mark(0).add(&[Const(0), ReturnValue]).end()
             }
             "available" => code.add(&fd).add(&[Sys(Sys::Left)]).or(net, &[]).add(&[ReturnValue]).end(),
-            // Nobody here sends urgent bytes.
+            "sendOOB" => {
+                let io = self.throw_io(IO_EXCEPTION);
+                let status = self.outcome(io, false);
+                code.add(&fd).add(&[Local(1), Sys(Sys::WriteUrgent), status, ReturnValue]).end()
+            }
+            // On Windows such a byte is told to nobody, so there is none to throw away.
             "discardOOB" => vec![Const(0), ReturnValue],
             "joinOrDrop4" | "blockOrUnblock4" => {
                 use crate::net::groups::Change::{Block, Join, Leave, Unblock};
@@ -404,6 +589,30 @@ impl Jvm {
                     .or(net, &[])
                     .add(&[Pop(1), Const(0), ReturnValue])
                     .end()
+            }
+            // The interface is a number, and here it is known by its address. Of IPv6 there are no groups yet, but macOS has
+            // sockets of IPv6 join those of IPv4 this way.
+            "joinOrDrop6" if self.system.is_mac() => {
+                use crate::net::groups::Change::{Join, Leave};
+                let (by_index, stop) = (self.by_index(), self.refuse("groups of IPv6".into()));
+                code.add(&number_of_bytes(2, 8)).add(&[Const(0xffff), IfTwo(self::If::Eq, label(0)), stop]).mark(0);
+                code.add(&self.fd(1)).add(&number_of_bytes(2, 12)).add(&[Local(3), by_index]);
+                code.add(&[Local(4), If(self::If::Eq, label(4))]).add(&number_of_bytes(4, 12)).add(&[Goto(label(5))]);
+                code.mark(4).add(&[Const(0)]).mark(5);
+                code.add(&[Local(0), If(self::If::Eq, label(6)), Sys(Sys::Group(Join)), Goto(label(7))]).mark(6);
+                code.add(&[Sys(Sys::Group(Leave))]).mark(7).or(net, &[]);
+                code.add(&[Pop(1), Const(0), ReturnValue]).end()
+            }
+            "setInterface6" => {
+                let by_index = self.by_index();
+                code.add(&fd).add(&option(options::GROUPS_BY)).add(&[Local(1), by_index, Sys(Sys::SetOption)]);
+                code.or(net, &[]).add(&[Pop(1), Return]).end()
+            }
+            "getInterface6" => {
+                code.add(&fd).add(&option(options::GROUPS_BY)).add(&[Sys(Sys::Option)]).or(net, &[]);
+                code.add(&[Pop(1), SetLocal(1), Local(1), If(self::If::Ne, label(0)), Const(0), ReturnValue]).mark(0);
+                code.add(&[Local(1), Const(LOOPBACK), IfTwo(self::If::Ne, label(1)), Const(1), ReturnValue]).mark(1);
+                code.add(&[Const(2), ReturnValue]).end()
             }
             "setInterface4" => {
                 code.add(&fd).add(&option(options::GROUPS_BY)).add(&[Local(1), Sys(Sys::SetOption)]).or(net, &[]);
@@ -504,7 +713,11 @@ impl Jvm {
             "readv0" => code.add(&[Local(1), Local(3), Sys(Sys::ReadParts)]),
             "writev0" => code.add(&[Local(1), Local(3), Sys(Sys::WriteParts)]),
             "close0" => {
-                return Some(Code::new(&[Local(0), Sys(Sys::Close)]).or(io, &[]).add(&[Pop(1), Return]).end());
+                // It answers if it isn't over yet.
+                let mut code = Code::new(&[Local(0), Sys(Sys::Close)]);
+                code.or(io, &[]).add(&[SetLocal(1), Local(1), If(self::If::Eq, label(0))]);
+                code.add(&[Local(1), Local(1), Sys(Sys::LingersUntil), Sys(Sys::Lingers), Pop(1)]);
+                return Some(code.mark(0).add(&[Return]).end());
             }
             "dup0" => {
                 code.add(&self.fd(1)).add(&[Sys(Sys::Same)]).or(io, &[]).add(&[Pop(1), Return]);
@@ -574,7 +787,17 @@ impl Jvm {
                 code.add(&[Local(3), Const(65536), IfTwo(self::If::Le, label(0)), Const(65536), SetLocal(3)]).mark(0);
                 code.add(&fd).add(&[Local(1), Local(3), Sys(Sys::Receive), SetLocal(7)]);
                 code.add(&[Local(7), If(self::If::Lt, label(1)), SetLocal(8)]);
-                code.add(&[Const(0), Local(4), Local(8), PutAt(Element::Wide, Order::Plain), Local(7), ReturnValue]);
+                code.add(&[Const(0), Local(4), Local(8), PutAt(Element::Wide, Order::Plain)]);
+                if self.ipv6 {
+                    let further =
+                        |n| [Const(0), Local(4), Const(0), Const(n), Const(0), Do(Ty::Long, self::Do::Add), Pop(1)];
+                    for at in [8, 16] {
+                        code.add(&[SetLocal(8)]).add(&further(at)).add(&[Local(8), PutAt(Element::Wide, Order::Plain)]);
+                    }
+                    // Of which interface it is.
+                    code.add(&further(24)).add(&[Const(0), PutAt(Element::Int, Order::Plain)]);
+                }
+                code.add(&[Local(7), ReturnValue]);
                 // Of somebody that isn't there: only who speaks with one alone is told.
                 code.mark(1).add(&[Local(7), refused, IfTwo(self::If::Ne, label(2)), Local(6)]);
                 code.add(&[If(self::If::Eq, label(0)), Call(unreachable)]).mark(2);
@@ -619,7 +842,7 @@ impl Jvm {
             // Here there is no such error, so none means that it is to try again.
             "accept0" => {
                 let mut code = self.accepts(&fd, "ENXIO");
-                code.add(&[Pop(2), Local(2), Const(0), Local(3), Sys(Sys::PathName { other: true })]).or(net, &[]);
+                code.add(&[Pop(5), Local(2), Const(0), Local(3), Sys(Sys::PathName { other: true })]).or(net, &[]);
                 code.add(&[Pop(1), PutElement(Element::Reference), Const(1), ReturnValue]).end()
             }
             "localAddress0" => {
@@ -706,8 +929,9 @@ impl Jvm {
                 code.add(&[Local(0), Local(2), Sys(Sys::Shutdown)]).or(io, &[]).add(&[Pop(1), Return]).end()
             }
             "connect0(JZLjava/net/InetAddress;IJ)I" => {
-                let ip = self.ip(3);
-                code.add(&[Local(0), Local(5)]).add(&ip).add(&[Local(4), Sys(Sys::Begin(Begins::Connect))]).or(io, &[]);
+                code.add(&[Local(0), Local(5)]);
+                self.address(&mut code, 3, 2, 7);
+                code.add(&[Local(4), Sys(Sys::Begin(Begins::Connect))]).or(io, &[]);
                 code.add(&[Pop(1), Const(UNAVAILABLE), ReturnValue]).end()
             }
             // Taken at once: 0.
@@ -805,20 +1029,11 @@ impl Jvm {
     /// The addresses of a name, as objects that know the name.
     fn look_up(&mut self) -> Vec<Ins> {
         let bytes = self.refer(call(VIRTUAL, "java/lang/String", "getBytes()[B"));
-        let concat = self.refer(call(VIRTUAL, "java/lang/String", "concat(Ljava/lang/String;)Ljava/lang/String;"));
-        let class = "java/net/UnknownHostException";
-        let init = self.refer(call(SPECIAL, class, "<init>(Ljava/lang/String;)V"));
+        let unknown = self.unknown_host(unknown_words(self.system));
         let holder = self.get(INET, "holder", &format!("L{HOLDER};"));
         let array = self.refer(Ref::NewArray("[Ljava/net/InetAddress;".into()));
         let mut code = Code::new(&[Local(1), bytes, Sys(Sys::LookUp), SetLocal(2), Local(2), Length]);
-        code.add(&[If(self::If::Ne, label(0)), self.refer(Ref::New(class.into())), Dup(1, 0)]);
-        let (before, after) = match self.system {
-            System::Linux => ("", ": Name or service not known"),
-            System::Mac => ("", ": nodename nor servname provided, or not known"),
-            System::Windows => ("No such host is known (", ")"),
-        };
-        code.add(&[self.refer(Ref::Text(before.into())), Local(1), concat, self.refer(Ref::Text(after.into()))]);
-        code.add(&[concat, init, Throw]).mark(0);
+        code.add(&[If(self::If::Ne, label(0)), Local(1), Call(unknown)]).mark(0);
         code.add(&[Local(2), Length, array, SetLocal(3), Const(0), SetLocal(4)]).mark(1);
         code.add(&[Local(4), Local(2), Length, IfTwo(self::If::Ge, label(2))]);
         code.add(&[Local(2), Local(4), GetElement(Element::Int), self.inet(), SetLocal(5)]);
@@ -832,6 +1047,19 @@ impl Jvm {
     /// The machine's own address, by its name.
     fn own_ip(&self) -> [Ins; 4] {
         [Sys(Sys::Host), Sys(Sys::LookUp), Const(0), GetElement(Element::Int)]
+    }
+
+    /// The address of the interface whose number is on top, or 0.
+    fn by_index(&mut self) -> Ins {
+        let name = "the address of an interface";
+        if let Some(m) = self.method_names.get(name) {
+            return Call(*m);
+        }
+        let mut code = Code::new(&[Local(0), If(self::If::Ne, label(0)), Const(0), ReturnValue]);
+        code.mark(0).add(&[Local(0), Const(1), IfTwo(self::If::Ne, label(1)), Const(LOOPBACK), ReturnValue]);
+        code.mark(1).add(&self.own_ip()).add(&[ReturnValue]);
+        let code = code.end();
+        Call(self.made(name, 1, 1, code))
     }
 
     /// `lo`, or `eth0`: each machine has these two, macOS as `lo0` and `en0`.
@@ -872,8 +1100,40 @@ impl Jvm {
         Call(self.made(&name, 0, 4, code))
     }
 
+    /// The first of them, with its address of IPv6 before the other. Windows doesn't say there of which interface it is.
+    fn loopback_of_both(&mut self) -> Ins {
+        let name = "the loopback interface with IPv6";
+        if let Some(m) = self.method_names.get(name) {
+            return Call(*m);
+        }
+        let holder = self.get(INET6, "holder6", &format!("L{HOLDER6};"));
+        let mut code = Code::new(&[self.interface(1), SetLocal(0), self.speaks_ipv6(), If(self::If::Ne, label(0))]);
+        code.add(&[Local(0), ReturnValue]).mark(0);
+        code.add(&[Const(0), Const(0), Const(0), Const(1), self.inet_of(), SetLocal(1)]);
+        if !self.system.is_windows() {
+            let interface = format!("L{INTERFACE};");
+            code.add(&[Local(1), holder, SetLocal(2)]);
+            code.add(&[Local(2), Const(1), self.put(HOLDER6, "scope_id", "I")]);
+            code.add(&[Local(2), Const(1), self.put(HOLDER6, "scope_id_set", "Z")]);
+            code.add(&[Local(2), Local(0), self.put(HOLDER6, "scope_ifname", &interface)]);
+        }
+        code.add(&[self.refer(Ref::New(BINDING.into())), Dup(1, 0)]);
+        code.add(&[self.refer(call(SPECIAL, BINDING, "<init>()V")), SetLocal(2)]);
+        code.add(&[Local(2), Local(1), self.put(BINDING, "address", "Ljava/net/InetAddress;")]);
+        code.add(&[Local(2), Const(128), self.put(BINDING, "maskLength", "S")]);
+        for (field, of, first) in [("addrs", INET, 1), ("bindings", BINDING, 2)] {
+            let of = format!("[L{of};");
+            code.add(&[Const(2), self.refer(Ref::NewArray(of.clone())), SetLocal(3)]);
+            code.add(&[Local(3), Const(0), Local(first), PutElement(Element::Reference), Local(3), Const(1)]);
+            code.add(&[Local(0), self.get(INTERFACE, field, &of), Const(0), GetElement(Element::Reference)]);
+            code.add(&[PutElement(Element::Reference), Local(0), Local(3), self.put(INTERFACE, field, &of)]);
+        }
+        let code = code.add(&[Local(0), ReturnValue]).end();
+        Call(self.made(name, 0, 4, code))
+    }
+
     fn interfaces(&mut self, method: &str) -> Option<Vec<Ins>> {
-        let (lo, eth) = (self.interface(1), self.interface(2));
+        let (lo, eth) = (if self.ipv6 { self.loopback_of_both() } else { self.interface(1) }, self.interface(2));
         let mut code = Code::new(&[]);
         Some(match method.split_once('(')?.0 {
             "init" => vec![Return],
@@ -903,6 +1163,11 @@ impl Jvm {
             m @ ("getByInetAddress0" | "boundInetAddress0") => {
                 let yes = |make| if m == "boundInetAddress0" { Const(1) } else { make };
                 let asked = self.ip(0);
+                if self.ipv6 {
+                    let is_own = self.refer(call(VIRTUAL, INET, "isLoopbackAddress()Z"));
+                    code.add(&self.family(0)).add(&[Const(2), IfTwo(self::If::Ne, label(2)), Local(0), is_own]);
+                    code.add(&[If(self::If::Eq, label(1)), yes(lo), ReturnValue]).mark(2);
+                }
                 code.add(&asked).add(&[Const(LOOPBACK), IfTwo(self::If::Ne, label(0)), yes(lo), ReturnValue]).mark(0);
                 code.add(&asked).add(&self.own_ip()).add(&[IfTwo(self::If::Ne, label(1)), yes(eth), ReturnValue]);
                 code.mark(1).add(&[Const(0), ReturnValue]).end()
@@ -912,7 +1177,7 @@ impl Jvm {
             m @ ("isLoopback0" | "supportsMulticast0" | "getMTU0") => {
                 let (of_lo, of_eth) = match m {
                     "isLoopback0" => (1, 0),
-                    "supportsMulticast0" => (0, 1),
+                    "supportsMulticast0" => ((self.system != System::Linux) as i64, 1),
                     _ if self.system.is_mac() => (16384, 1500),
                     _ => (65536, 1500),
                 };

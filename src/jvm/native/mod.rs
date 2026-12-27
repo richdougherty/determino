@@ -187,7 +187,7 @@ impl Jvm {
         } else {
             code.add(&self.status(BLOCKED)).add(&Self::counts(false));
         }
-        code.add(&[Local(0), EnterBlocked]).mark(4).add(&self.status(RUNNABLE)).add(&[Return]);
+        code.add(&[Local(0), EnterBlocked]).mark(4).add(&self.over()).add(&[Return]);
         self.blocked = self.made("the JVM's wait for a monitor", 1, 1, code.end());
 
         // Where a thread ends, as HotSpot has it: whoever joins it waits on its monitor.
@@ -306,6 +306,11 @@ impl Jvm {
     /// Counts that the current thread waits, or is blocked, for `ThreadInfo`.
     fn counts(waits: bool) -> [Ins; 2] {
         [CurrentCarrier, Counts { waits }]
+    }
+
+    /// The current thread neither waits nor is blocked any more, and runs.
+    fn over(&mut self) -> Vec<Ins> {
+        [vec![CurrentCarrier, Waited], self.status(RUNNABLE)].concat()
     }
 
     /// Adds: the one status if the long in this local is 0, the other if it isn't. Uses this label and the next.
@@ -461,20 +466,6 @@ impl Jvm {
         code
     }
 
-    /// Simple: there is no flight recorder, as with `-XX:-FlightRecorder`. Who asks is told so; its settings, which
-    /// go to HotSpot when its classes start, are for nobody.
-    fn recorder_native(&mut self, method: &str) -> Option<Vec<Ins>> {
-        Some(match method {
-            "isAvailable()Z" => vec![Const(0), ReturnValue],
-            // HotSpot's log says warnings, by its number for them.
-            "subscribeLogLevel(Ljdk/jfr/internal/LogTag;I)V" => {
-                vec![Local(0), Const(4), self.put("jdk/jfr/internal/LogTag", "tagSetLevel", "I"), Return]
-            }
-            _ if method.starts_with("set") && method.ends_with(")V") => vec![Return],
-            _ => return None,
-        })
-    }
-
     pub(crate) fn native(&mut self, name: &str) -> Option<Vec<Ins>> {
         let (class, method) = name.split_once('.')?;
         if matches!(method, "registerNatives()V" | "initIDs()V") {
@@ -500,9 +491,6 @@ impl Jvm {
         }
         if let Some(code) = self.continuation_native(class, method) {
             return Some(code);
-        }
-        if class == "jdk/jfr/internal/JVM" {
-            return self.recorder_native(method);
         }
         Some(match (class, method) {
             ("java/lang/Object", "getClass()Ljava/lang/Class;") => vec![Local(0), ClassOf, ReturnValue],
@@ -553,10 +541,10 @@ impl Jvm {
                 self.status_by(&mut code, 1, IN_WAIT, IN_TIMED_WAIT, 6);
                 code.mark(1).add(&[CurrentCarrier, interrupted, If(self::If::Eq, label(2))]);
                 let clear = self.put(THREAD, "interrupted", "Z");
-                code.add(&[CurrentCarrier, Const(0), clear, ClearInterrupt]).add(&self.status(RUNNABLE));
+                code.add(&[CurrentCarrier, Const(0), clear, ClearInterrupt]).add(&self.over());
                 code.add(&[Call(self.thrower("java/lang/InterruptedException", None))]);
                 // Who was notified hasn't been interrupted: or the notice would be lost.
-                code.mark(0).add(&[Local(0), Again]).mark(2).add(&self.status(RUNNABLE)).add(&[Return]).end()
+                code.mark(0).add(&[Local(0), Again]).mark(2).add(&self.over()).add(&[Return]).end()
             }
             (THREAD, "sleep0(J)V" | "sleepNanos0(J)V") => {
                 let mut code = self.throw_if_interrupted(0, Some("sleep interrupted"));
@@ -567,7 +555,7 @@ impl Jvm {
                     System::Windows => [Local(0), Until(self::Until::Sleep), Sleep],
                     System::Mac => [Local(0), Const(0), Call(self.sleeps_on_mac())],
                 });
-                code.extend(self.status(RUNNABLE));
+                code.extend(self.over());
                 code.extend(self.throw_if_interrupted(code.len() as u32, Some("sleep interrupted")));
                 code.push(Return);
                 code
@@ -995,6 +983,8 @@ impl Jvm {
             }
             ("java/lang/ProcessHandleImpl", "getProcessPids0(J[J[J[J)I") => self.processes(),
             ("java/lang/ProcessHandleImpl$Info", "initIDs()V") => vec![Return],
+            // There is no screen.
+            ("sun/awt/PlatformGraphicsInfo", "isInAquaSession()Z") => vec![Const(0), ReturnValue],
             ("java/lang/ProcessHandleImpl$Info", "info0(J)V") => self.process_info(class),
             // Nobody sits before it.
             ("java/io/Console", "ttyStatus()I") => vec![Const(0), ReturnValue],
@@ -1013,11 +1003,16 @@ impl Jvm {
             ) => vec![ConstWide(0), ReturnWide],
             // No limits but the machine's own.
             ("jdk/internal/platform/CgroupMetrics", "isUseContainerSupport()Z") => vec![Const(0), ReturnValue],
-            // Simple: a kernel without IPv6, as some are.
             ("java/net/InetAddress" | "java/net/Inet4Address" | "java/net/Inet6Address", "init()V") => vec![Return],
             ("java/net/InetAddress", "isIPv4Available()Z") => vec![Const(1), ReturnValue],
+            // Most kernels have IPv6 too, and this one may.
+            ("java/net/InetAddress", "isIPv6Supported()Z") if self.ipv6 => {
+                let property = self.refer(Ref::Text("java.net.preferIPv4Stack".into()));
+                let is_set = self.refer(call(STATICALLY, "java/lang/Boolean", "getBoolean(Ljava/lang/String;)Z"));
+                vec![property, is_set, Const(1), Do(Ty::Int, self::Do::Xor), ReturnValue]
+            }
             ("java/net/InetAddress", "isIPv6Supported()Z") => vec![Const(0), ReturnValue],
-            ("java/net/Inet4AddressImpl", "getLocalHostName()Ljava/lang/String;") => {
+            ("java/net/Inet4AddressImpl" | "java/net/Inet6AddressImpl", "getLocalHostName()Ljava/lang/String;") => {
                 let init = self.refer(call(SPECIAL, "java/lang/String", "<init>([B)V"));
                 let made = [self.refer(Ref::New("java/lang/String".into())), Dup(1, 0), Local(1), init, ReturnValue];
                 [&[Sys(Kernel::Host), SetLocal(1)][..], &made].concat()
@@ -1274,6 +1269,8 @@ impl Jvm {
             "arrayIndexScale0" => return Some(vec![Local(1), Scale { first: false }, ReturnValue]),
             "shouldBeInitialized0" => return Some(vec![Local(1), NeedsInit, ReturnValue]),
             "allocateInstance" => return Some(vec![Local(1), InitClass, Local(1), NewOfClass, ReturnValue]),
+            // This, and then as a loader's own.
+            "defineClass0" => return Some(self.defines([5, 1, 2, 3, 4, 6])),
             "ensureClassInitialized0" => return Some(vec![Local(1), InitClass, Return]),
             "fullFence" => return Some(vec![Fence, Return]),
             "storeFence" => return Some(vec![StoreFence(Stays::All), Return]),
@@ -1287,7 +1284,7 @@ impl Jvm {
                 code.add(&Self::counts(true));
                 code.add(&[CurrentCarrier, flag, Local(1), Local(2), Until(self::Until::Park)]);
                 code.add(self.waits_by_length()).add(&[Park]);
-                return Some(code.add(&self.status(RUNNABLE)).add(&[Return]).end());
+                return Some(code.add(&self.over()).add(&[Return]).end());
             }
             _ => {}
         }

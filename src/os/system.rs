@@ -21,7 +21,8 @@ pub enum System {
 }
 
 /// macOS's numbers for errors where Linux has others, and its words where those are others.
-const MAC_NUMBERS: [(&str, i64); 23] = [
+const MAC_NUMBERS: [(&str, i64); 24] = [
+    ("EAFNOSUPPORT", 47),
     ("EDEADLK", 11),
     ("EAGAIN", 35),
     ("EINPROGRESS", 36),
@@ -46,7 +47,8 @@ const MAC_NUMBERS: [(&str, i64); 23] = [
     ("ENODATA", 96),
     ("ENOTEMPTY", 66),
 ];
-const MAC_WORDS: [(&str, &str); 8] = [
+const MAC_WORDS: [(&str, &str); 9] = [
+    ("EAFNOSUPPORT", "Address family not supported by protocol family"),
     ("EXDEV", "Cross-device link"),
     ("ENODEV", "Operation not supported by device"),
     ("EBUSY", "Resource busy"),
@@ -58,7 +60,8 @@ const MAC_WORDS: [(&str, &str); 8] = [
 ];
 
 /// Windows's numbers and words; those of sockets are Winsock's.
-const WINDOWS_ERRORS: [(&str, i64, &str); 47] = [
+const WINDOWS_ERRORS: [(&str, i64, &str); 48] = [
+    ("EAFNOSUPPORT", 10047, "Address family not supported by protocol family"),
     ("ENOENT", 2, "The system cannot find the file specified"),
     ("ENOTDIR", 3, "The system cannot find the path specified"),
     ("EMFILE", 4, "The system cannot open the file"),
@@ -234,9 +237,27 @@ impl System {
 
     /// An option that Java's classes ask for. What the native methods here ask for themselves has Linux's numbers, and on
     /// macOS nothing else has their levels. Those that Windows has are numbered as there.
+    /// Simple: what IPv6 has beside IPv4, how many routers and what kind of service, is one with it.
     pub(crate) fn option(self, level: i64, name: i64) -> (i64, i64) {
+        if level == 41 {
+            return match (self, name) {
+                (System::Linux, 18) | (System::Mac | System::Windows, 10) => (0, 33),
+                (System::Linux, 19) | (System::Mac | System::Windows, 11) => (0, 34),
+                (System::Linux, 67) | (System::Mac, 36) => (0, 1),
+                _ => (level, name),
+            };
+        }
         let known = MAC_OPTIONS.iter().find(|o| self != System::Linux && o.0 == (level, name));
         known.map_or((level, name), |o| o.1)
+    }
+
+    /// The number of IPv6 where an address has its family.
+    pub(crate) fn family_of_ipv6(self) -> u8 {
+        match self {
+            System::Linux => 10,
+            System::Mac => 30,
+            System::Windows => 23,
+        }
     }
 
     /// The ports that the kernel gives out.

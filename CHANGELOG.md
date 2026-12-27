@@ -1,5 +1,23 @@
 # Changes
 
+## 0.7.2, 27 December 2026
+
+- IPv6, if a machine is made with [`ipv6=True`](docs/reference/emulated/network.md#ipv6): `::1`, sockets that speak both kinds, and each system's own words for what fails. It is off by default.
+- `null` passes a cast and an `instanceof` without a look for the class, which may be missing. It threw `NoClassDefFoundError`, on which Jersey stopped.
+- The JDK's other files under `lib` are there: `javac --release` works, and the certificates in `cacerts` are trusted by default as on a real JVM. There were none before, in silence. Making an `HttpClient` takes some 20 million steps more for them, and `-Djavax.net.ssl.trustStore=NONE` saves these.
+- `NoClassDefFoundError` has the `ClassNotFoundException` as its cause.
+- `BufferedImage` and `ImageIO` for PNG, GIF and BMP. [Drawing](docs/reference/limits.md) stops the run by name.
+- A lambda's class is of the package, the loader and the module of the class where it stands. `String::length` gave one of `java.base`, and Eclipse's compiler stopped on it.
+- `System.arraycopy` says as HotSpot does which element doesn't fit.
+- `Unsafe.defineClass`, by which Byte Buddy and Mockito's subclass maker put a class into another's loader.
+- On Windows a listener with a small backlog could wait for ever for a connection that had been made.
+- `FlightRecorder`, `Recording` and events behave as on a JVM built without the flight recorder: the JDK's own exceptions instead of a stop.
+- `Socket.sendUrgentData` and `setOOBInline` on all three systems. Sending stopped the run before.
+- A `close` with a linger time [waits](docs/reference/emulated/network.md#closes-that-wait-and-urgent-bytes) as each system does. It returned at once.
+- On macOS a port below 1024 is refused at a particular address, as there.
+- How many small datagrams fit on macOS, and empty ones on Windows, is as on real ones.
+- `ThreadMXBean.setThreadContentionMonitoringEnabled(true)`: `ThreadInfo` tells how long threads were blocked and waited. It stopped the run before.
+
 ## 0.7.2-alpha.2, 27 December 2026
 
 - `ProcessBuilder` starts another JVM on the same machine, or a program that the script plays: `machine.program("/usr/bin/pg_dump")` ([guide](docs/guides/started-programs.md)).
@@ -27,6 +45,7 @@
 - On Linux `os.version` is `6.18.44`, not `6`: Hazelcast wants two numbers.
 - On macOS two datagram sockets that both allow it can have one port.
 - `UserDefinedFileAttributeView` on all three systems, and copies that take such attributes along. Setting one stopped the run before, or threw a misleading exception on Windows, where they are now [streams](docs/reference/emulated/windows.md#streams) of the file.
+- Two new pages: [what works, and what is still to do](docs/features.md), and the [120 libraries and applications that run](docs/software.md).
 
 ## 0.7.1, 27 December 2026
 

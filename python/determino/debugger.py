@@ -462,6 +462,7 @@ def main(args: list[str]) -> int:
     p.add_argument("--seed", type=int)
     p.add_argument("--processors", type=int)
     p.add_argument("--bits", type=int, help="32: a processor of 32 bits")
+    p.add_argument("--ipv6", action="store_true", help="the machine has IPv6 too")
     p.add_argument("--quirk", action="append", default=[], metavar="NAME[:off]",
                    help="a fault of a JVM or a system to switch on or off; the list is in the docs")
     p.add_argument("--gc", action="store_true", help="the garbage collector can come at any time")
@@ -479,6 +480,7 @@ def main(args: list[str]) -> int:
             world = World()
             world.java(a.files, a.main, class_path=a.class_path, memory=a.memory, jdk=a.jdk, options=a.option,
                        arguments=a.arguments, seed=a.seed, processors=a.processors, bits=a.bits,
+                       ipv6=a.ipv6,
                        gc=True if a.gc else None,
                        quirks={q.removesuffix(":off"): not q.endswith(":off") for q in a.quirk})
     except (ValueError, OSError) as e:

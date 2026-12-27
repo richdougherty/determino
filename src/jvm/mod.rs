@@ -28,8 +28,8 @@ use crate::jvm::classfile::{text_of, ClassFile, Const};
 use crate::jvm::collect::{Collects, Wishes};
 use crate::jvm::continuations::{Entry, Frozen, Walk};
 use crate::jvm::layout::{Width, OUTSIDE};
-use crate::jvm::link::{descriptor_of, primitive_letter, Found};
-use crate::jvm::loaders::{is_name, plain, seen_by, shown, told, For};
+use crate::jvm::link::{class_in, descriptor_of, primitive_letter, Found};
+use crate::jvm::loaders::{is_lambda, is_name, plain, seen_by, shown, told, For};
 use crate::jvm::modules::Told;
 use crate::jvm::slots::Slots;
 use crate::jvm::version::Version;
@@ -45,6 +45,15 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
 
+/// How often a thread waited, and for how long while that was measured.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+pub(crate) struct Waited {
+    pub times: u32,
+    pub nanos: i64,
+    /// It waits now, and began when this was the time.
+    pub since: Option<i64>,
+}
+
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub struct Jvm {
     pub main: String,
@@ -55,6 +64,8 @@ pub struct Jvm {
     pub(crate) class_path: String,
     /// The processor's, by the name that Java has for it: `os.arch`.
     pub architecture: String,
+    /// Its machine has IPv6.
+    pub ipv6: bool,
     /// Its JDK's whole version, and who made that.
     pub(crate) build: [String; 2],
     /// What C2 makes of full barriers for it.
@@ -163,8 +174,10 @@ pub struct Jvm {
     pub(crate) traces: BTreeMap<i64, Vec<(u32, u32)>>,
     /// What is told of threads and hasn't been read yet, by the object that it is asked with: see `os/threads.rs`.
     pub(crate) reports: BTreeMap<i64, VecDeque<i64>>,
-    /// By Thread object: how many times it was blocked at a monitor, and how many times it waited, parked or slept.
-    pub(crate) waits: BTreeMap<i64, (u32, u32)>,
+    /// By Thread object: how it was blocked at a monitor, and how it waited, parked or slept.
+    pub(crate) waits: BTreeMap<i64, [Waited; 2]>,
+    /// The program wants to know how long, too.
+    pub(crate) times_waits: bool,
     /// The most threads that there were at one time, since that was last forgotten.
     pub(crate) peak: u32,
     /// The exceptions that were made in a method that their traces leave out.
@@ -205,6 +218,13 @@ pub(crate) struct Class {
     pub element: Option<Arc<str>>,
     /// What each of them is.
     pub each: Element,
+}
+
+impl Class {
+    /// Its name is found by nobody, and has a `/` where it is shown.
+    pub(crate) fn is_hidden(&self) -> bool {
+        self.file.as_ref().map_or(is_lambda(&self.name) && !self.name.starts_with('['), |f| f.hidden)
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -707,6 +727,12 @@ pub(crate) enum Ins {
     Counts {
         waits: bool,
     },
+    /// It isn't blocked any more, and doesn't wait.
+    Waited,
+    /// From now on it is measured how long threads wait, or it isn't.
+    TimesWaits,
+    /// Each time so far is forgotten, also of who waits now.
+    ForgetsTimes,
     /// The most threads at one time.
     Peak,
     /// From now on it is this.
@@ -1143,6 +1169,7 @@ impl Jvm {
             java_loads: class_path != "/app",
             class_path: class_path.into(),
             architecture: "amd64".into(),
+            ipv6: false,
             build: Default::default(),
             full_barriers: FullBarriers::default(),
             width: Width::default(),
@@ -1201,6 +1228,7 @@ impl Jvm {
             traces: BTreeMap::new(),
             reports: BTreeMap::new(),
             waits: BTreeMap::new(),
+            times_waits: false,
             peak: 0,
             hidden_tops: BTreeSet::new(),
             objects: Vec::new(),
@@ -1222,6 +1250,7 @@ impl Jvm {
         }
         self.width = other.width;
         self.architecture = other.architecture.clone();
+        self.ipv6 = other.ipv6;
         self.build = other.build.clone();
         self.full_barriers = other.full_barriers;
     }
@@ -1541,13 +1570,24 @@ impl Jvm {
 
     /// Whether this can be an element of the array.
     pub(crate) fn takes(&self, array: i64, v: i64) -> Result<bool, Trouble> {
-        let array = self.class_of(array)?;
-        if v == 0 || array.element.as_ref().is_none_or(|e| e.len() < 2) {
-            return Ok(true);
-        }
-        let of = array.element.as_deref().unwrap_or("");
-        let of = self.class_names.get(of.strip_prefix('L').map_or(of, |d| &d[..d.len() - 1]));
+        let of = self.class_of(array)?.element.as_deref().filter(|e| v != 0 && e.len() > 1);
+        let of = of.and_then(|of| self.class_names.get(class_in(of)));
         Ok(of.is_none_or(|of| self.is_a(self.object(v).map_or(*of, |o| o.class), *of)))
+    }
+
+    /// HotSpot's words when an array takes one element of another, and not the next.
+    fn no_copy(&self, from: i64, to: i64) -> Result<String, Trouble> {
+        let of = |a| self.class_of(a).map(|c| class_in(c.element.as_deref().unwrap_or("")));
+        let (from, to) = (of(from)?, of(to)?);
+        let (a, b) = (shown(from), shown(to));
+        let is_above = |(a, b): (&u32, &u32)| self.is_a(*b, *a);
+        Ok(match self.class_names.get(from).zip(self.class_names.get(to)).is_some_and(is_above) {
+            true => format!(
+                "arraycopy: element type mismatch: can not cast one of the elements of {a}[] to the type of the \
+                 destination array, {b}"
+            ),
+            false => format!("arraycopy: type mismatch: can not copy {a}[] into {b}[]"),
+        })
     }
 
     fn element(&self, array: i64, i: i64, e: Element) -> Result<u64, Trouble> {
@@ -2059,8 +2099,15 @@ impl Thread {
                     // A boolean array takes the lowest bit.
                     Element::Byte if &*jvm.class_of(top(2))?.name == "[Z" => v & 1,
                     Element::Reference | Element::Any if !jvm.takes(top(2), v)? => {
-                        let name = shown(&jvm.class_of(v)?.name);
-                        return Err(Trouble::Throw("java/lang/ArrayStoreException", Some(name)));
+                        let what = match e {
+                            // Only `arraycopy` has it so. Its first local is where it copies from.
+                            Element::Any => {
+                                let base = self.frames.last().map_or(0, |f| f.base as usize);
+                                jvm.no_copy(self.slots[base], top(2))?
+                            }
+                            _ => shown(&jvm.class_of(v)?.name),
+                        };
+                        return Err(Trouble::Throw("java/lang/ArrayStoreException", Some(what)));
                     }
                     _ => v,
                 };
@@ -2136,6 +2183,10 @@ impl Thread {
             },
             Ins::Now(Now::Nanos) => Request::Clock(Clock::Monotonic),
             Ins::Now(_) => Request::Clock(Clock::Real),
+            Ins::Counts { .. } if jvm.times_waits => Request::Clock(Clock::Monotonic),
+            Ins::Waited if jvm.waits.get(&top(0)).is_some_and(|w| w.iter().any(|w| w.since.is_some())) => {
+                Request::Clock(Clock::Monotonic)
+            }
             Ins::Until(u) => match u.from(&self.slots, jvm) {
                 (Some(d), true) => Request::Clock(d.clock),
                 _ => Request::Own,
@@ -2267,7 +2318,8 @@ impl Thread {
             Ins::Const(_) | Ins::ConstWide(_) | Ins::Local(_) | Ins::LocalWide(_) => last(0),
             Ins::SetLocal(_) | Ins::SetLocalWide(_) | Ins::Pop(_) | Ins::Dup(..) | Ins::Swap => last(0),
             Ins::Goto(_) | Ins::Jsr(_) | Ins::New(_) | Ins::Own(_) | Ins::GetStatic(..) | Ins::PutStatic(..) => last(0),
-            // What it finds goes by names.
+            // What it finds goes by names. But null is of every type, whatever that is, so there it finds nothing.
+            Ins::Find(r) if matches!(jvm.refs[r as usize], Ref::Cast(_) | Ref::InstanceOf(_)) => last(1),
             Ins::Find(_) | Ins::Fence | Ins::LoadFence | Ins::StoreFence(_) | Ins::CurrentThread => last(0),
             Ins::Return | Ins::ReturnValue | Ins::ReturnWide => last(0),
             // A division by 0 throws: that is a branch.
@@ -3035,9 +3087,24 @@ impl Thread {
                 self.slots.push(count);
             }
             Ins::Counts { waits } => {
-                let of = jvm.waits.entry(self.pop()).or_default();
-                *if waits { &mut of.1 } else { &mut of.0 } += 1;
+                let of = &mut jvm.waits.entry(self.pop()).or_default()[waits as usize];
+                of.times += 1;
+                if jvm.times_waits {
+                    of.since = Some(answer.word()?);
+                }
             }
+            Ins::Waited => {
+                let now = if let Answer::Word(now) = answer { now } else { 0 };
+                for w in jvm.waits.get_mut(&self.pop()).into_iter().flatten() {
+                    if let Some(since) = w.since.take() {
+                        w.nanos += now - since;
+                    }
+                }
+            }
+            Ins::ForgetsTimes => {
+                jvm.waits.values_mut().flatten().for_each(|w| (w.nanos, w.since) = (0, None));
+            }
+            Ins::TimesWaits => jvm.times_waits = self.pop() != 0,
             Ins::Peak => self.slots.push(jvm.peak as i64),
             Ins::SetPeak => jvm.peak = self.pop() as u32,
             Ins::OpenNumbers => self.slots.push(answer.word()?),
@@ -3152,8 +3219,10 @@ impl Thread {
             Ins::Modifiers => {
                 let c = &jvm.classes[jvm.mirrored(self.pop())? as usize];
                 let of = c.file.as_ref().map(|f| f.inner_flags.unwrap_or(f.flags));
-                // Public, final and abstract, for arrays and primitives. Simple: an array of a class that isn't public is.
-                self.slots.push((of.unwrap_or(0x411) & !0x20) as i64);
+                // A lambda's is final and synthetic. Public, final and abstract, for arrays and primitives. Simple: an
+                // array of a class that isn't public is.
+                let none = if c.is_hidden() { 0x1010 } else { 0x411 };
+                self.slots.push((of.unwrap_or(none) & !0x20) as i64);
             }
             Ins::EnumConstants => {
                 let c = jvm.mirrored(self.pop())?;
@@ -3442,7 +3511,7 @@ impl Thread {
                 let c = jvm.mirrored(self.top(0))?;
                 let k = &jvm.classes[c as usize];
                 let mut name = shown(&k.name);
-                if k.file.as_ref().is_some_and(|f| f.hidden) {
+                if k.is_hidden() {
                     name = name.replace('+', "/");
                 }
                 if let Some(s) = self.text(jvm, &name)? {
@@ -3485,7 +3554,7 @@ impl Thread {
                     false => descriptor_of(&plain(&k.name)),
                 };
                 // The JDK's way to show that no descriptor names it.
-                if k.file.as_ref().is_some_and(|f| f.hidden) {
+                if k.is_hidden() {
                     text = text.replace('+', ".");
                 }
                 if let Some(s) = self.text(jvm, &text)? {
@@ -3813,6 +3882,13 @@ impl Thread {
     }
 
     fn find(&mut self, jvm: &mut Jvm, t: u32, r: u32) -> Result<(), Trouble> {
+        // The class isn't even looked for (JVMS 6.5), and may be one that isn't there.
+        match jvm.refs[r as usize] {
+            Ref::Cast(_) if self.top(0) == 0 => return Ok(()),
+            // What comes of it is that null, or false: 0 either way.
+            Ref::Cast(_) | Ref::InstanceOf(_) if self.top(0) == 0 => return Ok(()),
+            _ => (),
+        }
         let by = self.frame().method;
         let (caller, mut found) = (jvm.methods[by as usize].class, jvm.find(r, t, by)?);
         // A call that throws for the class of its object is looked for anew the next time.
@@ -3885,11 +3961,10 @@ impl Thread {
                     self.frame().at += 1;
                     return Ok(());
                 }
-                // Simple: without a cause.
                 Answer::Error(_) => {
-                    let missing = l.name.clone();
                     self.frame().at += 1;
-                    return Err(Trouble::Throw("java/lang/NoClassDefFoundError", Some(missing)));
+                    let m = jvm.not_there(&l.name);
+                    return self.call(jvm, m);
                 }
                 a => Stage::Read(a.word()? as u32),
             },

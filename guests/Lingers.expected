@@ -1,0 +1,5 @@
+no linger time: closed after 0, the other got 150000 bytes and the end
+all has been sent: closed after 0, the other got 100 bytes and the end
+the other reads in time: closed after 5, the other got 150000 bytes and the end
+the other reads too late: closed after 10, the other got 150000 bytes and the end
+a channel that doesn't block: closed after 5, the other got 150000 bytes and the end

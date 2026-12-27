@@ -4,6 +4,7 @@
 use crate::guest::{stop, Answer, AttributeCall, Bytes, Make, NetCall, Of, PathCall, PortCall, Request, Stop};
 use crate::jvm::slots::Slots;
 use crate::jvm::{Jvm, Kind, Trouble};
+use crate::net::ip::Ip;
 use crate::net::sockets::{events, Address, Kind as SocketKind};
 use crate::os::clock::{Clock, Deadline};
 use crate::os::flags;
@@ -36,6 +37,8 @@ pub(crate) enum Sys {
     },
     /// Number, byte.
     WriteOne,
+    /// The same, as an urgent one to a socket.
+    WriteUrgent,
     /// Number, to where, from what: where it is.
     Seek,
     /// Number: how much can be read.
@@ -53,6 +56,9 @@ pub(crate) enum Sys {
     SyncMapped,
     /// Number.
     Close,
+    /// What a close answered that isn't over yet: until when it lasts. And that and the time: it is over.
+    LingersUntil,
+    Lingers,
     /// A path or a number: when changed, size, names, number of the file, mode, and 0.
     Stat {
         path: bool,
@@ -174,7 +180,7 @@ pub(crate) enum Sys {
     Same,
     /// The number leads to the process's dead socket from now on.
     Kill,
-    /// Number, address, port.
+    /// Number, address in four numbers, port.
     Bind,
     Connect,
     /// Number, path.
@@ -184,11 +190,11 @@ pub(crate) enum Sys {
     Disconnect,
     /// Number, how many may wait.
     Listen,
-    /// Number: port, address, and above them the new number.
+    /// Number: port, address in four numbers, and above them the new number.
     Accept,
     /// Number, which way: 0 receiving, 1 sending, 2 both.
     Shutdown,
-    /// Number: port, address, and 0.
+    /// Number: port, address in four numbers, and 0.
     Name {
         other: bool,
     },
@@ -221,7 +227,8 @@ pub(crate) enum Sys {
     Signal,
     /// Number, address, how many, address of who is to get it, or 0.
     Send,
-    /// Number, address, how many: from whom as eight bytes that Linux has of it in memory, and above them how many.
+    /// Number, address, how many: from whom, as what the system has of it in memory from the 16th byte on, from the 8th, and
+    /// from the first, and above them how many.
     Receive,
     /// Number, address of a list of places, how many places.
     ReadParts,
@@ -248,7 +255,7 @@ pub(crate) enum Begins {
     /// A list of places in memory, and how many they are.
     Receive,
     Send,
-    /// Address, port.
+    /// Address, in four numbers, and port.
     Connect,
     /// The number of the socket that is for it; and anything.
     Accept,
@@ -264,6 +271,9 @@ pub(crate) enum Begins {
 pub(crate) enum What {
     Stream,
     Datagram,
+    /// The same of IPv6.
+    StreamOfSix,
+    DatagramOfSix,
     Path,
     Dead,
     Pipe,
@@ -279,6 +289,8 @@ impl What {
         match self {
             What::Stream => Make::Socket(SocketKind::Stream),
             What::Datagram => Make::Socket(SocketKind::Datagram),
+            What::StreamOfSix => Make::SocketOfIpv6(SocketKind::Stream),
+            What::DatagramOfSix => Make::SocketOfIpv6(SocketKind::Datagram),
             What::Path => Make::Socket(SocketKind::Path),
             What::Dead => Make::Dead,
             What::Pipe => Make::Pipe { waits: true },
@@ -310,7 +322,7 @@ const WRITING: i64 = -2;
 pub(crate) const CLOSED: i64 = 10_000;
 
 /// Linux's numbers, and the C library's words.
-pub(crate) const ERRORS: [(&str, i64, &str); 61] = [
+pub(crate) const ERRORS: [(&str, i64, &str); 62] = [
     ("EPERM", 1, "Operation not permitted"),
     ("ENOENT", 2, "No such file or directory"),
     ("EIO", 5, "Input/output error"),
@@ -348,6 +360,7 @@ pub(crate) const ERRORS: [(&str, i64, &str); 61] = [
     ("EOPNOTSUPP", 95, "Operation not supported"),
     ("EADDRINUSE", 98, "Address already in use"),
     ("EADDRNOTAVAIL", 99, "Cannot assign requested address"),
+    ("EAFNOSUPPORT", 97, "Address family not supported by protocol"),
     ("ENETUNREACH", 101, "Network is unreachable"),
     ("ECONNABORTED", 103, "Software caused connection abort"),
     ("ECONNRESET", 104, "Connection reset by peer"),
@@ -400,7 +413,14 @@ impl Sys {
         match self {
             Sys::Read { at } | Sys::Write { at } => 4 + at as usize,
             Sys::Open | Sys::OpenFor | Sys::Seek | Sys::Random => 3,
-            Sys::OpenAs | Sys::WriteOne | Sys::Resize | Sys::TimeOf | Sys::ModeOf | Sys::Sync | Sys::MakeDirectory => 2,
+            Sys::OpenAs
+            | Sys::WriteOne
+            | Sys::WriteUrgent
+            | Sys::Resize
+            | Sys::TimeOf
+            | Sys::ModeOf
+            | Sys::Sync
+            | Sys::MakeDirectory => 2,
             Sys::Attribute | Sys::SetAttribute => 4,
             Sys::AttributeNames => 3,
             Sys::RemoveAttribute | Sys::CopyStreams => 2,
@@ -413,7 +433,8 @@ impl Sys {
             Sys::StatItself | Sys::LinkTo | Sys::Space => 1,
             Sys::ReadOne | Sys::Left | Sys::Close | Sys::Stat { .. } | Sys::List | Sys::NextName => 1,
             Sys::NamesLeft | Sys::Remove { .. } | Sys::Real { .. } | Sys::End => 1,
-            Sys::Since | Sys::Ran | Sys::CommandLine | Sys::Parent => 1,
+            Sys::Lingers => 2,
+            Sys::LingersUntil | Sys::Since | Sys::Ran | Sys::CommandLine | Sys::Parent => 1,
             Sys::Launch => 7,
             Sys::Awaits => 3,
             Sys::WaitFor | Sys::Signals | Sys::Heeds => 2,
@@ -421,7 +442,8 @@ impl Sys {
             Sys::Disconnect | Sys::Accept | Sys::Name { .. } | Sys::PathName { .. } | Sys::Signal => 1,
             Sys::LookUp | Sys::NameOf | Sys::Kill | Sys::Joined => 1,
             Sys::Same | Sys::BindPath | Sys::ConnectPath | Sys::Listen | Sys::Shutdown | Sys::Waits => 2,
-            Sys::Bind | Sys::Connect | Sys::Option | Sys::Receive | Sys::ReadParts | Sys::WriteParts => 3,
+            Sys::Option | Sys::Receive | Sys::ReadParts | Sys::WriteParts => 3,
+            Sys::Bind | Sys::Connect => 6,
             Sys::SetOption | Sys::Group(_) | Sys::Poll | Sys::Watch | Sys::Change | Sys::Send => 4,
             Sys::Watched | Sys::Queued => 5,
             Sys::Unmap | Sys::SyncMapped => 4,
@@ -432,6 +454,7 @@ impl Sys {
             Sys::TakeDone | Sys::Cancel => 1,
             Sys::LockPart => 5,
             Sys::UnlockPart => 3,
+            Sys::Begin(Begins::Connect) => 7,
             Sys::Begin(what) => 4 + matches!(what, Begins::Lock | Begins::Changes) as usize,
         }
     }
@@ -445,6 +468,7 @@ impl Sys {
                 | ReadOne
                 | Write { .. }
                 | WriteOne
+                | WriteUrgent
                 | Seek
                 | Left
                 | Resize
@@ -501,7 +525,10 @@ impl Sys {
         let of = |call| -> Result<Request, Trouble> { Ok(Request::Path { path: path(0)?, call }) };
         let fd = o.first().map_or(0, |n| *n as u32);
         let net = |call| Ok(Request::Net { fd, call });
-        let address = || Address { ip: o[1] as u32, port: o[2] as u16 };
+        let address = |i: usize| {
+            let ip = Ip::of_numbers(&o[i..i + 4]).expect("four numbers");
+            Address { ip, port: o[i + 4] as u16 }
+        };
         let option = || {
             let (level, name) = jvm.system.option(o[1], o[2]);
             (level as u32) << 16 | name as u32
@@ -550,6 +577,7 @@ impl Sys {
                 let bytes = Bytes::At { from: jvm.bytes_at(o[1], o[2], o[3])?, count: o[3] as u32 };
                 Request::Write { fd, bytes, at: at(a) }
             }
+            Sys::WriteUrgent => Request::Write { fd, bytes: Bytes::Urgent(o[1] as u8), at: None },
             Sys::WriteOne => Request::Write { fd, bytes: Bytes::Own(vec![o[1] as u8]), at: None },
             Sys::Seek => Request::Seek { fd, to: o[1], from: o[2] as u32 },
             Sys::Left => Request::Left { fd },
@@ -601,6 +629,8 @@ impl Sys {
             }
             Sys::Me => Request::Me,
             Sys::Since => Request::Since(o[0]),
+            Sys::LingersUntil => Request::LingersUntil(o[0]),
+            Sys::Lingers => Request::Lingers { socket: o[0], until: Deadline { clock: Clock::Monotonic, at: o[1] } },
             Sys::Ran => Request::Ran(o[0]),
             Sys::CommandLine => Request::CommandLine(o[0]),
             Sys::Processes => Request::Processes,
@@ -624,8 +654,8 @@ impl Sys {
             Sys::Make(what) => Request::Make(what.made()),
             Sys::Same => Request::Same { from: fd, to: o[1] as u32 },
             Sys::Kill => Request::Same { from: jvm.dead, to: fd },
-            Sys::Bind => return net(NetCall::Bind(address())),
-            Sys::Connect => return net(NetCall::Connect(Some(address()))),
+            Sys::Bind => return net(NetCall::Bind(address(1))),
+            Sys::Connect => return net(NetCall::Connect(Some(address(1)))),
             Sys::BindPath => return net(NetCall::BindPath(path(1)?)),
             Sys::ConnectPath => return net(NetCall::ConnectPath(path(1)?)),
             Sys::Disconnect => return net(NetCall::Connect(None)),
@@ -663,7 +693,9 @@ impl Sys {
             Sys::Signal => Request::Signal(o[0] as u32 - 1),
             Sys::Send => {
                 let bytes = Bytes::At { from: jvm.bytes_at(0, o[1], o[2])?, count: o[2] as u32 };
-                let to = (o[3] != 0).then_some(Bytes::At { from: o[3] as u64, count: 16 });
+                // An address of IPv4 is shorter, but there is always room for one of IPv6.
+                let count = if jvm.ipv6 { 28 } else { 16 };
+                let to = (o[3] != 0).then_some(Bytes::At { from: o[3] as u64, count });
                 return net(NetCall::Send { to, bytes });
             }
             Sys::Receive => {
@@ -692,9 +724,7 @@ impl Sys {
                 let call = match what {
                     Begins::Receive => PortCall::Receive { overlapped, from, count },
                     Begins::Send => PortCall::Send { overlapped, from, count },
-                    Begins::Connect => {
-                        PortCall::Connect { overlapped, to: Address { ip: o[2] as u32, port: o[3] as u16 } }
-                    }
+                    Begins::Connect => PortCall::Connect { overlapped, to: address(2) },
                     Begins::Lock => {
                         PortCall::Lock { overlapped, from: o[2] as u64, count: o[3] as u64, shared: o[4] != 0 }
                     }
@@ -778,11 +808,23 @@ impl Sys {
                     return Ok(Left::Store(o[1] as u64, all));
                 }
             }
-            (Sys::Receive, Answer::From(a, b)) => {
-                let [port, ip] = [a.port.swap_bytes() as i64, a.ip.swap_bytes() as i64];
+            (Sys::Receive, Answer::From(a, six, b)) => {
                 // The family; on macOS with how long all this is before it, each in a byte.
-                let family = if jvm.system.is_mac() { 16 | 2 << 8 } else { 2 };
-                slots.extend([family | port << 16 | ip << 32, b.len() as i64]);
+                let port = (a.port.swap_bytes() as i64) << 16;
+                let family = |family: i64, long: i64| if jvm.system.is_mac() { long | family << 8 } else { family };
+                let parts = match six {
+                    false => {
+                        let ip = a.ip.four().unwrap_or(0).swap_bytes() as i64;
+                        [0, 0, family(2, 16) | port | ip << 32]
+                    }
+                    true => {
+                        let bytes = a.ip.bytes();
+                        let [x, y] = [0, 8].map(|i| i64::from_le_bytes(bytes[i..i + 8].try_into().expect("eight")));
+                        [y, x, family(jvm.system.family_of_ipv6() as i64, 28) | port]
+                    }
+                };
+                slots.extend(parts);
+                slots.push(b.len() as i64);
                 if !b.is_empty() {
                     return Ok(Left::Store(o[1] as u64, b));
                 }

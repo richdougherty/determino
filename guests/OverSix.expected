@@ -1,0 +1,7 @@
+HttpClient: asked by /0:0:0:0:0:0:0:1
+URL: asked by /0:0:0:0:0:0:0:1
+asynchronous: 7 bytes from /0:0:0:0:0:0:0:1
+a datagram: 5 bytes from /0:0:0:0:0:0:0:1
+its name: localhost
+answers: true, true, false
+its interface: loopback

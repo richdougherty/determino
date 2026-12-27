@@ -50,6 +50,12 @@ public class Wider {
         System.out.println(caught(() -> System.arraycopy(a, -1, b, 0, 3)));
         System.out.println(caught(() -> System.arraycopy(a, 0, new long[9], 0, 3)));
         System.out.println(caught(() -> System.arraycopy(new Object[2], 0, new String[2], 1, 2)));
+        Object[] some = {"one", 2}, numbers = new Integer[2];
+        System.out.println(caught(() -> System.arraycopy(some, 0, new String[2], 0, 2)));
+        System.out.println(caught(() -> System.arraycopy(numbers, 0, new String[2], 0, 2)));
+        numbers[1] = 3;
+        System.out.println(caught(() -> System.arraycopy(numbers, 0, new String[2], 0, 2)));
+        System.out.println(caught(() -> System.arraycopy(new Object[] {some}, 0, new int[1][], 0, 1)));
         System.out.println(caught(() -> System.arraycopy("text", 0, b, 0, 1)));
         System.out.println(caught(() -> System.arraycopy(a, 0, b, 0, -1)));
     }

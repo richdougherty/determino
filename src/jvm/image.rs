@@ -95,7 +95,17 @@ impl Image {
         let size = bytes.len();
         let mut i = read(path, bytes).ok_or(format!("{path} isn't written as a JDK's modules are"))?;
         if let Some(home) = std::path::Path::new(path).parent().and_then(|p| p.parent()) {
-            i.outside(home, "lib/tzdb.dat");
+            // Such as the certificates that a JVM trusts, and what javac knows of earlier releases.
+            let of_lib = std::fs::read_dir(home.join("lib")).into_iter().flatten().flatten();
+            let mut of_lib: Vec<_> = of_lib.map(|e| format!("lib/{}", e.file_name().to_string_lossy())).collect();
+            of_lib.sort();
+            // The modules are here already; the sources are large, and the rest is a processor's code.
+            let left_out = |n: &str| {
+                let ends = ["modules", "src.zip", ".so", ".dylib", ".dll", ".lib", "/jexec", "/jspawnhelper"];
+                n == "lib/server" || n.contains(".dSYM") || ends.iter().any(|e| n.ends_with(e))
+            };
+            of_lib.iter().filter(|n| !left_out(n)).for_each(|n| i.outside(home, n));
+            i.outside(home, "release");
             i.outside(home, "conf");
             ["bin/java", "bin/java.exe"].iter().for_each(|java| i.outside(home, java));
         }
@@ -107,6 +117,11 @@ impl Image {
         Arc::get_mut(&mut i.0).expect("nobody else has it yet").files.entry(java.into()).or_insert((0, 0));
         open.push(i.clone());
         Ok(i)
+    }
+
+    /// The directory of its JDK.
+    pub fn home(&self) -> &std::path::Path {
+        std::path::Path::new(&self.0.name.path).ancestors().nth(2).expect("lib/modules is under it")
     }
 
     /// Which JDK's it is, by the version of its class files.

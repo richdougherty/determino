@@ -1,0 +1,36 @@
+a!Ab: available 1 [a] [b] no more
+a!Ab: [a] [b] end
+a!A!Bc: available 2 [aA] [c] no more
+a!A!Bc: [aA] [c] end
+a!Ab!Bc: available 3 [aAb] [c] no more
+a!Ab!Bc: [aAb] [c] end
+!A: available 0 no more
+!A: end
+!Ab: available 0 [b] no more
+!Ab: [b] end
+!A!B: available 0 no more
+!A!B: end
+!A!B!C: available 0 no more
+!A!B!C: end
+ab!A: available 2 [ab] no more
+ab!A: [ab] end
+in line a!Ab: available 3 [a] [Ab] no more
+in line a!Ab: [a] [Ab] end
+in line a!A!Bc: available 4 [aA] [Bc] no more
+in line a!A!Bc: [aA] [Bc] end
+in line a!Ab!Bc: available 5 [aAb] [Bc] no more
+in line a!Ab!Bc: [aAb] [Bc] end
+in line !A: available 1 [A] no more
+in line !A: [A] end
+in line !Ab: available 2 [Ab] no more
+in line !Ab: [Ab] end
+in line !A!B: available 2 [A] [B] no more
+in line !A!B: [A] [B] end
+in line !A!B!C: available 3 [AB] [C] no more
+in line !A!B!C: [AB] [C] end
+in line ab!A: available 3 [ab] [A] no more
+in line ab!A: [ab] [A] end
+the other has closed: sent
+the other has closed: Broken pipe
+the other has reset: Connection reset by peer
+the other has reset: Broken pipe

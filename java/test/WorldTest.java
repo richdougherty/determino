@@ -152,6 +152,16 @@ public class WorldTest {
         }
     }
 
+    static void aMachineHasIpv6IfItIsToldTo() {
+        for (boolean on : new boolean[] {false, true}) {
+            try (World w = new World()) {
+                Machine jvm = w.java(GUESTS, "BothKinds").ipv6(on).start();
+                w.run().go();
+                same(on, said(jvm).startsWith("every address of \"localhost\": [localhost/127.0.0.1, localhost/0:0:0:0:0:0:0:1]\n"));
+            }
+        }
+    }
+
     /** The one thread has stored the high half when the other loads both. */
     static void aLongComesInTwoHalvesOn32Bits() {
         try (World w = new World()) {

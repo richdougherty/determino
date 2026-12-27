@@ -115,6 +115,43 @@ fn on_a_mac_bytes_after_shutdown_input_end_the_connection_and_a_write_after_a_re
     );
 }
 
+/// As on macOS 15: 2 seconds were 0.02 there, and who doesn't block doesn't wait.
+#[test]
+fn on_a_mac_a_linger_time_is_in_hundredths_of_a_second() {
+    gives(
+        "Lingers",
+        &[
+            ("in time: closed after 5,", "in time: closed after 0,"),
+            ("too late: closed after 10,", "too late: closed after 0,"),
+            ("block: closed after 5,", "block: closed after 0,"),
+        ],
+    );
+}
+
+#[test]
+fn on_a_mac_an_urgent_byte_is_taken_out_and_its_place_still_ends_a_read() {
+    gives("Urgent", &[]);
+}
+
+/// Each line is one that a real JVM printed on macOS 15.
+#[test]
+fn with_ipv6_who_hears_whom_and_what_is_said_if_not_is_as_on_a_mac() {
+    for jdk in ["JDK21_MAC", "JDK25_MAC"].into_iter().filter_map(image) {
+        let classes = Path::new(env!("CARGO_MANIFEST_DIR")).join("guests/classes");
+        let mut m = java_machine_on(jdk, "mac", Memory::plain(), &classes, None, "BothKinds").unwrap();
+        m.has_ipv6();
+        let mut w = World::default();
+        w.add(started(m).unwrap());
+        w.finish().unwrap();
+        assert_eq!(w.console(0), include_str!("../guests/onmac/BothKinds.expected"));
+    }
+}
+
+#[test]
+fn a_mac_without_a_screen_makes_images_as_linux_does() {
+    gives("Images", &[]);
+}
+
 /// The numbers are those that Macs gave.
 #[test]
 fn a_macs_sockets_have_the_room_and_the_queues_that_it_has() {
@@ -127,8 +164,8 @@ fn a_mac_leads_into_private_and_has_other_limits_for_room_and_paths() {
     gives("Limited", &[]);
 }
 
-/// By its kernel's way to count: the bytes, and 48 beside each datagram. On macOS 26.6 a thousand of a thousand bytes
-/// were kept in a megabyte.
+/// By its kernel's two ways to count: the bytes, and 48 beside each datagram; and the memory that they are in. On macOS
+/// 26.6 a thousand of a thousand bytes were kept in a megabyte.
 #[test]
 fn on_a_mac_how_much_is_kept_follows_the_room_that_was_asked_for() {
     gives("Smaller", &[]);

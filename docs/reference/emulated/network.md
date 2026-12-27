@@ -69,10 +69,38 @@ brings short writes and full buffers about:
 
 macOS and Windows have their own sizes and rules: see [macos.md](macos.md) and [windows.md](windows.md).
 
+## Closes that wait, and urgent bytes
+
+- With `SO_LINGER` and a time, `close` puts the end behind the bytes as always, and then waits until the other end's system
+  has all of it, or the time is over. On Linux it does so on a non-blocking channel, too. When the time is over nothing is
+  lost: bytes and end still arrive. On macOS the JDK's seconds are taken for hundredths of a second, and a
+  non-blocking channel doesn't wait. On Windows the connection is reset when the time is over. There a non-blocking channel
+  can't be closed so: `close` throws, and the other end hears of no end.
+- A channel that is registered with a selector never waits: the JDK switches the linger time off first.
+- `Socket.sendUrgentData` sends a byte that the other end sees only with `setOOBInline(true)`. On Linux and macOS no read goes
+  across the last urgent byte, so one shows by where reads end. On Windows it doesn't show. A Linux makes an earlier urgent
+  byte an ordinary one again when the next comes.
+
+## IPv6
+
+A machine has IPv6 if it is made with `ipv6=True` in `world.java(...)` (Java `.ipv6(true)`, the debugger `--ipv6`, the Rust
+program `ipv6`). Most real machines have it. Without it the JDK finds a kernel that has none.
+
+- Its loopback interface then has `::1` as well. `localhost` is both addresses, and
+  `java.net.preferIPv6Addresses` says which comes first.
+- As on real systems, most sockets of a JVM then speak both: a server that names no address hears clients of `127.0.0.1` and
+  `::1`, and its own address is `/0:0:0:0:0:0:0:0`.
+- What can't be reached, bound or mixed fails with each system's own exception and words. The test program `BothKinds`
+  asks for some hundred such cases. What it prints on emulated Linux, macOS and Windows are the lines that real JVMs printed
+  on Ubuntu 24.04, macOS 15 and 26, and Windows Server 2025 and 11.
+- Machines reach each other by IPv4 only. There are no link-local addresses and no scopes, and a group of IPv6 stops the run by
+  name.
+- With `-Djava.net.preferIPv4Stack=true` a JVM doesn't use it, as everywhere.
+
 ## Not modelled, or simpler
 
-- No IPv6: a socket to or on one of its addresses throws `SocketException`, as with a kernel that hasn't got it.
-- Edge-triggered epoll and urgent data stop the run by name.
-- `SO_LINGER` with a time does not wait.
+- IPv6 between machines, and its groups: see [above](#ipv6).
+- Edge-triggered epoll stops the run by name. The JDK never asks for it.
+- An urgent byte for which a non-blocking socket has no room: macOS has other words for that.
 
 In the code: `src/net/sockets.rs`, `src/os/calls.rs`, `src/net/mod.rs`, `src/jvm/native/net.rs`.

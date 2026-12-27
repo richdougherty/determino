@@ -7,7 +7,8 @@
 //! Simple: all machines are on one network, no router between them.
 
 use crate::disk::Error;
-use crate::net::sockets::{is_loopback, options, Address, Kind, Socket, Sockets};
+use crate::net::ip::Ip;
+use crate::net::sockets::{options, Address, Kind, Socket, Sockets};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
@@ -32,19 +33,15 @@ pub enum Change {
     Unblock,
 }
 
-pub fn is_group(ip: u32) -> bool {
-    ip >> 28 == 14
-}
-
 impl Sockets {
     /// `by`: the address of an interface, or 0. `sender`: only this one is meant, or 0 for all.
     pub fn changes_group(&mut self, n: u32, what: Change, group: u32, by: u32, sender: u32) -> Result<(), Error> {
-        let is_own = is_loopback(by);
+        let is_own = Ip::Four(by).is_loopback();
         if by != 0 && !is_own && by != self.ip {
             return Err("ENODEV");
         }
         let s = self.at(n);
-        if !is_group(group) || s.kind != Kind::Datagram {
+        if !Ip::Four(group).is_group() || s.kind != Kind::Datagram {
             return Err("EINVAL");
         }
         let found = s.groups.iter().position(|m| (m.group, m.is_own) == (group, is_own));
@@ -89,20 +86,21 @@ impl Sockets {
     pub(crate) fn reaches(&self, n: u32, from: Address) -> (bool, bool) {
         let Some(s) = self.sockets.get(&n) else { return (false, false) };
         let option = |o| s.option(o, self.system).unwrap_or(1) != 0;
-        let is_own = is_loopback(from.ip);
+        let is_own = from.ip.is_loopback();
         // Windows asks the one who receives.
         (is_own || self.system.is_windows() || option(options::GROUPS_BACK), !is_own && option(options::GROUPS_HOPS))
     }
 
     /// One arrives, for all who are in the group. `is_back`: this machine sent it.
     pub fn datagram_to_group(&mut self, from: Address, to: Address, bytes: &[u8], is_back: bool) {
-        let is_own = is_loopback(from.ip);
+        let is_own = from.ip.is_loopback();
         let is_windows = self.system.is_windows();
+        let (Some(group), Some(sender)) = (to.ip.four(), from.ip.four()) else { return };
         let hears = |s: &Socket| {
             let is_in =
-                |m: &Membership| (m.group, m.is_own) == (to.ip, is_own) && m.senders.contains(&from.ip) == m.only;
+                |m: &Membership| (m.group, m.is_own) == (group, is_own) && m.senders.contains(&sender) == m.only;
             let wants = !is_back || is_own || !is_windows || s.option(options::GROUPS_BACK, self.system) != Some(0);
-            let mine = s.kind == Kind::Datagram && s.local.port == to.port && [0, to.ip].contains(&s.local.ip);
+            let mine = s.kind == Kind::Datagram && s.local.port == to.port && s.local.ip.covers(to.ip);
             mine && wants && s.remote.is_none_or(|r| r == from) && s.groups.iter().any(is_in)
         };
         let all: Vec<_> = self.sockets.iter().filter(|(_, s)| hears(s)).map(|(n, _)| *n).collect();

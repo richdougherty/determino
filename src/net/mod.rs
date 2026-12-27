@@ -2,11 +2,12 @@
 //! any order; and of each connection, what one end has sent and the other hasn't got yet, which stays in order.
 
 pub mod groups;
+pub mod ip;
 pub mod sockets;
 
 use crate::guest::{Answer, Bytes, NetCall, Request, Stop};
-use crate::net::groups::is_group;
-use crate::net::sockets::{is_loopback, Address, Kind, State, REPEATS};
+use crate::net::ip::Ip;
+use crate::net::sockets::{Address, Kind, State, REPEATS};
 use crate::os::clock::{Clock, Deadline};
 use crate::os::Machine;
 use crate::world::{Step, World};
@@ -84,11 +85,11 @@ enum Next {
 
 impl World {
     /// The machine that has this address, for one that asks from there.
-    pub fn machine_at(&self, from: u32, ip: u32) -> Option<u32> {
+    pub fn machine_at(&self, from: u32, ip: Ip) -> Option<u32> {
         if self.machines.get(from as usize).is_some_and(|m| m.sockets.is_itself(ip)) {
             return Some(from);
         }
-        self.machines.iter().position(|m| m.sockets.ip == ip).map(|m| m as u32)
+        self.machines.iter().position(|m| Ip::Four(m.sockets.ip) == ip).map(|m| m as u32)
     }
 
     fn next_of(&self, m: u32, s: u32) -> Next {
@@ -222,15 +223,10 @@ impl World {
                     *way = Default::default();
                 }
                 let greeting = std::mem::take(&mut way.greeting);
-                let bytes: Vec<u8> = if greeting {
-                    vec![]
-                } else {
-                    let of = most.min(way.bytes.len());
-                    way.bytes.drain(..of).collect()
-                };
+                let (bytes, urgent) = if greeting { (vec![], vec![]) } else { way.takes(most) };
                 let end = !greeting && way.bytes.is_empty() && n == 0 && std::mem::take(&mut way.end);
                 let had = greeting || !bytes.is_empty();
-                let is_there = self.machines[to as usize].sockets.arrives(other, greeting, bytes, end);
+                let is_there = self.machines[to as usize].sockets.arrives(other, greeting, bytes, &urgent, end);
                 let machine = &mut self.machines[m as usize];
                 if !is_there && had {
                     machine.sockets.at(s).refused = true;
@@ -286,7 +282,7 @@ impl World {
         let to = &mut self.machines[p.to as usize];
         match p.what {
             What::ToPort(port, bytes) => to.inbox.entry(port).or_default().push_back(bytes),
-            What::Datagram(from, there, bytes) if is_group(there.ip) => {
+            What::Datagram(from, there, bytes) if there.ip.is_group() => {
                 to.sockets.datagram_to_group(from, there, &bytes, p.from == p.to);
             }
             What::Datagram(from, there, bytes) => {
@@ -327,7 +323,7 @@ impl World {
             }
             Request::NameOf(ip) => {
                 let name = match self.machines.iter().find(|m| m.sockets.ip == *ip) {
-                    _ if is_loopback(*ip) => "localhost".into(),
+                    _ if Ip::Four(*ip).is_loopback() => "localhost".into(),
                     Some(m) => m.name.clone(),
                     None => return Ok(Some(Answer::Error("ENOENT".into()))),
                 };
@@ -339,7 +335,7 @@ impl World {
                 Err(e) => Answer::Error(e.into()),
                 Ok(Some((s, from, to, bytes))) => {
                     let n = bytes.len() as i64;
-                    if is_group(to.ip) {
+                    if to.ip.is_group() {
                         let (itself, others) = machine.sockets.reaches(s, from);
                         for other in (0..self.machines.len() as u32).filter(|o| if *o == m { itself } else { others }) {
                             self.network.send(m, other, What::Datagram(from, to, bytes.clone()));

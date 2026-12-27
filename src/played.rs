@@ -2,6 +2,7 @@
 //! does to its machine is what any process does; only what it wants next is made up.
 
 use crate::guest::{Answer, Bytes, Make, NetCall, Of, PathCall, Request};
+use crate::net::ip::Ip;
 use crate::net::sockets::{Address, Kind};
 use crate::os::flags;
 use serde::{Deserialize, Serialize};
@@ -164,9 +165,11 @@ impl Call {
             ("socket", []) => Call::Socket,
             ("connect", [fd, ip, port]) => {
                 let ip = if ip.is_empty() { 0x7f00_0001 } else { number(ip)? };
-                Call::Connect { fd: number(fd)?, to: Address { ip, port: number(port)? } }
+                Call::Connect { fd: number(fd)?, to: Address { ip: Ip::Four(ip), port: number(port)? } }
             }
-            ("bind", [fd, port]) => Call::Bind { fd: number(fd)?, to: Address { ip: 0, port: number(port)? } },
+            ("bind", [fd, port]) => {
+                Call::Bind { fd: number(fd)?, to: Address { ip: Ip::Four(0), port: number(port)? } }
+            }
             ("listen", [fd]) => Call::Listen { fd: number(fd)?, backlog: 50 },
             ("accept", [fd]) => Call::Accept { fd: number(fd)? },
             ("says all", [fd]) => Call::SaysAll { fd: number(fd)? },

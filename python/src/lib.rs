@@ -98,7 +98,7 @@ impl PyWorld {
     }
 
     /// A machine with a JVM. Answers its number.
-    #[pyo3(signature = (files, main, class_path, memory, jdk_home, name, seed, stack, heap, gc, disk, pace, options, arguments, environment, processors, bits, quirks, start))]
+    #[pyo3(signature = (files, main, class_path, memory, jdk_home, name, seed, stack, heap, gc, disk, pace, options, arguments, environment, processors, bits, ipv6, quirks, start))]
     #[allow(clippy::too_many_arguments)]
     fn java(
         &mut self,
@@ -120,6 +120,7 @@ impl PyWorld {
         environment: Vec<String>,
         processors: Option<u32>,
         bits: Option<u32>,
+        ipv6: bool,
         quirks: Vec<(String, bool)>,
         start: bool,
     ) -> PyResult<u32> {
@@ -147,6 +148,9 @@ impl PyWorld {
                 None | Some(64) => (),
                 Some(32) => m.has_32_bits().map_err(wrong)?,
                 Some(n) => return Err(wrong(format!("there is no processor of {n} bits: 32 or 64"))),
+            }
+            if ipv6 {
+                m.has_ipv6();
             }
             m.arguments(&arguments);
             m.environment(&environment);

@@ -35,8 +35,8 @@ has the drive write, so all of them outlast a power failure. What is not flushed
 - After a reset, what had arrived is lost.
 - When a socket is closed with something unread, the other side first gets the end, then a reset.
 - Closing wakes threads that sleep in a call about that socket.
-- UDP keeps up to 64 KB for a receiver and drops the rest. A datagram to a port with nobody is told only to a connected
-  socket.
+- UDP lets a datagram in as long as less than 64 KB wait for the receiver, however long it is, and drops the rest. An empty
+  one counts 104 bytes. A datagram to a port with nobody is told only to a connected socket.
 
 ## Selectors and asynchronous channels
 

@@ -3,6 +3,7 @@
 use crate::disk::{Error, Place};
 use crate::guest::{Answer, Bytes, Make, NetCall, Of, PortCall, Request};
 use crate::memory::Key;
+use crate::net::ip::Ip;
 use crate::net::sockets::{events, options, Address, Kind, Outcome, Sockets, State, Waits};
 use crate::os::clock::Clock;
 use crate::os::inotify::happens;
@@ -211,6 +212,7 @@ impl Machine {
         let flags = flags::READ_AND_WRITE;
         let thing = match m {
             Make::Socket(kind) => Thing::Socket(self.sockets.socket(kind)),
+            Make::SocketOfIpv6(kind) => Thing::Socket(self.sockets.socket_of_ipv6(kind)?),
             Make::Dead => Thing::Socket(self.sockets.dead()),
             Make::Watch => Thing::Watch(self.sockets.watch()),
             Make::Queue => Thing::Queue(self.sockets.queue()),
@@ -337,6 +339,7 @@ impl Machine {
                 word(self.sockets.pipe_writes(*of, b, again))
             }
             (Request::Write { bytes: b, at: None, .. }, Thing::Socket(s)) => {
+                let is_urgent = matches!(b, Bytes::Urgent(_));
                 let b = &bytes(b)[done..];
                 let socket = &self.sockets.sockets[s];
                 // What stopped it is told to the next call.
@@ -344,7 +347,13 @@ impl Machine {
                 if done > 0 && is_over && !self.sockets.system.is_windows() {
                     return Ok(Ok(Answer::Word(done as i64)));
                 }
-                word(self.sockets.write(*s, b))
+                let had = self.sockets.sockets[s].way.bytes.len();
+                let done = self.sockets.write(*s, b);
+                let way = &mut self.sockets.at(*s).way;
+                if is_urgent && way.bytes.len() > had {
+                    way.urgent.push_back(had);
+                }
+                word(done)
             }
             (Request::Write { bytes: b, .. }, Thing::Counter(c)) => {
                 let b: [u8; 8] = bytes(b).try_into().map_err(|_| "EINVAL")?;
@@ -480,17 +489,19 @@ impl Machine {
                 let Ok(new) = self.sockets.accept(s)? else { return Ok(Err(Waits(0))) };
                 let fd = self.leads_to(p, Thing::Socket(new), flags::READ_AND_WRITE)?;
                 let from = self.sockets.at(new).remote.unwrap_or_default();
-                Ok(Ok(Answer::Words(vec![fd as i64, from.ip as i32 as i64, from.port as i64])))
+                let [a, b, c, d] = from.ip.numbers();
+                Ok(Ok(Answer::Words(vec![fd as i64, d, c, b, a, from.port as i64])))
             }
             NetCall::Shutdown { receiving, sending } => self.sockets.shutdown(s, *receiving, *sending).map(done),
             NetCall::Name { other } => {
                 let socket = self.sockets.at(s);
                 let is_there = socket.kind == Kind::Datagram || socket.state == State::Connected;
-                let a = match other {
+                let name = match other {
                     false => socket.local,
                     true => socket.remote.filter(|_| is_there).ok_or("ENOTCONN")?,
                 };
-                Ok(Ok(Answer::Words(vec![a.ip as i32 as i64, a.port as i64])))
+                let [a, b, c, d] = name.ip.numbers();
+                Ok(Ok(Answer::Words(vec![d, c, b, a, name.port as i64])))
             }
             NetCall::Path { other } => {
                 let socket = self.sockets.at(s);
@@ -513,7 +524,10 @@ impl Machine {
                 self.sockets.changes_group(s, *what, *group, *by, *sender)?;
                 Ok(Ok(Answer::Done))
             }
-            NetCall::Receive { max } => Ok(self.sockets.receive(s, *max as usize)?.map(|(a, b)| Answer::From(a, b))),
+            NetCall::Receive { max } => {
+                let six = self.sockets.at(s).six;
+                Ok(self.sockets.receive(s, *max as usize)?.map(|(from, b)| Answer::From(from, six, b)))
+            }
             NetCall::Send { .. } => unreachable!("the world's"),
             NetCall::Waits(_) => unreachable!("done before"),
         }
@@ -534,10 +548,15 @@ impl Machine {
         }
         let (bytes, now) = (process.bytes(t, bytes), self.now());
         // Family, port and address, the last two with their first byte first.
+        let six = self.system.family_of_ipv6();
         let to = match to.map(|to| self.processes[p as usize].bytes(t, to)).as_deref() {
             // On macOS the first of the family's two is how long it is.
             Some([2, 0, a, b, ip @ ..] | [_, 2, a, b, ip @ ..]) if ip.len() >= 4 => {
-                let ip = u32::from_be_bytes([ip[0], ip[1], ip[2], ip[3]]);
+                let ip = Ip::of_bytes(&ip[..4]).expect("four bytes");
+                Some(Address { ip, port: u16::from_be_bytes([*a, *b]) })
+            }
+            Some([f, g, a, b, _, _, _, _, ip @ ..]) if ip.len() >= 16 && (*f == six || *g == six) => {
+                let ip = Ip::of_bytes(&ip[..16]).expect("sixteen bytes");
                 Some(Address { ip, port: u16::from_be_bytes([*a, *b]) })
             }
             Some(_) => return Err("EINVAL"),

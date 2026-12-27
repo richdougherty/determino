@@ -12,7 +12,7 @@ use std::path::Path;
 
 const USAGE: &str =
     "determino [x86 | arm[-8.0 | -neoverse][-interpreted] | armv7[-interpreted] | power[-interpreted] | views] [lossy] [ext4 | btrfs | apfs] [pace:N] [seed:N] [gc:off | gc:on] [stack:N] [heap:N] [jdk:DIRECTORY]
-            [processors:N] [bits:32] [quirk:NAME[:off]]... [give:ARGUMENT]... [-Dname=value | --add-exports=... | --add-opens=... | --add-reads=... | --add-modules=...] MACHINE...
+            [processors:N] [bits:32] [ipv6] [quirk:NAME[:off]]... [give:ARGUMENT]... [-Dname=value | --add-exports=... | --add-opens=... | --add-reads=... | --add-modules=...] MACHINE...
   MACHINE: java:DIRECTORY:MAIN or toy:FILE; each is one machine, numbered from 0;
   java:FILE.jar[:MAIN], java:DIRECTORY:FILE.jar, java:DIRECTORY:PATH:MAIN with a class path as a.jar,lib/b.jar,. ;
   give: an argument for the main class, each with a give: of its own; processors: how many a program is told of (4);
@@ -233,6 +233,7 @@ fn main() -> Result<(), String> {
             | ["give", ..]
             | ["gc", "off" | "on"]
             | ["bits", "32"]
+            | ["ipv6"]
             | ["ext4" | "btrfs" | "apfs"]
             | ["quirk", _]
             | ["quirk", _, "off"] => {}
@@ -266,6 +267,9 @@ fn main() -> Result<(), String> {
         if args.iter().any(|a| a == arg) {
             world.machines.iter_mut().for_each(|m| m.collects(when));
         }
+    }
+    if args.iter().any(|a| a == "ipv6") {
+        world.machines.iter_mut().for_each(|m| m.has_ipv6());
     }
     if args.iter().any(|a| a == "bits:32") {
         world.machines.iter_mut().try_for_each(|m| m.has_32_bits())?;

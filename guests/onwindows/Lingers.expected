@@ -1,0 +1,5 @@
+no linger time: closed after 0, the other got 150000 bytes and the end
+all has been sent: closed after 0, the other got 100 bytes and the end
+the other reads in time: closed after 5, the other got 150000 bytes and the end
+the other reads too late: closed after 10, the other got 0 bytes and java.net.SocketException: Connection reset
+a channel that doesn't block: A non-blocking socket operation could not be completed immediately after 0, the other got 150000 bytes and java.net.SocketTimeoutException: Read timed out

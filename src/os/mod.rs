@@ -379,6 +379,12 @@ impl Machine {
         self.jvms().for_each(|j| j.salt = n);
     }
 
+    /// The machine has IPv6 too. Before the first step.
+    pub fn has_ipv6(&mut self) {
+        self.sockets.ipv6 = true;
+        self.jvms().for_each(|j| j.ipv6 = true);
+    }
+
     /// When the machine's JVMs collect. Before the first step, too.
     pub fn collects(&mut self, when: Collects) {
         self.jvms().for_each(|j| j.collects = when);
@@ -793,6 +799,11 @@ impl Machine {
             Request::TakeList(at) => p.memory.at(*at, 4) != 0,
             Request::Park(until) => p.permits.contains(&t) || p.roused.contains(&t) || over(until),
             Request::Sleep(until) => p.interrupted.contains(&t) || over(&Some(*until)),
+            Request::Lingers { socket, until } => {
+                let has_arrived =
+                    !self.sockets.sockets.get(&(*socket as u32).wrapping_sub(1)).is_some_and(|s| s.orphan);
+                has_arrived || over(&Some(*until))
+            }
             Request::Join(o) => p.threads.get(*o as usize).is_none_or(|o| o.gone),
             Request::Last => {
                 let mut others = p.threads.iter().enumerate().filter(|(n, _)| *n != t as usize);
@@ -1095,7 +1106,7 @@ impl Machine {
                 _ => vec![],
             })),
             Request::Report(about) => {
-                let told = process.reports(about);
+                let told = process.reports(self.clocks.read(&self.counter, Clock::Monotonic), about);
                 for o in (0..process.threads.len() as u32).filter(|o| *o != t && about.stops_all()) {
                     process.memory.meet(t, o);
                 }
@@ -1527,12 +1538,33 @@ impl Machine {
             }
             Request::Close { fd } => {
                 let n = number(fd)?;
+                let was = &self.open[&n];
+                if let (Thing::Socket(s), true) = (&was.thing, was.flags & flags::NO_WAIT != 0) {
+                    if self.sockets.refuses_to_close(*s) {
+                        // The JDK has forgotten the number by then, so it stays open.
+                        return Err("EAGAIN");
+                    }
+                }
                 self.processes[p as usize].numbers[fd as usize] = None;
                 self.has_closed(p, n);
                 if system.is_windows() {
                     self.closes_at_once(p, n);
                 }
+                let was = &self.open[&n];
+                let (socket, waits) = (was.thing.clone(), was.flags & flags::NO_WAIT == 0);
                 self.closed(n);
+                let now = self.now();
+                Ok(match socket {
+                    Thing::Socket(s) if self.sockets.lingers(s, waits, now) => Answer::Word(s as i64 + 1),
+                    _ => Answer::Done,
+                })
+            }
+            Request::LingersUntil(n) => {
+                let socket = self.sockets.sockets.get(&(n as u32).wrapping_sub(1));
+                Ok(Answer::Word(socket.and_then(|s| s.lingers).unwrap_or(0)))
+            }
+            Request::Lingers { socket, .. } => {
+                self.sockets.has_lingered((socket as u32).wrapping_sub(1));
                 Ok(Answer::Done)
             }
             Request::PathOf { fd } => match self.open[&number(fd)?].place() {
@@ -2257,6 +2289,7 @@ impl Process {
                 self.parts(t, *from, *count).into_iter().flat_map(part).collect()
             }
             Bytes::Own(b) => b.clone(),
+            Bytes::Urgent(b) => vec![*b],
         }
     }
 

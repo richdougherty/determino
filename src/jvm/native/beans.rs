@@ -159,6 +159,9 @@ impl Jvm {
                 code.add(&[Inc(2, 1), Goto(label(0))]).mark(1).add(&[Return]).end()
             }
             // The bean itself remembers it, and answers -1 when it is off.
+            // The bean does it for all threads, whenever it switches the measuring on.
+            "resetContentionTimes0" => vec![ForgetsTimes, Return],
+            "setThreadContentionMonitoringEnabled0" => vec![Local(0), TimesWaits, Return],
             "setThreadCpuTimeEnabled0" | "setThreadAllocatedMemoryEnabled0" => vec![Return],
             _ => return None,
         })
@@ -230,8 +233,9 @@ impl Jvm {
         let objects = "[Ljava/lang/Object;";
         let mut code = Code::new(&[Local(0), NextTold, SetLocal(1), Local(1), If(self::If::Ne, label(0))]);
         code.add(&[Const(0), ReturnValue]).mark(0);
-        // Status, what it waits for, whose that is, and how many times it was blocked and waited.
-        for l in 2..=6 {
+        // Status, what it waits for, whose that is, and how many times it was blocked and waited, and how
+        // many milliseconds.
+        for l in [2, 3, 4, 5, 14, 6, 15] {
             code.add(&[Local(0), NextTold, SetLocal(l)]);
         }
         let trace = Call(self.trace_of_thread());
@@ -247,14 +251,24 @@ impl Jvm {
         code.add(&[SetLocal(13), Const(0), SetLocal(12)]).mark(3);
         code.add(&[Local(12), Local(9), IfTwo(self::If::Ge, label(4)), Local(13), Local(12), Local(0), NextTold]);
         code.add(&[PutElement(Element::Reference), Inc(12, 1), Goto(label(3))]).mark(4);
-        // No time is measured.
         const INFO: &str = "java/lang/management/ThreadInfo";
         let init = format!(
             "<init>(L{THREAD};ILjava/lang/Object;L{THREAD};JJJJ[Ljava/lang/StackTraceElement;{objects}[I{objects})V"
         );
         code.add(&[self.refer(Ref::New(INFO.into())), Dup(1, 0), Local(1), Local(2), Local(3), Local(4)]);
-        code.add(&[Local(5), Const(0), ConstWide(-1), Local(6), Const(0), ConstWide(-1), Local(8), Local(10)]);
+        code.add(&[
+            Local(5),
+            Const(0),
+            Local(14),
+            Const(0),
+            Local(6),
+            Const(0),
+            Local(15),
+            Const(0),
+            Local(8),
+            Local(10),
+        ]);
         code.add(&[Local(11), Local(13), self.refer(call(SPECIAL, INFO, &init)), ReturnValue]);
-        self.made(NAME, 1, 14, code.end())
+        self.made(NAME, 1, 16, code.end())
     }
 }

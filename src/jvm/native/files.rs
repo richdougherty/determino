@@ -69,16 +69,22 @@ impl Code {
 
 /// Is this the file of a library of the JDK's, whose native methods are here, or stop by name?
 pub(crate) fn built_in(file: &str, system: System) -> bool {
-    const ALL: [&str; 14] = [
+    const ALL: [&str; 20] = [
         "attach",
+        "awt",
         "extnet",
+        "fontmanager",
+        "freetype",
         "instrument",
         "jaas",
         "java",
+        "javajpeg",
         "jimage",
+        "lcms",
         "management",
         "management_agent",
         "management_ext",
+        "mlib_image",
         "net",
         "nio",
         "prefs",

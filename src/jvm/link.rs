@@ -5,7 +5,7 @@
 use crate::guest::{stop, Stop};
 use crate::jvm::classfile::{units_of, ClassFile, Const};
 use crate::jvm::layout::{self, Wanted, Width, OUTSIDE};
-use crate::jvm::loaders::{package, seen_by, shown};
+use crate::jvm::loaders::{lambda_in, package, seen_by, shown};
 use crate::jvm::native::files::{label, Code};
 use crate::jvm::native::invoke::{HANDLE, VAR_HANDLE};
 use crate::jvm::{
@@ -757,7 +757,7 @@ impl Jvm {
                     Ok(there) => there,
                     Err(missing) => return Ok(Found::Load(missing)),
                 };
-                let made = there.then(|| self.lambda(c, &method, &checked, &captured, kind, &class, &target));
+                let made = there.then(|| self.lambda(caller, c, &method, &checked, &captured, kind, &class, &target));
                 match made.flatten() {
                     Some(found) => found,
                     None => Found::Ask(self.link_site(site, of, index)?),
@@ -800,10 +800,12 @@ impl Jvm {
 
     /// A class for one lambda or method reference, with one method that calls what it stands for. Nothing of
     /// java.lang.invoke runs. `method` is the interface's; `checked` its types as javac knows them here. None if a type
-    /// needs a conversion that isn't here: the JDK then makes the class.
+    /// needs a conversion that isn't here: the JDK then makes the class. It is of the package and the loader of `caller`,
+    /// where the lambda stands.
     #[allow(clippy::too_many_arguments)]
     fn lambda(
         &mut self,
+        caller: u32,
         interface: u32,
         method: &str,
         checked: &str,
@@ -855,7 +857,7 @@ impl Jvm {
             return None;
         }
         let object = self.class_names["java/lang/Object"];
-        let name = format!("{class}$$Lambda/{}", self.classes.len());
+        let name = lambda_in(&self.classes[caller as usize].name, self.classes.len());
         let k = self.class(&name, 0, Some(object), vec![interface], vec![], vec![], None);
         const PUBLIC: u16 = 1;
         let n = slots(&arguments) + 1;
@@ -909,8 +911,10 @@ impl Jvm {
 
     pub(crate) fn translate(&mut self, id: u32) -> Result<(), Stop> {
         let m = self.methods[id as usize].clone();
+        // As in a HotSpot built without the flight recorder: the JDK takes the first error for its answer.
+        let is_recorder = m.name.starts_with("jdk/jfr/internal/JVM.");
         // `Net`: see guests/Net.java.
-        if m.flags & NATIVE != 0 && !self.is_jdks(m.class) && !m.name.starts_with("Net.") {
+        if m.flags & NATIVE != 0 && (is_recorder || !self.is_jdks(m.class) && !m.name.starts_with("Net.")) {
             // No library can be loaded that has it.
             let throw = self.native_missing(m.class, &m.name);
             self.methods[id as usize].code = vec![Ins::Call(throw)];

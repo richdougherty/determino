@@ -61,6 +61,19 @@ These are your class files and the JDK's, but no JVM runs them. Threads, memory,
 
 Tests can be written in Python or [in Java](docs/guides/java.md).
 
+## What works
+
+<!-- what works: written by scripts/what_works.py -->
+| | ✅ done | 🟡 in part | ⬜ not started |
+|---|---|---|---|
+| [Java versions](docs/features.md#java-versions) | 21, 25 |  | 8, 11, 17, 26 and later |
+| [Processors and memory models](docs/features.md#processors-and-memory-models) | Sequential, x86-64, ARM64, ARMv7, POWER, Views |  | Java's own memory model, RISC-V, s390x |
+| [Operating systems](docs/features.md#operating-systems) | Linux | macOS, Windows | 32-bit Windows |
+| [Libraries and applications](docs/software.md) | 120, among them Spring Boot, Kafka, Netty and Hibernate | | Mockito 5, JaCoCo |
+<!-- end -->
+
+[What works, and what is still to do](docs/features.md) goes through it all, from threads and disks to ways to search.
+
 ## Install
 
 It runs on Linux and macOS, on x86-64 and ARM, and on Windows on x86-64. You need [Rust](https://rustup.rs) 1.88 or later, Python from 3.9 on, and a JDK 21 or 25 with a recent update (21.0.13 and 25.0.5 are tested), named by `JAVA_HOME`. Its class files are read; it never runs.
@@ -74,7 +87,7 @@ This builds determino from this checkout, which takes some minutes. Then start w
 ## What it doesn't do
 
 - **It doesn't search.** A script says who goes how far, and you learn about that one run. A run without a fault says nothing about other orders.
-- **Not all is emulated.** What isn't stops the run with `NotModelled` and its name; it is never skipped in silence. Native libraries, starting processes and IPv6 are the ones you may meet first: [the list](docs/reference/limits.md).
+- **Not all is emulated.** What isn't stops the run with `NotModelled` and its name; it is never skipped in silence. Native libraries, drawing with `java.awt` and starting programs other than `java` are the ones you may meet first: [the list](docs/reference/limits.md).
 - **It is slow**, some ten million bytecodes a second.
 - **It is young.** Names will change. For work today, use determino 0.4 on the [`main`](https://github.com/richdougherty/determino) branch: it tests your code inside a real JVM and searches through orders by itself.
 

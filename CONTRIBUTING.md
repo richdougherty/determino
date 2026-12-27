@@ -50,5 +50,6 @@ The last line is how to test on a Mac: the emulated machine has the system of th
 - **Nothing in `src/` chooses.** A new way for things to go is a new step that `can()` lists.
 - After a change to a guest's Java, `make programs` compiles it and asks a real JDK 21 again.
 - After a change to the Python library, `python3 scripts/python_reference.py` writes its reference page.
+- When something new works, change its line in `docs/features.toml` or `docs/software.toml`; `python3 scripts/what_works.py` writes the pages from them.
 
 [AGENTS.md](AGENTS.md) has the rules for commits, for people and agents alike.

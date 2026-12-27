@@ -8,17 +8,19 @@ These were tried with JDK 21.0.13 and 25.0.5 for Linux, alike on both.
 
 | What a program wants | Stops at |
 |---|---|
+| **To draw** with `java.awt`: `Graphics2D`, fonts, JPEG, scaling an image. Headless, a `BufferedImage` can be made, its pixels set and read, and written as PNG, GIF or BMP | the native method |
+| **A Java agent**, by `-javaagent` or by attaching to a JVM. Mockito 5 does so. It needs none with two files in `mockito-extensions`: `org.mockito.plugins.MockMaker` with the line `mock-maker-subclass`, and `org.mockito.plugins.MemberAccessor` with `member-accessor-reflection`. Final classes and static methods can't be mocked then | the option, or `Perf.attach0` |
 | **To start a program** by `ProcessBuilder` or `Runtime.exec` that is on the machine's disk, but is neither `java` nor [played by the script](emulated/jvm.md#processes-and-signals) | the program's name |
-| **To measure itself**: how long threads were blocked or waited (`setThreadContentionMonitoringEnabled`) | `ThreadImpl` |
-| **To record itself**: Java Flight Recorder | `jdk.jfr.internal.JVM` |
 
 ## It ends otherwise than on a real JVM
 
-- **Libraries with native code** (JNI) can't be loaded: `UnsatisfiedLinkError`. So `java.awt` doesn't work, headless either.
+- **Libraries with native code** (JNI) can't be loaded: `UnsatisfiedLinkError`.
 - **Native code by `java.lang.foreign`** can't be called: `Linker.nativeLinker()` throws `UnsupportedOperationException`, as on a real JVM for a processor that the JDK has no linker for.
+- **No Java Flight Recorder**, as on a JVM built without it: `FlightRecorder.isAvailable()` is false, `new Recording()` throws `IllegalStateException`, and a program's own events do nothing.
 - **Class files older than Java 6** (before version 50) aren't verified. One that a real JVM refuses may run. The JDK's own classes aren't verified either, here or there.
 - A `VerifyError` tells what is wrong and where, but doesn't show the frame and the bytecode.
-- **No IPv6.** A machine has IPv4 addresses alone. A socket to or on another throws `SocketException`, as on a real machine whose kernel has none.
+- **IPv6 only if it is asked for**, with [`ipv6=True`](emulated/network.md#ipv6), and then only `::1` and `::`: machines find each other by IPv4. Without it a socket to or on one of its addresses throws `SocketException`, as on a real machine whose kernel has none. Most real machines have IPv6, and some texts and addresses differ there.
+- **A missing class of an array's elements**: the message of `NoClassDefFoundError` names that class, where HotSpot names the array.
 - The memory beans tell of two pools, `Heap` and `Metaspace` (always 0), where HotSpot with G1 has eight, and of no collectors.
 - `HotSpotDiagnosticMXBean.getVMOption` knows six options: `CompactStrings`, `MaxDirectMemorySize`, `MaxHeapSize`, `ObjectAlignmentInBytes`, `UseCompressedClassPointers` and `UseCompressedOops` (the last three not on 32 bits). Of any other it says, as HotSpot does of a wrong name, that it doesn't exist.
 - A collection does all of its work in one step.
@@ -37,19 +39,9 @@ These were tried with JDK 21.0.13 and 25.0.5 for Linux, alike on both.
 - An older processor's or another vendor's memory than [the ones there are](emulated/memory.md): no RISC-V or s390x.
 - Between processes, a store to a mapped file that is late: each sees it with the step in which it reaches the storing process's memory, also on ARM and POWER, where a real processor lets another process see it later, or two stores in another order.
 
-## Libraries that were tried
+## Libraries
 
-Sixty known Java libraries, each with a small program, run with 0.7.1 and compared with a real JVM on Linux:
-
-| | Same output | Stopped by name | Another output |
-|---|---|---|---|
-| JDK 21 | 60 | 0 | 0 |
-| JDK 25 | 60 | 0 | 0 |
-
-- Among those that go: Spring, Guava, Caffeine, Netty, Jackson, Reactor, RxJava, JUnit, Mockito, Tomcat, Undertow, gRPC, Derby, H2, Quartz, Pekko, Lucene and JGit. A small program says little about all of a library.
-- With several machines in one world, a small program each, run once and compared by hand while 0.7.2 was made: ZooKeeper and
-  Ratis with three servers, JGroups, Infinispan, Hazelcast and JmDNS with two. Hazelcast's nodes found each other and counted
-  right; its shutdown was not waited for. On one machine Kafka, Artemis, MapDB, Vert.x and Jetty.
+[Software that runs](../software.md) has the list, with versions. [What works, and what is still to do](../features.md) goes through the rest, part by part.
 
 ## Speed
 

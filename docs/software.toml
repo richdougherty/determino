@@ -1,0 +1,166 @@
+# Libraries and applications that ran. `python3 scripts/what_works.py` writes software.md from it.
+#
+# "Name": "status: versions that ran", or for todo what is in the way. The statuses:
+#   runs     a small program of everyday use prints what it prints on a real JVM
+#   steered  tests steer it into a rare moment too
+#   todo     doesn't work yet
+
+clusters = """
+Small programs with several machines in one world, run once and compared by hand while 0.7.2 was made: ZooKeeper and Ratis with three servers, JGroups, Infinispan, Hazelcast and JmDNS with two. Hazelcast's nodes found each other and counted right; its shutdown was not waited for. On one machine, in the same way: Artemis and MapDB.
+"""
+
+["Asynchronous and reactive"]
+"Apache Camel" = "runs: 4.8.2"
+"Cats Effect" = "steered: 3.7.1"
+"Clojure core.async" = "runs: 1.7.701"
+"JBoss Threads" = "steered: 3.12.0"
+"Kotlin coroutines" = "runs: 1.9.0"
+"Pekko" = "steered: 1.1.2"
+"Reactor" = "runs: 3.9.1"
+"RxJava" = "steered: 3.1.10 and 3.1.12"
+"Vert.x" = "steered: 4.5.11, 5.2.3 and 5.2.5"
+"ZIO" = "runs: 2.1.14"
+
+["Concurrency and caches"]
+"Agrona" = "steered: 2.7.1"
+"Caffeine" = "steered: 3.1.8"
+"Ehcache" = "runs: 3.10.8"
+"Guava" = "steered: 33.7.2 and 33.8.0"
+"JCTools" = "steered: 4.0.7"
+"LMAX Disruptor" = "steered: 4.0.0"
+
+["Connection pools"]
+"c3p0" = "steered: 0.15.1"
+"Commons DBCP" = "runs: 2.13.0"
+"Commons Pool" = "steered: 2.12.0 and 2.13.1"
+"HikariCP" = "steered: 6.2.1 and 7.1.0"
+"HttpCore" = "steered: 5.4.4 and 5.5.1"
+
+["Databases and data access"]
+"Derby" = "runs: 10.16.1.1"
+"Flyway" = "runs: 11.1.0"
+"H2" = "steered: 2.3.232 and 2.6.260"
+"Hibernate ORM" = "runs: 6.6.4"
+"HSQLDB" = "runs: 2.7.4"
+"jOOQ" = "runs: 3.19.16"
+"Lucene" = "runs: 9.12.1"
+"MyBatis" = "runs: 3.5.17"
+
+["Transactions"]
+"Atomikos" = "steered: 6.0.1"
+"Narayana" = "steered: 7.3.4"
+
+["Messaging and clusters"]
+"ActiveMQ" = "runs: 6.1.4"
+"Curator" = "runs: 5.7.1"
+"JeroMQ" = "runs: 0.6.0"
+"Kafka" = "steered: 4.4.0"
+"Spring Kafka" = "steered: 4.2.1"
+"Spring Messaging" = "steered: 7.1.1"
+"ZooKeeper" = "steered: 3.9.7"
+
+["Network and RPC"]
+"Apache HttpClient" = "steered: 5.4.1 and 5.6.5"
+"Apache SSHD" = "runs: 2.14.0"
+"AsyncHttpClient" = "runs: 2.12.3"
+"GreenMail" = "runs: 2.1.2"
+"gRPC" = "steered: 1.69.0"
+"Java-WebSocket" = "runs: 1.5.7"
+"Netty" = "steered: 4.1.115 and 4.2.20"
+"OkHttp" = "runs: 4.12.0"
+"Retrofit" = "runs: 2.11.0"
+"Thrift" = "runs: 0.21.0"
+
+["Web servers and frameworks"]
+"GraphQL Java" = "runs: 22.3"
+"Javalin" = "runs: 6.4.0"
+"Jersey" = "runs: 3.1.9"
+"Jetty" = "runs: 12.0.16"
+"Ktor" = "runs: 2.3.13"
+"Spring" = "runs: 6.2.1"
+"Spring Boot" = "runs: 3.4.1"
+"Spring Session" = "steered: 4.2.0"
+"Tomcat" = "runs: 10.1.34"
+"Undertow" = "steered: 2.3.18 and 2.4.4"
+"WireMock" = "runs: 3.10.0"
+
+["Resilience and scheduling"]
+"Bucket4j" = "steered: 8.23.0"
+"db-scheduler" = "runs: 15.1.1"
+"Failsafe" = "steered: 3.3.2"
+"Quartz" = "steered: 2.5.0 and 2.5.2"
+"Resilience4j" = "steered: 2.4.0"
+
+["Logging, metrics, tracing"]
+"Log4j" = "steered: 2.24.3 and 2.26.1"
+"Logback" = "runs: 1.5.12 and 1.6.10"
+"Logstash encoder" = "steered: 9.0"
+"Micrometer" = "steered: 1.14.2 and 1.18.1"
+"OpenTelemetry" = "steered: 1.69.1"
+"Prometheus client" = "steered: 1.10.0"
+"Zipkin reporter" = "steered: 3.5.3"
+
+["Serialisation and formats"]
+"Apache POI" = "runs: 5.3.0"
+"Avro" = "runs: 1.12.0"
+"Fastjson2" = "runs: 2.0.53"
+"Fury" = "runs: 0.9.0"
+"Gson" = "runs: 2.11.0"
+"Jackson" = "runs: 2.16.1"
+"Jackson XML" = "runs: 2.16.1"
+"JAXB" = "runs: 4.0.5"
+"jsoup" = "runs: 1.18.3"
+"Kryo" = "runs: 5.6.2"
+"PDFBox" = "runs: 3.0.3"
+"Protobuf" = "runs: 3.25.5"
+"Saxon" = "runs: 12.5"
+"SnakeYAML" = "runs: 2.6"
+"XStream" = "runs: 1.4.21"
+
+["Dependency injection and class making"]
+"Byte Buddy" = "runs: 1.14.18"
+"Guice" = "runs: 7.0.0"
+"Hibernate Validator" = "runs: 8.0.2"
+"Janino" = "runs: 3.1.12"
+"Javassist" = "runs: 3.30.2"
+"Weld" = "runs: 5.1.3"
+
+["Other languages on the JVM"]
+"Clojure" = "runs: 1.12.0"
+"Groovy" = "runs: 4.0.24"
+"Jython" = "runs: 2.7.4"
+"Kotlin" = "runs"
+"MVEL" = "runs: 2.5.2"
+"Rhino" = "runs: 1.7.15"
+"Scala" = "steered: 2.13.19-M1 and 3.3.4"
+
+["Templates"]
+"FreeMarker" = "runs: 2.3.34"
+"Thymeleaf" = "runs: 3.1.3"
+"Velocity" = "runs: 2.4.1"
+
+["Utilities"]
+"Commons Collections" = "runs: 4.4"
+"Commons Compress" = "runs: 1.27.1"
+"Commons IO" = "steered: 2.18.0 and 2.22.0"
+"Commons Lang" = "steered: 3.19.0 and 3.22.0"
+"Eclipse Collections" = "runs: 11.1.0"
+"ICU4J" = "runs: 76.1"
+"JGit" = "runs: 7.1.0"
+"Joda-Time" = "runs: 2.13.0"
+"LZ4" = "runs: 1.8.0"
+"picocli" = "runs: 4.7.6"
+"Vavr" = "runs: 0.10.5"
+
+["Security and cryptography"]
+"Bouncy Castle" = "runs: 1.79"
+"Nimbus JOSE + JWT" = "runs: 9.48"
+
+["Testing and build tools"]
+"Ant" = "runs: 1.10.15"
+"AssertJ" = "runs: 3.26.3"
+"Eclipse's Java compiler" = "runs: 3.40.0"
+"JUnit" = "runs: 5.11.4"
+"TestNG" = "runs: 7.10.2"
+"Mockito 5" = "todo: needs a Java agent, which is planned. It works without one by [two settings](reference/limits.md#the-run-stops)"
+"JaCoCo" = "todo: needs a Java agent, which is planned"

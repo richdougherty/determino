@@ -65,6 +65,10 @@ class Samples(unittest.TestCase):
                     self.assertEqual(blocks[i + 1][1].strip(), out.getvalue().replace("\r\n", "\n").strip(), f"{page}, sample {i}")
             os.chdir(before)
 
+    @unittest.skipIf(sys.version_info < (3, 11), "tomllib came with Python 3.11")
+    def test_the_pages_of_what_works_are_what_their_list_says(self):
+        subprocess.run([sys.executable, str(ROOT / "scripts" / "what_works.py"), "--check"], check=True)
+
     def test_the_python_reference_is_what_the_library_says(self):
         subprocess.run([sys.executable, str(ROOT / "scripts" / "python_reference.py"), "--check"], check=True)
 

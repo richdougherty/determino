@@ -21,6 +21,9 @@ With `jdk="DIRECTORY"` of a JDK for macOS, the machine is a Mac.
   in whole or not at all.
 - A listener's backlog is exact, at most 128. A connection to a full listener with a path is refused at once (on Linux
   it waits).
+- A port below 1024 can be had by anyone at all addresses (`0.0.0.0`), but not at one, such as the loopback: "Permission
+  denied". On Linux and Windows the model lets a program have any port.
+- A datagram counts 48 bytes more than it has against `SO_RCVBUF`, and many small ones fill the kernel's memory before that.
 - After `shutdownInput` the next bytes that arrive end the connection with a reset, so the other end's write after that fails
   with "Broken pipe". On Linux and Windows they are thrown away, and the connection goes on.
 - Temporary ports start from 49152. The interfaces are `lo0` and `en0`.
@@ -54,7 +57,6 @@ shortened long paths. The tests need macOS JDKs (Temurin's were used), given by 
 
 - Files can be made in `/`, which is read-only on a real Mac: a program starts there, and writes there when it gives a
   name without a directory.
-- Names in a directory come in the order of their letters. A real Mac has an order of its own, which isn't known.
 - The keychain's `KeyStore`, the UTI file type detector and macOS's own locale settings provider stop the run by name.
 - Letters newer than Unicode 15 fold only to themselves. On a real Mac that was so for five of them.
 - A real Mac refuses a name with a character that Unicode hasn't assigned.

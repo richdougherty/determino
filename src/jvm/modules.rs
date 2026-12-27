@@ -10,7 +10,7 @@
 
 use crate::guest::Stop;
 use crate::jvm::link::{call, class_in, SPECIAL, STATICALLY, VIRTUAL};
-use crate::jvm::loaders::{package, shown, Piece};
+use crate::jvm::loaders::{package, shown, stands_in, Piece};
 use crate::jvm::native::files::{label, Code};
 use crate::jvm::If as Is;
 use crate::jvm::{Element, Ins, Jvm, Ref, Trouble};
@@ -180,14 +180,14 @@ impl Jvm {
     }
 
     /// The class whose place an array or a class made for a lambda has. None: it is of a primitive.
-    fn bottom<'a>(&'a self, name: &'a str) -> Option<&'a str> {
+    fn bottom(&self, name: &str) -> Option<String> {
         let of = name.trim_start_matches('[');
         let of = match of.len() < name.len() {
             true if of.len() == 1 => return None,
             true => class_in(of),
             false => of,
         };
-        Some(of.split("$$Lambda").next().unwrap_or(of))
+        Some(stands_in(of))
     }
 
     /// The module with a name that a class is in.
@@ -196,7 +196,7 @@ impl Jvm {
         let is_primitive = k.above.is_none() && k.file.is_none() && !k.name.starts_with('[');
         let name = self.bottom(&k.name).filter(|_| !is_primitive);
         let Some(name) = name else { return self.modules.all.iter().find(|m| m.name == BASE) };
-        let of = package(name);
+        let of = package(&name);
         let (of, loader) = of.split_once("//")?;
         let key = (loader.parse().unwrap_or(0), of.to_string());
         self.modules.all.get(*self.modules.packages.get(&key)? as usize)
@@ -262,7 +262,7 @@ impl Jvm {
             }
         }
         let to = to?;
-        let name = package(self.bottom(&self.classes[c as usize].name)?);
+        let name = package(&self.bottom(&self.classes[c as usize].name)?);
         let name = name.split("//").next().unwrap_or_default();
         let exported = to.exports.get(name).is_some_and(|e| {
             e.all

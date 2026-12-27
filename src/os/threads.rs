@@ -40,7 +40,7 @@ struct Waits {
 
 impl Process {
     /// The words that the JVM reads one after the other.
-    pub(crate) fn reports(&self, about: Report) -> Vec<i64> {
+    pub(crate) fn reports(&self, now: i64, about: Report) -> Vec<i64> {
         let Program::Jvm(j) = &self.program else { return vec![0] };
         match about {
             Report::Some { ids, depth, monitors, locks } => {
@@ -55,7 +55,7 @@ impl Process {
                 };
                 let one = |t: Option<(u32, &jvm::Thread)>| match t {
                     None => vec![0],
-                    Some(t) => self.tells_of(j, t, depth, monitors, locks),
+                    Some(t) => self.tells_of(j, now, t, depth, monitors, locks),
                 };
                 [asked.len() as i64].into_iter().chain(asked.into_iter().flat_map(one)).collect()
             }
@@ -148,11 +148,23 @@ impl Process {
         Waits { status, what, whose: self.has_lock(j, what) }
     }
 
-    fn tells_of(&self, j: &Jvm, (n, o): (u32, &jvm::Thread), depth: i64, monitors: bool, locks: bool) -> Vec<i64> {
+    fn tells_of(
+        &self,
+        j: &Jvm,
+        now: i64,
+        (n, o): (u32, &jvm::Thread),
+        depth: i64,
+        monitors: bool,
+        locks: bool,
+    ) -> Vec<i64> {
         let w = self.waits_for(j, o);
         let native = if self.calls.contains_key(&n) { IN_NATIVE } else { 0 };
-        let counts = j.waits.get(&o.object).copied().unwrap_or_default();
-        let mut told = vec![o.object, w.status | native, w.what, w.whose, counts.0 as i64, counts.1 as i64];
+        let mut told = vec![o.object, w.status | native, w.what, w.whose];
+        for w in j.waits.get(&o.object).copied().unwrap_or_default() {
+            // Who waits now has waited until now.
+            let nanos = w.nanos + w.since.map_or(0, |since| now - since);
+            told.extend([w.times as i64, if j.times_waits { nanos / 1_000_000 } else { -1 }]);
+        }
         let most = if depth < 0 { usize::MAX } else { depth as usize };
         let frames: Vec<_> = o.frames_told(j).into_iter().take(most).collect();
         told.push(frames.len() as i64);

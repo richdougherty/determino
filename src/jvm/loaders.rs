@@ -49,6 +49,23 @@ pub(crate) fn types_seen_by(loader: u32, descriptor: &str) -> String {
     descriptor.replace(';', &format!("//{loader};"))
 }
 
+/// The name of the class for a lambda that stands in this one: as other hidden ones have it, with a number for HotSpot's
+/// address.
+pub(crate) fn lambda_in(class: &str, number: usize) -> String {
+    let (name, loader) = class.split_at(class.find("//").unwrap_or(class.len()));
+    format!("{name}$$Lambda+0x{number:016x}{loader}")
+}
+
+pub(crate) fn is_lambda(name: &str) -> bool {
+    name.contains("$$Lambda+")
+}
+
+/// The class that a lambda's stands in; of any other class itself.
+pub(crate) fn stands_in(name: &str) -> String {
+    let Some((class, rest)) = name.split_once("$$Lambda+") else { return name.into() };
+    format!("{class}{}", rest.find("//").map_or("", |at| &rest[at..]))
+}
+
 /// Can there be a class of this name? An array's says what it is of.
 pub(crate) fn is_name(name: &str) -> bool {
     match name.trim_start_matches('[') {
@@ -234,6 +251,15 @@ impl Jvm {
         m
     }
 
+    /// Throws that there is no file of such a class. Simple: the cause has the same trace, without the loaders.
+    pub(crate) fn not_there(&mut self, name: &str) -> u32 {
+        let init = self.refer(call(SPECIAL, ABSENT, &format!("<init>({TEXT})V")));
+        let says = self.refer(Ref::Text(shown(name)));
+        let mut code = vec![self.refer(Ref::New(ABSENT.into())), Dup(1, 0), says, init];
+        code.extend([Call(self.absent(name)), Return]);
+        self.made(&format!("throw that there is no file of {name}"), 0, 0, code)
+    }
+
     /// Throws that there is no such class, by the cause that it is given.
     fn absent(&mut self, name: &str) -> u32 {
         let method = format!("throw that there is no {name}");
@@ -272,7 +298,11 @@ impl Jvm {
     /// The host of a class's nest (JVMS 5.4.4): itself, if the class it names isn't there or doesn't have it.
     pub(crate) fn host(&self, c: u32) -> u32 {
         let k = &self.classes[c as usize];
-        let Some(file) = k.file.as_ref() else { return c };
+        let Some(file) = k.file.as_ref() else {
+            // A lambda is of the nest where it stands.
+            let of = is_lambda(&k.name).then(|| self.class_names.get(stands_in(&k.name).as_str())).flatten();
+            return of.filter(|_| !k.name.starts_with('[')).map_or(c, |of| self.host(*of));
+        };
         let host = file.nest_host.as_deref().filter(|_| !self.hostless.contains_key(&c));
         let Some(host) = host.and_then(|h| self.class_names.get(h)).copied() else { return c };
         // A hidden class was given its host when it was made.
@@ -339,7 +369,7 @@ impl Jvm {
     pub(crate) fn is_programs(&self, name: &str) -> bool {
         let of = name.trim_start_matches('[');
         let of = if of.len() < name.len() { class_in(of) } else { of };
-        let of = of.split("$$Lambda").next().unwrap_or_default();
+        let of = &*stands_in(of);
         let file = self.class_names.get(name).or(self.class_names.get(of)).copied();
         let file = file.and_then(|c| self.classes[c as usize].file.as_ref());
         let file = file.or_else(|| self.class_names.get(of).and_then(|c| self.classes[*c as usize].file.as_ref()));
@@ -511,18 +541,22 @@ impl Jvm {
         self.made(&format!("throw that {name} is there already"), 0, 0, code.end())
     }
 
+    /// Which locals have the loader, the name, the bytes, from where, how many, and the protection domain.
+    pub(crate) fn defines(&mut self, all: [u16; 6]) -> Vec<Ins> {
+        let intern = self.refer(call(VIRTUAL, "java/lang/String", &format!("intern(){TEXT}")));
+        let name = all[1];
+        let mut code = Code::new(&[Local(name), If(crate::jvm::If::Eq, label(0)), Local(name), intern, SetLocal(name)]);
+        code.mark(0).add(&all.map(Local));
+        // Name, loader, nest, bytes, from, count, flags; and the protection domain.
+        let of = [Local(1), Local(0), Const(0), Local(2), Local(3), Local(4), Const(0), Define, Local(5), Defined];
+        let define = self.holding("the JVM's definition of a class", 6, &of);
+        code.add(&[Call(define), ReturnValue]).end()
+    }
+
     pub(crate) fn loader_native(&mut self, method: &str) -> Option<Vec<Ins>> {
         let intern = self.refer(call(VIRTUAL, "java/lang/String", &format!("intern(){TEXT}")));
         Some(match method {
-            "defineClass1" => {
-                let mut code = Code::new(&[Local(1), If(crate::jvm::If::Eq, label(0)), Local(1), intern, SetLocal(1)]);
-                code.mark(0).add(&(0..6).map(Local).collect::<Vec<_>>());
-                // Name, loader, nest, bytes, from, count, flags; and the protection domain.
-                let of =
-                    [Local(1), Local(0), Const(0), Local(2), Local(3), Local(4), Const(0), Define, Local(5), Defined];
-                let define = self.holding("the JVM's definition of a class", 6, &of);
-                code.add(&[Call(define), ReturnValue]).end()
-            }
+            "defineClass1" => self.defines([0, 1, 2, 3, 4, 5]),
             "defineClass0" => {
                 // Loader, class of the nest, bytes, from, count, protection domain, flags.
                 let of =
@@ -537,5 +571,19 @@ impl Jvm {
             "findLoadedClass0" => vec![Local(1), intern, Local(0), LoadedBy(false), ReturnValue],
             _ => return None,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Without the loader it would be taken for a class of the JDK's of the same package.
+    #[test]
+    fn a_lambda_stands_in_a_class_of_the_same_loader() {
+        for class in ["jdk/internal/util/Own//1", "Main"] {
+            assert_eq!(stands_in(&lambda_in(class, 7)), class);
+            assert_eq!(package(&lambda_in(class, 7)), package(class));
+        }
     }
 }

@@ -6,6 +6,7 @@
 //! of its own; an OutOfMemoryError where something is made, after a look for room that clears soft references too.
 
 use crate::guest::Stop;
+use crate::jvm::loaders::is_lambda;
 use crate::jvm::native::files::{label, Code};
 use crate::jvm::{First, If, Ins, Jvm, Kind, Method, Ref, Thread, Trouble};
 use Ins::*;
@@ -212,7 +213,7 @@ impl Thread {
         // The JDK would have made a hidden class for it.
         let is_lambda = |f: &(u32, u32)| {
             let m = &jvm.methods[f.0 as usize];
-            m.member.is_none() && m.name.contains("$$Lambda/")
+            m.member.is_none() && is_lambda(&m.name)
         };
         let real = first.map(|m| (m, 0)).into_iter().chain(all).filter(|f| jvm.is_told(f.0, true) || is_lambda(f));
         let mut trace = real.skip_while(|f| made(&jvm.methods[f.0 as usize])).peekable();

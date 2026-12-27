@@ -407,10 +407,14 @@ Some of these were run in only 3 mixed orders on each of 3 memory models: a samp
 All bytecodes are there, `jsr` and `ret` too: 283 small programs that between them use every JVM instruction give a
 real JVM's answer, except for an identity hash that two of them print.
 
+With `setThreadContentionMonitoringEnabled(true)`, `ThreadInfo` tells how long a thread was blocked and waited, by the
+machine's monotonic clock. As in HotSpot, times from before are forgotten, a wait that has begun already isn't measured, and
+a notified thread counts as both waiting and blocked until it has the monitor again.
+
 `ProcessHandle` tells of the machine's processes: number, program, arguments, user, when each began and how long it ran.
 The program is `/jdk/bin/java`, and on Linux its arguments are told as far as the first empty one, as a real JDK does.
 `System.console()` is null. `System.loadLibrary`, `ModuleFinder.ofSystem` and unaligned `Unsafe` accesses work to the
-extent that real servers (Kafka 4.1.0, ZooKeeper 3.9.7) asked for them. `InetAddress` finds a kernel without IPv6.
+extent that real servers (Kafka 4.1.0, ZooKeeper 3.9.7) asked for them. `InetAddress` finds a kernel without IPv6, unless [the machine has it](network.md#ipv6).
 The memory beans tell how much of the heap is used. They have a pool for the heap and one for classes, which is always
 0, and no collectors. They tell the highest use, too. Six VM options can be asked for: see [limits.md](../limits.md).
 
@@ -433,8 +437,8 @@ The memory beans tell how much of the heap is used. They have a pool for the hea
   two classes a loader is asked for first can differ.
 - Loader constraints (JVMS 5.3.4) are not checked.
 - For a class that a sealed one does not permit, the words for one of another package or module are not there.
-- A class that the JDK's own loaders do not find gives `ClassNotFoundException` or `NoClassDefFoundError` without a
-  cause.
+- Where the JDK's own loaders do not find a class, the `ClassNotFoundException` that causes the `NoClassDefFoundError` shows none
+  of their frames in its trace.
 - A call site whose linking failed is linked again at the next call; a real JVM throws the same error without trying.
 
 **Modules, reflection and messages**
@@ -449,13 +453,13 @@ The memory beans tell how much of the heap is used. They have a pool for the hea
 
 - No method is compiled unless the script says so: see [compiler.md](compiler.md).
 - No address is used again, so a run can make 4 GB of objects in all; more stops by name.
-- Native code by JNI cannot be loaded (`UnsatisfiedLinkError`), so `java.awt` does not work, headless either.
+- Native code by JNI cannot be loaded (`UnsatisfiedLinkError`). Of `java.awt` images work that nothing is drawn on.
 - Native calls through `java.lang.foreign` can't be made: `Linker.nativeLinker()` throws
   `UnsupportedOperationException`.
 - `ProcessBuilder` and `Runtime.exec` start only [`java` and what the script plays](#processes-and-signals).
 - The management beans tell a JVM's uptime, its threads and classes, the machine's free memory and how many files are
-  open. How busy the processors or the process are isn't measured: the beans say -1, as they may. Java Flight Recorder
-  stops by name.
+  open. How busy the processors or the process are isn't measured: the beans say -1, as they may.
+- There is [no flight recorder](../limits.md#it-ends-otherwise-than-on-a-real-jvm), as on a JVM built without it.
 - A thread's processor time (`getThreadCpuTime`) is the time that went by in its own steps, so it grows only with a
   [pace](time.md#layers); a tick is nobody's. All of it counts as user time. What a thread allocated is counted to the
   byte, with no buffers of its own as in HotSpot, and only what is in the heap.
