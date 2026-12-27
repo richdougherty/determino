@@ -267,8 +267,7 @@ impl Jvm {
     /// Keeps the trace that another thread has told, by this object. Answers its length.
     pub(crate) fn keep_trace(&mut self, key: i64, told: &[i64], all: bool) -> i64 {
         let trace = told.chunks(2).map(|f| (f[0] as u32, f[1] as u32)).filter(|f| self.is_told(f.0, all));
-        // HotSpot's MaxJavaStackTraceDepth.
-        let trace: Vec<_> = trace.take(1024).collect();
+        let trace: Vec<_> = trace.take(self.flavour.frames_of_a_trace()).collect();
         let count = trace.len();
         self.traces.insert(key, trace);
         count as i64

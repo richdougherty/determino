@@ -117,6 +117,9 @@ pub enum Request {
     },
     /// Waits until this word isn't 0, and puts a 0 there. Answers what it was.
     TakeList(u64),
+    /// Waits until a mutex is free that virtual threads without carriers wait for. Answers all of those, as in
+    /// [`Request::Notify`], who have waited longest first; they no longer wait.
+    TakeFreed,
     /// Wakes the thread that has waited longest, or all. Answers their numbers; for a virtual thread without a carrier,
     /// the place of its object as a negative number.
     Notify {
@@ -411,6 +414,15 @@ pub enum By {
 }
 
 impl Request {
+    /// A mutex, a permit to park or an interrupt: the thread library's, see `os/monitors.rs`.
+    pub(crate) fn is_of_a_monitor(&self) -> bool {
+        use Request::*;
+        matches!(
+            self,
+            Lock(_) | TryLock(..) | Unlock(..) | Wakes | Wait { .. } | Woken { .. } | Again(_) | TryAgain { .. }
+        ) || matches!(self, Notify { .. } | Park(_) | Unpark(_) | Interrupt(_) | ClearInterrupt | Holds(_) | TakeFreed)
+    }
+
     /// When it can be done if nothing else comes first.
     pub fn deadline(&self) -> Option<Deadline> {
         match self {

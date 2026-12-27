@@ -9,7 +9,7 @@
 //! macOS is that of 2025, on Apple's processors. What it does is known from its kernel's source as Apple gives it out
 //! (XNU 12377), from the JDK's, and from what Macs were seen to do; of its file system there is no source.
 
-use crate::os::sys::ERRORS;
+use crate::jvm::native::sys::ERRORS;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug, Serialize, Deserialize)]
@@ -74,7 +74,7 @@ const WINDOWS_ERRORS: [(&str, i64, &str); 48] = [
     ("ENOMEM", 8, "Not enough memory resources are available to process this command"),
     ("EXDEV", 17, "The system cannot move the file to a different disk drive"),
     ("ESHARED", 32, "The process cannot access the file because it is being used by another process"),
-    ("ELOCKED", 33, crate::os::sys::LOCKED),
+    ("ELOCKED", 33, crate::jvm::native::sys::LOCKED),
     ("ENOSHARE", 53, "The network path was not found"),
     ("ENOPRIVILEGE", 1314, "A required privilege is not held by the client"),
     ("ENODIRECTORY", 267, "The directory name is invalid"),
@@ -317,7 +317,7 @@ impl System {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::os::sys::number_of;
+    use crate::jvm::native::sys::number_of;
 
     #[test]
     fn an_error_keeps_its_name_from_here_to_java() {

@@ -439,8 +439,14 @@ impl Jvm {
     /// Throws that an object of one class isn't of another.
     pub(crate) fn no_cast(&mut self, from: u32, to: u32) -> u32 {
         let [a, b] = [from, to].map(|c| shown(&self.classes[c as usize].name));
-        let mut says = vec![Piece::Text(format!("class {a} cannot be cast to class {b} "))];
-        says.extend(self.whereabouts(from, to));
+        let says = match self.flavour.no_cast(&a, &b) {
+            Some(all) => vec![Piece::Text(all)],
+            None => {
+                let mut says = vec![Piece::Text(format!("class {a} cannot be cast to class {b} "))];
+                says.extend(self.whereabouts(from, to));
+                says
+            }
+        };
         self.throws("java/lang/ClassCastException", &format!("throw that {from} is no {to}"), says)
     }
 

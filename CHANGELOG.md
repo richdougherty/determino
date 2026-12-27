@@ -1,5 +1,18 @@
 # Changes
 
+## 0.9.0, 27 December 2026
+
+A second JVM. With `jvm="openj9"` a machine's JVM is [OpenJ9](docs/reference/emulated/openj9.md), the one in IBM Semeru, under the classes of your JDK 21 or 25 for Linux on 64 bits:
+
+- One thread puts references into their queues and runs the finalizers, and queues give the oldest reference first.
+- `wait` ends by a notice, an interrupt or its time, and by nothing else.
+- On JDK 25 virtual threads wait on a monitor apart from the platform threads, and `notify` takes the newest of them first. A program that works because HotSpot's queue is fair can stand still.
+- Exceptions' messages, thread ids, hash codes, the order of methods by reflection and the system properties are OpenJ9's own.
+- One [quirk](docs/reference/emulated/quirks.md), `openj9-remove-null`: `ReferenceQueue.remove()` can give `null` when two threads wait.
+- Its compiler isn't modelled, so code can't be compiled by hand.
+
+The code is in a clearer order, with the same steps and the same results for HotSpot. For Rust programs some names have moved: what a process's threads hold and wait for is in `os::monitors`.
+
 ## 0.8.1, 27 December 2026
 
 - Programs take far fewer steps: [HotSpot's intrinsics](docs/reference/emulated/compiler.md#hotspots-intrinsics) do what the JDK's Java code did before, for digests, AES, ChaCha20, large numbers, Base64, hash codes, and for making, comparing and searching strings. Each load and store of an array is still a step. `machine.intrinsic(name, on=False)` goes back to the Java code at any step, and `machine.intrinsics` lists them.

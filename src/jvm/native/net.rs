@@ -3,11 +3,11 @@
 
 use crate::jvm::link::{call, SPECIAL, VIRTUAL};
 use crate::jvm::native::files::{label, Code, DESCRIPTOR, IO_EXCEPTION};
+use crate::jvm::native::sys::{event_layout, number_of, Begins, Sys, What, QUEUED};
 use crate::jvm::{Do, Element, If, Ins, Jvm, Ref, Ty, Until};
 use crate::memory::Order;
 use crate::net::sockets::{events, options, LONGEST};
 use crate::os::ports::PORT_ERRORS;
-use crate::os::sys::{event_layout, number_of, Begins, Sys, What, QUEUED};
 use crate::os::system::System;
 use Ins::*;
 

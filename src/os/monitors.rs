@@ -1,0 +1,463 @@
+//! The mutexes of a process's threads, and what a JVM's monitors are made of them: who has one, who waits to be notified on it,
+//! who is woken when it is free; and what else a thread stands still for until another tells it: a permit to park, an
+//! interrupt.
+//!
+//! What JVMs do differently there is in [`Rules`].
+
+use crate::guest::{Answer, By, Request, Stop};
+use crate::memory::Key;
+use crate::os::clock::{Clock, Deadline};
+use crate::os::{stop, Body, Machine, Process, Program, Thread};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+
+/// Who has a mutex: a thread by its number; or a virtual thread, by the place of its object as a negative number, where
+/// the JVM lets one keep its monitors when it leaves its carrier.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Serialize, Deserialize)]
+pub struct Owner(pub i64);
+
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct Waiter {
+    pub who: Owner,
+    /// How often it held the mutex.
+    pub times: u32,
+    /// The thread that stands still for it. None: a virtual thread that has left its carrier, or is about to.
+    pub thread: Option<u32>,
+    /// It looks from time to time whether the mutex is free. HotSpot 25 does so with a virtual thread that can't leave its
+    /// carrier, where it enters a monitor; not after a notice.
+    pub looks: bool,
+}
+
+/// Those who wait for a mutex, in HotSpot 25's way: who lets it go names the one who has waited longest, and until that
+/// one has tried nobody else is woken. Anybody who comes by may still be quicker.
+#[derive(Clone, Default, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct Queue {
+    pub all: Vec<Waiter>,
+    pub next: Option<Owner>,
+}
+
+/// What a JVM has of its own in this. Without one, and by default: anyone may have a mutex that is free, in any order.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct Rules {
+    /// There is an account of who waits for a mutex: see [`Queue`].
+    pub queues: bool,
+    /// Only virtual threads that have left their carriers stand in a mutex's [`Queue`], and nobody is named: when it is
+    /// free they are all told of it (see [`Request::TakeFreed`]). They wait to be notified apart from the others too: a
+    /// notice is for the newest of them that isn't interrupted, and only if there is none for who has waited longest.
+    pub virtual_apart: bool,
+    /// A platform thread that waits behind a virtual one doesn't look by itself: a fault.
+    pub strands: bool,
+    /// See `Process::can_wake`.
+    pub wakes_too_late: bool,
+    /// See [`Machine::may_be_overlooked`].
+    pub notifies_in_two_steps: bool,
+    /// Windows: see [`Request::Park`].
+    pub looks_at_the_time_first: bool,
+}
+
+#[derive(Clone, Default, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct Monitors {
+    /// Mutexes that are held, by address: by whom, and how many times.
+    pub locks: BTreeMap<u64, (Owner, u32)>,
+    /// Who waits to be notified on each mutex, the first the longest.
+    pub waiting: BTreeMap<u64, Vec<Waiter>>,
+    /// No longer among those, and without the mutex yet: how often each held it.
+    pub woken: BTreeMap<Owner, u32>,
+    /// Who waits for each mutex, where the JVM is one that keeps account of that.
+    pub queues: BTreeMap<u64, Queue>,
+    /// By thread: who waited for the mutex that it has just let go, one of whom it is still to wake.
+    pub wakes: BTreeMap<u32, Vec<u32>>,
+    /// Threads that wait to be notified, and were woken though they weren't.
+    pub roused: BTreeSet<u32>,
+    /// Threads that were notified and don't know: see [`Machine::may_be_overlooked`].
+    pub unaware: BTreeSet<u32>,
+    /// The threads that have a permit to park.
+    pub permits: BTreeSet<u32>,
+    /// Threads that were interrupted and haven't taken note of it.
+    pub interrupted: BTreeSet<u32>,
+}
+
+impl Monitors {
+    pub fn is_held_by(&self, a: u64, who: Owner) -> bool {
+        self.locks.get(&a).is_some_and(|l| l.0 == who)
+    }
+
+    /// Another's, that is.
+    fn is_kept_from(&self, a: u64, who: Owner) -> bool {
+        self.locks.get(&a).is_some_and(|l| l.0 != who)
+    }
+
+    /// All that wait for a mutex or on one, as far as there is an account of them.
+    pub fn all_waiters(&self) -> impl Iterator<Item = &Waiter> {
+        self.waiting.values().flatten().chain(self.queues.values().flat_map(|q| &q.all))
+    }
+
+    /// Nobody is told, and all go on: who waits on what the JVM has for itself.
+    pub fn all_go_on(&mut self, a: u64) {
+        self.woken.extend(self.waiting.remove(&a).into_iter().flatten().map(|w| (w.who, w.times)));
+    }
+
+    /// Takes it from those that wait to be notified.
+    fn no_longer_waits(&mut self, a: u64, who: Owner) {
+        let all = self.waiting.get_mut(&a).expect("a thread waits until it is notified");
+        let w = all.remove(all.iter().position(|w| w.who == who).expect("the same"));
+        self.woken.insert(who, w.times);
+        if all.is_empty() {
+            self.waiting.remove(&a);
+        }
+    }
+
+    /// Whom a notice on it is for, in their order. `which`: if not for all, for this one of those who wait.
+    fn notified(&mut self, a: u64, all: bool, which: impl Fn(&[Waiter]) -> Option<usize>) -> Vec<Waiter> {
+        let Some(w) = self.waiting.get_mut(&a) else { return vec![] };
+        // Simple: nobody wakes for no reason.
+        let told: Vec<_> = if all { std::mem::take(w) } else { which(w).map(|n| w.remove(n)).into_iter().collect() };
+        if w.is_empty() {
+            self.waiting.remove(&a);
+        }
+        self.woken.extend(told.iter().map(|w| (w.who, w.times)));
+        told
+    }
+
+    /// It has the mutex now, and waits for it no more.
+    fn has_come(&mut self, a: u64, who: Owner) {
+        let Some(q) = self.queues.get_mut(&a) else { return };
+        q.all.retain(|w| w.who != who);
+        q.next = q.next.filter(|n| *n != who);
+        if q.all.is_empty() {
+            self.queues.remove(&a);
+        }
+    }
+
+    /// It has tried, and waits: at the end of the queue, or where it is already. If it was the next, it no longer is.
+    fn lines_up(&mut self, a: u64, w: Waiter) {
+        let q = self.queues.entry(a).or_default();
+        q.next = q.next.filter(|n| *n != w.who);
+        if !q.all.iter().any(|o| o.who == w.who) {
+            q.all.push(w);
+        }
+    }
+
+    /// The mutex is free. Answers the virtual thread that is to be told so, or 0.
+    pub(super) fn is_free(&mut self, a: u64, rules: Rules) -> i64 {
+        self.locks.remove(&a);
+        let Some(q) = self.queues.get_mut(&a).filter(|q| rules.queues && q.next.is_none()) else { return 0 };
+        let first = &q.all[0];
+        q.next = Some(first.who);
+        if first.thread.is_none() {
+            -first.who.0
+        } else {
+            0
+        }
+    }
+
+    /// The mutexes that are free, though virtual threads wait for them that nobody has told.
+    fn freed(&self) -> impl Iterator<Item = u64> + '_ {
+        self.queues.keys().copied().filter(|a| !self.locks.contains_key(a))
+    }
+
+    /// Whether who stands still for this mutex, now that it is free, is awake: if it was named, or looks by itself
+    /// (simple: at any time). Where there is no account of who waits, anyone may be.
+    fn is_turn_of(&self, a: u64, who: Owner, rules: Rules) -> bool {
+        // Without that fault a platform thread looks, too, if a virtual one waits.
+        let some_virtual = |q: &Queue| q.all.iter().any(|w| w.who.0 < 0);
+        let looks = |q: &Queue| {
+            let waits = |w: &Waiter| w.who == who && (w.looks || (!rules.strands && who.0 >= 0 && some_virtual(q)));
+            q.all.iter().any(waits)
+        };
+        self.queues.get(&a).is_none_or(|q| q.next.is_none_or(|n| n == who) || looks(q))
+    }
+}
+
+impl Machine {
+    /// HotSpot 21 notifies in two steps: it takes the thread out of the wait set, and then writes down that it was
+    /// notified. A thread that wakes by itself, by an interrupt or as its time is over, looks at both without the monitor.
+    /// In between it finds itself neither waiting nor notified: it can throw, and nobody else gets the notice. Gives the
+    /// thread that can overlook it like that, if this one stands before such a notice.
+    pub fn may_be_overlooked(&self, p: u32, r: &Request) -> Result<Option<u32>, Stop> {
+        let Request::Notify { at, all: false } = r else { return Ok(None) };
+        let process = &self.processes[p as usize];
+        if !process.rules().notifies_in_two_steps {
+            return Ok(None);
+        }
+        let Some(t) = process.monitors.waiting.get(at).and_then(|w| w.first()).and_then(|w| w.thread) else {
+            return Ok(None);
+        };
+        let wakes = self.stands(p, t)?.is_some_and(|r| matches!(r, Request::Woken { .. }) && self.ready(p, t, &r));
+        Ok(wakes.then_some(t))
+    }
+}
+
+impl Process {
+    pub(super) fn rules(&self) -> Rules {
+        match &self.program {
+            Program::Jvm(j) => j.rules(),
+            _ => Rules::default(),
+        }
+    }
+
+    /// As whom the thread takes mutexes.
+    pub(super) fn owner(&self, t: u32) -> Owner {
+        let as_virtual = |t: &Thread| if let Body::Jvm(t) = &t.body { t.owns_as() } else { None };
+        Owner(self.threads.get(t as usize).and_then(as_virtual).map_or(t as i64, |v| -v))
+    }
+
+    /// Whether what it asks of a mutex, a permit or an interrupt can be done now. `over`: whether a time is there.
+    pub(super) fn monitor_is_ready(&self, t: u32, r: &Request, over: impl Fn(&Option<Deadline>) -> bool) -> bool {
+        let (m, memory) = (&self.monitors, &self.memory);
+        let is_free = |a| !m.locks.contains_key(a);
+        match r {
+            // Who left it has gone on, and its mark in the object still says that it is taken.
+            Request::Lock(a) | Request::TryLock(a, _) if memory.is_left_late(*a) => false,
+            // On POWER it may not have heard yet that it is free.
+            Request::Lock(a) | Request::Again(a) | Request::TryLock(a, _) | Request::TryAgain { at: a, .. }
+                if is_free(a) && !memory.has_heard(t, *a) =>
+            {
+                false
+            }
+            Request::TryLock(a, By::Code) => m.is_kept_from(*a, self.owner(t)) || memory.can_enter(t, *a, !is_free(a)),
+            Request::Unlock(a, By::Code) if memory.ways_to_leave(t).is_some() => self.ways_to_let_go(t, *a) > 0,
+            // It lets it go once more, and still has it.
+            Request::Unlock(a, By::Code) if memory.lets_go_unseen() && m.locks.get(a).is_some_and(|l| l.1 > 1) => true,
+            // The rest are calls of the system: see [`Machine::ready`].
+            _ if !memory.at_rest(t) => false,
+            Request::Lock(a) => {
+                let who = self.owner(t);
+                m.is_held_by(*a, who) || is_free(a) && m.is_turn_of(*a, who, self.rules())
+            }
+            Request::Woken { until, heeds, .. } => {
+                let told = m.roused.contains(&t) || m.woken.contains_key(&self.owner(t));
+                told || (*heeds && m.interrupted.contains(&t)) || over(until)
+            }
+            Request::Again(a) => is_free(a) && m.is_turn_of(*a, self.owner(t), self.rules()),
+            Request::TakeFreed => m.freed().next().is_some(),
+            Request::Park(until) => m.permits.contains(&t) || m.roused.contains(&t) || over(until),
+            _ => true,
+        }
+    }
+
+    pub(super) fn ways_to_let_go(&self, t: u32, a: u64) -> usize {
+        let is_held_once = self.monitors.locks.get(&a).is_none_or(|l| l.1 == 1);
+        self.memory.ways_to_leave(t).filter(|_| is_held_once).unwrap_or(1)
+    }
+
+    /// Whether compiled code can go on and leave the monitor later: nobody waits for that.
+    pub(super) fn can_let_go_later(&self, t: u32, a: u64) -> bool {
+        let m = &self.monitors;
+        m.locks.get(&a).is_some_and(|l| *l == (self.owner(t), 1))
+            && self.memory.can_put_off_leaving(t, m.waiting.contains_key(&a))
+            && !self.memory.is_left_late(a)
+            && !m.queues.contains_key(&a)
+            && self.wait_for(a).is_empty()
+    }
+
+    /// Does what the thread asked of a mutex, a permit or an interrupt. `way`: which of [`Machine::ways`].
+    pub(super) fn asks_a_monitor(
+        &mut self,
+        t: u32,
+        r: Request,
+        way: usize,
+        over: impl Fn(Deadline) -> bool,
+    ) -> Result<Answer, Stop> {
+        let who = self.owner(t);
+        let answer = match r {
+            Request::Lock(a) => {
+                self.takes(t, a, 1);
+                return Ok(Answer::Done);
+            }
+            Request::TryLock(a, _) => {
+                let is_there = !self.monitors.is_kept_from(a, who);
+                if is_there {
+                    self.takes(t, a, 1);
+                }
+                is_there as i64
+            }
+            Request::Unlock(a, by) => {
+                // The JVM's own are of another kind, whose waiting threads nothing else wakes.
+                let wait = if by == By::Code { self.wait_for(a) } else { vec![] };
+                match self.monitors.locks.get_mut(&a) {
+                    Some((o, 1)) if *o == who => {
+                        self.is_to_wake(t, wait);
+                        self.lets_go(t, a, way)
+                    }
+                    Some((o, n)) if *o == who => {
+                        *n -= 1;
+                        0
+                    }
+                    _ => return stop("unlocking what the thread doesn't hold"),
+                }
+            }
+            Request::Wakes => {
+                let wakes = self.can_wake(t)[way];
+                self.monitors.wakes.remove(&t);
+                self.monitors.roused.extend(wakes);
+                return Ok(Answer::Done);
+            }
+            Request::Wait { at: a, leaves } => {
+                let Some((_, times)) = self.monitors.locks.get(&a).copied().filter(|l| l.0 == who) else {
+                    return stop("waiting on what the thread doesn't hold");
+                };
+                self.is_to_wake(t, self.wait_for(a));
+                let thread = (!leaves).then_some(t);
+                self.monitors.waiting.entry(a).or_default().push(Waiter { who, times, thread, looks: false });
+                self.lets_go(t, a, 0)
+            }
+            Request::Woken { at: a, heeds, .. } => {
+                self.monitors.roused.remove(&t);
+                let is_unaware = self.monitors.unaware.remove(&t);
+                if heeds || is_unaware {
+                    self.hear(t);
+                }
+                let was_notified = self.monitors.woken.contains_key(&who);
+                if !was_notified {
+                    self.monitors.no_longer_waits(a, who);
+                }
+                (was_notified && !is_unaware) as i64
+            }
+            Request::Again(a) => {
+                let times = self.monitors.woken.remove(&who).expect("it has been woken");
+                self.takes(t, a, times);
+                return Ok(Answer::Done);
+            }
+            Request::TryAgain { at: a, leaves } if self.monitors.locks.contains_key(&a) => {
+                if self.lines_up(leaves) {
+                    let (thread, looks) = ((!leaves).then_some(t), who.0 < 0 && !leaves);
+                    self.monitors.lines_up(a, Waiter { who, times: 1, thread, looks });
+                }
+                0
+            }
+            Request::TryAgain { at: a, .. } => {
+                let times = self.monitors.woken.remove(&who).unwrap_or(1);
+                self.takes(t, a, times);
+                1
+            }
+            Request::Notify { at, all } => {
+                if !self.monitors.is_held_by(at, who) {
+                    return stop("notifying on what the thread doesn't hold");
+                }
+                let is_apart = self.rules().virtual_apart;
+                let (at_all, memory) = (self.interrupted_at(), &self.memory);
+                let is_interrupted = |w: &Waiter| memory.seen(t, -w.who.0 as u64 + at_all, 1) != 0;
+                let which = |w: &[Waiter]| {
+                    if !is_apart {
+                        return Some(0);
+                    }
+                    let newest = w.iter().rposition(|w| w.thread.is_none() && !is_interrupted(w));
+                    newest.or_else(|| w.iter().position(|w| w.thread.is_some()))
+                };
+                let told = self.monitors.notified(at, all, which);
+                let numbers = told.iter().map(|w| w.thread.map_or(w.who.0, |t| t as i64)).collect();
+                for w in told {
+                    if self.lines_up(w.thread.is_none()) {
+                        self.monitors.lines_up(at, w);
+                    }
+                }
+                return Ok(Answer::Words(numbers));
+            }
+            Request::TakeFreed => {
+                let free: Vec<_> = self.monitors.freed().collect();
+                let told = free.into_iter().flat_map(|a| self.monitors.queues.remove(&a).expect("one of them").all);
+                return Ok(Answer::Words(told.map(|w| w.who.0).collect()));
+            }
+            Request::Holds(a) => self.monitors.is_held_by(a, who) as i64,
+            Request::Park(until) => {
+                self.monitors.roused.remove(&t);
+                // On Windows HotSpot looks at an absolute time before it looks for the permit, and leaves that if the time is
+                // over. A thread that was there before it was over could as well have come late.
+                let is_late = until.is_some_and(|u| u.clock == Clock::Real && over(u));
+                let leaves_it = is_late && self.rules().looks_at_the_time_first;
+                if !leaves_it && self.monitors.permits.remove(&t) {
+                    self.memory.take(t, Key::Permit(t));
+                }
+                return Ok(Answer::Done);
+            }
+            Request::Unpark(o) => {
+                self.monitors.permits.insert(o);
+                self.memory.hand(t, Key::Permit(o));
+                return Ok(Answer::Done);
+            }
+            Request::Interrupt(o) => {
+                self.monitors.interrupted.insert(o);
+                self.monitors.permits.insert(o);
+                self.memory.hand(t, Key::Interrupt(o));
+                self.memory.hand(t, Key::Permit(o));
+                return Ok(Answer::Done);
+            }
+            Request::ClearInterrupt => {
+                self.monitors.interrupted.remove(&t);
+                return Ok(Answer::Done);
+            }
+            _ => unreachable!("it is of a monitor"),
+        };
+        Ok(Answer::Word(answer))
+    }
+
+    fn takes(&mut self, t: u32, a: u64, times: u32) {
+        let who = self.owner(t);
+        let l = self.monitors.locks.entry(a).or_insert((who, 0));
+        l.1 += times;
+        if l.1 == times {
+            self.memory.enter(t, a);
+        } else {
+            self.memory.enters_again(t);
+        }
+        self.monitors.has_come(a, who);
+    }
+
+    /// The mutex is free. Answers the virtual thread that is to be told so, or 0.
+    pub(super) fn lets_go(&mut self, t: u32, a: u64, way: usize) -> i64 {
+        self.memory.leave(t, a, way);
+        self.monitors.is_free(a, self.rules())
+    }
+
+    /// Whether there is an account of a thread that waits for a mutex. `leaves`: a virtual one that leaves its carrier.
+    fn lines_up(&self, leaves: bool) -> bool {
+        self.rules().queues || self.rules().virtual_apart && leaves
+    }
+
+    /// Where a thread's object says that it is interrupted, from its beginning.
+    fn interrupted_at(&self) -> u64 {
+        match &self.program {
+            Program::Jvm(j) => j.interrupted_at(),
+            _ => 0,
+        }
+    }
+
+    /// The threads that stand still until this mutex is free. Where the JVM keeps account of who is next, that one alone.
+    fn wait_for(&self, a: u64) -> Vec<u32> {
+        if let Some(q) = self.monitors.queues.get(&a).filter(|_| self.rules().queues) {
+            let next = q.all.iter().find(|w| q.next.is_none_or(|n| n == w.who));
+            return next.and_then(|w| w.thread).into_iter().collect();
+        }
+        let waits = |t: &Thread| matches!(self.next(t), Ok(Some(Request::Lock(b) | Request::Again(b))) if a == b);
+        (0..).zip(&self.threads).filter(|(_, t)| waits(t)).map(|(n, _)| n).collect()
+    }
+
+    fn is_to_wake(&mut self, t: u32, all: Vec<u32>) {
+        if !all.is_empty() && self.rules().wakes_too_late {
+            self.monitors.wakes.insert(t, all);
+        }
+    }
+
+    /// Whom the thread can wake now, that has let a mutex go: HotSpot chooses one before it does, and wakes it after. By
+    /// then that one may have had the mutex by itself, and wait to be notified on this or another: it wakes from that. Or
+    /// nothing comes of it.
+    pub(super) fn can_wake(&self, t: u32) -> Vec<Option<u32>> {
+        let all = self.monitors.wakes.get(&t).map_or(&[][..], |w| w);
+        let waits = |t: &&u32| {
+            let r = self.threads.get(**t as usize).map(|t| self.next(t));
+            let told = self.monitors.woken.contains_key(&self.owner(**t));
+            !told && matches!(r, Some(Ok(Some(Request::Woken { heeds: true, .. }))))
+        };
+        let wait: Vec<_> = all.iter().filter(waits).map(|t| Some(*t)).collect();
+        let else_ = (wait.len() < all.len()).then_some(None);
+        else_.into_iter().chain(wait).collect()
+    }
+
+    /// Who is woken by an interrupt has seen what the interrupting thread had: a mutex goes from one to the other.
+    pub(super) fn hear(&mut self, t: u32) {
+        if self.monitors.interrupted.contains(&t) {
+            self.memory.take(t, Key::Interrupt(t));
+        }
+    }
+}

@@ -279,5 +279,5 @@ machine's random bytes.
 - Mapped files: one process has all that it maps of a file at one address; a private mapping is a copy of what the file
   held then; `MAP_SYNC` is refused, as it is without persistent memory.
 
-In the code: `src/disk/mod.rs`, `src/disk/btrfs.rs`, `src/disk/apfs.rs`, `src/os/mod.rs`, `src/jvm/native/files.rs`, `src/os/sys.rs`,
+In the code: `src/disk/mod.rs`, `src/disk/btrfs.rs`, `src/disk/apfs.rs`, `src/os/mod.rs`, `src/jvm/native/files.rs`, `src/jvm/native/sys.rs`,
 `src/os/locks.rs`, `src/os/mapped.rs`, `src/os/inotify.rs`.

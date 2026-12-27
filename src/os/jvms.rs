@@ -1,0 +1,231 @@
+//! What a process is asked only if it is a JVM.
+
+use crate::guest::{stop, Stop};
+use crate::jvm::collect::{Collection, Collects, Goes, Idle, Wishes, LIST};
+use crate::jvm::intrinsics::{Intrinsic, Way};
+use crate::jvm::limits::Fails;
+use crate::jvm::{self, Jvm};
+use crate::os::{Body, Process, Program, Thread};
+use crate::quirks::Quirk;
+
+impl Process {
+    /// The JVM, and this thread of it if it hasn't ended.
+    pub(super) fn runs(&self, t: u32) -> Option<(&Jvm, &jvm::Thread)> {
+        match (&self.program, self.threads.get(t as usize)) {
+            (Program::Jvm(j), Some(Thread { gone: false, body: Body::Jvm(t), .. })) => Some((j, t)),
+            _ => None,
+        }
+    }
+
+    pub(super) fn runs_mut(&mut self, t: u32) -> Option<(&mut Jvm, &mut jvm::Thread)> {
+        match (&mut self.program, self.threads.get_mut(t as usize)) {
+            (Program::Jvm(j), Some(Thread { gone: false, body: Body::Jvm(t), .. })) => Some((j, t)),
+            _ => None,
+        }
+    }
+
+    pub(super) fn has(&self, q: Quirk) -> bool {
+        matches!(&self.program, Program::Jvm(j) if j.quirks.contains(&q))
+    }
+
+    /// One that Java's process doesn't wait for.
+    pub(super) fn daemon(&self, t: usize) -> bool {
+        matches!(&self.program, Program::Jvm(j) if j.is_daemon(t as u32))
+    }
+
+    /// Whether there can be a collection now. Each thread's stores are in memory before it stands still; and nobody is at
+    /// the list of what was cleared.
+    pub(super) fn stands_still(&self) -> bool {
+        self.all_stop() && !self.monitors.locks.contains_key(&LIST)
+    }
+
+    /// Whether each of a JVM's threads is where HotSpot can stop it, and its stores are in memory.
+    pub(super) fn all_stop(&self) -> bool {
+        let stops = |t: &Thread| match (&self.program, &t.body) {
+            (Program::Jvm(j), Body::Jvm(o)) if !t.gone => !o.frames.last().is_some_and(|f| j.is_in_own_code(f.method)),
+            _ => true,
+        };
+        self.threads.iter().all(stops) && (0..self.threads.len() as u32).all(|t| self.memory.at_rest(t))
+    }
+
+    /// Of a JVM: how one of its intrinsics is done from the next call on; none: all of them.
+    pub fn intrinsic(&mut self, which: Option<Intrinsic>, way: Way) -> bool {
+        let Program::Jvm(j) = &mut self.program else { return false };
+        let can = which.is_none_or(|i| i.has(way));
+        if can {
+            j.has_intrinsic(which, way);
+        }
+        can
+    }
+
+    /// A collection that whoever drives asks for, if the JVM is set to have such ones and there can be one now.
+    pub fn collects(&mut self, soft: bool) -> bool {
+        let may = matches!(&self.program, Program::Jvm(j) if j.collects == Collects::Always) && self.stands_still();
+        if may {
+            self.collect_as_wished(soft);
+        }
+        may
+    }
+
+    /// What the next collection would clear, in the order of its list.
+    pub fn would_go(&self, soft: bool) -> Vec<Goes> {
+        let mut p = self.clone();
+        p.settle();
+        match &p.program {
+            Program::Jvm(j) => p.collection(j, soft, &j.wishes).goes,
+            _ => vec![],
+        }
+    }
+
+    /// The next collection leaves this object, and all that it leads to.
+    pub fn keep(&mut self, object: u32) -> bool {
+        match &mut self.program {
+            Program::Jvm(j) => j.class_of_object(object).is_some() && j.wishes.kept.insert(object),
+            _ => false,
+        }
+    }
+
+    /// This reference is the next on the list that the next collection makes, after those that were named before.
+    pub fn first(&mut self, reference: u32) -> bool {
+        match &mut self.program {
+            Program::Jvm(j) if j.class_of_object(reference).is_some() && !j.wishes.first.contains(&reference) => {
+                j.wishes.first.push(reference);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// The locals of a thread that hold an object and that nothing reads any more.
+    pub fn idle(&self, t: u32) -> Vec<Idle> {
+        match self.runs(t) {
+            Some((j, t)) => t.idle(j),
+            _ => vec![],
+        }
+    }
+
+    /// The thread lets go of what such a local holds.
+    pub fn forgets(&mut self, t: u32, frame: u32, local: u32) -> bool {
+        match self.runs_mut(t) {
+            Some((j, t)) => t.forgets(j, frame, local),
+            _ => false,
+        }
+    }
+
+    /// A method of the JVM's is compiled: see [`Jvm::compile`].
+    pub fn compile(&mut self, method: u32, entry: u32, number: u64) -> Result<u32, Stop> {
+        match &mut self.program {
+            Program::Jvm(j) if !j.flavour.has_hotspots_compilers() => stop("OpenJ9's compiler"),
+            Program::Jvm(j) => j.compile(method, entry, number),
+            _ => stop("a compile, and no JVM"),
+        }
+    }
+
+    /// The same by C1.
+    pub fn compile_quickly(&mut self, method: u32, entry: u32) -> Result<u32, Stop> {
+        match &mut self.program {
+            Program::Jvm(j) if !j.flavour.has_hotspots_compilers() => stop("OpenJ9's compiler"),
+            Program::Jvm(j) => j.compile_quickly(method, entry),
+            _ => stop("a compile, and no JVM"),
+        }
+    }
+
+    /// Its compiled code is thrown away: who is in it goes on in the interpreter when it comes to a poll.
+    pub fn discard(&mut self, method: u32) -> bool {
+        if let Program::Jvm(j) = &mut self.program {
+            j.discard(method)
+        } else {
+            false
+        }
+    }
+
+    /// Whether the thread stands at a loop that was compiled, and is in the interpreter.
+    pub fn can_go_over(&self, t: u32) -> bool {
+        match self.runs(t) {
+            Some((j, t)) => t.can_go_over(j).is_some(),
+            _ => false,
+        }
+    }
+
+    pub fn goes_over(&mut self, t: u32) -> bool {
+        let does = match self.runs_mut(t) {
+            Some((j, t)) => t.goes_over(j),
+            _ => false,
+        };
+        if does && self.memory.is_mixed() {
+            self.memory.runs(t, crate::memory::hotspot::Runs::Compiled);
+        }
+        does
+    }
+
+    /// Looks for room for so many bytes in the heap, as HotSpot does: what nobody can reach goes first, and if that isn't
+    /// enough, what only soft references lead to. With `gc:off` nothing is cleared, but what can't be reached is room too.
+    pub(super) fn looks_for(&mut self, size: u64) -> bool {
+        [false, true].into_iter().any(|soft| {
+            self.collect(soft, &Wishes::default());
+            matches!(&self.program, Program::Jvm(j) if j.fits(size))
+        })
+    }
+
+    /// What the thread stands before that can fail for want of something.
+    pub fn fails(&self, t: u32) -> Option<Fails> {
+        match self.runs(t) {
+            Some((j, t)) => t.can_fail(j),
+            _ => None,
+        }
+    }
+
+    /// Lets that fail. False: there is nothing.
+    pub fn fail(&mut self, t: u32) -> Result<bool, Stop> {
+        if self.fails(t).is_none() {
+            return Ok(false);
+        }
+        let (Program::Jvm(j), Body::Jvm(thread)) = (&mut self.program, &mut self.threads[t as usize].body) else {
+            return Ok(false);
+        };
+        thread.fail(j, t)
+    }
+
+    pub(super) fn collect_as_wished(&mut self, soft: bool) {
+        let Program::Jvm(j) = &mut self.program else { return };
+        let wishes = std::mem::take(&mut j.wishes);
+        self.collect(soft, &wishes);
+    }
+
+    fn collection(&self, j: &Jvm, soft: bool, wishes: &Wishes) -> Collection {
+        let there = self.threads.iter().filter(|t| !t.gone);
+        let threads: Vec<_> = there.filter_map(|t| if let Body::Jvm(t) = &t.body { Some(t) } else { None }).collect();
+        // Virtual threads that wait for a monitor or on one: the JVM holds them.
+        let away: Vec<_> = self.monitors.all_waiters().map(|w| -w.who.0).collect();
+        j.determine(&threads, &away, &self.memory, soft, wishes)
+    }
+
+    fn collect(&mut self, soft: bool, wishes: &Wishes) {
+        // What was stored before the threads stood still, all of them see after it.
+        self.settle();
+        let Program::Jvm(j) = &self.program else { return };
+        let Collection { stores, used, .. } = self.collection(j, soft, wishes);
+        if let Program::Jvm(j) = &mut self.program {
+            j.used = used;
+        }
+        for (at, value) in stores {
+            self.memory.fill(at, &(value as u32).to_le_bytes());
+        }
+        if self.memory.at(LIST, 4) != 0 {
+            self.monitors.all_go_on(LIST);
+        }
+    }
+
+    /// Whether the thread stands before two halves of a long, and either may be the first.
+    pub fn may_begin_high(&self, t: u32) -> bool {
+        matches!(self.threads.get(t as usize), Some(Thread { body: Body::Jvm(t), .. }) if t.may_begin_high())
+    }
+
+    pub fn begins_high(&mut self, t: u32) -> bool {
+        let may = self.may_begin_high(t);
+        if let Some(Thread { body: Body::Jvm(t), .. }) = self.threads.get_mut(t as usize).filter(|_| may) {
+            t.begins_high();
+        }
+        may
+    }
+}

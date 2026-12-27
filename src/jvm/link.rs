@@ -227,7 +227,11 @@ impl Jvm {
         const WITHIN: &str = "java/lang/ExceptionInInitializerError";
         let handler = code.len();
         let kept = Ins::Call(self.kept_failure());
-        code.add(&[Ins::SetLocal(0), Ins::Local(0), kept, Ins::InitEnter(c), Ins::InitFails(c)]);
+        code.add(&[Ins::SetLocal(0), Ins::Local(0), kept]);
+        if self.flavour.keeps_what_an_initializer_threw() {
+            code.add(&[Ins::SetLocal(0), Ins::Local(0)]);
+        }
+        code.add(&[Ins::InitEnter(c), Ins::InitFails(c)]);
         code.add(&[Ins::Const(at as i64), tells, Ins::InitLeave(c), Ins::Local(0)]);
         code.add(&[self.refer(Ref::InstanceOf("java/lang/Error".into())), Ins::If(If::Eq, label(4))]);
         code.add(&[Ins::Local(0), Ins::Throw]).mark(4);
@@ -252,7 +256,7 @@ impl Jvm {
     /// Throws what a class gives whose initialization has failed.
     fn not_initialized(&mut self, c: u32, class: &str) -> u32 {
         const NONE: &str = "java/lang/NoClassDefFoundError";
-        let text = self.refer(Ref::Text(format!("Could not initialize class {}", shown(class))));
+        let text = self.refer(Ref::Text(self.flavour.not_initialized(class)));
         let init = self.refer(call(SPECIAL, NONE, "<init>(Ljava/lang/String;Ljava/lang/Throwable;)V"));
         let new = self.refer(Ref::New(NONE.into()));
         let code = vec![new, Ins::Dup(1, 0), text, Ins::InitFailure(c), init, Ins::Throw];
@@ -267,6 +271,13 @@ impl Jvm {
             return *m;
         }
         const WITHIN: &str = "java/lang/ExceptionInInitializerError";
+        if self.flavour.keeps_what_an_initializer_threw() {
+            let is_error = self.refer(Ref::InstanceOf("java/lang/Error".into()));
+            let init = self.refer(call(SPECIAL, WITHIN, "<init>(Ljava/lang/Throwable;)V"));
+            let mut code = Code::new(&[Ins::Local(0), is_error, Ins::If(If::Eq, label(0)), Ins::Local(0)]);
+            code.add(&[Ins::ReturnValue]).mark(0).add(&[self.refer(Ref::New(WITHIN.into())), Ins::Dup(1, 0)]);
+            return self.made(name, 1, 1, code.add(&[Ins::Local(0), init, Ins::ReturnValue]).end());
+        }
         const THROWABLE: &str = "java/lang/Throwable";
         const TRACE: &str = "[Ljava/lang/StackTraceElement;";
         let mut on = |class: &str, method: &str| self.refer(call(VIRTUAL, class, method));

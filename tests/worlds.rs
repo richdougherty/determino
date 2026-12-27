@@ -1364,9 +1364,10 @@ fn who_was_notified_and_then_interrupted_goes_on_and_the_notice_isnt_lost() {
     w.alone(A).unwrap();
     assert!(w.stands(A).unwrap().is_none());
     let process = &mut w.machines[0].processes[0];
-    let (_, waiting) = process.waiting.iter_mut().find(|(_, w)| w.iter().any(|w| w.thread == Some(2))).unwrap();
+    let (_, waiting) =
+        process.monitors.waiting.iter_mut().find(|(_, w)| w.iter().any(|w| w.thread == Some(2))).unwrap();
     let b = waiting.pop().unwrap();
-    process.woken.insert(b.who, b.times);
+    process.monitors.woken.insert(b.who, b.times);
     w.finish().unwrap();
     assert_eq!(w.console(0), "went on, interrupted; went on\n");
 }
@@ -1404,9 +1405,10 @@ fn on_21_a_notice_can_be_lost_to_an_interrupt_of_the_same_moment_and_only_if_ask
     // Either way the second waits on. But the first has the notice in the one, and in the other nobody has.
     let first = |w: &mut World| {
         let process = &mut w.machines[0].processes[0];
-        let (_, waiting) = process.waiting.iter_mut().find(|(_, w)| w.iter().any(|w| w.thread == Some(2))).unwrap();
+        let (_, waiting) =
+            process.monitors.waiting.iter_mut().find(|(_, w)| w.iter().any(|w| w.thread == Some(2))).unwrap();
         let b = waiting.pop().unwrap();
-        process.woken.insert(b.who, b.times);
+        process.monitors.woken.insert(b.who, b.times);
         w.finish().unwrap();
         w.console(0)
     };
@@ -2065,9 +2067,14 @@ fn all_but(w: &mut World, who: Who) {
 /// A virtual thread on its way out of its carrier or back, and main, which lets it go on. Before each step of the one that
 /// has to do with the virtual thread or a monitor, the other goes as far as it can.
 fn interrupted_everywhere(main: &str, main_is_interrupted: bool) {
-    let Some(m) = machine_25(main) else { return };
+    ["hotspot", "openj9"].into_iter().for_each(|jvm| interrupted_everywhere_on(jvm, main, main_is_interrupted));
+}
+
+fn interrupted_everywhere_on(jvm: &str, main: &str, main_is_interrupted: bool) {
+    let Some(mut m) = new_25(Memory::plain(), main) else { return };
+    m.has_jvm(jvm).unwrap();
     let mut w = World::default();
-    w.add(m);
+    w.add(started(m).unwrap());
     until(&mut w, MAIN, "store Leaves.goes");
     if main_is_interrupted {
         all_but(&mut w, MAIN);
@@ -2096,7 +2103,7 @@ fn interrupted_everywhere(main: &str, main_is_interrupted: bool) {
                 other.alone(MAIN).unwrap();
             }
             other.finish().unwrap();
-            assert_eq!(other.console(0), "went on\n", "interrupted before {what}");
+            assert_eq!(other.console(0), "went on\n", "{jvm} interrupted before {what}");
         }
         w.must(s).unwrap();
     }
@@ -2509,7 +2516,9 @@ fn shape(mut w: World, name: &str, enough: &[&str]) -> BTreeSet<String> {
         let p = &w.machines[0].processes[0];
         let mut power = p.memory.power().cloned();
         power.iter_mut().for_each(|p| p.numbers_anew());
-        if !seen.insert(serde_json::to_string(&(&p.threads[1..], p.memory.processor(), power, &p.permits)).unwrap()) {
+        if !seen.insert(
+            serde_json::to_string(&(&p.threads[1..], p.memory.processor(), power, &p.monitors.permits)).unwrap(),
+        ) {
             continue;
         }
         assert!(seen.len() < 20_000, "{name} has too many states");

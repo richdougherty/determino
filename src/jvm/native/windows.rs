@@ -4,9 +4,9 @@
 
 use crate::jvm::link::{call, VIRTUAL};
 use crate::jvm::native::files::{label, Code, DESCRIPTOR, IO_EXCEPTION, PAGE};
+use crate::jvm::native::sys::{Begins, Sys, What};
 use crate::jvm::{Do, Element, If, Ins, Jvm, Ref, Ty};
 use crate::memory::Order;
-use crate::os::sys::{Begins, Sys, What};
 use Ins::*;
 
 const DISPATCHER: &str = "sun/nio/fs/WindowsNativeDispatcher";
@@ -187,9 +187,13 @@ impl Jvm {
             "CreateDirectory0(JJ)V" => return simple(&[Local(0), Const(0o777), Sys(Sys::MakeDirectory)]),
             "CreateHardLink0(JJ)V" => return simple(&[Local(2), Local(0), Sys(Sys::Link)]),
             // Only an administrator may, or who has switched it on for developers.
-            "CreateSymbolicLink0(JJI)V" => return simple(&[Const(-crate::os::sys::number_of("ENOPRIVILEGE"))]),
+            "CreateSymbolicLink0(JJI)V" => {
+                return simple(&[Const(-crate::jvm::native::sys::number_of("ENOPRIVILEGE"))])
+            }
             // Nothing here leads elsewhere.
-            "DeviceIoControlGetReparsePoint(JJI)V" => return simple(&[Const(-crate::os::sys::number_of("ENOLINK"))]),
+            "DeviceIoControlGetReparsePoint(JJI)V" => {
+                return simple(&[Const(-crate::jvm::native::sys::number_of("ENOLINK"))])
+            }
             "MoveFileEx0(JJI)V" => {
                 return simple(&[Local(0), Local(2), Local(4), Const(1), AND, Sys(Sys::Move)]);
             }

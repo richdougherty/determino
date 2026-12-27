@@ -3,9 +3,9 @@
 use crate::jvm::layout::Width;
 use crate::jvm::link::{call, SPECIAL, STATICALLY, VIRTUAL};
 use crate::jvm::native::files::{label, Code};
+use crate::jvm::native::sys::Sys as Kernel;
 use crate::jvm::native::SPARE;
 use crate::jvm::{Do, Element, If, Ins, Jvm, Ref, Ty};
-use crate::os::sys::Sys as Kernel;
 use crate::os::system::System;
 use Ins::*;
 

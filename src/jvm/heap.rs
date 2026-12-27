@@ -1,0 +1,370 @@
+//! A JVM's objects: how they are made, where their parts are, and what there is at an address.
+
+use crate::guest::{stop, Request, Stop};
+use crate::jvm::layout::{Width, OUTSIDE};
+use crate::jvm::link::class_in;
+use crate::jvm::loaders::{shown, told};
+use crate::jvm::*;
+use crate::memory::{Memory, Order};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub(crate) struct Object {
+    pub at: u64,
+    pub class: u32,
+    pub kind: Kind,
+}
+
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub(crate) enum Kind {
+    Instance,
+    Array(u32),
+    /// What a lambda captured, in slots. Simple: never changes, and seen by all at once.
+    Lambda(Vec<i64>),
+    /// The Class object of this class.
+    Mirror(u32),
+    Statics,
+    /// Eight bytes outside every object.
+    Raw,
+    /// Memory outside the heap, so many bytes.
+    Bytes(u32),
+}
+
+impl Jvm {
+    /// So many bytes with its header, rounded up to a multiple of eight.
+    pub(crate) fn make(&mut self, class: u32, size: u64, kind: Kind) -> i64 {
+        self.used += if kind.is_in_heap() { 8 * size.div_ceil(8) } else { 0 };
+        self.most_used = self.most_used.max(self.used);
+        let at = 8 * self.owners.len() as u64;
+        self.objects.push(Object { at, class, kind });
+        let end = self.owners.len() + size.div_ceil(8) as usize;
+        self.owners.resize(end, self.objects.len() as u32);
+        at as i64
+    }
+
+    pub(crate) fn make_array(&mut self, class: u32, count: u32) -> i64 {
+        let size = self.size_of_array(class, count);
+        self.make(class, size, Kind::Array(count))
+    }
+
+    fn size_of_array(&self, class: u32, count: u32) -> u64 {
+        let each = self.classes[class as usize].each;
+        self.first(each) + count as u64 * each.size() as u64
+    }
+
+    /// How far into an array its elements begin.
+    pub(crate) fn first(&self, each: Element) -> u64 {
+        self.width.before(each.size()) as u64
+    }
+
+    /// Where the elements of an array of bytes begin.
+    pub(crate) fn bytes_of(&self, array: i64) -> u64 {
+        array as u64 + self.first(Element::Byte)
+    }
+
+    /// Whether there is room for so many bytes in the heap. References have 4 bytes, and no address is used again.
+    pub(crate) fn room(&self, size: u64) -> Result<(), Trouble> {
+        if !self.fits(size) {
+            return Err(Trouble::Room(size));
+        }
+        self.addresses(size)
+    }
+
+    pub(super) fn addresses(&self, size: u64) -> Result<(), Trouble> {
+        if 8 * self.owners.len() as u64 + size + 64 > u32::MAX as u64 {
+            return stop("more than 4 GB of objects made in one run")?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn room_for_array(&self, class: u32, count: i64) -> Result<(), Trouble> {
+        // The most that HotSpot's sizes allow; it doesn't look for room then. Simple: so with OpenJ9.
+        if count > i32::MAX as i64 - 2 {
+            return Err(Trouble::Exhausted(crate::jvm::limits::ARRAY));
+        }
+        self.room(self.size_of_array(class, count as u32))
+    }
+
+    pub(crate) fn object(&self, reference: i64) -> Result<&Object, Trouble> {
+        match self.owners.get(reference as usize / 8) {
+            Some(n) if *n > 0 => Ok(&self.objects[*n as usize - 1]),
+            _ => null(),
+        }
+    }
+
+    /// The object's number: they count up as objects are made.
+    fn number(&self, reference: i64) -> i64 {
+        self.owners.get(reference as usize / 8).copied().unwrap_or(0) as i64
+    }
+
+    /// Whether this access that the instruction asks for is two: a plain one of 8 bytes on a machine of 32 bits. Simple:
+    /// also where HotSpot has one instruction for it, as for a double and in the x86 interpreter for a field. All that
+    /// one can give two give too, when nobody comes between them.
+    pub(super) fn halves(&self, ins: Ins, r: &Request) -> bool {
+        let whole = matches!(ins, Ins::GetAt(Element::Whole, _) | Ins::PutAt(Element::Whole, _));
+        let plain = matches!(
+            r,
+            Request::Load { size: 8, order: Order::Plain, .. } | Request::Store { size: 8, order: Order::Plain, .. }
+        );
+        self.width == Width::Bits32 && plain && !whole
+    }
+
+    /// An object's hash if its class has none of its own: 31 bits, or 25 in the shorter mark of a JVM with 32, and never
+    /// 0 but for null, as HotSpot's.
+    pub(super) fn identity(&self, reference: i64) -> i64 {
+        match self.number(reference) {
+            0 => 0,
+            n if self.salt == 0 => n,
+            n if self.width == Width::Bits32 => (self.mixed(n as u64) as i64 & 0x1ff_ffff).max(1),
+            n if self.flavour.hashes_can_be_below_zero() => match self.mixed(n as u64) as i32 as i64 {
+                0 => 1,
+                h => h,
+            },
+            n => (self.mixed(n as u64) as i64 & 0x7fff_ffff).max(1),
+        }
+    }
+
+    pub(crate) fn class_of(&self, reference: i64) -> Result<&Class, Trouble> {
+        Ok(&self.classes[self.object(reference)?.class as usize])
+    }
+
+    /// The next word of what this object keeps. After the last it keeps nothing.
+    pub(super) fn next_told(&mut self, key: i64) -> i64 {
+        let Some(words) = self.reports.get_mut(&key) else { return 0 };
+        let v = words.pop_front().unwrap_or(0);
+        if words.is_empty() {
+            self.reports.remove(&key);
+        }
+        v
+    }
+
+    pub(crate) fn mirrored(&self, reference: i64) -> Result<u32, Trouble> {
+        match self.object(reference)?.kind {
+            Kind::Mirror(c) => Ok(c),
+            _ => Err(Stop("something else as a Class".into()).into()),
+        }
+    }
+
+    /// The value that an address is in: its name, where it begins, and what it is; nothing for the object itself.
+    fn part(&self, a: u64) -> Option<(String, u64, Option<Element>)> {
+        let o = self.object(a as i64).ok()?;
+        let (c, from) = (&self.classes[o.class as usize], (a - o.at) as u32);
+        let name = told(&c.name);
+        let own = match &o.kind {
+            Kind::Statics => format!("{name}'s initialization"),
+            Kind::Mirror(k) => format!("{}.class", told(&self.classes[*k as usize].name)),
+            Kind::Bytes(_) => format!("memory@{}", o.at + OUTSIDE as u64),
+            // Whoever asks for a name at each step asks for few objects themselves: only they are looked for.
+            _ => {
+                match (from < self.width.header()).then(|| self.interned.iter().find(|t| *t.1 == o.at as i64)).flatten()
+                {
+                    Some((text, _)) => format!("{text:?}"),
+                    None => format!("{name}@{}", o.at),
+                }
+            }
+        };
+        let element = |e: Element, first: u32| {
+            let i = from.checked_sub(first)? / e.size() as u32;
+            Some((format!("{own}[{i}]"), o.at + (first + i * e.size() as u32) as u64, Some(e)))
+        };
+        let field = |all: &[Field], on: &str| {
+            let of = |f: &&Field| (f.at..f.at + Element::of(&f.descriptor).size() as u32).contains(&from);
+            let f = all.iter().find(of)?;
+            Some((format!("{on}.{}", f.name), o.at + f.at as u64, Some(Element::of(&f.descriptor))))
+        };
+        let found = match &o.kind {
+            Kind::Statics => field(&c.statics, &name),
+            Kind::Raw => Some(("the next thread's id".into(), o.at + OUTSIDE as u64, Some(Element::Wide))),
+            Kind::Bytes(_) => element(Element::Byte, OUTSIDE),
+            Kind::Array(_) => element(c.each, self.first(c.each) as u32),
+            _ => field(&c.fields, &format!("{name}@{}", o.at)),
+        };
+        found.or(Some((own, o.at, None)))
+    }
+
+    /// A name for an address: a static field, a field, an element, or the object itself.
+    pub fn place(&self, a: u64) -> Option<String> {
+        if a == crate::jvm::collect::LIST {
+            return Some("the JVM's list of cleared references".into());
+        }
+        if self.system.is_mac() && a == crate::jvm::collect::TIME {
+            return Some("the JVM's last time".into());
+        }
+        if a == crate::jvm::collect::TOLD {
+            return Some("the JVM's list of virtual threads to tell".into());
+        }
+        let (name, at, _) = self.part(a)?;
+        Some(if a == at { name } else { format!("{name}+{}", a - at) })
+    }
+
+    /// The classes above that of the object that an address is in, the nearest first.
+    pub(crate) fn above(&self, a: u64) -> impl Iterator<Item = String> + '_ {
+        let of = |c: u32| self.classes[c as usize].above;
+        let first = self.object(a as i64).ok().and_then(|o| of(o.class));
+        std::iter::successors(first, move |c| of(*c)).map(|c| told(&self.classes[c as usize].name))
+    }
+
+    /// The value that a byte is in: its name, where it begins, how long it is, and itself.
+    pub fn value(&self, a: u64, memory: &Memory) -> Option<(String, u64, u8, i64)> {
+        let (name, at, e) = self.part(a)?;
+        let Some(e) = e else { return Some((self.place(a)?, a, 1, memory.at(a, 1))) };
+        Some((name, at, e.size(), e.cut(memory.at(at, e.size()))))
+    }
+
+    /// Of each class: how many objects were made, and their bytes in the heap. What was collected counts too.
+    pub fn allocated(&self) -> BTreeMap<String, (u64, u64)> {
+        let mut all = vec![(0, 0); self.classes.len()];
+        let is = |o: &&Object| o.kind != Kind::Statics;
+        self.objects.iter().filter(is).for_each(|o| all[o.class as usize].0 += 1);
+        for o in self.owners.iter().filter_map(|o| self.objects.get(o.checked_sub(1)? as usize)).filter(is) {
+            all[o.class as usize].1 += 8;
+        }
+        let named = self.classes.iter().zip(all).filter(|(_, n)| n.0 > 0);
+        named.map(|(c, n)| (told(&c.name), n)).collect()
+    }
+
+    pub(crate) fn length(&self, array: i64) -> Result<i64, Trouble> {
+        match self.object(array)?.kind {
+            Kind::Array(n) => Ok(n as i64),
+            _ => Err(Stop("something else as an array".into()).into()),
+        }
+    }
+
+    /// Whether this can be an element of the array.
+    pub(crate) fn takes(&self, array: i64, v: i64) -> Result<bool, Trouble> {
+        let of = self.class_of(array)?.element.as_deref().filter(|e| v != 0 && e.len() > 1);
+        let of = of.and_then(|of| self.class_names.get(class_in(of)));
+        Ok(of.is_none_or(|of| self.is_a(self.object(v).map_or(*of, |o| o.class), *of)))
+    }
+
+    /// HotSpot's words when an array takes one element of another, and not the next.
+    pub(super) fn no_copy(&self, from: i64, to: i64) -> Result<String, Trouble> {
+        let of = |a| self.class_of(a).map(|c| class_in(c.element.as_deref().unwrap_or("")));
+        let (from, to) = (of(from)?, of(to)?);
+        let (a, b) = (shown(from), shown(to));
+        let is_above = |(a, b): (&u32, &u32)| self.is_a(*b, *a);
+        Ok(match self.class_names.get(from).zip(self.class_names.get(to)).is_some_and(is_above) {
+            true => format!(
+                "arraycopy: element type mismatch: can not cast one of the elements of {a}[] to the type of the \
+                 destination array, {b}"
+            ),
+            false => format!("arraycopy: type mismatch: can not copy {a}[] into {b}[]"),
+        })
+    }
+
+    pub(super) fn element(&self, array: i64, i: i64, e: Element) -> Result<u64, Trouble> {
+        match self.object(array)?.kind {
+            Kind::Array(n) if i >= 0 && i < n as i64 => Ok(array as u64 + self.first(e) + i as u64 * e.size() as u64),
+            Kind::Array(n) => Err(self.flavour.no_index(i, n)),
+            _ => Err(Stop("something else as an array".into()).into()),
+        }
+    }
+
+    /// What an array's elements are, if the instruction doesn't say.
+    pub(super) fn each(&self, array: i64, e: Element) -> Result<Element, Trouble> {
+        Ok(if e == Element::Any { self.class_of(array)?.each } else { e })
+    }
+
+    /// The same for the field at an offset.
+    pub(super) fn field_at(&self, object: i64, offset: i64, e: Element) -> Result<Element, Trouble> {
+        if e != Element::Any {
+            return Ok(e);
+        }
+        let found = self.class_of(object)?.fields.iter().find(|f| f.at as i64 == offset);
+        Ok(found.map(|f| Element::of(&f.descriptor)).ok_or_else(|| Stop(format!("no field at {offset}")))?)
+    }
+
+    /// HotSpot's checks before a copy, with its words.
+    pub(super) fn copy_checks(&self, from: i64, at: i64, to: i64, to_at: i64, n: i64) -> Result<(), Trouble> {
+        let (a, b) = (self.class_of(from)?, self.class_of(to)?);
+        let no_store = |what: String| Err(self.flavour.no_store(format!("arraycopy: {what}")));
+        let no_index = |at, size, what: String| Err(self.flavour.no_copy(format!("arraycopy: {what}"), at, size));
+        // Objects of any class are "object array" to it.
+        let kind = |c: &Class| {
+            let one = c.element.as_ref().filter(|e| e.len() == 1);
+            one.map(|e| Jvm::primitive_name(e).to_string())
+        };
+        for (c, what) in [(a, "source"), (b, "destination")] {
+            if c.element.is_none() {
+                return no_store(format!("{what} type {} is not an array", shown(&c.name)));
+            }
+        }
+        let name = |c: &Class| kind(c).unwrap_or("object array".into());
+        if kind(a) != kind(b) {
+            return no_store(format!("type mismatch: can not copy {}[] into {}[]", name(a), name(b)));
+        }
+        let size = |r: i64| match self.object(r).map(|o| &o.kind) {
+            Ok(Kind::Array(n)) => *n as i64,
+            _ => 0,
+        };
+        for (at, c, size, what) in [(at, a, size(from), "source"), (to_at, b, size(to), "destination")] {
+            if at < 0 {
+                return no_index(at, size, format!("{what} index {at} out of bounds for {}[{size}]", name(c)));
+            }
+        }
+        if n < 0 {
+            return no_index(n, 0, format!("length {n} is negative"));
+        }
+        for (at, c, size, what) in [(at, a, size(from), "source"), (to_at, b, size(to), "destination")] {
+            if at + n > size {
+                return no_index(
+                    at,
+                    size,
+                    format!("last {what} index {} out of bounds for {}[{size}]", at + n, name(c)),
+                );
+            }
+        }
+        Ok(())
+    }
+
+    /// Where these bytes begin: all of them in one array, from its element of that number, or with null at an address
+    /// outside the heap.
+    pub(crate) fn bytes_at(&self, array: i64, at: i64, count: i64) -> Result<u64, Trouble> {
+        if array != 0 {
+            return match self.object(array)?.kind {
+                Kind::Array(n) if at >= 0 && count >= 0 && at + count <= n as i64 => {
+                    Ok(self.bytes_of(array) + at as u64)
+                }
+                _ => Err(Trouble::Throw("java/lang/IndexOutOfBoundsException", None)),
+            };
+        }
+        self.at_offset(0, at, count)
+    }
+
+    /// Where these bytes are that Unsafe names: in one object behind its header, or outside the heap.
+    pub(super) fn at_offset(&self, object: i64, offset: i64, count: i64) -> Result<u64, Trouble> {
+        let at = object.wrapping_add(offset);
+        if object == 0 && at as u64 >= self.width.files() && at > 0 {
+            // A mapped file: whether that is there is asked when the thread does it.
+            return Ok(at as u64);
+        }
+        let no = || Err(Stop(format!("Unsafe with {count} bytes at {offset} of {object}")).into());
+        let Ok(o) = self.object(if object == 0 { at } else { object }) else { return no() };
+        let header = self.width.header();
+        let (from, size) = match (&o.kind, object) {
+            (Kind::Raw, 0) => (OUTSIDE as u64, 8),
+            (Kind::Bytes(n), 0) => (OUTSIDE as u64, *n as u64),
+            (_, 0) => return no(),
+            (Kind::Array(n), _) => {
+                let each = self.classes[o.class as usize].each;
+                (self.first(each), *n as u64 * each.size() as u64)
+            }
+            (Kind::Statics, _) => (header as u64, u64::MAX / 2),
+            _ => (header as u64, (self.classes[o.class as usize].size.max(header) - header) as u64),
+        };
+        if at < 0 || (at as u64) < o.at + from || at as u64 + count as u64 > o.at + from + size {
+            return no();
+        }
+        Ok(at as u64)
+    }
+
+    /// The same for one access, which has to be at a multiple of its size.
+    pub(super) fn one_at(&self, object: i64, offset: i64, e: Element) -> Result<u64, Trouble> {
+        let at = self.at_offset(object, offset, e.size() as i64)?;
+        match at.is_multiple_of(e.size() as u64) {
+            true => Ok(at),
+            false => stop(format!("one access of {} bytes at {offset}, which isn't a multiple of that", e.size()))?,
+        }
+    }
+}

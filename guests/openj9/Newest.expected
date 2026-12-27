@@ -1,0 +1,7 @@
+one notice at a time: [p0, p1, p2, p3]
+one notice at a time: [v3, v2, v1, v0]
+one notice at a time: [v3, v2, p0, p1]
+one notice at a time: [v1, v0, p2, p3]
+one interrupted, then one notice: [v0, v1 was interrupted]
+one interrupted, then one notice: [p1, v0 was interrupted]
+to all: [p0, p2, v1, v3]

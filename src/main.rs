@@ -12,7 +12,7 @@ use std::path::Path;
 
 const USAGE: &str =
     "determino [x86 | arm[-8.0 | -neoverse][-interpreted | -mixed] | armv7[-interpreted | -mixed] | power[-interpreted | -mixed] | views] [lossy] [ext4 | btrfs | apfs] [pace:N] [seed:N] [gc:off | gc:on] [stack:N] [heap:N] [jdk:DIRECTORY]
-            [processors:N] [bits:32] [ipv6] [quirk:NAME[:off]]... [give:ARGUMENT]... [-Dname=value | --add-exports=... | --add-opens=... | --add-reads=... | --add-modules=...] MACHINE...
+            [processors:N] [jvm:openj9] [bits:32] [ipv6] [quirk:NAME[:off]]... [give:ARGUMENT]... [-Dname=value | --add-exports=... | --add-opens=... | --add-reads=... | --add-modules=...] MACHINE...
   MACHINE: java:DIRECTORY:MAIN or toy:FILE; each is one machine, numbered from 0;
   java:FILE.jar[:MAIN], java:DIRECTORY:FILE.jar, java:DIRECTORY:PATH:MAIN with a class path as a.jar,lib/b.jar,. ;
   give: an argument for the main class, each with a give: of its own; processors: how many a program is told of (4);
@@ -31,6 +31,7 @@ const USAGE: &str =
   gc: a collection comes with System.gc(); off: that does nothing; on: also with the step collect.
   stack: each thread can be N calls deep, then comes a StackOverflowError; the JDK's start needs some 25;
   heap: N bytes, or with k or m, of objects, then comes an OutOfMemoryError; the JDK's start needs less than 400k.
+  jvm: openj9 for its rules under the JDK's classes, or hotspot, as it is without that;
   bits: a processor of 32 bits, x86 or ARM by the memory, where a plain long goes in two halves; so it is without that
   too if the JDK is one for 32 bits;
   quirk: a fault of a JVM or a system that the machines have, or haven't, whatever their JDK does; see determino quirks;
@@ -233,6 +234,7 @@ fn main() -> Result<(), String> {
             | ["give", ..]
             | ["gc", "off" | "on"]
             | ["bits", "32"]
+            | ["jvm", _]
             | ["ipv6"]
             | ["ext4" | "btrfs" | "apfs"]
             | ["quirk", _]
@@ -254,6 +256,9 @@ fn main() -> Result<(), String> {
             }
             _ => return Err(format!("not understood: {a}\n{USAGE}")),
         }
+    }
+    if let Some(name) = args.iter().find_map(|a| a.strip_prefix("jvm:")) {
+        world.machines.iter_mut().try_for_each(|m| m.has_jvm(name))?;
     }
     if let Some(n) = args.iter().find_map(|a| a.strip_prefix("pace:")) {
         let n = n.parse().map_err(|_| USAGE)?;

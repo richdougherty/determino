@@ -2,12 +2,12 @@
 //! `java.nio.file` and `FileChannel`.
 
 use crate::jvm::link::{call, SPECIAL, VIRTUAL};
+use crate::jvm::native::sys::{Sys, What};
 use crate::jvm::{Do, Element, If, Ins, Jvm, Ref, Ty};
 use crate::memory::Order;
 use crate::net::sockets::events;
 use crate::os::flags;
 use crate::os::inotify::HEAD;
-use crate::os::sys::{Sys, What};
 use crate::os::system::System;
 use Ins::*;
 
@@ -733,7 +733,7 @@ impl Jvm {
             "chown0(JII)V" | "lchown0(JII)V" | "fchown0(III)V" => {
                 let first = method.contains('J') as u16 + 1;
                 code.add(&[Local(first), If(self::If::Gt, label(0)), Local(first + 1), If(self::If::Gt, label(0))]);
-                code.add(&[Return]).mark(0).add(&[Const(-crate::os::sys::number_of("EPERM"))]).or(throw, &[]);
+                code.add(&[Return]).mark(0).add(&[Const(-crate::jvm::native::sys::number_of("EPERM"))]).or(throw, &[]);
                 return Some(code.add(&[Return]).end());
             }
             "chmod0(JI)V" => return simple(&[Local(0), Local(2), Sys(Sys::Mode)]),
@@ -911,15 +911,23 @@ impl Jvm {
             "lock0(Ljava/io/FileDescriptor;ZJJZ)I" => {
                 let (no, interrupted) = (label(0), label(1));
                 code.add(&[Local(2), Local(4), Local(6), Local(1), Sys(Sys::LockPart), SetLocal(7)]);
-                code.add(&[Local(7), Const(-crate::os::sys::number_of("EAGAIN")), IfTwo(self::If::Eq, no)]);
-                code.add(&[Local(7), Const(-crate::os::sys::number_of("EINTR")), IfTwo(self::If::Eq, interrupted)]);
+                code.add(&[Local(7), Const(-crate::jvm::native::sys::number_of("EAGAIN")), IfTwo(self::If::Eq, no)]);
+                code.add(&[
+                    Local(7),
+                    Const(-crate::jvm::native::sys::number_of("EINTR")),
+                    IfTwo(self::If::Eq, interrupted),
+                ]);
                 code.add(&[Local(7)]).or(io, &[]).add(&[Pop(1), Const(0), ReturnValue]);
                 code.mark(0).add(&[Const(-1), ReturnValue]).mark(1).add(&[Const(2), ReturnValue]).end()
             }
             // That it had none there is no error on Windows.
             "release0(Ljava/io/FileDescriptor;JJ)V" => {
                 code.add(&[Local(1), Local(3), Sys(Sys::UnlockPart), SetLocal(5)]);
-                code.add(&[Local(5), Const(-crate::os::sys::number_of("ENOLOCK")), IfTwo(self::If::Eq, label(0))]);
+                code.add(&[
+                    Local(5),
+                    Const(-crate::jvm::native::sys::number_of("ENOLOCK")),
+                    IfTwo(self::If::Eq, label(0)),
+                ]);
                 code.add(&[Local(5)]).or(io, &[]).add(&[Return]).mark(0).add(&[Return]).end()
             }
             "closeIntFD(I)V" => Code::new(&[Local(0), Sys(Sys::Close)]).or(io, &[]).add(&[Return]).end(),

@@ -50,7 +50,7 @@ impl Jvm {
     /// What throws that no library has this native method.
     pub(crate) fn native_missing(&mut self, class: u32, name: &str) -> u32 {
         let short = name.split_once('.').map_or(name, |n| n.1);
-        let message = format!("'{}'", self.external(class, short));
+        let message = self.flavour.no_native(&self.external(class, short), &self.shown_class(class), short);
         self.thrower("java/lang/UnsatisfiedLinkError", Some(message))
     }
 
@@ -82,7 +82,7 @@ impl Jvm {
     ) -> Result<(u32, usize), Trouble> {
         let class = self.shown_class(c);
         let Some((k, i, is_static)) = self.resolve_field(c, name, descriptor) else {
-            let what = format!("Class {class} does not have member field '{} {name}'", type_shown(descriptor));
+            let what = self.flavour.no_field(&class, &type_shown(descriptor), name);
             return throws(NO_FIELD, what);
         };
         let of = &self.classes[k as usize];

@@ -62,5 +62,7 @@ fi
 sh changed/build.sh
 # What was null, with the names of the locals and without.
 sh nulls/build.sh
+# On OpenJ9.
+sh openj9/build.sh
 # Programs in jars.
 sh jars/build.sh

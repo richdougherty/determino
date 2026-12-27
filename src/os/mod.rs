@@ -5,22 +5,23 @@ pub(crate) mod calls;
 pub mod clock;
 pub mod halves;
 pub mod inotify;
+pub(crate) mod jvms;
 pub mod kqueue;
 pub mod locks;
 pub mod mapped;
+pub mod monitors;
 pub mod ports;
 pub mod reports;
 pub mod start;
-pub(crate) mod sys;
 pub mod system;
 pub mod threads;
 pub mod windows;
 
 use crate::disk::{Device, Disk, Error, Place};
 use crate::guest::{stop, Answer, AttributeCall, By, Bytes, Of, PathCall, Request, Stop};
-use crate::jvm::collect::{Collection, Collects, Goes, Idle, Wishes, LIST};
-use crate::jvm::intrinsics::{Intrinsic, Way};
-use crate::jvm::limits::Fails;
+use crate::jvm::collect::Collects;
+use crate::jvm::flavour::Flavour;
+use crate::jvm::layout::Width;
 use crate::jvm::version::FIRST;
 use crate::jvm::{self, Jvm};
 use crate::memory::{Fences, Key, Memory, Swap};
@@ -30,6 +31,7 @@ use crate::os::halves::Half;
 use crate::os::inotify::{happens, Name};
 use crate::os::locks::{FileLocks, Holder};
 use crate::os::mapped::PAGE;
+use crate::os::monitors::Monitors;
 use crate::os::system::{System, MAC_TEMPORARY};
 use crate::played::{self, Played};
 use crate::quirks::{Quirk, QUIRKS};
@@ -164,24 +166,7 @@ impl Eq for Served {}
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub struct Process {
     pub memory: Memory,
-    /// Mutexes that are held, by address: by whom, and how many times.
-    pub locks: BTreeMap<u64, (Owner, u32)>,
-    /// Who waits to be notified on each mutex, the first the longest.
-    pub waiting: BTreeMap<u64, Vec<Waiter>>,
-    /// No longer among those, and without the mutex yet: how often each held it.
-    pub woken: BTreeMap<Owner, u32>,
-    /// Who waits for each mutex, where the JVM is one that keeps account of that.
-    pub queues: BTreeMap<u64, Queue>,
-    /// By thread: who waited for the mutex that it has just let go, one of whom it is still to wake.
-    pub wakes: BTreeMap<u32, Vec<u32>>,
-    /// Threads that wait to be notified, and were woken though they weren't.
-    pub roused: BTreeSet<u32>,
-    /// Threads that were notified and don't know: see [`Machine::may_be_overlooked`].
-    pub unaware: BTreeSet<u32>,
-    /// The threads that have a permit to park.
-    pub permits: BTreeSet<u32>,
-    /// Threads that were interrupted and haven't taken note of it.
-    pub interrupted: BTreeSet<u32>,
+    pub monitors: Monitors,
     /// By number: which of the machine's open files.
     pub numbers: Vec<Option<u32>>,
     /// By thread: the call that it sleeps in.
@@ -202,31 +187,6 @@ pub struct Process {
     pub since: i64,
     pub program: Program,
     pub threads: Vec<Thread>,
-}
-
-/// Who has a mutex: a thread by its number; or a virtual thread, by the place of its object as a negative number, where
-/// the JVM lets one keep its monitors when it leaves its carrier.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Serialize, Deserialize)]
-pub struct Owner(pub i64);
-
-#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
-pub struct Waiter {
-    pub who: Owner,
-    /// How often it held the mutex.
-    pub times: u32,
-    /// The thread that stands still for it. None: a virtual thread that has left its carrier, or is about to.
-    pub thread: Option<u32>,
-    /// It looks from time to time whether the mutex is free. HotSpot 25 does so with a virtual thread that can't leave its
-    /// carrier, where it enters a monitor; not after a notice.
-    pub looks: bool,
-}
-
-/// Those who wait for a mutex, in HotSpot 25's way: who lets it go names the one who has waited longest, and until that
-/// one has tried nobody else is woken. Anybody who comes by may still be quicker.
-#[derive(Clone, Default, PartialEq, Eq, Debug, Serialize, Deserialize)]
-pub struct Queue {
-    pub all: Vec<Waiter>,
-    pub next: Option<Owner>,
 }
 
 /// What runs in a process: the part of its state that its threads share and that isn't in its memory.
@@ -349,6 +309,9 @@ impl Machine {
         for (memory, program) in programs.chain(self.starts.iter_mut().map(|s| (&mut s.0, &mut s.1))) {
             if let Program::Jvm(j) = program {
                 is_there(j.version.0)?;
+                if on && !q.is_of(j.flavour) {
+                    return Err(format!("{} hasn't {name}", j.flavour.name()));
+                }
                 set(&mut j.quirks);
                 if q == Quirk::Arm32FinalFields {
                     memory.has_bare_final_fields(on);
@@ -362,17 +325,17 @@ impl Machine {
     pub fn all_quirks(&self) -> Vec<(&'static str, bool)> {
         let programs = self.processes.iter().map(|p| &p.program).chain(self.starts.iter().map(|s| &s.1));
         let jvms = programs.filter_map(|p| match p {
-            Program::Jvm(j) => Some((j.version.0, &j.quirks)),
+            Program::Jvm(j) => Some((j.version.0, j.flavour, &j.quirks)),
             _ => None,
         });
         // The system's need no JVM.
-        let all: Vec<_> = jvms.chain([(FIRST.0, &self.quirks)]).collect();
+        let all: Vec<_> = jvms.chain([(FIRST.0, Flavour::default(), &self.quirks)]).collect();
         let is_last = |i: usize| i + 1 == all.len();
         let can = |q: Quirk| {
             let mut those = all.iter().enumerate().filter(|(i, _)| q.is_the_systems() == is_last(*i));
-            those.any(|(_, (v, _))| q.can_be_had(*v, self.system))
+            those.any(|(_, (v, flavour, _))| q.is_of(*flavour) && q.can_be_had(*v, self.system))
         };
-        let has = |q: Quirk| all.iter().any(|(_, those)| those.contains(&q));
+        let has = |q: Quirk| all.iter().any(|(.., those)| those.contains(&q));
         QUIRKS.iter().filter(|q| can(q.quirk)).map(|q| (q.name, has(q.quirk))).collect()
     }
 
@@ -421,6 +384,24 @@ impl Machine {
         }
     }
 
+    /// Its JVMs are this one, `hotspot` or `openj9`, with the classes of the machine's JDK. First of all that is said of them.
+    pub fn has_jvm(&mut self, name: &str) -> Result<(), String> {
+        let flavour = Flavour::named(name)?;
+        let system = self.system;
+        let has_begun = |t: &Thread| matches!(&t.body, Body::Jvm(t) if t.has_begun());
+        if self.processes.iter().any(|p| p.threads.iter().any(has_begun)) {
+            return Err("a JVM that has begun stays what it is".into());
+        }
+        for j in self.jvms().filter(|j| j.flavour != flavour) {
+            if system != System::Linux || j.width != Width::Bits64 {
+                return Err(format!("{name} is here only for Linux on 64 bits"));
+            }
+            j.becomes(flavour);
+            j.quirks = QUIRKS.iter().map(|q| q.quirk).filter(|q| !q.is_the_systems() && q.is_of(flavour)).collect();
+        }
+        Ok(())
+    }
+
     /// How many processors they tell their programs of. Not told: 4.
     pub fn processors(&mut self, n: u32) {
         self.jvms().for_each(|j| j.processors = n);
@@ -429,6 +410,9 @@ impl Machine {
     /// Its JVMs are those of a processor of 32 bits, whatever the JDK. Of one for 64 bits the classes are the same, but
     /// for few that say what it was built for. Before the first step.
     pub fn has_32_bits(&mut self) -> Result<(), String> {
+        if self.jvms().any(|j| j.flavour != Flavour::default()) {
+            return Err("only HotSpot is here for 32 bits".into());
+        }
         if self.system != System::Linux {
             return Err("a machine of 32 bits needs a JDK for Linux; any computer can read one".into());
         }
@@ -482,15 +466,7 @@ impl Machine {
         });
         let mut p = Process {
             memory,
-            locks: BTreeMap::new(),
-            waiting: BTreeMap::new(),
-            queues: BTreeMap::new(),
-            woken: BTreeMap::new(),
-            wakes: BTreeMap::new(),
-            roused: BTreeSet::new(),
-            unaware: BTreeSet::new(),
-            permits: BTreeSet::new(),
-            interrupted: BTreeSet::new(),
+            monitors: Monitors::default(),
             numbers: vec![Some(console); 3],
             calls: BTreeMap::new(),
             halves: BTreeMap::new(),
@@ -720,7 +696,7 @@ impl Machine {
         let Some(process) = self.processes.get(p as usize) else {
             return Ok(None);
         };
-        if process.wakes.contains_key(&t) {
+        if process.monitors.wakes.contains_key(&t) {
             return Ok(Some(Request::Wakes));
         }
         process.threads.get(t as usize).map_or(Ok(None), |thread| process.next(thread))
@@ -730,26 +706,10 @@ impl Machine {
     #[inline]
     pub(crate) fn is_at_a_plain_one(&self, p: u32, t: u32) -> bool {
         let Some(process) = self.processes.get(p as usize) else { return false };
-        let Some(Thread { gone: false, body: Body::Jvm(thread), .. }) = process.threads.get(t as usize) else {
-            return false;
-        };
-        let Program::Jvm(jvm) = &process.program else { return false };
-        thread.is_at_a_plain_one(jvm) && !process.wakes.contains_key(&t) && !self.is_held_up(p, t, &Request::Own)
-    }
-
-    /// HotSpot 21 notifies in two steps: it takes the thread out of the wait set, and then writes down that it was
-    /// notified. A thread that wakes by itself, by an interrupt or as its time is over, looks at both without the monitor.
-    /// In between it finds itself neither waiting nor notified: it can throw, and nobody else gets the notice. Gives the
-    /// thread that can overlook it like that, if this one stands before such a notice.
-    pub fn may_be_overlooked(&self, p: u32, r: &Request) -> Result<Option<u32>, Stop> {
-        let Request::Notify { at, all: false } = r else { return Ok(None) };
-        let process = &self.processes[p as usize];
-        if !process.has(Quirk::InterruptTakesNotify) {
-            return Ok(None);
-        }
-        let Some(t) = process.waiting.get(at).and_then(|w| w.first()).and_then(|w| w.thread) else { return Ok(None) };
-        let wakes = self.stands(p, t)?.is_some_and(|r| matches!(r, Request::Woken { .. }) && self.ready(p, t, &r));
-        Ok(wakes.then_some(t))
+        let Some((jvm, thread)) = process.runs(t) else { return false };
+        thread.is_at_a_plain_one(jvm)
+            && !process.monitors.wakes.contains_key(&t)
+            && !self.is_held_up(p, t, &Request::Own)
     }
 
     /// Can the request be done now, or does the thread wait?
@@ -775,23 +735,7 @@ impl Machine {
             Request::Wakes => true,
             Request::Loaded(_) => false,
             Request::Fence | Request::AfterVolatile if !p.memory.fences_wait() => true,
-            // Who left it has gone on, and its mark in the object still says that it is taken.
-            Request::Lock(a) | Request::TryLock(a, _) if p.memory.is_left_late(*a) => false,
-            // On POWER it may not have heard yet that it is free.
-            Request::Lock(a) | Request::Again(a) | Request::TryLock(a, _) | Request::TryAgain { at: a, .. }
-                if !p.locks.contains_key(a) && !p.memory.has_heard(t, *a) =>
-            {
-                false
-            }
-            Request::TryLock(a, By::Code) => match p.locks.get(a) {
-                Some(l) if l.0 != p.owner(t) => true,
-                l => p.memory.can_enter(t, *a, l.is_some()),
-            },
-            Request::Unlock(_, By::Code) if p.memory.ways_to_leave(t).is_some() => self.ways(p_number, t, r) > 0,
-            // It lets it go once more, and still has it.
-            Request::Unlock(a, By::Code) if p.memory.lets_go_unseen() && p.locks.get(a).is_some_and(|l| l.1 > 1) => {
-                true
-            }
+            r if r.is_of_a_monitor() => p.monitor_is_ready(t, r, over),
             // The rest waits until the thread's stores are in memory. For a fence and a locked instruction that is
             // the manual's rule; for a system call it is stricter than the manual, and simple.
             _ if !p.memory.at_rest(t) => false,
@@ -802,23 +746,14 @@ impl Machine {
             }
             // The same where all threads stand still.
             Request::Report(r) if r.stops_all() => p.all_stop(),
-            Request::Lock(a) => p.locks.get(a).map_or_else(|| p.turn(*a, t), |l| l.0 == p.owner(t)),
             // It has to come to where it can stand still, and what it stored before is in memory then.
-            Request::LookInside { thread, session, .. } => match (&p.program, p.threads.get(*thread as usize)) {
-                (Program::Jvm(j), Some(Thread { gone: false, body: Body::Jvm(o), .. })) => {
-                    p.memory.at_rest(*thread) && (o.can_be_thrown_out() || !o.is_inside(j, *session))
-                }
+            Request::LookInside { thread, session, .. } => match p.runs(*thread) {
+                Some((j, o)) => p.memory.at_rest(*thread) && (o.can_be_thrown_out() || !o.is_inside(j, *session)),
                 _ => true,
             },
             Request::Collect | Request::Room(_) => p.stands_still(),
-            Request::Woken { until, heeds, .. } => {
-                let roused = p.roused.contains(&t);
-                roused || p.woken.contains_key(&p.owner(t)) || (*heeds && p.interrupted.contains(&t)) || over(until)
-            }
-            Request::Again(a) => !p.locks.contains_key(a) && p.turn(*a, t),
             Request::TakeList(at) => p.memory.at(*at, 4) != 0,
-            Request::Park(until) => p.permits.contains(&t) || p.roused.contains(&t) || over(until),
-            Request::Sleep(until) => p.interrupted.contains(&t) || over(&Some(*until)),
+            Request::Sleep(until) => p.monitors.interrupted.contains(&t) || over(&Some(*until)),
             Request::Lingers { socket, until } => {
                 let has_arrived =
                     !self.sockets.sockets.get(&(*socket as u32).wrapping_sub(1)).is_some_and(|s| s.orphan);
@@ -832,7 +767,7 @@ impl Machine {
             Request::Receive { port } => self.inbox.contains_key(port),
             Request::WaitFor { process, .. } => self.has_waited(p_number, *process),
             Request::Awaits { process, until } => {
-                p.interrupted.contains(&t) || self.has_waited(p_number, *process) || over(until)
+                p.monitors.interrupted.contains(&t) || self.has_waited(p_number, *process) || over(until)
             }
             Request::Read { fd, .. } if !p.calls.contains_key(&t) && self.is_console(p_number, *fd) => {
                 !self.typed.is_empty()
@@ -860,12 +795,7 @@ impl Machine {
             Request::LoadFence => memory.ways_to_fence(t, Fences::Loads),
             Request::StoreFence(stays) => memory.ways_to_fence(t, Fences::Stores(*stays)),
             Request::Unlock(a, By::Code) if memory.ways_to_leave(t).is_some() => {
-                let held_once = self.processes[p as usize].locks.get(a).is_none_or(|l| l.1 == 1);
-                if held_once {
-                    memory.ways_to_leave(t).unwrap_or(1)
-                } else {
-                    1
-                }
+                self.processes[p as usize].ways_to_let_go(t, *a)
             }
             Request::Wakes => self.processes[p as usize].can_wake(t).len(),
             r => self.ready(p, t, r) as usize,
@@ -881,13 +811,7 @@ impl Machine {
         }
         match r {
             Request::Swap(s) => memory.can_put_off_swap(t, s),
-            Request::Unlock(a, By::Code) => {
-                process.locks.get(a).is_some_and(|l| *l == (process.owner(t), 1))
-                    && memory.can_put_off_leaving(t, process.waiting.contains_key(a))
-                    && !memory.is_left_late(*a)
-                    && !process.queues.contains_key(a)
-                    && process.wait_for(*a).is_empty()
-            }
+            Request::Unlock(a, By::Code) => process.can_let_go_later(t, *a),
             Request::Load { order, .. } => memory.can_put_off(*order, t, true),
             Request::Store { order, .. } => memory.can_put_off(*order, t, false),
             _ => false,
@@ -930,7 +854,6 @@ impl Machine {
             return Err(Stop(format!("memory that is no longer mapped, or is past the end of its file: {r:?}")));
         }
         let process = &mut self.processes[p as usize];
-        let who = process.owner(t);
         // The thread stays where it is.
         if process.memory.is_only_a_barrier(t, &r, way) {
             process.memory.sends_barrier(t, &r, way);
@@ -938,6 +861,7 @@ impl Machine {
         }
         match r {
             Request::Own => Ok(Answer::Own),
+            r if r.is_of_a_monitor() => process.asks_a_monitor(t, r, way, |d| self.clocks.reached(&self.counter, d)),
             Request::Load { at, size, order, base, leads, address } => {
                 let (value, known) = process.memory.read(t, at, size, order, base, leads, address, way);
                 Ok(Answer::Read(value, known))
@@ -978,100 +902,9 @@ impl Machine {
                 process.collect_as_wished(false);
                 Ok(Answer::Done)
             }
-            Request::Lock(a) => {
-                process.takes(t, a, 1);
-                Ok(Answer::Done)
-            }
-            Request::TryLock(a, _) if process.locks.get(&a).is_some_and(|l| l.0 != who) => Ok(Answer::Word(0)),
-            Request::TryLock(a, _) => {
-                process.takes(t, a, 1);
-                Ok(Answer::Word(1))
-            }
-            Request::Unlock(a, by) => {
-                // The JVM's own are of another kind, whose waiting threads nothing else wakes.
-                let wait = if by == By::Code { process.wait_for(a) } else { vec![] };
-                match process.locks.get_mut(&a) {
-                    Some((o, 1)) if *o == who => {
-                        process.is_to_wake(t, wait);
-                        return Ok(Answer::Word(process.lets_go(t, a, way)));
-                    }
-                    Some((o, n)) if *o == who => *n -= 1,
-                    _ => return stop("unlocking what the thread doesn't hold"),
-                }
-                Ok(Answer::Word(0))
-            }
-            Request::Wakes => {
-                let wakes = process.can_wake(t)[way];
-                process.wakes.remove(&t);
-                process.roused.extend(wakes);
-                Ok(Answer::Done)
-            }
-            Request::Wait { at: a, leaves } => {
-                let Some((_, times)) = process.locks.get(&a).copied().filter(|l| l.0 == who) else {
-                    return stop("waiting on what the thread doesn't hold");
-                };
-                process.is_to_wake(t, process.wait_for(a));
-                let thread = (!leaves).then_some(t);
-                process.waiting.entry(a).or_default().push(Waiter { who, times, thread, looks: false });
-                Ok(Answer::Word(process.lets_go(t, a, 0)))
-            }
-            Request::Woken { at: a, heeds, .. } => {
-                process.roused.remove(&t);
-                if process.unaware.remove(&t) {
-                    process.hear(t);
-                    return Ok(Answer::Word(0));
-                }
-                let notified = process.woken.contains_key(&who);
-                if heeds {
-                    process.hear(t);
-                }
-                if !notified {
-                    let w = process.waiting.get_mut(&a).expect("a thread waits until it is notified");
-                    let w1 = w.remove(w.iter().position(|w| w.who == who).expect("the same"));
-                    process.woken.insert(who, w1.times);
-                    if w.is_empty() {
-                        process.waiting.remove(&a);
-                    }
-                }
-                Ok(Answer::Word(notified as i64))
-            }
-            Request::Again(a) => {
-                let times = process.woken.remove(&who).expect("it has been woken");
-                process.takes(t, a, times);
-                Ok(Answer::Done)
-            }
-            Request::TryAgain { at: a, leaves } if process.locks.contains_key(&a) => {
-                let looks = who.0 < 0 && !leaves;
-                process.lines_up(a, Waiter { who, times: 1, thread: (!leaves).then_some(t), looks });
-                Ok(Answer::Word(0))
-            }
-            Request::TryAgain { at: a, .. } => {
-                let times = process.woken.remove(&who).unwrap_or(1);
-                process.takes(t, a, times);
-                Ok(Answer::Word(1))
-            }
             Request::TakeList(at) => {
                 let first = process.memory.at(at, 4);
                 Ok(Answer::Word(process.memory.swap_so(t, &Swap::whole(at, 4, first, 0), 0).0))
-            }
-            Request::Notify { at, all } => {
-                if process.locks.get(&at).is_none_or(|l| l.0 != who) {
-                    return stop("notifying on what the thread doesn't hold");
-                }
-                let mut told = Vec::new();
-                if let Some(w) = process.waiting.get_mut(&at) {
-                    // Simple: HotSpot's order, and nobody wakes for no reason.
-                    let woken: Vec<_> = w.drain(..if all { w.len() } else { 1 }).collect();
-                    if w.is_empty() {
-                        process.waiting.remove(&at);
-                    }
-                    for w in woken {
-                        told.push(w.thread.map_or(w.who.0, |t| t as i64));
-                        process.woken.insert(w.who, w.times);
-                        process.lines_up(at, w);
-                    }
-                }
-                Ok(Answer::Words(told))
             }
             Request::Clock(c) => Ok(Answer::Word(self.clocks.read(&self.counter, c))),
             Request::Length(at) => {
@@ -1082,34 +915,9 @@ impl Machine {
                 process.hear(t);
                 Ok(Answer::Done)
             }
-            Request::Park(until) => {
-                process.roused.remove(&t);
-                // On Windows HotSpot looks at an absolute time before it looks for the permit, and leaves that if the time is
-                // over. A thread that was there before it was over could as well have come late.
-                let late = until.is_some_and(|u| u.clock == Clock::Real && self.clocks.reached(&self.counter, u));
-                if late && process.has(Quirk::WindowsParkUntil) {
-                    return Ok(Answer::Done);
-                }
-                if process.permits.remove(&t) {
-                    process.memory.take(t, Key::Permit(t));
-                }
-                Ok(Answer::Done)
-            }
-            Request::Unpark(o) => {
-                process.permits.insert(o);
-                process.memory.hand(t, Key::Permit(o));
-                Ok(Answer::Done)
-            }
-            Request::Interrupt(o) => {
-                process.interrupted.insert(o);
-                process.permits.insert(o);
-                process.memory.hand(t, Key::Interrupt(o));
-                process.memory.hand(t, Key::Permit(o));
-                Ok(Answer::Done)
-            }
             Request::LookInside { thread, session, error } => {
-                let found = match (&process.program, process.threads.get_mut(thread as usize)) {
-                    (Program::Jvm(j), Some(Thread { gone: false, body: Body::Jvm(o), .. })) => {
+                let found = match process.runs_mut(thread) {
+                    Some((j, o)) => {
                         let is_inside = o.is_inside(j, session);
                         if is_inside && error != 0 {
                             o.is_thrown_out(error);
@@ -1121,8 +929,8 @@ impl Machine {
                 process.memory.meet(t, thread);
                 Ok(Answer::Word(found as i64))
             }
-            Request::Look { thread, about } => Ok(Answer::Words(match process.threads.get(thread as usize) {
-                Some(Thread { gone: false, body: Body::Jvm(o), .. }) => o.looked_at(about),
+            Request::Look { thread, about } => Ok(Answer::Words(match process.runs(thread) {
+                Some((_, o)) => o.looked_at(about),
                 _ => vec![],
             })),
             Request::Report(about) => {
@@ -1140,11 +948,6 @@ impl Machine {
                 Ok(Answer::Word(n.map_or(-1, count)))
             }
             Request::OpenNumbers => Ok(Answer::Word(process.numbers.iter().flatten().count() as i64)),
-            Request::Holds(a) => Ok(Answer::Word(process.locks.get(&a).is_some_and(|l| l.0 == who) as i64)),
-            Request::ClearInterrupt => {
-                process.interrupted.remove(&t);
-                Ok(Answer::Done)
-            }
             Request::Peek(b) => Ok(Answer::Bytes(process.bytes(t, &b))),
             Request::LoadFence => {
                 process.memory.fences(t, Fences::Loads, way);
@@ -2020,296 +1823,6 @@ impl Process {
         self.numbers[fd] = Some(open);
     }
 
-    /// As whom the thread takes mutexes.
-    fn owner(&self, t: u32) -> Owner {
-        let as_virtual = |t: &Thread| if let Body::Jvm(t) = &t.body { t.owns_as() } else { None };
-        Owner(self.threads.get(t as usize).and_then(as_virtual).map_or(t as i64, |v| -v))
-    }
-
-    fn takes(&mut self, t: u32, a: u64, times: u32) {
-        let who = self.owner(t);
-        let l = self.locks.entry(a).or_insert((who, 0));
-        l.1 += times;
-        if l.1 == times {
-            self.memory.enter(t, a);
-        } else {
-            self.memory.enters_again(t);
-        }
-        if let Some(q) = self.queues.get_mut(&a) {
-            q.all.retain(|w| w.who != who);
-            q.next = q.next.filter(|n| *n != who);
-            if q.all.is_empty() {
-                self.queues.remove(&a);
-            }
-        }
-    }
-
-    /// The mutex is free. Answers the virtual thread that is to be told so, or 0.
-    fn lets_go(&mut self, t: u32, a: u64, way: usize) -> i64 {
-        self.memory.leave(t, a, way);
-        self.is_free(a)
-    }
-
-    fn is_free(&mut self, a: u64) -> i64 {
-        self.locks.remove(&a);
-        let Some(q) = self.queues.get_mut(&a).filter(|q| q.next.is_none()) else { return 0 };
-        let first = &q.all[0];
-        q.next = Some(first.who);
-        if first.thread.is_none() {
-            -first.who.0
-        } else {
-            0
-        }
-    }
-
-    /// The threads that stand still until this mutex is free. Where the JVM keeps account of who is next, that one alone.
-    fn wait_for(&self, a: u64) -> Vec<u32> {
-        if let Some(q) = self.queues.get(&a) {
-            let next = q.all.iter().find(|w| q.next.is_none_or(|n| n == w.who));
-            return next.and_then(|w| w.thread).into_iter().collect();
-        }
-        let waits = |t: &Thread| matches!(self.next(t), Ok(Some(Request::Lock(b) | Request::Again(b))) if a == b);
-        (0..).zip(&self.threads).filter(|(_, t)| waits(t)).map(|(n, _)| n).collect()
-    }
-
-    fn is_to_wake(&mut self, t: u32, all: Vec<u32>) {
-        if !all.is_empty() {
-            self.wakes.insert(t, all);
-        }
-    }
-
-    /// Whom the thread can wake now, that has let a mutex go: HotSpot chooses one before it does, and wakes it after. By
-    /// then that one may have had the mutex by itself, and wait to be notified on this or another: it wakes from that. Or
-    /// nothing comes of it.
-    fn can_wake(&self, t: u32) -> Vec<Option<u32>> {
-        let all = self.wakes.get(&t).map_or(&[][..], |w| w);
-        let waits = |t: &&u32| {
-            let r = self.threads.get(**t as usize).map(|t| self.next(t));
-            let told = self.woken.contains_key(&self.owner(**t));
-            !told && matches!(r, Some(Ok(Some(Request::Woken { heeds: true, .. }))))
-        };
-        let wait: Vec<_> = all.iter().filter(waits).map(|t| Some(*t)).collect();
-        let else_ = (wait.len() < all.len()).then_some(None);
-        else_.into_iter().chain(wait).collect()
-    }
-
-    /// It has tried, and waits: at the end of the queue, or where it is already. If it was the next, it no longer is.
-    fn lines_up(&mut self, a: u64, w: Waiter) {
-        if !matches!(&self.program, Program::Jvm(j) if j.version.queues_for_monitors()) {
-            return;
-        }
-        let q = self.queues.entry(a).or_default();
-        q.next = q.next.filter(|n| *n != w.who);
-        if !q.all.iter().any(|o| o.who == w.who) {
-            q.all.push(w);
-        }
-    }
-
-    /// Whether a thread that stands still for this mutex, now that it is free, is awake: if it was named, or looks by
-    /// itself (simple: at any time). Where there is no account of who waits, anyone may be.
-    fn turn(&self, a: u64, t: u32) -> bool {
-        let who = self.owner(t);
-        let is_stranded = self.has(Quirk::PlatformThreadStranded);
-        // Without that fault a platform thread looks, too, if a virtual one waits.
-        let some_virtual = |q: &Queue| q.all.iter().any(|w| w.who.0 < 0);
-        let looks = |q: &Queue| {
-            let waits = |w: &Waiter| w.who == who && (w.looks || (!is_stranded && who.0 >= 0 && some_virtual(q)));
-            q.all.iter().any(waits)
-        };
-        self.queues.get(&a).is_none_or(|q| q.next.is_none_or(|n| n == who) || looks(q))
-    }
-
-    fn has(&self, q: Quirk) -> bool {
-        matches!(&self.program, Program::Jvm(j) if j.quirks.contains(&q))
-    }
-
-    /// One that Java's process doesn't wait for.
-    fn daemon(&self, t: usize) -> bool {
-        matches!(&self.program, Program::Jvm(j) if j.is_daemon(t as u32))
-    }
-
-    /// Whether there can be a collection now. Each thread's stores are in memory before it stands still; and nobody is at
-    /// the list of what was cleared.
-    fn stands_still(&self) -> bool {
-        self.all_stop() && !self.locks.contains_key(&LIST)
-    }
-
-    /// Whether each of a JVM's threads is where HotSpot can stop it, and its stores are in memory.
-    fn all_stop(&self) -> bool {
-        let stops = |t: &Thread| match (&self.program, &t.body) {
-            (Program::Jvm(j), Body::Jvm(o)) if !t.gone => !o.frames.last().is_some_and(|f| j.is_in_own_code(f.method)),
-            _ => true,
-        };
-        self.threads.iter().all(stops) && (0..self.threads.len() as u32).all(|t| self.memory.at_rest(t))
-    }
-
-    /// Of a JVM: how one of its intrinsics is done from the next call on; none: all of them.
-    pub fn intrinsic(&mut self, which: Option<Intrinsic>, way: Way) -> bool {
-        let Program::Jvm(j) = &mut self.program else { return false };
-        let can = which.is_none_or(|i| i.has(way));
-        if can {
-            j.has_intrinsic(which, way);
-        }
-        can
-    }
-
-    /// A collection that whoever drives asks for, if the JVM is set to have such ones and there can be one now.
-    pub fn collects(&mut self, soft: bool) -> bool {
-        let may = matches!(&self.program, Program::Jvm(j) if j.collects == Collects::Always) && self.stands_still();
-        if may {
-            self.collect_as_wished(soft);
-        }
-        may
-    }
-
-    /// What the next collection would clear, in the order of its list.
-    pub fn would_go(&self, soft: bool) -> Vec<Goes> {
-        let mut p = self.clone();
-        p.settle();
-        match &p.program {
-            Program::Jvm(j) => p.collection(j, soft, &j.wishes).goes,
-            _ => vec![],
-        }
-    }
-
-    /// The next collection leaves this object, and all that it leads to.
-    pub fn keep(&mut self, object: u32) -> bool {
-        match &mut self.program {
-            Program::Jvm(j) => j.class_of_object(object).is_some() && j.wishes.kept.insert(object),
-            _ => false,
-        }
-    }
-
-    /// This reference is the next on the list that the next collection makes, after those that were named before.
-    pub fn first(&mut self, reference: u32) -> bool {
-        match &mut self.program {
-            Program::Jvm(j) if j.class_of_object(reference).is_some() && !j.wishes.first.contains(&reference) => {
-                j.wishes.first.push(reference);
-                true
-            }
-            _ => false,
-        }
-    }
-
-    /// The locals of a thread that hold an object and that nothing reads any more.
-    pub fn idle(&self, t: u32) -> Vec<Idle> {
-        match (&self.program, self.threads.get(t as usize)) {
-            (Program::Jvm(j), Some(Thread { gone: false, body: Body::Jvm(t), .. })) => t.idle(j),
-            _ => vec![],
-        }
-    }
-
-    /// The thread lets go of what such a local holds.
-    pub fn forgets(&mut self, t: u32, frame: u32, local: u32) -> bool {
-        match (&self.program, self.threads.get_mut(t as usize)) {
-            (Program::Jvm(j), Some(Thread { gone: false, body: Body::Jvm(t), .. })) => t.forgets(j, frame, local),
-            _ => false,
-        }
-    }
-
-    /// A method of the JVM's is compiled: see [`Jvm::compile`].
-    pub fn compile(&mut self, method: u32, entry: u32, number: u64) -> Result<u32, Stop> {
-        match &mut self.program {
-            Program::Jvm(j) => j.compile(method, entry, number),
-            _ => stop("a compile, and no JVM"),
-        }
-    }
-
-    /// The same by C1.
-    pub fn compile_quickly(&mut self, method: u32, entry: u32) -> Result<u32, Stop> {
-        match &mut self.program {
-            Program::Jvm(j) => j.compile_quickly(method, entry),
-            _ => stop("a compile, and no JVM"),
-        }
-    }
-
-    /// Its compiled code is thrown away: who is in it goes on in the interpreter when it comes to a poll.
-    pub fn discard(&mut self, method: u32) -> bool {
-        if let Program::Jvm(j) = &mut self.program {
-            j.discard(method)
-        } else {
-            false
-        }
-    }
-
-    /// Whether the thread stands at a loop that was compiled, and is in the interpreter.
-    pub fn can_go_over(&self, t: u32) -> bool {
-        match (&self.program, self.threads.get(t as usize)) {
-            (Program::Jvm(j), Some(Thread { gone: false, body: Body::Jvm(t), .. })) => t.can_go_over(j).is_some(),
-            _ => false,
-        }
-    }
-
-    pub fn goes_over(&mut self, t: u32) -> bool {
-        let does = match (&self.program, self.threads.get_mut(t as usize)) {
-            (Program::Jvm(j), Some(Thread { gone: false, body: Body::Jvm(t), .. })) => t.goes_over(j),
-            _ => false,
-        };
-        if does && self.memory.is_mixed() {
-            self.memory.runs(t, crate::memory::hotspot::Runs::Compiled);
-        }
-        does
-    }
-
-    /// Looks for room for so many bytes in the heap, as HotSpot does: what nobody can reach goes first, and if that isn't
-    /// enough, what only soft references lead to. With `gc:off` nothing is cleared, but what can't be reached is room too.
-    fn looks_for(&mut self, size: u64) -> bool {
-        [false, true].into_iter().any(|soft| {
-            self.collect(soft, &Wishes::default());
-            matches!(&self.program, Program::Jvm(j) if j.fits(size))
-        })
-    }
-
-    /// What the thread stands before that can fail for want of something.
-    pub fn fails(&self, t: u32) -> Option<Fails> {
-        match (&self.program, self.threads.get(t as usize)) {
-            (Program::Jvm(j), Some(Thread { gone: false, body: Body::Jvm(t), .. })) => t.can_fail(j),
-            _ => None,
-        }
-    }
-
-    /// Lets that fail. False: there is nothing.
-    pub fn fail(&mut self, t: u32) -> Result<bool, Stop> {
-        if self.fails(t).is_none() {
-            return Ok(false);
-        }
-        let (Program::Jvm(j), Body::Jvm(thread)) = (&mut self.program, &mut self.threads[t as usize].body) else {
-            return Ok(false);
-        };
-        thread.fail(j, t)
-    }
-
-    fn collect_as_wished(&mut self, soft: bool) {
-        let Program::Jvm(j) = &mut self.program else { return };
-        let wishes = std::mem::take(&mut j.wishes);
-        self.collect(soft, &wishes);
-    }
-
-    fn collection(&self, j: &Jvm, soft: bool, wishes: &Wishes) -> Collection {
-        let there = self.threads.iter().filter(|t| !t.gone);
-        let threads: Vec<_> = there.filter_map(|t| if let Body::Jvm(t) = &t.body { Some(t) } else { None }).collect();
-        // Virtual threads that wait for a monitor or on one: the JVM holds them.
-        let away = self.waiting.values().flatten().chain(self.queues.values().flat_map(|q| &q.all));
-        let away: Vec<_> = away.map(|w| -w.who.0).collect();
-        j.determine(&threads, &away, &self.memory, soft, wishes)
-    }
-
-    fn collect(&mut self, soft: bool, wishes: &Wishes) {
-        // What was stored before the threads stood still, all of them see after it.
-        self.settle();
-        let Program::Jvm(j) = &self.program else { return };
-        let Collection { stores, used, .. } = self.collection(j, soft, wishes);
-        if let Program::Jvm(j) = &mut self.program {
-            j.used = used;
-        }
-        for (at, value) in stores {
-            self.memory.fill(at, &(value as u32).to_le_bytes());
-        }
-        if self.memory.at(LIST, 4) != 0 {
-            self.woken.extend(self.waiting.remove(&LIST).into_iter().flatten().map(|w| (w.who, w.times)));
-        }
-    }
-
     /// See [`Memory::settle`].
     pub fn settle(&mut self) {
         // The first of each thread is before its others, and waits for none but maybe another thread's atomic instruction.
@@ -2344,15 +1857,8 @@ impl Process {
         }
         if let Some(lock) = done.lets_go {
             // Nobody waited when it was put off, and nobody could come to since.
-            let told = self.is_free(lock);
+            let told = self.monitors.is_free(lock, self.rules());
             debug_assert!(told == 0);
-        }
-    }
-
-    /// Who is woken by an interrupt has seen what the interrupting thread had: a mutex goes from one to the other.
-    fn hear(&mut self, t: u32) {
-        if self.interrupted.contains(&t) {
-            self.memory.take(t, Key::Interrupt(t));
         }
     }
 
@@ -2444,19 +1950,6 @@ impl Process {
             }
             _ => unreachable!("a thread is of its process's program"),
         }
-    }
-
-    /// Whether the thread stands before two halves of a long, and either may be the first.
-    pub fn may_begin_high(&self, t: u32) -> bool {
-        matches!(self.threads.get(t as usize), Some(Thread { body: Body::Jvm(t), .. }) if t.may_begin_high())
-    }
-
-    pub fn begins_high(&mut self, t: u32) -> bool {
-        let may = self.may_begin_high(t);
-        if let Some(Thread { body: Body::Jvm(t), .. }) = self.threads.get_mut(t as usize).filter(|_| may) {
-            t.begins_high();
-        }
-        may
     }
 
     /// An address, by the name the program has for it.

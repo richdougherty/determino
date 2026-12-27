@@ -1,0 +1,182 @@
+//! The arithmetic of the bytecodes, on slots: an int is its value as a long, a float or double its bits.
+
+use crate::jvm::*;
+
+pub(crate) fn holds(c: If, a: i64, b: i64) -> bool {
+    match c {
+        If::Eq => a == b,
+        If::Ne => a != b,
+        If::Lt => a < b,
+        If::Ge => a >= b,
+        If::Gt => a > b,
+        If::Le => a <= b,
+    }
+}
+
+fn fl(v: i64) -> f32 {
+    f32::from_bits(v as u32)
+}
+
+fn db(v: i64) -> f64 {
+    f64::from_bits(v as u64)
+}
+
+fn of_f(v: f32) -> i64 {
+    v.to_bits() as i32 as i64
+}
+
+fn of_d(v: f64) -> i64 {
+    v.to_bits() as i64
+}
+
+pub(super) fn negated(ty: Ty, v: i64) -> i64 {
+    match ty {
+        Ty::Int => (v as i32).wrapping_neg() as i64,
+        Ty::Long => v.wrapping_neg(),
+        Ty::Float => of_f(-fl(v)),
+        Ty::Double => of_d(-db(v)),
+    }
+}
+
+pub(super) fn narrowed(n: Narrow, v: i64) -> i64 {
+    match n {
+        Narrow::Byte => v as i8 as i64,
+        Narrow::Char => v as u16 as i64,
+        Narrow::Short => v as i16 as i64,
+    }
+}
+
+pub(super) fn compared(ty: Ty, otherwise: i8, a: i64, b: i64) -> i64 {
+    let order = match ty {
+        Ty::Float => fl(a).partial_cmp(&fl(b)),
+        Ty::Double => db(a).partial_cmp(&db(b)),
+        _ => Some(a.cmp(&b)),
+    };
+    order.map_or(otherwise as i64, |o| o as i64)
+}
+
+/// What such an instruction makes of these slots.
+pub(crate) fn calculate(ins: Ins, of: &[i64]) -> i64 {
+    match ins {
+        Ins::Do(ty, what) => match calculated(ty, what, of[0], of[1 + ty.wide() as usize]) {
+            Ok(v) => v,
+            Err(_) => unreachable!("a division waits for its numbers"),
+        },
+        Ins::Neg(ty) => negated(ty, of[0]),
+        Ins::Convert(from, to) => converted(from, to, of[0]),
+        Ins::Narrow(n) => narrowed(n, of[0]),
+        Ins::High => of[0] >> 32,
+        Ins::Join => of[1] << 32 | of[0] as u32 as i64,
+        Ins::Compare(ty, otherwise) => compared(ty, otherwise, of[0], of[1 + ty.wide() as usize]),
+        Ins::Sum(s) => s.calculated(of),
+        Ins::Scan(s) => s.calculated(of),
+        _ => unreachable!("it only calculates"),
+    }
+}
+
+/// Which bits a result has that isn't a number. Java leaves that open, and processors differ, so it isn't left to the one
+/// that this runs on: they are those of HotSpot's interpreter on x86-64, as a real one printed them (guest `Nans`).
+enum Nan {
+    First,
+    Second,
+    FirstWithoutSign,
+    SecondWithoutSign,
+    /// Of two numbers, such as 0 / 0.
+    Made,
+}
+
+fn not_a_number(what: Do, first: bool, second: bool) -> Nan {
+    match (what, first, second) {
+        (_, false, false) => Nan::Made,
+        (Do::Rem, true, false) => Nan::FirstWithoutSign,
+        (Do::Rem, true, true) => Nan::SecondWithoutSign,
+        (Do::Sub | Do::Div, true, _) => Nan::First,
+        (_, _, true) => Nan::Second,
+        _ => Nan::First,
+    }
+}
+
+/// A whole number divided by 0.
+pub(super) struct ByZero;
+
+pub(super) fn calculated(ty: Ty, what: Do, a: i64, b: i64) -> Result<i64, ByZero> {
+    let whole = matches!(ty, Ty::Int | Ty::Long);
+    if whole && matches!(what, Do::Div | Do::Rem) && b == 0 {
+        return Err(ByZero);
+    }
+    macro_rules! whole {
+        ($t:ty, $u:ty) => {{
+            let (a, s, b) = (a as $t, b as u32, b as $t);
+            (match what {
+                Do::Add => a.wrapping_add(b),
+                Do::Sub => a.wrapping_sub(b),
+                Do::Mul => a.wrapping_mul(b),
+                Do::Div => a.wrapping_div(b),
+                Do::Rem => a.wrapping_rem(b),
+                // A shift takes the low five or six bits of how far.
+                Do::Shl => a.wrapping_shl(s),
+                Do::Shr => a.wrapping_shr(s),
+                Do::Ushr => (a as $u).wrapping_shr(s) as $t,
+                Do::And => a & b,
+                Do::Or => a | b,
+                Do::Xor => a ^ b,
+            }) as i64
+        }};
+    }
+    macro_rules! floating {
+        ($from:ident, $to:ident, $sign:expr, $quiet:expr, $made:expr) => {{
+            let (x, y) = ($from(a), $from(b));
+            let v = match what {
+                Do::Add => x + y,
+                Do::Sub => x - y,
+                Do::Mul => x * y,
+                Do::Div => x / y,
+                Do::Rem => x % y,
+                _ => unreachable!("no such bytecode"),
+            };
+            if !v.is_nan() {
+                $to(v)
+            } else {
+                $to($from(match not_a_number(what, x.is_nan(), y.is_nan()) {
+                    Nan::First => a | $quiet,
+                    Nan::Second => b | $quiet,
+                    Nan::FirstWithoutSign => (a | $quiet) & !$sign,
+                    Nan::SecondWithoutSign => (b | $quiet) & !$sign,
+                    Nan::Made => $sign | $made,
+                }))
+            }
+        }};
+    }
+    Ok(match ty {
+        Ty::Int => whole!(i32, u32),
+        Ty::Long => whole!(i64, u64),
+        Ty::Float => floating!(fl, of_f, 1 << 31, 1 << 22, 0x7fc0_0000),
+        Ty::Double => floating!(db, of_d, i64::MIN, 1 << 51, 0x7ff8 << 48),
+    })
+}
+
+pub(super) fn converted(from: Ty, to: Ty, v: i64) -> i64 {
+    // Rust's `as` from a floating number is Java's: towards zero, to the nearest end, and 0 for what isn't a number.
+    match (from, to) {
+        (Ty::Long, Ty::Int) => v as i32 as i64,
+        (Ty::Int | Ty::Long, Ty::Float) => of_f(v as f32),
+        (Ty::Int | Ty::Long, Ty::Double) => of_d(v as f64),
+        (Ty::Float, Ty::Int) => fl(v) as i32 as i64,
+        (Ty::Float, Ty::Long) => fl(v) as i64,
+        // Of what isn't a number the sign stays and as many of its bits as fit, and it is a quiet one, as processors do it.
+        // Rust leaves that open.
+        (Ty::Float, Ty::Double) if fl(v).is_nan() => {
+            let bits = v as u32 as u64;
+            ((bits >> 31) << 63 | 0xfff << 51 | (bits & 0x7f_ffff) << 29) as i64
+        }
+        (Ty::Double, Ty::Float) if db(v).is_nan() => {
+            let bits = v as u64;
+            ((bits >> 63) << 31 | 0x1ff << 22 | (bits >> 29) & 0x7f_ffff) as i32 as i64
+        }
+        (Ty::Float, Ty::Double) => of_d(fl(v) as f64),
+        (Ty::Double, Ty::Int) => db(v) as i32 as i64,
+        (Ty::Double, Ty::Long) => db(v) as i64,
+        (Ty::Double, Ty::Float) => of_f(db(v) as f32),
+        _ => v,
+    }
+}

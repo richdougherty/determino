@@ -4,6 +4,7 @@
 //!
 //! A quirk goes from here, with its code, when nobody runs the releases any more that have it.
 
+use crate::jvm::flavour::Flavour;
 use crate::os::system::System;
 use serde::{Deserialize, Serialize};
 
@@ -19,6 +20,7 @@ pub enum Quirk {
     WindowsParkUntil,
     MacosSync,
     LinuxListenerEnd,
+    Openj9RemoveNull,
 }
 
 use Quirk::*;
@@ -33,6 +35,8 @@ enum Of {
         until: &'static [&'static [u16]],
     },
     System(System),
+    /// All of OpenJ9's here.
+    Openj9,
 }
 
 pub struct About {
@@ -48,7 +52,7 @@ pub struct About {
 
 const ALL_JDKS: (u16, u16) = (21, u16::MAX);
 
-pub const QUIRKS: [About; 10] = [
+pub const QUIRKS: [About; 11] = [
     About {
         quirk: C1KeepsOwnStores,
         name: "c1-keeps-own-stores",
@@ -129,6 +133,14 @@ pub const QUIRKS: [About; 10] = [
         of: Of::System(System::Linux),
         can: ALL_JDKS,
     },
+    About {
+        quirk: Openj9RemoveNull,
+        name: "openj9-remove-null",
+        what: "ReferenceQueue.remove() gives null if another thread was quicker to take what it was woken for",
+        ticket: "",
+        of: Of::Openj9,
+        can: ALL_JDKS,
+    },
 ];
 
 impl Quirk {
@@ -149,10 +161,17 @@ impl Quirk {
         matches!(self.about().of, Of::System(_))
     }
 
-    /// Whether a real one has it: this release of the JDK, as [25, 0, 5, 1], on this system.
+    /// Whether this JVM can have it.
+    pub(crate) fn is_of(self, flavour: Flavour) -> bool {
+        matches!(self.about().of, Of::Openj9) == (flavour == Flavour::OpenJ9)
+    }
+
+    /// Whether a real one has it: this release of HotSpot's JDK, as [25, 0, 5, 1], on this system.
     pub fn is_in(self, release: &[u16], on: System) -> bool {
         match self.about().of {
             Of::System(s) => s == on,
+            // Not HotSpot's; see `Machine::has_jvm`.
+            Of::Openj9 => false,
             Of::Jdk { system, from, until } => {
                 let version = release.first().copied().unwrap_or(0);
                 let is_mended = until.iter().any(|u| u[0] == version && release >= *u);
@@ -167,6 +186,7 @@ impl Quirk {
         let about = self.about();
         let system = match about.of {
             Of::System(s) => Some(s),
+            Of::Openj9 => None,
             Of::Jdk { system, .. } => system,
         };
         system.is_none_or(|s| s == on) && (about.can.0..=about.can.1).contains(&version)

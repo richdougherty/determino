@@ -98,7 +98,7 @@ impl PyWorld {
     }
 
     /// A machine with a JVM. Answers its number.
-    #[pyo3(signature = (files, main, class_path, memory, jdk_home, name, seed, stack, heap, gc, disk, pace, options, arguments, environment, processors, bits, ipv6, quirks, start))]
+    #[pyo3(signature = (files, main, class_path, memory, jdk_home, name, seed, stack, heap, gc, disk, pace, options, arguments, environment, processors, bits, ipv6, quirks, start, jvm))]
     #[allow(clippy::too_many_arguments)]
     fn java(
         &mut self,
@@ -123,10 +123,12 @@ impl PyWorld {
         ipv6: bool,
         quirks: Vec<(String, bool)>,
         start: bool,
+        jvm: &str,
     ) -> PyResult<u32> {
         let memory = Memory::named(memory).ok_or_else(|| wrong(format!("there is no memory {memory}")))?;
         let made = py.detach(|| -> PyResult<_> {
             let mut m = java_machine_on(jdk(jdk_home)?, name, memory, &files, class_path, main).map_err(wrong)?;
+            m.has_jvm(jvm).map_err(wrong)?;
             if let Some(n) = pace {
                 m.counter.pace = n;
             }

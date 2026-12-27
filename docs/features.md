@@ -10,7 +10,7 @@
 | [Processors and memory models](#processors-and-memory-models) | 6 |  | 3 |  |  |
 | [Operating systems](#operating-systems) | 1 | 2 | 1 |  |  |
 | [Libraries and applications](software.md) | 120 |  | 2 |  |  |
-| [JVMs](#jvms) | 1 |  | 4 |  |  |
+| [JVMs](#jvms) | 1 | 1 | 3 |  |  |
 | [The language and its class files](#the-language-and-its-class-files) | 7 | 2 |  | 1 |  |
 | [Threads](#threads) | 7 |  |  |  |  |
 | [Memory and the collector](#memory-and-the-collector) | 4 |  | 1 |  |  |
@@ -66,7 +66,7 @@ Whose behaviour is emulated, where Java leaves it open or a JVM differs from the
 | | | |
 |---|---|---|
 | ✅ | HotSpot (OpenJDK, Temurin, Corretto and others) |  |
-| ⬜ | OpenJ9 (Semeru) |  |
+| 🟡 | OpenJ9 (Semeru) | its monitors, references and messages, for Linux; not its compiler. More: [OpenJ9](reference/emulated/openj9.md) |
 | ⬜ | GraalVM's compiler |  |
 | ⬜ | Native Image |  |
 | ⬜ | Android |  |

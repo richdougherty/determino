@@ -19,7 +19,7 @@ checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
 
 [[package]]
 name = "determino"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -27,7 +27,7 @@ dependencies = [
 
 [[package]]
 name = "determino-java"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "determino",
  "jni",
@@ -35,7 +35,7 @@ dependencies = [
 
 [[package]]
 name = "determino-python"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "determino",
  "pyo3",

@@ -231,7 +231,7 @@ impl Machine {
     pub(crate) fn is_nearly_over(&self, p: u32, t: u32, r: &Request) -> bool {
         self.at_the_earliest(r).is_some_and(|nearly| self.clocks.reached(&self.counter, nearly))
             && self.timer(r).is_some()
-            && !self.processes[p as usize].roused.contains(&t)
+            && !self.processes[p as usize].monitors.roused.contains(&t)
     }
 
     /// May it be opened like that, beside those who have it open?

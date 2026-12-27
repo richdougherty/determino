@@ -180,6 +180,22 @@ public class WorldTest {
         }
     }
 
+    /** Both are woken for the one reference, and OpenJ9 lets the second go on without. */
+    static void twoThreadsRemoveFromAQueueOfOpenJ9s() {
+        try (World w = new World()) {
+            String folder = Path.of(GUESTS).resolveSibling("openj9").resolve("classes").toString();
+            Machine jvm;
+            try {
+                jvm = w.java(folder, "Removes").jvm("openj9").start();
+            } catch (RuntimeException e) {
+                same(true, e.getMessage().contains("is here only for Linux on 64 bits"));
+                return;
+            }
+            w.run().go();
+            same("a reference: 1, nothing: 1\n", said(jvm));
+        }
+    }
+
     static void bothReadZeroWhenTheirStoresWait() {
         try (World w = new World()) {
             Machine jvm = w.java(GUESTS, "Buffers").memory("x86").start();

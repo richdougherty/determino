@@ -19,7 +19,7 @@ Written from the library's own words by `scripts/python_reference.py`. `help(det
 
 ## World
 
-**`java(files, main='', *, class_path=None, memory='plain', jdk=None, name=None, seed=None, stack=0, heap=0, gc=None, disk=None, pace=None, options=(), arguments=(), environment={}, processors=None, bits=None, ipv6=False, quirks={}, start=True)`**
+**`java(files, main='', *, class_path=None, memory='plain', jdk=None, name=None, seed=None, stack=0, heap=0, gc=None, disk=None, pace=None, options=(), arguments=(), environment={}, processors=None, bits=None, ipv6=False, quirks={}, jvm='hotspot', start=True)`**
 
 A machine that runs a Java program.
 
@@ -28,6 +28,8 @@ A machine that runs a Java program.
 - `memory`: plain, x86, views, arm, arm-8.0, arm-neoverse, armv7, power; and the last five with -interpreted or -mixed.
 - `jdk`: the directory of a JDK, from 21 on; JAVA_HOME's if there is none. The machine has the system that this JDK is for:
 Linux, macOS or Windows 11.
+- `jvm`: hotspot, or openj9 for OpenJ9's rules under the JDK's classes: who gets a monitor and a notice, how references come, and
+what the JVM says of itself and in its messages. With JDK 21 or 25 for Linux.
 - `options`: of the `java` command, -Dname=value and those for modules.
 - `arguments`: what `main` is given.
 - `processors`: how many a program is told of; 4 if it isn't said.

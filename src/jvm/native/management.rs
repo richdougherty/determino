@@ -1,0 +1,159 @@
+//! The code behind `java.lang.management`.
+
+use crate::jvm::link::{call, STATICALLY, VIRTUAL};
+use crate::jvm::native::files::{label, Code};
+use crate::jvm::native::sys::Sys as Kernel;
+use crate::jvm::{Do, Element, If, Ins, Jvm, Now, Ref, Ty};
+use Ins::*;
+
+impl Jvm {
+    pub(super) fn management_native(&mut self, class: &str, method: &str) -> Option<Vec<Ins>> {
+        Some(match (class, method) {
+            // The machine has this much; nothing here fills it.
+            ("com/sun/management/internal/OperatingSystemImpl", "initialize0()V") => vec![Return],
+            ("com/sun/management/internal/OperatingSystemImpl", "getTotalMemorySize0()J") => {
+                vec![ConstWide(8 << 30), ReturnWide]
+            }
+            ("com/sun/management/internal/OperatingSystemImpl", "getFreeMemorySize0()J") => {
+                vec![ConstWide(8 << 30), Used, Do(Ty::Long, self::Do::Sub), ReturnWide]
+            }
+            // It has none.
+            (
+                "com/sun/management/internal/OperatingSystemImpl",
+                "getTotalSwapSpaceSize0()J" | "getFreeSwapSpaceSize0()J",
+            ) => vec![ConstWide(0), ReturnWide],
+            // Nobody can ask it anything by `jcmd`.
+            ("com/sun/management/internal/DiagnosticCommandImpl", "setNotificationEnabled(Z)V") => vec![Return],
+            ("com/sun/management/internal/DiagnosticCommandImpl", "getDiagnosticCommands()[Ljava/lang/String;") => {
+                vec![Const(0), self.refer(Ref::NewArray("[Ljava/lang/String;".into())), ReturnValue]
+            }
+            ("com/sun/management/internal/DiagnosticCommandImpl", m) if m.starts_with("getDiagnosticCommandInfo(") => {
+                let infos = "[Lcom/sun/management/internal/DiagnosticCommandInfo;";
+                vec![Const(0), self.refer(Ref::NewArray(infos.into())), ReturnValue]
+            }
+            ("sun/management/MemoryImpl", m) if m.starts_with("getMemoryPools0()") => self.memory_pools(),
+            ("sun/management/MemoryPoolImpl", m) if m.starts_with("getUsage0()") => {
+                let is_heap = self.get(class, "isHeap", "Z");
+                self.memory_usage(&[Local(0), is_heap, SetLocal(1)], Used)
+            }
+            ("sun/management/MemoryPoolImpl", m) if m.starts_with("getPeakUsage0()") => {
+                let is_heap = self.get(class, "isHeap", "Z");
+                self.memory_usage(&[Local(0), is_heap, SetLocal(1)], MostUsed)
+            }
+            // The other pool has always had nothing.
+            ("sun/management/MemoryPoolImpl", "resetPeakUsage0()V") => {
+                let is_heap = self.get(class, "isHeap", "Z");
+                let mut code = Code::new(&[Local(0), is_heap, If(self::If::Eq, label(0)), MostUsedAnew]);
+                code.mark(0).add(&[Return]).end()
+            }
+            // Null: it isn't told for this pool.
+            ("sun/management/MemoryPoolImpl", m) if m.starts_with("getCollectionUsage0()") => {
+                vec![Const(0), ReturnValue]
+            }
+            // The JVM has none of HotSpot's collectors.
+            ("sun/management/MemoryPoolImpl", m) if m.starts_with("getMemoryManagers0()") => {
+                let managers = "[Ljava/lang/management/MemoryManagerMXBean;";
+                vec![Const(0), self.refer(Ref::NewArray(managers.into())), ReturnValue]
+            }
+            ("com/sun/management/internal/Flag", "initialize()V") => vec![Return],
+            ("com/sun/management/internal/Flag", "getInternalFlagCount()I") => {
+                vec![Const(self.how_many_options()), ReturnValue]
+            }
+            ("com/sun/management/internal/Flag", m) if m.starts_with("getFlags([Ljava/lang/String;[L") => {
+                self.finds_options()
+            }
+            ("sun/management/MemoryImpl", m) if m.starts_with("getMemoryManagers0()") => {
+                let managers = "[Ljava/lang/management/MemoryManagerMXBean;";
+                vec![Const(0), self.refer(Ref::NewArray(managers.into())), ReturnValue]
+            }
+            ("sun/management/MemoryImpl", "getMemoryUsage0(Z)Ljava/lang/management/MemoryUsage;") => {
+                self.memory_usage(&[], Used)
+            }
+            ("sun/management/ThreadImpl", "getThreads()[Ljava/lang/Thread;") => {
+                self.native("java/lang/Thread.getThreads()[Ljava/lang/Thread;")?
+            }
+            ("sun/management/ThreadImpl", m) => return self.thread_native(m),
+            // Those that the kernel lets a process have, and what it has.
+            ("com/sun/management/internal/OperatingSystemImpl", "getMaxFileDescriptorCount0()J") => {
+                vec![ConstWide(crate::os::MOST_OPEN as i64), ReturnWide]
+            }
+            ("com/sun/management/internal/OperatingSystemImpl", "getProcessCpuTime0()J") => {
+                vec![ConstWide(-1), Spent { bytes: false }, ReturnWide]
+            }
+            // How busy it is isn't measured. The beans may say so by a number below zero.
+            (
+                "com/sun/management/internal/OperatingSystemImpl",
+                "getProcessCpuLoad0()D" | "getCpuLoad0()D" | "getSingleCpuLoad0(I)D",
+            ) => vec![ConstWide((-1f64).to_bits() as i64), ReturnWide],
+            ("com/sun/management/internal/OperatingSystemImpl", "getOpenFileDescriptorCount0()J") => {
+                vec![OpenNumbers, Const(0), ReturnWide]
+            }
+            ("sun/management/VMManagementImpl", m) => {
+                let threads = "getThreads()[Ljava/lang/Thread;";
+                let yes = |yes: bool| vec![Const(yes as i64), ReturnValue];
+                match m {
+                    "getVersion0()Ljava/lang/String;" => vec![self.refer(Ref::Text("4.0".into())), ReturnValue],
+                    // HotSpot has all of them. What isn't here stops when it is asked for.
+                    "initOptionalSupportFields()V" => {
+                        let mut code = vec![];
+                        for name in [
+                            "compTimeMonitoringSupport",
+                            "threadContentionMonitoringSupport",
+                            "currentThreadCpuTimeSupport",
+                            "otherThreadCpuTimeSupport",
+                            "objectMonitorUsageSupport",
+                            "synchronizerUsageSupport",
+                            "threadAllocatedMemorySupport",
+                            "remoteDiagnosticCommandsSupport",
+                        ] {
+                            code.extend([Const(1), self.field_of(0xb3, class, name, "Z")]);
+                        }
+                        code.push(Return);
+                        code
+                    }
+                    "isThreadCpuTimeEnabled()Z" | "isThreadAllocatedMemoryEnabled()Z" => yes(true),
+                    "isThreadContentionMonitoringEnabled()Z" | "getVerboseClass()Z" | "getVerboseGC()Z" => yes(false),
+                    "getProcessId()I" => vec![Sys(Kernel::Me), ReturnValue],
+                    "getStartupTime()J" => vec![Sys(Kernel::Me), Sys(Kernel::Since), Const(0), ReturnWide],
+                    "getUptime0()J" => {
+                        let since = [Sys(Kernel::Me), Sys(Kernel::Since), Const(0), Do(Ty::Long, self::Do::Sub)];
+                        [&[Now(self::Now::Millis), Const(0)][..], &since, &[ReturnWide]].concat()
+                    }
+                    "getTotalClassCount()J" => vec![ClassesLoaded, ReturnWide],
+                    // None ever goes.
+                    "getUnloadedClassCount()J" => vec![ConstWide(0), ReturnWide],
+                    // Those of the program and of the JDK's; HotSpot has some more of its own.
+                    "getTotalThreadCount()J" => vec![ThreadsBegun, ReturnWide],
+                    "getLiveThreadCount()I" => {
+                        vec![self.refer(call(STATICALLY, "java/lang/Thread", threads)), Length, ReturnValue]
+                    }
+                    "getPeakThreadCount()I" => {
+                        let live = [self.refer(call(STATICALLY, "java/lang/Thread", threads)), Length];
+                        let mut code = Code::new(&live);
+                        code.add(&[SetLocal(1), Peak, Local(1), IfTwo(self::If::Gt, label(0)), Local(1), ReturnValue]);
+                        code.mark(0).add(&[Peak, ReturnValue]).end()
+                    }
+                    "getDaemonThreadCount()I" => {
+                        let is = self.refer(call(VIRTUAL, "java/lang/Thread", "isDaemon()Z"));
+                        let all = self.refer(call(STATICALLY, "java/lang/Thread", threads));
+                        let mut code = Code::new(&[all, SetLocal(1), Const(0), SetLocal(2), Const(0), SetLocal(3)]);
+                        code.mark(0).add(&[Local(2), Local(1), Length, IfTwo(self::If::Ge, label(1)), Local(3)]);
+                        code.add(&[Local(1), Local(2), GetElement(Element::Reference), is]);
+                        code.add(&[Do(Ty::Int, self::Do::Add), SetLocal(3), Inc(2, 1), Goto(label(0))]);
+                        code.mark(1).add(&[Local(3), ReturnValue]).end()
+                    }
+                    "getAvailableProcessors()I" => self.native("java/lang/Runtime.availableProcessors()I")?,
+                    // Null if there are none.
+                    "getVmArguments0()[Ljava/lang/String;" if self.given.is_empty() => vec![Const(0), ReturnValue],
+                    "getVmArguments0()[Ljava/lang/String;" => {
+                        let all = self.given.clone();
+                        let all: Vec<_> = (0..).zip(all.iter().map(String::as_str)).collect();
+                        self.texts(all.len() as i64, &all)
+                    }
+                    _ => return None,
+                }
+            }
+            _ => return None,
+        })
+    }
+}
