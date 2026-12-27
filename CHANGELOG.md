@@ -1,5 +1,18 @@
 # Changes
 
+## 0.7.2-alpha.2, 27 December 2026
+
+- `ProcessBuilder` starts another JVM on the same machine, or a program that the script plays: `machine.program("/usr/bin/pg_dump")` ([guide](docs/guides/started-programs.md)).
+- `process.terminate()` sends SIGTERM on Linux and macOS: shutdown hooks run while the other threads go on. `sun.misc.Signal` works.
+- `environment={"NAME": "value"}` for `System.getenv`, and the options `-ea` and `-da`.
+- `WatchService` on Windows, held step by step against a real Windows Server 2025 ([what it tells](docs/reference/emulated/windows.md#watching-a-directory)).
+- On macOS bytes that arrive after `shutdownInput` end the connection with a reset, and a write after a reset says "Broken pipe".
+- On Windows a program that another starts is found as on a real one, and `java.exe` puts file names in place of `*.txt`.
+- `File.list` gives the names in [the system's order](docs/reference/emulated/files.md#the-order-of-a-directorys-names): on macOS APFS's, on Linux another for each `seed`. They were always sorted.
+- `java.vm.name`, `java.vm.vendor`, `java.vm.version` and `java.vm.info` are what the JDK's HotSpot says. They were determino's own.
+
+**Known issue.** On Windows a listener with a backlog of n can hand over fewer than n waiting connections, and with a backlog of 1 none. Java asks for 50 unless a program says otherwise.
+
 ## 0.7.2-alpha.1, 27 December 2026
 
 - `begin` and `begin_all` take `most`, as `run` does, for a program whose library takes long to start.

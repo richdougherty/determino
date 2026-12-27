@@ -282,3 +282,20 @@ fn on_windows_groups_are_as_on_linux_but_no_socket_is_at_a_groups_address() {
 fn what_is_kept_beside_a_file_is_a_stream_of_it() {
     gives("Beside", &["/tmp"], &[]);
 }
+
+/// Each step waits for the events before the next. A real Windows Server 2025 gave the same, on both JDKs.
+#[test]
+fn on_windows_who_watches_a_directory_is_told_after_the_steps_after_which_a_real_one_tells() {
+    gives("WatchedSteps", &[], &[]);
+}
+
+/// Who reads too late what happened is told that there was too much; and `close` ends the wait for more.
+#[test]
+fn on_windows_what_happens_in_a_directory_can_be_too_much_to_keep() {
+    for mut w in windows("Overflows", &["C:\\many"]) {
+        w.finish().unwrap();
+        let told =
+            "OVERFLOW null 1\r\nand then ENTRY_CREATE last 1\r\nwho waits is told: ClosedWatchServiceException\r\n";
+        assert_eq!(w.console(0), told);
+    }
+}

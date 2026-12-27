@@ -27,6 +27,7 @@ use crate::disk::btrfs::Btrfs;
 use crate::disk::room::Room;
 use crate::guest::Answer;
 use crate::jvm::image::Image;
+use crate::jvm::mixed;
 use crate::os::system::System;
 use crate::os::windows;
 use serde::{Deserialize, Serialize};
@@ -113,6 +114,8 @@ pub struct Disk {
     /// By which names are compared.
     pub system: System,
     pub nodes: BTreeMap<Node, File>,
+    /// On Linux the names in a directory come in an order that follows from this; 0: sorted.
+    pub salt: u64,
     next: Node,
     /// The JDK's class files, under `/jdk/`. Nothing writes there.
     pub jdk: Option<Image>,
@@ -126,6 +129,13 @@ pub struct Disk {
     refuses: BTreeSet<(Node, u32)>,
     /// Files of which it has refused one.
     refused: BTreeMap<Node, Refused>,
+}
+
+/// What APFS sorts a directory's names by: 22 bits of a CRC-32C over the letters of the folded name, four bytes each.
+fn apfs_order(name: &str) -> u32 {
+    let bytes = letters::folded(name).chars().flat_map(|c| (c as u32).to_le_bytes()).collect::<Vec<_>>();
+    let one = |sum: u32, _| sum >> 1 ^ if sum & 1 == 1 { 0x82f6_3b78 } else { 0 };
+    bytes.iter().fold(!0, |sum, b| (0..8).fold(sum ^ *b as u32, one)) & 0x3f_ffff
 }
 
 /// What Linux keeps to tell of it: how often it happened, and whether anybody has been told of the last time.
@@ -274,6 +284,7 @@ impl Default for Disk {
         let mut d = Disk {
             system: System::Linux,
             nodes: BTreeMap::from([(ROOT, root)]),
+            salt: 0,
             next: ROOT + 1,
             jdk: None,
             ext4: None,
@@ -413,8 +424,13 @@ impl Disk {
         self.entry(d, name).is_some()
     }
 
+    /// Is that file there under this name still? Or that stream of it.
+    pub fn leads(&self, d: Node, name: &str, to: Node) -> bool {
+        self.entry(d, name).is_some_and(|e| e.1 == to)
+    }
+
     /// The name that the directory has for this one, or this one.
-    fn as_kept(&self, d: Node, name: &str) -> String {
+    pub fn as_kept(&self, d: Node, name: &str) -> String {
         self.entry(d, name).map_or(name, |e| e.0).into()
     }
 
@@ -426,6 +442,22 @@ impl Disk {
             Place::Device(Device::Folder) => Some(DEVICES.iter().map(|d| d.0.into()).collect()),
             Place::Device(_) => None,
         }
+    }
+
+    /// The same in the order in which the system lists them. NTFS sorts them, large letters and small alike. APFS goes by
+    /// a sum over each name. On Linux it depends: ext4 mixes a random number of the disk's into such a sum.
+    pub fn listed(&self, p: &Place) -> Option<Vec<String>> {
+        let mut names = self.names(p)?;
+        match self.system {
+            System::Windows => names.sort_by_cached_key(|n| letters::large(n)),
+            System::Mac => names.sort_by_cached_key(|n| (apfs_order(n), n.clone())),
+            System::Linux if self.salt == 0 => {}
+            System::Linux => {
+                let sum = |n: &str| n.bytes().fold(self.salt, |sum, b| mixed(sum, b as u64));
+                names.sort_by_cached_key(|n| (sum(n), n.clone()));
+            }
+        }
+        Some(names)
     }
 
     /// The directory that a path's last name is in, and that name; none if it ends in `/`, `.` or `..`. Simple: from
@@ -1503,6 +1535,31 @@ impl Ext4 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// This is how a macOS 26.6 listed them.
+    #[test]
+    fn a_macs_directory_is_listed_by_a_sum_over_each_name() {
+        let real = ["apple", "two 2", "kiwi", "1one", "zebra", "e\u{301}", "_under", "Mango", "caf\u{e9}", "Banana"];
+        let mut names = real;
+        names.sort();
+        names.sort_by_key(|n| apfs_order(n));
+        assert_eq!(names, real);
+    }
+
+    /// As on ext4, where each disk has an order of its own.
+    #[test]
+    fn a_seed_gives_a_directory_of_linuxs_another_order() {
+        let mut d = Disk::default();
+        "abcdefgh".chars().for_each(|c| d.put(&format!("/{c}"), vec![]).unwrap());
+        let root = Place::Node(ROOT);
+        let sorted = d.listed(&root).unwrap();
+        assert!(sorted.is_sorted());
+        d.salt = 3;
+        let mut other = d.listed(&root).unwrap();
+        assert_ne!(other, sorted);
+        other.sort();
+        assert_eq!(other, sorted);
+    }
 
     const PAGE: usize = 4;
 

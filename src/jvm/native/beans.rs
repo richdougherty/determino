@@ -168,11 +168,14 @@ impl Jvm {
     /// go, and returns how many there are. Asked for one's children: none.
     pub(crate) fn processes(&mut self) -> Vec<Ins> {
         let mut code = Code::new(&[Const(1), SetLocal(5), Const(0), SetLocal(6)]);
-        code.add(&[Local(0), If(self::If::Ne, label(1))]).mark(0);
+        code.mark(0);
         code.add(&[Local(5), Sys(Kernel::Processes), IfTwo(self::If::Gt, label(1)), Local(5), Sys(Kernel::Since)]);
-        code.add(&[SetLocal(7), Local(7), If(self::If::Lt, label(2)), Local(6), Local(2), Length]);
+        code.add(&[SetLocal(7), Local(7), If(self::If::Lt, label(2)), Local(5), Sys(Kernel::Parent), SetLocal(8)]);
+        // Of all, or of this one's children.
+        code.add(&[Local(0), If(self::If::Eq, label(5)), Local(0), Local(8), IfTwo(self::If::Ne, label(2))]).mark(5);
+        code.add(&[Local(6), Local(2), Length]);
         code.add(&[IfTwo(self::If::Ge, label(3)), Local(2), Local(6), Local(5), Const(0), PutElement(Element::Wide)]);
-        code.add(&[Local(3), If(self::If::Eq, label(4)), Local(3), Local(6), ConstWide(0)]);
+        code.add(&[Local(3), If(self::If::Eq, label(4)), Local(3), Local(6), Local(8), Const(0)]);
         code.add(&[PutElement(Element::Wide)]).mark(4).add(&[Local(4), If(self::If::Eq, label(3)), Local(4)]);
         code.add(&[Local(6), Local(7), Const(0), PutElement(Element::Wide)]).mark(3).add(&[Inc(6, 1)]).mark(2);
         code.add(&[Inc(5, 1), Goto(label(0))]).mark(1).add(&[Local(6), ReturnValue]).end()

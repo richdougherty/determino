@@ -613,6 +613,16 @@ class Process(_Runs):
         what it stored in mapped files stays."""
         self._world.step(f"kill {self._written()}")
 
+    def terminate(self) -> None:
+        """It is asked to end: `kill` without more, or Ctrl-C at the console. A JVM runs its shutdown hooks, in threads of their
+        own beside the others. Not on Windows."""
+        self._world.step(f"signal {self._written()}/15")
+
+    @property
+    def command(self) -> list[str]:
+        """The program that it was started as, and the words after it."""
+        return self._world._w.command(self._of)
+
     def __eq__(self, other: object) -> bool:
         return isinstance(other, Process) and self._of == other._of and self._world is other._world
 
@@ -636,7 +646,8 @@ class Played(Process):
         return self._act(now, "open", path, mode)
 
     def file(self, number: int) -> File:
-        """What it has open by this number."""
+        """What it has open by this number. 0 is its input, 1 its output, 2 its errors: the console, or what the program chose
+        that started it."""
         return File(self, number)
 
     def list(self, path: str, *, now: bool = True) -> list[str]:
@@ -711,6 +722,10 @@ class Played(Process):
 
     def __repr__(self) -> str:
         return f"<played process {self._written()}>"
+
+
+def _environment(all: Mapping[str, str]) -> list[str]:
+    return [f"{name}={value}" for name, value in all.items()]
 
 
 def _process(world: World, machine: int, number: int) -> Process:
@@ -803,14 +818,23 @@ class Machine(_Runs):
         it, as `ProcessHandle.info()` gives them."""
         return Played(self._world, self.number, self._world._w.plays(self.number, name, list(arguments)))
 
+    def program(self, path: str) -> None:
+        """There is a program at this path, and the script plays it: if a program under test starts it, as by `ProcessBuilder`,
+        the new process does nothing until it is told, and `processes` has it as a `Played` at the end."""
+        self._world._w.program(self.number, path)
+
     def java(self, main: str = "", *, files: Optional[str] = None, class_path: Optional[str] = None,
-             arguments: Iterable[str] = (), options: Iterable[str] = (), seed: Optional[int] = None, stack: int = 0,
-             heap: int = 0, start: bool = True) -> Process:
+             arguments: Iterable[str] = (), options: Iterable[str] = (), environment: Optional[Mapping[str, str]] = None,
+             seed: Optional[int] = None, stack: int = 0, heap: int = 0, start: bool = True) -> Process:
         """Another process with a JVM, of the same JDK. It has the same disk, network, clocks and console as the others.
 
-        files: a directory of more class files, or a jar, to put onto the disk; else it finds what is there. class_path: of the
-        first process, if it isn't said. The others are as in `World.java`. If the power fails, only the first starts again."""
-        n = self._world._w.java_on(self.number, main, files, class_path, list(arguments), list(options), seed, stack, heap, start)
+        files: a directory of more class files, or a jar, to put onto the disk; else it finds what is there.
+        class_path: the first process's, if it isn't said.
+        environment: the first process's, too.
+
+        The others are as in `World.java`. If the power fails, only the first starts again."""
+        n = self._world._w.java_on(self.number, main, files, class_path, list(arguments), list(options),
+                                  None if environment is None else _environment(environment), seed, stack, heap, start)
         return Process(self._world, self.number, n)
 
     @property
@@ -900,6 +924,7 @@ class World:
              jdk: Optional[str] = None, name: Optional[str] = None, seed: Optional[int] = None, stack: int = 0,
              heap: int = 0, gc: Optional[bool] = None, disk: Optional[str] = None,
              pace: Optional[int] = None, options: Iterable[str] = (), arguments: Iterable[str] = (),
+             environment: Mapping[str, str] = {},
              processors: Optional[int] = None, bits: Optional[int] = None,
              quirks: Mapping[str, bool] = {}, start: bool = True) -> Machine:
         """A machine that runs a Java program.
@@ -912,10 +937,11 @@ class World:
         processors: how many a program is told of; 4 if it isn't said.
         bits: 32 for a processor of 32 bits, x86 or ARM by the memory. So it is anyway with a JDK for one, or on armv7. The JDK has to
         be one for Linux.
+        environment: what `System.getenv` tells. Nothing, if it isn't said.
         quirks: faults of the JVM and the system by name, to switch on or off: {"c1-keeps-own-stores": False}. Those not said
         are as in the JDK's release. `machine.quirks` lists them.
-        seed: of what differs from machine to machine and run to run, such as random numbers and identity hashes. Without one, a
-        world's second machine has 1 and so on, so that no two draw the same.
+        seed: of what differs from machine to machine and run to run, such as random numbers, identity hashes and the order of names
+        in a directory. Without one, a world's second machine has 1 and so on, so that no two draw the same.
         pace: how many nanoseconds go by in each of its steps. 0 if it isn't said: time stands still while anything can go on, and a
         program that computes until so much time is over never ends.
         start: the JVM has started already, and what comes next is the main class. False: it hasn't begun.
@@ -925,7 +951,7 @@ class World:
         if seed is None and self._w.machines:
             seed = self._w.machines
         n = self._w.java(files, main, class_path, memory, jdk, name or f"m{self._w.machines}", seed, stack, heap, gc,
-                         disk, pace, list(options), list(arguments), processors, bits, list(quirks.items()), start)
+                         disk, pace, list(options), list(arguments), _environment(environment), processors, bits, list(quirks.items()), start)
         return Machine(self, n)
 
     def machine(self, name: Optional[str] = None) -> Machine:

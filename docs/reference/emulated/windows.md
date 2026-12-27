@@ -67,9 +67,24 @@ deleted while `java.io` has one of its streams open.
 That `new FileOutputStream("a:b")` makes the file `a` was seen on a real Windows 11. The rest is as Microsoft's pages
 say.
 
-## Held against a real Windows 11
+## Watching a directory
 
-A virtual machine on ARM, with JDK 21.0.13 and 25.0.5:
+`WatchService` works by `ReadDirectoryChangesW` and tells what it told on a Windows Server 2025, step by step:
+
+- That a file was written to is told when it is flushed or closed, not by the write. `Files.write` gives two `MODIFY`: for the file that is emptied, and for the close.
+- A rename is a `DELETE` and a `CREATE`. With `REPLACE_EXISTING` the old file's `DELETE` comes first and a `MODIFY` last. Another case of the same name is not told.
+- That a directory below has changed is told late: when a next file is made or opened to be written in it, after a file in it was renamed, or before it is deleted. No page of Microsoft's says so. It is the rule that fits what was seen.
+- What happens before the program asks again is kept, up to 16 KB. If it is more, all of it is lost and there is one `OVERFLOW`.
+- With `ExtendedWatchEventModifier.FILE_TREE` names come as `sub\f`.
+- Whoever deletes the watched directory ends the watch: a key without events, and `reset` is false.
+
+Simple: what comes and goes of a file's streams is not told, nor is a store through a mapped file.
+
+## Held against a real Windows
+
+A Windows Server 2025 on x86, with JDK 21.0.13 and 25.0.5: `WatchedSteps`, 69 lines about `WatchService`. All are equal; its last section, on renames, isn't among them and was put together from what another program was told there.
+
+A virtual machine with Windows 11 on ARM, with JDK 21.0.13 and 25.0.5:
 
 | Test program | Covers | Result |
 |---|---|---|
@@ -84,9 +99,7 @@ The tests need Windows JDKs with `lib/modules` and `conf`, given by `JDK21_WINDO
 These stop the run by name:
 
 - access control lists and owners;
-- `WatchService`;
 - symbolic links and junctions;
-- starting processes;
 - Windows's own locale data, its DNS configuration and NTLM.
 
 Also:
@@ -98,4 +111,4 @@ Also:
   a socket is to send is taken from memory at once.
 - NTFS's own crash rules are not modelled.
 
-In the code: `src/os/windows.rs`, `src/disk/streams.rs`, `src/jvm/native/windows.rs`, `src/os/ports.rs`, `src/os/locks.rs`; tests in `tests/windows.rs`.
+In the code: `src/os/windows.rs`, `src/disk/streams.rs`, `src/jvm/native/windows.rs`, `src/os/ports.rs`, `src/os/reports.rs`, `src/os/locks.rs`; tests in `tests/windows.rs`.

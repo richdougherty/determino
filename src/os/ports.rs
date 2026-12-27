@@ -37,6 +37,8 @@ pub enum Act {
     Lock((u64, u64), bool),
     /// It is done: so many bytes.
     Done(u32),
+    /// What happens in a directory: where to, with room for how much, and whether of those below it, too.
+    Changes(u64, u32, bool),
 }
 
 /// Something begun that isn't done.
@@ -52,8 +54,9 @@ pub struct Begun {
 const ABORTED: i64 = 995;
 
 /// Of the system's own numbers, which aren't Winsock's: name, number, words.
-pub(crate) const PORT_ERRORS: [(&str, i64, &str); 7] = [
+pub(crate) const PORT_ERRORS: [(&str, i64, &str); 8] = [
     ("", ABORTED, "The I/O operation has been aborted because of either a thread exit or an application request"),
+    ("EACCES", 5, "Access is denied"),
     ("ECONNRESET", 64, "The specified network name is no longer available"),
     ("ETIMEDOUT", 121, "The semaphore timeout period has expired"),
     ("ECONNREFUSED", 1225, "The remote computer refused the network connection"),
@@ -113,6 +116,13 @@ impl Machine {
         if let Act::Lock(range, shared) = b.act {
             return Ok(self.has_locked(b.open, range, shared)?.then_some(0));
         }
+        if let Act::Changes(at, room, tree) = b.act {
+            let told = self.reads_changes(b.open, room as usize, tree)?;
+            return Ok(told.map(|told| {
+                self.processes[b.process as usize].memory.arrives(at, &told, Key::Told(b.overlapped));
+                told.len() as u32
+            }));
+        }
         let s = self.socket_of(b.open)?;
         match &mut b.act {
             Act::Receive(places) => {
@@ -141,7 +151,7 @@ impl Machine {
                 self.open.get_mut(other).expect("the same").thing = Thing::Socket(new);
                 Ok(Some(0))
             }
-            Act::Lock(..) | Act::Done(_) => unreachable!("said above"),
+            Act::Lock(..) | Act::Done(_) | Act::Changes(..) => unreachable!("said above"),
         }
     }
 
@@ -166,12 +176,17 @@ impl Machine {
 
     /// What was begun with it ends, as it is closed.
     pub(crate) fn ends_what_was_begun(&mut self, open: u32) {
+        self.cancels(open);
+        self.sockets.joined.remove(&open);
+        self.sockets.reports.remove(&open);
+    }
+
+    pub(crate) fn cancels(&mut self, open: u32) {
         let (gone, stay) = std::mem::take(&mut self.sockets.begun).into_iter().partition(|b: &Begun| b.open == open);
         self.sockets.begun = stay;
         for b in gone {
             self.completes(open, b.overlapped, Err(""));
         }
-        self.sockets.joined.remove(&open);
     }
 
     fn completes(&mut self, open: u32, overlapped: u64, outcome: Result<u32, Error>) {

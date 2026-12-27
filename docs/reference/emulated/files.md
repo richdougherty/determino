@@ -205,6 +205,16 @@ On `disk="ext4"` the step `refuse 0/12/3` makes the drive fail to write page 3 o
   noughts for it. On the real one that ended when the page had left memory or the file was cut before it; here only a
   cut or a new start ends it.
 
+## The order of a directory's names
+
+`File.list` and `Files.newDirectoryStream` give the names as the system does, and that isn't sorted. A program that needs an
+order has to sort them:
+
+- On Linux it differs from disk to disk. Here the names are sorted, unless the machine has a `seed`: another seed, another order.
+  So a run or two with a seed shows a program that relies on it. A world's second machine has a seed of its own already.
+- On macOS it is APFS's own order, which goes by a sum over each name. It was held against a real one with ten names.
+- On Windows NTFS sorts them, and takes large letters and small alike.
+
 ## Watching a directory
 
 `WatchService` works on Linux, by the kernel's inotify as it is on 6.18:
@@ -216,7 +226,8 @@ On `disk="ext4"` the step `refuse 0/12/3` makes the drive fail to write page 3 o
 - A store through a mapped file is not told at all, as on a real Linux.
 - `machine.look("net")` shows what is watched, and how many events wait.
 
-On macOS Java looks at the directory again and again instead, every 2 seconds of the machine's time.
+On macOS Java looks at the directory again and again instead, every 2 seconds of the machine's time. For Windows see
+[windows.md](windows.md#watching-a-directory).
 
 ## File locks
 

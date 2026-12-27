@@ -6,14 +6,15 @@
 //! stands behind nothing. Only sockets with a path and pipes hand over at once. Simple: IPv4 only; nothing that was
 //! sent is resent, but only late; a call is one step, or one each time it finds room.
 
-use crate::disk::Error;
+use crate::disk::{Error, Node};
 use crate::net::groups::{is_group, Membership};
 use crate::os::inotify::Changes;
 use crate::os::kqueue::Queue;
 use crate::os::ports::{Begun, Port};
+use crate::os::reports::Reports;
 use crate::os::system::System;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 /// So many bytes a sender keeps that haven't arrived, and so many a receiver that nobody has read. Linux sets both as it
 /// goes along; together they are what a Linux 6.18 took from a writer whose reader never read.
@@ -238,6 +239,12 @@ pub struct Sockets {
     pub counters: BTreeMap<u32, u64>,
     pub ports: BTreeMap<u32, Port>,
     pub changes: BTreeMap<u32, Changes>,
+    /// Of Windows's, by the open directory.
+    pub reports: BTreeMap<u32, Reports>,
+    /// The directories in which names came or went, and nobody who watches was told that they changed.
+    pub changed: BTreeSet<Node>,
+    /// The names that were deleted a short while ago, and when.
+    pub removed: Vec<(Node, String, i64)>,
     /// Which port tells of an open file, and with which key.
     pub joined: BTreeMap<u32, (u32, u32)>,
     /// What was begun and isn't done, the oldest first.
@@ -262,6 +269,9 @@ impl Default for Sockets {
             counters: BTreeMap::new(),
             ports: BTreeMap::new(),
             changes: BTreeMap::new(),
+            reports: BTreeMap::new(),
+            changed: BTreeSet::new(),
+            removed: Vec::new(),
             joined: BTreeMap::new(),
             begun: Vec::new(),
             resting: BTreeMap::new(),
@@ -352,9 +362,10 @@ impl Socket {
         self.options.get(&option).is_some_and(|v| *v != 0)
     }
 
-    /// Nobody will read what arrives from now on.
-    pub fn is_deaf(&self) -> bool {
-        self.orphan || (self.shut_receiving && self.shut_sending)
+    /// What arrives from now on is answered with a reset. macOS does so once nobody will read it, the others only if
+    /// nobody writes here any more, either.
+    pub fn is_deaf(&self, system: System) -> bool {
+        self.orphan || (self.shut_receiving && (self.shut_sending || system.is_mac()))
     }
 
     /// The other end's address, as text.
@@ -470,7 +481,7 @@ impl Socket {
         }
         let error = match self.state {
             State::Connecting => "ECONNREFUSED",
-            _ if self.end && !self.shut_sending => "EPIPE",
+            _ if self.end && !self.shut_sending && !system.is_mac() => "EPIPE",
             _ => "ECONNRESET",
         };
         self.ends_with(error);
@@ -1019,6 +1030,10 @@ impl Sockets {
             s.arrived.clear();
             s.end = false;
         }
+        if system.is_mac() && s.shut_sending {
+            // It looks at this first, and who reads is still told of the error.
+            return Err("EPIPE");
+        }
         s.tells_on(system)?;
         match s.state {
             State::Connecting => return Ok(Err(Waits(0))),
@@ -1361,7 +1376,7 @@ impl Sockets {
             return l.is_none_or(|l| !self.is_full(l));
         }
         (way.end && way.bytes.is_empty())
-            || (!way.bytes.is_empty() && (s.is_deaf() || s.arrived.len() < s.holds(self.system)))
+            || (!way.bytes.is_empty() && (s.is_deaf(self.system) || s.arrived.len() < s.holds(self.system)))
     }
 
     /// How many more bytes this end would keep.
@@ -1382,9 +1397,10 @@ impl Sockets {
             }
             return true;
         }
-        if !bytes.is_empty() && s.is_deaf() {
-            // To this end it is as if a reset had come.
+        if !bytes.is_empty() && s.is_deaf(system) {
+            // To this end it is as if a reset had come, but macOS keeps no error of it.
             s.is_reset(system);
+            s.error = s.error.take().filter(|_| !system.is_mac());
             s.way.reset = true;
             return true;
         }

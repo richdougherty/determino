@@ -95,6 +95,33 @@ class Binding(unittest.TestCase):
                 played.list(disk)
         self.assertTrue(w.same_as(copy))
 
+    def test_a_script_plays_what_a_program_starts_and_asks_that_to_end(self):
+        is_windows = os.path.exists(os.path.join(os.environ.get("JAVA_HOME", ""), "bin", "java.exe"))
+        w = determino.World()
+        m = w.java(GUESTS, "Consults", arguments=["oracle", "-v"], environment={"NAME": "value", "PATH": "C:\\opt" if is_windows else "/opt"})
+        m.program("C:\\opt\\oracle.exe" if is_windows else "/opt/oracle")
+        w.run(hold=["time"])
+        oracle = m.processes[-1]
+        self.assertEqual((oracle.command, oracle.number), (["oracle", "-v"], 1))
+        self.assertEqual((oracle.file(0).read(100), oracle.file(0).read(100)), (b"question\n", b""))
+        oracle.file(1).write("answer\n")
+        oracle.file(2).write("doubt\n")
+        oracle.exit(3)
+        w.run(until=m.says("waits"))
+        self.assertEqual(said(m), "answer and doubt, 3, value\nwaits\n")
+        # Its hooks run, or they don't.
+        killed = w.copy().machines[0].processes[0]
+        killed.kill()
+        self.assertEqual((killed.status, "hook" in killed.output), (1 if is_windows else 137, False))
+        if is_windows:
+            with self.assertRaises(ValueError):
+                m.processes[0].terminate()
+            return
+        m.processes[0].terminate()
+        self.assertIsNone(m.status)
+        w.run(hold=["time"])
+        self.assertEqual((m.status, m.console.splitlines()[-1]), (143, "hook"))
+
     def test_a_script_plays_both_ends_of_a_connection(self):
         w, server = world("Machines", arguments=["stream"], name="m0")
         client = w.machine("m1").process("client")

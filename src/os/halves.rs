@@ -129,7 +129,8 @@ impl Machine {
             _ => None,
         };
         let path = |b: &Bytes, itself: bool| {
-            let path = self.disk.here(&String::from_utf8_lossy(&process.bytes(t, b))).ok()?;
+            let path =
+                self.disk.here(&process.whole(String::from_utf8_lossy(&process.bytes(t, b)).into_owned())).ok()?;
             match if itself { self.disk.itself(&path) } else { self.disk.find(&path) } {
                 Ok(Place::Node(n)) => Some(n),
                 _ => None,

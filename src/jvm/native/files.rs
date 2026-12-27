@@ -116,7 +116,7 @@ fn copies(throw: u32) -> Vec<Ins> {
 
 impl Jvm {
     /// The words for an error: of an answer below zero.
-    fn error_text(&mut self, net: bool) -> u32 {
+    pub(super) fn error_text(&mut self, net: bool) -> u32 {
         let name = if net { "the text of an error of java.net" } else { "the text of an error" };
         if let Some(m) = self.method_names.get(name) {
             return *m;
@@ -695,7 +695,7 @@ impl Jvm {
             "init()I" => vec![Const(0), ReturnValue],
             "getcwd()[B" => {
                 let bytes = self.refer(call(VIRTUAL, "java/lang/String", "getBytes()[B"));
-                vec![self.refer(Ref::Text("/".into())), bytes, ReturnValue]
+                vec![self.refer(Ref::Text(self.directory.clone())), bytes, ReturnValue]
             }
             "getpwuid(I)[B" | "getgrgid(I)[B" => {
                 let bytes = self.refer(call(VIRTUAL, "java/lang/String", "getBytes()[B"));

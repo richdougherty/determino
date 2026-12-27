@@ -21,6 +21,8 @@ With `jdk="DIRECTORY"` of a JDK for macOS, the machine is a Mac.
   in whole or not at all.
 - A listener's backlog is exact, at most 128. A connection to a full listener with a path is refused at once (on Linux
   it waits).
+- After `shutdownInput` the next bytes that arrive end the connection with a reset, so the other end's write after that fails
+  with "Broken pipe". On Linux and Windows they are thrown away, and the connection goes on.
 - Temporary ports start from 49152. The interfaces are `lo0` and `en0`.
 
 ## Files

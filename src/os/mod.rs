@@ -9,6 +9,8 @@ pub mod kqueue;
 pub mod locks;
 pub mod mapped;
 pub mod ports;
+pub mod reports;
+pub mod start;
 pub(crate) mod sys;
 pub mod system;
 pub mod threads;
@@ -60,6 +62,8 @@ pub struct Machine {
     pub processes: Vec<Process>,
     /// What starts when the machine is switched on: each process's memory and program.
     pub starts: Vec<(Memory, Program)>,
+    /// The programs on its disk that whoever drives plays, by their real names.
+    pub programs: BTreeSet<String>,
     /// The faults of its system. Those of a JVM are in the JVM.
     pub quirks: BTreeSet<Quirk>,
 }
@@ -75,6 +79,8 @@ pub struct Open {
     pub told: u32,
     /// The directory and the name there that a file was opened by. Linux tells whoever watches of what is written by it.
     pub by: Option<Name>,
+    /// On Windows: it has written since it last told of that, which it does when it is flushed or closed.
+    pub wrote: bool,
 }
 
 /// What can be open: a file, or one of [`Sockets`] by its number there.
@@ -178,6 +184,12 @@ pub struct Process {
     pub halves: BTreeMap<u32, Half>,
     /// How it ended.
     pub ended: Option<i32>,
+    /// Which process started it. None if none did, or if that has ended or has waited for this one's end.
+    pub parent: Option<u32>,
+    /// From where paths are meant that don't begin at the root.
+    pub directory: String,
+    /// What it said of signals. Of the others the kernel's own way holds.
+    pub heeds: BTreeMap<i32, start::Heeds>,
     /// What it wrote to the console.
     pub output: Vec<u8>,
     /// What the wall clock said when it began.
@@ -243,6 +255,13 @@ impl Machine {
         usize::try_from(n - 1).ok().and_then(|n| self.processes.get(n)).filter(|p| p.ended.is_none())
     }
 
+    /// The same, or if it has ended and the one that started it hasn't waited for that yet. Windows
+    /// keeps none so.
+    fn known(&self, n: i64) -> Option<&Process> {
+        let process = usize::try_from(n - 1).ok().and_then(|n| self.processes.get(n));
+        process.filter(|p| p.ended.is_none() || p.parent.is_some() && !self.system.is_windows())
+    }
+
     /// The time of one step, which this thread took.
     pub(crate) fn goes_by(&mut self, p: u32, t: u32) {
         let pace = self.counter.pace;
@@ -268,6 +287,7 @@ impl Machine {
             inbox: BTreeMap::new(),
             processes: Vec::new(),
             starts: Vec::new(),
+            programs: BTreeSet::new(),
             quirks: [Quirk::LinuxListenerEnd].into(),
         }
     }
@@ -351,9 +371,11 @@ impl Machine {
     }
 
     /// Before the first step: another choice of all that the programs' world leaves open, and the same for the same
-    /// number: the kernel's random bytes, and see [`crate::jvm::Jvm::salt`]. 0 is how a machine begins.
+    /// number: the kernel's random bytes, the order of names in a directory, and see [`crate::jvm::Jvm::salt`]. 0 is how a
+    /// machine begins.
     pub fn seed(&mut self, n: u64) {
         self.random = if n == 0 { 1 } else { jvm::mixed(n, 0) };
+        self.disk.salt = n;
         self.jvms().for_each(|j| j.salt = n);
     }
 
@@ -371,6 +393,20 @@ impl Machine {
     /// What `main` is given.
     pub fn arguments(&mut self, all: &[String]) {
         self.jvms().for_each(|j| j.arguments = all.to_vec());
+    }
+
+    /// The environment variables of its programs, `NAME=value` each. Not told: none.
+    pub fn environment(&mut self, all: &[String]) {
+        self.jvms().for_each(|j| j.environment = all.to_vec());
+    }
+
+    /// The words that a process was started with, the program first.
+    pub fn command(&self, p: u32) -> Vec<String> {
+        match self.processes.get(p as usize).map(|p| &p.program) {
+            Some(Program::Jvm(j)) => j.command_line(),
+            Some(Program::Played(p)) => [&p.name].into_iter().chain(&p.arguments).cloned().collect(),
+            _ => vec![],
+        }
     }
 
     /// How many processors they tell their programs of. Not told: 4.
@@ -429,6 +465,7 @@ impl Machine {
             flags: flags::READ_AND_WRITE,
             users: 3,
             told: 0,
+            wrote: false,
             by: None,
         });
         let mut p = Process {
@@ -446,6 +483,9 @@ impl Machine {
             calls: BTreeMap::new(),
             halves: BTreeMap::new(),
             ended: None,
+            parent: None,
+            directory: "/".into(),
+            heeds: BTreeMap::new(),
             output: Vec::new(),
             since: self.clocks.read(&self.counter, Clock::Real),
             program,
@@ -498,7 +538,7 @@ impl Machine {
     pub(crate) fn leads_to(&mut self, p: u32, thing: Thing, flags: u32) -> Result<u32, Error> {
         let fd = self.processes[p as usize].free_number()?;
         let told = if let Thing::File(place) = &thing { self.disk.told(place) } else { 0 };
-        let n = self.opened(Open { thing, at: 0, flags, users: 1, told, by: None });
+        let n = self.opened(Open { thing, at: 0, flags, users: 1, told, by: None, wrote: false });
         self.processes[p as usize].put_number(fd, n);
         Ok(fd as u32)
     }
@@ -537,6 +577,9 @@ impl Machine {
             }
         }
         if let Some(Place::Node(f)) = o.place().cloned() {
+            if o.wrote {
+                self.tells_change(f, o.by.clone(), happens::WRITTEN);
+            }
             let others: Vec<_> = self.open.values().filter(|o| o.place() == Some(&Place::Node(f))).collect();
             let last_writer = others.iter().all(|o| o.flags & 3 == 0);
             if o.flags & 3 != 0 && last_writer {
@@ -612,6 +655,14 @@ impl Machine {
         }
     }
 
+    /// The memory and the program of the first JVM that it is switched on with.
+    pub(crate) fn first_jvm(&self) -> Option<(&Memory, &Jvm)> {
+        self.starts.iter().find_map(|s| match &s.1 {
+            Program::Jvm(j) => Some((&s.0, &**j)),
+            _ => None,
+        })
+    }
+
     /// It is made to end, without a word to its program: `SIGKILL`, or Windows's `TerminateProcess`. False: it has ended.
     pub(crate) fn kill(&mut self, p: u32) -> bool {
         let runs = self.processes.get(p as usize).is_some_and(|p| p.ended.is_none());
@@ -626,6 +677,8 @@ impl Machine {
     fn end(&mut self, p: u32, status: i32) {
         self.processes[p as usize].settle();
         self.carries_over();
+        // Its children have nobody who could wait for them.
+        self.processes.iter_mut().filter(|c| c.parent == Some(p)).for_each(|c| c.parent = None);
         let process = &mut self.processes[p as usize];
         process.ended = Some(status);
         process.threads.iter_mut().for_each(|t| t.gone = true);
@@ -746,6 +799,10 @@ impl Machine {
                 others.all(|(n, o)| o.gone || p.daemon(n))
             }
             Request::Receive { port } => self.inbox.contains_key(port),
+            Request::WaitFor { process, .. } => self.has_waited(p_number, *process),
+            Request::Awaits { process, until } => {
+                p.interrupted.contains(&t) || self.has_waited(p_number, *process) || over(until)
+            }
             Request::Read { fd, .. } if !p.calls.contains_key(&t) && self.is_console(p_number, *fd) => {
                 !self.typed.is_empty()
             }
@@ -1092,23 +1149,43 @@ impl Machine {
             }
             // Simple: the first is 1, as in a container, and nothing else runs on the machine.
             Request::Me => Ok(Answer::Word(p as i64 + 1)),
-            Request::Since(n) => Ok(Answer::Word(self.running(n).map_or(-1, |p| p.since.div_euclid(1_000_000)))),
+            Request::Since(n) => Ok(Answer::Word(self.known(n).map_or(-1, |p| p.since.div_euclid(1_000_000)))),
             Request::Ran(n) => {
                 // Linux tells it in hundredths of a second.
                 let grain = if self.system == System::Linux { 10_000_000 } else { 1 };
                 let cycles = |p: &Process| p.threads.iter().map(|t| t.cycles).sum::<u64>();
                 let time = |p| (cycles(p) as u128 * 1_000_000_000 / self.counter.hertz as u128) as i64;
-                Ok(Answer::Word(self.running(n).map_or(-1, |p| time(p) / grain * grain)))
+                Ok(Answer::Word(self.known(n).map_or(-1, |p| time(p) / grain * grain)))
             }
             Request::CommandLine(n) => {
-                let line = |p: &Process| match &p.program {
-                    Program::Jvm(j) => j.command_line(),
-                    Program::Toy(_) => vec![],
-                    Program::Played(p) => [&p.name].into_iter().chain(&p.arguments).cloned().collect(),
-                };
-                let line = self.running(n).map_or(vec![], line);
+                let line = self.running(n).map_or(vec![], |_| self.command(n as u32 - 1));
                 Ok(Answer::Bytes(line.iter().flat_map(|w| w.bytes().chain([0])).collect()))
             }
+            Request::Launch(l) => {
+                self.served.0 += 1;
+                self.launches(p, t, &l)
+            }
+            Request::WaitFor { process, reaps } => {
+                Ok(self.waited(p, process, reaps).unwrap_or_else(|e| Answer::Error(e.into())))
+            }
+            Request::Awaits { .. } => {
+                process.hear(t);
+                Ok(Answer::Done)
+            }
+            Request::Signals { process, signal } => {
+                self.served.0 += 1;
+                let there = u32::try_from(process - 1).is_ok_and(|n| self.signals(n, signal));
+                Ok(if there { Answer::Word(0) } else { Answer::Error("ESRCH".into()) })
+            }
+            Request::Heeds { signal, how } => {
+                let was = match how {
+                    None => process.heeds.remove(&signal),
+                    Some(how) => process.heeds.insert(signal, how),
+                };
+                Ok(Answer::Word(was.map_or(0, |h| 1 + (h == start::Heeds::Tells) as i64)))
+            }
+            // Nobody, if it is one that no process started.
+            Request::Parent(n) => Ok(Answer::Word(self.known(n).map_or(-1, |c| c.parent.map_or(0, |p| p as i64 + 1)))),
             Request::Processes => Ok(Answer::Word(self.processes.len() as i64)),
             Request::Host => Ok(Answer::Bytes(self.name.clone().into_bytes())),
             Request::Random(count) => Ok(Answer::Bytes((0..count).map(|_| self.random_byte()).collect())),
@@ -1149,7 +1226,7 @@ impl Machine {
         let raw = |b: &Bytes| String::from_utf8_lossy(&process.bytes(t, b)).into_owned();
         let (system, disk) = (self.system, &self.disk);
         let always_full = system.is_mac() && !process.has(Quirk::MacosSync);
-        let text = |b: &Bytes| disk.here(&raw(b));
+        let text = |b: &Bytes| disk.here(&process.whole(raw(b)));
         let number = |fd: u32| process.number(fd).ok_or("EBADF");
         let its_own = |fd: u32| half.as_ref().map_or_else(|| number(fd), |h| Ok(h.open));
         match r {
@@ -1165,6 +1242,9 @@ impl Machine {
                     }
                 }
                 let was_there = self.disk.find(&path).is_ok();
+                if flags & 3 != 0 || !was_there {
+                    self.tells_directory(&path);
+                }
                 let place = self.place(&path, flags, mode, now)?;
                 let by = self.name_in(&path);
                 if let (Place::Node(n), true) = (&place, flags & flags::CUT > 0) {
@@ -1273,7 +1353,10 @@ impl Machine {
                         let by = o.by.clone();
                         safe?;
                         if !bytes.is_empty() {
-                            self.tells_change(f, by, happens::WRITTEN);
+                            match system.is_windows() {
+                                true => self.open.get_mut(&n).expect("the same").wrote = true,
+                                false => self.tells_change(f, by, happens::WRITTEN),
+                            }
                         }
                     }
                     _ => return Err("EBADF"),
@@ -1308,6 +1391,7 @@ impl Machine {
                         self.may_cut(&Place::Node(f), system.is_windows() && shorter)?;
                         let by = self.open[&n].by.clone();
                         self.resizes(f, size as usize, now);
+                        self.open.get_mut(&n).expect("the same").wrote = system.is_windows();
                         self.tells_change(f, by, happens::WRITTEN);
                         Ok(Answer::Done)
                     }
@@ -1367,14 +1451,15 @@ impl Machine {
                 Ok(Answer::Done)
             }
             Request::Sync { fd, contents_only, full } => match self.open.get_mut(&number(fd)?) {
-                Some(Open { thing: Thing::File(Place::Node(f)), told, .. }) => {
-                    let f = *f;
+                Some(Open { thing: Thing::File(Place::Node(f)), told, by, wrote, .. }) => {
+                    let (f, wrote) = (*f, std::mem::take(wrote).then(|| by.clone()).flatten());
                     if full || always_full {
                         self.disk.full_sync(f);
                     } else {
                         self.disk.sync(f, contents_only);
                     }
                     self.disk.tells(f, Some(told))?;
+                    self.tells_change(f, wrote, happens::WRITTEN);
                     Ok(Answer::Done)
                 }
                 Some(Open { thing: Thing::File(Place::Jdk(_)), .. }) => Ok(Answer::Done),
@@ -1459,7 +1544,7 @@ impl Machine {
                 _ => Err("EINVAL"),
             },
             Request::Stat(of) => Ok(match of {
-                Of::Path(path) => self.disk.asked(&raw(&path), None)?,
+                Of::Path(path) => self.disk.asked(&process.whole(raw(&path)), None)?,
                 Of::Itself(path) => self.disk.stat(&self.disk.itself(&text(&path)?)?),
                 Of::Number(fd) => match self.open[&number(fd)?].place() {
                     None => Answer::Words(vec![0o020620, 0, 1, 0, 0]),
@@ -1469,15 +1554,12 @@ impl Machine {
             Request::List(path) => {
                 let folder = text(&path)?;
                 let place = self.disk.find(&folder)?;
-                let mut names = self.disk.names(&place).ok_or("ENOTDIR")?;
+                let names = self.disk.listed(&place).ok_or("ENOTDIR")?;
                 self.may(&place, 4)?;
-                if system.is_windows() {
-                    names.sort_by_cached_key(|n| crate::disk::letters::large(n));
-                }
                 Ok(Answer::Names(names, Vec::new()))
             }
             Request::Streams(path) => {
-                let place = self.disk.find(&self.disk.here(&raw(&path))?)?;
+                let place = self.disk.find(&text(&path)?)?;
                 let names = match place {
                     Place::Node(n) => self.disk.stream_names(n),
                     _ => Vec::new(),
@@ -1495,7 +1577,7 @@ impl Machine {
                 Ok(Answer::Done)
             }
             Request::Find(path) => {
-                let path = raw(&path);
+                let path = process.whole(raw(&path));
                 let what = |place: &Place| match self.disk.stat(place) {
                     Answer::Words(w) => w,
                     _ => unreachable!("so it says what it is"),
@@ -1509,9 +1591,7 @@ impl Machine {
                 let folder = self.disk.here(folder)?;
                 // It says that the path is wrong if the directory isn't there, too.
                 let place = self.disk.find(&folder).map_err(|e| if e == "ENOENT" { "ENOTDIR" } else { e })?;
-                let mut names = self.disk.names(&place).ok_or("ENODIRECTORY")?;
-                // In an order in which large letters and small are the same.
-                names.sort_by_cached_key(|n| crate::disk::letters::large(n));
+                let mut names = self.disk.listed(&place).ok_or("ENODIRECTORY")?;
                 if place != Place::Node(crate::disk::ROOT) {
                     names.splice(0..0, [".".to_string(), "..".to_string()]);
                 }
@@ -1530,16 +1610,9 @@ impl Machine {
                 Ok(Answer::Word(twin as i64))
             }
             Request::Path { path, call } => {
-                let path = raw(&path);
+                let path = process.whole(raw(&path));
                 if let PathCall::Real { must } = call {
                     return self.disk.asked(&path, Some(must));
-                }
-                if let PathCall::Program = call {
-                    let name = path.trim_end_matches('\0');
-                    // As if the process had no PATH, which it hasn't.
-                    let places = if name.contains('/') { &[""][..] } else { &["/bin/", "/usr/bin/"] };
-                    let find = |p: &&str| self.disk.find(&self.disk.here(&format!("{p}{name}")).ok()?).ok();
-                    return places.iter().find_map(find).map(|_| Answer::Done).ok_or("ENOENT");
                 }
                 let path = self.disk.here(&path)?;
                 match call {
@@ -1558,6 +1631,7 @@ impl Machine {
                             return Err("EEXIST");
                         }
                         self.disk.fits_directory()?;
+                        self.tells_directory(&path);
                         self.disk.make((d, name), true, mode & !0o022, now);
                         self.tells((d, name), happens::MADE, true);
                     }
@@ -1570,6 +1644,7 @@ impl Machine {
                             }
                         }
                         let n = self.disk.unlink(name, directory, now)?;
+                        self.reports_end(name, n);
                         self.unless_used(n);
                         self.tells(name, happens::REMOVED, directory);
                     }
@@ -1645,11 +1720,17 @@ impl Machine {
                             Some(old) => self.may_be_replaced(old)?,
                             None => {}
                         }
-                        if let Some(old) = self.disk.rename(from, to, now)? {
+                        let gone = self.disk.rename(from, to, now)?;
+                        if let Some(old) = gone {
+                            self.tells(to, happens::REMOVED, false);
                             self.unless_used(old);
                         }
+                        // Another case of the same name isn't told.
+                        if old != Some(n) {
+                            self.tells_rename(n, from, to);
+                        }
                     }
-                    PathCall::Real { .. } | PathCall::Program => unreachable!("answered already"),
+                    PathCall::Real { .. } => unreachable!("answered already"),
                     PathCall::Time { at, itself: true } => {
                         let Place::Node(n) = self.disk.itself(&path)? else { return Err("EROFS") };
                         let by = self.disk.name(&path).ok().map(|(d, name)| (d, name.to_string()));
@@ -1658,6 +1739,7 @@ impl Machine {
                     }
                     PathCall::Mode(_) | PathCall::Attributes(_) | PathCall::Time { .. } => {
                         let Place::Node(n) = self.disk.find(&path)? else { return Err("EROFS") };
+                        let was = self.disk.nodes[&n].mode;
                         match call {
                             PathCall::Mode(mode) => self.disk.set_mode(n, mode),
                             PathCall::Attributes(a) => {
@@ -1668,7 +1750,10 @@ impl Machine {
                             PathCall::Time { at, .. } => self.disk.nodes.get_mut(&n).expect("found").changed = at,
                             _ => unreachable!("one of the three"),
                         }
-                        self.tells_change(n, self.name_in(&path), happens::ABOUT);
+                        // Windows doesn't tell of attributes that it has already.
+                        if !matches!(call, PathCall::Attributes(_)) || self.disk.nodes[&n].mode != was {
+                            self.tells_change(n, self.name_in(&path), happens::ABOUT);
+                        }
                     }
                 }
                 Ok(Answer::Done)

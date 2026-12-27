@@ -6,6 +6,7 @@ mod beans;
 pub(crate) mod files;
 pub(crate) mod invoke;
 pub(crate) mod net;
+pub(crate) mod processes;
 pub(crate) mod reflect;
 pub(crate) mod windows;
 
@@ -19,6 +20,7 @@ use crate::jvm::native::reflect::Told as OfMember;
 use crate::jvm::{About, Do, Element, Handler, If, Ins, Jvm, Now, Ref, Swapping, Ty, Until};
 use crate::memory::hotspot::Stays;
 use crate::memory::{Order, Swaps};
+use crate::os::start;
 use crate::os::sys::Sys as Kernel;
 use crate::os::system::System;
 use std::collections::BTreeMap;
@@ -30,15 +32,12 @@ const GROUP: &str = "java/lang/ThreadGroup";
 const STRING: &str = "Ljava/lang/String;";
 
 /// What the JVM says of itself and of the machine it is on: the emulated one, never the one this runs on.
-const JVM_PROPERTIES: [(&str, &str); 12] = [
+const JVM_PROPERTIES: [(&str, &str); 9] = [
     ("java.home", "/jdk"),
     ("java.vm.specification.name", "Java Virtual Machine Specification"),
     ("java.vm.specification.vendor", "Oracle Corporation"),
-    ("java.vm.name", "determino world"),
-    ("java.vm.vendor", "determino"),
-    ("java.vm.version", "0"),
-    ("java.vm.info", "interpreted mode"),
-    ("java.vm.compressedOopsMode", "none"),
+    ("java.vm.info", "mixed mode, sharing"),
+    ("java.vm.compressedOopsMode", "Zero based"),
     ("java.library.path", ""),
     ("sun.boot.library.path", "/jdk/lib"),
     ("sun.nio.MaxDirectMemorySize", "-1"),
@@ -275,6 +274,7 @@ impl Jvm {
         code.extend([Goto(to + 7), SetLocal(1), Const(1), SetLocal(3), Local(0), Local(1), uncaught]);
         code.extend([Local(0), Call(end), Local(2), Local(3), Call(last), Return]);
         let m = self.made(crate::jvm::STARTS, 0, 4, code);
+        self.dispatches();
         self.methods[m as usize].handlers.push(Handler { from, to, at: to + 1, class: None });
     }
 
@@ -601,7 +601,7 @@ impl Jvm {
             }
             ("jdk/internal/util/SystemProps$Raw", "vmProperties()[Ljava/lang/String;") => {
                 let (path, version) = (self.class_path.clone(), self.version.to_string());
-                let there = |path: &str| path.split(':').map(crate::os::windows::outside).collect::<Vec<_>>().join(";");
+                let there = |path: &str| path.split(':').map(|p| self.there(p)).collect::<Vec<_>>().join(";");
                 let windows = [
                     ("java.home", there("/jdk")),
                     ("sun.boot.library.path", there("/jdk/bin")),
@@ -618,6 +618,15 @@ impl Jvm {
                 });
                 let all = all.chain([("java.class.path", &*path)]);
                 let all = all.chain([("java.vm.specification.version", &*version)]);
+                // As HotSpot calls itself: programs look which JVM they are on.
+                let bits = if self.width == Width::Bits64 { "64-Bit " } else { "" };
+                let [whole_version, vendor] = self.build.clone();
+                let own = [
+                    ("java.vm.name", format!("OpenJDK {bits}Server VM")),
+                    ("java.vm.version", whole_version),
+                    ("java.vm.vendor", vendor),
+                ];
+                let all = all.chain(own.iter().map(|o| (o.0, &*o.1)));
                 let options = self.options.clone();
                 let all = all.chain(options.iter().map(|o| (&*o.0, &*o.1)));
                 let all = all.flat_map(|p| [p.0, p.1]).enumerate();
@@ -634,8 +643,12 @@ impl Jvm {
                     System::Windows => &OF_WINDOWS,
                 };
                 let all = PLATFORM_PROPERTIES.iter().copied().chain(own.iter().copied());
-                let all: BTreeMap<_, _> =
+                let directory = self.directory.clone();
+                let mut all: BTreeMap<_, _> =
                     all.chain([("os_arch", &*architecture), ("sun_arch_data_model", bits)]).collect();
+                if !(self.system.is_windows() && directory == "/") {
+                    all.insert("user_dir", &directory);
+                }
                 let raw = self.class_names.get(class).and_then(|c| self.classes[*c as usize].file.clone());
                 let (mut texts, mut n) = (vec![], 0);
                 for f in raw.iter().flat_map(|r| &r.fields) {
@@ -705,6 +718,12 @@ impl Jvm {
             ("java/lang/Class", "descriptorString()Ljava/lang/String;") => vec![Local(0), Descriptor, ReturnValue],
             ("java/lang/Class", "getComponentType()Ljava/lang/Class;" | "componentType()Ljava/lang/Class;") => {
                 vec![Local(0), ComponentType, ReturnValue]
+            }
+            ("java/lang/Class", "desiredAssertionStatus()Z") if self.asserts => {
+                // Not those of the JDK's core.
+                let loader = self.refer(call(VIRTUAL, class, "getClassLoader0()Ljava/lang/ClassLoader;"));
+                let mut code = Code::new(&[Local(0), loader, If(self::If::Eq, label(0)), Const(1), ReturnValue]);
+                code.mark(0).add(&[Const(0), ReturnValue]).end()
             }
             ("java/lang/Class", "desiredAssertionStatus()Z") => vec![Const(0), ReturnValue],
             ("java/lang/Class", "initClassName()Ljava/lang/String;") => {
@@ -954,21 +973,26 @@ impl Jvm {
             }
             ("java/io/ObjectStreamClass", "initNative()V") => vec![Return],
             ("java/lang/ProcessImpl", "init()V") => vec![Return],
-            // No program can be started. One that isn't there gives what a real one's absence does.
-            ("java/lang/ProcessImpl", "forkAndExec(I[B[B[BI[BI[B[IZ)I") => {
-                let words = "Exec failed, error: 2 (No such file or directory) ";
-                let throw = self.thrower("java/io/IOException", Some(words.into()));
-                let there = self.refuse("java.lang.ProcessImpl.forkAndExec, of a program that is there".into());
-                let mut code = Code::new(&[Local(3), Sys(crate::os::sys::Sys::Program), If(self::If::Ge, label(0))]);
-                code.add(&[Call(throw)]).mark(0).add(&[there]).end()
+            ("java/lang/ProcessImpl", "forkAndExec(I[B[B[BI[BI[B[IZ)I") => self.forks(),
+            ("java/lang/ProcessImpl", _) if self.system.is_windows() => return self.windows_process(method),
+            ("java/lang/ProcessHandleImpl", "waitForProcessExit0(JZ)I") => self.waits_for_child(),
+            ("java/lang/ProcessHandleImpl", "destroy0(JJZ)Z") => {
+                // Windows has only the one that asks nobody.
+                let ask = if self.system.is_windows() { start::KILL } else { start::TERMINATE };
+                let (kill, terminate) = (Const(start::KILL as i64), Const(ask as i64));
+                let mut code = Code::new(&[Local(0), Local(4), If(self::If::Ne, label(0)), terminate, Goto(label(1))]);
+                code.mark(0).add(&[kill]).mark(1).add(&[Sys(Kernel::Signals), If(self::If::Lt, label(2))]);
+                code.add(&[Const(1), ReturnValue]).mark(2).add(&[Const(0), ReturnValue]).end()
             }
             ("java/lang/ProcessHandleImpl", "initNative()V") => vec![Return],
             ("java/lang/ProcessHandleImpl", "getCurrentPid0()J") => vec![Sys(Kernel::Me), Const(0), ReturnWide],
             ("java/lang/ProcessHandleImpl", "isAlive0(J)J") => {
                 vec![Local(0), Sys(Kernel::Since), Const(0), ReturnWide]
             }
-            // Nothing else started it: its parent has the number 0, as in a container.
-            ("java/lang/ProcessHandleImpl", "parent0(JJ)J") => vec![ConstWide(0), ReturnWide],
+            // Who was started by none has a parent of number 0, as in a container.
+            ("java/lang/ProcessHandleImpl", "parent0(JJ)J") => {
+                vec![Local(0), Sys(Kernel::Parent), Const(0), ReturnWide]
+            }
             ("java/lang/ProcessHandleImpl", "getProcessPids0(J[J[J[J)I") => self.processes(),
             ("java/lang/ProcessHandleImpl$Info", "initIDs()V") => vec![Return],
             ("java/lang/ProcessHandleImpl$Info", "info0(J)V") => self.process_info(class),
@@ -1132,18 +1156,27 @@ impl Jvm {
                     _ => return None,
                 }
             }
-            // The process has no environment variables.
-            ("java/lang/ProcessEnvironment", "environ()[[B") => {
-                vec![Const(0), self.refer(Ref::NewArray("[[B".into())), ReturnValue]
-            }
+            ("java/lang/ProcessEnvironment", "environ()[[B") => self.environment_words(),
             // Random bytes are the kernel's: no provider of the JDK's comes in between. It keeps no algorithm's name.
             ("java/security/SecureRandom", "getDefaultPRNG(Z[B)V" | "setSeed([B)V") => vec![Return],
             ("java/security/SecureRandom", "nextBytes([B)V") => {
                 vec![Local(1), Const(0), Local(1), Length, Sys(crate::os::sys::Sys::Random), Return]
             }
-            // Signals: nobody sends one.
-            ("jdk/internal/misc/Signal", "findSignal0(Ljava/lang/String;)I") => vec![Const(1), ReturnValue],
-            ("jdk/internal/misc/Signal", "handle0(IJ)J") => vec![ConstWide(0), ReturnWide],
+            ("jdk/internal/misc/Signal", "findSignal0(Ljava/lang/String;)I") => self.finds_signal(),
+            ("jdk/internal/misc/Signal", "handle0(IJ)J") => {
+                let mut code = Code::new(&[]);
+                // The JVM's own, and one that nobody can say anything of. On macOS also a wrong address.
+                let its_own: &[i64] =
+                    if self.system.is_mac() { &[3, 4, 8, 9, 10, 11, 17] } else { &[3, 4, 8, 9, 11, 19] };
+                for n in its_own {
+                    code.add(&[Local(0), Const(*n), IfTwo(self::If::Eq, label(0))]);
+                }
+                code.add(&[Local(0), Local(1), Sys(Kernel::Heeds), Const(0), ReturnWide]).mark(0);
+                code.add(&[ConstWide(-1), ReturnWide]).end()
+            }
+            ("jdk/internal/misc/Signal", "raise0(I)V") => {
+                vec![Sys(Kernel::Me), Local(0), Sys(Kernel::Signals), Pop(1), Return]
+            }
 
             // The bits are what is there.
             ("java/lang/Float", "floatToRawIntBits(F)I" | "intBitsToFloat(I)F") => vec![Local(0), ReturnValue],

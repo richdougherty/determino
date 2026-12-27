@@ -513,9 +513,12 @@ fn a_lost_packet_leaves_both_waiting() {
 fn what_isnt_modelled_stops_by_its_name_when_a_run_comes_to_it() {
     let mut w = java("Refused", Memory::plain());
     // Of a machine without that program Java says so.
-    w.machines[0].disk.put("/bin/true", vec![0]).unwrap();
+    w.machines[0].disk.put("/usr/bin/true", vec![0]).unwrap();
+    let there = w.machines[0].disk.find("/usr/bin/true").unwrap();
+    let determino::disk::Place::Node(n) = there else { panic!("a file") };
+    w.machines[0].disk.set_mode(n, 0o755);
     let e = w.finish().unwrap_err();
-    assert_eq!(e.0, "java.lang.ProcessImpl.forkAndExec, of a program that is there");
+    assert_eq!(e.0, "not emulated: the program /usr/bin/true, which a process starts");
     assert_eq!(w.console(0), "before\n");
     // The thread still stands there, and the world can be looked at.
     assert!(w.look("threads", 0).unwrap().contains("forkAndExec"));
@@ -2630,10 +2633,27 @@ fn who_watches_a_directory_is_told_as_by_a_real_jvm() {
     let mut w = java("Watches", Memory::plain());
     w.finish().unwrap();
     assert_eq!(w.console(0), expected);
+    let mut w = java("WatchedSteps", Memory::plain());
+    w.finish().unwrap();
+    assert_eq!(w.console(0), include_str!("../guests/WatchedSteps.expected"));
     let Some(m) = machine_25("Watches") else { return };
     let mut w = World { machines: vec![m], ..World::default() };
     w.finish().unwrap();
     assert_eq!(w.console(0), expected);
+}
+
+/// Programs choose by them what they do.
+#[test]
+fn a_jvm_calls_itself_what_its_jdks_hotspot_does() {
+    let mut w = java("Whose", Memory::plain());
+    w.finish().unwrap();
+    let said = w.console(0);
+    let lines: Vec<_> = said.lines().collect();
+    let last: Vec<_> = lines[6].splitn(3, ' ').collect();
+    assert_eq!(lines[0], "name: OpenJDK 64-Bit Server VM");
+    assert_eq!((lines[1], lines[2]), (&*format!("vendor: {}", last[2]), &*format!("version: {}", last[1])));
+    assert_eq!(last[0], last[1]);
+    assert_eq!(lines[3], "info: mixed mode, sharing");
 }
 
 #[test]
@@ -2806,6 +2826,14 @@ fn javas_sockets_give_a_real_jvms_output() {
     w.finish().unwrap();
     assert_eq!(w.console(0), include_str!("../guests/Sockets.expected"));
     on_25("Sockets", include_str!("../guests/on25/Sockets.expected"));
+}
+
+/// As on a real JVM: only its own reads end, and the other can go on writing.
+#[test]
+fn bytes_after_shutdown_input_are_thrown_away() {
+    let mut w = java("ShutInput", Memory::plain());
+    w.finish().unwrap();
+    assert_eq!(w.console(0), include_str!("../guests/ShutInput.expected"));
 }
 
 /// The kernel's own numbers among them are from Linux 6.18; on macOS see `mac.rs`.

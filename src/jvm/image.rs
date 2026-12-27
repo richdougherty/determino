@@ -97,10 +97,14 @@ impl Image {
         if let Some(home) = std::path::Path::new(path).parent().and_then(|p| p.parent()) {
             i.outside(home, "lib/tzdb.dat");
             i.outside(home, "conf");
+            ["bin/java", "bin/java.exe"].iter().for_each(|java| i.outside(home, java));
         }
         // The JDK looks whether the file itself is there, and may read it.
         i.files.insert("lib/modules".into(), (0, size));
-        let i = Image(Arc::new(i));
+        let mut i = Image(Arc::new(i));
+        // Programs look for it, and start it. A JDK that was unpacked only in part has it too.
+        let java = if i.system().is_windows() { "bin/java.exe" } else { "bin/java" };
+        Arc::get_mut(&mut i.0).expect("nobody else has it yet").files.entry(java.into()).or_insert((0, 0));
         open.push(i.clone());
         Ok(i)
     }
@@ -113,12 +117,14 @@ impl Image {
 
     /// Its whole version, as [25, 0, 5, 1]; empty if it doesn't say.
     pub fn release(&self) -> Vec<u16> {
-        let text = || {
-            let class = ClassFile::read(self.file("java/lang/VersionProps.class")?).ok()?;
-            let is = |f: &&Member| f.name == "VERSION_NUMBER";
-            class.text(class.fields.iter().find(is)?.constant?).ok().map(String::from)
-        };
-        text().iter().flat_map(|t| t.split('.')).map_while(|n| n.parse().ok()).collect()
+        self.says("VERSION_NUMBER").iter().flat_map(|t| t.split('.')).map_while(|n| n.parse().ok()).collect()
+    }
+
+    /// One of the texts that the build wrote into a class, by the name that it has there.
+    pub(crate) fn says(&self, name: &str) -> Option<String> {
+        let class = ClassFile::read(self.file("java/lang/VersionProps.class")?).ok()?;
+        let constant = class.fields.iter().find(|f| f.name == name)?.constant?;
+        class.text(constant).ok().map(String::from)
     }
 
     /// How long the addresses of its processors are, which the build wrote into a class.

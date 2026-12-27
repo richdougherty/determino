@@ -102,6 +102,19 @@ fn a_macs_sockets_say_the_same_in_its_own_words() {
     );
 }
 
+/// That the second write fails so was seen on macOS 26.6. The rest is from the kernel's source.
+#[test]
+fn on_a_mac_bytes_after_shutdown_input_end_the_connection_and_a_write_after_a_reset_is_a_broken_pipe() {
+    gives(
+        "ShutInput",
+        &[
+            ("write 2: ok", "write 2: java.net.SocketException: Broken pipe"),
+            ("SocketTimeoutException: Read timed out", "SocketException: Connection reset"),
+            ("the other's write: ok", "the other's write: java.net.SocketException: Broken pipe"),
+        ],
+    );
+}
+
 /// The numbers are those that Macs gave.
 #[test]
 fn a_macs_sockets_have_the_room_and_the_queues_that_it_has() {

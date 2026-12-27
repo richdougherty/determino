@@ -55,6 +55,54 @@ pub(crate) fn inside(path: &str) -> Result<String, Error> {
     Ok(out)
 }
 
+/// A path that doesn't say from where is meant from this directory.
+pub(crate) fn from(directory: &str, path: &str) -> String {
+    let (drive, rest) = path.split_at(if path.as_bytes().get(1) == Some(&b':') { 2 } else { 0 });
+    let is_whole = rest.starts_with(['\\', '/']) || !(drive.is_empty() || drive.eq_ignore_ascii_case("c:"));
+    if is_whole || path.is_empty() {
+        path.into()
+    } else {
+        format!("{directory}\\{rest}")
+    }
+}
+
+/// The parts of a command line as C's library takes it apart, and so `java.exe` too. The first is the program: a
+/// backslash is nothing special there. With each, whether it has a `*` or `?` that isn't in quotes.
+pub(crate) fn parts(line: &str) -> Vec<(String, bool)> {
+    let mut all = Vec::new();
+    let mut left = line.trim_start_matches([' ', '\t']).chars().peekable();
+    while left.peek().is_some() {
+        let (mut part, mut quoted, mut is_wild) = (String::new(), false, false);
+        loop {
+            let slashes = if all.is_empty() { 0 } else { std::iter::from_fn(|| left.next_if_eq(&'\\')).count() };
+            let quote = left.next_if_eq(&'"').is_some();
+            // Before a quote each two are one, and one left over takes the quote's meaning away.
+            part.extend(std::iter::repeat_n('\\', if quote { slashes / 2 } else { slashes }));
+            // One that is meant, by a backslash or by a second one within quotes.
+            let is_meant = |left: &mut std::iter::Peekable<_>| {
+                slashes % 2 == 1 || quoted && !all.is_empty() && left.next_if_eq(&'"').is_some()
+            };
+            if quote && is_meant(&mut left) {
+                part.push('"');
+            } else if quote {
+                quoted = !quoted;
+            } else {
+                match left.next() {
+                    Some(' ' | '\t') if !quoted => break,
+                    Some(c) => {
+                        is_wild |= !quoted && matches!(c, '*' | '?');
+                        part.push(c);
+                    }
+                    None => break,
+                }
+            }
+        }
+        all.push((part, is_wild));
+        while left.next_if(|c| matches!(c, ' ' | '\t')).is_some() {}
+    }
+    all
+}
+
 /// The disk's path as Windows has it.
 pub(crate) fn outside(path: &str) -> String {
     format!("C:{}", if path == "/" { "\\".into() } else { path.replace('/', "\\") })
@@ -250,6 +298,28 @@ impl Machine {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_command_line_is_taken_apart_as_cs_library_does_it() {
+        for (line, all) in [
+            (r#""C:\a b\x.exe" one "two words" """#, &[r"C:\a b\x.exe", "one", "two words", ""][..]),
+            (r#"x a\\b "a\\" a\"b "a\\\"b" c\"#, &["x", r"a\\b", r"a\", r#"a"b"#, r#"a\"b"#, r"c\"]),
+            (r#"x "a""b" p"q r"s"#, &["x", r#"a"b"#, "pq rs"]),
+            ("  x  y ", &["x", "y"]),
+        ] {
+            assert_eq!(super::parts(line), all.iter().map(|p| (p.to_string(), false)).collect::<Vec<_>>(), "{line}");
+        }
+        let are_wild: Vec<_> = super::parts(r#"x * "*" a"b"? "a b*""#).into_iter().map(|p| p.1).collect();
+        assert_eq!(are_wild, [false, true, false, true, false]);
+    }
+
+    #[test]
+    fn a_path_is_meant_from_a_directory() {
+        for (path, whole) in [("a", r"C:\d\a"), ("c:a", r"C:\d\a"), (r"\a", r"\a"), (r"C:\a", r"C:\a"), ("d:a", "d:a")]
+        {
+            assert_eq!(super::from(r"C:\d", path), whole);
+        }
+    }
 
     #[test]
     fn a_path_goes_in_and_out() {

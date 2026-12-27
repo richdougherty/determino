@@ -87,7 +87,7 @@ impl Process {
         }
     }
 
-    fn platform_threads<'a>(&'a self, j: &'a Jvm) -> Vec<(u32, &'a jvm::Thread)> {
+    pub(super) fn platform_threads<'a>(&'a self, j: &'a Jvm) -> Vec<(u32, &'a jvm::Thread)> {
         let of = |(n, t): (u32, &'a Thread)| match t {
             Thread { gone: false, body: Body::Jvm(o), .. } => Some((n, o)),
             _ => None,

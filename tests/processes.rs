@@ -134,3 +134,195 @@ fn a_process_that_is_played_holds_a_lock_until_it_is_killed() {
         }
     }
 }
+
+fn runs(jdk: Image, main: &str, options: &[&str]) -> World {
+    let mut m = java_machine_on(jdk, "m0", Memory::plain(), Path::new("guests/classes"), None, main).unwrap();
+    options.iter().for_each(|o| m.option(o).unwrap());
+    let mut w = World::default();
+    w.add(started(m).unwrap());
+    w
+}
+
+const SPAWNS: &str = "[echo, two words, ] in DIR DIR/x
+hello
+by the child
+read a line
+read another
+errors: a word of error
+253 false 253
+out
+err / 7
+from the child
+inherited: 0
+file: [from the child, from the child]
+ready
+process hasn't exited
+children: 1 alive: true parent: true
+ends in 10 ms: false
+hook 143
+ready
+process hasn't exited
+children: 1 alive: true parent: true
+ends in 10 ms: false
+null 137
+";
+
+/// As on a real JVM: what a child gets and gives, where its output goes, how it ends, and what can't be started. For Windows
+/// that is from the JDK's sources and Microsoft's pages, and wasn't held against a real one.
+#[test]
+fn a_program_starts_other_jvms() {
+    for (jdk, _, status) in on_each_system() {
+        let is_windows = status == 1;
+        let mut w = runs(jdk, "Spawns", &[]);
+        w.finish().unwrap();
+        let all = said(&w.machines[0].console);
+        let mut expected = SPAWNS.to_string();
+        let mut why = ["error: 2 (No such file or directory) ", "error: 13 (Permission denied) "]
+            .map(|e| format!("Exec failed, {e}"));
+        let mut whys = [0, 0, 1, 1].map(|n: usize| why[n].clone());
+        if is_windows {
+            // The whole number, and nobody is asked.
+            for (a, b) in [
+                ("DIR/x", r"DIR\x"),
+                ("253", "-3"),
+                ("hasn't", "has not"),
+                ("hook 143", "null 1"),
+                ("null 137", "null 1"),
+            ] {
+                expected = expected.replace(a, b);
+            }
+            why = ["2, The system cannot find the file specified", "5, Access is denied"].map(String::from);
+            // The last but one is a file of text.
+            let text = "193, %1 is not a valid Win32 application";
+            whys = [&why[0], "267, The directory name is invalid", text, &why[1]]
+                .map(|e| format!("CreateProcess error={e}"));
+        }
+        assert!(all.starts_with(&expected), "{all}");
+        let (_, rest) = all.split_at(expected.len());
+        // Each comes twice: with the program's name before it, and as its cause.
+        let causes: Vec<_> = rest.lines().filter_map(|l| l.strip_prefix("java.io.IOException: ")).collect();
+        let causes: Vec<_> = causes.into_iter().filter(|l| !l.starts_with("Cannot run")).collect();
+        assert_eq!(causes, whys);
+        // Nothing is left open, and nobody is left.
+        assert!(w.machines[0].open.is_empty());
+        assert!(w.machines[0].processes.iter().all(|p| p.ended.is_some()));
+    }
+}
+
+/// As on a real JVM. The kernel is given these names as they are, and knows the process's directory.
+#[test]
+fn a_process_watches_and_binds_from_its_own_directory() {
+    let mut w = runs(Image::of_this_computer().unwrap(), "Relative", &[]);
+    w.finish().unwrap();
+    assert_eq!(said(&w.machines[0].console), "ENTRY_CREATE socket\ntrue true\n0 [socket]\n");
+}
+
+/// On a real JVM on Linux it is the same.
+#[test]
+fn who_waits_for_a_process_can_be_interrupted() {
+    for (jdk, disk, status) in on_each_system() {
+        let is_windows = status == 1;
+        let mut m = java_machine_on(jdk, "m0", Memory::plain(), Path::new("guests/classes"), None, "Awaited").unwrap();
+        m.arguments(&["sleeper".into(), "100".into()]);
+        let program = if is_windows { r"C:\Windows\sleeper.exe" } else { "/usr/bin/sleeper" };
+        m.has_program(program).unwrap();
+        let mut w = World::default();
+        w.add(started(m).unwrap());
+        w.finish().unwrap();
+        let end = if is_windows { 1 } else { 143 };
+        let expected = format!("interrupted false true\ninterrupted false true\n{end} true false\n");
+        assert_eq!(said(&w.machines[0].console), expected, "{disk}");
+        assert_eq!(w.machines[0].command(1), ["sleeper", "100"]);
+    }
+}
+
+/// Java puts quotes around a word with a blank, but does nothing about those within; and `java.exe` looks for the names that
+/// a star stands for. The words without a star were seen on a real Windows, and a star alone.
+#[test]
+fn a_program_is_told_of_the_words_that_its_system_makes_of_a_line() {
+    for (jdk, _, status) in on_each_system() {
+        let file = if status == 1 { "guests/onwindows/Words.expected" } else { "guests/Words.expected" };
+        let mut w = runs(jdk, "Words", &[]);
+        w.finish().unwrap();
+        assert_eq!(said(&w.machines[0].console), std::fs::read_to_string(file).unwrap());
+    }
+}
+
+/// All as on a real Windows Server 2025, and that a name without quotes goes on to the next blank.
+#[test]
+fn windows_finds_a_program_by_the_line_it_is_given() {
+    let Some((jdk, ..)) = on_each_system().into_iter().find(|s| s.2 == 1) else { return };
+    let mut m = java_machine_on(jdk, "m0", Memory::plain(), Path::new("guests/classes"), None, "Finds").unwrap();
+    for program in ["only.exe", "both.exe", "my tool.exe", "other.txt", "bare", "two.parts.exe", "sub.exe"] {
+        m.has_program(&format!("C:\\t\\{program}")).unwrap();
+    }
+    m.has_program(r"C:\Windows\System32\hostname.exe").unwrap();
+    for text in ["both", "text", "empty.exe"] {
+        m.disk.put(&format!("/t/{text}"), if text == "empty.exe" { vec![] } else { b"text".to_vec() }).unwrap();
+    }
+    m.disk.put("/t/sub/in", vec![]).unwrap();
+    let cases = [
+        (r"C:\t\only.exe", "starts"),
+        (r"C:\t\only", "starts"),
+        (r"C:\t\ONLY", "starts"),
+        (r"C:\t\only.", "2"),
+        (r"C:\t\both", "193"),
+        (r"C:\t\my tool", "starts"),
+        (r"C:\t\other.txt", "starts"),
+        (r"C:\t\other", "2"),
+        (r"C:\t\bare", "starts"),
+        (r"C:\t\bare.", "starts"),
+        (r"C:\t\two.parts", "starts"),
+        (r"C:\t\sub", "5"),
+        (r"C:\t\text", "193"),
+        (r"C:\t\empty.exe", "193"),
+        (r"C:\t\none\none", "2"),
+        (r"C:\t\sub\..\only", "starts"),
+        ("C:/t/only.exe", "starts"),
+        ("hostname", "starts"),
+        (r"C:\t;HostName.exe", "starts"),
+        (r"C:\t;only", "2"),
+        (r"C:\t;.\only", "2"),
+        ("", "87"),
+        (" ", "87"),
+        (r"C:\t\text;hostname", "267"),
+        (";hostname", "123"),
+        (r"C:\t\none;no-such-program", "2"),
+    ];
+    m.arguments(&cases.map(|c| c.0.to_string()));
+    let mut w = World::default();
+    w.add(started(m).unwrap());
+    w.finish().unwrap();
+    let expected: String = cases.iter().map(|(name, how)| format!("<{name}>: {how}\n")).collect();
+    assert_eq!(said(&w.machines[0].console), expected);
+    assert_eq!(w.machines[0].command(3)[0], r"C:\t\ONLY");
+}
+
+#[test]
+fn a_programs_code_is_told_of_signals_and_one_ends_it_by_its_hooks() {
+    for (jdk, _, _) in on_each_system().into_iter().filter(|s| s.2 != 1) {
+        let mut w = runs(jdk, "Signals", &["-ea"]);
+        w.finish().unwrap();
+        let all = "SIGALRM 14 in SIGALRM handler true system 9
+Signal already used by VM or OS: SIGKILL
+Signal already used by VM or OS: SIGSEGV
+Unknown signal: NONE
+assertions: true
+hook
+";
+        assert_eq!(said(&w.machines[0].console), all);
+        assert_eq!(w.machines[0].processes[0].ended, Some(143));
+    }
+}
+
+/// Before the JVM has said what it does with it, the signal ends it like any program; and none is left to get another.
+#[test]
+fn a_signal_ends_a_jvm_that_has_just_begun() {
+    let jdk = Image::of_this_computer().unwrap();
+    let m = java_machine_on(jdk, "m0", Memory::plain(), Path::new("guests/classes"), None, "Takes").unwrap();
+    let mut w = World::default();
+    w.add(m);
+    w.must(Step::Signal(0, 0, 15)).unwrap();
+    assert_eq!(w.machines[0].processes[0].ended, Some(143));
+    assert!(!w.step(Step::Signal(0, 0, 15)).unwrap());
+}

@@ -165,8 +165,10 @@ True
 False
 ```
 
+For a program that starts others itself, see [play what a program starts](started-programs.md).
+
 ## The power
 
 `machine.fail_power()` ends all processes, and only the first starts again. The script starts the others itself, with `machine.java`. For what the disk may keep, see [cut the power](power-cuts.md).
 
-A program can't start a process itself: `ProcessBuilder` [stops the run](../reference/limits.md). Tests in [Java](java.md) have the same, as `Machine.java` and `Machine.process`.
+Tests in [Java](java.md) have the same, as `Machine.java` and `Machine.process`.

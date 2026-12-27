@@ -125,7 +125,8 @@ impl Machine {
         path: &Bytes,
         what: u32,
     ) -> Result<Answer, Error> {
-        let path = self.disk.here(&String::from_utf8_lossy(&self.processes[p as usize].bytes(t, path)))?;
+        let by = &self.processes[p as usize];
+        let path = self.disk.here(&by.whole(String::from_utf8_lossy(&by.bytes(t, path)).into_owned()))?;
         let place = self.disk.find(&path)?;
         if what & happens::ONLY_DIRECTORY != 0 && self.disk.names(&place).is_none() {
             return Err("ENOTDIR");
@@ -147,7 +148,7 @@ impl Machine {
 
     /// The name that a path ends in, for who opens it or asks about it: where links lead.
     pub(crate) fn name_in(&self, path: &str) -> Option<Name> {
-        if !self.system.is_linux() {
+        if self.system.is_mac() {
             return None;
         }
         let path = self.disk.without_links(path, true).ok()?;
@@ -171,6 +172,7 @@ impl Machine {
     }
 
     fn tells_of(&mut self, all: &[(Node, &str, u32)], is_directory: bool) {
+        self.reports(all);
         if self.sockets.changes.is_empty() {
             return;
         }
@@ -184,6 +186,9 @@ impl Machine {
 
     /// The file has other contents, or its mode or time was set: by this name.
     pub(crate) fn tells_change(&mut self, n: Node, by: Option<Name>, what: u32) {
+        if let Some((d, name)) = by.as_ref().filter(|(d, name)| self.disk.leads(*d, name, n)) {
+            self.reports(&[(*d, name, what)]);
+        }
         if self.sockets.changes.is_empty() {
             return;
         }

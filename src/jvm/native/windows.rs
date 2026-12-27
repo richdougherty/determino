@@ -6,7 +6,7 @@ use crate::jvm::link::{call, VIRTUAL};
 use crate::jvm::native::files::{label, Code, DESCRIPTOR, IO_EXCEPTION, PAGE};
 use crate::jvm::{Do, Element, If, Ins, Jvm, Ref, Ty};
 use crate::memory::Order;
-use crate::os::sys::{Sys, What};
+use crate::os::sys::{Begins, Sys, What};
 use Ins::*;
 
 const DISPATCHER: &str = "sun/nio/fs/WindowsNativeDispatcher";
@@ -57,7 +57,8 @@ impl Jvm {
                 vec![Local(0), Const(0), Local(0), Length, Sys(Sys::Random), Const(1), ReturnValue]
             }
             ("java/lang/ProcessEnvironment", "environmentBlock()Ljava/lang/String;") => {
-                vec![self.refer(Ref::Text(String::new())), ReturnValue]
+                let block = self.environment.iter().map(|e| format!("{e}\0")).collect();
+                vec![self.refer(Ref::Text(block)), ReturnValue]
             }
             _ => return None,
         })
@@ -209,6 +210,34 @@ impl Jvm {
             }
             // Simple: without holes, so that a file has all its bytes on the disk.
             "DeviceIoControlSetSparse(J)V" => vec![Return],
+            // A new port if there is no directory to join to one.
+            "CreateIoCompletionPort(JJJ)J" => {
+                code.add(&[Local(0), Const(-1), IfTwo(self::If::Ne, label(0)), Sys(Sys::Make(What::Port))])
+                    .or(throw, &[]);
+                code.add(&[Const(0), ReturnWide]).mark(0).add(&[Local(2), Local(0), Local(4), Sys(Sys::JoinPort)]);
+                code.or(throw, &[]).add(&[Pop(1), Local(2), Const(0), ReturnWide]).end()
+            }
+            "GetQueuedCompletionStatus0(JLsun/nio/fs/WindowsNativeDispatcher$CompletionStatus;)V" => {
+                const TOLD: &str = "sun/nio/fs/WindowsNativeDispatcher$CompletionStatus";
+                code.add(&[Local(0), Sys(Sys::TakeDone)]).or(throw, &[]);
+                for (n, field) in [(3, "error"), (4, "bytesTransferred")] {
+                    code.add(&[SetLocal(n), Local(2), Local(n), self.put(TOLD, field, "I")]);
+                }
+                let put = self.put(TOLD, "completionKey", "J");
+                code.add(&[SetLocal(5), Local(2), Local(5), Const(0), put, Pop(1), Return]).end()
+            }
+            "PostQueuedCompletionStatus(JJ)V" => return simple(&[Local(0), Local(2), Sys(Sys::Post)]),
+            // For all that there is to be told of; the count at the last address but one is for calls that wait.
+            "ReadDirectoryChangesW(JJIZIJJ)V" => {
+                let begin = Sys(Sys::Begin(Begins::Changes));
+                return simple(&[Local(0), Local(9), Local(2), Local(4), Local(5), begin]);
+            }
+            "CancelIo(J)V" => return simple(&[Local(0), Sys(Sys::Cancel)]),
+            // It waits until what was cancelled is over, which it is already.
+            "GetOverlappedResult(JJ)I" => vec![Const(0), ReturnValue],
+            "CreateEvent(ZZ)J" => {
+                code.add(&[Sys(Sys::Make(What::Counter))]).or(throw, &[]).add(&[Const(0), ReturnWide]).end()
+            }
             "GetFileSizeEx(J)J" => {
                 code.add(&[Local(0), stat(false)]).or(throw, &[]).add(&[Pop(4), Const(0), ReturnWide]).end()
             }

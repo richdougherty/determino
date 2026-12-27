@@ -98,7 +98,7 @@ impl PyWorld {
     }
 
     /// A machine with a JVM. Answers its number.
-    #[pyo3(signature = (files, main, class_path, memory, jdk_home, name, seed, stack, heap, gc, disk, pace, options, arguments, processors, bits, quirks, start))]
+    #[pyo3(signature = (files, main, class_path, memory, jdk_home, name, seed, stack, heap, gc, disk, pace, options, arguments, environment, processors, bits, quirks, start))]
     #[allow(clippy::too_many_arguments)]
     fn java(
         &mut self,
@@ -117,6 +117,7 @@ impl PyWorld {
         pace: Option<u64>,
         options: Vec<String>,
         arguments: Vec<String>,
+        environment: Vec<String>,
         processors: Option<u32>,
         bits: Option<u32>,
         quirks: Vec<(String, bool)>,
@@ -148,6 +149,7 @@ impl PyWorld {
                 Some(n) => return Err(wrong(format!("there is no processor of {n} bits: 32 or 64"))),
             }
             m.arguments(&arguments);
+            m.environment(&environment);
             if let Some(n) = processors {
                 m.processors(n);
             }
@@ -173,6 +175,7 @@ impl PyWorld {
         class_path: Option<&str>,
         arguments: Vec<String>,
         options: Vec<String>,
+        environment: Option<Vec<String>>,
         seed: Option<u64>,
         stack: u32,
         heap: u64,
@@ -180,7 +183,7 @@ impl PyWorld {
     ) -> PyResult<u32> {
         self.has(m)?;
         let files = files.as_deref();
-        let java = Java { main, class_path, files, arguments, options, seed, stack, heap };
+        let java = Java { main, class_path, files, arguments, options, environment, seed, stack, heap };
         let world = &mut self.0;
         py.detach(|| world.java(m, &java, start)).map_err(wrong)
     }
@@ -200,6 +203,17 @@ impl PyWorld {
     fn plays(&mut self, m: u32, name: &str, arguments: Vec<String>) -> PyResult<u32> {
         self.has(m)?;
         Ok(self.0.machines[m as usize].plays(name, arguments))
+    }
+
+    /// Whoever writes the script plays each process that this program is started as.
+    fn program(&mut self, m: u32, path: &str) -> PyResult<()> {
+        self.has(m)?;
+        self.0.machines[m as usize].has_program(path).map_err(wrong)
+    }
+
+    fn command(&self, of: (u32, u32)) -> PyResult<Vec<String>> {
+        self.of(of)?;
+        Ok(self.0.machines[of.0 as usize].command(of.1))
     }
 
     fn is_played(&self, of: (u32, u32)) -> bool {

@@ -356,6 +356,10 @@ impl Machine {
             (Request::Left { .. }, Thing::Pipe { of, .. }) => {
                 Ok(Ok(Answer::Word(self.sockets.pipes[of].pages.iter().map(|p| p.1.len() as i64).sum())))
             }
+            // Windows says where a pipe is, though it leads nowhere.
+            (Request::Seek { to: 0, from: 1, .. }, Thing::Pipe { .. }) if self.system.is_windows() => {
+                Ok(Ok(Answer::Word(0)))
+            }
             (Request::Seek { .. }, _) => Err("ESPIPE"),
             // When it was changed, its size, names, number, and mode.
             (Request::Stat(_), of) => {
@@ -406,6 +410,11 @@ impl Machine {
                 let told = vec![c.overlapped as i64, c.key as i32 as i64, c.bytes as i32 as i64, c.error];
                 return Ok(Ok(Answer::Words(told)));
             }
+            PortCall::Cancel => {
+                self.cancels(open);
+                return Ok(Ok(Answer::Done));
+            }
+            PortCall::Changes { overlapped, to, room, tree } => (overlapped, Act::Changes(to, room, tree)),
             PortCall::Receive { overlapped, from, count } => {
                 (overlapped, Act::Receive(process.buffers(t, from, count)))
             }
@@ -428,6 +437,7 @@ impl Machine {
         let (now, system) = (self.now(), self.sockets.system);
         let done = |()| Ok(Answer::Done);
         let text = |b| self.processes[p as usize].bytes(t, b);
+        let whole = |b: &[u8]| self.processes[p as usize].whole(String::from_utf8_lossy(b).into_owned());
         match call {
             NetCall::Bind(a) => self.sockets.bind(s, *a, now).map(done),
             NetCall::BindPath(path) => {
@@ -435,7 +445,7 @@ impl Machine {
                 if self.sockets.at(s).file.is_some() {
                     return Err("EINVAL");
                 }
-                let name = self.disk.here(&String::from_utf8_lossy(&path))?;
+                let name = self.disk.here(&whole(&path))?;
                 let (d, name) = self.in_directory(&name)?;
                 if self.disk.has(d, name) {
                     return Err("EADDRINUSE");
@@ -451,7 +461,7 @@ impl Machine {
             NetCall::Connect(_) if again => Ok(self.sockets.connected(s)?.map(|()| Answer::Done)),
             NetCall::Connect(to) => Ok(self.sockets.connect(s, *to, now)?.map(|()| Answer::Done)),
             NetCall::ConnectPath(path) => {
-                let path = self.disk.here(&String::from_utf8_lossy(&text(path)))?;
+                let path = self.disk.here(&whole(&text(path)))?;
                 let found = self.disk.find(&path);
                 if found.is_err() && system.is_windows() {
                     return Err("ECONNREFUSED");
@@ -539,7 +549,7 @@ impl Machine {
 
     /// What a way to this end holds that can arrive, or none of it. `n`: so many bytes at the most, or all.
     pub(crate) fn taken_in(&self, s: u32, n: usize) -> usize {
-        let is_deaf = self.sockets.sockets.get(&s).is_none_or(|s| s.is_deaf());
+        let is_deaf = self.sockets.sockets.get(&s).is_none_or(|s| s.is_deaf(self.system));
         let most = if is_deaf { crate::net::sockets::holds(self.sockets.system) } else { self.sockets.room(s) };
         if n == 0 {
             most

@@ -1,0 +1,18 @@
+<plain>: <plain><next> 0
+<two words>: <two words><next> 0
+<>: <><next> 0
+< >: < ><next> 0
+<a"b>: <ab next> 0
+<a "b" c>: <a b c><next> 0
+<"quoted">: <quoted><next> 0
+<ends in\>: <ends in\><next> 0
+<ends\>: <ends\><next> 0
+<a\\b>: <a\\b><next> 0
+<a\"b>: <a"b><next> 0
+<tab	here>: <tab	here><next> 0
+<%PATH>: <%PATH><next> 0
+<*>: <.c><A.txt><b.txt><sub><next> 0
+<?.TXT>: <A.txt><b.txt><next> 0
+<sub/*>: <sub\in><next> 0
+<none*>: <none*><next> 0
+<* *>: <* *><next> 0

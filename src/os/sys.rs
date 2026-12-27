@@ -8,6 +8,7 @@ use crate::net::sockets::{events, Address, Kind as SocketKind};
 use crate::os::clock::{Clock, Deadline};
 use crate::os::flags;
 use crate::os::inotify::happens;
+use crate::os::start::{Heeds, Launch};
 use crate::os::system::System;
 use crate::os::windows::{self, Layout};
 use serde::{Deserialize, Serialize};
@@ -118,8 +119,6 @@ pub(crate) enum Sys {
     SetAttributes,
     /// Those of a path.
     AttributesOf,
-    /// A program's name, which may end in a nought.
-    Program,
     /// Path, nanoseconds.
     Time,
     /// Number, nanoseconds.
@@ -150,6 +149,18 @@ pub(crate) enum Sys {
     Ran,
     /// The same: what it was started with, as bytes.
     CommandLine,
+    /// The program, the words after it, the environment and the directory as bytes or null; three numbers of open files.
+    Launch,
+    /// The number of a child, whether nothing is to be left of it: how it ended.
+    WaitFor,
+    /// The number of a process, and until when.
+    Awaits,
+    /// The number of a process, a signal.
+    Signals,
+    /// A signal, what to do with it: 0 the kernel's way, 1 nothing, 2 to tell Java's code. The answer is what it was.
+    Heeds,
+    /// The number of a process: that of the one which started it, or 0.
+    Parent,
     /// The highest number of a process.
     Processes,
     /// The machine's name as bytes.
@@ -225,6 +236,8 @@ pub(crate) enum Sys {
     Post,
     /// A port: the address of what was begun, its key, how many bytes, and the error's number or 0.
     TakeDone,
+    /// A number: what was begun with it ends without having been done.
+    Cancel,
     /// A number, the address that this will be known by, and two more: 1 if it is done already.
     Begin(Begins),
 }
@@ -241,6 +254,8 @@ pub(crate) enum Begins {
     Accept,
     /// Of a file: from where on, how much, and whether others may have it too.
     Lock,
+    /// Of a directory's changes: where to, room for how much, and whether of the tree.
+    Changes,
     /// It is done: how many bytes, and anything.
     Done,
 }
@@ -295,10 +310,11 @@ const WRITING: i64 = -2;
 pub(crate) const CLOSED: i64 = 10_000;
 
 /// Linux's numbers, and the C library's words.
-pub(crate) const ERRORS: [(&str, i64, &str); 60] = [
+pub(crate) const ERRORS: [(&str, i64, &str); 61] = [
     ("EPERM", 1, "Operation not permitted"),
     ("ENOENT", 2, "No such file or directory"),
     ("EIO", 5, "Input/output error"),
+    ("ENOEXEC", 8, "Exec format error"),
     ("EBADF", 9, "Bad file descriptor"),
     ("EACCES", 13, "Permission denied"),
     ("EBUSY", 16, "Device or resource busy"),
@@ -391,20 +407,16 @@ impl Sys {
             Sys::Create => 5,
             Sys::Move => 3,
             Sys::Attributes { .. } | Sys::NextFound => 2,
-            Sys::PathOf
-            | Sys::Forget
-            | Sys::Find
-            | Sys::Streams
-            | Sys::Whole
-            | Sys::Twin
-            | Sys::AttributesOf
-            | Sys::Program => 1,
+            Sys::PathOf | Sys::Forget | Sys::Find | Sys::Streams | Sys::Whole | Sys::Twin | Sys::AttributesOf => 1,
             Sys::Rename | Sys::Link | Sys::Clone | Sys::Mode | Sys::SetAttributes | Sys::Time | Sys::May => 2,
             Sys::MakeLink | Sys::TimeItself => 2,
             Sys::StatItself | Sys::LinkTo | Sys::Space => 1,
             Sys::ReadOne | Sys::Left | Sys::Close | Sys::Stat { .. } | Sys::List | Sys::NextName => 1,
             Sys::NamesLeft | Sys::Remove { .. } | Sys::Real { .. } | Sys::End => 1,
-            Sys::Since | Sys::Ran | Sys::CommandLine => 1,
+            Sys::Since | Sys::Ran | Sys::CommandLine | Sys::Parent => 1,
+            Sys::Launch => 7,
+            Sys::Awaits => 3,
+            Sys::WaitFor | Sys::Signals | Sys::Heeds => 2,
             Sys::Me | Sys::Processes | Sys::Host | Sys::Make(_) => 0,
             Sys::Disconnect | Sys::Accept | Sys::Name { .. } | Sys::PathName { .. } | Sys::Signal => 1,
             Sys::LookUp | Sys::NameOf | Sys::Kill | Sys::Joined => 1,
@@ -417,10 +429,10 @@ impl Sys {
             Sys::MapJdk => 0,
             Sys::JoinPort | Sys::WatchPath => 3,
             Sys::Post | Sys::EndWatch => 2,
-            Sys::TakeDone => 1,
+            Sys::TakeDone | Sys::Cancel => 1,
             Sys::LockPart => 5,
             Sys::UnlockPart => 3,
-            Sys::Begin(what) => 4 + matches!(what, Begins::Lock) as usize,
+            Sys::Begin(what) => 4 + matches!(what, Begins::Lock | Begins::Changes) as usize,
         }
     }
 
@@ -451,7 +463,7 @@ impl Sys {
                 | Twin
                 | Attributes { path: false }
         ) || matches!(self, Bind | Connect | BindPath | ConnectPath | Disconnect | Listen | Accept | Shutdown)
-            || matches!(self, JoinPort | Post | TakeDone | Begin(_))
+            || matches!(self, JoinPort | Post | TakeDone | Cancel | Begin(_))
             || matches!(
                 self,
                 Name { .. } | PathName { .. } | Option | SetOption | Group(_) | Waits | Poll | Send | Receive
@@ -580,7 +592,6 @@ impl Sys {
             Sys::SetAttributes => return of(PathCall::Attributes(o[1] as u32)),
             Sys::Time => return of(PathCall::Time { at: o[1], itself: false }),
             Sys::TimeItself => return of(PathCall::Time { at: o[1], itself: true }),
-            Sys::Program => return of(PathCall::Program),
             Sys::Space => return of(PathCall::Space),
             Sys::May => return of(PathCall::May(o[1] as u32)),
             Sys::Real { must } => return of(PathCall::Real { must }),
@@ -593,6 +604,21 @@ impl Sys {
             Sys::Ran => Request::Ran(o[0]),
             Sys::CommandLine => Request::CommandLine(o[0]),
             Sys::Processes => Request::Processes,
+            Sys::Launch => {
+                let maybe = |i: usize| if o[i] == 0 { Ok(None) } else { path(i).map(Some) };
+                let (program, words) = (path(0)?, path(1)?);
+                let (environment, directory) = (maybe(2)?, maybe(3)?);
+                let numbers = [o[4] as u32, o[5] as u32, o[6] as u32];
+                Request::Launch(Launch { program, words, environment, directory, numbers })
+            }
+            Sys::WaitFor => Request::WaitFor { process: o[0], reaps: o[1] != 0 },
+            Sys::Awaits => Request::Awaits { process: o[0], until: until(1) },
+            Sys::Signals => Request::Signals { process: o[0], signal: o[1] as i32 },
+            Sys::Heeds => {
+                let how = [None, Some(Heeds::Ignores), Some(Heeds::Tells)];
+                Request::Heeds { signal: o[0] as i32, how: how[(o[1] as usize).min(2)] }
+            }
+            Sys::Parent => Request::Parent(o[0]),
             Sys::Host => Request::Host,
             Sys::End => Request::End(o[0] as i32),
             Sys::Make(what) => Request::Make(what.made()),
@@ -657,6 +683,7 @@ impl Sys {
             Sys::JoinPort => Request::Port { fd, call: PortCall::Join { of: o[1] as u32, key: o[2] as u32 } },
             Sys::Post => Request::Port { fd, call: PortCall::Post { key: o[1] as u32 } },
             Sys::TakeDone => Request::Port { fd, call: PortCall::Take },
+            Sys::Cancel => Request::Port { fd, call: PortCall::Cancel },
             Sys::Begin(what) => {
                 let (overlapped, from, count) = (o[1] as u64, o[2] as u64, o[3] as u32);
                 if let Begins::Receive | Begins::Send = what {
@@ -670,6 +697,10 @@ impl Sys {
                     }
                     Begins::Lock => {
                         PortCall::Lock { overlapped, from: o[2] as u64, count: o[3] as u64, shared: o[4] != 0 }
+                    }
+                    Begins::Changes => {
+                        jvm.bytes_at(0, o[2], o[3])?;
+                        PortCall::Changes { overlapped, to: from, room: count, tree: o[4] != 0 }
                     }
                     Begins::Accept => PortCall::Accept { overlapped, by: o[2] as u32 },
                     Begins::Done => PortCall::Done { overlapped, bytes: o[2] as u32 },
@@ -818,7 +849,7 @@ impl Sys {
                 slots.push(at);
                 return Ok(left);
             }
-            (Sys::Whole, Answer::Bytes(b)) => match windows::inside(&String::from_utf8_lossy(&b)) {
+            (Sys::Whole, Answer::Bytes(b)) => match windows::inside(&jvm.whole_path(&String::from_utf8_lossy(&b))) {
                 Ok(path) => {
                     let (at, left) = fill(jvm, windows::outside(&crate::disk::plain(&path)).into_bytes());
                     slots.push(at);

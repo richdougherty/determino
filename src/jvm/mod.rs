@@ -9,6 +9,7 @@ pub mod classfile;
 pub mod collect;
 pub(crate) mod continuations;
 pub mod image;
+mod launcher;
 pub(crate) mod layout;
 pub mod limits;
 pub mod link;
@@ -54,6 +55,8 @@ pub struct Jvm {
     pub(crate) class_path: String,
     /// The processor's, by the name that Java has for it: `os.arch`.
     pub architecture: String,
+    /// Its JDK's whole version, and who made that.
+    pub(crate) build: [String; 2],
     /// What C2 makes of full barriers for it.
     pub(crate) full_barriers: FullBarriers,
     pub width: Width,
@@ -75,6 +78,12 @@ pub struct Jvm {
     pub heap: u64,
     /// What `main` is given. Before the first step.
     pub arguments: Vec<String>,
+    /// `NAME=value` each. Before the first step, too.
+    pub environment: Vec<String>,
+    /// Where it was started.
+    pub(crate) directory: String,
+    /// Are the assertions of the program's classes on?
+    pub(crate) asserts: bool,
     /// How many processors `Runtime` tells of. It is only what it says: whoever drives decides how many threads go on.
     pub processors: u32,
     /// The bytes of all objects but those that the last look for room found nobody can reach.
@@ -1134,6 +1143,7 @@ impl Jvm {
             java_loads: class_path != "/app",
             class_path: class_path.into(),
             architecture: "amd64".into(),
+            build: Default::default(),
             full_barriers: FullBarriers::default(),
             width: Width::default(),
             system: System::Linux,
@@ -1143,6 +1153,9 @@ impl Jvm {
             stack: 0,
             heap: 0,
             arguments: Vec::new(),
+            environment: Vec::new(),
+            directory: "/".into(),
+            asserts: false,
             processors: 4,
             used: 0,
             most_used: 0,
@@ -1209,6 +1222,7 @@ impl Jvm {
         }
         self.width = other.width;
         self.architecture = other.architecture.clone();
+        self.build = other.build.clone();
         self.full_barriers = other.full_barriers;
     }
 
@@ -1221,10 +1235,28 @@ impl Jvm {
         }
     }
 
+    /// A path of the disk's as the program is told of it. One that begins nowhere stays so.
+    pub(crate) fn there(&self, path: &str) -> String {
+        match self.system.is_windows() {
+            true if path.starts_with('/') => crate::os::windows::outside(path),
+            true => path.replace('/', "\\"),
+            false => path.into(),
+        }
+    }
+
+    /// On Windows: a path of the program's, from the directory in which it runs.
+    pub(crate) fn whole_path(&self, path: &str) -> String {
+        if self.directory == "/" {
+            path.into()
+        } else {
+            crate::os::windows::from(&self.directory, path)
+        }
+    }
+
     /// The words of the command that would start it.
     pub(crate) fn command_line(&self) -> Vec<String> {
         let is_windows = self.system.is_windows();
-        let there = |p: &str| if is_windows { crate::os::windows::outside(p) } else { p.to_string() };
+        let there = |p: &str| self.there(p);
         let mut all = vec![there(if is_windows { "/jdk/bin/java.exe" } else { "/jdk/bin/java" })];
         all.extend(self.given.iter().cloned());
         if self.main.ends_with(".jar") {
@@ -1821,6 +1853,12 @@ impl Thread {
             reserved: None,
             fails: false,
         }
+    }
+
+    /// It tells Java's code of this signal. Another thread's object says which thread groups there are.
+    pub(crate) fn dispatches(&mut self, signal: i32, other: i64) {
+        self.slots.push(signal as i64);
+        self.slots.push(other);
     }
 
     pub(crate) fn has_begun(&self) -> bool {
@@ -2466,7 +2504,11 @@ impl Thread {
             if self.object != 0 {
                 self.slots.push(self.object);
             }
-            let m = if self.object == 0 { STARTS } else { "the JVM's call of a thread" };
+            let m = match self.object {
+                0 if !self.slots.is_empty() => native::processes::DISPATCHES,
+                0 => STARTS,
+                _ => "the JVM's call of a thread",
+            };
             return self.call(jvm, jvm.method_names[m]);
         }
         match self.first.take() {

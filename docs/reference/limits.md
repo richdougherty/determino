@@ -8,10 +8,9 @@ These were tried with JDK 21.0.13 and 25.0.5 for Linux, alike on both.
 
 | What a program wants | Stops at |
 |---|---|
-| **To start a process itself**: `ProcessBuilder`, `Runtime.exec` of a program that is on the machine's disk. For one that isn't, Java's `IOException` comes, as it should | `ProcessImpl.forkAndExec` |
+| **To start a program** by `ProcessBuilder` or `Runtime.exec` that is on the machine's disk, but is neither `java` nor [played by the script](emulated/jvm.md#processes-and-signals) | the program's name |
 | **To measure itself**: how long threads were blocked or waited (`setThreadContentionMonitoringEnabled`) | `ThreadImpl` |
 | **To record itself**: Java Flight Recorder | `jdk.jfr.internal.JVM` |
-| `WatchService` on Windows | `WindowsNativeDispatcher` |
 
 ## It ends otherwise than on a real JVM
 
@@ -36,7 +35,6 @@ These were tried with JDK 21.0.13 and 25.0.5 for Linux, alike on both.
 - A volatile `long` in two pieces, as some 32-bit ARM processors could give it: here it is always one.
 - All that a compiler may do. HotSpot's C1 and C2 are there only where the script asks for them, and C2 only with [these choices](emulated/compiler.md).
 - An older processor's or another vendor's memory than [the ones there are](emulated/memory.md): no RISC-V or s390x.
-
 - Between processes, a store to a mapped file that is late: each sees it with the step in which it reaches the storing process's memory, also on ARM and POWER, where a real processor lets another process see it later, or two stores in another order.
 
 ## Libraries that were tried
@@ -49,6 +47,9 @@ Sixty known Java libraries, each with a small program, run with 0.7.1 and compar
 | JDK 25 | 60 | 0 | 0 |
 
 - Among those that go: Spring, Guava, Caffeine, Netty, Jackson, Reactor, RxJava, JUnit, Mockito, Tomcat, Undertow, gRPC, Derby, H2, Quartz, Pekko, Lucene and JGit. A small program says little about all of a library.
+- With several machines in one world, a small program each, run once and compared by hand while 0.7.2 was made: ZooKeeper and
+  Ratis with three servers, JGroups, Infinispan, Hazelcast and JmDNS with two. Hazelcast's nodes found each other and counted
+  right; its shutdown was not waited for. On one machine Kafka, Artemis, MapDB, Vert.x and Jetty.
 
 ## Speed
 

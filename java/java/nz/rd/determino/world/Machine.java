@@ -65,6 +65,11 @@ public final class Machine extends Runs {
             return this;
         }
 
+        /** A variable that {@link System#getenv} tells of. */
+        public Settings environment(String name, String value) {
+            return with("environment", name + "=" + value);
+        }
+
         /** Of the {@code java} command: {@code -Dname=value} and those for modules. */
         public Settings options(String... all) {
             for (String o : all) {
@@ -190,6 +195,11 @@ public final class Machine extends Runs {
             return this;
         }
 
+        /** As {@link Settings#environment}. If none is said, those of the first process. */
+        public ProcessSettings environment(String name, String value) {
+            return with("environment", name + "=" + value);
+        }
+
         /** As {@link Settings#options}. */
         public ProcessSettings options(String... all) {
             for (String o : all) {
@@ -229,6 +239,14 @@ public final class Machine extends Runs {
             all.addAll(words);
             return new EmulatedProcess(machine.world, machine.world.ask("java on", all.toArray()).get(0));
         }
+    }
+
+    /**
+     * There is a program at this path, and the test plays it: if a program under test starts it, as by {@link ProcessBuilder}, the
+     * new process does nothing until it is told, and {@link #processes} has it as a {@link PlayedProcess} at the end.
+     */
+    public void program(String path) {
+        world.ask("program", number(), path);
     }
 
     /**

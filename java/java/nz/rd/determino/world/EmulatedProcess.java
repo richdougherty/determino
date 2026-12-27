@@ -39,6 +39,19 @@ public sealed class EmulatedProcess extends Runs permits PlayedProcess {
         world.step("kill " + of);
     }
 
+    /**
+     * It is asked to end: {@code kill} without more, or Ctrl-C at the console. A JVM runs its shutdown hooks, in threads of their
+     * own beside the others. Not on Windows.
+     */
+    public void terminate() {
+        world.step("signal " + of + "/15");
+    }
+
+    /** The program that it was started as, and the words after it. */
+    public List<String> command() {
+        return world.ask("command", of);
+    }
+
     @Override
     public boolean equals(Object other) {
         return other instanceof EmulatedProcess p && p.world == world && p.of.equals(of);

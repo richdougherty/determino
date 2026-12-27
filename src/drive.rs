@@ -32,6 +32,8 @@ pub struct Java<'a> {
     pub files: Option<&'a Path>,
     pub arguments: Vec<String>,
     pub options: Vec<String>,
+    /// `NAME=value` each. None: that of the machine's first JVM.
+    pub environment: Option<Vec<String>>,
     /// None: another than the first's.
     pub seed: Option<u64>,
     /// 0: no limit of its own.
@@ -86,12 +88,15 @@ pub fn java_machine_on(
         return Err(format!("JDK {version} is too old: 21 is the first that this can run"));
     }
     let (system, release) = (jdk.system(), jdk.release());
+    let says = |name| jdk.says(name).unwrap_or_default();
+    let build = [says("java_runtime_version"), says("VENDOR")];
     let width = if memory.is_of_32_bits() { Width::Bits32 } else { jdk.width() };
     m.runs(system);
     m.disk.jdk = Some(jdk);
     let mut jvm = jvm_for(main, class_path, version);
     jvm.architecture = memory.architecture(Width::Bits64).into();
     jvm.system = system;
+    jvm.build = build;
     jvm.full_barriers = memory.full_barriers();
     let mut memory = memory;
     memory.for_jdk(version.0 as u32);
@@ -149,6 +154,7 @@ impl Machine {
         jvm.salt = java.seed.unwrap_or(first.salt + self.processes.len() as u64);
         jvm.has_limits(java.stack, java.heap);
         jvm.arguments = java.arguments.clone();
+        jvm.environment = java.environment.clone().unwrap_or(first.environment.clone());
         java.options.iter().try_for_each(|o| jvm.option(o))?;
         self.disk = disk;
         Ok(self.with_process(memory, Program::Jvm(Box::new(jvm))) as u32)
@@ -652,6 +658,7 @@ impl World {
             Step::High(..) => "the high half goes first".into(),
             Step::Early(..) => "its wait is over a little early".into(),
             Step::Kill(..) => "somebody kills it".into(),
+            Step::Signal(..) => "it gets a signal".into(),
             Step::Power(_) => "the power fails".into(),
             Step::Tick(..) => "cycles go by".into(),
             Step::Set(..) => "nanoseconds onto the wall clock".into(),

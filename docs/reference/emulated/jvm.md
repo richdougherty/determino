@@ -147,6 +147,39 @@ reflection.
 For the fourth row, the words depend on whether the instruction has worked before,
 and on whether an interface has any default method.
 
+## Processes and signals
+
+A program can start others, by `ProcessBuilder` or `Runtime.exec`:
+
+- `/jdk/bin/java`, on Windows `C:\jdk\bin\java.exe`, which is what `java.home` and `ProcessHandle.current().info().command()` lead to: another JVM of the
+  same JDK. It takes `-cp`, `-jar`, `-D`, `-ea`, `-Xmx`, the options for modules, and those that only say how fast or with
+  which collector it works. Another option stops the run by name, and so do `JAVA_TOOL_OPTIONS` and its like.
+- A program that the script plays: see `Machine.program` and [the guide](../../guides/started-programs.md).
+- Any other program that is on the disk stops the run by name. For one that isn't there, or may not be run, Java's
+  `IOException` comes, as it should.
+
+A child has the environment, the directory and the three streams that it was given. Its start is one step, in which its
+program is there or isn't; a real one is there for a moment before that shows. Children live on when the one that started
+them ends. Held against HotSpot 21 and 25: the program `Spawns` gives the same output.
+
+Signals: `Process.destroy`, or a script's `process.terminate()`, sends `SIGTERM`. A JVM starts the thread `SIGTERM handler`
+then, which runs the shutdown hooks while all other threads go on, and ends with 143. One that hasn't come as far as to look
+after signals just ends. `destroyForcibly` and `process.kill()` send `SIGKILL`. `sun.misc.Signal` works for a program's own
+handlers. The step `signal m/p/n` sends any other.
+
+On Windows:
+
+- `destroy` is `destroyForcibly`: the process ends at once with status 1, and no hook runs. `process.terminate()` isn't there.
+- A program gets one line instead of words. Java puts quotes around a word with a blank, but does nothing about quotes within
+  it, so `a "b" c` arrives as `a b c`. `java.exe` puts the names that are there in place of a word such as `*.txt`.
+- A program's name with a path is taken as it stands, and then with `.exe`. Without a path it is looked for in the JDK's `bin`,
+  the parent's own directory, the system's and `PATH`: with `.exe` if it has no dot.
+- Which program is found, which error comes if none is, what words arrive, and how waits end, was held against a real Windows
+  Server 2025. There `children()` counted one more than here. A file that is no program is always error 193 here, where the real
+  one says 216 for some.
+
+`System.getenv` tells what the script gave as `environment`; nothing, if it gave none.
+
 ## Threads and monitors
 
 - Entering a monitor is first a try (`try lock`), which is always possible. Only if another thread has the monitor does
@@ -419,8 +452,7 @@ The memory beans tell how much of the heap is used. They have a pool for the hea
 - Native code by JNI cannot be loaded (`UnsatisfiedLinkError`), so `java.awt` does not work, headless either.
 - Native calls through `java.lang.foreign` can't be made: `Linker.nativeLinker()` throws
   `UnsupportedOperationException`.
-- Starting a process (`ProcessBuilder`, `Runtime.exec`) stops by name. If the machine's disk has no such program, it
-  throws Java's `IOException` with `error: 2`, as it should. The disk has none unless you put it there.
+- `ProcessBuilder` and `Runtime.exec` start only [`java` and what the script plays](#processes-and-signals).
 - The management beans tell a JVM's uptime, its threads and classes, the machine's free memory and how many files are
   open. How busy the processors or the process are isn't measured: the beans say -1, as they may. Java Flight Recorder
   stops by name.

@@ -7,6 +7,7 @@ use crate::memory::hotspot::Stays;
 use crate::memory::{Order, Swap};
 use crate::net::sockets::{Address, Kind};
 use crate::os::clock::{Clock, Deadline};
+use crate::os::start::{Heeds, Launch};
 use serde::{Deserialize, Serialize};
 
 /// Something that isn't modelled, by its name. A run stops there; nothing is guessed.
@@ -350,6 +351,31 @@ pub enum Request {
     Ran(i64),
     /// What this process was started with, the program first, with a nought after each word.
     CommandLine(i64),
+    /// Starts another process: its number.
+    Launch(Launch),
+    /// Until this child has ended: how. `reaps`: nothing is left of it then.
+    WaitFor {
+        process: i64,
+        reaps: bool,
+    },
+    /// Until this process has ended, or until then, or an interrupt.
+    Awaits {
+        process: i64,
+        until: Option<Deadline>,
+    },
+    /// The process of this number gets the signal.
+    Signals {
+        process: i64,
+        signal: i32,
+    },
+    /// What this process does with a signal from now on, or None for the kernel's own way. The answer is what it did: 0
+    /// for that way, 1 nothing, 2 it tells its code.
+    Heeds {
+        signal: i32,
+        how: Option<Heeds>,
+    },
+    /// The number of the process that started this one, or 0.
+    Parent(i64),
     /// The highest number that a process has.
     Processes,
     /// The machine's name.
@@ -383,7 +409,10 @@ impl Request {
     pub fn deadline(&self) -> Option<Deadline> {
         match self {
             Request::Park(until) | Request::Woken { until, .. } => *until,
-            Request::Poll { until, .. } | Request::Watched { until, .. } | Request::Queued { until, .. } => *until,
+            Request::Awaits { until, .. }
+            | Request::Poll { until, .. }
+            | Request::Watched { until, .. }
+            | Request::Queued { until, .. } => *until,
             Request::Sleep(until) => Some(*until),
             _ => None,
         }
@@ -449,6 +478,15 @@ pub enum PortCall {
         overlapped: u64,
         by: u32,
     },
+    /// What happens in a directory, and in those below it if it is for the tree.
+    Changes {
+        overlapped: u64,
+        to: u64,
+        room: u32,
+        tree: bool,
+    },
+    /// What was begun ends without having been done.
+    Cancel,
     /// It was done by another call.
     Done {
         overlapped: u64,
@@ -534,8 +572,6 @@ pub enum PathCall {
     May(u32),
     /// The disk that it is on: how many pages are free, and how many there are.
     Space,
-    /// Is there a program of that name? Looked for where a shell does if it has no `/`.
-    Program,
     /// The path without detours. `must`: it is an error if it leads nowhere.
     Real {
         must: bool,

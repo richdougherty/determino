@@ -183,6 +183,7 @@ fn java(w: &mut World, words: &[&str]) -> Result<Vec<String>, No> {
         Some(other) => return Err(format!("there is no disk {other}: ext4, btrfs or apfs").into()),
     }
     m.arguments(&all("argument"));
+    m.environment(&all("environment"));
     for q in all("quirk") {
         let (name, on) = q.split_once(':').ok_or("a quirk, and whether it is on")?;
         m.quirk(name, on == "true")?;
@@ -210,6 +211,7 @@ fn java_on(w: &mut World, m: u32, words: &[&str]) -> Result<Vec<String>, No> {
         files: of("files").map(Path::new),
         arguments: all("argument"),
         options: all("option"),
+        environment: Some(all("environment")).filter(|e| !e.is_empty()),
         seed: of("seed").map(number).transpose()?,
         stack: number(of("stack").unwrap_or("0"))?,
         heap: number(of("heap").unwrap_or("0"))?,
@@ -400,6 +402,15 @@ fn answer(world: i64, what: &str, words: &[&str]) -> Result<Vec<String>, No> {
             let m = of_machine(w, m)?;
             let p = w.machines[m as usize].plays(name, arguments.iter().map(|a| a.to_string()).collect());
             vec![format!("{m}/{p}")]
+        }
+        ("program", [m, path]) => {
+            let m = of_machine(w, m)?;
+            w.machines[m as usize].has_program(path)?;
+            vec![]
+        }
+        ("command", [p]) => {
+            let (m, p) = of_process(w, p)?;
+            w.machines[m as usize].command(p)
         }
         ("is played", [p]) => {
             let (m, p) = of_process(w, p)?;

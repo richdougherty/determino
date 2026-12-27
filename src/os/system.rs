@@ -58,7 +58,7 @@ const MAC_WORDS: [(&str, &str); 8] = [
 ];
 
 /// Windows's numbers and words; those of sockets are Winsock's.
-const WINDOWS_ERRORS: [(&str, i64, &str); 46] = [
+const WINDOWS_ERRORS: [(&str, i64, &str); 47] = [
     ("ENOENT", 2, "The system cannot find the file specified"),
     ("ENOTDIR", 3, "The system cannot find the path specified"),
     ("EMFILE", 4, "The system cannot open the file"),
@@ -75,6 +75,7 @@ const WINDOWS_ERRORS: [(&str, i64, &str); 46] = [
     ("ENOSHARE", 53, "The network path was not found"),
     ("ENOPRIVILEGE", 1314, "A required privilege is not held by the client"),
     ("ENODIRECTORY", 267, "The directory name is invalid"),
+    ("ENOEXEC", 193, "%1 is not a valid Win32 application"),
     ("EINVAL", 87, "The parameter is incorrect"),
     ("EPIPE", 109, "The pipe has been ended"),
     ("ENOSPC", 112, "There is not enough space on the disk"),
@@ -186,10 +187,6 @@ pub(crate) const MAC_TEMPORARY: &str = "/var/folders/us/er/T/";
 impl System {
     pub(crate) fn is_mac(self) -> bool {
         self == System::Mac
-    }
-
-    pub(crate) fn is_linux(self) -> bool {
-        self == System::Linux
     }
 
     pub(crate) fn is_windows(self) -> bool {

@@ -221,6 +221,9 @@ machine's stores in memory and lets all its threads see them. That is one of the
 values from before it cannot be seen any more. On `x86` it empties the store buffers; on `arm` what was put off is done
 first, and on `power` everything on its way arrives. `world.can()` does not list it.
 
+A JVM that a program starts itself does its whole start within the run, and on `views` that alone keeps about 4 GB. Settle
+now and then while it goes on, as after each `world.run(most=100_000)`, and it is about 300 MB.
+
 ## Other effects on memory
 
 - A [collection](jvm.md#references-finalizers-and-garbage-collection) needs all stores in memory, and all threads

@@ -98,6 +98,8 @@ pub enum Step {
     Power(u32),
     /// A process is made to end at once: machine, process. What it had open is closed, and its locks are let go.
     Kill(u32, u32),
+    /// A process gets a signal: machine, process, its number.
+    Signal(u32, u32, u32),
     /// So many cycles go by on the machine.
     Tick(u32, u64),
     /// The machine's wall clock is put forward by so many nanoseconds, or back.
@@ -153,6 +155,7 @@ impl std::fmt::Display for Step {
             Step::Over(m, p, t) => write!(f, "over {m}/{p}/{t}"),
             Step::Power(m) => write!(f, "power {m}"),
             Step::Kill(m, p) => write!(f, "kill {m}/{p}"),
+            Step::Signal(m, p, n) => write!(f, "signal {m}/{p}/{n}"),
             Step::Tick(m, n) => write!(f, "tick {m}/{n}"),
             Step::Set(m, n) => write!(f, "set {m}/{n}"),
             Step::Slew(m, n) => write!(f, "slew {m}/{n}"),
@@ -216,6 +219,7 @@ impl std::str::FromStr for Step {
             ("discard", Some(&[m, p, method])) => Ok(Step::Discard(m, p, method)),
             ("over", Some(&[m, p, t])) => Ok(Step::Over(m, p, t)),
             ("kill", Some(&[m, p])) => Ok(Step::Kill(m, p)),
+            ("signal", Some(&[m, p, n])) => Ok(Step::Signal(m, p, n)),
             ("power", Some(&[m])) => Ok(Step::Power(m)),
             ("lose", Some(&[n])) => Ok(Step::Lose(n)),
             ("twice", Some(&[n])) => Ok(Step::Twice(n)),
@@ -449,6 +453,10 @@ impl World {
                 Some(m) => m.power(),
                 None => return Ok(false),
             },
+            Step::Signal(m, p, n) => {
+                let m = self.machines.get_mut(m as usize).filter(|m| !m.system.is_windows() && (1..32).contains(&n));
+                return Ok(m.is_some_and(|m| m.signals(p, n as i32)));
+            }
             Step::Kill(m, p) => return Ok(self.machines.get_mut(m as usize).is_some_and(|m| m.kill(p))),
             Step::Tick(m, n) => {
                 let c = self.machines.get_mut(m as usize).map(|m| &mut m.counter);

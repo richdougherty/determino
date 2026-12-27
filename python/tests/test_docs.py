@@ -33,10 +33,12 @@ class Samples(unittest.TestCase):
         blocks = BLOCK.findall(page.read_text(encoding="utf-8"))
         if not any(words in ("python", "commands") for words, _ in blocks):
             return
-        # Its sample is of what only Linux does, and the emulated machine has the system of JAVA_HOME's JDK.
+        # Samples of what only some systems do; and the emulated machine has the system of JAVA_HOME's JDK.
         release = pathlib.Path(os.environ.get("JAVA_HOME", ""), "release")
-        if page.name == "files.md" and release.exists() and 'OS_NAME="Linux"' not in release.read_text(encoding="utf-8"):
-            self.skipTest("needs a JDK for Linux")
+        system = re.search('OS_NAME="(.*)"', release.read_text(encoding="utf-8")) if release.exists() else None
+        without = {"files.md": ("Darwin", "Windows"), "started-programs.md": ("Windows",)}.get(page.name, ())
+        if system and system[1] in without:
+            self.skipTest("not on this system")
         with tempfile.TemporaryDirectory() as at:
             if page.name == "debugger.md":  # Its program is the tutorial's.
                 java(BLOCK.findall((ROOT / "docs" / "tutorial.md").read_text(encoding="utf-8")), pathlib.Path(at))

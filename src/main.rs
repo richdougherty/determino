@@ -26,7 +26,8 @@ const USAGE: &str =
   ext4: what is written is on the disk later, and may not outlast the power; btrfs: so too, and fsync makes one file safe;
   apfs: a Mac's, on a drive with a memory of its own that only FileChannel.force makes it write;
   pace: so many cycles, or nanoseconds, go by in each step; without it time stands still until a tick;
-  seed: random bytes, identity hashes, and the orders of Set.of and of methods by reflection follow from it;
+  seed: random bytes, identity hashes, and the orders of Set.of, of methods by reflection and of names in a directory
+  follow from it;
   gc: a collection comes with System.gc(); off: that does nothing; on: also with the step collect.
   stack: each thread can be N calls deep, then comes a StackOverflowError; the JDK's start needs some 25;
   heap: N bytes, or with k or m, of objects, then comes an OutOfMemoryError; the JDK's start needs less than 400k.

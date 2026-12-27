@@ -111,6 +111,31 @@ public class WorldTest {
         }
     }
 
+    static void aTestPlaysWhatAProgramStarts() {
+        String home = System.getenv("JAVA_HOME");
+        boolean isWindows = home != null && Files.exists(Path.of(home, "bin", "java.exe"));
+        try (World w = new World()) {
+            Machine m = w.java(GUESTS, "Consults").arguments("oracle", "-v").environment("NAME", "value").start();
+            m.program(isWindows ? "C:\\Windows\\oracle.exe" : "/usr/bin/oracle");
+            w.run().holdTime().go();
+            PlayedProcess oracle = (PlayedProcess) m.processes().get(1);
+            same(List.of("oracle", "-v"), oracle.command());
+            same("question\n", new String(oracle.act(Act.read(new OpenFile(oracle, 0), 100))));
+            oracle.act(Act.write(new OpenFile(oracle, 1), "answer\n".getBytes()));
+            oracle.act(Act.write(new OpenFile(oracle, 2), "doubt\n".getBytes()));
+            oracle.act(Act.exit(3));
+            w.run().until(m.says("waits")).go();
+            if (isWindows) {
+                fails(IllegalStateException.class, m.processes().get(0)::terminate);
+                return;
+            }
+            m.processes().get(0).terminate();
+            w.run().holdTime().go();
+            same(143, m.status().getAsInt());
+            same("answer and doubt, 3, value\nwaits\nhook\n", said(m));
+        }
+    }
+
     static void aTestPlaysTheClientOfAServer() {
         try (World w = new World()) {
             Machine server = w.java(GUESTS, "Machines").arguments("stream").name("m0").start();

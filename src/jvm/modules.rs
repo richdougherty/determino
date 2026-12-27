@@ -137,9 +137,15 @@ const OPTIONS: [(&str, &str); 4] = [
 const VERIFIES: [&str; 3] =
     ["-XX:-BytecodeVerificationRemote", "-XX:+BytecodeVerificationRemote", "-XX:+UnlockDiagnosticVMOptions"];
 
-/// Is it one of them, one that says whether classes are verified, or a system property, `-Dname=value`?
+/// Whether the assertions of the program's classes are on, all of them.
+const ASSERTS: [&str; 4] = ["-ea", "-enableassertions", "-da", "-disableassertions"];
+
+/// Is it one of them, one of assertions, one that says whether classes are verified, or a system property, `-Dname=value`?
 pub fn is_option(text: &str) -> bool {
-    text.starts_with("-D") || VERIFIES.contains(&text) || OPTIONS.iter().any(|o| text.starts_with(o.0))
+    text.starts_with("-D")
+        || VERIFIES.contains(&text)
+        || ASSERTS.contains(&text)
+        || OPTIONS.iter().any(|o| text.starts_with(o.0))
 }
 
 impl Jvm {
@@ -157,6 +163,11 @@ impl Jvm {
         }
         if VERIFIES.contains(&text) {
             self.verifies = text != VERIFIES[0] && (self.verifies || text == VERIFIES[1]);
+            self.given.push(text.into());
+            return Ok(());
+        }
+        if ASSERTS.contains(&text) {
+            self.asserts = ASSERTS[..2].contains(&text);
             self.given.push(text.into());
             return Ok(());
         }

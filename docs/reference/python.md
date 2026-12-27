@@ -19,7 +19,7 @@ Written from the library's own words by `scripts/python_reference.py`. `help(det
 
 ## World
 
-**`java(files, main='', *, class_path=None, memory='plain', jdk=None, name=None, seed=None, stack=0, heap=0, gc=None, disk=None, pace=None, options=(), arguments=(), processors=None, bits=None, quirks={}, start=True)`**
+**`java(files, main='', *, class_path=None, memory='plain', jdk=None, name=None, seed=None, stack=0, heap=0, gc=None, disk=None, pace=None, options=(), arguments=(), environment={}, processors=None, bits=None, quirks={}, start=True)`**
 
 A machine that runs a Java program.
 
@@ -33,10 +33,11 @@ Linux, macOS or Windows 11.
 - `processors`: how many a program is told of; 4 if it isn't said.
 - `bits`: 32 for a processor of 32 bits, x86 or ARM by the memory. So it is anyway with a JDK for one, or on armv7. The JDK has to
 be one for Linux.
+- `environment`: what `System.getenv` tells. Nothing, if it isn't said.
 - `quirks`: faults of the JVM and the system by name, to switch on or off: {"c1-keeps-own-stores": False}. Those not said
 are as in the JDK's release. `machine.quirks` lists them.
-- `seed`: of what differs from machine to machine and run to run, such as random numbers and identity hashes. Without one, a
-world's second machine has 1 and so on, so that no two draw the same.
+- `seed`: of what differs from machine to machine and run to run, such as random numbers, identity hashes and the order of names
+in a directory. Without one, a world's second machine has 1 and so on, so that no two draw the same.
 - `pace`: how many nanoseconds go by in each of its steps. 0 if it isn't said: time stands still while anything can go on, and a
 program that computes until so much time is over never ends.
 - `start`: the JVM has started already, and what comes next is the main class. False: it hasn't begun.
@@ -192,13 +193,20 @@ All since it was switched on, with those that have ended.
 Another process, that the script plays: what it does is what `Played` is told. name, arguments: what others see of
 it, as `ProcessHandle.info()` gives them.
 
-**`java(main='', *, files=None, class_path=None, arguments=(), options=(), seed=None, stack=0, heap=0, start=True)`**
+**`program(path)`**
+
+There is a program at this path, and the script plays it: if a program under test starts it, as by `ProcessBuilder`,
+the new process does nothing until it is told, and `processes` has it as a `Played` at the end.
+
+**`java(main='', *, files=None, class_path=None, arguments=(), options=(), environment=None, seed=None, stack=0, heap=0, start=True)`**
 
 Another process with a JVM, of the same JDK. It has the same disk, network, clocks and console as the others.
 
 - `files`: a directory of more class files, or a jar, to put onto the disk; else it finds what is there.
-- `class_path`: of the
-first process, if it isn't said. The others are as in `World.java`. If the power fails, only the first starts again.
+- `class_path`: the first process's, if it isn't said.
+- `environment`: the first process's, too.
+
+The others are as in `World.java`. If the power fails, only the first starts again.
 
 **`console`**
 
@@ -279,6 +287,15 @@ What it wrote to the console, where others may write, too.
 It ends at once, and its program has no say in it: `kill -9`. What it had open is closed, its locks are let go, and
 what it stored in mapped files stays.
 
+**`terminate()`**
+
+It is asked to end: `kill` without more, or Ctrl-C at the console. A JVM runs its shutdown hooks, in threads of their
+own beside the others. Not on Windows.
+
+**`command`**
+
+The program that it was started as, and the words after it.
+
 And, of this process, what a [machine](#machine) has: `main`, `threads`, `thread(name)`, `begin(name, hold=(), *, most=100000000)`, `begin_all(*names, hold=(), most=100000000)`, `status`, `static(name)`, `object(at)`, `compile(method, number=None, **ways)`, `compile_quickly(method)`, `code(method)`, `compiles(method, *about, most=1000)`, `discard(method)`, `would_clear(soft=False)`, `collect(soft=False, *, keep=(), first=())`.
 
 ## Played
@@ -296,7 +313,8 @@ while the world goes on, and `answer` has what came of it.
 
 **`file(number)`**
 
-What it has open by this number.
+What it has open by this number. 0 is its input, 1 its output, 2 its errors: the console, or what the program chose
+that started it.
 
 **`list(path, *, now=True)`**
 

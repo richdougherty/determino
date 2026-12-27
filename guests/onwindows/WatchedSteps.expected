@@ -1,0 +1,76 @@
+a channel, open throughout
+  open, which creates it: ENTRY_CREATE f x1
+  write 5 bytes: nothing
+  write the same over them: nothing
+  write 5 at the end: nothing
+  write 5000 at the end: nothing
+  force(true): ENTRY_MODIFY f x1
+  write over 5 bytes: nothing
+  force(false): ENTRY_MODIFY f x1
+  read: nothing
+  truncate to 3: ENTRY_MODIFY f x1
+  close: ENTRY_MODIFY f x1
+
+opened without a write
+  create it: ENTRY_CREATE f x1, ENTRY_MODIFY f x2
+  open to write: nothing
+  close: nothing
+  open to read: nothing
+  read: nothing
+  close: nothing
+  open to write, emptied: ENTRY_MODIFY f x1
+  close: nothing
+
+in directories below
+  create sub: ENTRY_CREATE sub x1
+  create sub/f: nothing
+  write to sub/f: ENTRY_MODIFY sub x1
+  rename sub/f to sub/g: ENTRY_MODIFY sub x1
+  delete sub/g: nothing
+  create sub/deep: ENTRY_MODIFY sub x1
+  write a new sub/deep/f: nothing
+  move sub/deep/f up to the watched one: ENTRY_CREATE f x1
+  delete sub/deep: nothing
+  delete sub: ENTRY_MODIFY sub x1, ENTRY_DELETE sub x1
+
+in directories below, with FILE_TREE
+  create sub: ENTRY_CREATE sub x1
+  create sub/f: ENTRY_CREATE sub\f x1
+  write to sub/f: ENTRY_MODIFY sub x1, ENTRY_MODIFY sub\f x2
+  rename sub/f to sub/g: ENTRY_DELETE sub\f x1, ENTRY_CREATE sub\g x1, ENTRY_MODIFY sub x1
+  delete sub/g: ENTRY_DELETE sub\g x1
+  create sub/deep: ENTRY_MODIFY sub x1, ENTRY_CREATE sub\deep x1
+  write a new sub/deep/f: ENTRY_CREATE sub\deep\f x1, ENTRY_MODIFY sub\deep\f x2
+  move sub/deep/f up to the watched one: ENTRY_DELETE sub\deep\f x1, ENTRY_CREATE f x1
+  delete sub/deep: ENTRY_MODIFY sub\deep x1, ENTRY_DELETE sub\deep x1
+  delete sub: ENTRY_MODIFY sub x1, ENTRY_DELETE sub x1
+
+deleted while a channel has it open
+  create it: ENTRY_CREATE f x1, ENTRY_MODIFY f x2
+  open to read and write: nothing
+  delete: ENTRY_DELETE f x1
+  write: nothing
+  create another by its name: ENTRY_CREATE f x1
+  close: nothing
+
+the watched directory with a file in it
+  create f: ENTRY_CREATE f x1
+  delete f: ENTRY_DELETE f x1
+  delete the directory: a key without events (reset: false)
+  make it again: nothing
+
+attributes
+  create it: ENTRY_CREATE f x1, ENTRY_MODIFY f x2
+  set the time: ENTRY_MODIFY f x1
+  set the same time: ENTRY_MODIFY f x1
+  hide it: ENTRY_MODIFY f x1
+  hide it again: nothing
+  write a user attribute: ENTRY_MODIFY f x2
+
+renamed
+  create f: ENTRY_CREATE f x1, ENTRY_MODIFY f x2
+  create g: ENTRY_CREATE g x1, ENTRY_MODIFY g x2
+  f over g: ENTRY_DELETE g x1, ENTRY_DELETE f x1, ENTRY_CREATE g x1, ENTRY_MODIFY g x1
+  create h: ENTRY_CREATE h x1, ENTRY_MODIFY h x2
+  g over h, at once: ENTRY_DELETE h x1, ENTRY_DELETE g x1, ENTRY_CREATE h x1
+  another case of the name: nothing
