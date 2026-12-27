@@ -14,6 +14,11 @@ import determino  # noqa: E402
 GUESTS = str(HERE.parent.parent / "guests" / "classes")
 
 
+def said(machine):
+    """Its console. With a JDK for Windows it is a Windows machine, and lines end as they do there."""
+    return machine.console.replace("\r\n", "\n")
+
+
 def world(main, **options):
     w = determino.World()
     return w, w.java(GUESTS, main, **options)
@@ -36,7 +41,29 @@ class Binding(unittest.TestCase):
         b.until("load Buffers.x").step()
         self.assertEqual((jvm.static("Buffers.x"), jvm.static("Buffers.y")), (0, 0))
         w.run()
-        self.assertEqual(jvm.console, "0,0\n")
+        self.assertEqual(said(jvm), "0,0\n")
+
+    def test_a_long_comes_in_two_halves_on_32_bits(self):
+        # The one thread has stored the high half when the other loads both.
+        for memory in "x86", "armv7":
+            try:
+                w, jvm = world("TwoWords", arguments=["static"], memory=memory, bits=32)
+            except ValueError as e:
+                # JAVA_HOME's JDK is this computer's, and that may be one for macOS or Windows.
+                self.assertIn("needs a JDK for Linux", str(e))
+                continue
+            a = jvm.begin("Thread-0").until("store TwoWords.all")
+            if memory == "x86":
+                a.high_first()
+                jvm.settle()
+            else:
+                # The low half can be put off there, and that is how the high one comes first.
+                a.put_off().step()
+            jvm.begin("Thread-1", hold=[a]).alone()
+            w.run()
+            self.assertEqual(said(jvm), "ffffffff00000000\n", memory)
+        with self.assertRaises(ValueError):
+            world("TwoWords", bits=16)
 
     def test_threads_are_taken_as_they_begin_and_run_to_their_end(self):
         w, jvm = world("Buffers")
@@ -56,7 +83,7 @@ class Binding(unittest.TestCase):
         jvm.main.forget(mine)
         jvm.collect(keep=[found["above"]], first=[found["other"]])
         w.run()
-        self.assertEqual(jvm.console, "above there; below there; other gone; mine gone;  mine other\n")
+        self.assertEqual(said(jvm), "above there; below there; other gone; mine gone;  mine other\n")
 
     def test_what_a_socket_sends_arrives_when_the_script_says_so(self):
         # One thread writes a byte on each of two connections; then the other reads from both, the second first.
@@ -68,10 +95,10 @@ class Binding(unittest.TestCase):
             self.assertEqual(bool(on_its_way), bool(still))
             second_only = w.copy()
             w.run(hold=still)
-            self.assertEqual(jvm.console, expected)
+            self.assertEqual(said(jvm), expected)
         second_only.step(on_its_way[1])
         second_only.run(hold=["network"])
-        self.assertEqual(second_only.machines[0].console, "1, 0 | 1, 1\n")
+        self.assertEqual(said(second_only.machines[0]), "1, 0 | 1, 1\n")
 
     def test_a_run_goes_on_until_a_machine_says_something(self):
         w, a = world("Echo")
@@ -79,9 +106,9 @@ class Binding(unittest.TestCase):
         a.type("one\ntwo\n")
         b.type("two\n")
         ended = w.run(until=a.says("said two"))
-        self.assertEqual((ended.at.who, ended.point, a.console), ((0, 0, 0), a.says("said two"), "you said one\nyou said two\n"))
+        self.assertEqual((ended.at.who, ended.point, said(a)), ((0, 0, 0), a.says("said two"), "you said one\nyou said two\n"))
         self.assertEqual(w.run().why, "rests")
-        self.assertEqual(b.console, "you said two\n")
+        self.assertEqual(said(b), "you said two\n")
         # What was said before doesn't count.
         self.assertEqual(w.run(until=determino.says("two")).why, "rests")
         b.type("two\n")
@@ -144,6 +171,17 @@ class Binding(unittest.TestCase):
         jvm.discard("Moves$Waits.a")
         w.run()
         self.assertEqual(jvm.status, 0)
+
+    def test_the_quick_compiler_can_give_a_thread_its_own_old_value(self):
+        w, jvm = world("Quick")
+        jvm.main.until("new Thread")
+        jvm.compile_quickly("Quick.one")
+        self.assertIn("compiled from 0 quickly", jvm.code("Quick.one"))
+        jvm.main.until("store Quick.w")
+        jvm.thread("Thread-0").alone()
+        w.run()
+        # Java would have it find 12.
+        self.assertEqual(jvm.console.splitlines()[4], "11")
 
     def test_the_disk_tells_all_that_a_power_cut_can_leave(self):
         for main, states in [("Careful", {b"old", b"new"}), ("Careless", {b"old", b"new", bytes(3)})]:
@@ -244,9 +282,10 @@ class Findings(unittest.TestCase):
         for script in sorted(HERE.parent.glob("findings/*/run.py")):
             with self.subTest(script.parent.name):
                 environment = {**os.environ, "PYTHONPATH": str(HERE.parent)}
-                out = subprocess.run([sys.executable, script], capture_output=True, text=True, env=environment)
-                self.assertEqual(out.stderr, "")
-                self.assertEqual(out.stdout, (script.parent / "expected").read_text())
+                out = subprocess.run([sys.executable, script], capture_output=True, env=environment)
+                self.assertEqual(out.stderr, b"")
+                # On Windows both the program and Python end lines with a carriage return.
+                self.assertEqual(out.stdout.decode().replace("\r", ""), (script.parent / "expected").read_text(encoding="utf-8"))
 
 
 class Examples(unittest.TestCase):

@@ -148,10 +148,10 @@ def left_after_both_pay(program):
     ann = jvm.begin("Ann").until(f"{program}.pay:6")
     world.run(hold=[ann])
     world.run()
-    return jvm.console
+    return jvm.console.strip()
 
-assert left_after_both_pay("Till") == "left: -60\n"
-assert left_after_both_pay("SafeTill") == "left: 20\n"
+assert left_after_both_pay("Till") == "left: -60"
+assert left_after_both_pay("SafeTill") == "left: 20"
 ```
 
 Keep both lines. The first shows that the script really reaches the fault; without it, the second would also pass if line 6 became another line.

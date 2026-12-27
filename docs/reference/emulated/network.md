@@ -45,7 +45,8 @@ on one machine too: loopback is not instant.
 
 A test program (`Connections`) is steered to each outcome of: a close with something unread; a write to a closed end
 (it goes well until the reset is back); a read that sleeps while another thread closes its socket; a listener closed
-with a connection that nobody accepted; a long write ended by a reset. Real JDK 21 showed several of these outcomes.
+with a connection that nobody accepted; one that comes in the middle of its listener's close, and reads a plain end as
+if it had been served (the step `shut`, on Linux); a long write ended by a reset. Real JDK 21 showed several of these outcomes.
 
 ## Buffers
 

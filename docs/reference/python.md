@@ -16,17 +16,20 @@ Written from the library's own words by `scripts/python_reference.py`. `help(det
 
 ## World
 
-**`java(files, main='', *, class_path=None, memory='plain', jdk=None, name=None, seed=None, stack=0, heap=0, gc=None, disk=None, pace=None, options=(), arguments=(), processors=None, start=True)`**
+**`java(files, main='', *, class_path=None, memory='plain', jdk=None, name=None, seed=None, stack=0, heap=0, gc=None, disk=None, pace=None, options=(), arguments=(), processors=None, bits=None, start=True)`**
 
 A machine that runs a Java program.
 
 - `files`: a directory of class files, or a jar.
 - `class_path`: names within that directory, with commas between.
-- `memory`: plain, x86, views, arm, arm-8.0, arm-neoverse, power; and the last four with -interpreted or -mixed.
-- `jdk`: the directory of a JDK, from 21 on; JAVA_HOME's if there is none.
+- `memory`: plain, x86, views, arm, arm-8.0, arm-neoverse, armv7, power; and the last five with -interpreted or -mixed.
+- `jdk`: the directory of a JDK, from 21 on; JAVA_HOME's if there is none. The machine has the system that this JDK is for:
+Linux, macOS or Windows 11.
 - `options`: of the `java` command, -Dname=value and those for modules.
 - `arguments`: what `main` is given.
 - `processors`: how many a program is told of; 4 if it isn't said.
+- `bits`: 32 for a processor of 32 bits, x86 or ARM by the memory. So it is anyway with a JDK for one, or on armv7. The JDK has to
+be one for Linux.
 - `seed`: of what differs from machine to machine and run to run, such as random numbers and identity hashes. Without one, a
 world's second machine has 1 and so on, so that no two draw the same.
 - `pace`: how many nanoseconds go by in each of its steps. 0 if it isn't said: time stands still while anything can go on, and a
@@ -166,6 +169,12 @@ Much can be done one way or another. `ways` says how, by the names in `determino
 every such choice; a function is given the text of what each choice is about and says which way. The others take
 way 0. What came of it tells all choices, and its number, which gives the same code again.
 
+**`compile_quickly(method)`**
+
+HotSpot's quick compiler C1 compiles a method: calls from now on run that code. It keeps the order of loads and
+stores and leaves nothing to choose. But a load can get what the thread itself has stored in that field before, even
+if a volatile load between the two shows that another thread has stored something newer (JDK-8391181).
+
 **`code(method)`**
 
 The method's instructions, and those of all that was compiled of it, for a person.
@@ -262,6 +271,11 @@ processor may not do that here, NotReached.
 **`older(back=1)`**
 
 It loads, and gets not the newest value but one so many before; if the processor can't give it here, NotReached.
+
+**`high_first()`**
+
+Of the two halves of a plain long or double that it stands before on 32 bits, it loads or stores the high one; the
+next step is the other. If it stands before no such one, or one that can be put off (then that does it), NotReached.
 
 **`compile_loop(number=None, **ways)`**
 

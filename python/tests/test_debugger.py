@@ -1,5 +1,6 @@
 """The debugger, by its commands and what it says."""
 import pathlib
+import shlex
 import sys
 import tempfile
 import unittest
@@ -8,7 +9,7 @@ HERE = pathlib.Path(__file__).parent
 sys.path.insert(0, str(HERE.parent))
 
 import determino  # noqa: E402
-from determino.debugger import HELP, WORDS, Debugger  # noqa: E402
+from determino.debugger import HELP, WORDS, Debugger, words_of  # noqa: E402
 
 GUESTS = HERE.parent.parent / "guests"
 
@@ -64,12 +65,17 @@ class Talks(unittest.TestCase):
         self.say("begin Thread-0", "until load Buffers.y", "do 9/9", "nonsense", "hold", "go")
         with tempfile.TemporaryDirectory() as directory:
             self.say(f"record {directory}/commands")
-            commands = pathlib.Path(directory, "commands").read_text().splitlines()
+            commands = pathlib.Path(directory, "commands").read_text(encoding="utf-8").splitlines()
         there = self.debugger.world
         self.assertEqual(len(commands), 4)
         self.setUp()
         self.say(*commands)
         self.assertTrue(self.debugger.world.same_as(there))
+
+    def test_a_path_keeps_its_backslashes(self):
+        for path in [r"C:\new\files", r"C:\my files\one", "it's", "a#b"]:
+            self.assertEqual(words_of(f"record {shlex.quote(path)}"), ["record", path])
+        self.assertEqual(words_of(r"record C:\new\files"), ["record", r"C:\new\files"])
 
     def test_all_commands_are_told_of(self):
         for name in [n[3:].strip("_") for n in dir(Debugger) if n.startswith("do_")]:

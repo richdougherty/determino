@@ -66,5 +66,5 @@ def page():
 
 if __name__ == "__main__":
     if "--check" in sys.argv:
-        sys.exit(None if PAGE.read_text() == page() else f"{PAGE} is out of date: python3 {sys.argv[0]}")
-    PAGE.write_text(page())
+        sys.exit(None if PAGE.read_text(encoding="utf-8") == page() else f"{PAGE} is out of date: python3 {sys.argv[0]}")
+    PAGE.write_bytes(page().encode())

@@ -627,6 +627,10 @@ impl Jvm {
             }
             "close0(I)V" => return simple(&[Local(0), Sys(Sys::Close)]),
             "link0(JJ)V" => return simple(&[Local(0), Local(2), Sys(Sys::Link)]),
+            "symlink0(JJ)V" => return simple(&[Local(0), Local(2), Sys(Sys::MakeLink)]),
+            "readlink0(J)[B" => {
+                code.add(&[Local(0), Sys(Sys::LinkTo)]).or(throw, &[]).add(&[Pop(1), ReturnValue]).end()
+            }
             "rename0(JJ)V" => return simple(&[Local(0), Local(2), Sys(Sys::Rename)]),
             "unlink0(J)V" => return simple(&[Local(0), Sys(Sys::Remove { directory: false })]),
             "rmdir0(J)V" => return simple(&[Local(0), Sys(Sys::Remove { directory: true })]),
@@ -645,8 +649,12 @@ impl Jvm {
                 let nanos = [LocalWide(4), ConstWide(1000), Do(Ty::Long, self::Do::Mul), Pop(1)];
                 return simple(&[&[Local(0)][..], &nanos, &[Sys(Sys::Time)]].concat());
             }
-            // From the directory where the process is, in nanoseconds. There are no links to follow or not.
-            "utimensat0(IJJJI)V" => return simple(&[Local(1), LocalWide(5), Pop(1), Sys(Sys::Time)]),
+            // From the directory where the process is, in nanoseconds. With a flag it is of a link itself.
+            "utimensat0(IJJJI)V" => {
+                code.add(&[Local(7), If(self::If::Eq, label(0)), Local(1), LocalWide(5), Pop(1), Sys(Sys::TimeItself)]);
+                code.or(throw, &[]).add(&[Return]).mark(0);
+                code.add(&[Local(1), LocalWide(5), Pop(1), Sys(Sys::Time)]).or(throw, &[]).add(&[Return]).end()
+            }
             "futimens0(IJJ)V" => return simple(&[Local(0), LocalWide(3), Pop(1), Sys(Sys::TimeOf)]),
             "fchmodat0(IJII)V" => return simple(&[Local(1), Local(3), Sys(Sys::Mode)]),
             // Of the list of disks, whose lines are never long.
@@ -686,7 +694,7 @@ impl Jvm {
                 code.add(&[Return]).end()
             }
             "lstat0(JLsun/nio/fs/UnixFileAttributes;)V" => {
-                code.add(&[Local(0), Sys(Sys::Stat { path: true })]).or(throw, &[]).add(&[Pop(1)]);
+                code.add(&[Local(0), Sys(Sys::StatItself)]).or(throw, &[]).add(&[Pop(1)]);
                 code.add(&self.attributes(2)).add(&[Return]).end()
             }
             "fstat0(ILsun/nio/fs/UnixFileAttributes;)V" => {

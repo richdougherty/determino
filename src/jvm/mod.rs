@@ -25,7 +25,7 @@ use crate::guest::{stop, Answer, By, Bytes, Request, Stop};
 use crate::jvm::classfile::{text_of, ClassFile, Const};
 use crate::jvm::collect::{Collects, Wishes};
 use crate::jvm::continuations::{Entry, Frozen, Walk};
-use crate::jvm::layout::{ARRAY_HEADER, HEADER};
+use crate::jvm::layout::{Width, OUTSIDE};
 use crate::jvm::link::{descriptor_of, primitive_letter, Found};
 use crate::jvm::loaders::{is_name, plain, seen_by, shown, told, For};
 use crate::jvm::modules::Told;
@@ -50,6 +50,7 @@ pub struct Jvm {
     pub(crate) class_path: String,
     /// The processor's, by the name that Java has for it: `os.arch`.
     pub architecture: String,
+    pub width: Width,
     /// Whose class files it runs.
     pub system: System,
     pub(crate) java_loads: bool,
@@ -427,6 +428,8 @@ pub(crate) enum Element {
     Int,
     /// A long, or a double's bits.
     Wide,
+    /// The same at an address of its own, in one piece whatever the processor's width: as Java's opaque mode has it.
+    Whole,
     /// Into a byte or a boolean array; into a byte field.
     Byte,
     /// Into a boolean field.
@@ -485,6 +488,9 @@ impl Until {
             Until::Poll if time < 0 => (None, false),
             Until::Poll => (on(Clock::Monotonic, time.saturating_mul(1_000_000).min(MOST)), true),
             // It takes the permit if there is one, and goes on in any case.
+            Until::Park if system.is_windows() && top(2) == 0 && top(1) != 0 && time <= 0 => {
+                (on(Clock::Real, i64::MIN), false)
+            }
             Until::Park if top(2) != 0 || time < 0 || (top(1) != 0 && time == 0) => {
                 (on(Clock::Monotonic, i64::MIN), false)
             }
@@ -518,7 +524,7 @@ impl Element {
             Element::Truth | Element::Byte => 1,
             Element::Char | Element::Short => 2,
             Element::Int | Element::Reference => 4,
-            Element::Wide => 8,
+            Element::Wide | Element::Whole => 8,
             Element::Any => unreachable!("looked up before"),
         }
     }
@@ -551,6 +557,9 @@ pub(crate) enum Ins {
     Neg(Ty),
     Convert(Ty, Ty),
     Narrow(Narrow),
+    /// The high half of a long as an int, and a long made of two halves. No code has them: see [`Halves`].
+    High,
+    Join,
     /// With what the answer is if one isn't a number.
     Compare(Ty, i8),
     /// Against zero.
@@ -713,8 +722,10 @@ pub(crate) enum Ins {
     FieldCount,
     /// An object, and 1 for its first field: that field's offset.
     FieldAt,
-    /// How long each element is, of an array's class.
-    Scale,
+    /// Of an array's class: how long each element is, or if it is so, how far into an array the first is.
+    Scale {
+        first: bool,
+    },
     /// A size of an array of arrays, none of which is made if one is below zero.
     CheckSize,
     Holds,
@@ -888,7 +899,7 @@ pub(crate) enum Check {
 
 impl Check {
     /// How many operands.
-    fn takes(self) -> usize {
+    pub(crate) fn takes(self) -> usize {
         match self {
             Check::Kept => 0,
             Check::Index | Check::Takes | Check::NotZero(true) => 2,
@@ -956,6 +967,23 @@ pub(crate) enum First {
     Load { classes: Vec<Loading>, stage: Stage },
     /// Something was thrown, and looks for its handler.
     Unwind(i64),
+    /// A long or a double goes in two halves, on a machine of 32 bits.
+    Halves(Halves),
+}
+
+/// An access of 8 bytes that is two of 4, at the address and 4 further on: two places like any others for the memory's
+/// rules. The operands are the halves, the low one first: of a load those that have come, of a store both.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub(crate) struct Halves {
+    at: u64,
+    pub(crate) base: i64,
+    address: Known,
+    loads: bool,
+    /// Which is next, and is it the second of them?
+    high: bool,
+    last: bool,
+    /// What is loaded gets two slots.
+    wide: bool,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -1051,6 +1079,7 @@ impl Jvm {
             java_loads: class_path != "/app",
             class_path: class_path.into(),
             architecture: "amd64".into(),
+            width: Width::default(),
             system: System::Linux,
             salt: 0,
             collects: Collects::Asked,
@@ -1123,8 +1152,23 @@ impl Jvm {
     }
 
     pub(crate) fn make_array(&mut self, class: u32, count: u32) -> i64 {
-        let size = ARRAY_HEADER as u64 + count as u64 * self.classes[class as usize].each.size() as u64;
+        let size = self.size_of_array(class, count);
         self.make(class, size, Kind::Array(count))
+    }
+
+    fn size_of_array(&self, class: u32, count: u32) -> u64 {
+        let each = self.classes[class as usize].each;
+        self.first(each) + count as u64 * each.size() as u64
+    }
+
+    /// How far into an array its elements begin.
+    pub(crate) fn first(&self, each: Element) -> u64 {
+        self.width.before(each.size()) as u64
+    }
+
+    /// Where the elements of an array of bytes begin.
+    pub(crate) fn bytes_of(&self, array: i64) -> u64 {
+        array as u64 + self.first(Element::Byte)
     }
 
     /// Whether there is room for so many bytes in the heap. References have 4 bytes, and no address is used again.
@@ -1147,7 +1191,7 @@ impl Jvm {
         if count > i32::MAX as i64 - 2 {
             return Err(Trouble::Exhausted(crate::jvm::limits::ARRAY));
         }
-        self.room(ARRAY_HEADER as u64 + count as u64 * self.classes[class as usize].each.size() as u64)
+        self.room(self.size_of_array(class, count as u32))
     }
 
     pub fn is_daemon(&self, t: u32) -> bool {
@@ -1170,11 +1214,25 @@ impl Jvm {
         mixed(self.salt, n)
     }
 
-    /// An object's hash if its class has none of its own: 31 bits, and never 0 but for null, as HotSpot's.
+    /// Whether this access that the instruction asks for is two: a plain one of 8 bytes on a machine of 32 bits. Simple:
+    /// also where HotSpot has one instruction for it, as for a double and in the x86 interpreter for a field. All that
+    /// one can give two give too, when nobody comes between them.
+    fn halves(&self, ins: Ins, r: &Request) -> bool {
+        let whole = matches!(ins, Ins::GetAt(Element::Whole, _) | Ins::PutAt(Element::Whole, _));
+        let plain = matches!(
+            r,
+            Request::Load { size: 8, order: Order::Plain, .. } | Request::Store { size: 8, order: Order::Plain, .. }
+        );
+        self.width == Width::Bits32 && plain && !whole
+    }
+
+    /// An object's hash if its class has none of its own: 31 bits, or 25 in the shorter mark of a JVM with 32, and never
+    /// 0 but for null, as HotSpot's.
     fn identity(&self, reference: i64) -> i64 {
         match self.number(reference) {
             0 => 0,
             n if self.salt == 0 => n,
+            n if self.width == Width::Bits32 => (self.mixed(n as u64) as i64 & 0x1ff_ffff).max(1),
             n => (self.mixed(n as u64) as i64 & 0x7fff_ffff).max(1),
         }
     }
@@ -1198,16 +1256,19 @@ impl Jvm {
         let own = match &o.kind {
             Kind::Statics => format!("{name}'s initialization"),
             Kind::Mirror(k) => format!("{}.class", told(&self.classes[*k as usize].name)),
-            Kind::Bytes(_) => format!("memory@{}", o.at + ARRAY_HEADER as u64),
+            Kind::Bytes(_) => format!("memory@{}", o.at + OUTSIDE as u64),
             // Whoever asks for a name at each step asks for few objects themselves: only they are looked for.
-            _ => match (from < HEADER).then(|| self.interned.iter().find(|t| *t.1 == o.at as i64)).flatten() {
-                Some((text, _)) => format!("{text:?}"),
-                None => format!("{name}@{}", o.at),
-            },
+            _ => {
+                match (from < self.width.header()).then(|| self.interned.iter().find(|t| *t.1 == o.at as i64)).flatten()
+                {
+                    Some((text, _)) => format!("{text:?}"),
+                    None => format!("{name}@{}", o.at),
+                }
+            }
         };
-        let element = |e: Element| {
-            let i = from.checked_sub(ARRAY_HEADER)? / e.size() as u32;
-            Some((format!("{own}[{i}]"), o.at + (ARRAY_HEADER + i * e.size() as u32) as u64, Some(e)))
+        let element = |e: Element, first: u32| {
+            let i = from.checked_sub(first)? / e.size() as u32;
+            Some((format!("{own}[{i}]"), o.at + (first + i * e.size() as u32) as u64, Some(e)))
         };
         let field = |all: &[Field], on: &str| {
             let of = |f: &&Field| (f.at..f.at + Element::of(&f.descriptor).size() as u32).contains(&from);
@@ -1216,9 +1277,9 @@ impl Jvm {
         };
         let found = match &o.kind {
             Kind::Statics => field(&c.statics, &name),
-            Kind::Raw => Some(("the next thread's id".into(), o.at + ARRAY_HEADER as u64, Some(Element::Wide))),
-            Kind::Bytes(_) => element(Element::Byte),
-            Kind::Array(_) => element(c.each),
+            Kind::Raw => Some(("the next thread's id".into(), o.at + OUTSIDE as u64, Some(Element::Wide))),
+            Kind::Bytes(_) => element(Element::Byte, OUTSIDE),
+            Kind::Array(_) => element(c.each, self.first(c.each) as u32),
             _ => field(&c.fields, &format!("{name}@{}", o.at)),
         };
         found.or(Some((own, o.at, None)))
@@ -1345,7 +1406,7 @@ impl Jvm {
 
     fn element(&self, array: i64, i: i64, e: Element) -> Result<u64, Trouble> {
         match self.object(array)?.kind {
-            Kind::Array(n) if i >= 0 && i < n as i64 => Ok((array + ARRAY_HEADER as i64 + i * e.size() as i64) as u64),
+            Kind::Array(n) if i >= 0 && i < n as i64 => Ok(array as u64 + self.first(e) + i as u64 * e.size() as u64),
             Kind::Array(n) => Err(Trouble::Throw(
                 "java/lang/ArrayIndexOutOfBoundsException",
                 Some(format!("Index {i} out of bounds for length {n}")),
@@ -1414,7 +1475,7 @@ impl Jvm {
         if array != 0 {
             return match self.object(array)?.kind {
                 Kind::Array(n) if at >= 0 && count >= 0 && at + count <= n as i64 => {
-                    Ok((array + ARRAY_HEADER as i64 + at) as u64)
+                    Ok(self.bytes_of(array) + at as u64)
                 }
                 _ => Err(Trouble::Throw("java/lang/IndexOutOfBoundsException", None)),
             };
@@ -1431,13 +1492,17 @@ impl Jvm {
         }
         let no = || Err(Stop(format!("Unsafe with {count} bytes at {offset} of {object}")).into());
         let Ok(o) = self.object(if object == 0 { at } else { object }) else { return no() };
+        let header = self.width.header();
         let (from, size) = match (&o.kind, object) {
-            (Kind::Raw, 0) => (ARRAY_HEADER as u64, 8),
-            (Kind::Bytes(n), 0) => (ARRAY_HEADER as u64, *n as u64),
+            (Kind::Raw, 0) => (OUTSIDE as u64, 8),
+            (Kind::Bytes(n), 0) => (OUTSIDE as u64, *n as u64),
             (_, 0) => return no(),
-            (Kind::Array(n), _) => (ARRAY_HEADER as u64, *n as u64 * self.classes[o.class as usize].each.size() as u64),
-            (Kind::Statics, _) => (HEADER as u64, u64::MAX / 2),
-            _ => (HEADER as u64, (self.classes[o.class as usize].size.max(HEADER) - HEADER) as u64),
+            (Kind::Array(n), _) => {
+                let each = self.classes[o.class as usize].each;
+                (self.first(each), *n as u64 * each.size() as u64)
+            }
+            (Kind::Statics, _) => (header as u64, u64::MAX / 2),
+            _ => (header as u64, (self.classes[o.class as usize].size.max(header) - header) as u64),
         };
         if at < 0 || (at as u64) < o.at + from || at as u64 + count as u64 > o.at + from + size {
             return no();
@@ -1505,6 +1570,12 @@ fn compared(ty: Ty, otherwise: i8, a: i64, b: i64) -> i64 {
     order.map_or(otherwise as i64, |o| o as i64)
 }
 
+/// An access past the end of a mapped file.
+fn fault() -> Trouble {
+    let what = "a fault occurred in an unsafe memory access operation";
+    Trouble::Throw("java/lang/InternalError", Some(what.into()))
+}
+
 /// What such an instruction makes of these slots.
 fn calculate(ins: Ins, of: &[i64]) -> i64 {
     match ins {
@@ -1515,6 +1586,8 @@ fn calculate(ins: Ins, of: &[i64]) -> i64 {
         Ins::Neg(ty) => negated(ty, of[0]),
         Ins::Convert(from, to) => converted(from, to, of[0]),
         Ins::Narrow(n) => narrowed(n, of[0]),
+        Ins::High => of[0] >> 32,
+        Ins::Join => of[1] << 32 | of[0] as u32 as i64,
         Ins::Compare(ty, otherwise) => compared(ty, otherwise, of[0], of[1 + ty.wide() as usize]),
         _ => unreachable!("it only calculates"),
     }
@@ -1744,6 +1817,14 @@ impl Thread {
                     Stage::Define => Request::Own,
                 })
             }
+            Some(First::Halves(h)) => {
+                let (at, size, order, address) = (h.at + 4 * h.high as u64, 4, Order::Plain, h.address);
+                if h.loads {
+                    return Ok(Request::Load { at, size, order, base: h.base, leads: false, address });
+                }
+                let n = !h.high as usize;
+                return Ok(Request::Store { at, size, value: self.top(n), order, address, known: self.slots.known(n) });
+            }
             Some(First::Unwind(_)) if self.throws_in_compiled(jvm).is_some() => return Ok(Request::Own),
             Some(First::Unwind(e)) => {
                 return Ok(match self.handler(jvm, *e) {
@@ -1763,6 +1844,7 @@ impl Thread {
             }
         }
         match self.machine(jvm, ins) {
+            Ok(r) if jvm.halves(ins, &r) => Ok(Request::Own),
             Ok(r) => Ok(r),
             // The step is to throw it.
             Err(Trouble::Stop(s)) => Err(s),
@@ -1834,7 +1916,7 @@ impl Thread {
             }
             Ins::Intern => {
                 let Kind::Array(count) = jvm.object(top(1))?.kind else { return stop("a String without its bytes")? };
-                Request::Peek(Bytes::At { from: (top(1) + ARRAY_HEADER as i64) as u64, count })
+                Request::Peek(Bytes::At { from: jvm.bytes_of(top(1)), count })
             }
             Ins::Define => {
                 if top(3) == 0 {
@@ -1915,7 +1997,7 @@ impl Thread {
             Ins::StoreBytes => Request::Own,
             Ins::Send => {
                 let Kind::Array(count) = jvm.object(top(0))?.kind else { return stop("a send of no array")? };
-                let bytes = Bytes::At { from: (top(0) + ARRAY_HEADER as i64) as u64, count };
+                let bytes = Bytes::At { from: jvm.bytes_of(top(0)), count };
                 Request::Send { machine: top(2) as u32, port: top(1) as u32, bytes }
             }
             Ins::Receive => Request::Receive { port: top(0) as u32 },
@@ -2119,6 +2201,8 @@ impl Thread {
             Ins::Neg(t) => (slots(t), t.wide()),
             Ins::Convert(from, to) => (slots(from), to.wide()),
             Ins::Narrow(_) => (1, false),
+            Ins::High => (2, false),
+            Ins::Join => (2, true),
             _ => return None,
         })
     }
@@ -2148,6 +2232,77 @@ impl Thread {
         self.slots.make(ins, of);
         self.push_of(wide, 0);
         true
+    }
+
+    /// It stands before this access of 8 bytes, which is two of 4.
+    fn goes_in_halves(&mut self, ins: Ins, r: Request) {
+        // One of whatever is there has one slot, a long too.
+        let (operands, wide) = match ins {
+            Ins::GetStatic(_, _, e) => (0, e),
+            Ins::GetField(_, _, e) => (1, e),
+            Ins::GetElement(e) => (2, e),
+            Ins::GetAt(..) => (2, Element::Any),
+            Ins::PutStatic(_, _, e) => (1 + e.wide(), e),
+            Ins::PutField(_, _, e) => (2 + e.wide(), e),
+            Ins::PutElement(e) => (3 + e.wide(), e),
+            Ins::PutAt(..) => (3, Element::Any),
+            _ => unreachable!("it asks for none"),
+        };
+        let wide = wide == Element::Wide;
+        self.slots.leave(operands);
+        let begins = |at, base, address, loads| Halves { at, base, address, loads, high: false, last: false, wide };
+        self.first = Some(First::Halves(match r {
+            Request::Load { at, base, address, .. } => begins(at, base, address, true),
+            Request::Store { at, value, address, known, .. } => {
+                for half in [Ins::Convert(Ty::Long, Ty::Int), Ins::High] {
+                    // The value may be still to come.
+                    if known.open().is_some() {
+                        self.slots.make(half, vec![(value, known), Default::default()]);
+                        self.slots.push(0);
+                    } else {
+                        self.slots.begin(known);
+                        self.slots.push(calculate(half, &[value]));
+                    }
+                }
+                begins(at, 0, address, false)
+            }
+            _ => unreachable!("it asks for none"),
+        }));
+    }
+
+    /// Whether it may choose the high half of two to be the first.
+    pub(crate) fn may_begin_high(&self) -> bool {
+        matches!(&self.first, Some(First::Halves(h)) if !h.high && !h.last)
+    }
+
+    pub(crate) fn begins_high(&mut self) {
+        if let Some(First::Halves(h)) = &mut self.first {
+            h.high = true;
+        }
+    }
+
+    fn half_done(&mut self, h: Halves, answer: Answer) -> Result<(), Trouble> {
+        if h.loads {
+            self.slots.begin(answer.known().and(h.address));
+            self.slots.promised(Element::Int);
+            self.slots.push(Element::Int.cut(answer.word()?));
+        }
+        if !h.last {
+            self.first = Some(First::Halves(Halves { high: !h.high, last: true, ..h }));
+        } else if !h.loads {
+            self.slots.leave(2);
+        } else {
+            if !h.high {
+                self.slots.swap();
+            }
+            self.slots.end();
+            if !self.calculates_later(Ins::Join) {
+                let (high, low) = (self.pop(), self.pop());
+                self.push_of(true, calculate(Ins::Join, &[low, high]));
+            }
+            self.slots.leave(!h.wide as usize);
+        }
+        Ok(())
     }
 
     /// A load that was left open is done, or an atomic instruction. Gives all numbers that are known by that, this one too.
@@ -2202,6 +2357,8 @@ impl Thread {
             }
             Some(First::Load { classes, stage }) => return self.loaded(jvm, classes, stage, answer),
             Some(First::Unwind(e)) => return self.unwind(jvm, e, &answer),
+            Some(First::Halves(_)) if answer == Answer::Error("EFAULT".into()) => return Err(fault()),
+            Some(First::Halves(h)) => return self.half_done(h, answer),
         }
         if self.frame().enters {
             self.frame().enters = false;
@@ -2219,14 +2376,21 @@ impl Thread {
         if matches!((ins, &answer), (Ins::GetAt(..) | Ins::PutAt(..) | Ins::SwapAt(..), Answer::Error(e)) if e == "EFAULT")
         {
             self.frame().at += 1;
-            let what = "a fault occurred in an unsafe memory access operation";
-            return Err(Trouble::Throw("java/lang/InternalError", Some(what.into())));
+            return Err(fault());
         }
         // An instruction of the machine's that asked for nothing: its trouble is what has to be thrown.
         if answer == Answer::Own {
-            if let Err(e) = self.machine(jvm, ins) {
-                self.frame().at += 1;
-                return Err(e);
+            match self.machine(jvm, ins) {
+                Err(e) => {
+                    self.frame().at += 1;
+                    return Err(e);
+                }
+                Ok(r) if jvm.halves(ins, &r) => {
+                    self.frame().at += 1;
+                    self.goes_in_halves(ins, r);
+                    return Ok(());
+                }
+                Ok(_) => {}
             }
         }
         let f = self.frame();
@@ -2515,7 +2679,7 @@ impl Thread {
                 let bytes = jvm.bytes[i as usize].clone();
                 let at = jvm.make_array(jvm.array_of_bytes(), bytes.len() as u32);
                 self.slots.push(at);
-                self.first = Some(First::Fill { at: at + ARRAY_HEADER as i64, bytes, text: None });
+                self.first = Some(First::Fill { at: jvm.bytes_of(at) as i64, bytes, text: None });
             }
             Ins::ConstantAt => {
                 let file = jvm.classes[jvm.mirrored(self.top(1))? as usize].file.clone();
@@ -2571,9 +2735,9 @@ impl Thread {
                 self.slots.push(jvm.mirror(c));
             }
             Ins::Lambda(c, n) => {
-                jvm.room(HEADER as u64)?;
+                jvm.room(jvm.width.header() as u64)?;
                 let captured = self.slots.split_off(self.slots.len() - n as usize);
-                let o = jvm.make(c, HEADER as u64, Kind::Lambda(captured));
+                let o = jvm.make(c, jvm.width.header() as u64, Kind::Lambda(captured));
                 self.slots.push(o);
             }
             Ins::Captured => match &jvm.object(self.slots[base])?.kind {
@@ -2813,12 +2977,12 @@ impl Thread {
                 let c = jvm.class_of(self.pop())?;
                 self.slots.push(c.fields[i - 1].at as i64);
             }
-            Ins::Scale => {
+            Ins::Scale { first } => {
                 let c = &jvm.classes[jvm.mirrored(self.pop())? as usize];
                 if c.element.is_none() {
                     return stop("the scale of no array")?;
                 }
-                self.slots.push(c.each.size() as i64);
+                self.slots.push(if first { jvm.first(c.each) } else { c.each.size() as u64 } as i64);
             }
             Ins::FieldCount => {
                 let c = jvm.class_of(self.pop())?;
@@ -2827,14 +2991,14 @@ impl Thread {
             Ins::CollectorBegins => self.slots.push(!std::mem::replace(&mut jvm.collector_begun, true) as i64),
             Ins::RawWord => {
                 let c = jvm.class_names["java/lang/Object"];
-                let at = jvm.make(c, ARRAY_HEADER as u64 + 8, Kind::Raw) + ARRAY_HEADER as i64;
+                let at = jvm.make(c, OUTSIDE as u64 + 8, Kind::Raw) + OUTSIDE as i64;
                 self.slots.push(at);
             }
             Ins::Allocate => {
                 let c = jvm.class_names["java/lang/Object"];
                 let n = self.pop();
                 jvm.addresses(n as u64)?;
-                let at = jvm.make(c, ARRAY_HEADER as u64 + n as u64, Kind::Bytes(n as u32)) + ARRAY_HEADER as i64;
+                let at = jvm.make(c, OUTSIDE as u64 + n as u64, Kind::Bytes(n as u32)) + OUTSIDE as i64;
                 self.slots.push(at);
             }
             // Whoever uses it from here on is stopped.
@@ -3305,8 +3469,9 @@ impl Thread {
                 let bytes = answer.bytes()?;
                 let at = jvm.make_array(jvm.array_of_bytes(), bytes.len() as u32);
                 self.slots.push(at);
-                self.first = Some(First::Fill { at: at + ARRAY_HEADER as i64, bytes, text: None });
+                self.first = Some(First::Fill { at: jvm.bytes_of(at) as i64, bytes, text: None });
             }
+            Ins::High | Ins::Join => unreachable!("no code has it"),
             Ins::Stop(_) => unreachable!("stopped before it"),
         }
         Ok(())

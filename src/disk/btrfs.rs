@@ -141,6 +141,12 @@ impl Btrfs {
         }
     }
 
+    /// The file was made just now, with these contents.
+    pub fn has_with_it(&mut self, n: Node, bytes: &[u8]) {
+        let blocks = (0..).zip(bytes.chunks(self.page).map(|b| b.to_vec())).collect();
+        self.contents.insert(n, Contents { size: bytes.len(), blocks });
+    }
+
     pub fn mode_changed(&mut self, n: Node) {
         self.touched(n);
     }
@@ -343,7 +349,8 @@ impl Btrfs {
         }
         let mut now = self.stored(nodes, n).expect("it has a name");
         let was = self.logged.remove(&n);
-        if !all {
+        // Where a link leads is in the log always: Linux has no empty links.
+        if !all && !nodes[&n].is_link() {
             now.contents = was.as_ref().map(|w| w.contents.clone()).unwrap_or_default();
             now.names = folder.map(|_| was.and_then(|w| w.names).unwrap_or_default());
         }

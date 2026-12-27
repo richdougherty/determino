@@ -26,25 +26,6 @@ impl Version {
         self > FIRST
     }
 
-    /// The number in `SystemProps.Raw` of what has this one in 21, and how many there are.
-    pub(crate) fn platform_property(self, on_21: i64) -> i64 {
-        match on_21 {
-            // file.encoding: what it said is native.encoding now.
-            4 if self.is_later() => 19,
-            5..=19 if self.is_later() => on_21 - 1,
-            28.. if self.is_later() => on_21 + 1,
-            n => n,
-        }
-    }
-
-    pub(crate) fn platform_properties(self) -> u32 {
-        if self.is_later() {
-            40
-        } else {
-            39
-        }
-    }
-
     /// `Class` holds its modifiers and its protection domain in fields. Here its methods still ask the JVM.
     pub(crate) fn fills_classes(self) -> bool {
         self.is_later()
@@ -135,7 +116,7 @@ use Done::*;
 
 /// From 21.0.13 to 25.0.5, in the order in which a program meets them.
 pub const DIFFERENCES: &[Difference] = &[
-    row(Yes, "SystemProps.Raw", "39 properties", "40: native.encoding and stdin.encoding are new, others moved"),
+    row(Yes, "SystemProps.Raw", "39 properties", "40: native.encoding and stdin.encoding are new. Here the numbers come from the class itself: vendors add some"),
     row(Yes, "java.vm.specification.version", "21", "25"),
     row(Yes, "thread ids", "main has 1", "main has 3"),
     row(Yes, "jdk.internal.vm.Continuation", "initialized when needed", "initialized before main"),
@@ -200,23 +181,4 @@ pub fn shown() -> String {
         out += &format!("{}\n  21: {}\n  25: {}\n  here: {done}\n", d.what, d.on_21, d.on_25);
     }
     out
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn each_property_of_the_platform_has_a_place_of_its_own() {
-        for v in [FIRST, Version(25)] {
-            // file.encoding has none in 25: another takes over what it said.
-            let mut places: Vec<_> = (0..39).filter(|n| *n != 4).map(|n| v.platform_property(n)).collect();
-            assert!(places.iter().all(|p| *p < v.platform_properties() as i64));
-            places.sort_unstable();
-            places.dedup();
-            assert_eq!(places.len(), 38);
-        }
-        // sun.jnu.encoding, for one.
-        assert_eq!(Version(25).platform_property(34), 35);
-    }
 }

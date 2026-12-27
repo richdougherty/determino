@@ -6,6 +6,7 @@
 
 use crate::guest::Stop;
 use crate::jvm::collect::TOLD;
+use crate::jvm::layout::Width;
 use crate::jvm::link::{call, SPECIAL, STATICALLY};
 use crate::jvm::native::files::{label, Code};
 use crate::jvm::native::invoke::{CALL_VIRTUAL, MIRROR, RESOLVED};
@@ -304,7 +305,7 @@ impl Jvm {
         code.add(&[Local(5), Local(6), what, Goto(label(4))]).mark(3);
         code.add(&[self.refer(Ref::New(RESOLVED.into())), SetLocal(11)]);
         code.add(&[Local(11), Local(6), self.put(RESOLVED, "vmholder", MIRROR)]);
-        code.add(&[Local(11), LocalWide(8), self.put(RESOLVED, "vmtarget", "J")]);
+        code.add(&[Local(11)]).add(&self.put_word(RESOLVED, "vmtarget", 8));
         code.add(&[Local(5), Local(11), what, Local(5), Local(10), self.put(FRAME, "bci", "I")]).mark(4);
         code.add(&[Inc(2, 1), Goto(label(0))]).mark(2).add(&[Local(2), ReturnValue]).end()
     }
@@ -359,7 +360,7 @@ impl Jvm {
             }
             ("java/lang/StackFrameInfo", "expandStackFrameInfo") => {
                 let mut code = Code::new(&[]);
-                let target = self.get(RESOLVED, "vmtarget", "J");
+                let [target, cut] = self.word(RESOLVED, "vmtarget");
                 for (i, (field, d)) in
                     [("name", "Ljava/lang/String;"), ("type", "Ljava/lang/Object;")].into_iter().enumerate()
                 {
@@ -368,7 +369,7 @@ impl Jvm {
                         self.get("java/lang/ClassFrameInfo", "classOrMemberName", "Ljava/lang/Object;"),
                         target,
                     ]);
-                    code.add(&[Pop(1), MethodText(i == 1), self.put(FRAME, field, d)]).mark(i as u32);
+                    code.add(&[cut, MethodText(i == 1), self.put(FRAME, field, d)]).mark(i as u32);
                 }
                 code.add(&[Return]).end()
             }
@@ -589,7 +590,10 @@ impl Jvm {
                     code.add(&[Const(1), Local(4), Do(Ty::Int, crate::jvm::Do::Sub), ReturnValue]).end()
                 }
             }
-            ("jdk/internal/vm/ContinuationSupport", "isSupported0") => vec![Const(1), ReturnValue],
+            ("jdk/internal/vm/ContinuationSupport", "isSupported0") => {
+                // Without them each virtual thread has a platform thread of its own.
+                vec![Const((self.width == Width::Bits64) as i64), ReturnValue]
+            }
             // For debuggers: there are none.
             ("java/lang/VirtualThread", m) if m.starts_with("notifyJvmti") || m == "postPinnedEvent" => vec![Return],
             // A thread of the JDK's waits here for virtual threads that are to try for a monitor.

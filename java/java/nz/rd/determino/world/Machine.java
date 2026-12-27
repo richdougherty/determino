@@ -44,7 +44,10 @@ public final class Machine {
             return with("memory", name);
         }
 
-        /** The directory of a JDK, from 21 on, whose classes are read. Without it, it is JAVA_HOME's. */
+        /**
+         * The directory of a JDK, from 21 on, whose classes are read. Without it, it is JAVA_HOME's. The machine has the system
+         * that this JDK is for: Linux, macOS or Windows 11.
+         */
         public Settings jdk(String home) {
             return with("jdk", home);
         }
@@ -76,6 +79,14 @@ public final class Machine {
         /** Random bytes, identity hashes and the orders that Java leaves open follow from it. */
         public Settings seed(long seed) {
             return with("seed", seed);
+        }
+
+        /**
+         * 32 for a processor of 32 bits, x86 or ARM by the memory. So it is anyway with a JDK for one, or on armv7. The JDK has
+         * to be one for Linux.
+         */
+        public Settings bits(int n) {
+            return with("bits", n);
         }
 
         /** How many processors a program is told of; 4 if it isn't said. */
@@ -190,6 +201,15 @@ public final class Machine {
         List<Object> words = new ArrayList<>(List.of(number, method));
         words.addAll(List.of(ways));
         return world.ask("compile", words.toArray());
+    }
+
+    /**
+     * HotSpot's quick compiler C1 compiles a method: calls from now on run that code. It keeps the order of loads and stores
+     * and leaves nothing to choose. But a load can get what the thread itself has stored in that field before, even if a
+     * volatile load between the two shows that another thread has stored something newer (JDK-8391181).
+     */
+    public void compileQuickly(String method) {
+        world.ask("compile quickly", number, method);
     }
 
     /** The method's compiled code is thrown away; threads in it leave it at their next poll or return. */

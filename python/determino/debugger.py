@@ -124,7 +124,7 @@ class Debugger:
             return True
         self.last = line
         try:
-            words = shlex.split(line)
+            words = words_of(line)
         except ValueError as e:
             self.say(str(e))
             return True
@@ -441,6 +441,13 @@ class Debugger:
             f.write("".join(f"{line}\n" for line in self.done))
 
 
+def words_of(line: str) -> list[str]:
+    """As a shell takes a line apart, but that a backslash is one: paths on Windows have them."""
+    s = shlex.shlex(line, posix=True, punctuation_chars=False)
+    s.whitespace_split, s.commenters, s.escape = True, "", ""
+    return list(s)
+
+
 def main(args: list[str]) -> int:
     p = argparse.ArgumentParser(prog="determino", description="A debugger for a Java program and the machine it is on.")
     p.add_argument("files", help="a directory of classes, or a jar; or a world that was saved, with --load")
@@ -453,6 +460,7 @@ def main(args: list[str]) -> int:
     p.add_argument("--option", action="append", default=[], help="of java: --option=-Dname=value")
     p.add_argument("--seed", type=int)
     p.add_argument("--processors", type=int)
+    p.add_argument("--bits", type=int, help="32: a processor of 32 bits")
     p.add_argument("--gc", action="store_true", help="the garbage collector can come at any time")
     p.add_argument("--source", help="where the source is, as directories of packages")
     p.add_argument("--commands", help="a file with commands to begin with")
@@ -463,7 +471,8 @@ def main(args: list[str]) -> int:
         else:
             world = World()
             world.java(a.files, a.main, class_path=a.class_path, memory=a.memory, jdk=a.jdk, options=a.option,
-                       arguments=a.arguments, seed=a.seed, processors=a.processors, gc=True if a.gc else None)
+                       arguments=a.arguments, seed=a.seed, processors=a.processors, bits=a.bits,
+                       gc=True if a.gc else None)
     except (ValueError, OSError) as e:
         print(e, file=sys.stderr)
         return 2

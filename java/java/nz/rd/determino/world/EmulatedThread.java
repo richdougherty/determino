@@ -111,6 +111,21 @@ public final class EmulatedThread {
     }
 
     /**
+     * Of the two halves of a plain long or double that it stands before on 32 bits, it loads or stores the high one; the next
+     * step is the other.
+     *
+     * @throws NotReachedException if it doesn't stand before such a one
+     */
+    public EmulatedThread highFirst() {
+        String high = "high " + number;
+        if (!world.can().contains(high)) {
+            throw new NotReachedException(this + " doesn't stand before two halves, but before " + stands());
+        }
+        world.step(high);
+        return step();
+    }
+
+    /**
      * Alone until the loop that it is in begins again; there C2 compiles the loop and what follows it, and the thread goes
      * over to that code. The words are those of {@link Machine#compile}.
      */

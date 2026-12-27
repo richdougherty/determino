@@ -61,7 +61,7 @@ Tests can be written in Python or [in Java](docs/guides/java.md).
 
 ## Install
 
-It runs on Linux and macOS, on x86-64 and ARM; as yet nobody has tried it on Windows, though it emulates one. You need [Rust](https://rustup.rs) 1.88 or later, Python from 3.9 on, and a JDK 21 or 25 with a recent update (21.0.13 and 25.0.5 are tested), named by `JAVA_HOME`. Its class files are read; it never runs.
+It runs on Linux and macOS, on x86-64 and ARM, and on Windows on x86-64. You need [Rust](https://rustup.rs) 1.88 or later, Python from 3.9 on, and a JDK 21 or 25 with a recent update (21.0.13 and 25.0.5 are tested), named by `JAVA_HOME`. Its class files are read; it never runs.
 
 ```sh
 pip install ./python

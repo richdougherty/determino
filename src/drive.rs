@@ -5,6 +5,7 @@ use crate::disk::{Disk, Error, Own, Place, What};
 use crate::guest::{stop, Answer, Bytes, Of, PathCall, Request, Stop};
 use crate::jvm::collect::Idle;
 use crate::jvm::image::Image;
+use crate::jvm::layout::Width;
 use crate::jvm::limits::Fails;
 use crate::jvm::version;
 use crate::jvm::Jvm;
@@ -72,6 +73,7 @@ pub fn java_machine_on(
         return Err(format!("JDK {version} is too old: 21 is the first that this can run"));
     }
     let system = jdk.system();
+    let width = if memory.is_of_32_bits() { Width::Bits32 } else { jdk.width() };
     m.runs(system);
     m.disk.jdk = Some(jdk);
     let inside = |p: &str| if p == "." { "/app".to_string() } else { format!("/app/{p}") };
@@ -80,11 +82,14 @@ pub fn java_machine_on(
     } else {
         Jvm::with_path(main, &class_path.split(',').map(inside).collect::<Vec<_>>().join(":"), version)
     };
-    jvm.architecture = memory.architecture().into();
+    jvm.architecture = memory.architecture(Width::Bits64).into();
     jvm.system = system;
     let mut memory = memory;
     memory.for_jdk(version.0 as u32);
     m.start(memory, Program::Jvm(Box::new(jvm)));
+    if width == Width::Bits32 {
+        m.has_32_bits()?;
+    }
     Ok(m)
 }
 
@@ -195,8 +200,11 @@ fn wildcards(disk: &Disk, class_path: &str) -> String {
 
 fn put_classes(disk: &mut Disk, root: &str, directory: &Path, below: &str) -> Result<(), String> {
     let wrong = |e: std::io::Error| format!("{}: {e}", directory.display());
-    for e in std::fs::read_dir(directory).map_err(wrong)? {
-        let path = e.map_err(wrong)?.path();
+    let all = std::fs::read_dir(directory).map_err(wrong)?;
+    let mut paths = all.map(|e| e.map(|e| e.path())).collect::<Result<Vec<_>, _>>().map_err(wrong)?;
+    // This computer lists them in an order of its own, and the disk numbers files as they come.
+    paths.sort();
+    for path in paths {
         let name = format!("{below}/{}", path.file_name().unwrap_or_default().to_string_lossy());
         if path.is_dir() {
             put_classes(disk, root, &path, &name)?;
@@ -333,7 +341,8 @@ impl World {
         let mut out = format!("method {method}\n{}", lines(method));
         for (id, c) in j.compiled_of(method) {
             let (gone, at) = (if c.gone { ", thrown away" } else { "" }, c.entry);
-            out += &format!("compiled from {at} with {}{gone}\n{}", c.number, lines(id));
+            let how = if c.is_quick { "quickly".into() } else { format!("with {}", c.number) };
+            out += &format!("compiled from {at} {how}{gone}\n{}", lines(id));
             for c in &c.choices {
                 out += &format!("      {:?} {} of {}: {}\n", c.about, c.taken, c.of, c.what);
             }
@@ -373,7 +382,9 @@ impl World {
     /// The same for about so many steps.
     pub fn goes_on(&mut self, most: u64) -> Result<u64, Stop> {
         let mut n = 0;
-        while let Some(s) = self.can()?.into_iter().find(|s| !matches!(s, Step::Lose(_) | Step::Early(..))) {
+        while let Some(s) =
+            self.can()?.into_iter().find(|s| !matches!(s, Step::Lose(_) | Step::Early(..) | Step::Shut(..)))
+        {
             n += self.takes(s)?;
             let mut served = None;
             // What goes to a socket is there at once: a thread may ask for it again and again without waiting.
@@ -514,10 +525,13 @@ impl World {
                 None => "nothing that can fail",
             }
             .into(),
-            Step::Compile(m, p, method, ..) | Step::Discard(m, p, method) => {
+            Step::Compile(m, p, method, ..) | Step::Quick(m, p, method, _) | Step::Discard(m, p, method) => {
                 self.jvm(m, p).and_then(|j| j.name_of(method)).unwrap_or("no method".into())
             }
             Step::Over(..) => "goes over to the loop's compiled code".into(),
+            Step::Shut(..) => "its close of the listener is half done".into(),
+            Step::Overlook(..) => "it notifies one that wakes at that moment and overlooks it".into(),
+            Step::High(..) => "the high half goes first".into(),
             Step::Early(..) => "its wait is over a little early".into(),
             Step::Power(_) => "the power fails".into(),
             Step::Tick(..) => "cycles go by".into(),
@@ -567,12 +581,15 @@ impl World {
             Request::Open { path, flags: 0, .. } => format!("open {}", bytes(path)),
             Request::Open { path, flags, .. } => format!("open {} flags {flags:#o}", bytes(path)),
             Request::Stat(Of::Path(path)) => format!("stat {}", bytes(path)),
+            Request::Stat(Of::Itself(path)) => format!("stat {} itself", bytes(path)),
             Request::List(path) | Request::Find(path) => format!("list {}", bytes(path)),
             Request::PathOf { fd } => format!("path of {fd}"),
             Request::Twin { fd } => format!("another number for {fd}"),
             Request::Path { path, call } => match call {
                 PathCall::Rename(to) => format!("rename {} to {}", bytes(path), bytes(to)),
                 PathCall::Link(to) => format!("link {} as {}", bytes(path), bytes(to)),
+                PathCall::MakeLink(to) => format!("make link {} to {}", bytes(path), bytes(to)),
+                PathCall::LinkTo => format!("where link {} leads", bytes(path)),
                 call => format!("{call:?} {}", bytes(path)).to_lowercase(),
             },
             Request::Write { fd, bytes: b, .. } => format!("write fd {fd} {}", bytes(b)),
@@ -589,6 +606,7 @@ impl World {
             "disk" => {
                 for (path, f) in machine.disk.all() {
                     let what = match &f.what {
+                        What::File(b) if f.is_link() => format!("a link to {}", String::from_utf8_lossy(b)),
                         What::File(b) => format!("{} bytes", b.len()),
                         What::Directory(_) => "a directory".into(),
                     };
@@ -745,8 +763,10 @@ impl Process {
         match what {
             power::What::Store { part, value } => format!("store {} = {value}", self.place(part.at())),
             power::What::LetsGo(lock) => format!("unlock {}", self.place(*lock)),
-            power::What::Barrier { sync: true } => "sync".into(),
-            power::What::Barrier { sync: false } => "lwsync".into(),
+            power::What::Barrier(Barrier::Full) if self.memory.is_of_32_bits() => "dmb".into(),
+            power::What::Barrier(Barrier::Full) => "sync".into(),
+            power::What::Barrier(Barrier::Stores) => "dmb st".into(),
+            power::What::Barrier(_) => "lwsync".into(),
         }
     }
 
@@ -848,6 +868,30 @@ mod tests {
         }
         assert_eq!(wildcards(&d, "lib/*,x,none/*,*"), "lib/B.JAR,lib/a.jar,lib/z.jar,x,none/*,top.jar");
         assert_eq!(wildcards(&d, "lib/*.jar"), "lib/*.jar");
+    }
+
+    #[test]
+    fn a_programs_files_have_the_same_numbers_on_every_computer() {
+        let directory = std::env::temp_dir().join(format!("determino-files-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        // Not by name, as some systems list files as they were made and others by a hash of the name.
+        let mut names: Vec<String> = (0..40).map(|i| format!("{:02}", i * 17 % 40)).collect();
+        for name in &names {
+            std::fs::write(directory.join(name), name).unwrap();
+        }
+        let mut disk = Disk::default();
+        put_classes(&mut disk, "/app", &directory, "").unwrap();
+        std::fs::remove_dir_all(&directory).unwrap();
+        names.sort();
+        let mut numbered: Vec<_> = names
+            .iter()
+            .map(|name| match disk.find(&format!("/app/{name}")) {
+                Ok(Place::Node(at)) => (at, name),
+                _ => panic!("{name} isn't there"),
+            })
+            .collect();
+        numbered.sort();
+        assert!(numbered.iter().map(|(_, name)| *name).eq(&names), "{numbered:?}");
     }
 
     #[test]

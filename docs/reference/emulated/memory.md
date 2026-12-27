@@ -14,11 +14,14 @@ give.
 | `"arm-neoverse"`, `"arm-neoverse-interpreted"` | where JDK 25 makes some barriers of two weaker ones | as `arm` | `aarch64` |
 | `"arm-mixed"`, `"arm-8.0-mixed"`, `"arm-neoverse-mixed"` | each thread by how its method runs | as `arm` | `aarch64` |
 | `"power"`, `"power-interpreted"`, `"power-mixed"` | 64-bit POWER, the same three ways of running | as `arm`, and reach one thread before another | `ppc64le` |
+| `"armv7"`, `"armv7-interpreted"`, `"armv7-mixed"` | 32-bit ARMv7, the same three ways; always [32 bits](#32-bits) | as `arm`, and reach one thread before another | `arm` |
+
+`os.arch` is that of 64 bits, but for `armv7`. With `bits=32` see [32 bits](#32-bits).
 
 ## Accesses
 
 - Memory is bytes. A load or store is of 1, 2, 4 or 8 bytes, at an address that is a multiple of its size, and is
-  never seen in part.
+  never seen in part. On 32 bits a plain `long` or `double` is [two of 4 bytes](jvm.md#32-bits).
 - The JDK's Java code splits unaligned accesses into aligned ones, and that code runs as it is; HotSpot's compiled
   code may do one access instead.
 - A plain `Unsafe` access that is not at such a multiple goes through the same code, so another thread can see a part
@@ -67,7 +70,7 @@ An ARM processor, running what HotSpot makes of Java's accesses, with JDK 21 or 
 
 ### What can happen
 
-- There is one memory. A store goes out at some moment and is then seen by all.
+- There is one memory. A store goes out at some moment and is then seen by all (but on [`armv7`](#32-bits)).
 - A load may give the newest value or an older one, but none older than what the thread must already have seen.
 - A thread may put a load or store off and go on: the store goes out later, and the load gets its value later. So may
   it with a compare-and-swap (all of it, or only its store) and with leaving a monitor, where HotSpot's instructions
@@ -161,6 +164,54 @@ There was no real POWER machine to compare with.
 
 - The processor alone has the same outcomes as an earlier model of ours, on 11 programs with HotSpot's volatile accesses, a chain of three threads and about 3,900 random programs. That model was compared with herd7 and with published results from real machines.
 - Through the JVM: 30 small programs of two threads, in all orders of their accesses and of what reaches whom. What to expect was worked out from HotSpot's barriers beforehand. The JDK's own code isn't varied.
+
+## 32 bits
+
+For how to get such a machine and what else differs, see [the JVM on 32 bits](jvm.md#32-bits). The processor follows
+the memory:
+
+| `memory=` with 32 bits | Processor | `os.arch` |
+|---|---|---|
+| `plain`, `x86`, `views` | 32-bit x86 | `i386` |
+| `arm` and its variants | ARMv8, running 32-bit code | `arm` |
+| `armv7` and its variants | ARMv7, always 32 bits | `arm` |
+
+`power` with 32 bits is refused with an error: HotSpot has no such port.
+
+### Barriers on 32-bit ARM
+
+Where the 64-bit port has loads and stores that acquire and release, HotSpot's 32-bit ARM port uses plain ones and a
+full barrier, `dmb`.
+
+| Java | 32-bit ARM |
+|---|---|
+| volatile or acquiring load | `dmb` after |
+| volatile store | `dmb` before and after |
+| releasing store | `dmb` before; interpreted, before and after |
+| `compareAndSet` | `dmb`, a loop of a load-exclusive and a store-exclusive, `dmb` |
+| `weakCompareAndSet` of any mode | the same: it never fails for no reason |
+| fences | `dmb`; between stores only, `dmb st` |
+| end of a constructor with `final` fields | JDK 21: `dmb` compiled, `dmb st` interpreted; JDK 25: `dmb st` compiled, nothing interpreted ([JDK-8333957](https://bugs.openjdk.org/browse/JDK-8333957)) |
+| monitor | `dmb` behind taking, and before and behind leaving |
+| one that the thread has already | taking it: nothing on JDK 21, `dmb` on 25; leaving it: nothing |
+
+- So a volatile store and then a plain load of another place stay in order in compiled code too, unlike on 64-bit `arm`.
+- On `armv7` a store can reach one thread before another, as on `power`, with the same steps (`reach`, `older`,
+  `later`, `late`). So two threads can disagree about the order of two stores by two others, unless there is a `dmb`
+  between their loads. ARMv8 processors don't do that, also when they run 32-bit code.
+- `dmb st` keeps stores behind earlier stores and lets loads pass. On `armv7` the thread's later stores wait until
+  its earlier ones have reached all threads; loads go on.
+
+### How it was checked
+
+- The two halves of a `long`: all orders of two threads, one that stores and one that loads, on `plain`, `x86`,
+  `views` and `arm`.
+- The barriers are read in the port's source, for JDK 21 and 25, and for 21 also in the code that C2 makes. No ARM
+  processor took part.
+- The `armv7` processor alone: 374 small programs of two to four threads, named ones and random ones, have the same
+  outcomes as herd7 gives with its model of ARMv7, `arm.cat`. Seven more were too large for us to run.
+- 32-bit ARM through the JVM: no real machine was compared. 20 small programs of two threads were run in all orders, compiled and
+  interpreted, on `arm` with 32 bits and on `armv7`. What to expect was worked out from the barriers beforehand.
 
 ## Settling
 

@@ -41,6 +41,19 @@ fn world_on(jdk: Image, main: &str, memory: Memory, arguments: &[&str]) -> World
     w
 }
 
+/// JDK 21 and 25 are there for none.
+#[test]
+fn a_mac_of_32_bits_is_refused() {
+    let classes = Path::new(env!("CARGO_MANIFEST_DIR")).join("guests/classes");
+    for jdk in ["JDK21_MAC", "JDK25_MAC"].into_iter().filter_map(image) {
+        let on =
+            |memory| java_machine_on(jdk.clone(), "mac", Memory::named(memory).unwrap(), &classes, None, "Buffers");
+        for refused in [on("x86").unwrap().has_32_bits().err(), on("armv7").err()] {
+            assert!(refused.unwrap().contains("needs a JDK for Linux"));
+        }
+    }
+}
+
 /// As Linux's JDK prints it, with these words in place of those. What JDK 25 prints otherwise is in `on25`.
 fn gives(main: &str, changes: &[(&str, &str)]) {
     for mut w in macs(main, Memory::plain(), &[]) {

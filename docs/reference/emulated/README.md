@@ -6,7 +6,7 @@ These pages say what determino 0.7's emulated machine does, what it simplifies a
 |---|---|
 | [jvm.md](jvm.md) | The JVM: start and end, class loading, threads, monitors, reflection, natives, JDK 21 and 25, limits |
 | [memory.md](memory.md) | Memory models: `plain`, `x86`, `views`, `arm` and `power` with their variants |
-| [compiler.md](compiler.md) | What HotSpot's C2 compiler does to loads and stores |
+| [compiler.md](compiler.md) | What HotSpot's compilers C1 and C2 do to loads and stores |
 | [time.md](time.md) | Clocks, timed waits and pace |
 | [files.md](files.md) | Files, disks, power failures, mapped files, locks and devices |
 | [network.md](network.md) | Sockets, arrivals, resets, lost datagrams and selectors |

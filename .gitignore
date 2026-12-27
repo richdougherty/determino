@@ -1,7 +1,9 @@
 target/
+python/determino/licences/
 __pycache__/
 *.so
 *.dylib
+*.pyd
 .idea/
 *.iml
 .vscode/

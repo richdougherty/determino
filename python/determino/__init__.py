@@ -329,6 +329,15 @@ class Thread:
         self._world.step(older)
         return self
 
+    def high_first(self) -> Thread:
+        """Of the two halves of a plain long or double that it stands before on 32 bits, it loads or stores the high one; the
+        next step is the other. If it stands before no such one, or one that can be put off (then that does it), NotReached."""
+        high = f"high {self._written()}"
+        if high not in self._world.can():
+            raise NotReached(f"{self} doesn't stand before two halves, but before {self.stands}")
+        self._world.step(high)
+        return self.step()
+
     def compile_loop(self, number: Optional[int] = None, **ways: Way) -> Compiled:
         """Alone until the loop that it is in begins again; there HotSpot's C2 compiles the loop and what follows it, and the
         thread goes over to that code. For what can be given see `Machine.compile`."""
@@ -529,6 +538,12 @@ class Machine:
         way 0. What came of it tells all choices, and its number, which gives the same code again."""
         return self._compile((self.number, 0), self._method(method)[0], 0, number, ways)
 
+    def compile_quickly(self, method: str) -> None:
+        """HotSpot's quick compiler C1 compiles a method: calls from now on run that code. It keeps the order of loads and
+        stores and leaves nothing to choose. But a load can get what the thread itself has stored in that field before, even
+        if a volatile load between the two shows that another thread has stored something newer (JDK-8391181)."""
+        self._world.step(f"quick {self.number}/0/{self._method(method)[0]}/0")
+
     def code(self, method: str) -> str:
         """The method's instructions, and those of all that was compiled of it, for a person."""
         return self._world._w.code((self.number, 0), self._method(method)[0])
@@ -623,14 +638,17 @@ class World:
              jdk: Optional[str] = None, name: Optional[str] = None, seed: Optional[int] = None, stack: int = 0,
              heap: int = 0, gc: Optional[bool] = None, disk: Optional[str] = None,
              pace: Optional[int] = None, options: Iterable[str] = (), arguments: Iterable[str] = (),
-             processors: Optional[int] = None, start: bool = True) -> Machine:
+             processors: Optional[int] = None, bits: Optional[int] = None, start: bool = True) -> Machine:
         """A machine that runs a Java program.
 
         files: a directory of class files, or a jar. class_path: names within that directory, with commas between.
-        memory: plain, x86, views, arm, arm-8.0, arm-neoverse, power; and the last four with -interpreted or -mixed.
-        jdk: the directory of a JDK, from 21 on; JAVA_HOME's if there is none.
+        memory: plain, x86, views, arm, arm-8.0, arm-neoverse, armv7, power; and the last five with -interpreted or -mixed.
+        jdk: the directory of a JDK, from 21 on; JAVA_HOME's if there is none. The machine has the system that this JDK is for:
+        Linux, macOS or Windows 11.
         options: of the `java` command, -Dname=value and those for modules. arguments: what `main` is given.
         processors: how many a program is told of; 4 if it isn't said.
+        bits: 32 for a processor of 32 bits, x86 or ARM by the memory. So it is anyway with a JDK for one, or on armv7. The JDK has to
+        be one for Linux.
         seed: of what differs from machine to machine and run to run, such as random numbers and identity hashes. Without one, a
         world's second machine has 1 and so on, so that no two draw the same.
         pace: how many nanoseconds go by in each of its steps. 0 if it isn't said: time stands still while anything can go on, and a
@@ -642,7 +660,7 @@ class World:
         if seed is None and self._w.machines:
             seed = self._w.machines
         n = self._w.java(files, main, class_path, memory, jdk, name or f"m{self._w.machines}", seed, stack, heap, gc,
-                         disk, pace, list(options), list(arguments), processors, start)
+                         disk, pace, list(options), list(arguments), processors, bits, start)
         return Machine(self, n)
 
     def toy(self, program: str, *, memory: str = "plain", name: Optional[str] = None) -> Machine:

@@ -67,10 +67,8 @@ jvm = world.java("classes", "Queue")
 taker, late, putter = jvm.begin_all("taker", "late", "putter")
 
 taker.alone()                                      # goes until it waits
-putter.until("unlock java.util.ArrayDeque")        # has put the bread, and still has the lock
-late.alone()                                       # wants the lock
-putter.step()                                      # lets go
-late.until("Queue.take:11")                        # is first in
+putter.alone()                                     # puts the bread and wakes the taker
+late.until("Queue.take:11")                        # comes just then, and has the lock first
 world.run()
 print(jvm.console)
 ```

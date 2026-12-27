@@ -17,7 +17,7 @@ class TillTest {
             world.run().hold(ann).go();
             assertEquals(20L, jvm.get("Till.balance"));
             world.run().go();
-            assertEquals("left: -60\n", jvm.console());
+            assertEquals("left: -60", jvm.console().strip());
         }
     }
 }

@@ -22,7 +22,7 @@ def java(blocks, directory):
     for words, body in blocks:
         name = re.search(r"^public (?:final )?(?:class|record|interface) (\w+)", body, re.M)
         if words == "java" and name:
-            (directory / f"{name[1]}.java").write_text(body)
+            (directory / f"{name[1]}.java").write_text(body, encoding="utf-8")
     files = sorted(str(f) for f in directory.glob("*.java"))
     if files:
         subprocess.run([JAVAC, "-g", "-d", str(directory / "classes"), *files], check=True)
@@ -30,19 +30,19 @@ def java(blocks, directory):
 
 class Samples(unittest.TestCase):
     def run_page(self, page):
-        blocks = BLOCK.findall(page.read_text())
+        blocks = BLOCK.findall(page.read_text(encoding="utf-8"))
         if not any(words in ("python", "commands") for words, _ in blocks):
             return
         with tempfile.TemporaryDirectory() as at:
             if page.name == "debugger.md":  # Its program is the tutorial's.
-                java(BLOCK.findall((ROOT / "docs" / "tutorial.md").read_text()), pathlib.Path(at))
+                java(BLOCK.findall((ROOT / "docs" / "tutorial.md").read_text(encoding="utf-8")), pathlib.Path(at))
             java(blocks, pathlib.Path(at))
             before = os.getcwd()
             os.chdir(at)
             self.addCleanup(os.chdir, before)
             for i, (words, body) in enumerate(blocks):
                 if words == "commands":
-                    pathlib.Path("commands").write_text(body)
+                    pathlib.Path("commands").write_text(body, encoding="utf-8")
                     out = subprocess.run([sys.executable, "-m", "determino", "classes", "Till", "--commands", "commands"],
                                          input="", capture_output=True, text=True, check=True,
                                          env={**os.environ, "PYTHONPATH": str(ROOT / "python")})
@@ -56,7 +56,7 @@ class Samples(unittest.TestCase):
                 with contextlib.redirect_stdout(out):
                     exec(compile(body, f"{page.name}, sample {i}", "exec"), names)
                 if i + 1 < len(blocks) and blocks[i + 1][0] == "text":
-                    self.assertEqual(blocks[i + 1][1].strip(), out.getvalue().strip(), f"{page}, sample {i}")
+                    self.assertEqual(blocks[i + 1][1].strip(), out.getvalue().replace("\r\n", "\n").strip(), f"{page}, sample {i}")
             os.chdir(before)
 
     def test_the_python_reference_is_what_the_library_says(self):
@@ -64,7 +64,7 @@ class Samples(unittest.TestCase):
 
     def test_links_lead_somewhere(self):
         for page in PAGES + [ROOT / "CONTRIBUTING.md"]:
-            for link in re.findall(r"\]\(([^)#\s]+)(?:#[^)]*)?\)", page.read_text()):
+            for link in re.findall(r"\]\(([^)#\s]+)(?:#[^)]*)?\)", page.read_text(encoding="utf-8")):
                 if not re.match(r"\w+:", link):
                     self.assertTrue((page.parent / link).exists(), f"{page.relative_to(ROOT)} links to {link}")
 

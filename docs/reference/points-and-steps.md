@@ -38,16 +38,19 @@ Classes are named with their package or without it, nested ones as `Outer$Inner`
 |---|---|
 | `m/p/t` | the thread does what it stands before |
 | `fail m/p/t` \* | what it stands before fails: a call, a new object, the start of a thread |
+| `overlook m/p/t` \* | on JDK 21: it notifies a thread that wakes by itself at that moment and takes no note of it, so the notice is lost |
 | **Memory** | |
 | `drain m/p/t` | the thread's oldest waiting store reaches memory |
 | `older m/p/t/n` | its load gets a value `n` stores older than the newest |
 | `later m/p/t` | on ARM and POWER: it goes on without this load or store |
 | `late m/p/t/n/way` | what it put off as number `n` is done now |
-| `reach m/p/n/t` | on POWER: store or barrier `n` reaches thread `t` |
+| `high m/p/t` | on [32 bits](emulated/jvm.md#32-bits): of a plain `long` or `double`, it loads or stores the high half first |
+| `reach m/p/n/t` | on POWER and `armv7`: store or barrier `n` reaches thread `t` |
 | `settle m` \* | all stores are in memory, and all threads have seen them |
 | **Network** | |
 | `arrive m/s/n` | `n` bytes that socket `s` of machine `m` has sent arrive; 0: all of them |
 | `reset m/s` | the other end's reset arrives at this socket |
+| `shut m/p/t` | on Linux: half of the close of a listener that the thread stands before. A connection made between this and the close itself is ended before it is reset |
 | `give-up m/s` | the kernel stops trying to reach the other end |
 | `deliver n`, `lose n`, `twice n` | datagram `n` arrives, is lost, arrives and will do so again |
 | `cut a/b`, `mend a/b` \* | nothing gets from machine `a` to `b` any more; it does again |
@@ -64,6 +67,7 @@ Classes are named with their package or without it, nested ones as `Outer$Inner`
 | `keep m/p/object`, `first m/p/reference`, `forget m/p/t/frame/local` \* | what the next one leaves, tells of first, or may take |
 | **Compiler** | |
 | `compile m/p/method/at/number` \* | code is made of a method, with these choices |
+| `quick m/p/method/at` \* | the quick compiler C1 makes code of it |
 | `over m/p/t`, `discard m/p/method` \* | a thread goes over to a loop's compiled code; the code is thrown away |
 
 Most of them have a method in the [Python API](python.md) that is easier to use.

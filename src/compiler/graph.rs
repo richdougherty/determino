@@ -1224,7 +1224,7 @@ fn gives(jvm: &Jvm, m: u32) -> Result<u8, Stop> {
 }
 
 /// The one method that all classes loaded so far have for a selector.
-fn only_one(jvm: &Jvm, selector: u32, m: u32) -> Option<u32> {
+pub(super) fn only_one(jvm: &Jvm, selector: u32, m: u32) -> Option<u32> {
     let above = jvm.methods[m as usize].class;
     let mut found = None;
     for c in (0..jvm.classes.len() as u32).filter(|c| jvm.is_a(*c, above)) {
@@ -1301,7 +1301,7 @@ fn is_known(ins: Ins) -> bool {
 }
 
 /// Where an instruction can go on, but for what it throws.
-fn next(jvm: &Jvm, ins: Ins, at: u32) -> Vec<u32> {
+pub(super) fn next(jvm: &Jvm, ins: Ins, at: u32) -> Vec<u32> {
     match ins {
         Ins::If(_, to) | Ins::IfTwo(_, to) | Ins::Unless(_, to) => vec![at + 1, to],
         Ins::Trap(_) => vec![],
