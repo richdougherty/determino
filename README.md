@@ -75,7 +75,7 @@ This builds determino from this checkout, which takes some minutes. Then start w
 - **It doesn't search.** A script says who goes how far, and you learn about that one run. A run without a fault says nothing about other orders.
 - **Not all is emulated.** What isn't stops the run with `NotModelled` and its name; it is never skipped in silence. Native libraries, starting processes and IPv6 are the ones you may meet first: [the list](docs/reference/limits.md).
 - **It is slow**, some ten million bytecodes a second.
-- **It is an alpha.** Names will change. For work today, use determino 0.4 on the [`main`](https://github.com/richdougherty/determino) branch: it tests your code inside a real JVM and searches through orders by itself.
+- **It is young.** Names will change. For work today, use determino 0.4 on the [`main`](https://github.com/richdougherty/determino) branch: it tests your code inside a real JVM and searches through orders by itself.
 
 [How it works, and how far to trust it](docs/explanation/how-it-works.md) says how the machine is held against real JVMs.
 

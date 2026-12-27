@@ -1,5 +1,17 @@
 # Changes
 
+## 0.7.1, 27 December 2026
+
+What the three alphas below brought. The code is that of 0.7.1-alpha.3.
+
+**Known issues.** [What isn't emulated](docs/reference/limits.md) has them all. Those you may meet first:
+
+- A program can't start another process, and a machine has one JVM.
+- No native libraries, no IPv6, no Java Flight Recorder.
+- `UserDefinedFileAttributeView` stops the run on Linux and macOS, and throws a misleading exception on Windows. `WatchService` stops it on Windows.
+- A full disk, and a read that finds half of a write, are there only on Linux.
+- macOS and Windows are held against fewer runs of real machines than Linux is. What [macOS](docs/reference/emulated/macos.md) and [Windows](docs/reference/emulated/windows.md) do otherwise is on their pages, as far as we know it.
+
 ## 0.7.1-alpha.3, 27 December 2026
 
 - On Linux a read can find half of what another thread is writing to a file ([in the middle of a write](docs/reference/emulated/files.md#in-the-middle-of-a-write)): `thread.partly(bytes)`, the step `partly`. Each call was one step before.

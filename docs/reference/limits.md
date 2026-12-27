@@ -12,6 +12,7 @@ These were tried with JDK 21.0.13 and 25.0.5 for Linux, alike on both.
 | **To measure itself**: how long threads were blocked or waited (`setThreadContentionMonitoringEnabled`), their processor time (`setThreadCpuTimeEnabled`), the highest use of a memory pool | `ThreadImpl`, `MemoryPoolImpl` |
 | **To record itself**: Java Flight Recorder | `jdk.jfr.internal.JVM` |
 | `WatchService` on Windows | `WindowsNativeDispatcher` |
+| A file's own attributes on Linux and macOS (`UserDefinedFileAttributeView`) | `UnixNativeDispatcher.fsetxattr0` and the like |
 | Multicast groups; `InetAddress.isReachable` | `Net.joinOrDrop4`; `isReachable0` |
 
 ## It ends otherwise than on a real JVM
@@ -26,6 +27,7 @@ These were tried with JDK 21.0.13 and 25.0.5 for Linux, alike on both.
 - On [32 bits](emulated/jvm.md#32-bits), `-XX:+AlwaysAtomicAccesses` isn't read, and a program's objects can take more than 2 to 4 GB.
   Mapped files have the addresses from 2 GB to 3.75 GB, and none is given twice.
 - 32-bit Windows is not there.
+- On Windows `UserDefinedFileAttributeView` is given, and a write with it throws `FileSystemException`.
 - On Windows, a write through a mapping doesn't change the file's time.
 
 ## What a script can't bring about
@@ -39,7 +41,7 @@ These were tried with JDK 21.0.13 and 25.0.5 for Linux, alike on both.
 
 ## Libraries that were tried
 
-Sixty known Java libraries, each with a small program, compared with a real JVM on Linux:
+Sixty known Java libraries, each with a small program, run with 0.7.1 and compared with a real JVM on Linux:
 
 | | Same output | Stopped by name | Another output |
 |---|---|---|---|
@@ -47,7 +49,6 @@ Sixty known Java libraries, each with a small program, compared with a real JVM 
 | JDK 25 | 60 | 0 | 0 |
 
 - Among those that go: Spring, Guava, Caffeine, Netty, Jackson, Reactor, RxJava, JUnit, Mockito, Tomcat, Undertow, gRPC, Derby, H2, Quartz, Pekko, Lucene and JGit. A small program says little about all of a library.
-- Lucene, JGit and Micrometer were run with 0.7.1, the others with 0.7.0.
 
 ## Speed
 
