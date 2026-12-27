@@ -357,8 +357,10 @@ class Binding(unittest.TestCase):
             self.assertEqual(jvm.intrinsics["UseSHA512Intrinsics"], "off" if later == "all" else "element")
             steps.append(w.run().steps)
             self.assertIn("saw ", jvm.console)
-        self.assertEqual(steps[1:], [steps[1]] * 4)
+        self.assertEqual(steps[1:4], [steps[1]] * 3)
         self.assertGreater(steps[1], steps[0] + 10_000)
+        # Other methods are in Java then, too.
+        self.assertGreater(steps[4], steps[1])
         with self.assertRaises(ValueError):
             jvm.intrinsic("UseSHA", on=False)
 

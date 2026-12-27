@@ -174,13 +174,16 @@ The method's compiled code is thrown away; threads in it leave it at their next 
 **`intrinsics`**
 
 The methods of the JDK's for which HotSpot has code of its own that is here too, by the names of HotSpot's options, and
-how each is done: "element" or "off".
+how each is done: "element", "word", "whole" or "off"; see `intrinsic`.
 
-**`intrinsic(name, on=True)`**
+**`intrinsic(name, on=True, steps='element')`**
 
 From the next call on HotSpot's own code runs in the place of a method of the JDK's, or if off the JDK's Java code,
 which does the same in many more steps. All are on at first. `name` is one of `intrinsics`, a method as in
-`sun.security.provider.SHA2.implCompress0`, or `"all"`. To have one off from the start, give the machine HotSpot's
+`sun.security.provider.SHA2.implCompress0`, or `"all"`. `steps` says what of an array is taken in one step, for the sums
+of `java.util.zip`: `"element"`, `"word"`: as many bytes as HotSpot's code takes with one instruction and processors do
+at once, or `"whole"`: all of it, so that no other thread comes in between. With `"all"` only those change that have
+such steps. To have one off from the start, give the machine HotSpot's
 option: `options=["-XX:-UseSHA256Intrinsics"]`.
 
 **`would_clear(soft=False)`**
@@ -309,7 +312,7 @@ own beside the others. Not on Windows.
 
 The program that it was started as, and the words after it.
 
-And, of this process, what a [machine](#machine) has: `main`, `threads`, `thread(name)`, `begin(name, hold=(), *, most=100000000)`, `begin_all(*names, hold=(), most=100000000)`, `status`, `static(name)`, `object(at)`, `compile(method, number=None, **ways)`, `compile_quickly(method)`, `code(method)`, `compiles(method, *about, most=1000)`, `discard(method)`, `intrinsics`, `intrinsic(name, on=True)`, `would_clear(soft=False)`, `collect(soft=False, *, keep=(), first=())`.
+And, of this process, what a [machine](#machine) has: `main`, `threads`, `thread(name)`, `begin(name, hold=(), *, most=100000000)`, `begin_all(*names, hold=(), most=100000000)`, `status`, `static(name)`, `object(at)`, `compile(method, number=None, **ways)`, `compile_quickly(method)`, `code(method)`, `compiles(method, *about, most=1000)`, `discard(method)`, `intrinsics`, `intrinsic(name, on=True, steps='element')`, `would_clear(soft=False)`, `collect(soft=False, *, keep=(), first=())`.
 
 ## Played
 
