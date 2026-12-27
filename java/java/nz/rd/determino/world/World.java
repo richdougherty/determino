@@ -41,7 +41,18 @@ public final class World implements AutoCloseable {
         return Boolean.parseBoolean(ask(what, words).get(0));
     }
 
-    /** A machine for a Java program. {@code files} is a directory of class files or a jar. */
+    /**
+     * A machine for a program that stands beside the test: a class with a {@code main}, also one within the test's class. It has the
+     * test's own class path.
+     */
+    public Machine.Settings java(Class<?> main) {
+        return java(System.getProperty("java.class.path"), main.getName());
+    }
+
+    /**
+     * A machine for a Java program. {@code files} is a directory of class files or a jar, or a class path of several, as the
+     * {@code java} command has it.
+     */
     public Machine.Settings java(String files, String main) {
         return new Machine.Settings(this, files, main);
     }
@@ -138,7 +149,8 @@ public final class World implements AutoCloseable {
         private String only = "";
         private long turn = 10_000;
         private long most = 100_000_000;
-        private boolean time = true;
+        /** In nanoseconds. */
+        private long time = Long.MAX_VALUE;
         private boolean arrives = true;
         private boolean disk = true;
 
@@ -182,7 +194,16 @@ public final class World implements AutoCloseable {
 
         /** No time goes by, also if nothing else can happen. */
         public Run holdTime() {
-            time = false;
+            time = 0;
+            return this;
+        }
+
+        /**
+         * So much time goes by at most where nothing else can happen: where threads only wait for later than that, the run
+         * rests. For a program with a thread that looks round every minute and does nothing else.
+         */
+        public Run most(java.time.Duration time) {
+            this.time = time.toNanos();
             return this;
         }
 

@@ -54,6 +54,11 @@ public final class EmulatedThread {
         return Call.all(process(), world.ask("calls", number));
     }
 
+    /** Whether one of its calls is of this method, {@code Main.run} for example. */
+    public boolean isIn(String method) {
+        return world.truth("in", number, method);
+    }
+
     public boolean isAt(Point point) {
         Object[] words = new Object[point.words().size() + 1];
         words[0] = number;

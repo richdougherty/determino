@@ -1,5 +1,16 @@
 # Changes
 
+## 0.10.0, 27 December 2026
+
+- `world.run(seconds=1)` rests where threads only wait for later than that. A program with a thread that looks round every minute went on until its steps were used up. In Java: `run().most(Duration)`.
+- A point at a method of an interface, as in `thread.until("Runnable.run")`, stops in whatever implements it. It was never reached.
+- `intrinsic("all", steps="whole")` also has `System.arraycopy` of primitives and what `Inflater` writes done at once: for the start of a program with many libraries. Or each alone, `"java.lang.System.arraycopy"` and `"zlib"`.
+- In a Java test, `world.java(Till.class)` runs a class that stands beside the test or within it, with the test's class path. `files` can be a class path of several directories and jars, in Python too. A link to nothing among a program's files is left out; it ended the start.
+- `static("Main.count")` finds the field of a program with a class path. It said that there is no such field, unless the class's loader was named.
+- `thread.is_in("Main.run")` says whether one of a thread's calls is of this method. The class names of calls and objects no longer have `of loader 1` behind them: `call.loader` has the number.
+- A store that was put off is done once a compare-and-set behind it can only fail for it. The loop round that went on until a run's steps were used up.
+- If no thread of a name begins, the error names those that there are. `thread(name)` refuses a name that several have; it took the oldest. `step` says if a thread can't go on because its own stores aren't in memory yet.
+
 ## 0.9.0, 27 December 2026
 
 A second JVM. With `jvm="openj9"` a machine's JVM is [OpenJ9](docs/reference/emulated/openj9.md), the one in IBM Semeru, under the classes of your JDK 21 or 25 for Linux on 64 bits:

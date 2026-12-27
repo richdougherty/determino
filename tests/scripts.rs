@@ -212,7 +212,7 @@ fn a_copy_of_an_array_takes_two_steps_for_each_element_and_can_be_seen_half_done
         Run { points: vec![(vec![MAIN], Point::Line("HalfCopied.main".into(), 14))], hold: vec![A], ..Run::default() };
     assert!(matches!(w.run(&to_the_copy), Ok((Ended::At(MAIN, 0), _))));
     w.run(&Run { only: vec![MAIN], most: 1_000, ..Run::default() }).unwrap();
-    w.run(&Run { hold: vec![MAIN], time: false, ..Run::default() }).unwrap();
+    w.run(&Run { hold: vec![MAIN], time: 0, ..Run::default() }).unwrap();
     let seen: u32 = w.console(0).trim().parse().unwrap();
     assert!((400..=500).contains(&seen), "{seen}");
     let copied = Run { points: vec![(vec![MAIN], Point::Line("HalfCopied.main".into(), 15))], ..Run::default() };
@@ -234,11 +234,41 @@ fn a_call_that_another_thread_has_just_linked_is_whole() {
         for (t, hold) in [(A, vec![]), (B, vec![A])] {
             let ended = w.run(&Run { points: to(t, "LinkedByAnother.go"), hold, ..Run::default() }).unwrap();
             assert_eq!(ended.0, Ended::At(t, 0));
+            let call = &w.calls(t)[0];
+            assert!(call.class == "LinkedByAnother" && call.loader.is_some() && w.is_in(t, "LinkedByAnother.go"));
         }
         let points = to(A, "java/lang/invoke/Invokers$Holder.linkToTargetMethod");
         assert_eq!(w.run(&Run { points, hold: vec![B], ..Run::default() }).unwrap().0, Ended::At(A, 0));
-        w.run(&Run { hold: vec![A], time: false, ..Run::default() }).unwrap();
+        w.run(&Run { hold: vec![A], time: 0, ..Run::default() }).unwrap();
         assert_eq!(w.console(0), "b has it\n", "{name}");
+    }
+}
+
+/// As the compare-and-set releases, the store can't be put off beyond it. The loop could only fail, for ever.
+#[test]
+fn a_store_that_was_put_off_is_done_when_a_compare_and_set_waits_for_it() {
+    let mut w = java("PutOff", Memory::named("arm-8.0").unwrap(), |_| ());
+    let to = |name: &str| vec![(vec![A], Point::Place(name.into(), "store".into()))];
+    let before = w.run(&Run { points: to("PutOff.plain"), ..Run::default() }).unwrap();
+    assert_eq!(before.0, Ended::At(A, 0));
+    w.must(Step::Later(0, 0, 1)).unwrap();
+    let after = w.run(&Run { points: to("PutOff.after"), only: vec![A], ..Run::default() }).unwrap();
+    assert_eq!(after.0, Ended::At(A, 0));
+    assert!(after.1 < 10_000, "{after:?}");
+    assert_eq!(w.static_field((0, 0), "PutOff.plain"), Some(Value::Whole(1)));
+}
+
+#[test]
+fn a_static_field_is_found_whether_or_not_the_program_has_a_class_path() {
+    let guests = Path::new(env!("CARGO_MANIFEST_DIR")).join("guests");
+    for path in ["classes", "absent.jar,classes"] {
+        let mut w = World::default();
+        let m = java_machine_with("m0", Memory::plain(), &guests, path, "OneName").unwrap();
+        w.add(started(m).unwrap());
+        w.run(&Run::default()).unwrap();
+        assert_eq!(w.static_field((0, 0), "OneName.started"), Some(Value::Whole(1)), "{path}");
+        assert!(w.static_field((0, 0), "OneName of loader 7.started").is_none());
+        assert!(w.is_in(A, "Thread.run") && !w.is_in(A, "OneName.main"), "{path}");
     }
 }
 
@@ -255,4 +285,71 @@ fn a_run_brings_a_store_to_one_that_spins_for_it() {
         let (ended, _) = w.run(&Run { turn: 100, most: 10_000, ..Run::default() }).unwrap();
         assert_eq!((ended, w.console(0).as_str()), (Ended::Rests, "seen\n"), "{memory}");
     }
+}
+
+/// Without that it would go round for ever, as far as anybody can tell from outside.
+#[test]
+fn a_run_rests_where_threads_only_wait_for_later_than_it_may_last() {
+    let mut w = java("Idles", Memory::plain(), |_| ());
+    let second = 1_000_000_000;
+    let mut rounds = |time: u64| {
+        let (ended, _) = w.run(&Run { time, most: 20_000_000, ..Run::default() }).unwrap();
+        assert_eq!(ended, Ended::Rests);
+        w.static_field((0, 0), "Idles.rounds")
+    };
+    assert_eq!(rounds(0), Some(Value::Whole(0)));
+    assert_eq!(rounds(second), Some(Value::Whole(0)));
+    // The time of one run isn't that of the next.
+    assert_eq!(rounds(59 * second), Some(Value::Whole(0)));
+    assert_eq!(rounds(61 * second), Some(Value::Whole(1)));
+    assert_eq!(rounds(180 * second), Some(Value::Whole(4)));
+}
+
+#[test]
+fn a_run_stops_at_a_method_of_an_interface_in_what_implements_it() {
+    for wanted in ["Idles$Work.does", "Idles$Doubles.does", "Work.does(I)I"] {
+        let mut w = java("Idles", Memory::plain(), |_| ());
+        let points = vec![(vec![], Point::Method(wanted.into()))];
+        let (ended, _) = w.run(&Run { points, time: 0, ..Run::default() }).unwrap();
+        assert_eq!(ended, Ended::At(MAIN, 0), "{wanted}");
+        assert_eq!((&*w.calls(MAIN)[0].class, &*w.calls(MAIN)[0].method), ("Idles$Doubles", "does"));
+    }
+}
+
+/// For what isn't under test, as the start of a big library: other threads see nothing of the copy or all of it.
+#[test]
+fn a_copy_that_is_done_whole_takes_a_few_steps_and_gives_the_same() {
+    for memory in ["plain", "x86", "views", "arm", "power"] {
+        let mut w = java("HalfCopied", Memory::named(memory).unwrap(), |_| ());
+        assert!(w.step("intrinsic 0/0/java.lang.System.arraycopy/whole".parse().unwrap()).unwrap());
+        let to_the_copy = Run {
+            points: vec![(vec![MAIN], Point::Line("HalfCopied.main".into(), 14))],
+            hold: vec![A],
+            ..Run::default()
+        };
+        assert!(matches!(w.run(&to_the_copy), Ok((Ended::At(MAIN, 0), _))));
+        let copied = Run { points: vec![(vec![MAIN], Point::Line("HalfCopied.main".into(), 15))], ..to_the_copy };
+        let (ended, n) = w.run(&copied).unwrap();
+        assert!(ended == Ended::At(MAIN, 0) && n < 100, "{memory}: {ended:?} after {n}");
+        w.finish().unwrap();
+        assert_eq!(w.console(0), "1000\n", "{memory}");
+    }
+}
+
+/// The expected lines are a real JVM's.
+#[test]
+fn copies_of_all_kinds_and_zlib_give_the_same_whole() {
+    let steps = |main: &str, expected: &str, whole: bool| {
+        let mut w = java(main, Memory::x86(), |_| ());
+        if whole {
+            assert!(w.step("intrinsic 0/0/all/whole".parse().unwrap()).unwrap());
+        }
+        let (ended, n) = w.run(&Run::default()).unwrap();
+        assert_eq!((ended, &*w.console(0)), (Ended::Rests, expected), "{main} {whole}");
+        n
+    };
+    let copies = include_str!("../guests/CopiedWhole.expected");
+    assert!(steps("CopiedWhole", copies, true) < steps("CopiedWhole", copies, false));
+    let zips = include_str!("../guests/Zips.expected");
+    assert!(steps("Zips", zips, true) < steps("Zips", zips, false));
 }

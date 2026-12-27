@@ -8,7 +8,7 @@ import java.util.OptionalInt;
 
 /** One call that a thread is in. */
 public final class Call {
-    private static final int WORDS = 9;
+    private static final int WORDS = 10;
     private final EmulatedProcess process;
     private final List<String> words;
 
@@ -28,6 +28,11 @@ public final class Call {
     /** Empty for what the JVM does without a class file. */
     public String className() {
         return words.get(0);
+    }
+
+    /** The number of the class's loader, if it is one of the program's own. */
+    public OptionalInt loader() {
+        return number(words.get(9));
     }
 
     public String method() {

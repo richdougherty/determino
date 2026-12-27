@@ -23,6 +23,45 @@ class TillTest {
 }
 ```
 
+The program can also stand within the test, as a class of its own with a `main`. It then has the test's class path, libraries too:
+
+```java
+class TillTest {
+    static class Till {
+        static long balance = 100;
+
+        static void pay(long sum) {
+            if (balance >= sum) {
+                balance -= sum;
+            }
+        }
+
+        public static void main(String[] args) throws Exception {
+            Thread ann = new Thread(() -> pay(80), "Ann");
+            Thread bob = new Thread(() -> pay(80), "Bob");
+            ann.start();
+            bob.start();
+            ann.join();
+            bob.join();
+            System.out.println("left: " + balance);
+        }
+    }
+
+    @Test
+    void oneCanOverwriteWhatTheOtherPaid() {
+        try (World world = new World()) {
+            Machine jvm = world.java(Till.class).start();
+            EmulatedThread ann = jvm.begin("Ann").until(Point.store("TillTest$Till.balance"));
+            world.run().hold(ann).go();
+            world.run().go();
+            assertEquals("left: 20", jvm.console().strip());
+        }
+    }
+}
+```
+
+What the test holds in its own fields the program doesn't see: it runs on another machine, from the class files.
+
 ## Build it
 
 ```sh

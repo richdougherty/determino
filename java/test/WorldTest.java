@@ -58,6 +58,40 @@ public class WorldTest {
         }
     }
 
+    static class Till {
+        static long balance = 100;
+
+        static void pay(long sum) {
+            if (balance >= sum) {
+                balance -= sum;
+            }
+        }
+
+        public static void main(String[] args) throws Exception {
+            Thread ann = new Thread(() -> pay(80), "Ann");
+            Thread bob = new Thread(() -> pay(80), "Bob");
+            ann.start();
+            bob.start();
+            ann.join();
+            bob.join();
+            System.out.println("left: " + balance);
+        }
+    }
+
+    static void theProgramCanBeAClassWithinTheTest() {
+        try (World w = new World()) {
+            Machine jvm = w.java(Till.class).start();
+            EmulatedThread ann = jvm.begin("Ann").until(Point.store("WorldTest$Till.balance"));
+            w.run().hold(ann).go();
+            same(20L, jvm.get("WorldTest$Till.balance"));
+            same(true, ann.isIn("WorldTest$Till.pay"));
+            same("WorldTest$Till", ann.calls().get(0).className());
+            same(true, ann.calls().get(0).loader().isPresent());
+            w.run().go();
+            same("left: 20\n", said(jvm));
+        }
+    }
+
     static void aLockOfAProcessThatIsKilledGoesToTheNext() {
         try (World w = new World()) {
             String home = System.getenv("JAVA_HOME");

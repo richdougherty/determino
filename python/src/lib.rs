@@ -66,8 +66,10 @@ fn told(py: Python, v: Value) -> PyResult<Told> {
     })
 }
 
-/// Class, method, descriptor, line, place in the bytecode, next instruction, locals, operands, names of locals.
-type Call = (String, String, String, Option<u16>, Option<u16>, String, Vec<i64>, Vec<i64>, Vec<(String, u16)>);
+/// What there is of one, the names of its locals, and its class's loader.
+type Call = (Frame, Vec<(String, u16)>, Option<u32>);
+/// Class, method, descriptor, line, place in the bytecode, next instruction, locals, operands.
+type Frame = (String, String, String, Option<u16>, Option<u16>, String, Vec<i64>, Vec<i64>);
 
 /// Paths and what is in each file; a directory has nothing.
 type Files<'p> = BTreeMap<String, Option<Bound<'p, PyBytes>>>;
@@ -320,9 +322,14 @@ impl PyWorld {
 
     fn calls(&self, who: Who) -> Vec<Call> {
         let told = |c: determino::script::Call| {
-            (c.class, c.method, c.descriptor, c.line, c.bytecode, c.instruction, c.locals, c.operands, c.names)
+            let names = (c.class, c.method, c.descriptor, c.line, c.bytecode, c.instruction, c.locals, c.operands);
+            (names, c.names, c.loader)
         };
         self.0.calls(who).into_iter().map(told).collect()
+    }
+
+    fn is_in(&self, who: Who, method: &str) -> bool {
+        self.0.is_in(who, method)
     }
 
     /// Text, array, object or class, its class, and what is in it. None: there is nothing at this reference.
@@ -365,6 +372,11 @@ impl PyWorld {
         self.0.static_field(of, name).map(|v| told(py, v)).transpose()
     }
 
+    /// How many stores of the thread aren't in memory yet.
+    fn waiting(&self, who: Who) -> usize {
+        self.0.waiting(who)
+    }
+
     fn is_at(&self, who: Who, points: Vec<Vec<String>>) -> PyResult<Option<usize>> {
         let points = points.into_iter().map(point).collect::<PyResult<Vec<_>>>()?;
         self.0.is_at(who, &points).map_err(stopped)
@@ -380,11 +392,12 @@ impl PyWorld {
         points: Vec<(Vec<Who>, Vec<String>)>,
         turn: u64,
         most: Option<u64>,
-        time: bool,
+        time: Option<f64>,
         arrives: bool,
         disk: bool,
     ) -> PyResult<(&'static str, Option<Who>, Option<usize>, u64)> {
         let points = points.into_iter().map(|(who, p)| Ok((who, point(p)?))).collect::<PyResult<_>>()?;
+        let time = time.map_or(u64::MAX, |seconds| (seconds * 1e9) as u64);
         let run = Run { hold, only, points, turn, most: most.unwrap_or(u64::MAX), time, arrives, disk };
         let world = &mut self.0;
         let (ended, n) = py.detach(|| world.run(&run)).map_err(stopped)?;

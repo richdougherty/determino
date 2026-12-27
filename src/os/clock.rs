@@ -20,6 +20,14 @@ pub struct Counter {
     pub pace: u64,
 }
 
+impl Counter {
+    /// What it says so many nanoseconds from now.
+    pub fn after(&self, time: u64) -> u64 {
+        let more = time as u128 * self.hertz as u128 / SECOND as u128;
+        self.cycles.saturating_add(u64::try_from(more).unwrap_or(u64::MAX))
+    }
+}
+
 /// The kernel's.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub enum Clock {

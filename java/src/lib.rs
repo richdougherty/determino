@@ -236,7 +236,7 @@ fn run(w: &mut World, words: &[&str]) -> Result<Vec<String>, No> {
         rest = &more[n..];
     }
     let (hold, only) = (threads(hold)?, threads(only)?);
-    let (time, arrives, disk) = (*time == "true", *arrives == "true", *disk == "true");
+    let (time, arrives, disk) = (number(time)?, *arrives == "true", *disk == "true");
     let run = Run { hold, only, points: all, turn: number(turn)?, most: number(most)?, time, arrives, disk };
     let (ended, n) = w.run(&run)?;
     let n = n.to_string();
@@ -264,10 +264,22 @@ fn thing(t: Thing) -> Vec<String> {
 
 fn call(c: determino::script::Call) -> Vec<String> {
     let some = |n: Option<u16>| n.map_or(String::new(), |n| n.to_string());
+    let loader = c.loader.map_or(String::new(), |n| n.to_string());
     let numbers = |all: Vec<i64>| all.iter().map(i64::to_string).collect::<Vec<_>>().join(" ");
     let names = c.names.iter().map(|(name, slot)| format!("{slot} {name}")).collect::<Vec<_>>().join("\n");
     let (locals, operands) = (numbers(c.locals), numbers(c.operands));
-    vec![c.class, c.method, c.descriptor, some(c.line), some(c.bytecode), c.instruction, locals, operands, names]
+    vec![
+        c.class,
+        c.method,
+        c.descriptor,
+        some(c.line),
+        some(c.bytecode),
+        c.instruction,
+        locals,
+        operands,
+        names,
+        loader,
+    ]
 }
 
 fn answer(world: i64, what: &str, words: &[&str]) -> Result<Vec<String>, No> {
@@ -341,6 +353,7 @@ fn answer(world: i64, what: &str, words: &[&str]) -> Result<Vec<String>, No> {
         ("calls", [t]) => w.calls(who(t)?).into_iter().flat_map(call).collect(),
         ("thing", [p, at]) => w.thing(of_process(w, p)?, number(at)?).map(thing).unwrap_or_default(),
         ("static", [p, name]) => w.static_field(of_process(w, p)?, name).map(|v| told(v).to_vec()).unwrap_or_default(),
+        ("in", [t, method]) => truth(w.is_in(who(t)?, method)),
         ("at", [t, words @ ..]) => truth(w.is_at(who(t)?, &[Point::of(words)?])?.is_some()),
         ("run", _) => run(w, words)?,
         ("can fail", [t, what]) => {

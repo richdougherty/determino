@@ -23,7 +23,7 @@ Written from the library's own words by `scripts/python_reference.py`. `help(det
 
 A machine that runs a Java program.
 
-- `files`: a directory of class files, or a jar.
+- `files`: a directory of class files, or a jar; or a class path of several, with `os.pathsep` between them.
 - `class_path`: names within that directory, with commas between.
 - `memory`: plain, x86, views, arm, arm-8.0, arm-neoverse, armv7, power; and the last five with -interpreted or -mixed.
 - `jdk`: the directory of a JDK, from 21 on; JAVA_HOME's if there is none. The machine has the system that this JDK is for:
@@ -63,7 +63,7 @@ A machine that runs a program of the small assembler.
 
 Of all machines, those that aren't gone.
 
-**`run(until=None, *, hold=(), only=(), most=100000000, turn=10000)`**
+**`run(until=None, *, hold=(), only=(), most=100000000, seconds=None, turn=10000)`**
 
 Goes on in a plain order until a thread stands at one of the points, or nothing can happen.
 
@@ -75,6 +75,8 @@ Linux gets to it within half a minute); "network", so that what a socket sends s
 nothing else can happen, for threads that are held, too).
 - `only`: all threads but these stand still.
 - `most`: so many steps at most, some half a minute: a thread can spin for what never comes.
+- `seconds`: so much time goes by at most where nothing else can happen. Where threads only wait for later than that, the
+run `rests`: `seconds=1` for a program with a thread that looks round every minute and does nothing else.
 - `turn`: so many steps a thread does at most before the next has its turn.
 
 **`can()`**
@@ -120,7 +122,8 @@ Those of all its processes that aren't gone.
 
 **`thread(name)`**
 
-The thread of this name, of those that have begun and aren't gone. For one that is still to come see `begin`.
+The thread of this name, of those that have begun and aren't gone. For one that is still to come see `begin`; of several
+of one name take yours from `threads`, which has the oldest first.
 
 **`begin(name, hold=(), *, most=100000000)`**
 
@@ -183,9 +186,10 @@ how each is done: "element", "word", "whole" or "off"; see `intrinsic`.
 From the next call on HotSpot's own code runs in the place of a method of the JDK's, or if off the JDK's Java code,
 which does the same in many more steps. All are on at first. `name` is one of `intrinsics`, a method as in
 `sun.security.provider.SHA2.implCompress0`, or `"all"`. `steps` says what of an array is taken in one step, for the sums
-of `java.util.zip`: `"element"`, `"word"`: as many bytes as HotSpot's code takes with one instruction and processors do
+of `java.util.zip`, `System.arraycopy` and zlib: `"element"`, `"word"`: as many bytes as HotSpot's code takes with one instruction and processors do
 at once, or `"whole"`: all of it, so that no other thread comes in between. With `"all"` only those change that have
-such steps. To have one off from the start, give the machine HotSpot's
+such steps: `intrinsic("all", steps="whole")` is for the start of a program with many libraries, and `steps="element"`
+for what is under test. To have one off from the start, give the machine HotSpot's
 option: `options=["-XX:-UseSHA256Intrinsics"]`.
 
 **`would_clear(soft=False)`**
@@ -195,6 +199,9 @@ What the next `collect` clears, in the order in which it tells of it.
 **`collect(soft=False, *, keep=(), first=())`**
 
 The garbage collector lets go of what nobody can reach. Of a machine with `gc=True`.
+
+A program hears of cleared references by a thread of the JDK's, so others have to go on for that: `world.run(...)`, not
+`thread.until(...)`, which has one thread go alone.
 
 - `keep`: of `would_clear`, what this collection leaves, with all that it leads to.
 - `first`: which references it tells of
@@ -431,6 +438,10 @@ The step that it is about to do. What only concerns the thread itself is `own` a
 
 The calls that it is in, the innermost first.
 
+**`is_in(method)`**
+
+Whether one of its calls is of this method: `thread.is_in("Main.run")`.
+
 **`is_at(*points)`**
 
 **`step(times=1)`**
@@ -546,7 +557,8 @@ A machine has just written these words to its console, on this run. Of one machi
 
 **`method(name)`**
 
-The first instruction of `Class.method`; of one of several with a descriptor, `Class.method(I)V`.
+The first instruction of `Class.method`; of one of several with a descriptor, `Class.method(I)V`. If that has no code, as in
+an interface, the first instruction of whatever implements it.
 
 Classes are named with their package or without.
 

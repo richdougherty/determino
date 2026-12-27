@@ -353,7 +353,7 @@ With a limit for the heap, it also happens when the heap is full.
 
 The limits apply only when asked for.
 
-- `stack=N` lets each thread be N calls of Java methods deep. The JDK's start needs some 25.
+- `stack=N` lets each thread be N calls of Java methods deep. The JDK's start needs some 25. Without it there is no limit, and an endless recursion goes on as long as the run does.
 - `heap=N` gives the objects N bytes (`heap=8 << 20`). The JDK's start needs less than 400 KB. With it the JDK's threads
   for cleared references begin before `main`, as with `gc=True`; with `gc=False` nothing is cleared.
 - A real JVM's depth is not a fact of the program: it changes with the options and with when code is compiled.

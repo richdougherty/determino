@@ -733,6 +733,15 @@ impl Memory {
 
     /// The kernel changes a file that is mapped here, for a thread of this process or for another process.
     pub(crate) fn kernel_stores(&mut self, thread: Option<u32>, at: u64, bytes: &[u8]) {
+        self.stores_at_once(thread, at, bytes, Space::put_by_kernel);
+    }
+
+    /// The thread stores all of these in one step, and in memory at once: whoever loads them later sees all.
+    pub(crate) fn thread_stores(&mut self, thread: u32, at: u64, bytes: &[u8]) {
+        self.stores_at_once(Some(thread), at, bytes, Space::put);
+    }
+
+    fn stores_at_once(&mut self, thread: Option<u32>, at: u64, bytes: &[u8], put: fn(&mut Space, u64, &[u8])) {
         if let Backend::Views(v) = &mut self.backend {
             for (a, b) in (at..).zip(bytes) {
                 let was = number(&self.space, a / 8 * 8, 8) as u64;
@@ -740,11 +749,11 @@ impl Memory {
                     Some(t) => v.store(t, Part::of(a, 1), was, *b as i64, Order::Plain),
                     None => v.stored_elsewhere(Part::of(a, 1), was, *b as i64),
                 }
-                self.space.put_by_kernel(a, &[*b]);
+                put(&mut self.space, a, &[*b]);
             }
         }
         self.all_have(thread, at, bytes);
-        self.space.put_by_kernel(at, bytes);
+        put(&mut self.space, at, bytes);
     }
 
     /// The kernel puts these there, by a call of this thread. Simple: on ARM and POWER every thread has them then.
@@ -1197,6 +1206,20 @@ impl Memory {
         let Backend::Arm { arm, code } = &self.backend else { return vec![] };
         let (part, made) = (Bytes::of(s.at, s.size), code.of(thread).swap(s.order, s.weak));
         arm.ways_to_swap(thread, part, s.address, made.before, s.with(made.how), self.cell(part.cell))
+    }
+
+    /// Whether it can only fail, though it would find the old value: a store of its own that was put off has to go before.
+    pub fn is_held_by_its_own(&self, thread: u32, s: &Swap) -> bool {
+        let part = Bytes::of(s.at, s.size);
+        let old = part.cut(part.put(0, s.old));
+        let ways = if self.has_put_off(thread) { self.swaps(thread, s) } else { vec![] };
+        let is_whole = |w: &Way| matches!(w, Way::Whole(_));
+        ways.iter().any(|w| matches!(w, Way::Fails(r) if r.value == old)) && !ways.iter().any(is_whole)
+    }
+
+    /// On ARM: whether something of the thread's is still to be done that it has gone past.
+    pub fn has_put_off(&self, thread: u32) -> bool {
+        matches!(&self.backend, Backend::Arm { arm, .. } if !arm.put_off(thread).is_empty())
     }
 
     /// How many ways there are to do all of it now: where the old value is there and nothing has to go before it, that is
