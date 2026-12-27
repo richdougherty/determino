@@ -8,7 +8,7 @@ Small programs that ask a real JVM, processor or operating system what it does, 
 | `code/` | which machine code the JVM's compilers make of short methods | `tools/listings.sh hotspot $JAVA_HOME x86-64 out` | the JDKs and processors in `listings.txt`, other processors under qemu |
 | `linux/` | what Linux does with files, a power failure, pipes and TCP, and which thread it runs | `linux/run.sh` (root, about 6 minutes) | Linux on x86-64 and ARM |
 
-A push to this branch runs the folder it changes. Each job uploads what was printed, together with what the machine and the JVM are, also after a failure.
+A push to this branch runs the folder it changes, and of `probes/` only the programs that it changes, if any. Each job uploads what was printed, together with what the machine and the JVM are, also after a failure.
 
 **A Java probe** says in its first line how to run it: `// flags: -Xint; seconds: 30`, and where it takes arguments, one run for each set: `; arguments: int | long`. Its doc comment says what it asks. One in `code/` takes the number of rounds and calls each method that often.
 
