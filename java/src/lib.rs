@@ -371,6 +371,11 @@ fn answer(world: i64, what: &str, words: &[&str]) -> Result<Vec<String>, No> {
             let p = of_process(w, p)?;
             truth(w.step(Step::Discard(p.0, p.1, method(w, p, name)?))?)
         }
+        ("intrinsics", [p]) => {
+            let p = of_process(w, p)?;
+            let all = w.jvm(p.0, p.1).map(|j| j.intrinsics()).unwrap_or_default();
+            all.iter().map(|(name, way)| format!("{name}:{way}")).collect()
+        }
         ("code", [p, name]) => {
             let p = of_process(w, p)?;
             let method = method(w, p, name)?;

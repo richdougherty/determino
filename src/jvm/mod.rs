@@ -5,10 +5,13 @@
 //! The JDK's classes are its real class files; its native methods are short lists of the same instructions
 //! (`jvm/native/mod.rs`). The garbage collector is `jvm/collect.rs`; the heap only grows.
 
+pub(crate) mod ciphers;
 pub mod classfile;
 pub mod collect;
 pub(crate) mod continuations;
+pub(crate) mod digests;
 pub mod image;
+pub mod intrinsics;
 mod launcher;
 pub(crate) mod layout;
 pub mod limits;
@@ -17,21 +20,34 @@ pub(crate) mod loaders;
 pub mod modules;
 pub(crate) mod native;
 pub(crate) mod nulls;
+pub(crate) mod numbers;
 pub(crate) mod resolve;
+pub(crate) mod rows;
+pub(crate) mod scans;
 pub(crate) mod slots;
+pub(crate) mod sums;
+pub(crate) mod texts;
 pub(crate) mod verify;
 pub mod version;
 
 use crate::compiler::Compiled;
 use crate::guest::{stop, Answer, By, Bytes, Request, Stop};
+use crate::jvm::ciphers::Cipher;
 use crate::jvm::classfile::{text_of, ClassFile, Const};
 use crate::jvm::collect::{Collects, Wishes};
 use crate::jvm::continuations::{Entry, Frozen, Walk};
+use crate::jvm::digests::Digest;
+use crate::jvm::intrinsics::{Intrinsic, Way};
 use crate::jvm::layout::{Width, OUTSIDE};
 use crate::jvm::link::{class_in, descriptor_of, primitive_letter, Found};
 use crate::jvm::loaders::{is_lambda, is_name, plain, seen_by, shown, told, For, MOST_DIMENSIONS};
 use crate::jvm::modules::Told;
+use crate::jvm::numbers::Number;
+use crate::jvm::rows::Row;
+use crate::jvm::scans::Scan;
 use crate::jvm::slots::Slots;
+use crate::jvm::sums::Sum;
+use crate::jvm::texts::Text;
 use crate::jvm::version::Version;
 use crate::memory::arm::Known;
 use crate::memory::hotspot::{FullBarriers, Stays};
@@ -62,6 +78,8 @@ pub struct Jvm {
     pub version: Version,
     /// The faults that it has.
     pub quirks: BTreeSet<Quirk>,
+    /// How HotSpot's intrinsics are done, where somebody has said so. See `jvm/intrinsics.rs`.
+    pub(crate) ways: BTreeMap<Intrinsic, Way>,
     pub(crate) class_path: String,
     /// The processor's, by the name that Java has for it: `os.arch`.
     pub architecture: String,
@@ -274,6 +292,10 @@ pub(crate) struct Method {
     /// Where each instruction is in the class file's bytes.
     pub bytecode: Vec<u16>,
     pub handlers: Vec<Handler>,
+    /// What HotSpot has in its place, and that code's number as a method: it runs, unless whoever drives wants the Java code.
+    pub instead: Option<(Intrinsic, u32)>,
+    /// It is such code.
+    pub is_own: bool,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -665,6 +687,13 @@ pub(crate) enum Ins {
     Signers,
     SetSigners,
     Zip(crate::zip::Zip),
+    Digest(Digest),
+    Cipher(Cipher),
+    Number(Number),
+    Row(Row),
+    Sum(Sum),
+    Scan(Scan),
+    Text(Text),
     /// Of a stream of zlib's: what is wrong with its data.
     ZipMessage,
     /// The same for a Field (true), Method or Constructor object's class, slot and modifiers.
@@ -997,6 +1026,9 @@ impl Ins {
                 | Ins::CallVirtual(..)
                 | Ins::CallInterface(..)
                 | Ins::CallDirect(_)
+                | Ins::Digest(_)
+                | Ins::Cipher(_)
+                | Ins::Number(_)
         )
     }
 }
@@ -1205,6 +1237,7 @@ impl Jvm {
             main: main.into(),
             version,
             quirks: BTreeSet::new(),
+            ways: BTreeMap::new(),
             java_loads: class_path != "/app",
             class_path: class_path.into(),
             architecture: "amd64".into(),
@@ -1282,6 +1315,7 @@ impl Jvm {
     /// the same.
     pub(crate) fn on_the_machine_of(&mut self, other: &Jvm) {
         self.quirks = other.quirks.clone();
+        self.ways = other.ways.clone();
         self.system = other.system;
         (self.collects, self.processors) = (other.collects, other.processors);
         if other.width == Width::Bits32 {
@@ -1803,7 +1837,7 @@ fn fault() -> Trouble {
 }
 
 /// What such an instruction makes of these slots.
-fn calculate(ins: Ins, of: &[i64]) -> i64 {
+pub(crate) fn calculate(ins: Ins, of: &[i64]) -> i64 {
     match ins {
         Ins::Do(ty, what) => match calculated(ty, what, of[0], of[1 + ty.wide() as usize]) {
             Ok(v) => v,
@@ -1815,6 +1849,8 @@ fn calculate(ins: Ins, of: &[i64]) -> i64 {
         Ins::High => of[0] >> 32,
         Ins::Join => of[1] << 32 | of[0] as u32 as i64,
         Ins::Compare(ty, otherwise) => compared(ty, otherwise, of[0], of[1 + ty.wide() as usize]),
+        Ins::Sum(s) => s.calculated(of),
+        Ins::Scan(s) => s.calculated(of),
         _ => unreachable!("it only calculates"),
     }
 }
@@ -2287,6 +2323,10 @@ impl Thread {
             Ins::Spawn => Request::Spawn(top(0)),
             Ins::Sys(s) => return s.request(jvm, &self.slots),
             Ins::Zip(z) => return z.request(jvm, &self.slots),
+            Ins::Sum(s) => return s.request(jvm, &self.slots),
+            Ins::Row(r) => return r.request(jvm, &self.slots),
+            Ins::Scan(s) => return s.request(jvm, &self.slots),
+            Ins::Text(t) => return t.request(jvm, &self.slots),
             Ins::StoreBytes => Request::Own,
             Ins::Send => {
                 let Kind::Array(count) = jvm.object(top(0))?.kind else { return stop("a send of no array")? };
@@ -2341,7 +2381,10 @@ impl Thread {
         if jvm.methods[method as usize].code.is_empty() {
             jvm.translate(method)?;
         }
-        let method = jvm.versions.get(&(method, 0)).copied().unwrap_or(method);
+        let method = match jvm.methods[method as usize].instead {
+            Some((i, own)) if jvm.way_of(i) != Way::Java => own,
+            _ => jvm.versions.get(&(method, 0)).copied().unwrap_or(method),
+        };
         self.enough_stack(jvm, method)?;
         let m = &jvm.methods[method as usize];
         let base = self.slots.len() - m.arguments as usize;
@@ -2401,6 +2444,10 @@ impl Thread {
             Ins::PutAt(..) => 1..3,
             Ins::SwapAt(..) => 1..4,
             Ins::Enter | Ins::Leave => last(1),
+            Ins::Sum(s) => last(s.needs()),
+            Ins::Row(r) => r.needs(&self.slots),
+            Ins::Scan(s) => last(s.needs(&self.slots)),
+            Ins::Text(t) => t.needs(),
             Ins::Now(Now::Since) => last(1),
             Ins::Now(_) => last(0),
             // Its object: for its class, its monitor, or as it mustn't be null.
@@ -2527,6 +2574,26 @@ impl Thread {
         self.slots.make(ins, of);
         self.push_of(wide, 0);
         true
+    }
+
+    /// `arraycopy` goes on by one element, up or down, if there is one more: its array and index twice, for a load and a store at `body`.
+    fn copies_on(&mut self, by: i16, body: u32) {
+        let base = self.frame().base as usize;
+        let [from, at, to, to_at, n, i] = [0, 1, 2, 3, 4, 5].map(|l| base + l);
+        let next = self.slots[i] + by as i64;
+        if 0 <= next && next < self.slots[n] {
+            // Each is made only from what it is counted from: the load doesn't wait for where the store goes.
+            let known = |l: usize| self.slots.known_at(l).and(self.slots.known_at(i));
+            let (load, store) = ((self.slots[at] + next, known(at)), (self.slots[to_at] + next, known(to_at)));
+            for (v, k) in
+                [(self.slots[to], self.slots.known_at(to)), store, (self.slots[from], self.slots.known_at(from)), load]
+            {
+                self.slots.put(v, k);
+            }
+            self.slots.take(i);
+            self.slots.set(i, next);
+            self.frame().at = body;
+        }
     }
 
     /// It stands before this access of 8 bytes, which is two of 4.
@@ -3441,6 +3508,30 @@ impl Thread {
                     self.stores(at, bytes, 1);
                 }
             }
+            Ins::Digest(kind) => kind.done(jvm, &mut self.slots),
+            Ins::Cipher(kind) => kind.done(jvm, &mut self.slots),
+            Ins::Number(kind) => kind.done(jvm, &mut self.slots),
+            Ins::Row(r) => {
+                if !r.done(jvm, &mut self.slots, answer)? {
+                    self.frame().at -= 1;
+                }
+            }
+            Ins::Sum(s) => {
+                let asked = s.request(jvm, &self.slots)?;
+                if !s.done(jvm, &mut self.slots, asked, answer)? {
+                    self.frame().at -= 1;
+                }
+            }
+            Ins::Text(t) => {
+                if !t.done(jvm, &mut self.slots, answer)? {
+                    self.frame().at -= 1;
+                }
+            }
+            Ins::Scan(s) => {
+                if !s.done(jvm, &mut self.slots, answer)? {
+                    self.frame().at -= 1;
+                }
+            }
             Ins::ZipMessage => {
                 let text = jvm.zip_message(self.top(0));
                 if let Some(s) = self.text(jvm, &text)? {
@@ -3677,26 +3768,7 @@ impl Thread {
                 self.drop(5);
                 self.slots.push((from == to && at < to_at) as i64);
             }
-            Ins::CopyNext(by, body) => {
-                let [from, at, to, to_at, n, i] = [0, 1, 2, 3, 4, 5].map(|l| base + l);
-                let next = self.slots[i] + by as i64;
-                if 0 <= next && next < self.slots[n] {
-                    // Each is made only from what it is counted from: the load doesn't wait for where the store goes.
-                    let known = |l: usize| self.slots.known_at(l).and(self.slots.known_at(i));
-                    let (load, store) = ((self.slots[at] + next, known(at)), (self.slots[to_at] + next, known(to_at)));
-                    for (v, k) in [
-                        (self.slots[to], self.slots.known_at(to)),
-                        store,
-                        (self.slots[from], self.slots.known_at(from)),
-                        load,
-                    ] {
-                        self.slots.put(v, k);
-                    }
-                    self.slots.take(i);
-                    self.slots.set(i, next);
-                    self.frame().at = body;
-                }
-            }
+            Ins::CopyNext(by, body) => self.copies_on(by, body),
             Ins::GetStatic(_, _, e) => {
                 self.slots.promised(e);
                 self.push_of(e == Element::Wide, e.cut(answer.word()?));
@@ -3720,7 +3792,16 @@ impl Thread {
                 self.drop(2 + e.wide());
                 self.after_store(order);
             }
-            Ins::PutElement(e) => self.drop(3 + e.wide()),
+            Ins::PutElement(e) => {
+                self.drop(3 + e.wide());
+                // No other thread can see that `arraycopy` counts, so it takes no step.
+                if let (Element::Any, Ins::CopyNext(by, body)) = (e, self.instruction(jvm)) {
+                    self.frame().at += 1;
+                    // Nor does the next load wait for the value just copied.
+                    self.slots.end();
+                    self.copies_on(by, body);
+                }
+            }
             Ins::GetAt(e, _) => {
                 let e = jvm.field_at(self.top(1), self.top(0), e)?;
                 self.drop(2);
@@ -4136,7 +4217,11 @@ pub(crate) fn frames_shown(jvm: &Jvm, frames: &[Frame], slots: &[i64], stands: b
             None => "the end".into(),
         };
         let (l, o) = (&slots[base..operands], &slots[operands..end]);
-        let how = if jvm.compiled.contains_key(&f.method) { " compiled" } else { "" };
+        let how = match m.is_own {
+            true => " intrinsic",
+            false if jvm.compiled.contains_key(&f.method) => " compiled",
+            false => "",
+        };
         out += &format!("  {}{how}{line}: {ins}; locals {l:?}, operands {o:?}\n", m.name);
         end = base;
     }

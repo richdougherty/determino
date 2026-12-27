@@ -136,22 +136,25 @@ pub fn adler(sum: u32, bytes: &[u8]) -> u32 {
     b << 16 | a
 }
 
+/// What each byte adds to a CRC of 32 bits by this polynomial.
+pub(crate) const fn crc_table(by: u32) -> [u32; 256] {
+    let mut t = [0; 256];
+    let mut n = 0;
+    while n < 256 {
+        let (mut c, mut k) = (n as u32, 0);
+        while k < 8 {
+            c = if c & 1 != 0 { by ^ c >> 1 } else { c >> 1 };
+            k += 1;
+        }
+        t[n] = c;
+        n += 1;
+    }
+    t
+}
+
 /// CRC-32 (RFC 1952).
 pub fn crc(sum: u32, bytes: &[u8]) -> u32 {
-    const TABLE: [u32; 256] = {
-        let mut t = [0; 256];
-        let mut n = 0;
-        while n < 256 {
-            let (mut c, mut k) = (n as u32, 0);
-            while k < 8 {
-                c = if c & 1 != 0 { 0xedb8_8320 ^ c >> 1 } else { c >> 1 };
-                k += 1;
-            }
-            t[n] = c;
-            n += 1;
-        }
-        t
-    };
+    const TABLE: [u32; 256] = crc_table(0xedb8_8320);
     !bytes.iter().fold(!sum, |c, b| TABLE[((c ^ *b as u32) & 0xff) as usize] ^ c >> 8)
 }
 

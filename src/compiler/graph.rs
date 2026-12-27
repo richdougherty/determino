@@ -1326,6 +1326,9 @@ fn fits(jvm: &mut Jvm, m: u32, callers: &mut Vec<u32>) -> Result<bool, Stop> {
     if of.code.is_empty() {
         jvm.translate(m)?;
     }
+    if jvm.methods[m as usize].instead.is_some() {
+        return Ok(false);
+    }
     callers.push(m);
     let mut all = true;
     for i in jvm.methods[m as usize].code.clone() {

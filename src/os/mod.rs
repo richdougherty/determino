@@ -19,6 +19,7 @@ pub mod windows;
 use crate::disk::{Device, Disk, Error, Place};
 use crate::guest::{stop, Answer, AttributeCall, By, Bytes, Of, PathCall, Request, Stop};
 use crate::jvm::collect::{Collection, Collects, Goes, Idle, Wishes, LIST};
+use crate::jvm::intrinsics::{Intrinsic, Way};
 use crate::jvm::limits::Fails;
 use crate::jvm::version::FIRST;
 use crate::jvm::{self, Jvm};
@@ -800,7 +801,7 @@ impl Machine {
                 (0..p.threads.len() as u32).all(|t| p.memory.at_rest(t))
             }
             // The same where all threads stand still.
-            Request::Report(r) if r.stops_all() => (0..p.threads.len() as u32).all(|t| p.memory.at_rest(t)),
+            Request::Report(r) if r.stops_all() => p.all_stop(),
             Request::Lock(a) => p.locks.get(a).map_or_else(|| p.turn(*a, t), |l| l.0 == p.owner(t)),
             // It has to come to where it can stand still, and what it stored before is in memory then.
             Request::LookInside { thread, session, .. } => match (&p.program, p.threads.get(*thread as usize)) {
@@ -2130,7 +2131,26 @@ impl Process {
     /// Whether there can be a collection now. Each thread's stores are in memory before it stands still; and nobody is at
     /// the list of what was cleared.
     fn stands_still(&self) -> bool {
-        (0..self.threads.len() as u32).all(|t| self.memory.at_rest(t)) && !self.locks.contains_key(&LIST)
+        self.all_stop() && !self.locks.contains_key(&LIST)
+    }
+
+    /// Whether each of a JVM's threads is where HotSpot can stop it, and its stores are in memory.
+    fn all_stop(&self) -> bool {
+        let stops = |t: &Thread| match (&self.program, &t.body) {
+            (Program::Jvm(j), Body::Jvm(o)) if !t.gone => !o.frames.last().is_some_and(|f| j.is_in_own_code(f.method)),
+            _ => true,
+        };
+        self.threads.iter().all(stops) && (0..self.threads.len() as u32).all(|t| self.memory.at_rest(t))
+    }
+
+    /// Of a JVM: how one of its intrinsics is done from the next call on; none: all of them.
+    pub fn intrinsic(&mut self, which: Option<Intrinsic>, way: Way) -> bool {
+        let Program::Jvm(j) = &mut self.program else { return false };
+        let can = which.is_none_or(|i| i.has(way));
+        if can {
+            j.has_intrinsic(which, way);
+        }
+        can
     }
 
     /// A collection that whoever drives asks for, if the JVM is set to have such ones and there can be one now.

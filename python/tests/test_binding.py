@@ -344,6 +344,39 @@ class Binding(unittest.TestCase):
         w.run()
         self.assertEqual(jvm.status, 0)
 
+    def test_hotspots_own_code_for_a_method_is_switched_off_at_the_start_or_later(self):
+        steps = []
+        method = "sun.security.provider.SHA2.implCompress0"
+        for options, later in (((), None), (["-XX:-UseSHA256Intrinsics"], None), ((), "UseSHA256Intrinsics"), ((), method), ((), "all")):
+            w = determino.World()
+            jvm = w.java(GUESTS, "Hashed", options=options)
+            if later:
+                self.assertEqual(set(jvm.intrinsics.values()), {"element"})
+                jvm.intrinsic(later, on=False)
+            self.assertEqual(jvm.intrinsics["UseSHA256Intrinsics"], "off" if options or later else "element")
+            self.assertEqual(jvm.intrinsics["UseSHA512Intrinsics"], "off" if later == "all" else "element")
+            steps.append(w.run().steps)
+            self.assertIn("saw ", jvm.console)
+        self.assertEqual(steps[1:4], [steps[1]] * 3)
+        self.assertGreater(steps[1], steps[0] + 10_000)
+        # Other methods are in Java then, too.
+        self.assertGreater(steps[4], steps[1])
+        with self.assertRaises(ValueError):
+            jvm.intrinsic("UseSHA", on=False)
+
+    def test_the_steps_of_a_sum_are_chosen(self):
+        taken = []
+        for steps in ("element", "word", "whole"):
+            w = determino.World()
+            jvm = w.java(GUESTS, "Sums", arguments=["CRC32", "0", "8"])
+            jvm.intrinsic("java.util.zip.CRC32.updateBytes0", steps=steps)
+            self.assertEqual(jvm.intrinsics["UseCRC32Intrinsics"], steps)
+            taken.append(w.run().steps)
+            self.assertIn("saw ", jvm.console)
+        self.assertEqual(sorted(taken, reverse=True), taken)
+        with self.assertRaisesRegex(ValueError, "can't be whole"):
+            jvm.intrinsic("UseSHA256Intrinsics", steps="whole")
+
     def test_the_quick_compiler_can_give_a_thread_its_own_old_value(self):
         w, jvm = world("Quick")
         jvm.main.until("new Thread")

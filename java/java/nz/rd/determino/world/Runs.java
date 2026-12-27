@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
+import java.util.TreeMap;
 
 /** What a machine's first process and any other have in common. */
 abstract class Runs {
@@ -100,6 +101,39 @@ abstract class Runs {
         if (!world.truth("discard", of, method)) {
             throw new IllegalStateException("nothing is compiled of " + method);
         }
+    }
+
+    /**
+     * The methods of the JDK's for which HotSpot has code of its own that is here too, by the names of HotSpot's options, and
+     * how each is done: {@code element} or {@code off}.
+     */
+    public Map<String, String> intrinsics() {
+        Map<String, String> all = new TreeMap<>();
+        for (String i : world.ask("intrinsics", of)) {
+            int at = i.indexOf(':');
+            all.put(i.substring(0, at), i.substring(at + 1));
+        }
+        return all;
+    }
+
+    /**
+     * From the next call on HotSpot's own code runs in the place of a method of the JDK's, or if off the JDK's Java code, which
+     * does the same in many more steps. All are on at first. To have one off from the start, give the machine HotSpot's option:
+     * {@code options("-XX:-UseSHA256Intrinsics")}.
+     *
+     * @param name one of {@link #intrinsics}, a method as in {@code sun.security.provider.SHA2.implCompress0}, or {@code all}
+     */
+    public void intrinsic(String name, boolean on) {
+        intrinsic(name, on ? "element" : "off");
+    }
+
+    /**
+     * The same, with how much of an array is taken in one step: {@code element}, or for the sums of {@code java.util.zip}
+     * also {@code word}, as many bytes as HotSpot's code takes with one instruction and processors do at once, and
+     * {@code whole}, all of it, so that no other thread comes in between. {@code off} is the JDK's Java code.
+     */
+    public void intrinsic(String name, String steps) {
+        world.step("intrinsic " + of + "/" + name + "/" + steps);
     }
 
     /** The method's instructions, and those of all that was compiled of it, for a person. */

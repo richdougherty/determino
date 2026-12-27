@@ -1,0 +1,228 @@
+//! Loops over arrays that HotSpot has code of its own for, mostly of strings: a hash code, what is equal, where a byte is.
+//! One instruction does them, and comes again for each element: it makes the loads that the JDK's Java loop makes, in the
+//! same order, each a step, and what the loop does between them is no step.
+
+use crate::guest::{Answer, Request, Stop};
+use crate::jvm::native::files::{label, Code};
+use crate::jvm::slots::Slots;
+use crate::jvm::{Do, Element, If, Ins, Jvm, Narrow, Trouble, Ty};
+use crate::memory::Order;
+use serde::{Deserialize, Serialize};
+use Ins::*;
+
+/// What it takes, the last on top, and gives.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub(crate) enum Scan {
+    /// A number, an array, from where, to where, and what HotSpot calls the elements' type: 31 times the number and the
+    /// next element, again and again.
+    Hash,
+    /// One of those. Only made by [`Scan::Hash`].
+    Hashed,
+    /// A byte, an array of bytes, from where, to where, and [`NONE`]: where the first such is, or -1.
+    Find,
+    /// The same for the first that is less than 0, whatever the number.
+    Negative,
+    /// [`NONE`], an array of bytes, from where, another, from where, to where in the first, and [`NONE`]: 1 if they are the same.
+    Same,
+}
+
+/// Where a loaded byte will be.
+const NONE: i64 = i64::MIN;
+
+impl Scan {
+    fn operands(self) -> usize {
+        match self {
+            Scan::Hash | Scan::Find | Scan::Negative => 5,
+            Scan::Same => 7,
+            Scan::Hashed => unreachable!("it stands in no code"),
+        }
+    }
+
+    /// The next load: the array, the index and the element, and which operands the first two are.
+    fn next(self, jvm: &Jvm, o: &[i64]) -> Result<Option<(u64, Element, [usize; 2])>, Trouble> {
+        let byte = |array: usize, i: usize| Ok(Some((jvm.bytes_at(o[array], o[i], 1)?, Element::Byte, [array, i])));
+        match self {
+            Scan::Hash if o[2] < o[3] => {
+                let e = match o[4] {
+                    4 | 8 => Element::Byte,
+                    5 => Element::Char,
+                    9 => Element::Short,
+                    10 => Element::Int,
+                    t => return Err(Stop(format!("a hash code of elements of type {t}")).into()),
+                };
+                // A string's bytes, two for each char.
+                let at = match e {
+                    Element::Char if jvm.each(o[1], Element::Any)? == Element::Byte => {
+                        jvm.bytes_at(o[1], 2 * o[2], 2)?
+                    }
+                    _ => jvm.element(o[1], o[2], e)?,
+                };
+                Ok(Some((at, e, [1, 2])))
+            }
+            Scan::Find | Scan::Negative if o[4] == NONE && o[2] < o[3] => byte(1, 2),
+            Scan::Same if o[6] == NONE && o[2] < o[5] => {
+                if o[0] == NONE {
+                    byte(1, 2)
+                } else {
+                    byte(3, 4)
+                }
+            }
+            _ => Ok(None),
+        }
+    }
+
+    pub(crate) fn request(self, jvm: &Jvm, slots: &Slots) -> Result<Request, Trouble> {
+        let from = slots.len() - self.operands();
+        Ok(match self.next(jvm, &slots[from..])? {
+            None => Request::Own,
+            Some((at, e, of)) => {
+                let address = slots.known_at(from + of[0]).and(slots.known_at(from + of[1]));
+                let base = slots[from + of[0]];
+                Request::Load { at, size: e.size(), order: Order::Plain, base, leads: false, address }
+            }
+        })
+    }
+
+    /// Whether it is through.
+    pub(crate) fn done(self, jvm: &Jvm, slots: &mut Slots, answer: Answer) -> Result<bool, Trouble> {
+        let from = slots.len() - self.operands();
+        let next = self.next(jvm, &slots[from..])?;
+        if let Some((_, e, of)) = next {
+            slots.promised(e);
+            let mut v = e.cut(answer.word()?);
+            if self == Scan::Hash {
+                if slots[from + 4] == 4 {
+                    v &= 0xff;
+                }
+                slots.push(v);
+                let loaded = (v, slots.known(0));
+                slots.leave(1);
+                slots.makes(Ins::Scan(Scan::Hashed), &[from], Some(loaded));
+            } else {
+                let to = match (self, of[0]) {
+                    (Scan::Same, 1) => 0,
+                    (Scan::Same, _) => 6,
+                    _ => 4,
+                };
+                slots.set(from + to, v);
+            }
+            slots.end();
+        }
+        let given = match self {
+            Scan::Hash => {
+                if next.is_some() {
+                    slots.set(from + 2, slots[from + 2] + 1);
+                }
+                (slots[from + 2] >= slots[from + 3]).then_some(None)
+            }
+            // It branches: what was loaded has to be there.
+            _ if (from..slots.len()).any(|i| slots.known_at(i).open().is_some()) => None,
+            _ => self.tests(slots, from).map(Some),
+        };
+        let Some(given) = given else { return Ok(false) };
+        if let Some(v) = given {
+            slots.set(from, v);
+        }
+        slots.truncate(from + 1);
+        Ok(true)
+    }
+
+    /// Looks at what was loaded, and goes on by one. What it gives, if it is through.
+    fn tests(self, slots: &mut Slots, from: usize) -> Option<i64> {
+        let o = &slots[from..];
+        let (at, end) = match self {
+            Scan::Same => {
+                if o[2] >= o[5] {
+                    return Some(1);
+                }
+                if o[6] == NONE {
+                    return None;
+                }
+                if o[0] != o[6] {
+                    return Some(0);
+                }
+                (&[2, 4][..], 5)
+            }
+            _ => {
+                if o[2] >= o[3] {
+                    return Some(-1);
+                }
+                if if self == Scan::Find { o[4] == o[0] } else { o[4] < 0 } {
+                    return Some(o[2]);
+                }
+                (&[2][..], 3)
+            }
+        };
+        let through = o[2] + 1 == o[end];
+        for i in at {
+            slots.set(from + i, slots[from + i] + 1);
+        }
+        for i in if self == Scan::Same { &[0, 6][..] } else { &[4][..] } {
+            slots.set(from + i, NONE);
+        }
+        match self {
+            _ if !through => None,
+            Scan::Same => Some(1),
+            _ => Some(-1),
+        }
+    }
+
+    pub(crate) fn calculated(self, of: &[i64]) -> i64 {
+        (of[0] as i32).wrapping_mul(31).wrapping_add(of[1] as i32) as i64
+    }
+
+    /// How many of its operands, from the top, have to be known now.
+    pub(crate) fn needs(self, slots: &Slots) -> usize {
+        match self {
+            // Not the hash code so far.
+            Scan::Hash => 4,
+            // It loads the second before it compares.
+            Scan::Same if slots.last() == Some(&NONE) => 6,
+            _ => self.operands(),
+        }
+    }
+}
+
+impl Jvm {
+    /// `vectorizedHashCode(array, from, length, first, type)`.
+    pub(crate) fn hash_of_array(&mut self) -> Vec<Ins> {
+        let end = [Local(1), Local(2), Do(Ty::Int, self::Do::Add)];
+        Code::new(&[Local(3), Local(0), Local(1)]).add(&end).add(&[Local(4), Scan(Scan::Hash), ReturnValue]).end()
+    }
+
+    /// `countPositives(bytes, from, length)`: exactly how many there are before the first negative one. A JVM may say fewer.
+    pub(crate) fn count_positives(&mut self) -> Vec<Ins> {
+        let end = [Local(1), Local(2), Do(Ty::Int, self::Do::Add)];
+        let mut code = Code::new(&[Const(0), Local(0), Local(1)]);
+        code.add(&end).add(&[Const(NONE), Scan(Scan::Negative), Dup(1, 0), If(self::If::Lt, label(0))]);
+        code.add(&[Local(1), Do(Ty::Int, self::Do::Sub), ReturnValue]);
+        code.mark(0).add(&[Local(2), ReturnValue]).end()
+    }
+
+    /// `StringLatin1.equals(a, b)`.
+    pub(crate) fn same_bytes(&mut self) -> Vec<Ins> {
+        let mut code = Code::new(&[Local(0), Length, Local(1), Length, IfTwo(self::If::Ne, label(0))]);
+        code.add(&[Const(NONE), Local(0), Const(0), Local(1), Const(0), Local(0), Length, Const(NONE)]);
+        code.add(&[Scan(Scan::Same), ReturnValue]);
+        code.mark(0).add(&[Const(0), ReturnValue]).end()
+    }
+
+    /// `indexOfChar(bytes, char, from, to)`, and `indexOf(bytes, length, others, their length, from)`.
+    pub(crate) fn index_of(&mut self, method: &str) -> Vec<Ins> {
+        if method.contains("indexOfChar") {
+            let mut code = Code::new(&[Local(1), Narrow(self::Narrow::Byte), Local(0), Local(2), Local(3)]);
+            return code.add(&[Const(NONE), Scan(Scan::Find), ReturnValue]).end();
+        }
+        let (first, end) = (5, 6);
+        let mut code = Code::new(&[Local(2), Const(0), GetElement(Element::Byte), SetLocal(first)]);
+        code.add(&[Local(1), Local(3), Do(Ty::Int, self::Do::Sub), SetLocal(end), Inc(end, 1)]);
+        code.mark(0).add(&[Local(first), Local(0), Local(4), Local(end), Const(NONE), Scan(Scan::Find)]);
+        code.add(&[Dup(1, 0), SetLocal(4), If(self::If::Lt, label(1))]);
+        // The first byte is there. Are the others?
+        code.add(&[Const(NONE), Local(0), Local(4), Const(1), Do(Ty::Int, self::Do::Add), Local(2), Const(1)]);
+        code.add(&[Local(4), Local(3), Do(Ty::Int, self::Do::Add), Const(NONE), Scan(Scan::Same)]);
+        code.add(&[If(self::If::Ne, label(2)), Inc(4, 1), Goto(label(0))]);
+        code.mark(1).add(&[Const(-1), ReturnValue]);
+        code.mark(2).add(&[Local(4), ReturnValue]).end()
+    }
+}

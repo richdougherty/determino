@@ -445,6 +445,10 @@ impl PyWorld {
         failed.map_or(number, Err)
     }
 
+    fn intrinsics(&self, of: (u32, u32)) -> Vec<(&str, &str)> {
+        self.0.jvm(of.0, of.1).map(|j| j.intrinsics()).unwrap_or_default()
+    }
+
     /// A method's instructions, and those of all that was compiled of it.
     fn code(&self, of: (u32, u32), method: u32) -> PyResult<String> {
         let name = self.0.jvm(of.0, of.1).and_then(|j| j.name_of(method)).ok_or_else(|| wrong("no such method"))?;

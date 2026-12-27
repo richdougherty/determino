@@ -271,6 +271,8 @@ A `NullPointerException` that the JVM itself throws says what HotSpot says, for 
 - A native method's return has a full fence, as HotSpot's wrapper for native calls has. Those that the JDK marks
   `@IntrinsicCandidate` have none, since HotSpot may compile them in place. `park` and `unpark` are marked too but do
   have the fence: HotSpot 21 was seen to call them.
+- For some Java methods marked so, the machine has code of its own, as HotSpot has:
+  [HotSpot's intrinsics](compiler.md#hotspots-intrinsics).
 - The JDK's own native libraries count as linked into the JVM. A native method that is not provided stops the run with
   `NotModelled`.
 
@@ -485,7 +487,7 @@ The memory beans tell how much of the heap is used. They have a pool for the hea
 
 **Jar and zip**
 
-- Each call of zlib is one step that reads all its input; the output is stored byte by byte.
+- Each call of zlib to compress or expand is one step that reads all its input; the output is stored byte by byte.
 - The `java` command's own look at a jar before the JVM starts is not there, so a file that is no jar gives another
   message.
 

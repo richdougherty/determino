@@ -36,6 +36,7 @@ These were tried with JDK 21.0.13 and 25.0.5 for Linux, alike on both.
 - On JDK 25 and ARM or POWER, a `notify` that is lost to an interrupt of the same moment. By the source it seems possible there; it was seen only on 21, where the step `overlook` does it.
 - A volatile `long` in two pieces, as some 32-bit ARM processors could give it: here it is always one.
 - All that a compiler may do. HotSpot's C1 and C2 are there only where the script asks for them, and C2 only with [these choices](emulated/compiler.md).
+- HotSpot 21's code for the loop over several blocks of a SHA-2 digest: with it no collection comes between two blocks of one `update`, and here one can. Its [intrinsics](emulated/compiler.md#hotspots-intrinsics) for one block are there.
 - An older processor's or another vendor's memory than [the ones there are](emulated/memory.md): no RISC-V or s390x.
 - Between processes, a store to a mapped file that is late: each sees it with the step in which it reaches the storing process's memory, also on ARM and POWER, where a real processor lets another process see it later, or two stores in another order.
 

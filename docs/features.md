@@ -15,7 +15,7 @@
 | [Threads](#threads) | 7 |  |  |  |  |
 | [Memory and the collector](#memory-and-the-collector) | 4 |  | 1 |  |  |
 | [The JDK's library](#the-jdks-library) | 12 | 3 | 7 |  |  |
-| [Compilers](#compilers) | 3 | 4 | 1 |  |  |
+| [Compilers](#compilers) | 3 | 5 | 1 |  |  |
 | [Files and disks](#files-and-disks) | 2 | 3 | 4 |  |  |
 | [The world around](#the-world-around) | 7 | 2 |  |  | 1 |
 | [Finding the order that breaks](#finding-the-order-that-breaks) | 4 |  | 5 |  |  |
@@ -146,6 +146,7 @@ When a real JVM compiles a method, and how, changes from run to run. Here a scri
 | | | |
 |---|---|---|
 | ✅ | Interpreter |  |
+| 🟡 | HotSpot's intrinsics | [digests, sums, ciphers, large numbers, Base64, strings and hash codes](reference/emulated/compiler.md#hotspots-intrinsics); others of its methods run the JDK's Java code |
 | ✅ | C1 | two [small differences](reference/emulated/compiler.md#the-quick-compiler-c1) |
 | ✅ | C2: loads and stores moved, joined and left out | by numbered choices |
 | 🟡 | C2: small methods taken in | not those that make calls or objects of their own |

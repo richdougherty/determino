@@ -8,7 +8,7 @@ use crate::guest::{stop, Bytes, Request, Stop};
 use crate::jvm::link::{call, SPECIAL};
 use crate::jvm::native::files::{label, Code};
 use crate::jvm::slots::Slots;
-use crate::jvm::{Do, If, Ins, Jvm, Ref, Trouble, Ty};
+use crate::jvm::{If, Ins, Jvm, Ref, Trouble};
 use crate::os::sys::Left;
 use crate::zip::deflate::Deflate;
 use crate::zip::inflate::{adler, crc, Inflate};
@@ -27,9 +27,6 @@ pub(crate) enum Stream {
 /// What each needs on the stack, the last on top. A place in memory is an array and an index, or 0 and an address.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub(crate) enum Zip {
-    /// Sum, place in memory, how many: the new sum.
-    Crc,
-    Adler,
     /// Sum, byte.
     CrcOne,
     AdlerOne,
@@ -52,7 +49,7 @@ pub(crate) enum Zip {
 impl Zip {
     fn operands(self) -> usize {
         match self {
-            Zip::Crc | Zip::Adler | Zip::Dictionary => 4,
+            Zip::Dictionary => 4,
             Zip::CrcOne | Zip::AdlerOne => 2,
             Zip::Deflater => 3,
             Zip::Deflate => 9,
@@ -64,7 +61,7 @@ impl Zip {
     pub(crate) fn request(self, jvm: &Jvm, slots: &[i64]) -> Result<Request, Trouble> {
         let o = &slots[slots.len() - self.operands()..];
         Ok(match self {
-            Zip::Crc | Zip::Adler | Zip::Dictionary | Zip::Deflate | Zip::Inflate => {
+            Zip::Dictionary | Zip::Deflate | Zip::Inflate => {
                 if matches!(self, Zip::Deflate | Zip::Inflate) {
                     jvm.zip_place(&o[4..7])?;
                 }
@@ -89,8 +86,6 @@ impl Zip {
             n
         };
         match self {
-            Zip::Crc => slots.push(crc(o[0] as u32, &input) as i32 as i64),
-            Zip::Adler => slots.push(adler(o[0] as u32, &input) as i32 as i64),
             Zip::CrcOne => slots.push(crc(o[0] as u32, &[o[1] as u8]) as i32 as i64),
             Zip::AdlerOne => slots.push(adler(o[0] as u32, &[o[1] as u8]) as i32 as i64),
             Zip::Deflater => {
@@ -177,19 +172,11 @@ impl Jvm {
                 [Local(at), Local(at + 1), Local(at + 2)]
             }
         };
-        let (all, one) = if class == "CRC32" { (Zip::Crc, Zip::CrcOne) } else { (Zip::Adler, Zip::AdlerOne) };
         let mut code = Code::new(&[]);
         Some(match (class, name) {
             ("CRC32" | "Adler32", "update") if descriptor == "II)I" => {
+                let one = if class == "CRC32" { Zip::CrcOne } else { Zip::AdlerOne };
                 vec![Local(0), Local(1), Ins::Zip(one), ReturnValue]
-            }
-            ("CRC32", "updateBytes0") | ("Adler32", "updateBytes") => {
-                code.add(&[Local(0)]).add(&place(1, false)).add(&[Ins::Zip(all), ReturnValue]).end()
-            }
-            ("CRC32", "updateByteBuffer0") | ("Adler32", "updateByteBuffer") => {
-                // An address and where from there.
-                code.add(&[Local(0), Const(0), LocalWide(1), Local(3), Const(0), Do(Ty::Long, self::Do::Add), Pop(1)]);
-                code.add(&[Local(4), Ins::Zip(all), ReturnValue]).end()
             }
             ("Deflater", "init") => {
                 let throw = Call(self.thrower("java/lang/IllegalArgumentException", None));

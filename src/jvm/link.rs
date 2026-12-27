@@ -129,6 +129,8 @@ impl Jvm {
             code,
             bytecode,
             handlers,
+            instead: None,
+            is_own: false,
         })
     }
 
@@ -371,6 +373,8 @@ impl Jvm {
                 code: vec![],
                 bytecode: vec![],
                 handlers: vec![],
+                instead: None,
+                is_own: false,
             });
             if !is_static && m.flags & PRIVATE == 0 && !m.name.starts_with('<') {
                 self.replace(c, &short, id);
@@ -920,6 +924,9 @@ impl Jvm {
             self.methods[id as usize].code = vec![Ins::Call(throw)];
             return Ok(());
         }
+        if self.own_native(id) {
+            return Ok(());
+        }
         if let Some(code) = self.native(&m.name) {
             let to = &mut self.methods[id as usize];
             to.locals += 8;
@@ -944,6 +951,10 @@ impl Jvm {
         }
         let to = &mut self.methods[id as usize];
         (to.code, to.bytecode, to.handlers) = (ins, bytecode, handlers);
+        // Not in every JDK that has the method.
+        if file.methods[m.member.expect("the same") as usize].in_place {
+            self.own_code_for(id);
+        }
         Ok(())
     }
 
