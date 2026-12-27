@@ -1,7 +1,7 @@
 # The compiler
 
 HotSpot's C2 compiler moves, joins and drops a method's loads and stores; the machine does this only when a script asks
-it to compile a method.
+it to compile a method. What the quick compiler C1 does is [apart](#the-quick-compiler-c1).
 
 ## How it works
 
@@ -88,12 +88,33 @@ Our model cannot reproduce some things that real C2 may do:
   their turns do not come in groups;
 - inlining of the intrinsic methods (compare-and-swap, `VarHandle`, `Unsafe`): each is a call, which nothing moves past.
 
-Nor can it reproduce what the quick compiler C1 does. C1 moves much less, but has a known fault ([JDK-8391181](https://bugs.openjdk.org/browse/JDK-8391181)): on JDK 21 and 25 it
-hands a thread's own store on to its load past a volatile access.
-
 - Neighbouring small stores are not made into one wide one. That gives nothing new to see (they would be seen together
   instead of one by one).
 - A method can have more choices than one number holds: those at the end of the list are then always taken the usual
   way.
 
-In the code: `src/compiler/mod.rs`, `src/compiler/graph.rs`, `src/compiler/rewrite.rs`, `src/compiler/flow.rs`; tests in `tests/compiler.rs`.
+## The quick compiler, C1
+
+A real JVM runs C1's code first, until C2's takes its place. `machine.compile_quickly("Main.run")` compiles a method like
+that (the step `quick m/p/method/at`).
+
+- C1 keeps loads and stores in their order. It has no choices, so no number.
+- But where a method goes straight on, a load of an object's plain field gets what the method itself has stored there
+  before. Only a call, a monitor, or a store to the same field of what may be another object ends that. A volatile access
+  doesn't, which is a known fault: [JDK-8391181](https://bugs.openjdk.org/browse/JDK-8391181), on JDK 21 and 25.
+- So `a = 1; w = 1; t = v; r = a`, with `w` and `v` volatile, can give `r = 1` though `t` shows that another thread's
+  `a = 2` came before. Java forbids that, and real JVMs were seen to do it.
+- An object that the method has made itself is thought to be nobody else's until it is stored in another object or an
+  array; a static field doesn't count. The first store of a zero to one of its fields is left out. So after
+  `x = new X(); shared = x; t = v; x.a = 0` with `shared` static, another thread's `x.a = 2` can stay although `t` shows
+  that it came before. This is the same fault, and real JVMs were seen to do it.
+- Small methods are taken in and end nothing: up to 35 bytes, up to 9 deep, straight on without branches or loops, and
+  without anything that can throw. A virtual one is, if only one method can be meant; then with a check.
+- Its barriers are the interpreter's.
+
+Our model cannot reproduce two things here: C1 also takes in methods with branches, and those that can throw; and it makes
+one load of two equal ones with nothing between them. The second gives nothing new to see.
+
+How it was checked: test programs with all methods compiled that had run by then, the JDK's too, print the same.
+
+In the code: `src/compiler/mod.rs`, `src/compiler/quick.rs`, `src/compiler/graph.rs`, `src/compiler/rewrite.rs`, `src/compiler/flow.rs`; tests in `tests/compiler.rs`.

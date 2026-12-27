@@ -53,6 +53,8 @@ can end before its time by `nanoTime`. This was seen on real Windows: up to 0.92
 
 - The step `early 0/0/1` (machine/process/thread) does this, by up to 15.6 ms. `world.run()` never takes it by itself.
 - `Thread.sleep` is never short.
+- `LockSupport.parkUntil` with a time that is over leaves the permit, so the next `park` returns at once. This was seen
+  on real Windows too; on Linux and macOS the permit is taken, as the documentation says.
 - Our model cannot reproduce the 50 ms.
 
 ## Held against a real Windows 11

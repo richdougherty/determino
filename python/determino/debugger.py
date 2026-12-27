@@ -453,6 +453,7 @@ def main(args: list[str]) -> int:
     p.add_argument("--option", action="append", default=[], help="of java: --option=-Dname=value")
     p.add_argument("--seed", type=int)
     p.add_argument("--processors", type=int)
+    p.add_argument("--bits", type=int, help="32: a processor of 32 bits")
     p.add_argument("--gc", action="store_true", help="the garbage collector can come at any time")
     p.add_argument("--source", help="where the source is, as directories of packages")
     p.add_argument("--commands", help="a file with commands to begin with")
@@ -463,7 +464,8 @@ def main(args: list[str]) -> int:
         else:
             world = World()
             world.java(a.files, a.main, class_path=a.class_path, memory=a.memory, jdk=a.jdk, options=a.option,
-                       arguments=a.arguments, seed=a.seed, processors=a.processors, gc=True if a.gc else None)
+                       arguments=a.arguments, seed=a.seed, processors=a.processors, bits=a.bits,
+                       gc=True if a.gc else None)
     except (ValueError, OSError) as e:
         print(e, file=sys.stderr)
         return 2

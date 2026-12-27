@@ -108,6 +108,7 @@ pub mod flags {
     pub const CONTENTS_SAFE: u32 = 0o10000;
     pub const ALL_SAFE: u32 = 0o4010000;
     pub const DIRECTORY: u32 = 0o200000;
+    pub const NO_LINK: u32 = 0o400000;
     // Windows's, which others haven't: what nobody else may while it is open; it is only asked about; it isn't to be a
     // directory; and its name goes with the last who has it open.
     pub const NO_READING: u32 = 1 << 24;
@@ -148,6 +149,8 @@ pub struct Process {
     pub wakes: BTreeMap<u32, Vec<u32>>,
     /// Threads that wait to be notified, and were woken though they weren't.
     pub roused: BTreeSet<u32>,
+    /// Threads that were notified and don't know: see [`Machine::may_be_overlooked`].
+    pub unaware: BTreeSet<u32>,
     /// The threads that have a permit to park.
     pub permits: BTreeSet<u32>,
     /// Threads that were interrupted and haven't taken note of it.
@@ -277,6 +280,22 @@ impl Machine {
         self.jvms().for_each(|j| j.processors = n);
     }
 
+    /// Its JVMs are those of a processor of 32 bits, whatever the JDK. Of one for 64 bits the classes are the same, but
+    /// for few that say what it was built for. Before the first step.
+    pub fn has_32_bits(&mut self) -> Result<(), String> {
+        let programs = self.processes.iter_mut().map(|p| (&mut p.memory, &mut p.program));
+        for (memory, program) in programs.chain(self.starts.iter_mut().map(|s| (&mut s.0, &mut s.1))) {
+            if !memory.runs_32_bits() {
+                return Err("there is no HotSpot for POWER processors of 32 bits".into());
+            }
+            if let Program::Jvm(j) = program {
+                j.has_32_bits();
+                j.architecture = memory.architecture(j.width).into();
+            }
+        }
+        Ok(())
+    }
+
     fn jvms(&mut self) -> impl Iterator<Item = &mut crate::jvm::Jvm> {
         let programs = self.processes.iter_mut().map(|p| &mut p.program);
         programs.chain(self.starts.iter_mut().map(|s| &mut s.1)).filter_map(|p| match p {
@@ -314,6 +333,7 @@ impl Machine {
             woken: BTreeMap::new(),
             wakes: BTreeMap::new(),
             roused: BTreeSet::new(),
+            unaware: BTreeSet::new(),
             permits: BTreeSet::new(),
             interrupted: BTreeSet::new(),
             numbers: vec![Some(console); 3],
@@ -423,6 +443,16 @@ impl Machine {
         }
     }
 
+    /// The listener that a thread stands before closing, if nobody else has it open and Linux does that in two steps.
+    pub(crate) fn closes_in_two(&self, p: u32, r: &Request) -> Option<u32> {
+        let (Request::Close { fd } | Request::Same { to: fd, .. }) = r else { return None };
+        let o = &self.open[&self.processes[p as usize].number(*fd)?];
+        match o.thing {
+            Thing::Socket(s) if o.users == 1 && self.sockets.closes_in_two(s) => Some(s),
+            _ => None,
+        }
+    }
+
     /// On Windows a socket that is closed is so for the threads that sleep in a call about it, too: they are told, and
     /// what they hold on to is a dead one.
     fn closes_at_once(&mut self, p: u32, n: u32) {
@@ -469,6 +499,21 @@ impl Machine {
             return Ok(Some(Request::Wakes));
         }
         process.threads.get(t as usize).map_or(Ok(None), |thread| process.next(thread))
+    }
+
+    /// HotSpot 21 notifies in two steps: it takes the thread out of the wait set, and then writes down that it was
+    /// notified. A thread that wakes by itself, by an interrupt or as its time is over, looks at both without the monitor.
+    /// In between it finds itself neither waiting nor notified: it can throw, and nobody else gets the notice. Gives the
+    /// thread that can overlook it like that, if this one stands before such a notice.
+    pub fn may_be_overlooked(&self, p: u32, r: &Request) -> Result<Option<u32>, Stop> {
+        let Request::Notify { at, all: false } = r else { return Ok(None) };
+        let process = &self.processes[p as usize];
+        if !matches!(&process.program, Program::Jvm(j) if !j.version.threads_own_monitors()) {
+            return Ok(None);
+        }
+        let Some(t) = process.waiting.get(at).and_then(|w| w.first()).and_then(|w| w.thread) else { return Ok(None) };
+        let wakes = self.stands(p, t)?.is_some_and(|r| matches!(r, Request::Woken { .. }) && self.ready(p, t, &r));
+        Ok(wakes.then_some(t))
     }
 
     /// Can the request be done now, or does the thread wait?
@@ -721,8 +766,12 @@ impl Machine {
                 Ok(Answer::Word(process.lets_go(t, a, 0)))
             }
             Request::Woken { at: a, heeds, .. } => {
-                let notified = process.woken.contains_key(&who);
                 process.roused.remove(&t);
+                if process.unaware.remove(&t) {
+                    process.hear(t);
+                    return Ok(Answer::Word(0));
+                }
+                let notified = process.woken.contains_key(&who);
                 if heeds {
                     process.hear(t);
                 }
@@ -783,8 +832,14 @@ impl Machine {
                 process.hear(t);
                 Ok(Answer::Done)
             }
-            Request::Park(_) => {
+            Request::Park(until) => {
                 process.roused.remove(&t);
+                // On Windows HotSpot looks at an absolute time before it looks for the permit, and leaves that if the time is
+                // over. A thread that was there before it was over could as well have come late.
+                let late = until.is_some_and(|u| u.clock == Clock::Real && self.clocks.reached(&self.counter, u));
+                if self.system.is_windows() && late {
+                    return Ok(Answer::Done);
+                }
                 if process.permits.remove(&t) {
                     process.memory.take(t, Key::Permit(t));
                 }
@@ -1040,7 +1095,7 @@ impl Machine {
             },
             Request::Map { of, from, count, writes, private } => {
                 let place = match of {
-                    Of::Path(path) => self.disk.find(&text(&path)?)?,
+                    Of::Path(path) | Of::Itself(path) => self.disk.find(&text(&path)?)?,
                     Of::Number(fd) => {
                         let o = &self.open[&number(fd)?];
                         let mode = o.flags & 3;
@@ -1110,6 +1165,7 @@ impl Machine {
             },
             Request::Stat(of) => Ok(match of {
                 Of::Path(path) => self.disk.asked(&raw(&path), None)?,
+                Of::Itself(path) => self.disk.stat(&self.disk.itself(&text(&path)?)?),
                 Of::Number(fd) => match self.open[&number(fd)?].place() {
                     None => Answer::Words(vec![0o020620, 0, 1, 0, 0]),
                     Some(place) => self.disk.stat(place),
@@ -1205,9 +1261,31 @@ impl Machine {
                     }
                     PathCall::Link(to) => {
                         let to = text(&to)?;
-                        let Place::Node(n) = self.disk.find(&path)? else { return Err("EXDEV") };
+                        // Linux gives a link itself another name, macOS what it leads to.
+                        let place = if system.is_mac() { self.disk.find(&path) } else { self.disk.itself(&path) };
+                        let Place::Node(n) = place? else { return Err("EXDEV") };
                         let to = self.in_directory(&to)?;
                         self.disk.link(n, to, now)?;
+                    }
+                    PathCall::MakeLink(to) => {
+                        let to = raw(&to);
+                        if to.is_empty() {
+                            return Err("ENOENT");
+                        }
+                        let (d, name) = self.in_directory(&path)?;
+                        if self.disk.has(d, name) {
+                            return Err("EEXIST");
+                        }
+                        self.disk.make_link((d, name), &to, now);
+                    }
+                    PathCall::LinkTo => {
+                        let place = self.disk.itself(&path)?;
+                        return match place {
+                            Place::Node(n) if self.disk.is_link(n) => {
+                                Ok(Answer::Bytes(self.disk.bytes(&place)?.into()))
+                            }
+                            _ => Err("EINVAL"),
+                        };
                     }
                     PathCall::Clone(to) => {
                         let place = self.disk.find(&path)?;
@@ -1242,7 +1320,11 @@ impl Machine {
                         }
                     }
                     PathCall::Real { .. } | PathCall::Program => unreachable!("answered already"),
-                    PathCall::Mode(_) | PathCall::Attributes(_) | PathCall::Time(_) => {
+                    PathCall::Time { at, itself: true } => {
+                        let Place::Node(n) = self.disk.itself(&path)? else { return Err("EROFS") };
+                        self.disk.nodes.get_mut(&n).expect("found").changed = at;
+                    }
+                    PathCall::Mode(_) | PathCall::Attributes(_) | PathCall::Time { .. } => {
                         let Place::Node(n) = self.disk.find(&path)? else { return Err("EROFS") };
                         match call {
                             PathCall::Mode(mode) => self.disk.set_mode(n, mode),
@@ -1251,7 +1333,7 @@ impl Machine {
                                 let mode = self.disk.nodes[&n].mode;
                                 self.disk.set_mode(n, crate::os::windows::with_attributes(mode, is_directory, a));
                             }
-                            PathCall::Time(at) => self.disk.nodes.get_mut(&n).expect("found").changed = at,
+                            PathCall::Time { at, .. } => self.disk.nodes.get_mut(&n).expect("found").changed = at,
                             _ => unreachable!("one of the three"),
                         }
                     }
@@ -1265,8 +1347,12 @@ impl Machine {
     /// What `open` opens: finds it, or makes it.
     pub(crate) fn place(&mut self, path: &str, flags: u32, mode: u32, now: i64) -> Result<Place, Error> {
         let writes = flags & 3 != 0 || flags & flags::CUT > 0;
-        let place = match self.disk.find(path) {
-            Ok(_) if flags & flags::MAKE > 0 && flags & flags::NEW > 0 => return Err("EEXIST"),
+        // A new file isn't made where a link leads, but one that may be there already is.
+        let is_new = flags & flags::MAKE > 0 && flags & flags::NEW > 0;
+        let path = &self.disk.without_links(path, !is_new && flags & flags::NO_LINK == 0)?;
+        let place = match self.disk.itself(path) {
+            Ok(_) if is_new => return Err("EEXIST"),
+            Ok(Place::Node(n)) if self.disk.is_link(n) => return Err("ELOOP"),
             Err("ENOENT") if flags & flags::MAKE > 0 => {
                 let name = self.in_directory(path)?;
                 return Ok(Place::Node(self.disk.make(name, false, mode & !0o022, now)));
@@ -1425,6 +1511,8 @@ impl Process {
         l.1 += times;
         if l.1 == times {
             self.memory.enter(t, a);
+        } else {
+            self.memory.enters_again(t);
         }
         if let Some(q) = self.queues.get_mut(&a) {
             q.all.retain(|w| w.who != who);
@@ -1573,6 +1661,14 @@ impl Process {
     pub fn compile(&mut self, method: u32, entry: u32, number: u64) -> Result<u32, Stop> {
         match &mut self.program {
             Program::Jvm(j) => j.compile(method, entry, number),
+            Program::Toy(_) => stop("a compile, and no JVM"),
+        }
+    }
+
+    /// The same by C1.
+    pub fn compile_quickly(&mut self, method: u32, entry: u32) -> Result<u32, Stop> {
+        match &mut self.program {
+            Program::Jvm(j) => j.compile_quickly(method, entry),
             Program::Toy(_) => stop("a compile, and no JVM"),
         }
     }
@@ -1732,7 +1828,9 @@ impl Process {
 
     /// Address and length of each, from a list in memory.
     pub(crate) fn parts(&self, t: u32, from: u64, count: u32) -> Vec<(u64, u64)> {
-        let word = |n: u64| self.memory.seen(t, from + 8 * n, 8) as u64;
+        let long = self.jvm().map_or(8, |j| j.width.address()) as u64;
+        let cut = |v: i64| if long == 4 { v as u32 as u64 } else { v as u64 };
+        let word = |n: u64| cut(self.memory.seen(t, from + long * n, long as u8));
         (0..count as u64).map(|n| (word(2 * n), word(2 * n + 1))).collect()
     }
 
@@ -1786,6 +1884,19 @@ impl Process {
             (Program::Toy(y), Body::Toy(t)) => t.done(y, answer),
             _ => unreachable!("a thread is of its process's program"),
         }
+    }
+
+    /// Whether the thread stands before two halves of a long, and either may be the first.
+    pub fn may_begin_high(&self, t: u32) -> bool {
+        matches!(self.threads.get(t as usize), Some(Thread { body: Body::Jvm(t), .. }) if t.may_begin_high())
+    }
+
+    pub fn begins_high(&mut self, t: u32) -> bool {
+        let may = self.may_begin_high(t);
+        if let Some(Thread { body: Body::Jvm(t), .. }) = self.threads.get_mut(t as usize).filter(|_| may) {
+            t.begins_high();
+        }
+        may
     }
 
     /// An address, by the name the program has for it.

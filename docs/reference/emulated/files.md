@@ -123,7 +123,9 @@ machine's random bytes.
 
 ## Not modelled, or simpler
 
-- No symbolic links.
+- Symbolic links are there on Linux and macOS, not on Windows. After a power failure a link is there with its target or not
+  at all. In what `after_power_cuts` gives, a link is a file with its target as its contents,
+  and an ordinary file if that is put on a disk again.
 - Relative paths start at `/`.
 - Each system call is one step, so our model cannot reproduce a read that sees half of a write.
 - A write writes everything and a read gives all there is.

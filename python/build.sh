@@ -6,6 +6,7 @@ cd "$(dirname "$0")"
 profile=${PROFILE:-quick}
 cargo build --profile $profile --locked
 target=${CARGO_TARGET_DIR:-../target}
+if [ -f "$target/$profile/_determino.dll" ]; then cp "$target/$profile/_determino.dll" determino/_determino.pyd; fi
 # Moved into place: a program that uses the old one goes on with it.
 for f in "$target/$profile/lib_determino.so" "$target/$profile/lib_determino.dylib"; do
   if [ -f "$f" ]; then cp "$f" determino/.new.so && mv determino/.new.so determino/_determino.abi3.so; fi

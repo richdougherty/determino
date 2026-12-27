@@ -8,6 +8,7 @@
 
 pub(crate) mod flow;
 pub mod graph;
+mod quick;
 pub(crate) mod rewrite;
 
 use crate::compiler::flow::{Tree, B};
@@ -25,6 +26,8 @@ pub struct Compiled {
     /// The method, and the instruction that it begins with: 0, or the first of a loop.
     pub of: u32,
     pub entry: u32,
+    /// By C1, which leaves nothing open: see `compiler/quick.rs`.
+    pub is_quick: bool,
     pub number: u64,
     /// What that number chose.
     pub choices: Vec<Choice>,
@@ -450,7 +453,8 @@ impl Jvm {
         self.compiled_by(method, entry, Draw::new(number))
     }
 
-    fn compiled_by(&mut self, method: u32, entry: u32, draw: Draw) -> Result<u32, Stop> {
+    /// Whether there is anything to compile, whose instructions are then there.
+    fn can_compile(&mut self, method: u32, entry: u32) -> Result<(), Stop> {
         let Some(m) = self.methods.get(method as usize) else { return stop("a compile of a method that isn't there") };
         if m.member.is_none() || self.compiled.contains_key(&method) || self.native(&m.name.clone()).is_some() {
             return stop(format!("{} has no bytecode to compile", self.methods[method as usize].name));
@@ -461,6 +465,20 @@ impl Jvm {
         if entry as usize >= self.methods[method as usize].code.len() {
             return stop("a compile from an instruction that isn't there");
         }
+        Ok(())
+    }
+
+    /// From now on this is what callers of the method run, or who goes over.
+    fn is_compiled(&mut self, code: Method, how: Compiled) -> u32 {
+        let id = self.methods.len() as u32;
+        self.methods.push(code);
+        self.versions.insert((how.of, how.entry), id);
+        self.compiled.insert(id, how);
+        id
+    }
+
+    fn compiled_by(&mut self, method: u32, entry: u32, draw: Draw) -> Result<u32, Stop> {
+        self.can_compile(method, entry)?;
         let (mut g, mut draw) = Graph::of(self, method, entry, draw)?;
         g.rewrite(self, &mut draw)?;
         let placed = Placed::of(&g, self, &mut draw)?;
@@ -492,8 +510,6 @@ impl Jvm {
         let own = &self.methods[method as usize];
         let arguments = if entry == 0 { own.arguments } else { own.locals };
         let new = Method { code, bytecode, arguments, locals: count, handlers: vec![], ..own.clone() };
-        let id = self.methods.len() as u32;
-        self.methods.push(new);
         let choices = draw.choices;
         let (mut number, mut unit) = (0, Some(1u64));
         for c in &choices {
@@ -505,9 +521,8 @@ impl Jvm {
             }
             unit = unit.and_then(|u| u.checked_mul(c.of as u64));
         }
-        self.compiled.insert(id, Compiled { of: method, entry, number, choices, exits, thrown, gone: false });
-        self.versions.insert((method, entry), id);
-        Ok(id)
+        let how = Compiled { of: method, entry, is_quick: false, number, choices, exits, thrown, gone: false };
+        Ok(self.is_compiled(new, how))
     }
 
     /// Throws a method's compiled code away. False: there is none.
@@ -517,6 +532,17 @@ impl Jvm {
         all.for_each(|c| c.gone = true);
         self.versions.retain(|v, _| v.0 != method);
         there > self.versions.len()
+    }
+
+    /// Their numbers are those below this.
+    pub fn count_of_methods(&self) -> u32 {
+        self.methods.len() as u32
+    }
+
+    /// Whether the method has been called, and has bytecode of its own.
+    pub fn has_run(&self, method: u32) -> bool {
+        self.methods.get(method as usize).is_some_and(|m| m.member.is_some() && !m.code.is_empty())
+            && !self.compiled.contains_key(&method)
     }
 
     /// A method's number, by its name as in `Main.run(I)V`.
@@ -622,7 +648,8 @@ impl Thread {
             m.member.is_some() && !m.bytecode.is_empty()
         };
         match self.frames.iter().rev().find(is_own) {
-            Some(f) if jvm.compiled.contains_key(&f.method) => Runs::Compiled,
+            // C1 puts its barriers where the interpreter has them.
+            Some(f) if jvm.compiled.get(&f.method).is_some_and(|c| !c.is_quick) => Runs::Compiled,
             _ => Runs::Interpreter,
         }
     }

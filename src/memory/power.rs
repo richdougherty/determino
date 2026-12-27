@@ -8,6 +8,9 @@
 //! - A store carries the barriers that had reached its thread: it reaches no thread before them.
 //! - After a `sync` its thread waits until that has reached all.
 //!
+//! An ARM processor before ARMv8 is the same machine with other barriers: `dmb` is `sync`, and `dmb st` takes along only
+//! its thread's own stores, for later stores alone, which wait until those have reached all.
+//!
 //! Within a thread it is as on ARM (`memory/arm.rs`): the thread comes to its instructions in the program's order, a load may
 //! take what was there at an earlier moment, and what a processor does late is put off. Here each thread counts its own
 //! moments: one for each store that reaches it.
@@ -38,6 +41,9 @@ pub struct Power {
     cores: Vec<Core>,
     /// Stores that are everywhere, in their order: for the memory.
     settled: Vec<(Part, i64)>,
+    /// A load can take the value of its thread's own store that is still put off, also while an earlier load of that
+    /// place is. ARMv7 allows that, and POWER doesn't.
+    forwards: bool,
 }
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
@@ -62,9 +68,8 @@ pub enum What {
     },
     /// A store to something that isn't in this memory: a lock is let go, by its number.
     LetsGo(u64),
-    Barrier {
-        sync: bool,
-    },
+    /// Full is `sync` or `dmb`, Light `lwsync`, Stores `dmb st`.
+    Barrier(Barrier),
 }
 
 impl What {
@@ -77,7 +82,7 @@ impl What {
     }
 
     fn is_barrier(&self) -> bool {
-        matches!(self, What::Barrier { .. })
+        matches!(self, What::Barrier(_))
     }
 }
 
@@ -143,11 +148,21 @@ pub enum Way {
 
 /// Whether an access waits for something that was put off before it: a barrier, or an access to the same place. A load may
 /// go first in a processor, but nothing can come of its value until the other is done: it can as well be put off too.
-fn holds(before: &[Later], part: Part) -> bool {
+fn holds(before: &[Later], part: Part, loads: bool) -> bool {
     before.iter().any(|l| match l {
         Later::Load(Open { part: p, .. }) | Later::Store { part: p, .. } => p.over(part),
-        _ => true,
+        l => !loads || keeps_loads(l),
     })
+}
+
+/// Whether it is a barrier that later loads stay behind.
+fn keeps_loads(l: &Later) -> bool {
+    matches!(l, Later::Barrier(b) if *b != Barrier::Stores)
+}
+
+/// Whether a barrier can go out before all this that was put off: one of stores can before loads.
+fn lets_barrier_go(before: &[Later], kind: Barrier) -> bool {
+    before.iter().all(|l| kind == Barrier::Stores && matches!(l, Later::Load(_)))
 }
 
 impl Power {
@@ -156,6 +171,11 @@ impl Power {
             self.cores.resize(t as usize + 1, Core::default());
         }
         &mut self.cores[t as usize]
+    }
+
+    /// Of an ARM processor before version 8.
+    pub fn of_armv7() -> Power {
+        Power { forwards: true, ..Power::default() }
     }
 
     pub fn several(&self) -> bool {
@@ -198,7 +218,7 @@ impl Power {
         debug_assert!(c.put_off.is_empty());
         *c = Core { gone: true, now: c.now, next: c.next, ..Core::default() };
         for s in self.sent.values_mut() {
-            if s.missing.remove(&t) && s.missing.is_empty() && s.what == (What::Barrier { sync: true }) {
+            if s.missing.remove(&t) && s.missing.is_empty() && s.what == What::Barrier(Barrier::Full) {
                 let c = &mut self.cores[s.by as usize];
                 c.rise(c.now);
             }
@@ -298,8 +318,8 @@ impl Power {
         let (what, by, everywhere) = (s.what, s.by, s.missing.is_empty());
         match what {
             // Loads after a sync have waited until now.
-            What::Barrier { sync } if sync && everywhere => self.sees_all(by),
-            What::Barrier { .. } => {}
+            What::Barrier(Barrier::Full) if everywhere => self.sees_all(by),
+            What::Barrier(_) => {}
             What::LetsGo(lock) => {
                 let c = self.core(t);
                 c.now += 1;
@@ -403,7 +423,7 @@ impl Power {
             }
             match gone.what {
                 What::Store { part, value, .. } => self.settled.push((part, value)),
-                What::Barrier { sync: true } if !gone.missing.is_empty() => self.sees_all(gone.by),
+                What::Barrier(Barrier::Full) if !gone.missing.is_empty() => self.sees_all(gone.by),
                 What::LetsGo(lock) if self.locks.get(&lock) == Some(&n) => _ = self.locks.remove(&lock),
                 _ => {}
             }
@@ -438,7 +458,7 @@ impl Power {
 
     /// Whether the thread waits for a `sync` that hasn't reached all.
     pub fn waits(&self, t: u32) -> bool {
-        self.sent.values().any(|s| s.by == t && s.what == What::Barrier { sync: true } && !s.missing.is_empty())
+        self.sent.values().any(|s| s.by == t && s.what == What::Barrier(Barrier::Full) && !s.missing.is_empty())
     }
 
     /// Whether anything is on its way or may still be: only then does it matter by which way something goes.
@@ -455,33 +475,35 @@ impl Power {
     // ---- barriers ----
 
     /// The thread comes to a barrier: it goes out, or waits behind what was put off. Its number.
-    pub fn barrier(&mut self, t: u32, sync: bool, last: &impl Fn(u64) -> u64) -> Option<Number> {
+    pub fn barrier(&mut self, t: u32, kind: Barrier, last: &impl Fn(u64) -> u64) -> Option<Number> {
         if !self.several {
             return None;
         }
         let c = self.core(t);
         c.ahead = None;
-        if !c.put_off.is_empty() {
-            c.put_off.push(Later::Barrier(if sync { Barrier::Full } else { Barrier::Light }));
+        if !lets_barrier_go(&c.put_off, kind) {
+            c.put_off.push(Later::Barrier(kind));
             return None;
         }
-        Some(self.barrier_goes(t, sync, last))
+        Some(self.barrier_goes(t, kind, last))
     }
 
-    fn barrier_goes(&mut self, t: u32, sync: bool, last: &impl Fn(u64) -> u64) -> Number {
+    fn barrier_goes(&mut self, t: u32, kind: Barrier, last: &impl Fn(u64) -> u64) -> Number {
+        let of_stores = kind == Barrier::Stores;
         let seen = self.sent.iter().filter(|(_, s)| !s.what.is_barrier() && !s.missing.contains(&t));
-        let stores = seen.map(|(n, _)| *n).collect();
-        let n = self.goes_out(t, Sent { stores, ..Sent::of(t, What::Barrier { sync }) }, 0, last);
-        // All before it is done, and nothing after it has begun.
-        let c = self.core(t);
-        c.rise(c.now);
+        let stores = seen.filter(|(_, s)| !of_stores || s.by == t).map(|(n, _)| *n).collect();
+        let n = self.goes_out(t, Sent { stores, ..Sent::of(t, What::Barrier(kind)) }, 0, last);
+        if !of_stores {
+            // All before it is done, and nothing after it has begun.
+            self.sees_all(t);
+        }
         self.tidies();
         n.expect("a barrier has no order")
     }
 
     /// The one in front of the access to this address goes out, and the thread stays there.
-    pub fn goes_ahead(&mut self, t: u32, at: u64, sync: bool, last: &impl Fn(u64) -> u64) {
-        self.barrier_goes(t, sync, last);
+    pub fn goes_ahead(&mut self, t: u32, at: u64, kind: Barrier, last: &impl Fn(u64) -> u64) {
+        self.barrier_goes(t, kind, last);
         self.core(t).ahead = Some(at);
     }
 
@@ -506,11 +528,35 @@ impl Power {
     /// The ways a load can go now, the newest store first: none if it has to wait. `behind`: a barrier comes right before
     /// it.
     pub fn reads(&self, t: u32, part: Part, address: Known, behind: bool, last: u64) -> Vec<Read> {
+        self.forwarded(t, part).map_or_else(|| self.reads_what_came(t, part, address, behind, last), |r| vec![r])
+    }
+
+    /// What the load takes of a store that is put off.
+    fn forwarded(&self, t: u32, part: Part) -> Option<Read> {
+        if !self.forwards || self.waits(t) {
+            return None;
+        }
+        let stops = |l: &&Later| match l {
+            Later::Load(Open { part: p, .. }) | Later::Store { part: p, .. } => p.over(part),
+            l => keeps_loads(l),
+        };
+        match self.put_off(t).iter().rev().find(stops)? {
+            Later::Store { part: p, value, known, address, .. }
+                if p.cell == part.cell && p.mask & part.mask == part.mask && known.open().is_none() =>
+            {
+                let moment = known.and(*address).moment();
+                Some(Read { value: part.cut(p.put(0, *value)), moment, from: [0; 8] })
+            }
+            _ => None,
+        }
+    }
+
+    fn reads_what_came(&self, t: u32, part: Part, address: Known, behind: bool, last: u64) -> Vec<Read> {
         let Some(c) = self.cores.get(t as usize).filter(|_| self.several) else {
             return vec![Read { value: part.cut(last), moment: 0, from: [0; 8] }];
         };
         // One that is still to come at the same place: this could go before it only where nobody could tell.
-        if holds(&c.put_off, part) || self.waits(t) || behind && !c.put_off.is_empty() {
+        if holds(&c.put_off, part, true) || self.waits(t) || behind && !c.put_off.is_empty() {
             return vec![];
         }
         let floor = if behind { c.now } else { c.floor };
@@ -526,7 +572,7 @@ impl Power {
     }
 
     pub fn can_leave_open(&self, t: u32) -> bool {
-        self.several && !self.put_off(t).iter().any(|l| matches!(l, Later::Barrier(_))) && !self.waits(t)
+        self.several && !self.put_off(t).iter().any(keeps_loads) && !self.waits(t)
     }
 
     pub fn leave_open(&mut self, t: u32, part: Part, address: Known) -> Known {
@@ -540,10 +586,18 @@ impl Power {
 
     // ---- stores ----
 
+    /// Whether its stores wait for a barrier of stores that hasn't reached all.
+    fn waits_to_store(&self, t: u32) -> bool {
+        let kind = What::Barrier(Barrier::Stores);
+        self.waits(t) || self.sent.values().any(|s| s.by == t && s.what == kind && !s.missing.is_empty())
+    }
+
     /// Whether a store can go out as soon as the thread comes to it. `behind`: a barrier comes right before it.
     pub fn can_store(&self, t: u32, part: Part, known: Known, behind: bool) -> bool {
         let put_off = self.put_off(t);
-        known.open().is_none() && !self.waits(t) && if behind { put_off.is_empty() } else { !holds(put_off, part) }
+        known.open().is_none()
+            && !self.waits_to_store(t)
+            && if behind { put_off.is_empty() } else { !holds(put_off, part, false) }
     }
 
     /// It goes out. Its number.
@@ -593,9 +647,10 @@ impl Power {
         last: u64,
     ) -> Vec<Way> {
         let mut out = vec![];
-        let reads = self.reads(t, part, address, behind, last);
+        let reads = self.reads_what_came(t, part, address, behind, last);
         if let Some(r) = reads.first().filter(|r| wants(r.value)) {
-            if known.open().is_none() && (!self.several || self.could_store(t, part, r)) {
+            let held = self.waits_to_store(t) || self.put_off(t).iter().any(|l| matches!(l, Later::Barrier(_)));
+            if known.open().is_none() && !held && (!self.several || self.could_store(t, part, r)) {
                 out.push(Way::Stores(*r));
             }
         }
@@ -616,7 +671,12 @@ impl Power {
 
     /// Whether a store there can come right after what was read.
     fn could_store(&self, t: u32, part: Part, r: &Read) -> bool {
-        self.clone().exclusive(t, part, 0, r, 0, &|_| 0).is_some()
+        // The threads' own histories have no part in that, and can be long.
+        let cores = self.cores.iter().map(|c| Core { gone: c.gone, ..Core::default() }).collect();
+        let (sent, later) = (self.sent.clone(), self.later.clone());
+        let mut then = Power { cores, sent, later, next: self.next, ..Power::default() };
+        let what = What::Store { part, value: 0 };
+        then.goes_out(t, Sent { read: self.sources(t, part, r), ..Sent::of(t, what) }, 0, &|_| 0).is_some()
     }
 
     fn exclusive(
@@ -669,10 +729,13 @@ impl Power {
             return 0;
         }
         let put_off = self.put_off(t);
+        let can_go = |part, known: &Known| {
+            known.open().is_none() && !holds(&put_off[..n], part, false) && !self.waits_to_store(t)
+        };
         match put_off.get(n) {
             Some(Later::Load(_)) => self.late_reads(t, n, last).len(),
             // To all at once, or to its own thread alone.
-            Some(Later::Store { part, known, .. }) if known.open().is_none() && !holds(&put_off[..n], *part) => 2,
+            Some(Later::Store { part, known, .. }) if can_go(*part, known) => 2,
             _ => 0,
         }
     }
@@ -680,7 +743,7 @@ impl Power {
     fn late_reads(&self, t: u32, n: usize, last: impl Fn(u64) -> u64) -> Vec<Read> {
         let c = &self.cores[t as usize];
         let Some(Later::Load(o)) = c.put_off.get(n) else { return vec![] };
-        if holds(&c.put_off[..n], o.part) {
+        if holds(&c.put_off[..n], o.part, true) {
             return vec![];
         }
         c.ways(o.part, o.floor, o.read.max(c.read(o.part)), last(o.part.cell))
@@ -704,9 +767,13 @@ impl Power {
             }
             l => unreachable!("not put off by itself: {l:?}"),
         }
-        while let Some(Later::Barrier(b)) = self.put_off(t).first().cloned() {
-            self.core(t).put_off.remove(0);
-            self.barrier_goes(t, b == Barrier::Full, last);
+        let goes = |all: &[Later]| {
+            let one = |i: usize| if let Later::Barrier(b) = all[i] { Some((i, b)) } else { None };
+            (0..all.len()).filter_map(one).find(|(i, b)| lets_barrier_go(&all[..*i], *b))
+        };
+        while let Some((i, b)) = goes(self.put_off(t)) {
+            self.core(t).put_off.remove(i);
+            self.barrier_goes(t, b, last);
         }
         loaded
     }
@@ -727,7 +794,7 @@ impl Power {
     /// Whether the thread can take a lock that nobody has: it has to have heard that. `barrier`: an `lwsync` comes first.
     pub fn can_take(&self, t: u32, lock: u64, barrier: bool) -> bool {
         let put_off = self.put_off(t);
-        let waits = if barrier { !put_off.is_empty() } else { put_off.iter().any(|l| matches!(l, Later::Barrier(_))) };
+        let waits = if barrier { !put_off.is_empty() } else { put_off.iter().any(keeps_loads) };
         !waits && !self.waits(t) && self.has_heard(t, lock)
     }
 
@@ -738,7 +805,7 @@ impl Power {
 
     pub fn takes(&mut self, t: u32, lock: u64, barrier: bool, last: &impl Fn(u64) -> u64) {
         if barrier {
-            self.barrier(t, false, last);
+            self.barrier(t, Barrier::Light, last);
         }
         let heard = self.core(t).locks.get(&lock).copied().unwrap_or(0);
         self.stands(t, heard);
@@ -782,7 +849,7 @@ impl Power {
         if !self.several {
             return None;
         }
-        self.barrier(t, false, last);
+        self.barrier(t, Barrier::Light, last);
         let n = self.goes_out(t, Sent::of(t, What::LetsGo(lock)), 0, last).expect("nothing is after it yet");
         self.locks.insert(lock, n);
         self.tidies();
@@ -959,15 +1026,16 @@ mod tests {
             adds: Option<usize>,
             from: Option<usize>,
         },
-        /// A `lwarx`, and the `stwcx.` that comes next: it stores whatever was there, or fails.
+        /// A `lwarx`, and the `stwcx.` that comes next: it stores whatever was there, or fails if it may.
         Pair {
             at: u64,
             address: Option<usize>,
             value: i64,
+            fails: bool,
         },
         /// That was done with the last one.
         Done,
-        Barrier(bool),
+        Barrier(Barrier),
         Branch(usize),
         Isync,
     }
@@ -984,7 +1052,9 @@ mod tests {
     }
 
     /// The name, the threads, how many places, and the outcomes.
-    fn read(line: &str) -> (&str, Code, usize, BTreeSet<String>) {
+    /// `armv7`: a branch on what a store-exclusive answers waits for nothing there, and the outcomes are those in which
+    /// each of them stores.
+    fn read(line: &str, armv7: bool) -> (&str, Code, usize, BTreeSet<String>) {
         let (program, outcomes) = line.split_once("||").unwrap();
         let mut parts = program.split('|');
         let (name, places) = parts.next().unwrap().split_once(' ').unwrap();
@@ -999,12 +1069,14 @@ mod tests {
                     "store" => Does::Store { at: n(1) as u64, address: of(2), value: n(3), adds: of(4), from: of(5) },
                     "reserve" => {
                         let value = all[i + 1][3].parse().unwrap();
-                        Does::Pair { at: n(1) as u64, address: of(2), value }
+                        Does::Pair { at: n(1) as u64, address: of(2), value, fails: !armv7 }
                     }
                     "condition" => Does::Done,
-                    "sync" => Does::Barrier(true),
-                    "lwsync" => Does::Barrier(false),
+                    "sync" => Does::Barrier(Barrier::Full),
+                    "lwsync" => Does::Barrier(Barrier::Light),
+                    "stores" => Does::Barrier(Barrier::Stores),
                     "isync" => Does::Isync,
+                    "branch" if armv7 && all[n(1) as usize][0] == "condition" => Does::Done,
                     "branch" => Does::Branch(of(1).unwrap()),
                     _ => panic!("{w:?}"),
                 }
@@ -1022,7 +1094,8 @@ mod tests {
         let of_store = |l: &Later| matches!(l, Later::Store { .. });
         let own = code[t as usize][done(t as usize)..].iter().any(reads) || !s.power.put_off(t).iter().all(of_store);
         let ended = |u: usize| done(u) == code[u].len() && s.power.put_off(u as u32).is_empty();
-        let sync = |u: usize| !ended(u) && code[u].iter().any(|d| matches!(d, Does::Barrier(true)));
+        let sync =
+            |u: usize| !ended(u) && code[u].iter().any(|d| matches!(d, Does::Barrier(Barrier::Full | Barrier::Stores)));
         own || (0..code.len()).any(sync) || (0..code.len()).all(ended)
     }
 
@@ -1175,7 +1248,7 @@ mod tests {
             let known = |of: Option<usize>| of.map_or(Known::default(), |i| got[i].1);
             match *does {
                 Does::Done => add(nothing, &|_| {}),
-                Does::Barrier(sync) => add(nothing, &|o| _ = o.power.barrier(t, sync, &last)),
+                Does::Barrier(kind) => add(nothing, &|o| _ = o.power.barrier(t, kind, &last)),
                 Does::Isync => add(nothing, &|o| o.power.stands(t, o.branched[t as usize])),
                 Does::Branch(on) => {
                     // That on a stwcx. waits until it is done.
@@ -1222,9 +1295,9 @@ mod tests {
                     }
                     add(nothing, &|o| o.power.put_off_store(t, part, a, value, v));
                 }
-                Does::Pair { at, address, value } => {
+                Does::Pair { at, address, value, fails } => {
                     let (part, a) = (Part::of(8 * at, 4), known(address));
-                    for way in s.power.ways_to_swap(t, part, a, Known::default(), false, |_| true, true, last(at)) {
+                    for way in s.power.ways_to_swap(t, part, a, Known::default(), false, |_| true, fails, last(at)) {
                         let (Way::Stores(r) | Way::Fails(r)) = way;
                         add((r.value, Known::at(r.moment)), &|o| _ = o.power.swap(t, part, a, value, way, &last));
                     }
@@ -1234,8 +1307,8 @@ mod tests {
         out
     }
 
-    fn outcomes(code: &Code, places: usize) -> (BTreeSet<String>, usize) {
-        let mut power = Power::default();
+    fn outcomes(code: &Code, places: usize, armv7: bool) -> (BTreeSet<String>, usize) {
+        let mut power = if armv7 { Power::of_armv7() } else { Power::default() };
         (0..code.len() as u32).for_each(|t| power.begin(t, t));
         let first =
             State { power, cells: vec![0; places], got: vec![vec![]; code.len()], branched: vec![0; code.len()] };
@@ -1268,11 +1341,11 @@ mod tests {
         (out, seen.len())
     }
 
-    fn compare(all: &str) {
+    fn compare(all: &str, armv7: bool) {
         let (mut wrong, mut states, mut said) = (0, 0, String::new());
         for line in all.lines() {
-            let (name, code, places, expected) = read(line);
-            let (ours, n) = outcomes(&code, places);
+            let (name, code, places, expected) = read(line, armv7);
+            let (ours, n) = outcomes(&code, places, armv7);
             states += n;
             if std::env::var("POWER_PROGRAMS").is_ok() {
                 println!("{name}: {n} states");
@@ -1290,14 +1363,67 @@ mod tests {
         println!("{} programs, {states} states", all.lines().count());
     }
 
+    /// Some milliseconds; a minute if each asks after all that the threads have ever been sent.
+    #[test]
+    fn whether_a_pair_can_store_takes_no_longer_after_many_stores() {
+        let (mut power, nothing, last) = (Power::default(), Known::default(), |_| 0);
+        power.begin(0, 1);
+        for i in 0..20_000 {
+            let n = power.store(0, Part::of(8 * i, 4), 1, nothing, nothing, &last);
+            power.brings_to_all(n, &last);
+        }
+        let begun = std::time::Instant::now();
+        for i in 0..20_000 {
+            let ways = power.ways_to_swap(1, Part::of(8 * i, 4), nothing, nothing, false, |v| v == 1, false, 0);
+            assert!(matches!(ways[0], Way::Stores(_)));
+        }
+        assert!(begun.elapsed().as_secs() < 10, "{:?}", begun.elapsed());
+    }
+
+    /// Whether a program can end so.
+    fn gives(program: &str, outcome: &str) -> bool {
+        let line = format!("one 2|{program}||{outcome}");
+        let (_, code, places, expected) = read(&line, false);
+        outcomes(&code, places, false).0.is_superset(&expected)
+    }
+
+    #[test]
+    fn a_barrier_of_stores_orders_its_threads_stores_and_nothing_else() {
+        let (x, y) = ("store 0 -1 1 -1 -1", "store 1 -1 1 -1 -1");
+        // Message passing: the second loads by an address that it read.
+        let reads = "load 1 -1;load 0 0";
+        assert!(gives(&format!("{x};{y}|{reads}"), "1:0=1 1:1=0 0=1 1=1"));
+        assert!(!gives(&format!("{x};stores;{y}|{reads}"), "1:0=1 1:1=0 0=1 1=1"));
+        // A load before it can still wait, and one behind it needn't.
+        let waits = |a: &str, b: &str| format!("load 0 -1;{a}{y}|load 1 -1;{b}{x}");
+        assert!(gives(&waits("stores;", "stores;"), "0:0=1 1:0=1 0=1 1=1"));
+        assert!(!gives(&waits("sync;", "sync;"), "0:0=1 1:0=1 0=1 1=1"));
+        assert!(gives(&format!("{x};stores;load 1 -1|{y};stores;load 0 -1"), "0:2=0 1:2=0 0=1 1=1"));
+        assert!(!gives(&format!("{x};sync;load 1 -1|{y};sync;load 0 -1"), "0:2=0 1:2=0 0=1 1=1"));
+        // Another's store that its thread has seen doesn't go before its own.
+        let passes = |b: &str| format!("{x}|load 0 -1;{b};store 1 -1 1 -1 0|{reads}");
+        assert!(gives(&passes("stores"), "1:0=1 2:0=1 2:1=0 0=1 1=1"));
+        assert!(!gives(&passes("lwsync"), "1:0=1 2:0=1 2:1=0 0=1 1=1"));
+    }
+
     /// In `power-programs.txt`, a line each: the name, how many places, the threads, the outcomes. They are what another
     /// program gave that was compared with herd7 and with what real machines gave: HotSpot's volatile accesses, and random
     /// ones. `POWER_PROGRAMS` can name a longer file.
     #[test]
     fn small_programs_have_all_the_outcomes_that_a_powers_model_gives_and_no_others() {
         match std::env::var("POWER_PROGRAMS") {
-            Ok(f) => compare(&std::fs::read_to_string(f).unwrap()),
-            Err(_) => compare(include_str!("../../tests/power-programs.txt")),
+            Ok(f) => compare(&std::fs::read_to_string(f).unwrap(), false),
+            Err(_) => compare(include_str!("../../tests/power-programs.txt"), false),
+        }
+    }
+
+    /// The same for ARM before version 8, in `armv7-programs.txt`: the outcomes are what herd7 gives with `arm.cat` (374 were compared; here are those that take the least time).
+    /// `ARMV7_PROGRAMS` can name a longer file.
+    #[test]
+    fn small_programs_have_all_the_outcomes_that_a_model_of_armv7_gives_and_no_others() {
+        match std::env::var("ARMV7_PROGRAMS") {
+            Ok(f) => compare(&std::fs::read_to_string(f).unwrap(), true),
+            Err(_) => compare(include_str!("../../tests/armv7-programs.txt"), true),
         }
     }
 }

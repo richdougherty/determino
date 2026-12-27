@@ -4,7 +4,7 @@
 
 use crate::guest::{stop, Stop};
 use crate::jvm::classfile::{units_of, ClassFile, Const};
-use crate::jvm::layout::{self, Wanted, ARRAY_HEADER, HEADER};
+use crate::jvm::layout::{self, Wanted, Width, OUTSIDE};
 use crate::jvm::loaders::{package, seen_by, shown};
 use crate::jvm::native::files::{label, Code};
 use crate::jvm::native::invoke::{HANDLE, VAR_HANDLE};
@@ -212,6 +212,11 @@ impl Jvm {
         if let Some(m) = self.method_names.get(format!("{class}.<clinit>()V").as_str()) {
             code.add(&[Ins::Call(*m)]);
         }
+        if *class == *"java/lang/String" && !self.strings_are_compact() {
+            let of = file.iter().flat_map(|f| f.fields.iter().filter(|f| f.flags & STATIC != 0));
+            let i = of.into_iter().position(|f| f.name == "COMPACT_STRINGS").expect("a String has it");
+            code.add(&[Ins::Const(0), Ins::PutStatic(at + of_file[i] as u64, Order::Plain, Element::Truth)]);
+        }
         let to = code.len();
         let tells = Ins::Call(self.tells_the_initialized());
         code.add(&[Ins::InitEnter(c), Ins::InitEnds(c), Ins::Const(at as i64), tells, Ins::InitLeave(c), Ins::Return]);
@@ -312,7 +317,7 @@ impl Jvm {
                 })
                 .collect();
             let mut above: Vec<_> = above.iter().map(|f| (f.at, size(&f.descriptor))).collect();
-            let hidden = if s { &[][..] } else { layout::hidden(&file.name, self.version) };
+            let hidden = if s { vec![] } else { layout::hidden(&file.name, self.version, self.width) };
             above.extend(hidden_above.iter().filter(|_| !s));
             wanted.extend(hidden.iter().map(|&(size, reference)| Wanted { size, reference, contended: None }));
             // The last field above; those that Java doesn't see are never references where a class can be below.
@@ -320,7 +325,7 @@ impl Jvm {
             let joins = self.version.joins_references()
                 && all.iter().any(|f| Some(f.at) == last && Element::of(&f.descriptor) == Element::Reference);
             let out = layout::place(&above, from, &wanted, apart, above_apart, joins && !s);
-            let hidden = out.at[these.len()..].iter().zip(hidden).map(|(at, h)| (*at, h.0)).collect::<Vec<_>>();
+            let hidden = out.at[these.len()..].iter().zip(&hidden).map(|(at, h)| (*at, h.0)).collect::<Vec<_>>();
             let fields = these.iter().zip(out.at).map(|(f, at)| Field {
                 name: f.name.clone(),
                 descriptor: f.descriptor.clone(),
@@ -330,8 +335,8 @@ impl Jvm {
             (fields.collect::<Vec<_>>(), hidden, out.size)
         };
         let above_apart = above.is_some_and(|a| self.classes[a as usize].apart);
-        let (own, hidden, size) = placed(false, &all, HEADER, file.contended, above_apart);
-        let (statics, ..) = placed(true, &[], ARRAY_HEADER, false, false);
+        let (own, hidden, size) = placed(false, &all, self.width.header(), file.contended, above_apart);
+        let (statics, ..) = placed(true, &[], OUTSIDE, false, false);
         let apart = above_apart || file.contended || file.fields.iter().any(|f| is(f, false) && f.contended.is_some());
         all.extend(own);
         // What `java.lang.invoke`'s own objects are told by the JVM moves with a copy of them.
@@ -341,7 +346,9 @@ impl Jvm {
             _ => None,
         };
         if let Some(name) = told {
-            all.push(Field { name: name.into(), descriptor: "J".into(), flags: 0, at: hidden[0].0 });
+            // As long as an address.
+            let d = if self.width == Width::Bits32 { "I" } else { "J" };
+            all.push(Field { name: name.into(), descriptor: d.into(), flags: 0, at: hidden[0].0 });
         }
         let c = self.class(&file.name, file.flags, above, interfaces, all, statics, Some(file.clone()));
         hidden_above.extend(hidden);
@@ -422,7 +429,7 @@ impl Jvm {
             }
         }
         let end = |f: &Field| f.at + Element::of(&f.descriptor).size() as u32;
-        let size = statics.iter().map(end).max().unwrap_or(ARRAY_HEADER) as u64;
+        let size = statics.iter().map(end).max().unwrap_or(OUTSIDE) as u64;
         self.class_names.insert(name.into(), id);
         self.classes.push(Class {
             name: name.into(),
@@ -431,7 +438,7 @@ impl Jvm {
             interfaces,
             all: all.into_iter().collect(),
             fields: Arc::new(fields),
-            size: HEADER,
+            size: self.width.header(),
             apart: false,
             hidden: vec![],
             statics: Arc::new(statics),
@@ -556,6 +563,11 @@ impl Jvm {
         found.map(|t| t.0.as_str()).ok_or_else(|| Stop("a native method given a String that isn't a constant".into()))
     }
 
+    /// Whether a String of Latin letters has one byte for each, not two: but for HotSpot's port to ARM of 32 bits.
+    pub(crate) fn strings_are_compact(&self) -> bool {
+        self.architecture != "arm"
+    }
+
     /// A new String of a text, with its bytes: where it is, and all its bytes from there on. Or the class to load first.
     #[allow(clippy::type_complexity)]
     pub(crate) fn new_text(&mut self, text: &str) -> Result<Result<(i64, Vec<u8>), String>, Stop> {
@@ -564,7 +576,7 @@ impl Jvm {
             (Err(n), _) | (_, Err(n)) => return Ok(Err(n)),
         };
         // Latin-1 if it can be: a byte for a character; else two, the low one first.
-        let narrow = text.chars().all(|c| (c as u32) < 256);
+        let narrow = self.strings_are_compact() && text.chars().all(|c| (c as u32) < 256);
         let bytes: Vec<u8> = match narrow {
             true => text.chars().map(|c| c as u32 as u8).collect(),
             false => units_of(text).into_iter().flat_map(|u| u.to_le_bytes()).collect(),
@@ -572,7 +584,7 @@ impl Jvm {
         let fields = self.classes[string as usize].fields.clone();
         let s = self.make(string, self.classes[string as usize].size as u64, Kind::Instance);
         let value = self.make_array(array, bytes.len() as u32);
-        let mut all = vec![0; (value - s) as usize + ARRAY_HEADER as usize];
+        let mut all = vec![0; (self.bytes_of(value) - s as u64) as usize];
         for f in fields.iter() {
             let at = f.at as usize;
             match f.name.as_str() {
@@ -852,7 +864,7 @@ impl Jvm {
         self.declare(k, s, m);
         if captured.is_empty() {
             // One object for this place in the code, as HotSpot has it.
-            return Some(Found::Keep(Ins::Const(self.make(k, HEADER as u64, Kind::Lambda(vec![])))));
+            return Some(Found::Keep(Ins::Const(self.make(k, self.width.header() as u64, Kind::Lambda(vec![])))));
         }
         let captured: Vec<&str> = captured.iter().map(String::as_str).collect();
         Some(Found::Keep(Ins::Lambda(k, slots(&captured))))

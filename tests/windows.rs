@@ -1,7 +1,7 @@
 //! A machine with Windows 11: the class files of a JDK for it, and its kernel's own ways. JDK21_WINDOWS and JDK25_WINDOWS
 //! say where such JDKs are (the directory with `lib/modules`); without them these tests do nothing but say so.
 
-use determino::drive::{java_machine_on, started};
+use determino::drive::{java_machine, java_machine_on, started};
 use determino::guest::Request;
 use determino::jvm::image::Image;
 use determino::memory::Memory;
@@ -250,4 +250,18 @@ fn on_windows_a_locked_part_of_a_file_cant_be_read_or_written_by_others() {
 #[test]
 fn on_windows_a_file_only_to_be_read_isnt_written_and_goes_by_the_jdks_version() {
     gives("Marks", &[], &[]);
+}
+
+/// Seen on a Windows 11 with JDK 21 and 25, five times of five; the documentation says that the permit is taken.
+#[test]
+fn on_windows_park_until_a_time_that_is_over_leaves_the_permit() {
+    for mut w in windows("Permits", &[]) {
+        w.finish().unwrap();
+        assert_eq!(w.console(0), "left\r\n".repeat(3));
+    }
+    let mut w = World::default();
+    let classes = Path::new(env!("CARGO_MANIFEST_DIR")).join("guests/classes");
+    w.add(started(java_machine("linux", Memory::plain(), &classes, "Permits").unwrap()).unwrap());
+    w.finish().unwrap();
+    assert_eq!(w.console(0), "taken\n".repeat(3));
 }

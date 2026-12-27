@@ -106,6 +106,15 @@ impl Apfs {
         self.changed = true;
     }
 
+    /// The file was made just now, with these contents.
+    pub fn has_with_it(&mut self, n: Node, bytes: &[u8]) {
+        self.written(n, 0, bytes.len());
+        for (p, b) in (0..).zip(bytes.chunks(self.page)) {
+            self.waiting.remove(&(n, p));
+            self.pages.insert(self.places[&n][&p], b.to_vec());
+        }
+    }
+
     pub fn written(&mut self, n: Node, from: usize, to: usize) {
         if from == to {
             return;

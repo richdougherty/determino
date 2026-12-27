@@ -590,3 +590,155 @@ fn a_thread_goes_over_to_the_compiled_code_of_the_loop_that_it_is_in() {
     assert!(comes_out(&mut stays));
     assert!(!comes_out(&mut w));
 }
+
+fn compile_quickly(w: &mut World, name: &str, entry: u32) {
+    let m = method(w, name);
+    w.must(Step::Quick(0, 0, m, entry)).unwrap_or_else(|e| panic!("{name}: {e}"));
+}
+
+const QUICK: [&str; 10] = [
+    "one(LQuick;)I",
+    "aliased(LQuick;LQuick;)I",
+    "called(LQuick;)I",
+    "locked(LQuick;)I",
+    "joined(LQuick;Z)I",
+    "changed(LQuick;LQuick;)I",
+    "kinds(LQuick;I)Ljava/lang/String;",
+    "taken(LQuick;)J",
+    "made()I",
+    "held(LQuick;)I",
+];
+
+#[test]
+fn what_c1_makes_gives_one_thread_what_the_interpreter_does() {
+    for memory in ["plain", "arm", "views"] {
+        let mut w = java("Quick", memory);
+        while w.console(0).is_empty() {
+            w.must(step(MAIN)).unwrap();
+        }
+        let mut usual = w.clone();
+        for name in QUICK {
+            compile_quickly(&mut w, &format!("Quick.{name}"), 0);
+        }
+        w.finish().unwrap();
+        usual.finish().unwrap();
+        assert_eq!(w.console(0), usual.console(0));
+        let (mut w, expected) = second_round(memory);
+        for name in METHODS {
+            compile_quickly(&mut w, &full(name), 0);
+        }
+        w.finish().unwrap();
+        same(&w, &expected);
+    }
+}
+
+/// The loads that are left are those that another object, a call, a monitor or a way round the store can stand behind.
+#[test]
+fn c1_forgets_what_was_stored_at_calls_monitors_and_other_ways() {
+    let mut w = java("Quick", "plain");
+    while w.console(0).is_empty() {
+        w.must(step(MAIN)).unwrap();
+    }
+    let count = |w: &World, id: u32, what: &str| {
+        let code = w.jvm(0, 0).unwrap().code_shown(id);
+        code.iter().filter(|i| i.contains(what) && i.contains("Plain")).count()
+    };
+    // Those of `kinds` are there twice, and those of `taken` only in the method as it was, for an object whose methods are others.
+    let left = [(0, 1), (1, 2), (1, 1), (1, 1), (1, 1), (1, 1), (6, 10), (2, 2), (0, 0), (0, 2)];
+    for (name, (loads, stores)) in QUICK.iter().zip(left) {
+        let name = format!("Quick.{name}");
+        compile_quickly(&mut w, &name, 0);
+        let of = method(&w, &name);
+        let id = w.jvm(0, 0).unwrap().compiled_of(of).next().unwrap().0;
+        assert_eq!((count(&w, id, "GetField"), count(&w, id, "PutField")), (loads, stores), "{name}");
+    }
+}
+
+/// All that has code by then, the JDK's too, and what they call is taken in where C1 does that.
+#[test]
+fn whole_programs_print_the_same_with_every_method_compiled_by_c1() {
+    for main in
+        std::env::var("GUESTS").as_deref().unwrap_or("Quick Given Library Elements Handles Reflects Walks").split(' ')
+    {
+        let mut w = java(main, "plain");
+        let mut usual = w.clone();
+        usual.finish().unwrap();
+        // Once at the beginning, and again when more has been called for the first time.
+        for lines in [0, 3] {
+            while w.console(0).lines().count() < lines && w.can().unwrap().contains(&step(MAIN)) {
+                w.must(step(MAIN)).unwrap();
+            }
+            let mut made = 0;
+            for m in 0..w.jvm(0, 0).unwrap().count_of_methods() {
+                let jvm = w.jvm(0, 0).unwrap();
+                if jvm.has_run(m) && jvm.compiled_of(m).next().is_none() {
+                    made += w.step(Step::Quick(0, 0, m, 0)).is_ok() as u32;
+                }
+            }
+            assert!(made > 100, "{main}: {made}");
+        }
+        w.finish().unwrap();
+        assert_eq!(w.console(0), usual.console(0), "{main}");
+    }
+}
+
+/// In the middle of a method: the thread takes its locals with it.
+#[test]
+fn a_thread_goes_over_to_what_c1_made_of_a_loop() {
+    let mut w = java("Quick", "plain");
+    let mut usual = w.clone();
+    usual.finish().unwrap();
+    while !w.machines[0].processes[0].whereabouts(0).contains("Quick.kinds") {
+        w.must(step(MAIN)).unwrap();
+    }
+    let (method, at) = w.until_a_loop(MAIN).unwrap().unwrap();
+    assert!(at > 0);
+    w.must(Step::Quick(0, 0, method, at)).unwrap();
+    w.must(Step::Over(0, 0, 0)).unwrap();
+    w.finish().unwrap();
+    assert_eq!(w.console(0), usual.console(0));
+}
+
+/// JDK-8391181. Java doesn't allow it: the other thread's store came before the volatile one that this thread has seen.
+/// Real JVMs, 21 and 25, were seen to do it on x86 and ARM.
+#[test]
+fn c1_gives_a_thread_its_own_old_value_over_a_volatile_load_that_shows_a_newer_one() {
+    const OTHER: Who = (0, 0, 1);
+    for (is_quick, seen) in [(false, "12"), (true, "11")] {
+        let mut w = java("Quick", "plain");
+        while w.console(0).lines().count() < 4 {
+            w.must(step(MAIN)).unwrap();
+        }
+        if is_quick {
+            compile_quickly(&mut w, "Quick.one(LQuick;)I", 0);
+        }
+        assert!(w.until(MAIN, ".w = 1").unwrap());
+        w.alone(OTHER).unwrap();
+        w.finish().unwrap();
+        assert_eq!(w.console(0).lines().nth(4), Some(seen));
+    }
+}
+
+/// The same fault again: C1 thinks that nobody else has the object whose field it leaves a zero in, though it is in a static
+/// field and a volatile load has shown another thread's store. Seen on real JVMs, 21 and 25.
+#[test]
+fn c1_leaves_out_a_zero_that_should_write_over_another_threads_value() {
+    const OTHER: Who = (0, 0, 1);
+    const WRITER: Who = (0, 0, 2);
+    for (is_quick, last) in [(false, "1 0"), (true, "1 2")] {
+        let mut w = java("Quick", "plain");
+        // It gets as far as where it waits for the first of the two threads.
+        w.alone(MAIN).unwrap();
+        w.alone(OTHER).unwrap();
+        if is_quick {
+            compile_quickly(&mut w, "Quick.made()I", 0);
+        }
+        while !w.machines[0].processes[0].whereabouts(0).contains("Quick.made") {
+            w.must(step(MAIN)).unwrap();
+        }
+        until(&mut w, MAIN, ".v ");
+        w.alone(WRITER).unwrap();
+        w.finish().unwrap();
+        assert_eq!(w.console(0).lines().last(), Some(last));
+    }
+}

@@ -6,6 +6,7 @@ pub mod hotspot;
 pub mod power;
 
 use crate::guest::Request;
+use crate::jvm::layout::Width;
 use crate::memory::arm::{Arm, Atomic, Barrier, Done, Known, Later, Loads, Part as Bytes, Way};
 use crate::memory::hotspot::{Code, Cpu, Runs, Stays};
 use crate::memory::power::Power;
@@ -455,11 +456,11 @@ pub enum Fences {
 }
 
 impl Fences {
-    fn is_full_on_power(self, code: Code) -> bool {
+    fn on_power(self, code: Code) -> Option<Barrier> {
         match self {
-            Fences::Full => true,
-            Fences::Loads => code.fence_on_power_is_full(None),
-            Fences::Stores(stays) => code.fence_on_power_is_full(Some(stays)),
+            Fences::Full => Some(Barrier::Full),
+            Fences::Loads => code.fence_on_power(None),
+            Fences::Stores(stays) => code.fence_on_power(Some(stays)),
         }
     }
 }
@@ -505,7 +506,7 @@ impl OnPower {
     }
 
     fn swap(s: &Swap, code: Code) -> OnPower {
-        let weak = s.weak && code.runs == Runs::Compiled;
+        let weak = s.weak && code.has_weak_swaps_on_power();
         let (part, what) = (Bytes::of(s.at, s.size), Access::Swap(Swap { weak, ..*s }));
         OnPower { at: s.at, part, address: s.address, made: code.swap_on_power(s.order), what }
     }
@@ -597,6 +598,22 @@ impl Memory {
         }
     }
 
+    /// The JVM is one for 32 bits: on ARM that is another port of HotSpot, with other barriers. No for a processor that
+    /// has none.
+    pub fn runs_32_bits(&mut self) -> bool {
+        match &mut self.backend {
+            Backend::Arm { code, .. } => code.all.cpu = Cpu::Narrow,
+            Backend::Power { code, .. } => return code.all.cpu == Cpu::Narrow,
+            _ => {}
+        }
+        true
+    }
+
+    /// Whether the processor has 32 bits and no more.
+    pub fn is_of_32_bits(&self) -> bool {
+        matches!(&self.backend, Backend::Power { code, .. } if code.all.cpu == Cpu::Narrow)
+    }
+
     /// Whether it asks what each thread runs.
     pub fn is_mixed(&self) -> bool {
         matches!(&self.backend, Backend::Arm { code, .. } | Backend::Power { code, .. } if code.by_thread.is_some())
@@ -614,11 +631,14 @@ impl Memory {
     }
 
     /// Of the machine that it is in, by the name that Java has for it.
-    pub fn architecture(&self) -> &'static str {
-        match self.backend {
-            Backend::Arm { .. } => "aarch64",
-            Backend::Power { .. } => "ppc64le",
-            _ => "amd64",
+    pub fn architecture(&self, width: Width) -> &'static str {
+        match (&self.backend, width) {
+            (Backend::Arm { .. }, Width::Bits64) => "aarch64",
+            (Backend::Arm { .. }, Width::Bits32) => "arm",
+            _ if self.is_of_32_bits() => "arm",
+            (Backend::Power { .. }, _) => "ppc64le",
+            (_, Width::Bits64) => "amd64",
+            (_, Width::Bits32) => "i386",
         }
     }
 
@@ -634,10 +654,12 @@ impl Memory {
                     None => (name, Runs::Compiled),
                 };
                 let cpu = match cpu {
-                    "power" => {
-                        let all = Code { runs, jdk: 21, cpu: Cpu::default() };
+                    "power" | "armv7" => {
+                        let cpu = if cpu == "armv7" { Cpu::Narrow } else { Cpu::default() };
+                        let all = Code { runs, jdk: 21, cpu };
                         let code = Codes { all, by_thread: mixed.map(|_| vec![]) };
-                        let backend = Backend::Power { power: Power::default(), code };
+                        let power = if cpu == Cpu::Narrow { Power::of_armv7() } else { Power::default() };
+                        let backend = Backend::Power { power, code };
                         return Some(Memory { space: Space::default(), backend });
                     }
                     "arm" => Cpu::Atomics,
@@ -810,7 +832,9 @@ impl Memory {
     /// How many ways there are for a barrier, this one or the full one: on POWER a `sync` may take its time.
     pub fn ways_to_fence(&self, thread: u32, kind: Fences) -> usize {
         match &self.backend {
-            Backend::Power { power, code } if kind.is_full_on_power(code.of(thread)) => {
+            Backend::Power { power, code }
+                if matches!(kind.on_power(code.of(thread)), Some(Barrier::Full | Barrier::Stores)) =>
+            {
                 let splits = power.can_go_on(thread) && !power.is_calm();
                 1 + splits as usize
             }
@@ -821,11 +845,12 @@ impl Memory {
     pub fn fences(&mut self, thread: u32, kind: Fences, way: usize) {
         if let Backend::Power { power, code } = &mut self.backend {
             let last = |cell| number(&self.space, 8 * cell, 8) as u64;
-            // Nobody waits for a light one: it goes on its way like a store.
-            let full = kind.is_full_on_power(code.of(thread));
-            let n = power.barrier(thread, full, &last);
-            if let (Some(n), true) = (n, full && way == 0) {
-                power.brings_to_all(n, &last);
+            if let Some(kind) = kind.on_power(code.of(thread)) {
+                // Nobody waits for a light one: it goes on its way like a store.
+                let n = power.barrier(thread, kind, &last);
+                if let (Some(n), true) = (n, kind != Barrier::Light && way == 0) {
+                    power.brings_to_all(n, &last);
+                }
             }
             return self.settles();
         }
@@ -856,7 +881,7 @@ impl Memory {
     pub fn load_fence(&mut self, thread: u32) {
         match &mut self.backend {
             Backend::Views(v) => v.load_fence(thread),
-            Backend::Arm { arm, .. } => arm.barrier(thread, Barrier::Loads),
+            Backend::Arm { arm, code } => arm.barrier(thread, code.of(thread).load_fence()),
             _ => {}
         }
     }
@@ -1090,8 +1115,12 @@ impl Memory {
     /// Whether the thread can go on and leave this for later: no, where all that comes after would wait for it.
     pub fn can_put_off(&self, order: Order, thread: u32, loads: bool) -> bool {
         if let Backend::Power { power, code } = &self.backend {
-            let made = code.of(thread).load_on_power(order);
-            return if loads { made == Default::default() && power.can_leave_open(thread) } else { power.several() };
+            let code = code.of(thread);
+            return if loads {
+                code.load_on_power(order) == Default::default() && power.can_leave_open(thread)
+            } else {
+                !code.store_on_power(order).after && power.several()
+            };
         }
         let Backend::Arm { arm, code } = &self.backend else { return false };
         let all_waits = |b: Option<Barrier>| b.is_some_and(|b| b != Barrier::Stores);
@@ -1125,8 +1154,8 @@ impl Memory {
     ) {
         if let Backend::Power { power, code } = &mut self.backend {
             let last = |cell| number(&self.space, 8 * cell, 8) as u64;
-            if let Some(sync) = code.of(thread).store_on_power(order).before.filter(|_| !power.is_ahead(thread, a)) {
-                power.barrier(thread, sync, &last);
+            if let Some(kind) = code.of(thread).store_on_power(order).before.filter(|_| !power.is_ahead(thread, a)) {
+                power.barrier(thread, kind, &last);
             }
             power.has_gone_on(thread);
             power.put_off_store(thread, Bytes::of(a, size), address, value, known);
@@ -1249,9 +1278,20 @@ impl Memory {
             Backend::Power { power, code } => {
                 let last = |cell| number(&self.space, 8 * cell, 8) as u64;
                 power.takes(thread, lock, code.of(thread).enters_behind_a_barrier_on_power(), &last);
+                if code.of(thread).has_barriers_at_monitors() {
+                    // To all at once: that it is taken already can be seen only by who then waits for it.
+                    if let Some(n) = power.barrier(thread, Barrier::Full, &last) {
+                        power.brings_to_all(n, &last);
+                    }
+                }
                 self.settles();
             }
-            Backend::Arm { arm, code } => arm.takes(thread, lock, code.of(thread).enter()),
+            Backend::Arm { arm, code } => {
+                arm.takes(thread, lock, code.of(thread).enter());
+                if code.of(thread).has_barriers_at_monitors() {
+                    arm.barrier(thread, Barrier::Full);
+                }
+            }
             _ => self.take(thread, Key::Lock(lock)),
         }
     }
@@ -1261,16 +1301,44 @@ impl Memory {
         self.power().map(|p| if p.can_go_on(thread) { 1 + p.is_seen_by_others() as usize } else { 0 })
     }
 
+    /// The thread enters one that it has already.
+    pub fn enters_again(&mut self, thread: u32) {
+        let code = match &self.backend {
+            Backend::Arm { code, .. } | Backend::Power { code, .. } => code.of(thread),
+            _ => return,
+        };
+        if code.entering_again_has_a_barrier() {
+            self.fences(thread, Fences::Full, 0);
+        }
+    }
+
     pub fn leave(&mut self, thread: u32, lock: u64, way: usize) {
         match &mut self.backend {
-            Backend::Power { power, .. } => {
+            Backend::Power { power, code } => {
                 let last = |cell| number(&self.space, 8 * cell, 8) as u64;
-                if let (Some(n), 0) = (power.lets_go(thread, lock, &last), way) {
+                if code.of(thread).has_barriers_at_monitors() {
+                    if let Some(n) = power.barrier(thread, Barrier::Full, &last) {
+                        power.brings_to_all(n, &last);
+                    }
+                }
+                let mut n = power.lets_go(thread, lock, &last);
+                if code.of(thread).has_barriers_at_monitors() {
+                    n = power.barrier(thread, Barrier::Full, &last);
+                }
+                if let (Some(n), 0) = (n, way) {
                     power.brings_to_all(n, &last);
                 }
                 self.settles();
             }
-            Backend::Arm { arm, code } => arm.lets_go(thread, lock, code.of(thread).leave()),
+            Backend::Arm { arm, code } => {
+                if code.of(thread).has_barriers_at_monitors() {
+                    arm.barrier(thread, Barrier::Full);
+                }
+                arm.lets_go(thread, lock, code.of(thread).leave());
+                if code.of(thread).has_barriers_at_monitors() {
+                    arm.barrier(thread, Barrier::Full);
+                }
+            }
             _ => self.hand(thread, Key::Lock(lock)),
         }
     }
@@ -1281,6 +1349,7 @@ impl Memory {
         let Backend::Arm { arm, code } = &self.backend else { return false };
         arm.several()
             && !code.of(thread).leave().is_barrier()
+            && !code.of(thread).has_barriers_at_monitors()
             && (!inflated || code.of(thread).leaves_inflated_by_a_store())
     }
 
@@ -1297,7 +1366,7 @@ impl Memory {
     /// The ways to do an access on POWER now.
     fn on_power(&self, power: &Power, thread: u32, on: &OnPower) -> Vec<Goes> {
         let last = self.cell(on.part.cell);
-        let Some(sync) = on.made.before.filter(|_| power.several() && !power.is_ahead(thread, on.at)) else {
+        let Some(kind) = on.made.before.filter(|_| power.several() && !power.is_ahead(thread, on.at)) else {
             return on.ways(power, thread, false, last);
         };
         if !power.can_go_on(thread) {
@@ -1309,16 +1378,16 @@ impl Memory {
         // What the barrier brings to others may decide the order of stores.
         let mut then = power.clone();
         let mut space = BTreeMap::new();
-        self.barrier_comes(&mut then, thread, sync, &mut space);
+        self.barrier_comes(&mut then, thread, kind, &mut space);
         let mut ways = on.ways(&then, thread, true, space.get(&on.part.cell).copied().unwrap_or(last));
         ways.push(Goes::Barrier);
         ways
     }
 
     /// The barrier before an access goes out; a `sync` reaches everyone. What is in memory by that goes to `space`.
-    fn barrier_comes(&self, power: &mut Power, thread: u32, sync: bool, space: &mut BTreeMap<u64, u64>) {
-        let n = power.barrier(thread, sync, &|cell| self.cell(cell));
-        if let (Some(n), true) = (n, sync) {
+    fn barrier_comes(&self, power: &mut Power, thread: u32, kind: Barrier, space: &mut BTreeMap<u64, u64>) {
+        let n = power.barrier(thread, kind, &|cell| self.cell(cell));
+        if let (Some(n), Barrier::Full) = (n, kind) {
             power.brings_to_all(n, &|cell| self.cell(cell));
         }
         for (part, value) in power.settled() {
@@ -1366,13 +1435,13 @@ impl Memory {
         }
         let last = |cell| number(&self.space, 8 * cell, 8) as u64;
         if let Goes::Barrier = goes {
-            power.goes_ahead(thread, on.at, on.made.before == Some(true), &last);
+            power.goes_ahead(thread, on.at, on.made.before.expect("it has one"), &last);
             self.settles();
             return (0, Known::default());
         }
-        if let Some(sync) = on.made.before.filter(|_| !power.is_ahead(thread, on.at)) {
-            let n = power.barrier(thread, sync, &last);
-            if let (Some(n), true) = (n, sync) {
+        if let Some(kind) = on.made.before.filter(|_| !power.is_ahead(thread, on.at)) {
+            let n = power.barrier(thread, kind, &last);
+            if let (Some(n), Barrier::Full) = (n, kind) {
                 power.brings_to_all(n, &last);
             }
             self.settles();
@@ -1413,7 +1482,7 @@ impl Memory {
             power.brings_to_all(n, &last);
         }
         if on.made.after {
-            if let (Some(n), true) = (power.barrier(thread, true, &last), at_once) {
+            if let (Some(n), true) = (power.barrier(thread, Barrier::Full, &last), at_once) {
                 power.brings_to_all(n, &last);
             }
         }
@@ -1985,5 +2054,25 @@ mod tests {
         // It has gone out: there isn't another.
         assert_eq!(m.ways_to_load(1, Y, 4, Volatile, 0, none), 1);
         assert_eq!((m.at(X, 4), m.seen(2, X, 4)), (1, 1));
+    }
+
+    /// Which of a monitor's comings and goings are full barriers in HotSpot's port for 32-bit ARM.
+    #[test]
+    fn on_32_bit_arm_only_jdk_25_has_a_barrier_at_entering_a_monitor_again() {
+        let there = |jdk, does: &dyn Fn(&mut Memory)| {
+            let mut m = Memory::named("armv7").unwrap();
+            m.for_jdk(jdk);
+            (1..3).for_each(|t| m.begin(0, t));
+            m.enter(1, 100);
+            // Its own thread alone has it.
+            m.write(1, X, 4, 1, Plain, Known::default(), Known::default(), 1);
+            does(&mut m);
+            m.seen(2, X, 4)
+        };
+        for jdk in [21, 25] {
+            assert_eq!(there(jdk, &|m| m.enter(1, 200)), 1);
+            assert_eq!(there(jdk, &|m| m.leave(1, 100, 0)), 1);
+            assert_eq!(there(jdk, &|m| m.enters_again(1)), (jdk == 25) as i64);
+        }
     }
 }

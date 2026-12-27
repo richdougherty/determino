@@ -1,4 +1,5 @@
-/** One thread waits for a time, one forever, and one notifies once. */
+/** One thread waits for a time, one forever, and one notifies once. It interrupts the first: after that, or with
+ * an argument before it. */
 public class Notified {
     static final Object monitor = new Object();
     static String first = "-", second = "-";
@@ -20,6 +21,9 @@ public class Notified {
         a.start();
         b.start();
         Thread c = new Thread(() -> {
+            if (args.length > 0) {
+                a.interrupt();
+            }
             synchronized (monitor) {
                 monitor.notify();
                 a.interrupt();

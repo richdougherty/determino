@@ -2,7 +2,6 @@
 //! if it went wrong, minus Linux's number for the error.
 
 use crate::guest::{stop, Answer, Bytes, Make, NetCall, Of, PathCall, PortCall, Request, Stop};
-use crate::jvm::layout::ARRAY_HEADER;
 use crate::jvm::slots::Slots;
 use crate::jvm::{Jvm, Kind, Trouble};
 use crate::net::sockets::{events, Address, Kind as SocketKind};
@@ -56,6 +55,14 @@ pub(crate) enum Sys {
     Stat {
         path: bool,
     },
+    /// The same of a path, but of a link itself.
+    StatItself,
+    /// Path of a link: bytes and 0.
+    LinkTo,
+    /// Where it leads, and the link's path.
+    MakeLink,
+    /// As Time, but of a link itself.
+    TimeItself,
     /// Path: what NextName takes.
     List,
     /// What List gave: a name as bytes, or null after the last.
@@ -240,9 +247,10 @@ impl What {
     }
 }
 
-/// How long an entry is that `epoll` leaves in memory, and where in it the number stands: Linux packs it on x86.
+/// How long an entry is that `epoll` leaves in memory, and where in it the number stands: Linux packs it on x86
+/// with 64 bits, and with 32 it is no longer.
 pub(crate) fn event_layout(system: System, architecture: &str) -> (usize, usize) {
-    if architecture == "amd64" && system == System::Linux {
+    if matches!(architecture, "amd64" | "i386") && system == System::Linux {
         (12, 4)
     } else {
         (16, 8)
@@ -258,7 +266,7 @@ const WRITING: i64 = -2;
 pub(crate) const CLOSED: i64 = 10_000;
 
 /// Linux's numbers, and the C library's words.
-pub(crate) const ERRORS: [(&str, i64, &str); 55] = [
+pub(crate) const ERRORS: [(&str, i64, &str); 56] = [
     ("EPERM", 1, "Operation not permitted"),
     ("ENOENT", 2, "No such file or directory"),
     ("EBADF", 9, "Bad file descriptor"),
@@ -279,6 +287,7 @@ pub(crate) const ERRORS: [(&str, i64, &str); 55] = [
     ("ENAMETOOLONG", 36, "File name too long"),
     ("ENODATA", 61, "No data available"),
     ("ENOTEMPTY", 39, "Directory not empty"),
+    ("ELOOP", 40, "Too many levels of symbolic links"),
     ("EINTR", 4, "Interrupted system call"),
     ("EAGAIN", 11, "Resource temporarily unavailable"),
     ("EPIPE", 32, "Broken pipe"),
@@ -347,6 +356,8 @@ impl Sys {
             Sys::Attributes { .. } | Sys::NextFound => 2,
             Sys::PathOf | Sys::Forget | Sys::Find | Sys::Whole | Sys::Twin | Sys::AttributesOf | Sys::Program => 1,
             Sys::Rename | Sys::Link | Sys::Clone | Sys::Mode | Sys::SetAttributes | Sys::Time | Sys::May => 2,
+            Sys::MakeLink | Sys::TimeItself => 2,
+            Sys::StatItself | Sys::LinkTo => 1,
             Sys::ReadOne | Sys::Left | Sys::Close | Sys::Stat { .. } | Sys::List | Sys::NextName => 1,
             Sys::NamesLeft | Sys::Remove { .. } | Sys::Real { .. } | Sys::End | Sys::Since => 1,
             Sys::Me | Sys::Host | Sys::Make(_) => 0,
@@ -405,7 +416,7 @@ impl Sys {
         }
         let path = |i: usize| -> Result<Bytes, Trouble> {
             Ok(match jvm.object(o[i])?.kind {
-                Kind::Array(count) => Bytes::At { from: o[i] as u64 + ARRAY_HEADER as u64, count },
+                Kind::Array(count) => Bytes::At { from: jvm.bytes_of(o[i]), count },
                 Kind::Bytes(_) if jvm.system.is_windows() => Bytes::Wide { from: o[i] as u64 },
                 Kind::Bytes(_) => Bytes::Text { from: o[i] as u64 },
                 _ => stop("a path that isn't bytes")?,
@@ -482,6 +493,9 @@ impl Sys {
             Sys::SyncMapped => Request::SyncMapped { at: o[0] as u64, count: o[2] as u64 },
             Sys::Stat { path: false } => Request::Stat(Of::Number(fd)),
             Sys::Stat { path: true } | Sys::AttributesOf => Request::Stat(Of::Path(path(0)?)),
+            Sys::StatItself => Request::Stat(Of::Itself(path(0)?)),
+            Sys::LinkTo => return of(PathCall::LinkTo),
+            Sys::MakeLink => Request::Path { path: path(1)?, call: PathCall::MakeLink(path(0)?) },
             Sys::List => Request::List(path(0)?),
             Sys::NextName | Sys::NamesLeft | Sys::NextFound | Sys::Forget => Request::Own,
             Sys::MakeDirectory => return of(PathCall::MakeDirectory(o[1] as u32)),
@@ -492,7 +506,8 @@ impl Sys {
             Sys::Joined => Request::Peek(path(0)?),
             Sys::Mode => return of(PathCall::Mode(o[1] as u32)),
             Sys::SetAttributes => return of(PathCall::Attributes(o[1] as u32)),
-            Sys::Time => return of(PathCall::Time(o[1])),
+            Sys::Time => return of(PathCall::Time { at: o[1], itself: false }),
+            Sys::TimeItself => return of(PathCall::Time { at: o[1], itself: true }),
             Sys::Program => return of(PathCall::Program),
             Sys::May => return of(PathCall::May(o[1] as u32)),
             Sys::Real { must } => return of(PathCall::Real { must }),
@@ -544,11 +559,11 @@ impl Sys {
                 return net(NetCall::Receive { max: o[2] as u32 });
             }
             Sys::WriteParts => {
-                jvm.bytes_at(0, o[1], 16 * o[2])?;
+                jvm.bytes_at(0, o[1], 2 * jvm.width.address() * o[2])?;
                 Request::Write { fd, bytes: Bytes::Parts { from: o[1] as u64, count: o[2] as u32 }, at: None }
             }
             Sys::ReadParts => {
-                jvm.bytes_at(0, o[1], 16 * o[2])?;
+                jvm.bytes_at(0, o[1], 2 * jvm.width.address() * o[2])?;
                 Request::Scatter { fd, from: o[1] as u64, count: o[2] as u32 }
             }
             Sys::LookUp => Request::LookUp(path(0)?),
@@ -586,7 +601,7 @@ impl Sys {
         }
         let fill = |jvm: &mut Jvm, bytes: Vec<u8>| {
             let at = jvm.make_array(jvm.array_of_bytes(), bytes.len() as u32);
-            (at, Left::Fill(at + ARRAY_HEADER as i64, bytes))
+            (at, Left::Fill(jvm.bytes_of(at) as i64, bytes))
         };
         match (self, answer) {
             (_, Answer::Error(e)) => {
@@ -600,7 +615,7 @@ impl Sys {
                     return Ok(Left::Store(from.map_err(|_| Stop("a place that was there before".into()))?, b));
                 }
             }
-            (Sys::Random, Answer::Bytes(b)) => return Ok(Left::Store((o[0] + ARRAY_HEADER as i64 + o[1]) as u64, b)),
+            (Sys::Random, Answer::Bytes(b)) => return Ok(Left::Store(jvm.bytes_of(o[0]) + o[1] as u64, b)),
             (Sys::ReadParts, Answer::Parts(p)) => {
                 slots.push(p.iter().map(|p| p.1.len() as i64).sum());
                 return Ok(Left::Scatter(p));
@@ -656,11 +671,11 @@ impl Sys {
                 let at = jvm.make_array(ints, w.len() as u32);
                 slots.push(at);
                 let bytes = w.iter().flat_map(|w| (*w as i32).to_le_bytes()).collect();
-                return Ok(Left::Fill(at + ARRAY_HEADER as i64, bytes));
+                return Ok(Left::Fill(at + jvm.first(crate::jvm::Element::Int) as i64, bytes));
             }
             (Sys::ReadOne, Answer::Bytes(b)) => slots.extend([b.first().map_or(-1, |b| *b as i64), 0]),
             (Sys::AttributesOf, Answer::Words(w)) => slots.push(windows::attributes(w[0]) as i64),
-            (Sys::Stat { .. }, Answer::Words(w)) => {
+            (Sys::Stat { .. } | Sys::StatItself, Answer::Words(w)) => {
                 slots.extend(w.into_iter().rev());
                 slots.push(0);
             }
@@ -702,7 +717,7 @@ impl Sys {
                     return Ok(left);
                 }
             },
-            (Sys::Real { .. } | Sys::PathName { .. } | Sys::NameOf | Sys::PathOf, Answer::Bytes(b)) => {
+            (Sys::Real { .. } | Sys::LinkTo | Sys::PathName { .. } | Sys::NameOf | Sys::PathOf, Answer::Bytes(b)) => {
                 let (at, left) = fill(jvm, b);
                 slots.extend([at, 0]);
                 return Ok(left);

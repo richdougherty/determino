@@ -172,6 +172,8 @@ pub struct Socket {
     /// Of a listener: connections that wait to be accepted, the oldest first, and how many may.
     pub ready: VecDeque<u32>,
     pub backlog: u32,
+    /// It is being closed: see [`Sockets::begins_to_close`].
+    pub closing: bool,
     /// The listener that it came to and that hasn't given it out.
     pub came_to: Option<u32>,
     /// Since when nothing has got through, on the monotonic clock.
@@ -304,6 +306,7 @@ impl Socket {
             orphan: false,
             ready: VecDeque::new(),
             backlog: 0,
+            closing: false,
             came_to: None,
             since: 0,
             datagrams: VecDeque::new(),
@@ -824,6 +827,18 @@ impl Sockets {
         Ok(())
     }
 
+    /// Is it one whose close Linux does in two steps?
+    pub fn closes_in_two(&self, n: u32) -> bool {
+        let s = &self.sockets[&n];
+        self.system == System::Linux && s.kind == Kind::Stream && s.state == State::Listening && !s.closing
+    }
+
+    /// Linux marks a listener as shut before it stops to listen. A connection that is made between the two has the mark
+    /// too, and so it is ended at once, and then reset with the others.
+    pub fn begins_to_close(&mut self, n: u32) {
+        self.at(n).closing = true;
+    }
+
     /// Who wait there, and who are about to, are all reset.
     fn stops_listening(&mut self, n: u32) {
         let s = self.at(n);
@@ -1272,6 +1287,9 @@ impl Sockets {
         if greeting {
             if let Some(l) = s.came_to {
                 self.at(l).ready.push_back(n);
+                if self.at(l).closing {
+                    self.at(n).ends();
+                }
             }
             return true;
         }

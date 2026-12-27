@@ -168,6 +168,11 @@ fn java(w: &mut World, words: &[&str]) -> Result<Vec<String>, No> {
     if let Some(n) = of("processors") {
         m.processors(number(n)?);
     }
+    match of("bits") {
+        None | Some("64") => (),
+        Some("32") => m.has_32_bits()?,
+        Some(n) => return Err(format!("there is no processor of {n} bits: 32 or 64").into()),
+    }
     m.limits(number(of("stack").unwrap_or("0"))?, number(of("heap").unwrap_or("0"))?);
     match of("disk") {
         None => (),
@@ -315,6 +320,12 @@ fn answer(world: i64, what: &str, words: &[&str]) -> Result<Vec<String>, No> {
             let made = compile(w, t.0, method, at, ways)?;
             w.must(Step::Over(t.0, t.1, t.2))?;
             made
+        }
+        ("compile quickly", [m, name]) => {
+            let m = of_machine(w, m)?;
+            let step = Step::Quick(m, 0, method(w, m, name)?, 0);
+            w.must(step)?;
+            vec![]
         }
         ("discard", [m, name]) => {
             let m = of_machine(w, m)?;

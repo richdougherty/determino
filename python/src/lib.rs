@@ -87,7 +87,7 @@ impl PyWorld {
     }
 
     /// A machine with a JVM. Answers its number.
-    #[pyo3(signature = (files, main, class_path, memory, jdk_home, name, seed, stack, heap, gc, disk, pace, options, arguments, processors, start))]
+    #[pyo3(signature = (files, main, class_path, memory, jdk_home, name, seed, stack, heap, gc, disk, pace, options, arguments, processors, bits, start))]
     #[allow(clippy::too_many_arguments)]
     fn java(
         &mut self,
@@ -107,6 +107,7 @@ impl PyWorld {
         options: Vec<String>,
         arguments: Vec<String>,
         processors: Option<u32>,
+        bits: Option<u32>,
         start: bool,
     ) -> PyResult<u32> {
         let memory = Memory::named(memory).ok_or_else(|| wrong(format!("there is no memory {memory}")))?;
@@ -128,6 +129,11 @@ impl PyWorld {
                 Some("btrfs") => m.disk.with_btrfs(4096),
                 Some("apfs") => m.disk.with_apfs(4096),
                 Some(other) => return Err(wrong(format!("there is no disk {other}: ext4, btrfs or apfs"))),
+            }
+            match bits {
+                None | Some(64) => (),
+                Some(32) => m.has_32_bits().map_err(wrong)?,
+                Some(n) => return Err(wrong(format!("there is no processor of {n} bits: 32 or 64"))),
             }
             m.arguments(&arguments);
             if let Some(n) = processors {

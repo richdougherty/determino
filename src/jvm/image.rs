@@ -7,6 +7,8 @@
 //! The format is worked out from what the JDK's own reader does (libjimage): a header of seven numbers, two tables,
 //! the attributes of each resource, texts, then the resources.
 
+use crate::jvm::classfile::{ClassFile, Const, Member};
+use crate::jvm::layout::Width;
 use crate::jvm::version::Version;
 use crate::os::system::System;
 use serde::{Deserialize, Serialize};
@@ -68,9 +70,9 @@ impl Image {
     /// Of the JDK in JAVA_HOME, or else of the `java` on the path.
     pub fn of_this_computer() -> Result<Image, String> {
         let home = std::env::var("JAVA_HOME").map(std::path::PathBuf::from).or_else(|_| {
-            let path = std::env::var("PATH").unwrap_or_default();
-            let java =
-                path.split(':').map(|d| std::path::Path::new(d).join("java")).find_map(|j| j.canonicalize().ok());
+            let path = std::env::var_os("PATH").unwrap_or_default();
+            let name = format!("java{}", std::env::consts::EXE_SUFFIX);
+            let java = std::env::split_paths(&path).find_map(|d| d.join(&name).canonicalize().ok());
             java.and_then(|j| Some(j.parent()?.parent()?.to_path_buf()))
                 .ok_or("no JDK found: set JAVA_HOME".to_string())
         })?;
@@ -107,6 +109,20 @@ impl Image {
     pub fn version(&self) -> Option<Version> {
         let major = self.file("java/lang/Object.class")?.get(6..8)?;
         Some(Version(u16::from_be_bytes([major[0], major[1]]).checked_sub(44)?))
+    }
+
+    /// How long the addresses of its processors are, which the build wrote into a class.
+    pub fn width(&self) -> Width {
+        let bits = || {
+            let class = ClassFile::read(self.file("jdk/internal/util/PlatformProps.class")?).ok()?;
+            let is = |f: &&Member| f.name == "TARGET_ARCH_BITS";
+            class.get(class.fields.iter().find(is)?.constant?).ok().cloned()
+        };
+        if matches!(bits(), Some(Const::Int(32))) {
+            Width::Bits32
+        } else {
+            Width::Bits64
+        }
     }
 
     /// Which system's it is, by a class that only that one has.

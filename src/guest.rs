@@ -473,8 +473,15 @@ pub enum PathCall {
     Mode(u32),
     /// Windows's: what `SetFileAttributes` is told.
     Attributes(u32),
-    /// When it was changed, in nanoseconds since 1970.
-    Time(i64),
+    /// When it was changed, in nanoseconds since 1970. `itself`: of a link, not of what it leads to.
+    Time {
+        at: i64,
+        itself: bool,
+    },
+    /// Where a link leads, as it was written.
+    LinkTo,
+    /// A link that leads there.
+    MakeLink(Bytes),
     /// May the process read (4), write (2), run (1) it?
     May(u32),
     /// Is there a program of that name? Looked for where a shell does if it has no `/`.
@@ -489,6 +496,8 @@ pub enum PathCall {
 pub enum Of {
     Number(u32),
     Path(Bytes),
+    /// Of a link itself, not of what it leads to.
+    Itself(Bytes),
 }
 
 /// What a guest gives to the kernel to write or to send.
