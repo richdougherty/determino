@@ -314,6 +314,12 @@ impl World {
                 let Some(machine) = self.machines.get_mut(m as usize) else {
                     return Ok(false);
                 };
+                // More than half of all steps: what is below, without what has nothing to say to them.
+                if way == 0 && machine.is_at_a_plain_one(p, t) {
+                    machine.processes[p as usize].answered(t, Answer::Own)?;
+                    machine.goes_by(p, t);
+                    return Ok(true);
+                }
                 let Some(r) = machine.stands(p, t)? else {
                     return Ok(false);
                 };
@@ -327,7 +333,7 @@ impl World {
                     None => self.machines[m as usize].serve(p, t, r, way)?,
                 };
                 let machine = &mut self.machines[m as usize];
-                if !wakes && answer != Answer::Asleep {
+                if !wakes && !matches!(answer, Answer::Asleep) {
                     machine.processes[p as usize].answered(t, answer)?;
                 }
                 machine.goes_by(p, t);

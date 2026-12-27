@@ -12,6 +12,7 @@ pub mod os;
 pub mod played;
 pub mod quirks;
 pub mod script;
+pub mod shared;
 pub mod toy;
 pub mod world;
 mod zip;

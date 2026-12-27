@@ -41,6 +41,7 @@ use crate::os::sys::{Left, Sys};
 use crate::os::system::System;
 use crate::os::threads::Report;
 use crate::quirks::Quirk;
+use crate::shared::Shared;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
@@ -108,25 +109,25 @@ pub struct Jvm {
     pub(crate) collector_begun: bool,
     /// The number of the socket that `sun.nio.ch` puts in the place of one that is being closed.
     pub(crate) dead: u32,
-    pub(crate) classes: Vec<Class>,
-    pub(crate) class_names: BTreeMap<Arc<str>, u32>,
-    pub(crate) methods: Vec<Method>,
+    pub(crate) classes: Shared<Vec<Class>>,
+    pub(crate) class_names: Shared<BTreeMap<Arc<str>, u32>>,
+    pub(crate) methods: Shared<Vec<Method>>,
     /// By `Class.name(descriptor)`.
-    pub(crate) method_names: BTreeMap<Arc<str>, u32>,
-    pub(crate) selectors: BTreeMap<Arc<str>, u32>,
+    pub(crate) method_names: Shared<BTreeMap<Arc<str>, u32>>,
+    pub(crate) selectors: Shared<BTreeMap<Arc<str>, u32>>,
     /// By the selector of a name and descriptor: those of the packages that have a package-private method of it.
-    pub(crate) within: BTreeMap<u32, Vec<u32>>,
+    pub(crate) within: Shared<BTreeMap<u32, Vec<u32>>>,
     /// What instructions name that hasn't been found yet.
-    pub(crate) refs: Vec<Ref>,
-    pub(crate) switches: Vec<Switch>,
-    pub(crate) texts: Vec<String>,
-    pub(crate) bytes: Vec<Vec<u8>>,
-    pub(crate) interned: BTreeMap<String, i64>,
+    pub(crate) refs: Shared<Vec<Ref>>,
+    pub(crate) switches: Shared<Vec<Switch>>,
+    pub(crate) texts: Shared<Vec<String>>,
+    pub(crate) bytes: Shared<Vec<Vec<u8>>>,
+    pub(crate) interned: Shared<BTreeMap<String, i64>>,
     /// By what names it: the method that a call through a method handle or an invokedynamic goes to, and an object that
     /// it is given last (0: none).
     /// The program's own class loaders, in the order in which they first had to do with a class. See `jvm/loaders.rs`.
     pub(crate) loaders: Vec<i64>,
-    pub(crate) modules: crate::jvm::modules::Table,
+    pub(crate) modules: Shared<crate::jvm::modules::Table>,
     /// Properties that the JVM has from its options.
     pub(crate) options: Vec<(String, String)>,
     /// Its options as they were given.
@@ -182,9 +183,9 @@ pub struct Jvm {
     pub(crate) peak: u32,
     /// The exceptions that were made in a method that their traces leave out.
     pub(crate) hidden_tops: BTreeSet<i64>,
-    pub(crate) objects: Vec<Object>,
+    pub(crate) objects: Shared<Vec<Object>>,
     /// For each eight bytes of memory, the object they are in, and one more than its number: 0 is none.
-    pub(crate) owners: Vec<u32>,
+    pub(crate) owners: Shared<Vec<u32>>,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -963,6 +964,43 @@ pub(crate) enum Ins {
     Stop(u32),
 }
 
+impl Ins {
+    /// One of those that never ask anything of the machine, whatever their operands are: for them [`Thread::machine`] gives
+    /// [`Request::Own`]. Not all of them, but the most frequent.
+    #[inline]
+    pub(crate) fn is_plain(self) -> bool {
+        matches!(
+            self,
+            Ins::Const(_)
+                | Ins::ConstWide(_)
+                | Ins::Local(_)
+                | Ins::LocalWide(_)
+                | Ins::SetLocal(_)
+                | Ins::SetLocalWide(_)
+                | Ins::Inc(..)
+                | Ins::Do(..)
+                | Ins::Neg(_)
+                | Ins::Convert(..)
+                | Ins::Narrow(_)
+                | Ins::Compare(..)
+                | Ins::If(..)
+                | Ins::IfTwo(..)
+                | Ins::Goto(_)
+                | Ins::Switch(_)
+                | Ins::Pop(_)
+                | Ins::Dup(..)
+                | Ins::Swap
+                | Ins::Length
+                | Ins::Cast(_)
+                | Ins::InstanceOf(_)
+                | Ins::Call(_)
+                | Ins::CallVirtual(..)
+                | Ins::CallInterface(..)
+                | Ins::CallDirect(_)
+        )
+    }
+}
+
 /// What compiled code looks at before it goes on, of the operands on top.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub(crate) enum Check {
@@ -1191,17 +1229,17 @@ impl Jvm {
             last_errors: BTreeMap::new(),
             collector_begun: false,
             dead: u32::MAX,
-            classes: Vec::new(),
-            class_names: BTreeMap::new(),
-            methods: Vec::new(),
-            method_names: BTreeMap::new(),
-            selectors: BTreeMap::new(),
-            within: BTreeMap::new(),
-            refs: Vec::new(),
-            switches: Vec::new(),
-            texts: Vec::new(),
-            bytes: Vec::new(),
-            interned: BTreeMap::new(),
+            classes: Shared::default(),
+            class_names: Shared::default(),
+            methods: Shared::default(),
+            method_names: Shared::default(),
+            selectors: Shared::default(),
+            within: Shared::default(),
+            refs: Shared::default(),
+            switches: Shared::default(),
+            texts: Shared::default(),
+            bytes: Shared::default(),
+            interned: Shared::default(),
             loaders: Vec::new(),
             modules: Default::default(),
             options: Vec::new(),
@@ -1232,9 +1270,9 @@ impl Jvm {
             times_waits: false,
             peak: 0,
             hidden_tops: BTreeSet::new(),
-            objects: Vec::new(),
+            objects: Shared::default(),
             // Address 0 is null.
-            owners: vec![0; 2],
+            owners: vec![0; 2].into(),
         };
         j.begin();
         j
@@ -1313,7 +1351,8 @@ impl Jvm {
         self.most_used = self.most_used.max(self.used);
         let at = 8 * self.owners.len() as u64;
         self.objects.push(Object { at, class, kind });
-        self.owners.resize(self.owners.len() + size.div_ceil(8) as usize, self.objects.len() as u32);
+        let end = self.owners.len() + size.div_ceil(8) as usize;
+        self.owners.resize(end, self.objects.len() as u32);
         at as i64
     }
 
@@ -1998,6 +2037,18 @@ impl Thread {
         at_one && matches!(self.next(jvm), Ok(Request::Own))
     }
 
+    /// Whether it is about to do one of those instructions that never ask anything of the machine, and has all that it needs:
+    /// [`Thread::next`] is [`Request::Own`] then. Quicker than to ask that; false can also mean that it wasn't looked at.
+    #[inline]
+    pub(crate) fn is_at_a_plain_one(&self, jvm: &Jvm) -> bool {
+        !self.begins
+            && self.first.is_none()
+            && self.slots.all_there()
+            && self.frames.last().is_some_and(|f| !f.enters)
+            && self.instruction(jvm).is_plain()
+    }
+
+    #[inline]
     pub(crate) fn instruction(&self, jvm: &Jvm) -> Ins {
         let f = self.frames.last().expect("a frame");
         self.found.unwrap_or_else(|| jvm.methods[f.method as usize].code[f.at as usize])
@@ -2628,7 +2679,7 @@ impl Thread {
             return Err(fault());
         }
         // An instruction of the machine's that asked for nothing: its trouble is what has to be thrown.
-        if answer == Answer::Own {
+        if matches!(answer, Answer::Own) && !ins.is_plain() {
             match self.machine(jvm, ins) {
                 Err(e) => {
                     self.frame().at += 1;

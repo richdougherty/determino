@@ -1,5 +1,12 @@
 # Changes
 
+## 0.8.0, 27 December 2026
+
+Faster, with the same steps and the same results.
+
+- A copy of a world shares with the first what neither has changed: classes, names, objects' descriptions and the disk's files. Copying the world of a small program takes about a fiftieth of the time. So a script that goes back to a copy, or tries several ways from one, gains the most.
+- A step takes about a third less.
+
 ## 0.7.3, 27 December 2026
 
 - On `power` and `armv7` a plain run could go on until its limit where a script had kept a store to its own thread and another thread spun for it. The store now comes to that thread after each round, as those that wait on the other processors do.

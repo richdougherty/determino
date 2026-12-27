@@ -17,6 +17,7 @@
 
 use crate::disk::attributes::Attributes;
 use crate::disk::{File, Node, What};
+use crate::shared::Shared;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -25,7 +26,7 @@ type Nodes = BTreeMap<Node, File>;
 #[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
 struct Contents {
     size: usize,
-    blocks: BTreeMap<u32, Vec<u8>>,
+    blocks: BTreeMap<u32, Shared<Vec<u8>>>,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -94,7 +95,7 @@ impl Btrfs {
         };
         for (n, f) in nodes {
             if let What::File(bytes) = &f.what {
-                let blocks = bytes.chunks(page).enumerate().map(|(p, b)| (p as u32, b.to_vec())).collect();
+                let blocks = bytes.chunks(page).enumerate().map(|(p, b)| (p as u32, b.to_vec().into())).collect();
                 b.contents.insert(*n, Contents { size: bytes.len(), blocks });
             }
         }
@@ -145,7 +146,7 @@ impl Btrfs {
 
     /// The file was made just now, with these contents.
     pub fn has_with_it(&mut self, n: Node, bytes: &[u8]) {
-        let blocks = (0..).zip(bytes.chunks(self.page).map(|b| b.to_vec())).collect();
+        let blocks = (0..).zip(bytes.chunks(self.page).map(|b| b.to_vec().into())).collect();
         self.contents.insert(n, Contents { size: bytes.len(), blocks });
     }
 
@@ -237,7 +238,7 @@ impl Btrfs {
         let at = p as usize * self.page;
         let block = bytes[at.min(bytes.len())..(at + self.page).min(bytes.len())].to_vec();
         let c = self.contents.entry(n).or_default();
-        c.blocks.insert(p, block);
+        c.blocks.insert(p, block.into());
         c.size = bytes.len();
         self.touched(n);
         true
@@ -424,7 +425,7 @@ impl Btrfs {
                         let end = (at + b.len()).min(c.size);
                         bytes[at..end].copy_from_slice(&b[..end - at]);
                     }
-                    What::File(bytes)
+                    What::File(bytes.into())
                 }
             };
             nodes.insert(

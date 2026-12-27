@@ -265,7 +265,7 @@ impl Apfs {
         let file = |(n, f, names): (Node, &Stored, u32)| {
             let what = match &f.names {
                 Some(d) => What::Directory(d.clone()),
-                None => What::File(self.contents(n, f.size)),
+                None => What::File(self.contents(n, f.size).into()),
             };
             (
                 n,

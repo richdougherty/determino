@@ -30,6 +30,7 @@ use crate::jvm::image::Image;
 use crate::jvm::mixed;
 use crate::os::system::System;
 use crate::os::windows;
+use crate::shared::Shared;
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
@@ -75,7 +76,7 @@ pub type Contents = BTreeMap<String, Option<Vec<u8>>>;
 
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub enum What {
-    File(Vec<u8>),
+    File(Shared<Vec<u8>>),
     Directory(BTreeMap<String, Node>),
 }
 
@@ -117,7 +118,7 @@ pub(crate) const TOO_LONG: Error = "a file of more than 16 GiB";
 pub struct Disk {
     /// By which names are compared.
     pub system: System,
-    pub nodes: BTreeMap<Node, File>,
+    pub nodes: Shared<BTreeMap<Node, File>>,
     /// On Linux the names in a directory come in an order that follows from this; 0: sorted.
     pub salt: u64,
     next: Node,
@@ -154,15 +155,15 @@ pub struct Ext4 {
     /// Bytes in a page, and in a block of the disk.
     pub page: usize,
     /// What the kernel knows of each file, beside what programs see.
-    kept: BTreeMap<Node, Kept>,
+    kept: Shared<BTreeMap<Node, Kept>>,
     /// What isn't safe yet, the oldest first.
     journal: Vec<Entry>,
     /// Contents that arrived, in places of which the journal doesn't say yet that there is anything in them.
     arrived: BTreeMap<u32, (Node, u32, Vec<u8>)>,
     count: u32,
     /// What is safe.
-    files: BTreeMap<Node, Safe>,
-    blocks: BTreeMap<Node, BTreeMap<u32, Vec<u8>>>,
+    files: Shared<BTreeMap<Node, Safe>>,
+    blocks: BTreeMap<Node, Shared<BTreeMap<u32, Vec<u8>>>>,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
@@ -288,7 +289,7 @@ impl Default for Disk {
         };
         let mut d = Disk {
             system: System::Linux,
-            nodes: BTreeMap::from([(ROOT, root)]),
+            nodes: BTreeMap::from([(ROOT, root)]).into(),
             salt: 0,
             next: ROOT + 1,
             jdk: None,
@@ -793,7 +794,7 @@ impl Disk {
         }
         let n = self.next;
         self.next += 1;
-        let what = if directory { What::Directory(BTreeMap::new()) } else { What::File(Vec::new()) };
+        let what = if directory { What::Directory(BTreeMap::new()) } else { What::File(Shared::default()) };
         self.nodes.insert(n, File { what, names: 1, mode, changed: now, attributes: vec![], streams: BTreeMap::new() });
         if let (true, Some(r)) = (directory, &mut self.room) {
             r.new_directory();
@@ -810,7 +811,7 @@ impl Disk {
     fn new_stream(&mut self, of: Node, name: &str, mode: u32, now: i64) -> Node {
         let n = self.next;
         self.next += 1;
-        let what = What::File(Vec::new());
+        let what = What::File(Shared::default());
         self.nodes.insert(n, File { what, names: 1, mode, changed: now, attributes: vec![], streams: BTreeMap::new() });
         self.point_stream(of, name, Some(n));
         self.journal(n, Change::New { directory: false, size: 0, name: (of, name.into()), mode, changed: now });
@@ -823,7 +824,7 @@ impl Disk {
         // macOS takes the bits from it that it takes from every new file.
         let mode = if self.system.is_mac() { 0o755 } else { 0o777 };
         let n = self.make(at, false, LINK | mode, now);
-        self.nodes.get_mut(&n).expect("made").what = What::File(to.into());
+        self.nodes.get_mut(&n).expect("made").what = What::File(to.as_bytes().to_vec().into());
         if let Some(e) = &mut self.ext4 {
             e.has_with_it(n, to.as_bytes());
         }
@@ -1079,11 +1080,11 @@ impl Disk {
     pub fn with_ext4(&mut self, page: usize) {
         self.ext4 = Some(Ext4 {
             page,
-            kept: BTreeMap::new(),
+            kept: Shared::default(),
             journal: Vec::new(),
             arrived: BTreeMap::new(),
             count: 0,
-            files: BTreeMap::new(),
+            files: Shared::default(),
             blocks: BTreeMap::new(),
         });
         self.settle();
@@ -1115,7 +1116,7 @@ impl Disk {
                 What::Directory(d) => (Some(d.clone()), 0),
                 What::File(b) => {
                     let pages = b.chunks(e.page).enumerate().map(|(p, b)| (p as u32, b.to_vec()));
-                    e.blocks.insert(*n, pages.collect());
+                    e.blocks.insert(*n, pages.collect::<BTreeMap<_, _>>().into());
                     let placed = (0..b.len().div_ceil(e.page) as u32).collect();
                     e.kept.insert(*n, Kept { size: b.len(), placed, ..Kept::default() });
                     (None, b.len())
@@ -1407,7 +1408,7 @@ impl Disk {
             left.power();
             let all = left.all().into_iter().filter(|f| f.0.starts_with(&under));
             let contents: Contents = all
-                .map(|(path, _, f)| (path, if let What::File(b) = &f.what { Some(b.clone()) } else { None }))
+                .map(|(path, _, f)| (path, if let What::File(b) = &f.what { Some(b.to_vec()) } else { None }))
                 .collect();
             if known.insert(contents.clone()) {
                 out.push(contents);
@@ -1453,7 +1454,7 @@ impl Disk {
         }
         for (n, f) in slim.nodes.iter_mut().filter(|n| !matter.contains(n.0)) {
             let What::File(bytes) = &mut f.what else { continue };
-            *bytes = Vec::new();
+            *bytes = Shared::default();
             if let Some(e) = &mut slim.ext4 {
                 e.blocks.remove(n);
                 e.files.entry(*n).and_modify(|f| f.size = 0);
@@ -1487,11 +1488,11 @@ impl Disk {
 
     fn fails(&mut self) {
         if let Some(b) = &self.btrfs {
-            self.nodes = b.after_failure(ROOT);
+            self.nodes = b.after_failure(ROOT).into();
             return self.settle();
         }
         if let Some(a) = &self.apfs {
-            self.nodes = a.after_failure(ROOT);
+            self.nodes = a.after_failure(ROOT).into();
             return self.settle();
         }
         let Some(e) = &self.ext4 else {
@@ -1505,7 +1506,7 @@ impl Disk {
         let streams = |(n, f): (&Node, &'_ Safe)| names.contains_key(n).then(|| f.streams.clone());
         let hang: Vec<_> = e.files.iter().filter_map(streams).flat_map(BTreeMap::into_values).collect();
         names.extend(hang.into_iter().map(|n| (n, 1)));
-        self.nodes = BTreeMap::new();
+        self.nodes = Shared::default();
         for (n, f) in &e.files {
             // Without a name and not cleared away: the kernel does that when it starts.
             let Some(names) = names.get(n) else { continue };
@@ -1518,7 +1519,7 @@ impl Disk {
                         let end = (at + b.len()).min(f.size);
                         bytes[at..end].copy_from_slice(&b[..end - at]);
                     }
-                    What::File(bytes)
+                    What::File(bytes.into())
                 }
             };
             self.nodes.insert(
@@ -1545,7 +1546,7 @@ impl Ext4 {
         }
         let pages: BTreeMap<_, _> = (0..).zip(bytes.chunks(self.page).map(|b| b.to_vec())).collect();
         self.kept.insert(n, Kept { size: bytes.len(), placed: pages.keys().copied().collect(), ..Kept::default() });
-        self.blocks.insert(n, pages);
+        self.blocks.insert(n, pages.into());
     }
 
     fn commit(&mut self, Entry { of, change }: Entry) {
@@ -1755,7 +1756,7 @@ mod tests {
             let mut dark = d.clone();
             dark.power();
             let What::File(b) = &dark.nodes[&at(&dark, "/a").unwrap()].what else { panic!() };
-            b.clone()
+            b.to_vec()
         };
         // The new size isn't safe yet.
         let torn = [vec![1; 512], vec![2; 512], vec![1; 3072], vec![2; 904]].concat();
