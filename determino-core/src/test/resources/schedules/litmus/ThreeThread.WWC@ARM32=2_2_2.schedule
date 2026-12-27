@@ -1,6 +1,0 @@
-determino schedule 1
-# edition: 2026-12-minimal
-# engine: 0.2.0-SNAPSHOT, format 1
-# options: ARM32 2026-12-minimal
-t.0#2 -> t.1    # T2 (begin) goes before T1 (end thread t.0)
-t.2#4.0 = 1    # T3: coherence order of the write to examples.litmus.ThreeThread$Shared.x: before 1 later write(s) (usually: last)

@@ -1,7 +1,0 @@
-determino schedule 1
-# edition: 2026-12-minimal
-# engine: 0.3.2-SNAPSHOT, format 1
-# options: JMM 2026-12-minimal
-t.0#4 -> t.1    # T2 (begin) goes before T1 (write Shared@t#1.x at Litmus.lambda$SB_nestedUnlock$16:189)
-t.1#9 -> t.0    # T1 (write Shared@t#1.x at Litmus.lambda$SB_nestedUnlock$16:189) goes before T2 (end thread t.1, who keeps the run going)
-t.0#7.0 = 1    # T1: read of Shared@t#1.y: 0 (usually: 1)

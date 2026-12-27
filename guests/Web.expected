@@ -1,0 +1,8 @@
+wrote 3
+read 3, 7
+back 3
+end -1
+GET /old 
+200 POST /one?a=b a body HTTP_1_1
+404 POST /none a body HTTP_1_1
+GET /later 

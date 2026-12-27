@@ -1,7 +1,0 @@
-determino schedule 1
-# edition: 2026-12-minimal
-# engine: 0.2.0-SNAPSHOT, format 1
-# options: ARM32 2026-12-minimal
-t#22 -> t.2    # T3 (begin) goes before main (read Thread[]@t#1[0] at ReleaseAcquire.run:53)
-t.2#3 -> t    # main (read Thread[]@t#1[0] at ReleaseAcquire.run:53) goes before T3 (VarHandle.setRelease Shared@t#1.y at ReleaseAcquire.lambda$RWC$8:84)
-t.2#5.0 = 1    # T3: read of Shared@t#1.x: 0 (usually: 1)

@@ -1,0 +1,45 @@
+private int Reflects$Host.secret(byte,long,char,double,boolean)
+  public java.lang.String Reflects$Host.greet(java.lang.Object,int) throws java.io.IOException
+  public java.lang.String Reflects$Host.greet(java.lang.String,int)
+  static java.util.List Reflects$Host.made(int[])
+  void Reflects$Host.fails(java.lang.String) throws java.lang.Exception
+Reflects$Host()
+  private Reflects$Host(java.lang.String)
+private final java.lang.String Reflects$Host.name
+  protected long Reflects$Host.count
+  public static double Reflects$Host.ratio
+public abstract java.lang.String Reflects$Greets.greet(java.lang.Object,int) throws java.io.IOException
+  public default java.lang.String Reflects$Greets.twice(java.lang.Object) throws java.io.IOException
+public java.lang.String Reflects$Host.greet(java.lang.String,int)
+static java.util.List<? extends java.lang.Number> Reflects$Host.made(int...)
+public abstract java.lang.String Reflects$Greets.greet(T,int) throws java.io.IOException
+[Reflects$Greets<java.lang.String>][interface Reflects$Greets]
+Host class Reflects class Reflects class Reflects
+true public static void Reflects.main(java.lang.String[]) throws java.lang.Exception
+int[][] static
+greet: Ann greets Bob Ann greets Bob
+by its interface: nobody greets Cid nobody greets Cid
+widened: 1198
+too wide: java.lang.IllegalArgumentException: argument type mismatch
+static: [1, 2]
+nothing given back: java.lang.reflect.InvocationTargetException of java.io.IOException: how
+no object: a null
+another object: java.lang.IllegalArgumentException: object is not an instance of declaring class
+too few: java.lang.IllegalArgumentException: wrong number of arguments: 1 expected: 2
+none: java.lang.IllegalArgumentException: wrong number of arguments: 0 expected: 2
+too many: java.lang.IllegalArgumentException: wrong number of arguments: 3 expected: 2
+another type: java.lang.IllegalArgumentException: argument type mismatch
+thrown by a constructor: java.lang.reflect.InvocationTargetException of java.lang.IllegalStateException: no name
+of an interface: java.lang.NoSuchMethodException: Reflects$Greets.<init>()
+no such method: java.lang.NoSuchMethodException: Reflects$Host.secret()
+not allowed: grow
+a field: 9 0.5
+a field of another type: java.lang.IllegalArgumentException: Can not set long field Reflects$Host.count to java.lang.String
+4 3
+no such class: java.lang.ClassNotFoundException: no.Such
+5
+broken: java.lang.ExceptionInInitializerError of java.lang.NumberFormatException: For input string: "x"
+broken again: java.lang.NoClassDefFoundError: Could not initialize class Reflects$Broken
+above it: java.lang.NoClassDefFoundError: Could not initialize class Reflects$Broken
+by an error: java.lang.AssertionError: on purpose
+by an error again: java.lang.NoClassDefFoundError: Could not initialize class Reflects$BrokenByError

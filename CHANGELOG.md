@@ -1,0 +1,103 @@
+# Changes
+
+## 0.7.2, 27 December 2026
+
+- IPv6, if a machine is made with [`ipv6=True`](docs/reference/emulated/network.md#ipv6): `::1`, sockets that speak both kinds, and each system's own words for what fails. It is off by default.
+- `null` passes a cast and an `instanceof` without a look for the class, which may be missing. It threw `NoClassDefFoundError`, on which Jersey stopped.
+- The JDK's other files under `lib` are there: `javac --release` works, and the certificates in `cacerts` are trusted by default as on a real JVM. There were none before, in silence. Making an `HttpClient` takes some 20 million steps more for them, and `-Djavax.net.ssl.trustStore=NONE` saves these.
+- `NoClassDefFoundError` has the `ClassNotFoundException` as its cause.
+- `BufferedImage` and `ImageIO` for PNG, GIF and BMP. [Drawing](docs/reference/limits.md) stops the run by name.
+- A lambda's class is of the package, the loader and the module of the class where it stands. `String::length` gave one of `java.base`, and Eclipse's compiler stopped on it.
+- `System.arraycopy` says as HotSpot does which element doesn't fit.
+- `Unsafe.defineClass`, by which Byte Buddy and Mockito's subclass maker put a class into another's loader.
+- On Windows a listener with a small backlog could wait for ever for a connection that had been made.
+- `FlightRecorder`, `Recording` and events behave as on a JVM built without the flight recorder: the JDK's own exceptions instead of a stop.
+- `Socket.sendUrgentData` and `setOOBInline` on all three systems. Sending stopped the run before.
+- A `close` with a linger time [waits](docs/reference/emulated/network.md#closes-that-wait-and-urgent-bytes) as each system does. It returned at once.
+- On macOS a port below 1024 is refused at a particular address, as there.
+- How many small datagrams fit on macOS, and empty ones on Windows, is as on real ones.
+- `ThreadMXBean.setThreadContentionMonitoringEnabled(true)`: `ThreadInfo` tells how long threads were blocked and waited. It stopped the run before.
+
+## 0.7.2-alpha.2, 27 December 2026
+
+- `ProcessBuilder` starts another JVM on the same machine, or a program that the script plays: `machine.program("/usr/bin/pg_dump")` ([guide](docs/guides/started-programs.md)).
+- `process.terminate()` sends SIGTERM on Linux and macOS: shutdown hooks run while the other threads go on. `sun.misc.Signal` works.
+- `environment={"NAME": "value"}` for `System.getenv`, and the options `-ea` and `-da`.
+- `WatchService` on Windows, held step by step against a real Windows Server 2025 ([what it tells](docs/reference/emulated/windows.md#watching-a-directory)).
+- On macOS bytes that arrive after `shutdownInput` end the connection with a reset, and a write after a reset says "Broken pipe".
+- On Windows a program that another starts is found as on a real one, and `java.exe` puts file names in place of `*.txt`.
+- `File.list` gives the names in [the system's order](docs/reference/emulated/files.md#the-order-of-a-directorys-names): on macOS APFS's, on Linux another for each `seed`. They were always sorted.
+- `java.vm.name`, `java.vm.vendor`, `java.vm.version` and `java.vm.info` are what the JDK's HotSpot says. They were determino's own.
+
+**Known issue.** On Windows a listener with a backlog of n can hand over fewer than n waiting connections, and with a backlog of 1 none. Java asks for 50 unless a program says otherwise.
+
+## 0.7.2-alpha.1, 27 December 2026
+
+- `begin` and `begin_all` take `most`, as `run` does, for a program whose library takes long to start.
+- A process that the script plays: `machine.process("backup")` opens, locks and writes files, connects and listens, one call at a time, as a program beside yours would ([guide](docs/guides/several-processes.md)).
+- Several JVMs on one machine: `machine.java("Main")` starts another beside the first, with the same disk, clocks and network, and `process.kill()` ends one as `kill -9` does.
+- Management beans tell how long a thread or the process ran, how many bytes a thread allocated, and the highest use of the heap. They said -1 or stopped the run before.
+- `ProcessHandle.info()` and `allProcesses()`, and `System.console()`, which is null. They stopped the run before.
+- On ext4 a page can be [half written](docs/reference/emulated/files.md#a-page-that-is-half-written) when the power fails: the step `tear`. A page was old or new as a whole before.
+- Datagrams to groups: `MulticastSocket` and `DatagramChannel.join` ([network](docs/reference/emulated/network.md#delivery)), and `InetAddress.isReachable`. They stopped the run before.
+- A program's classes are verified before their first use, as in HotSpot. So classes load when they do there, a missing one is noticed then (Infinispan relies on it), and a wrong class file throws `VerifyError`.
+- A native method of a program's own class throws `UnsatisfiedLinkError`, as on a real JVM for a library that isn't there. It stopped the run before.
+- On Linux `os.version` is `6.18.44`, not `6`: Hazelcast wants two numbers.
+- On macOS two datagram sockets that both allow it can have one port.
+- `UserDefinedFileAttributeView` on all three systems, and copies that take such attributes along. Setting one stopped the run before, or threw a misleading exception on Windows, where they are now [streams](docs/reference/emulated/windows.md#streams) of the file.
+- Two new pages: [what works, and what is still to do](docs/features.md), and the [120 libraries and applications that run](docs/software.md).
+
+## 0.7.1, 27 December 2026
+
+What the three alphas below brought. The code is that of 0.7.1-alpha.3.
+
+**Known issues.** [What isn't emulated](docs/reference/limits.md) has them all. Those you may meet first:
+
+- A program can't start another process, and a machine has one JVM.
+- No native libraries, no IPv6, no Java Flight Recorder.
+- `UserDefinedFileAttributeView` stops the run on Linux and macOS, and throws a misleading exception on Windows. `WatchService` stops it on Windows.
+- A full disk, and a read that finds half of a write, are there only on Linux.
+- macOS and Windows are held against fewer runs of real machines than Linux is. What [macOS](docs/reference/emulated/macos.md) and [Windows](docs/reference/emulated/windows.md) do otherwise is on their pages, as far as we know it.
+
+## 0.7.1-alpha.3, 27 December 2026
+
+- On Linux a read can find half of what another thread is writing to a file ([in the middle of a write](docs/reference/emulated/files.md#in-the-middle-of-a-write)): `thread.partly(bytes)`, the step `partly`. Each call was one step before.
+- On macOS `ß` and `ss` are one name for a file, as on a real Mac, and so are all that Unicode's full case folding brings together. A name's length is counted in UTF-16 units there.
+- `SO_SNDBUF` and `SO_RCVBUF` change how much a socket keeps ([network](docs/reference/emulated/network.md#buffers)). They were only remembered before, so a small buffer didn't bring short writes about.
+- On macOS `/tmp`, `/var` and `/etc` lead into `/private`, and ports, buffer sizes and paths of sockets have that system's limits.
+- `File.getFreeSpace()` is 0 for a file that isn't there, and tells of a full disk.
+- `WatchService` on Linux ([files](docs/reference/emulated/files.md#watching-a-directory)). It stopped the run before.
+
+## 0.7.1-alpha.2, 27 December 2026
+
+- On ARM and POWER `Instant.now()` could give a wrong time, by minutes or years. It happened only in runs where a script puts loads off (`later`) or takes steps in random orders: the clock was read before the second was known from which it counts.
+- [Quirks](docs/reference/emulated/quirks.md): known faults of JVMs and systems by name, as the JDK's exact release has them, to switch off or on (`quirks=` in Python, `.quirk` in Java, `--quirk` in the debugger).
+- On the disk `apfs` what a program added to a file and synced with `FileDescriptor.sync` can be lost with the power, as on a real Mac; only `FileChannel.force` keeps it.
+- A disk can be [full](docs/reference/emulated/files.md#a-full-disk) on Linux: the step `room`, `machine.has_room(pages)` in Python. A write then writes only a part, or fails.
+- A drive that [refuses a page](docs/reference/emulated/files.md#a-drive-that-refuses-a-page), on ext4: the step `refuse`. As on Linux, `force` throws once and then says that all is well.
+- `FileChannel.read` into several buffers at once.
+- `ThreadMXBean` tells what each thread waits for and holds (`getThreadInfo`, `dumpAllThreads`), and finds those who wait in a circle (`findDeadlockedThreads`). The count of open files is there, too; processor time and load average are said to be not available, by -1. All of these stopped the run.
+- With 32 bits, a file can be mapped into memory. Its address had more bits than there are.
+- What C2 makes of `VarHandle`'s fences, of an atomic addition and of a volatile load that nobody uses, with three of its known faults ([the compiler](docs/reference/emulated/compiler.md)).
+- The debugger shows a letter that the console doesn't have by its number. It ended in a `UnicodeEncodeError` before, on Windows above all.
+
+## 0.7.1-alpha.1, 27 December 2026
+
+- Machines of 32 bits, x86 and ARM, with a JDK for Linux: `bits=32`, or a JDK for 32-bit x86. A plain `long` goes in two halves there. `armv7` is an ARM processor where a store can reach one thread before another.
+- A JDK whose vendor gives more properties than others at its start (BellSoft's Liberica) runs, too. It ended in an `ArrayIndexOutOfBoundsException` before.
+- `machine.compile_quickly(method)`: what HotSpot's quick compiler C1 makes of a method. A thread can then find its own old value after a volatile load that shows a newer one ([JDK-8391181](https://bugs.openjdk.org/browse/JDK-8391181)).
+- Symbolic links, on Linux and macOS.
+- `Linker.nativeLinker()` throws `UnsupportedOperationException` instead of stopping the run.
+- The beans tell of a pool for the heap and one for classes, and of six VM options, which Lucene reads.
+- On JDK 21 a `notify` can be lost to an interrupt of the same moment, as in HotSpot, if a script asks for it (`overlook`).
+- On Linux a listener's close can be done in two steps (`shut`): a client that connects in between can read a plain end before the reset.
+- On Windows `parkUntil` with a time that is over leaves the thread's permit, as there.
+- On `power` a compare-and-set takes no longer the more the threads have stored before.
+- determino itself runs on Windows too. The tests that pass on Linux and macOS pass there.
+- In the debugger a backslash is one, so that paths on Windows can be typed.
+- For each version's tag, CI makes wheels for Linux, macOS and Windows and one jar for all of them (`.github/workflows/packages.yml`), so that Rust isn't needed.
+- A program's files get the same numbers on the emulated disk whatever computer runs it. They went by the order in which that computer lists a directory, which a program sees in `BasicFileAttributes.fileKey()`.
+
+## 0.7.0-alpha.1, 27 December 2026
+
+A new determino, written anew in Rust: an emulated machine that runs real Java programs a step at a time, driven from Python, from Java, or by hand in a debugger. It shares no code with 0.4, which runs your code inside a real JVM and searches through its orders. This one doesn't search yet.

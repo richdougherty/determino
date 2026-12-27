@@ -1,0 +1,20 @@
+nothing fails
+20 entries, size 20
+10 entries, size 10
+cleared: empty true, size 0
+one put: empty false, size 1
+
+a put fails at java.util.concurrent.ConcurrentSkipListMap.doPut:668
+java.lang.OutOfMemoryError: Java heap space
+20 entries, size 19
+10 entries, size 9
+cleared: empty true, size 0
+one put: empty false, size 0
+
+a remove fails at java.util.concurrent.ConcurrentSkipListMap.unlinkNode:422
+20 entries, size 20
+java.lang.OutOfMemoryError: Java heap space
+10 entries, size 11
+cleared: empty true, size 1
+one put: empty false, size 2
+

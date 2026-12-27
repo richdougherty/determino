@@ -1,7 +1,0 @@
-determino schedule 1
-# edition: 2026-12-minimal
-# engine: 0.2.0-SNAPSHOT, format 1
-# options: JMM 2026-12-minimal
-t.0#2 -> t.1    # T2 (begin) goes before T1 (write Shared@t#1.x at Litmus.lambda$SB$0:102)
-t.1#5 -> t.0    # T1 (write Shared@t#1.x at Litmus.lambda$SB$0:102) goes before T2 (end thread t.1)
-t.0#4.0 = 1    # T1: read of Shared@t#1.y: 0 (usually: 1)

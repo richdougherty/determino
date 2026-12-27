@@ -1,0 +1,61 @@
+a channel, open throughout
+  open, which creates it: ENTRY_CREATE f x1
+  write 5 bytes: ENTRY_MODIFY f x1
+  write the same over them: ENTRY_MODIFY f x1
+  write 5 at the end: ENTRY_MODIFY f x1
+  write 5000 at the end: ENTRY_MODIFY f x1
+  force(true): nothing
+  write over 5 bytes: ENTRY_MODIFY f x1
+  force(false): nothing
+  read: nothing
+  truncate to 3: ENTRY_MODIFY f x1
+  close: nothing
+
+opened without a write
+  create it: ENTRY_CREATE f x1, ENTRY_MODIFY f x1
+  open to write: nothing
+  close: nothing
+  open to read: nothing
+  read: nothing
+  close: nothing
+  open to write, emptied: ENTRY_MODIFY f x1
+  close: nothing
+
+in directories below
+  create sub: ENTRY_CREATE sub x1
+  create sub/f: nothing
+  write to sub/f: nothing
+  rename sub/f to sub/g: nothing
+  delete sub/g: nothing
+  create sub/deep: nothing
+  write a new sub/deep/f: nothing
+  move sub/deep/f up to the watched one: ENTRY_CREATE f x1
+  delete sub/deep: nothing
+  delete sub: ENTRY_DELETE sub x1
+
+deleted while a channel has it open
+  create it: ENTRY_CREATE f x1, ENTRY_MODIFY f x1
+  open to read and write: nothing
+  delete: ENTRY_DELETE f x1
+  write: ENTRY_MODIFY f x1
+  create another by its name: ENTRY_CREATE f x1
+  close: nothing
+
+the watched directory with a file in it
+  create f: ENTRY_CREATE f x1
+  delete f: ENTRY_DELETE f x1
+  delete the directory: a key without events (reset: false)
+  make it again: nothing
+
+attributes
+  create it: ENTRY_CREATE f x1, ENTRY_MODIFY f x1
+  set the time: ENTRY_MODIFY f x1
+  set the same time: ENTRY_MODIFY f x1
+  set its permissions: ENTRY_MODIFY f x1
+
+renamed
+  create f: ENTRY_CREATE f x1, ENTRY_MODIFY f x1
+  create g: ENTRY_CREATE g x1, ENTRY_MODIFY g x1
+  f over g: ENTRY_DELETE g x1, ENTRY_DELETE f x1, ENTRY_CREATE g x1
+  create h: ENTRY_CREATE h x1, ENTRY_MODIFY h x1
+  g over h, at once: ENTRY_DELETE g x1, ENTRY_CREATE h x1

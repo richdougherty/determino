@@ -1,0 +1,1 @@
+283 small programs that between them use every JVM instruction, some assembled by hand as javac never makes them. `programs` is their source, `tools` what assembles the others, and `classes` what comes of both. `Each` runs them one after another.

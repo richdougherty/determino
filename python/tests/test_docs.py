@@ -1,0 +1,87 @@
+"""Runs each sample in the documentation, a page at a time, and compares what it prints with what the page says.
+
+The page's Java is compiled into `classes`, its Python runs from top to bottom, and a `text` block is what the Python
+before it prints."""
+import contextlib
+import io
+import os
+import pathlib
+import re
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
+PAGES = [ROOT / "README.md", *sorted((ROOT / "docs").rglob("*.md"))]
+BLOCK = re.compile(r"^```(\w+)\n(.*?)^```$", re.M | re.S)
+JAVAC = os.path.join(os.environ.get("JAVA_HOME", "/usr"), "bin", "javac")
+
+
+def java(blocks, directory):
+    for words, body in blocks:
+        name = re.search(r"^public (?:final )?(?:class|record|interface) (\w+)", body, re.M)
+        if words == "java" and name:
+            (directory / f"{name[1]}.java").write_text(body, encoding="utf-8")
+    files = sorted(str(f) for f in directory.glob("*.java"))
+    if files:
+        subprocess.run([JAVAC, "-g", "-d", str(directory / "classes"), *files], check=True)
+
+
+class Samples(unittest.TestCase):
+    def run_page(self, page):
+        blocks = BLOCK.findall(page.read_text(encoding="utf-8"))
+        if not any(words in ("python", "commands") for words, _ in blocks):
+            return
+        # Samples of what only some systems do; and the emulated machine has the system of JAVA_HOME's JDK.
+        release = pathlib.Path(os.environ.get("JAVA_HOME", ""), "release")
+        system = re.search('OS_NAME="(.*)"', release.read_text(encoding="utf-8")) if release.exists() else None
+        without = {"files.md": ("Darwin", "Windows"), "started-programs.md": ("Windows",)}.get(page.name, ())
+        if system and system[1] in without:
+            self.skipTest("not on this system")
+        with tempfile.TemporaryDirectory() as at:
+            if page.name == "debugger.md":  # Its program is the tutorial's.
+                java(BLOCK.findall((ROOT / "docs" / "tutorial.md").read_text(encoding="utf-8")), pathlib.Path(at))
+            java(blocks, pathlib.Path(at))
+            before = os.getcwd()
+            os.chdir(at)
+            self.addCleanup(os.chdir, before)
+            for i, (words, body) in enumerate(blocks):
+                if words == "commands":
+                    pathlib.Path("commands").write_text(body, encoding="utf-8")
+                    out = subprocess.run([sys.executable, "-m", "determino", "classes", "Till", "--commands", "commands"],
+                                         input="", capture_output=True, text=True, check=True,
+                                         env={**os.environ, "PYTHONPATH": str(ROOT / "python")})
+                    answers = re.findall(r"^> print Till.balance\n(.*)$", out.stdout, re.M)
+                    self.assertEqual(["20", "100"], answers, out.stdout)
+            names = {}
+            for i, (words, body) in enumerate(blocks):
+                if words != "python":
+                    continue
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out):
+                    exec(compile(body, f"{page.name}, sample {i}", "exec"), names)
+                if i + 1 < len(blocks) and blocks[i + 1][0] == "text":
+                    self.assertEqual(blocks[i + 1][1].strip(), out.getvalue().replace("\r\n", "\n").strip(), f"{page}, sample {i}")
+            os.chdir(before)
+
+    @unittest.skipIf(sys.version_info < (3, 11), "tomllib came with Python 3.11")
+    def test_the_pages_of_what_works_are_what_their_list_says(self):
+        subprocess.run([sys.executable, str(ROOT / "scripts" / "what_works.py"), "--check"], check=True)
+
+    def test_the_python_reference_is_what_the_library_says(self):
+        subprocess.run([sys.executable, str(ROOT / "scripts" / "python_reference.py"), "--check"], check=True)
+
+    def test_links_lead_somewhere(self):
+        for page in PAGES + [ROOT / "CONTRIBUTING.md"]:
+            for link in re.findall(r"\]\(([^)#\s]+)(?:#[^)]*)?\)", page.read_text(encoding="utf-8")):
+                if not re.match(r"\w+:", link):
+                    self.assertTrue((page.parent / link).exists(), f"{page.relative_to(ROOT)} links to {link}")
+
+
+for page in PAGES:
+    name = "test_" + re.sub(r"\W", "_", str(page.relative_to(ROOT).with_suffix("")))
+    setattr(Samples, name, lambda self, page=page: self.run_page(page))
+
+if __name__ == "__main__":
+    unittest.main()

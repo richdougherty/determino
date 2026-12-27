@@ -1,0 +1,8 @@
+cast: null
+cast to an array: null
+instanceof: false
+instanceof an array: false
+cast: NoClassDefFoundError by java.lang.ClassNotFoundException: OfGone$Gone
+cast to an array: NoClassDefFoundError by java.lang.ClassNotFoundException: OfGone$Gone
+instanceof: NoClassDefFoundError by java.lang.ClassNotFoundException: OfGone$Gone
+instanceof an array: NoClassDefFoundError by java.lang.ClassNotFoundException: OfGone$Gone

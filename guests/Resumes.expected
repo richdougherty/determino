@@ -1,0 +1,14 @@
+plain: [yields true] 2 true
+deep: [yields true, 45079976760956] 2 true
+in a block: [refused: MONITOR, yields false, yields true] 2 true
+pinned: [refused: CRITICAL_SECTION, yields false, yields true] 2 true
+unpinned: [java.lang.IllegalStateException: pin underflow] 0 true
+in an initializer: [refused: NATIVE, yields false] 1 true
+by reflection: [yields true] 2 true
+with a throw: [yields true, finally, java.lang.IllegalStateException: after it] 1 true
+one in another, held: false: [yields true, back, inner true, back] 2 true
+one in another, held: true: [refused: MONITOR, yields false, back, inner true, back] 1 true
+Resumes.yields(Unknown Source)
+Resumes.lambda$main$8(Unknown Source)
+[yields true, main other] true 0
+Not in scope outer

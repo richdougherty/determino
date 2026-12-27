@@ -1,0 +1,157 @@
+# What works and what is still to do. `python3 scripts/what_works.py` writes features.md from it, and the table in the README.
+#
+# "What": "status: note". The statuses:
+#   done     a Java program can be led through all that it could meet there. It counts if a script plays the other side
+#   part     some of it; the note says what isn't there
+#   todo     not started
+#   untried  nobody has looked
+#   out      out of scope
+# Change a line here together with the code and test that make it true.
+
+[areas."Java versions"]
+"8" = "todo: no `lib/modules`: another way to start"
+"11" = "todo: another start and other native methods"
+"17" = "todo: the nearest of these"
+"21" = "done"
+"25" = "done"
+"26 and later" = "todo"
+
+[areas."Processors and memory models"]
+about = "More: [memory](reference/emulated/memory.md)."
+"Sequential" = "done: nothing out of order"
+"x86-64" = "done"
+"ARM64" = "done: four kinds, by what HotSpot makes of a program"
+"ARMv7" = "done: 32 bits"
+"POWER" = "done"
+"Views" = "done: a model weaker than x86, for a quick look"
+"Java's own memory model" = "todo: every order that Java allows, on whatever processor"
+"RISC-V" = "todo"
+"s390x" = "todo"
+
+[areas."Operating systems"]
+about = "Each can be emulated on any computer. More: [macOS](reference/emulated/macos.md), [Windows](reference/emulated/windows.md)."
+"Linux" = "done"
+"macOS" = "part: no half-seen writes, no full disk"
+"Windows" = "part: no symbolic links, half-seen writes or full disk"
+"32-bit Windows" = "todo"
+
+[areas."JVMs"]
+about = "Whose behaviour is emulated, where Java leaves it open or a JVM differs from the specification."
+"HotSpot (OpenJDK, Temurin, Corretto and others)" = "done"
+"OpenJ9 (Semeru)" = "todo"
+"GraalVM's compiler" = "todo"
+"Native Image" = "todo"
+"Android" = "todo"
+
+[areas."The language and its class files"]
+"All bytecodes" = "done"
+"Verifier" = "done: the message of a `VerifyError` is shorter"
+"Lambdas, method references, string concatenation" = "done"
+"Records, sealed classes, enums" = "done"
+"Patterns in switch and instanceof" = "done"
+"Modules" = "part: a program can't itself be started as a module"
+"Class loaders of a program's own" = "part: loader constraints aren't checked"
+"Reflection, method handles, VarHandle, proxies" = "done"
+"Helpful NullPointerException messages" = "done"
+"Preview features, by `--enable-preview`" = "untried"
+
+[areas."Threads"]
+about = "More: [the JVM](reference/emulated/jvm.md)."
+"Threads, monitors, wait and notify" = "done"
+"Virtual threads" = "done"
+"Structured concurrency, scoped values" = "done"
+"java.util.concurrent" = "done"
+"Interrupts, park, timed waits" = "done"
+"Thread dumps, contention times" = "done"
+"Waits that end for no reason" = "done"
+
+[areas."Memory and the collector"]
+"Memory that runs out, deep stacks" = "done"
+"Weak, soft and phantom references, finalizers, cleaners" = "done"
+"A collection at any moment" = "done: [when the script says](guides/failures.md)"
+"G1 and ZGC working beside the program" = "todo: a collection is one step"
+"Compressed references, object layout, 32 bits" = "done"
+
+[areas."The JDK's library"]
+about = "Each has at least a program whose output is that of a real JVM."
+"Collections, streams, text, time, locales" = "done"
+"Files and channels, mapped files, locks" = "done"
+"Zip and jar files, zip file systems" = "done"
+"Sockets, selectors, asynchronous channels" = "done"
+"HTTP client and server" = "done"
+"TLS, certificates, ciphers" = "done"
+"Logging, JDBC" = "done"
+"XML: parsers, XPath, signatures" = "done"
+"Serialization" = "done"
+"Management beans" = "part: two memory pools; not from another machine"
+"javac and JShell" = "done"
+"Processes and signals" = "done: `java` runs as it is; any other program is [played by the script](guides/started-programs.md)"
+"Naming (JNDI)" = "part: tried only without a server"
+"Images" = "part: made, read and written as PNG, GIF, BMP; no drawing"
+"Preferences" = "todo"
+"Foreign memory" = "done"
+"Foreign functions, JNI" = "todo: a script could play the library, as it plays a program"
+"Java agents" = "todo"
+"Vector API" = "todo"
+"Flight Recorder" = "todo: as on a JVM built without it"
+"Swing and AWT windows" = "todo"
+"RMI, and management from another machine" = "todo"
+
+[areas."Compilers"]
+about = "When a real JVM compiles a method, and how, changes from run to run. Here a script says it, and that counts as done. More: [compilers](reference/emulated/compiler.md)."
+"Interpreter" = "done"
+"C1" = "done: two [small differences](reference/emulated/compiler.md#the-quick-compiler-c1)"
+"C2: loads and stores moved, joined and left out" = "done: by numbered choices"
+"C2: small methods taken in" = "part: not those that make calls or objects of their own"
+"C2: objects that don't leave a method" = "part: not one kept in another, nor joined with another"
+"C2: loops" = "part: those that count an `int` up or down"
+"C2: `VarHandle` and compare-and-swap" = "part: each works, but as a call, which nothing moves past"
+"C2: vector instructions" = "todo"
+
+[areas."Files and disks"]
+about = "More: [files](reference/emulated/files.md), [power cuts](guides/power-cuts.md)."
+"Power cuts: ext4" = "done"
+"Power cuts: btrfs" = "done"
+"Power cuts: APFS" = "part: no half-written page"
+"Power cuts: NTFS" = "todo: Windows has Linux's rules so far"
+"XFS, ZFS" = "todo"
+"Full disk" = "part: on Linux"
+"Writes seen half done" = "part: on Linux"
+"Read and write errors" = "todo"
+"Network file systems" = "todo"
+
+[areas."The world around"]
+about = "More: [network](reference/emulated/network.md), [time](reference/emulated/time.md)."
+"Several JVMs on one machine" = "done"
+"Several machines" = "done"
+"Networks that are cut, slow or lose datagrams" = "done"
+"TCP resets, lingering closes, full buffers" = "done"
+"IPv6" = "part: within a machine"
+"Clocks that are set, or differ between machines" = "done"
+"Clocks that run at different speeds" = "done: up to a tenth apart, as Linux allows"
+"Processes that are killed, or played by the script" = "done"
+"Name servers" = "part: machines find each other by name; a lookup can't be made to fail"
+"Programs in machine code, really run" = "out: a script plays them, which is what a test needs"
+
+[areas."Finding the order that breaks"]
+about = "A script finds one order. A search that tries many by itself is still to come."
+"By a script, step by step" = "done"
+"By hand, with a debugger that goes back" = "done"
+"Again and again from one point (snapshots)" = "done"
+"Every state after a power cut" = "done"
+"At random, with a seed" = "todo"
+"PCT: at random, with few changes of thread" = "todo"
+"All orders of a few places" = "todo"
+"With partial order reduction" = "todo"
+"Guided by what was reached" = "todo"
+
+[areas."Using it"]
+"Python" = "done"
+"Java" = "done"
+"Rust" = "done"
+"JUnit extension" = "todo"
+"Install without building" = "todo"
+"In the real world, as a JVM for daily use" = "todo"
+"Recording a run and going back in it" = "todo"
+"Runs larger than memory" = "todo"
+"Runs on Linux, macOS, Windows" = "done"

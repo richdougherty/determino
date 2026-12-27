@@ -1,0 +1,34 @@
+can: true
+none yet: []
+write: 5
+write a part: 3 java.nio.HeapByteBuffer[pos=5 lim=5 cap=6]
+names: [one, two]
+size: 5
+size of none: java.nio.file.FileSystemException: f: Unable to get size of extended attribute 'none': No data available
+read: 5 java.nio.HeapByteBuffer[pos=5 lim=20 cap=20] first
+read into too little: java.nio.file.FileSystemException: f: Error reading extended attribute 'one': Insufficient space in buffer
+read into nothing: java.nio.file.FileSystemException: f: Error reading extended attribute 'one': Insufficient space in buffer
+read outside the heap: 3 c
+read none: java.nio.file.FileSystemException: f: Error reading extended attribute 'none': No data available
+write over it: 1 1
+empty: 0 0 0
+delete: [empty, one]
+delete none: java.nio.file.FileSystemException: f: Unable to delete extended attribute 'two': No data available
+get: 2
+set: [empty, four, one, three]
+copy with them: [empty, four, one, three]
+copy without: []
+move: [empty, four, one, three]
+of a file that is gone: java.nio.file.NoSuchFileException: f
+by a link: [empty, four, one, three]
+of a link: java.nio.file.FileSystemException: link: Too many levels of symbolic links or unable to access attributes of symbolic link
+of a directory: 1 [dir]
+a long name: 1
+one too long: java.nio.file.FileSystemException: g: 'user.nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn' is too big
+no name: java.nio.file.FileSystemException: g: Error writing extended attribute '': Invalid argument
+3000 bytes: 3000
+3900 bytes: java.nio.file.FileSystemException: g: Error writing extended attribute 'big': No space left on device
+65536 bytes: java.nio.file.FileSystemException: g: Error writing extended attribute 'big': No space left on device
+65537 bytes: java.nio.file.FileSystemException: g: Error writing extended attribute 'big': Argument list too long
+the file's time: stays
+of one that may not be written: java.nio.file.FileSystemException: g: Error writing extended attribute 'late': Permission denied

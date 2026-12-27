@@ -1,8 +1,0 @@
-determino schedule 1
-# edition: 2026-12-minimal
-# engine: 0.3.2-SNAPSHOT, format 1
-# options: X86_64 2026-12-minimal
-# fairness: none
-t#15 -> t    # main (write Shared@t#1.la at Litmus$Shared.<init>:27) goes before buffer of t (store reaches memory: Object@t#2)
-t.0#4 -> t.0    # T1 (unlock Object@t#1) goes before buffer of t.0 (store reaches memory: Shared@t#1.x)
-t.0#7 -> t.1    # T2 (begin) goes before T1 (store reaches memory: Shared@t#1.x)

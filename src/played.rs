@@ -1,0 +1,281 @@
+//! A process without a program: whoever drives the world says what it does, one call of the kernel's at a time. What it
+//! does to its machine is what any process does; only what it wants next is made up.
+
+use crate::guest::{Answer, Bytes, Make, NetCall, Of, PathCall, Request};
+use crate::net::ip::Ip;
+use crate::net::sockets::{Address, Kind};
+use crate::os::flags;
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct Played {
+    /// What the others see as its command, and the words after it.
+    pub name: String,
+    pub arguments: Vec<String>,
+}
+
+/// Its only thread. Between two calls it stands before nothing.
+#[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+pub struct Thread {
+    /// The last that it was told to do, and what came of it. None: it is still in it.
+    pub call: Option<Call>,
+    pub answer: Option<Answer>,
+}
+
+/// What such a process can be told to do. Numbers and flags are the kernel's: see [`Request`].
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub enum Call {
+    Open {
+        path: String,
+        flags: u32,
+        mode: u32,
+    },
+    Read {
+        fd: u32,
+        count: u32,
+        at: Option<u64>,
+    },
+    Write {
+        fd: u32,
+        bytes: Vec<u8>,
+        at: Option<u64>,
+    },
+    Seek {
+        fd: u32,
+        to: i64,
+        from: u32,
+    },
+    Resize {
+        fd: u32,
+        size: u64,
+    },
+    Size {
+        fd: u32,
+    },
+    Sync {
+        fd: u32,
+        contents_only: bool,
+    },
+    Lock {
+        fd: u32,
+        from: u64,
+        count: u64,
+        shared: bool,
+        waits: bool,
+    },
+    Unlock {
+        fd: u32,
+        from: u64,
+        count: u64,
+    },
+    Close {
+        fd: u32,
+    },
+    List {
+        path: String,
+    },
+    MakeDirectory {
+        path: String,
+    },
+    Remove {
+        path: String,
+        directory: bool,
+    },
+    Rename {
+        path: String,
+        to: String,
+    },
+    /// The same by Windows's own call.
+    Move {
+        path: String,
+        to: String,
+    },
+    Socket,
+    Connect {
+        fd: u32,
+        to: Address,
+    },
+    Bind {
+        fd: u32,
+        to: Address,
+    },
+    Listen {
+        fd: u32,
+        backlog: u32,
+    },
+    Accept {
+        fd: u32,
+    },
+    /// It says no more, and still hears.
+    SaysAll {
+        fd: u32,
+    },
+    Exit {
+        status: i32,
+    },
+}
+
+/// An answer, by what it is.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum Told {
+    Nothing,
+    Number(i64),
+    Truth(bool),
+    /// The number of something open.
+    Open(u32),
+    Bytes(Vec<u8>),
+    Names(Vec<String>),
+    /// By the name that POSIX gives it.
+    Error(String),
+}
+
+impl Call {
+    /// By its name and words, as the bindings write it. Bytes are text whose characters they are; a word that isn't said is
+    /// empty. Whom to connect with is an address, or nobody for the machine itself.
+    pub fn of(name: &str, words: &[&str]) -> Result<Call, String> {
+        fn number<T: std::str::FromStr>(text: &str) -> Result<T, String> {
+            text.parse().map_err(|_| format!("{text:?} is no number that fits there"))
+        }
+        let at = |text: &str| if text.is_empty() { Ok(None) } else { number(text).map(Some) };
+        let yes = |text: &str| text == "true";
+        Ok(match (name, words) {
+            ("open", [path, how]) => Call::Open { path: path.to_string(), flags: opens(how)?, mode: 0o644 },
+            ("read", [fd, count, from]) => Call::Read { fd: number(fd)?, count: number(count)?, at: at(from)? },
+            ("write", [fd, bytes, to]) => {
+                let byte = |c: char| u8::try_from(c as u32).map_err(|_| format!("{c:?} is no byte"));
+                Call::Write { fd: number(fd)?, bytes: bytes.chars().map(byte).collect::<Result<_, _>>()?, at: at(to)? }
+            }
+            ("seek", [fd, to]) => Call::Seek { fd: number(fd)?, to: number(to)?, from: 0 },
+            ("resize", [fd, size]) => Call::Resize { fd: number(fd)?, size: number(size)? },
+            ("size", [fd]) => Call::Size { fd: number(fd)? },
+            ("sync", [fd, contents_only]) => Call::Sync { fd: number(fd)?, contents_only: yes(contents_only) },
+            ("lock", [fd, from, count, shared, waits]) => {
+                let (from, count, shared, waits) = (number(from)?, number(count)?, yes(shared), yes(waits));
+                Call::Lock { fd: number(fd)?, from, count, shared, waits }
+            }
+            ("unlock", [fd, from, count]) => {
+                Call::Unlock { fd: number(fd)?, from: number(from)?, count: number(count)? }
+            }
+            ("close", [fd]) => Call::Close { fd: number(fd)? },
+            ("list", [path]) => Call::List { path: path.to_string() },
+            ("make directory", [path]) => Call::MakeDirectory { path: path.to_string() },
+            ("remove", [path]) => Call::Remove { path: path.to_string(), directory: false },
+            ("remove directory", [path]) => Call::Remove { path: path.to_string(), directory: true },
+            ("rename", [path, to]) => Call::Rename { path: path.to_string(), to: to.to_string() },
+            ("socket", []) => Call::Socket,
+            ("connect", [fd, ip, port]) => {
+                let ip = if ip.is_empty() { 0x7f00_0001 } else { number(ip)? };
+                Call::Connect { fd: number(fd)?, to: Address { ip: Ip::Four(ip), port: number(port)? } }
+            }
+            ("bind", [fd, port]) => {
+                Call::Bind { fd: number(fd)?, to: Address { ip: Ip::Four(0), port: number(port)? } }
+            }
+            ("listen", [fd]) => Call::Listen { fd: number(fd)?, backlog: 50 },
+            ("accept", [fd]) => Call::Accept { fd: number(fd)? },
+            ("says all", [fd]) => Call::SaysAll { fd: number(fd)? },
+            ("exit", [status]) => Call::Exit { status: number(status)? },
+            _ => return Err(format!("there is no call {name:?} with {} words", words.len())),
+        })
+    }
+
+    fn request(&self) -> Request {
+        let text = |t: &str| Bytes::Own(t.as_bytes().to_vec());
+        let net = |fd: &u32, call: NetCall| Request::Net { fd: *fd, call };
+        let path = |path: &str, call: PathCall| Request::Path { path: text(path), call };
+        match self {
+            Call::Open { path, flags, mode } => Request::Open { path: text(path), flags: *flags, mode: *mode },
+            Call::Read { fd, count, at } => Request::Read { fd: *fd, max: *count, at: *at },
+            Call::Write { fd, bytes, at } => Request::Write { fd: *fd, bytes: Bytes::Own(bytes.clone()), at: *at },
+            Call::Seek { fd, to, from } => Request::Seek { fd: *fd, to: *to, from: *from },
+            Call::Resize { fd, size } => Request::Resize { fd: *fd, size: *size },
+            Call::Size { fd } => Request::Stat(Of::Number(*fd)),
+            Call::Sync { fd, contents_only } => Request::Sync { fd: *fd, contents_only: *contents_only, full: false },
+            Call::Lock { fd, from, count, shared, waits } => {
+                Request::LockPart { fd: *fd, from: *from, count: *count, shared: *shared, waits: *waits }
+            }
+            Call::Unlock { fd, from, count } => Request::UnlockPart { fd: *fd, from: *from, count: *count },
+            Call::Close { fd } => Request::Close { fd: *fd },
+            Call::List { path } => Request::List(text(path)),
+            Call::MakeDirectory { path: p } => path(p, PathCall::MakeDirectory(0o755)),
+            Call::Remove { path: p, directory } => path(p, PathCall::Remove { directory: *directory }),
+            Call::Move { path: p, to } => path(p, PathCall::Move { to: text(to), replaces: true }),
+            Call::Rename { path: p, to } => path(p, PathCall::Rename(text(to))),
+            Call::Socket => Request::Make(Make::Socket(Kind::Stream)),
+            Call::Connect { fd, to } => net(fd, NetCall::Connect(Some(*to))),
+            Call::Bind { fd, to } => net(fd, NetCall::Bind(*to)),
+            Call::Listen { fd, backlog } => net(fd, NetCall::Listen(*backlog)),
+            Call::Accept { fd } => net(fd, NetCall::Accept),
+            Call::SaysAll { fd } => net(fd, NetCall::Shutdown { receiving: false, sending: true }),
+            Call::Exit { status } => Request::End(*status),
+        }
+    }
+}
+
+/// What the letters mean that C and Python have for it: `r`, `w`, `a` or `x`, and a `+`.
+fn opens(how: &str) -> Result<u32, String> {
+    let (first, both) = how.strip_suffix('+').map_or((how, false), |h| (h, true));
+    let rest = match first {
+        "r" => 0,
+        "w" => flags::MAKE | flags::CUT,
+        "a" => flags::MAKE | flags::APPEND,
+        "x" => flags::MAKE | flags::NEW,
+        _ => return Err(format!("a file is opened by r, w, a or x, and maybe a +, not {how:?}")),
+    };
+    Ok(rest
+        | if both {
+            flags::READ_AND_WRITE
+        } else if first == "r" {
+            0
+        } else {
+            flags::WRITE
+        })
+}
+
+impl Told {
+    /// Its kind and itself, for the bindings.
+    pub fn words(self) -> (&'static str, Vec<String>) {
+        match self {
+            Told::Nothing => ("nothing", vec![]),
+            Told::Number(n) => ("number", vec![n.to_string()]),
+            Told::Truth(b) => ("truth", vec![b.to_string()]),
+            Told::Open(fd) => ("open", vec![fd.to_string()]),
+            Told::Bytes(b) => ("bytes", vec![b.into_iter().map(char::from).collect()]),
+            Told::Names(names) => ("names", names),
+            Told::Error(e) => ("error", vec![e]),
+        }
+    }
+}
+
+impl Thread {
+    /// None: it stands before nothing, until it is told to do something.
+    pub fn next(&self) -> Option<Request> {
+        self.call.as_ref().filter(|_| self.answer.is_none()).map(Call::request)
+    }
+
+    /// What came of the last call. None: it was told nothing yet, or is still in it.
+    pub fn told(&self) -> Option<Told> {
+        let (call, answer) = (self.call.as_ref()?, self.answer.as_ref()?);
+        Some(match (call, answer) {
+            // Who doesn't wait for a lock that another has.
+            (Call::Lock { waits: false, .. }, Answer::Error(e)) if e == "EAGAIN" => Told::Truth(false),
+            (_, Answer::Error(e)) => Told::Error(e.clone()),
+            (Call::Lock { .. }, a) => Told::Truth(*a == Answer::Word(1)),
+            (Call::Open { .. } | Call::Socket, Answer::Word(n)) => Told::Open(*n as u32),
+            (Call::Accept { .. }, Answer::Words(w)) => Told::Open(w[0] as u32),
+            (Call::Connect { fd, .. }, _) => Told::Open(*fd),
+            (Call::Size { .. }, Answer::Words(w)) => Told::Number(w[3]),
+            (Call::Write { .. } | Call::Seek { .. }, Answer::Word(n)) => Told::Number(*n),
+            (_, Answer::Bytes(b)) => Told::Bytes(b.clone()),
+            (_, Answer::Names(names, _)) => Told::Names(names.clone()),
+            _ => Told::Nothing,
+        })
+    }
+
+    pub fn shown(&self) -> String {
+        match (&self.call, &self.answer) {
+            (None, _) => "  has done nothing yet\n".into(),
+            (Some(c), None) => format!("  is in {c:?}\n"),
+            (Some(c), Some(a)) => format!("  did {c:?}: {a:?}\n"),
+        }
+    }
+}

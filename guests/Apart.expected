@@ -1,0 +1,101 @@
+app
+0: java.lang.IllegalAccessError: failed to access class Apart$Open from class Apart$Asks (Apart$Open is in unnamed module of loader 'app'; Apart$Asks is in unnamed module of loader 'asks' @)
+1: java.lang.IllegalAccessError: failed to access class Apart$Open from class Apart$Asks (Apart$Open is in unnamed module of loader 'app'; Apart$Asks is in unnamed module of loader 'asks' @)
+2: java.lang.IllegalAccessError: failed to access class Apart$Open from class Apart$Asks (Apart$Open is in unnamed module of loader 'app'; Apart$Asks is in unnamed module of loader 'asks' @)
+3: java.lang.IllegalAccessError: failed to access class Apart$Open from class Apart$Asks (Apart$Open is in unnamed module of loader 'app'; Apart$Asks is in unnamed module of loader 'asks' @)
+4: java.lang.IllegalAccessError: failed to access class Apart$Open from class Apart$Asks (Apart$Open is in unnamed module of loader 'app'; Apart$Asks is in unnamed module of loader 'asks' @)
+5: java.lang.IllegalAccessError: failed to access class Apart$Open from class Apart$Asks (Apart$Open is in unnamed module of loader 'app'; Apart$Asks is in unnamed module of loader 'asks' @)
+6: java.lang.IllegalAccessError: failed to access class Apart$Open from class Apart$Asks (Apart$Open is in unnamed module of loader 'app'; Apart$Asks is in unnamed module of loader 'asks' @)
+7: java.lang.IllegalAccessError: failed to access class Apart$Open from class Apart$Asks (Apart$Open is in unnamed module of loader 'app'; Apart$Asks is in unnamed module of loader 'asks' @)
+8: java.lang.IllegalAccessError: failed to access class Apart$Secret from class Apart$Asks (Apart$Secret is in unnamed module of loader 'app'; Apart$Asks is in unnamed module of loader 'asks' @)
+9: java.lang.IllegalAccessError: class Apart$Asks tried to access field Apart$Wide.near (Apart$Asks is in unnamed module of loader 'asks' @; Apart$Wide is in unnamed module of loader 'app')
+10: java.lang.IllegalAccessError: class Apart$Asks tried to access field Apart$Wide.fixed (Apart$Asks is in unnamed module of loader 'asks' @; Apart$Wide is in unnamed module of loader 'app')
+11: java.lang.IllegalAccessError: class Apart$Asks tried to access protected field Apart$Wide.kept (Apart$Asks is in unnamed module of loader 'asks' @; Apart$Wide is in unnamed module of loader 'app')
+12: java.lang.IllegalAccessError: class Apart$Asks tried to access protected field Apart$Wide.shared (Apart$Asks is in unnamed module of loader 'asks' @; Apart$Wide is in unnamed module of loader 'app')
+13: 5
+14: java.lang.IllegalAccessError: class Apart$Asks tried to access method 'void Apart$Wide.<init>(int)' (Apart$Asks is in unnamed module of loader 'asks' @; Apart$Wide is in unnamed module of loader 'app')
+15: java.lang.IllegalAccessError: class Apart$Asks tried to access method 'void Apart$Wide.beside(java.lang.String, int[])' (Apart$Asks is in unnamed module of loader 'asks' @; Apart$Wide is in unnamed module of loader 'app')
+16: java.lang.IllegalAccessError: class Apart$Asks tried to access protected method 'void Apart$Wide.<init>(java.lang.String)' (Apart$Asks is in unnamed module of loader 'asks' @; Apart$Wide is in unnamed module of loader 'app')
+17: java.lang.IllegalAccessError: class Apart$Asks tried to access protected method 'long Apart$Wide.above(Apart$Wide)' (Apart$Asks is in unnamed module of loader 'asks' @; Apart$Wide is in unnamed module of loader 'app')
+18: java.lang.IllegalAccessError: failed to access class Apart$Secret from class Apart$Asks (Apart$Secret is in unnamed module of loader 'app'; Apart$Asks is in unnamed module of loader 'asks' @)
+19: java.lang.IllegalAccessError: failed to access class Apart$Tells from class Apart$Asks (Apart$Tells is in unnamed module of loader 'app'; Apart$Asks is in unnamed module of loader 'asks' @)
+
+0: 5
+1: java.lang.IllegalAccessError: class Apart$Asks tried to access private field Apart$Open.hidden (Apart$Asks and Apart$Open are in unnamed module of loader 'both' @), (Type Apart$Asks (loader: 'both' @) is not a nest member of type Apart (loader: 'app'): types are in different packages, Type Apart$Open (loader: 'both' @) is not a nest member of type Apart (loader: 'app'): types are in different packages)
+2: 2
+3: 3
+4: 4
+5: 5
+6: java.lang.IllegalAccessError: class Apart$Asks tried to access private method 'int Apart$Open.own()' (Apart$Asks and Apart$Open are in unnamed module of loader 'both' @), (Type Apart$Asks (loader: 'both' @) is not a nest member of type Apart (loader: 'app'): types are in different packages, Type Apart$Open (loader: 'both' @) is not a nest member of type Apart (loader: 'app'): types are in different packages)
+7: 7
+8: false
+9: java.lang.IllegalAccessError: class Apart$Asks tried to access field Apart$Wide.near (Apart$Asks is in unnamed module of loader 'both' @; Apart$Wide is in unnamed module of loader 'app')
+10: java.lang.IllegalAccessError: class Apart$Asks tried to access field Apart$Wide.fixed (Apart$Asks is in unnamed module of loader 'both' @; Apart$Wide is in unnamed module of loader 'app')
+11: java.lang.IllegalAccessError: class Apart$Asks tried to access protected field Apart$Wide.kept (Apart$Asks is in unnamed module of loader 'both' @; Apart$Wide is in unnamed module of loader 'app')
+12: java.lang.IllegalAccessError: class Apart$Asks tried to access protected field Apart$Wide.shared (Apart$Asks is in unnamed module of loader 'both' @; Apart$Wide is in unnamed module of loader 'app')
+13: 5
+14: java.lang.IllegalAccessError: class Apart$Asks tried to access method 'void Apart$Wide.<init>(int)' (Apart$Asks is in unnamed module of loader 'both' @; Apart$Wide is in unnamed module of loader 'app')
+15: java.lang.IllegalAccessError: class Apart$Asks tried to access method 'void Apart$Wide.beside(java.lang.String, int[])' (Apart$Asks is in unnamed module of loader 'both' @; Apart$Wide is in unnamed module of loader 'app')
+16: java.lang.IllegalAccessError: class Apart$Asks tried to access protected method 'void Apart$Wide.<init>(java.lang.String)' (Apart$Asks is in unnamed module of loader 'both' @; Apart$Wide is in unnamed module of loader 'app')
+17: java.lang.IllegalAccessError: class Apart$Asks tried to access protected method 'long Apart$Wide.above(Apart$Wide)' (Apart$Asks is in unnamed module of loader 'both' @; Apart$Wide is in unnamed module of loader 'app')
+18: 1
+19: java.lang.IllegalAccessError: failed to access class Apart$Tells from class Apart$Asks (Apart$Tells is in unnamed module of loader 'app'; Apart$Asks is in unnamed module of loader 'both' @)
+
+0: 5
+1: java.lang.IllegalAccessError: class Apart$Asks tried to access private field Apart$Open.hidden (Apart$Asks and Apart$Open are in unnamed module of loader 'lone' @), (Nest host resolution of Apart$Asks with host Apart failed: java.lang.NoClassDefFoundError: Apart, Nest host resolution of Apart$Open with host Apart failed: java.lang.NoClassDefFoundError: Apart)
+2: 2
+3: 3
+4: 4
+5: 5
+6: java.lang.IllegalAccessError: class Apart$Asks tried to access private method 'int Apart$Open.own()' (Apart$Asks and Apart$Open are in unnamed module of loader 'lone' @), (Nest host resolution of Apart$Asks with host Apart failed: java.lang.NoClassDefFoundError: Apart, Nest host resolution of Apart$Open with host Apart failed: java.lang.NoClassDefFoundError: Apart)
+7: 7
+8: false
+9: java.lang.IllegalAccessError: class Apart$Asks tried to access field Apart$Wide.near (Apart$Asks is in unnamed module of loader 'lone' @; Apart$Wide is in unnamed module of loader 'app')
+10: java.lang.IllegalAccessError: class Apart$Asks tried to access field Apart$Wide.fixed (Apart$Asks is in unnamed module of loader 'lone' @; Apart$Wide is in unnamed module of loader 'app')
+11: java.lang.IllegalAccessError: class Apart$Asks tried to access protected field Apart$Wide.kept (Apart$Asks is in unnamed module of loader 'lone' @; Apart$Wide is in unnamed module of loader 'app')
+12: java.lang.IllegalAccessError: class Apart$Asks tried to access protected field Apart$Wide.shared (Apart$Asks is in unnamed module of loader 'lone' @; Apart$Wide is in unnamed module of loader 'app')
+13: 5
+14: java.lang.IllegalAccessError: class Apart$Asks tried to access method 'void Apart$Wide.<init>(int)' (Apart$Asks is in unnamed module of loader 'lone' @; Apart$Wide is in unnamed module of loader 'app')
+15: java.lang.IllegalAccessError: class Apart$Asks tried to access method 'void Apart$Wide.beside(java.lang.String, int[])' (Apart$Asks is in unnamed module of loader 'lone' @; Apart$Wide is in unnamed module of loader 'app')
+16: java.lang.IllegalAccessError: class Apart$Asks tried to access protected method 'void Apart$Wide.<init>(java.lang.String)' (Apart$Asks is in unnamed module of loader 'lone' @; Apart$Wide is in unnamed module of loader 'app')
+17: java.lang.IllegalAccessError: class Apart$Asks tried to access protected method 'long Apart$Wide.above(Apart$Wide)' (Apart$Asks is in unnamed module of loader 'lone' @; Apart$Wide is in unnamed module of loader 'app')
+18: 1
+19: java.lang.IllegalAccessError: failed to access class Apart$Tells from class Apart$Asks (Apart$Tells is in unnamed module of loader 'app'; Apart$Asks is in unnamed module of loader 'lone' @)
+
+true true [[LApart$Sorted; true 1
+Apart$Sorted true true
+public Apart$Side[] Apart$Whole.sides(Apart$Sorted,Apart$Lower[]) 2
+sorted 4 true
+sorted 8
+sorted 3 (Side)Sorted
+odd whole Apart$Whole.call whole//Apart$Whole.call(Unknown Source)
+true truetrue class Apartfalsetrue [Whole, Apart$Whole, true]
+true true [[LApart$Sorted; true 1
+Apart$Sorted true true
+public Apart$Side[] Apart$Whole.sides(Apart$Sorted,Apart$Lower[]) 2
+sorted 4 true
+sorted 8
+sorted 3 (Side)Sorted
+odd files Apart$Whole.call files//Apart$Whole.call(Unknown Source)
+true truetrue class Apartfalsetrue [Whole, Apart$Whole, true]
+true
+true
+java.lang.ClassNotFoundException: Apart$None | null
+nullnullnull
+true
+true
+class Apart$Openclass Apart$Secretnull
+(null <no signer certificates>)
+true
+java.lang.NoClassDefFoundError: Apart$Other (wrong name: Apart$Lower) | null
+java.lang.SecurityException: Prohibited package name: java.lang | null
+java.lang.ClassFormatError: Incompatible magic value 16909060 in class file Apart$Lower | null
+class Apart$Lower app
+java.lang.ClassNotFoundException: Apart/Open | null
+java.lang.ClassNotFoundException: Apart$None | null
+class [I class [Ljava.lang.String;
+java.lang.ClassCircularityError: Apart$Loop | null
+java.lang.ClassCircularityError: Apart$Loup | null
+java.lang.NoClassDefFoundError: Apart$Sorted | null
+java.lang.NoClassDefFoundError: Apart$Sorted | null
+Apart$Odd: on purpose | null

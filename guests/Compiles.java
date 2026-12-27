@@ -1,0 +1,313 @@
+/** Small methods for the compiler, each called with several arguments; what they give and leave behind is printed. */
+public class Compiles {
+    static class Box {
+        int a, b, c;
+        volatile int v;
+        long wide;
+        byte small;
+        boolean yes;
+        char letter;
+        Box next;
+        final int fixed;
+
+        Box(int fixed) {
+            this.fixed = fixed;
+        }
+
+        int a() {
+            return a;
+        }
+
+        void both(int x) {
+            a = x;
+            b = x + 1;
+        }
+
+        synchronized int counts() {
+            return ++c;
+        }
+
+        @Override
+        public String toString() {
+            return a + " " + b + " " + c + " " + v + " " + wide + " " + small + " " + yes + " " + (int) letter + " " + fixed;
+        }
+    }
+
+    interface Shape {
+        int area(int x);
+    }
+
+    static class Square implements Shape {
+        public int area(int x) {
+            return x * x;
+        }
+    }
+
+    static int total;
+    static final int[] NUMBERS = {5, 3, 8, 1};
+    static final Shape SHAPE = new Square();
+
+    static int loads(Box p, int x) {
+        int a = p.a;
+        int b = p.b;
+        return a - b + p.c;
+    }
+
+    static int again(Box p, int x) {
+        int a = p.a;
+        int b = p.b;
+        return a * 100 + b * 10 + p.a;
+    }
+
+    static int stores(Box p, int x) {
+        p.a = x;
+        p.b = x + 1;
+        p.a = x + 2;
+        p.c = p.a;
+        return p.b;
+    }
+
+    static int kinds(Box p, int x) {
+        p.small = (byte) (x * 100);
+        p.letter = (char) (x - 2);
+        p.yes = (x & 1) == 1;
+        p.wide = 1L << x + 30;
+        return p.small + p.letter + (p.yes ? 7 : 0) + (int) (p.wide >>> 20);
+    }
+
+    static int branches(Box p, int x) {
+        p.a = x;
+        if (x > 1) {
+            p.b = 5;
+        } else if (x == 1) {
+            return p.a + p.b;
+        } else {
+            p.a = 9;
+        }
+        return p.a * p.b;
+    }
+
+    static int orders(Box p, int x) {
+        int a = p.a;
+        p.v = x;
+        int b = p.b;
+        int v = p.v;
+        p.a = b;
+        return a + 10 * b + 100 * v + 1000 * p.a;
+    }
+
+    static int locks(Box p, int x) {
+        synchronized (p) {
+            p.a += x;
+            synchronized (p) {
+                p.b += x;
+            }
+        }
+        synchronized (p) {
+            p.c = p.a + p.b;
+        }
+        return p.c;
+    }
+
+    static int loop(Box p, int x) {
+        int sum = 0;
+        for (int i = 0; i < x; i++) {
+            sum += p.a;
+            p.b = i;
+        }
+        p.c = sum;
+        return sum + p.b;
+    }
+
+    static int behind(Box p, int x) {
+        int i = 0;
+        do {
+            p.a = 7;
+            p.b = i;
+            i += p.c + 1;
+        } while (i < x);
+        return i;
+    }
+
+    static int nested(Box p, int x) {
+        int sum = 0;
+        for (int i = 0; i < x; i++) {
+            for (int j = i; j > 0; j--) {
+                if (j == 2) {
+                    continue;
+                }
+                sum += NUMBERS[j] * p.b;
+                total = sum;
+            }
+        }
+        return sum;
+    }
+
+    static int elements(Box p, int x) {
+        int[] all = {x, 2, 3};
+        all[1] = all[0] + all[2];
+        all[x] = all[1] / (x - 1);
+        return all[0] * 100 + all[1] * 10 + all[2];
+    }
+
+    static int fails(Box p, int x) {
+        int a = p.a;
+        try {
+            p.b = x;
+            p.c = NUMBERS[x + 2];
+            return a / x;
+        } catch (ArithmeticException e) {
+            return p.b - a;
+        } catch (ArrayIndexOutOfBoundsException e) {
+            return -a;
+        }
+    }
+
+    static int calls(Box p, int x) {
+        p.both(x);
+        int a = p.a();
+        Box q = new Box(x);
+        q.next = p;
+        q.a = p.fixed;
+        return a + q.next.b + q.a + SHAPE.area(x) + p.counts() + q.fixed;
+    }
+
+    static int follows(Box p, int x) {
+        int n = 0;
+        while (p != null) {
+            n += p.fixed;
+            p = p.next;
+        }
+        return n;
+    }
+
+    static int chooses(Box p, int x) {
+        switch (x) {
+            case 0:
+                p.a = 1;
+            case 1:
+                p.b = 2;
+                break;
+            case 3:
+                return p.a;
+            default:
+                p.c = 4;
+        }
+        long l = p.wide;
+        double d = l * 0.5;
+        return (int) (d + p.b);
+    }
+
+    /** The groups of its turns end where an int does. */
+    static int sums(Box p, int x) {
+        int turns = 0;
+        for (int i = Integer.MAX_VALUE - 5; i < Integer.MAX_VALUE - 4 + x; i += 2) {
+            p.a += i;
+            p.b += p.a;
+            turns++;
+        }
+        for (int i = 3 * x; i > 0; i--) {
+            p.c += i;
+            total += p.c;
+        }
+        return turns;
+    }
+
+    /** To the end of an array. */
+    static int ends(Box p, int x) {
+        int[] all = new int[x + 1];
+        for (int i = 0; i < all.length; i++) {
+            p.a += i;
+            all[i] = p.a;
+        }
+        return all[x];
+    }
+
+    /** Nobody else can come by what it makes. */
+    static int owns(Box p, int x) {
+        Box q = new Box(x);
+        q.v = p.a;
+        q.b = p.b;
+        p.c = 0;
+        synchronized (q) {
+            for (int i = 0; i < 2 * x; i++) {
+                q.a += i;
+                q.v = q.a + p.b;
+                p.c += q.counts();
+            }
+        }
+        return q.a + q.v + q.b + q.c + q.fixed + (int) q.wide;
+    }
+
+    static int kept(Box p, int x) {
+        Box q = new Box(x);
+        return q.fixed;
+    }
+
+    /** The value is that from before the branch, though it is needed only behind it. */
+    static int before(Box p, int x) {
+        int a = p.a;
+        if (x > 1) {
+            p.a = 7;
+        }
+        return a + p.b;
+    }
+
+    /** It can fail with the lock taken twice. */
+    static int within(Box p, int x) {
+        synchronized (p) {
+            synchronized (p) {
+                p.a = 6 / x;
+            }
+            p.b += p.a;
+        }
+        return p.b;
+    }
+
+    interface Method {
+        int run(Box p, int x);
+    }
+
+    static final Method[] ALL = {
+        Compiles::loads, Compiles::again, Compiles::stores, Compiles::kinds, Compiles::branches, Compiles::orders,
+        Compiles::locks, Compiles::loop, Compiles::behind, Compiles::nested, Compiles::elements, Compiles::fails,
+        Compiles::calls, Compiles::follows, Compiles::chooses, Compiles::sums, Compiles::owns, Compiles::kept, Compiles::before, Compiles::within, Compiles::ends,
+    };
+
+    static String one(Method m, int x) {
+        Box p = new Box(3);
+        p.a = 4;
+        p.b = 6;
+        p.wide = 9;
+        p.next = new Box(2);
+        String result;
+        try {
+            result = "" + m.run(p, x);
+        } catch (RuntimeException e) {
+            result = e.getClass().getSimpleName() + " " + e.getStackTrace()[0].getLineNumber();
+        }
+        return result + ": " + p + " " + total;
+    }
+
+    static void round() {
+        for (int m = 0; m < ALL.length; m++) {
+            for (int x = 0; x < 4; x++) {
+                System.out.println(m + "(" + x + ") " + one(ALL[m], x));
+            }
+        }
+        System.out.println(ALL[0] == null ? "" : "null: " + nothing());
+    }
+
+    static String nothing() {
+        try {
+            return "" + ALL[1].run(null, 0);
+        } catch (NullPointerException e) {
+            return e.getMessage() + " " + e.getStackTrace()[0].getLineNumber();
+        }
+    }
+
+    public static void main(String[] args) {
+        round();
+        round();
+    }
+}

@@ -1,0 +1,16 @@
+a path without links: /private/tmp/limited/f /private/tmp/limited/f
+of what isn't there: /private/var/none
+a link's mode: 41453
+a disk's room: true
+and by a file that isn't there: 0 0
+to port 0: BindException Can't assign requested address
+room for 1: 1024 1
+room for 1000: 1024 1000
+room for 5000: 5000 5000
+room for 16777216: 6710884 6710884
+a listener's: 131072
+a socket's path of 102: true
+a socket's path of 103: SocketException Unix domain path too long
+a socket's path of 106: SocketException Unix domain path too long
+a socket's path of 107: SocketException Unix domain path too long
+to a file: SocketException Socket operation on non-socket

@@ -1,0 +1,109 @@
+every address of "localhost": [localhost/127.0.0.1, localhost/0:0:0:0:0:0:0:1]
+every address of "": [localhost/127.0.0.1]
+every address of "::": [/0:0:0:0:0:0:0:0]
+every address of "::1": [/0:0:0:0:0:0:0:1]
+getLoopbackAddress: localhost/127.0.0.1
+new InetSocketAddress(80): 0.0.0.0/0.0.0.0:80
+its own interface: /0:0:0:0:0:0:0:1%lo /128
+its own interface: /127.0.0.1 /8
+a server channel, no family named, bound to null: it is /0:0:0:0:0:0:0:0, its socket /0:0:0:0:0:0:0:0; a client to 127.0.0.1: the client's ends /127.0.0.1 and /127.0.0.1, the server's /127.0.0.1 and /127.0.0.1; a client to ::1: the client's ends /0:0:0:0:0:0:0:1 and /0:0:0:0:0:0:0:1, the server's /0:0:0:0:0:0:0:1 and /0:0:0:0:0:0:0:1
+a server channel, no family named, bound to 0.0.0.0: it is /0:0:0:0:0:0:0:0, its socket /0:0:0:0:0:0:0:0; a client to 127.0.0.1: the client's ends /127.0.0.1 and /127.0.0.1, the server's /127.0.0.1 and /127.0.0.1; a client to ::1: the client's ends /0:0:0:0:0:0:0:1 and /0:0:0:0:0:0:0:1, the server's /0:0:0:0:0:0:0:1 and /0:0:0:0:0:0:0:1
+a server channel, no family named, bound to ::: it is /0:0:0:0:0:0:0:0, its socket /0:0:0:0:0:0:0:0; a client to 127.0.0.1: the client's ends /127.0.0.1 and /127.0.0.1, the server's /127.0.0.1 and /127.0.0.1; a client to ::1: the client's ends /0:0:0:0:0:0:0:1 and /0:0:0:0:0:0:0:1, the server's /0:0:0:0:0:0:0:1 and /0:0:0:0:0:0:0:1
+a server channel, no family named, bound to 127.0.0.1: it is /127.0.0.1, its socket /127.0.0.1; a client to 127.0.0.1: the client's ends /127.0.0.1 and /127.0.0.1, the server's /127.0.0.1 and /127.0.0.1; a client to ::1: ConnectException (Connection refused (connect failed))
+a server channel, no family named, bound to ::1: it is /0:0:0:0:0:0:0:1, its socket /0:0:0:0:0:0:0:1; a client to 127.0.0.1: ConnectException (Connection refused (connect failed)); a client to ::1: the client's ends /0:0:0:0:0:0:0:1 and /0:0:0:0:0:0:0:1, the server's /0:0:0:0:0:0:0:1 and /0:0:0:0:0:0:0:1
+a server channel, INET, bound to null: it is /0.0.0.0, its socket /0.0.0.0; a client to 127.0.0.1: the client's ends /127.0.0.1 and /127.0.0.1, the server's /127.0.0.1 and /127.0.0.1; a client to ::1: ConnectException (Connection refused (connect failed))
+a server channel, INET, bound to 0.0.0.0: it is /0.0.0.0, its socket /0.0.0.0; a client to 127.0.0.1: the client's ends /127.0.0.1 and /127.0.0.1, the server's /127.0.0.1 and /127.0.0.1; a client to ::1: ConnectException (Connection refused (connect failed))
+a server channel, INET, bound to ::: UnsupportedAddressTypeException
+a server channel, INET, bound to 127.0.0.1: it is /127.0.0.1, its socket /127.0.0.1; a client to 127.0.0.1: the client's ends /127.0.0.1 and /127.0.0.1, the server's /127.0.0.1 and /127.0.0.1; a client to ::1: ConnectException (Connection refused (connect failed))
+a server channel, INET, bound to ::1: UnsupportedAddressTypeException
+a server channel, INET6, bound to null: it is /0:0:0:0:0:0:0:0, its socket /0:0:0:0:0:0:0:0; a client to 127.0.0.1: the client's ends /127.0.0.1 and /127.0.0.1, the server's /127.0.0.1 and /127.0.0.1; a client to ::1: the client's ends /0:0:0:0:0:0:0:1 and /0:0:0:0:0:0:0:1, the server's /0:0:0:0:0:0:0:1 and /0:0:0:0:0:0:0:1
+a server channel, INET6, bound to 0.0.0.0: it is /0:0:0:0:0:0:0:0, its socket /0:0:0:0:0:0:0:0; a client to 127.0.0.1: the client's ends /127.0.0.1 and /127.0.0.1, the server's /127.0.0.1 and /127.0.0.1; a client to ::1: the client's ends /0:0:0:0:0:0:0:1 and /0:0:0:0:0:0:0:1, the server's /0:0:0:0:0:0:0:1 and /0:0:0:0:0:0:0:1
+a server channel, INET6, bound to ::: it is /0:0:0:0:0:0:0:0, its socket /0:0:0:0:0:0:0:0; a client to 127.0.0.1: the client's ends /127.0.0.1 and /127.0.0.1, the server's /127.0.0.1 and /127.0.0.1; a client to ::1: the client's ends /0:0:0:0:0:0:0:1 and /0:0:0:0:0:0:0:1, the server's /0:0:0:0:0:0:0:1 and /0:0:0:0:0:0:0:1
+a server channel, INET6, bound to 127.0.0.1: it is /127.0.0.1, its socket /127.0.0.1; a client to 127.0.0.1: the client's ends /127.0.0.1 and /127.0.0.1, the server's /127.0.0.1 and /127.0.0.1; a client to ::1: ConnectException (Connection refused (connect failed))
+a server channel, INET6, bound to ::1: it is /0:0:0:0:0:0:0:1, its socket /0:0:0:0:0:0:0:1; a client to 127.0.0.1: ConnectException (Connection refused (connect failed)); a client to ::1: the client's ends /0:0:0:0:0:0:0:1 and /0:0:0:0:0:0:0:1, the server's /0:0:0:0:0:0:0:1 and /0:0:0:0:0:0:0:1
+new ServerSocket(0): 0.0.0.0/0.0.0.0, ServerSocket[addr=0.0.0.0/0.0.0.0,localport=N]
+    SocketChannel, no family named: from /0:0:0:0:0:0:0:1 to /0:0:0:0:0:0:0:1
+    SocketChannel, INET: UnsupportedAddressTypeException
+    SocketChannel, INET6: from /0:0:0:0:0:0:0:1 to /0:0:0:0:0:0:0:1
+    SocketChannel, no family named: ConnectException (Connection refused (connect failed))
+    SocketChannel, INET: UnsupportedAddressTypeException
+    SocketChannel, INET6: ConnectException (Connection refused (connect failed))
+Socket to ::1, a port with a server: from /0:0:0:0:0:0:0:1 to /0:0:0:0:0:0:0:1
+    SocketChannel, no family named: from /0:0:0:0:0:0:0:1 to /0:0:0:0:0:0:0:1
+    SocketChannel, INET: UnsupportedAddressTypeException
+    SocketChannel, INET6: from /0:0:0:0:0:0:0:1 to /0:0:0:0:0:0:0:1
+Socket to ::1, a port without one: ConnectException (Connection refused (connect failed))
+    SocketChannel, no family named: ConnectException (Connection refused (connect failed))
+    SocketChannel, INET: UnsupportedAddressTypeException
+    SocketChannel, INET6: ConnectException (Connection refused (connect failed))
+Socket to ::ffff:127.0.0.1, a port with a server: from /127.0.0.1 to /127.0.0.1
+    SocketChannel, no family named: from /127.0.0.1 to /127.0.0.1
+    SocketChannel, INET: from /127.0.0.1 to /127.0.0.1
+    SocketChannel, INET6: from /127.0.0.1 to /127.0.0.1
+Socket to ::ffff:127.0.0.1, a port without one: ConnectException (Connection refused (connect failed))
+    SocketChannel, no family named: ConnectException (Connection refused (connect failed))
+    SocketChannel, INET: ConnectException (Connection refused (connect failed))
+    SocketChannel, INET6: ConnectException (Connection refused (connect failed))
+Socket to 2001:db8::1, a port with a server: SocketException (Network is unreachable)
+    SocketChannel, no family named: SocketException (Network is unreachable)
+    SocketChannel, INET: UnsupportedAddressTypeException
+    SocketChannel, INET6: SocketException (Network is unreachable)
+Socket to 2001:db8::1, a port without one: SocketException (Network is unreachable)
+    SocketChannel, no family named: SocketException (Network is unreachable)
+    SocketChannel, INET: UnsupportedAddressTypeException
+    SocketChannel, INET6: SocketException (Network is unreachable)
+Socket to ff02::1, a port with a server: SocketException (Network is unreachable)
+    SocketChannel, no family named: SocketException (Network is unreachable)
+    SocketChannel, INET: UnsupportedAddressTypeException
+    SocketChannel, INET6: SocketException (Network is unreachable)
+Socket to ff02::1, a port without one: SocketException (Network is unreachable)
+    SocketChannel, no family named: SocketException (Network is unreachable)
+    SocketChannel, INET: UnsupportedAddressTypeException
+    SocketChannel, INET6: SocketException (Network is unreachable)
+Socket to 224.0.0.1, a port with a server: SocketException (Network is unreachable)
+    SocketChannel, no family named: SocketException (Network is unreachable)
+    SocketChannel, INET: SocketException (Network is unreachable)
+    SocketChannel, INET6: SocketException (Network is unreachable)
+Socket to 224.0.0.1, a port without one: SocketException (Network is unreachable)
+    SocketChannel, no family named: SocketException (Network is unreachable)
+    SocketChannel, INET: SocketException (Network is unreachable)
+    SocketChannel, INET6: SocketException (Network is unreachable)
+bound to ::: Socket: 0.0.0.0/0.0.0.0
+bound to ::1: Socket: /0:0:0:0:0:0:0:1
+bound to ::ffff:127.0.0.1: Socket: /127.0.0.1
+bound to 2001:db8::1: Socket: BindException (Cannot assign requested address)
+bound to ff02::1: Socket: SocketException (Invalid argument)
+bound to 224.0.0.1: Socket: /224.0.0.1
+Socket bound to 127.0.0.1, connects to ::1: SocketException (Address family not supported by protocol)
+Socket bound to ::1, connects to 127.0.0.1: SocketException (Network is unreachable)
+Socket bound to 0.0.0.0, connects to ::1: from /0:0:0:0:0:0:0:1
+Socket bound to ::, connects to 127.0.0.1: from /127.0.0.1
+no family named, bound to null: it is /0:0:0:0:0:0:0:0; one to 127.0.0.1: from /127.0.0.1 (the sender is /0:0:0:0:0:0:0:0); one to ::1: from /0:0:0:0:0:0:0:1 (the sender is /0:0:0:0:0:0:0:0)
+no family named, bound to ::: it is /0:0:0:0:0:0:0:0; one to 127.0.0.1: from /127.0.0.1 (the sender is /0:0:0:0:0:0:0:0); one to ::1: from /0:0:0:0:0:0:0:1 (the sender is /0:0:0:0:0:0:0:0)
+no family named, bound to 127.0.0.1: it is /127.0.0.1; one to 127.0.0.1: from /127.0.0.1 (the sender is /0:0:0:0:0:0:0:0); one to ::1: nothing came
+no family named, bound to ::1: it is /0:0:0:0:0:0:0:1; one to 127.0.0.1: nothing came; one to ::1: from /0:0:0:0:0:0:0:1 (the sender is /0:0:0:0:0:0:0:0)
+INET, bound to null: it is /0.0.0.0; one to 127.0.0.1: from /127.0.0.1 (the sender is /0:0:0:0:0:0:0:0); one to ::1: nothing came
+INET, bound to ::: UnsupportedAddressTypeException
+INET, bound to 127.0.0.1: it is /127.0.0.1; one to 127.0.0.1: from /127.0.0.1 (the sender is /0:0:0:0:0:0:0:0); one to ::1: nothing came
+INET, bound to ::1: UnsupportedAddressTypeException
+INET6, bound to null: it is /0:0:0:0:0:0:0:0; one to 127.0.0.1: from /127.0.0.1 (the sender is /0:0:0:0:0:0:0:0); one to ::1: from /0:0:0:0:0:0:0:1 (the sender is /0:0:0:0:0:0:0:0)
+INET6, bound to ::: it is /0:0:0:0:0:0:0:0; one to 127.0.0.1: from /127.0.0.1 (the sender is /0:0:0:0:0:0:0:0); one to ::1: from /0:0:0:0:0:0:0:1 (the sender is /0:0:0:0:0:0:0:0)
+INET6, bound to 127.0.0.1: it is /127.0.0.1; one to 127.0.0.1: from /127.0.0.1 (the sender is /0:0:0:0:0:0:0:0); one to ::1: nothing came
+INET6, bound to ::1: it is /0:0:0:0:0:0:0:1; one to 127.0.0.1: nothing came; one to ::1: from /0:0:0:0:0:0:0:1 (the sender is /0:0:0:0:0:0:0:0)
+bound to 127.0.0.1, sends to ::1: SocketException (Address family not supported by protocol)
+bound to ::1, sends to 127.0.0.1: SocketException (Network is unreachable)
+bound to 127.0.0.1, sends to 2001:db8::1: SocketException (Network is unreachable)
+bound to 0.0.0.0, sends to 2001:db8::1: SocketException (Network is unreachable)
+connected to 127.0.0.1 where nobody is: PortUnreachableException
+65507 bytes to 127.0.0.1: 65507
+65508 bytes to 127.0.0.1: SocketException (Message too long)
+65527 bytes to 127.0.0.1: SocketException (Message too long)
+65528 bytes to 127.0.0.1: SocketException (Message too long)
+connected to ::1 where nobody is: PortUnreachableException
+65507 bytes to ::1: 65507
+65508 bytes to ::1: 65508
+65527 bytes to ::1: 65527
+65528 bytes to ::1: SocketException (Message too long)
+no family named: stream: traffic class 0, set to 8 8; datagram: traffic class 0, set to 8 8, hops 1, set to 7 7, back to itself true, interface null
+INET: stream: traffic class 0, set to 8 8; datagram: traffic class 0, set to 8 8, hops 1, set to 7 7, back to itself true, interface null
+INET6: stream: traffic class 0, set to 8 8; datagram: traffic class 0, set to 8 8, hops 1, set to 7 7, back to itself true, interface null

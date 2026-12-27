@@ -1,6 +1,0 @@
-determino schedule 1
-# edition: 2026-12-minimal
-# engine: 0.2.0-SNAPSHOT, format 1
-# options: JMM 2026-12-minimal loadBuffering(examples.scoped.lib.**)
-t.0#1 -> t.1    # t.1 (begin) goes before t.0 (initialise class examples.scoped.app.App)
-t.1#5.0 = 1    # t.1: read of State@t#1.y: 1, not written yet (usually: what is there)

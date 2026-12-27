@@ -1,0 +1,14 @@
+at a path wait: 2, then java.net.ConnectException: Connection refused
+a path's room: 8192
+written to who listens no more: 5
+what is left: 3
+and then: -1
+connected and not accepted: 2, then java.net.SocketTimeoutException: Connect timed out
+a connection's room: 1447332
+datagrams of 1000: 750
+datagrams of 9000: 86
+one address beside any: true
+any beside any: java.net.BindException: Address already in use
+another of its own addresses: java.net.BindException: Can't assign requested address
+a port from: 49152 on
+a pipe's room: 65536

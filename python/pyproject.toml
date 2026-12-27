@@ -1,0 +1,18 @@
+[build-system]
+requires = ["maturin>=1.9,<2"]
+build-backend = "maturin"
+
+[project]
+name = "determino"
+description = "An emulated machine that runs Java programs one step at a time, in the order you say"
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.9"
+dynamic = ["version"]
+
+[project.urls]
+Repository = "https://github.com/richdougherty/determino"
+
+[tool.maturin]
+module-name = "determino._determino"
+python-source = "."

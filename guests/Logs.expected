@@ -1,0 +1,8 @@
+true null false
+Logs main INFO begins a.b null
+Logs main WARNING with 1 and two a.b null
+Logs main SEVERE thrown a.b java.lang.IllegalStateException: why
+Logs main FINEST made when it is needed a.b null
+WARNING: to the console
+Logs main INFO the same one a.b null
+closed

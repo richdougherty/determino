@@ -1,9 +1,0 @@
-determino schedule 1
-# edition: 2026-12-typical
-# engine: 0.2.0-SNAPSHOT, format 1
-# options: JMM 2026-12-typical treat(java.util.concurrent.*)=UNDER_TEST treat(java.util.concurrent.locks.*)=UNDER_TEST treat(java.util.concurrent.atomic.*)=UNDER_TEST treat(java.sql.*)=UNDER_TEST treat(javax.sql.*)=UNDER_TEST
-t#9 -> clock    # clock (tick time) goes before worker (begin)
-clock#1 -> clock    # clock (tick time) goes before worker (begin)
-clock#2 -> clock    # clock (tick time) goes before worker (begin)
-clock#3 -> clock    # clock (tick time) goes before worker (begin)
-clock#6 -> clock    # clock (tick time) goes before worker (wake time)

@@ -1,0 +1,6 @@
+no no yes yes no yes
+read 1, 1
+write 1, 1, 1
+closed another: yes
+waited: released true
+begun: false, then true

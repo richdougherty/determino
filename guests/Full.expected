@@ -1,0 +1,21 @@
+a: 10000
+b in part: 4096
+b again: java.io.IOException: No space left on device
+a's last page: 2288
+a's next page: 1
+a, over: 12288
+a's size: 12288
+a file with nothing in it: c
+bytes in it: java.io.IOException: No space left on device
+longer: 1048576
+mapped: 4096
+its size: 1052672
+a directory: java.nio.file.FileSystemException: /tmp/d: No space left on device
+a link: l
+a copy: java.io.IOException: No space left on device
+which is there: false
+another name: f
+a stream: java.io.IOException: No space left on device
+what it left: 12288
+now a directory: d
+and no more: java.io.IOException: No space left on device

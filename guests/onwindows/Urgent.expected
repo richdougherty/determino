@@ -1,0 +1,36 @@
+a!Ab: available 2 [ab] no more
+a!Ab: [ab] end
+a!A!Bc: available 2 [ac] no more
+a!A!Bc: [ac] end
+a!Ab!Bc: available 3 [abc] no more
+a!Ab!Bc: [abc] end
+!A: available 0 no more
+!A: end
+!Ab: available 1 [b] no more
+!Ab: [b] end
+!A!B: available 0 no more
+!A!B: end
+!A!B!C: available 0 no more
+!A!B!C: end
+ab!A: available 2 [ab] no more
+ab!A: [ab] end
+in line a!Ab: available 3 [aAb] no more
+in line a!Ab: [aAb] end
+in line a!A!Bc: available 4 [aABc] no more
+in line a!A!Bc: [aABc] end
+in line a!Ab!Bc: available 5 [aAbBc] no more
+in line a!Ab!Bc: [aAbBc] end
+in line !A: available 1 [A] no more
+in line !A: [A] end
+in line !Ab: available 2 [Ab] no more
+in line !Ab: [Ab] end
+in line !A!B: available 2 [AB] no more
+in line !A!B: [AB] end
+in line !A!B!C: available 3 [ABC] no more
+in line !A!B!C: [ABC] end
+in line ab!A: available 3 [abA] no more
+in line ab!A: [abA] end
+the other has closed: sent
+the other has closed: An established connection was aborted by the software in your host machine
+the other has reset: An existing connection was forcibly closed by the remote host
+the other has reset: An existing connection was forcibly closed by the remote host

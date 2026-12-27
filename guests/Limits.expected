@@ -1,0 +1,22 @@
+java.lang.StackOverflowError, cause null, suppressed 0, 1024 from Limits.down(Unknown Source) Limits.next(Unknown Source), holds false
+java.lang.StackOverflowError, cause null, suppressed 0, 1024 from Limits.down(Unknown Source) Limits.next(Unknown Source), holds false
+calls in finally that were lost, none or one: true
+deep ended with java.lang.StackOverflowError
+OpenJDK 64-Bit Server VM warning: Potentially dangerous stack overflow in ReservedStackAccess annotated method java.util.concurrent.locks.ReentrantLock$Sync.lock()V [1]
+Delayed StackOverflowError due to ReservedStackAccess annotated method, locked true, from lock
+heap of 7 to 8 MB: true
+java.lang.OutOfMemoryError: Java heap space, cause null, suppressed 0, from fill, the same again false
+java.lang.OutOfMemoryError: Java heap space, cause null, suppressed 0, from fill, the same again false
+java.lang.OutOfMemoryError: Java heap space, cause null, suppressed 0, from fill, the same again false
+java.lang.OutOfMemoryError: Java heap space, cause null, suppressed 0, from fill, the same again false
+java.lang.OutOfMemoryError: Java heap space, cause null, suppressed 0, from nowhere, the same again false
+java.lang.OutOfMemoryError: Java heap space, cause null, suppressed 0, from nowhere, the same again true
+the soft reference has null
+long[2147483647]: java.lang.OutOfMemoryError: Requested array size exceeds VM limit
+long[2147483646]: java.lang.OutOfMemoryError: Requested array size exceeds VM limit
+long[2147483645]: java.lang.OutOfMemoryError: Java heap space
+long[-1]: java.lang.NegativeArraySizeException: -1
+a deque with more than 10,000 elements: true, at the end it has 0
+
+Exception: java.lang.IllegalStateException thrown from the UncaughtExceptionHandler in thread "full"
+full is TERMINATED

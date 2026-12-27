@@ -1,0 +1,18 @@
+synchronized: done, 1 free
+lock: done, locked
+read lock: done, 1 readers
+semaphore: done, 0 permits
+deque: OutOfMemoryError (Java), 0 elements
+deque: done, 3 elements
+hash map: OutOfMemoryError (Java), new key absent, size 12, entries 12
+hash map: OutOfMemoryError (Java), new key present, size 13, entries 13
+hash map: done, new key present, size 13, entries 13
+concurrent map: OutOfMemoryError (Java), new key absent, size 12, entries 12
+concurrent map: done, new key present, size 13, entries 13
+skip list: OutOfMemoryError (Java), new key absent, size 12, entries 12
+skip list: done, new key present, size 13, entries 13
+task: done, isn't new, completed
+future: done, true and then true
+initializer: OutOfMemoryError (Java), [one, two]
+initializer: OutOfMemoryError (Java), java.lang.NoClassDefFoundError: Could not initialize class Deep$Fresh, cause java.lang.ExceptionInInitializerError: Exception java.lang.OutOfMemoryError: Java heap space [in thread "main"]
+initializer: done, [one, two]

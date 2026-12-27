@@ -1,0 +1,27 @@
+class jdk.internal.loader.ClassLoaders$AppClassLoader app true
+true
+platform null null
+app null
+app
+class Loads$Runs class java.lang.String
+java.lang.ClassNotFoundException: Nope
+java.lang.ClassNotFoundException: no.Such
+java.lang.ClassNotFoundException: [I
+java.lang.ClassNotFoundException: Loads
+java.lang.ClassNotFoundException: int
+java.lang.ClassNotFoundException: java/lang/String
+class [I
+class [Ljava.lang.String;
+java.lang.ClassNotFoundException: [Nope
+java.lang.ClassNotFoundException: 
+java.lang.ClassNotFoundException: void
+package java.lang|package |package near
+A file beside the classes.
+A file beside the classes.
+file null null
+1
+a provider begins
+the provider
+Optional.empty
+[jar, javac, javadoc, javap, jdeps, jlink, jmod, jnativescan, jpackage]
+0

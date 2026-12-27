@@ -1,0 +1,16 @@
+a: java.io.IOException: Input/output error
+a again: forced
+b, open since before: java.io.IOException: Input/output error
+b again: forced
+c, opened later: forced
+a new page: java.io.IOException: Input/output error
+the same page, other contents: forced
+a write that forces: java.io.IOException: Input/output error
+and one more: 4096
+by its descriptor: java.io.SyncFailedException: sync failed
+mapped: java.io.UncheckedIOException: java.io.IOException: Input/output error (msync with parameter MS_SYNC failed)
+its channel: forced
+a as programs see it: BAD! fine
+d as programs see it: BAD! fine
+f as programs see it: BAD!
+m as programs see it: BAD!

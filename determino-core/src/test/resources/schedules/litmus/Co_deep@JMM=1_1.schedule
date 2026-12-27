@@ -1,7 +1,0 @@
-determino schedule 1
-# edition: 2026-12-minimal
-# engine: 0.2.0-SNAPSHOT, format 1
-# options: JMM 2026-12-minimal
-t.0#6 -> t.1    # T2 (begin) goes before T1 (end thread t.0)
-t.1#5.0 = 3    # T2: coherence order of the write to examples.litmus.Litmus$Shared.x: before 3 later write(s) (usually: last)
-t.1#6.0 = 2    # T2: read of Shared@t#1.x: 1 (usually: 3)

@@ -1,0 +1,14 @@
+at a path wait: 3, then java.net.SocketException: Resource temporarily unavailable
+a path's room: 147000
+written to who listens no more: java.io.IOException: Broken pipe
+what is left: 3
+and then: java.net.SocketException: Connection reset
+connected and not accepted: 3, then java.net.SocketTimeoutException: Connect timed out
+a connection's room: 4242592
+datagrams of 1000: 92
+datagrams of 9000: 12
+one address beside any: java.net.BindException: Address already in use
+any beside any: java.net.BindException: Address already in use
+another of its own addresses: bound
+a port from: below 49152
+a pipe's room: 64000

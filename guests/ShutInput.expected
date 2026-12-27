@@ -1,0 +1,5 @@
+write 1: ok
+write 2: ok
+its read: java.net.SocketTimeoutException: Read timed out
+the other's read: java.net.SocketException: Socket input is shutdown
+the other's write: ok

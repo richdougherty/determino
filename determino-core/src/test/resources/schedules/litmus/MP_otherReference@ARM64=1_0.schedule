@@ -1,6 +1,0 @@
-determino schedule 1
-# edition: 2026-12-minimal
-# engine: 0.2.0-SNAPSHOT, format 1
-# options: ARM64 2026-12-minimal
-t#6.0 = 1    # main: store to examples.litmus.Litmus$Shared.r1: visible before 1 later write(s) (usually: visible last)
-t.1#6.0 = 1    # T2: read of Box@t.0#1.f: 0 (usually: 1)

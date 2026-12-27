@@ -1,0 +1,1271 @@
+//! What a 64-bit ARM processor does with loads, stores and barriers on ordinary memory. Nothing here knows of Java.
+//!
+//! There is one memory: a store that one other thread sees, all can. What is odd about ARM happens inside each thread,
+//! whose instructions may act in another order than the program's. A thread here comes to them in the program's order all
+//! the same, and has the same outcomes: what a processor does early, is done late here, on memory as it was.
+//!
+//! - Every store that goes out has a number, its moment. A load takes memory as it was at a moment of its choice, from
+//!   the last thing that holds it back (its floor) until now.
+//! - A store goes out now, or is put off, and the thread goes on. So may a load, as long as its value isn't needed: that
+//!   is how a store passes an earlier load.
+//! - An atomic instruction is a load and a store. Its store can be put off by itself, and then nobody else can store
+//!   there until it is done; or the whole is put off.
+//!
+//! The rules are Arm's (the manual's B2.3, and its model for herd7), worked out as steps in a program of ours that was
+//! compared with herd7; the tests here have programs with their outcomes from there.
+
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+/// How many stores had gone out.
+pub type Moment = u32;
+
+/// A number that is made of loaded ones: when the last of those was read, or which load it still waits for.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default, Serialize, Deserialize)]
+pub struct Known(u32);
+
+const OPEN: u32 = 1 << 31;
+/// Of the numbers of what is still to come, those of what the guest makes of loads.
+const MADE: u32 = 1 << 30;
+
+impl Known {
+    pub fn at(m: Moment) -> Known {
+        Known(m)
+    }
+
+    /// The load that it is still to come from.
+    pub fn open(self) -> Option<u32> {
+        (self.0 & OPEN != 0).then_some(self.0 & !OPEN)
+    }
+
+    /// Of a load that is still to come.
+    pub(crate) fn of_load(number: u32) -> Known {
+        Known(OPEN | number)
+    }
+
+    /// What the guest makes of loads that are still to come, by a number of its own.
+    pub fn made(number: u32) -> Known {
+        Known(OPEN | MADE | number)
+    }
+
+    pub(crate) fn moment(self) -> Moment {
+        debug_assert!(self.open().is_none(), "a value that isn't known");
+        self.0
+    }
+
+    /// Of a number made from both. An open one stays open: whoever asks for it has to see to that first.
+    pub fn and(self, o: Known) -> Known {
+        Known(self.0.max(o.0))
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
+pub enum Barrier {
+    /// DMB: all before it, before all after it.
+    Full,
+    /// DMB LD: loads before it, before all after it.
+    Loads,
+    /// DMB ST: stores before it, before stores after it.
+    Stores,
+    /// Only on POWER, `lwsync`: see [`crate::memory::power`].
+    Light,
+}
+
+/// Bytes of one cell of eight: accesses are aligned, so each is within one.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
+pub struct Part {
+    pub cell: u64,
+    /// A bit for each byte.
+    pub mask: u8,
+}
+
+impl Part {
+    pub fn of(at: u64, size: u8) -> Part {
+        debug_assert!(matches!(size, 1 | 2 | 4 | 8) && at.is_multiple_of(size as u64), "{size} bytes at {at}");
+        Part { cell: at / 8, mask: (((1u16 << size) - 1) << (at % 8)) as u8 }
+    }
+
+    /// Where it begins.
+    pub fn at(self) -> u64 {
+        8 * self.cell + self.mask.trailing_zeros() as u64
+    }
+
+    fn has(self, byte: usize) -> bool {
+        self.mask >> byte & 1 != 0
+    }
+
+    pub(crate) fn bytes(self) -> impl Iterator<Item = usize> {
+        (0..8).filter(move |b| self.has(*b))
+    }
+
+    pub(crate) fn over(self, o: Part) -> bool {
+        self.cell == o.cell && self.mask & o.mask != 0
+    }
+
+    pub fn size(self) -> u8 {
+        self.mask.count_ones() as u8
+    }
+
+    /// These bytes of the cell, as a number without a sign.
+    pub(crate) fn cut(self, cell: u64) -> i64 {
+        let from = 8 * self.mask.trailing_zeros();
+        (cell >> from & u64::MAX >> (64 - 8 * self.mask.count_ones())) as i64
+    }
+
+    /// The cell with this in these bytes.
+    pub(crate) fn put(self, cell: u64, value: i64) -> u64 {
+        let from = 8 * self.mask.trailing_zeros();
+        let these = (u64::MAX >> (64 - 8 * self.mask.count_ones())) << from;
+        cell & !these | (value as u64) << from & these
+    }
+}
+
+#[derive(Clone, PartialEq, Eq, Hash, Debug, Default, Serialize, Deserialize)]
+pub struct Arm {
+    /// A second thread has begun. Until then memory is what it is, and nothing is put off.
+    several: bool,
+    now: Moment,
+    /// By cell, the stores that went out since, in their order; the first is what was there before.
+    history: BTreeMap<u64, Vec<Store>>,
+    /// When each lock was let go last.
+    locks: BTreeMap<u64, Moment>,
+    cores: Vec<Core>,
+}
+
+#[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
+struct Store {
+    moment: Moment,
+    by: u32,
+    mask: u8,
+    /// The whole cell after it.
+    cell: u64,
+}
+
+/// What a processor has to know of its thread's past.
+#[derive(Clone, PartialEq, Eq, Hash, Debug, Default, Serialize, Deserialize)]
+struct Core {
+    /// No later load takes memory from before this: for barriers and acquiring loads.
+    floor: Moment,
+    /// Nor an acquiring one from before this, its last releasing store.
+    released: Moment,
+    /// The latest moment that a load took, and that a store went out.
+    loaded: Moment,
+    stored: Moment,
+    /// Of cells that others stored to: what is needed until the floor is above it.
+    places: BTreeMap<u64, Place>,
+    /// The latest moment in those.
+    latest: Moment,
+    /// What was put off, in the program's order, and barriers that it is before.
+    put_off: Vec<Later>,
+    next: u32,
+    /// What was read and stored since it began to note that, by when.
+    noted: Vec<Vec<(Part, Moment)>>,
+}
+
+#[derive(Clone, PartialEq, Eq, Hash, Debug, Default, Serialize, Deserialize)]
+struct Place {
+    /// Of each byte, the latest moment at which it was read.
+    read: [Moment; 8],
+    /// The thread's own last store to it that went out: when, and from when on it could take that value itself.
+    own: [(Moment, Moment); 8],
+    /// The same for an acquiring load: it waits for an atomic instruction's own load.
+    own_acquired: [Moment; 8],
+    values: [u8; 8],
+}
+
+/// Something that was put off, or a barrier that something put off is before.
+#[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
+pub enum Later {
+    Barrier(Barrier),
+    Load(Open),
+    Store {
+        number: u32,
+        part: Part,
+        /// What it will store, if that isn't open.
+        value: i64,
+        known: Known,
+        /// Of its address, which is known.
+        address: Known,
+        releases: bool,
+        /// Of an atomic instruction, whose load took this moment. Until it is done nobody else stores to its place.
+        loaded: Option<Moment>,
+    },
+    /// An atomic instruction of which nothing is done yet.
+    Swap {
+        load: Open,
+        swap: Swap,
+        address: Known,
+    },
+    /// A releasing store to something that isn't in this memory: a lock is let go, by its number.
+    LetsGo(u64),
+}
+
+/// How an atomic instruction, or a loop of a load-exclusive and a store-exclusive, holds back what is around it.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
+pub struct Atomic {
+    /// Its load does, as LDAR.
+    pub acquires: bool,
+    /// Its store does, as STLR.
+    pub releases: bool,
+    /// One instruction. If it acquires and releases, what is after it waits for its store too. In a loop it doesn't; and
+    /// stores after a loop wait for its load, as there is a branch between.
+    pub single: bool,
+    /// A loop that isn't gone through again when the store-exclusive fails, which it may for no reason.
+    pub weak: bool,
+}
+
+impl Atomic {
+    fn how(self) -> Loads {
+        if self.acquires {
+            Loads::Acquires
+        } else {
+            Loads::Plain
+        }
+    }
+
+    /// Whether everything after it waits for all of it.
+    pub fn is_barrier(self) -> bool {
+        self.single && self.acquires && self.releases
+    }
+}
+
+/// A compare-and-swap: if the old number is there, stores the new one.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
+pub struct Swap {
+    pub old: i64,
+    pub new: i64,
+    /// Of the new one.
+    pub known: Known,
+    pub how: Atomic,
+    /// Its result is what was there; if not, whether it stored.
+    pub tells: bool,
+}
+
+impl Swap {
+    fn result(self, w: Way) -> i64 {
+        match w {
+            Way::Whole(r) | Way::Loads(r) | Way::Fails(r) if self.tells => r.value,
+            w => !matches!(w, Way::Fails(_)) as i64,
+        }
+    }
+}
+
+/// What a compare-and-swap can do.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Way {
+    /// Loads and stores.
+    Whole(Read),
+    /// Loads, and will store: that is put off.
+    Loads(Read),
+    /// Stores nothing.
+    Fails(Read),
+}
+
+#[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
+pub struct Open {
+    pub number: u32,
+    pub part: Part,
+    pub(crate) floor: Moment,
+    /// The latest moment at which a load before it read some of its bytes.
+    pub(crate) read: Moment,
+    /// Loads after it that read some of its bytes: which bytes, from where, and when.
+    pub(crate) passed: Vec<(Part, [Source; 8], Moment)>,
+}
+
+/// The moment of the store that a byte came from; or of one that is still put off its number, beyond all moments.
+type Source = u32;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Read {
+    pub value: i64,
+    pub moment: Moment,
+    from: [Source; 8],
+}
+
+/// How a load holds back what comes after it, and is held back.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Loads {
+    /// LDR.
+    Plain,
+    /// LDAR, and the load of an atomic instruction with acquire that then stores nothing.
+    Acquires,
+}
+
+impl Arm {
+    fn core(&mut self, t: u32) -> &mut Core {
+        if self.cores.len() <= t as usize {
+            self.cores.resize(t as usize + 1, Core::default());
+        }
+        &mut self.cores[t as usize]
+    }
+
+    /// The thread begins, and has seen all; who starts it has nothing put off.
+    pub fn begin(&mut self, by: u32, t: u32) {
+        self.several = true;
+        self.core(by);
+        self.sees_all(t);
+    }
+
+    /// An atomic instruction that acquires, on the last value of something: whatever went out is before it.
+    pub fn sees_all(&mut self, t: u32) {
+        let now = self.now;
+        self.core(t).rise(now);
+    }
+
+    pub fn put_off(&self, t: u32) -> &[Later] {
+        self.cores.get(t as usize).map_or(&[], |c| &c.put_off)
+    }
+
+    pub fn barrier(&mut self, t: u32, b: Barrier) {
+        let c = self.core(t);
+        c.rise(c.behind(b));
+        if c.put_off.iter().any(|l| l.before(b)) {
+            c.put_off.push(Later::Barrier(b));
+        }
+    }
+
+    /// The ways a load can go now, the last store first: none if something that was put off holds it back.
+    /// `behind`: barriers that come right before it.
+    pub fn reads(&self, t: u32, part: Part, address: Known, behind: &[Barrier], how: Loads, last: u64) -> Vec<Read> {
+        let Some(c) = self.cores.get(t as usize).filter(|_| self.several) else {
+            return vec![Read { value: part.cut(last), moment: 0, from: [0; 8] }];
+        };
+        let loads = behind.iter().filter(|b| **b != Barrier::Stores);
+        if loads.clone().any(|b| c.put_off.iter().any(|l| l.before(*b))) {
+            return vec![];
+        }
+        let mut floor = loads.map(|b| c.behind(*b)).max().unwrap_or(0).max(c.floor).max(address.moment());
+        if how == Loads::Acquires {
+            floor = floor.max(c.released);
+        }
+        let held = c.put_off.iter().any(|l| match l {
+            Later::Barrier(b) => *b != Barrier::Stores,
+            l => l.releases() && how == Loads::Acquires,
+        });
+        if held {
+            return vec![];
+        }
+        let read = c.read(part);
+        self.ways(t, c.put_off.len(), part, how, floor, read, &[], last)
+    }
+
+    /// Of a load in this place among what was put off.
+    #[allow(clippy::too_many_arguments)]
+    fn ways(
+        &self,
+        t: u32,
+        before: usize,
+        part: Part,
+        how: Loads,
+        floor: Moment,
+        read: Moment,
+        passed: &[(Part, [Source; 8], Moment)],
+        last: u64,
+    ) -> Vec<Read> {
+        let c = &self.cores[t as usize];
+        let history = self.history.get(&part.cell).map_or(&[][..], |h| h);
+        // Simple: Arm's model lets a load take the value of an atomic instruction that hasn't loaded yet, on the bet that
+        // it will store. Here it waits, or is put off too.
+        if c.put_off[..before].iter().any(|l| matches!(l, Later::Swap { load, .. } if load.part.over(part))) {
+            return vec![];
+        }
+        // Its own stores that others don't see yet.
+        let waits: Vec<_> = (0..before)
+            .rev()
+            .filter_map(|i| match &c.put_off[i] {
+                Later::Store { number, part: p, value, known, address, loaded, .. } if p.over(part) => {
+                    let loaded = loaded.filter(|_| how == Loads::Acquires).unwrap_or(0);
+                    Some((*number, *p, *value, known.and(*address).and(Known::at(loaded))))
+                }
+                _ => None,
+            })
+            .collect();
+        let place = c.places.get(&part.cell);
+        // At moments between these nothing changes.
+        let mut moments = vec![floor];
+        let later = |m: &Moment| *m > floor;
+        moments.extend(history.iter().filter(|s| s.mask & part.mask != 0).map(|s| s.moment).filter(later));
+        moments.extend(waits.iter().filter(|w| w.3.open().is_none()).map(|w| w.3.moment()).filter(later));
+        let own_known = |p: &Place, b: usize| if how == Loads::Acquires { p.own_acquired[b] } else { p.own[b].1 };
+        moments.extend(place.into_iter().flat_map(|p| part.bytes().map(|b| own_known(p, b))).filter(later));
+        moments.sort_unstable();
+        moments.dedup();
+        let mut out: Vec<Read> = Vec::new();
+        for m in moments {
+            let then = history.iter().rposition(|s| s.moment <= m);
+            let (mut cell, mut from, mut can) = (then.map_or(last, |i| history[i].cell), [0; 8], true);
+            for b in part.bytes() {
+                let to_it = |s: &&Store| s.mask >> b & 1 != 0;
+                let own = place.map(|p| ((p.own[b].0, own_known(p, b)), p.values[b])).filter(|o| o.0 .0 > m);
+                let mut set = |value: u8| cell = cell & !(0xff << (8 * b)) | (value as u64) << (8 * b);
+                if let Some((i, p, value, known)) = waits.iter().find(|w| w.1.has(b)) {
+                    can &= known.open().is_none() && known.moment() <= m;
+                    set((p.put(0, *value) >> (8 * b)) as u8);
+                    from[b] = OPEN | i;
+                } else if let Some(((out, known), value)) = own {
+                    can &= known <= m;
+                    set(value);
+                    from[b] = out;
+                } else if let Some(i) = then {
+                    from[b] = history[..=i].iter().rev().find(to_it).map_or(0, |s| s.moment);
+                }
+            }
+            // Loads of one place don't go backwards: one before it that took a later moment has seen nothing newer, and
+            // none after it that took an earlier one has seen something older.
+            can &= m >= read || !self.newer(t, part, &from, read);
+            can &= passed.iter().all(|(p, from, at)| *at > m || !self.newer(t, *p, from, m));
+            if can && !out.iter().any(|r| r.from == from) {
+                out.push(Read { value: part.cut(cell), moment: m, from });
+            }
+        }
+        out.reverse();
+        out
+    }
+
+    /// Whether others had stored to these bytes by then, after what was read of them.
+    fn newer(&self, t: u32, part: Part, from: &[Source; 8], until: Moment) -> bool {
+        let others = self.history.get(&part.cell).into_iter().flatten().filter(|s| s.by != t && s.moment <= until);
+        others.into_iter().any(|s| part.bytes().any(|b| s.mask >> b & 1 != 0 && s.moment > from[b]))
+    }
+
+    /// The load is done so.
+    pub fn load(&mut self, t: u32, part: Part, how: Loads, r: Read) {
+        if !self.several {
+            return;
+        }
+        let has_history = self.history.contains_key(&part.cell);
+        let c = self.core(t);
+        for l in &mut c.put_off {
+            if let Later::Load(o) | Later::Swap { load: o, .. } = l {
+                if o.part.over(part) {
+                    o.passed.push((part, r.from, r.moment));
+                }
+            }
+        }
+        c.has_read(part, r.moment, has_history);
+        if how == Loads::Acquires {
+            c.rise(r.moment);
+        }
+    }
+
+    /// Whether an atomic instruction that acquires and doesn't release can be done: what comes before it may still be put
+    /// off, but for a barrier and a releasing store.
+    pub fn can_acquire(&self, t: u32) -> bool {
+        !self.put_off(t).iter().any(|l| matches!(l, Later::Barrier(_)) || l.releases())
+    }
+
+    /// Of a compare-and-swap what can be done now, where `before` of what was put off are before it, and its load can go
+    /// in these ways.
+    fn swaps(&self, t: u32, before: usize, part: Part, s: Swap, reads: Vec<Read>, last: u64) -> Vec<Way> {
+        let old = part.cut(part.put(0, s.old));
+        let mut out = vec![];
+        // Nothing comes between its load and its store: it takes the last value that there is.
+        let takes_last = |r: &&Read| {
+            let history = self.history.get(&part.cell).map_or(&[][..], |h| h);
+            part.bytes().all(|b| {
+                let to_it = history.iter().rev().find(|h| h.mask >> b & 1 != 0);
+                r.from[b] & OPEN != 0 || r.from[b] == to_it.map_or(0, |h| h.moment)
+            })
+        };
+        let stores = reads.iter().find(takes_last).filter(|r| r.value == old && !self.is_kept(t, part));
+        if let Some(&r) = stores {
+            let own = &self.put_off(t)[..before];
+            let held = own.iter().any(|l| l.holds(part, s.how.releases));
+            if s.known.open().is_none() && !held {
+                debug_assert!(r.from.iter().all(|f| f & OPEN == 0) && (!self.several || part.cut(last) == old));
+                out.push(Way::Whole(r));
+            }
+            if self.several && !s.how.is_barrier() && !self.would_lock(t, before, part, s.how.releases) {
+                out.push(Way::Loads(r));
+            }
+        }
+        out.extend(reads.into_iter().filter(|r| r.value != old || s.how.weak).map(Way::Fails));
+        out
+    }
+
+    /// What a compare-and-swap that the thread comes to can do. `behind`: barriers that come right before it.
+    pub fn ways_to_swap(&self, t: u32, part: Part, address: Known, behind: &[Barrier], s: Swap, last: u64) -> Vec<Way> {
+        let reads = self.reads(t, part, address, behind, s.how.how(), last);
+        let mut ways = self.swaps(t, self.put_off(t).len(), part, s, reads, last);
+        if !self.waits_behind(t, behind) {
+            return ways;
+        }
+        ways.retain(|w| !matches!(w, Way::Whole(_)));
+        ways
+    }
+
+    /// It does that, and gives its result, when that was known, and the cell if it stored.
+    pub fn swap(
+        &mut self,
+        t: u32,
+        part: Part,
+        address: Known,
+        s: Swap,
+        w: Way,
+        last: u64,
+    ) -> (i64, Known, Option<u64>) {
+        let (Way::Whole(r) | Way::Loads(r) | Way::Fails(r)) = w;
+        self.load(t, part, s.how.how(), r);
+        let mut after = None;
+        match w {
+            Way::Whole(_) => {
+                let known = s.known.and(address);
+                after = Some(self.store(t, part, s.new, known, s.how.releases, Some(r.moment), last));
+                if s.how.is_barrier() {
+                    self.sees_all(t);
+                }
+            }
+            Way::Loads(_) => self.put_off_store(t, part, address, s.new, s.known, s.how.releases, Some(r.moment)),
+            Way::Fails(_) => {}
+        }
+        (s.result(w), Known(r.moment), after)
+    }
+
+    /// Whether the thread can go on without any of it. Not past a loop, whose branch the stores after it wait for.
+    pub fn can_leave_swap(&self, t: u32, how: Atomic) -> bool {
+        how.single && !how.acquires && self.can_leave_open(t)
+    }
+
+    pub fn leave_swap(&mut self, t: u32, part: Part, address: Known, swap: Swap) -> Known {
+        let c = self.core(t);
+        let load = c.open(part, address);
+        let number = load.number;
+        c.put_off.push(Later::Swap { load, swap, address });
+        Known(OPEN | number)
+    }
+
+    /// Whether another thread's atomic instruction has loaded some of these bytes from what is there, and is still to
+    /// store.
+    fn is_kept(&self, t: u32, part: Part) -> bool {
+        (0..).zip(&self.cores).any(|(o, _)| o != t && self.kept_by(o, part).is_some())
+    }
+
+    /// Which of the things that this thread put off keeps others from storing there.
+    fn kept_by(&self, t: u32, part: Part) -> Option<usize> {
+        let mut own = 0;
+        for (i, l) in self.put_off(t).iter().enumerate() {
+            if let Later::Store { part: p, loaded, .. } = l {
+                if p.cell == part.cell {
+                    // Bytes that it took from its own store are free until that is done.
+                    if loaded.is_some() && p.mask & part.mask & !own != 0 {
+                        return Some(i);
+                    }
+                    own |= p.mask;
+                }
+            }
+        }
+        None
+    }
+
+    /// Whether a store there, kept free for it from now on, would wait for ever: for its thread's earlier stores, of which
+    /// one waits for another thread's atomic instruction, and so on back to this one. A processor would have the
+    /// store-exclusive fail.
+    fn would_lock(&self, t: u32, before: usize, part: Part, releases: bool) -> bool {
+        // Bytes that its own thread is still to store to before it are free until then.
+        let own = self.put_off(t)[..before].iter().filter_map(|l| l.stores()).filter(|s| s.0.cell == part.cell);
+        let mask = own.fold(part.mask, |mask, (p, _)| mask & !p.mask);
+        let kept = (mask != 0).then_some(Part { mask, ..part });
+        let mut to_see = vec![(t, before, part, releases)];
+        let mut seen = std::collections::BTreeSet::new();
+        while let Some((o, n, p, releases)) = to_see.pop() {
+            for (i, l) in self.put_off(o)[..n].iter().enumerate() {
+                if !l.holds(p, releases) || !seen.insert((o, i)) {
+                    continue;
+                }
+                let (p, releases) = match l {
+                    Later::Barrier(b) => {
+                        for (j, l) in self.put_off(o)[..i].iter().enumerate() {
+                            if let (true, Some((p, releases))) = (l.before(*b), l.stores()) {
+                                to_see.push((o, j + 1, p, releases));
+                            }
+                        }
+                        continue;
+                    }
+                    l => match l.stores() {
+                        Some(s) => s,
+                        None => continue,
+                    },
+                };
+                // What it waits for in its own thread, and in others.
+                to_see.push((o, i, p, releases));
+                if o != t && kept.is_some_and(|k| p.over(k)) {
+                    return true;
+                }
+                for u in (0..self.threads()).filter(|u| *u != o) {
+                    if let Some(k) = self.kept_by(u, p) {
+                        let (p, releases) = self.put_off(u)[k].stores().expect("it is one");
+                        to_see.push((u, k, p, releases));
+                    }
+                }
+            }
+        }
+        false
+    }
+
+    /// The thread takes a lock that isn't in this memory, and that nobody has. Whether it can now.
+    pub fn can_take(&self, t: u32, how: Atomic) -> bool {
+        if how.is_barrier() {
+            self.put_off(t).is_empty()
+        } else {
+            // Its store may wait: nobody could see that but by wanting the lock.
+            self.can_acquire(t)
+        }
+    }
+
+    pub fn takes(&mut self, t: u32, lock: u64, how: Atomic) {
+        // It loads what the last store there was, and that is all that it need have seen.
+        let from = if how.is_barrier() { self.now } else { self.locks.get(&lock).copied().unwrap_or(0) };
+        self.core(t).rise(from);
+    }
+
+    /// A lock is let go, and all that the thread did before is done.
+    pub fn lets_go(&mut self, t: u32, lock: u64, how: Atomic) {
+        self.let_go(t, lock);
+        if how.is_barrier() {
+            self.sees_all(t);
+        }
+    }
+
+    fn let_go(&mut self, t: u32, lock: u64) {
+        if self.several {
+            self.locks.insert(lock, self.now);
+        }
+        self.has_let_go(t);
+    }
+
+    /// Something that isn't in this memory was let go by a releasing store, and that was the last thing to go out.
+    pub fn has_let_go(&mut self, t: u32) {
+        let now = self.now;
+        let c = self.core(t);
+        (c.released, c.stored) = (now, now);
+    }
+
+    /// The thread goes on, and lets it go later.
+    pub fn puts_off_letting_go(&mut self, t: u32, lock: u64) {
+        self.core(t).put_off.push(Later::LetsGo(lock));
+    }
+
+    /// Whether some thread still has to let it go, though it has gone on.
+    pub fn is_let_go_late(&self, lock: u64) -> bool {
+        self.cores.iter().any(|c| c.put_off.contains(&Later::LetsGo(lock)))
+    }
+
+    pub fn threads(&self) -> u32 {
+        self.cores.len() as u32
+    }
+
+    pub fn several(&self) -> bool {
+        self.several
+    }
+
+    /// Whether going on without the load's value can make a difference: not where all that comes after waits for it.
+    pub fn can_leave_open(&self, t: u32) -> bool {
+        self.several && !self.put_off(t).iter().any(|l| matches!(l, Later::Barrier(b) if *b != Barrier::Stores))
+    }
+
+    /// The thread goes on without the load's value. Its number.
+    pub fn leave_open(&mut self, t: u32, part: Part, address: Known) -> Known {
+        let c = self.core(t);
+        let load = c.open(part, address);
+        let number = load.number;
+        c.put_off.push(Later::Load(load));
+        Known(OPEN | number)
+    }
+
+    /// Something waits behind one of these.
+    fn waits_behind(&self, t: u32, behind: &[Barrier]) -> bool {
+        behind.iter().any(|b| self.put_off(t).iter().any(|l| l.before(*b)))
+    }
+
+    /// Whether a store can go out as soon as the thread comes to it.
+    pub fn can_store(&self, t: u32, part: Part, known: Known, behind: &[Barrier], releases: bool) -> bool {
+        known.open().is_none()
+            && !self.put_off(t).iter().any(|l| l.holds(part, releases))
+            && !self.waits_behind(t, behind)
+            && !self.is_kept(t, part)
+    }
+
+    /// `loaded`: it is an atomic instruction's, whose load took that moment.
+    #[allow(clippy::too_many_arguments)]
+    pub fn put_off_store(
+        &mut self,
+        t: u32,
+        part: Part,
+        address: Known,
+        value: i64,
+        known: Known,
+        releases: bool,
+        loaded: Option<Moment>,
+    ) {
+        let c = self.core(t);
+        let number = c.number();
+        c.put_off.push(Later::Store { number, part, value, known, address, releases, loaded });
+    }
+
+    /// A store goes out; `last` is the cell before it, and what comes back is the cell after it.
+    #[allow(clippy::too_many_arguments)]
+    pub fn store(
+        &mut self,
+        t: u32,
+        part: Part,
+        value: i64,
+        known: Known,
+        releases: bool,
+        loaded: Option<Moment>,
+        last: u64,
+    ) -> u64 {
+        let cell = part.put(last, value);
+        if !self.several {
+            return cell;
+        }
+        self.now += 1;
+        assert!(self.now < OPEN, "more stores than can be counted");
+        let moment = self.now;
+        let first = Store { moment: 0, by: u32::MAX, mask: 0xff, cell: last };
+        let h = self.history.entry(part.cell).or_insert_with(|| vec![first]);
+        h.push(Store { moment, by: t, mask: part.mask, cell });
+        let c = self.core(t);
+        c.stored = moment;
+        c.latest = moment;
+        if releases {
+            c.released = moment;
+        }
+        let place = c.places.entry(part.cell).or_default();
+        for b in part.bytes() {
+            place.own[b] = (moment, known.moment());
+            place.own_acquired[b] = known.moment().max(loaded.unwrap_or(0));
+            place.values[b] = (cell >> (8 * b)) as u8;
+        }
+        c.note(part, moment);
+        cell
+    }
+
+    /// The ways in which what was put off as number `n` can be done now: one for a store, or as many as a load has.
+    pub fn late(&self, t: u32, n: usize, last: impl Fn(u64) -> u64) -> usize {
+        match self.put_off(t).get(n) {
+            Some(Later::Load(_)) => self.late_reads(t, n, last).len(),
+            Some(Later::Swap { .. }) => self.late_swaps(t, n, last).len(),
+            Some(Later::Store { part, known, releases, .. }) => {
+                let before = &self.cores[t as usize].put_off[..n];
+                let held = before.iter().any(|l| l.holds(*part, *releases)) || self.is_kept(t, *part);
+                (known.open().is_none() && !held) as usize
+            }
+            Some(Later::LetsGo(_)) => (n == 0) as usize,
+            _ => 0,
+        }
+    }
+
+    fn late_swaps(&self, t: u32, n: usize, last: impl Fn(u64) -> u64) -> Vec<Way> {
+        let Some(Later::Swap { load, swap, .. }) = self.put_off(t).get(n) else { return vec![] };
+        let last_there = last(load.part.cell);
+        self.swaps(t, n, load.part, *swap, self.late_reads(t, n, last), last_there)
+    }
+
+    fn late_reads(&self, t: u32, n: usize, last: impl Fn(u64) -> u64) -> Vec<Read> {
+        let c = &self.cores[t as usize];
+        let Some(Later::Load(o) | Later::Swap { load: o, .. }) = c.put_off.get(n) else { return vec![] };
+        if c.put_off[..n].iter().any(|l| matches!(l, Later::Barrier(b) if *b != Barrier::Stores)) {
+            return vec![];
+        }
+        self.ways(t, n, o.part, Loads::Plain, o.floor, o.read, &o.passed, last(o.part.cell))
+    }
+
+    /// Does it, and tells what came of it. If that is a number, whoever has the thread says by [`Arm::comes`] what it is to
+    /// him, for stores that wait for it.
+    pub fn done(&mut self, t: u32, n: usize, way: usize, last: impl Fn(u64) -> u64) -> Done {
+        let (reads, swaps) = (self.late_reads(t, n, &last), self.late_swaps(t, n, &last));
+        let mut done = Done::default();
+        match self.core(t).put_off.remove(n) {
+            Later::Store { number, part, value, known, address, releases, loaded } => {
+                let known = known.and(address);
+                done.stored = Some(self.goes_out(t, n, number, part, value, known, releases, loaded, &last));
+            }
+            Later::Load(o) => done.loaded = Some(self.comes_in(t, n, &o, reads[way], reads[way].value)),
+            Later::Swap { load: o, swap: s, address } => {
+                let way = swaps[way];
+                let (Way::Whole(r) | Way::Loads(r) | Way::Fails(r)) = way;
+                done.loaded = Some(self.comes_in(t, n, &o, r, s.result(way)));
+                let (part, releases, loaded) = (o.part, s.how.releases, Some(r.moment));
+                let number = self.core(t).number();
+                if let Way::Whole(_) = way {
+                    let known = s.known.and(address);
+                    done.stored = Some(self.goes_out(t, n, number, part, s.new, known, releases, loaded, &last));
+                } else if let Way::Loads(_) = way {
+                    let (value, known) = (s.new, s.known);
+                    let store = Later::Store { number, part, value, known, address, releases, loaded };
+                    self.core(t).put_off.insert(n, store);
+                }
+            }
+            Later::LetsGo(lock) => {
+                self.let_go(t, lock);
+                let moment = self.now;
+                self.core(t).passes(n, moment, true);
+                done.lets_go = Some(lock);
+            }
+            Later::Barrier(_) => unreachable!("it goes with what is before it"),
+        }
+        let c = self.core(t);
+        let mut i = 0;
+        while i < c.put_off.len() {
+            let Later::Barrier(b) = c.put_off[i] else {
+                i += 1;
+                continue;
+            };
+            if c.put_off[..i].iter().any(|l| l.before(b)) {
+                i += 1;
+            } else {
+                c.put_off.remove(i);
+            }
+        }
+        done
+    }
+
+    /// A store that stood at this place among what was put off, and isn't there any more.
+    #[allow(clippy::too_many_arguments)]
+    fn goes_out(
+        &mut self,
+        t: u32,
+        n: usize,
+        number: u32,
+        part: Part,
+        value: i64,
+        known: Known,
+        releases: bool,
+        loaded: Option<Moment>,
+        last: impl Fn(u64) -> u64,
+    ) -> (u64, u64) {
+        let after = self.store(t, part, value, known, releases, loaded, last(part.cell));
+        let moment = self.now;
+        let c = self.core(t);
+        c.passes(n, moment, true);
+        // Loads that had its value before others could see it.
+        for l in &mut c.put_off {
+            let (Later::Load(o) | Later::Swap { load: o, .. }) = l else { continue };
+            let from = o.passed.iter_mut().flat_map(|p| &mut p.1);
+            from.filter(|f| **f == OPEN | number).for_each(|f| *f = moment);
+        }
+        (part.cell, after)
+    }
+
+    /// The same of a load: it took that. Its number, its result, and when that was known.
+    fn comes_in(&mut self, t: u32, n: usize, o: &Open, r: Read, result: i64) -> (u32, i64, Known) {
+        let has_history = self.history.contains_key(&o.part.cell);
+        let c = self.core(t);
+        c.has_read(o.part, r.moment, has_history);
+        c.passes(n, r.moment, false);
+        for (i, l) in c.put_off.iter_mut().enumerate() {
+            if let Later::Load(l) | Later::Swap { load: l, .. } = l {
+                if l.part.over(o.part) && i >= n {
+                    l.read = l.read.max(r.moment);
+                } else if l.part.over(o.part) {
+                    l.passed.push((o.part, r.from, r.moment));
+                }
+            }
+        }
+        (o.number, result, Known(r.moment))
+    }
+
+    /// A number that was still to come is known now: stores of it can go out.
+    pub fn comes(&mut self, t: u32, number: u32, result: i64, moment: Known) {
+        for l in &mut self.core(t).put_off {
+            match l {
+                Later::Store { value, known, .. } | Later::Swap { swap: Swap { new: value, known, .. }, .. }
+                    if known.open() == Some(number) =>
+                {
+                    (*value, *known) = (result, moment);
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// The kernel puts these bytes there.
+    pub fn is_put(&mut self, part: Part, value: i64) {
+        if let Some(h) = self.history.get_mut(&part.cell) {
+            self.now += 1;
+            let last = h.last().expect("it has the first").cell;
+            h.push(Store { moment: self.now, by: u32::MAX, mask: part.mask, cell: part.put(last, value) });
+        }
+    }
+
+    /// From now on it notes what it reads and stores.
+    pub fn notes(&mut self, t: u32) {
+        self.core(t).noted.push(vec![]);
+    }
+
+    /// What it noted, no thread sees older values of from now on.
+    pub fn tells_all(&mut self, t: u32) {
+        let all = self.core(t).noted.pop().unwrap_or_default();
+        for (part, moment) in &all {
+            for c in &mut self.cores {
+                c.reads_from(*part, *moment);
+            }
+        }
+        if let Some(outer) = self.core(t).noted.last_mut() {
+            outer.extend(all);
+        }
+    }
+
+    /// Everything went out, and all have seen it.
+    pub fn settle(&mut self) {
+        self.history.clear();
+        self.locks.clear();
+        let now = self.now;
+        for c in &mut self.cores {
+            debug_assert!(c.put_off.is_empty());
+            c.rise(now);
+            c.noted.iter_mut().for_each(Vec::clear);
+        }
+    }
+}
+
+/// What came of something that was put off.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct Done {
+    /// A cell, and what it is now.
+    pub stored: Option<(u64, u64)>,
+    /// The number of a load or an atomic instruction, its result, and when that was known.
+    pub loaded: Option<(u32, i64, Known)>,
+    /// A lock.
+    pub lets_go: Option<u64>,
+}
+
+impl Later {
+    /// Whether such a barrier waits for it.
+    fn before(&self, b: Barrier) -> bool {
+        match self {
+            Later::Barrier(_) => false,
+            Later::Load(_) => b != Barrier::Stores,
+            Later::Store { .. } | Later::LetsGo(_) => b != Barrier::Loads,
+            Later::Swap { .. } => true,
+        }
+    }
+
+    fn releases(&self) -> bool {
+        match self {
+            Later::Store { releases, .. } => *releases,
+            Later::Swap { swap, .. } => swap.how.releases,
+            Later::LetsGo(_) => true,
+            _ => false,
+        }
+    }
+
+    /// Where it stores, and whether that releases.
+    fn stores(&self) -> Option<(Part, bool)> {
+        match self {
+            Later::Store { part, .. } => Some((*part, self.releases())),
+            Later::Swap { load, .. } => Some((load.part, self.releases())),
+            _ => None,
+        }
+    }
+
+    /// Whether a store after it waits for it.
+    fn holds(&self, part: Part, releases: bool) -> bool {
+        match self {
+            Later::Barrier(_) => true,
+            Later::Load(Open { part: p, .. }) | Later::Swap { load: Open { part: p, .. }, .. } => {
+                releases || p.over(part)
+            }
+            Later::Store { part: p, .. } => releases || p.over(part),
+            Later::LetsGo(_) => releases,
+        }
+    }
+}
+
+impl Core {
+    fn number(&mut self) -> u32 {
+        self.next += 1;
+        assert!(self.next < MADE, "more was put off than can be counted");
+        self.next - 1
+    }
+
+    fn open(&mut self, part: Part, address: Known) -> Open {
+        let (floor, read) = (self.floor.max(address.moment()), self.read(part));
+        Open { number: self.number(), part, floor, read, passed: vec![] }
+    }
+
+    /// The floor of loads behind such a barrier, but for what was put off.
+    fn behind(&self, b: Barrier) -> Moment {
+        match b {
+            Barrier::Full | Barrier::Light => self.loaded.max(self.stored),
+            Barrier::Loads => self.loaded,
+            Barrier::Stores => 0,
+        }
+    }
+
+    fn rise(&mut self, floor: Moment) {
+        self.floor = self.floor.max(floor);
+        // A load that is open can still take memory from before.
+        if self.floor >= self.latest && !self.put_off.iter().any(|l| matches!(l, Later::Load(_) | Later::Swap { .. })) {
+            self.places.clear();
+        }
+    }
+
+    /// The latest moment at which it read some of these bytes.
+    fn read(&self, part: Part) -> Moment {
+        self.places.get(&part.cell).and_then(|p| part.bytes().map(|b| p.read[b]).max()).unwrap_or(0)
+    }
+
+    fn has_read(&mut self, part: Part, moment: Moment, has_history: bool) {
+        self.loaded = self.loaded.max(moment);
+        // Of a cell that nobody stored to there is nothing older.
+        if has_history {
+            self.reads_from(part, moment);
+            self.note(part, moment);
+        }
+    }
+
+    fn reads_from(&mut self, part: Part, moment: Moment) {
+        if moment > self.floor {
+            self.latest = self.latest.max(moment);
+            let p = self.places.entry(part.cell).or_default();
+            part.bytes().for_each(|b| p.read[b] = p.read[b].max(moment));
+        }
+    }
+
+    fn note(&mut self, part: Part, moment: Moment) {
+        if let Some(n) = self.noted.last_mut() {
+            n.push((part, moment));
+        }
+    }
+
+    /// What was number `n` was done at that moment: loads behind a barrier that it was before come after it.
+    fn passes(&mut self, n: usize, moment: Moment, store: bool) {
+        let mut behind = false;
+        for l in &mut self.put_off[n..] {
+            match l {
+                Later::Barrier(Barrier::Full) => behind = true,
+                Later::Barrier(Barrier::Loads) => behind |= !store,
+                Later::Load(o) | Later::Swap { load: o, .. } if behind => o.floor = o.floor.max(moment),
+                _ => {}
+            }
+        }
+        if behind {
+            self.rise(moment);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::{BTreeSet, HashSet};
+
+    /// An instruction of a small program. Each names earlier ones, of its own thread, that its address or its value is
+    /// from.
+    #[derive(Clone, Copy, Debug)]
+    enum Does {
+        Load { at: u64, size: u8, how: Loads, address: Option<usize> },
+        Store { at: u64, size: u8, releases: bool, address: Option<usize>, from: Option<usize>, value: i64 },
+        Swap { at: u64, size: u8, address: Option<usize>, old: i64, from: Option<usize>, new: i64, how: Atomic },
+        Barrier(Barrier),
+        Branch(usize),
+    }
+
+    type Code = Vec<Vec<Does>>;
+
+    /// Added to what a weak compare-and-swap found, where it failed; what is stored from that is without it.
+    const FAILED: i64 = 1 << 40;
+
+    #[derive(Clone, PartialEq, Eq, Hash)]
+    struct State {
+        arm: Arm,
+        cells: Vec<u64>,
+        /// What each thread's instructions read.
+        got: Vec<Vec<(i64, Known)>>,
+        /// The weak compare-and-swaps that failed, by thread and place there.
+        failed: BTreeSet<(usize, usize)>,
+    }
+
+    /// The name, the threads, how many places of how many bytes, and the outcomes.
+    fn read(line: &str) -> (&str, Code, u64, u8, BTreeSet<String>) {
+        let (program, outcomes) = line.split_once("||").unwrap();
+        let mut parts = program.split('|');
+        let head: Vec<_> = parts.next().unwrap().split(' ').collect();
+        let does = |s: &str| {
+            let w: Vec<_> = s.split(' ').collect();
+            let n = |i: usize| w[i].parse::<i64>().unwrap();
+            let of = |i: usize| usize::try_from(n(i)).ok();
+            let (at, size) = if w.len() > 3 { (8 * n(1) as u64 + n(2) as u64, n(3) as u8) } else { (0, 0) };
+            match w[0] {
+                "load" => {
+                    let how = if w[4] == "true" { Loads::Acquires } else { Loads::Plain };
+                    Does::Load { at, size, how, address: of(5) }
+                }
+                "store" => Does::Store { at, size, releases: w[4] == "true", address: of(5), from: of(6), value: n(7) },
+                // CASAL.
+                "swap" => {
+                    let how = Atomic { acquires: true, releases: true, single: true, weak: false };
+                    Does::Swap { at, size, address: of(4), old: n(5), from: None, new: n(6), how }
+                }
+                "cas" => {
+                    let how = w[8].as_bytes();
+                    let [acquires, releases, single, weak] = [0, 1, 2, 3].map(|i| how[i] == b"alsw"[i]);
+                    let how = Atomic { acquires, releases, single, weak };
+                    Does::Swap { at, size, address: of(4), old: n(5), from: of(6), new: n(7), how }
+                }
+                "full" => Does::Barrier(Barrier::Full),
+                "loads" => Does::Barrier(Barrier::Loads),
+                "stores" => Does::Barrier(Barrier::Stores),
+                "branch" => Does::Branch(of(1).unwrap()),
+                _ => panic!("{s}"),
+            }
+        };
+        let code = parts.map(|t| t.split(';').map(does).collect()).collect();
+        let outcomes = outcomes.split('|').map(String::from).collect();
+        (head[0], code, head[1].parse().unwrap(), head[2].parse().unwrap(), outcomes)
+    }
+
+    /// All that can come next.
+    fn next(code: &Code, s: &State) -> Vec<State> {
+        let mut out = vec![];
+        for (t, c) in (0..).zip(code) {
+            let at_most = |cell: u64| s.cells[cell as usize];
+            for n in 0..s.arm.put_off(t).len() {
+                for way in 0..s.arm.late(t, n, at_most) {
+                    let mut o = s.clone();
+                    let done = o.arm.done(t, n, way, at_most);
+                    if let Some((cell, after)) = done.stored {
+                        o.cells[cell as usize] = after;
+                    }
+                    if let Some((number, value, known)) = done.loaded {
+                        o.arm.comes(t, number, value, known);
+                        let open = |g: &&mut (i64, Known)| g.1.open() == Some(number);
+                        o.got[t as usize].iter_mut().filter(open).for_each(|g| *g = (value, known));
+                    }
+                    out.push(o);
+                }
+            }
+            let got = &s.got[t as usize];
+            let Some(does) = c.get(got.len()) else { continue };
+            let mut add = |answer: (i64, Known), f: &dyn Fn(&mut State)| {
+                let mut o = s.clone();
+                f(&mut o);
+                o.got[t as usize].push(answer);
+                out.push(o);
+            };
+            let nothing = (0, Known::default());
+            let address = |of: Option<usize>| of.map_or(Known::default(), |i| got[i].1);
+            match *does {
+                Does::Barrier(b) => add(nothing, &|o| o.arm.barrier(t, b)),
+                Does::Branch(on) if got[on].1.open().is_none() => add(nothing, &|_| {}),
+                Does::Branch(_) => {}
+                Does::Load { address: a, .. } | Does::Store { address: a, .. } | Does::Swap { address: a, .. }
+                    if address(a).open().is_some() => {}
+                Does::Load { at, size, how, address: a } => {
+                    let (part, a) = (Part::of(at, size), address(a));
+                    for r in s.arm.reads(t, part, a, &[], how, at_most(part.cell)) {
+                        add((r.value, Known::at(r.moment)), &|o| o.arm.load(t, part, how, r));
+                    }
+                    if how == Loads::Plain && s.arm.can_leave_open(t) {
+                        let mut o = s.clone();
+                        let known = o.arm.leave_open(t, part, a);
+                        o.got[t as usize].push((0, known));
+                        out.push(o);
+                    }
+                }
+                Does::Store { at, size, releases, address: a, from, value } => {
+                    let (part, a) = (Part::of(at, size), address(a));
+                    let (value, known) = from.map_or((value, Known::default()), |i| got[i]);
+                    if known.open().is_none() && s.arm.can_store(t, part, known, &[], releases) {
+                        add(nothing, &|o| {
+                            let last = o.cells[part.cell as usize];
+                            o.cells[part.cell as usize] =
+                                o.arm.store(t, part, value, known.and(a), releases, None, last);
+                        });
+                    }
+                    add(nothing, &|o| o.arm.put_off_store(t, part, a, value, known, releases, None));
+                }
+                Does::Swap { at, size, address: a, old, from, new, how } => {
+                    let (part, a) = (Part::of(at, size), address(a));
+                    let last = at_most(part.cell);
+                    let (new, known) = from.map_or((new, Known::default()), |i| got[i]);
+                    let swap = super::Swap { old, new, known, how, tells: true };
+                    for way in s.arm.ways_to_swap(t, part, a, &[], swap, last) {
+                        let mut o = s.clone();
+                        let (value, known, after) = o.arm.swap(t, part, a, swap, way, last);
+                        if let Some(after) = after {
+                            o.cells[part.cell as usize] = after;
+                        }
+                        let failed = how.weak && matches!(way, Way::Fails(_));
+                        if failed {
+                            o.failed.insert((t as usize, got.len()));
+                        }
+                        o.got[t as usize].push((value, known));
+                        out.push(o);
+                    }
+                    if s.arm.can_leave_swap(t, how) {
+                        let mut o = s.clone();
+                        let known = o.arm.leave_swap(t, part, a, swap);
+                        o.got[t as usize].push((0, known));
+                        out.push(o);
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    fn outcomes(code: &Code, places: u64, width: u8) -> (BTreeSet<String>, usize) {
+        let mut arm = Arm::default();
+        (0..code.len() as u32).for_each(|t| arm.begin(t, t));
+        let first =
+            State { arm, cells: vec![0; places as usize], got: vec![vec![]; code.len()], failed: BTreeSet::new() };
+        let (mut seen, mut to_do, mut out) = (HashSet::from([first.clone()]), vec![first], BTreeSet::new());
+        while let Some(s) = to_do.pop() {
+            let ended = (0..).zip(code).all(|(t, c)| s.got[t as usize].len() == c.len() && s.arm.put_off(t).is_empty());
+            if ended {
+                let mut o = String::new();
+                for (t, c) in code.iter().enumerate() {
+                    for (i, does) in c.iter().enumerate() {
+                        if matches!(does, Does::Load { .. } | Does::Swap { .. }) {
+                            let failed = if s.failed.contains(&(t, i)) { FAILED } else { 0 };
+                            o += &format!("{t}:{i}={} ", s.got[t][i].0 + failed);
+                        }
+                    }
+                }
+                let last = (0..places).map(|p| Part::of(8 * p, width).cut(s.cells[p as usize]));
+                o += &"xyz".chars().zip(last).map(|(p, v)| format!("{p}={v}")).collect::<Vec<_>>().join(" ");
+                out.insert(o);
+            }
+            let all = next(code, &s);
+            assert!(ended || !all.is_empty(), "stands still: {:?}", s.arm.cores);
+            for n in all {
+                if seen.insert(n.clone()) {
+                    to_do.push(n);
+                }
+            }
+        }
+        (out, seen.len())
+    }
+
+    fn compare(all: &str) {
+        let (mut wrong, mut states, mut said) = (0, 0, String::new());
+        for line in all.lines() {
+            let (name, code, places, width, expected) = read(line);
+            let (ours, n) = outcomes(&code, places, width);
+            states += n;
+            if ours != expected {
+                wrong += 1;
+                if wrong <= 3 {
+                    let more: Vec<_> = ours.difference(&expected).collect();
+                    let less: Vec<_> = expected.difference(&ours).collect();
+                    said += &format!("{name}: {code:#?}\ngives too: {more:?}\ndoesn't give: {less:?}\n");
+                }
+            }
+        }
+        assert_eq!(wrong, 0, "of {} programs, {states} states\n{said}", all.lines().count());
+        println!("{} programs, {states} states", all.lines().count());
+    }
+
+    /// In `arm-programs.txt`, a line each: the name, how many places of how many bytes, the threads, the outcomes. They
+    /// are what another program gave that was compared with herd7: named shapes, and random ones. `ARM_PROGRAMS` can
+    /// name a longer file.
+    #[test]
+    fn small_programs_have_all_the_outcomes_that_arms_model_gives_and_no_others() {
+        match std::env::var("ARM_PROGRAMS") {
+            Ok(f) => compare(&std::fs::read_to_string(f).unwrap()),
+            Err(_) => compare(include_str!("../../tests/arm-programs.txt")),
+        }
+    }
+}

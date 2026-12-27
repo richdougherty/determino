@@ -1,0 +1,16 @@
+a path without links: /tmp/limited/f /tmp/limited/f
+of what isn't there: /var/none
+a link's mode: 41471
+a disk's room: true
+and by a file that isn't there: 0 0
+to port 0: ConnectException Connection refused
+room for 1: 1152 2304
+room for 1000: 1152 2304
+room for 5000: 5000 5000
+room for 16777216: 4194304 4194304
+a listener's: 65536
+a socket's path of 102: true
+a socket's path of 103: true
+a socket's path of 106: true
+a socket's path of 107: SocketException Unix domain path too long
+to a file: ConnectException Connection refused

@@ -1,0 +1,6 @@
+ForkJoinPool.commonPool-worker-2 is held at java.util.concurrent.ForkJoinPool.scan:1837: base 2, top 3, 64 slots, tasks in [2]
+the same task is in the same slot: base 61, top 67, 64 slots, tasks in [0, 1, 2, 61, 62, 63]
+ForkJoinPool.commonPool-worker-2 has it: base 3, top 67, 64 slots, tasks in [0, 1, 61, 62, 63]
+after 3000000 more steps: base 3, top 67, 64 slots, tasks in [0, 1, 61, 62, 63]
+the task was run again
+
