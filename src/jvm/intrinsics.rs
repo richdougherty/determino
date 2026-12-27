@@ -48,6 +48,10 @@ pub enum Intrinsic {
     InflateBytes,
     GetChars,
     ToBytes,
+    /// Whole only for arrays of primitives: all its loads are one step, all its stores another.
+    ArrayCopy,
+    /// What it writes: element by element or all of a call at once.
+    Zlib,
 }
 
 /// How an intrinsic's method is done.
@@ -89,96 +93,96 @@ pub struct About {
     pub name: &'static str,
     /// Class.name(descriptor).
     methods: &'static [&'static str],
-    /// Can it be done in words and as a whole too?
-    has_all_ways: bool,
-    /// For one of the methods.
-    code: fn(&mut Jvm, &str) -> Vec<Ins>,
+    /// The ways that it can be done in but for [`COMMON`].
+    more: &'static [Way],
+    /// For one of the methods. None: a native method's, which stands with the others in `native` and asks which way.
+    code: Option<fn(&mut Jvm, &str) -> Vec<Ins>>,
 }
 
-pub const INTRINSICS: [About; 30] = [
+pub const INTRINSICS: [About; 32] = [
     About {
         intrinsic: Intrinsic::Md5,
         name: "UseMD5Intrinsics",
         methods: &["sun/security/provider/MD5.implCompress0([BI)V"],
-        has_all_ways: false,
-        code: |jvm, _| jvm.digest(Digest::Md5),
+        more: &[],
+        code: Some(|jvm, _| jvm.digest(Digest::Md5)),
     },
     About {
         intrinsic: Intrinsic::Sha1,
         name: "UseSHA1Intrinsics",
         methods: &["sun/security/provider/SHA.implCompress0([BI)V"],
-        has_all_ways: false,
-        code: |jvm, _| jvm.digest(Digest::Sha1),
+        more: &[],
+        code: Some(|jvm, _| jvm.digest(Digest::Sha1)),
     },
     About {
         intrinsic: Intrinsic::Sha256,
         name: "UseSHA256Intrinsics",
         methods: &["sun/security/provider/SHA2.implCompress0([BI)V"],
-        has_all_ways: false,
-        code: |jvm, _| jvm.digest(Digest::Sha256),
+        more: &[],
+        code: Some(|jvm, _| jvm.digest(Digest::Sha256)),
     },
     About {
         intrinsic: Intrinsic::Sha512,
         name: "UseSHA512Intrinsics",
         methods: &["sun/security/provider/SHA5.implCompress0([BI)V"],
-        has_all_ways: false,
-        code: |jvm, _| jvm.digest(Digest::Sha512),
+        more: &[],
+        code: Some(|jvm, _| jvm.digest(Digest::Sha512)),
     },
     About {
         intrinsic: Intrinsic::Sha3,
         name: "UseSHA3Intrinsics",
         methods: &["sun/security/provider/SHA3.implCompress0([BI)V"],
-        has_all_ways: false,
-        code: |jvm, _| jvm.digest(Digest::Sha3),
+        more: &[],
+        code: Some(|jvm, _| jvm.digest(Digest::Sha3)),
     },
     About {
         intrinsic: Intrinsic::Crc32,
         name: "UseCRC32Intrinsics",
         methods: &["java/util/zip/CRC32.updateBytes0(I[BII)I", "java/util/zip/CRC32.updateByteBuffer0(IJII)I"],
-        has_all_ways: true,
-        code: |jvm, method| jvm.sum(Kind::Crc32, Intrinsic::Crc32, method),
+        more: &[Way::Word, Way::Whole],
+        code: Some(|jvm, method| jvm.sum(Kind::Crc32, Intrinsic::Crc32, method)),
     },
     About {
         intrinsic: Intrinsic::Crc32c,
         name: "UseCRC32CIntrinsics",
         methods: &["java/util/zip/CRC32C.updateBytes(I[BII)I", "java/util/zip/CRC32C.updateDirectByteBuffer(IJII)I"],
-        has_all_ways: true,
-        code: |jvm, method| jvm.sum(Kind::Crc32c, Intrinsic::Crc32c, method),
+        more: &[Way::Word, Way::Whole],
+        code: Some(|jvm, method| jvm.sum(Kind::Crc32c, Intrinsic::Crc32c, method)),
     },
     About {
         intrinsic: Intrinsic::Adler32,
         name: "UseAdler32Intrinsics",
         methods: &["java/util/zip/Adler32.updateBytes(I[BII)I", "java/util/zip/Adler32.updateByteBuffer(IJII)I"],
-        has_all_ways: true,
-        code: |jvm, method| jvm.sum(Kind::Adler32, Intrinsic::Adler32, method),
+        more: &[Way::Word, Way::Whole],
+        code: Some(|jvm, method| jvm.sum(Kind::Adler32, Intrinsic::Adler32, method)),
     },
     About {
         intrinsic: Intrinsic::ArrayHash,
         name: "UseVectorizedHashCodeIntrinsic",
         methods: &["jdk/internal/util/ArraysSupport.vectorizedHashCode(Ljava/lang/Object;IIII)I"],
-        has_all_ways: false,
-        code: |jvm, _| jvm.hash_of_array(),
+        more: &[],
+        code: Some(|jvm, _| jvm.hash_of_array()),
     },
     About {
         intrinsic: Intrinsic::CountPositives,
         name: "_countPositives",
         methods: &["java/lang/StringCoding.countPositives([BII)I"],
-        has_all_ways: false,
-        code: |jvm, _| jvm.count_positives(),
+        more: &[],
+        code: Some(|jvm, _| jvm.count_positives()),
     },
     About {
         intrinsic: Intrinsic::StringEquals,
         name: "SpecialStringEquals",
         methods: &["java/lang/StringLatin1.equals([B[B)Z"],
-        has_all_ways: false,
-        code: |jvm, _| jvm.same_bytes(),
+        more: &[],
+        code: Some(|jvm, _| jvm.same_bytes()),
     },
     About {
         intrinsic: Intrinsic::StringIndexOf,
         name: "SpecialStringIndexOf",
         methods: &["java/lang/StringLatin1.indexOf([BI[BII)I", "java/lang/StringLatin1.indexOfChar([BIII)I"],
-        has_all_ways: false,
-        code: |jvm, method| jvm.index_of(method),
+        more: &[],
+        code: Some(|jvm, method| jvm.index_of(method)),
     },
     About {
         intrinsic: Intrinsic::Aes,
@@ -187,29 +191,29 @@ pub const INTRINSICS: [About; 30] = [
             "com/sun/crypto/provider/AESCrypt.implEncryptBlock([BI[BI)V",
             "com/sun/crypto/provider/AESCrypt.implDecryptBlock([BI[BI)V",
         ],
-        has_all_ways: false,
-        code: |jvm, method| jvm.aes_block(method),
+        more: &[],
+        code: Some(|jvm, method| jvm.aes_block(method)),
     },
     About {
         intrinsic: Intrinsic::Ghash,
         name: "UseGHASHIntrinsics",
         methods: &["com/sun/crypto/provider/GHASH.processBlocks([BII[J[J)V"],
-        has_all_ways: false,
-        code: |jvm, _| jvm.blocks_into_a_state(Cipher::Ghash),
+        more: &[],
+        code: Some(|jvm, _| jvm.blocks_into_a_state(Cipher::Ghash)),
     },
     About {
         intrinsic: Intrinsic::ChaCha20,
         name: "UseChaCha20Intrinsics",
         methods: &["com/sun/crypto/provider/ChaCha20Cipher.implChaCha20Block([I[B)I"],
-        has_all_ways: false,
-        code: |jvm, _| jvm.chacha20_block(),
+        more: &[],
+        code: Some(|jvm, _| jvm.chacha20_block()),
     },
     About {
         intrinsic: Intrinsic::Poly1305,
         name: "UsePoly1305Intrinsics",
         methods: &["com/sun/crypto/provider/Poly1305.processMultipleBlocks([BII[J[J)V"],
-        has_all_ways: false,
-        code: |jvm, _| jvm.blocks_into_a_state(Cipher::Poly1305),
+        more: &[],
+        code: Some(|jvm, _| jvm.blocks_into_a_state(Cipher::Poly1305)),
     },
     About {
         intrinsic: Intrinsic::Base64,
@@ -218,43 +222,43 @@ pub const INTRINSICS: [About; 30] = [
             "java/util/Base64$Encoder.encodeBlock([BII[BIZ)V",
             "java/util/Base64$Decoder.decodeBlock([BII[BIZZ)I",
         ],
-        has_all_ways: false,
-        code: |jvm, method| if method.contains("encode") { jvm.encoded() } else { jvm.decoded() },
+        more: &[],
+        code: Some(|jvm, method| if method.contains("encode") { jvm.encoded() } else { jvm.decoded() }),
     },
     About {
         intrinsic: Intrinsic::MultiplyToLen,
         name: "UseMultiplyToLenIntrinsic",
         methods: &["java/math/BigInteger.implMultiplyToLen([II[II[I)[I"],
-        has_all_ways: false,
-        code: |jvm, _| jvm.times(),
+        more: &[],
+        code: Some(|jvm, _| jvm.times()),
     },
     About {
         intrinsic: Intrinsic::SquareToLen,
         name: "UseSquareToLenIntrinsic",
         methods: &["java/math/BigInteger.implSquareToLen([II[II)[I"],
-        has_all_ways: false,
-        code: |jvm, _| jvm.square(),
+        more: &[],
+        code: Some(|jvm, _| jvm.square()),
     },
     About {
         intrinsic: Intrinsic::MulAdd,
         name: "UseMulAddIntrinsic",
         methods: &["java/math/BigInteger.implMulAdd([I[IIII)I"],
-        has_all_ways: false,
-        code: |jvm, _| jvm.times_and_added(),
+        more: &[],
+        code: Some(|jvm, _| jvm.times_and_added()),
     },
     About {
         intrinsic: Intrinsic::ShiftLeft,
         name: "_bigIntegerLeftShiftWorker",
         methods: &["java/math/BigInteger.shiftLeftImplWorker([I[IIII)V"],
-        has_all_ways: false,
-        code: |jvm, _| jvm.shift(Number::Left),
+        more: &[],
+        code: Some(|jvm, _| jvm.shift(Number::Left)),
     },
     About {
         intrinsic: Intrinsic::ShiftRight,
         name: "_bigIntegerRightShiftWorker",
         methods: &["java/math/BigInteger.shiftRightImplWorker([I[IIII)V"],
-        has_all_ways: false,
-        code: |jvm, _| jvm.shift(Number::Right),
+        more: &[],
+        code: Some(|jvm, _| jvm.shift(Number::Right)),
     },
     About {
         intrinsic: Intrinsic::IntPoly,
@@ -263,8 +267,8 @@ pub const INTRINSICS: [About; 30] = [
             "sun/security/util/math/intpoly/MontgomeryIntegerPolynomialP256.mult([J[J[J)V",
             "sun/security/util/math/intpoly/IntegerPolynomial.conditionalAssign(I[J[J)V",
         ],
-        has_all_ways: false,
-        code: |jvm, method| if method.contains("mult") { jvm.times_on_p256() } else { jvm.chosen() },
+        more: &[],
+        code: Some(|jvm, method| if method.contains("mult") { jvm.times_on_p256() } else { jvm.chosen() }),
     },
     About {
         intrinsic: Intrinsic::EncodeISOArray,
@@ -274,57 +278,72 @@ pub const INTRINSICS: [About; 30] = [
             "java/lang/StringCoding.implEncodeAsciiArray([CI[BII)I",
             "sun/nio/cs/ISO_8859_1$Encoder.implEncodeISOArray([CI[BII)I",
         ],
-        has_all_ways: false,
-        code: |jvm, method| jvm.copied_text(method),
+        more: &[],
+        code: Some(|jvm, method| jvm.copied_text(method)),
     },
     About {
         intrinsic: Intrinsic::CompressChars,
         name: "_compressStringC",
         methods: &["java/lang/StringUTF16.compress([CI[BII)I"],
-        has_all_ways: false,
-        code: |jvm, method| jvm.copied_text(method),
+        more: &[],
+        code: Some(|jvm, method| jvm.copied_text(method)),
     },
     About {
         intrinsic: Intrinsic::CompressBytes,
         name: "_compressStringB",
         methods: &["java/lang/StringUTF16.compress([BI[BII)I"],
-        has_all_ways: false,
-        code: |jvm, method| jvm.copied_text(method),
+        more: &[],
+        code: Some(|jvm, method| jvm.copied_text(method)),
     },
     About {
         intrinsic: Intrinsic::InflateChars,
         name: "_inflateStringC",
         methods: &["java/lang/StringLatin1.inflate([BI[CII)V"],
-        has_all_ways: false,
-        code: |jvm, method| jvm.copied_text(method),
+        more: &[],
+        code: Some(|jvm, method| jvm.copied_text(method)),
     },
     About {
         intrinsic: Intrinsic::InflateBytes,
         name: "_inflateStringB",
         methods: &["java/lang/StringLatin1.inflate([BI[BII)V"],
-        has_all_ways: false,
-        code: |jvm, method| jvm.copied_text(method),
+        more: &[],
+        code: Some(|jvm, method| jvm.copied_text(method)),
     },
     About {
         intrinsic: Intrinsic::GetChars,
         name: "_getCharsStringU",
         methods: &["java/lang/StringUTF16.getChars([BII[CI)V"],
-        has_all_ways: false,
-        code: |jvm, _| jvm.text_as_chars(),
+        more: &[],
+        code: Some(|jvm, _| jvm.text_as_chars()),
     },
     About {
         intrinsic: Intrinsic::ToBytes,
         name: "_toBytesStringU",
         methods: &["java/lang/StringUTF16.toBytes([CII)[B"],
-        has_all_ways: false,
-        code: |jvm, _| jvm.chars_as_text(),
+        more: &[],
+        code: Some(|jvm, _| jvm.chars_as_text()),
+    },
+    // The two that follow are C's or an assembler's everywhere, and have no Java code.
+    About {
+        intrinsic: Intrinsic::ArrayCopy,
+        name: "_arraycopy",
+        methods: &["java/lang/System.arraycopy(Ljava/lang/Object;ILjava/lang/Object;II)V"],
+        more: &[Way::Whole],
+        code: None,
+    },
+    About {
+        intrinsic: Intrinsic::Zlib,
+        name: "zlib",
+        methods: &["java/util/zip/Inflater.inflateBytesBytes(J[BII[BII)J"],
+        more: &[Way::Whole],
+        code: None,
     },
 ];
 
 impl Intrinsic {
     /// Whether it can be done in this way.
     pub fn has(self, way: Way) -> bool {
-        COMMON.contains(&way) || INTRINSICS.iter().any(|a| a.intrinsic == self && a.has_all_ways)
+        COMMON.contains(&way) || INTRINSICS.iter().any(|a| a.intrinsic == self && a.more.contains(&way))
     }
 
     pub fn name(self) -> &'static str {
@@ -352,6 +371,7 @@ impl Intrinsic {
         };
         let has_option = !text.starts_with("DisableIntrinsic=");
         let a = INTRINSICS.iter().find(|a| a.name == name && a.name.starts_with('_') != has_option)?;
+        a.code?;
         Some((a.intrinsic, way))
     }
 }
@@ -381,12 +401,13 @@ impl Jvm {
     pub(crate) fn own_code_for(&mut self, id: u32) {
         let m = &self.methods[id as usize];
         let Some(about) = INTRINSICS.iter().find(|a| a.methods.contains(&&*m.name)) else { return };
+        let Some(code) = about.code else { return };
         if !self.is_jdks(m.class) {
             return;
         }
         let mut own = m.clone();
         (own.member, own.is_own) = (None, true);
-        own.code = (about.code)(self, &own.name);
+        own.code = code(self, &own.name);
         let set = own.code.iter().filter_map(|i| match i {
             SetLocal(l) => Some(*l as u32 + 1),
             SetLocalWide(l) => Some(*l as u32 + 2),
@@ -402,9 +423,9 @@ impl Jvm {
     pub(crate) fn own_native(&mut self, id: u32) -> bool {
         let m = &self.methods[id as usize];
         let about = INTRINSICS.iter().find(|a| m.flags & NATIVE != 0 && a.methods.contains(&&*m.name));
-        let Some(about) = about.filter(|_| self.is_jdks(m.class)) else { return false };
+        let Some(code) = about.filter(|_| self.is_jdks(m.class)).and_then(|a| a.code) else { return false };
         let name = m.name.clone();
-        let code = (about.code)(self, &name);
+        let code = code(self, &name);
         let to = &mut self.methods[id as usize];
         (to.code, to.is_own) = (code, true);
         true

@@ -32,9 +32,17 @@ abstract class Runs {
         return new EmulatedThread(world, of + "/0");
     }
 
-    /** The thread of this name, of those that have begun and aren't gone. For one that is still to come see {@link #begin}. */
+    /**
+     * The thread of this name, of those that have begun and aren't gone. For one that is still to come see {@link #begin}.
+     *
+     * @throws IllegalArgumentException if there are several of the name: {@code threads()} has them, the oldest first
+     */
     public EmulatedThread thread(String name) {
-        return own().stream().filter(t -> t.name().equals(Optional.of(name))).findFirst().orElseThrow(
+        List<EmulatedThread> found = own().stream().filter(t -> t.name().equals(Optional.of(name))).toList();
+        if (found.size() > 1) {
+            throw new IllegalArgumentException("there are " + found.size() + " threads " + name + " on " + this);
+        }
+        return found.stream().findFirst().orElseThrow(
             () -> new NotReachedException("there is no thread " + name + " now on " + this));
     }
 

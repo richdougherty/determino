@@ -4,8 +4,9 @@
 
 use crate::drive::Who;
 use crate::guest::{Request, Stop};
-use crate::jvm::loaders::told;
-use crate::jvm::{Element, Field, Ins, Jvm, Kind};
+use crate::jvm::link::ABSTRACT;
+use crate::jvm::loaders::{shown, told};
+use crate::jvm::{Element, Field, Ins, Jvm, Kind, Method};
 use crate::memory::{Memory, Swap};
 use crate::os::{Body, Process, Program};
 use crate::world::{Step, World};
@@ -14,8 +15,10 @@ use std::collections::HashMap;
 /// One call that a thread is in.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Call {
-    /// With dots, and which loader's it is if it is one of the program's own.
+    /// With dots.
     pub class: String,
+    /// The number of the class's loader, if it is one of the program's own; [`World::look`] at `jvm` tells them apart too.
+    pub loader: Option<u32>,
     pub method: String,
     pub descriptor: String,
     pub line: Option<u16>,
@@ -54,7 +57,8 @@ pub enum Value {
 /// A place in a program where a thread is to stop. A class is named with its package or without, with dots or slashes.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Point {
-    /// Before the first instruction of a method: `Class.method`, or with a descriptor for one of several.
+    /// Before the first instruction of a method: `Class.method`, or with a descriptor for one of several. Of a method without
+    /// code, an interface's for example, it is each that implements it.
     Method(String),
     /// Before the first instruction of a line, in a method or anywhere in a class.
     Line(String, u16),
@@ -110,8 +114,8 @@ pub struct Run {
     pub points: Vec<(Vec<Who>, Point)>,
     pub turn: u64,
     pub most: u64,
-    /// Time may go by when nothing else can happen.
-    pub time: bool,
+    /// So many nanoseconds may go by when nothing else can happen. A wait that is over later isn't begun: the run rests.
+    pub time: u64,
     /// What one socket sends to another arrives at once. If not, only the steps that whoever drives does himself let it.
     pub arrives: bool,
     /// The disks do what waits once nothing else can happen. If not, what programs don't sync stays unsafe.
@@ -126,7 +130,7 @@ impl Default for Run {
             points: vec![],
             turn: 10_000,
             most: u64::MAX,
-            time: true,
+            time: u64::MAX,
             arrives: true,
             disk: true,
         }
@@ -140,6 +144,12 @@ type Known = HashMap<(u32, u32, u32), Option<Vec<bool>>>;
 fn is_class(name: &str, wanted: &str) -> bool {
     let ends = name.len().checked_sub(wanted.len()).filter(|_| name.ends_with(wanted));
     ends.is_some_and(|n| n == 0 || matches!(name.as_bytes()[n - 1], b'.' | b'$'))
+}
+
+/// A class as a program is shown it, an array as `int[]`: whatever its loader is.
+fn named(class: &str) -> String {
+    let name = told(class);
+    name.split(" of loader ").next().unwrap_or(&name).into()
 }
 
 /// `Class.name(descriptor)`, as the JVM has it, in three parts.
@@ -178,7 +188,9 @@ impl Point {
         let class = class.split(" of loader ").next().unwrap_or(&class);
         let is = |wanted: &str| is_method(&m.name, wanted);
         match self {
-            Point::Method(wanted) if is(wanted) => Some((0..m.code.len()).map(|at| at == 0).collect()),
+            Point::Method(wanted) if is(wanted) || jvm.implements(m, wanted) => {
+                Some((0..m.code.len()).map(|at| at == 0).collect())
+            }
             Point::Instruction(wanted, at) if is(wanted) => {
                 // Several of ours can come of one: the first.
                 let first = m.bytecode.iter().position(|b| b == at)?;
@@ -344,6 +356,11 @@ impl World {
         self.process_of((m, p)).and_then(|p| p.threads.get(t as usize)).is_none_or(|t| t.gone)
     }
 
+    /// How many of the thread's stores aren't in memory yet.
+    pub fn waiting(&self, (m, p, t): Who) -> usize {
+        self.process_of((m, p)).map_or(0, |p| p.memory.waiting(t).len())
+    }
+
     /// The thread could do its next step now.
     pub fn can_go(&self, (m, p, t): Who) -> Result<bool, Stop> {
         let Some(machine) = self.machines.get(m as usize) else { return Ok(false) };
@@ -384,7 +401,8 @@ impl World {
             let named = code.into_iter().flat_map(|c| &c.names).filter(|n| here(n[0], n[1]));
             let text = |i: u16| file.and_then(|f| f.text(i).ok()).unwrap_or_default().to_string();
             all.push(Call {
-                class: told(class),
+                class: shown(class),
+                loader: class.rsplit_once("//").and_then(|c| c.1.parse().ok()),
                 method: name.into(),
                 descriptor: descriptor.into(),
                 line: jvm.line(method, at),
@@ -399,6 +417,15 @@ impl World {
         all
     }
 
+    /// Whether a thread of a JVM is within a call of this method, of whatever loader's class, named as for
+    /// [`Point::Method`].
+    pub fn is_in(&self, (m, p, t): Who, method: &str) -> bool {
+        let process = self.process_of((m, p));
+        let thread = process.and_then(|p| p.threads.get(t as usize)).map(|t| &t.body);
+        let (Some(jvm), Some(Body::Jvm(thread))) = (process.and_then(Process::jvm), thread) else { return false };
+        thread.frames.iter().any(|f| is_method(&jvm.methods[f.method as usize].name, method))
+    }
+
     /// What is at a reference, as memory has it: a store that waits in a thread isn't in it yet.
     pub fn thing(&self, of: (u32, u32), reference: i64) -> Option<Thing> {
         let process = self.process_of(of)?;
@@ -411,7 +438,9 @@ impl World {
         let jvm = process.jvm()?;
         let name = name.replace('/', ".");
         let (class, field) = name.rsplit_once('.')?;
-        let found = |c: &&crate::jvm::Class| is_class(&told(&c.name), class);
+        // Which loader's it is only if that is said.
+        let is_said = class.contains(" of loader ");
+        let found = |c: &&crate::jvm::Class| is_class(&if is_said { told(&c.name) } else { shown(&c.name) }, class);
         let of = |c: &crate::jvm::Class| {
             let f = c.statics.iter().find(|f| f.name == field)?;
             (c.statics_at != 0).then(|| value(f, c.statics_at, &process.memory))
@@ -461,6 +490,21 @@ impl World {
         Ok(None)
     }
 
+    /// What was put off and has to be done before the compare-and-set that the thread stands at can do anything but fail.
+    /// Without it a loop round that would go on for ever.
+    fn keeps_it_back(&self, who: Who) -> Result<Option<Step>, Stop> {
+        let memory = &self.process(who).memory;
+        if !memory.has_put_off(who.2) {
+            return Ok(None);
+        }
+        let Some(Request::Swap(s)) = self.stands(who)? else { return Ok(None) };
+        if !memory.is_held_by_its_own(who.2, &s) {
+            return Ok(None);
+        }
+        let is_its_own = |s: &Step| matches!(*s, Step::Late(m, p, t, ..) if (m, p, t) == who);
+        Ok(self.can()?.into_iter().find(is_its_own))
+    }
+
     /// A run, and how many steps it was. A thread that stands at one of its points when it begins stops it at once.
     pub fn run(&mut self, run: &Run) -> Result<(Ended, u64), Stop> {
         let mut known: Vec<Known> = vec![Known::new(); run.points.len()];
@@ -495,6 +539,8 @@ impl World {
                 _ => false,
             })
         };
+        // On its machine's counter.
+        let last: Vec<u64> = self.machines.iter().map(|m| m.counter.after(run.time)).collect();
         let goes = |who: &Who| !run.hold.contains(who) && (run.only.is_empty() || run.only.contains(who));
         let mut n = 0;
         loop {
@@ -511,6 +557,10 @@ impl World {
                     }
                     if n >= run.most {
                         return Ok((Ended::Long, n));
+                    }
+                    if let Some(s) = self.keeps_it_back(who)? {
+                        n += self.step(s)? as u64;
+                        continue;
                     }
                     if !self.step(Step::Thread(who.0, who.1, who.2))? {
                         // One that waits for its own stores has them go to memory and goes on. If its turn ended here, the others
@@ -565,7 +615,11 @@ impl World {
                 Step::Deliver(_) => true,
                 Step::Disk(..) => run.disk,
                 Step::Arrive(..) | Step::Reset(..) => run.arrives,
-                Step::Tick(..) | Step::GiveUp(..) => run.time,
+                Step::Tick(m, n) => {
+                    let end = self.machines[m as usize].counter.cycles.saturating_add(n);
+                    run.time > 0 && last.get(m as usize).is_none_or(|last| end <= *last)
+                }
+                Step::GiveUp(..) => run.time > 0,
                 _ => false,
             };
             match self.can()?.into_iter().find(own) {
@@ -593,6 +647,17 @@ fn read(e: Element, descriptor: &str, v: i64) -> Value {
 }
 
 impl Jvm {
+    /// Whether a method is what comes of a call of the wanted one, which has no code itself.
+    fn implements(&self, m: &Method, wanted: &str) -> bool {
+        let (_, name, descriptor) = parted(&m.name);
+        name == parted(wanted).1
+            && self.methods.iter().any(|w| {
+                let (_, n, d) = parted(&w.name);
+                let is_it = w.flags & ABSTRACT != 0 && n == name && d == descriptor && is_method(&w.name, wanted);
+                is_it && self.is_a(m.class, w.class)
+            })
+    }
+
     fn java_text(&self, reference: i64, memory: &Memory) -> Option<String> {
         match self.thing(reference, memory)? {
             Thing::Text(t) => Some(t),
@@ -611,9 +676,9 @@ impl Jvm {
             Kind::Array(n) => {
                 let of = class.name.trim_start_matches('[');
                 let of = if class.name.starts_with("[[") { "" } else { of };
-                Thing::Array(told(&class.name), (0..*n).map(|i| read(class.each, of, element(i))).collect())
+                Thing::Array(named(&class.name), (0..*n).map(|i| read(class.each, of, element(i))).collect())
             }
-            Kind::Mirror(c) => Thing::Class(told(&self.classes[*c as usize].name)),
+            Kind::Mirror(c) => Thing::Class(named(&self.classes[*c as usize].name)),
             Kind::Instance | Kind::Lambda(_) => {
                 let fields: Vec<_> = class.fields.iter().map(|f| (f.name.clone(), value(f, o.at, memory))).collect();
                 if *class.name == *"java/lang/String" {
@@ -621,7 +686,7 @@ impl Jvm {
                         return Some(Thing::Text(text));
                     }
                 }
-                Thing::Object(told(&class.name), fields)
+                Thing::Object(named(&class.name), fields)
             }
             _ => return None,
         })

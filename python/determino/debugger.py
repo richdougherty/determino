@@ -227,7 +227,7 @@ class Debugger:
         c = calls[self.call] if self.call < len(calls) else None
         if c is None or c.line is None:
             return False
-        name = c.class_name.split("$")[0].split(" of loader ")[0].replace(".", "/") + ".java"
+        name = c.class_name.split("$")[0].replace(".", "/") + ".java"
         text = self.machine.file(f"/app/{name}")
         if text is None and self.source:
             try:

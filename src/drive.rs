@@ -66,7 +66,8 @@ pub fn java_machine_with(
     java_machine_on(Image::of_this_computer()?, name, memory, files, Some(class_path), main)
 }
 
-/// Either of them, with this JDK.
+/// Either of them, with this JDK. The files can also be a class path as the `java` command has it on this computer, of
+/// directories and jars from anywhere: those that aren't there are left out, as it does.
 pub fn java_machine_on(
     jdk: Image,
     name: &str,
@@ -78,9 +79,12 @@ pub fn java_machine_on(
     let jar = jar_of(files);
     let is_jar = class_path.is_none() && files.extension().is_some_and(|e| e == "jar");
     let main = if is_jar && main.is_empty() { &jar } else { main };
-    let class_path = class_path.unwrap_or(if is_jar { &jar } else { "." });
     let mut m = Machine::new(name);
-    put_files(&mut m.disk, files)?;
+    let parts = if class_path.is_none() && !files.exists() { put_path(&mut m.disk, files)? } else { None };
+    if parts.is_none() {
+        put_files(&mut m.disk, files)?;
+    }
+    let class_path = class_path.or(parts.as_deref()).unwrap_or(if is_jar { &jar } else { "." });
     // Libraries read who is to be asked for names. Simple: nobody is there, and the JDK asks the kernel instead.
     m.disk.put("/etc/resolv.conf", b"nameserver 127.0.0.53\n".to_vec())?;
     let class_path = &wildcards(&m.disk, class_path);
@@ -119,6 +123,30 @@ fn put_files(disk: &mut Disk, files: &Path) -> Result<(), String> {
     }
     let bytes = std::fs::read(files).map_err(|e| format!("{}: {e}", files.display()))?;
     Ok(disk.put(&format!("/app/{}", jar_of(files)), bytes)?)
+}
+
+/// The parts of a class path, each in a directory of its own, as two can have the same name. What the machine's class path
+/// is then; nothing if this isn't one.
+fn put_path(disk: &mut Disk, path: &Path) -> Result<Option<String>, String> {
+    let parts: Vec<_> = std::env::split_paths(path).filter(|p| !p.as_os_str().is_empty()).collect();
+    if parts.len() < 2 {
+        return Ok(None);
+    }
+    let mut names = vec![];
+    for (n, part) in parts.iter().enumerate().filter(|(_, p)| p.exists()) {
+        if part.is_dir() {
+            put_classes(disk, &format!("/app/{n}"), part, "")?;
+            names.push(n.to_string());
+        } else {
+            let bytes = std::fs::read(part).map_err(|e| format!("{}: {e}", part.display()))?;
+            names.push(format!("{n}/{}", jar_of(part)));
+            disk.put(&format!("/app/{n}/{}", jar_of(part)), bytes)?;
+        }
+    }
+    if names.is_empty() {
+        return Err(format!("nothing of this class path is there: {}", path.display()));
+    }
+    Ok(Some(names.join(",")))
 }
 
 fn jvm_for(main: &str, class_path: &str, version: version::Version) -> Jvm {
@@ -279,8 +307,10 @@ fn put_classes(disk: &mut Disk, root: &str, directory: &Path, below: &str) -> Re
         let name = format!("{below}/{}", path.file_name().unwrap_or_default().to_string_lossy());
         if path.is_dir() {
             put_classes(disk, root, &path, &name)?;
-        } else {
-            disk.put(&format!("{root}{name}"), std::fs::read(&path).map_err(wrong)?)?;
+        } else if path.exists() {
+            // Not a link to nothing, which no program would find either.
+            let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+            disk.put(&format!("{root}{name}"), bytes)?;
         }
     }
     Ok(())
@@ -700,6 +730,7 @@ impl World {
             Request::Store { at: a, value, order, .. } => format!("store {} = {value} {order:?}", at(a)),
             Request::Swap(Swap { at: a, old, new, .. }) => format!("swap {} {old} for {new}", at(a)),
             Request::Fill { at: a, bytes } => format!("fill {} bytes at {a}", bytes.len()),
+            Request::Put { at: a, bytes } => format!("store {} bytes at {}", bytes.len(), at(a)),
             Request::Wait { at: a, .. } => format!("wait {}", at(a)),
             Request::Woken { at: a, until, .. } => format!("woken {}{}", at(a), ends(until)),
             Request::Park(until) => format!("park{}", ends(until)),
@@ -1021,6 +1052,43 @@ mod tests {
         }
         assert_eq!(wildcards(&d, "lib/*,x,none/*,*"), "lib/B.JAR,lib/a.jar,lib/z.jar,x,none/*,top.jar");
         assert_eq!(wildcards(&d, "lib/*.jar"), "lib/*.jar");
+    }
+
+    #[test]
+    fn a_class_path_of_this_computer_is_put_on_the_disk_part_by_part_without_what_isnt_there() {
+        let directory = std::env::temp_dir().join(format!("determino-path-{}", std::process::id()));
+        for (name, text) in [("a/X.class", "ax"), ("b/X.class", "bx"), ("c/some.jar", "jar")] {
+            let file = directory.join(name);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, text).unwrap();
+        }
+        let path = std::env::join_paths(["b", "none", "c/some.jar", "a"].map(|p| directory.join(p))).unwrap();
+        let mut disk = Disk::default();
+        let found = put_path(&mut disk, Path::new(&path));
+        let single = put_path(&mut disk, &directory);
+        let none = put_path(&mut disk, Path::new(&std::env::join_paths(["none/a", "none/b"]).unwrap()));
+        std::fs::remove_dir_all(&directory).unwrap();
+        assert_eq!(found.unwrap().unwrap(), "0,2/some.jar,3");
+        for name in ["0/X.class", "2/some.jar", "3/X.class"] {
+            assert!(matches!(disk.find(&format!("/app/{name}")), Ok(Place::Node(_))), "{name}");
+        }
+        assert_eq!(single.unwrap(), None);
+        assert!(none.unwrap_err().starts_with("nothing of this class path is there"));
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_link_to_nothing_among_a_programs_files_is_left_out() {
+        let directory = std::env::temp_dir().join(format!("determino-link-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        std::fs::write(directory.join("there"), "x").unwrap();
+        std::os::unix::fs::symlink("nothing", directory.join("link")).unwrap();
+        let mut disk = Disk::default();
+        let done = put_files(&mut disk, &directory);
+        std::fs::remove_dir_all(&directory).unwrap();
+        done.unwrap();
+        assert!(matches!(disk.find("/app/there"), Ok(Place::Node(_))));
+        assert!(!matches!(disk.find("/app/link"), Ok(Place::Node(_))));
     }
 
     #[test]

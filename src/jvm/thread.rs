@@ -3,7 +3,7 @@
 use crate::guest::{stop, Answer, By, Bytes, Request, Stop};
 use crate::jvm::classfile::{text_of, ClassFile, Const};
 use crate::jvm::continuations::Entry;
-use crate::jvm::intrinsics::Way;
+use crate::jvm::intrinsics::{Intrinsic, Way};
 use crate::jvm::layout::OUTSIDE;
 use crate::jvm::link::{class_in, descriptor_of, primitive_letter, Found};
 use crate::jvm::loaders::{is_name, plain, seen_by, shown, told, For, MOST_DIMENSIONS};
@@ -59,6 +59,8 @@ pub(crate) enum First {
     Volatile,
     /// Bytes of a new array, or of a new String (from where it begins) with its text.
     Fill { at: i64, bytes: Vec<u8>, text: Option<String> },
+    /// Stores all of these at once.
+    Put { at: u64, bytes: Vec<u8> },
     /// Bytes to be stored, so many at once, one after the other: the last comes first here.
     /// Then those at other places, the last place first.
     Stores { at: u64, bytes: Vec<u8>, size: u8, then: Vec<(u64, Vec<u8>)> },
@@ -305,6 +307,7 @@ impl Thread {
                 return Ok(Request::Write { fd: *fd, bytes: Bytes::Own(text.clone().into_bytes()), at: None })
             }
             Some(First::Fill { at, bytes, .. }) => return Ok(Request::Fill { at: *at as u64, bytes: bytes.clone() }),
+            Some(First::Put { at, bytes }) => return Ok(Request::Put { at: *at, bytes: bytes.clone() }),
             Some(First::Stores { at, bytes, size, .. }) => {
                 let these = &bytes[bytes.len() - *size as usize..];
                 let value = these.iter().fold(0i64, |v, b| v << 8 | *b as i64);
@@ -428,6 +431,10 @@ impl Thread {
                 let (address, known) = (known(&[1, 2, 3]), known(&[0]));
                 Request::Swap(Swap { at, size, old, new, order, weak, tells, address, known })
             }
+            Ins::CopyChecks => match jvm.copies_at_once([4, 3, 2, 1, 0].map(top))? {
+                Some(bytes) => Request::Peek(bytes),
+                None => Request::Own,
+            },
             Ins::Intern => {
                 let Kind::Array(count) = jvm.object(top(1))?.kind else { return stop("a String without its bytes")? };
                 Request::Peek(Bytes::At { from: jvm.bytes_of(top(1)), count })
@@ -912,6 +919,7 @@ impl Thread {
                 }
                 return Ok(());
             }
+            Some(First::Put { .. }) => return Ok(()),
             Some(First::Stores { at, mut bytes, size, mut then }) => {
                 bytes.truncate(bytes.len() - size as usize);
                 if !bytes.is_empty() {
@@ -1711,7 +1719,10 @@ impl Thread {
             Ins::Zip(z) => {
                 let input = if let Answer::Bytes(b) = answer { b } else { vec![] };
                 if let Left::Store(at, bytes) = z.done(jvm, &mut self.slots, input)? {
-                    self.stores(at, bytes, 1);
+                    match jvm.way_of(Intrinsic::Zlib) {
+                        Way::Whole if !bytes.is_empty() => self.first = Some(First::Put { at, bytes }),
+                        _ => self.stores(at, bytes, 1),
+                    }
                 }
             }
             Ins::Digest(kind) => kind.done(jvm, &mut self.slots),
@@ -1973,6 +1984,13 @@ impl Thread {
                 jvm.copy_checks(from, at, to, to_at, n)?;
                 self.drop(5);
                 self.slots.push((from == to && at < to_at) as i64);
+                if let Answer::Bytes(bytes) = answer {
+                    self.first = Some(First::Put { at: jvm.element(to, to_at, jvm.each(to, Element::Any)?)?, bytes });
+                    // Nothing is left for the loop.
+                    let n = self.frame().base as usize + 4;
+                    self.slots.take(n);
+                    self.slots.set(n, 0);
+                }
             }
             Ins::CopyNext(by, body) => self.copies_on(by, body),
             Ins::GetStatic(_, _, e) => {

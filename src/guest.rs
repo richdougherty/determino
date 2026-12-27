@@ -68,6 +68,11 @@ pub enum Request {
         at: u64,
         bytes: Vec<u8>,
     },
+    /// Stores of the thread's own, all of them in one step and in memory at once.
+    Put {
+        at: u64,
+        bytes: Vec<u8>,
+    },
     /// After each volatile store: on x86 HotSpot puts a fence there, on ARM the store itself is enough.
     AfterVolatile,
     /// A class's initialization begins.

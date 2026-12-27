@@ -25,6 +25,42 @@ def world(main, **options):
 
 
 class Binding(unittest.TestCase):
+    def test_a_program_that_only_looks_round_now_and_then_rests(self):
+        w, jvm = world("Idles")
+        ended = w.run(until=determino.method("Idles$Work.does"))
+        self.assertEqual((ended.at, ended.at.calls[0].method), (jvm.main, "does"))
+        self.assertEqual(w.run(seconds=59).why, "rests")
+        self.assertEqual(jvm.static("Idles.rounds"), 0)
+        self.assertEqual(w.run(seconds=121).why, "rests")
+        self.assertEqual(jvm.static("Idles.rounds"), 2)
+        with self.assertRaisesRegex(determino.NotReached, "there are main, looks round"):
+            jvm.begin("worker", most=1_000_000)
+
+    def test_of_several_threads_of_a_name_none_is_taken(self):
+        w, jvm = world("OneName")
+        w.run()
+        with self.assertRaisesRegex(ValueError, "there are 2 threads 'worker'"):
+            jvm.thread("worker")
+        self.assertEqual([t.name for t in jvm.threads], ["main", "worker", "worker"])
+
+    def test_a_class_path_of_this_computer_gives_calls_and_fields_the_same_names(self):
+        w = determino.World()
+        jvm = w.java(os.pathsep.join(["no-such.jar", GUESTS]), "OneName")
+        w.run()
+        worker = jvm.threads[-1]
+        self.assertEqual(jvm.static("OneName.started"), 1)
+        self.assertTrue(worker.is_in("LockSupport.park") and worker.is_in("Thread.run"))
+        self.assertFalse(worker.is_in("OneName.main"))
+        begun = determino.World()
+        main = begun.java(os.pathsep.join(["no-such.jar", GUESTS]), "OneName").main
+        main.until("OneName.main")
+        self.assertEqual((main.calls[0].class_name, main.calls[0].loader is None), ("OneName", False))
+
+    def test_a_thread_that_waits_for_its_own_stores_says_so(self):
+        w, jvm = world("OneName", memory="x86")
+        with self.assertRaisesRegex(determino.NotReached, "waits for its own stores"):
+            jvm.main.step(100_000_000)
+
     def test_a_program_runs_to_its_end(self):
         w, jvm = world("Given", arguments=["one", "two words"], options=["-Da.b=1"], processors=3)
         self.assertEqual(w.run().why, "rests")

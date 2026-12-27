@@ -24,7 +24,7 @@ fn another(w: &mut World, disk: &str, name: &str) -> u32 {
 
 /// Everybody goes on until nobody can but by time, which stands still.
 fn rests(w: &mut World) {
-    w.run(&Run { time: false, ..Run::default() }).unwrap();
+    w.run(&Run { time: 0, ..Run::default() }).unwrap();
 }
 
 fn said(bytes: &[u8]) -> String {

@@ -897,6 +897,10 @@ impl Machine {
                 process.memory.fill(at, &bytes);
                 Ok(Answer::Done)
             }
+            Request::Put { at, bytes } => {
+                process.memory.thread_stores(t, at, &bytes);
+                Ok(Answer::Done)
+            }
             Request::Room(size) => Ok(Answer::Word(process.looks_for(size) as i64)),
             Request::Collect => {
                 process.collect_as_wished(false);
@@ -1729,7 +1733,7 @@ impl Machine {
         match r {
             Request::Load { at, size, .. } | Request::Store { at, size, .. } => space.is_there(*at, *size as u64),
             Request::Swap(s) => space.is_there(s.at, s.size as u64),
-            Request::Fill { at, bytes } => space.is_there(*at, bytes.len() as u64),
+            Request::Fill { at, bytes } | Request::Put { at, bytes } => space.is_there(*at, bytes.len() as u64),
             Request::Write { bytes: b, .. } => bytes(b),
             _ => true,
         }

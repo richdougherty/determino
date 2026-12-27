@@ -8,7 +8,8 @@ public record Point(List<String> words) {
         words = List.copyOf(words);
     }
 
-    /** The first instruction of {@code Class.method}; of one of several with a descriptor, {@code Class.method(I)V}. */
+    /** The first instruction of {@code Class.method}; of one of several with a descriptor, {@code Class.method(I)V}. If that has no code, as in
+     * an interface, the first instruction of whatever implements it. */
     public static Point method(String name) {
         return new Point(List.of("method", name));
     }

@@ -53,7 +53,8 @@ class Point:
 
 
 def method(name: str) -> Point:
-    """The first instruction of `Class.method`; of one of several with a descriptor, `Class.method(I)V`.
+    """The first instruction of `Class.method`; of one of several with a descriptor, `Class.method(I)V`. If that has no code, as in
+    an interface, the first instruction of whatever implements it.
 
     Classes are named with their package or without."""
     return Point("method", name)
@@ -165,8 +166,9 @@ class Call:
 
     def __init__(self, process: Process, told: tuple):
         self._process = process
+        names, self._names, self.loader = told
         (self.class_name, self.method, self.descriptor, self.line, self.bytecode, self.instruction, self.locals,
-         self.operands, self._names) = told
+         self.operands) = names
 
     @property
     def names_and_slots(self) -> list[tuple[str, int]]:
@@ -287,13 +289,19 @@ class Thread:
         """The calls that it is in, the innermost first."""
         return [Call(self.process, c) for c in self._world._w.calls(self.who)]
 
+    def is_in(self, method: str) -> bool:
+        """Whether one of its calls is of this method: `thread.is_in("Main.run")`."""
+        return self._world._w.is_in(self.who, method)
+
     def is_at(self, *points: Union[Point, str]) -> bool:
         return self._world._w.is_at(self.who, [_point(p).words for p in points]) is not None
 
     def step(self, times: int = 1) -> Thread:
         for _ in range(times):
             if not self.can_go:
-                raise NotReached(f"{self} can't go on: it stands before {self.stands}")
+                own = self._world._w.waiting(self.who)
+                hint = "; it waits for its own stores: `until` or the machine's `settle()` has them reach memory" if own else ""
+                raise NotReached(f"{self} can't go on: it stands before {self.stands}{hint}")
             self._world.step(self._written())
         return self
 
@@ -460,10 +468,13 @@ class _Runs:
         return [t for t in self._world.threads if self._has(t)]
 
     def thread(self, name: str) -> Thread:
-        """The thread of this name, of those that have begun and aren't gone. For one that is still to come see `begin`."""
-        for t in self._threads():
-            if t.name == name:
-                return t
+        """The thread of this name, of those that have begun and aren't gone. For one that is still to come see `begin`; of several
+        of one name take yours from `threads`, which has the oldest first."""
+        found = [t for t in self._threads() if t.name == name]
+        if len(found) > 1:
+            raise ValueError(f"there are {len(found)} threads {name!r} on {self}; `threads` has them, the oldest first")
+        if found:
+            return found[0]
         raise NotReached(f"there is no thread {name!r} on {self} now; `begin` goes on until one begins")
 
     def begin(self, name: str, hold: Iterable[Hold] = (), *, most: int = 100_000_000) -> Thread:
@@ -485,6 +496,8 @@ class _Runs:
                 continue
             if not ended:
                 hint = f"; {', '.join(gone_on)} had begun before: `thread` gives it" if gone_on else ""
+                others = [t.name for t in self._threads() if t.name and t.name not in names]
+                hint += f"; there are {', '.join(others)}" if others else ""
                 raise NotReached(f"no thread {' or '.join(missing)} began on {self}: {ended}{hint}")
             found[ended.at.name] = ended.at
         return [found[n] for n in names]
@@ -560,9 +573,10 @@ class _Runs:
         """From the next call on HotSpot's own code runs in the place of a method of the JDK's, or if off the JDK's Java code,
         which does the same in many more steps. All are on at first. `name` is one of `intrinsics`, a method as in
         `sun.security.provider.SHA2.implCompress0`, or `"all"`. `steps` says what of an array is taken in one step, for the sums
-        of `java.util.zip`: `"element"`, `"word"`: as many bytes as HotSpot's code takes with one instruction and processors do
+        of `java.util.zip`, `System.arraycopy` and zlib: `"element"`, `"word"`: as many bytes as HotSpot's code takes with one instruction and processors do
         at once, or `"whole"`: all of it, so that no other thread comes in between. With `"all"` only those change that have
-        such steps. To have one off from the start, give the machine HotSpot's
+        such steps: `intrinsic("all", steps="whole")` is for the start of a program with many libraries, and `steps="element"`
+        for what is under test. To have one off from the start, give the machine HotSpot's
         option: `options=["-XX:-UseSHA256Intrinsics"]`."""
         self._world.step(f"intrinsic {self._written()}/{name}/{steps if on else 'off'}")
 
@@ -594,6 +608,9 @@ class _Runs:
 
     def collect(self, soft: bool = False, *, keep: Iterable[Goes] = (), first: Iterable[Goes] = ()) -> None:
         """The garbage collector lets go of what nobody can reach. Of a machine with `gc=True`.
+
+        A program hears of cleared references by a thread of the JDK's, so others have to go on for that: `world.run(...)`, not
+        `thread.until(...)`, which has one thread go alone.
 
         keep: of `would_clear`, what this collection leaves, with all that it leads to. first: which references it tells of
         first, in this order."""
@@ -945,7 +962,8 @@ class World:
              quirks: Mapping[str, bool] = {}, jvm: str = "hotspot", start: bool = True) -> Machine:
         """A machine that runs a Java program.
 
-        files: a directory of class files, or a jar. class_path: names within that directory, with commas between.
+        files: a directory of class files, or a jar; or a class path of several, with `os.pathsep` between them.
+        class_path: names within that directory, with commas between.
         memory: plain, x86, views, arm, arm-8.0, arm-neoverse, armv7, power; and the last five with -interpreted or -mixed.
         jdk: the directory of a JDK, from 21 on; JAVA_HOME's if there is none. The machine has the system that this JDK is for:
         Linux, macOS or Windows 11.
@@ -991,7 +1009,7 @@ class World:
         return [Thread(self, who) for who in self._w.threads() if not self._w.is_gone(who)]
 
     def run(self, until: object = None, *, hold: Iterable[Hold] = (), only: Iterable[Thread] = (),
-            most: int = 100_000_000, turn: int = 10_000) -> Ended:
+            most: int = 100_000_000, seconds: Optional[float] = None, turn: int = 10_000) -> Ended:
         """Goes on in a plain order until a thread stands at one of the points, or nothing can happen.
 
         until: a point or several; or a dict from thread to its points.
@@ -1002,6 +1020,8 @@ class World:
         nothing else can happen, for threads that are held, too).
         only: all threads but these stand still.
         most: so many steps at most, some half a minute: a thread can spin for what never comes.
+        seconds: so much time goes by at most where nothing else can happen. Where threads only wait for later than that, the
+        run `rests`: `seconds=1` for a program with a thread that looks round every minute and does nothing else.
         turn: so many steps a thread does at most before the next has its turn."""
         hold = list(hold)
         still = {h for h in hold if isinstance(h, str)}
@@ -1013,7 +1033,7 @@ class World:
             points = [([], p) for p in _points(until)]
         told = [(who, p.words) for who, p in points]
         why, who, i, n = self._w.run([t.who for t in hold if not isinstance(t, str)], [t.who for t in only], told, turn, most,
-                                       "time" not in still, "network" not in still, "disk" not in still)
+                                       0.0 if "time" in still else seconds, "network" not in still, "disk" not in still)
         return Ended(why, Thread(self, who) if who is not None else None, points[i][1] if i is not None else None, n)
 
     def can(self) -> list[str]:

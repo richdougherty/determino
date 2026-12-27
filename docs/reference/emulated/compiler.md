@@ -199,6 +199,10 @@ For the three sums a script also chooses how much of the array one step takes, a
 `machine.intrinsic("UseCRC32Intrinsics", steps="whole")`, in Java `machine.intrinsic("UseCRC32Intrinsics", "whole")`, is for
 a part of a run that isn't under test, such as reading a large archive. With `"all"` it changes those that have such steps.
 
+Two more can be done `"whole"`, though they are native code everywhere and can't be switched off: `"java.lang.System.arraycopy"`
+for arrays of primitives, where all loads are one step and all stores another, and `"zlib"`, what `Inflater` writes. The start of a program with
+many libraries is mostly these: `machine.intrinsic("all", steps="whole")` before it, and `steps="element"` where the test begins.
+
 To switch one off, in Python: `machine.intrinsic("UseSHA256Intrinsics", on=False)`. The name can also be a method
 (`"sun.security.provider.SHA2.implCompress0"`) or `"all"`. `machine.intrinsics` is a dict of name to how it is done,
 `"element"`, `"word"`, `"whole"` or `"off"`. In Java: `machine.intrinsic(name, false)` and `machine.intrinsics()`. A process has the same

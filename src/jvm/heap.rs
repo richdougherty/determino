@@ -1,6 +1,7 @@
 //! A JVM's objects: how they are made, where their parts are, and what there is at an address.
 
-use crate::guest::{stop, Request, Stop};
+use crate::guest::{stop, Bytes, Request, Stop};
+use crate::jvm::intrinsics::{Intrinsic, Way};
 use crate::jvm::layout::{Width, OUTSIDE};
 use crate::jvm::link::class_in;
 use crate::jvm::loaders::{shown, told};
@@ -273,6 +274,21 @@ impl Jvm {
         }
         let found = self.class_of(object)?.fields.iter().find(|f| f.at as i64 == offset);
         Ok(found.map(|f| Element::of(&f.descriptor)).ok_or_else(|| Stop(format!("no field at {offset}")))?)
+    }
+
+    /// The bytes that a copy takes all at once, if it does and has any.
+    pub(super) fn copies_at_once(&self, [from, at, to, to_at, n]: [i64; 5]) -> Result<Option<Bytes>, Trouble> {
+        if self.way_of(Intrinsic::ArrayCopy) != Way::Whole
+            || n <= 0
+            || self.copy_checks(from, at, to, to_at, n).is_err()
+        {
+            return Ok(None);
+        }
+        let each = self.each(from, Element::Any)?;
+        if each == Element::Reference {
+            return Ok(None);
+        }
+        Ok(Some(Bytes::At { from: self.element(from, at, each)?, count: n as u32 * each.size() as u32 }))
     }
 
     /// HotSpot's checks before a copy, with its words.

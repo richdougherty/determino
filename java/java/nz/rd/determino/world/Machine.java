@@ -46,8 +46,8 @@ public final class Machine extends Runs {
         }
 
         /**
-         * The directory of a JDK, from 21 on, whose classes are read. Without it, it is JAVA_HOME's. The machine has the system
-         * that this JDK is for: Linux, macOS or Windows 11.
+         * The directory of a JDK, from 21 on, whose classes are read. Without it, it is JAVA_HOME's, or if that isn't set
+         * the one that the test runs on. The machine has the system that this JDK is for: Linux, macOS or Windows 11.
          */
         public Settings jdk(String home) {
             return with("jdk", home);
@@ -160,6 +160,10 @@ public final class Machine extends Runs {
         private Machine makes() {
             List<Object> all = new ArrayList<>(List.of(files, main));
             all.addAll(words);
+            boolean isSaid = System.getenv("JAVA_HOME") != null || words.stream().anyMatch(w -> w.toString().startsWith("jdk="));
+            if (!isSaid && Runtime.version().feature() >= 21) {
+                all.add("jdk=" + System.getProperty("java.home"));
+            }
             return new Machine(world, Integer.parseInt(world.ask("java", all.toArray()).get(0)));
         }
     }
