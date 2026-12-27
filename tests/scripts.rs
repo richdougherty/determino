@@ -2,6 +2,7 @@
 
 use determino::compiler::graph::About;
 use determino::drive::{java_machine, java_machine_with, started, toy_machine, Who};
+use determino::guest::Request;
 use determino::memory::Memory;
 use determino::os::clock::{Clock, Counter};
 use determino::os::Machine;
@@ -256,6 +257,70 @@ fn a_store_that_was_put_off_is_done_when_a_compare_and_set_waits_for_it() {
     assert_eq!(after.0, Ended::At(A, 0));
     assert!(after.1 < 10_000, "{after:?}");
     assert_eq!(w.static_field((0, 0), "PutOff.plain"), Some(Value::Whole(1)));
+}
+
+/// The pair of exclusives says that it succeeded before its store is out: what comes after can be seen before all that
+/// comes before. The interpreter has barriers round its pair, and compiled code of a processor with atomics one after it.
+#[test]
+fn a_store_behind_a_compare_and_set_is_seen_before_what_was_put_off_only_in_compiled_code_without_atomics() {
+    let runs = |name: &str| {
+        let mut w = java("PutOff", Memory::named(name).unwrap(), |_| ());
+        let to = |place: &str, how: &str| Run {
+            points: vec![(vec![A], Point::Place(place.into(), how.into()))],
+            only: vec![A],
+            ..Run::default()
+        };
+        assert_eq!(w.run(&Run { only: vec![], ..to("PutOff.plain", "store") }).unwrap().0, Ended::At(A, 0));
+        w.must(Step::Later(0, 0, 1)).unwrap();
+        while !matches!(w.stands(A).unwrap(), Some(Request::Swap(_))) {
+            // The interpreter's volatile load before it waits for the store.
+            if !w.step(Step::Thread(0, 0, 1)).unwrap() {
+                w.must(Step::Late(0, 0, 1, 0, 0)).unwrap();
+            }
+        }
+        let put_off = w.step(Step::Later(0, 0, 1)).unwrap();
+        assert_eq!(w.run(&to("PutOff.after", "store")).unwrap().0, Ended::At(A, 0));
+        w.must(Step::Thread(0, 0, 1)).unwrap();
+        let sees = |field| match w.static_field((0, 0), field) {
+            Some(Value::Whole(n)) => n,
+            other => panic!("{other:?}"),
+        };
+        (put_off, sees("PutOff.plain"), sees("PutOff.after"))
+    };
+    assert_eq!(runs("arm-8.0"), (true, 0, 1));
+    assert_eq!(runs("arm-8.0-interpreted"), (false, 1, 1));
+    assert_eq!(runs("arm"), (false, 1, 1));
+}
+
+/// Wherever one is held between the name and the class, the other's gets another name.
+#[test]
+fn a_lambda_made_while_another_of_its_class_is_defined_has_a_class_of_its_own() {
+    const C: Who = (0, 0, 3);
+    let guests = Path::new(env!("CARGO_MANIFEST_DIR")).join("guests");
+    for path in ["classes", "absent.jar,classes"] {
+        let mut at = World::default();
+        at.add(started(java_machine_with("m0", Memory::plain(), &guests, path, "Lambdas").unwrap()).unwrap());
+        for (who, place) in [
+            (C, Point::Begins("Thread-2".into())),
+            (B, Point::Method("InnerClassLambdaMetafactory.generateInnerClass".into())),
+            (B, Point::Method("ClassLoader.defineClass0".into())),
+            (A, Point::Method("InnerClassLambdaMetafactory.generateInnerClass".into())),
+            (A, Point::Method("ClassLoader.defineClass0".into())),
+        ] {
+            let hold: Vec<Who> = [A, B, C].into_iter().filter(|w| *w != who).collect();
+            let to = Run { points: vec![(vec![who], place)], hold, ..Run::default() };
+            assert_eq!(at.run(&to).unwrap().0, Ended::At(who, 0));
+        }
+        for n in 0..30 {
+            for other in [B, C] {
+                let mut w = at.clone();
+                w.run(&Run { points: vec![(vec![other], Point::Ends)], only: vec![other], ..Run::default() }).unwrap();
+                w.run(&Run::default()).unwrap();
+                assert_eq!(w.console(0), "1 2 3\n", "{path}, {n} steps, {other:?}");
+            }
+            at.run(&Run { only: vec![A], most: 1, ..Run::default() }).unwrap();
+        }
+    }
 }
 
 #[test]

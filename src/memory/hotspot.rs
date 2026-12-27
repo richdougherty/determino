@@ -142,8 +142,9 @@ impl Code {
             return Made { before: FULL, how: self.atomic(false, false), after: Some(Barrier::Full) };
         }
         if self.runs == Runs::Interpreter {
-            // All are the strong volatile one.
-            return Made { before: &[], how: self.atomic(true, true), after: Some(Barrier::Full) };
+            // All are the strong volatile one. Without atomics it is a pair that neither acquires nor releases, between barriers.
+            let (before, whole) = if self.has_pairs() { (FULL, false) } else { (&[][..], true) };
+            return Made { before, how: self.atomic(whole, whole), after: Some(Barrier::Full) };
         }
         let releases = Atomic { weak: weak && self.cpu == Cpu::Pairs, ..self.atomic(false, true) };
         match order {

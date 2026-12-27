@@ -10,12 +10,12 @@ Small programs with several machines in one world, run once and compared by hand
 """
 
 ["Asynchronous and reactive"]
-"Apache Camel" = "runs: 4.8.2"
+"Apache Camel" = "runs: 4.8.2 and 4.24.0"
 "Cats Effect" = "steered: 3.7.1"
 "Clojure core.async" = "runs: 1.7.701"
 "JBoss Threads" = "steered: 3.12.0"
 "Kotlin coroutines" = "runs: 1.9.0"
-"Pekko" = "steered: 1.1.2"
+"Pekko" = "steered: 1.1.2 and 2.0.0"
 "Reactor" = "runs: 3.9.1"
 "RxJava" = "steered: 3.1.10 and 3.1.12"
 "Vert.x" = "steered: 4.5.11, 5.2.3 and 5.2.5"
@@ -23,7 +23,7 @@ Small programs with several machines in one world, run once and compared by hand
 
 ["Concurrency and caches"]
 "Agrona" = "steered: 2.7.1"
-"Caffeine" = "steered: 3.1.8"
+"Caffeine" = "steered: 3.1.8 and 3.2.3"
 "Ehcache" = "runs: 3.10.8"
 "Guava" = "steered: 33.7.2 and 33.8.0"
 "JCTools" = "steered: 4.0.7"
@@ -44,6 +44,7 @@ Small programs with several machines in one world, run once and compared by hand
 "HSQLDB" = "runs: 2.7.4"
 "jOOQ" = "runs: 3.19.16"
 "Lucene" = "runs: 9.12.1"
+"Lettuce" = "steered: 7.9.0"
 "MyBatis" = "runs: 3.5.17"
 
 ["Transactions"]
@@ -52,7 +53,8 @@ Small programs with several machines in one world, run once and compared by hand
 
 ["Messaging and clusters"]
 "ActiveMQ" = "runs: 6.1.4"
-"Curator" = "runs: 5.7.1"
+"Curator" = "runs: 5.7.1 and 5.9.0"
+"Hazelcast" = "steered: 5.7.0"
 "JeroMQ" = "runs: 0.6.0"
 "Kafka" = "steered: 4.4.0"
 "Spring Kafka" = "steered: 4.2.1"
@@ -64,10 +66,10 @@ Small programs with several machines in one world, run once and compared by hand
 "Apache SSHD" = "runs: 2.14.0"
 "AsyncHttpClient" = "runs: 2.12.3"
 "GreenMail" = "runs: 2.1.2"
-"gRPC" = "steered: 1.69.0"
+"gRPC" = "steered: 1.69.0 and 1.86.0"
 "Java-WebSocket" = "runs: 1.5.7"
 "Netty" = "steered: 4.1.115 and 4.2.20"
-"OkHttp" = "runs: 4.12.0"
+"OkHttp" = "steered: 4.12.0 and 5.5.1"
 "Retrofit" = "runs: 2.11.0"
 "Thrift" = "runs: 0.21.0"
 
@@ -75,9 +77,9 @@ Small programs with several machines in one world, run once and compared by hand
 "GraphQL Java" = "runs: 22.3"
 "Javalin" = "runs: 6.4.0"
 "Jersey" = "runs: 3.1.9"
-"Jetty" = "runs: 12.0.16"
+"Jetty" = "steered: 12.0.16 and 12.1.16"
 "Ktor" = "runs: 2.3.13"
-"Spring" = "runs: 6.2.1"
+"Spring" = "runs: 6.2.1 and 7.0.10"
 "Spring Boot" = "runs: 3.4.1"
 "Spring Session" = "steered: 4.2.0"
 "Tomcat" = "runs: 10.1.34"
@@ -92,10 +94,12 @@ Small programs with several machines in one world, run once and compared by hand
 "Resilience4j" = "steered: 2.4.0"
 
 ["Logging, metrics, tracing"]
+"Brave" = "runs: 6.3.1"
+"Dropwizard Metrics" = "steered: 4.2.40"
 "Log4j" = "steered: 2.24.3 and 2.26.1"
-"Logback" = "runs: 1.5.12 and 1.6.10"
+"Logback" = "steered: 1.5.12, 1.6.6 and 1.6.10"
 "Logstash encoder" = "steered: 9.0"
-"Micrometer" = "steered: 1.14.2 and 1.18.1"
+"Micrometer" = "steered: 1.14.2, 1.17.2 and 1.18.1"
 "OpenTelemetry" = "steered: 1.69.1"
 "Prometheus client" = "steered: 1.10.0"
 "Zipkin reporter" = "steered: 3.5.3"
@@ -132,7 +136,7 @@ Small programs with several machines in one world, run once and compared by hand
 "Kotlin" = "runs"
 "MVEL" = "runs: 2.5.2"
 "Rhino" = "runs: 1.7.15"
-"Scala" = "steered: 2.13.19-M1 and 3.3.4"
+"Scala" = "steered: 2.13.18, 2.13.19-M1 and 3.3.4"
 
 ["Templates"]
 "FreeMarker" = "runs: 2.3.34"

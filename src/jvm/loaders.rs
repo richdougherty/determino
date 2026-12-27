@@ -53,7 +53,12 @@ pub(crate) fn types_seen_by(loader: u32, descriptor: &str) -> String {
 /// address.
 pub(crate) fn lambda_in(class: &str, number: usize) -> String {
     let (name, loader) = class.split_at(class.find("//").unwrap_or(class.len()));
-    format!("{name}$$Lambda+0x{number:016x}{loader}")
+    format!("{}{loader}", hidden_name(&format!("{name}$$Lambda"), number))
+}
+
+/// HotSpot has an address there.
+pub(crate) fn hidden_name(class: &str, number: usize) -> String {
+    format!("{class}+0x{number:016x}")
 }
 
 pub(crate) fn is_lambda(name: &str) -> bool {
@@ -530,6 +535,12 @@ impl Jvm {
             }
         }
         Err(Trouble::Do(self.throws(ACCESS, &format!("throw that {caller} may not use {what} of {holder}"), says)))
+    }
+
+    /// The first number with which no class has the name, nor one that a thread has read and not yet defined.
+    pub(crate) fn unused(&self, name: impl Fn(usize) -> String) -> usize {
+        let is_there = |n: String| self.class_names.contains_key(n.as_str()) || self.texts.contains(&n);
+        (self.classes.len()..).find(|n| !is_there(name(*n))).expect("there are more numbers than classes")
     }
 
     /// Throws that a loader has a class of that name.

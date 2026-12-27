@@ -248,6 +248,13 @@ public class Shapes {
         public static void main(String[] args) throws Exception { new SwapThenLoad().run(new SwapThenLoad()); }
     }
 
+    /** The swap finds another value than it wants, so it only loads. */
+    static final class StoreThenSwapFails extends Shape {
+        int a() { y = 1; return (int) X.compareAndExchange(this, 5, 6); }
+        int b() { x = 1; VarHandle.fullFence(); return y; }
+        public static void main(String[] args) throws Exception { new StoreThenSwapFails().run(new StoreThenSwapFails()); }
+    }
+
     static final class SwapThenLoadRelease extends Shape {
         int a() { X.weakCompareAndSetRelease(this, 0, 1); return y; }
         int b() { y = 1; VarHandle.fullFence(); return x; }

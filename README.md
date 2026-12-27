@@ -67,9 +67,10 @@ Tests can be written in Python or [in Java](docs/guides/java.md).
 | | ✅ done | 🟡 in part | ⬜ not started |
 |---|---|---|---|
 | [Java versions](docs/features.md#java-versions) | 21, 25 |  | 8, 11, 17, 26 and later |
-| [Processors and memory models](docs/features.md#processors-and-memory-models) | Sequential, x86-64, ARM64, ARMv7, POWER, Views |  | Java's own memory model, RISC-V, s390x |
+| [JVMs](docs/features.md#jvms) | HotSpot (OpenJDK, Temurin, Corretto and others) | OpenJ9 (Semeru) | GraalVM's compiler, Native Image, Android |
+| [Processors and memory models](docs/features.md#processors-and-memory-models) | Sequential, x86-64, ARM64, ARMv7, POWER, Views |  | Java access modes (JAM), Java's own memory model, RISC-V, s390x |
 | [Operating systems](docs/features.md#operating-systems) | Linux | macOS, Windows | 32-bit Windows |
-| [Libraries and applications](docs/software.md) | 120, among them Spring Boot, Kafka, Netty and Hibernate | | Mockito 5, JaCoCo |
+| [Libraries and applications](docs/software.md) | 124, among them Spring Boot, Kafka, Netty and Hibernate; tests steer 45 of them into rare moments | | Mockito 5, JaCoCo |
 <!-- end -->
 
 [What works, and what is still to do](docs/features.md) goes through it all, from threads and disks to ways to search.
@@ -95,7 +96,7 @@ This builds determino from this checkout, which takes some minutes. Then start w
 
 ## What it has found
 
-More than 200 bugs in over 40 projects, among them Netty, the JDK, Pekko, H2, Quartz, RxJava, Spring and Kafka. Some are fixed or reported, and most still have to be reported. [The list](docs/findings.md) has a line for each. Those that might be relevant to security are only counted there.
+234 bugs in 49 projects, among them Netty, OpenJDK, Apache Pekko, H2, Quartz, RxJava, Spring Framework and Spring Kafka. 37 of them are fixed, reported or known, and the others still have to be reported. [The list](docs/findings.md) has a line for each. Those that might be relevant to security are only counted there.
 
 ## More
 
