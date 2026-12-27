@@ -1,12 +1,12 @@
 # What it has found
 
-_Generated on 27 December 2026 at 08:07 UTC from our own lists of issues._
+_Generated on 27 December 2026 at 09:05 UTC from our own lists of issues._
 
-233 bugs in 48 other projects, which came up while building and testing _determino_: by its searches, by stress tests, and by reading code and then making the bug happen. The most important come first, by project and within each.
+234 bugs in 49 other projects, which came up while building and testing _determino_: by its searches, by stress tests, and by reading code and then making the bug happen. The most important come first, by project and within each.
 
 **117 more are withheld**, because they are, or might be, relevant to security. They aren't described here before a fix is out.
 
-**Sorry about the length of this list**, and that 196 of these bugs aren't reported yet. They came up faster than one person can report them well: each needs a search for earlier reports, a small program that shows it, and a text that follows the project's own rules. Sending them all at once would only move that work to the maintainers, so they go out a few at a time.
+**Sorry about the length of this list**, and that 197 of these bugs aren't reported yet. They came up faster than one person can report them well: each needs a search for earlier reports, a small program that shows it, and a text that follows the project's own rules. Sending them all at once would only move that work to the maintainers, so they go out a few at a time.
 
 **Do you maintain one of these projects, or another that _determino_ may have been run on?** Email [rich@rd.nz](mailto:rich@rd.nz) for details of any bug here, or to ask about withheld ones.
 
@@ -376,6 +376,10 @@ _Generated on 27 December 2026 at 08:07 UTC from our own lists of issues._
 ## Disruptor
 
 - `halt()`/`shutdown()` while a handler group starts can leave a handler thread running (blocked, or spinning with busy-spin) · 2026-11-13 · `4815be47-aeb7-4b13-bebc-7d7a5152f2f7`
+
+## JeroMQ
+
+- Closing a context can print a `ClosedChannelException` and its stack trace, though nothing went wrong · 2026-12-27 · `a2e4ac68-8cc9-4477-bc4f-b62bcff6fe7b`
 
 ## Narayana
 
