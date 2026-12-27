@@ -195,8 +195,11 @@ fn wildcards(disk: &Disk, class_path: &str) -> String {
 
 fn put_classes(disk: &mut Disk, root: &str, directory: &Path, below: &str) -> Result<(), String> {
     let wrong = |e: std::io::Error| format!("{}: {e}", directory.display());
-    for e in std::fs::read_dir(directory).map_err(wrong)? {
-        let path = e.map_err(wrong)?.path();
+    let all = std::fs::read_dir(directory).map_err(wrong)?;
+    let mut paths = all.map(|e| e.map(|e| e.path())).collect::<Result<Vec<_>, _>>().map_err(wrong)?;
+    // This computer lists them in an order of its own, and the disk numbers files as they come.
+    paths.sort();
+    for path in paths {
         let name = format!("{below}/{}", path.file_name().unwrap_or_default().to_string_lossy());
         if path.is_dir() {
             put_classes(disk, root, &path, &name)?;
@@ -848,6 +851,30 @@ mod tests {
         }
         assert_eq!(wildcards(&d, "lib/*,x,none/*,*"), "lib/B.JAR,lib/a.jar,lib/z.jar,x,none/*,top.jar");
         assert_eq!(wildcards(&d, "lib/*.jar"), "lib/*.jar");
+    }
+
+    #[test]
+    fn a_programs_files_have_the_same_numbers_on_every_computer() {
+        let directory = std::env::temp_dir().join(format!("determino-files-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        // Not by name, as some systems list files as they were made and others by a hash of the name.
+        let mut names: Vec<String> = (0..40).map(|i| format!("{:02}", i * 17 % 40)).collect();
+        for name in &names {
+            std::fs::write(directory.join(name), name).unwrap();
+        }
+        let mut disk = Disk::default();
+        put_classes(&mut disk, "/app", &directory, "").unwrap();
+        std::fs::remove_dir_all(&directory).unwrap();
+        names.sort();
+        let mut numbered: Vec<_> = names
+            .iter()
+            .map(|name| match disk.find(&format!("/app/{name}")) {
+                Ok(Place::Node(at)) => (at, name),
+                _ => panic!("{name} isn't there"),
+            })
+            .collect();
+        numbered.sort();
+        assert!(numbered.iter().map(|(_, name)| *name).eq(&names), "{numbered:?}");
     }
 
     #[test]

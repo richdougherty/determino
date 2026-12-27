@@ -68,9 +68,9 @@ impl Image {
     /// Of the JDK in JAVA_HOME, or else of the `java` on the path.
     pub fn of_this_computer() -> Result<Image, String> {
         let home = std::env::var("JAVA_HOME").map(std::path::PathBuf::from).or_else(|_| {
-            let path = std::env::var("PATH").unwrap_or_default();
-            let java =
-                path.split(':').map(|d| std::path::Path::new(d).join("java")).find_map(|j| j.canonicalize().ok());
+            let path = std::env::var_os("PATH").unwrap_or_default();
+            let name = format!("java{}", std::env::consts::EXE_SUFFIX);
+            let java = std::env::split_paths(&path).find_map(|d| d.join(&name).canonicalize().ok());
             java.and_then(|j| Some(j.parent()?.parent()?.to_path_buf()))
                 .ok_or("no JDK found: set JAVA_HOME".to_string())
         })?;
