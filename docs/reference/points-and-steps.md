@@ -55,6 +55,7 @@ Classes are named with their package or without it, nested ones as `Outer$Inner`
 | `deliver n`, `lose n`, `twice n` | datagram `n` arrives, is lost, arrives and will do so again |
 | `cut a/b`, `mend a/b` \* | nothing gets from machine `a` to `b` any more; it does again |
 | **Disk** | |
+| `partly m/p/t/n` \* | on Linux: the thread does the next `n` bytes of the read or write of a file that it stands before, and stays [in the middle of it](emulated/files.md#in-the-middle-of-a-write) |
 | `send m/n`, `page m/n/p`, `commit m`, `written m/n` | the disk does something that waits: see [files](emulated/files.md) |
 | `room m/n` \* | on Linux: the disk is full but for `n` pages of 4096 bytes; -1: there is always room again |
 | `refuse m/n/p` \* | on ext4: the drive will not write page `p` of file `n` the next time it gets it |

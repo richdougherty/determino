@@ -4,8 +4,10 @@
 use crate::jvm::link::{call, SPECIAL, VIRTUAL};
 use crate::jvm::{Do, Element, If, Ins, Jvm, Ref, Ty};
 use crate::memory::Order;
+use crate::net::sockets::events;
 use crate::os::flags;
-use crate::os::sys::Sys;
+use crate::os::inotify::HEAD;
+use crate::os::sys::{Sys, What};
 use crate::os::system::System;
 use Ins::*;
 
@@ -15,8 +17,8 @@ const ATTRIBUTES: &str = "sun/nio/fs/UnixFileAttributes";
 const KIND: i64 = 0o170000;
 const DIRECTORY: i64 = 0o040000;
 const REGULAR: i64 = 0o100000;
-/// Pages on the disk.
-pub(crate) const ROOM: i64 = 1 << 28;
+/// A page on the disk.
+pub(crate) const PAGE: i64 = 4096;
 
 /// A list with labels: a jump to `label(n)` goes to where `mark(n)` was called.
 pub(crate) struct Code {
@@ -231,6 +233,7 @@ impl Jvm {
             "java/io/FileDescriptor" => self.descriptor(method),
             "java/io/UnixFileSystem" => self.file_system(method),
             "sun/nio/fs/UnixNativeDispatcher" => self.dispatcher(method),
+            "sun/nio/fs/LinuxWatchService" => self.watch_service(method),
             "sun/nio/ch/UnixFileDispatcherImpl" | "sun/nio/ch/FileDispatcherImpl" => self.channel(method),
             _ => Some(match (class, method) {
                 // Which file it is, for the JDK's own table of locks.
@@ -327,6 +330,62 @@ impl Jvm {
                 _ => return None,
             }),
         }
+    }
+
+    /// What tells a `WatchService` on Linux: see [`crate::os::inotify`].
+    fn watch_service(&mut self, method: &str) -> Option<Vec<Ins>> {
+        let throw = self.throw_unix();
+        let ints = self.refer(Ref::NewArray("[I".into()));
+        let mut code = Code::new(&[]);
+        Some(match method {
+            "eventSize()I" => vec![Const(HEAD as i64), ReturnValue],
+            // Where the watch's number stands, what, the rename's number, how long the name is, and the name.
+            "eventOffsets()[I" => {
+                code.add(&[Const(5), ints, SetLocal(0)]);
+                for i in 0..5 {
+                    code.add(&[Local(0), Const(i), Const(4 * i), PutElement(Element::Int)]);
+                }
+                code.add(&[Local(0), ReturnValue]).end()
+            }
+            "inotifyInit()I" => code.add(&[Sys(Sys::Make(What::Changes))]).or(throw, &[]).add(&[ReturnValue]).end(),
+            "inotifyAddWatch(IJI)I" => {
+                code.add(&[Local(0), Local(1), Local(3), Sys(Sys::WatchPath)]).or(throw, &[]).add(&[ReturnValue]).end()
+            }
+            "inotifyRmWatch(II)V" => {
+                code.add(&[Local(0), Local(1), Sys(Sys::EndWatch)]).or(throw, &[]).add(&[Pop(1), Return]).end()
+            }
+            "configureBlocking(IZ)V" => {
+                code.add(&[Local(0), Local(1), Sys(Sys::Waits)]).or(throw, &[]).add(&[Pop(1), Return]).end()
+            }
+            // Simple: a pipe, as only the first is read from and only the second written to.
+            "socketpair([I)V" => {
+                code.add(&[Sys(Sys::Make(What::Pipe))]).or(throw, &[]).add(&[SetLocal(1), SetLocal(2)]);
+                for i in 0..2 {
+                    code.add(&[Local(0), Const(i), Local(1 + i as u16), PutElement(Element::Int)]);
+                }
+                code.add(&[Return]).end()
+            }
+            // Waits for either of the two, and tells how many of them have something. Simple: by an epoll of its own, whose
+            // number is taken for as long.
+            "poll(II)I" => {
+                const IN: i64 = events::IN as i64;
+                code.add(&[Sys(Sys::Make(What::Watch))]).or(throw, &[]).add(&[SetLocal(2)]);
+                for of in [0, 1] {
+                    code.add(&[Local(2), Const(1), Local(of), Const(IN), Sys(Sys::Watch)])
+                        .or(throw, &[])
+                        .add(&[Pop(1)]);
+                }
+                code.add(&[Local(2), Const(IN), Const(0), Const(0), Sys(Sys::Poll), Pop(1), Const(0), SetLocal(3)]);
+                code.add(&[Local(2), Sys(Sys::Close), Pop(1)]);
+                for of in [0, 1] {
+                    // Until a time that is over.
+                    code.add(&[Local(of), Const(IN), Const(1), Const(0), Sys(Sys::Poll)]);
+                    code.add(&[If(self::If::Le, label(of as u32)), Inc(3, 1)]).mark(of as u32);
+                }
+                code.add(&[Local(3), ReturnValue]).end()
+            }
+            _ => return None,
+        })
     }
 
     /// What a JDK for one system has beside those that all have: the list of disks; all else is macOS's. Its own finding
@@ -614,7 +673,13 @@ impl Jvm {
                 code.add(&[Goto(label(0))]).mark(1).add(&[Const(0), ReturnValue]);
                 code.mark(2).add(&[Local(3), ReturnValue]).end()
             }
-            "getSpace0(Ljava/io/File;I)J" => vec![ConstWide(ROOM * 4096), ReturnWide],
+            // All of it (0), or what is free; nought if the file isn't there.
+            "getSpace0(Ljava/io/File;I)J" => {
+                code.add(&file).add(&[Sys(Sys::Space), If(self::If::Lt, label(0)), Local(2)]);
+                code.add(&[If(self::If::Ne, label(1)), Pop(1)]).mark(1);
+                code.add(&[Const(0), ConstWide(PAGE), Do(Ty::Long, self::Do::Mul), ReturnWide]);
+                code.mark(0).add(&[ConstWide(0), ReturnWide]).end()
+            }
             "getNameMax0(Ljava/lang/String;)J" => vec![ConstWide(255), ReturnWide],
             _ => return None,
         })
@@ -708,11 +773,12 @@ impl Jvm {
                 code.add(&[If(self::If::Lt, label(0))]).add(&self.attributes(2)).add(&[Const(0), ReturnValue]).mark(0);
                 code.add(&self.number_for_java(3)).add(&[ReturnValue]).end()
             }
-            // As for File's getSpace0: a disk of a million million bytes, that never fills.
             "statvfs0(JLsun/nio/fs/UnixFileStoreAttributes;)V" => {
-                for (name, n) in [("f_frsize", 4096), ("f_blocks", ROOM), ("f_bfree", ROOM), ("f_bavail", ROOM)] {
+                code.add(&[Local(0), Sys(Sys::Space)]).or(throw, &[]).add(&[Pop(1), SetLocal(4), SetLocal(5)]);
+                code.add(&[Const(PAGE), SetLocal(3)]);
+                for (name, n) in [("f_frsize", 3), ("f_blocks", 5), ("f_bfree", 4), ("f_bavail", 4)] {
                     let put = self.put("sun/nio/fs/UnixFileStoreAttributes", name, "J");
-                    code.add(&[Local(2), ConstWide(n), put]);
+                    code.add(&[Local(2), Local(n), Const(0), put]);
                 }
                 code.add(&[Return]).end()
             }

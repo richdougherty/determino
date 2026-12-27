@@ -532,6 +532,10 @@ impl World {
             }
             Step::Over(..) => "goes over to the loop's compiled code".into(),
             Step::Shut(..) => "its close of the listener is half done".into(),
+            Step::Partly(m, p, t, _) => match self.stands((m, p, t)) {
+                Ok(Some(r)) => format!("so many bytes and no more yet of {}", self.request((m, p, t), &r)),
+                _ => "nothing".into(),
+            },
             Step::Overlook(..) => "it notifies one that wakes at that moment and overlooks it".into(),
             Step::High(..) => "the high half goes first".into(),
             Step::Early(..) => "its wait is over a little early".into(),
@@ -635,6 +639,15 @@ impl World {
                 for (n, o) in &machine.open {
                     out += &format!("open file {n}: {:?} at {}, {} numbers\n", o.thing, o.at, o.users);
                 }
+                for (p, process) in (0..).zip(&machine.processes) {
+                    for (t, h) in &process.halves {
+                        let (what, of) = (if h.writes { "written" } else { "read" }, h.open);
+                        out += &format!(
+                            "thread {t} of process {p} has {what} {} of {} bytes: open file {of}\n",
+                            h.done, h.count
+                        );
+                    }
+                }
                 let lock = |l: &crate::os::locks::FileLock| {
                     let how = if l.shared { ", shared" } else { "" };
                     format!("{:?} has locked {:?} from {} to {}{how}\n", l.holder, l.place, l.from, l.to)
@@ -692,6 +705,11 @@ impl World {
                 for (n, w) in &machine.sockets.watches {
                     let of: Vec<_> = w.interests.iter().map(|i| format!("{} for {:#x}", i.number, i.events)).collect();
                     out += &format!("watch {n}: {}\n", of.join(", "));
+                }
+                for (n, c) in &machine.sockets.changes {
+                    let of: Vec<_> =
+                        c.watches.iter().map(|(w, of)| format!("{w} of {:?} for {:#x}", of.0, of.1)).collect();
+                    out += &format!("inotify {n}: {}; {} events\n", of.join(", "), c.events.len());
                 }
                 for (n, q) in &machine.sockets.queues {
                     let what = |writes| if writes { "write" } else { "read" };

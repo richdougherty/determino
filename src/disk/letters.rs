@@ -1,7 +1,6 @@
 //! Names of files as macOS's file system compares them: a letter with an accent is the same as the letter and then the
-//! accent, and large letters are the same as small ones. From Unicode's own table, in `letters.txt`.
-//!
-//! Simple: a letter that is two when it is small, or that has two small ones, is only itself.
+//! accent, and large letters are the same as small ones. What is made of what is from Unicode's own table, in
+//! `letters.txt`; what is large and what is small, from Rust's library.
 
 use std::collections::HashMap;
 use std::sync::OnceLock;
@@ -112,19 +111,37 @@ pub fn joined(text: &str) -> String {
     out.into_iter().collect()
 }
 
-/// The same for all names that macOS takes for one.
+/// Letters that are large, whose small ones macOS 26.6 doesn't take for the same. The first is as Unicode has it. The
+/// others are newer than Unicode 15: of five of them this was seen, of the rest it is a guess.
+const ONLY_THEMSELVES: [(char, char); 10] = [
+    ('ı', 'ı'),
+    ('\u{1c89}', '\u{1c89}'),
+    ('\u{a7cb}', '\u{a7cc}'),
+    ('\u{a7ce}', '\u{a7ce}'),
+    ('\u{a7d2}', '\u{a7d2}'),
+    ('\u{a7d4}', '\u{a7d4}'),
+    ('\u{a7da}', '\u{a7da}'),
+    ('\u{a7dc}', '\u{a7dc}'),
+    ('\u{10d50}', '\u{10d65}'),
+    ('\u{16ea0}', '\u{16eb8}'),
+];
+
+/// The same for all names that macOS takes for one: `ß` is `ss`, and `ﬁ` is `fi`. This is Unicode's full case folding
+/// between two takings apart.
 pub fn folded(name: &str) -> String {
     if name.is_ascii() {
         return name.to_ascii_lowercase();
     }
-    let small = |c: char| {
-        let mut all = c.to_lowercase();
-        match (all.next(), all.next()) {
-            (Some(one), None) => one,
-            _ => c,
+    let mut out = String::new();
+    for c in apart(name) {
+        if ONLY_THEMSELVES.iter().any(|l| (l.0..=l.1).contains(&c)) {
+            out.push(c);
+        } else {
+            // Small, large and small again: that brings together all that are one in either.
+            out.extend(c.to_lowercase().flat_map(char::to_uppercase).flat_map(char::to_lowercase));
         }
-    };
-    apart(name).into_iter().map(small).collect()
+    }
+    apart(&out).into_iter().collect()
 }
 
 /// The same for all names that Windows takes for one: letter by letter, and none becomes two.
@@ -158,5 +175,20 @@ mod tests {
         assert_eq!(joined("e\u{301}\u{323}"), joined("e\u{323}\u{301}"));
         // One that Unicode never puts together: it stays in its parts.
         assert_eq!(joined("\u{958}"), "\u{915}\u{93c}");
+    }
+
+    #[test]
+    fn names_are_one_as_on_a_real_mac() {
+        // Seen on macOS 26.6, as are those that aren't.
+        let one = [("ß", "ss"), ("ẞ", "SS"), ("ﬀ", "ff"), ("ﬁ", "fi"), ("ſ", "s"), ("µ", "μ"), ("\u{212a}", "k")];
+        for (a, b) in one.into_iter().chain([("Å", "å"), ("İ", "i\u{307}"), ("Ǆ", "ǆ"), ("ǅ", "ǆ"), ("Ꮏ", "ꮏ")])
+        {
+            assert_eq!(folded(a), folded(b), "{a} {b}");
+        }
+        assert_eq!(folded("Straße"), folded("STRASSE"));
+        let others = [("dž", "ǅ"), ("1", "①"), (" ", "\u{a0}"), ("I", "Ｉ"), ("ı", "i"), ("\u{1c89}", "\u{1c8a}")];
+        for (a, b) in others {
+            assert_ne!(folded(a), folded(b), "{a} {b}");
+        }
     }
 }

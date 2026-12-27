@@ -570,7 +570,14 @@ impl Jvm {
         });
         let fd = self.fd(0);
         let mut code = Code::new(&[]);
-        Some(match method.split_once('(')?.0 {
+        let name = method.split_once('(')?.0;
+        if matches!(name, "bind0" | "connect0") {
+            // The room for a path in an address, less two.
+            let most = if self.system.is_mac() { 102 } else { 106 };
+            let long = Call(self.thrower("java/net/SocketException", Some("Unix domain path too long".into())));
+            code.add(&[Local(1), Length, Const(most), IfTwo(self::If::Le, label(9)), long]).mark(9);
+        }
+        Some(match name {
             "init" => vec![Const(1), ReturnValue],
             "socket0" => code.add(&[Sys(Sys::Make(What::Path))]).or(net, &[]).add(&[ReturnValue]).end(),
             "bind0" => code.add(&fd).add(&[Local(1), Sys(Sys::BindPath)]).or(net, &[]).add(&[Pop(1), Return]).end(),

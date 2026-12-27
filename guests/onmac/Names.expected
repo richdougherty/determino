@@ -1,7 +1,7 @@
 another case: 1
 made again: FileAlreadyExistsException
 its real name: Abc
-canonical: /tmp/names/Abc
+canonical: /private/tmp/names/Abc
 written over: abc
 there: [Abc]
 a new name for it: true

@@ -2623,6 +2623,24 @@ fn on_arm_the_toys_threads_see_each_others_stores_early_only_if_those_need_no_lo
     }
 }
 
+/// What Linux's inotify tells, through a `WatchService`.
+#[test]
+fn who_watches_a_directory_is_told_as_by_a_real_jvm() {
+    let expected = include_str!("../guests/Watches.expected");
+    let mut w = java("Watches", Memory::plain());
+    w.finish().unwrap();
+    assert_eq!(w.console(0), expected);
+    let Some(m) = machine_25("Watches") else { return };
+    let mut w = World { machines: vec![m], ..World::default() };
+    w.finish().unwrap();
+    assert_eq!(w.console(0), expected);
+}
+
+#[test]
+fn who_watches_a_directory_is_told_the_same_in_mixed_orders() {
+    mixed("Watches", include_str!("../guests/Watches.expected"), "plain", 1..3);
+}
+
 /// A machine tells of the faults that it can have: none of another system's, and none that its JDK can't do here.
 #[test]
 fn a_machine_lists_the_quirks_that_it_can_have() {
@@ -2798,6 +2816,21 @@ fn how_much_fits_into_sockets_and_who_may_bind_where_is_as_on_a_real_linux() {
     // A connection's room differs with the length of the writes there, and here it doesn't.
     let expected = include_str!("../guests/Rooms.expected").replace("room: 4242592", "room: 3909280");
     assert_eq!(w.console(0), expected);
+}
+
+/// Those of datagrams and of sockets with a path are a real Linux 6.18's to the byte.
+#[test]
+fn how_much_is_kept_for_a_reader_follows_the_room_that_was_asked_for() {
+    let mut w = java("Smaller", Memory::plain());
+    w.finish().unwrap();
+    assert_eq!(w.console(0), include_str!("../guests/Smaller.expected"));
+}
+
+#[test]
+fn room_that_is_asked_for_and_paths_of_sockets_have_the_limits_of_a_real_linux() {
+    let mut w = java("Limited", Memory::plain());
+    w.finish().unwrap();
+    assert_eq!(w.console(0), include_str!("../guests/Limited.expected"));
 }
 
 #[test]
@@ -3150,4 +3183,129 @@ fn sockets_that_nobody_uses_dont_slow_the_steps_down() {
     // Looked through after every step they made it slower by a hundred times.
     let (few, many) = (works("1"), works("500"));
     assert!(many < few * 10, "{few:?} and {many:?}");
+}
+
+/// The program Midway up to where its two threads stand before what they do with the file, on pages of eight bytes.
+fn midway(part: &str) -> World {
+    let mut w = from_the_start(CLASSES, "Midway", Memory::plain());
+    w.machines[0].disk.with_ext4(8);
+    w.machines[0].arguments(&[part.into()]);
+    let mut w = start(w);
+    // The first is a cleaner of the JDK's.
+    for _ in 0..3 {
+        until(&mut w, MAIN, "spawn");
+        w.must(step(MAIN)).unwrap();
+    }
+    w
+}
+
+const ONE: Who = (0, 0, 2);
+const TWO: Who = (0, 0, 3);
+
+/// So many bytes of the read or write that it stands before.
+fn half(who: Who, n: u32) -> Step {
+    Step::Partly(who.0, who.1, who.2, n)
+}
+
+fn to_the_end(mut w: World) -> String {
+    w.finish().unwrap();
+    w.console(0).trim_end().to_string()
+}
+
+/// Seen on a real Linux 6.18 with files on ext4 and in memory: one read in three or so beside a thread that writes the
+/// same 4096 bytes again and again.
+#[test]
+fn a_read_beside_a_write_can_have_some_of_it() {
+    let mut w = midway("over");
+    until(&mut w, ONE, "write fd");
+    until(&mut w, TWO, "read {");
+    let mut new_first = w.clone();
+    new_first.must(half(ONE, 5)).unwrap();
+    new_first.alone(TWO).unwrap();
+    assert_eq!(to_the_end(new_first), "wrote 12 | bbbbbaaaaaaa | bbbbbbbbbbbb");
+    let mut old_first = w.clone();
+    old_first.must(half(TWO, 5)).unwrap();
+    old_first.alone(ONE).unwrap();
+    assert_eq!(to_the_end(old_first), "wrote 12 | aaaaabbbbbbb | bbbbbbbbbbbb");
+    // The one overtakes the other and is overtaken.
+    for (who, n) in [(TWO, 2), (ONE, 4), (TWO, 4), (ONE, 4), (TWO, 1), (ONE, 1)] {
+        w.must(half(who, n)).unwrap();
+    }
+    let look = w.look("disk", 0).unwrap();
+    assert!(look.contains("has written 9 of 12 bytes") && look.contains("has read 7 of 12 bytes"), "{look}");
+    // Neither can be all of it, or nothing.
+    assert!(!w.step(half(ONE, 3)).unwrap() && !w.step(half(ONE, 0)).unwrap());
+    w.alone(TWO).unwrap();
+    assert_eq!(to_the_end(w), "wrote 12 | aabbaabbbaaa | bbbbbbbbbbbb");
+}
+
+/// As measured there: beside a thread that appends 100 or 10,000 bytes at a time, a third of all sizes that weren't a
+/// whole number of these were at the end of a page, and none was elsewhere.
+#[test]
+fn a_file_that_a_write_makes_longer_ends_with_a_page_meanwhile() {
+    let mut w = midway("grows");
+    until(&mut w, ONE, "write fd");
+    assert!(!w.step(half(ONE, 5)).unwrap());
+    w.must(half(ONE, 8)).unwrap();
+    until(&mut w, TWO, "read {");
+    w.must(half(ONE, 8)).unwrap();
+    w.alone(TWO).unwrap();
+    assert_eq!(to_the_end(w), "wrote 20 | 8 bbbbbbbbbbbbbbbb | bbbbbbbbbbbbbbbbbbbb");
+}
+
+#[test]
+fn two_writes_are_never_mixed_and_nobody_changes_the_file_meanwhile() {
+    for (part, second, end) in [
+        ("both", "write fd", "wrote 12 | wrote 12 | cccccccccccc"),
+        ("deleted", "remove {", "wrote 12 | deleted | bbbbbbbbbbbb"),
+    ] {
+        let mut w = midway(part);
+        until(&mut w, ONE, "write fd");
+        until(&mut w, TWO, second);
+        w.must(half(ONE, 8)).unwrap();
+        assert!(!w.can().unwrap().contains(&step(TWO)) && !w.step(half(TWO, 1)).unwrap(), "{part}");
+        w.alone(ONE).unwrap();
+        assert_eq!(to_the_end(w), end);
+    }
+}
+
+#[test]
+fn who_reads_on_in_an_open_file_waits_for_another_that_does() {
+    let mut w = midway("shared");
+    until(&mut w, ONE, "read {");
+    until(&mut w, TWO, "read {");
+    w.must(half(ONE, 2)).unwrap();
+    assert!(!w.can().unwrap().contains(&step(TWO)));
+    assert_eq!(to_the_end(w), "aaaa | aaaa | aaaaaaaaaaaa");
+}
+
+#[test]
+fn a_page_that_is_half_written_doesnt_go_to_the_drive() {
+    let mut w = midway("safe");
+    until(&mut w, ONE, "write fd");
+    until(&mut w, TWO, "sync {");
+    let sends = |w: &World| w.can().unwrap().into_iter().any(|s| matches!(s, Step::Disk(..)));
+    let mut all = w.clone();
+    all.must(half(ONE, 8)).unwrap();
+    assert!(all.can().unwrap().contains(&step(TWO)));
+    while let Some(s) = w.can().unwrap().into_iter().find(|s| matches!(s, Step::Disk(..))) {
+        w.must(s).unwrap();
+    }
+    w.must(half(ONE, 5)).unwrap();
+    assert!(!w.can().unwrap().contains(&step(TWO)) && !sends(&w));
+    w.must(half(ONE, 3)).unwrap();
+    assert!(w.can().unwrap().contains(&step(TWO)) && sends(&w));
+    assert_eq!(to_the_end(w), "wrote 12 | safe | bbbbbbbbbbbb");
+}
+
+#[test]
+fn a_program_that_ends_leaves_a_write_half_done() {
+    let mut w = midway("exits");
+    until(&mut w, ONE, "write fd");
+    w.must(half(ONE, 5)).unwrap();
+    w.alone(TWO).unwrap();
+    let file = w.machines[0].disk.find("/shared.txt").unwrap();
+    assert_eq!(w.machines[0].disk.bytes(&file).unwrap(), b"bbbbbaaaaaaa");
+    assert_eq!(w.machines[0].processes[0].ended, Some(3));
+    assert!(w.machines[0].open.is_empty());
 }

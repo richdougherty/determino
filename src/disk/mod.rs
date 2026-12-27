@@ -422,8 +422,7 @@ impl Disk {
             self.directory(d).ok_or("ENOTDIR")?;
             let length = match self.system {
                 System::Linux => name.len(),
-                System::Mac => name.chars().count(),
-                System::Windows => name.encode_utf16().count(),
+                System::Mac | System::Windows => name.encode_utf16().count(),
             };
             if length > 255 {
                 return Err("ENAMETOOLONG");
@@ -593,6 +592,7 @@ impl Disk {
 
     /// The directory of this path, with those above, made if it wasn't there.
     pub fn folder(&mut self, path: &str) -> Result<Node, Error> {
+        let path = self.without_links(path, true)?.into_owned();
         let mut d = ROOT;
         for n in path.split('/').filter(|n| !n.is_empty()) {
             self.directory(d).ok_or("ENOTDIR")?;
@@ -602,8 +602,21 @@ impl Disk {
         Ok(d)
     }
 
+    /// On a Mac `/tmp`, `/var` and `/etc` are links into `/private`. What is there already goes along.
+    pub(crate) fn links_to_private(&mut self) {
+        for name in ["tmp", "var", "etc"] {
+            let d = self.folder("/private").expect("nothing else has that name");
+            let is_there = self.has(ROOT, name) && self.rename((ROOT, name), (d, name), 0).is_ok();
+            if !is_there {
+                self.make((d, name), true, 0o755, 0);
+            }
+            self.make_link((ROOT, name), &format!("private/{name}"), 0);
+        }
+    }
+
     /// Whoever sets a machine up puts files there, with the directories above. They are safe.
     pub fn put(&mut self, path: &str, bytes: Vec<u8>) -> Result<(), Error> {
+        let path = &self.without_links(path, true)?.into_owned();
         let (above, last) = path.trim_end_matches('/').rsplit_once('/').unwrap_or(("", path));
         if last.is_empty() {
             return Err("EISDIR");
@@ -628,7 +641,7 @@ impl Disk {
     /// What is in a directory is gone, and these files are there instead, all safe: a power failure may have left them. By
     /// their paths; none is a directory.
     pub fn replace(&mut self, directory: &str, files: BTreeMap<String, Option<Vec<u8>>>) -> Result<(), Error> {
-        let within = format!("{}/", directory.trim_end_matches('/'));
+        let within = format!("{}/", self.without_links(directory, true)?.trim_end_matches('/'));
         let mut gone: Vec<_> = paths(&self.nodes).into_iter().filter(|(path, _)| path.starts_with(&within)).collect();
         // What is in a directory goes before the directory.
         gone.sort_by_key(|(path, _)| std::cmp::Reverse(path.len()));
@@ -701,7 +714,9 @@ impl Disk {
     /// A link to a path, whether something is there or not. It is safe with the path in it: ext4 has that in the inode, or
     /// in a block that goes through the journal; the others beside the file's other properties.
     pub fn make_link(&mut self, at: (Node, &str), to: &str, now: i64) {
-        let n = self.make(at, false, LINK | 0o777, now);
+        // macOS takes the bits from it that it takes from every new file.
+        let mode = if self.system.is_mac() { 0o755 } else { 0o777 };
+        let n = self.make(at, false, LINK | mode, now);
         self.nodes.get_mut(&n).expect("made").what = What::File(to.into());
         if let Some(e) = &mut self.ext4 {
             e.has_with_it(n, to.as_bytes());
@@ -996,6 +1011,16 @@ impl Disk {
             out.push(Own::Commit);
         }
         out
+    }
+
+    /// Bytes in a page.
+    pub fn page(&self) -> u64 {
+        let of = [
+            self.ext4.as_ref().map(|e| e.page),
+            self.btrfs.as_ref().map(|b| b.page),
+            self.apfs.as_ref().map(|a| a.page),
+        ];
+        of.into_iter().flatten().next().unwrap_or(4096) as u64
     }
 
     /// Does it; false if it can't happen now.
@@ -1846,6 +1871,18 @@ mod tests {
         let n = at(&d, "/abc").unwrap();
         assert_eq!(d.unlink((ROOT, "ABC"), false, 0), Ok(n));
         assert_eq!(d.find("/abC"), Err("ENOENT"));
+    }
+
+    /// 128 that take two units each are one too many. The limit on Linux is one of bytes.
+    #[test]
+    fn a_mac_counts_a_names_units_of_utf_16() {
+        let finds = |system, name: String| Disk { system, ..Disk::default() }.find(&format!("/{name}")).unwrap_err();
+        for (letters, answer) in
+            [("😀".repeat(127), "ENOENT"), ("😀".repeat(128), "ENAMETOOLONG"), ("é".repeat(255), "ENOENT")]
+        {
+            assert_eq!(finds(System::Mac, letters), answer);
+        }
+        assert_eq!(finds(System::Linux, "é".repeat(128)), "ENAMETOOLONG");
     }
 
     /// Unlike a file's contents, which can be missing where its name is safe.

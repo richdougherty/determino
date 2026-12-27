@@ -188,6 +188,10 @@ impl System {
         self == System::Mac
     }
 
+    pub(crate) fn is_linux(self) -> bool {
+        self == System::Linux
+    }
+
     pub(crate) fn is_windows(self) -> bool {
         self == System::Windows
     }

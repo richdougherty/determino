@@ -3,6 +3,8 @@
 
 pub(crate) mod calls;
 pub mod clock;
+pub mod halves;
+pub mod inotify;
 pub mod kqueue;
 pub mod locks;
 pub mod mapped;
@@ -21,6 +23,8 @@ use crate::jvm::{self, Jvm};
 use crate::memory::{Fences, Key, Memory, Swap};
 use crate::net::sockets::Sockets;
 use crate::os::clock::{Clock, Clocks, Counter, Deadline};
+use crate::os::halves::Half;
+use crate::os::inotify::{happens, Name};
 use crate::os::locks::{FileLocks, Holder};
 use crate::os::mapped::PAGE;
 use crate::os::system::{System, MAC_TEMPORARY};
@@ -68,6 +72,8 @@ pub struct Open {
     pub users: u32,
     /// How often it has been told that the drive refused a page of its file.
     pub told: u32,
+    /// The directory and the name there that a file was opened by. Linux tells whoever watches of what is written by it.
+    pub by: Option<Name>,
 }
 
 /// What can be open: a file, or one of [`Sockets`] by its number there.
@@ -81,6 +87,7 @@ pub enum Thing {
     Queue(u32),
     Counter(u32),
     Port(u32),
+    Changes(u32),
 }
 
 impl Open {
@@ -166,6 +173,8 @@ pub struct Process {
     pub numbers: Vec<Option<u32>>,
     /// By thread: the call that it sleeps in.
     pub calls: BTreeMap<u32, Call>,
+    /// By thread: the read or write of a file that it is in the middle of.
+    pub halves: BTreeMap<u32, Half>,
     /// How it ended.
     pub ended: Option<i32>,
     /// What the wall clock said when it began.
@@ -258,6 +267,7 @@ impl Machine {
             // Apple's processors count 24 million a second, and the wall clock is told in whole microseconds.
             self.counter = Counter { cycles: 24_000_000, hertz: 24_000_000, ..self.counter };
             self.clocks.real_grain = 1_000;
+            self.disk.links_to_private();
             self.disk.folder(MAC_TEMPORARY).expect("nothing is there yet");
             self.disk.settle();
         }
@@ -393,8 +403,14 @@ impl Machine {
     }
 
     fn process(&mut self, memory: Memory, program: Program) -> usize {
-        let console =
-            self.opened(Open { thing: Thing::Console, at: 0, flags: flags::READ_AND_WRITE, users: 3, told: 0 });
+        let console = self.opened(Open {
+            thing: Thing::Console,
+            at: 0,
+            flags: flags::READ_AND_WRITE,
+            users: 3,
+            told: 0,
+            by: None,
+        });
         let mut p = Process {
             memory,
             locks: BTreeMap::new(),
@@ -408,6 +424,7 @@ impl Machine {
             interrupted: BTreeSet::new(),
             numbers: vec![Some(console); 3],
             calls: BTreeMap::new(),
+            halves: BTreeMap::new(),
             ended: None,
             since: self.clocks.read(&self.counter, Clock::Real),
             program,
@@ -460,7 +477,7 @@ impl Machine {
     pub(crate) fn leads_to(&mut self, p: u32, thing: Thing, flags: u32) -> Result<u32, Error> {
         let fd = self.processes[p as usize].free_number()?;
         let told = if let Thing::File(place) = &thing { self.disk.told(place) } else { 0 };
-        let n = self.opened(Open { thing, at: 0, flags, users: 1, told });
+        let n = self.opened(Open { thing, at: 0, flags, users: 1, told, by: None });
         self.processes[p as usize].put_number(fd, n);
         Ok(fd as u32)
     }
@@ -487,6 +504,7 @@ impl Machine {
             Thing::Queue(q) => _ = self.sockets.queues.remove(&q),
             Thing::Counter(c) => _ = self.sockets.counters.remove(&c),
             Thing::Port(p) => _ = self.sockets.ports.remove(&p),
+            Thing::Changes(c) => _ = self.sockets.changes.remove(&c),
             Thing::Console => {}
             Thing::File(ref place) => self.loses_locks(Holder::Open(n), place),
         }
@@ -548,11 +566,13 @@ impl Machine {
         process.ended = Some(status);
         process.threads.iter_mut().for_each(|t| t.gone = true);
         let calls = std::mem::take(&mut process.calls).into_values().map(|c| c.open);
+        // What was written of a write stays.
+        let halves = std::mem::take(&mut process.halves).into_values().map(|h| h.open);
         let numbers = std::mem::take(&mut process.numbers).into_iter().flatten();
         let nodes = process.memory.space.files().filter_map(|f| f.1.of.clone()).collect::<Vec<_>>();
         process.memory.space.unmap_all();
         self.file_locks.wanted.retain(|by, _| by.0 != p);
-        for n in calls.chain(numbers).collect::<Vec<_>>() {
+        for n in calls.chain(halves).chain(numbers).collect::<Vec<_>>() {
             self.has_closed(p, n);
             self.closed(n);
         }
@@ -594,6 +614,9 @@ impl Machine {
         let p_number = p;
         let p = &self.processes[p as usize];
         let over = |d: &Option<Deadline>| d.is_some_and(|d| self.clocks.reached(&self.counter, d));
+        if self.is_held_up(p_number, t, r) {
+            return false;
+        }
         match r {
             Request::Own
             | Request::Fill { .. }
@@ -1020,15 +1043,22 @@ impl Machine {
             Request::Send { .. } | Request::LookUp(_) | Request::NameOf(_) => unreachable!("the world's"),
             r => {
                 self.served.0 += 1;
-                let known = self.kernel(p, t, &r).unwrap_or_else(|| self.file(p, t, r));
+                let known = match self.processes[p as usize].halves.remove(&t) {
+                    Some(half) => {
+                        let open = half.open;
+                        let known = self.file(p, t, r, Some(half));
+                        self.closed(open);
+                        known
+                    }
+                    None => self.kernel(p, t, &r).unwrap_or_else(|| self.file(p, t, r, None)),
+                };
                 Ok(known.unwrap_or_else(|e| Answer::Error(e.into())))
             }
         }
     }
 
-    /// The calls about files. Each is one step, as POSIX would have it and Linux hasn't: there a read beside a write
-    /// can have some of it.
-    fn file(&mut self, p: u32, t: u32, r: Request) -> Result<Answer, Error> {
+    /// The calls about files. Each is one step, but for what a thread has done already of a read or a write: `half`.
+    fn file(&mut self, p: u32, t: u32, r: Request, half: Option<Half>) -> Result<Answer, Error> {
         let now = self.clocks.read(&self.counter, Clock::Real);
         let process = &self.processes[p as usize];
         let raw = |b: &Bytes| String::from_utf8_lossy(&process.bytes(t, b)).into_owned();
@@ -1036,6 +1066,7 @@ impl Machine {
         let always_full = system.is_mac() && !process.has(Quirk::MacosSync);
         let text = |b: &Bytes| disk.here(&raw(b));
         let number = |fd: u32| process.number(fd).ok_or("EBADF");
+        let its_own = |fd: u32| half.as_ref().map_or_else(|| number(fd), |h| Ok(h.open));
         match r {
             Request::Open { path, flags, mode } => {
                 process.free_number()?;
@@ -1048,16 +1079,24 @@ impl Machine {
                         self.shares(&place, flags)?;
                     }
                 }
+                let was_there = self.disk.find(&path).is_ok();
                 let place = self.place(&path, flags, mode, now)?;
+                let by = self.name_in(&path);
                 if let (Place::Node(n), true) = (&place, flags & flags::CUT > 0) {
                     if self.disk.bytes(&place).is_ok_and(|b| !b.is_empty()) {
                         self.resizes(*n, 0, now);
                     }
+                    if was_there {
+                        self.tells_change(*n, by.clone(), happens::WRITTEN);
+                    }
                 }
-                Ok(Answer::Word(self.leads_to(p, Thing::File(place), flags)? as i64))
+                let fd = self.leads_to(p, Thing::File(place), flags)?;
+                let n = self.processes[p as usize].number(fd).expect("it was given");
+                self.open.get_mut(&n).expect("the same").by = by;
+                Ok(Answer::Word(fd as i64))
             }
             Request::Read { fd, max, at } => {
-                let n = number(fd)?;
+                let n = its_own(fd)?;
                 let o = &self.open[&n];
                 if o.flags & 3 == flags::WRITE {
                     return Err("EBADF");
@@ -1077,8 +1116,9 @@ impl Machine {
                 self.may_use(n, at.unwrap_or(o.at), max as u64, false)?;
                 // Simple: all that there is and was asked for, never fewer; and a write writes all.
                 let all = self.disk.bytes(place)?;
-                let from = (at.unwrap_or(o.at) as usize).min(all.len());
-                let bytes = all[from..(from + max as usize).min(all.len())].to_vec();
+                let mut bytes = half.map_or(vec![], |h| h.read);
+                let from = (at.unwrap_or(o.at) as usize + bytes.len()).min(all.len());
+                bytes.extend_from_slice(&all[from..(from + max as usize - bytes.len()).min(all.len())]);
                 if at.is_none() {
                     self.open.get_mut(&n).expect("the same").at += bytes.len() as u64;
                 }
@@ -1087,14 +1127,15 @@ impl Machine {
             Request::Scatter { fd, from, count } => {
                 let places = process.parts(t, from, count);
                 let max = places.iter().map(|l| l.1).sum::<u64>().min(i32::MAX as u64) as u32;
-                let Answer::Bytes(bytes) = self.file(p, t, Request::Read { fd, max, at: None })? else {
+                let Answer::Bytes(bytes) = self.file(p, t, Request::Read { fd, max, at: None }, half)? else {
                     unreachable!("it read")
                 };
                 Ok(calls::in_parts(places, bytes))
             }
             Request::Write { fd, bytes, at } => {
                 let mut bytes = process.bytes(t, &bytes);
-                let n = number(fd)?;
+                let n = its_own(fd)?;
+                let done = half.as_ref().map_or(0, |h| h.done as usize);
                 let o = &self.open[&n];
                 // On Windows the last place of all stands for the end, and the file's own place goes along with it.
                 let is_end = at == Some(u64::MAX) && self.disk.system.is_windows();
@@ -1114,9 +1155,16 @@ impl Machine {
                         // To the end also with a place given: that is Linux's way and not POSIX's.
                         let end = self.disk.bytes(&Place::Node(*f))?.len() as u64;
                         let from = if ends { end } else { at.unwrap_or(o.at) };
+                        let from = half.as_ref().map_or(from, |h| h.from);
                         let (f, was) = (*f, o.at);
-                        bytes.truncate(self.disk.fits(f, from as usize, bytes.len())?);
-                        self.disk.write(f, from as usize, &bytes, now);
+                        let rest = match self.disk.fits(f, from as usize + done, bytes.len() - done) {
+                            Err(_) if done > 0 => 0,
+                            fits => fits?,
+                        };
+                        bytes.truncate(done + rest);
+                        let now = half.as_ref().map_or(now, |h| h.since);
+                        self.puts(f, from + done as u64, &bytes[done..], now, (p, t));
+                        let o = self.open.get_mut(&n).expect("the same");
                         if at.is_none() && !bytes.is_empty() {
                             o.at = from + bytes.len() as u64;
                         }
@@ -1134,9 +1182,11 @@ impl Machine {
                         if safe.is_err() {
                             o.at = was;
                         }
-                        self.grows(f, end as usize);
-                        self.shows(f, from, &bytes, (p, Some(t)));
+                        let by = o.by.clone();
                         safe?;
+                        if !bytes.is_empty() {
+                            self.tells_change(f, by, happens::WRITTEN);
+                        }
                     }
                     _ => return Err("EBADF"),
                 }
@@ -1162,12 +1212,15 @@ impl Machine {
                 Ok(Answer::Word((self.disk.bytes(place)?.len() as i64 - o.at as i64).max(0)))
             }
             Request::Resize { fd, size } => {
-                let o = &self.open[&number(fd)?];
+                let n = number(fd)?;
+                let o = &self.open[&n];
                 match o.place().cloned() {
                     Some(Place::Node(f)) if o.flags & 3 != 0 && self.disk.directory(f).is_none() => {
                         let shorter = self.disk.bytes(&Place::Node(f))?.len() > size as usize;
                         self.may_cut(&Place::Node(f), system.is_windows() && shorter)?;
+                        let by = self.open[&n].by.clone();
                         self.resizes(f, size as usize, now);
+                        self.tells_change(f, by, happens::WRITTEN);
                         Ok(Answer::Done)
                     }
                     _ => Err("EINVAL"),
@@ -1175,7 +1228,9 @@ impl Machine {
             }
             Request::Mode { fd, mode } => match self.open[&number(fd)?].place().cloned() {
                 Some(Place::Node(f)) => {
+                    let by = self.open[&number(fd)?].by.clone();
                     self.disk.set_mode(f, mode);
+                    self.tells_change(f, by, happens::ABOUT);
                     Ok(Answer::Done)
                 }
                 Some(Place::Device(_)) => Err("EPERM"),
@@ -1184,7 +1239,9 @@ impl Machine {
             },
             Request::Changed { fd, at } => match self.open[&number(fd)?].place().cloned() {
                 Some(Place::Node(f)) => {
+                    let by = self.open[&number(fd)?].by.clone();
                     self.disk.nodes.get_mut(&f).expect("open").changed = at;
+                    self.tells_change(f, by, happens::ABOUT);
                     Ok(Answer::Done)
                 }
                 Some(Place::Device(_)) => Err("EPERM"),
@@ -1353,6 +1410,11 @@ impl Machine {
                         let place = self.disk.find(&path)?;
                         self.may(&place, what)?;
                     }
+                    PathCall::Space => {
+                        self.disk.find(&path)?;
+                        let (free, all) = self.disk.space();
+                        return Ok(Answer::Words(vec![free as i64, all as i64]));
+                    }
                     PathCall::MakeDirectory(mode) => {
                         let (d, name) = self.in_directory(&path)?;
                         if self.disk.has(d, name) {
@@ -1360,6 +1422,7 @@ impl Machine {
                         }
                         self.disk.fits_directory()?;
                         self.disk.make((d, name), true, mode & !0o022, now);
+                        self.tells((d, name), happens::MADE, true);
                     }
                     PathCall::Remove { directory } => {
                         let name = self.in_directory(&path)?;
@@ -1371,11 +1434,19 @@ impl Machine {
                         }
                         let n = self.disk.unlink(name, directory, now)?;
                         self.unless_used(n);
+                        self.tells(name, happens::REMOVED, directory);
                     }
                     PathCall::Rename(to) => {
-                        let to = text(&to)?;
-                        let (from, to) = (self.in_directory(&path)?, self.in_directory(&to)?);
-                        if let Some(old) = self.disk.rename(from, to, now)? {
+                        let to_path = text(&to)?;
+                        let (from, to) = (self.in_directory(&path)?, self.in_directory(&to_path)?);
+                        let n = self.disk.itself(&path)?;
+                        let is_same = self.disk.itself(&path).ok() == self.disk.itself(&to_path).ok();
+                        let old = self.disk.rename(from, to, now)?;
+                        if let (Place::Node(n), false) = (n, is_same) {
+                            self.tells_rename(n, from, to);
+                        }
+                        if let Some(old) = old {
+                            self.tells_change(old, None, happens::ABOUT);
                             self.unless_used(old);
                         }
                     }
@@ -1386,6 +1457,7 @@ impl Machine {
                         let Place::Node(n) = place? else { return Err("EXDEV") };
                         let to = self.in_directory(&to)?;
                         self.disk.link(n, to, now)?;
+                        self.tells(to, happens::MADE, false);
                     }
                     PathCall::MakeLink(to) => {
                         let to = raw(&to);
@@ -1397,6 +1469,7 @@ impl Machine {
                             return Err("EEXIST");
                         }
                         self.disk.make_link((d, name), &to, now);
+                        self.tells((d, name), happens::MADE, false);
                     }
                     PathCall::LinkTo => {
                         let place = self.disk.itself(&path)?;
@@ -1442,7 +1515,9 @@ impl Machine {
                     PathCall::Real { .. } | PathCall::Program => unreachable!("answered already"),
                     PathCall::Time { at, itself: true } => {
                         let Place::Node(n) = self.disk.itself(&path)? else { return Err("EROFS") };
+                        let by = self.disk.name(&path).ok().map(|(d, name)| (d, name.to_string()));
                         self.disk.nodes.get_mut(&n).expect("found").changed = at;
+                        self.tells_change(n, by, happens::ABOUT);
                     }
                     PathCall::Mode(_) | PathCall::Attributes(_) | PathCall::Time { .. } => {
                         let Place::Node(n) = self.disk.find(&path)? else { return Err("EROFS") };
@@ -1456,6 +1531,7 @@ impl Machine {
                             PathCall::Time { at, .. } => self.disk.nodes.get_mut(&n).expect("found").changed = at,
                             _ => unreachable!("one of the three"),
                         }
+                        self.tells_change(n, self.name_in(&path), happens::ABOUT);
                     }
                 }
                 Ok(Answer::Done)
@@ -1475,7 +1551,9 @@ impl Machine {
             Ok(Place::Node(n)) if self.disk.is_link(n) => return Err("ELOOP"),
             Err("ENOENT") if flags & flags::MAKE > 0 => {
                 let name = self.in_directory(path)?;
-                return Ok(Place::Node(self.disk.make(name, false, mode & !0o022, now)));
+                let new = self.disk.make(name, false, mode & !0o022, now);
+                self.tells(name, happens::MADE, false);
+                return Ok(Place::Node(new));
             }
             found => found?,
         };
@@ -1524,6 +1602,9 @@ impl Machine {
         let mapped = self.processes.iter().any(|p| p.memory.space.file(n).is_some());
         if !mapped && !self.open.values().any(|o| o.place() == Some(&Place::Node(n))) {
             self.disk.let_go(n);
+            if !self.sockets.changes.is_empty() && !self.disk.nodes.contains_key(&n) {
+                self.tells_end(n);
+            }
         }
     }
 

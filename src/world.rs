@@ -77,6 +77,9 @@ pub enum Step {
     /// On Linux a thread that closes a listener has done half of it: machine, process, thread. A connection that is made from
     /// now on until the thread's own step is ended at once, before it is reset as all are that nobody accepted.
     Shut(u32, u32, u32),
+    /// On Linux a thread does the next so many bytes of the read or write of a file that it stands before, and is still in
+    /// the middle of it: machine, process, thread, bytes. See [`crate::os::halves`].
+    Partly(u32, u32, u32, u32),
     /// A thread notifies one that wakes by itself at the same moment and overlooks that: machine, process, the thread that
     /// notifies. Only of JDK 21, against what Java promises: see [`crate::os::Machine::may_be_overlooked`].
     Overlook(u32, u32, u32),
@@ -136,6 +139,7 @@ impl std::fmt::Display for Step {
             Step::Fail(m, p, t) => write!(f, "fail {m}/{p}/{t}"),
             Step::Early(m, p, t) => write!(f, "early {m}/{p}/{t}"),
             Step::Shut(m, p, t) => write!(f, "shut {m}/{p}/{t}"),
+            Step::Partly(m, p, t, n) => write!(f, "partly {m}/{p}/{t}/{n}"),
             Step::Overlook(m, p, t) => write!(f, "overlook {m}/{p}/{t}"),
             Step::High(m, p, t) => write!(f, "high {m}/{p}/{t}"),
             Step::Compile(m, p, method, at, n) => write!(f, "compile {m}/{p}/{method}/{at}/{n}"),
@@ -197,6 +201,7 @@ impl std::str::FromStr for Step {
             ("fail", Some(&[m, p, t])) => Ok(Step::Fail(m, p, t)),
             ("early", Some(&[m, p, t])) => Ok(Step::Early(m, p, t)),
             ("shut", Some(&[m, p, t])) => Ok(Step::Shut(m, p, t)),
+            ("partly", Some(&[m, p, t, n])) => Ok(Step::Partly(m, p, t, n)),
             ("overlook", Some(&[m, p, t])) => Ok(Step::Overlook(m, p, t)),
             ("high", Some(&[m, p, t])) => Ok(Step::High(m, p, t)),
             ("quick", Some(&[m, p, method, at])) => Ok(Step::Quick(m, p, method, at)),
@@ -228,7 +233,7 @@ impl World {
     /// Everything that can happen next, always in the same order. But of the time that can go by only what the next
     /// thread that waits for it needs: [`World::step`] takes any other tick too. And it takes what comes from outside, at
     /// any time, and isn't here: a clock that is set or slewed, a power failure, a
-    /// limit that is met. Nor is a collection, a compile, or
+    /// limit that is met, a read or write that is done in several goes. Nor is a collection, a compile, or
     /// `settle`, by which a driver gives up older values.
     pub fn can(&self) -> Result<Vec<Step>, Stop> {
         let (mut out, mut ticks) = (Vec::new(), Vec::new());
@@ -263,7 +268,7 @@ impl World {
                 let reach = process.memory.power().map_or(vec![], |power| power.can_reach());
                 out.extend(reach.into_iter().map(|(n, t)| Step::Reach(m, p, n, t)));
             }
-            out.extend(machine.disk.can().into_iter().map(|o| Step::Disk(m, o)));
+            out.extend(machine.disk.can().into_iter().filter(|o| machine.disk_may(o)).map(|o| Step::Disk(m, o)));
             ticks.extend(timer.map(|n| Step::Tick(m, n)));
             ticks.extend(nearly.into_iter().filter(|n| Some(*n) != timer).map(|n| Step::Tick(m, n)));
         }
@@ -355,7 +360,9 @@ impl World {
                     return Ok(false);
                 }
             }
-            Step::Disk(m, o) => return Ok(self.machines.get_mut(m as usize).is_some_and(|m| m.disk.own(o))),
+            Step::Disk(m, o) => {
+                return Ok(self.machines.get_mut(m as usize).is_some_and(|m| m.disk_may(&o) && m.disk.own(o)))
+            }
             Step::Settle(m) => match self.machines.get_mut(m as usize) {
                 Some(m) => m.processes.iter_mut().for_each(|p| p.settle()),
                 None => return Ok(false),
@@ -392,6 +399,13 @@ impl World {
                 let listener = machine.stands(p, t)?.and_then(|r| machine.closes_in_two(p, &r));
                 let Some(listener) = listener else { return Ok(false) };
                 machine.sockets.begins_to_close(listener);
+            }
+            Step::Partly(m, p, t, n) => {
+                let Some(machine) = self.machines.get_mut(m as usize) else { return Ok(false) };
+                if !machine.does_half(p, t, n)? {
+                    return Ok(false);
+                }
+                machine.counter.cycles = machine.counter.cycles.saturating_add(machine.counter.pace);
             }
             Step::Overlook(m, p, t) => {
                 let Some(machine) = self.machines.get_mut(m as usize) else { return Ok(false) };

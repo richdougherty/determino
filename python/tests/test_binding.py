@@ -80,6 +80,22 @@ class Binding(unittest.TestCase):
         with self.assertRaises(ValueError):
             w.step("room 1/1")  # There is no such machine.
 
+    def test_a_thread_stays_in_the_middle_of_a_write(self):
+        w, jvm = world("Midway", arguments=["over"])
+        writer, reader = jvm.begin_all("Thread-0", "Thread-1")
+        while not writer.stands.startswith("write fd"):
+            writer.step()
+        with self.assertRaises(determino.NotReached):
+            writer.partly(12)  # That is all of it.
+        if "linux-listener-end" not in jvm.quirks:  # JAVA_HOME's JDK is one for macOS or Windows.
+            with self.assertRaises(determino.NotReached):
+                writer.partly(5)
+            return
+        writer.partly(5)
+        reader.alone()
+        w.run()
+        self.assertEqual(jvm.console, "wrote 12 | bbbbbaaaaaaa | bbbbbbbbbbbb\n")
+
     def test_threads_are_taken_as_they_begin_and_run_to_their_end(self):
         w, jvm = world("Buffers")
         b, a = jvm.begin_all("Thread-1", "Thread-0")

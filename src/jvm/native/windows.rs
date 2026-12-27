@@ -3,7 +3,7 @@
 //! list's number.
 
 use crate::jvm::link::{call, VIRTUAL};
-use crate::jvm::native::files::{label, Code, DESCRIPTOR, IO_EXCEPTION, ROOM};
+use crate::jvm::native::files::{label, Code, DESCRIPTOR, IO_EXCEPTION, PAGE};
 use crate::jvm::{Do, Element, If, Ins, Jvm, Ref, Ty};
 use crate::memory::Order;
 use crate::os::sys::{Sys, What};
@@ -304,15 +304,19 @@ impl Jvm {
                 }
                 code.add(&[Return]).end()
             }
-            // As for File's getSpace0: a disk that never fills.
             "GetDiskFreeSpaceEx0(JLsun/nio/fs/WindowsNativeDispatcher$DiskFreeSpace;)V"
             | "GetDiskFreeSpace0(JLsun/nio/fs/WindowsNativeDispatcher$DiskFreeSpace;)V" => {
-                let all = ROOM * 4096;
-                let room = [("freeBytesAvailable", all), ("totalNumberOfBytes", all), ("totalNumberOfFreeBytes", all)];
-                let sectors = [("bytesPerSector", 512)];
+                code.add(&[Local(0), Sys(Sys::Space)]).or(throw, &[]).add(&[Pop(1), SetLocal(3), SetLocal(4)]);
+                code.add(&[Const(512), SetLocal(5)]);
+                for n in [3, 4] {
+                    let times = Do(Ty::Long, self::Do::Mul);
+                    code.add(&[Local(n), Const(0), ConstWide(PAGE), times, Pop(1), SetLocal(n)]);
+                }
+                let room = [("freeBytesAvailable", 3), ("totalNumberOfBytes", 4), ("totalNumberOfFreeBytes", 3)];
+                let sectors = [("bytesPerSector", 5)];
                 for (field, n) in if method.contains("SpaceEx") { &room[..] } else { &sectors[..] } {
                     let put = self.put("sun/nio/fs/WindowsNativeDispatcher$DiskFreeSpace", field, "J");
-                    code.add(&[Local(2), ConstWide(*n), put]);
+                    code.add(&[Local(2), Local(*n), Const(0), put]);
                 }
                 code.add(&[Return]).end()
             }

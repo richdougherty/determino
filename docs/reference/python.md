@@ -289,6 +289,12 @@ It loads, and gets not the newest value but one so many before; if the processor
 Of the two halves of a plain long or double that it stands before on 32 bits, it loads or stores the high one; the
 next step is the other. If it stands before no such one, or one that can be put off (then that does it), NotReached.
 
+**`partly(count)`**
+
+On Linux: it does the next `count` bytes of the read or write of a file that it stands before, and stays in the
+middle of it, where others see what is written so far. If that can't be, NotReached: there are no more than so many
+bytes, or a file that gets longer would not end with a page.
+
 **`compile_loop(number=None, **ways)`**
 
 Alone until the loop that it is in begins again; there HotSpot's C2 compiles the loop and what follows it, and the

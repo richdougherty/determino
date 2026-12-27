@@ -90,6 +90,13 @@ impl Disk {
         self.room = pages.map(|left| Room { left, holes });
     }
 
+    /// So many pages are free, and so many there are in all.
+    pub fn space(&self) -> (u64, u64) {
+        const ALL: u64 = 1 << 28;
+        let free = self.room.as_ref().map_or(ALL, |r| r.left.min(ALL));
+        (free, ALL)
+    }
+
     /// How many of these bytes there is room for.
     pub fn fits(&self, n: Node, at: usize, count: usize) -> Result<usize, Error> {
         let (Some(room), Some(File { what: What::File(b), .. })) = (&self.room, self.nodes.get(&n)) else {
@@ -136,7 +143,7 @@ mod tests {
         // Cut in the middle, and longer again: what is new is a hole.
         d.resize(a, 6 * PAGE, 0);
         d.resize(a, 7 * PAGE, 0);
-        assert_eq!(left(&d), 2);
+        assert_eq!((left(&d), d.space().0), (2, 2));
         // None of it was safe.
         d.power();
         assert_eq!((left(&d), d.names(&crate::disk::Place::Node(ROOT)).unwrap().contains(&"b".into())), (3, false));

@@ -1,5 +1,14 @@
 # Changes
 
+## 0.7.1-alpha.3, 27 December 2026
+
+- On Linux a read can find half of what another thread is writing to a file ([in the middle of a write](docs/reference/emulated/files.md#in-the-middle-of-a-write)): `thread.partly(bytes)`, the step `partly`. Each call was one step before.
+- On macOS `ß` and `ss` are one name for a file, as on a real Mac, and so are all that Unicode's full case folding brings together. A name's length is counted in UTF-16 units there.
+- `SO_SNDBUF` and `SO_RCVBUF` change how much a socket keeps ([network](docs/reference/emulated/network.md#buffers)). They were only remembered before, so a small buffer didn't bring short writes about.
+- On macOS `/tmp`, `/var` and `/etc` lead into `/private`, and ports, buffer sizes and paths of sockets have that system's limits.
+- `File.getFreeSpace()` is 0 for a file that isn't there, and tells of a full disk.
+- `WatchService` on Linux ([files](docs/reference/emulated/files.md#watching-a-directory)). It stopped the run before.
+
 ## 0.7.1-alpha.2, 27 December 2026
 
 - On ARM and POWER `Instant.now()` could give a wrong time, by minutes or years. It happened only in runs where a script puts loads off (`later`) or takes steps in random orders: the clock was read before the second was known from which it counts.

@@ -79,7 +79,8 @@ fn gives(main: &str, changes: &[(&str, &str)]) {
 #[test]
 fn what_doesnt_depend_on_the_system_is_the_same_on_a_mac() {
     gives("Library", &[]);
-    gives("Paths", &[]);
+    // The one that the kernel gave back without links.
+    gives("Paths", &[("86400123\n/tmp", "86400123\n/private/tmp")]);
     gives("Mapped", &[]);
     gives("Zips", &[]);
     gives("Web", &[]);
@@ -105,6 +106,19 @@ fn a_macs_sockets_say_the_same_in_its_own_words() {
 #[test]
 fn a_macs_sockets_have_the_room_and_the_queues_that_it_has() {
     gives("Rooms", &[]);
+}
+
+/// What it says of `/tmp`, ports and limits was seen on macOS 26.6.
+#[test]
+fn a_mac_leads_into_private_and_has_other_limits_for_room_and_paths() {
+    gives("Limited", &[]);
+}
+
+/// By its kernel's way to count: the bytes, and 48 beside each datagram. On macOS 26.6 a thousand of a thousand bytes
+/// were kept in a megabyte.
+#[test]
+fn on_a_mac_how_much_is_kept_follows_the_room_that_was_asked_for() {
+    gives("Smaller", &[]);
 }
 
 #[test]
@@ -206,5 +220,14 @@ fn a_mac_has_the_same_locks_on_parts_of_files() {
             w.finish().unwrap();
             assert_eq!(w.console(0), expected);
         }
+    }
+}
+
+/// There Java itself looks at the directory every two seconds.
+#[test]
+fn who_watches_a_directory_is_told_when_java_looks_again() {
+    for mut w in macs("Polls", Memory::plain(), &[]) {
+        w.finish().unwrap();
+        assert_eq!(w.console(0), "ENTRY_CREATE a\nseconds: 2\nENTRY_DELETE a\nseconds: 2\n");
     }
 }

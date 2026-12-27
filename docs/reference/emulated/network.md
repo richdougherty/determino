@@ -51,7 +51,16 @@ if it had been served (the step `shut`, on Linux); a long write ended by a reset
 ## Buffers
 
 A sender's kernel keeps 3,781,280 bytes and a receiver 128,000, as measured on Linux 6.18; with writes of another length
-4,242,592 bytes in all were seen too. Buffer-size options are remembered but do not change the room.
+4,242,592 bytes in all were seen too.
+`setSendBufferSize`, `setReceiveBufferSize` and the options `SO_SNDBUF` and `SO_RCVBUF` change that room, so a small one
+brings short writes and full buffers about:
+
+- TCP: each side keeps as many bytes as were asked for. A real Linux kept up to three times as many, by the lengths of
+  the pieces.
+- Datagrams, and sockets with a path: Linux's own count, which adds to each piece what it costs the kernel. The numbers
+  of 1 to 100,000 bytes were the same as on Linux 6.18.
+- Asked for too little or too much, a program gets at least 1,152 bytes to receive and 2,304 to send, and at most
+  4,194,304, as there.
 
 macOS and Windows have their own sizes and rules: see [macos.md](macos.md) and [windows.md](windows.md).
 
@@ -60,6 +69,5 @@ macOS and Windows have their own sizes and rules: see [macos.md](macos.md) and [
 - No IPv6: a socket to or on one of its addresses throws `SocketException`, as with a kernel that hasn't got it.
 - Edge-triggered epoll, joining multicast groups, urgent data and `isReachable` stop the run by name.
 - `SO_LINGER` with a time does not wait.
-- Buffer-size options do not change the room.
 
 In the code: `src/net/sockets.rs`, `src/os/calls.rs`, `src/net/mod.rs`, `src/jvm/native/net.rs`.

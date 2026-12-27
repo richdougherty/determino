@@ -1,0 +1,29 @@
+nothing yet: null null
+the same key: true
+a new file: [d/a create, d/a modify]
+written over: [d/a modify]
+added to: [d/a modify]
+its time set: [d/a modify]
+cut: [d/a modify]
+read: []
+renamed: [d/a delete, d/b create]
+written to by its old name: [d/b delete, d/a create, d/a modify]
+another name: [d/b create]
+one of two names gone: [d/a delete]
+a directory: [d/sub create]
+a file in that: []
+a link: [d/link create]
+written to through it: [d/b modify]
+moved away: [d/b delete]
+moved here: [d/b create]
+put in place of another: [d/b create]
+a longer name: [d/0123456789abcdef create]
+fewer kinds: true
+ENTRY_DELETE unheard 1
+nobody reset it: null, true
+its directory is gone: true [] false false
+called off: false
+a file: java.nio.file.NotDirectoryException
+nothing there: java.nio.file.NoSuchFileException
+who waits is told: java.nio.file.ClosedWatchServiceException
+closed

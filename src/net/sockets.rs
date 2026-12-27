@@ -7,6 +7,7 @@
 //! sent is resent, but only late; a call is one step, or one each time it finds room.
 
 use crate::disk::Error;
+use crate::os::inotify::Changes;
 use crate::os::kqueue::Queue;
 use crate::os::ports::{Begun, Port};
 use crate::os::system::System;
@@ -20,6 +21,9 @@ const HOLDS: usize = 128_000;
 /// The same of a macOS 26, that takes from a fifth to a third of that in all: here the most that was seen.
 const MAC_SENDS: usize = 1_039_032;
 const MAC_HOLDS: usize = 408_300;
+/// More room than this no socket is given, on Linux and on a Mac.
+const LINUX_MOST: i32 = 4 << 20;
+const MAC_MOST: i32 = 6_710_884;
 /// The same of datagrams and of sockets with a path, counted with what each costs the kernel beside its bytes.
 const KEEPS: usize = 212_992;
 /// A write to a socket with a path goes in pieces of the most that lies in one block and pages beside it.
@@ -227,6 +231,7 @@ pub struct Sockets {
     pub queues: BTreeMap<u32, Queue>,
     pub counters: BTreeMap<u32, u64>,
     pub ports: BTreeMap<u32, Port>,
+    pub changes: BTreeMap<u32, Changes>,
     /// Which port tells of an open file, and with which key.
     pub joined: BTreeMap<u32, (u32, u32)>,
     /// What was begun and isn't done, the oldest first.
@@ -250,6 +255,7 @@ impl Default for Sockets {
             queues: BTreeMap::new(),
             counters: BTreeMap::new(),
             ports: BTreeMap::new(),
+            changes: BTreeMap::new(),
             joined: BTreeMap::new(),
             begun: Vec::new(),
             resting: BTreeMap::new(),
@@ -362,12 +368,12 @@ impl Socket {
         }
         let is_stream = self.kind == Kind::Stream;
         if system.is_mac() {
-            let is_new = self.state == State::New;
+            let is_new = matches!(self.state, State::New | State::Listening);
             match (option, self.kind) {
                 (options::SENDS, Kind::Stream) => return Some(if is_new { 131_072 } else { 146_988 }),
                 (options::RECEIVES, Kind::Stream) => return Some(if is_new { 131_072 } else { MAC_HOLDS as i32 }),
                 (options::SENDS | options::RECEIVES, Kind::Path) => return Some(MAC_PATH as i32),
-                (options::SENDS, _) => return Some(LONGEST as i32),
+                (options::SENDS, _) => return Some(65_527),
                 (options::RECEIVES, _) => return Some(MAC_KEEPS as i32),
                 (options::ASKED, Kind::Stream) => return Some(8),
                 _ => {}
@@ -395,6 +401,50 @@ impl Socket {
             (6, 6) if is_stream => 9,
             (6, 12) if is_stream => 1,
             _ => return None,
+        })
+    }
+
+    /// An option is set, to what the system makes of it.
+    pub fn set_option(&mut self, option: u32, value: i32, system: System) {
+        let is_room = matches!(option, options::SENDS | options::RECEIVES);
+        let value = match (system, self.kind) {
+            (System::Linux, _) if option == options::RECEIVES => value.clamp(1_152, LINUX_MOST),
+            (System::Linux, _) if is_room => value.clamp(2_304, LINUX_MOST),
+            (System::Mac, Kind::Stream) if option == options::RECEIVES => value.clamp(1_024, MAC_MOST),
+            (System::Mac, _) if is_room => value.min(MAC_MOST),
+            _ => value,
+        };
+        self.options.insert(option, value);
+    }
+
+    fn asked(&self, option: u32) -> Option<usize> {
+        // Of nothing at all nothing would ever move: a socket of Windows without a buffer sends all the same.
+        self.options.get(&option).map(|v| (*v).max(1) as usize)
+    }
+
+    /// How much a TCP socket keeps that hasn't arrived. Simple: what the program asked for; a Linux was seen to keep up to
+    /// twice that, by the lengths of the pieces.
+    pub fn sends(&self, system: System) -> usize {
+        self.asked(options::SENDS).unwrap_or(match system {
+            System::Linux => SENDS,
+            System::Mac => MAC_SENDS,
+            System::Windows => WINDOWS_KEEPS,
+        })
+    }
+
+    /// How much it keeps that nobody has read. The same is simple here.
+    pub fn holds(&self, system: System) -> usize {
+        self.asked(options::RECEIVES).unwrap_or_else(|| holds(system))
+    }
+
+    /// The same of a socket with a path that sends, as `costs` counts it; and of datagrams that nobody has read, as
+    /// `cost` does. Linux counts to twice what was asked for.
+    fn keeps(&self, option: u32, system: System) -> usize {
+        self.asked(option).map(|v| if system == System::Linux { 2 * v } else { v }).unwrap_or(match system {
+            System::Linux => KEEPS,
+            System::Mac if self.kind == Kind::Path => MAC_PATH,
+            System::Mac => MAC_KEEPS,
+            System::Windows => WINDOWS_KEEPS,
         })
     }
 
@@ -454,14 +504,26 @@ impl Socket {
     }
 }
 
-/// What a datagram of so many bytes costs who keeps it. As counted on Linux 6.18 for some lengths; no program should
-/// rely on it.
+/// What a new socket keeps that nobody has read.
+pub fn holds(system: System) -> usize {
+    match system {
+        System::Linux => HOLDS,
+        System::Mac => MAC_HOLDS,
+        System::Windows => WINDOWS_HOLDS,
+    }
+}
+
+/// What a datagram of so many bytes costs who keeps it: it lies in one block, or a long one in pages beside a small one.
+/// As counted on Linux 6.18 for all lengths; no program should rely on it.
 fn cost(bytes: usize) -> usize {
     match bytes {
-        0..=128 => 832,
-        129..=1_700 => 2_304,
-        1_701..=16_000 => 16_640,
-        n => n + PAGE,
+        0..=197 => 832,
+        198..=645 => 1_280,
+        646..=1_669 => 2_304,
+        1_670..=3_717 => 4_352,
+        3_718..=7_813 => 8_448,
+        7_814..=16_004 => 16_640,
+        n => n + 832,
     }
 }
 
@@ -481,32 +543,6 @@ impl Sockets {
     /// The machine starts again: nothing is open, and no number comes twice, as another machine may know it.
     pub fn restarted(&self) -> Sockets {
         Sockets { system: self.system, ip: self.ip, next: self.next, next_port: self.next_port, ..Sockets::default() }
-    }
-
-    /// How much a TCP socket keeps that hasn't arrived, and how much that nobody has read.
-    pub fn sends(&self) -> usize {
-        match self.system {
-            System::Linux => SENDS,
-            System::Mac => MAC_SENDS,
-            System::Windows => WINDOWS_KEEPS,
-        }
-    }
-
-    pub fn holds(&self) -> usize {
-        match self.system {
-            System::Linux => HOLDS,
-            System::Mac => MAC_HOLDS,
-            System::Windows => WINDOWS_HOLDS,
-        }
-    }
-
-    /// The same of a socket with a path, as `costs` counts it.
-    fn keeps_by_path(&self) -> usize {
-        match self.system {
-            System::Linux => KEEPS,
-            System::Mac => MAC_PATH,
-            System::Windows => WINDOWS_KEEPS,
-        }
     }
 
     pub fn asks(&self) -> i64 {
@@ -564,6 +600,17 @@ impl Sockets {
         let n = self.number();
         self.queues.insert(n, Queue::default());
         n
+    }
+
+    pub fn watch_of_files(&mut self) -> u32 {
+        let n = self.number();
+        self.changes.insert(n, Changes::default());
+        n
+    }
+
+    /// What both ends of a rename are known by.
+    pub(crate) fn rename(&mut self) -> u32 {
+        self.number()
     }
 
     pub fn counter(&mut self) -> u32 {
@@ -689,7 +736,7 @@ impl Sockets {
 
     /// The request goes out; the call waits for what comes of it. Of a datagram socket: whom it speaks with.
     pub fn connect(&mut self, n: u32, to: Option<Address>, now: i64) -> Outcome<()> {
-        let is_windows = self.system.is_windows();
+        let (is_windows, is_mac) = (self.system.is_windows(), self.system.is_mac());
         let s = self.at(n);
         let Some(mut to) = to else {
             if s.kind != Kind::Datagram {
@@ -713,7 +760,7 @@ impl Sockets {
             }
             State::New => {}
         }
-        if to.ip == 0 && is_windows {
+        if to.ip == 0 && is_windows || to.port == 0 && is_mac {
             return Err("EADDRNOTAVAIL");
         } else if to.ip == 0 {
             to.ip = LOOPBACK;
@@ -747,7 +794,7 @@ impl Sockets {
     }
 
     pub fn has_room_by_path(&self, s: &Socket) -> bool {
-        s.peer.and_then(|p| self.sockets.get(&p.1)).is_none_or(|o| o.costs() < self.keeps_by_path())
+        s.peer.and_then(|p| self.sockets.get(&p.1)).is_none_or(|o| o.costs() < s.keeps(options::SENDS, self.system))
     }
 
     fn listener_by_path(&self, file: u32) -> Option<u32> {
@@ -844,9 +891,9 @@ impl Sockets {
         let s = self.at(n);
         s.state = State::New;
         s.ready.clear();
-        let holds = self.holds();
         let came: Vec<u32> = self.sockets.iter().filter(|s| s.1.came_to == Some(n)).map(|s| *s.0).collect();
         for c in came {
+            let holds = self.holds_there(c);
             let s = self.at(c);
             s.came_to = None;
             if s.kind == Kind::Path {
@@ -871,12 +918,20 @@ impl Sockets {
         }
     }
 
-    /// How much more could arrive of what this end has sent. Of another machine it isn't known here.
-    fn room_there(&self, n: u32) -> usize {
+    /// The other end, if it is on this machine: of another's it isn't known here.
+    fn other_here(&self, n: u32) -> Option<&Socket> {
         let s = &self.sockets[&n];
         let there = s.peer.and_then(|p| self.sockets.get(&p.1)).filter(|o| o.peer.is_some_and(|p| p.1 == n));
-        let is_here = there.is_some_and(|o| Some(o.local) == s.remote && o.remote == Some(s.local));
-        self.holds() - there.filter(|_| is_here).map_or(0, |o| o.arrived.len().min(self.holds()))
+        there.filter(|o| Some(o.local) == s.remote && o.remote == Some(s.local))
+    }
+
+    fn holds_there(&self, n: u32) -> usize {
+        self.other_here(n).map_or(holds(self.system), |o| o.holds(self.system))
+    }
+
+    /// How much more could arrive of what this end has sent.
+    fn room_there(&self, n: u32) -> usize {
+        self.holds_there(n).saturating_sub(self.other_here(n).map_or(0, |o| o.arrived.len()))
     }
 
     /// Nobody has the socket open any more. Simple: it doesn't wait, whatever the linger time. `cut`: a thread was writing
@@ -903,7 +958,7 @@ impl Sockets {
                 }
             }
         }
-        let (holds, time) = (self.holds(), if self.system.is_mac() { MAC_RESTS } else { RESTS });
+        let (holds, time) = (self.holds_there(n), if self.system.is_mac() { MAC_RESTS } else { RESTS });
         let s = self.at(n);
         match (s.kind, s.state) {
             (_, State::Listening) => {
@@ -940,8 +995,9 @@ impl Sockets {
 
     /// Bytes to a connected socket: as many as there is room for.
     pub fn write(&mut self, n: u32, bytes: &[u8]) -> Outcome<usize> {
-        let (sends, system, is_windows) = (self.sends(), self.system, self.system.is_windows());
+        let (system, is_windows) = (self.system, self.system.is_windows());
         let s = self.at(n);
+        let sends = s.sends(system);
         if s.kind == Kind::Path {
             return self.write_by_path(n, bytes);
         }
@@ -972,8 +1028,9 @@ impl Sockets {
     }
 
     fn write_by_path(&mut self, n: u32, bytes: &[u8]) -> Outcome<usize> {
-        let (system, keeps) = (self.system, self.keeps_by_path());
+        let system = self.system;
         let s = self.at(n);
+        let keeps = s.keeps(options::SENDS, system);
         let (state, shut, peer) = (s.state, s.shut_sending, s.peer);
         match state {
             State::New | State::Listening => return Err("ENOTCONN"),
@@ -989,7 +1046,7 @@ impl Sockets {
                 return Ok(Err(Waits(done)));
             }
             let most = match system {
-                System::Linux => PIECE,
+                System::Linux => PIECE.min(keeps / 2 - 64),
                 System::Mac => keeps - costs,
                 System::Windows => usize::MAX,
             };
@@ -1024,10 +1081,12 @@ impl Sockets {
 
     /// A datagram to be sent: from whom to whom.
     pub fn send(&mut self, n: u32, to: Option<Address>, bytes: usize, now: i64) -> Result<(Address, Address), Error> {
-        let is_windows = self.system.is_windows();
+        let (is_windows, is_mac) = (self.system.is_windows(), self.system.is_mac());
         let s = self.at(n);
         let Some(mut to) = to.or(s.remote) else { return Err("EDESTADDRREQ") };
-        if bytes > LONGEST {
+        // On macOS one has to have room in the sender's own.
+        let most = s.asked(options::SENDS).filter(|_| is_mac).map_or(LONGEST, |m| m.min(LONGEST));
+        if bytes > most {
             return Err("EMSGSIZE");
         }
         // On Windows only who receives hears of it.
@@ -1079,12 +1138,14 @@ impl Sockets {
     pub fn datagram(&mut self, from: Address, to: Address, bytes: Vec<u8>) -> bool {
         let Some(n) = self.receiver(from, to) else { return false };
         let (is_linux, is_windows) = (self.system == System::Linux, self.system.is_windows());
-        let (cost, most): (fn(usize) -> usize, _) = match self.system {
-            System::Linux => (cost, KEEPS),
-            System::Mac => (|n| n + MAC_BESIDE, MAC_KEEPS),
-            System::Windows => (|n| n, WINDOWS_KEEPS),
+        let cost: fn(usize) -> usize = match self.system {
+            System::Linux => cost,
+            System::Mac => |n| n + MAC_BESIDE,
+            System::Windows => |n| n,
         };
+        let system = self.system;
         let s = self.at(n);
+        let most = s.keeps(options::RECEIVES, system);
         let kept: usize = s.datagrams.iter().map(|d| cost(d.1.len())).sum();
         // Too much: it is gone, and nobody is told.
         // Windows looks only at what is there already.
@@ -1189,18 +1250,22 @@ impl Sockets {
         }
         let room = match s.kind {
             Kind::Path => {
+                let keeps = s.keeps(options::SENDS, self.system);
                 let used = s.peer.and_then(|p| self.sockets.get(&p.1)).map_or(0, |o| o.costs());
                 match self.system {
-                    System::Linux => used * 4 <= KEEPS,
-                    System::Mac => used + MAC_ROOM <= MAC_PATH,
-                    System::Windows => used < WINDOWS_KEEPS,
+                    System::Linux => used * 4 <= keeps,
+                    System::Mac => used + MAC_ROOM.min(keeps) <= keeps,
+                    System::Windows => used < keeps,
                 }
             }
-            _ => match self.system {
-                System::Linux => s.way.bytes.len() * 3 <= SENDS * 2,
-                System::Mac => s.way.bytes.len() + MAC_ROOM <= MAC_SENDS,
-                System::Windows => s.way.bytes.len() < WINDOWS_KEEPS,
-            },
+            _ => {
+                let (used, sends) = (s.way.bytes.len(), s.sends(self.system));
+                match self.system {
+                    System::Linux => used * 3 <= sends * 2,
+                    System::Mac => used + MAC_ROOM.min(sends) <= sends,
+                    System::Windows => used < sends,
+                }
+            }
         };
         out | if s.shut_sending || room { OUT } else { 0 }
     }
@@ -1272,12 +1337,13 @@ impl Sockets {
             let l = s.came_to.filter(|l| self.sockets.contains_key(l) && !self.system.is_mac());
             return l.is_none_or(|l| !self.is_full(l));
         }
-        (way.end && way.bytes.is_empty()) || (!way.bytes.is_empty() && (s.is_deaf() || s.arrived.len() < self.holds()))
+        (way.end && way.bytes.is_empty())
+            || (!way.bytes.is_empty() && (s.is_deaf() || s.arrived.len() < s.holds(self.system)))
     }
 
     /// How many more bytes this end would keep.
     pub fn room(&self, n: u32) -> usize {
-        self.sockets.get(&n).map_or(0, |s| self.holds().saturating_sub(s.arrived.len()))
+        self.sockets.get(&n).map_or(0, |s| s.holds(self.system).saturating_sub(s.arrived.len()))
     }
 
     /// This arrives at that end. False: a reset goes back, as it isn't there.

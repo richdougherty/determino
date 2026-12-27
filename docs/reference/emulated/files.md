@@ -93,6 +93,71 @@ The pages of these disks are 4096 bytes.
 The disk models are tested in all interleavings of their steps with a few calls in each scenario (nine scenarios or so,
 small pages), against the outcomes that ext4's sources and documentation give.
 
+## In the middle of a write
+
+On Linux a read can find some of what another thread is just writing with one call. `thread.partly(n)`, the step
+`partly 0/0/2/4096`, does the next `n` bytes of the read or write that a thread stands before, and leaves it in the middle:
+
+```java
+import java.io.*;
+import java.nio.file.*;
+
+public class Tail {
+    static final Path LOG = Path.of("/log");
+
+    static void write() {
+        try (var log = new FileOutputStream("/log", true)) {
+            log.write(("x".repeat(5999) + "\n").getBytes());   // one line, one call
+        } catch (IOException e) {
+            e.printStackTrace();
+        }
+    }
+
+    static void read() {
+        try {
+            String seen = Files.readString(LOG);
+            System.out.println(seen.length() + (seen.isEmpty() || seen.endsWith("\n") ? "" : ", half a line"));
+        } catch (IOException e) {
+            e.printStackTrace();
+        }
+    }
+
+    public static void main(String[] args) throws IOException {
+        Files.createFile(LOG);
+        new Thread(Tail::write).start();
+        new Thread(Tail::read).start();
+    }
+}
+```
+
+```python
+import determino
+
+world = determino.World()
+jvm = world.java("classes", "Tail")
+writer, reader = jvm.begin_all("Thread-0", "Thread-1")
+while not writer.stands.startswith("write fd"):
+    writer.step()
+writer.partly(4096)
+reader.alone()
+print(jvm.console, end="")
+```
+
+```text
+4096, half a line
+```
+
+- A read gets any mixture of old and new pieces, as the two go on: `aabbaabbb`.
+- A file that gets longer ends with a page meanwhile, so with a multiple of 4096 bytes.
+- Two writes to one file are never mixed. Who would write to it, cut it, rename or delete it waits for the end of the write.
+- Threads that read or write on at an open file's own position wait for one another.
+- `force` waits only for a page that is half written, and so does the disk.
+- A program that ends leaves what it had written.
+
+A real Linux 6.18 showed all but the last two (ext4, and files in memory): of reads beside a thread that wrote the same 4096
+bytes again and again, one in three was a mixture. `world.can()` doesn't list these steps, as there is one for each number of
+bytes. macOS and Windows weren't looked at, and there a call is always one step here.
+
 ## A full disk
 
 There is always room until the script takes the step `room 0/4` (Linux only): machine 0's disk is full but for 4 pages of
@@ -100,6 +165,7 @@ There is always room until the script takes the step `room 0/4` (Linux only): ma
 
 - A write that finds room for a part of its bytes writes these and says how many. The next one fails with "No space left
   on device". Many programs only expect the second.
+- `getFreeSpace` and `getUsableSpace` tell how much is left.
 - Linux from 6.16 on asks for several pages at once for a long write, and writes nothing if there are fewer. For that
   take `room 0/0`.
 - A write into pages that the file already has always goes. A new directory takes a page. An empty file, a longer file
@@ -123,6 +189,19 @@ On `disk="ext4"` the step `refuse 0/12/3` makes the drive fail to write page 3 o
 - A new page that was refused stays lost: if it is written again, the next `force` succeeds, but the disk still gives
   noughts for it. On the real one that ended when the page had left memory or the file was cut before it; here only a
   cut or a new start ends it.
+
+## Watching a directory
+
+`WatchService` works on Linux, by the kernel's inotify as it is on 6.18:
+
+- An event that is the same as the last one that waits is not told again. After 16384 that wait, there is only `OVERFLOW`.
+- `Files.writeString` of a new file is a `CREATE` and a `MODIFY`. The service's own thread can hand them over together or
+  one by one, as it gets to run; an order that a script chooses decides.
+- A change is told by the name that the file was opened by, even if it has others, or by what that name was changed to since.
+- A store through a mapped file is not told at all, as on a real Linux.
+- `machine.look("net")` shows what is watched, and how many events wait.
+
+On macOS Java looks at the directory again and again instead, every 2 seconds of the machine's time.
 
 ## File locks
 
@@ -163,15 +242,15 @@ machine's random bytes.
   at all. In what `after_power_cuts` gives, a link is a file with its target as its contents,
   and an ordinary file if that is put on a disk again.
 - Relative paths start at `/`.
-- Each system call is one step, so our model cannot reproduce a read that sees half of a write.
+- A system call is one step, but for a read or write of a file on Linux that a script does [in parts](#in-the-middle-of-a-write).
+  Copies within the kernel (`transferTo`) are always one.
 - A write writes everything, unless the disk is [full](#a-full-disk), and a read gives all there is.
 - No page is half written at a failure.
 - A [full disk](#a-full-disk) is there only on Linux, and a store in a mapped file always finds room.
 - Several buffers in one call (`FileChannel.write(ByteBuffer[])`, `read(ByteBuffer[])`) are one step together.
 - File numbers 0, 1 and 2 are not really closed by Java's `close`.
-- `WatchService` stops by name.
 - Mapped files: one process has all that it maps of a file at one address; a private mapping is a copy of what the file
   held then; `MAP_SYNC` is refused, as it is without persistent memory.
 
 In the code: `src/disk/mod.rs`, `src/disk/btrfs.rs`, `src/disk/apfs.rs`, `src/os/mod.rs`, `src/jvm/native/files.rs`, `src/os/sys.rs`,
-`src/os/locks.rs`, `src/os/mapped.rs`.
+`src/os/locks.rs`, `src/os/mapped.rs`, `src/os/inotify.rs`.

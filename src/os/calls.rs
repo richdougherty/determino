@@ -5,6 +5,7 @@ use crate::guest::{Answer, Bytes, Make, NetCall, Of, PortCall, Request};
 use crate::memory::Key;
 use crate::net::sockets::{events, options, Address, Kind, Outcome, Sockets, State, Waits};
 use crate::os::clock::Clock;
+use crate::os::inotify::happens;
 use crate::os::ports::{Act, Begun, Completion};
 use crate::os::{flags, Call, Machine, Open, Thing};
 
@@ -20,7 +21,8 @@ fn events_of(open: &std::collections::BTreeMap<u32, Open>, sockets: &Sockets, n:
         Some(Thing::Watch(w)) if sockets.has_any(*w, |s, n| events_of(open, s, n)) => events::IN,
         Some(Thing::Watch(_)) => 0,
         Some(Thing::Queue(q)) if sockets.has_queued(*q, |s, n, writes| tells_queue(open, s, n, writes)) => events::IN,
-        Some(Thing::Queue(_) | Thing::Port(_)) => 0,
+        Some(Thing::Changes(c)) if !sockets.changes[c].events.is_empty() => events::IN,
+        Some(Thing::Queue(_) | Thing::Port(_) | Thing::Changes(_)) => 0,
         Some(Thing::File(_) | Thing::Console) => always,
     }
 }
@@ -62,7 +64,7 @@ impl Machine {
                 Some(s) if s.state == State::Connecting => false,
                 Some(s) if s.state != State::Connected || s.shut_sending || s.error.is_some() => true,
                 Some(s) if s.kind == Kind::Path => self.sockets.has_room_by_path(s),
-                Some(s) => s.way.bytes.len() < self.sockets.sends(),
+                Some(s) => s.way.bytes.len() < s.sends(self.sockets.system),
                 None => said(events::OUT | events::ERROR),
             },
             Request::Net { call: NetCall::Accept, .. } => said(events::IN) || socket.is_none_or(|s| !s.listens()),
@@ -127,6 +129,8 @@ impl Machine {
             | Request::Watch { fd, .. }
             | Request::Watched { fd, .. }
             | Request::Change { fd, .. }
+            | Request::WatchPath { fd, .. }
+            | Request::EndWatch { fd, .. }
             | Request::Queued { fd, .. }
             | Request::Port { fd, .. }
             | Request::LockPart { fd, .. }
@@ -143,7 +147,8 @@ impl Machine {
         let is_net =
             matches!(r, Request::Net { .. } | Request::Watch { .. } | Request::Watched { .. } | Request::Poll { .. })
                 || matches!(r, Request::Change { .. } | Request::Queued { .. } | Request::Port { .. })
-                || matches!(r, Request::LockPart { .. } | Request::UnlockPart { .. });
+                || matches!(r, Request::LockPart { .. } | Request::UnlockPart { .. })
+                || matches!(r, Request::WatchPath { .. } | Request::EndWatch { .. });
         if matches!(self.open[&open].thing, Thing::File(_) | Thing::Console) && !is_net {
             return None;
         }
@@ -206,6 +211,7 @@ impl Machine {
             Make::Watch => Thing::Watch(self.sockets.watch()),
             Make::Queue => Thing::Queue(self.sockets.queue()),
             Make::Counter => Thing::Counter(self.sockets.counter()),
+            Make::Changes => Thing::Changes(self.sockets.watch_of_files()),
             Make::Port => Thing::Port(self.sockets.port_of_completions()),
             Make::Pipe { waits } => {
                 let flags = if waits { flags } else { flags | flags::NO_WAIT };
@@ -296,6 +302,14 @@ impl Machine {
                 self.unlocks_file(p, open, (*from, *count))?;
                 Ok(Ok(Answer::Done))
             }
+            (Request::WatchPath { path, what, .. }, Thing::Changes(c)) => {
+                self.watches_path(p, t, *c, path, *what).map(Ok)
+            }
+            (Request::EndWatch { watch, .. }, Thing::Changes(c)) => self.ends_watch(*c, *watch).map(Ok),
+            (Request::Read { max, at: None, .. }, Thing::Changes(c)) => {
+                Ok(self.changes(*c).read(*max as usize)?.map(Answer::Bytes).ok_or(Waits(0)))
+            }
+            (Request::WatchPath { .. } | Request::EndWatch { .. }, _) => Err("EINVAL"),
             (Request::Watch { .. } | Request::Watched { .. }, _) => Err("EINVAL"),
             (Request::Change { .. } | Request::Queued { .. }, _) => Err("EINVAL"),
             (Request::Read { max, at: None, .. }, Thing::Pipe { of, writes: false }) => {
@@ -424,6 +438,7 @@ impl Machine {
                 }
                 let time = self.clocks.read(&self.counter, Clock::Real);
                 let file = self.disk.make((d, name), false, 0o140755, time);
+                self.tells((d, name), happens::MADE, false);
                 let socket = self.sockets.at(s);
                 (socket.path, socket.file, socket.bound) = (path, Some(file), true);
                 Ok(Ok(Answer::Done))
@@ -441,6 +456,9 @@ impl Machine {
                     return Err("ECONNREFUSED");
                 };
                 self.may(&Place::Node(file), 2)?;
+                if system.is_mac() && self.disk.nodes[&file].mode & 0o170000 != 0o140000 {
+                    return Err("ENOTSOCK");
+                }
                 Ok(self.sockets.connect_by_path(s, file)?.map(|()| Answer::Done))
             }
             NetCall::Accept => {
@@ -474,7 +492,7 @@ impl Machine {
             NetCall::SetOption(o, value) => {
                 let socket = self.sockets.at(s);
                 socket.option(*o, system).ok_or("ENOPROTOOPT")?;
-                socket.options.insert(*o, *value);
+                socket.set_option(*o, *value, system);
                 Ok(Ok(Answer::Done))
             }
             NetCall::Receive { max } => Ok(self.sockets.receive(s, *max as usize)?.map(|(a, b)| Answer::From(a, b))),
@@ -514,7 +532,7 @@ impl Machine {
     /// What a way to this end holds that can arrive, or none of it. `n`: so many bytes at the most, or all.
     pub(crate) fn taken_in(&self, s: u32, n: usize) -> usize {
         let is_deaf = self.sockets.sockets.get(&s).is_none_or(|s| s.is_deaf());
-        let most = if is_deaf { self.sockets.holds() } else { self.sockets.room(s) };
+        let most = if is_deaf { crate::net::sockets::holds(self.sockets.system) } else { self.sockets.room(s) };
         if n == 0 {
             most
         } else {

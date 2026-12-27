@@ -53,6 +53,7 @@ These are your class files and the JDK's, but no JVM runs them. Threads, memory,
 | [See stores and loads out of order](docs/guides/memory-order.md), as x86, ARM and POWER processors do them | `memory="arm"` |
 | [Cut the power](docs/guides/power-cuts.md) and get each state that ext4, btrfs or APFS could leave | `jvm.after_power_cuts("/data")` |
 | [Run a cluster](docs/guides/several-machines.md), cut its network and set its clocks | `world.cut(a, b)` |
+| Be a [Mac](docs/reference/emulated/macos.md) or a [Windows](docs/reference/emulated/windows.md) computer, whatever yours is, with the files of a JDK for that system | `jdk="jdk-21-windows"` |
 | [Let memory run out](docs/guides/failures.md), or a collection come, at the worst moment | `thread.fail()` |
 | [Compile a method](docs/guides/compiled-code.md) as HotSpot's C2 may, with its loads and stores moved | `jvm.compile("Cache.get")` |
 | [Debug by hand](docs/guides/debugger.md), and go back | `python3 -m determino classes Till` |

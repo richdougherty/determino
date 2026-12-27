@@ -7,6 +7,7 @@ use crate::jvm::{Jvm, Kind, Trouble};
 use crate::net::sockets::{events, Address, Kind as SocketKind};
 use crate::os::clock::{Clock, Deadline};
 use crate::os::flags;
+use crate::os::inotify::happens;
 use crate::os::system::System;
 use crate::os::windows::{self, Layout};
 use serde::{Deserialize, Serialize};
@@ -57,6 +58,8 @@ pub(crate) enum Sys {
     },
     /// The same of a path, but of a link itself.
     StatItself,
+    /// Of a path's disk, like `Stat`: how many pages are free, and how many there are.
+    Space,
     /// Path of a link: bytes and 0.
     LinkTo,
     /// Where it leads, and the link's path.
@@ -179,6 +182,10 @@ pub(crate) enum Sys {
     /// The same two for macOS's kqueue: its number, what number, what for (-1 reading, -2 writing), and what is to be done.
     Change,
     Queued,
+    /// Number of an inotify, path, what for: the watch's number.
+    WatchPath,
+    /// Number of an inotify, the watch's.
+    EndWatch,
     /// A thread as a number one higher than its own.
     Signal,
     /// Number, address, how many, address of who is to get it, or 0.
@@ -229,6 +236,7 @@ pub(crate) enum What {
     Queue,
     Counter,
     Port,
+    Changes,
 }
 
 impl What {
@@ -243,6 +251,7 @@ impl What {
             What::Queue => Make::Queue,
             What::Counter => Make::Counter,
             What::Port => Make::Port,
+            What::Changes => Make::Changes,
         }
     }
 }
@@ -358,7 +367,7 @@ impl Sys {
             Sys::PathOf | Sys::Forget | Sys::Find | Sys::Whole | Sys::Twin | Sys::AttributesOf | Sys::Program => 1,
             Sys::Rename | Sys::Link | Sys::Clone | Sys::Mode | Sys::SetAttributes | Sys::Time | Sys::May => 2,
             Sys::MakeLink | Sys::TimeItself => 2,
-            Sys::StatItself | Sys::LinkTo => 1,
+            Sys::StatItself | Sys::LinkTo | Sys::Space => 1,
             Sys::ReadOne | Sys::Left | Sys::Close | Sys::Stat { .. } | Sys::List | Sys::NextName => 1,
             Sys::NamesLeft | Sys::Remove { .. } | Sys::Real { .. } | Sys::End | Sys::Since => 1,
             Sys::Me | Sys::Host | Sys::Make(_) => 0,
@@ -371,8 +380,8 @@ impl Sys {
             Sys::Unmap | Sys::SyncMapped => 4,
             Sys::Map => 7,
             Sys::MapJdk => 0,
-            Sys::JoinPort => 3,
-            Sys::Post => 2,
+            Sys::JoinPort | Sys::WatchPath => 3,
+            Sys::Post | Sys::EndWatch => 2,
             Sys::TakeDone => 1,
             Sys::LockPart => 5,
             Sys::UnlockPart => 3,
@@ -406,7 +415,17 @@ impl Sys {
             || matches!(self, Name { .. } | PathName { .. } | Option | SetOption | Waits | Poll | Send | Receive)
             || matches!(
                 self,
-                Watch | Watched | Change | Queued | ReadParts | WriteParts | Same | Kill | Stat { path: false }
+                WatchPath
+                    | EndWatch
+                    | Watch
+                    | Watched
+                    | Change
+                    | Queued
+                    | ReadParts
+                    | WriteParts
+                    | Same
+                    | Kill
+                    | Stat { path: false }
             )
     }
 
@@ -510,6 +529,7 @@ impl Sys {
             Sys::Time => return of(PathCall::Time { at: o[1], itself: false }),
             Sys::TimeItself => return of(PathCall::Time { at: o[1], itself: true }),
             Sys::Program => return of(PathCall::Program),
+            Sys::Space => return of(PathCall::Space),
             Sys::May => return of(PathCall::May(o[1] as u32)),
             Sys::Real { must } => return of(PathCall::Real { must }),
             Sys::Random => {
@@ -544,6 +564,12 @@ impl Sys {
                 jvm.bytes_at(0, o[1], o[2] * event_layout(jvm.system, &jvm.architecture).0 as i64)?;
                 Request::Watched { fd, most: o[2] as u32, until: until(3) }
             }
+            // Simple: no more than what the JDK asks for.
+            Sys::WatchPath if o[2] as u32 & !(happens::ALL | happens::ONLY_DIRECTORY) != 0 => {
+                stop("such a watch of files")?
+            }
+            Sys::WatchPath => Request::WatchPath { fd, path: path(1)?, what: o[2] as u32 },
+            Sys::EndWatch => Request::EndWatch { fd, watch: o[1] as i32 },
             Sys::Change => Request::Change { fd, of: o[1] as u32, writes: o[2] == WRITING, what: o[3] as u32 },
             Sys::Queued => {
                 jvm.bytes_at(0, o[1], o[2] * QUEUED as i64)?;
@@ -676,7 +702,7 @@ impl Sys {
             }
             (Sys::ReadOne, Answer::Bytes(b)) => slots.extend([b.first().map_or(-1, |b| *b as i64), 0]),
             (Sys::AttributesOf, Answer::Words(w)) => slots.push(windows::attributes(w[0]) as i64),
-            (Sys::Stat { .. } | Sys::StatItself, Answer::Words(w)) => {
+            (Sys::Stat { .. } | Sys::StatItself | Sys::Space, Answer::Words(w)) => {
                 slots.extend(w.into_iter().rev());
                 slots.push(0);
             }

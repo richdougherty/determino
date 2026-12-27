@@ -297,6 +297,16 @@ pub enum Request {
         writes: bool,
         what: u32,
     },
+    /// An inotify is to tell of what happens in this directory, see [`crate::os::inotify::happens`]: the watch's number.
+    WatchPath {
+        fd: u32,
+        path: Bytes,
+        what: u32,
+    },
+    EndWatch {
+        fd: u32,
+        watch: i32,
+    },
     /// Waits as Watched does. Answers numbers, and 1 with each that is for writing.
     Queued {
         fd: u32,
@@ -370,6 +380,8 @@ pub enum Make {
     Counter,
     /// Windows's completion port.
     Port,
+    /// Linux's `inotify`.
+    Changes,
 }
 
 /// See [`crate::os::ports`]. What is begun is known by the address that the program gives for it.
@@ -489,6 +501,8 @@ pub enum PathCall {
     MakeLink(Bytes),
     /// May the process read (4), write (2), run (1) it?
     May(u32),
+    /// The disk that it is on: how many pages are free, and how many there are.
+    Space,
     /// Is there a program of that name? Looked for where a shell does if it has no `/`.
     Program,
     /// The path without detours. `must`: it is an error if it leads nowhere.

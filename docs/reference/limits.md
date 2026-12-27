@@ -11,7 +11,7 @@ These were tried with JDK 21.0.13 and 25.0.5 for Linux, alike on both.
 | **To start a process**: `ProcessBuilder`, `Runtime.exec` of a program that is on the machine's disk. For one that isn't, Java's `IOException` comes, as it should | `ProcessImpl.forkAndExec` |
 | **To measure itself**: how long threads were blocked or waited (`setThreadContentionMonitoringEnabled`), their processor time (`setThreadCpuTimeEnabled`), the highest use of a memory pool | `ThreadImpl`, `MemoryPoolImpl` |
 | **To record itself**: Java Flight Recorder | `jdk.jfr.internal.JVM` |
-| `WatchService` | `LinuxWatchService.inotifyInit` |
+| `WatchService` on Windows | `WindowsNativeDispatcher` |
 | Multicast groups; `InetAddress.isReachable` | `Net.joinOrDrop4`; `isReachable0` |
 
 ## It ends otherwise than on a real JVM
@@ -30,7 +30,7 @@ These were tried with JDK 21.0.13 and 25.0.5 for Linux, alike on both.
 
 ## What a script can't bring about
 
-- A read that sees half of what one system call writes: each call is one step.
+- On macOS and Windows, a read that sees half of what one call writes to a file. On [Linux](emulated/files.md#in-the-middle-of-a-write) it can.
 - A page that is half written at a power cut, and a full disk on macOS or Windows.
 - On JDK 25 and ARM or POWER, a `notify` that is lost to an interrupt of the same moment. By the source it seems possible there; it was seen only on 21, where the step `overlook` does it.
 - A volatile `long` in two pieces, as some 32-bit ARM processors could give it: here it is always one.

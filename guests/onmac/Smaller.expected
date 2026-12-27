@@ -1,0 +1,21 @@
+datagrams of 1 in 1: 0
+datagrams of 1000 in 1: 0
+datagrams of 5000 in 1: 0
+datagrams of 1 in 4096: 83
+datagrams of 1000 in 4096: 3
+datagrams of 5000 in 4096: 0
+datagrams of 1 in 16384: 100
+datagrams of 1000 in 16384: 15
+datagrams of 5000 in 16384: 3
+by a path, pieces of 100 in 1: 1 1
+by a path, pieces of 1000 in 1: 1 1
+by a path, pieces of 100000 in 1: 1 1
+by a path, pieces of 100 in 4096: 4096 100
+by a path, pieces of 1000 in 4096: 4096 1000
+by a path, pieces of 100000 in 4096: 4096 4096
+by a path, pieces of 100 in 16384: 16384 100
+by a path, pieces of 1000 in 16384: 16384 1000
+by a path, pieces of 100000 in 16384: 16384 16384
+of 4096 and 4096 at least, and less than twice more: true
+of 65536 and 65536 at least, and less than twice more: true
+not asked for: true

@@ -338,6 +338,14 @@ class Thread:
         self._world.step(high)
         return self.step()
 
+    def partly(self, count: int) -> Thread:
+        """On Linux: it does the next `count` bytes of the read or write of a file that it stands before, and stays in the
+        middle of it, where others see what is written so far. If that can't be, NotReached: there are no more than so many
+        bytes, or a file that gets longer would not end with a page."""
+        if not self._world._w.step(f"partly {self._written()}/{count}"):
+            raise NotReached(f"{self} can't do {count} bytes of {self.stands}")
+        return self
+
     def compile_loop(self, number: Optional[int] = None, **ways: Way) -> Compiled:
         """Alone until the loop that it is in begins again; there HotSpot's C2 compiles the loop and what follows it, and the
         thread goes over to that code. For what can be given see `Machine.compile`."""
