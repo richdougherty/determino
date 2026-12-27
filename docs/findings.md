@@ -1,12 +1,12 @@
 # What it has found
 
-_Generated on 27 December 2026 at 06:45 UTC from our own lists of issues._
+_Generated on 27 December 2026 at 08:07 UTC from our own lists of issues._
 
-232 bugs in 48 other projects, which came up while building and testing _determino_: by its searches, by stress tests, and by reading code and then making the bug happen. The most important come first, by project and within each.
+233 bugs in 48 other projects, which came up while building and testing _determino_: by its searches, by stress tests, and by reading code and then making the bug happen. The most important come first, by project and within each.
 
 **117 more are withheld**, because they are, or might be, relevant to security. They aren't described here before a fix is out.
 
-**Sorry about the length of this list**, and that 195 of these bugs aren't reported yet. They came up faster than one person can report them well: each needs a search for earlier reports, a small program that shows it, and a text that follows the project's own rules. Sending them all at once would only move that work to the maintainers, so they go out a few at a time.
+**Sorry about the length of this list**, and that 196 of these bugs aren't reported yet. They came up faster than one person can report them well: each needs a search for earlier reports, a small program that shows it, and a text that follows the project's own rules. Sending them all at once would only move that work to the maintainers, so they go out a few at a time.
 
 **Do you maintain one of these projects, or another that _determino_ may have been run on?** Email [rich@rd.nz](mailto:rich@rd.nz) for details of any bug here, or to ask about withheld ones.
 
@@ -56,6 +56,7 @@ _Generated on 27 December 2026 at 06:45 UTC from our own lists of issues._
 - SocketChannel: a blocking connect to a Unix-domain socket fails in a virtual thread · 2026-12-26 · `c0ffcc53-2cec-4e1a-b6ac-5cd0adb88300`
 - ConcurrentSkipListSet: removeFirst() and removeLast() can return null · 2026-12-24 · `c5bc33da-db8e-4f78-801f-b0654b11c467`
 - LockSupport: parkUntil with a past deadline leaves the permit on Windows · 2026-12-24 · `2a6d17b7-4954-495f-b61a-83a32a114491`
+- On macOS a linger time is a hundred times too short: `setSoLinger(true, 2)` lets `close` wait 0.02 seconds, and a time from 32,768 seconds up doesn't let it wait at all. · 2026-12-27 · `399ae73d-a91a-4120-b620-5026d0d347dd`
 - ConcurrentHashMap: a resize that runs out of memory never completes · 2026-10-22 · `ce373a51-b22b-4e4b-9c29-243606bb3f59`
 - ConcurrentHashMap: an update throws OutOfMemoryError after it was applied † · 2026-10-22 · `fd290e55-5a8f-4c05-bf38-763697bf1e71`
 - Condition: a timed await reports a timeout early after running out of memory · 2026-10-22 · `c024c2cb-fce1-4048-a929-33dcc588f76d`
