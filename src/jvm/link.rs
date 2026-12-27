@@ -171,7 +171,8 @@ impl Jvm {
         let (at, file) = (of.statics_at, of.file.clone());
         let of_file: Vec<u32> = of.statics.iter().map(|f| f.at).collect();
         let [again, waits, ours, failed] = [0, 1, 2, 3].map(label);
-        let mut code = Code::new(&[Ins::InitEnter(c)]);
+        let first = self.needs_check(c).then_some(Ins::CheckThat(c));
+        let mut code = Code::new(&first.into_iter().chain([Ins::InitEnter(c)]).collect::<Vec<_>>());
         code.mark(0).add(&[Ins::InitBegins(c), Ins::SetLocal(1)]);
         for (state, to) in [(Must::Initialize, ours), (Must::Wait, waits), (Must::Fail, failed)] {
             code.add(&[Ins::Local(1), Ins::Const(state as i64), Ins::IfTwo(If::Eq, to)]);
@@ -908,6 +909,13 @@ impl Jvm {
 
     pub(crate) fn translate(&mut self, id: u32) -> Result<(), Stop> {
         let m = self.methods[id as usize].clone();
+        // `Net`: see guests/Net.java.
+        if m.flags & NATIVE != 0 && !self.is_jdks(m.class) && !m.name.starts_with("Net.") {
+            // No library can be loaded that has it.
+            let throw = self.native_missing(m.class, &m.name);
+            self.methods[id as usize].code = vec![Ins::Call(throw)];
+            return Ok(());
+        }
         if let Some(code) = self.native(&m.name) {
             let to = &mut self.methods[id as usize];
             to.locals += 8;

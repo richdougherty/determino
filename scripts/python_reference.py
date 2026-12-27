@@ -10,7 +10,7 @@ sys.path.insert(0, str(ROOT / "python"))
 import determino  # noqa: E402
 
 PAGE = ROOT / "docs" / "reference" / "python.md"
-CLASSES = ["World", "Machine", "Thread", "Call", "Object", "Array", "Ended", "Compiled", "Goes", "Idle", "Point"]
+CLASSES = ["World", "Machine", "Process", "Played", "File", "Thread", "Call", "Object", "Array", "Ended", "Compiled", "Goes", "Idle", "Point"]
 FUNCTIONS = ["begins", "says", "method", "line", "instruction", "place", "new", "text"]
 
 
@@ -31,7 +31,8 @@ def said(of):
 
 
 def members(of):
-    for name, member in vars(of).items():
+    base = {} if of is determino.Played else vars(of.__base__)
+    for name, member in {**base, **vars(of)}.items():
         if name.startswith("_"):
             continue
         if isinstance(member, property):
@@ -51,8 +52,17 @@ def page():
         out += [f"## {c}", ""]
         if of.__doc__:
             out += [said(of), ""]
+        # What a process has in common with a machine is said there.
+        common = {name for name, _ in members(determino.Machine)} if c == "Process" else set()
+        alike = [name for name, member in members(of) if name in common and name not in ("machine", "number")]
         for name, member in members(of):
+            if name in alike:
+                continue
             out += [f"**`{name}`**", ""] + ([said(member), ""] if member.__doc__ else [])
+        if c == "Played":
+            out += ["And what any [process](#process) has.", ""]
+        if alike:
+            out += ["And, of this process, what a [machine](#machine) has: " + ", ".join(f"`{n}`" for n in alike) + ".", ""]
     out += ["## Points", "", "See [points and steps](points-and-steps.md).", ""]
     for f in FUNCTIONS:
         out += [f"**`{signature(f, getattr(determino, f))}`**", "", said(getattr(determino, f)), ""]

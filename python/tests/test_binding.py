@@ -32,6 +32,108 @@ class Binding(unittest.TestCase):
         self.assertEqual(jvm.console.splitlines()[:2], ["[one, two words] String[]", "a.b=1"])
         self.assertEqual(jvm.threads, [])
 
+    def test_a_lock_of_a_process_that_is_killed_goes_to_the_next(self):
+        w = determino.World()
+        disk = "C:\\" if os.path.exists(os.path.join(os.environ.get("JAVA_HOME", ""), "bin", "java.exe")) else "/tmp"
+        m = w.java(GUESTS, "Takes", arguments=[disk, "one", "waits"])
+        w.run(hold=["time"])  # of two that start together either may be the first at the lock
+        two = m.java("Takes", arguments=[disk, "two"])
+        self.assertEqual(m.processes, [two.machine.processes[0], two])
+        self.assertEqual((two.main.who, two.main.process, two.main.name), ((0, 1, 0), two, "main"))
+        one = m.processes[0]
+        w.run(hold=["time"])
+        self.assertEqual((one.output, two.output, two.status), (m.console, "", None))
+        as_it_was = w.copy()
+        one.kill()
+        w.run()
+        self.assertIn(one.status, (137, 1))
+        self.assertEqual((one.threads, two.status, said(m)), ([], 0, "one has turn 1\ntwo has turn 2\ntwo is done\n"))
+        with self.assertRaises(ValueError):
+            one.kill()
+        # In the world as it was, the first lets go by itself.
+        as_it_was.run()
+        self.assertEqual([p.status for p in as_it_was.machines[0].processes], [0, 0])
+        m.fail_power()
+        self.assertEqual(len(m.processes), 1)
+        with self.assertRaises(ValueError):
+            two.status
+
+    def test_a_script_plays_a_process_that_holds_a_lock(self):
+        w = determino.World()
+        disk = "C:\\" if os.path.exists(os.path.join(os.environ.get("JAVA_HOME", ""), "bin", "java.exe")) else "/tmp/"
+        m = w.java(GUESTS, "Takes", arguments=[disk, "one"])
+        backup = m.process("backup", arguments=["--all"])
+        with self.assertRaises(FileNotFoundError):
+            backup.open(disk + "turns")
+        turns = backup.open(disk + "turns", "w+")
+        self.assertEqual((turns.write(b"\0\0\0\x29"), turns.size(), turns.read(3, at=1)), (4, 4, b"\0\0\x29"))
+        self.assertTrue(turns.lock(100, 1))
+        w.run(hold=["time"])
+        self.assertEqual((m.console, m.processes), ("", [m.processes[0], backup]))
+        turns.unlock(100, 1)  # the same bytes: Windows wants that
+        m.main.until(determino.text("write"))
+        # The JVM has it now. In a copy the process waits, and gets it once the JVM is done.
+        self.assertFalse(turns.lock(100, 1, wait=False))
+        as_it_was = w.copy()
+        with self.assertRaises(determino.NotReached):
+            turns.lock(100, 1)
+        self.assertTrue(w.same_as(as_it_was))
+        turns.lock(100, 1, now=False)
+        copy = w.copy()
+        for world in w, copy:
+            played = world.machines[0].processes[1]
+            with self.assertRaises(determino.NotReached):
+                played.answer()
+            world.run()
+            self.assertIs(played.answer(), True)
+            self.assertEqual(played.file(3), determino.File(played, 3))
+            played.print("saved\n")
+            played.exit(2)
+            self.assertEqual((played.status, played.output, said(world.machines[0])),
+                             (2, "saved\n", "one has turn 42\none is done\nsaved\n"))
+            with self.assertRaises(ValueError):
+                played.list(disk)
+        self.assertTrue(w.same_as(copy))
+
+    def test_a_script_plays_both_ends_of_a_connection(self):
+        w, server = world("Machines", arguments=["stream"], name="m0")
+        client = w.machine("m1").process("client")
+        with self.assertRaises(ConnectionRefusedError):
+            client.connect(7001, server, now=False)
+            w.run(hold=["time"])
+            client.answer()
+        client.connect(7000, server, now=False)
+        w.run(hold=["time"])
+        s = client.answer()
+        with self.assertRaises(determino.NotReached):
+            s.read()
+        s.write(b"\x07")
+        w.run(hold=["time"])
+        self.assertEqual((s.read(), s.read()), (b"\x02", b""))
+        self.assertIn("heard 7 from m1", server.console)
+        # And the other way round: a process that is played listens.
+        port = client.listen(9000)
+        port.accept(now=False)
+        other = server.process("other")
+        other.connect(9000, client.machine, now=False)
+        w.run(hold=["time"])
+        a, b = client.answer(), other.answer()
+        b.write("text é")
+        b.shut_output()
+        w.run(hold=["time"])
+        self.assertEqual((a.read(), a.read()), ("text é".encode(), b""))
+
+    def test_each_process_has_threads_and_statics_of_its_own(self):
+        w, m = world("Buffers", memory="x86")
+        other = m.java("Buffers", start=False)
+        a = other.begin("Thread-0", hold=[m.main])
+        self.assertEqual(a.who[:2], (0, 1))
+        a.until("load Buffers.y")
+        self.assertEqual((other.static("Buffers.x"), len({t.process for t in m.threads})), (0, 2))
+        self.assertEqual(a.calls[0].method, "lambda$main$0")
+        w.run()
+        self.assertEqual([p.status for p in m.processes], [0, 0])
+
     def test_a_script_makes_both_threads_read_zero(self):
         w, jvm = world("Buffers", memory="x86")
         a, b = jvm.begin("Thread-0"), None
@@ -104,6 +206,8 @@ class Binding(unittest.TestCase):
         self.assertEqual((ended.at.who, b.is_gone, a.is_gone, a.stands), (b.who, True, False, "own "))
         with self.assertRaises(determino.NotReached):
             jvm.begin_all("Thread-7")
+        with self.assertRaisesRegex(determino.NotReached, "limit after 10 steps"):
+            world("Counter")[1].begin("Thread-0", most=10)
 
     def test_a_script_says_what_a_collection_takes_and_in_which_order(self):
         w, jvm = world("Goes", gc=True)

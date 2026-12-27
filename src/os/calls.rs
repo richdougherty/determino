@@ -45,6 +45,8 @@ pub(super) fn in_parts(places: Vec<(u64, u64)>, mut bytes: Vec<u8>) -> Answer {
     Answer::Parts(out)
 }
 
+type Sent = (u32, Address, Address, Vec<u8>);
+
 impl Machine {
     pub(crate) fn now(&self) -> i64 {
         self.clocks.read(&self.counter, Clock::Monotonic)
@@ -122,6 +124,8 @@ impl Machine {
             | Request::Resize { fd, .. }
             | Request::Changed { fd, .. }
             | Request::Mode { fd, .. }
+            | Request::CopyStreams { fd, .. }
+            | Request::Attribute { fd, .. }
             | Request::PathOf { fd }
             | Request::Twin { fd }
             | Request::Sync { fd, .. }
@@ -495,14 +499,18 @@ impl Machine {
                 socket.set_option(*o, *value, system);
                 Ok(Ok(Answer::Done))
             }
+            NetCall::Group { what, group, by, sender } => {
+                self.sockets.changes_group(s, *what, *group, *by, *sender)?;
+                Ok(Ok(Answer::Done))
+            }
             NetCall::Receive { max } => Ok(self.sockets.receive(s, *max as usize)?.map(|(a, b)| Answer::From(a, b))),
             NetCall::Send { .. } => unreachable!("the world's"),
             NetCall::Waits(_) => unreachable!("done before"),
         }
     }
 
-    /// A datagram that a thread sends, for the world to take on its way: from whom, to whom, and what.
-    pub(crate) fn sends(&mut self, p: u32, t: u32, r: &Request) -> Result<Option<(Address, Address, Vec<u8>)>, Error> {
+    /// A datagram that a thread sends, for the world to take on its way: by which socket, from whom, to whom, and what.
+    pub(crate) fn sends(&mut self, p: u32, t: u32, r: &Request) -> Result<Option<Sent>, Error> {
         let (fd, to, bytes) = match r {
             Request::Net { fd, call: NetCall::Send { to, bytes } } => (*fd, to.as_ref(), bytes),
             Request::Write { fd, bytes, at: None } => (*fd, None, bytes),
@@ -526,7 +534,7 @@ impl Machine {
             None => None,
         };
         let (from, to) = self.sockets.send(s, to, bytes.len(), now)?;
-        Ok(Some((from, to, bytes)))
+        Ok(Some((s, from, to, bytes)))
     }
 
     /// What a way to this end holds that can arrive, or none of it. `n`: so many bytes at the most, or all.

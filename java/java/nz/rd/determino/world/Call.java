@@ -9,18 +9,18 @@ import java.util.OptionalInt;
 /** One call that a thread is in. */
 public final class Call {
     private static final int WORDS = 9;
-    private final Machine machine;
+    private final EmulatedProcess process;
     private final List<String> words;
 
-    private Call(Machine machine, List<String> words) {
-        this.machine = machine;
+    private Call(EmulatedProcess process, List<String> words) {
+        this.process = process;
         this.words = words;
     }
 
-    static List<Call> all(Machine machine, List<String> words) {
+    static List<Call> all(EmulatedProcess process, List<String> words) {
         List<Call> all = new ArrayList<>();
         for (int i = 0; i < words.size(); i += WORDS) {
-            all.add(new Call(machine, words.subList(i, i + WORDS)));
+            all.add(new Call(process, words.subList(i, i + WORDS)));
         }
         return all;
     }
@@ -47,7 +47,7 @@ public final class Call {
         return number(words.get(4));
     }
 
-    /** The next one, as the machine has it; of a method that called another, the call. */
+    /** The next one, as the process has it; of a method that called another, the call. */
     public String instruction() {
         return words.get(5);
     }
@@ -73,9 +73,9 @@ public final class Call {
         return all;
     }
 
-    /** What this local refers to: see {@link Machine#at}. Of an instance method, local 0 is {@code this}. */
+    /** What this local refers to: see {@link EmulatedProcess#at}. Of an instance method, local 0 is {@code this}. */
     public Object local(int n) {
-        return machine.at(locals()[n]);
+        return process.at(locals()[n]);
     }
 
     public Object local(String name) {
@@ -83,7 +83,7 @@ public final class Call {
         if (value == null) {
             throw new IllegalArgumentException("no local " + name + " in " + this);
         }
-        return machine.at(value);
+        return process.at(value);
     }
 
     private static OptionalInt number(String text) {

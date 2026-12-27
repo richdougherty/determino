@@ -49,6 +49,7 @@ STEP             take it: 0/0/1 (machine/process/thread), drain 0/0/1, older 0/0
                  tick 0/5000000 (machine/cycles), set 0/-1000 (wall clock, ns), slew 0/500 (billionths),
                  room 0/4 (on Linux: the disk is full but for 4 pages of 4096 bytes; room 0/-1: always enough),
                  refuse 0/12/0 (on ext4: the drive will not write page 0 of file 12 when it next gets it),
+                 tear 0/12/0/512/1024 (on ext4: of that page the drive has written these bytes, and not the rest yet),
                  send 0/12, page 0/12/0, commit 0, written 0/7 (the disk's own), power 0,
                  collect 0/0 (machine/process, with gc:on; collect 0/0/soft lets go of soft references too),
                  for the next collection (see look gone): keep 0/0/812 (it leaves this object), first 0/0/812 (this

@@ -4,7 +4,7 @@
 use determino::compiler::graph::About;
 use determino::disk::Disk;
 use determino::drive::{java_machine, java_machine_on, java_machine_with, started, toy_machine, Who};
-use determino::guest::Request;
+use determino::guest::{NetCall, Request};
 use determino::jvm::collect::Collects;
 use determino::jvm::image::Image;
 use determino::jvm::limits::Fails;
@@ -3308,4 +3308,171 @@ fn a_program_that_ends_leaves_a_write_half_done() {
     assert_eq!(w.machines[0].disk.bytes(&file).unwrap(), b"bbbbbaaaaaaa");
     assert_eq!(w.machines[0].processes[0].ended, Some(3));
     assert!(w.machines[0].open.is_empty());
+}
+
+/// What a real JVM printed on ext4, for a user who isn't root.
+#[test]
+fn what_is_kept_beside_a_file_gives_a_real_jvms_output() {
+    let mut w = from_the_start(CLASSES, "UserAttributes", Memory::plain());
+    w.machines[0].disk.with_ext4(4096);
+    w.machines[0].arguments(&["/tmp".into()]);
+    let mut w = start(w);
+    w.finish().unwrap();
+    assert_eq!(w.console(0), include_str!("../guests/UserAttributes.expected"));
+}
+
+/// Time goes by for the thread that takes a step, and what is allocated is the maker's.
+#[test]
+fn how_long_threads_ran_and_what_they_made_is_told_as_by_a_real_jvm() {
+    let run = |mut w: World| {
+        w.machines[0].counter.pace = 2;
+        w.finish().unwrap();
+        assert_eq!(w.console(0), include_str!("../guests/Spent.expected"));
+        w
+    };
+    let w = run(java("Spent", Memory::plain()));
+    let threads = &w.machines[0].processes[0].threads;
+    let cycles: u64 = threads.iter().map(|t| t.cycles).sum();
+    assert!(cycles <= w.machines[0].counter.cycles - 1_000_000_000, "no more than went by");
+    let other = threads.iter().filter(|t| t.made >= 1 << 20).count();
+    assert_eq!(other, 1);
+    if let Some(m) = machine_25("Spent") {
+        let mut w = World::default();
+        w.add(m);
+        run(w);
+    }
+}
+
+#[test]
+fn what_a_process_is_told_of_itself_is_what_a_real_one_is() {
+    let arguments = ["one", "two 2", ""].map(String::from);
+    let expected = include_str!("../guests/Itself.expected");
+    let mut w = from_the_start(CLASSES, "Itself", Memory::plain());
+    w.machines[0].arguments(&arguments);
+    let mut w = start(w);
+    w.finish().unwrap();
+    assert_eq!(w.console(0), expected);
+    if let Some(mut m) = new_25(Memory::plain(), "Itself") {
+        m.arguments(&arguments);
+        let mut w = World::default();
+        w.add(m);
+        let mut w = start(w);
+        w.finish().unwrap();
+        assert_eq!(w.console(0), expected);
+    }
+}
+
+/// The power fails while the drive writes the second page over the first.
+#[test]
+fn a_page_that_is_written_in_place_can_be_half_old_and_half_new_after_a_power_cut() {
+    let mut w = from_the_start(CLASSES, "Header", Memory::plain());
+    w.machines[0].disk.with_ext4(4096);
+    let mut w = start(w);
+    assert!(w.until(MAIN, "sync {").unwrap());
+    w.must(step(MAIN)).unwrap();
+    assert!(w.until(MAIN, "sync {").unwrap());
+    let Ok(determino::disk::Place::Node(file)) = w.machines[0].disk.find("/header") else { panic!() };
+    let tears = |from, to| format!("tear 0/{file}/0/{from}/{to}").parse::<Step>().unwrap();
+    assert!(w.describe(tears(0, 512)).ends_with("the drive has written a part of /header"));
+    assert!(!w.step(tears(0, 100)).unwrap(), "no whole sector");
+    for (from, to, found) in [(0, 512, "found 2 and 1"), (512, 4096, "found 1 and 2")] {
+        let mut w = w.clone();
+        w.must(tears(from, to)).unwrap();
+        w.must(Step::Power(0)).unwrap();
+        w.finish().unwrap();
+        assert_eq!(w.console(0).lines().last(), Some(found));
+    }
+}
+
+/// Memberships, who hears what, and what is refused. Held against JDK 21 and 25 on Linux without IPv6.
+#[test]
+fn datagrams_to_groups_come_to_who_joined_as_with_a_real_jvm() {
+    let mut w = java("Rally", Memory::plain());
+    w.finish().unwrap();
+    assert_eq!(w.console(0), include_str!("../guests/Rally.expected"));
+    on_25("Rally", include_str!("../guests/Rally.expected"));
+}
+
+/// Each member's copy travels by itself, and the sender hears its own unless it has turned that off.
+#[test]
+fn a_datagram_to_a_group_comes_to_each_machine_at_its_own_time_or_never() {
+    let mut w = World::default();
+    for name in ["ann", "quiet", "cas"] {
+        let classes = Path::new(env!("CARGO_MANIFEST_DIR")).join("guests/classes");
+        let mut m = java_machine(name, Memory::plain(), &classes, "Rally").unwrap();
+        m.arguments(&[name.to_string()]);
+        w.add(m);
+    }
+    let mut w = start(w);
+    let on = |m: u32| (m, 0, 0);
+    // All are in the group before anybody speaks.
+    for m in 0..3 {
+        while !matches!(w.stands(on(m)).unwrap(), Some(Request::Net { call: NetCall::Send { .. }, .. })) {
+            w.must(step(on(m))).unwrap();
+        }
+    }
+    w.must(step(on(1))).unwrap();
+    w.must(step(on(0))).unwrap();
+    let to = |w: &World| w.network.travelling.iter().map(|p| (p.from, p.to)).collect::<Vec<_>>();
+    assert_eq!(to(&w), [(1, 0), (1, 2), (0, 0), (0, 1), (0, 2)]);
+    w.network.lossy = true;
+    let number =
+        |w: &World, from, to| w.network.travelling.iter().find(|p| (p.from, p.to) == (from, to)).unwrap().number;
+    w.must(Step::Lose(number(&w, 1, 2))).unwrap();
+    for (from, to) in [(0, 0), (1, 0), (0, 1), (0, 2)] {
+        w.must(Step::Deliver(number(&w, from, to))).unwrap();
+    }
+    for m in 0..3 {
+        w.alone(on(m)).unwrap();
+    }
+    let address = |m: usize| std::net::Ipv4Addr::from(w.machines[m].sockets.ip).to_string();
+    let says =
+        |all: &[(&str, usize)]| all.iter().map(|(n, m)| format!("{n} from {}\n", address(*m))).collect::<String>();
+    assert_eq!(w.console(0), says(&[("ann", 0), ("quiet", 1)]));
+    assert_eq!(w.console(1), says(&[("ann", 0)]));
+    assert_eq!(w.console(2), says(&[("ann", 0)]));
+}
+
+#[test]
+fn a_machine_is_reachable_unless_the_network_to_it_or_from_it_is_cut() {
+    let classes = Path::new(env!("CARGO_MANIFEST_DIR")).join("guests/classes");
+    let mut w = World::default();
+    for name in ["m0", "m1", "m2"] {
+        let mut m = java_machine(name, Memory::plain(), &classes, "Reaches").unwrap();
+        m.arguments(&["m1", "m2", "10.9.9.9"].map(String::from));
+        w.add(m);
+    }
+    let mut w = start(w);
+    w.must("cut 2/0".parse().unwrap()).unwrap();
+    w.finish().unwrap();
+    assert_eq!(w.console(0), "itself: true\nm1: true\nm2: false\n10.9.9.9: false\n");
+}
+
+/// A program asks so whether its library is there, as Netty does.
+#[test]
+fn a_native_method_that_no_library_has_ends_as_in_a_real_jvm() {
+    let mut w = java("Natives", Memory::plain());
+    w.finish().unwrap();
+    assert_eq!(w.console(0), include_str!("../guests/Natives.expected"));
+    on_25("Natives", include_str!("../guests/Natives.expected"));
+}
+
+/// Which classes are loaded for it, and what a wrong or a missing one leads to.
+#[test]
+fn a_class_is_verified_before_its_first_use_as_a_real_jvm_does_it() {
+    let mut w = java("Verifies", Memory::plain());
+    w.finish().unwrap();
+    assert_eq!(w.console(0), include_str!("../guests/Verifies.expected"));
+    on_25("Verifies", include_str!("../guests/Verifies.expected"));
+}
+
+/// `-XX:-BytecodeVerificationRemote`: a class is loaded only when an instruction needs it.
+#[test]
+fn an_option_switches_verification_off() {
+    let mut w = from_the_start(CLASSES, "Verifies", Memory::plain());
+    w.machines[0].option("-XX:-BytecodeVerificationRemote").unwrap();
+    let mut w = start(w);
+    w.finish().unwrap();
+    let said = w.console(0);
+    assert!(said.starts_with("Shapes is right, asked for [Shapes, -, -, Base, Left, Unused]\n"), "{said}");
 }

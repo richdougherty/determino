@@ -1,7 +1,7 @@
 //! The kernel's calls as the JVM's native code makes them: operands off the stack, and an answer that is below zero
 //! if it went wrong, minus Linux's number for the error.
 
-use crate::guest::{stop, Answer, Bytes, Make, NetCall, Of, PathCall, PortCall, Request, Stop};
+use crate::guest::{stop, Answer, AttributeCall, Bytes, Make, NetCall, Of, PathCall, PortCall, Request, Stop};
 use crate::jvm::slots::Slots;
 use crate::jvm::{Jvm, Kind, Trouble};
 use crate::net::sockets::{events, Address, Kind as SocketKind};
@@ -72,6 +72,10 @@ pub(crate) enum Sys {
     NextName,
     /// Path, whose last name may be a star: what is there, as for List, and with a star `.` and `..` too.
     Find,
+    /// Path: the names of its streams, as for List.
+    Streams,
+    /// Two numbers: what streams the first has the second gets.
+    CopyStreams,
     /// Path: the same from the drive on, by its letters alone.
     Whole,
     /// Number: another for the same.
@@ -122,6 +126,14 @@ pub(crate) enum Sys {
     TimeOf,
     /// Number, the mode's bits.
     ModeOf,
+    /// Number, name, address, how many bytes there: how many it has.
+    Attribute,
+    /// The same: sets it to these.
+    SetAttribute,
+    /// Number, name.
+    RemoveAttribute,
+    /// Number, address, how many bytes there: how many the names have.
+    AttributeNames,
     /// Path, what for.
     May,
     /// Path: bytes and 0.
@@ -134,6 +146,12 @@ pub(crate) enum Sys {
     Me,
     /// The number of a process: when it began, or -1.
     Since,
+    /// The same: how long its threads have run, or -1.
+    Ran,
+    /// The same: what it was started with, as bytes.
+    CommandLine,
+    /// The highest number of a process.
+    Processes,
     /// The machine's name as bytes.
     Host,
     /// Status.
@@ -171,6 +189,8 @@ pub(crate) enum Sys {
     Option,
     /// Number, level, name, value.
     SetOption,
+    /// Number, a group's address, that of an interface or 0, and of the only sender that is meant or 0.
+    Group(crate::net::groups::Change),
     /// Number, may its calls wait?
     Waits,
     /// Number, what for, until when: what it is ready for.
@@ -275,7 +295,7 @@ const WRITING: i64 = -2;
 pub(crate) const CLOSED: i64 = 10_000;
 
 /// Linux's numbers, and the C library's words.
-pub(crate) const ERRORS: [(&str, i64, &str); 57] = [
+pub(crate) const ERRORS: [(&str, i64, &str); 60] = [
     ("EPERM", 1, "Operation not permitted"),
     ("ENOENT", 2, "No such file or directory"),
     ("EIO", 5, "Input/output error"),
@@ -297,6 +317,10 @@ pub(crate) const ERRORS: [(&str, i64, &str); 57] = [
     ("ENAMETOOLONG", 36, "File name too long"),
     ("ENODATA", 61, "No data available"),
     ("ENOTEMPTY", 39, "Directory not empty"),
+    ("E2BIG", 7, "Argument list too long"),
+    ("ERANGE", 34, "Numerical result out of range"),
+    // Only macOS's, by its number there.
+    ("ENOATTR", 93, "Attribute not found"),
     ("ELOOP", 40, "Too many levels of symbolic links"),
     ("EINTR", 4, "Interrupted system call"),
     ("EAGAIN", 11, "Resource temporarily unavailable"),
@@ -361,21 +385,32 @@ impl Sys {
             Sys::Read { at } | Sys::Write { at } => 4 + at as usize,
             Sys::Open | Sys::OpenFor | Sys::Seek | Sys::Random => 3,
             Sys::OpenAs | Sys::WriteOne | Sys::Resize | Sys::TimeOf | Sys::ModeOf | Sys::Sync | Sys::MakeDirectory => 2,
+            Sys::Attribute | Sys::SetAttribute => 4,
+            Sys::AttributeNames => 3,
+            Sys::RemoveAttribute | Sys::CopyStreams => 2,
             Sys::Create => 5,
             Sys::Move => 3,
             Sys::Attributes { .. } | Sys::NextFound => 2,
-            Sys::PathOf | Sys::Forget | Sys::Find | Sys::Whole | Sys::Twin | Sys::AttributesOf | Sys::Program => 1,
+            Sys::PathOf
+            | Sys::Forget
+            | Sys::Find
+            | Sys::Streams
+            | Sys::Whole
+            | Sys::Twin
+            | Sys::AttributesOf
+            | Sys::Program => 1,
             Sys::Rename | Sys::Link | Sys::Clone | Sys::Mode | Sys::SetAttributes | Sys::Time | Sys::May => 2,
             Sys::MakeLink | Sys::TimeItself => 2,
             Sys::StatItself | Sys::LinkTo | Sys::Space => 1,
             Sys::ReadOne | Sys::Left | Sys::Close | Sys::Stat { .. } | Sys::List | Sys::NextName => 1,
-            Sys::NamesLeft | Sys::Remove { .. } | Sys::Real { .. } | Sys::End | Sys::Since => 1,
-            Sys::Me | Sys::Host | Sys::Make(_) => 0,
+            Sys::NamesLeft | Sys::Remove { .. } | Sys::Real { .. } | Sys::End => 1,
+            Sys::Since | Sys::Ran | Sys::CommandLine => 1,
+            Sys::Me | Sys::Processes | Sys::Host | Sys::Make(_) => 0,
             Sys::Disconnect | Sys::Accept | Sys::Name { .. } | Sys::PathName { .. } | Sys::Signal => 1,
             Sys::LookUp | Sys::NameOf | Sys::Kill | Sys::Joined => 1,
             Sys::Same | Sys::BindPath | Sys::ConnectPath | Sys::Listen | Sys::Shutdown | Sys::Waits => 2,
             Sys::Bind | Sys::Connect | Sys::Option | Sys::Receive | Sys::ReadParts | Sys::WriteParts => 3,
-            Sys::SetOption | Sys::Poll | Sys::Watch | Sys::Change | Sys::Send => 4,
+            Sys::SetOption | Sys::Group(_) | Sys::Poll | Sys::Watch | Sys::Change | Sys::Send => 4,
             Sys::Watched | Sys::Queued => 5,
             Sys::Unmap | Sys::SyncMapped => 4,
             Sys::Map => 7,
@@ -403,6 +438,11 @@ impl Sys {
                 | Resize
                 | TimeOf
                 | ModeOf
+                | CopyStreams
+                | Attribute
+                | SetAttribute
+                | RemoveAttribute
+                | AttributeNames
                 | Sync
                 | Close
                 | PathOf
@@ -412,7 +452,10 @@ impl Sys {
                 | Attributes { path: false }
         ) || matches!(self, Bind | Connect | BindPath | ConnectPath | Disconnect | Listen | Accept | Shutdown)
             || matches!(self, JoinPort | Post | TakeDone | Begin(_))
-            || matches!(self, Name { .. } | PathName { .. } | Option | SetOption | Waits | Poll | Send | Receive)
+            || matches!(
+                self,
+                Name { .. } | PathName { .. } | Option | SetOption | Group(_) | Waits | Poll | Send | Receive
+            )
             || matches!(
                 self,
                 WatchPath
@@ -471,6 +514,8 @@ impl Sys {
             }
             Sys::UnlockPart => Request::UnlockPart { fd, from: o[1] as u64, count: o[2] as u64 },
             Sys::Find => Request::Find(path(0)?),
+            Sys::Streams => Request::Streams(path(0)?),
+            Sys::CopyStreams => Request::CopyStreams { fd, to: o[1] as u32 },
             Sys::Whole => Request::Peek(path(0)?),
             Sys::Attributes { path: false } => Request::Stat(Of::Number(fd)),
             Sys::Attributes { path: true } => Request::Stat(Of::Path(path(0)?)),
@@ -499,6 +544,13 @@ impl Sys {
             Sys::Resize => Request::Resize { fd, size: o[1] as u64 },
             Sys::TimeOf => Request::Changed { fd, at: o[1] },
             Sys::ModeOf => Request::Mode { fd, mode: o[1] as u32 },
+            Sys::Attribute => Request::Attribute { fd, call: AttributeCall::Get { name: path(1)?, most: o[3] as u32 } },
+            Sys::SetAttribute => {
+                let value = Bytes::At { from: o[2] as u64, count: o[3] as u32 };
+                Request::Attribute { fd, call: AttributeCall::Set { name: path(1)?, value } }
+            }
+            Sys::RemoveAttribute => Request::Attribute { fd, call: AttributeCall::Remove { name: path(1)? } },
+            Sys::AttributeNames => Request::Attribute { fd, call: AttributeCall::Names { most: o[2] as u32 } },
             Sys::Sync => Request::Sync { fd, contents_only: o[1] == 1, full: o[1] == 2 },
             Sys::Close => Request::Close { fd },
             Sys::Map => {
@@ -538,6 +590,9 @@ impl Sys {
             }
             Sys::Me => Request::Me,
             Sys::Since => Request::Since(o[0]),
+            Sys::Ran => Request::Ran(o[0]),
+            Sys::CommandLine => Request::CommandLine(o[0]),
+            Sys::Processes => Request::Processes,
             Sys::Host => Request::Host,
             Sys::End => Request::End(o[0] as i32),
             Sys::Make(what) => Request::Make(what.made()),
@@ -556,6 +611,10 @@ impl Sys {
             Sys::PathName { other } => return net(NetCall::Path { other }),
             Sys::Option => return net(NetCall::Option(option())),
             Sys::SetOption => return net(NetCall::SetOption(option(), o[3] as i32)),
+            Sys::Group(what) => {
+                let [group, by, sender] = [o[1], o[2], o[3]].map(|a| a as u32);
+                return net(NetCall::Group { what, group, by, sender });
+            }
             Sys::Waits => return net(NetCall::Waits(o[1] != 0)),
             Sys::Poll => Request::Poll { fd, events: o[1] as u32, until: until(2) },
             Sys::Watch if o[3] as u32 & events::EDGE != 0 => stop("an edge-triggered epoll")?,
@@ -642,6 +701,10 @@ impl Sys {
                     return Ok(Left::Store(from.map_err(|_| Stop("a place that was there before".into()))?, b));
                 }
             }
+            (Sys::Attribute | Sys::AttributeNames, Answer::Bytes(b)) => {
+                slots.push(b.len() as i64);
+                return Ok(Left::Store(o[if self == Sys::Attribute { 2 } else { 1 }] as u64, b));
+            }
             (Sys::Random, Answer::Bytes(b)) => return Ok(Left::Store(jvm.bytes_of(o[0]) + o[1] as u64, b)),
             (Sys::ReadParts, Answer::Parts(p)) => {
                 slots.push(p.iter().map(|p| p.1.len() as i64).sum());
@@ -706,7 +769,7 @@ impl Sys {
                 slots.extend(w.into_iter().rev());
                 slots.push(0);
             }
-            (Sys::List | Sys::Find, Answer::Names(names, stats)) => {
+            (Sys::List | Sys::Find | Sys::Streams, Answer::Names(names, stats)) => {
                 let n = jvm.listings.last_key_value().map_or(1, |l| l.0 + 1);
                 jvm.listings.insert(n, {
                     let stats = stats.into_iter().chain(std::iter::repeat(Vec::new()));
@@ -763,7 +826,7 @@ impl Sys {
                 }
                 Err(e) => slots.push(-number_of(e)),
             },
-            (Sys::Host, Answer::Bytes(b)) => {
+            (Sys::Host | Sys::CommandLine, Answer::Bytes(b)) => {
                 let (at, left) = fill(jvm, b);
                 slots.push(at);
                 return Ok(left);

@@ -57,13 +57,23 @@ can end before its time by `nanoTime`. This was seen on real Windows: up to 0.92
   on real Windows too; on Linux and macOS the permit is taken, as the documentation says.
 - Our model cannot reproduce the 50 ms.
 
+## Streams
+
+`a:b` is a second content `b` of the file `a`, or of a directory. `UserDefinedFileAttributeView` keeps a program's
+attributes there, and `FileOutputStream` can write to one by its path (`Path` refuses the colon). Each is opened, shared
+and measured as a file of its own. `Files.copy` and a move take them along, and they go with the file. A file can't be
+deleted while `java.io` has one of its streams open.
+
+That `new FileOutputStream("a:b")` makes the file `a` was seen on a real Windows 11. The rest is as Microsoft's pages
+say.
+
 ## Held against a real Windows 11
 
 A virtual machine on ARM, with JDK 21.0.13 and 25.0.5:
 
 | Test program | Covers | Result |
 |---|---|---|
-| `OpenFiles`, 177 lines | open files and odd names | all equal on both versions but for the name `a:b` (below); one name is shown in full where the real record shortens it |
+| `OpenFiles`, 177 lines | open files and odd names | all equal on both versions; one name is shown in full where the real record shortens it |
 | `Winsock`, 27 lines | closes, resets, full queues, datagrams | written after behaviours measured there with other programs; its expected file is this model's output, and each behaviour in it was seen on the real one |
 | `Sockets` | sockets | its expected file for Windows is this model's output; only parts of it were seen on a real one |
 
@@ -82,10 +92,10 @@ These stop the run by name:
 Also:
 
 - A long write waits only until less than 64 KB of it are left, where a real one waits until the other side has all.
-- `a:b`, for a second stream `b` of file `a`, is refused (real Windows makes it).
+- What is written to a stream (`a:b`) doesn't change the time of file `a`.
 - Cancelling a file copy is not heard.
 - With asynchronous channels, a file is read or written before the call returns and only its outcome comes later; what
   a socket is to send is taken from memory at once.
 - NTFS's own crash rules are not modelled.
 
-In the code: `src/os/windows.rs`, `src/jvm/native/windows.rs`, `src/os/ports.rs`, `src/os/locks.rs`; tests in `tests/windows.rs`.
+In the code: `src/os/windows.rs`, `src/disk/streams.rs`, `src/jvm/native/windows.rs`, `src/os/ports.rs`, `src/os/locks.rs`; tests in `tests/windows.rs`.

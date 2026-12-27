@@ -748,9 +748,16 @@ impl Jvm {
             // Of the list of disks, whose lines are never long.
             "getlinelen(J)I" => vec![Const(-1), ReturnValue],
             "rewind(J)V" => vec![Return],
-            // Simple: files have no extended attributes.
-            "flistxattr(IJI)I" => vec![Const(0), ReturnValue],
-            "fgetxattr0(IJJI)I" => vec![Const(-crate::os::sys::number_of("ENODATA")), Call(throw), Return],
+            "flistxattr(IJI)I" => {
+                code.add(&[Local(0), Local(1), Local(3), Sys(Sys::AttributeNames)]).or(throw, &[]);
+                code.add(&[ReturnValue]).end()
+            }
+            "fgetxattr0(IJJI)I" => {
+                code.add(&[Local(0), Local(1), Local(3), Local(5), Sys(Sys::Attribute)]).or(throw, &[]);
+                code.add(&[ReturnValue]).end()
+            }
+            "fsetxattr0(IJJI)V" => return simple(&[Local(0), Local(1), Local(3), Local(5), Sys(Sys::SetAttribute)]),
+            "fremovexattr0(IJ)V" => return simple(&[Local(0), Local(1), Sys(Sys::RemoveAttribute)]),
             "fchmodatNoFollowSupported0()Z" => vec![Const(0), ReturnValue],
             "realpath0(J)[B" => {
                 code.add(&[Local(0), Sys(Sys::Real { must: true })]).or(throw, &[]).add(&[Pop(1), ReturnValue]).end()

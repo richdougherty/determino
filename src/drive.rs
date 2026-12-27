@@ -15,11 +15,29 @@ use crate::memory::{Memory, Order, Swap};
 use crate::net::sockets::{Socket, State};
 use crate::os::clock::{Clock, Deadline};
 use crate::os::ports::Act;
-use crate::os::{Body, Machine, Process, Program};
+use crate::os::{Body, Machine, Process, Program, Thing};
+use crate::played::{Call, Told};
 use crate::world::{Step, World};
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
+
+/// What another JVM on a machine is told; the rest is as for the machine's first.
+#[derive(Clone, Debug, Default)]
+pub struct Java<'a> {
+    pub main: &'a str,
+    /// As in [`java_machine_with`]. None: that of the machine's first JVM, or the jar.
+    pub class_path: Option<&'a str>,
+    /// A directory of more class files, or a jar, for the machine's disk.
+    pub files: Option<&'a Path>,
+    pub arguments: Vec<String>,
+    pub options: Vec<String>,
+    /// None: another than the first's.
+    pub seed: Option<u64>,
+    /// 0: no limit of its own.
+    pub stack: u32,
+    pub heap: u64,
+}
 
 /// A thread: machine, process, thread.
 pub type Who = (u32, u32, u32);
@@ -54,17 +72,12 @@ pub fn java_machine_on(
     class_path: Option<&str>,
     main: &str,
 ) -> Result<Machine, String> {
-    let jar = files.file_name().unwrap_or_default().to_string_lossy();
+    let jar = jar_of(files);
     let is_jar = class_path.is_none() && files.extension().is_some_and(|e| e == "jar");
     let main = if is_jar && main.is_empty() { &jar } else { main };
     let class_path = class_path.unwrap_or(if is_jar { &jar } else { "." });
     let mut m = Machine::new(name);
-    if files.is_dir() {
-        put_classes(&mut m.disk, "/app", files, "")?;
-    } else {
-        let bytes = std::fs::read(files).map_err(|e| format!("{}: {e}", files.display()))?;
-        m.disk.put(&format!("/app/{jar}"), bytes)?;
-    }
+    put_files(&mut m.disk, files)?;
     // Libraries read who is to be asked for names. Simple: nobody is there, and the JDK asks the kernel instead.
     m.disk.put("/etc/resolv.conf", b"nameserver 127.0.0.53\n".to_vec())?;
     let class_path = &wildcards(&m.disk, class_path);
@@ -76,12 +89,7 @@ pub fn java_machine_on(
     let width = if memory.is_of_32_bits() { Width::Bits32 } else { jdk.width() };
     m.runs(system);
     m.disk.jdk = Some(jdk);
-    let inside = |p: &str| if p == "." { "/app".to_string() } else { format!("/app/{p}") };
-    let mut jvm = if main.ends_with(".jar") {
-        Jvm::with_path(&inside(main), &inside(main), version)
-    } else {
-        Jvm::with_path(main, &class_path.split(',').map(inside).collect::<Vec<_>>().join(":"), version)
-    };
+    let mut jvm = jvm_for(main, class_path, version);
     jvm.architecture = memory.architecture(Width::Bits64).into();
     jvm.system = system;
     jvm.full_barriers = memory.full_barriers();
@@ -93,6 +101,58 @@ pub fn java_machine_on(
     }
     m.has_quirks_of(&release);
     Ok(m)
+}
+
+fn jar_of(files: &Path) -> String {
+    files.file_name().unwrap_or_default().to_string_lossy().into_owned()
+}
+
+fn put_files(disk: &mut Disk, files: &Path) -> Result<(), String> {
+    if files.is_dir() {
+        return put_classes(disk, "/app", files, "");
+    }
+    let bytes = std::fs::read(files).map_err(|e| format!("{}: {e}", files.display()))?;
+    Ok(disk.put(&format!("/app/{}", jar_of(files)), bytes)?)
+}
+
+fn jvm_for(main: &str, class_path: &str, version: version::Version) -> Jvm {
+    let inside = |p: &str| if p == "." { "/app".to_string() } else { format!("/app/{p}") };
+    if main.ends_with(".jar") {
+        Jvm::with_path(&inside(main), &inside(main), version)
+    } else {
+        Jvm::with_path(main, &class_path.split(',').map(inside).collect::<Vec<_>>().join(":"), version)
+    }
+}
+
+impl Machine {
+    /// Another process with a JVM, which hasn't begun: its number. After a power failure only what the machine began with
+    /// starts again.
+    pub fn java(&mut self, java: &Java) -> Result<u32, String> {
+        let first = self.starts.iter().find_map(|s| match &s.1 {
+            Program::Jvm(j) => Some((s.0.clone(), j)),
+            _ => None,
+        });
+        let (memory, first) = first.ok_or("a machine without a JVM has no JDK for another")?;
+        let jar = java.files.filter(|f| f.extension().is_some_and(|e| e == "jar")).map(jar_of);
+        let jar = jar.filter(|_| java.class_path.is_none());
+        let main = if java.main.is_empty() { jar.as_deref().ok_or("no main class")? } else { java.main };
+        let mut disk = self.disk.clone();
+        if let Some(files) = java.files {
+            put_files(&mut disk, files)?;
+        }
+        let mut jvm = match java.class_path.or(jar.as_deref()) {
+            Some(path) => jvm_for(main, &wildcards(&disk, path), first.version),
+            None if main.ends_with(".jar") => jvm_for(main, ".", first.version),
+            None => Jvm::with_path(main, &first.class_path, first.version),
+        };
+        jvm.on_the_machine_of(first);
+        jvm.salt = java.seed.unwrap_or(first.salt + self.processes.len() as u64);
+        jvm.has_limits(java.stack, java.heap);
+        jvm.arguments = java.arguments.clone();
+        java.options.iter().try_for_each(|o| jvm.option(o))?;
+        self.disk = disk;
+        Ok(self.with_process(memory, Program::Jvm(Box::new(jvm))) as u32)
+    }
 }
 
 /// The machine with its JVM started: its first thread went alone until the next would be the main class's. It is what
@@ -109,7 +169,7 @@ pub fn started(m: Machine) -> Result<Machine, String> {
     }
     let another = |m: &mut Machine, main: &str| match &mut m.processes[0].program {
         Program::Jvm(j) => j.runs(main),
-        Program::Toy(_) => None,
+        _ => None,
     };
     let mut key = m.clone();
     let Some(main) = another(&mut key, "") else { return Ok(start_of(m)?.machine) };
@@ -163,9 +223,11 @@ fn start_of(m: Machine) -> Result<Start, String> {
             let (path, real) = match r {
                 Request::Stat(Of::Path(path)) => (path, Some(None)),
                 Request::Path { path, call: PathCall::Real { must } } => (path, Some(Some(*must))),
-                Request::Open { path, .. } | Request::List(path) | Request::Find(path) | Request::Path { path, .. } => {
-                    (path, None)
-                }
+                Request::Open { path, .. }
+                | Request::List(path)
+                | Request::Find(path)
+                | Request::Streams(path)
+                | Request::Path { path, .. } => (path, None),
                 _ => return,
             };
             let path = String::from_utf8_lossy(&w.machines[0].processes[0].bytes(0, path)).into_owned();
@@ -219,10 +281,15 @@ fn put_classes(disk: &mut Disk, root: &str, directory: &Path, below: &str) -> Re
 
 /// A machine with one process of the toy's.
 pub fn toy_machine(name: &str, memory: Memory, program: &str) -> Machine {
-    let mut m = Machine { disk: Disk::default(), ..Machine::new(name) };
+    let mut m = empty_machine(name);
     m.disk.put("/app/program", program.as_bytes().to_vec()).expect("a new disk has room for it");
     m.start(memory, Program::Toy(crate::toy::Toy::new("/app/program")));
     m
+}
+
+/// A machine on which nothing runs yet. Simple: it has Linux.
+pub fn empty_machine(name: &str) -> Machine {
+    Machine { disk: Disk::default(), ..Machine::new(name) }
 }
 
 impl World {
@@ -306,6 +373,48 @@ impl World {
         unreachable!("without end")
     }
 
+    /// Another JVM on a machine, for a main class. If it is to be started already, its first thread has gone alone until the
+    /// next step is the main class's, while the machine's other threads stood still.
+    pub fn java(&mut self, m: u32, java: &Java, starts: bool) -> Result<u32, String> {
+        let machine = self.machines.get_mut(m as usize).ok_or("no such machine")?;
+        let p = machine.java(java)?;
+        if starts && !self.until_main((m, p, 0), |_, _| {}).map_err(|e| e.to_string())?.0 {
+            return Err(format!("its JVM doesn't come to its main class: {}", self.console(m)));
+        }
+        Ok(p)
+    }
+
+    /// A process that is played does this now. None: it would have to wait for that, and nothing has happened.
+    pub fn plays(&mut self, m: u32, p: u32, call: Call) -> Result<Option<Told>, String> {
+        let waits = |w: &World, call: &Call| match call {
+            Call::Lock { waits, .. } => *waits,
+            Call::Connect { .. } | Call::Accept { .. } => true,
+            Call::Read { fd, .. } | Call::Write { fd, .. } => {
+                let of = &w.machines[m as usize];
+                let open = of.processes[p as usize].number(*fd).and_then(|n| of.open.get(&n));
+                open.is_some_and(|o| !matches!(o.thing, Thing::File(_) | Thing::Console))
+            }
+            _ => false,
+        };
+        self.machines.get_mut(m as usize).ok_or("no such machine")?;
+        let before = waits(self, &call).then(|| self.clone());
+        self.machines[m as usize].tells_it(p, call)?;
+        let wrong = |e: Stop| e.to_string();
+        while self.step(Step::Thread(m, p, 0)).map_err(wrong)? {}
+        let machine = &mut self.machines[m as usize];
+        let ended = machine.processes[p as usize].ended.is_some();
+        let told = machine.played(p).and_then(|t| t.told()).or(ended.then_some(Told::Nothing));
+        if told.is_none() {
+            if let Some(before) = before {
+                *self = before;
+            } else if let Body::Played(t) = &mut machine.processes[p as usize].threads[0].body {
+                // It hasn't begun.
+                t.call = None;
+            }
+        }
+        Ok(told)
+    }
+
     /// Lets a JVM's first thread go on alone until its next step is the main class's, telling of each step before it is
     /// done. Its stores reach memory only when it can't go on without. False: it waits, or it is gone, before that. And how
     /// many steps.
@@ -330,7 +439,7 @@ impl World {
     pub fn jvm(&self, m: u32, p: u32) -> Option<&Jvm> {
         match &self.machines.get(m as usize)?.processes.get(p as usize)?.program {
             Program::Jvm(j) => Some(j),
-            Program::Toy(_) => None,
+            _ => None,
         }
     }
 
@@ -449,7 +558,10 @@ impl World {
         let shown = match step {
             Step::Thread(m, p, t) | Step::Older(m, p, t, _) => match self.stands((m, p, t)) {
                 Err(e) => e.to_string(),
-                Ok(None) if self.there((m, p, t)) => "gone".into(),
+                Ok(None) if self.there((m, p, t)) => {
+                    let gone = self.process((m, p, t)).threads[t as usize].gone;
+                    if gone { "gone" } else { "nothing until it is told what to do" }.into()
+                }
                 Ok(None) => "not there".into(),
                 Ok(Some(r)) => self.request((m, p, t), &r),
             },
@@ -539,14 +651,16 @@ impl World {
             Step::Overlook(..) => "it notifies one that wakes at that moment and overlooks it".into(),
             Step::High(..) => "the high half goes first".into(),
             Step::Early(..) => "its wait is over a little early".into(),
+            Step::Kill(..) => "somebody kills it".into(),
             Step::Power(_) => "the power fails".into(),
             Step::Tick(..) => "cycles go by".into(),
             Step::Set(..) => "nanoseconds onto the wall clock".into(),
             Step::Slew(..) => "billionths faster than the counter".into(),
             Step::Room(_, n) if n < 0 => "its disk always has room".into(),
-            Step::Refuse(m, n, _) => {
+            Step::Refuse(m, n, _) | Step::Tear(m, n, ..) => {
                 let named = self.machines.get(m as usize).and_then(|m| m.disk.named(n));
-                format!("the drive will not write that page of {}", named.unwrap_or("a file without a name".into()))
+                let does = if let Step::Tear(..) = step { "has written a part" } else { "will not write that page" };
+                format!("the drive {does} of {}", named.unwrap_or("a file without a name".into()))
             }
             Step::Room(..) => "pages are free on its disk".into(),
         };
@@ -595,6 +709,8 @@ impl World {
             Request::Stat(Of::Path(path)) => format!("stat {}", bytes(path)),
             Request::Stat(Of::Itself(path)) => format!("stat {} itself", bytes(path)),
             Request::List(path) | Request::Find(path) => format!("list {}", bytes(path)),
+            Request::Streams(path) => format!("list the streams of {}", bytes(path)),
+            Request::CopyStreams { fd, to } => format!("copy the streams of {fd} to {to}"),
             Request::PathOf { fd } => format!("path of {fd}"),
             Request::Twin { fd } => format!("another number for {fd}"),
             Request::Path { path, call } => match call {

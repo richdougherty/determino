@@ -115,22 +115,10 @@ fn a_directory_of_the_jdks_has_itself_and_the_one_above() {
 }
 
 /// The names, the refusals and what deleting, moving and cutting an open file does are those that a real Windows 11 gave.
-/// Only `a:b`, which there writes a second stream of the file `a`, isn't modelled.
 #[test]
 fn open_files_and_odd_names_do_what_a_real_windows_said() {
     let long = "m".repeat(256);
-    gives(
-        "OpenFiles",
-        &["/tmp"],
-        &[
-            (
-                "  new FileOutputStream(File): ok\n  the directory then has: [a]",
-                "  new FileOutputStream(File): java.io.FileNotFoundException: <dir>\\d83\\a:b (The filename, directory \
-                 name, or volume label syntax is incorrect)\n  the directory then has: []",
-            ),
-            ("<256 m>", &long),
-        ],
-    );
+    gives("OpenFiles", &["/tmp"], &[("<256 m>", &long)]);
 }
 
 /// The numbers and the words are those that a real Windows 11 gave.
@@ -268,4 +256,29 @@ fn on_windows_park_until_a_time_that_is_over_leaves_the_permit() {
     w.add(started(java_machine("linux", Memory::plain(), &classes, "Permits").unwrap()).unwrap());
     w.finish().unwrap();
     assert_eq!(w.console(0), "taken\n".repeat(3));
+}
+
+/// It isn't told of its arguments there, and nobody can ask a process to end.
+#[test]
+fn on_windows_a_process_is_told_of_its_program_and_no_arguments() {
+    let changes = [
+        ("program: java", "program: java.exe"),
+        ("[Itself, one, two 2]", "none"),
+        ("line: Optional[false]", "line: Optional.empty"),
+        ("user: true", "user: false"),
+        ("alive: true true", "alive: true false"),
+    ];
+    gives("Itself", &["one", "two 2"], &changes);
+}
+
+#[test]
+fn on_windows_groups_are_as_on_linux_but_no_socket_is_at_a_groups_address() {
+    let refused = "address: java.net.BindException: Cannot assign requested address: bind";
+    gives("Rally", &[], &[("address: nothing nothing n", refused)]);
+}
+
+/// Each is a file of its own that goes along with the other. `a:b` was seen on a real one; the rest is as Microsoft's pages say.
+#[test]
+fn what_is_kept_beside_a_file_is_a_stream_of_it() {
+    gives("Beside", &["/tmp"], &[]);
 }

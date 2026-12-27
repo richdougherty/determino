@@ -7,6 +7,9 @@ classes, which run unmodified down to their native methods.
 
 - Inodes: a file lives as long as it has a name or somebody has it open.
 - Directories, hard links, rename, permission bits (only the owner's are checked) and times of last change.
+- What a program keeps beside a file by names (`UserDefinedFileAttributeView`), on Linux and macOS; on Windows see
+  [streams](windows.md#streams). It is as safe as the permission bits are; ext4 has room for about 4,000 bytes a file,
+  btrfs for 16,000 in each.
 - The JDK's classes are a read-only part under `/jdk`. The program's files are under `/app`.
 
 ## The operating system
@@ -175,6 +178,18 @@ There is always room until the script takes the step `room 0/4` (Linux only): ma
 The test program `Full` prints what OpenJDK 21 prints on a real ext4 with four free pages (Linux 6.18, `data=journal`,
 where it goes page by page).
 
+## A page that is half written
+
+A drive writes a sector whole or not at all, and many have sectors of 512 bytes: eight to a page. If the power fails
+while it writes a page over an older one, some sectors are new and the others old. On `disk="ext4"` the step
+`tear 0/12/3/0/1024` brings that about: of page 3 of file 12 the drive has written the bytes from 0 to 1024, and not the
+rest yet.
+
+- The page still waits, and `force` has not returned. With `power 0` (`machine.fail_power()`) next, it stays as it is.
+- Only pages that are written over can tear. A new one is there whole or as noughts, and btrfs writes every page to a
+  new place. How APFS writes over a file's contents Apple doesn't say, so it isn't there.
+- `after_power_cuts` doesn't try it: it takes pages whole.
+
 ## A drive that refuses a page
 
 On `disk="ext4"` the step `refuse 0/12/3` makes the drive fail to write page 3 of file 12 the next time it gets it
@@ -245,7 +260,7 @@ machine's random bytes.
 - A system call is one step, but for a read or write of a file on Linux that a script does [in parts](#in-the-middle-of-a-write).
   Copies within the kernel (`transferTo`) are always one.
 - A write writes everything, unless the disk is [full](#a-full-disk), and a read gives all there is.
-- No page is half written at a failure.
+- A page is half written at a failure only [if a script says so](#a-page-that-is-half-written), and only on ext4.
 - A [full disk](#a-full-disk) is there only on Linux, and a store in a mapped file always finds room.
 - Several buffers in one call (`FileChannel.write(ByteBuffer[])`, `read(ByteBuffer[])`) are one step together.
 - File numbers 0, 1 and 2 are not really closed by Java's `close`.

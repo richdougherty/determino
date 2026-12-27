@@ -40,11 +40,18 @@ impl Jvm {
     }
 
     /// `void A.b(int)`, as if it were this class's.
-    fn external(&self, class: u32, short: &str) -> String {
+    pub(crate) fn external(&self, class: u32, short: &str) -> String {
         let ((name, descriptor), class) = (parts(short), self.shown_class(class));
         let (takes, gives) = types(descriptor);
         let takes: Vec<_> = takes.iter().map(|t| type_shown(t)).collect();
         format!("{} {class}.{name}({})", type_shown(gives), takes.join(", "))
+    }
+
+    /// What throws that no library has this native method.
+    pub(crate) fn native_missing(&mut self, class: u32, name: &str) -> u32 {
+        let short = name.split_once('.').map_or(name, |n| n.1);
+        let message = format!("'{}'", self.external(class, short));
+        self.thrower("java/lang/UnsatisfiedLinkError", Some(message))
     }
 
     fn short(&self, method: u32) -> String {

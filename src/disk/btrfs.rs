@@ -15,6 +15,7 @@
 //! From Linux 6.18 (`inode.c`, `file.c`, `tree-log.c`), read for facts. Simple: pages arrive one by one, no limit of
 //! room, and the log is never given up for reasons of its own; a commit may come before an `fsync` anyway.
 
+use crate::disk::attributes::Attributes;
 use crate::disk::{File, Node, What};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -34,6 +35,7 @@ struct Stored {
     contents: Contents,
     mode: u32,
     changed: i64,
+    attributes: Attributes,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -244,7 +246,13 @@ impl Btrfs {
     fn stored(&self, nodes: &Nodes, n: Node) -> Option<Stored> {
         let f = nodes.get(&n)?;
         let contents = self.contents.get(&n).cloned().unwrap_or_default();
-        Some(Stored { names: names(nodes, n).cloned(), contents, mode: f.mode, changed: f.changed })
+        Some(Stored {
+            names: names(nodes, n).cloned(),
+            contents,
+            mode: f.mode,
+            changed: f.changed,
+            attributes: f.attributes.clone(),
+        })
     }
 
     pub fn commit(&mut self, nodes: &Nodes) {
@@ -419,7 +427,17 @@ impl Btrfs {
                     What::File(bytes)
                 }
             };
-            nodes.insert(n, File { what, names: 1, mode: s.mode, changed: s.changed });
+            nodes.insert(
+                n,
+                File {
+                    what,
+                    names: 1,
+                    mode: s.mode,
+                    changed: s.changed,
+                    attributes: s.attributes.clone(),
+                    streams: BTreeMap::new(),
+                },
+            );
         }
         nodes
     }

@@ -1,5 +1,20 @@
 # Changes
 
+## 0.7.2-alpha.1, 27 December 2026
+
+- `begin` and `begin_all` take `most`, as `run` does, for a program whose library takes long to start.
+- A process that the script plays: `machine.process("backup")` opens, locks and writes files, connects and listens, one call at a time, as a program beside yours would ([guide](docs/guides/several-processes.md)).
+- Several JVMs on one machine: `machine.java("Main")` starts another beside the first, with the same disk, clocks and network, and `process.kill()` ends one as `kill -9` does.
+- Management beans tell how long a thread or the process ran, how many bytes a thread allocated, and the highest use of the heap. They said -1 or stopped the run before.
+- `ProcessHandle.info()` and `allProcesses()`, and `System.console()`, which is null. They stopped the run before.
+- On ext4 a page can be [half written](docs/reference/emulated/files.md#a-page-that-is-half-written) when the power fails: the step `tear`. A page was old or new as a whole before.
+- Datagrams to groups: `MulticastSocket` and `DatagramChannel.join` ([network](docs/reference/emulated/network.md#delivery)), and `InetAddress.isReachable`. They stopped the run before.
+- A program's classes are verified before their first use, as in HotSpot. So classes load when they do there, a missing one is noticed then (Infinispan relies on it), and a wrong class file throws `VerifyError`.
+- A native method of a program's own class throws `UnsatisfiedLinkError`, as on a real JVM for a library that isn't there. It stopped the run before.
+- On Linux `os.version` is `6.18.44`, not `6`: Hazelcast wants two numbers.
+- On macOS two datagram sockets that both allow it can have one port.
+- `UserDefinedFileAttributeView` on all three systems, and copies that take such attributes along. Setting one stopped the run before, or threw a misleading exception on Windows, where they are now [streams](docs/reference/emulated/windows.md#streams) of the file.
+
 ## 0.7.1, 27 December 2026
 
 What the three alphas below brought. The code is that of 0.7.1-alpha.3.

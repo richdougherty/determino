@@ -66,9 +66,30 @@ impl Process {
         }
     }
 
+    /// What a thread, or all together, have made in the heap, or run for: see [`Request::Spent`](crate::guest::Request).
+    pub(crate) fn spent(&self, t: u32, of: i64, bytes: bool) -> Option<u64> {
+        let Program::Jvm(j) = &self.program else { return None };
+        let count = |n: u32| {
+            let o = &self.threads[n as usize];
+            if bytes {
+                o.made
+            } else {
+                o.cycles
+            }
+        };
+        match of {
+            0 => Some(count(t)),
+            -1 => Some((0..self.threads.len() as u32).map(count).sum()),
+            id => {
+                let all = self.platform_threads(j);
+                all.into_iter().find(|o| self.word(j, o.1.object, THREAD, "tid") == id).map(|o| count(o.0))
+            }
+        }
+    }
+
     fn platform_threads<'a>(&'a self, j: &'a Jvm) -> Vec<(u32, &'a jvm::Thread)> {
         let of = |(n, t): (u32, &'a Thread)| match t {
-            Thread { gone: false, body: Body::Jvm(o) } => Some((n, o)),
+            Thread { gone: false, body: Body::Jvm(o), .. } => Some((n, o)),
             _ => None,
         };
         let lives = |t: &(u32, &jvm::Thread)| t.1.object != 0 && self.word(j, t.1.object, THREAD, "eetop") != 0;

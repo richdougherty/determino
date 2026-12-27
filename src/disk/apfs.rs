@@ -14,6 +14,7 @@
 //! what was left when it was killed. That what the drive has isn't safe yet is from Apple's manual pages; whether a Mac
 //! tells its drive to write all wasn't seen there. That pages go one by one is an assumption.
 
+use crate::disk::attributes::Attributes;
 use crate::disk::{Contents, File, Node, What};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -29,6 +30,7 @@ struct Stored {
     size: usize,
     mode: u32,
     changed: i64,
+    attributes: Attributes,
 }
 
 /// All that isn't contents, at one moment.
@@ -70,7 +72,7 @@ impl Tree {
                 What::Directory(names) => (Some(names.clone()), 0),
                 What::File(b) => (None, b.len()),
             };
-            Stored { names, size, mode: f.mode, changed: f.changed }
+            Stored { names, size, mode: f.mode, changed: f.changed, attributes: f.attributes.clone() }
         };
         Tree { files: nodes.iter().map(|(n, f)| (*n, stored(f))).collect(), places: places.clone() }
     }
@@ -265,7 +267,17 @@ impl Apfs {
                 Some(d) => What::Directory(d.clone()),
                 None => What::File(self.contents(n, f.size)),
             };
-            (n, File { what, names, mode: f.mode, changed: f.changed })
+            (
+                n,
+                File {
+                    what,
+                    names,
+                    mode: f.mode,
+                    changed: f.changed,
+                    attributes: f.attributes.clone(),
+                    streams: BTreeMap::new(),
+                },
+            )
         };
         named.map(file).collect()
     }

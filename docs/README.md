@@ -7,6 +7,7 @@
 - [See memory out of order](guides/memory-order.md)
 - [Cut the power](guides/power-cuts.md)
 - [Run several machines](guides/several-machines.md), with a network that fails and clocks that differ
+- [Run several processes](guides/several-processes.md) on one machine, kill one, or play one yourself
 - [Let things fail](guides/failures.md): memory, stack, threads, and the garbage collector's moment
 - [Try what the compiler may do](guides/compiled-code.md)
 - [Debug by hand](guides/debugger.md)
@@ -19,6 +20,7 @@
 
 **To understand it**
 - [How it works, and how far to trust it](explanation/how-it-works.md)
+- [What it has found](findings.md): bugs in Netty, the JDK, Kafka and other projects
 - [Speed-ups that aren't made](explanation/speed-ups.md), and why
 
 Every sample on these pages is run by a test, and its output compared.

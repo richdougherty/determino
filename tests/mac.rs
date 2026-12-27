@@ -231,3 +231,30 @@ fn who_watches_a_directory_is_told_when_java_looks_again() {
         assert_eq!(w.console(0), "ENTRY_CREATE a\nseconds: 2\nENTRY_DELETE a\nseconds: 2\n");
     }
 }
+
+/// The words and the longest name were seen on macOS 26.6.
+#[test]
+fn on_a_mac_an_attribute_that_isnt_there_has_other_words_and_names_are_shorter() {
+    for mut w in macs("UserAttributes", Memory::plain(), &["/tmp"]) {
+        w.finish().unwrap();
+        let said = w.console(0);
+        let line = |what: &str| said.lines().find_map(|l| l.strip_prefix(what)).unwrap_or_default().to_string();
+        assert!(line("size of none: ").ends_with("attribute 'none': Attribute not found"), "{said}");
+        assert!(line("a long name: ").ends_with("n' is too big"), "{said}");
+        assert_eq!((&line("65536 bytes: ")[..], &line("copy with them: ")[..]), ("65536", "[empty, four, one, three]"));
+    }
+}
+
+#[test]
+fn on_a_mac_a_process_is_told_of_its_arguments() {
+    for mut w in macs("Itself", Memory::plain(), &["one", "two 2"]) {
+        w.finish().unwrap();
+        assert_eq!(w.console(0), include_str!("../guests/Itself.expected"));
+    }
+}
+
+/// Two datagram sockets can have one port there, as the JDK asks for more than on Linux.
+#[test]
+fn on_a_mac_groups_are_as_on_linux() {
+    gives("Rally", &[]);
+}

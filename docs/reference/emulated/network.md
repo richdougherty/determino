@@ -39,6 +39,11 @@ on one machine too: loopback is not instant.
 - The network is sure by default. `world.lossy = True` lets packets be lost.
 - `world.cut(a, b)` and `world.mend(a, b)` act both ways; the steps act one way.
 - A connect that is given up ends with "Connection timed out".
+- A datagram to a group (`MulticastSocket`, `DatagramChannel.join`) goes to every machine, as a datagram of its own for
+  each: one can get it late or never, and another at once. The sender's machine gets it too, unless
+  `IP_MULTICAST_LOOP` is off. All machines are on one network, so the time to live only matters if it is 0.
+- `InetAddress.isReachable` asks the other's port 7, as a JDK does that may not ping: an answer that nobody listens there
+  is enough.
 - `machine.look("net")` shows sockets, pipes, epoll watches, what travels and what is cut.
 
 ## Outcomes that can be reached
@@ -67,7 +72,7 @@ macOS and Windows have their own sizes and rules: see [macos.md](macos.md) and [
 ## Not modelled, or simpler
 
 - No IPv6: a socket to or on one of its addresses throws `SocketException`, as with a kernel that hasn't got it.
-- Edge-triggered epoll, joining multicast groups, urgent data and `isReachable` stop the run by name.
+- Edge-triggered epoll and urgent data stop the run by name.
 - `SO_LINGER` with a time does not wait.
 
 In the code: `src/net/sockets.rs`, `src/os/calls.rs`, `src/net/mod.rs`, `src/jvm/native/net.rs`.

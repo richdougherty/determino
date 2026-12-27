@@ -176,6 +176,12 @@ pub enum Request {
     },
     /// How many files and sockets the process has open.
     OpenNumbers,
+    /// How long a thread has run, in nanoseconds, or how many bytes it has made: by its Java number, 0 for the one that
+    /// asks, -1 for all together. -1 if there is none.
+    Spent {
+        of: i64,
+        bytes: bool,
+    },
     /// How much there is to be read now.
     Left {
         fd: u32,
@@ -199,6 +205,13 @@ pub enum Request {
     },
     /// What is there, as Windows looks for it: all in a directory for a star, or the last name as it is kept.
     Find(Bytes),
+    /// The names of all contents of a file or directory, as Windows has them.
+    Streams(Bytes),
+    /// The second has all of the first's contents that have names of their own.
+    CopyStreams {
+        fd: u32,
+        to: u32,
+    },
     /// Another number for the same open file.
     Twin {
         fd: u32,
@@ -216,6 +229,11 @@ pub enum Request {
     Changed {
         fd: u32,
         at: i64,
+    },
+    /// One of what a program keeps beside a file's contents, or all their names.
+    Attribute {
+        fd: u32,
+        call: AttributeCall,
     },
     Sync {
         fd: u32,
@@ -328,6 +346,12 @@ pub enum Request {
     Me,
     /// When the process of this number began, in milliseconds since 1970, or -1 if there is none.
     Since(i64),
+    /// How long the threads of this process have run, in nanoseconds, or -1.
+    Ran(i64),
+    /// What this process was started with, the program first, with a nought after each word.
+    CommandLine(i64),
+    /// The highest number that a process has.
+    Processes,
     /// The machine's name.
     Host,
     /// So many random bytes.
@@ -459,6 +483,13 @@ pub enum NetCall {
     SetOption(u32, i32),
     /// Whether calls about it may wait.
     Waits(bool),
+    /// See [`crate::net::groups`].
+    Group {
+        what: crate::net::groups::Change,
+        group: u32,
+        by: u32,
+        sender: u32,
+    },
     /// To an address as Linux has it in memory (`struct sockaddr_in`), or to the one it speaks with.
     Send {
         to: Option<Bytes>,
@@ -508,6 +539,26 @@ pub enum PathCall {
     /// The path without detours. `must`: it is an error if it leads nowhere.
     Real {
         must: bool,
+    },
+}
+
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum AttributeCall {
+    /// Its bytes, if they are no more than so many; or how many there are, if asked for none.
+    Get {
+        name: Bytes,
+        most: u32,
+    },
+    Set {
+        name: Bytes,
+        value: Bytes,
+    },
+    Remove {
+        name: Bytes,
+    },
+    /// The names, each with a nought after it; as with the bytes of one.
+    Names {
+        most: u32,
     },
 }
 

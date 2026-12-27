@@ -5,6 +5,8 @@ use crate::jvm::link::{call, SPECIAL, STATICALLY, VIRTUAL};
 use crate::jvm::native::files::{label, Code};
 use crate::jvm::native::SPARE;
 use crate::jvm::{Do, Element, If, Ins, Jvm, Ref, Ty};
+use crate::os::sys::Sys as Kernel;
+use crate::os::system::System;
 use Ins::*;
 
 const THREAD: &str = "java/lang/Thread";
@@ -18,14 +20,14 @@ enum Value {
 impl Jvm {
     /// Returns what the memory's usage is, of the heap if the first local is 1: what it began with, what is used, what
     /// there is, and no maximum if nobody set one. Simple: of what isn't the heap, nothing is counted.
-    pub(crate) fn memory_usage(&mut self, first: &[Ins]) -> Vec<Ins> {
+    pub(crate) fn memory_usage(&mut self, first: &[Ins], used: Ins) -> Vec<Ins> {
         const USAGE: &str = "java/lang/management/MemoryUsage";
         let new = self.refer(Ref::New(USAGE.into()));
         let init = self.refer(call(SPECIAL, USAGE, "<init>(JJJJ)V"));
         // Locals 2: used; 4: what there is.
         let mut code = Code::new(first);
         code.add(&[ConstWide(0), SetLocal(3), SetLocal(2)]);
-        code.add(&[Local(1), If(self::If::Eq, label(0)), Used, SetLocal(3), SetLocal(2)]).mark(0);
+        code.add(&[Local(1), If(self::If::Eq, label(0)), used, SetLocal(3), SetLocal(2)]).mark(0);
         match self.heap {
             0 => code.add(&[LocalWide(2), ConstWide(SPARE), Do(Ty::Long, self::Do::Add)]),
             all => code.add(&[ConstWide(all as i64)]),
@@ -143,8 +145,77 @@ impl Jvm {
                 let get = "getThreads()[Ljava/lang/Thread;";
                 vec![self.refer(call(STATICALLY, THREAD, get)), Length, SetPeak, Return]
             }
+            // No number of a thread is below 1; -1 is for all together.
+            "getThreadTotalCpuTime0" | "getThreadUserCpuTime0" => {
+                vec![LocalWide(0), Spent { bytes: false }, ReturnWide]
+            }
+            "getThreadAllocatedMemory0" => vec![LocalWide(0), Spent { bytes: true }, ReturnWide],
+            "getTotalThreadAllocatedMemory" => vec![ConstWide(-1), Spent { bytes: true }, ReturnWide],
+            m @ ("getThreadTotalCpuTime1" | "getThreadUserCpuTime1" | "getThreadAllocatedMemory1") => {
+                let spent = Spent { bytes: m == "getThreadAllocatedMemory1" };
+                let mut code = Code::new(&[Const(0), SetLocal(2)]);
+                code.mark(0).add(&[Local(2), Local(0), Length, IfTwo(self::If::Ge, label(1)), Local(1), Local(2)]);
+                code.add(&[Local(0), Local(2), GetElement(Element::Wide), spent, PutElement(Element::Wide)]);
+                code.add(&[Inc(2, 1), Goto(label(0))]).mark(1).add(&[Return]).end()
+            }
+            // The bean itself remembers it, and answers -1 when it is off.
+            "setThreadCpuTimeEnabled0" | "setThreadAllocatedMemoryEnabled0" => vec![Return],
             _ => return None,
         })
+    }
+
+    /// Fills the arrays with the numbers of all processes, whose they are (nobody's) and when each began, as far as they
+    /// go, and returns how many there are. Asked for one's children: none.
+    pub(crate) fn processes(&mut self) -> Vec<Ins> {
+        let mut code = Code::new(&[Const(1), SetLocal(5), Const(0), SetLocal(6)]);
+        code.add(&[Local(0), If(self::If::Ne, label(1))]).mark(0);
+        code.add(&[Local(5), Sys(Kernel::Processes), IfTwo(self::If::Gt, label(1)), Local(5), Sys(Kernel::Since)]);
+        code.add(&[SetLocal(7), Local(7), If(self::If::Lt, label(2)), Local(6), Local(2), Length]);
+        code.add(&[IfTwo(self::If::Ge, label(3)), Local(2), Local(6), Local(5), Const(0), PutElement(Element::Wide)]);
+        code.add(&[Local(3), If(self::If::Eq, label(4)), Local(3), Local(6), ConstWide(0)]);
+        code.add(&[PutElement(Element::Wide)]).mark(4).add(&[Local(4), If(self::If::Eq, label(3)), Local(4)]);
+        code.add(&[Local(6), Local(7), Const(0), PutElement(Element::Wide)]).mark(3).add(&[Inc(6, 1)]).mark(2);
+        code.add(&[Inc(5, 1), Goto(label(0))]).mark(1).add(&[Local(6), ReturnValue]).end()
+    }
+
+    /// Fills the object with what the system tells of a process. Windows tells nothing of the arguments.
+    pub(crate) fn process_info(&mut self, class: &str) -> Vec<Ins> {
+        const TEXT: &str = "java/lang/String";
+        let texts = "[Ljava/lang/String;";
+        let init = self.refer(call(SPECIAL, TEXT, "<init>([B)V"));
+        let mut code = Code::new(&[Local(1), Sys(Kernel::Since), If(self::If::Lt, label(0))]);
+        code.add(&[Local(0), Local(1), Sys(Kernel::Since), Const(0), self.put(class, "startTime", "J")]);
+        code.add(&[Local(0), Local(1), Sys(Kernel::Ran), Const(0), self.put(class, "totalTime", "J"), Local(0)]);
+        if self.system.is_windows() {
+            // Of this computer.
+            code.add(&[Sys(Kernel::Host), SetLocal(3), self.refer(Ref::New(TEXT.into())), Dup(1, 0), Local(3), init]);
+            code.add(&[self.refer(call(VIRTUAL, TEXT, "toUpperCase()Ljava/lang/String;"))]);
+            code.add(&[self.refer(Ref::Text("\\user".into()))]);
+            code.add(&[self.refer(call(VIRTUAL, TEXT, "concat(Ljava/lang/String;)Ljava/lang/String;"))]);
+        } else {
+            code.add(&[self.refer(Ref::Text("user".into()))]);
+        }
+        code.add(&[self.put(class, "user", "Ljava/lang/String;"), Local(1), Sys(Kernel::CommandLine), SetLocal(3)]);
+        code.add(&[self.refer(Ref::New(TEXT.into())), Dup(1, 0), Local(3), init]);
+        let split = self.refer(call(VIRTUAL, TEXT, "split(Ljava/lang/String;I)[Ljava/lang/String;"));
+        let nought = self.refer(Ref::Text("\0".into()));
+        // On Linux the JDK reads no further than to the first empty word.
+        let is_linux = self.system == System::Linux;
+        if is_linux {
+            let two = self.refer(Ref::Text("\0\0".into()));
+            code.add(&[two, Const(-1), split, Const(0), GetElement(Element::Reference), nought, Const(0)]);
+        } else {
+            code.add(&[nought, Const(-1)]);
+        }
+        code.add(&[split, SetLocal(4), Local(0), Local(4), Const(0), GetElement(Element::Reference)]);
+        code.add(&[self.put(class, "command", "Ljava/lang/String;")]);
+        if !self.system.is_windows() {
+            let rest = "copyOfRange([Ljava/lang/Object;II)[Ljava/lang/Object;";
+            code.add(&[Local(0), Local(4), Const(1), Local(4), Length, Const(!is_linux as i64)]);
+            code.add(&[Do(Ty::Int, self::Do::Sub), self.refer(call(STATICALLY, "java/util/Arrays", rest))]);
+            code.add(&[self.put(class, "arguments", texts)]);
+        }
+        code.mark(0).add(&[Return]).end()
     }
 
     /// The method that makes a ThreadInfo of what this object keeps, or null if there is no such thread.

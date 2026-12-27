@@ -54,6 +54,7 @@ These are your class files and the JDK's, but no JVM runs them. Threads, memory,
 | [Cut the power](docs/guides/power-cuts.md) and get each state that ext4, btrfs or APFS could leave | `jvm.after_power_cuts("/data")` |
 | [Run a cluster](docs/guides/several-machines.md), cut its network and set its clocks | `world.cut(a, b)` |
 | Be a [Mac](docs/reference/emulated/macos.md) or a [Windows](docs/reference/emulated/windows.md) computer, whatever yours is, with the files of a JDK for that system | `jdk="jdk-21-windows"` |
+| [Run several processes](docs/guides/several-processes.md) on one machine, and kill one in the middle | `process.kill()` |
 | [Let memory run out](docs/guides/failures.md), or a collection come, at the worst moment | `thread.fail()` |
 | [Compile a method](docs/guides/compiled-code.md) as HotSpot's C2 may, with its loads and stores moved | `jvm.compile("Cache.get")` |
 | [Debug by hand](docs/guides/debugger.md), and go back | `python3 -m determino classes Till` |
@@ -79,6 +80,10 @@ This builds determino from this checkout, which takes some minutes. Then start w
 
 [How it works, and how far to trust it](docs/explanation/how-it-works.md) says how the machine is held against real JVMs.
 
+## What it has found
+
+More than 200 bugs in over 40 projects, among them Netty, the JDK, Pekko, H2, Quartz, RxJava, Spring and Kafka. Some are fixed or reported, and most still have to be reported. [The list](docs/findings.md) has a line for each. Those that might be relevant to security are only counted there.
+
 ## More
 
-[Documentation](docs/README.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Apache License 2.0](LICENSE), with [notices](NOTICE)
+[Documentation](docs/README.md) · [What it has found](docs/findings.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Apache License 2.0](LICENSE), with [notices](NOTICE)

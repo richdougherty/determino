@@ -67,7 +67,7 @@ const PLATFORM_PROPERTIES: [(&str, &str); 14] = [
     ("user_name", "user"),
 ];
 
-const OF_LINUX: [(&str, &str); 3] = [("java_io_tmpdir", "/tmp"), ("os_name", "Linux"), ("os_version", "6")];
+const OF_LINUX: [(&str, &str); 3] = [("java_io_tmpdir", "/tmp"), ("os_name", "Linux"), ("os_version", "6.18.44")];
 const OF_MAC: [(&str, &str); 3] =
     [("java_io_tmpdir", crate::os::system::MAC_TEMPORARY), ("os_name", "Mac OS X"), ("os_version", "26.0")];
 
@@ -847,13 +847,13 @@ impl Jvm {
                 vec![Local(0), EnumConstants, ReturnValue]
             }
             ("java/lang/Class", "getDeclaredFields0(Z)[Ljava/lang/reflect/Field;") => {
-                vec![Local(0), Local(1), FieldsOf, ReturnValue]
+                vec![Local(0), CheckClass, Local(1), FieldsOf, ReturnValue]
             }
             ("java/lang/Class", "getDeclaredMethods0(Z)[Ljava/lang/reflect/Method;") => {
-                vec![Local(0), Local(1), MethodsOf(false), ReturnValue]
+                vec![Local(0), CheckClass, Local(1), MethodsOf(false), ReturnValue]
             }
             ("java/lang/Class", "getDeclaredConstructors0(Z)[Ljava/lang/reflect/Constructor;") => {
-                vec![Local(0), Local(1), MethodsOf(true), ReturnValue]
+                vec![Local(0), CheckClass, Local(1), MethodsOf(true), ReturnValue]
             }
             ("java/lang/Class", m) if about(m).is_some() => vec![Local(0), AboutClass(about(m)?), ReturnValue],
             ("jdk/internal/reflect/Reflection", "getClassAccessFlags(Ljava/lang/Class;)I") => {
@@ -967,6 +967,13 @@ impl Jvm {
             ("java/lang/ProcessHandleImpl", "isAlive0(J)J") => {
                 vec![Local(0), Sys(Kernel::Since), Const(0), ReturnWide]
             }
+            // Nothing else started it: its parent has the number 0, as in a container.
+            ("java/lang/ProcessHandleImpl", "parent0(JJ)J") => vec![ConstWide(0), ReturnWide],
+            ("java/lang/ProcessHandleImpl", "getProcessPids0(J[J[J[J)I") => self.processes(),
+            ("java/lang/ProcessHandleImpl$Info", "initIDs()V") => vec![Return],
+            ("java/lang/ProcessHandleImpl$Info", "info0(J)V") => self.process_info(class),
+            // Nobody sits before it.
+            ("java/io/Console", "ttyStatus()I") => vec![Const(0), ReturnValue],
             // The machine has this much; nothing here fills it.
             ("com/sun/management/internal/OperatingSystemImpl", "initialize0()V") => vec![Return],
             ("com/sun/management/internal/OperatingSystemImpl", "getTotalMemorySize0()J") => {
@@ -1003,7 +1010,17 @@ impl Jvm {
             ("sun/management/MemoryImpl", m) if m.starts_with("getMemoryPools0()") => self.memory_pools(),
             ("sun/management/MemoryPoolImpl", m) if m.starts_with("getUsage0()") => {
                 let is_heap = self.get(class, "isHeap", "Z");
-                self.memory_usage(&[Local(0), is_heap, SetLocal(1)])
+                self.memory_usage(&[Local(0), is_heap, SetLocal(1)], Used)
+            }
+            ("sun/management/MemoryPoolImpl", m) if m.starts_with("getPeakUsage0()") => {
+                let is_heap = self.get(class, "isHeap", "Z");
+                self.memory_usage(&[Local(0), is_heap, SetLocal(1)], MostUsed)
+            }
+            // The other pool has always had nothing.
+            ("sun/management/MemoryPoolImpl", "resetPeakUsage0()V") => {
+                let is_heap = self.get(class, "isHeap", "Z");
+                let mut code = Code::new(&[Local(0), is_heap, If(self::If::Eq, label(0)), MostUsedAnew]);
+                code.mark(0).add(&[Return]).end()
             }
             // Null: it isn't told for this pool.
             ("sun/management/MemoryPoolImpl", m) if m.starts_with("getCollectionUsage0()") => {
@@ -1028,7 +1045,7 @@ impl Jvm {
                 vec![Const(0), self.refer(Ref::NewArray(managers.into())), ReturnValue]
             }
             ("sun/management/MemoryImpl", "getMemoryUsage0(Z)Ljava/lang/management/MemoryUsage;") => {
-                self.memory_usage(&[])
+                self.memory_usage(&[], Used)
             }
             ("sun/management/ThreadImpl", "getThreads()[Ljava/lang/Thread;") => {
                 self.native("java/lang/Thread.getThreads()[Ljava/lang/Thread;")?
@@ -1038,10 +1055,10 @@ impl Jvm {
             ("com/sun/management/internal/OperatingSystemImpl", "getMaxFileDescriptorCount0()J") => {
                 vec![ConstWide(crate::os::MOST_OPEN as i64), ReturnWide]
             }
-            // How busy it is isn't measured either. The beans may say so by a number below zero.
             ("com/sun/management/internal/OperatingSystemImpl", "getProcessCpuTime0()J") => {
-                vec![ConstWide(-1), ReturnWide]
+                vec![ConstWide(-1), Spent { bytes: false }, ReturnWide]
             }
+            // How busy it is isn't measured. The beans may say so by a number below zero.
             (
                 "com/sun/management/internal/OperatingSystemImpl",
                 "getProcessCpuLoad0()D" | "getCpuLoad0()D" | "getSingleCpuLoad0(I)D",
@@ -1073,8 +1090,7 @@ impl Jvm {
                         code.push(Return);
                         code
                     }
-                    // Nobody measures how long a thread runs, nor what it makes: the beans say -1 then.
-                    "isThreadCpuTimeEnabled()Z" | "isThreadAllocatedMemoryEnabled()Z" => yes(false),
+                    "isThreadCpuTimeEnabled()Z" | "isThreadAllocatedMemoryEnabled()Z" => yes(true),
                     "isThreadContentionMonitoringEnabled()Z" | "getVerboseClass()Z" | "getVerboseGC()Z" => yes(false),
                     "getProcessId()I" => vec![Sys(Kernel::Me), ReturnValue],
                     "getStartupTime()J" => vec![Sys(Kernel::Me), Sys(Kernel::Since), Const(0), ReturnWide],

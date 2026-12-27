@@ -32,6 +32,13 @@ const MOST: i64 = 128 * 1024 - 1;
 /// What an address is in memory, as the kernel has it: how long, and where the family, the port and the address stand.
 const ADDRESS_SIZE: i64 = 16;
 
+/// The address that this local's array of four bytes is.
+fn ip_of_bytes(local: u16) -> Vec<Ins> {
+    let (shift, and, or) = (Do(Ty::Int, self::Do::Shl), Do(Ty::Int, self::Do::And), Do(Ty::Int, self::Do::Or));
+    let byte = |i| [Const(8), shift, Local(local), Const(i), GetElement(Element::Byte), Const(255), and, or];
+    [Const(0)].into_iter().chain((0..4).flat_map(byte)).collect()
+}
+
 impl Jvm {
     pub(crate) fn net_native(&mut self, class: &str, method: &str) -> Option<Vec<Ins>> {
         match class {
@@ -123,14 +130,29 @@ impl Jvm {
                 }
                 ("java/net/Inet4AddressImpl", "getHostByAddr([B)Ljava/lang/String;") => {
                     let none = self.thrower("java/net/UnknownHostException", None);
-                    let mut code = Code::new(&[Const(0)]);
-                    for i in 0..4 {
-                        code.add(&[Const(8), Do(Ty::Int, self::Do::Shl), Local(1), Const(i)]);
-                        code.add(&[GetElement(Element::Byte), Const(255), Do(Ty::Int, self::Do::And)]);
-                        code.add(&[Do(Ty::Int, self::Do::Or)]);
-                    }
+                    let mut code = Code::new(&ip_of_bytes(1));
                     code.add(&[Sys(Sys::NameOf), If(self::If::Lt, label(0)), SetLocal(2)]);
                     code.add(&self.text_of(2)).add(&[ReturnValue]).mark(0).add(&[Call(none)]).end()
+                }
+                // As for a user who may send no other packets: is there an answer from port 7, if only that nobody listens?
+                // Simple: on Windows too, and however many hops it may take.
+                ("java/net/Inet4AddressImpl", "isReachable0([BI[BI)Z") => {
+                    let net = self.throw_net();
+                    let mut code = Code::new(&[Sys(Sys::Make(What::Stream))]);
+                    code.or(net, &[]).add(&[SetLocal(6), Local(6), Const(0), Sys(Sys::Waits), Pop(1)]);
+                    code.add(&[Local(3), If(self::If::Eq, label(0)), Local(6)]).add(&ip_of_bytes(3));
+                    code.add(&[Const(0), Sys(Sys::Bind), If(self::If::Lt, label(2))]).mark(0).add(&[Local(6)]);
+                    code.add(&ip_of_bytes(1)).add(&[Const(7), Sys(Sys::Connect), SetLocal(7)]);
+                    code.add(&[Local(7), Const(-number_of("EINPROGRESS")), IfTwo(self::If::Ne, label(1))]);
+                    code.add(&[Local(6), Const(events::OUT as i64), Local(2), Until(self::Until::Poll)]);
+                    code.add(&[Sys(Sys::Poll), If(self::If::Le, label(2)), Local(6)]);
+                    code.add(&[Const((options::ERROR >> 16) as i64), Const((options::ERROR & 0xffff) as i64)]);
+                    code.add(&[Sys(Sys::Option), Pop(1), SetLocal(7), Const(0), Local(7)]);
+                    code.add(&[Do(Ty::Int, self::Do::Sub), SetLocal(7)]).mark(1).add(&[Local(7)]);
+                    code.add(&[If(self::If::Ge, label(3)), Local(7), Const(-number_of("ECONNREFUSED"))]);
+                    code.add(&[IfTwo(self::If::Eq, label(3))]).mark(2);
+                    code.add(&[Local(6), Sys(Sys::Close), Pop(1), Const(0), ReturnValue]).mark(3);
+                    code.add(&[Local(6), Sys(Sys::Close), Pop(1), Const(1), ReturnValue]).end()
                 }
                 _ => return None,
             }),
@@ -371,6 +393,18 @@ impl Jvm {
             "available" => code.add(&fd).add(&[Sys(Sys::Left)]).or(net, &[]).add(&[ReturnValue]).end(),
             // Nobody here sends urgent bytes.
             "discardOOB" => vec![Const(0), ReturnValue],
+            "joinOrDrop4" | "blockOrUnblock4" => {
+                use crate::net::groups::Change::{Block, Join, Leave, Unblock};
+                let (yes, no) = if name == "joinOrDrop4" { (Join, Leave) } else { (Block, Unblock) };
+                code.add(&self.fd(1)).add(&[Local(2), Local(3), Local(4)]);
+                code.add(&[Local(0), If(self::If::Eq, label(0)), Sys(Sys::Group(yes)), Goto(label(1))]);
+                code.mark(0)
+                    .add(&[Sys(Sys::Group(no))])
+                    .mark(1)
+                    .or(net, &[])
+                    .add(&[Pop(1), Const(0), ReturnValue])
+                    .end()
+            }
             "setInterface4" => {
                 code.add(&fd).add(&option(options::GROUPS_BY)).add(&[Local(1), Sys(Sys::SetOption)]).or(net, &[]);
                 code.add(&[Pop(1), Return]).end()

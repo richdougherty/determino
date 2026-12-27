@@ -22,6 +22,10 @@ public final class EmulatedThread {
         return number;
     }
 
+    public EmulatedProcess process() {
+        return EmulatedProcess.of(world, number.substring(0, number.lastIndexOf('/')));
+    }
+
     public Machine machine() {
         return new Machine(world, Integer.parseInt(number.substring(0, number.indexOf('/'))));
     }
@@ -47,7 +51,7 @@ public final class EmulatedThread {
 
     /** The calls that it is in, the innermost first. */
     public List<Call> calls() {
-        return Call.all(machine(), world.ask("calls", number));
+        return Call.all(process(), world.ask("calls", number));
     }
 
     public boolean isAt(Point point) {

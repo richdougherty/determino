@@ -1,0 +1,7 @@
+java.lang.UnsatisfiedLinkError: 'int Natives.of(java.lang.String, int[])', because of null
+java.lang.UnsatisfiedLinkError: 'int Natives.of(java.lang.String, int[])', because of null
+java.lang.UnsatisfiedLinkError: 'long Natives.other()', because of null
+java.lang.UnsatisfiedLinkError: 'void Natives.registerNatives()', because of null
+java.lang.reflect.InvocationTargetException, because of java.lang.UnsatisfiedLinkError: 'long Natives.other()'
+of true
+main false

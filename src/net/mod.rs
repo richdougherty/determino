@@ -1,9 +1,11 @@
 //! What is between machines, and between the sockets of one: datagrams on their way, each delivered at some time and in
 //! any order; and of each connection, what one end has sent and the other hasn't got yet, which stays in order.
 
+pub mod groups;
 pub mod sockets;
 
 use crate::guest::{Answer, Bytes, NetCall, Request, Stop};
+use crate::net::groups::is_group;
 use crate::net::sockets::{is_loopback, Address, Kind, State, REPEATS};
 use crate::os::clock::{Clock, Deadline};
 use crate::os::Machine;
@@ -284,6 +286,9 @@ impl World {
         let to = &mut self.machines[p.to as usize];
         match p.what {
             What::ToPort(port, bytes) => to.inbox.entry(port).or_default().push_back(bytes),
+            What::Datagram(from, there, bytes) if is_group(there.ip) => {
+                to.sockets.datagram_to_group(from, there, &bytes, p.from == p.to);
+            }
             What::Datagram(from, there, bytes) => {
                 if !to.sockets.datagram(from, there, bytes) {
                     self.network.send(p.to, p.from, What::Unreachable(from, there));
@@ -332,8 +337,15 @@ impl World {
                 Ok(None) if matches!(r, Request::Write { .. }) => return Ok(None),
                 Ok(None) => Answer::Error("ENOTSOCK".into()),
                 Err(e) => Answer::Error(e.into()),
-                Ok(Some((from, to, bytes))) => {
+                Ok(Some((s, from, to, bytes))) => {
                     let n = bytes.len() as i64;
+                    if is_group(to.ip) {
+                        let (itself, others) = machine.sockets.reaches(s, from);
+                        for other in (0..self.machines.len() as u32).filter(|o| if *o == m { itself } else { others }) {
+                            self.network.send(m, other, What::Datagram(from, to, bytes.clone()));
+                        }
+                        return Ok(Some(Answer::Word(n)));
+                    }
                     // To nobody's address it goes all the same, and is never heard of.
                     if let Some(other) = self.machine_at(m, to.ip) {
                         self.network.send(m, other, What::Datagram(from, to, bytes));

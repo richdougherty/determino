@@ -1,0 +1,19 @@
+two at one port: true
+options: 1 true null
+join: joined
+again: java.net.SocketException: Already a member of group
+no group: java.net.SocketException: Not a multicast address
+leave another: java.net.SocketException: Not a member of group
+by the other interface: nothing nothing
+to who is in it: b nothing
+to another group: nothing nothing
+to both: d d
+without hops: e e
+after one has left: nothing f
+a channel: true true g
+without this sender: nothing
+with it again: i
+only from one, being in it for all: java.lang.IllegalStateException: Already have source-specific membership
+only from another: nothing
+only from these: k
+at the group's address: nothing nothing n

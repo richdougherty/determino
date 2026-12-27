@@ -253,6 +253,22 @@ impl Jvm {
                 code.mark(0).add(&[Local(0), Local(2), Sys(Sys::NextFound), Pop(1), Local(0), Sys(Sys::NextName)]);
                 code.add(&[SetLocal(4)]).add(&text).add(&[ReturnValue]).end()
             }
+            "FindFirstStream0(JLsun/nio/fs/WindowsNativeDispatcher$FirstStream;)V" => {
+                const FIRST: &str = "sun/nio/fs/WindowsNativeDispatcher$FirstStream";
+                let (handle, name) = (self.put(FIRST, "handle", "J"), self.put(FIRST, "name", "Ljava/lang/String;"));
+                let text = self.text_of(5);
+                code.add(&[Local(0), Sys(Sys::Streams)]).or(throw, &[]).add(&[SetLocal(3)]);
+                // A directory may have none.
+                code.add(&[Local(3), Sys(Sys::NamesLeft), If(self::If::Ne, label(0)), Local(3), Sys(Sys::Forget)]);
+                code.add(&[Pop(1), Local(2), ConstWide(-1), handle, Return]).mark(0);
+                code.add(&[Local(2), Local(3), Const(0), handle, Local(3), Sys(Sys::NextName), SetLocal(5)]);
+                code.add(&[Local(2)]).add(&text).add(&[name, Return]).end()
+            }
+            "FindNextStream0(J)Ljava/lang/String;" => {
+                let text = self.text_of(4);
+                code.add(&[Local(0), Sys(Sys::NamesLeft), If(self::If::Ne, label(0)), Const(0), ReturnValue]);
+                code.mark(0).add(&[Local(0), Sys(Sys::NextName), SetLocal(4)]).add(&text).add(&[ReturnValue]).end()
+            }
             "FindClose(J)V" => return simple(&[Local(0), Sys(Sys::Forget)]),
             // Read and written a piece at a time, for all to see, the time and the protection last. While that goes on
             // nobody else may open the new file. Simple: whoever takes the last argument to call it off isn't heard.
@@ -279,6 +295,7 @@ impl Jvm {
                 code.add(&[Local(12), Sys(Sys::Write { at: false })]);
                 fail_or_on(&mut code, 5);
                 code.add(&[Pop(1), Goto(label(3))]).mark(6);
+                code.add(&[Local(7), Local(10), Sys(Sys::CopyStreams), Pop(1)]);
                 code.add(&[Local(10), Local(9), Sys(Sys::TimeOf), Pop(1), Local(10), Local(8), Const(0o777), AND]);
                 code.add(&[Sys(Sys::ModeOf), Pop(1), Local(11), Free]).add(&close(7)).add(&close(10)).add(&[Return]);
                 // There is no half of a copy.

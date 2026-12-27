@@ -18,6 +18,7 @@ pub(crate) mod native;
 pub(crate) mod nulls;
 pub(crate) mod resolve;
 pub(crate) mod slots;
+pub(crate) mod verify;
 pub mod version;
 
 use crate::compiler::Compiled;
@@ -78,6 +79,8 @@ pub struct Jvm {
     pub processors: u32,
     /// The bytes of all objects but those that the last look for room found nobody can reach.
     pub(crate) used: u64,
+    /// The most that it was, since the program last asked to begin anew.
+    pub(crate) most_used: u64,
     /// How many OutOfMemoryErrors with a trace of their own are left; and after those the one for each message.
     pub(crate) errors: u8,
     pub(crate) last_errors: BTreeMap<String, i64>,
@@ -126,6 +129,11 @@ pub struct Jvm {
     pub(crate) linked: BTreeMap<u32, (u32, u32)>,
     /// What is kept of an initialization that failed: an exception to be the cause of others, or null.
     pub(crate) failures: BTreeMap<u32, i64>,
+    /// Which of the program's classes have been looked at, and for those where that goes on, how far it is.
+    pub(crate) checked: BTreeSet<u32>,
+    /// `-XX:-BytecodeVerificationRemote`: they aren't.
+    pub(crate) verifies: bool,
+    pub(crate) checks: BTreeMap<u32, (crate::jvm::verify::Checked, usize)>,
     /// By class and constant: those that the JDK's code made.
     pub(crate) resolved: BTreeMap<u64, i64>,
     /// The code that was compiled, by its number as a method. See `compiler/mod.rs`.
@@ -646,6 +654,12 @@ pub(crate) enum Ins {
     InitBegins(u32),
     /// Initializes that class if it needs it.
     InitThat(u32),
+    /// A class of a program is looked at before it is used: see [`verify`].
+    Check(u32),
+    /// The same if that has still to be done.
+    CheckThat(u32),
+    /// Of the class whose object this is, which stays.
+    CheckClass,
     CurrentThread,
     CurrentCarrier,
     /// From now on this is the current thread.
@@ -690,6 +704,10 @@ pub(crate) enum Ins {
     SetPeak,
     /// How many files and sockets are open.
     OpenNumbers,
+    /// A thread's number: how long it has run, or how many bytes it has made.
+    Spent {
+        bytes: bool,
+    },
     /// The same, of a Thread, a session that is being closed, and an error or null: see [`Request::LookInside`].
     LookInside,
     /// The Thread that began after this one, or the first after null. Null after the last.
@@ -891,6 +909,10 @@ pub(crate) enum Ins {
     Overflowed,
     /// The bytes of the heap that are used.
     Used,
+    /// The most that were.
+    MostUsed,
+    /// From now on.
+    MostUsedAnew,
     /// How many classes were loaded, and how many threads began.
     ClassesLoaded,
     ThreadsBegun,
@@ -1123,6 +1145,7 @@ impl Jvm {
             arguments: Vec::new(),
             processors: 4,
             used: 0,
+            most_used: 0,
             errors: crate::jvm::limits::ERRORS,
             last_errors: BTreeMap::new(),
             collector_begun: false,
@@ -1153,6 +1176,9 @@ impl Jvm {
             compiled: BTreeMap::new(),
             versions: BTreeMap::new(),
             failures: BTreeMap::new(),
+            checked: BTreeSet::new(),
+            verifies: true,
+            checks: BTreeMap::new(),
             resolved: BTreeMap::new(),
             threads: BTreeMap::new(),
             blocked: 0,
@@ -1172,6 +1198,46 @@ impl Jvm {
         j
     }
 
+    /// Before it begins: it runs on the same processor and system as another, with the same faults, and nothing else is
+    /// the same.
+    pub(crate) fn on_the_machine_of(&mut self, other: &Jvm) {
+        self.quirks = other.quirks.clone();
+        self.system = other.system;
+        (self.collects, self.processors) = (other.collects, other.processors);
+        if other.width == Width::Bits32 {
+            self.has_32_bits();
+        }
+        self.width = other.width;
+        self.architecture = other.architecture.clone();
+        self.full_barriers = other.full_barriers;
+    }
+
+    /// See the fields `stack` and `heap`.
+    pub(crate) fn has_limits(&mut self, stack: u32, heap: u64) {
+        (self.stack, self.heap) = (stack, heap);
+        // A full heap has it collected, and what comes of that needs the JDK's threads for it.
+        if heap > 0 && self.collects == Collects::Asked {
+            self.collects = Collects::Always;
+        }
+    }
+
+    /// The words of the command that would start it.
+    pub(crate) fn command_line(&self) -> Vec<String> {
+        let is_windows = self.system.is_windows();
+        let there = |p: &str| if is_windows { crate::os::windows::outside(p) } else { p.to_string() };
+        let mut all = vec![there(if is_windows { "/jdk/bin/java.exe" } else { "/jdk/bin/java" })];
+        all.extend(self.given.iter().cloned());
+        if self.main.ends_with(".jar") {
+            all.extend(["-jar".into(), there(&self.main)]);
+        } else {
+            let separator = if is_windows { ";" } else { ":" };
+            let path: Vec<_> = self.class_path.split(':').map(there).collect();
+            all.extend(["-cp".into(), path.join(separator), self.main.replace('/', ".")]);
+        }
+        all.extend(self.arguments.iter().cloned());
+        all
+    }
+
     /// Another main class, while the thread that runs it hasn't come to it. Gives the one it had. None if either is a jar:
     /// that is the class path, too, so it can't be another for the same start.
     pub(crate) fn runs(&mut self, main: &str) -> Option<String> {
@@ -1182,6 +1248,7 @@ impl Jvm {
     /// So many bytes with its header, rounded up to a multiple of eight.
     pub(crate) fn make(&mut self, class: u32, size: u64, kind: Kind) -> i64 {
         self.used += if kind.is_in_heap() { 8 * size.div_ceil(8) } else { 0 };
+        self.most_used = self.most_used.max(self.used);
         let at = 8 * self.owners.len() as u64;
         self.objects.push(Object { at, class, kind });
         self.owners.resize(self.owners.len() + size.div_ceil(8) as usize, self.objects.len() as u32);
@@ -2061,6 +2128,7 @@ impl Thread {
             }
             Ins::Circles => Request::Report(Report::Circles { locks: top(0) != 0 }),
             Ins::OpenNumbers => Request::OpenNumbers,
+            Ins::Spent { bytes } => Request::Spent { of: top(1), bytes },
             Ins::LookInside => match jvm.threads.get(&top(2)) {
                 None => Request::Own,
                 Some(t) => Request::LookInside { thread: *t, session: top(1), error: top(0) },
@@ -2840,6 +2908,28 @@ impl Thread {
                     self.call(jvm, m)?;
                 }
             }
+            Ins::Check(c) => match jvm.verifies(c)? {
+                None => {}
+                Some(name) if name.contains("//") => {
+                    self.frame().again = true;
+                    let m = jvm.loading(&name, For::Definition);
+                    self.call(jvm, m)?;
+                }
+                Some(name) => {
+                    self.frame().at -= 1;
+                    self.load(name);
+                }
+            },
+            Ins::CheckThat(_) | Ins::CheckClass => {
+                let c = match ins {
+                    Ins::CheckThat(c) => c,
+                    _ => jvm.mirrored(self.top(0))?,
+                };
+                if jvm.needs_check(c) {
+                    let m = jvm.checker(c);
+                    self.call(jvm, m)?;
+                }
+            }
             Ins::InitEnds(c) => jvm.classes[c as usize].init = Init::Done,
             Ins::LinkBegins | Ins::LinkFails => {}
             Ins::InitFails(c) => {
@@ -2909,6 +2999,10 @@ impl Thread {
             Ins::Peak => self.slots.push(jvm.peak as i64),
             Ins::SetPeak => jvm.peak = self.pop() as u32,
             Ins::OpenNumbers => self.slots.push(answer.word()?),
+            Ins::Spent { .. } => {
+                self.drop(2);
+                self.push_of(true, answer.word()?);
+            }
             Ins::LookInside => {
                 self.drop(3);
                 self.slots.push(if let Answer::Word(found) = answer { found } else { 0 });
@@ -3559,6 +3653,8 @@ impl Thread {
                 self.scoped = 0;
             }
             Ins::Used => self.push_of(true, jvm.used as i64),
+            Ins::MostUsed => self.push_of(true, jvm.most_used as i64),
+            Ins::MostUsedAnew => jvm.most_used = jvm.used,
             Ins::ClassesLoaded => self.push_of(true, jvm.classes.iter().filter(|c| c.file.is_some()).count() as i64),
             Ins::ThreadsBegun => self.push_of(true, jvm.threads.len() as i64),
             Ins::Spawn => {

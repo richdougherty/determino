@@ -7,6 +7,7 @@
 //! sent is resent, but only late; a call is one step, or one each time it finds room.
 
 use crate::disk::Error;
+use crate::net::groups::{is_group, Membership};
 use crate::os::inotify::Changes;
 use crate::os::kqueue::Queue;
 use crate::os::ports::{Begun, Port};
@@ -88,6 +89,10 @@ pub mod options {
     pub const LINGER: u32 = 1 << 16 | 13;
     /// The address of the machine's that datagrams to a group go out by.
     pub const GROUPS_BY: u32 = 32;
+    /// How many routers may hand them on; 0: they stay on the machine.
+    pub const GROUPS_HOPS: u32 = 33;
+    /// Whether the machine that sends them gets them, too.
+    pub const GROUPS_BACK: u32 = 34;
     pub const REUSE_PORT: u32 = 1 << 16 | 15;
     /// How often it asks whether the other end is there.
     pub const ASKED: u32 = 6 << 16 | 6;
@@ -184,6 +189,7 @@ pub struct Socket {
     pub since: i64,
     /// Datagrams that arrived, and who sent them.
     pub datagrams: VecDeque<(Address, Vec<u8>)>,
+    pub groups: Vec<Membership>,
     /// Of what arrived by a path: how much of each piece is left, and what it costs the sender.
     pub pieces: VecDeque<(usize, usize)>,
     pub path: Vec<u8>,
@@ -316,6 +322,7 @@ impl Socket {
             came_to: None,
             since: 0,
             datagrams: VecDeque::new(),
+            groups: Vec::new(),
             pieces: VecDeque::new(),
             path: Vec::new(),
             remote_path: Vec::new(),
@@ -415,6 +422,10 @@ impl Socket {
             _ => value,
         };
         self.options.insert(option, value);
+        // The JDK asks for both there, so that several sockets can have a group's port.
+        if system.is_mac() && self.kind == Kind::Datagram && option == options::REUSE {
+            self.options.insert(options::REUSE_PORT, value);
+        }
     }
 
     fn asked(&self, option: u32) -> Option<usize> {
@@ -679,7 +690,9 @@ impl Sockets {
         if s.state != State::New || s.local.port != 0 || kind == Kind::Path {
             return Err("EINVAL");
         }
-        if a.ip != 0 && !self.is_own(a.ip) {
+        // Datagrams to a group alone.
+        let to_group = kind == Kind::Datagram && is_group(a.ip) && !self.system.is_windows();
+        if a.ip != 0 && !self.is_own(a.ip) && !to_group {
             return Err("EADDRNOTAVAIL");
         }
         if a.port == 0 {
@@ -1103,8 +1116,13 @@ impl Sockets {
             let port = self.port(Kind::Datagram, 0, now)?;
             self.at(n).local.port = port;
         }
-        let local = self.at(n).local;
-        let ip = if local.ip == 0 { self.speaks_as(to.ip) } else { local.ip };
+        let s = &self.sockets[&n];
+        let local = s.local;
+        let ip = match local.ip {
+            ip if ip != 0 && !is_group(ip) => ip,
+            _ if is_group(to.ip) => self.speaks_to_groups_as(s),
+            _ => self.speaks_as(to.ip),
+        };
         Ok((Address { ip, port: local.port }, to))
     }
 
@@ -1137,6 +1155,12 @@ impl Sockets {
     /// A datagram arrives. False: nobody has that port.
     pub fn datagram(&mut self, from: Address, to: Address, bytes: Vec<u8>) -> bool {
         let Some(n) = self.receiver(from, to) else { return false };
+        self.keeps_datagram(n, from, bytes);
+        true
+    }
+
+    /// This socket gets it, if it has room.
+    pub(crate) fn keeps_datagram(&mut self, n: u32, from: Address, bytes: Vec<u8>) {
         let (is_linux, is_windows) = (self.system == System::Linux, self.system.is_windows());
         let cost: fn(usize) -> usize = match self.system {
             System::Linux => cost,
@@ -1153,7 +1177,6 @@ impl Sockets {
         if (s.datagrams.is_empty() && is_linux) || has_room {
             s.datagrams.push_back((from, bytes));
         }
-        true
     }
 
     /// The word comes back that nobody has the port that `from` sent to.

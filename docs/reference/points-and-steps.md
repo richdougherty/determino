@@ -59,6 +59,8 @@ Classes are named with their package or without it, nested ones as `Outer$Inner`
 | `send m/n`, `page m/n/p`, `commit m`, `written m/n` | the disk does something that waits: see [files](emulated/files.md) |
 | `room m/n` \* | on Linux: the disk is full but for `n` pages of 4096 bytes; -1: there is always room again |
 | `refuse m/n/p` \* | on ext4: the drive will not write page `p` of file `n` the next time it gets it |
+| `tear m/n/p/from/to` \* | on ext4: the drive has written page `p` of file `n` from one byte to the other, and [not the rest yet](emulated/files.md#a-page-that-is-half-written) |
+| `kill m/p` \* | the process of this number ends, and its program has no say in it: what it had open is closed, and its locks are let go |
 | `power m` \* | the power fails, and the machine starts again |
 | **Time** | |
 | `tick m/ns` \* | so many nanoseconds go by on one machine |

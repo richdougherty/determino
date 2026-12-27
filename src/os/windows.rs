@@ -29,10 +29,19 @@ pub(crate) fn inside(path: &str) -> Result<String, Error> {
     };
     let is_end = |c: char| c == '\\' || (c == '/' && !as_it_is);
     let mut out = String::new();
-    for name in below.split(is_end) {
-        if name.chars().any(|c| c < ' ' || "<>\"|?*:/".contains(c)) {
+    let mut names = below.split(is_end).peekable();
+    while let Some(name) = names.next() {
+        // Only the last can have a second part.
+        let (file, more) = match crate::disk::streams::split(name).filter(|_| names.peek().is_none()) {
+            Some((file, stream)) => (file, stream),
+            None => (name, ""),
+        };
+        let is_wrong = |c: char| c < ' ' || "<>\"|?*:/".contains(c);
+        if file.chars().chain(more.chars()).any(is_wrong) || name.ends_with(':') {
             return Err("ENONAME");
         }
+        let name = if more.is_empty() { file.to_string() } else { format!("{file}:{more}") };
+        let name = &name[..];
         // Its last points and blanks aren't part of a name, but for these two.
         let name = if as_it_is || name == "." || name == ".." { name } else { name.trim_end_matches(['.', ' ']) };
         if !name.is_empty() {
@@ -206,9 +215,11 @@ impl Machine {
 
     /// May the file's name go, or become another?
     pub(crate) fn may_go(&self, n: Node) -> Result<(), Error> {
-        let mut has = self.open.values().filter(|o| o.place() == Some(&Place::Node(n)));
-        if has.any(|o| o.flags & flags::NO_DELETING != 0) {
-            return Err("ESHARED");
+        for n in self.disk.streams(n).chain([n]) {
+            let mut has = self.open.values().filter(|o| o.place() == Some(&Place::Node(n)));
+            if has.any(|o| o.flags & flags::NO_DELETING != 0) {
+                return Err("ESHARED");
+            }
         }
         Ok(())
     }

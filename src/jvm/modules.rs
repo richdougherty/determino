@@ -133,9 +133,13 @@ const OPTIONS: [(&str, &str); 4] = [
     ("--add-modules=", "jdk.module.addmods"),
 ];
 
-/// Is it one of them, or a system property, `-Dname=value`?
+/// Whether a program's classes are verified: so it is if nobody says anything. HotSpot wants the last before the others.
+const VERIFIES: [&str; 3] =
+    ["-XX:-BytecodeVerificationRemote", "-XX:+BytecodeVerificationRemote", "-XX:+UnlockDiagnosticVMOptions"];
+
+/// Is it one of them, one that says whether classes are verified, or a system property, `-Dname=value`?
 pub fn is_option(text: &str) -> bool {
-    text.starts_with("-D") || OPTIONS.iter().any(|o| text.starts_with(o.0))
+    text.starts_with("-D") || VERIFIES.contains(&text) || OPTIONS.iter().any(|o| text.starts_with(o.0))
 }
 
 impl Jvm {
@@ -148,6 +152,11 @@ impl Jvm {
                 return Err(format!("not a property that a program can be given: {text}"));
             }
             self.options.push((name.into(), value.into()));
+            self.given.push(text.into());
+            return Ok(());
+        }
+        if VERIFIES.contains(&text) {
+            self.verifies = text != VERIFIES[0] && (self.verifies || text == VERIFIES[1]);
             self.given.push(text.into());
             return Ok(());
         }
@@ -266,6 +275,14 @@ impl Jvm {
             0 if self.module_of(c).is_some() => self.loader_of_module(c),
             0 => -(self.is_programs(name) as i64),
             loader => self.key_of(loader),
+        }
+    }
+
+    /// Whether a class came with the JDK, and is no program's.
+    pub(crate) fn is_jdks(&self, c: u32) -> bool {
+        match self.module_of(c) {
+            Some(m) => m.location.as_ref().is_none_or(|l| l.starts_with("jrt:/")),
+            None => self.loader_key(c) == 0,
         }
     }
 

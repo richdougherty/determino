@@ -96,6 +96,8 @@ pub enum Step {
     Over(u32, u32, u32),
     /// The machine's power fails, and it starts again.
     Power(u32),
+    /// A process is made to end at once: machine, process. What it had open is closed, and its locks are let go.
+    Kill(u32, u32),
     /// So many cycles go by on the machine.
     Tick(u32, u64),
     /// The machine's wall clock is put forward by so many nanoseconds, or back.
@@ -107,6 +109,9 @@ pub enum Step {
     /// The next time that a page of a file is brought to the machine's drive, it can't write it: machine, file, page. On
     /// ext4. The next who syncs the file is told of it, and the kernel doesn't try again.
     Refuse(u32, u32, u32),
+    /// The drive has written a page of a file from one byte to another, and not the rest yet: machine, file, page, from,
+    /// to. On ext4, in whole sectors of 512 bytes, of a page that was on the disk before.
+    Tear(u32, u32, u32, u32, u32),
 }
 
 impl std::fmt::Display for Step {
@@ -147,11 +152,13 @@ impl std::fmt::Display for Step {
             Step::Discard(m, p, method) => write!(f, "discard {m}/{p}/{method}"),
             Step::Over(m, p, t) => write!(f, "over {m}/{p}/{t}"),
             Step::Power(m) => write!(f, "power {m}"),
+            Step::Kill(m, p) => write!(f, "kill {m}/{p}"),
             Step::Tick(m, n) => write!(f, "tick {m}/{n}"),
             Step::Set(m, n) => write!(f, "set {m}/{n}"),
             Step::Slew(m, n) => write!(f, "slew {m}/{n}"),
             Step::Room(m, n) => write!(f, "room {m}/{n}"),
             Step::Refuse(m, n, p) => write!(f, "refuse {m}/{n}/{p}"),
+            Step::Tear(m, n, p, from, to) => write!(f, "tear {m}/{n}/{p}/{from}/{to}"),
         }
     }
 }
@@ -193,6 +200,7 @@ impl std::str::FromStr for Step {
             ("commit", Some(&[m])) => Ok(Step::Disk(m, Own::Commit)),
             ("written", Some(&[m, n])) => Ok(Step::Disk(m, Own::Written(n))),
             ("refuse", Some(&[m, n, p])) => Ok(Step::Refuse(m, n, p)),
+            ("tear", Some(&[m, n, p, from, to])) => Ok(Step::Tear(m, n, p, from, to)),
             ("settle", Some(&[m])) => Ok(Step::Settle(m)),
             ("collect", Some(&[m, p])) => Ok(Step::Collect(m, p, false)),
             ("keep", Some(&[m, p, n])) => Ok(Step::Keep(m, p, n)),
@@ -207,6 +215,7 @@ impl std::str::FromStr for Step {
             ("quick", Some(&[m, p, method, at])) => Ok(Step::Quick(m, p, method, at)),
             ("discard", Some(&[m, p, method])) => Ok(Step::Discard(m, p, method)),
             ("over", Some(&[m, p, t])) => Ok(Step::Over(m, p, t)),
+            ("kill", Some(&[m, p])) => Ok(Step::Kill(m, p)),
             ("power", Some(&[m])) => Ok(Step::Power(m)),
             ("lose", Some(&[n])) => Ok(Step::Lose(n)),
             ("twice", Some(&[n])) => Ok(Step::Twice(n)),
@@ -317,7 +326,7 @@ impl World {
                 if !wakes && answer != Answer::Asleep {
                     machine.processes[p as usize].answered(t, answer)?;
                 }
-                machine.counter.cycles = machine.counter.cycles.saturating_add(machine.counter.pace);
+                machine.goes_by(p, t);
             }
             Step::Drain(m, p, t) => {
                 let process = self.machines.get_mut(m as usize).and_then(|m| m.processes.get_mut(p as usize));
@@ -332,7 +341,7 @@ impl World {
                 let Some(r) = r else { return Ok(false) };
                 let answer = machine.puts_off(p, t, r);
                 machine.processes[p as usize].answered(t, answer)?;
-                machine.counter.cycles = machine.counter.cycles.saturating_add(machine.counter.pace);
+                machine.goes_by(p, t);
             }
             Step::Late(m, p, t, n, way) => {
                 let process = self.machines.get_mut(m as usize).and_then(|m| m.processes.get_mut(p as usize));
@@ -385,7 +394,7 @@ impl World {
                 if !machine.processes.get_mut(p as usize).map_or(Ok(false), |p| p.fail(t))? {
                     return Ok(false);
                 }
-                machine.counter.cycles = machine.counter.cycles.saturating_add(machine.counter.pace);
+                machine.goes_by(p, t);
             }
             Step::Early(m, p, t) => {
                 let Some(machine) = self.machines.get_mut(m as usize) else { return Ok(false) };
@@ -405,7 +414,7 @@ impl World {
                 if !machine.does_half(p, t, n)? {
                     return Ok(false);
                 }
-                machine.counter.cycles = machine.counter.cycles.saturating_add(machine.counter.pace);
+                machine.goes_by(p, t);
             }
             Step::Overlook(m, p, t) => {
                 let Some(machine) = self.machines.get_mut(m as usize) else { return Ok(false) };
@@ -440,6 +449,7 @@ impl World {
                 Some(m) => m.power(),
                 None => return Ok(false),
             },
+            Step::Kill(m, p) => return Ok(self.machines.get_mut(m as usize).is_some_and(|m| m.kill(p))),
             Step::Tick(m, n) => {
                 let c = self.machines.get_mut(m as usize).map(|m| &mut m.counter);
                 let Some((c, to)) = c.and_then(|c| c.cycles.checked_add(n).map(|to| (c, to))) else {
@@ -454,6 +464,10 @@ impl World {
             }
             Step::Refuse(m, n, p) => {
                 return Ok(self.machines.get_mut(m as usize).is_some_and(|m| m.disk.refuses(n, p)))
+            }
+            Step::Tear(m, n, p, from, to) => {
+                let machine = self.machines.get_mut(m as usize).filter(|m| m.disk_may(&Own::Page(n, p)));
+                return Ok(machine.is_some_and(|m| m.disk.tear(n, p, from, to)));
             }
             Step::Room(m, pages) => match self.machines.get_mut(m as usize) {
                 Some(m) if m.system == System::Linux => m.disk.has_room(u64::try_from(pages).ok()),

@@ -1,0 +1,20 @@
+none yet: []
+write: 5 6
+names: [one, Two]
+size: 5
+read: 5 first
+size of none: java.nio.file.NoSuchFileException: f:none
+write over it: 1 1
+by its path: 2, second
+the contents: contents 8 contents
+the directory: [f]
+copy: [one, Two] 1
+delete: [one]
+delete none: java.nio.file.NoSuchFileException: f:two
+delete the file while one is open: java.nio.file.FileSystemException: f: The process cannot access the file because it is being used by another process
+move: [one]
+made with a file: 0 1 [side]
+a new file has none: []
+of a directory: [] 1 [of all]
+no name: java.nio.file.FileSystemException: g:: The filename, directory name, or volume label syntax is incorrect
+two parts: java.io.FileNotFoundException: f:one:two (The filename, directory name, or volume label syntax is incorrect)

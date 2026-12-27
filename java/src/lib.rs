@@ -2,12 +2,13 @@
 //! as words. What is pleasant to use is in `java/nz/rd/determino/world`.
 
 use determino::compiler::graph::{About, Choice};
-use determino::drive::{java_machine_on, started, toy_machine, Who, COMPONENTS};
+use determino::drive::{empty_machine, java_machine_on, started, toy_machine, Java, Who, COMPONENTS};
 use determino::guest::Stop;
 use determino::jvm::collect::Collects;
 use determino::jvm::image::Image;
 use determino::jvm::limits::Fails;
 use determino::memory::Memory;
+use determino::played::{Call, Told};
 use determino::script::{Ended, Point, Run, Thing, Value};
 use determino::world::{Step, World};
 use jni::errors::ThrowRuntimeExAndDefault;
@@ -111,7 +112,7 @@ fn as_text(bytes: &[u8]) -> String {
 
 /// C2 compiles a method from this instruction on; how is said in words of the form `about=way`, or `about:text=way` for the
 /// choices with this text. The last that fits counts. Gives the number, and all choices as text.
-fn compile(w: &mut World, m: u32, method: u32, at: u32, ways: &[&str]) -> Result<Vec<String>, No> {
+fn compile(w: &mut World, of: (u32, u32), method: u32, at: u32, ways: &[&str]) -> Result<Vec<String>, No> {
     let mut wanted = vec![];
     for way in ways {
         let (what, n) = way.rsplit_once('=').ok_or(format!("not about=way: {way:?}"))?;
@@ -125,18 +126,18 @@ fn compile(w: &mut World, m: u32, method: u32, at: u32, ways: &[&str]) -> Result
         let fits = wanted.iter().rev().find(|w| w.0 == Some(c.about) && c.what.contains(w.1));
         fits.map_or(0, |w| w.2)
     };
-    let jvm = w.jvm(m, 0).ok_or("no JVM")?;
+    let jvm = w.jvm(of.0, of.1).ok_or("no JVM")?;
     let number = jvm.number_for(method, at, way)?;
-    w.must(Step::Compile(m, 0, method, at, number))?;
-    let made = w.jvm(m, 0).into_iter().flat_map(|j| j.compiled_of(method)).filter(|c| c.1.entry == at);
+    w.must(Step::Compile(of.0, of.1, method, at, number))?;
+    let made = w.jvm(of.0, of.1).into_iter().flat_map(|j| j.compiled_of(method)).filter(|c| c.1.entry == at);
     let made = made.map(|c| c.1).filter(|c| c.number == number).last();
     let choices = made.into_iter().flat_map(|c| &c.choices);
     let choices = choices.map(|c| format!("{} {} of {}: {}", c.about, c.taken, c.of, c.what));
     Ok([number.to_string()].into_iter().chain(choices).collect())
 }
 
-fn method(w: &World, m: u32, name: &str) -> Result<u32, No> {
-    match &w.methods_named((m, 0), name)[..] {
+fn method(w: &World, of: (u32, u32), name: &str) -> Result<u32, No> {
+    match &w.methods_named(of, name)[..] {
         [one] => Ok(one.0),
         all => Err(No::Wrong(format!("there are {} methods {name}", all.len()))),
     }
@@ -189,6 +190,32 @@ fn java(w: &mut World, words: &[&str]) -> Result<Vec<String>, No> {
     all("option").iter().try_for_each(|o| m.option(o))?;
     let m = if of("start") == Some("false") { m } else { started(m)? };
     Ok(vec![w.add(m).to_string()])
+}
+
+/// What came of a call: what it is, and itself. Nothing: it is still to come.
+fn came(told: Option<Told>) -> Vec<String> {
+    let Some((kind, words)) = told.map(Told::words) else { return vec![] };
+    [kind.to_string()].into_iter().chain(words).collect()
+}
+
+/// Another JVM on a machine, the same way. Gives machine and process.
+fn java_on(w: &mut World, m: u32, words: &[&str]) -> Result<Vec<String>, No> {
+    let [main, settings @ ..] = words else { return Err("a main class".into()) };
+    let pairs: Vec<_> = settings.iter().filter_map(|s| s.split_once('=')).collect();
+    let of = |name: &str| pairs.iter().find(|p| p.0 == name).map(|p| p.1);
+    let all = |name: &str| pairs.iter().filter(|p| p.0 == name).map(|p| p.1.to_string()).collect::<Vec<_>>();
+    let java = Java {
+        main,
+        class_path: of("class_path"),
+        files: of("files").map(Path::new),
+        arguments: all("argument"),
+        options: all("option"),
+        seed: of("seed").map(number).transpose()?,
+        stack: number(of("stack").unwrap_or("0"))?,
+        heap: number(of("heap").unwrap_or("0"))?,
+    };
+    let p = w.java(m, &java, of("start") != Some("false"))?;
+    Ok(vec![format!("{m}/{p}")])
 }
 
 fn run(w: &mut World, words: &[&str]) -> Result<Vec<String>, No> {
@@ -273,6 +300,12 @@ fn answer(world: i64, what: &str, words: &[&str]) -> Result<Vec<String>, No> {
             Err(No::Wrong(format!("there is no machine {m}")))
         }
     };
+    let of_process = |w: &World, of: &str| {
+        let (m, p) = of.split_once('/').ok_or("machine/process")?;
+        let (m, p) = (of_machine(w, m)?, number::<u32>(p)?);
+        let none = || No::Wrong(format!("there is no process {p} on machine {m} since it was switched on"));
+        ((p as usize) < w.machines[m as usize].processes.len()).then_some((m, p)).ok_or_else(none)
+    };
     let truth = |b: bool| vec![b.to_string()];
     let step = |s: &str| s.parse::<Step>().map_err(No::Wrong);
     Ok(match (what, words) {
@@ -298,10 +331,8 @@ fn answer(world: i64, what: &str, words: &[&str]) -> Result<Vec<String>, No> {
         ("can go", [t]) => truth(w.can_go(who(t)?)?),
         ("name", [t]) => w.thread_name(who(t)?).into_iter().collect(),
         ("calls", [t]) => w.calls(who(t)?).into_iter().flat_map(call).collect(),
-        ("thing", [m, at]) => w.thing((of_machine(w, m)?, 0), number(at)?).map(thing).unwrap_or_default(),
-        ("static", [m, name]) => {
-            w.static_field((of_machine(w, m)?, 0), name).map(|v| told(v).to_vec()).unwrap_or_default()
-        }
+        ("thing", [p, at]) => w.thing(of_process(w, p)?, number(at)?).map(thing).unwrap_or_default(),
+        ("static", [p, name]) => w.static_field(of_process(w, p)?, name).map(|v| told(v).to_vec()).unwrap_or_default(),
         ("at", [t, words @ ..]) => truth(w.is_at(who(t)?, &[Point::of(words)?])?.is_some()),
         ("run", _) => run(w, words)?,
         ("can fail", [t, what]) => {
@@ -313,33 +344,33 @@ fn answer(world: i64, what: &str, words: &[&str]) -> Result<Vec<String>, No> {
             };
             truth(w.until_it_can_fail(who(t)?, what)?.0)
         }
-        ("compile", [m, name, ways @ ..]) => {
-            let m = of_machine(w, m)?;
-            let method = method(w, m, name)?;
-            compile(w, m, method, 0, ways)?
+        ("compile", [p, name, ways @ ..]) => {
+            let p = of_process(w, p)?;
+            let method = method(w, p, name)?;
+            compile(w, p, method, 0, ways)?
         }
         ("compile loop", [t, ways @ ..]) => {
             let t = who(t)?;
             let Some((method, at)) = w.until_a_loop(t)? else { return Ok(vec![]) };
-            let made = compile(w, t.0, method, at, ways)?;
+            let made = compile(w, (t.0, t.1), method, at, ways)?;
             w.must(Step::Over(t.0, t.1, t.2))?;
             made
         }
-        ("compile quickly", [m, name]) => {
-            let m = of_machine(w, m)?;
-            let step = Step::Quick(m, 0, method(w, m, name)?, 0);
+        ("compile quickly", [p, name]) => {
+            let p = of_process(w, p)?;
+            let step = Step::Quick(p.0, p.1, method(w, p, name)?, 0);
             w.must(step)?;
             vec![]
         }
-        ("discard", [m, name]) => {
-            let m = of_machine(w, m)?;
-            truth(w.step(Step::Discard(m, 0, method(w, m, name)?))?)
+        ("discard", [p, name]) => {
+            let p = of_process(w, p)?;
+            truth(w.step(Step::Discard(p.0, p.1, method(w, p, name)?))?)
         }
-        ("code", [m, name]) => {
-            let m = of_machine(w, m)?;
-            let method = method(w, m, name)?;
-            let name = w.jvm(m, 0).and_then(|j| j.name_of(method)).ok_or("no such method")?;
-            vec![w.code(m, 0, &name)?]
+        ("code", [p, name]) => {
+            let p = of_process(w, p)?;
+            let method = method(w, p, name)?;
+            let name = w.jvm(p.0, p.1).and_then(|j| j.name_of(method)).ok_or("no such method")?;
+            vec![w.code(p.0, p.1, &name)?]
         }
         ("look", [m, component]) => {
             let m = of_machine(w, m)?;
@@ -355,9 +386,42 @@ fn answer(world: i64, what: &str, words: &[&str]) -> Result<Vec<String>, No> {
             w.types(m, text);
             vec![]
         }
-        ("status", [m]) => {
-            let p = w.machines[of_machine(w, m)? as usize].processes.first();
-            p.and_then(|p| p.ended).iter().map(i32::to_string).collect()
+        ("status", [p]) => {
+            let (m, p) = of_process(w, p)?;
+            w.machines[m as usize].processes[p as usize].ended.iter().map(i32::to_string).collect()
+        }
+        ("output", [p]) => {
+            let (m, p) = of_process(w, p)?;
+            vec![String::from_utf8_lossy(&w.machines[m as usize].processes[p as usize].output).into_owned()]
+        }
+        ("machine", [name]) => vec![w.add(empty_machine(name)).to_string()],
+        ("address", [m]) => vec![w.machines[of_machine(w, m)? as usize].sockets.ip.to_string()],
+        ("plays", [m, name, arguments @ ..]) => {
+            let m = of_machine(w, m)?;
+            let p = w.machines[m as usize].plays(name, arguments.iter().map(|a| a.to_string()).collect());
+            vec![format!("{m}/{p}")]
+        }
+        ("is played", [p]) => {
+            let (m, p) = of_process(w, p)?;
+            truth(w.machines[m as usize].played(p).is_some())
+        }
+        ("act", [p, name, words @ ..]) => {
+            let (m, p) = of_process(w, p)?;
+            came(w.plays(m, p, Call::of(name, words)?)?)
+        }
+        ("leave", [p, name, words @ ..]) => {
+            let (m, p) = of_process(w, p)?;
+            w.machines[m as usize].tells_it(p, Call::of(name, words)?)?;
+            vec![]
+        }
+        ("answer", [p]) => {
+            let (m, p) = of_process(w, p)?;
+            came(w.machines[m as usize].played(p).and_then(|t| t.told()))
+        }
+        ("processes", [m]) => vec![w.machines[of_machine(w, m)? as usize].processes.len().to_string()],
+        ("java on", [m, words @ ..]) => {
+            let m = of_machine(w, m)?;
+            java_on(w, m, words)?
         }
         ("files", [m]) => w.machines[of_machine(w, m)? as usize].disk.all().into_iter().map(|f| f.0).collect(),
         ("file", [m, path]) => {

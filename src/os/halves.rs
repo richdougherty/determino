@@ -8,7 +8,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::disk::{Node, Own, Place};
-use crate::guest::{Bytes, PathCall, Request, Stop};
+use crate::guest::{AttributeCall, Bytes, PathCall, Request, Stop};
 use crate::os::clock::Clock;
 use crate::os::{flags, Machine, System};
 
@@ -144,7 +144,11 @@ impl Machine {
             Request::Write { fd, .. }
             | Request::Resize { fd, .. }
             | Request::Mode { fd, .. }
-            | Request::Changed { fd, .. } => [node(fd), None],
+            | Request::CopyStreams { fd, .. }
+            | Request::Changed { fd, .. }
+            | Request::Attribute { fd, call: AttributeCall::Set { .. } | AttributeCall::Remove { .. } } => {
+                [node(fd), None]
+            }
             Request::Open { path: at, flags, .. } if flags & flags::CUT > 0 => [path(at, false), None],
             Request::Path { path: at, call } => match call {
                 PathCall::Rename(to) => [path(at, true), path(to, true)],

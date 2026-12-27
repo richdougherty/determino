@@ -46,6 +46,11 @@ public final class World implements AutoCloseable {
         return new Machine.Settings(this, files, main);
     }
 
+    /** A machine with Linux on which nothing runs yet, for processes that the test plays: {@link Machine#process}. */
+    public Machine machine(String name) {
+        return new Machine(this, Integer.parseInt(ask("machine", name).get(0)));
+    }
+
     public List<Machine> machines() {
         List<Machine> all = new ArrayList<>();
         for (int i = 0; i < Integer.parseInt(ask("machines").get(0)); i++) {

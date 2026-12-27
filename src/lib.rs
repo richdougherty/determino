@@ -9,6 +9,7 @@ pub mod jvm;
 pub mod memory;
 pub mod net;
 pub mod os;
+pub mod played;
 pub mod quirks;
 pub mod script;
 pub mod toy;

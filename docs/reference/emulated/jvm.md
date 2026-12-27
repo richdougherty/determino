@@ -91,6 +91,26 @@ the order seen on a real JVM. As there:
 - Package-private and private members of another loader's class cannot be reached; the errors have HotSpot's words.
 - A nest holds only if its host, as the class's loader finds it, is of the same loader and lists the class.
 
+## Verification
+
+A program's class is verified (JVMS 4.10.1) before it is initialized or its members are listed by reflection, with the
+classes above it first and its own lock held. To see that one class is a subclass of another, both have to be loaded.
+So, as in HotSpot:
+
+- A loader is asked for these classes then, not at the instruction that needs them.
+- If one is missing, `NoClassDefFoundError` comes from the first use of the class that names it. Some libraries catch it
+  there to learn whether another library is present.
+- A wrong class file throws `VerifyError`.
+
+The JDK's own classes are taken to be right. `-XX:-BytecodeVerificationRemote` switches this off (a
+real JDK 21 wants `-XX:+UnlockDiagnosticVMOptions` before it, which is understood here, too).
+It takes some of the start: a program with Spring runs a tenth longer with it.
+
+Held against HotSpot 21 and 25: the guest `Verifies`, which prints which classes a loader is asked for, what a missing one
+leads to and what wrong ones are refused for, gives the same output. To see that nothing right is refused, every class of
+JDK 21 and 25 went through, and 99,268 classes from 220 published jars, of the compilers for Java, Kotlin, Scala, Groovy
+and Clojure: none was refused.
+
 ## Modules
 
 - The modules are the JDK's own: its code resolves them at the start and makes the `Module` objects, which reflection
@@ -354,10 +374,12 @@ Some of these were run in only 3 mixed orders on each of 3 memory models: a samp
 All bytecodes are there, `jsr` and `ret` too: 283 small programs that between them use every JVM instruction give a
 real JVM's answer, except for an identity hash that two of them print.
 
-`ProcessHandle.current`, `System.loadLibrary`, `ModuleFinder.ofSystem` and unaligned `Unsafe` accesses work to the
+`ProcessHandle` tells of the machine's processes: number, program, arguments, user, when each began and how long it ran.
+The program is `/jdk/bin/java`, and on Linux its arguments are told as far as the first empty one, as a real JDK does.
+`System.console()` is null. `System.loadLibrary`, `ModuleFinder.ofSystem` and unaligned `Unsafe` accesses work to the
 extent that real servers (Kafka 4.1.0, ZooKeeper 3.9.7) asked for them. `InetAddress` finds a kernel without IPv6.
 The memory beans tell how much of the heap is used. They have a pool for the heap and one for classes, which is always
-0, and no collectors. Six VM options can be asked for: see [limits.md](../limits.md).
+0, and no collectors. They tell the highest use, too. Six VM options can be asked for: see [limits.md](../limits.md).
 
 ## Servers that have run
 
@@ -372,10 +394,11 @@ The memory beans tell how much of the heap is used. They have a pool for the hea
 
 **Verification and linking**
 
-- There is no class file verifier: a class file that a real JVM refuses may run. What only the verifier refuses is not
-  thrown.
-- Loader constraints (JVMS 5.3.4) are not checked. The loading that HotSpot's verifier causes does not happen, so a
-  loader is not asked for the classes only it wants.
+- Class files before version 50 are not verified, and one of version 50 that is found wrong is let through: HotSpot has
+  an older verifier for these.
+- A class's methods are verified in the class file's order. HotSpot goes by where in memory their names are, so which of
+  two classes a loader is asked for first can differ.
+- Loader constraints (JVMS 5.3.4) are not checked.
 - For a class that a sealed one does not permit, the words for one of another package or module are not there.
 - A class that the JDK's own loaders do not find gives `ClassNotFoundException` or `NoClassDefFoundError` without a
   cause.
@@ -399,8 +422,11 @@ The memory beans tell how much of the heap is used. They have a pool for the hea
 - Starting a process (`ProcessBuilder`, `Runtime.exec`) stops by name. If the machine's disk has no such program, it
   throws Java's `IOException` with `error: 2`, as it should. The disk has none unless you put it there.
 - The management beans tell a JVM's uptime, its threads and classes, the machine's free memory and how many files are
-  open. How busy a processor, a process or a thread is, and what a thread allocates, isn't measured: the beans say -1,
-  as they may. Java Flight Recorder stops by name.
+  open. How busy the processors or the process are isn't measured: the beans say -1, as they may. Java Flight Recorder
+  stops by name.
+- A thread's processor time (`getThreadCpuTime`) is the time that went by in its own steps, so it grows only with a
+  [pace](time.md#layers); a tick is nobody's. All of it counts as user time. What a thread allocated is counted to the
+  byte, with no buffers of its own as in HotSpot, and only what is in the heap.
 - `ThreadMXBean` tells what each thread waits for, who has it, and what it holds itself, all at one moment;
   `findDeadlockedThreads` finds a circle. As in HotSpot, a thread that only waits for one of the circle can be told with
   them, and one that was notified and wants its monitor back is not. The program `Dumps` was held against real JDKs 21

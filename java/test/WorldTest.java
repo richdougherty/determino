@@ -7,10 +7,15 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import nz.rd.determino.world.EmulatedObject;
+import nz.rd.determino.world.EmulatedProcess;
 import nz.rd.determino.world.EmulatedThread;
 import nz.rd.determino.world.Ended;
+import nz.rd.determino.world.KernelException;
 import nz.rd.determino.world.Machine;
 import nz.rd.determino.world.NotReachedException;
+import nz.rd.determino.world.PlayedProcess;
+import nz.rd.determino.world.PlayedProcess.Act;
+import nz.rd.determino.world.PlayedProcess.OpenFile;
 import nz.rd.determino.world.Point;
 import nz.rd.determino.world.World;
 
@@ -50,6 +55,75 @@ public class WorldTest {
             same(0, jvm.status().getAsInt());
             same(List.of("[one, two words, ] String[]", "a.b=1"), jvm.console().lines().limit(2).toList());
             same(List.of(), jvm.threads());
+        }
+    }
+
+    static void aLockOfAProcessThatIsKilledGoesToTheNext() {
+        try (World w = new World()) {
+            String home = System.getenv("JAVA_HOME");
+            String disk = home != null && Files.exists(Path.of(home, "bin", "java.exe")) ? "C:\\" : "/tmp";
+            Machine m = w.java(GUESTS, "Takes").arguments(disk, "one", "waits").start();
+            w.run().holdTime().go(); // of two that start together either may be the first at the lock
+            EmulatedProcess two = m.java("Takes").arguments(disk, "two").start();
+            EmulatedProcess one = m.processes().get(0);
+            same(List.of(one, two), m.processes());
+            same(two, two.main().process());
+            w.run().holdTime().go();
+            same(m.console(), one.output());
+            one.kill();
+            w.run().go();
+            same("one has turn 1\ntwo has turn 2\ntwo is done\n", said(m));
+            same(true, one.status().getAsInt() != 0);
+            same(0, two.status().getAsInt());
+            m.failPower();
+            same(1, m.processes().size());
+            fails(IllegalArgumentException.class, two::status);
+        }
+    }
+
+    static void aTestPlaysAProcessThatHoldsALock() {
+        try (World w = new World()) {
+            String home = System.getenv("JAVA_HOME");
+            String disk = home != null && Files.exists(Path.of(home, "bin", "java.exe")) ? "C:\\" : "/tmp/";
+            Machine m = w.java(GUESTS, "Takes").arguments(disk, "one").start();
+            PlayedProcess backup = m.process("backup", "--all");
+            fails(KernelException.class, () -> backup.act(Act.open(disk + "turns", "r")));
+            OpenFile turns = backup.act(Act.open(disk + "turns", "w+"));
+            same(4L, backup.act(Act.write(turns, new byte[] {0, 0, 0, 41})));
+            same(true, backup.act(Act.lock(turns, 100, 1, false)));
+            same(List.of(m.processes().get(0), backup), m.processes());
+            w.run().holdTime().go();
+            same("", m.console());
+            backup.act(Act.unlock(turns, 100, 1));
+            m.main().until(Point.text("write"));
+            same(false, backup.act(Act.tryLock(turns, 100, 1, false)));
+            Act<Boolean> lock = Act.lock(turns, 100, 1, false);
+            fails(NotReachedException.class, () -> backup.act(lock));
+            backup.leave(lock);
+            fails(NotReachedException.class, () -> backup.answer(lock));
+            w.run().go();
+            same(true, backup.answer(lock));
+            backup.act(Act.seek(turns, 0));
+            same(42, (int) backup.act(Act.read(turns, 100))[3]);
+            backup.act(Act.exit(2));
+            same(2, backup.status().getAsInt());
+            same("one has turn 42\none is done\n", said(m));
+        }
+    }
+
+    static void aTestPlaysTheClientOfAServer() {
+        try (World w = new World()) {
+            Machine server = w.java(GUESTS, "Machines").arguments("stream").name("m0").start();
+            PlayedProcess client = w.machine("m1").process("client");
+            w.run().holdTime().go();
+            Act<OpenFile> connect = client.connects(server, 7000);
+            w.run().holdTime().go();
+            OpenFile s = client.answer(connect);
+            client.act(Act.write(s, new byte[] {7}));
+            w.run().holdTime().go();
+            same(2, (int) client.act(Act.read(s, 10))[0]);
+            same(0, client.act(Act.read(s, 10)).length);
+            same(true, server.console().contains("heard 7 from m1"));
         }
     }
 

@@ -15,7 +15,7 @@ pub mod threads;
 pub mod windows;
 
 use crate::disk::{Device, Disk, Error, Place};
-use crate::guest::{stop, Answer, By, Bytes, Of, PathCall, Request, Stop};
+use crate::guest::{stop, Answer, AttributeCall, By, Bytes, Of, PathCall, Request, Stop};
 use crate::jvm::collect::{Collection, Collects, Goes, Idle, Wishes, LIST};
 use crate::jvm::limits::Fails;
 use crate::jvm::version::FIRST;
@@ -28,6 +28,7 @@ use crate::os::inotify::{happens, Name};
 use crate::os::locks::{FileLocks, Holder};
 use crate::os::mapped::PAGE;
 use crate::os::system::{System, MAC_TEMPORARY};
+use crate::played::{self, Played};
 use crate::quirks::{Quirk, QUIRKS};
 use crate::toy::{self, Toy};
 use serde::{Deserialize, Serialize};
@@ -177,6 +178,8 @@ pub struct Process {
     pub halves: BTreeMap<u32, Half>,
     /// How it ended.
     pub ended: Option<i32>,
+    /// What it wrote to the console.
+    pub output: Vec<u8>,
     /// What the wall clock said when it began.
     pub since: i64,
     pub program: Program,
@@ -213,11 +216,17 @@ pub struct Queue {
 pub enum Program {
     Jvm(Box<Jvm>),
     Toy(Toy),
+    /// None: see [`crate::played`].
+    Played(Played),
 }
 
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub struct Thread {
     pub gone: bool,
+    /// Cycles that went by in its own steps.
+    pub cycles: u64,
+    /// Bytes of all that it has made in the heap.
+    pub made: u64,
     pub body: Body,
 }
 
@@ -225,9 +234,23 @@ pub struct Thread {
 pub enum Body {
     Jvm(jvm::Thread),
     Toy(toy::Thread),
+    Played(played::Thread),
 }
 
 impl Machine {
+    /// The process of this number, if it hasn't ended.
+    fn running(&self, n: i64) -> Option<&Process> {
+        usize::try_from(n - 1).ok().and_then(|n| self.processes.get(n)).filter(|p| p.ended.is_none())
+    }
+
+    /// The time of one step, which this thread took.
+    pub(crate) fn goes_by(&mut self, p: u32, t: u32) {
+        let pace = self.counter.pace;
+        self.counter.cycles = self.counter.cycles.saturating_add(pace);
+        let thread = &mut self.processes[p as usize].threads[t as usize];
+        thread.cycles = thread.cycles.saturating_add(pace);
+    }
+
     pub fn new(name: &str) -> Machine {
         Machine {
             name: name.into(),
@@ -314,7 +337,7 @@ impl Machine {
         let programs = self.processes.iter().map(|p| &p.program).chain(self.starts.iter().map(|s| &s.1));
         let jvms = programs.filter_map(|p| match p {
             Program::Jvm(j) => Some((j.version.0, &j.quirks)),
-            Program::Toy(_) => None,
+            _ => None,
         });
         // The system's need no JVM.
         let all: Vec<_> = jvms.chain([(FIRST.0, &self.quirks)]).collect();
@@ -379,7 +402,7 @@ impl Machine {
         let programs = self.processes.iter_mut().map(|p| &mut p.program);
         programs.chain(self.starts.iter_mut().map(|s| &mut s.1)).filter_map(|p| match p {
             Program::Jvm(j) => Some(&mut **j),
-            Program::Toy(_) => None,
+            _ => None,
         })
     }
 
@@ -387,11 +410,7 @@ impl Machine {
     /// [`crate::jvm::Jvm::stack`] and [`crate::jvm::Jvm::heap`]. Before the first step, too.
     pub fn limits(&mut self, stack: u32, heap: u64) {
         for j in self.jvms() {
-            (j.stack, j.heap) = (stack, heap);
-            // A full heap has it collected, and what comes of that needs the JDK's threads for it.
-            if heap > 0 && j.collects == Collects::Asked {
-                j.collects = Collects::Always;
-            }
+            j.has_limits(stack, heap);
         }
     }
 
@@ -399,10 +418,11 @@ impl Machine {
     /// another process.
     pub fn start(&mut self, memory: Memory, program: Program) -> usize {
         self.starts.push((memory.clone(), program.clone()));
-        self.process(memory, program)
+        self.with_process(memory, program)
     }
 
-    fn process(&mut self, memory: Memory, program: Program) -> usize {
+    /// The same once, not when the machine is switched on again.
+    pub(crate) fn with_process(&mut self, memory: Memory, program: Program) -> usize {
         let console = self.opened(Open {
             thing: Thing::Console,
             at: 0,
@@ -426,6 +446,7 @@ impl Machine {
             calls: BTreeMap::new(),
             halves: BTreeMap::new(),
             ended: None,
+            output: Vec::new(),
             since: self.clocks.read(&self.counter, Clock::Real),
             program,
             threads: Vec::new(),
@@ -453,7 +474,7 @@ impl Machine {
         self.typed.clear();
         self.inbox.clear();
         for (memory, program) in self.starts.clone() {
-            self.process(memory, program);
+            self.with_process(memory, program);
         }
     }
 
@@ -560,8 +581,51 @@ impl Machine {
         }
     }
 
-    /// The process's threads are gone, and what it had open is closed.
+    /// A process that whoever drives the world plays: its number.
+    pub fn plays(&mut self, name: &str, arguments: Vec<String>) -> u32 {
+        self.with_process(Memory::plain(), Program::Played(Played { name: name.into(), arguments })) as u32
+    }
+
+    /// The thread of a process that is played.
+    pub fn played(&self, p: u32) -> Option<&played::Thread> {
+        match &self.processes.get(p as usize)?.threads.first()?.body {
+            Body::Played(t) => Some(t),
+            _ => None,
+        }
+    }
+
+    /// It stands before this call now, and what came of the last is forgotten.
+    pub fn tells_it(&mut self, p: u32, call: played::Call) -> Result<(), String> {
+        let call = match call {
+            played::Call::Rename { path, to } if self.system.is_windows() => played::Call::Move { path, to },
+            call => call,
+        };
+        let process =
+            self.processes.get_mut(p as usize).filter(|p| p.ended.is_none()).ok_or("the process has ended")?;
+        match &mut process.threads[0].body {
+            Body::Played(t) if t.next().is_some() => Err(format!("it is still in the last call:\n{}", t.shown())),
+            Body::Played(t) => {
+                *t = played::Thread { call: Some(call), answer: None };
+                Ok(())
+            }
+            _ => Err("it has a program of its own".into()),
+        }
+    }
+
+    /// It is made to end, without a word to its program: `SIGKILL`, or Windows's `TerminateProcess`. False: it has ended.
+    pub(crate) fn kill(&mut self, p: u32) -> bool {
+        let runs = self.processes.get(p as usize).is_some_and(|p| p.ended.is_none());
+        if runs {
+            self.end(p, if self.system.is_windows() { 1 } else { 128 + 9 });
+        }
+        runs
+    }
+
+    /// The process's threads are gone, and what it had open is closed. Stores that its threads had done reach memory yet,
+    /// where a file can be that others have mapped too.
     fn end(&mut self, p: u32, status: i32) {
+        self.processes[p as usize].settle();
+        self.carries_over();
         let process = &mut self.processes[p as usize];
         process.ended = Some(status);
         process.threads.iter_mut().for_each(|t| t.gone = true);
@@ -662,7 +726,7 @@ impl Machine {
             Request::Lock(a) => p.locks.get(a).map_or_else(|| p.turn(*a, t), |l| l.0 == p.owner(t)),
             // It has to come to where it can stand still, and what it stored before is in memory then.
             Request::LookInside { thread, session, .. } => match (&p.program, p.threads.get(*thread as usize)) {
-                (Program::Jvm(j), Some(Thread { gone: false, body: Body::Jvm(o) })) => {
+                (Program::Jvm(j), Some(Thread { gone: false, body: Body::Jvm(o), .. })) => {
                     p.memory.at_rest(*thread) && (o.can_be_thrown_out() || !o.is_inside(j, *session))
                 }
                 _ => true,
@@ -957,7 +1021,7 @@ impl Machine {
             }
             Request::LookInside { thread, session, error } => {
                 let found = match (&process.program, process.threads.get_mut(thread as usize)) {
-                    (Program::Jvm(j), Some(Thread { gone: false, body: Body::Jvm(o) })) => {
+                    (Program::Jvm(j), Some(Thread { gone: false, body: Body::Jvm(o), .. })) => {
                         let is_inside = o.is_inside(j, session);
                         if is_inside && error != 0 {
                             o.is_thrown_out(error);
@@ -970,7 +1034,7 @@ impl Machine {
                 Ok(Answer::Word(found as i64))
             }
             Request::Look { thread, about } => Ok(Answer::Words(match process.threads.get(thread as usize) {
-                Some(Thread { gone: false, body: Body::Jvm(o) }) => o.looked_at(about),
+                Some(Thread { gone: false, body: Body::Jvm(o), .. }) => o.looked_at(about),
                 _ => vec![],
             })),
             Request::Report(about) => {
@@ -979,6 +1043,13 @@ impl Machine {
                     process.memory.meet(t, o);
                 }
                 Ok(Answer::Words(told))
+            }
+            Request::Spent { of, bytes } => {
+                let n = process.spent(t, of, bytes);
+                // Cycles make nanoseconds by the counter's own rate: nobody corrects that.
+                let per = if bytes { 1 } else { self.counter.hertz };
+                let count = |n: u64| (n as u128 * if bytes { 1 } else { 1_000_000_000 } / per as u128) as i64;
+                Ok(Answer::Word(n.map_or(-1, count)))
             }
             Request::OpenNumbers => Ok(Answer::Word(process.numbers.iter().flatten().count() as i64)),
             Request::Holds(a) => Ok(Answer::Word(process.locks.get(&a).is_some_and(|l| l.0 == who) as i64)),
@@ -1021,10 +1092,24 @@ impl Machine {
             }
             // Simple: the first is 1, as in a container, and nothing else runs on the machine.
             Request::Me => Ok(Answer::Word(p as i64 + 1)),
-            Request::Since(n) => {
-                let of = usize::try_from(n - 1).ok().and_then(|n| self.processes.get(n)).filter(|p| p.ended.is_none());
-                Ok(Answer::Word(of.map_or(-1, |p| p.since.div_euclid(1_000_000))))
+            Request::Since(n) => Ok(Answer::Word(self.running(n).map_or(-1, |p| p.since.div_euclid(1_000_000)))),
+            Request::Ran(n) => {
+                // Linux tells it in hundredths of a second.
+                let grain = if self.system == System::Linux { 10_000_000 } else { 1 };
+                let cycles = |p: &Process| p.threads.iter().map(|t| t.cycles).sum::<u64>();
+                let time = |p| (cycles(p) as u128 * 1_000_000_000 / self.counter.hertz as u128) as i64;
+                Ok(Answer::Word(self.running(n).map_or(-1, |p| time(p) / grain * grain)))
             }
+            Request::CommandLine(n) => {
+                let line = |p: &Process| match &p.program {
+                    Program::Jvm(j) => j.command_line(),
+                    Program::Toy(_) => vec![],
+                    Program::Played(p) => [&p.name].into_iter().chain(&p.arguments).cloned().collect(),
+                };
+                let line = self.running(n).map_or(vec![], line);
+                Ok(Answer::Bytes(line.iter().flat_map(|w| w.bytes().chain([0])).collect()))
+            }
+            Request::Processes => Ok(Answer::Word(self.processes.len() as i64)),
             Request::Host => Ok(Answer::Bytes(self.name.clone().into_bytes())),
             Request::Random(count) => Ok(Answer::Bytes((0..count).map(|_| self.random_byte()).collect())),
             Request::End(status) => {
@@ -1150,7 +1235,10 @@ impl Machine {
                     Thing::File(Place::Device(Device::Full)) if o.flags & 3 != 0 => return Err("ENOSPC"),
                     // Simple: what is written to the random ones changes nothing.
                     Thing::File(Place::Device(_)) if o.flags & 3 != 0 => {}
-                    Thing::Console => self.console.extend_from_slice(&bytes),
+                    Thing::Console => {
+                        self.console.extend_from_slice(&bytes);
+                        self.processes[p as usize].output.extend_from_slice(&bytes);
+                    }
                     Thing::File(Place::Node(f)) if o.flags & 3 != 0 => {
                         // To the end also with a place given: that is Linux's way and not POSIX's.
                         let end = self.disk.bytes(&Place::Node(*f))?.len() as u64;
@@ -1247,6 +1335,37 @@ impl Machine {
                 Some(Place::Device(_)) => Err("EPERM"),
                 _ => Err("EROFS"),
             },
+            Request::Attribute { fd, call } => {
+                let n = number(fd)?;
+                let place = self.open[&n].place().cloned().ok_or("EPERM")?;
+                let file = if let Place::Node(f) = place { Some(f) } else { None };
+                let all = file.map_or(&[][..], |f| &self.disk.nodes[&f].attributes);
+                let given = |bytes: Vec<u8>, most: u32| match most {
+                    0 => Ok(Answer::Word(bytes.len() as i64)),
+                    _ if bytes.len() > most as usize => Err("ERANGE"),
+                    _ => Ok(Answer::Bytes(bytes)),
+                };
+                let (name, value) = match call {
+                    AttributeCall::Names { most } => {
+                        let names = all.iter().flat_map(|a| a.0.bytes().chain([0])).collect();
+                        return given(names, most);
+                    }
+                    AttributeCall::Get { name, most } => {
+                        self.may(&place, 4)?;
+                        let none = if system.is_mac() { "ENOATTR" } else { "ENODATA" };
+                        let found = file.and_then(|f| self.disk.nodes[&f].attribute(&raw(&name)));
+                        return given(found.ok_or(none)?.clone(), most);
+                    }
+                    AttributeCall::Set { name, value } => (raw(&name), Some(process.bytes(t, &value))),
+                    AttributeCall::Remove { name } => (raw(&name), None),
+                };
+                let f = file.ok_or("EROFS")?;
+                self.may(&place, 2)?;
+                self.disk.set_attribute(f, &name, value)?;
+                let by = self.open[&n].by.clone();
+                self.tells_change(f, by, happens::ABOUT);
+                Ok(Answer::Done)
+            }
             Request::Sync { fd, contents_only, full } => match self.open.get_mut(&number(fd)?) {
                 Some(Open { thing: Thing::File(Place::Node(f)), told, .. }) => {
                     let f = *f;
@@ -1356,6 +1475,24 @@ impl Machine {
                     names.sort_by_cached_key(|n| crate::disk::letters::large(n));
                 }
                 Ok(Answer::Names(names, Vec::new()))
+            }
+            Request::Streams(path) => {
+                let place = self.disk.find(&self.disk.here(&raw(&path))?)?;
+                let names = match place {
+                    Place::Node(n) => self.disk.stream_names(n),
+                    _ => Vec::new(),
+                };
+                Ok(Answer::Names(names, Vec::new()))
+            }
+            Request::CopyStreams { fd, to } => {
+                let node = |fd| match self.open[&number(fd)?].place() {
+                    Some(Place::Node(n)) => Ok(Some(*n)),
+                    _ => Ok::<_, Error>(None),
+                };
+                if let (Some(from), Some(to)) = (node(fd)?, node(to)?) {
+                    self.disk.copy_streams(from, to, now);
+                }
+                Ok(Answer::Done)
             }
             Request::Find(path) => {
                 let path = raw(&path);
@@ -1829,7 +1966,7 @@ impl Process {
         p.settle();
         match &p.program {
             Program::Jvm(j) => p.collection(j, soft, &j.wishes).goes,
-            Program::Toy(_) => vec![],
+            _ => vec![],
         }
     }
 
@@ -1837,7 +1974,7 @@ impl Process {
     pub fn keep(&mut self, object: u32) -> bool {
         match &mut self.program {
             Program::Jvm(j) => j.class_of_object(object).is_some() && j.wishes.kept.insert(object),
-            Program::Toy(_) => false,
+            _ => false,
         }
     }
 
@@ -1855,7 +1992,7 @@ impl Process {
     /// The locals of a thread that hold an object and that nothing reads any more.
     pub fn idle(&self, t: u32) -> Vec<Idle> {
         match (&self.program, self.threads.get(t as usize)) {
-            (Program::Jvm(j), Some(Thread { gone: false, body: Body::Jvm(t) })) => t.idle(j),
+            (Program::Jvm(j), Some(Thread { gone: false, body: Body::Jvm(t), .. })) => t.idle(j),
             _ => vec![],
         }
     }
@@ -1863,7 +2000,7 @@ impl Process {
     /// The thread lets go of what such a local holds.
     pub fn forgets(&mut self, t: u32, frame: u32, local: u32) -> bool {
         match (&self.program, self.threads.get_mut(t as usize)) {
-            (Program::Jvm(j), Some(Thread { gone: false, body: Body::Jvm(t) })) => t.forgets(j, frame, local),
+            (Program::Jvm(j), Some(Thread { gone: false, body: Body::Jvm(t), .. })) => t.forgets(j, frame, local),
             _ => false,
         }
     }
@@ -1872,7 +2009,7 @@ impl Process {
     pub fn compile(&mut self, method: u32, entry: u32, number: u64) -> Result<u32, Stop> {
         match &mut self.program {
             Program::Jvm(j) => j.compile(method, entry, number),
-            Program::Toy(_) => stop("a compile, and no JVM"),
+            _ => stop("a compile, and no JVM"),
         }
     }
 
@@ -1880,7 +2017,7 @@ impl Process {
     pub fn compile_quickly(&mut self, method: u32, entry: u32) -> Result<u32, Stop> {
         match &mut self.program {
             Program::Jvm(j) => j.compile_quickly(method, entry),
-            Program::Toy(_) => stop("a compile, and no JVM"),
+            _ => stop("a compile, and no JVM"),
         }
     }
 
@@ -1896,14 +2033,14 @@ impl Process {
     /// Whether the thread stands at a loop that was compiled, and is in the interpreter.
     pub fn can_go_over(&self, t: u32) -> bool {
         match (&self.program, self.threads.get(t as usize)) {
-            (Program::Jvm(j), Some(Thread { gone: false, body: Body::Jvm(t) })) => t.can_go_over(j).is_some(),
+            (Program::Jvm(j), Some(Thread { gone: false, body: Body::Jvm(t), .. })) => t.can_go_over(j).is_some(),
             _ => false,
         }
     }
 
     pub fn goes_over(&mut self, t: u32) -> bool {
         let does = match (&self.program, self.threads.get_mut(t as usize)) {
-            (Program::Jvm(j), Some(Thread { gone: false, body: Body::Jvm(t) })) => t.goes_over(j),
+            (Program::Jvm(j), Some(Thread { gone: false, body: Body::Jvm(t), .. })) => t.goes_over(j),
             _ => false,
         };
         if does && self.memory.is_mixed() {
@@ -1924,7 +2061,7 @@ impl Process {
     /// What the thread stands before that can fail for want of something.
     pub fn fails(&self, t: u32) -> Option<Fails> {
         match (&self.program, self.threads.get(t as usize)) {
-            (Program::Jvm(j), Some(Thread { gone: false, body: Body::Jvm(t) })) => t.can_fail(j),
+            (Program::Jvm(j), Some(Thread { gone: false, body: Body::Jvm(t), .. })) => t.can_fail(j),
             _ => None,
         }
     }
@@ -1995,6 +2132,7 @@ impl Process {
         if let Some((number, value, known)) = done.loaded {
             let known = match &mut self.threads[t as usize].body {
                 Body::Jvm(t) => t.comes(number, value, known),
+                Body::Played(_) => unreachable!("it loads nothing"),
                 Body::Toy(t) => {
                     t.loaded(number, value, known);
                     vec![(number, value, known)]
@@ -2060,8 +2198,9 @@ impl Process {
         let body = match &self.program {
             Program::Jvm(_) => Body::Jvm(jvm::Thread::new(argument)),
             Program::Toy(_) => Body::Toy(toy::Thread::new(argument)),
+            Program::Played(_) => Body::Played(played::Thread::default()),
         };
-        self.threads.push(Thread { gone: false, body });
+        self.threads.push(Thread { gone: false, cycles: 0, made: 0, body });
         self.threads.len() as u32 - 1
     }
 
@@ -2072,6 +2211,7 @@ impl Process {
         match (&self.program, &thread.body) {
             (Program::Jvm(j), Body::Jvm(t)) => t.next(j),
             (Program::Toy(y), Body::Toy(t)) => t.next(y),
+            (Program::Played(_), Body::Played(t)) => return Ok(t.next()),
             _ => unreachable!("a thread is of its process's program"),
         }
         .map(Some)
@@ -2086,13 +2226,19 @@ impl Process {
         }
         match (&mut self.program, &mut thread.body) {
             (Program::Jvm(j), Body::Jvm(t)) => {
+                let used = j.used;
                 let done = t.done(j, thread_number, answer);
+                thread.made += j.used.saturating_sub(used);
                 if self.memory.is_mixed() {
                     self.memory.runs(thread_number, t.runs(j));
                 }
                 done
             }
             (Program::Toy(y), Body::Toy(t)) => t.done(y, answer),
+            (Program::Played(_), Body::Played(t)) => {
+                t.answer = Some(answer);
+                Ok(())
+            }
             _ => unreachable!("a thread is of its process's program"),
         }
     }
@@ -2115,6 +2261,7 @@ impl Process {
         match &self.program {
             Program::Jvm(j) => j.place(a),
             Program::Toy(t) => t.place(a),
+            Program::Played(_) => None,
         }
         .unwrap_or_else(|| format!("[{a}]"))
     }
@@ -2124,6 +2271,7 @@ impl Process {
         let found = match &self.program {
             Program::Jvm(j) => j.value(a, &self.memory),
             Program::Toy(t) => t.place(a).map(|name| (name, a / 8 * 8, 8, self.memory.at(a / 8 * 8, 8))),
+            Program::Played(_) => None,
         };
         found.unwrap_or_else(|| (format!("[{a}]"), a, 1, self.memory.at(a, 1)))
     }
@@ -2133,6 +2281,7 @@ impl Process {
         match (&self.program, &self.threads[t as usize].body) {
             (Program::Jvm(j), Body::Jvm(t)) => t.shown(j),
             (Program::Toy(y), Body::Toy(t)) => t.shown(y),
+            (Program::Played(_), Body::Played(t)) => t.shown(),
             _ => unreachable!("a thread is of its process's program"),
         }
     }

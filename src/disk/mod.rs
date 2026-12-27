@@ -12,14 +12,17 @@
 //! - **btrfs**: see `disk/btrfs.rs`.
 //!
 //! The rules were read from Linux 6.12 and
-//! seen on 6.18. Simple: one user owns all, there is room unless a script says how much (`disk/room.rs`), no page goes to the disk half written, and times aren't journalled by themselves.
+//! seen on 6.18. Simple: one user owns all, there is room unless a script says how much (`disk/room.rs`), a page goes to the disk whole unless a script [tears](Disk::tear) it, and times aren't journalled by themselves.
 
 pub mod apfs;
+pub mod attributes;
 pub mod btrfs;
 pub mod letters;
 pub mod room;
+pub mod streams;
 
 use crate::disk::apfs::Apfs;
+use crate::disk::attributes::Attributes;
 use crate::disk::btrfs::Btrfs;
 use crate::disk::room::Room;
 use crate::guest::Answer;
@@ -55,6 +58,9 @@ pub struct File {
     pub mode: u32,
     /// When it was last changed, in nanoseconds since 1970.
     pub changed: i64,
+    pub attributes: Attributes,
+    /// Other contents, by names: see [`streams`].
+    pub streams: BTreeMap<String, Node>,
 }
 
 impl File {
@@ -198,6 +204,7 @@ enum Change {
         changed: i64,
     },
     Mode(u32),
+    Attributes(Attributes),
     /// There is something in this place now: what arrived under this number.
     Placed(u32, u32),
 }
@@ -209,7 +216,11 @@ struct Safe {
     size: usize,
     mode: u32,
     changed: i64,
+    attributes: Attributes,
 }
+
+/// What a drive writes whole or not at all.
+const SECTOR: usize = 512;
 
 /// Something that the disk or the kernel does by itself.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -252,7 +263,14 @@ fn paths(nodes: &BTreeMap<Node, File>) -> Vec<(String, Node)> {
 
 impl Default for Disk {
     fn default() -> Disk {
-        let root = File { what: What::Directory(BTreeMap::new()), names: 1, mode: 0o755, changed: 0 };
+        let root = File {
+            what: What::Directory(BTreeMap::new()),
+            names: 1,
+            mode: 0o755,
+            changed: 0,
+            attributes: vec![],
+            streams: BTreeMap::new(),
+        };
         let mut d = Disk {
             system: System::Linux,
             nodes: BTreeMap::from([(ROOT, root)]),
@@ -347,6 +365,7 @@ impl Disk {
                 let (directory, size) = match &f.what {
                     What::File(b) => (false, b.len()),
                     What::Directory(_) if self.system.is_windows() => (true, 0),
+                    What::Directory(names) if self.system.is_mac() => (true, 32 * (names.len() + 2)),
                     What::Directory(_) => (true, 4096),
                 };
                 vec![(what(directory) | f.mode) as i64, *n as i64, f.names as i64, size as i64, f.changed]
@@ -371,7 +390,11 @@ impl Disk {
 
     /// What a directory has under a name: the name as it has it, and the file. On macOS another name can be the same one,
     /// in large letters or with its accents apart.
-    fn entry(&self, d: Node, name: &str) -> Option<(&str, Node)> {
+    fn entry<'a>(&'a self, d: Node, name: &'a str) -> Option<(&'a str, Node)> {
+        if let Some((file, stream)) = self.stream(name) {
+            let n = self.entry(d, file)?.1;
+            return if stream.is_empty() { Some((file, n)) } else { Some((name, self.stream_of(n, stream)?)) };
+        }
         let names = self.directory(d)?;
         let exact = names.get_key_value(name);
         let same = |folds: fn(&str) -> String| {
@@ -683,6 +706,13 @@ impl Disk {
     }
 
     fn point(&mut self, d: Node, name: &str, to: Option<Node>, now: i64) {
+        if let Some((file, stream)) = self.stream(name) {
+            let n = self.entry(d, file).map(|e| e.1);
+            if let Some(n) = n {
+                self.point_stream(n, stream, to);
+            }
+            return;
+        }
         if let Some(d) = self.nodes.get_mut(&d) {
             d.changed = now;
             if let What::Directory(names) = &mut d.what {
@@ -696,10 +726,20 @@ impl Disk {
 
     /// The name isn't there.
     pub fn make(&mut self, (d, name): (Node, &str), directory: bool, mode: u32, now: i64) -> Node {
+        if let Some((file, stream)) = self.stream(name) {
+            let n = self.entry(d, file).map(|e| e.1);
+            let n = n.unwrap_or_else(|| self.make((d, file), false, mode, now));
+            if stream.is_empty() {
+                return n;
+            }
+            let new = self.loose(mode, now);
+            self.point_stream(n, stream, Some(new));
+            return new;
+        }
         let n = self.next;
         self.next += 1;
         let what = if directory { What::Directory(BTreeMap::new()) } else { What::File(Vec::new()) };
-        self.nodes.insert(n, File { what, names: 1, mode, changed: now });
+        self.nodes.insert(n, File { what, names: 1, mode, changed: now, attributes: vec![], streams: BTreeMap::new() });
         if let (true, Some(r)) = (directory, &mut self.room) {
             r.new_directory();
         }
@@ -708,6 +748,15 @@ impl Disk {
         if let Some(b) = &mut self.btrfs {
             b.created(d, n, directory);
         }
+        n
+    }
+
+    /// A file without a name in a directory.
+    fn loose(&mut self, mode: u32, now: i64) -> Node {
+        let n = self.next;
+        self.next += 1;
+        let what = What::File(Vec::new());
+        self.nodes.insert(n, File { what, names: 1, mode, changed: now, attributes: vec![], streams: BTreeMap::new() });
         n
     }
 
@@ -732,9 +781,10 @@ impl Disk {
     /// macOS's `clonefile`: a new file with the contents of that one, whose pages both have from now on, and its mode and
     /// time; the JDK sets neither afterwards.
     pub fn copy(&mut self, n: Node, to: (Node, &str), now: i64) {
-        let File { what: What::File(bytes), mode, changed, .. } = &self.nodes[&n] else { return };
-        let (bytes, mode, changed) = (bytes.clone(), *mode, *changed);
+        let File { what: What::File(bytes), mode, changed, attributes, .. } = &self.nodes[&n] else { return };
+        let (bytes, mode, changed, attributes) = (bytes.clone(), *mode, *changed, attributes.clone());
         let new = self.make(to, false, mode, now);
+        self.has_attributes(new, attributes);
         let apfs = self.apfs.take();
         self.write(new, 0, &bytes, now);
         self.apfs = apfs;
@@ -934,6 +984,12 @@ impl Disk {
             if let Some(a) = &mut self.apfs {
                 a.gone(n);
             }
+            for s in file.streams.into_values() {
+                if let Some(f) = self.nodes.get_mut(&s) {
+                    f.names = 0;
+                }
+                self.let_go(s);
+            }
         }
     }
 
@@ -985,7 +1041,8 @@ impl Disk {
                     (None, b.len())
                 }
             };
-            e.files.insert(*n, Safe { names, size, mode: f.mode, changed: f.changed });
+            e.files
+                .insert(*n, Safe { names, size, mode: f.mode, changed: f.changed, attributes: f.attributes.clone() });
         }
     }
 
@@ -1121,6 +1178,31 @@ impl Disk {
         true
     }
 
+    /// The drive has written these sectors of a page, and not the others yet: the page still waits. Only of one that is
+    /// written over where it is, on ext4: a new page isn't there before all of it is, and btrfs writes elsewhere.
+    pub fn tear(&mut self, n: Node, p: u32, from: u32, to: u32) -> bool {
+        let (Some(e), Some(File { what: What::File(b), .. })) = (&mut self.ext4, self.nodes.get(&n)) else {
+            return false;
+        };
+        let (from, to) = (from as usize, to as usize);
+        let Some(k) = e.kept.get(&n) else { return false };
+        let is_over = k.pages.get(&p) == Some(&Page::Written) && !k.lost.contains(&p);
+        if !is_over || from >= to || to > e.page || from % SECTOR != 0 || to % SECTOR != 0 {
+            return false;
+        }
+        let at = p as usize * e.page;
+        // What isn't there reads as noughts.
+        let mut new = b[at.min(b.len())..(at + e.page).min(b.len())].to_vec();
+        new.resize(e.page, 0);
+        let there = match e.arrived.values_mut().rev().find(|a| (a.0, a.1) == (n, p)) {
+            Some(a) => &mut a.2,
+            None => e.blocks.entry(n).or_default().entry(p).or_default(),
+        };
+        there.resize(e.page, 0);
+        there[from..to].copy_from_slice(&new[from..to]);
+        true
+    }
+
     /// The next time that this page of a file is brought to the drive, it can't write it. Only on ext4.
     pub fn refuses(&mut self, n: Node, page: u32) -> bool {
         self.ext4.is_some() && self.nodes.contains_key(&n) && self.refuses.insert((n, page))
@@ -1188,7 +1270,7 @@ impl Disk {
         }
         // There is one journal for all: what was changed before, of any file, is safe with it.
         let counts = |e: &Entry| match e.change {
-            Change::Names(_) | Change::Mode(_) => !contents_only,
+            Change::Names(_) | Change::Mode(_) | Change::Attributes(_) => !contents_only,
             _ => true,
         };
         let in_directory = |e: &Entry| match &e.change {
@@ -1347,7 +1429,17 @@ impl Disk {
                     What::File(bytes)
                 }
             };
-            self.nodes.insert(*n, File { what, names: *names, mode: f.mode, changed: f.changed });
+            self.nodes.insert(
+                *n,
+                File {
+                    what,
+                    names: *names,
+                    mode: f.mode,
+                    changed: f.changed,
+                    attributes: f.attributes.clone(),
+                    streams: BTreeMap::new(),
+                },
+            );
         }
         self.settle();
     }
@@ -1375,7 +1467,8 @@ impl Ext4 {
         };
         match change {
             Change::New { directory, size, name, mode, changed } => {
-                self.files.insert(of, Safe { names: directory.then(BTreeMap::new), size, mode, changed });
+                self.files
+                    .insert(of, Safe { names: directory.then(BTreeMap::new), size, mode, changed, attributes: vec![] });
                 point(&mut self.files, &name.0, name.1, Some(of));
             }
             Change::Names(names) => {
@@ -1392,6 +1485,7 @@ impl Ext4 {
                 (f.size, f.changed) = (size, changed);
             }
             Change::Mode(mode) => self.files.get_mut(&of).expect("the same").mode = mode,
+            Change::Attributes(all) => self.files.get_mut(&of).expect("the same").attributes = all,
             Change::Placed(p, count) => {
                 if let Some((n, _, bytes)) = self.arrived.remove(&count) {
                     self.blocks.entry(n).or_default().insert(p, bytes);
@@ -1517,6 +1611,84 @@ mod tests {
     }
 
     // The outcomes are those that failures of a real ext4's disk gave.
+
+    #[test]
+    fn a_page_that_the_drive_was_writing_is_old_and_new_by_sectors_after_a_failure() {
+        let mut d = Disk::default();
+        d.with_ext4(4096);
+        let a = d.make((ROOT, "a"), false, 0o644, 0);
+        d.write(a, 0, &[1; 5000], 0);
+        assert!(!d.tear(a, 0, 0, 512), "a new page is there whole or not at all");
+        d.full_sync(a);
+        d.write(a, 0, &[2; 6000], 0);
+        assert!(!d.tear(a, 0, 0, 100) && !d.tear(a, 0, 4096, 4608) && !d.tear(a, 2, 0, 512));
+        assert!(d.tear(a, 0, 512, 1024) && d.tear(a, 1, 0, 1024));
+        let after = |d: &Disk| {
+            let mut dark = d.clone();
+            dark.power();
+            let What::File(b) = &dark.nodes[&at(&dark, "/a").unwrap()].what else { panic!() };
+            b.clone()
+        };
+        // The new size isn't safe yet.
+        let torn = [vec![1; 512], vec![2; 512], vec![1; 3072], vec![2; 904]].concat();
+        assert_eq!(after(&d), torn);
+        // It was in the middle of it, and goes on.
+        assert!(d.own(Own::Page(a, 0)));
+        assert_eq!(after(&d)[..4096], [2; 4096]);
+        assert!(!d.tear(a, 0, 0, 512));
+    }
+
+    #[test]
+    fn an_attribute_after_a_failure_is_as_safe_as_a_mode_and_goes_along_with_a_copy() {
+        let old: [(&str, &[u8]); 1] = [("/a", &[1])];
+        for mut d in [disk(&old), on_btrfs(&old), on_apfs(&old)] {
+            let a = at(&d, "/a").unwrap();
+            let has = |d: &Disk, name| d.nodes[&at(d, "/a").unwrap()].attribute(name).cloned();
+            let after_power = |d: &Disk| {
+                let mut dark = d.clone();
+                dark.power();
+                has(&dark, "user.x")
+            };
+            d.set_attribute(a, "user.x", Some(vec![1])).unwrap();
+            assert_eq!((has(&d, "user.x"), after_power(&d)), (Some(vec![1]), None));
+            d.full_sync(a);
+            assert_eq!(after_power(&d), Some(vec![1]));
+            d.set_attribute(a, "user.x", None).unwrap();
+            assert_eq!((has(&d, "user.x"), after_power(&d)), (None, Some(vec![1])));
+            while let Some(o) = d.can().first() {
+                d.own(*o);
+            }
+            assert_eq!(after_power(&d), None);
+            d.set_attribute(a, "user.x", Some(vec![2])).unwrap();
+            d.copy(a, (ROOT, "b"), 0);
+            assert_eq!(d.nodes[&at(&d, "/b").unwrap()].attributes, [("user.x".to_string(), vec![2])]);
+        }
+    }
+
+    /// As measured on a real ext4 with inodes of 256 bytes and blocks of 4096.
+    #[test]
+    fn ext4_has_room_for_so_many_bytes_of_attributes() {
+        let most = |before: usize, name: &str| {
+            let fits = |n: &usize| {
+                let mut d = disk(&[("/a", &[])]);
+                let a = at(&d, "/a").unwrap();
+                if before > 0 {
+                    d.set_attribute(a, "user.one", Some(vec![1; before])).unwrap();
+                }
+                d.set_attribute(a, name, Some(vec![1; *n])).is_ok()
+            };
+            (1..5000).take_while(fits).last().unwrap()
+        };
+        let all = [
+            (0, "user.big"),
+            (0, "user.b"),
+            (0, "user.biggerer"),
+            (50, "user.big"),
+            (200, "user.big"),
+            (2000, "user.big"),
+        ];
+        assert_eq!(all.map(|(before, name)| most(before, name)), [4040, 4040, 4036, 4040, 3820, 2020]);
+    }
 
     #[test]
     fn a_new_file_after_a_failure_is_absent_or_empty_or_noughts_or_whole() {

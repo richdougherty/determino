@@ -8,16 +8,16 @@ import java.util.Map;
 
 /** An object in the emulated heap, as memory has it now. A store that still waits in a thread isn't in it. */
 public final class EmulatedObject {
-    private final Machine machine;
+    private final EmulatedProcess process;
     private final long address;
 
-    EmulatedObject(Machine machine, long address) {
-        this.machine = machine;
+    EmulatedObject(EmulatedProcess process, long address) {
+        this.process = process;
         this.address = address;
     }
 
     private List<String> words() {
-        return machine.thing(address);
+        return process.thing(address);
     }
 
     public long address() {
@@ -33,7 +33,7 @@ public final class EmulatedObject {
         List<String> words = words();
         Map<String, Object> all = new LinkedHashMap<>();
         for (int i = 2; words.get(0).equals("object") && i < words.size(); i += 3) {
-            all.put(words.get(i), machine.value(words.get(i + 1), words.get(i + 2)));
+            all.put(words.get(i), process.value(words.get(i + 1), words.get(i + 2)));
         }
         return all;
     }
@@ -60,14 +60,14 @@ public final class EmulatedObject {
         }
         List<Object> all = new ArrayList<>();
         for (int i = 2; i < words.size(); i += 2) {
-            all.add(machine.value(words.get(i), words.get(i + 1)));
+            all.add(process.value(words.get(i), words.get(i + 1)));
         }
         return Collections.unmodifiableList(all);
     }
 
     @Override
     public boolean equals(Object other) {
-        return other instanceof EmulatedObject o && o.address == address && o.machine.equals(machine);
+        return other instanceof EmulatedObject o && o.address == address && o.process.equals(process);
     }
 
     @Override

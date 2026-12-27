@@ -4,6 +4,9 @@ Written from the library's own words by `scripts/python_reference.py`. `help(det
 
 [World](#world) ·
 [Machine](#machine) ·
+[Process](#process) ·
+[Played](#played) ·
+[File](#file) ·
 [Thread](#thread) ·
 [Call](#call) ·
 [Object](#object) ·
@@ -41,6 +44,10 @@ program that computes until so much time is over never ends.
 - `heap`: how many bytes of objects there can be. 0: no limit of its own.
 - `gc`: whether `collect` can be called.
 - `disk`: ext4, btrfs or apfs, the rules of a file system for what outlasts a power failure. None: all is safe at once.
+
+**`machine(name=None)`**
+
+A machine with Linux on which nothing runs yet, for processes that the script plays (`Machine.process`).
 
 **`toy(program, *, memory='plain', name=None)`**
 
@@ -98,39 +105,28 @@ Into a file, which `World.load` reads back, with the same version of determino a
 
 ## Machine
 
-One machine of a world, with a process.
-
-**`world`**
+One machine of a world. What it says of threads, objects and code is about its first process, but for `threads`; see
+`processes` for others.
 
 **`main`**
 
 **`threads`**
 
-Those that aren't gone.
+Those of all its processes that aren't gone.
 
 **`thread(name)`**
 
 The thread of this name, of those that have begun and aren't gone. For one that is still to come see `begin`.
 
-**`begin(name, hold=())`**
+**`begin(name, hold=(), *, most=100000000)`**
 
 The thread of this name at its very beginning. If it isn't there yet, all go on until it begins, but for those that
 are held. For several see `begin_all`.
 
-**`begin_all(*names, hold=())`**
+**`begin_all(*names, hold=(), most=100000000)`**
 
 The threads of these names, each at its very beginning and held there until all have begun, in whatever order they
-do.
-
-**`console`**
-
-**`says(words)`**
-
-For a run until this machine writes these words to its console.
-
-**`type(words)`**
-
-Somebody types this at the console.
+do. After `most` steps without one that begins, none is thought to: a program with a large library may need more.
 
 **`status`**
 
@@ -143,28 +139,6 @@ The static field `Class.field`, as memory has it now.
 **`object(at)`**
 
 What a reference leads to: None, a str for a String, an Array or an Object.
-
-**`files`**
-
-The names on its disk but for the JDK's, as programs see them now.
-
-**`file(path)`**
-
-**`after_power_cuts(directory, most=10000)`**
-
-What can be in the directory if the power fails now: one dict of paths and contents for each way in which the disk
-may have done what waits, or a part of it. A directory within has None. The first is that where it did nothing more.
-
-It looks at so many states of the disk at most; if that isn't enough, it is an error. `world.step` can do some of what waits before.
-
-**`put(path, contents)`**
-
-A file that was there before anything ran; None makes a directory, as `after_power_cuts` tells of it.
-
-**`quirks`**
-
-The faults of real JVMs and systems that can be had here, and whether this machine has them. `World.java` can switch
-them.
 
 **`compile(method, number=None, **ways)`**
 
@@ -195,6 +169,71 @@ usual in others. `determino.CHOICES` has their names. An error if there are more
 
 The method's compiled code is thrown away; threads in it leave it at their next poll or return.
 
+**`would_clear(soft=False)`**
+
+What the next `collect` clears, in the order in which it tells of it.
+
+**`collect(soft=False, *, keep=(), first=())`**
+
+The garbage collector lets go of what nobody can reach. Of a machine with `gc=True`.
+
+- `keep`: of `would_clear`, what this collection leaves, with all that it leads to.
+- `first`: which references it tells of
+first, in this order.
+
+**`world`**
+
+**`processes`**
+
+All since it was switched on, with those that have ended.
+
+**`process(name, *, arguments=())`**
+
+Another process, that the script plays: what it does is what `Played` is told. name, arguments: what others see of
+it, as `ProcessHandle.info()` gives them.
+
+**`java(main='', *, files=None, class_path=None, arguments=(), options=(), seed=None, stack=0, heap=0, start=True)`**
+
+Another process with a JVM, of the same JDK. It has the same disk, network, clocks and console as the others.
+
+- `files`: a directory of more class files, or a jar, to put onto the disk; else it finds what is there.
+- `class_path`: of the
+first process, if it isn't said. The others are as in `World.java`. If the power fails, only the first starts again.
+
+**`console`**
+
+What all its processes wrote to it.
+
+**`says(words)`**
+
+For a run until this machine writes these words to its console.
+
+**`type(words)`**
+
+Somebody types this at the console.
+
+**`files`**
+
+The names on its disk but for the JDK's, as programs see them now.
+
+**`file(path)`**
+
+**`after_power_cuts(directory, most=10000)`**
+
+What can be in the directory if the power fails now: one dict of paths and contents for each way in which the disk
+may have done what waits, or a part of it. A directory within has None. The first is that where it did nothing more.
+
+It looks at so many states of the disk at most; if that isn't enough, it is an error. `world.step` can do some of what waits before.
+
+**`put(path, contents)`**
+
+A file that was there before anything ran; None makes a directory, as `after_power_cuts` tells of it.
+
+**`quirks`**
+
+The faults of real JVMs and systems that can be had here, and whether this machine has them. `World.java` can switch
+them.
+
 **`tick(seconds)`**
 
 Time goes by, on this machine alone.
@@ -207,18 +246,6 @@ Somebody puts the wall clock forward by so much, or back.
 
 The power fails and the machine starts again. With what its disk kept if it did nothing more; or, given one of
 `after_power_cuts(directory)`, with these files in the directory. Its clock goes on.
-
-**`would_clear(soft=False)`**
-
-What the next `collect` clears, in the order in which it tells of it.
-
-**`collect(soft=False, *, keep=(), first=())`**
-
-The garbage collector lets go of what nobody can reach. Of a machine with `gc=True`.
-
-- `keep`: of `would_clear`, what this collection leaves, with all that it leads to.
-- `first`: which references it tells of
-first, in this order.
 
 **`has_room(pages)`**
 
@@ -233,11 +260,122 @@ All stores are in memory, and all threads have seen them.
 
 The state of a component, as text for a person. `determino.COMPONENTS` has their names.
 
+## Process
+
+A process of a machine. See `Machine.java` for more than the first.
+
+**`machine`**
+
+**`number`**
+
+Counted from 0 on its machine. To programs it is one more: `ProcessHandle.pid()`.
+
+**`output`**
+
+What it wrote to the console, where others may write, too.
+
+**`kill()`**
+
+It ends at once, and its program has no say in it: `kill -9`. What it had open is closed, its locks are let go, and
+what it stored in mapped files stays.
+
+And, of this process, what a [machine](#machine) has: `main`, `threads`, `thread(name)`, `begin(name, hold=(), *, most=100000000)`, `begin_all(*names, hold=(), most=100000000)`, `status`, `static(name)`, `object(at)`, `compile(method, number=None, **ways)`, `compile_quickly(method)`, `code(method)`, `compiles(method, *about, most=1000)`, `discard(method)`, `would_clear(soft=False)`, `collect(soft=False, *, keep=(), first=())`.
+
+## Played
+
+A process without a program: the script says what it does, one call of the kernel's at a time (`Machine.process`). Files,
+locks and the network treat it as any other process; only what it does next is the script's to say.
+
+What the kernel refuses is Python's `OSError`, as `FileNotFoundError`; the process goes on. If a call would have to wait, it
+is `NotReached`, and nothing has happened. With `now=False` the process stands before the call instead, does it when it can
+while the world goes on, and `answer` has what came of it.
+
+**`open(path, mode='r', *, now=True)`**
+
+- `mode`: r, w, a or x, and maybe a +, as Python's own `open` has them. Bytes, always.
+
+**`file(number)`**
+
+What it has open by this number.
+
+**`list(path, *, now=True)`**
+
+**`make_directory(path, *, now=True)`**
+
+**`remove(path, *, now=True)`**
+
+**`remove_directory(path, *, now=True)`**
+
+**`rename(path, to, *, now=True)`**
+
+What was there by the new name is replaced.
+
+**`connect(port, to=None, *, now=True)`**
+
+With who listens there: on another machine, or on its own. Its request has to arrive there, which is a step of the
+network's, so this is mostly for `now=False`.
+
+**`listen(port)`**
+
+Connections to this port are let in; `accept` gives them.
+
+**`print(words)`**
+
+To the console.
+
+**`exit(status=0, *, now=True)`**
+
+**`answer()`**
+
+What came of its last call: what the method gives that began it, or its error. If it is still in it, `NotReached`.
+
+And what any [process](#process) has.
+
+## File
+
+What a played process has open: a file, or a connection. Each call is as those of `Played`.
+
+**`read(count=1048576, at=None, *, now=True)`**
+
+So many bytes at most, from where it is, or from a place. None at the end.
+
+**`write(data, at=None, *, now=True)`**
+
+How many bytes it wrote. Text is UTF-8.
+
+**`seek(to, *, now=True)`**
+
+**`size(*, now=True)`**
+
+**`truncate(size, *, now=True)`**
+
+**`sync(contents_only=False, *, now=True)`**
+
+Until it is safe: `fsync`, or `fdatasync`.
+
+**`lock(start=0, count=9223372036854775807, *, shared=False, wait=True, now=True)`**
+
+The bytes are locked for the process, as Java's `FileLock` does it. If another has them, `wait=False` gives False.
+
+**`unlock(start=0, count=9223372036854775807, *, now=True)`**
+
+**`accept(*, now=True)`**
+
+The next connection that somebody has made with a port that it listens at.
+
+**`shut_output(*, now=True)`**
+
+Nothing more comes from here; what the other end sends can still be read.
+
+**`close(*, now=True)`**
+
 ## Thread
 
 A thread of a machine's process. It is a name for one: it says how the thread is now.
 
 **`machine`**
+
+**`process`**
 
 **`name`**
 
@@ -324,7 +462,7 @@ One call that a thread is in.
 **`names`**
 
 The locals by their names, where the class file has them (javac -g). A reference is a number here:
-`machine.object(number)` is what is there.
+`thread.process.object(number)` is what is there.
 
 **`object(local)`**
 

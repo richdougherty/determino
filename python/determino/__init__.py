@@ -17,6 +17,8 @@ does any one thing that `world.can()` names. The same calls give the same run ea
 
 from __future__ import annotations
 
+import errno
+import os
 import re
 from typing import Callable, Iterable, Mapping, Optional, Union
 
@@ -24,7 +26,8 @@ from ._determino import CHOICES, COMPONENTS, NotModelled
 from ._determino import World as _World
 
 __all__ = [
-    "Array", "CHOICES", "Call", "Compiled", "Ended", "Machine", "NotModelled", "NotReached", "Object", "Point", "Thread", "World",
+    "Array", "CHOICES", "Call", "Compiled", "Ended", "File", "Machine", "NotModelled", "NotReached", "Object", "Played", "Point",
+    "Process", "Thread", "World",
     "begins", "instruction", "line", "method", "new", "place", "says", "text",
 ]
 
@@ -160,8 +163,8 @@ Hold = Union["Thread", str]
 class Call:
     """One call that a thread is in."""
 
-    def __init__(self, machine: Machine, told: tuple):
-        self._machine = machine
+    def __init__(self, process: Process, told: tuple):
+        self._process = process
         (self.class_name, self.method, self.descriptor, self.line, self.bytecode, self.instruction, self.locals,
          self.operands, self._names) = told
 
@@ -172,12 +175,12 @@ class Call:
     @property
     def names(self) -> dict[str, int]:
         """The locals by their names, where the class file has them (javac -g). A reference is a number here:
-        `machine.object(number)` is what is there."""
+        `thread.process.object(number)` is what is there."""
         return {name: self.locals[slot] for name, slot in self._names}
 
     def object(self, local: Union[int, str]) -> object:
         """What a local refers to, by its number or its name. In an instance method local 0 is `this`."""
-        return self._machine.object(self.names[local] if isinstance(local, str) else self.locals[local])
+        return self._process.object(self.names[local] if isinstance(local, str) else self.locals[local])
 
     def __repr__(self) -> str:
         # What the JVM does without a class file has only a name.
@@ -188,13 +191,13 @@ class Call:
 class Object:
     """An object as memory has it now. Its fields are attributes, or `object["name"]` where a name is one of Python's."""
 
-    def __init__(self, machine: Machine, at: int):
-        self._machine, self._at = machine, at
+    def __init__(self, process: Process, at: int):
+        self._process, self._at = process, at
         self._told
 
     @property
     def _told(self) -> tuple:
-        found = self._machine._world._w.thing((self._machine.number, 0), self._at)
+        found = self._process._world._w.thing(self._process._of, self._at)
         if found is None:
             raise ValueError(f"there is no object at {self._at}")
         return found
@@ -206,7 +209,7 @@ class Object:
     def _fields(self) -> dict[str, object]:
         """Those of the classes above come first; of two with one name the last counts."""
         kind, _, all_of = self._told
-        return {name: self._machine._value(v) for name, v in all_of} if kind == "object" else {}
+        return {name: self._process._value(v) for name, v in all_of} if kind == "object" else {}
 
     def __getitem__(self, name: str) -> object:
         return self._fields()[name]
@@ -223,7 +226,7 @@ class Object:
         return list(self._fields())
 
     def __eq__(self, other: object) -> bool:
-        return isinstance(other, Object) and (self._at, self._machine) == (other._at, other._machine)
+        return isinstance(other, Object) and (self._at, self._process) == (other._at, other._process)
 
     def __hash__(self) -> int:
         return hash(self._at)
@@ -238,7 +241,7 @@ class Array(Object):
 
     def __getitem__(self, i: Union[int, slice]) -> object:
         found = self._told[2][i]
-        return [self._machine._value(v) for v in found] if isinstance(i, slice) else self._machine._value(found)
+        return [self._process._value(v) for v in found] if isinstance(i, slice) else self._process._value(found)
 
     def __iter__(self):
         return iter(self[:])
@@ -253,6 +256,10 @@ class Thread:
     @property
     def machine(self) -> Machine:
         return Machine(self._world, self.who[0])
+
+    @property
+    def process(self) -> Process:
+        return _process(self._world, *self.who[:2])
 
     @property
     def name(self) -> Optional[str]:
@@ -278,7 +285,7 @@ class Thread:
     @property
     def calls(self) -> list[Call]:
         """The calls that it is in, the innermost first."""
-        return [Call(self.machine, c) for c in self._world._w.calls(self.who)]
+        return [Call(self.process, c) for c in self._world._w.calls(self.who)]
 
     def is_at(self, *points: Union[Point, str]) -> bool:
         return self._world._w.is_at(self.who, [_point(p).words for p in points]) is not None
@@ -352,8 +359,7 @@ class Thread:
         at = self._world._w.until_a_loop(self.who)
         if at is None:
             raise NotReached(f"{self} left the method, or waits, before a loop of it began again: it stands before {self.stands}")
-        machine, process, _ = self.who
-        compiled = self.machine._compile((machine, process), *at, number, ways)
+        compiled = self.process._compile(self.who[:2], *at, number, ways)
         self._world.step(f"over {self._written()}")
         return compiled
 
@@ -370,8 +376,8 @@ class Thread:
     @property
     def idle(self) -> list[Idle]:
         """The locals that hold an object and that nothing reads any more. In compiled code they don't hold it."""
-        machine = self.machine
-        return [Idle(frame, local, method, machine.object(at)) for frame, local, method, at in self._world._w.idle(self.who)]
+        process = self.process
+        return [Idle(frame, local, method, process.object(at)) for frame, local, method, at in self._world._w.idle(self.who)]
 
     def forget(self, idle: Idle) -> None:
         """Lets go of what such a local holds, as compiled code does: a collection can take it."""
@@ -404,9 +410,9 @@ class Idle:
 class Goes:
     """A reference that the next collection clears, or a finalizer that it has run; and the object."""
 
-    def __init__(self, machine: Machine, object: tuple[int, int], reference: tuple[int, int]):
+    def __init__(self, process: _Runs, object: tuple[int, int], reference: tuple[int, int]):
         self._object, self._reference = object[0], reference[0]
-        self.object, self.reference = machine.object(object[1]), machine.object(reference[1])
+        self.object, self.reference = process.object(object[1]), process.object(reference[1])
 
     def __repr__(self) -> str:
         return f"<{self.object!r} of {self.reference!r}>"
@@ -428,71 +434,69 @@ class Compiled:
         return f"<compiled with {self.number}>{taken}"
 
 
-class Machine:
-    """One machine of a world, with a process."""
+class _Runs:
+    """What a machine's first process and any other have in common."""
 
-    def __init__(self, world: World, number: int):
-        self._world, self.number = world, number
+    _world: World
+    #: Machine and process.
+    _of: tuple[int, int]
 
-    @property
-    def world(self) -> World:
-        return self._world
+    def _has(self, thread: Thread) -> bool:
+        return thread.who[:2] == self._of
+
+    def _written(self) -> str:
+        return "/".join(map(str, self._of))
 
     @property
     def main(self) -> Thread:
-        return Thread(self._world, (self.number, 0, 0))
+        return Thread(self._world, (*self._of, 0))
 
     @property
     def threads(self) -> list[Thread]:
         """Those that aren't gone."""
-        return [t for t in self._world.threads if t.who[0] == self.number]
+        return self._threads()
+
+    def _threads(self) -> list[Thread]:
+        return [t for t in self._world.threads if self._has(t)]
 
     def thread(self, name: str) -> Thread:
         """The thread of this name, of those that have begun and aren't gone. For one that is still to come see `begin`."""
-        for t in self.threads:
+        for t in self._threads():
             if t.name == name:
                 return t
-        raise NotReached(f"there is no thread {name!r} on machine {self.number} now; `begin` goes on until one begins")
+        raise NotReached(f"there is no thread {name!r} on {self} now; `begin` goes on until one begins")
 
-    def begin(self, name: str, hold: Iterable[Hold] = ()) -> Thread:
+    def begin(self, name: str, hold: Iterable[Hold] = (), *, most: int = 100_000_000) -> Thread:
         """The thread of this name at its very beginning. If it isn't there yet, all go on until it begins, but for those that
         are held. For several see `begin_all`."""
-        return self.begin_all(name, hold=hold)[0]
+        return self.begin_all(name, hold=hold, most=most)[0]
 
-    def begin_all(self, *names: str, hold: Iterable[Hold] = ()) -> list[Thread]:
+    def begin_all(self, *names: str, hold: Iterable[Hold] = (), most: int = 100_000_000) -> list[Thread]:
         """The threads of these names, each at its very beginning and held there until all have begun, in whatever order they
-        do."""
-        there = [t for t in reversed(self.threads) if t.name in names]
+        do. After `most` steps without one that begins, none is thought to: a program with a large library may need more."""
+        there = [t for t in reversed(self._threads()) if t.name in names]
         found = {t.name: t for t in there if t.is_at(begins())}
         gone_on = sorted({t.name for t in there} - set(found))
         while missing := [n for n in names if n not in found]:
-            ended = self._world.run(until=[begins(n) for n in missing], hold=[*hold, *found.values()])
-            if not ended or ended.at.who[0] != self.number:
+            ended = self._world.run(until=[begins(n) for n in missing], hold=[*hold, *found.values()], most=most)
+            if ended and not self._has(ended.at):
+                # Another's thread of that name: it goes on.
+                ended.at.step()
+                continue
+            if not ended:
                 hint = f"; {', '.join(gone_on)} had begun before: `thread` gives it" if gone_on else ""
-                raise NotReached(f"no thread {' or '.join(missing)} began on machine {self.number}: {ended}{hint}")
+                raise NotReached(f"no thread {' or '.join(missing)} began on {self}: {ended}{hint}")
             found[ended.at.name] = ended.at
         return [found[n] for n in names]
 
     @property
-    def console(self) -> str:
-        return self._world._w.console(self.number)
-
-    def says(self, words: str) -> Point:
-        """For a run until this machine writes these words to its console."""
-        return Point("says", self.number, words)
-
-    def type(self, words: str) -> None:
-        """Somebody types this at the console."""
-        self._world._w.types(self.number, words)
-
-    @property
     def status(self) -> Optional[int]:
         """With what the process ended. None: it hasn't."""
-        return self._world._w.status(self.number)
+        return self._world._w.status(self._of)
 
     def static(self, name: str) -> object:
         """The static field `Class.field`, as memory has it now."""
-        found = self._world._w.static_field((self.number, 0), name)
+        found = self._world._w.static_field(self._of, name)
         if found is None:
             raise ValueError(f"no static field {name}, or its class isn't there yet")
         return self._value(found)
@@ -507,12 +511,320 @@ class Machine:
             return v
         if v == 0:
             return None
-        found = self._world._w.thing((self.number, 0), v)
+        found = self._world._w.thing(self._of, v)
         if found is None:
             raise ValueError(f"there is no object at {v}")
         if found[0] == "text":
             return found[2]
-        return (Array if found[0] == "array" else Object)(self, v)
+        return (Array if found[0] == "array" else Object)(Process(self._world, *self._of), v)
+
+    def compile(self, method: str, number: Optional[int] = None, **ways: Way) -> Compiled:
+        """HotSpot's C2 compiles a method, as `Main.run`, or `Main.run(I)V` if there are several: calls from now on run that
+        code, whose loads and stores may be fewer and in another order. As on a real JVM, what the method has never come to
+        isn't compiled but left to the interpreter, so let it run once before.
+
+        Much can be done one way or another. `ways` says how, by the names in `determino.CHOICES`: `branch=1` takes way 1 of
+        every such choice; a function is given the text of what each choice is about and says which way. The others take
+        way 0. What came of it tells all choices, and its number, which gives the same code again."""
+        return self._compile(self._of, self._method(method)[0], 0, number, ways)
+
+    def compile_quickly(self, method: str) -> None:
+        """HotSpot's quick compiler C1 compiles a method: calls from now on run that code. It keeps the order of loads and
+        stores and leaves nothing to choose. But a load can get what the thread itself has stored in that field before, even
+        if a volatile load between the two shows that another thread has stored something newer (JDK-8391181)."""
+        self._world.step(f"quick {self._written()}/{self._method(method)[0]}/0")
+
+    def code(self, method: str) -> str:
+        """The method's instructions, and those of all that was compiled of it, for a person."""
+        return self._world._w.code(self._of, self._method(method)[0])
+
+    def compiles(self, method: str, *about: str, most: int = 1000) -> list[int]:
+        """The numbers of all different code that the method becomes if C2 may choose freely in these matters, and does the
+        usual in others. `determino.CHOICES` has their names. An error if there are more than `most`."""
+        for a in about:
+            if a not in CHOICES:
+                raise ValueError(f"{a!r} is none of {', '.join(CHOICES)}")
+        return self._world._w.compiles(self._of, self._method(method)[0], 0, list(about), most)
+
+    def discard(self, method: str) -> None:
+        """The method's compiled code is thrown away; threads in it leave it at their next poll or return."""
+        self._world.step(f"discard {self._written()}/{self._method(method)[0]}")
+
+    def _method(self, name: str) -> tuple[int, str]:
+        all = self._world._w.methods(self._of, name)
+        if len(all) != 1:
+            raise ValueError(f"there are {len(all)} methods {name}" + "".join(f"\n  {n}" for _, n in all))
+        return all[0]
+
+    def _compile(self, of: tuple[int, int], method: int, at: int, number: Optional[int], ways: dict[str, Way]) -> Compiled:
+        for about in ways:
+            if about not in CHOICES:
+                raise ValueError(f"{about!r} is none of {', '.join(CHOICES)}")
+
+        def way(about: str, of: int, what: str) -> int:
+            chosen = ways.get(about, 0)
+            return chosen(what) if callable(chosen) else chosen
+
+        if number is None:
+            number = self._world._w.number_for(of, method, at, way)
+        elif ways:
+            raise ValueError("a number says all ways")
+        self._world.step(f"compile {of[0]}/{of[1]}/{method}/{at}/{number}")
+        return [Compiled(*told) for told in self._world._w.compiled(of, method) if told[0] == at and told[1] == number][-1]
+
+    def would_clear(self, soft: bool = False) -> list[Goes]:
+        """What the next `collect` clears, in the order in which it tells of it."""
+        return [Goes(self, *found) for found in self._world._w.would_go(self._of, soft)]
+
+    def collect(self, soft: bool = False, *, keep: Iterable[Goes] = (), first: Iterable[Goes] = ()) -> None:
+        """The garbage collector lets go of what nobody can reach. Of a machine with `gc=True`.
+
+        keep: of `would_clear`, what this collection leaves, with all that it leads to. first: which references it tells of
+        first, in this order."""
+        for g in keep:
+            self._world.step(f"keep {self._written()}/{g._object}")
+        for g in first:
+            self._world.step(f"first {self._written()}/{g._reference}")
+        self._world.step(f"collect {self._written()}{'/soft' if soft else ''}")
+
+
+class Process(_Runs):
+    """A process of a machine. See `Machine.java` for more than the first."""
+
+    def __init__(self, world: World, machine: int, number: int):
+        self._world, self._of = world, (machine, number)
+
+    @property
+    def machine(self) -> Machine:
+        return Machine(self._world, self._of[0])
+
+    @property
+    def number(self) -> int:
+        """Counted from 0 on its machine. To programs it is one more: `ProcessHandle.pid()`."""
+        return self._of[1]
+
+    @property
+    def output(self) -> str:
+        """What it wrote to the console, where others may write, too."""
+        return self._world._w.output(self._of)
+
+    def kill(self) -> None:
+        """It ends at once, and its program has no say in it: `kill -9`. What it had open is closed, its locks are let go, and
+        what it stored in mapped files stays."""
+        self._world.step(f"kill {self._written()}")
+
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, Process) and self._of == other._of and self._world is other._world
+
+    def __hash__(self) -> int:
+        return hash(self._of)
+
+    def __repr__(self) -> str:
+        return f"<process {self._written()}>"
+
+
+class Played(Process):
+    """A process without a program: the script says what it does, one call of the kernel's at a time (`Machine.process`). Files,
+    locks and the network treat it as any other process; only what it does next is the script's to say.
+
+    What the kernel refuses is Python's `OSError`, as `FileNotFoundError`; the process goes on. If a call would have to wait, it
+    is `NotReached`, and nothing has happened. With `now=False` the process stands before the call instead, does it when it can
+    while the world goes on, and `answer` has what came of it."""
+
+    def open(self, path: str, mode: str = "r", *, now: bool = True) -> File:
+        """mode: r, w, a or x, and maybe a +, as Python's own `open` has them. Bytes, always."""
+        return self._act(now, "open", path, mode)
+
+    def file(self, number: int) -> File:
+        """What it has open by this number."""
+        return File(self, number)
+
+    def list(self, path: str, *, now: bool = True) -> list[str]:
+        return self._act(now, "list", path)
+
+    def make_directory(self, path: str, *, now: bool = True) -> None:
+        self._act(now, "make directory", path)
+
+    def remove(self, path: str, *, now: bool = True) -> None:
+        self._act(now, "remove", path)
+
+    def remove_directory(self, path: str, *, now: bool = True) -> None:
+        self._act(now, "remove directory", path)
+
+    def rename(self, path: str, to: str, *, now: bool = True) -> None:
+        """What was there by the new name is replaced."""
+        self._act(now, "rename", path, to)
+
+    def connect(self, port: int, to: Optional[Machine] = None, *, now: bool = True) -> File:
+        """With who listens there: on another machine, or on its own. Its request has to arrive there, which is a step of the
+        network's, so this is mostly for `now=False`."""
+        socket = self._act(True, "socket")
+        address = self._world._w.address(to.number) if to else ""
+        try:
+            return self._act(now, "connect", socket.number, address, port)
+        except (NotReached, OSError):
+            socket.close()
+            raise
+
+    def listen(self, port: int) -> File:
+        """Connections to this port are let in; `accept` gives them."""
+        socket = self._act(True, "socket")
+        try:
+            self._act(True, "bind", socket.number, port)
+            self._act(True, "listen", socket.number)
+        except OSError:
+            socket.close()
+            raise
+        return socket
+
+    def print(self, words: str) -> None:
+        """To the console."""
+        self.file(1).write(words)
+
+    def exit(self, status: int = 0, *, now: bool = True) -> None:
+        self._act(now, "exit", status)
+
+    def answer(self) -> object:
+        """What came of its last call: what the method gives that began it, or its error. If it is still in it, `NotReached`."""
+        came = self._world._w.answer(self._of)
+        if came is None:
+            raise NotReached(f"{self} has no answer yet: it stands before {self.main.stands}")
+        return self._came(came)
+
+    def _act(self, now: bool, call: str, *words: object) -> object:
+        words = [str(w).lower() if isinstance(w, bool) else str(w) for w in words]
+        if now:
+            came = self._world._w.act(self._of, call, words)
+            if came is None:
+                raise NotReached(f"{self} would have to wait: {call}. With now=False it does")
+            return self._came(came)
+        self._world._w.leave(self._of, call, words)
+
+    def _came(self, came: tuple[str, list[str]]) -> object:
+        kind, words = came
+        if kind == "error":
+            number = getattr(errno, words[0], 0)
+            raise OSError(number, os.strerror(number) if number else words[0])
+        return {"nothing": lambda: None, "names": lambda: words, "number": lambda: int(words[0]),
+                "truth": lambda: words[0] == "true", "open": lambda: File(self, int(words[0])),
+                "bytes": lambda: words[0].encode("latin-1")}[kind]()
+
+    def __repr__(self) -> str:
+        return f"<played process {self._written()}>"
+
+
+def _process(world: World, machine: int, number: int) -> Process:
+    return (Played if world._w.is_played((machine, number)) else Process)(world, machine, number)
+
+
+class File:
+    """What a played process has open: a file, or a connection. Each call is as those of `Played`."""
+
+    def __init__(self, process: Played, number: int):
+        self._process, self.number = process, number
+
+    def read(self, count: int = 1 << 20, at: Optional[int] = None, *, now: bool = True) -> bytes:
+        """So many bytes at most, from where it is, or from a place. None at the end."""
+        return self._act(now, "read", count, "" if at is None else at)
+
+    def write(self, data: Union[bytes, str], at: Optional[int] = None, *, now: bool = True) -> int:
+        """How many bytes it wrote. Text is UTF-8."""
+        data = data.encode() if isinstance(data, str) else bytes(data)
+        return self._act(now, "write", data.decode("latin-1"), "" if at is None else at)
+
+    def seek(self, to: int, *, now: bool = True) -> int:
+        return self._act(now, "seek", to)
+
+    def size(self, *, now: bool = True) -> int:
+        return self._act(now, "size")
+
+    def truncate(self, size: int, *, now: bool = True) -> None:
+        self._act(now, "resize", size)
+
+    def sync(self, contents_only: bool = False, *, now: bool = True) -> None:
+        """Until it is safe: `fsync`, or `fdatasync`."""
+        self._act(now, "sync", contents_only)
+
+    def lock(self, start: int = 0, count: int = (1 << 63) - 1, *, shared: bool = False, wait: bool = True,
+             now: bool = True) -> bool:
+        """The bytes are locked for the process, as Java's `FileLock` does it. If another has them, `wait=False` gives False."""
+        return self._act(now, "lock", start, count, shared, wait)
+
+    def unlock(self, start: int = 0, count: int = (1 << 63) - 1, *, now: bool = True) -> None:
+        self._act(now, "unlock", start, count)
+
+    def accept(self, *, now: bool = True) -> File:
+        """The next connection that somebody has made with a port that it listens at."""
+        return self._act(now, "accept")
+
+    def shut_output(self, *, now: bool = True) -> None:
+        """Nothing more comes from here; what the other end sends can still be read."""
+        self._act(now, "says all")
+
+    def close(self, *, now: bool = True) -> None:
+        self._act(now, "close")
+
+    def _act(self, now: bool, call: str, *words: object) -> object:
+        return self._process._act(now, call, self.number, *words)
+
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, File) and (self._process, self.number) == (other._process, other.number)
+
+    def __hash__(self) -> int:
+        return hash(self.number)
+
+    def __repr__(self) -> str:
+        return f"<open {self.number} of {self._process!r}>"
+
+
+class Machine(_Runs):
+    """One machine of a world. What it says of threads, objects and code is about its first process, but for `threads`; see
+    `processes` for others."""
+
+    def __init__(self, world: World, number: int):
+        self._world, self.number, self._of = world, number, (number, 0)
+
+    @property
+    def world(self) -> World:
+        return self._world
+
+    @property
+    def threads(self) -> list[Thread]:
+        """Those of all its processes that aren't gone."""
+        return [t for t in self._world.threads if t.who[0] == self.number]
+
+    @property
+    def processes(self) -> list[Process]:
+        """All since it was switched on, with those that have ended."""
+        return [_process(self._world, self.number, p) for p in range(self._world._w.processes(self.number))]
+
+    def process(self, name: str, *, arguments: Iterable[str] = ()) -> Played:
+        """Another process, that the script plays: what it does is what `Played` is told. name, arguments: what others see of
+        it, as `ProcessHandle.info()` gives them."""
+        return Played(self._world, self.number, self._world._w.plays(self.number, name, list(arguments)))
+
+    def java(self, main: str = "", *, files: Optional[str] = None, class_path: Optional[str] = None,
+             arguments: Iterable[str] = (), options: Iterable[str] = (), seed: Optional[int] = None, stack: int = 0,
+             heap: int = 0, start: bool = True) -> Process:
+        """Another process with a JVM, of the same JDK. It has the same disk, network, clocks and console as the others.
+
+        files: a directory of more class files, or a jar, to put onto the disk; else it finds what is there. class_path: of the
+        first process, if it isn't said. The others are as in `World.java`. If the power fails, only the first starts again."""
+        n = self._world._w.java_on(self.number, main, files, class_path, list(arguments), list(options), seed, stack, heap, start)
+        return Process(self._world, self.number, n)
+
+    @property
+    def console(self) -> str:
+        """What all its processes wrote to it."""
+        return self._world._w.console(self.number)
+
+    def says(self, words: str) -> Point:
+        """For a run until this machine writes these words to its console."""
+        return Point("says", self.number, words)
+
+    def type(self, words: str) -> None:
+        """Somebody types this at the console."""
+        self._world._w.types(self.number, words)
 
     @property
     def files(self) -> list[str]:
@@ -542,60 +854,6 @@ class Machine:
         them."""
         return dict(self._world._w.quirks(self.number))
 
-    def compile(self, method: str, number: Optional[int] = None, **ways: Way) -> Compiled:
-        """HotSpot's C2 compiles a method, as `Main.run`, or `Main.run(I)V` if there are several: calls from now on run that
-        code, whose loads and stores may be fewer and in another order. As on a real JVM, what the method has never come to
-        isn't compiled but left to the interpreter, so let it run once before.
-
-        Much can be done one way or another. `ways` says how, by the names in `determino.CHOICES`: `branch=1` takes way 1 of
-        every such choice; a function is given the text of what each choice is about and says which way. The others take
-        way 0. What came of it tells all choices, and its number, which gives the same code again."""
-        return self._compile((self.number, 0), self._method(method)[0], 0, number, ways)
-
-    def compile_quickly(self, method: str) -> None:
-        """HotSpot's quick compiler C1 compiles a method: calls from now on run that code. It keeps the order of loads and
-        stores and leaves nothing to choose. But a load can get what the thread itself has stored in that field before, even
-        if a volatile load between the two shows that another thread has stored something newer (JDK-8391181)."""
-        self._world.step(f"quick {self.number}/0/{self._method(method)[0]}/0")
-
-    def code(self, method: str) -> str:
-        """The method's instructions, and those of all that was compiled of it, for a person."""
-        return self._world._w.code((self.number, 0), self._method(method)[0])
-
-    def compiles(self, method: str, *about: str, most: int = 1000) -> list[int]:
-        """The numbers of all different code that the method becomes if C2 may choose freely in these matters, and does the
-        usual in others. `determino.CHOICES` has their names. An error if there are more than `most`."""
-        for a in about:
-            if a not in CHOICES:
-                raise ValueError(f"{a!r} is none of {', '.join(CHOICES)}")
-        return self._world._w.compiles((self.number, 0), self._method(method)[0], 0, list(about), most)
-
-    def discard(self, method: str) -> None:
-        """The method's compiled code is thrown away; threads in it leave it at their next poll or return."""
-        self._world.step(f"discard {self.number}/0/{self._method(method)[0]}")
-
-    def _method(self, name: str) -> tuple[int, str]:
-        all = self._world._w.methods((self.number, 0), name)
-        if len(all) != 1:
-            raise ValueError(f"there are {len(all)} methods {name}" + "".join(f"\n  {n}" for _, n in all))
-        return all[0]
-
-    def _compile(self, of: tuple[int, int], method: int, at: int, number: Optional[int], ways: dict[str, Way]) -> Compiled:
-        for about in ways:
-            if about not in CHOICES:
-                raise ValueError(f"{about!r} is none of {', '.join(CHOICES)}")
-
-        def way(about: str, of: int, what: str) -> int:
-            chosen = ways.get(about, 0)
-            return chosen(what) if callable(chosen) else chosen
-
-        if number is None:
-            number = self._world._w.number_for(of, method, at, way)
-        elif ways:
-            raise ValueError("a number says all ways")
-        self._world.step(f"compile {of[0]}/{of[1]}/{method}/{at}/{number}")
-        return [Compiled(*told) for told in self._world._w.compiled(of, method) if told[0] == at and told[1] == number][-1]
-
     def tick(self, seconds: float) -> None:
         """Time goes by, on this machine alone."""
         self._world.step(f"tick {self.number}/{round(seconds * 1e9)}")
@@ -610,21 +868,6 @@ class Machine:
         self._world.step(f"power {self.number}")
         if directory is not None:
             self._world._w.replace(self.number, directory, files or {})
-
-    def would_clear(self, soft: bool = False) -> list[Goes]:
-        """What the next `collect` clears, in the order in which it tells of it."""
-        return [Goes(self, *found) for found in self._world._w.would_go((self.number, 0), soft)]
-
-    def collect(self, soft: bool = False, *, keep: Iterable[Goes] = (), first: Iterable[Goes] = ()) -> None:
-        """The garbage collector lets go of what nobody can reach. Of a machine with `gc=True`.
-
-        keep: of `would_clear`, what this collection leaves, with all that it leads to. first: which references it tells of
-        first, in this order."""
-        for g in keep:
-            self._world.step(f"keep {self.number}/0/{g._object}")
-        for g in first:
-            self._world.step(f"first {self.number}/0/{g._reference}")
-        self._world.step(f"collect {self.number}/0{'/soft' if soft else ''}")
 
     def has_room(self, pages: int | None) -> None:
         """Its disk is full but for so many pages of 4096 bytes. A write that finds room for a part of its bytes writes
@@ -684,6 +927,10 @@ class World:
         n = self._w.java(files, main, class_path, memory, jdk, name or f"m{self._w.machines}", seed, stack, heap, gc,
                          disk, pace, list(options), list(arguments), processors, bits, list(quirks.items()), start)
         return Machine(self, n)
+
+    def machine(self, name: Optional[str] = None) -> Machine:
+        """A machine with Linux on which nothing runs yet, for processes that the script plays (`Machine.process`)."""
+        return Machine(self, self._w.machine(name or f"m{self._w.machines}"))
 
     def toy(self, program: str, *, memory: str = "plain", name: Optional[str] = None) -> Machine:
         """A machine that runs a program of the small assembler."""

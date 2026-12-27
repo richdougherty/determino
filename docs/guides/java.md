@@ -43,6 +43,9 @@ needs Rust and a JDK, runs the library's tests, and leaves `java/target/determin
 | `world.run(hold=["disk"])`, also `"network"`, `"time"` | `world.run().holdDisk().go()`, `holdNetwork()`, `holdTime()` |
 | `jvm.static("Main.count")` | `jvm.get("Main.count")` |
 | `jvm.compile("Main.run", place=1)` | `jvm.compile("Main.run", "place=1")` |
+| `jvm.java("Other", arguments=["a"])`, `process.kill()` | `jvm.java("Other").arguments("a").start()`, `process.kill()` |
+| `p = jvm.process("backup")`, `f = p.open("/tmp/x", "w")` | `p = jvm.process("backup")`, `f = p.act(Act.open("/tmp/x", "w"))` |
+| `f.lock(now=False)`, later `p.answer()` | `p.leave(lock)` with `lock = Act.lock(f, 0, 1, false)`, later `p.answer(lock)` |
 | `world.copy()` | `world.copy()`; close each |
 
 Its javadoc has the rest. A list of what a power cut could leave, `afterPowerCuts`, is there too.

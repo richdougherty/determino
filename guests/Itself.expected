@@ -1,0 +1,14 @@
+program: java
+arguments: [Itself, one, two 2]
+line: Optional[false]
+user: true
+began: true
+ran: true
+all: true
+of its number: true
+no such number: Optional.empty
+children: [] []
+alive: true true
+destroy: java.lang.IllegalStateException: destroy of current process not allowed
+on exit: java.lang.IllegalStateException: onExit for current process not allowed
+console: null

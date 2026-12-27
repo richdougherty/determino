@@ -319,7 +319,7 @@ impl Process {
     pub(crate) fn jvm(&self) -> Option<&Jvm> {
         match &self.program {
             Program::Jvm(j) => Some(j),
-            Program::Toy(_) => None,
+            _ => None,
         }
     }
 }

@@ -61,6 +61,7 @@ pub struct Member {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Code {
+    pub stack: u16,
     pub locals: u16,
     pub bytes: Vec<u8>,
     /// From, to (not included), where the handler is, and the class it is for (0: any), in this order.
@@ -70,6 +71,8 @@ pub struct Code {
     /// If the compiler kept them, the names of the locals: from which byte on, for how many, the number of the text, and
     /// which local.
     pub names: Vec<[u16; 4]>,
+    /// The types at the places that are jumped to, as the file has them (`StackMapTable`).
+    pub frames: Option<Vec<u8>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -125,10 +128,10 @@ pub struct ClassFile {
 const TYPED: &str = "RuntimeVisibleTypeAnnotations";
 const CONTENDED: &str = "Ljdk/internal/vm/annotation/Contended;";
 
-struct In<'a>(&'a [u8]);
+pub(crate) struct In<'a>(pub(crate) &'a [u8]);
 
 impl<'a> In<'a> {
-    fn take(&mut self, n: usize) -> Result<&'a [u8], Stop> {
+    pub(crate) fn take(&mut self, n: usize) -> Result<&'a [u8], Stop> {
         if n > self.0.len() {
             return stop(TOO_SHORT);
         }
@@ -139,7 +142,7 @@ impl<'a> In<'a> {
     fn u1(&mut self) -> Result<u8, Stop> {
         Ok(self.take(1)?[0])
     }
-    fn u2(&mut self) -> Result<u16, Stop> {
+    pub(crate) fn u2(&mut self) -> Result<u16, Stop> {
         Ok(self.take(2)?.iter().fold(0, |n, b| n << 8 | *b as u16))
     }
     fn u4(&mut self) -> Result<u32, Stop> {
@@ -420,7 +423,7 @@ impl ClassFile {
                 }
             }
             if what == "Code" {
-                a.u2()?;
+                let stack = a.u2()?;
                 let locals = a.u2()?;
                 let n = a.u4()? as usize;
                 let bytes = a.take(n)?.to_vec();
@@ -428,10 +431,11 @@ impl ClassFile {
                 for _ in 0..a.u2()? {
                     handlers.push([a.u2()?, a.u2()?, a.u2()?, a.u2()?]);
                 }
-                let (mut lines, mut names) = (Vec::new(), Vec::new());
+                let (mut lines, mut names, mut frames) = (Vec::new(), Vec::new(), None);
                 for _ in 0..a.u2()? {
                     let (what, n) = (self.text(a.u2()?)?, a.u4()? as usize);
-                    let mut l = In(a.take(n)?);
+                    let bytes = a.take(n)?;
+                    let mut l = In(bytes);
                     if what == "LineNumberTable" {
                         for _ in 0..l.u2()? {
                             lines.push((l.u2()?, l.u2()?));
@@ -441,9 +445,11 @@ impl ClassFile {
                             let (from, n, name, _type) = (l.u2()?, l.u2()?, l.u2()?, l.u2()?);
                             names.push([from, n, name, l.u2()?]);
                         }
+                    } else if what == "StackMapTable" {
+                        frames = Some(bytes.to_vec());
                     }
                 }
-                code = Some(Code { locals, bytes, handlers, lines, names });
+                code = Some(Code { stack, locals, bytes, handlers, lines, names, frames });
             }
         }
         Ok(Member {

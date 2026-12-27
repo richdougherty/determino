@@ -3,12 +3,14 @@
 use determino::compiler::graph::{About, Choice};
 use determino::compiler::Compiled;
 use determino::disk::Contents;
-use determino::drive::{java_machine_on, started, toy_machine, Who};
+use determino::drive::{empty_machine, java_machine_on, started, toy_machine, Java, Who};
 use determino::guest::Stop;
 use determino::jvm::collect::Collects;
 use determino::jvm::image::Image;
 use determino::jvm::limits::Fails;
 use determino::memory::Memory;
+use determino::os::Process;
+use determino::played;
 use determino::script::{Ended, Point, Run, Thing, Value};
 use determino::world::{Step, World};
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
@@ -77,7 +79,16 @@ impl PyWorld {
     fn has(&self, m: u32) -> PyResult<()> {
         ((m as usize) < self.0.machines.len()).then_some(()).ok_or_else(|| wrong(format!("there is no machine {m}")))
     }
+
+    fn of(&self, (m, p): (u32, u32)) -> PyResult<&Process> {
+        self.has(m)?;
+        let found = self.0.machines[m as usize].processes.get(p as usize);
+        found.ok_or_else(|| wrong(format!("there is no process {p} on machine {m} since it was switched on")))
+    }
 }
+
+/// What came of a call: what it is, and itself in words.
+type Came = (&'static str, Vec<String>);
 
 #[pymethods]
 impl PyWorld {
@@ -149,6 +160,72 @@ impl PyWorld {
             }
         })?;
         Ok(self.0.add(made))
+    }
+
+    /// Another JVM on a machine: its number there.
+    #[allow(clippy::too_many_arguments)]
+    fn java_on(
+        &mut self,
+        py: Python,
+        m: u32,
+        main: &str,
+        files: Option<PathBuf>,
+        class_path: Option<&str>,
+        arguments: Vec<String>,
+        options: Vec<String>,
+        seed: Option<u64>,
+        stack: u32,
+        heap: u64,
+        start: bool,
+    ) -> PyResult<u32> {
+        self.has(m)?;
+        let files = files.as_deref();
+        let java = Java { main, class_path, files, arguments, options, seed, stack, heap };
+        let world = &mut self.0;
+        py.detach(|| world.java(m, &java, start)).map_err(wrong)
+    }
+
+    /// A machine on which nothing runs yet.
+    fn machine(&mut self, name: &str) -> u32 {
+        self.0.add(empty_machine(name))
+    }
+
+    /// The address of a machine.
+    fn address(&self, m: u32) -> PyResult<u32> {
+        self.has(m)?;
+        Ok(self.0.machines[m as usize].sockets.ip)
+    }
+
+    /// Another process on a machine, that the script plays.
+    fn plays(&mut self, m: u32, name: &str, arguments: Vec<String>) -> PyResult<u32> {
+        self.has(m)?;
+        Ok(self.0.machines[m as usize].plays(name, arguments))
+    }
+
+    fn is_played(&self, of: (u32, u32)) -> bool {
+        self.0.machines.get(of.0 as usize).is_some_and(|m| m.played(of.1).is_some())
+    }
+
+    /// It does this now, and that comes of it. None: it would have to wait, and nothing has happened.
+    fn act(&mut self, of: (u32, u32), call: &str, words: Vec<String>) -> PyResult<Option<Came>> {
+        self.of(of)?;
+        let words: Vec<_> = words.iter().map(String::as_str).collect();
+        let call = played::Call::of(call, &words).map_err(wrong)?;
+        Ok(self.0.plays(of.0, of.1, call).map_err(wrong)?.map(|t| t.words()))
+    }
+
+    /// It stands before this from now on.
+    fn leave(&mut self, of: (u32, u32), call: &str, words: Vec<String>) -> PyResult<()> {
+        self.of(of)?;
+        let words: Vec<_> = words.iter().map(String::as_str).collect();
+        let call = played::Call::of(call, &words).map_err(wrong)?;
+        self.0.machines[of.0 as usize].tells_it(of.1, call).map_err(wrong)
+    }
+
+    /// What came of its last call. None: it is still in it, or has done none.
+    fn answer(&self, of: (u32, u32)) -> PyResult<Option<Came>> {
+        self.of(of)?;
+        Ok(self.0.machines[of.0 as usize].played(of.1).and_then(|t| t.told()).map(|t| t.words()))
     }
 
     /// A machine that runs a program of the small assembler's.
@@ -381,10 +458,18 @@ impl PyWorld {
         Ok(())
     }
 
-    /// How the machine's first process ended; None: it runs.
-    fn status(&self, m: u32) -> PyResult<Option<i32>> {
+    /// How a process ended; None: it runs.
+    fn status(&self, of: (u32, u32)) -> PyResult<Option<i32>> {
+        Ok(self.of(of)?.ended)
+    }
+
+    fn output(&self, of: (u32, u32)) -> PyResult<String> {
+        Ok(String::from_utf8_lossy(&self.of(of)?.output).into_owned())
+    }
+
+    fn processes(&self, m: u32) -> PyResult<usize> {
         self.has(m)?;
-        Ok(self.0.machines[m as usize].processes.first().and_then(|p| p.ended))
+        Ok(self.0.machines[m as usize].processes.len())
     }
 
     /// The names of the files that aren't the JDK's.

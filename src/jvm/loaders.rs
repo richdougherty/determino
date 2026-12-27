@@ -5,7 +5,7 @@
 //! own loader finds. So the JVM asks the loader, once for each name, by a call of its `loadClass`, and `class_names`
 //! says under `a/C//3` what it was given: whichever loader defined that.
 //!
-//! Not here: loader constraints (JVMS 5.3.4), and what HotSpot's verifier has loaded before a class is first used.
+//! Not here: loader constraints (JVMS 5.3.4).
 
 use crate::guest::Stop;
 use crate::jvm::link::{call, class_in, descriptor_of, SPECIAL, STATICALLY, VIRTUAL};

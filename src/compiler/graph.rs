@@ -1296,13 +1296,14 @@ fn gives(jvm: &Jvm, m: u32) -> Result<u8, Stop> {
     })
 }
 
-/// The one method that all classes loaded so far have for a selector.
+/// The one method that all classes linked so far have for a selector. One that was only loaded, to verify another, has
+/// no objects yet: HotSpot's compilers don't count it either.
 pub(super) fn only_one(jvm: &Jvm, selector: u32, m: u32) -> Option<u32> {
     let above = jvm.methods[m as usize].class;
     let mut found = None;
     for c in (0..jvm.classes.len() as u32).filter(|c| jvm.is_a(*c, above)) {
         let class = &jvm.classes[c as usize];
-        if class.flags & ABSTRACT != 0 {
+        if class.flags & ABSTRACT != 0 || jvm.needs_check(c) {
             continue;
         }
         let Ok(i) = class.virtuals.binary_search_by_key(&selector, |v| v.0) else { continue };
