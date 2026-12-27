@@ -34,7 +34,7 @@ if [ ! -d "$at" ]; then
     "https://github.com/bell-sw/Liberica/releases/download/21.0.13.1+5/bellsoft-jdk21.0.13.1+5-linux-i586.tar.gz"
   mkdir "$at"
   # Without the licences, which are links that not every system can unpack. Nothing here reads them.
-  tar xzf "$at.archive" --exclude '*/legal' -C "$at"
+  tar xz --exclude '*/legal' -C "$at" < "$at.archive"
   rm "$at.archive"
 fi
 modules=$(find "$at" -path '*/lib/modules')
