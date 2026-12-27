@@ -8,10 +8,11 @@ run() { # name, seconds, command...
   timeout "$limit" "$@" > "out/$name.txt" 2>&1; echo "$name: exit $?" | tee -a out/summary.txt
 }
 : > out/summary.txt
-for c in net far arrive epoll running dsync; do gcc -O2 -pthread -w $c.c -o "$T/$c" || echo "$c: not compiled" | tee -a out/summary.txt; done
+for c in net far arrive epoll edge running dsync; do gcc -O2 -pthread -w $c.c -o "$T/$c" || echo "$c: not compiled" | tee -a out/summary.txt; done
 run net 120 "$T/net"
 run arrive 120 "$T/arrive" 10
 run epoll 120 "$T/epoll"
+run edge 60 "$T/edge"
 run turns 600 python3 turns.py 3000
 mkdir "$T/disk" /dev/shm/running
 run running-disk 300 "$T/running" "$T/disk" 5 1 2 3 4 5 6 7 8
