@@ -82,6 +82,11 @@ A test is ordinary code. There is nothing to add to the classes it tests.
 
 - [Find your first race](docs/start.md): a worked example, in about ten minutes.
 - [Test your code](docs/guide.md): how to do each thing, with the [known limits](docs/guide.md#known-limits).
+- [What it has found](docs/findings.md): the bugs in other projects, with their reports and fixes.
+
+## What it has found
+
+More than 200 bugs in over 40 projects, among them Netty, the JDK, Pekko, H2, Quartz, RxJava, Spring and Kafka. Some are fixed or reported, and most still have to be reported. [The list](docs/findings.md) has a line for each. Those that might be relevant to security are only counted there.
 
 ## Status
 
