@@ -73,6 +73,8 @@ pub enum Step {
     /// A thread's timed park or wait is over a little before its time, as on Windows, whose own clock for that goes in
     /// large steps: machine, process, thread. Then the thread's own step can come.
     Early(u32, u32, u32),
+    /// On a machine of 32 bits: of the two halves of a long that a thread stands before, the high one comes first.
+    High(u32, u32, u32),
     /// A JVM's compiler makes code of a method: machine, process, method, the instruction that it begins with (0, or
     /// where a loop begins), and what it chooses. See [`crate::compiler`].
     Compile(u32, u32, u32, u32, u64),
@@ -119,6 +121,7 @@ impl std::fmt::Display for Step {
             Step::Forget(m, p, t, frame, local) => write!(f, "forget {m}/{p}/{t}/{frame}/{local}"),
             Step::Fail(m, p, t) => write!(f, "fail {m}/{p}/{t}"),
             Step::Early(m, p, t) => write!(f, "early {m}/{p}/{t}"),
+            Step::High(m, p, t) => write!(f, "high {m}/{p}/{t}"),
             Step::Compile(m, p, method, at, n) => write!(f, "compile {m}/{p}/{method}/{at}/{n}"),
             Step::Discard(m, p, method) => write!(f, "discard {m}/{p}/{method}"),
             Step::Over(m, p, t) => write!(f, "over {m}/{p}/{t}"),
@@ -172,6 +175,7 @@ impl std::str::FromStr for Step {
             ("forget", Some(&[m, p, t, frame, local])) => Ok(Step::Forget(m, p, t, frame, local)),
             ("fail", Some(&[m, p, t])) => Ok(Step::Fail(m, p, t)),
             ("early", Some(&[m, p, t])) => Ok(Step::Early(m, p, t)),
+            ("high", Some(&[m, p, t])) => Ok(Step::High(m, p, t)),
             ("discard", Some(&[m, p, method])) => Ok(Step::Discard(m, p, method)),
             ("over", Some(&[m, p, t])) => Ok(Step::Over(m, p, t)),
             ("power", Some(&[m])) => Ok(Step::Power(m)),
@@ -218,6 +222,9 @@ impl World {
                         out.extend((1..ways).map(|n| Step::Older(m, p, t, n)));
                         out.extend(machine.can_put_off(p, t, &r).then_some(Step::Later(m, p, t)));
                         out.extend(machine.is_nearly_over(p, t, &r).then_some(Step::Early(m, p, t)));
+                        // One that can be put off can be the second anyway.
+                        let high = process.may_begin_high(t) && !machine.can_put_off(p, t, &r);
+                        out.extend(high.then_some(Step::High(m, p, t)));
                     }
                     out.extend(process.can_go_over(t).then_some(Step::Over(m, p, t)));
                     for n in 0..process.memory.put_off(t).len() {
@@ -354,6 +361,10 @@ impl World {
                     return Ok(false);
                 }
                 machine.processes[p as usize].roused.insert(t);
+            }
+            Step::High(m, p, t) => {
+                let process = self.machines.get_mut(m as usize).and_then(|m| m.processes.get_mut(p as usize));
+                return Ok(process.is_some_and(|p| p.begins_high(t)));
             }
             Step::Compile(m, p, method, at, n) => {
                 let process = self.machines.get_mut(m as usize).and_then(|m| m.processes.get_mut(p as usize));

@@ -7,6 +7,8 @@
 //! The format is worked out from what the JDK's own reader does (libjimage): a header of seven numbers, two tables,
 //! the attributes of each resource, texts, then the resources.
 
+use crate::jvm::classfile::{ClassFile, Const, Member};
+use crate::jvm::layout::Width;
 use crate::jvm::version::Version;
 use crate::os::system::System;
 use serde::{Deserialize, Serialize};
@@ -107,6 +109,20 @@ impl Image {
     pub fn version(&self) -> Option<Version> {
         let major = self.file("java/lang/Object.class")?.get(6..8)?;
         Some(Version(u16::from_be_bytes([major[0], major[1]]).checked_sub(44)?))
+    }
+
+    /// How long the addresses of its processors are, which the build wrote into a class.
+    pub fn width(&self) -> Width {
+        let bits = || {
+            let class = ClassFile::read(self.file("jdk/internal/util/PlatformProps.class")?).ok()?;
+            let is = |f: &&Member| f.name == "TARGET_ARCH_BITS";
+            class.get(class.fields.iter().find(is)?.constant?).ok().cloned()
+        };
+        if matches!(bits(), Some(Const::Int(32))) {
+            Width::Bits32
+        } else {
+            Width::Bits64
+        }
     }
 
     /// Which system's it is, by a class that only that one has.

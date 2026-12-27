@@ -11,8 +11,8 @@ use std::io::{BufRead, Write};
 use std::path::Path;
 
 const USAGE: &str =
-    "determino [x86 | arm[-8.0 | -neoverse][-interpreted] | power[-interpreted] | views] [lossy] [ext4 | btrfs | apfs] [pace:N] [seed:N] [gc:off | gc:on] [stack:N] [heap:N] [jdk:DIRECTORY]
-            [processors:N] [give:ARGUMENT]... [-Dname=value | --add-exports=... | --add-opens=... | --add-reads=... | --add-modules=...] MACHINE...
+    "determino [x86 | arm[-8.0 | -neoverse][-interpreted] | armv7[-interpreted] | power[-interpreted] | views] [lossy] [ext4 | btrfs | apfs] [pace:N] [seed:N] [gc:off | gc:on] [stack:N] [heap:N] [jdk:DIRECTORY]
+            [processors:N] [bits:32] [give:ARGUMENT]... [-Dname=value | --add-exports=... | --add-opens=... | --add-reads=... | --add-modules=...] MACHINE...
   MACHINE: java:DIRECTORY:MAIN or toy:FILE; each is one machine, numbered from 0;
   java:FILE.jar[:MAIN], java:DIRECTORY:FILE.jar, java:DIRECTORY:PATH:MAIN with a class path as a.jar,lib/b.jar,. ;
   give: an argument for the main class, each with a give: of its own; processors: how many a program is told of (4);
@@ -20,6 +20,7 @@ const USAGE: &str =
   arm: a 64-bit ARM processor, where loads and stores may act in another order than the program's: with the instructions
   that HotSpot's C2 makes; arm-interpreted: with its interpreter's; arm-8.0, arm-8.0-interpreted: for a processor
   without atomic instructions; arm-neoverse: for those on which JDK 25 makes some barriers differently;
+  armv7: an ARM processor of 32 bits, where a store can reach one thread before another; armv7-interpreted;
   power: a POWER processor, where each store reaches one thread after the other; power-interpreted;
   views: a load may see an older value; lossy: a packet may be lost;
   ext4: what is written is on the disk later, and may not outlast the power; btrfs: so too, and fsync makes one file safe;
@@ -29,6 +30,8 @@ const USAGE: &str =
   gc: a collection comes with System.gc(); off: that does nothing; on: also with the step collect.
   stack: each thread can be N calls deep, then comes a StackOverflowError; the JDK's start needs some 25;
   heap: N bytes, or with k or m, of objects, then comes an OutOfMemoryError; the JDK's start needs less than 400k.
+  bits: a processor of 32 bits, x86 or ARM by the memory, where a plain long goes in two halves; so it is without that
+  too if the JDK is one for 32 bits;
   jdk: where the JDK is that the machines after it have; without it JAVA_HOME's, or else the `java` command's;
   -D, --add-exports and so on: as for the `java` command, with the `=`: --add-opens=java.base/java.lang=ALL-UNNAMED.
 determino versions: what differs between the JDKs that can run, and what is done about it";
@@ -47,6 +50,7 @@ STEP             take it: 0/0/1 (machine/process/thread), drain 0/0/1, older 0/0
                  for the next collection (see look gone): keep 0/0/812 (it leaves this object), first 0/0/812 (this
                  reference comes first), forget 0/0/1/2/3 (thread, frame, local: it holds its object no more),
                  fail 0/0/1 (what the thread stands before fails: a call, a new object, a thread's start),
+                 high 0/0/1 (on 32 bits: of the two halves of a long that it stands before, the high one goes first),
                  early 0/0/1 (on Windows: its timed park or wait is over up to 16 ms before its time),
                  compile 0/0/900/0/0 (machine/process/method/from which instruction/what C2 chooses, all in one number),
                  over 0/0/1 (the thread goes over to a loop's compiled code), discard 0/0/900 (that code goes),
@@ -215,6 +219,7 @@ fn main() -> Result<(), String> {
             ["pace" | "seed" | "stack" | "heap" | "processors", _]
             | ["give", ..]
             | ["gc", "off" | "on"]
+            | ["bits", "32"]
             | ["ext4" | "btrfs" | "apfs"] => {}
             ["lossy"] => world.network.lossy = true,
             ["jdk", home] => jdk = Some(Image::of(Path::new(home))?),
@@ -246,6 +251,9 @@ fn main() -> Result<(), String> {
         if args.iter().any(|a| a == arg) {
             world.machines.iter_mut().for_each(|m| m.collects(when));
         }
+    }
+    if args.iter().any(|a| a == "bits:32") {
+        world.machines.iter_mut().try_for_each(|m| m.has_32_bits())?;
     }
     let number = |name: &str| match args.iter().find_map(|a| a.strip_prefix(name)) {
         None => Ok(0),

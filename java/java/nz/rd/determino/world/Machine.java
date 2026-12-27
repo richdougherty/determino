@@ -78,6 +78,11 @@ public final class Machine {
             return with("seed", seed);
         }
 
+        /** 32 for a processor of 32 bits, x86 or ARM by the memory. So it is anyway with a JDK for one, or on armv7. */
+        public Settings bits(int n) {
+            return with("bits", n);
+        }
+
         /** How many processors a program is told of; 4 if it isn't said. */
         public Settings processors(int n) {
             return with("processors", n);

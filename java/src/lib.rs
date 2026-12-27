@@ -168,6 +168,11 @@ fn java(w: &mut World, words: &[&str]) -> Result<Vec<String>, No> {
     if let Some(n) = of("processors") {
         m.processors(number(n)?);
     }
+    match of("bits") {
+        None | Some("64") => (),
+        Some("32") => m.has_32_bits()?,
+        Some(n) => return Err(format!("there is no processor of {n} bits: 32 or 64").into()),
+    }
     m.limits(number(of("stack").unwrap_or("0"))?, number(of("heap").unwrap_or("0"))?);
     match of("disk") {
         None => (),

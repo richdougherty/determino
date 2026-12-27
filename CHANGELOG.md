@@ -2,6 +2,11 @@
 
 ## 0.7.1-alpha.1, not yet released
 
+- Machines of 32 bits, x86 and ARM: `bits=32`, or a JDK for 32-bit x86. A plain `long` goes in two halves there. `armv7` is an ARM processor where a store can reach one thread before another.
+- Symbolic links, on Linux and macOS.
+- `Linker.nativeLinker()` throws `UnsupportedOperationException` instead of stopping the run.
+- The beans tell of a pool for the heap and one for classes, and of six VM options, which Lucene reads.
+- On `power` a compare-and-set takes no longer the more the threads have stored before.
 - A program's files get the same numbers on the emulated disk whatever computer runs it. They went by the order in which that computer lists a directory, which a program sees in `BasicFileAttributes.fileKey()`.
 
 ## 0.7.0-alpha.1, 27 December 2026

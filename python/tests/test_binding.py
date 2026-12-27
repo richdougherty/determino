@@ -38,6 +38,23 @@ class Binding(unittest.TestCase):
         w.run()
         self.assertEqual(jvm.console, "0,0\n")
 
+    def test_a_long_comes_in_two_halves_on_32_bits(self):
+        # The one thread has stored the high half when the other loads both.
+        for memory in "x86", "armv7":
+            w, jvm = world("TwoWords", arguments=["static"], memory=memory, bits=32)
+            a = jvm.begin("Thread-0").until("store TwoWords.all")
+            if memory == "x86":
+                a.high_first()
+                jvm.settle()
+            else:
+                # The low half can be put off there, and that is how the high one comes first.
+                a.put_off().step()
+            jvm.begin("Thread-1", hold=[a]).alone()
+            w.run()
+            self.assertEqual(jvm.console, "ffffffff00000000\n", memory)
+        with self.assertRaises(ValueError):
+            world("TwoWords", bits=16)
+
     def test_threads_are_taken_as_they_begin_and_run_to_their_end(self):
         w, jvm = world("Buffers")
         b, a = jvm.begin_all("Thread-1", "Thread-0")

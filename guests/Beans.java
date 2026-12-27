@@ -1,7 +1,10 @@
+import com.sun.management.HotSpotDiagnosticMXBean;
 import java.lang.management.ManagementFactory;
+import java.lang.management.MemoryPoolMXBean;
+import java.lang.management.MemoryType;
 import java.lang.management.MemoryUsage;
 
-/** What a program can find out about its memory: only what holds on any JVM. */
+/** What a program can find out about its memory and its JVM's options: only what holds on any JVM. */
 public class Beans {
     static Object kept;
 
@@ -16,7 +19,27 @@ public class Beans {
         System.out.println(after - before >= 10 << 20);
         System.out.println(then.getUsed() - first.getUsed() >= 10 << 20);
         System.out.println(then.getUsed() <= then.getCommitted());
-        System.out.println(ManagementFactory.getMemoryPoolMXBeans() != null);
         System.out.println(ManagementFactory.getGarbageCollectorMXBeans() != null);
+        long heap = 0;
+        boolean another = false;
+        for (MemoryPoolMXBean pool : ManagementFactory.getMemoryPoolMXBeans()) {
+            if (pool.getType() == MemoryType.HEAP) heap += pool.getUsage().getUsed();
+            else another |= pool.getName().equals("Metaspace") && pool.getMemoryManagerNames() != null;
+        }
+        System.out.println(heap >= 10 << 20);
+        System.out.println(another);
+        boolean wide = System.getProperty("sun.arch.data.model").equals("64");
+        System.out.println((option("ObjectAlignmentInBytes") + option("UseCompressedOops")).equals(wide ? "8true" : "nonenone"));
+        System.out.println(Long.parseLong(option("MaxHeapSize")) == r.maxMemory());
+        System.out.println(option("NoSuchOption").equals("none"));
+        System.out.println(!ManagementFactory.getPlatformMXBean(HotSpotDiagnosticMXBean.class).getDiagnosticOptions().contains(null));
+    }
+
+    static String option(String name) {
+        try {
+            return ManagementFactory.getPlatformMXBean(HotSpotDiagnosticMXBean.class).getVMOption(name).getValue();
+        } catch (IllegalArgumentException e) {
+            return "none";
+        }
     }
 }

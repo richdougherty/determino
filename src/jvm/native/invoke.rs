@@ -4,6 +4,7 @@
 
 use crate::guest::{stop, Stop};
 use crate::jvm::classfile::{ClassFile, Const, TOO_SHORT};
+use crate::jvm::layout::Width;
 use crate::jvm::link::{call, class_in, slots, types, INTERFACE, SPECIAL, STATICALLY, VIRTUAL};
 use crate::jvm::loaders::shown;
 use crate::jvm::native::files::{label, Code};
@@ -92,11 +93,12 @@ impl Jvm {
         };
         match how {
             Tail::Static | Tail::Special => {
-                code.extend([self.get(MEMBER, "method", HELD), self.get(RESOLVED, "vmtarget", "J")])
+                code.push(self.get(MEMBER, "method", HELD));
+                code.extend(self.word(RESOLVED, "vmtarget"));
             }
-            Tail::Virtual | Tail::Interface => code.push(self.get(MEMBER, "vmindex", "J")),
+            Tail::Virtual | Tail::Interface => code.extend(self.word(MEMBER, "vmindex")),
         }
-        code.extend([Pop(1), Jump(how)]);
+        code.push(Jump(how));
         Some(self.made(&named, n, n, code))
     }
 
@@ -145,7 +147,8 @@ impl Jvm {
         let mut code = vec![Const(1), self.refer(Ref::NewArray(format!("[{OBJECT}"))), SetLocal(0)];
         code.extend(ask);
         code.extend([Local(0), self.refer(call(STATICALLY, NATIVES, link))]);
-        code.extend([self.get(MEMBER, "method", HELD), self.get(RESOLVED, "vmtarget", "J"), Pop(1)]);
+        code.push(self.get(MEMBER, "method", HELD));
+        code.extend(self.word(RESOLVED, "vmtarget"));
         code.extend([Local(0), Const(0), GetElement(Element::Reference), Links(site), Return]);
         self.made_linking(&format!("the linking of the call {site}"), 1, code)
     }
@@ -372,15 +375,31 @@ impl Jvm {
         Ok(self.member_of_method(c, m, CALL_VIRTUAL))
     }
 
+    /// What the JVM keeps in this field for itself: as long as an address, and only its first slot matters.
+    pub(crate) fn word(&mut self, class: &str, name: &str) -> [Ins; 2] {
+        match self.width {
+            Width::Bits64 => [self.get(class, name, "J"), Pop(1)],
+            Width::Bits32 => [self.get(class, name, "I"), Pop(0)],
+        }
+    }
+
+    /// The same is stored, from two locals.
+    pub(crate) fn put_word(&mut self, class: &str, name: &str, from: u16) -> [Ins; 2] {
+        match self.width {
+            Width::Bits64 => [LocalWide(from), self.put(class, name, "J")],
+            Width::Bits32 => [Local(from), self.put(class, name, "I")],
+        }
+    }
+
     /// Ends a method that has a [`Member`] on top: tells the MemberName in local 0. Uses the locals from 4 on.
     pub(crate) fn tell(&mut self, code: &mut Code) {
         code.add(&[SetLocal(7), SetLocal(6), SetLocal(5), SetLocal(4)]);
         code.add(&[Local(0), Local(4), self.put(MEMBER, "clazz", MIRROR)]);
         code.add(&[Local(0), Local(5), self.put(MEMBER, "flags", "I")]);
-        code.add(&[Local(0), LocalWide(7), self.put(MEMBER, "vmindex", "J")]);
+        code.add(&[Local(0)]).add(&self.put_word(MEMBER, "vmindex", 7));
         code.add(&[Local(6), If(self::If::Lt, label(9))]);
         code.add(&[self.refer(Ref::New(RESOLVED.into())), SetLocal(8)]);
-        code.add(&[Local(8), LocalWide(6), self.put(RESOLVED, "vmtarget", "J")]);
+        code.add(&[Local(8)]).add(&self.put_word(RESOLVED, "vmtarget", 6));
         if self.version.frames_are_objects() {
             code.add(&[Local(8), Local(4), self.put(RESOLVED, "vmholder", MIRROR)]);
         }
@@ -408,7 +427,8 @@ impl Jvm {
         Some(match (class, method.split('(').next()?) {
             (NATIVES, "expand") => {
                 // Of a frame's method: it holds that and the class, and nobody has asked for more yet.
-                let target = [self.get(MEMBER, "method", HELD), self.get(RESOLVED, "vmtarget", "J"), Pop(1)];
+                let [target, cut] = self.word(RESOLVED, "vmtarget");
+                let target = [self.get(MEMBER, "method", HELD), target, cut];
                 let mut code = vec![Local(0), Local(0)];
                 code.extend(target);
                 code.extend([MethodText(false), self.put(MEMBER, "name", "Ljava/lang/String;"), Local(0), Local(0)]);
@@ -454,7 +474,8 @@ impl Jvm {
                 code.add(&[Return]).end()
             }
             (NATIVES, "objectFieldOffset" | "staticFieldOffset") => {
-                vec![Local(0), self.get(MEMBER, "vmindex", "J"), ReturnWide]
+                let [index, cut] = self.word(MEMBER, "vmindex");
+                vec![Local(0), index, cut, Const(0), ReturnWide]
             }
             (NATIVES, "staticFieldBase") => {
                 vec![Local(0), self.get(MEMBER, "clazz", MIRROR), StaticBase, ReturnValue]

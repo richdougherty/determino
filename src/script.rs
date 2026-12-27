@@ -4,7 +4,6 @@
 
 use crate::drive::Who;
 use crate::guest::{Request, Stop};
-use crate::jvm::layout::ARRAY_HEADER;
 use crate::jvm::loaders::told;
 use crate::jvm::{Element, Field, Ins, Jvm, Kind};
 use crate::memory::{Memory, Swap};
@@ -317,7 +316,7 @@ impl Process {
         }
     }
 
-    fn jvm(&self) -> Option<&Jvm> {
+    pub(crate) fn jvm(&self) -> Option<&Jvm> {
         match &self.program {
             Program::Jvm(j) => Some(j),
             Program::Toy(_) => None,
@@ -596,7 +595,7 @@ impl Jvm {
         let o = self.object(reference).ok().filter(|o| o.at == reference as u64)?;
         let class = &self.classes[o.class as usize];
         let element = |i: u32| {
-            let at = o.at + (ARRAY_HEADER + i * class.each.size() as u32) as u64;
+            let at = o.at + self.first(class.each) + i as u64 * class.each.size() as u64;
             class.each.cut(memory.at(at, class.each.size()))
         };
         Some(match &o.kind {

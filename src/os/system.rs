@@ -21,7 +21,7 @@ pub enum System {
 }
 
 /// macOS's numbers for errors where Linux has others, and its words where those are others.
-const MAC_NUMBERS: [(&str, i64); 22] = [
+const MAC_NUMBERS: [(&str, i64); 23] = [
     ("EDEADLK", 11),
     ("EAGAIN", 35),
     ("EINPROGRESS", 36),
@@ -40,6 +40,7 @@ const MAC_NUMBERS: [(&str, i64); 22] = [
     ("ENOTCONN", 57),
     ("ETIMEDOUT", 60),
     ("ECONNREFUSED", 61),
+    ("ELOOP", 62),
     ("ENAMETOOLONG", 63),
     ("EHOSTUNREACH", 65),
     ("ENODATA", 96),
@@ -151,8 +152,7 @@ const MAC_FLAGS: [(i64, i64); 9] = [
     (0x800, 0o200),
     (0x40_0000, 0o10000),
     (0x10_0000, 0o200000),
-    // Not to be led on by a link: there are none.
-    (0x100, 0),
+    (0x100, 0o400000),
 ];
 
 /// Options of sockets, the level over the name in the same way.

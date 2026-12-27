@@ -17,6 +17,7 @@ for g in Arithmetic Library Wider Timed Streams Paths States Places Owners Bytes
 # Wants was run on a machine without IPv6, as the model's are.
 # OpenFiles and Winsock are held against what a real Windows 11 printed, in onwindows; nothing makes those files here.
 java -cp classes Mapped "$(mktemp)" > Mapped.expected
+java -cp classes Links "$(mktemp -d)" > Links.expected
 # The model has no IPv6 yet.
 for g in Sockets Web Begun; do java -Djava.net.preferIPv4Stack=true -cp classes $g > $g.expected 2>&1; done
 # Its answers are those of the interpreter, whose frames hold their objects to the end, and of a collector that stops the
@@ -32,6 +33,12 @@ java -cp classes Ends > Ends.expected 2>&1 || true
 # The classes under bytecodes/classes/programs aren't made here: see its README.
 javac -g:lines -cp bytecodes/classes -d bytecodes/classes bytecodes/Each.java bytecodes/Twice.java
 java -Dstdout.encoding=UTF-8 -cp bytecodes/classes Each > bytecodes/Each.expected
+# What one for 32-bit x86 says, if `JDK21_32` says where it is.
+if [ -n "$JDK21_32" ]; then
+  for g in Layout Carried Bits; do
+    "$JDK21_32/bin/java" $inside -Dstdout.encoding=UTF-8 -cp classes $g > on32/$g.expected 2>&1
+  done
+fi
 # What a real JDK 25 says of the same classes, if there is one and it says something else.
 j25=${JDK25:-/usr/lib/jvm/java-25-openjdk-amd64}
 if [ -x "$j25/bin/java" ]; then

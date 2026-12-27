@@ -1,0 +1,36 @@
+through one: here
+through two: here
+through a folder's: here
+up from a link: true
+where: d/f IN/d
+where no link: java.nio.file.NotLinkException: IN/d/f
+where nothing: java.nio.file.NoSuchFileException: IN/none
+is: true false
+nowhere: false true
+nowhere read: java.nio.file.NoSuchFileException: IN/nowhere
+round read: java.nio.file.FileSystemException: IN/round: Too many levels of symbolic links or unable to access attributes of symbolic link
+to and fro read: java.nio.file.FileSystemException: IN/a: Too many levels of symbolic links or unable to access attributes of symbolic link
+round exists: false true
+itself: true 3 false 4
+rights: 9
+real: IN/d/f
+real itself: IN/whole/e/up
+canonical: IN/d/f
+canonical of what isn't there: IN/d/none/x
+canonical of nowhere: IN/nowhere
+again: java.nio.file.FileAlreadyExistsException: IN/one
+a new file there: java.nio.file.FileAlreadyExistsException: IN/nowhere
+a new file through it: later made
+not through one: java.io.IOException: Too many levels of symbolic links (NOFOLLOW_LINKS specified)
+another name: true
+copy: false
+copy itself: d/f
+move: d/f
+move over: false made here
+time: 1970-01-01T00:00:05Z false
+same: true
+list: [e, f]
+walk: [, a, b, copy, d, d/e, d/e/up, d/f, later, moved, name, nowhere, one, round, two, whole]
+delete one: true false
+delete a folder's: true true
+a folder there: java.nio.file.FileAlreadyExistsException: IN/round

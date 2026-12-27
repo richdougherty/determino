@@ -12,8 +12,7 @@
 //! - **btrfs**: see `disk/btrfs.rs`.
 //!
 //! The rules were read from Linux 6.12 and
-//! seen on 6.18. Simple: names lead to nothing but files and directories (no symbolic links), one user owns all, no
-//! limit of room, no page goes to the disk half written, and times aren't journalled by themselves.
+//! seen on 6.18. Simple: one user owns all, no limit of room, no page goes to the disk half written, and times aren't journalled by themselves.
 
 pub mod apfs;
 pub mod btrfs;
@@ -26,6 +25,7 @@ use crate::jvm::image::Image;
 use crate::os::system::System;
 use crate::os::windows;
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
 
 /// A file's number.
@@ -34,6 +34,12 @@ pub const ROOT: Node = 1;
 
 /// What a file's mode can hold: POSIX's nine bits, and what Windows keeps.
 const MODE: u32 = 0o777 | 0x27 << 16;
+
+/// The bits above them, which are nobody's to change: a socket, or a link, whose contents are the path that it leads to.
+const KIND: u32 = 0o170000;
+const LINK: u32 = 0o120000;
+/// Linux goes through so many of them for one path.
+const MOST_LINKS: usize = 40;
 
 /// The name POSIX gives an error.
 pub type Error = &'static str;
@@ -49,7 +55,13 @@ pub struct File {
     pub changed: i64,
 }
 
-/// Files by their paths; a directory has no contents.
+impl File {
+    pub fn is_link(&self) -> bool {
+        self.mode & KIND == LINK
+    }
+}
+
+/// Files by their paths; a directory has no contents, and a link has the path that it leads to.
 pub type Contents = BTreeMap<String, Option<Vec<u8>>>;
 
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -148,9 +160,10 @@ struct Entry {
 
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 enum Change {
-    /// A new file under a name.
+    /// A new file under a name. If it is a link its contents are there with it.
     New {
         directory: bool,
+        size: usize,
         name: (Node, String),
         mode: u32,
         changed: i64,
@@ -270,6 +283,21 @@ impl Disk {
         }
     }
 
+    /// The same for POSIX, without links. One that leads nowhere stays.
+    fn without_links_or_not(&self, path: &str) -> String {
+        if self.next_link(path, true).is_none() {
+            return plain(path);
+        }
+        let (mut there, mut rest) = (path.trim_end_matches('/'), String::new());
+        while let Some((above, name)) = there.rsplit_once('/') {
+            if let Ok(real) = self.real(there) {
+                return plain(&format!("{real}{rest}"));
+            }
+            (there, rest) = (above, format!("/{name}{rest}"));
+        }
+        plain(path)
+    }
+
     pub(crate) fn asked(&self, path: &str, real: Option<bool>) -> Result<Answer, Error> {
         let path = &self.here(path)?;
         match real {
@@ -284,7 +312,7 @@ impl Disk {
             },
             Some(must) => match self.real(path) {
                 Err(e) if must => Err(e),
-                Err(_) => Ok(Answer::Bytes(plain(path).into_bytes())),
+                Err(_) => Ok(Answer::Bytes(self.without_links_or_not(path).into_bytes())),
                 Ok(path) => Ok(Answer::Bytes(path.into_bytes())),
             },
         }
@@ -393,7 +421,49 @@ impl Disk {
         Ok((above, None))
     }
 
-    /// The directory and the name in it, for who makes a name or takes one away.
+    pub fn is_link(&self, n: Node) -> bool {
+        self.nodes.get(&n).is_some_and(File::is_link)
+    }
+
+    /// The path with what the first link in it leads to in that one's place; none if there is no link in it. `last`: also if
+    /// it is the last name.
+    fn next_link(&self, path: &str, last: bool) -> Option<String> {
+        let (mut above, mut from) = (vec![ROOT], 0);
+        for name in path.split('/') {
+            let to = from + name.len();
+            match name {
+                "" | "." => {}
+                ".." if above.len() > 1 => _ = above.pop(),
+                ".." => {}
+                _ => {
+                    let n = self.entry(above[above.len() - 1], name)?.1;
+                    if self.is_link(n) && (last || to < path.len()) {
+                        let What::File(there) = &self.nodes[&n].what else { return None };
+                        let there = String::from_utf8_lossy(there);
+                        let before = if there.starts_with('/') { "" } else { &path[..from] };
+                        return Some(format!("{before}{there}{}", &path[to..]));
+                    }
+                    above.push(n);
+                }
+            }
+            from = to + 1;
+        }
+        None
+    }
+
+    /// The path without the links in it. `last`: also if it is the last name; one with a `/` behind it always is followed.
+    pub fn without_links<'a>(&self, path: &'a str, last: bool) -> Result<Cow<'a, str>, Error> {
+        let mut path = Cow::Borrowed(path);
+        for _ in 0..=MOST_LINKS {
+            match self.next_link(&path, last) {
+                Some(next) => path = Cow::Owned(next),
+                None => return Ok(path),
+            }
+        }
+        Err("ELOOP")
+    }
+
+    /// The directory and the name in it, for who makes a name or takes one away. What it is a link to doesn't matter.
     pub fn name<'a>(&self, path: &'a str) -> Result<(Node, &'a str), Error> {
         if self.jdk.is_some() && (path == "/jdk" || path.starts_with("/jdk/")) {
             return Err("EROFS");
@@ -405,10 +475,12 @@ impl Disk {
                 _ => "EACCES",
             });
         }
-        match self.walk(path)? {
-            (above, Some(name)) => Ok((above[above.len() - 1], name)),
-            (_, None) => Err("EBUSY"),
-        }
+        // Its last name is the same with links and without.
+        let last = path.split('/').rfind(|n| !n.is_empty() && *n != ".");
+        let Some(name) = last.filter(|n| *n != "..") else { return self.walk(path).and(Err("EBUSY")) };
+        let whole = self.without_links(path.trim_end_matches('/'), false)?;
+        let (above, _) = self.walk(&whole)?;
+        Ok((above[above.len() - 1], name))
     }
 
     /// If the path is one of the kernel's under `/dev`: that. Whoever sets a machine up can put a folder of this name on the
@@ -430,10 +502,21 @@ impl Disk {
         Some(if more || path.ends_with('/') { Err("ENOTDIR") } else { Ok(device) })
     }
 
+    /// What it leads to, through links.
     pub fn find(&self, path: &str) -> Result<Place, Error> {
+        self.place(&self.without_links(path, true)?)
+    }
+
+    /// The same, but if the last name is a link's: the link.
+    pub fn itself(&self, path: &str) -> Result<Place, Error> {
+        self.place(&self.without_links(path, false)?)
+    }
+
+    /// There is no link in the path, but perhaps at its end.
+    fn place(&self, path: &str) -> Result<Place, Error> {
         if let Some(jdk) = self.jdk.as_ref().filter(|_| path == "/jdk" || path.starts_with("/jdk/")) {
             let path = plain(path);
-            let Some(below) = path.strip_prefix("/jdk") else { return self.find(&path) };
+            let Some(below) = path.strip_prefix("/jdk") else { return self.place(&path) };
             let below = below.trim_matches('/');
             return if jdk.file(below).is_some() || jdk.package(below) {
                 Ok(Place::Jdk(below.into()))
@@ -455,9 +538,10 @@ impl Disk {
         Ok(Place::Node(n))
     }
 
-    /// The path without `.`, `..` and `/` twice, if it leads somewhere; on macOS with each name as the disk has it.
+    /// The path without links, `.`, `..` and `/` twice, if it leads somewhere; on macOS with each name as the disk has it.
     pub fn real(&self, path: &str) -> Result<String, Error> {
-        let (place, path) = (self.find(path)?, plain(path));
+        let path = self.without_links(path, true)?;
+        let (place, path) = (self.place(&path)?, plain(&path));
         if self.system == System::Linux || !matches!(place, Place::Node(_)) {
             return Ok(path);
         }
@@ -583,11 +667,27 @@ impl Disk {
         let what = if directory { What::Directory(BTreeMap::new()) } else { What::File(Vec::new()) };
         self.nodes.insert(n, File { what, names: 1, mode, changed: now });
         self.point(d, name, Some(n), now);
-        self.journal(n, Change::New { directory, name: (d, name.into()), mode, changed: now });
+        self.journal(n, Change::New { directory, size: 0, name: (d, name.into()), mode, changed: now });
         if let Some(b) = &mut self.btrfs {
             b.created(d, n, directory);
         }
         n
+    }
+
+    /// A link to a path, whether something is there or not. It is safe with the path in it: ext4 has that in the inode, or
+    /// in a block that goes through the journal; the others beside the file's other properties.
+    pub fn make_link(&mut self, at: (Node, &str), to: &str, now: i64) {
+        let n = self.make(at, false, LINK | 0o777, now);
+        self.nodes.get_mut(&n).expect("made").what = What::File(to.into());
+        if let Some(e) = &mut self.ext4 {
+            e.has_with_it(n, to.as_bytes());
+        }
+        if let Some(b) = &mut self.btrfs {
+            b.has_with_it(n, to.as_bytes());
+        }
+        if let Some(a) = &mut self.apfs {
+            a.has_with_it(n, to.as_bytes());
+        }
     }
 
     /// macOS's `clonefile`: a new file with the contents of that one, whose pages both have from now on, and its mode and
@@ -672,8 +772,10 @@ impl Disk {
 
     /// Who may do what, and what Windows keeps besides: see `windows::attributes`.
     pub fn set_mode(&mut self, n: Node, mode: u32) {
-        self.nodes.get_mut(&n).expect("it is there").mode = mode & MODE;
-        self.journal(n, Change::Mode(mode & MODE));
+        let f = self.nodes.get_mut(&n).expect("it is there");
+        f.mode = f.mode & KIND | mode & MODE;
+        let mode = f.mode;
+        self.journal(n, Change::Mode(mode));
         if let Some(b) = &mut self.btrfs {
             b.mode_changed(n);
         }
@@ -1072,7 +1174,7 @@ impl Disk {
         dark.power();
         for d in [&slim, &dark] {
             let inside = d.all().into_iter().map(|f| f.0).filter(|path| path.starts_with(under));
-            matter.extend(inside.filter_map(|path| match d.find(&path) {
+            matter.extend(inside.filter_map(|path| match d.itself(&path) {
                 Ok(Place::Node(n)) => Some(n),
                 _ => None,
             }));
@@ -1142,6 +1244,16 @@ impl Disk {
 }
 
 impl Ext4 {
+    /// The file was made just now, with these contents.
+    fn has_with_it(&mut self, n: Node, bytes: &[u8]) {
+        if let Some(Change::New { size, .. }) = self.journal.last_mut().map(|e| &mut e.change) {
+            *size = bytes.len();
+        }
+        let pages: BTreeMap<_, _> = (0..).zip(bytes.chunks(self.page).map(|b| b.to_vec())).collect();
+        self.kept.insert(n, Kept { size: bytes.len(), placed: pages.keys().copied().collect(), ..Kept::default() });
+        self.blocks.insert(n, pages);
+    }
+
     fn commit(&mut self, Entry { of, change }: Entry) {
         let point = |files: &mut BTreeMap<Node, Safe>, d: &Node, name: String, to: Option<Node>| {
             if let Some(names) = files.get_mut(d).and_then(|d| d.names.as_mut()) {
@@ -1152,8 +1264,8 @@ impl Ext4 {
             }
         };
         match change {
-            Change::New { directory, name, mode, changed } => {
-                self.files.insert(of, Safe { names: directory.then(BTreeMap::new), size: 0, mode, changed });
+            Change::New { directory, size, name, mode, changed } => {
+                self.files.insert(of, Safe { names: directory.then(BTreeMap::new), size, mode, changed });
                 point(&mut self.files, &name.0, name.1, Some(of));
             }
             Change::Names(names) => {
@@ -1628,5 +1740,42 @@ mod tests {
         let n = at(&d, "/abc").unwrap();
         assert_eq!(d.unlink((ROOT, "ABC"), false, 0), Ok(n));
         assert_eq!(d.find("/abC"), Err("ENOENT"));
+    }
+
+    /// Unlike a file's contents, which can be missing where its name is safe.
+    #[test]
+    fn after_a_power_cut_a_link_is_whole_or_not_there() {
+        for with in [Disk::with_ext4, Disk::with_btrfs, Disk::with_apfs] {
+            let mut d = Disk::default();
+            d.put("/d/f", vec![1]).unwrap();
+            with(&mut d, PAGE);
+            let folder = at(&d, "/d").unwrap();
+            // More than a page.
+            d.make_link((folder, "link"), "/d/../d/f", 0);
+            let is_there = |left: &Contents| left.get("/d/link").cloned();
+            let mut left: Vec<_> = d.after_power_cuts("/d", 1000).unwrap().iter().map(is_there).collect();
+            left.sort();
+            left.dedup();
+            assert_eq!(left, [None, Some(Some(b"/d/../d/f".to_vec()))]);
+            d.full_sync(folder);
+            d.power();
+            assert_eq!(
+                is_there(&d.after_power_cuts("/d", 1).unwrap()[0]),
+                left[1],
+                "{:?} {:?}",
+                d.ext4.is_some(),
+                d.btrfs.is_some()
+            );
+            assert_eq!(shown(&d, &["/d/link"]), "[1]");
+            assert!(matches!(d.itself("/d/link"), Ok(Place::Node(n)) if d.is_link(n)));
+        }
+    }
+
+    #[test]
+    fn a_sockets_name_stays_one_when_its_mode_is_changed() {
+        let mut d = Disk::default();
+        let n = d.make((ROOT, "s"), false, 0o140755, 0);
+        d.set_mode(n, 0o600);
+        assert_eq!(d.nodes[&n].mode, 0o140600);
     }
 }

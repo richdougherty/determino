@@ -48,6 +48,17 @@ public class WorldTest {
         }
     }
 
+    /** The one thread has stored the high half when the other loads both. */
+    static void aLongComesInTwoHalvesOn32Bits() {
+        try (World w = new World()) {
+            Machine jvm = w.java(GUESTS, "TwoWords").arguments("static").bits(32).start();
+            EmulatedThread a = jvm.begin("Thread-0").until(Point.store("TwoWords.all")).highFirst();
+            jvm.begin("Thread-1", a).alone();
+            w.run().go();
+            same("ffffffff00000000\n", jvm.console());
+        }
+    }
+
     static void bothReadZeroWhenTheirStoresWait() {
         try (World w = new World()) {
             Machine jvm = w.java(GUESTS, "Buffers").memory("x86").start();

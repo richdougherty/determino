@@ -2,13 +2,14 @@
 //! class, name and signature, for all JDKs together (see `jvm/version.rs`); one that isn't here stops the run by its name. A
 //! few of the JDK's methods with a body are here too, and say why.
 
+mod beans;
 pub(crate) mod files;
 pub(crate) mod invoke;
 pub(crate) mod net;
 pub(crate) mod reflect;
 pub(crate) mod windows;
 
-use crate::jvm::layout::ARRAY_HEADER;
+use crate::jvm::layout::Width;
 use crate::jvm::link::{call, types, SPECIAL, STATICALLY, VIRTUAL};
 use crate::jvm::loaders::plain;
 use crate::jvm::modules::Told;
@@ -46,14 +47,13 @@ const JVM_PROPERTIES: [(&str, &str); 12] = [
 const LIBRARIES: &str = r"C:\jdk\bin;C:\Windows\Sun\Java\bin;C:\Windows\system32;C:\Windows;.";
 
 /// By their number in the `SystemProps.Raw` of 21; macOS has the last three otherwise.
-const PLATFORM_PROPERTIES: [(i64, &str); 14] = [
+const PLATFORM_PROPERTIES: [(i64, &str); 13] = [
     (1, "en"),
     (5, "/"),
     (19, "\n"),
     (23, ":"),
     (27, "UTF-8"),
     (28, "UTF-8"),
-    (30, "64"),
     (31, "little"),
     (33, "UnicodeLittle"),
     (34, "UTF-8"),
@@ -270,6 +270,19 @@ impl Jvm {
         code.extend([Local(0), Call(end), Local(2), Local(3), Call(last), Return]);
         let m = self.made(crate::jvm::STARTS, 0, 4, code);
         self.methods[m as usize].handlers.push(Handler { from, to, at: to + 1, class: None });
+    }
+
+    /// Its processor has 32 bits. There the JVM has no continuations, and doesn't begin with their class.
+    pub(crate) fn has_32_bits(&mut self) {
+        self.width = Width::Bits32;
+        let starts = self.method_names[crate::jvm::STARTS] as usize;
+        let is_theirs = |i: &Ins| match i {
+            Find(n) => matches!(&self.refs[*n as usize], Ref::Mirror(c) if *c == *"jdk/internal/vm/Continuation"),
+            _ => false,
+        };
+        if let Some(i) = self.methods[starts].code.iter().position(is_theirs) {
+            self.methods[starts].code[i..i + 2].copy_from_slice(&[Const(0), Pop(1)]);
+        }
     }
 
     /// The thread in the first local is alive and runs, as its status says it.
@@ -582,9 +595,12 @@ impl Jvm {
                 ];
                 let is_windows = self.system.is_windows();
                 let path = if is_windows { there(&path) } else { path };
-                let all = JVM_PROPERTIES.iter().map(|p| match windows.iter().find(|w| is_windows && w.0 == p.0) {
-                    Some(w) => (w.0, &*w.1),
-                    None => *p,
+                let only_64 = |p: &&(&str, &str)| self.width == Width::Bits64 || p.0 != "java.vm.compressedOopsMode";
+                let all = JVM_PROPERTIES.iter().filter(only_64).map(|p| {
+                    match windows.iter().find(|w| is_windows && w.0 == p.0) {
+                        Some(w) => (w.0, &*w.1),
+                        None => *p,
+                    }
                 });
                 let all = all.chain([("java.class.path", &*path)]);
                 let all = all.chain([("java.vm.specification.version", &*version)]);
@@ -597,12 +613,17 @@ impl Jvm {
             }
             ("jdk/internal/util/SystemProps$Raw", "platformProperties()[Ljava/lang/String;") => {
                 let architecture = self.architecture.clone();
+                let bits = if self.width == Width::Bits32 { "32" } else { "64" };
                 let own = match self.system {
                     System::Linux => &OF_LINUX[..],
                     System::Mac => &OF_MAC,
                     System::Windows => &OF_WINDOWS,
                 };
-                let all = PLATFORM_PROPERTIES.iter().copied().chain(own.iter().copied()).chain([(20, &*architecture)]);
+                let all = PLATFORM_PROPERTIES
+                    .iter()
+                    .copied()
+                    .chain(own.iter().copied())
+                    .chain([(20, &*architecture), (30, bits)]);
                 let mut all: Vec<_> = all.map(|p| (self.version.platform_property(p.0), p.1)).collect();
                 if self.system.is_windows() && self.version.is_later() {
                     // stdin.encoding: as the rest of the console.
@@ -901,9 +922,9 @@ impl Jvm {
             ("java/lang/Shutdown", "halt0(I)V") => vec![Local(0), Sys(crate::os::sys::Sys::End), Return],
             // HotSpot puts these there itself. The size of a page, and that numbers may lie across the ends of words.
             ("jdk/internal/misc/UnsafeConstants", "<clinit>()V") => {
-                let page = self.system.page(&self.architecture);
+                let (page, address) = (self.system.page(&self.architecture), self.width.address());
                 let mut put = |name: &str, d: &str| self.field_of(0xb3, class, name, d);
-                let sizes = [Const(8), put("ADDRESS_SIZE0", "I"), Const(page), put("PAGE_SIZE", "I")];
+                let sizes = [Const(address), put("ADDRESS_SIZE0", "I"), Const(page), put("PAGE_SIZE", "I")];
                 let (across, end) = (put("UNALIGNED_ACCESS", "Z"), [Const(0), put("BIG_ENDIAN", "Z"), Return]);
                 [&sizes[..], &[Const(1), across], &end].concat()
             }
@@ -959,34 +980,35 @@ impl Jvm {
                 let infos = "[Lcom/sun/management/internal/DiagnosticCommandInfo;";
                 vec![Const(0), self.refer(Ref::NewArray(infos.into())), ReturnValue]
             }
-            // The JVM has none of HotSpot's collectors, nor the parts of a heap that they look after.
-            ("sun/management/MemoryImpl", m) if m.starts_with("getMemoryPools0()") => {
-                vec![
-                    Const(0),
-                    self.refer(Ref::NewArray("[Ljava/lang/management/MemoryPoolMXBean;".into())),
-                    ReturnValue,
-                ]
+            ("sun/management/MemoryImpl", m) if m.starts_with("getMemoryPools0()") => self.memory_pools(),
+            ("sun/management/MemoryPoolImpl", m) if m.starts_with("getUsage0()") => {
+                let is_heap = self.get(class, "isHeap", "Z");
+                self.memory_usage(&[Local(0), is_heap, SetLocal(1)])
+            }
+            // Null: it isn't told for this pool.
+            ("sun/management/MemoryPoolImpl", m) if m.starts_with("getCollectionUsage0()") => {
+                vec![Const(0), ReturnValue]
+            }
+            // The JVM has none of HotSpot's collectors.
+            ("sun/management/MemoryPoolImpl", m) if m.starts_with("getMemoryManagers0()") => {
+                let managers = "[Ljava/lang/management/MemoryManagerMXBean;";
+                vec![Const(0), self.refer(Ref::NewArray(managers.into())), ReturnValue]
+            }
+            // As a JVM for a processor that the JDK has no linker for: `Linker.nativeLinker()` throws.
+            ("jdk/internal/vm/ForeignLinkerSupport", "isSupported0()Z") => vec![Const(0), ReturnValue],
+            ("com/sun/management/internal/Flag", "initialize()V") => vec![Return],
+            ("com/sun/management/internal/Flag", "getInternalFlagCount()I") => {
+                vec![Const(self.how_many_options()), ReturnValue]
+            }
+            ("com/sun/management/internal/Flag", m) if m.starts_with("getFlags([Ljava/lang/String;[L") => {
+                self.finds_options()
             }
             ("sun/management/MemoryImpl", m) if m.starts_with("getMemoryManagers0()") => {
                 let managers = "[Ljava/lang/management/MemoryManagerMXBean;";
                 vec![Const(0), self.refer(Ref::NewArray(managers.into())), ReturnValue]
             }
-            // What it began with, what is used, what there is, and no maximum if nobody set one. Simple: of what isn't
-            // the heap, nothing is counted.
             ("sun/management/MemoryImpl", "getMemoryUsage0(Z)Ljava/lang/management/MemoryUsage;") => {
-                const USAGE: &str = "java/lang/management/MemoryUsage";
-                let new = self.refer(Ref::New(USAGE.into()));
-                let init = self.refer(call(SPECIAL, USAGE, "<init>(JJJJ)V"));
-                // Locals 2: used; 4: what there is.
-                let mut code = Code::new(&[ConstWide(0), SetLocal(3), SetLocal(2)]);
-                code.add(&[Local(1), If(self::If::Eq, label(0)), Used, SetLocal(3), SetLocal(2)]).mark(0);
-                match self.heap {
-                    0 => code.add(&[LocalWide(2), ConstWide(SPARE), Do(Ty::Long, self::Do::Add)]),
-                    all => code.add(&[ConstWide(all as i64)]),
-                };
-                let most = if self.heap == 0 { -1 } else { self.heap as i64 };
-                code.add(&[SetLocal(5), SetLocal(4), new, Dup(1, 0), ConstWide(0), LocalWide(2), LocalWide(4)]);
-                code.add(&[ConstWide(most), init, ReturnValue]).end()
+                self.memory_usage(&[])
             }
             ("sun/management/ThreadImpl", "getThreads()[Ljava/lang/Thread;") => {
                 self.native("java/lang/Thread.getThreads()[Ljava/lang/Thread;")?
@@ -1155,8 +1177,8 @@ impl Jvm {
             "staticFieldBase0" => {
                 return Some(vec![Local(1), self.get(FIELD, "clazz", "Ljava/lang/Class;"), StaticBase, ReturnValue]);
             }
-            "arrayBaseOffset0" => return Some(vec![Const(ARRAY_HEADER as i64), ReturnValue]),
-            "arrayIndexScale0" => return Some(vec![Local(1), Scale, ReturnValue]),
+            "arrayBaseOffset0" => return Some(vec![Local(1), Scale { first: true }, ReturnValue]),
+            "arrayIndexScale0" => return Some(vec![Local(1), Scale { first: false }, ReturnValue]),
             "shouldBeInitialized0" => return Some(vec![Local(1), NeedsInit, ReturnValue]),
             "allocateInstance" => return Some(vec![Local(1), InitClass, Local(1), NewOfClass, ReturnValue]),
             "ensureClassInitialized0" => return Some(vec![Local(1), InitClass, Return]),
@@ -1191,6 +1213,7 @@ impl Jvm {
         };
         let last = arguments.last()?;
         let wide = |t: &str| matches!(t, "J" | "D");
+        let element = |t: &str| if wide(t) && name.ends_with("Opaque") { Element::Whole } else { Element::of(t) };
         // One that isn't at a multiple of its size, which the processors do in parts if they have to: the JDK has code
         // that goes by the parts that are. Not for those with an order, which no processor promises to do so.
         let parts = |d: &str| match d {
@@ -1219,14 +1242,14 @@ impl Jvm {
             }
         };
         if let Some(order) = name.strip_prefix("get").and_then(of_mode).filter(|_| arguments.len() == 2) {
-            let mut at_once = vec![Local(1), Local(2), GetAt(Element::of(back), order)];
+            let mut at_once = vec![Local(1), Local(2), GetAt(element(back), order)];
             at_once.extend(if wide(back) { vec![Const(0), ReturnWide] } else { vec![ReturnValue] });
             let mut code = Code::new(&[]);
             unless_across(self, &mut code, back, at_once, false, order);
             return Some(code.end());
         }
         if let Some(order) = name.strip_prefix("put").and_then(of_mode).filter(|_| arguments.len() == 3) {
-            let at_once = vec![Local(1), Local(2), Local(4), PutAt(Element::of(last), order), Return];
+            let at_once = vec![Local(1), Local(2), Local(4), PutAt(element(last), order), Return];
             let mut code = Code::new(&[]);
             unless_across(self, &mut code, last, at_once, true, order);
             return Some(code.end());

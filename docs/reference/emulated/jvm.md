@@ -13,6 +13,32 @@ HotSpot does.
 - The machine was written for JDK 21 and runs much of 25. The 40 test programs tried on both print what a real JDK 25
   does.
 
+## 32 bits
+
+A machine of 32 bits is got with `bits=32` in `world.java(...)` (Java `.bits(32)`, the debugger `--bits 32`, the Rust
+program `bits:32`). This tells the 64-bit JDK that is there that its processor has 32 bits. A JDK for 32-bit x86 Linux,
+given with `jdk=`, is a 32-bit machine without being told. A 32-bit JDK for Windows or macOS is refused. The
+processor and its barriers go by the memory: see [memory, 32 bits](memory.md#32-bits).
+
+- A plain `long` or `double` (field, static, array element, plain `VarHandle` or `Unsafe` access) is loaded and stored
+  in two halves of 4 bytes. Another thread can come between them and see half of a new value (JLS 17.7 allows it).
+  Volatile, opaque and acquire/release accesses are one piece.
+- HotSpot does it in one instruction in some places; the model always takes two halves. That they come right after one
+  another is one of the ways it can go.
+- The low half goes first. The step [`high`](../points-and-steps.md#steps) (Python `thread.high_first()`, Java
+  `highFirst()`) does the high one first; it can only be chosen before the first half. Where
+  the access can be put off, as on `arm` and `armv7`, `high` isn't offered: putting the low half off (`later`) does it.
+- References and compressed class pointers have 4 bytes. An object's header has 8 bytes instead of 12, an array's 12
+  (16 before elements of 8 bytes).
+- Identity hashes have 25 bits instead of 31. `Unsafe.addressSize()` is 4, `sun.arch.data.model` 32.
+- Each virtual thread has a platform thread of its own, as HotSpot has no continuations on these ports. Their stack
+  traces show `ThreadBuilders$BoundVirtualThread`.
+- On 32-bit ARM strings always have two bytes per character: HotSpot has compact strings off there.
+
+Field layouts, hashes, addresses and the traces of virtual threads gave the same output as a real HotSpot 21 for 32-bit
+x86 (Debian's openjdk-21 21.0.13, i386). JDK 25 has a port for 32-bit ARM
+but none for x86 any more; two test programs were run with it, on `armv7`.
+
 ## Start and end of a program
 
 - The first thread does what HotSpot does before `main`: thread groups, its `Thread` object, `System.initPhase1`,
@@ -193,7 +219,8 @@ A `NullPointerException` that the JVM itself throws says what HotSpot says, for 
 
 ## Object layout
 
-Fields, array elements and hidden fields are where HotSpot 21 puts them with 4-byte references:
+Fields, array elements and hidden fields are where HotSpot 21 puts them with 4-byte references (for [32 bits](#32-bits)
+see there):
 
 - a 12-byte header;
 - array elements from offset 16;
@@ -325,7 +352,8 @@ real JVM's answer, except for an identity hash that two of them print.
 
 `ProcessHandle.current`, `System.loadLibrary`, `ModuleFinder.ofSystem` and unaligned `Unsafe` accesses work to the
 extent that real servers (Kafka 4.1.0, ZooKeeper 3.9.7) asked for them. `InetAddress` finds a kernel without IPv6.
-The memory beans tell how much of the heap is used, and of no pools or collectors.
+The memory beans tell how much of the heap is used. They have a pool for the heap and one for classes, which is always
+0, and no collectors. Six VM options can be asked for: see [limits.md](../limits.md).
 
 ## Servers that have run
 
@@ -362,11 +390,12 @@ The memory beans tell how much of the heap is used, and of no pools or collector
 - No method is compiled unless the script says so: see [compiler.md](compiler.md).
 - No address is used again, so a run can make 4 GB of objects in all; more stops by name.
 - Native code by JNI cannot be loaded (`UnsatisfiedLinkError`), so `java.awt` does not work, headless either.
-- Native calls through `java.lang.foreign` stop by name.
+- Native calls through `java.lang.foreign` can't be made: `Linker.nativeLinker()` throws
+  `UnsupportedOperationException`.
 - Starting a process (`ProcessBuilder`, `Runtime.exec`) stops by name. If the machine's disk has no such program, it
   throws Java's `IOException` with `error: 2`, as it should. The disk has none unless you put it there.
 - The management beans tell a JVM's uptime, its threads and classes and the machine's free memory. Thread dumps,
-  `findDeadlockedThreads`, processor time, load average and VM options stop by name, and so does Java Flight Recorder.
+  `findDeadlockedThreads`, processor time and load average stop by name, and so does Java Flight Recorder.
 
 **Collection**
 

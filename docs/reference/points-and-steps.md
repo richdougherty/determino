@@ -43,7 +43,8 @@ Classes are named with their package or without it, nested ones as `Outer$Inner`
 | `older m/p/t/n` | its load gets a value `n` stores older than the newest |
 | `later m/p/t` | on ARM and POWER: it goes on without this load or store |
 | `late m/p/t/n/way` | what it put off as number `n` is done now |
-| `reach m/p/n/t` | on POWER: store or barrier `n` reaches thread `t` |
+| `high m/p/t` | on [32 bits](emulated/jvm.md#32-bits): of a plain `long` or `double`, it loads or stores the high half first |
+| `reach m/p/n/t` | on POWER and `armv7`: store or barrier `n` reaches thread `t` |
 | `settle m` \* | all stores are in memory, and all threads have seen them |
 | **Network** | |
 | `arrive m/s/n` | `n` bytes that socket `s` of machine `m` has sent arrive; 0: all of them |

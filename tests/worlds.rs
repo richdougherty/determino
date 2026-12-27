@@ -2382,6 +2382,71 @@ fn on_power_each_other_pair_of_threads_gives_what_hotspots_barriers_leave_open()
     on_power_all(1);
 }
 
+/// HotSpot's port for 32 bits has a full barrier behind each volatile load and both before and behind each volatile store:
+/// two threads can do the same on either processor.
+fn on_32_bit_arm(memory: &str, half: usize) {
+    const KEPT: [&str; 3] = ["0,0", "0,1", "0,11"];
+    const NOT_BOTH_0: [&str; 3] = ["0,1", "1,0", "1,1"];
+    // In compiled code, and in the interpreter.
+    let all: [(&str, &[&str], &[&str]); 20] = [
+        ("StoreBuffering", &ALL_FOUR, &ALL_FOUR),
+        ("StoreBufferingVolatile", &NOT_BOTH_0, &NOT_BOTH_0),
+        ("StoreBufferingPlainLoads", &NOT_BOTH_0, &NOT_BOTH_0),
+        ("StoreBufferingLocked", &["0,1", "1,0"], &["0,1", "1,0"]),
+        ("MessagePassing", &ALL_BY_ONE, &ALL_BY_ONE),
+        ("MessagePassingVolatile", &KEPT, &KEPT),
+        ("MessagePassingIndex", &["0,0", "0,11"], &["0,0", "0,11"]),
+        ("PublishesFinal", &["0,1", "0,2"], &["0,1", "0,2"]),
+        // Of a constructor's end only C2's, before 25, holds loads.
+        ("FinalThenLoads", &NOT_BOTH_0, &ALL_FOUR),
+        ("LoadBufferingVolatile", &["0,0", "0,1", "1,0"], &["0,0", "0,1", "1,0"]),
+        ("StoresBesideLoad", &["0,1", "1,1", "1,2"], &["0,1", "1,1", "1,2"]),
+        ("StoresIntoMonitor", &KEPT, &KEPT),
+        ("StoreAfterMonitor", &KEPT, &KEPT),
+        ("StoreAfterSwap", &KEPT, &KEPT),
+        // Weak ones are strong there, and of any mode as volatile.
+        ("StoreAfterSwapAcquire", &KEPT, &KEPT),
+        ("StoreBeforeSwapPlain", &KEPT, &KEPT),
+        ("SwapThenLoad", &NOT_BOTH_0, &NOT_BOTH_0),
+        ("SwapThenLoadRelease", &NOT_BOTH_0, &NOT_BOTH_0),
+        ("SwapFails", &["1,0"], &["1,0"]),
+        ("SwapFailsStrong", &["1,0"], &["1,0"]),
+    ];
+    for (name, compiled, interpreted) in all.into_iter().skip(half).step_by(2) {
+        for (how, expected) in [("", compiled), ("-interpreted", interpreted)] {
+            let memory = Memory::named(&format!("{memory}{how}")).unwrap();
+            let mut w = from_the_start(CLASSES, &format!("Shapes${name}"), memory);
+            w.machines[0].has_32_bits().unwrap();
+            let expected: BTreeSet<_> = expected.iter().map(|s| s.to_string()).collect();
+            assert_eq!(shape(two_threads_of(start(w)), name, &[]), expected, "{name}{how}");
+        }
+    }
+}
+
+#[test]
+fn on_an_armv7_each_pair_of_threads_gives_what_hotspots_barriers_leave_open() {
+    on_32_bit_arm("armv7", 0);
+}
+
+#[test]
+fn on_an_armv7_each_other_pair_of_threads_gives_what_hotspots_barriers_leave_open() {
+    on_32_bit_arm("armv7", 1);
+}
+
+#[test]
+fn on_an_armv8_that_runs_code_of_32_bits_each_pair_of_threads_gives_the_same() {
+    on_32_bit_arm("arm", 0);
+    on_32_bit_arm("arm", 1);
+}
+
+/// JDK-8333957: at the end of a constructor the interpreter of 25 has no barrier in the port for 32-bit ARM. C2 has one of
+/// stores.
+#[test]
+fn on_an_armv7_a_final_field_can_be_seen_without_its_value_in_the_interpreter_of_a_jdk_25() {
+    shape_gives_on("armv7-interpreted", 25, "PublishesFinal", &["0,0", "0,1", "0,2"]);
+    shape_gives_on("armv7", 25, "PublishesFinal", &["0,1", "0,2"]);
+}
+
 /// On 25 nothing is before the taking of a monitor.
 #[test]
 fn on_power_a_jdk_25s_monitors_let_earlier_stores_in() {
@@ -2773,7 +2838,7 @@ fn a_program_is_told_how_much_memory_it_uses_with_a_limit_and_without() {
         w.machines[0].limits(0, heap);
         let mut w = start(w);
         w.finish().unwrap();
-        assert_eq!(w.console(0), "true\n".repeat(6), "{heap}");
+        assert_eq!(w.console(0), "true\n".repeat(11), "{heap}");
     }
 }
 
@@ -2782,6 +2847,26 @@ fn a_mapped_file_gives_a_real_jvms_output() {
     let mut w = java("Mapped", Memory::plain());
     w.finish().unwrap();
     assert_eq!(w.console(0), include_str!("../guests/Mapped.expected"));
+}
+
+#[test]
+fn symbolic_links_are_followed_or_not_as_on_a_real_machine() {
+    let mut w = from_the_start(CLASSES, "Links", Memory::plain());
+    w.machines[0].disk.with_ext4(4096);
+    w.machines[0].arguments(&["/tmp".into()]);
+    let mut w = start(w);
+    w.finish().unwrap();
+    assert_eq!(w.console(0), include_str!("../guests/Links.expected"));
+}
+
+/// As a real JVM does that is told so, by `-Djdk.internal.foreign.CABI=UNSUPPORTED`.
+#[test]
+fn native_code_by_java_lang_foreign_is_refused_as_where_the_jdk_has_no_linker() {
+    let said = "java.lang.UnsupportedOperationException: Platform does not support native linker\n";
+    let mut w = java("Linkless", Memory::plain());
+    w.finish().unwrap();
+    assert_eq!(w.console(0), said);
+    on_25("Linkless", said);
 }
 
 fn pages(memory: Memory, what: &str) -> World {

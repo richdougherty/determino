@@ -10,7 +10,12 @@ for version in 21 25; do
       curl -fsSL --retry 5 -o "$at.archive" \
         "https://api.adoptium.net/v3/binary/latest/$version/ga/$system/x64/jdk/hotspot/normal/eclipse"
       mkdir "$at"
-      if [ $system = windows ]; then unzip -q "$at.archive" -d "$at"; else tar xzf - -C "$at" < "$at.archive"; fi
+      # Git's shell on Windows has no unzip; `jar` does it too.
+      if [ $system = windows ]; then
+        if command -v unzip > /dev/null; then unzip -q "$at.archive" -d "$at"; else (cd "$at" && jar xf "$at.archive"); fi
+      else
+        tar xzf - -C "$at" < "$at.archive"
+      fi
       rm "$at.archive"
     fi
     modules=$(find "$at" -path '*/lib/modules')

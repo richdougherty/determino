@@ -5,6 +5,7 @@ use crate::disk::{Disk, Error, Own, Place, What};
 use crate::guest::{stop, Answer, Bytes, Of, PathCall, Request, Stop};
 use crate::jvm::collect::Idle;
 use crate::jvm::image::Image;
+use crate::jvm::layout::Width;
 use crate::jvm::limits::Fails;
 use crate::jvm::version;
 use crate::jvm::Jvm;
@@ -14,6 +15,7 @@ use crate::memory::{Memory, Order, Swap};
 use crate::net::sockets::{Socket, State};
 use crate::os::clock::{Clock, Deadline};
 use crate::os::ports::Act;
+use crate::os::system::System;
 use crate::os::{Body, Machine, Process, Program};
 use crate::world::{Step, World};
 use std::collections::BTreeMap;
@@ -72,6 +74,10 @@ pub fn java_machine_on(
         return Err(format!("JDK {version} is too old: 21 is the first that this can run"));
     }
     let system = jdk.system();
+    let width = if memory.is_of_32_bits() { Width::Bits32 } else { jdk.width() };
+    if width == Width::Bits32 && system != System::Linux {
+        return Err("a JDK of 32 bits for another system than Linux".into());
+    }
     m.runs(system);
     m.disk.jdk = Some(jdk);
     let inside = |p: &str| if p == "." { "/app".to_string() } else { format!("/app/{p}") };
@@ -80,11 +86,14 @@ pub fn java_machine_on(
     } else {
         Jvm::with_path(main, &class_path.split(',').map(inside).collect::<Vec<_>>().join(":"), version)
     };
-    jvm.architecture = memory.architecture().into();
+    jvm.architecture = memory.architecture(Width::Bits64).into();
     jvm.system = system;
     let mut memory = memory;
     memory.for_jdk(version.0 as u32);
     m.start(memory, Program::Jvm(Box::new(jvm)));
+    if width == Width::Bits32 {
+        m.has_32_bits()?;
+    }
     Ok(m)
 }
 
@@ -521,6 +530,7 @@ impl World {
                 self.jvm(m, p).and_then(|j| j.name_of(method)).unwrap_or("no method".into())
             }
             Step::Over(..) => "goes over to the loop's compiled code".into(),
+            Step::High(..) => "the high half goes first".into(),
             Step::Early(..) => "its wait is over a little early".into(),
             Step::Power(_) => "the power fails".into(),
             Step::Tick(..) => "cycles go by".into(),
@@ -570,12 +580,15 @@ impl World {
             Request::Open { path, flags: 0, .. } => format!("open {}", bytes(path)),
             Request::Open { path, flags, .. } => format!("open {} flags {flags:#o}", bytes(path)),
             Request::Stat(Of::Path(path)) => format!("stat {}", bytes(path)),
+            Request::Stat(Of::Itself(path)) => format!("stat {} itself", bytes(path)),
             Request::List(path) | Request::Find(path) => format!("list {}", bytes(path)),
             Request::PathOf { fd } => format!("path of {fd}"),
             Request::Twin { fd } => format!("another number for {fd}"),
             Request::Path { path, call } => match call {
                 PathCall::Rename(to) => format!("rename {} to {}", bytes(path), bytes(to)),
                 PathCall::Link(to) => format!("link {} as {}", bytes(path), bytes(to)),
+                PathCall::MakeLink(to) => format!("make link {} to {}", bytes(path), bytes(to)),
+                PathCall::LinkTo => format!("where link {} leads", bytes(path)),
                 call => format!("{call:?} {}", bytes(path)).to_lowercase(),
             },
             Request::Write { fd, bytes: b, .. } => format!("write fd {fd} {}", bytes(b)),
@@ -592,6 +605,7 @@ impl World {
             "disk" => {
                 for (path, f) in machine.disk.all() {
                     let what = match &f.what {
+                        What::File(b) if f.is_link() => format!("a link to {}", String::from_utf8_lossy(b)),
                         What::File(b) => format!("{} bytes", b.len()),
                         What::Directory(_) => "a directory".into(),
                     };
@@ -748,8 +762,10 @@ impl Process {
         match what {
             power::What::Store { part, value } => format!("store {} = {value}", self.place(part.at())),
             power::What::LetsGo(lock) => format!("unlock {}", self.place(*lock)),
-            power::What::Barrier { sync: true } => "sync".into(),
-            power::What::Barrier { sync: false } => "lwsync".into(),
+            power::What::Barrier(Barrier::Full) if self.memory.is_of_32_bits() => "dmb".into(),
+            power::What::Barrier(Barrier::Full) => "sync".into(),
+            power::What::Barrier(Barrier::Stores) => "dmb st".into(),
+            power::What::Barrier(_) => "lwsync".into(),
         }
     }
 

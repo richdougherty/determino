@@ -142,7 +142,7 @@ impl Found<'_> {
                 }
             }
             Kind::Array(count) if class.each == Element::Reference => {
-                let first = o.at + crate::jvm::layout::ARRAY_HEADER as u64;
+                let first = o.at + jvm.width.before(4) as u64;
                 (0..*count as u64).for_each(|i| self.mark(self.load(first + 4 * i)));
             }
             Kind::Lambda(values) => values.iter().for_each(|v| self.mark(*v)),
@@ -393,6 +393,7 @@ impl Thread {
         let first = match &self.first {
             Some(First::Unwind(e)) => *e,
             Some(First::Fill { at, .. }) => *at,
+            Some(First::Halves(h)) => h.base,
             _ => 0,
         };
         let own = [self.object, self.current, self.scoped, first];
