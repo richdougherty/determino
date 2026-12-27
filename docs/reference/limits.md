@@ -9,7 +9,7 @@ These were tried with JDK 21.0.13 and 25.0.5 for Linux, alike on both.
 | What a program wants | Stops at |
 |---|---|
 | **To start a process**: `ProcessBuilder`, `Runtime.exec` of a program that is on the machine's disk. For one that isn't, Java's `IOException` comes, as it should | `ProcessImpl.forkAndExec` |
-| **To watch itself**: thread dumps, `findDeadlockedThreads`, the highest count of threads, processor time, load average, the count of open files | `ThreadImpl`, `OperatingSystemImpl` and others |
+| **To measure itself**: how long threads were blocked or waited (`setThreadContentionMonitoringEnabled`), their processor time (`setThreadCpuTimeEnabled`), the highest use of a memory pool | `ThreadImpl`, `MemoryPoolImpl` |
 | **To record itself**: Java Flight Recorder | `jdk.jfr.internal.JVM` |
 | `WatchService` | `LinuxWatchService.inotifyInit` |
 | Multicast groups; `InetAddress.isReachable` | `Net.joinOrDrop4`; `isReachable0` |
@@ -23,15 +23,15 @@ These were tried with JDK 21.0.13 and 25.0.5 for Linux, alike on both.
 - The memory beans tell of two pools, `Heap` and `Metaspace` (always 0), where HotSpot with G1 has eight, and of no collectors.
 - `HotSpotDiagnosticMXBean.getVMOption` knows six options: `CompactStrings`, `MaxDirectMemorySize`, `MaxHeapSize`, `ObjectAlignmentInBytes`, `UseCompressedClassPointers` and `UseCompressedOops` (the last three not on 32 bits). Of any other it says, as HotSpot does of a wrong name, that it doesn't exist.
 - A collection does all of its work in one step.
-- On [32 bits](emulated/jvm.md#32-bits), `-XX:+AlwaysAtomicAccesses` isn't read, and a process's address space has no
-  limit of 2 to 4 GB.
+- On [32 bits](emulated/jvm.md#32-bits), `-XX:+AlwaysAtomicAccesses` isn't read, and a program's objects can take more than 2 to 4 GB.
+  Mapped files have the addresses from 2 GB to 3.75 GB, and none is given twice.
 - 32-bit Windows is not there.
 - On Windows, a write through a mapping doesn't change the file's time.
 
 ## What a script can't bring about
 
 - A read that sees half of what one system call writes: each call is one step.
-- A full disk, and a page that is half written at a power cut.
+- A page that is half written at a power cut, and a full disk on macOS or Windows.
 - On JDK 25 and ARM or POWER, a `notify` that is lost to an interrupt of the same moment. By the source it seems possible there; it was seen only on 21, where the step `overlook` does it.
 - A volatile `long` in two pieces, as some 32-bit ARM processors could give it: here it is always one.
 - All that a compiler may do. HotSpot's C1 and C2 are there only where the script asks for them, and C2 only with [these choices](emulated/compiler.md).

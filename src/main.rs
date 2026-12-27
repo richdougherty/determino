@@ -12,7 +12,7 @@ use std::path::Path;
 
 const USAGE: &str =
     "determino [x86 | arm[-8.0 | -neoverse][-interpreted] | armv7[-interpreted] | power[-interpreted] | views] [lossy] [ext4 | btrfs | apfs] [pace:N] [seed:N] [gc:off | gc:on] [stack:N] [heap:N] [jdk:DIRECTORY]
-            [processors:N] [bits:32] [give:ARGUMENT]... [-Dname=value | --add-exports=... | --add-opens=... | --add-reads=... | --add-modules=...] MACHINE...
+            [processors:N] [bits:32] [quirk:NAME[:off]]... [give:ARGUMENT]... [-Dname=value | --add-exports=... | --add-opens=... | --add-reads=... | --add-modules=...] MACHINE...
   MACHINE: java:DIRECTORY:MAIN or toy:FILE; each is one machine, numbered from 0;
   java:FILE.jar[:MAIN], java:DIRECTORY:FILE.jar, java:DIRECTORY:PATH:MAIN with a class path as a.jar,lib/b.jar,. ;
   give: an argument for the main class, each with a give: of its own; processors: how many a program is told of (4);
@@ -32,8 +32,10 @@ const USAGE: &str =
   heap: N bytes, or with k or m, of objects, then comes an OutOfMemoryError; the JDK's start needs less than 400k.
   bits: a processor of 32 bits, x86 or ARM by the memory, where a plain long goes in two halves; so it is without that
   too if the JDK is one for 32 bits;
+  quirk: a fault of a JVM or a system that the machines have, or haven't, whatever their JDK does; see determino quirks;
   jdk: where the JDK is that the machines after it have; without it JAVA_HOME's, or else the `java` command's;
   -D, --add-exports and so on: as for the `java` command, with the `=`: --add-opens=java.base/java.lang=ALL-UNNAMED.
+determino quirks: the faults that can be switched on and off
 determino versions: what differs between the JDKs that can run, and what is done about it";
 
 const HELP: &str = "can              what can happen now
@@ -45,6 +47,8 @@ STEP             take it: 0/0/1 (machine/process/thread), drain 0/0/1, older 0/0
                  that were put off, in the first way), reach 0/0/7/2 (on POWER: number 7 of what is on its way, see
                  look memory, comes to thread 2),
                  tick 0/5000000 (machine/cycles), set 0/-1000 (wall clock, ns), slew 0/500 (billionths),
+                 room 0/4 (on Linux: the disk is full but for 4 pages of 4096 bytes; room 0/-1: always enough),
+                 refuse 0/12/0 (on ext4: the drive will not write page 0 of file 12 when it next gets it),
                  send 0/12, page 0/12/0, commit 0, written 0/7 (the disk's own), power 0,
                  collect 0/0 (machine/process, with gc:on; collect 0/0/soft lets go of soft references too),
                  for the next collection (see look gone): keep 0/0/812 (it leaves this object), first 0/0/812 (this
@@ -205,6 +209,10 @@ impl Hand {
 fn main() -> Result<(), String> {
     let mut world = World::default();
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args == ["quirks"] {
+        print!("{}", determino::quirks::shown());
+        return Ok(());
+    }
     if args == ["versions"] {
         print!("{}", determino::jvm::version::shown());
         return Ok(());
@@ -223,7 +231,9 @@ fn main() -> Result<(), String> {
             | ["give", ..]
             | ["gc", "off" | "on"]
             | ["bits", "32"]
-            | ["ext4" | "btrfs" | "apfs"] => {}
+            | ["ext4" | "btrfs" | "apfs"]
+            | ["quirk", _]
+            | ["quirk", _, "off"] => {}
             ["lossy"] => world.network.lossy = true,
             ["jdk", home] => jdk = Some(Image::of(Path::new(home))?),
             ["java", files, ref more @ ..] if more.len() < 3 && (!more.is_empty() || files.ends_with(".jar")) => {
@@ -257,6 +267,10 @@ fn main() -> Result<(), String> {
     }
     if args.iter().any(|a| a == "bits:32") {
         world.machines.iter_mut().try_for_each(|m| m.has_32_bits())?;
+    }
+    for q in args.iter().filter_map(|a| a.strip_prefix("quirk:")) {
+        let (name, on) = q.strip_suffix(":off").map_or((q, true), |name| (name, false));
+        world.machines.iter_mut().try_for_each(|m| m.quirk(name, on))?;
     }
     let number = |name: &str| match args.iter().find_map(|a| a.strip_prefix(name)) {
         None => Ok(0),

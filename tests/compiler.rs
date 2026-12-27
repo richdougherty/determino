@@ -336,6 +336,95 @@ fn two_plain_accesses_of_different_fields_come_in_either_order() {
     gives("StorePassesLoad", "ab", &[Next], &["0,0 11", "0,1 11", "1,0 11", "1,1 11"]);
 }
 
+/// Whether both threads can read 0, the first with its stores put off.
+fn both_read_nothing(name: &str, memory: &str, quirks: &[(&str, bool)]) -> bool {
+    let mut w = java(&format!("Moves${name}"), memory);
+    for (quirk, on) in quirks {
+        w.machines[0].quirk(quirk, *on).unwrap();
+    }
+    for _ in 0..2 {
+        until(&mut w, MAIN, "spawn");
+        w.must(step(MAIN)).unwrap();
+    }
+    for m in ["a", "b"] {
+        compile(&mut w, &format!("Moves${name}.{m}()I"), 0, 0);
+    }
+    // One puts its stores off for as long as it can go on so, and the other makes its own at once.
+    while !w.describe(step(A)).contains(".r = ") {
+        let is_store = w.describe(step(A)).contains(" store ");
+        if !(is_store && w.step(Step::Later(0, 0, A.2)).unwrap() || w.step(step(A)).unwrap()) {
+            break;
+        }
+    }
+    while !w.until(B, ".s = ").unwrap() && w.step(Step::Drain(0, 0, B.2)).unwrap() {}
+    w.finish().unwrap();
+    w.console(0).starts_with("0,0")
+}
+
+/// JDK-8379260: real JVMs of 21 and 25 gave it in a quarter of all rounds.
+#[test]
+fn c2_leaves_out_a_full_fence_before_another_and_the_load_between_can_be_too_early() {
+    for name in ["TwoFences", "FenceThenVolatile"] {
+        assert!(both_read_nothing(name, "x86", &[]), "{name}");
+        assert!(!both_read_nothing(name, "x86", &[("c2-first-fence", false)]), "{name}");
+        // Of 64-bit ARM both are there.
+        assert!(!both_read_nothing(name, "arm", &[]), "{name}");
+    }
+    assert!(!both_read_nothing("FenceThenBranch", "x86", &[]));
+}
+
+/// That is no fault: Java allows it.
+#[test]
+fn c2_has_one_barrier_for_two_volatile_stores_and_a_load_between_can_come_before_the_first() {
+    assert!(both_read_nothing("LoadBetweenVolatiles", "x86", &[("c2-first-fence", false)]));
+}
+
+/// JDK-8394913. On x86 the store before has a barrier of its own.
+#[test]
+fn c2_leaves_out_a_volatile_load_that_nobody_uses_and_what_comes_after_it_can_be_too_early_on_arm() {
+    for memory in ["arm", "arm-8.0"] {
+        assert!(both_read_nothing("Unused", memory, &[]), "{memory}");
+        assert!(!both_read_nothing("Unused", memory, &[("c2-unused-volatile-load", false)]), "{memory}");
+    }
+    assert!(!both_read_nothing("Unused", "x86", &[]));
+    assert!(!both_read_nothing("Unused", "power", &[]));
+}
+
+/// JDK-8398834: whoever finds by the counter that the other was there before may still not see what that stored.
+#[test]
+fn c2s_atomic_add_doesnt_acquire_on_arm_if_nobody_takes_what_it_gives() {
+    let is_too_early = |name: &str, memory: &str, has_quirk: bool| {
+        let mut w = java(&format!("Moves${name}"), memory);
+        w.machines[0].quirk("c2-unused-add", has_quirk).unwrap();
+        for _ in 0..2 {
+            until(&mut w, MAIN, "spawn");
+            w.must(step(MAIN)).unwrap();
+        }
+        compile(&mut w, &format!("Moves${name}.a()I"), 0, 0);
+        until(&mut w, B, ".s = ");
+        while !w.describe(step(A)).contains(".y") {
+            w.must(step(A)).unwrap();
+        }
+        let is = w.step(Step::Older(0, 0, A.2, 1)).unwrap();
+        w.finish().unwrap();
+        assert_eq!(w.console(0).trim(), if is { "0 6" } else { "1 6" }, "{name}, {memory}");
+        is
+    };
+    assert!(is_too_early("Adds", "arm", true));
+    assert!(!is_too_early("Adds", "arm", false));
+    assert!(!is_too_early("AddsAndTakes", "arm", true));
+    // Without atomic instructions it is a loop that acquires.
+    assert!(!is_too_early("Adds", "arm-8.0", true));
+}
+
+#[test]
+fn c2s_atomic_adds_give_what_javas_loops_do() {
+    let mut w = two_threads("AddsLongs", "plain");
+    compile(&mut w, "Moves$AddsLongs.a()I", 0, 0);
+    w.finish().unwrap();
+    assert_eq!(w.console(0).trim(), format!("4 {}", (1i64 << 40) + 4));
+}
+
 const EVERY: [About; 12] = [
     About::Loop,
     About::Poll,
@@ -704,8 +793,9 @@ fn a_thread_goes_over_to_what_c1_made_of_a_loop() {
 #[test]
 fn c1_gives_a_thread_its_own_old_value_over_a_volatile_load_that_shows_a_newer_one() {
     const OTHER: Who = (0, 0, 1);
-    for (is_quick, seen) in [(false, "12"), (true, "11")] {
+    for (is_quick, has_quirk, seen) in [(false, true, "12"), (true, true, "11"), (true, false, "12")] {
         let mut w = java("Quick", "plain");
+        w.machines[0].quirk("c1-keeps-own-stores", has_quirk).unwrap();
         while w.console(0).lines().count() < 4 {
             w.must(step(MAIN)).unwrap();
         }
@@ -720,13 +810,15 @@ fn c1_gives_a_thread_its_own_old_value_over_a_volatile_load_that_shows_a_newer_o
 }
 
 /// The same fault again: C1 thinks that nobody else has the object whose field it leaves a zero in, though it is in a static
-/// field and a volatile load has shown another thread's store. Seen on real JVMs, 21 and 25.
+/// field and a volatile load has shown another thread's store. Seen on real JVMs, 21 and 25. Without the quirk
+/// a volatile load makes it forget.
 #[test]
 fn c1_leaves_out_a_zero_that_should_write_over_another_threads_value() {
     const OTHER: Who = (0, 0, 1);
     const WRITER: Who = (0, 0, 2);
-    for (is_quick, last) in [(false, "1 0"), (true, "1 2")] {
+    for (is_quick, has_quirk, last) in [(false, true, "1 0"), (true, true, "1 2"), (true, false, "1 0")] {
         let mut w = java("Quick", "plain");
+        w.machines[0].quirk("c1-keeps-own-stores", has_quirk).unwrap();
         // It gets as far as where it waits for the first of the two threads.
         w.alone(MAIN).unwrap();
         w.alone(OTHER).unwrap();

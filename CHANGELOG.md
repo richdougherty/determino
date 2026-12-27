@@ -1,5 +1,18 @@
 # Changes
 
+## 0.7.1-alpha.2, 27 December 2026
+
+- On ARM and POWER `Instant.now()` could give a wrong time, by minutes or years. It happened only in runs where a script puts loads off (`later`) or takes steps in random orders: the clock was read before the second was known from which it counts.
+- [Quirks](docs/reference/emulated/quirks.md): known faults of JVMs and systems by name, as the JDK's exact release has them, to switch off or on (`quirks=` in Python, `.quirk` in Java, `--quirk` in the debugger).
+- On the disk `apfs` what a program added to a file and synced with `FileDescriptor.sync` can be lost with the power, as on a real Mac; only `FileChannel.force` keeps it.
+- A disk can be [full](docs/reference/emulated/files.md#a-full-disk) on Linux: the step `room`, `machine.has_room(pages)` in Python. A write then writes only a part, or fails.
+- A drive that [refuses a page](docs/reference/emulated/files.md#a-drive-that-refuses-a-page), on ext4: the step `refuse`. As on Linux, `force` throws once and then says that all is well.
+- `FileChannel.read` into several buffers at once.
+- `ThreadMXBean` tells what each thread waits for and holds (`getThreadInfo`, `dumpAllThreads`), and finds those who wait in a circle (`findDeadlockedThreads`). The count of open files is there, too; processor time and load average are said to be not available, by -1. All of these stopped the run.
+- With 32 bits, a file can be mapped into memory. Its address had more bits than there are.
+- What C2 makes of `VarHandle`'s fences, of an atomic addition and of a volatile load that nobody uses, with three of its known faults ([the compiler](docs/reference/emulated/compiler.md)).
+- The debugger shows a letter that the console doesn't have by its number. It ended in a `UnicodeEncodeError` before, on Windows above all.
+
 ## 0.7.1-alpha.1, 27 December 2026
 
 - Machines of 32 bits, x86 and ARM, with a JDK for Linux: `bits=32`, or a JDK for 32-bit x86. A plain `long` goes in two halves there. `armv7` is an ARM processor where a store can reach one thread before another.

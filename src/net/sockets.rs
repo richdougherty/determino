@@ -828,7 +828,7 @@ impl Sockets {
     }
 
     /// Is it one whose close Linux does in two steps?
-    pub fn closes_in_two(&self, n: u32) -> bool {
+    pub fn can_close_in_two(&self, n: u32) -> bool {
         let s = &self.sockets[&n];
         self.system == System::Linux && s.kind == Kind::Stream && s.state == State::Listening && !s.closing
     }

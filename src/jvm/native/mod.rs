@@ -183,10 +183,10 @@ impl Jvm {
         if self.version.queues_for_monitors() {
             self.unless_it_leaves(&mut code, label(0));
             self.tries_and_leaves(&mut code, 0, 1);
-            code.add(&[Entered, Return]).mark(0).add(&self.status(BLOCKED));
+            code.add(&[Entered, Return]).mark(0).add(&self.status(BLOCKED)).add(&Self::counts(false));
             code.add(&[Local(0), TryAgain(false), If(self::If::Eq, label(3)), Entered, Goto(label(4))]).mark(3);
         } else {
-            code.add(&self.status(BLOCKED));
+            code.add(&self.status(BLOCKED)).add(&Self::counts(false));
         }
         code.add(&[Local(0), EnterBlocked]).mark(4).add(&self.status(RUNNABLE)).add(&[Return]);
         self.blocked = self.made("the JVM's wait for a monitor", 1, 1, code.end());
@@ -303,6 +303,11 @@ impl Jvm {
         vec![CurrentCarrier, holder, Const(status), self.put(HOLDER, "threadStatus", "I")]
     }
 
+    /// Counts that the current thread waits, or is blocked, for `ThreadInfo`.
+    fn counts(waits: bool) -> [Ins; 2] {
+        [CurrentCarrier, Counts { waits }]
+    }
+
     /// Adds: the one status if the long in this local is 0, the other if it isn't. Uses this label and the next.
     fn status_by(&mut self, code: &mut Code, local: u16, none: i64, some: i64, n: u32) {
         code.add(&[Local(local), If(self::If::Ne, label(n))]).add(&self.status(none)).add(&[Goto(label(n + 1))]);
@@ -329,6 +334,7 @@ impl Jvm {
         if self.version.threads_own_monitors() {
             code.add(&[NotifiedVirtual, If(self::If::Ne, label(2))]);
         }
+        code.add(&[Dup(1, 0), Counts { waits: false }]);
         code.add(&[holder, Const(BLOCKED), self.put(HOLDER, "threadStatus", "I")]).mark(2);
         if all {
             code.add(&[Goto(label(0))]);
@@ -531,6 +537,7 @@ impl Jvm {
                     self.waits_and_leaves(&mut code, interrupted);
                 }
                 self.status_by(&mut code, 1, IN_WAIT, IN_TIMED_WAIT, 8);
+                code.add(&Self::counts(true));
                 code.add(&[CurrentCarrier, interrupted, If(self::If::Ne, label(1))]);
                 code.add(&[Local(0), Wait(false), Local(0), Local(1), Until(self::Until::Wait)]);
                 code.add(self.waits_by_length()).add(&[Woken(true), SetLocal(3)]);
@@ -541,7 +548,7 @@ impl Jvm {
                     TryAgain(false),
                     If(self::If::Ne, label(3)),
                 ]);
-                code.add(&self.status(BLOCKED)).add(&[Local(0), Again]).mark(3);
+                code.add(&self.status(BLOCKED)).add(&Self::counts(false)).add(&[Local(0), Again]).mark(3);
                 // Nobody notified it. Once it has the monitor it is called waiting again, until its interrupt is cleared.
                 self.status_by(&mut code, 1, IN_WAIT, IN_TIMED_WAIT, 6);
                 code.mark(1).add(&[CurrentCarrier, interrupted, If(self::If::Eq, label(2))]);
@@ -554,6 +561,7 @@ impl Jvm {
             (THREAD, "sleep0(J)V" | "sleepNanos0(J)V") => {
                 let mut code = self.throw_if_interrupted(0, Some("sleep interrupted"));
                 code.extend(self.status(SLEEPING));
+                code.extend(Self::counts(true));
                 code.extend(match self.system {
                     System::Linux => [Local(0), Until(self::Until::Sleep), Sleep],
                     System::Windows => [Local(0), Until(self::Until::Sleep), Sleep],
@@ -1025,6 +1033,23 @@ impl Jvm {
             ("sun/management/ThreadImpl", "getThreads()[Ljava/lang/Thread;") => {
                 self.native("java/lang/Thread.getThreads()[Ljava/lang/Thread;")?
             }
+            ("sun/management/ThreadImpl", m) => return self.thread_native(m),
+            // Those that the kernel lets a process have, and what it has.
+            ("com/sun/management/internal/OperatingSystemImpl", "getMaxFileDescriptorCount0()J") => {
+                vec![ConstWide(crate::os::MOST_OPEN as i64), ReturnWide]
+            }
+            // How busy it is isn't measured either. The beans may say so by a number below zero.
+            ("com/sun/management/internal/OperatingSystemImpl", "getProcessCpuTime0()J") => {
+                vec![ConstWide(-1), ReturnWide]
+            }
+            (
+                "com/sun/management/internal/OperatingSystemImpl",
+                "getProcessCpuLoad0()D" | "getCpuLoad0()D" | "getSingleCpuLoad0(I)D",
+            ) => vec![ConstWide((-1f64).to_bits() as i64), ReturnWide],
+            ("jdk/internal/misc/Unsafe", "getLoadAverage0([DI)I") => vec![Const(-1), ReturnValue],
+            ("com/sun/management/internal/OperatingSystemImpl", "getOpenFileDescriptorCount0()J") => {
+                vec![OpenNumbers, Const(0), ReturnWide]
+            }
             ("sun/management/VMManagementImpl", m) => {
                 let threads = "getThreads()[Ljava/lang/Thread;";
                 let yes = |yes: bool| vec![Const(yes as i64), ReturnValue];
@@ -1048,7 +1073,8 @@ impl Jvm {
                         code.push(Return);
                         code
                     }
-                    "isThreadCpuTimeEnabled()Z" | "isThreadAllocatedMemoryEnabled()Z" => yes(true),
+                    // Nobody measures how long a thread runs, nor what it makes: the beans say -1 then.
+                    "isThreadCpuTimeEnabled()Z" | "isThreadAllocatedMemoryEnabled()Z" => yes(false),
                     "isThreadContentionMonitoringEnabled()Z" | "getVerboseClass()Z" | "getVerboseGC()Z" => yes(false),
                     "getProcessId()I" => vec![Sys(Kernel::Me), ReturnValue],
                     "getStartupTime()J" => vec![Sys(Kernel::Me), Sys(Kernel::Since), Const(0), ReturnWide],
@@ -1063,6 +1089,12 @@ impl Jvm {
                     "getTotalThreadCount()J" => vec![ThreadsBegun, ReturnWide],
                     "getLiveThreadCount()I" => {
                         vec![self.refer(call(STATICALLY, "java/lang/Thread", threads)), Length, ReturnValue]
+                    }
+                    "getPeakThreadCount()I" => {
+                        let live = [self.refer(call(STATICALLY, "java/lang/Thread", threads)), Length];
+                        let mut code = Code::new(&live);
+                        code.add(&[SetLocal(1), Peak, Local(1), IfTwo(self::If::Gt, label(0)), Local(1), ReturnValue]);
+                        code.mark(0).add(&[Peak, ReturnValue]).end()
                     }
                     "getDaemonThreadCount()I" => {
                         let is = self.refer(call(VIRTUAL, "java/lang/Thread", "isDaemon()Z"));
@@ -1203,6 +1235,7 @@ impl Jvm {
                 let flag = self.get(THREAD, "interrupted", "Z");
                 let mut code = Code::new(&[]);
                 self.status_by(&mut code, 2, PARKED, PARKED_TIMED, 8);
+                code.add(&Self::counts(true));
                 code.add(&[CurrentCarrier, flag, Local(1), Local(2), Until(self::Until::Park)]);
                 code.add(self.waits_by_length()).add(&[Park]);
                 return Some(code.add(&self.status(RUNNABLE)).add(&[Return]).end());

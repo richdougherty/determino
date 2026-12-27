@@ -118,11 +118,16 @@ fn on_a_mac_only_force_outlasts_the_drives_own_memory() {
     for how in ["sync", "rwd", "mapped", "force"] {
         for mut w in macs("Syncs", Memory::plain(), &[how]) {
             w.machines[0].disk.with_apfs(4096);
-            while w.console(0).is_empty() {
-                w.must(step(MAIN)).unwrap();
+            for has_quirk in [true, false] {
+                let mut w = w.clone();
+                w.machines[0].quirk("macos-sync", has_quirk).unwrap();
+                while w.console(0).is_empty() {
+                    w.must(step(MAIN)).unwrap();
+                }
+                w.machines[0].disk.power();
+                let is_safe = w.machines[0].disk.find("/tmp/safe").is_ok();
+                assert_eq!(is_safe, how == "force" || !has_quirk, "{how}");
             }
-            w.machines[0].disk.power();
-            assert_eq!(w.machines[0].disk.find("/tmp/safe").is_ok(), how == "force", "{how}");
         }
     }
 }

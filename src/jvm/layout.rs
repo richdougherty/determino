@@ -2,6 +2,7 @@
 //! the order of their sizes, and first into the gaps that the classes above left. Programs measure it with Unsafe.
 
 use crate::jvm::version::Version;
+use crate::os::mapped;
 use serde::{Deserialize, Serialize};
 
 /// How long an address is: that of a JVM for processors with 64 bits, or with 32.
@@ -26,6 +27,14 @@ impl Width {
         match self {
             Width::Bits64 => 8,
             Width::Bits32 => 4,
+        }
+    }
+
+    /// Where the addresses of mapped files begin.
+    pub(crate) fn files(self) -> u64 {
+        match self {
+            Width::Bits64 => mapped::FILES,
+            Width::Bits32 => mapped::FILES_32,
         }
     }
 

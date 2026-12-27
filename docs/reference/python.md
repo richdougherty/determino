@@ -16,7 +16,7 @@ Written from the library's own words by `scripts/python_reference.py`. `help(det
 
 ## World
 
-**`java(files, main='', *, class_path=None, memory='plain', jdk=None, name=None, seed=None, stack=0, heap=0, gc=None, disk=None, pace=None, options=(), arguments=(), processors=None, bits=None, start=True)`**
+**`java(files, main='', *, class_path=None, memory='plain', jdk=None, name=None, seed=None, stack=0, heap=0, gc=None, disk=None, pace=None, options=(), arguments=(), processors=None, bits=None, quirks={}, start=True)`**
 
 A machine that runs a Java program.
 
@@ -30,6 +30,8 @@ Linux, macOS or Windows 11.
 - `processors`: how many a program is told of; 4 if it isn't said.
 - `bits`: 32 for a processor of 32 bits, x86 or ARM by the memory. So it is anyway with a JDK for one, or on armv7. The JDK has to
 be one for Linux.
+- `quirks`: faults of the JVM and the system by name, to switch on or off: {"c1-keeps-own-stores": False}. Those not said
+are as in the JDK's release. `machine.quirks` lists them.
 - `seed`: of what differs from machine to machine and run to run, such as random numbers and identity hashes. Without one, a
 world's second machine has 1 and so on, so that no two draw the same.
 - `pace`: how many nanoseconds go by in each of its steps. 0 if it isn't said: time stands still while anything can go on, and a
@@ -159,6 +161,11 @@ It looks at so many states of the disk at most; if that isn't enough, it is an e
 
 A file that was there before anything ran; None makes a directory, as `after_power_cuts` tells of it.
 
+**`quirks`**
+
+The faults of real JVMs and systems that can be had here, and whether this machine has them. `World.java` can switch
+them.
+
 **`compile(method, number=None, **ways)`**
 
 HotSpot's C2 compiles a method, as `Main.run`, or `Main.run(I)V` if there are several: calls from now on run that
@@ -212,6 +219,11 @@ The garbage collector lets go of what nobody can reach. Of a machine with `gc=Tr
 - `keep`: of `would_clear`, what this collection leaves, with all that it leads to.
 - `first`: which references it tells of
 first, in this order.
+
+**`has_room(pages)`**
+
+Its disk is full but for so many pages of 4096 bytes. A write that finds room for a part of its bytes writes
+only these; the next one fails. None: there is always room again. Only on Linux.
 
 **`settle()`**
 

@@ -8,9 +8,10 @@ use crate::compiler::flow::{Tree, B};
 use crate::compiler::rewrite::User;
 use crate::guest::{stop, Stop};
 use crate::jvm::link::{ABSTRACT, FINAL, NATIVE, STATIC, SYNCHRONIZED};
-use crate::jvm::{Check, Do, Element, If, Init, Ins, Jvm, Narrow, Thread, Ty};
+use crate::jvm::{Check, Do, Element, If, Init, Ins, Jvm, Narrow, Swapping, Thread, Ty};
 use crate::memory::hotspot::Stays;
-use crate::memory::Order;
+use crate::memory::{Order, Swaps};
+use crate::quirks::Quirk;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -321,6 +322,8 @@ pub(crate) struct Graph {
     /// All that any instruction in it loads or stores.
     pub slices: Vec<Slice>,
     pub parts: Vec<Part>,
+    /// For each barrier behind a volatile load, that load, if it goes when nobody takes its value.
+    pub loads: BTreeMap<N, N>,
     /// For each lock's node, those that let it go, and the locks that were held already.
     pub locks: BTreeMap<N, (Vec<N>, Vec<N>)>,
     defs: BTreeMap<(B, Var), N>,
@@ -380,6 +383,7 @@ impl Graph {
                 blocks: vec![],
                 slices: slices.iter().copied().collect(),
                 parts: vec![],
+                loads: BTreeMap::new(),
                 locks: BTreeMap::new(),
                 defs: BTreeMap::new(),
                 wide: BTreeMap::new(),
@@ -817,7 +821,9 @@ impl Graph {
                     let order = if own == 0 { order } else { Order::Plain };
                     let n = self.load(jvm, b, with(ins, order), of, guards, at, own)?;
                     if order == Order::Volatile {
-                        self.wide(b, None, vec![], at);
+                        let may_go = jvm.quirks.contains(&Quirk::C2UnusedVolatileLoad);
+                        let barrier = self.wide(b, None, if may_go { vec![] } else { vec![n] }, at);
+                        self.loads.insert(barrier, n);
                     }
                     push_of!(e.wide() > 0, n);
                 }
@@ -896,6 +902,19 @@ impl Graph {
                     let of = last!(given);
                     if !matches!(ins, Ins::Call(_) | Ins::Linked(..)) {
                         self.not_null(&mut b, &of, at, depth);
+                    }
+                    if let Some(fence) = fence(&jvm.methods[m as usize].name) {
+                        depth -= given;
+                        self.wide(b, Some(fence), vec![], at);
+                        continue;
+                    }
+                    if let Some(add) = atomic_add(jvm, m, false) {
+                        depth -= given;
+                        // No code is left behind it: it is an instruction.
+                        let n = self.node(Op::After, vec![], b, at);
+                        b = self.ends_in_call(b, Ins::Call(add), of, gives(jvm, add)?, false, at, &mut depth);
+                        self.is_wide(b, n);
+                        continue;
                     }
                     let to = self.taken_in(jvm, ins, part)?;
                     let to = to.filter(|_| draw.pick(About::Call, 2, || named(jvm)) == 0);
@@ -1209,6 +1228,60 @@ impl Graph {
     }
 }
 
+/// Methods that C2 knows and makes one barrier of.
+fn fence(name: &str) -> Option<Ins> {
+    let (class, method) = name.rsplit_once('.')?;
+    if !matches!(class, "java/lang/invoke/VarHandle" | "jdk/internal/misc/Unsafe" | "sun/misc/Unsafe") {
+        return None;
+    }
+    Some(match method {
+        "fullFence()V" => Ins::Fence,
+        "loadFence()V" | "loadLoadFence()V" | "acquireFence()V" => Ins::LoadFence,
+        "storeFence()V" | "releaseFence()V" => Ins::StoreFence(Stays::All),
+        "storeStoreFence()V" => Ins::StoreFence(Stays::Stores),
+        _ => return None,
+    })
+}
+
+/// The names of what [`atomic_add`] gives; and how such a name goes on if nobody takes what the add gives.
+const ADDS: [&str; 2] = ["C2's getAndAddInt(Ljava/lang/Object;JI)I", "C2's getAndAddLong(Ljava/lang/Object;JJ)J"];
+const UNUSED: &str = "unused ";
+
+/// C2 has instructions of its own in place of the loops that `Unsafe.getAndAddInt` and `getAndAddLong` are in Java. Here
+/// too it is a loop, but one that belongs to the compiled code. Simple: as it ends in a branch, stores behind it wait for
+/// it. Also for one that this gave.
+pub(super) fn atomic_add(jvm: &mut Jvm, m: u32, is_unused: bool) -> Option<u32> {
+    let is_it = |n: &&str| {
+        let name = &*jvm.methods[m as usize].name;
+        name == *n || name.strip_prefix("jdk/internal/misc/Unsafe.") == n.strip_prefix("C2's ")
+    };
+    let name = ADDS.into_iter().find(is_it)?;
+    let (e, ty) = if name == ADDS[0] { (Element::Int, Ty::Int) } else { (Element::of("J"), Ty::Long) };
+    let (name, order) = match is_unused {
+        true => (format!("{UNUSED}{name}"), Swaps::Unused),
+        false => (name.to_string(), Swaps::Volatile),
+    };
+    if let Some(m) = jvm.method_named(&name) {
+        return Some(m);
+    }
+    // Unsafe, the object, the place, the number; and what was there.
+    let (arguments, was) = (4 + ty_slots(ty), 7);
+    use Ins::*;
+    let mut code = vec![Local(1), Local(2), GetAt(e, Order::Plain), SetLocal(was)];
+    code.extend([Local(1), Local(2), Local(was), Local(was)]);
+    match ty {
+        Ty::Long => code.extend([Const(0), Local(4), Const(0), Do(Ty::Long, self::Do::Add), Pop(1)]),
+        _ => code.extend([Local(4), Do(Ty::Int, self::Do::Add)]),
+    }
+    code.extend([SwapAt(e, Swapping { tells: false, order, weak: false }), If(self::If::Eq, 0), Local(was)]);
+    code.extend(if ty == Ty::Long { vec![Const(0), ReturnWide] } else { vec![ReturnValue] });
+    Some(jvm.made(&name, arguments, was as u32 + 1, code))
+}
+
+fn ty_slots(ty: Ty) -> u32 {
+    1 + ty.wide() as u32
+}
+
 /// How many slots a method gives back.
 fn gives(jvm: &Jvm, m: u32) -> Result<u8, Stop> {
     let m = &jvm.methods[m as usize];
@@ -1257,6 +1330,9 @@ fn fits(jvm: &mut Jvm, m: u32, callers: &mut Vec<u32>) -> Result<bool, Stop> {
     for i in jvm.methods[m as usize].code.clone() {
         all = all
             && match i {
+                Ins::Call(m) | Ins::CallDirect(m) | Ins::CallVirtual(_, m) if atomic_add(jvm, m, false).is_some() => {
+                    true
+                }
                 Ins::Call(m) | Ins::CallDirect(m) => fits(jvm, m, callers)?,
                 Ins::New(_) | Ins::NewArray(_) => false,
                 i => is_known(i),

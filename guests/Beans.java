@@ -1,4 +1,5 @@
 import com.sun.management.HotSpotDiagnosticMXBean;
+import com.sun.management.UnixOperatingSystemMXBean;
 import java.lang.management.ManagementFactory;
 import java.lang.management.MemoryPoolMXBean;
 import java.lang.management.MemoryType;
@@ -8,7 +9,7 @@ import java.lang.management.MemoryUsage;
 public class Beans {
     static Object kept;
 
-    public static void main(String[] args) {
+    public static void main(String[] args) throws Exception {
         Runtime r = Runtime.getRuntime();
         long before = r.totalMemory() - r.freeMemory();
         MemoryUsage first = ManagementFactory.getMemoryMXBean().getHeapMemoryUsage();
@@ -32,6 +33,15 @@ public class Beans {
         System.out.println((option("ObjectAlignmentInBytes") + option("UseCompressedOops")).equals(wide ? "8true" : "nonenone"));
         System.out.println(Long.parseLong(option("MaxHeapSize")) == r.maxMemory());
         System.out.println(option("NoSuchOption").equals("none"));
+        UnixOperatingSystemMXBean system = (UnixOperatingSystemMXBean) ManagementFactory.getOperatingSystemMXBean();
+        long open = system.getOpenFileDescriptorCount();
+        try (java.io.FileInputStream in = new java.io.FileInputStream("/etc/resolv.conf")) {
+            System.out.println(system.getOpenFileDescriptorCount() == open + 1 && system.getMaxFileDescriptorCount() > open);
+        }
+        System.out.println(system.getSystemLoadAverage() >= -1 && system.getProcessCpuTime() >= -1);
+        System.out.println(system.getProcessCpuLoad() <= 1 && system.getCpuLoad() <= 1);
+        com.sun.management.ThreadMXBean threads = (com.sun.management.ThreadMXBean) ManagementFactory.getThreadMXBean();
+        System.out.println(threads.getCurrentThreadCpuTime() >= -1 && threads.getCurrentThreadAllocatedBytes() >= -1);
         System.out.println(!ManagementFactory.getPlatformMXBean(HotSpotDiagnosticMXBean.class).getDiagnosticOptions().contains(null));
     }
 

@@ -9,12 +9,14 @@ pub mod mapped;
 pub mod ports;
 pub(crate) mod sys;
 pub mod system;
+pub mod threads;
 pub mod windows;
 
 use crate::disk::{Device, Disk, Error, Place};
 use crate::guest::{stop, Answer, By, Bytes, Of, PathCall, Request, Stop};
 use crate::jvm::collect::{Collection, Collects, Goes, Idle, Wishes, LIST};
 use crate::jvm::limits::Fails;
+use crate::jvm::version::FIRST;
 use crate::jvm::{self, Jvm};
 use crate::memory::{Fences, Key, Memory, Swap};
 use crate::net::sockets::Sockets;
@@ -22,6 +24,7 @@ use crate::os::clock::{Clock, Clocks, Counter, Deadline};
 use crate::os::locks::{FileLocks, Holder};
 use crate::os::mapped::PAGE;
 use crate::os::system::{System, MAC_TEMPORARY};
+use crate::quirks::{Quirk, QUIRKS};
 use crate::toy::{self, Toy};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -52,6 +55,8 @@ pub struct Machine {
     pub processes: Vec<Process>,
     /// What starts when the machine is switched on: each process's memory and program.
     pub starts: Vec<(Memory, Program)>,
+    /// The faults of its system. Those of a JVM are in the JVM.
+    pub quirks: BTreeSet<Quirk>,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -61,6 +66,8 @@ pub struct Open {
     pub flags: u32,
     /// How many numbers lead here.
     pub users: u32,
+    /// How often it has been told that the drive refused a page of its file.
+    pub told: u32,
 }
 
 /// What can be open: a file, or one of [`Sockets`] by its number there.
@@ -229,12 +236,16 @@ impl Machine {
             inbox: BTreeMap::new(),
             processes: Vec::new(),
             starts: Vec::new(),
+            quirks: [Quirk::LinuxListenerEnd].into(),
         }
     }
 
     /// Before it has a process: which system it has. What there is on its disk stays.
     pub fn runs(&mut self, system: System) {
         (self.system, self.sockets.system, self.disk.system) = (system, system, system);
+        if !Quirk::LinuxListenerEnd.is_in(&[], system) {
+            self.quirks.remove(&Quirk::LinuxListenerEnd);
+        }
         self.sockets.next_port = system.ports().0;
         if system.is_windows() {
             // The counter that programs are given goes at 10 million a second there, whatever the processor's does.
@@ -250,6 +261,60 @@ impl Machine {
             self.disk.folder(MAC_TEMPORARY).expect("nothing is there yet");
             self.disk.settle();
         }
+    }
+
+    /// The faults that its system and this release of the JDK have, as [25, 0, 5, 1].
+    pub fn has_quirks_of(&mut self, release: &[u16]) {
+        for q in &QUIRKS {
+            let has = q.quirk.is_in(release, self.system);
+            // One that the release has and that can't be done here is among the limits.
+            _ = self.quirk(q.name, has);
+        }
+    }
+
+    /// Before the first step: whether it has this fault, whatever its JDK and system have.
+    pub fn quirk(&mut self, name: &str, on: bool) -> Result<(), String> {
+        let q = Quirk::named(name)?;
+        let system = self.system;
+        let set = |all: &mut BTreeSet<Quirk>| _ = if on { all.insert(q) } else { all.remove(&q) };
+        let is_there = |v: u16| {
+            let no = || format!("there is no {name} with JDK {v} on this system here");
+            (!on || q.can_be_had(v, system)).then_some(()).ok_or_else(no)
+        };
+        if q.is_the_systems() {
+            is_there(FIRST.0)?;
+            set(&mut self.quirks);
+            return Ok(());
+        }
+        let programs = self.processes.iter_mut().map(|p| (&mut p.memory, &mut p.program));
+        for (memory, program) in programs.chain(self.starts.iter_mut().map(|s| (&mut s.0, &mut s.1))) {
+            if let Program::Jvm(j) = program {
+                is_there(j.version.0)?;
+                set(&mut j.quirks);
+                if q == Quirk::Arm32FinalFields {
+                    memory.has_bare_final_fields(on);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Each that can be had with its system and its JVMs, by its name, and whether the machine has it.
+    pub fn all_quirks(&self) -> Vec<(&'static str, bool)> {
+        let programs = self.processes.iter().map(|p| &p.program).chain(self.starts.iter().map(|s| &s.1));
+        let jvms = programs.filter_map(|p| match p {
+            Program::Jvm(j) => Some((j.version.0, &j.quirks)),
+            Program::Toy(_) => None,
+        });
+        // The system's need no JVM.
+        let all: Vec<_> = jvms.chain([(FIRST.0, &self.quirks)]).collect();
+        let is_last = |i: usize| i + 1 == all.len();
+        let can = |q: Quirk| {
+            let mut those = all.iter().enumerate().filter(|(i, _)| q.is_the_systems() == is_last(*i));
+            those.any(|(_, (v, _))| q.can_be_had(*v, self.system))
+        };
+        let has = |q: Quirk| all.iter().any(|(_, those)| those.contains(&q));
+        QUIRKS.iter().filter(|q| can(q.quirk)).map(|q| (q.name, has(q.quirk))).collect()
     }
 
     /// Before the first step: another choice of all that the programs' world leaves open, and the same for the same
@@ -294,6 +359,7 @@ impl Machine {
             if let Program::Jvm(j) = program {
                 j.has_32_bits();
                 j.architecture = memory.architecture(j.width).into();
+                j.full_barriers = memory.full_barriers();
             }
         }
         Ok(())
@@ -327,7 +393,8 @@ impl Machine {
     }
 
     fn process(&mut self, memory: Memory, program: Program) -> usize {
-        let console = self.opened(Open { thing: Thing::Console, at: 0, flags: flags::READ_AND_WRITE, users: 3 });
+        let console =
+            self.opened(Open { thing: Thing::Console, at: 0, flags: flags::READ_AND_WRITE, users: 3, told: 0 });
         let mut p = Process {
             memory,
             locks: BTreeMap::new(),
@@ -392,7 +459,8 @@ impl Machine {
     /// A new number of the process's, to this.
     pub(crate) fn leads_to(&mut self, p: u32, thing: Thing, flags: u32) -> Result<u32, Error> {
         let fd = self.processes[p as usize].free_number()?;
-        let n = self.opened(Open { thing, at: 0, flags, users: 1 });
+        let told = if let Thing::File(place) = &thing { self.disk.told(place) } else { 0 };
+        let n = self.opened(Open { thing, at: 0, flags, users: 1, told });
         self.processes[p as usize].put_number(fd, n);
         Ok(fd as u32)
     }
@@ -451,7 +519,9 @@ impl Machine {
         let (Request::Close { fd } | Request::Same { to: fd, .. }) = r else { return None };
         let o = &self.open[&self.processes[p as usize].number(*fd)?];
         match o.thing {
-            Thing::Socket(s) if o.users == 1 && self.sockets.closes_in_two(s) => Some(s),
+            Thing::Socket(s) if o.users == 1 && self.sockets.can_close_in_two(s) => {
+                self.quirks.contains(&Quirk::LinuxListenerEnd).then_some(s)
+            }
             _ => None,
         }
     }
@@ -511,7 +581,7 @@ impl Machine {
     pub fn may_be_overlooked(&self, p: u32, r: &Request) -> Result<Option<u32>, Stop> {
         let Request::Notify { at, all: false } = r else { return Ok(None) };
         let process = &self.processes[p as usize];
-        if !matches!(&process.program, Program::Jvm(j) if !j.version.threads_own_monitors()) {
+        if !process.has(Quirk::InterruptTakesNotify) {
             return Ok(None);
         }
         let Some(t) = process.waiting.get(at).and_then(|w| w.first()).and_then(|w| w.thread) else { return Ok(None) };
@@ -564,6 +634,8 @@ impl Machine {
             Request::Resize { fd, .. } if self.is_mapped_by(p, *fd) => {
                 (0..p.threads.len() as u32).all(|t| p.memory.at_rest(t))
             }
+            // The same where all threads stand still.
+            Request::Report(r) if r.stops_all() => (0..p.threads.len() as u32).all(|t| p.memory.at_rest(t)),
             Request::Lock(a) => p.locks.get(a).map_or_else(|| p.turn(*a, t), |l| l.0 == p.owner(t)),
             // It has to come to where it can stand still, and what it stored before is in memory then.
             Request::LookInside { thread, session, .. } => match (&p.program, p.threads.get(*thread as usize)) {
@@ -840,7 +912,7 @@ impl Machine {
                 // On Windows HotSpot looks at an absolute time before it looks for the permit, and leaves that if the time is
                 // over. A thread that was there before it was over could as well have come late.
                 let late = until.is_some_and(|u| u.clock == Clock::Real && self.clocks.reached(&self.counter, u));
-                if self.system.is_windows() && late {
+                if late && process.has(Quirk::WindowsParkUntil) {
                     return Ok(Answer::Done);
                 }
                 if process.permits.remove(&t) {
@@ -878,6 +950,14 @@ impl Machine {
                 Some(Thread { gone: false, body: Body::Jvm(o) }) => o.looked_at(about),
                 _ => vec![],
             })),
+            Request::Report(about) => {
+                let told = process.reports(about);
+                for o in (0..process.threads.len() as u32).filter(|o| *o != t && about.stops_all()) {
+                    process.memory.meet(t, o);
+                }
+                Ok(Answer::Words(told))
+            }
+            Request::OpenNumbers => Ok(Answer::Word(process.numbers.iter().flatten().count() as i64)),
             Request::Holds(a) => Ok(Answer::Word(process.locks.get(&a).is_some_and(|l| l.0 == who) as i64)),
             Request::ClearInterrupt => {
                 process.interrupted.remove(&t);
@@ -901,6 +981,10 @@ impl Machine {
             Request::Spawn(argument) => {
                 let new = process.spawn(Some(argument));
                 process.memory.begin(t, new);
+                let live = process.threads.iter().filter(|t| !t.gone).count() as u32;
+                if let Program::Jvm(j) = &mut process.program {
+                    j.peak = j.peak.max(live);
+                }
                 Ok(Answer::Word(new as i64))
             }
             Request::Exit => {
@@ -949,6 +1033,7 @@ impl Machine {
         let process = &self.processes[p as usize];
         let raw = |b: &Bytes| String::from_utf8_lossy(&process.bytes(t, b)).into_owned();
         let (system, disk) = (self.system, &self.disk);
+        let always_full = system.is_mac() && !process.has(Quirk::MacosSync);
         let text = |b: &Bytes| disk.here(&raw(b));
         let number = |fd: u32| process.number(fd).ok_or("EBADF");
         match r {
@@ -999,8 +1084,16 @@ impl Machine {
                 }
                 Ok(Answer::Bytes(bytes))
             }
+            Request::Scatter { fd, from, count } => {
+                let places = process.parts(t, from, count);
+                let max = places.iter().map(|l| l.1).sum::<u64>().min(i32::MAX as u64) as u32;
+                let Answer::Bytes(bytes) = self.file(p, t, Request::Read { fd, max, at: None })? else {
+                    unreachable!("it read")
+                };
+                Ok(calls::in_parts(places, bytes))
+            }
             Request::Write { fd, bytes, at } => {
-                let bytes = process.bytes(t, &bytes);
+                let mut bytes = process.bytes(t, &bytes);
                 let n = number(fd)?;
                 let o = &self.open[&n];
                 // On Windows the last place of all stands for the end, and the file's own place goes along with it.
@@ -1021,16 +1114,29 @@ impl Machine {
                         // To the end also with a place given: that is Linux's way and not POSIX's.
                         let end = self.disk.bytes(&Place::Node(*f))?.len() as u64;
                         let from = if ends { end } else { at.unwrap_or(o.at) };
-                        let f = *f;
+                        let (f, was) = (*f, o.at);
+                        bytes.truncate(self.disk.fits(f, from as usize, bytes.len())?);
                         self.disk.write(f, from as usize, &bytes, now);
                         if at.is_none() && !bytes.is_empty() {
                             o.at = from + bytes.len() as u64;
                         }
                         if o.flags & flags::CONTENTS_SAFE > 0 {
                             self.disk.sync(f, o.flags & flags::ALL_SAFE != flags::ALL_SAFE);
+                            if always_full {
+                                self.disk.full_sync(f);
+                            }
+                        }
+                        // Who is told of it doesn't go on in the file, but the bytes are there.
+                        let safe = match o.flags & flags::CONTENTS_SAFE > 0 {
+                            true => self.disk.tells(f, Some(&mut o.told)),
+                            false => Ok(()),
+                        };
+                        if safe.is_err() {
+                            o.at = was;
                         }
                         self.grows(f, end as usize);
                         self.shows(f, from, &bytes, (p, Some(t)));
+                        safe?;
                     }
                     _ => return Err("EBADF"),
                 }
@@ -1084,17 +1190,19 @@ impl Machine {
                 Some(Place::Device(_)) => Err("EPERM"),
                 _ => Err("EROFS"),
             },
-            Request::Sync { fd, contents_only, full } => match self.open[&number(fd)?].place().cloned() {
-                Some(Place::Node(f)) => {
-                    if full {
+            Request::Sync { fd, contents_only, full } => match self.open.get_mut(&number(fd)?) {
+                Some(Open { thing: Thing::File(Place::Node(f)), told, .. }) => {
+                    let f = *f;
+                    if full || always_full {
                         self.disk.full_sync(f);
                     } else {
                         self.disk.sync(f, contents_only);
                     }
+                    self.disk.tells(f, Some(told))?;
                     Ok(Answer::Done)
                 }
-                Some(Place::Jdk(_)) => Ok(Answer::Done),
-                Some(Place::Device(_)) | None => Err("EINVAL"),
+                Some(Open { thing: Thing::File(Place::Jdk(_)), .. }) => Ok(Answer::Done),
+                _ => Err("EINVAL"),
             },
             Request::Map { of, from, count, writes, private } => {
                 let place = match of {
@@ -1145,6 +1253,14 @@ impl Machine {
                         return Ok(Answer::Done);
                     }
                     self.disk.sync_part(n, (from / PAGE * PAGE, (from + count).next_multiple_of(PAGE)));
+                    if always_full {
+                        self.disk.full_sync(n);
+                    }
+                    // Simple: the first who has it open here knows what the mapping was told.
+                    let numbers = &self.processes[p as usize].numbers;
+                    let is_mine = |i: &u32, o: &Open| numbers.contains(&Some(*i)) && o.place() == Some(&Place::Node(n));
+                    let mine = self.open.iter_mut().find(|(i, o)| is_mine(i, o));
+                    self.disk.tells(n, mine.map(|(_, o)| &mut o.told))?;
                 }
                 Ok(Answer::Done)
             }
@@ -1242,6 +1358,7 @@ impl Machine {
                         if self.disk.has(d, name) {
                             return Err("EEXIST");
                         }
+                        self.disk.fits_directory()?;
                         self.disk.make((d, name), true, mode & !0o022, now);
                     }
                     PathCall::Remove { directory } => {
@@ -1591,8 +1708,18 @@ impl Process {
     /// itself (simple: at any time). Where there is no account of who waits, anyone may be.
     fn turn(&self, a: u64, t: u32) -> bool {
         let who = self.owner(t);
-        let looks = |q: &Queue| q.all.iter().any(|w| w.who == who && w.looks);
+        let is_stranded = self.has(Quirk::PlatformThreadStranded);
+        // Without that fault a platform thread looks, too, if a virtual one waits.
+        let some_virtual = |q: &Queue| q.all.iter().any(|w| w.who.0 < 0);
+        let looks = |q: &Queue| {
+            let waits = |w: &Waiter| w.who == who && (w.looks || (!is_stranded && who.0 >= 0 && some_virtual(q)));
+            q.all.iter().any(waits)
+        };
         self.queues.get(&a).is_none_or(|q| q.next.is_none_or(|n| n == who) || looks(q))
+    }
+
+    fn has(&self, q: Quirk) -> bool {
+        matches!(&self.program, Program::Jvm(j) if j.quirks.contains(&q))
     }
 
     /// One that Java's process doesn't wait for.

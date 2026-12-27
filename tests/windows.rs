@@ -256,8 +256,12 @@ fn on_windows_a_file_only_to_be_read_isnt_written_and_goes_by_the_jdks_version()
 #[test]
 fn on_windows_park_until_a_time_that_is_over_leaves_the_permit() {
     for mut w in windows("Permits", &[]) {
+        let mut other = w.clone();
         w.finish().unwrap();
         assert_eq!(w.console(0), "left\r\n".repeat(3));
+        other.machines[0].quirk("windows-park-until", false).unwrap();
+        other.finish().unwrap();
+        assert_eq!(other.console(0), "taken\r\n".repeat(3));
     }
     let mut w = World::default();
     let classes = Path::new(env!("CARGO_MANIFEST_DIR")).join("guests/classes");

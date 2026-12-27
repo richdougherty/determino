@@ -276,7 +276,8 @@ impl Jvm {
         let made = self.interned.values().chain(&self.loaders).chain(self.resolved.values());
         let made = made.chain(self.unresolved.values()).chain(self.failures.values());
         let made = made.chain(self.domains.values()).chain(self.signers.values());
-        let made = made.chain(self.last_errors.values()).chain(self.modules.objects()).copied();
+        let made = made.chain(self.last_errors.values()).chain(self.modules.objects());
+        let made = made.chain(self.reports.values().flatten()).copied();
         // A lambda that captures nothing is made once, for the instruction.
         let is = |o: &&crate::jvm::Object| matches!(&o.kind, Kind::Lambda(v) if v.is_empty());
         made.chain(self.linked.values().map(|l| l.1 as i64)).chain(self.objects.iter().filter(is).map(|o| o.at as i64))

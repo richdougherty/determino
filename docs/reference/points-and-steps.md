@@ -56,6 +56,8 @@ Classes are named with their package or without it, nested ones as `Outer$Inner`
 | `cut a/b`, `mend a/b` \* | nothing gets from machine `a` to `b` any more; it does again |
 | **Disk** | |
 | `send m/n`, `page m/n/p`, `commit m`, `written m/n` | the disk does something that waits: see [files](emulated/files.md) |
+| `room m/n` \* | on Linux: the disk is full but for `n` pages of 4096 bytes; -1: there is always room again |
+| `refuse m/n/p` \* | on ext4: the drive will not write page `p` of file `n` the next time it gets it |
 | `power m` \* | the power fails, and the machine starts again |
 | **Time** | |
 | `tick m/ns` \* | so many nanoseconds go by on one machine |

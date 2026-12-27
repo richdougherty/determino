@@ -16,7 +16,9 @@ use crate::compiler::graph::{About, Choice, Draw, End, Exit, Graph, Op, N};
 use crate::compiler::rewrite::User;
 use crate::guest::{stop, Stop};
 use crate::jvm::{Check, Frame, Ins, Jvm, Method, Switch, Thread, Trouble};
-use crate::memory::hotspot::Runs;
+use crate::memory::hotspot::{FullBarriers, Runs};
+use crate::memory::Order;
+use crate::quirks::Quirk;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -347,6 +349,10 @@ impl Writer<'_> {
         }
         let (ins, of) = match node.op {
             Op::Wide(Some(Ins::Leave)) => return,
+            // A volatile load that nobody takes the value of is gone, and its barrier isn't.
+            Op::Wide(None) if self.g.loads.get(&n).is_some_and(|l| !self.placed.block.contains_key(l)) => {
+                (if jvm.full_barriers == FullBarriers::BeforeLoads { Ins::Fence } else { Ins::LoadFence }, &node.of[..])
+            }
             Op::Free => (Ins::Leave, &node.of[..1]),
             Op::Pure(ins) | Op::Load(ins, _) | Op::Store(ins, _) | Op::Wide(Some(ins)) => (ins, &node.of[..]),
             _ => return,
@@ -410,11 +416,18 @@ impl Writer<'_> {
             }
             End::Call(ins, of, gives, to, e) => {
                 of.iter().for_each(|n| self.push(jvm, at, *n));
-                self.write(jvm, at, *ins);
+                let result = |n: &N| g.nodes[*n].op == Op::Result && g.nodes[*n].block == b;
+                let result = self.placed.block.keys().copied().find(result);
+                let unused = match *ins {
+                    Ins::Call(m) if result.is_none() && jvm.quirks.contains(&Quirk::C2UnusedAdd) => {
+                        graph::atomic_add(jvm, m, true)
+                    }
+                    _ => None,
+                };
+                self.write(jvm, at, unused.map_or(*ins, Ins::Call));
                 let exit = self.exit(e);
                 self.thrown.insert(self.code.len() as u32, exit);
-                let result = |n: &N| g.nodes[*n].op == Op::Result && g.nodes[*n].block == b;
-                match self.placed.block.keys().copied().find(result) {
+                match result {
                     Some(n) => {
                         let to = self.local(n) as u16;
                         self.write(jvm, at, if *gives > 1 { Ins::SetLocalWide(to) } else { Ins::SetLocal(to) });
@@ -442,6 +455,75 @@ impl Writer<'_> {
     fn goes(&mut self, jvm: &Jvm, at: (usize, u32), to: B, next: Option<B>) {
         if next != Some(to) {
             self.write(jvm, at, Ins::Goto(to as u32));
+        }
+    }
+}
+
+/// Leaves out a full barrier where another comes before the next volatile load, with no branch between. Behind a
+/// volatile store that is right, as only volatile loads have to stay behind that. A full fence of the program's (if `all`)
+/// goes too, and then the plain loads between the two aren't held.
+fn leaves_out_fences(code: &mut [Ins], switches: &[Switch], all: bool) {
+    // How many ways lead to each.
+    let mut ways = vec![0; code.len() + 1];
+    for (i, ins) in code.iter().enumerate() {
+        match *ins {
+            Ins::Goto(to) => ways[to as usize] += 1,
+            Ins::If(_, to) | Ins::IfTwo(_, to) | Ins::Unless(_, to) => {
+                ways[to as usize] += 1;
+                ways[i + 1] += 1;
+            }
+            Ins::Switch(s) => {
+                let s = &switches[s as usize];
+                s.cases.iter().map(|c| c.1).chain([s.other]).for_each(|to| ways[to as usize] += 1);
+            }
+            Ins::Return | Ins::ReturnValue | Ins::ReturnWide | Ins::ReturnCut(_) | Ins::Trap(_) => {}
+            _ => ways[i + 1] += 1,
+        }
+    }
+    let another_comes = |code: &[Ins], from: usize| {
+        let mut i = from + 1;
+        // More than there are: round and round.
+        for _ in 0..code.len() {
+            if ways[i] != 1 {
+                return false;
+            }
+            match code[i] {
+                Ins::Fence
+                | Ins::PutStatic(_, Order::Volatile, _)
+                | Ins::PutField(_, Order::Volatile, _)
+                | Ins::Enter => return true,
+                Ins::Goto(to) => i = to as usize,
+                Ins::GetStatic(_, Order::Plain, _)
+                | Ins::GetField(_, Order::Plain, _)
+                | Ins::PutStatic(..)
+                | Ins::PutField(..)
+                | Ins::GetElement(_)
+                | Ins::PutElement(_)
+                | Ins::StoreFence(_)
+                | Ins::Const(_)
+                | Ins::Local(_)
+                | Ins::LocalWide(_)
+                | Ins::SetLocal(_)
+                | Ins::SetLocalWide(_)
+                | Ins::Pop(_)
+                | Ins::Length
+                | Ins::InstanceOf(_)
+                | Ins::Own(_) => i += 1,
+                ins if Thread::calculates(ins).is_some() => i += 1,
+                _ => return false,
+            }
+        }
+        false
+    };
+    for i in 0..code.len() {
+        let without = match code[i] {
+            Ins::PutStatic(f, Order::Volatile, e) => Ins::PutStatic(f, Order::AcquireRelease, e),
+            Ins::PutField(f, Order::Volatile, e) => Ins::PutField(f, Order::AcquireRelease, e),
+            Ins::Fence if all => Ins::Pop(0),
+            _ => continue,
+        };
+        if another_comes(code, i) {
+            code[i] = without;
         }
     }
 }
@@ -503,6 +585,9 @@ impl Jvm {
         for s in &mut self.switches[first_switch..] {
             place(&mut s.other);
             s.cases.iter_mut().for_each(|c| place(&mut c.1));
+        }
+        if self.full_barriers == FullBarriers::Last {
+            leaves_out_fences(&mut code, &self.switches, self.quirks.contains(&Quirk::C2FirstFence));
         }
         if count > u16::MAX as u32 {
             return stop("a compile with too many values");

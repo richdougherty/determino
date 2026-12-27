@@ -1,15 +1,18 @@
 """The debugger, by its commands and what it says."""
 import pathlib
+import os
 import shlex
+import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = pathlib.Path(__file__).parent
 sys.path.insert(0, str(HERE.parent))
 
 import determino  # noqa: E402
-from determino.debugger import HELP, WORDS, Debugger, words_of  # noqa: E402
+from determino.debugger import HELP, WORDS, Debugger, main, words_of  # noqa: E402
 
 GUESTS = HERE.parent.parent / "guests"
 
@@ -76,6 +79,19 @@ class Talks(unittest.TestCase):
         for path in [r"C:\new\files", r"C:\my files\one", "it's", "a#b"]:
             self.assertEqual(words_of(f"record {shlex.quote(path)}"), ["record", path])
         self.assertEqual(words_of(r"record C:\new\files"), ["record", r"C:\new\files"])
+
+    def test_letters_that_the_console_does_not_have_are_shown_by_number(self):
+        """As on Windows, where they often are few."""
+        p = subprocess.run([sys.executable, "-m", "determino", str(GUESTS / "classes"), "Streams"], input="go\n",
+                           capture_output=True, text=True, cwd=HERE.parent, env={**os.environ, "PYTHONIOENCODING": "ascii"})
+        self.assertEqual((p.returncode, p.stderr), (0, ""))
+        self.assertIn(r"[\xe9]", p.stdout)
+
+    def test_a_quirk_is_switched_by_an_option(self):
+        with mock.patch.object(determino.World, "java", side_effect=ValueError("enough")) as java, \
+                mock.patch("sys.stderr"):
+            main(["--quirk", "c1-keeps-own-stores:off", "--quirk", "macos-sync", "classes", "Main"])
+        self.assertEqual(java.call_args.kwargs["quirks"], {"c1-keeps-own-stores": False, "macos-sync": True})
 
     def test_all_commands_are_told_of(self):
         for name in [n[3:].strip("_") for n in dir(Debugger) if n.startswith("do_")]:

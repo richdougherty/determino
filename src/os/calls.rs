@@ -32,6 +32,17 @@ fn tells_queue(open: &std::collections::BTreeMap<u32, Open>, sockets: &Sockets, 
     events_of(open, sockets, n) & (what | events::ERROR | events::GONE) != 0
 }
 
+/// What was read, for the places that it goes to one after the other.
+pub(super) fn in_parts(places: Vec<(u64, u64)>, mut bytes: Vec<u8>) -> Answer {
+    let mut out = Vec::new();
+    for (at, n) in places {
+        let left = bytes.split_off(bytes.len().min(n as usize));
+        out.push((at, std::mem::replace(&mut bytes, left)));
+    }
+    out.retain(|p: &(u64, Vec<u8>)| !p.1.is_empty());
+    Answer::Parts(out)
+}
+
 impl Machine {
     pub(crate) fn now(&self) -> i64 {
         self.clocks.read(&self.counter, Clock::Monotonic)
@@ -233,14 +244,8 @@ impl Machine {
             let max = list.iter().map(|l| l.1).sum::<u64>().min(i32::MAX as u64) as u32;
             let read = self.attempt(p, t, &Request::Read { fd: *fd, max, at: None }, open, again, done)?;
             return Ok(read.map(|answer| {
-                let Answer::Bytes(mut bytes) = answer else { unreachable!("it read") };
-                let mut out = Vec::new();
-                for (at, n) in list {
-                    let left = bytes.split_off(bytes.len().min(n as usize));
-                    out.push((at, std::mem::replace(&mut bytes, left)));
-                }
-                out.retain(|p: &(u64, Vec<u8>)| !p.1.is_empty());
-                Answer::Parts(out)
+                let Answer::Bytes(bytes) = answer else { unreachable!("it read") };
+                in_parts(list, bytes)
             }));
         }
         match (r, &thing) {

@@ -12,14 +12,16 @@
 //! - **btrfs**: see `disk/btrfs.rs`.
 //!
 //! The rules were read from Linux 6.12 and
-//! seen on 6.18. Simple: one user owns all, no limit of room, no page goes to the disk half written, and times aren't journalled by themselves.
+//! seen on 6.18. Simple: one user owns all, there is room unless a script says how much (`disk/room.rs`), no page goes to the disk half written, and times aren't journalled by themselves.
 
 pub mod apfs;
 pub mod btrfs;
 pub mod letters;
+pub mod room;
 
 use crate::disk::apfs::Apfs;
 use crate::disk::btrfs::Btrfs;
+use crate::disk::room::Room;
 use crate::guest::Answer;
 use crate::jvm::image::Image;
 use crate::os::system::System;
@@ -112,6 +114,19 @@ pub struct Disk {
     pub ext4: Option<Ext4>,
     pub btrfs: Option<Btrfs>,
     pub apfs: Option<Apfs>,
+    /// None: always enough.
+    pub room: Option<Room>,
+    /// Pages that the drive won't write the next time that it gets them.
+    refuses: BTreeSet<(Node, u32)>,
+    /// Files of which it has refused one.
+    refused: BTreeMap<Node, Refused>,
+}
+
+/// What Linux keeps to tell of it: how often it happened, and whether anybody has been told of the last time.
+#[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+struct Refused {
+    times: u32,
+    told: bool,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -136,6 +151,9 @@ struct Kept {
     size: usize,
     /// Pages that have a place with something in it.
     placed: BTreeSet<u32>,
+    /// Those whose first contents the drive refused. The kernel takes the place for one with something in it, and writes
+    /// there, but it still reads as noughts once the page is no longer in memory, until the file is cut before it.
+    lost: BTreeSet<u32>,
     pages: BTreeMap<u32, Page>,
     /// It was cut to nothing: who closes it last sends its pages off.
     cut: bool,
@@ -243,6 +261,9 @@ impl Default for Disk {
             ext4: None,
             btrfs: None,
             apfs: None,
+            room: None,
+            refuses: BTreeSet::new(),
+            refused: BTreeMap::new(),
         };
         d.make((ROOT, "tmp"), true, 0o777, 0);
         d
@@ -629,12 +650,12 @@ impl Disk {
     /// A path that leads to it.
     pub fn named(&self, n: Node) -> Option<String> {
         let f = self.nodes.get(&n)?;
-        self.all().into_iter().find(|a| std::ptr::eq(a.1, f)).map(|a| a.0)
+        self.all().into_iter().find(|a| std::ptr::eq(a.2, f)).map(|a| a.0)
     }
 
-    /// Every file by its path, for who looks at it.
-    pub fn all(&self) -> Vec<(String, &File)> {
-        paths(&self.nodes).into_iter().map(|(path, n)| (path, &self.nodes[&n])).collect()
+    /// Every file by its path, with its number, for who looks at it.
+    pub fn all(&self) -> Vec<(String, Node, &File)> {
+        paths(&self.nodes).into_iter().map(|(path, n)| (path, n, &self.nodes[&n])).collect()
     }
 
     // Changes. Each says whether it may, first; and then does all of it.
@@ -666,6 +687,9 @@ impl Disk {
         self.next += 1;
         let what = if directory { What::Directory(BTreeMap::new()) } else { What::File(Vec::new()) };
         self.nodes.insert(n, File { what, names: 1, mode, changed: now });
+        if let (true, Some(r)) = (directory, &mut self.room) {
+            r.new_directory();
+        }
         self.point(d, name, Some(n), now);
         self.journal(n, Change::New { directory, size: 0, name: (d, name.into()), mode, changed: now });
         if let Some(b) = &mut self.btrfs {
@@ -715,6 +739,9 @@ impl Disk {
         b.resize(was.max(end), 0);
         b[at..end].copy_from_slice(bytes);
         *changed = now;
+        if let Some(r) = &mut self.room {
+            r.written(n, was, at, end);
+        }
         if let Some(b) = &mut self.btrfs {
             b.written(n, was, at, end);
         }
@@ -744,6 +771,9 @@ impl Disk {
         let was = b.len();
         b.resize(size, 0);
         *changed = now;
+        if let Some(r) = &mut self.room {
+            r.resized(n, was, size);
+        }
         if let Some(b) = &mut self.btrfs {
             b.resized(&self.nodes, n, was, size);
         }
@@ -757,6 +787,7 @@ impl Disk {
             let keep = size.div_ceil(e.page) as u32;
             k.pages.retain(|p, _| *p < keep);
             k.placed.retain(|p| *p < keep);
+            k.lost.retain(|p| *p < keep);
             k.cut |= size == 0;
             if !size.is_multiple_of(e.page) && k.placed.contains(&(keep - 1)) {
                 k.pages.insert(keep - 1, Page::Written);
@@ -873,7 +904,12 @@ impl Disk {
     /// Nobody has it open: it goes, if it has no name either.
     pub fn let_go(&mut self, n: Node) {
         if self.nodes.get(&n).is_some_and(|f| f.names == 0) {
-            self.nodes.remove(&n);
+            let file = self.nodes.remove(&n).expect("it is there");
+            self.refused.remove(&n);
+            self.refuses.retain(|r| r.0 != n);
+            if let Some(r) = &mut self.room {
+                r.gone(n, &file);
+            }
             if let Some(e) = &mut self.ext4 {
                 e.kept.remove(&n);
             }
@@ -993,12 +1029,24 @@ impl Disk {
                 let at = p as usize * e.page;
                 let bytes = b[at.min(b.len())..(at + e.page).min(b.len())].to_vec();
                 match k.pages.get(&p) {
+                    // The kernel doesn't try again, and keeps what programs see.
+                    Some(state) if *state != Page::Delayed && self.refuses.remove(&(n, p)) => {
+                        if *state == Page::Sent {
+                            k.placed.insert(p);
+                            k.lost.insert(p);
+                        }
+                        let r = self.refused.entry(n).or_default();
+                        if r.told || r.times == 0 {
+                            *r = Refused { times: r.times + 1, told: false };
+                        }
+                    }
                     Some(Page::Sent) => {
                         e.count += 1;
                         e.arrived.insert(e.count, (n, p, bytes));
                         e.journal.push(Entry { of: n, change: Change::Placed(p, e.count) });
                         k.placed.insert(p);
                     }
+                    Some(Page::Written) if k.lost.contains(&p) => {}
                     Some(Page::Written) => {
                         // Its place is the last that it was given, whether the journal says so yet or not.
                         match e.arrived.values_mut().rev().find(|a| (a.0, a.1) == (n, p)) {
@@ -1048,6 +1096,32 @@ impl Disk {
         true
     }
 
+    /// The next time that this page of a file is brought to the drive, it can't write it. Only on ext4.
+    pub fn refuses(&mut self, n: Node, page: u32) -> bool {
+        self.ext4.is_some() && self.nodes.contains_key(&n) && self.refuses.insert((n, page))
+    }
+
+    /// What somebody who opens the file now has been told of it: all, unless nobody has been told of the last time.
+    pub fn told(&self, place: &Place) -> u32 {
+        let Place::Node(n) = place else { return 0 };
+        self.refused.get(n).filter(|r| r.told).map_or(0, |r| r.times)
+    }
+
+    /// Who has synced the file, and was told so much of it, is told once of a page that was refused since; without that,
+    /// if nobody was.
+    pub fn tells(&mut self, n: Node, told: Option<&mut u32>) -> Result<(), Error> {
+        let Some(r) = self.refused.get_mut(&n) else { return Ok(()) };
+        let knows = told.as_ref().map_or(r.told, |t| **t == r.times);
+        if knows {
+            return Ok(());
+        }
+        r.told = true;
+        if let Some(t) = told {
+            *t = r.times;
+        }
+        Err("EIO")
+    }
+
     /// Until all of this file is safe; for `fdatasync` it may do less than for `fsync`.
     pub fn sync(&mut self, n: Node, contents_only: bool) {
         self.sync_pages(n, 0..=u32::MAX, contents_only);
@@ -1058,6 +1132,7 @@ impl Disk {
     pub fn full_sync(&mut self, n: Node) {
         self.sync(n, false);
         if let Some(a) = &mut self.apfs {
+            a.commit(&self.nodes);
             a.full();
         }
     }
@@ -1079,7 +1154,7 @@ impl Disk {
             return b.sync(&self.nodes, n);
         }
         if let Some(a) = &mut self.apfs {
-            return a.fsync(&self.nodes, Some((n, pages)));
+            return a.fsync(&self.nodes, n, pages);
         }
         self.send(n, pages.clone());
         let among = |o: &Own| matches!(o, Own::Page(of, p) if *of == n && pages.contains(p));
@@ -1135,8 +1210,9 @@ impl Disk {
             let mut left = d;
             left.power();
             let all = left.all().into_iter().filter(|f| f.0.starts_with(&under));
-            let contents: Contents =
-                all.map(|(path, f)| (path, if let What::File(b) = &f.what { Some(b.clone()) } else { None })).collect();
+            let contents: Contents = all
+                .map(|(path, _, f)| (path, if let What::File(b) = &f.what { Some(b.clone()) } else { None }))
+                .collect();
             if known.insert(contents.clone()) {
                 out.push(contents);
             }
@@ -1205,6 +1281,15 @@ impl Disk {
 
     /// The power fails and comes back: what was safe is all there is.
     pub fn power(&mut self) {
+        self.refused.clear();
+        let was = self.room.as_ref().map(|r| r.all_of(&self.nodes));
+        self.fails();
+        if let (Some(r), Some(was)) = (&mut self.room, was) {
+            r.begins_again(&self.nodes, was);
+        }
+    }
+
+    fn fails(&mut self) {
         if let Some(b) = &self.btrfs {
             self.nodes = b.after_failure(ROOT);
             return self.settle();
@@ -1668,7 +1753,7 @@ mod tests {
             let mut d = on_btrfs(&[("/old", OLD)]);
             calls.iter().flatten().for_each(|c| c(&mut d));
             d.power();
-            let one = |(path, f): (String, &File)| match &f.what {
+            let one = |(path, _, f): (String, Node, &File)| match &f.what {
                 What::File(b) => format!("{}:{}", &path[1..], b.iter().map(|b| b.to_string()).collect::<String>()),
                 What::Directory(_) => format!("{}/", &path[1..]),
             };
@@ -1702,6 +1787,27 @@ mod tests {
         d.full_sync(at(&d, "/b").unwrap());
         d.power();
         assert_eq!(shown(&d, &["/a"]), "[2]");
+    }
+
+    /// Seen when a macOS 26 was killed: with a sync after each record files had an older size, or none.
+    #[test]
+    fn on_a_mac_what_was_added_to_a_file_and_synced_is_lost_until_the_disk_saves_its_size() {
+        let mut d = on_apfs(&[("/a", &[1])]);
+        write("/a", 1, &[2])(&mut d);
+        sync("/a")(&mut d);
+        let drive = |d: &mut Disk| {
+            while let Some(o) = d.can().into_iter().find(|o| matches!(o, Own::Written(_))) {
+                d.own(o);
+            }
+        };
+        drive(&mut d);
+        let mut dark = d.clone();
+        dark.power();
+        assert_eq!(shown(&dark, &["/a"]), "[1]");
+        assert!(d.own(Own::Commit));
+        drive(&mut d);
+        d.power();
+        assert_eq!(shown(&d, &["/a"]), "[12]");
     }
 
     #[test]

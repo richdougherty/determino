@@ -87,7 +87,7 @@ impl PyWorld {
     }
 
     /// A machine with a JVM. Answers its number.
-    #[pyo3(signature = (files, main, class_path, memory, jdk_home, name, seed, stack, heap, gc, disk, pace, options, arguments, processors, bits, start))]
+    #[pyo3(signature = (files, main, class_path, memory, jdk_home, name, seed, stack, heap, gc, disk, pace, options, arguments, processors, bits, quirks, start))]
     #[allow(clippy::too_many_arguments)]
     fn java(
         &mut self,
@@ -108,6 +108,7 @@ impl PyWorld {
         arguments: Vec<String>,
         processors: Option<u32>,
         bits: Option<u32>,
+        quirks: Vec<(String, bool)>,
         start: bool,
     ) -> PyResult<u32> {
         let memory = Memory::named(memory).ok_or_else(|| wrong(format!("there is no memory {memory}")))?;
@@ -140,6 +141,7 @@ impl PyWorld {
                 m.processors(n);
             }
             options.iter().try_for_each(|o| m.option(o)).map_err(wrong)?;
+            quirks.iter().try_for_each(|(name, on)| m.quirk(name, *on)).map_err(wrong)?;
             if start {
                 started(m).map_err(wrong)
             } else {
@@ -153,6 +155,10 @@ impl PyWorld {
     fn toy(&mut self, name: &str, memory: &str, program: &str) -> PyResult<u32> {
         let memory = Memory::named(memory).ok_or_else(|| wrong(format!("there is no memory {memory}")))?;
         Ok(self.0.add(toy_machine(name, memory, program)))
+    }
+
+    fn quirks(&self, m: usize) -> Vec<(&str, bool)> {
+        self.0.machines[m].all_quirks()
     }
 
     #[getter]

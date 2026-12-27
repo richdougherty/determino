@@ -13,16 +13,24 @@ use crate::disk::{Node, Place};
 use crate::jvm::image::Image;
 use serde::{Deserialize, Serialize};
 
-/// Where mapped files begin; nothing else has an address as high.
+/// Where mapped files begin; nothing else has an address as high. In a process of 32 bits, and where its addresses end.
 pub const FILES: u64 = 1 << 44;
-/// Each file has so many addresses.
+pub(crate) const FILES_32: u64 = 1 << 31;
+const END_32: u64 = 0xf000_0000;
+/// Each file has so many addresses. With 32 bits that is four times what is mapped of it first, and so many at least:
+/// a part further on that isn't within them can't be mapped, nor anything once all are given.
 const EACH: u64 = 1 << 33;
+const LEAST_32: u64 = 1 << 20;
 /// Linux's page.
 pub const PAGE: u64 = 4096;
 
-#[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub struct Space {
     pub(crate) own: Vec<u8>,
+    /// Where files begin.
+    from: u64,
+    /// Where each file begins, and last where the next will.
+    starts: Vec<u64>,
     /// By number; none if nothing of it is mapped any more. No address is given twice.
     files: Vec<Option<Mapped>>,
     /// What stores changed of files, by number: from where, and how many bytes. Empty between two steps.
@@ -60,21 +68,29 @@ impl Mapped {
     }
 }
 
-/// Which file, and where in it.
-fn place(at: u64) -> Option<(usize, u64)> {
-    (at >= FILES).then(|| (((at - FILES) / EACH) as usize, (at - FILES) % EACH))
-}
-
-fn start(n: usize) -> u64 {
-    FILES + n as u64 * EACH
-}
-
 fn in_pages(mut bytes: Vec<u8>) -> Vec<u8> {
     bytes.resize(bytes.len().next_multiple_of(PAGE as usize), 0);
     bytes
 }
 
+impl Default for Space {
+    fn default() -> Space {
+        Space { own: vec![], from: FILES, starts: vec![FILES], files: vec![], touched: vec![] }
+    }
+}
+
 impl Space {
+    /// Before anything is mapped.
+    pub(crate) fn has_32_bits(&mut self) {
+        (self.from, self.starts) = (FILES_32, vec![FILES_32]);
+    }
+
+    /// Which file, and where in it.
+    fn place(&self, at: u64) -> Option<(usize, u64)> {
+        let n = self.starts.partition_point(|s| *s <= at).checked_sub(1)?;
+        (n < self.files.len()).then(|| (n, at - self.starts[n]))
+    }
+
     /// The bytes from there on, of that file or of the process's own; none where nothing was ever stored.
     #[inline]
     pub fn from(&self, at: u64) -> &[u8] {
@@ -86,14 +102,14 @@ impl Space {
 
     #[cold]
     fn of_file(&self, at: u64) -> &[u8] {
-        let Some((n, from)) = place(at) else { return &[] };
+        let Some((n, from)) = self.place(at) else { return &[] };
         let file = self.files.get(n).and_then(Option::as_ref);
         file.and_then(|f| f.bytes().get(from as usize..)).unwrap_or(&[])
     }
 
     #[inline]
     pub fn put(&mut self, at: u64, bytes: &[u8]) {
-        if at >= FILES {
+        if at >= self.from {
             return self.put_in_file(at, bytes);
         }
         let (from, to) = (at as usize, at as usize + bytes.len());
@@ -105,7 +121,7 @@ impl Space {
 
     #[cold]
     fn put_in_file(&mut self, at: u64, bytes: &[u8]) {
-        let (n, from) = place(at).expect("a file's address");
+        let Some((n, from)) = self.place(at) else { return };
         if self.set(n, from, bytes) && self.files[n].as_ref().is_some_and(|f| f.of.is_some()) {
             self.touched.push((n, from, bytes.len() as u64));
         }
@@ -122,28 +138,28 @@ impl Space {
 
     /// From the kernel's side: it isn't to be carried back.
     pub(crate) fn put_by_kernel(&mut self, at: u64, bytes: &[u8]) {
-        if let Some((n, from)) = place(at) {
+        if let Some((n, from)) = self.place(at) {
             self.set(n, from, bytes);
         }
     }
 
     /// Is this in a mapping, but past the end of its file? Who uses that gets a signal, and what isn't mapped another one.
     pub fn is_past_end(&self, at: u64) -> bool {
-        let Some((n, from)) = place(at) else { return false };
+        let Some((n, from)) = self.place(at) else { return false };
         let within = |f: &Mapped| f.parts.iter().any(|p| p.0 <= from && from < p.0 + p.1.next_multiple_of(PAGE));
         self.files.get(n).and_then(Option::as_ref).is_some_and(|f| within(f) && from >= f.end())
     }
 
     /// Can a thread use all of these? Not what isn't mapped, nor pages past the end of the file.
     pub fn is_there(&self, at: u64, count: u64) -> bool {
-        let Some((n, from)) = place(at) else { return true };
+        let Some((n, from)) = self.place(at) else { return true };
         let within =
             |f: &Mapped| f.parts.iter().any(|p| p.0 <= from && from + count <= p.0 + p.1.next_multiple_of(PAGE));
         self.files.get(n).and_then(Option::as_ref).is_some_and(|f| within(f) && from + count <= f.end())
     }
 
     pub fn files(&self) -> impl Iterator<Item = (u64, &Mapped)> {
-        self.files.iter().enumerate().filter_map(|(n, f)| Some((start(n), f.as_ref()?)))
+        self.files.iter().enumerate().filter_map(|(n, f)| Some((self.starts[n], f.as_ref()?)))
     }
 
     /// Where the file begins, if some of it is mapped and shared.
@@ -160,25 +176,33 @@ impl Space {
         private: bool,
         part: (u64, u64),
     ) -> Option<u64> {
-        if part.0.checked_add(part.1)? > EACH - PAGE || bytes.len() as u64 > EACH - PAGE {
+        let needs = part.0.checked_add(part.1)?.max(bytes.len() as u64).checked_add(PAGE)?;
+        let known = self.files.iter().position(|f| f.as_ref().is_some_and(|f| !private && f.of.as_ref() == Some(&of)));
+        let next = self.starts[self.files.len()];
+        let (room, end) = match self.from {
+            FILES_32 => (needs.saturating_mul(4).next_multiple_of(PAGE).max(LEAST_32).min(END_32 - next), END_32),
+            _ => (EACH, u64::MAX),
+        };
+        let has = known.map_or(room, |n| self.starts[n + 1] - self.starts[n]);
+        if needs > has || known.is_none() && next + room > end {
             return None;
         }
-        let known = self.files.iter().position(|f| f.as_ref().is_some_and(|f| !private && f.of.as_ref() == Some(&of)));
         let n = known.unwrap_or_else(|| {
             let holds = match (&of, jdk) {
                 (Place::Jdk(name), Some(jdk)) if !private => Holds::Jdk(jdk.clone(), name.clone()),
                 _ => Holds::Bytes(in_pages(bytes.to_vec())),
             };
             self.files.push(Some(Mapped { of: (!private).then_some(of), holds, parts: vec![] }));
+            self.starts.push(next + room);
             self.files.len() - 1
         });
         self.files[n].as_mut().expect("it is there").parts.push(part);
-        Some(start(n) + part.0)
+        Some(self.starts[n] + part.0)
     }
 
     /// False if just that wasn't mapped.
     pub fn unmap(&mut self, at: u64, count: u64) -> bool {
-        let Some((n, from)) = place(at) else { return false };
+        let Some((n, from)) = self.place(at) else { return false };
         let Some(Some(f)) = self.files.get_mut(n) else { return false };
         let Some(i) = f.parts.iter().position(|p| *p == (from, count)) else { return false };
         f.parts.remove(i);
@@ -196,7 +220,7 @@ impl Space {
     /// The file has this size now. Gives what is noughts since: from its end, or the end that it had, to that of a page.
     pub(crate) fn resize(&mut self, of: Node, was: u64, size: u64) -> Option<(u64, u64)> {
         let at = self.file(of)?;
-        let (n, _) = place(at)?;
+        let (n, _) = self.place(at)?;
         if let Some(Mapped { holds: Holds::Bytes(b), .. }) = &mut self.files[n] {
             b.resize(size.next_multiple_of(PAGE) as usize, 0);
         }
@@ -217,5 +241,27 @@ impl Space {
             Some((of, from, f.bytes()[from as usize..(from + count) as usize].to_vec()))
         };
         touched.into_iter().filter_map(now).collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn with_32_bits_files_are_apart_and_below_4_gigabytes_until_no_more_fit() {
+        let mut space = Space::default();
+        space.has_32_bits();
+        let mut map = |n: Node, part| space.map(Place::Node(n), &[1; 100], None, false, part);
+        let first = map(1, (0, 100)).unwrap();
+        // Further on in the same file, and too far.
+        assert_eq!(map(1, (PAGE, 10)), Some(first + PAGE));
+        assert_eq!(map(1, (LEAST_32, 10)), None);
+        assert_eq!(map(2, (0, 1 << 30)), Some(first + LEAST_32));
+        // That one took all that there was.
+        assert_eq!(map(3, (0, 100)), None);
+        assert_eq!(space.place(first + LEAST_32 - 1), Some((0, LEAST_32 - 1)));
+        assert_eq!(space.place(first + LEAST_32 + 5), Some((1, 5)));
+        assert_eq!(space.place(first - 1), None);
     }
 }

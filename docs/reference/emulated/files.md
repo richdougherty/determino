@@ -36,7 +36,7 @@ older values only from within such a stretch.
 | sure (default) | | nothing is lost: everything is safe at once |
 | ext4 | `disk="ext4"` | Linux's ext4 in its default mode |
 | btrfs | `disk="btrfs"` | btrfs with its defaults |
-| apfs | `disk="apfs"` | macOS's APFS on a drive with a memory of its own; an assumption |
+| apfs | `disk="apfs"` | macOS's APFS on a drive with a memory of its own |
 
 The pages of these disks are 4096 bytes.
 
@@ -57,13 +57,18 @@ The pages of these disks are 4096 bytes.
 
 ### apfs
 
-- What the kernel hands to the drive is not safe until the drive has written it, which it does in any order.
-- `FileDescriptor.sync`, `MappedByteBuffer.force` and files opened `"rwd"` or `"rws"` only hand over. Only
-  `FileChannel.force` (`F_FULLFSYNC`) makes the drive write all it has been given, of any file.
-- So after a failure a later write can be there without an earlier one, even with a `sync` between them.
-- Names, sizes and modes go all together, as of one moment; pages one by one.
-- How APFS does this is an assumption, since it has no open source. The difference between the two syncs is from
-  Apple's manual pages and the open kernel source.
+- `FileDescriptor.sync`, `MappedByteBuffer.force` and files opened `"rwd"` or `"rws"` write out a file's contents and
+  nothing else. Its new size, its name and the places of new pages stay in memory. So what was added to a file and
+  synced is lost if the power fails. A mapped file made at its full size before, and safe then, keeps what was forced.
+- `FileChannel.force` (`F_FULLFSYNC`) also writes sizes, names and places, of all files, and makes the drive write all
+  it has been given.
+- The system writes sizes, names and places by itself, too: the step `commit`. A real one did so every 30 seconds; here
+  it can come at any time. They go all together, as of one moment.
+- What the drive was given is not safe until it has written it, which it does in any order, page by page.
+- APFS has no open source. The first three were seen on macOS 26 in a virtual machine: in what it asked of its disk, and
+  in what was left after it was killed (confirmed records were missing in 50 of 50 cuts with `FileDescriptor.sync`, in
+  none of 50 with `force`). What the drive does is from Apple's manual pages.
+- The [quirk](quirks.md) `macos-sync`, if switched off, makes all of these as safe as `force`.
 
 ## The disk's own steps
 
@@ -71,7 +76,7 @@ The pages of these disks are 4096 bytes.
 |---|---|
 | `send 0/12` | machine/file: its pages get a place and are sent |
 | `page 0/12/0` | a page arrives (apfs: is given to the drive) |
-| `commit 0` | the journal's oldest change is safe; btrfs: all that has arrived; apfs: gives to the drive |
+| `commit 0` | the journal's oldest change is safe; btrfs: all that has arrived; apfs: names, sizes and places are given to the drive |
 | `written 0/7` | apfs only: the drive writes one thing it was given (number 7) |
 | `power 0` | the power fails and the machine starts again with its programs |
 
@@ -87,6 +92,37 @@ The pages of these disks are 4096 bytes.
 
 The disk models are tested in all interleavings of their steps with a few calls in each scenario (nine scenarios or so,
 small pages), against the outcomes that ext4's sources and documentation give.
+
+## A full disk
+
+There is always room until the script takes the step `room 0/4` (Linux only): machine 0's disk is full but for 4 pages of
+4096 bytes. `room 0/0` leaves none, and `room 0/-1` ends it.
+
+- A write that finds room for a part of its bytes writes these and says how many. The next one fails with "No space left
+  on device". Many programs only expect the second.
+- Linux from 6.16 on asks for several pages at once for a long write, and writes nothing if there are fewer. For that
+  take `room 0/0`.
+- A write into pages that the file already has always goes. A new directory takes a page. An empty file, a longer file
+  with nothing in it (`setLength`), a link, and another name take none.
+- What is deleted, cut off, or lost in a power failure is free again at once.
+
+The test program `Full` prints what OpenJDK 21 prints on a real ext4 with four free pages (Linux 6.18, `data=journal`,
+where it goes page by page).
+
+## A drive that refuses a page
+
+On `disk="ext4"` the step `refuse 0/12/3` makes the drive fail to write page 3 of file 12 the next time it gets it
+(`machine.look("disk")` shows the numbers). It behaves as Linux 6.18 did on a drive that was made to do so:
+
+- `write` says nothing of it, nor does `close`. The next `force` or `sync` throws ("Input/output error", or
+  `SyncFailedException`), and the one after it succeeds, though the page is not on the disk: the kernel does not try
+  again.
+- Everyone who had the file open then is told once. Who opens it later is told only if nobody was before.
+- Programs go on reading what they wrote. After a power failure the page has its old contents; a new one is all noughts,
+  and the file has its new size.
+- A new page that was refused stays lost: if it is written again, the next `force` succeeds, but the disk still gives
+  noughts for it. On the real one that ended when the page had left memory or the file was cut before it; here only a
+  cut or a new start ends it.
 
 ## File locks
 
@@ -128,9 +164,10 @@ machine's random bytes.
   and an ordinary file if that is put on a disk again.
 - Relative paths start at `/`.
 - Each system call is one step, so our model cannot reproduce a read that sees half of a write.
-- A write writes everything and a read gives all there is.
-- The disk is never full, and no page is half written at a failure.
-- No scatter/gather: `FileChannel.write` of several buffers at once to a file stops.
+- A write writes everything, unless the disk is [full](#a-full-disk), and a read gives all there is.
+- No page is half written at a failure.
+- A [full disk](#a-full-disk) is there only on Linux, and a store in a mapped file always finds room.
+- Several buffers in one call (`FileChannel.write(ByteBuffer[])`, `read(ByteBuffer[])`) are one step together.
 - File numbers 0, 1 and 2 are not really closed by Java's `close`.
 - `WatchService` stops by name.
 - Mapped files: one process has all that it maps of a file at one address; a private mapping is a copy of what the file

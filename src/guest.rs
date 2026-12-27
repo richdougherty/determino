@@ -141,6 +141,9 @@ pub enum Request {
         session: i64,
         error: i64,
     },
+    /// All threads stand still for a moment, or none if no trace is asked for, and it is told what they do and wait for:
+    /// see `os/threads.rs`.
+    Report(crate::os::threads::Report),
     /// Has the thread this lock?
     Holds(u64),
     // The kernel's.
@@ -171,6 +174,8 @@ pub enum Request {
         to: i64,
         from: u32,
     },
+    /// How many files and sockets the process has open.
+    OpenNumbers,
     /// How much there is to be read now.
     Left {
         fd: u32,
@@ -249,7 +254,7 @@ pub enum Request {
     /// Leads to something new that isn't a file. Answers its number; two for a pipe, the first to read.
     Make(Make),
     /// Reads into several places, one after the other: address and length of each stand from there on, as with
-    /// [`Bytes::Parts`]. Of a socket or a pipe. Answers each place that gets some, with its bytes.
+    /// [`Bytes::Parts`]. Answers each place that gets some, with its bytes.
     Scatter {
         fd: u32,
         from: u64,

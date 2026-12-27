@@ -72,6 +72,11 @@ public final class Machine {
             return this;
         }
 
+        /** A fault of the JVM or the system, by its name, on or off, whatever the JDK's release has. See {@link Machine#quirks}. */
+        public Settings quirk(String name, boolean on) {
+            return with("quirk", name + ":" + on);
+        }
+
         public Settings name(String name) {
             return with("name", name);
         }
@@ -291,6 +296,16 @@ public final class Machine {
         return found;
     }
 
+    /** The faults of real JVMs and systems that can be had here, by name, and whether this machine has them. */
+    public Map<String, Boolean> quirks() {
+        Map<String, Boolean> all = new TreeMap<>();
+        for (String q : world.ask("quirks", number)) {
+            int at = q.indexOf(':');
+            all.put(q.substring(0, at), q.endsWith(":true"));
+        }
+        return all;
+    }
+
     /** The names on its disk but for the JDK's, as programs see them. */
     public List<String> files() {
         return world.ask("files", number);
@@ -330,6 +345,14 @@ public final class Machine {
     /** Somebody puts the wall clock forward by so much, or back. */
     public void shiftClock(Duration by) {
         world.step("set " + number + "/" + by.toNanos());
+    }
+
+    /**
+     * Its disk is full but for so many pages of 4096 bytes. A write that finds room for a part of its bytes writes only
+     * these; the next one fails. Below 0: there is always room again. Only on Linux.
+     */
+    public void hasRoom(long pages) {
+        world.step("room " + number + "/" + pages);
     }
 
     /** The power fails and the machine starts again, with what its disk kept. */

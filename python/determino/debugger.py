@@ -6,6 +6,7 @@ It can also go back: each command begins with a copy of the world, and `back` re
 from __future__ import annotations
 
 import argparse
+import io
 import re
 import shlex
 import sys
@@ -461,10 +462,16 @@ def main(args: list[str]) -> int:
     p.add_argument("--seed", type=int)
     p.add_argument("--processors", type=int)
     p.add_argument("--bits", type=int, help="32: a processor of 32 bits")
+    p.add_argument("--quirk", action="append", default=[], metavar="NAME[:off]",
+                   help="a fault of a JVM or a system to switch on or off; the list is in the docs")
     p.add_argument("--gc", action="store_true", help="the garbage collector can come at any time")
     p.add_argument("--source", help="where the source is, as directories of packages")
     p.add_argument("--commands", help="a file with commands to begin with")
     a = p.parse_args(args)
+    # A program can print letters that the console here doesn't have, as those of Windows often don't.
+    for out in (sys.stdout, sys.stderr):
+        if isinstance(out, io.TextIOWrapper):
+            out.reconfigure(errors="backslashreplace")
     try:
         if a.load:
             world = World.load(a.files)
@@ -472,7 +479,8 @@ def main(args: list[str]) -> int:
             world = World()
             world.java(a.files, a.main, class_path=a.class_path, memory=a.memory, jdk=a.jdk, options=a.option,
                        arguments=a.arguments, seed=a.seed, processors=a.processors, bits=a.bits,
-                       gc=True if a.gc else None)
+                       gc=True if a.gc else None,
+                       quirks={q.removesuffix(":off"): not q.endswith(":off") for q in a.quirk})
     except (ValueError, OSError) as e:
         print(e, file=sys.stderr)
         return 2

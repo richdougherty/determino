@@ -59,6 +59,16 @@ has asked already. So does an exception that comes out of a call.
 - Loads or stores move past branches, into the way out where only that needs them, and out of loops. So a loop that
   waits for a plain field may go on for ever, and a store can wait until its loop has ended.
 - A plain load can go behind a volatile load by bytecode that comes after it; not behind one by a `VarHandle`.
+- `fullFence` and the other fences of `VarHandle` are one barrier each, which holds every field.
+- On x86 and 32-bit ARM the barrier behind a volatile store goes if another full barrier follows with only plain
+  accesses and no branch between: a full fence, a volatile store or an entered monitor. So a plain load between the two
+  can come before the first store. Up to JDK 26 a full fence goes the same way, against what Java promises: the
+  [quirk](quirks.md) `c2-first-fence`.
+- A volatile load whose value nobody uses goes, and only its barrier stays. On 64-bit ARM that is weaker than Java
+  promises: the quirk `c2-unused-volatile-load`.
+- `getAndAdd` and its kin of `AtomicInteger`, `AtomicLong` and `Unsafe` are taken in as one atomic addition. If nobody
+  uses what it gives, C2 of JDK 25 takes a form that doesn't acquire on 64-bit ARM with atomic instructions, against what
+  Java promises: the quirk `c2-unused-add`.
 - Loops are as they are, or have the test behind, the first turn apart, two or four turns in a row, or groups of two or
   four turns with one test (then only the group's last store to a field is made). Counted loops may have no poll.
 - A lock that the thread holds already is left out. Two regions one after the other on the same object become one.
@@ -86,7 +96,7 @@ Our model cannot reproduce some things that real C2 may do:
 - compiled exception handlers: here the interpreter goes on;
 - counted loops other than an `int` going up or down by a constant to a fixed limit: here they keep their polls and
   their turns do not come in groups;
-- inlining of the intrinsic methods (compare-and-swap, `VarHandle`, `Unsafe`): each is a call, which nothing moves past.
+- inlining of the other intrinsic methods (compare-and-swap, accesses by `VarHandle` or `Unsafe`): each is a call, which nothing moves past.
 
 - Neighbouring small stores are not made into one wide one. That gives nothing new to see (they would be seen together
   instead of one by one).

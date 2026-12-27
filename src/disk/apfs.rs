@@ -1,17 +1,18 @@
 //! A disk with macOS's APFS on it, and a drive with a memory of its own: what the kernel hands to the drive isn't safe
 //! before the drive has written it, and that goes in any order.
 //!
-//! - `fsync`, which is Java's `FileDescriptor.sync`, hands over the file's pages and all that was done to names, sizes and
-//!   modes so far. So do `msync` and each write to a file that was opened to be always safe. After a failure of the power
-//!   any part of that can be there, and a later part without an earlier one.
-//! - `F_FULLFSYNC`, Java's `FileChannel.force`, does the same and then waits until the drive has written all that it was
-//!   given, of any file.
+//! - `fsync`, which is Java's `FileDescriptor.sync`, hands over the file's pages and nothing else. So do `msync` and each
+//!   write to a file that was opened to be always safe. The file's new size, its name and where its pages are stay in
+//!   memory: what was added to a file is lost with the power though it was synced.
+//! - Those are handed over by `F_FULLFSYNC`, Java's `FileChannel.force`, all of them of all files; it then waits until the
+//!   drive has written all that it was given. Or by the system itself: every 30 s on a real one, here at any time.
 //! - What was done to names, sizes and modes is there up to one moment, all of it. A page that isn't there reads as it was
 //!   before, or as noughts where the file had nothing. A copy that the file system made shares its pages, until
 //!   one of the two is written to.
 //!
-//! The first two are from Apple's manual pages and the kernel's source, read for facts. APFS itself has no open source: that
-//! names go all together and pages one by one is an assumption, after what Apple says of it.
+//! APFS has no open source. The first two were seen on macOS 26 in a virtual machine, in what it asked of its disk and in
+//! what was left when it was killed. That what the drive has isn't safe yet is from Apple's manual pages; whether a Mac
+//! tells its drive to write all wasn't seen there. That pages go one by one is an assumption.
 
 use crate::disk::{Contents, File, Node, What};
 use serde::{Deserialize, Serialize};
@@ -95,7 +96,10 @@ impl Apfs {
                 a.written(*n, 0, b.len());
             }
         }
-        a.fsync(nodes, None);
+        for (n, p) in a.pages().collect::<Vec<_>>() {
+            a.hands(nodes, n, p);
+        }
+        a.commit(nodes);
         a.full();
         a
     }
@@ -221,14 +225,12 @@ impl Apfs {
         true
     }
 
-    /// This file's pages and all else are given to the drive; or all files' pages; or of this file only these.
-    pub fn fsync(&mut self, nodes: &Nodes, of: Option<(Node, std::ops::RangeInclusive<u32>)>) {
-        let among = |w: &(Node, u32)| of.as_ref().is_none_or(|(n, pages)| w.0 == *n && pages.contains(&w.1));
-        let pages: Vec<_> = self.pages().filter(among).collect();
-        for (n, p) in pages {
+    /// These pages of the file are given to the drive.
+    pub fn fsync(&mut self, nodes: &Nodes, of: Node, pages: std::ops::RangeInclusive<u32>) {
+        let among: Vec<_> = self.pages().filter(|(n, p)| *n == of && pages.contains(p)).collect();
+        for (n, p) in among {
             self.hands(nodes, n, p);
         }
-        self.commit(nodes);
     }
 
     /// The drive writes all that it was given.

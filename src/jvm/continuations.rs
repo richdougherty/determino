@@ -12,7 +12,9 @@ use crate::jvm::native::files::{label, Code};
 use crate::jvm::native::invoke::{CALL_VIRTUAL, MIRROR, RESOLVED};
 use crate::jvm::resolve::OVERPASS;
 use crate::jvm::Ins::{self, *};
-use crate::jvm::{frames_shown, Element, First, Frame, If as Is, Jvm, Method, Ref, Swapping, Thread, Trouble, Ty};
+use crate::jvm::{
+    frames_shown, Element, First, Frame, If as Is, Jvm, Kind, Method, Ref, Swapping, Thread, Trouble, Ty,
+};
 use crate::memory::Order;
 use serde::{Deserialize, Serialize};
 
@@ -160,6 +162,39 @@ impl Thread {
             },
         };
         self.told(from, to).rev().flat_map(|(m, at)| [m as i64, at as i64]).collect()
+    }
+
+    /// Those of its own that a dump has, the innermost first: which it is, its method and the instruction. What a virtual
+    /// thread does that it carries isn't its own.
+    pub(crate) fn frames_told(&self, jvm: &Jvm) -> Vec<(u32, u32, u32)> {
+        let to = self.entries.iter().find(|e| e.is_virtual).map_or(self.frames.len(), |e| e.frame as usize + 1);
+        let all = (0..).zip(self.told(0, to)).filter(|(_, (m, _))| jvm.is_told(*m, true));
+        let mut all: Vec<_> = all.map(|(n, (m, at))| (n, m, at)).collect();
+        all.reverse();
+        all
+    }
+
+    /// The object whose monitor it enters or waits on: it is in one of the JVM's methods for that. Null if there is none.
+    pub(crate) fn monitor_ahead(&self, jvm: &Jvm) -> i64 {
+        let Some(f) = self.frames.last() else { return 0 };
+        if f.method != jvm.blocked && !self.is_in_wait(jvm, f.method) {
+            return 0;
+        }
+        let what = self.slots[f.base as usize];
+        // What a class's initialization has is no object.
+        match jvm.object(what) {
+            Ok(o) if !matches!(o.kind, Kind::Statics) => what,
+            _ => 0,
+        }
+    }
+
+    fn is_in_wait(&self, jvm: &Jvm, method: u32) -> bool {
+        jvm.method_names.get("java/lang/Object.wait0(J)V") == Some(&method)
+    }
+
+    /// It has waited, and was told that this is over.
+    pub(crate) fn was_notified(&self, jvm: &Jvm) -> bool {
+        self.frames.last().is_some_and(|f| self.is_in_wait(jvm, f.method) && self.slots[f.base as usize + 3] != 0)
     }
 
     /// Whether it is in a method that touches memory of this session. HotSpot looks at so many frames.
@@ -313,8 +348,8 @@ impl Jvm {
     /// A method of a Thread, the continuation that it carries if that is meant, and whether it is for a dump: then the
     /// hidden frames are in it. The elements are bare: for a dump they stay so, and show the loader and the module of
     /// each, as in HotSpot; for others the JDK's code goes on to compute what isn't worth showing. Null if there is
-    /// nothing.
-    fn trace_of_thread(&mut self) -> u32 {
+    /// nothing. If the last is below zero, the first is an object that keeps such a trace, and the second how long it is.
+    pub(crate) fn trace_of_thread(&mut self) -> u32 {
         let name = "the JVM's trace of a thread";
         if let Some(m) = self.method_names.get(name) {
             return *m;
@@ -323,7 +358,10 @@ impl Jvm {
         let fill = self.refer(call(STATICALLY, ELEMENT, &fill));
         let (new, init) = (self.refer(Ref::New(ELEMENT.into())), self.refer(call(SPECIAL, ELEMENT, "<init>()V")));
         let mut code = Code::new(&[self.refer(Ref::New("java/lang/Object".into())), SetLocal(3)]);
-        code.add(&[Local(3), Local(0), Local(1), Local(2), Look, SetLocal(4), Local(4), If(Is::Eq, label(2))]);
+        // Its trace is what is told of a thread, or it is kept by the first already, and so long.
+        code.add(&[Local(2), If(Is::Ge, label(3)), Local(0), SetLocal(3), Local(1), Goto(label(4))]).mark(3);
+        code.add(&[Local(3), Local(0), Local(1), Local(2), Look]).mark(4);
+        code.add(&[SetLocal(4), Local(4), If(Is::Eq, label(2))]);
         code.add(&[Local(4), self.refer(Ref::NewArray(format!("[L{ELEMENT};"))), SetLocal(5), Local(4), SetLocal(6)]);
         code.mark(0).add(&[Local(6), If(Is::Le, label(1)), Inc(6, -1), Local(5), Local(6), new, Dup(1, 0), init]);
         code.add(&[PutElement(Element::Reference), Goto(label(0))]).mark(1);

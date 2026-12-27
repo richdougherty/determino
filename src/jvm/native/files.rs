@@ -88,6 +88,30 @@ pub(crate) fn built_in(file: &str, system: System) -> bool {
         .is_some_and(|n| ALL.contains(&n))
 }
 
+/// The array and the place for the kernel: what is behind so many bytes at this address, and how many that are of all.
+fn rest(address: u16, all: u16, done: u16) -> Vec<Ins> {
+    let at = [Local(address), Const(0), Local(done), Const(0), Do(Ty::Long, self::Do::Add), Pop(1)];
+    [&[Const(0)][..], &at, &[Local(all), Local(done), Do(Ty::Int, self::Do::Sub)]].concat()
+}
+
+/// So many more are done.
+fn counted(done: u16) -> [Ins; 3] {
+    [Local(done), Do(Ty::Int, self::Do::Add), SetLocal(done)]
+}
+
+/// All of the file of the second number to that of the first, in the kernel, and 0; or it throws. Simple: a piece at a
+/// time, for all to see, where Linux may do more at once.
+fn copies(throw: u32) -> Vec<Ins> {
+    const PIECE: i64 = 32768;
+    let mut code = Code::new(&[Const(PIECE), Allocate, SetLocal(4)]);
+    code.mark(0).add(&[Local(1), Const(0), Local(4), Const(PIECE), Sys(Sys::Read { at: false }), SetLocal(5)]);
+    code.add(&[Local(5), If(self::If::Le, label(1)), Const(0), SetLocal(6)]).mark(2).add(&[Local(0)]);
+    code.add(&rest(4, 5, 6)).add(&[Sys(Sys::Write { at: false }), Dup(1, 0), If(self::If::Lt, label(3))]);
+    code.add(&counted(6)).add(&[Local(6), Local(5), IfTwo(self::If::Lt, label(2)), Goto(label(0))]);
+    code.mark(3).add(&[SetLocal(5)]).mark(1).add(&[Local(4), Free, Local(5)]).or(throw, &[]);
+    code.add(&[Pop(1), Const(0), ReturnValue]).end()
+}
+
 impl Jvm {
     /// The words for an error: of an answer below zero.
     fn error_text(&mut self, net: bool) -> u32 {
@@ -230,9 +254,11 @@ impl Jvm {
                     let throw = self.throw_unix();
                     let mut code = Code::new(&[]);
                     code.mark(0).add(&[Local(1), Const(0), Local(2), Local(4), Sys(Sys::Read { at: false })]);
-                    code.or(throw, &[]).add(&[SetLocal(7), Local(7), If(self::If::Eq, label(1)), Local(0), Const(0)]);
-                    code.add(&[Local(2), Local(7), Sys(Sys::Write { at: false })]).or(throw, &[]);
-                    code.add(&[Pop(1), Goto(label(0))]).mark(1).add(&[Return]).end()
+                    code.or(throw, &[]).add(&[SetLocal(7), Local(7), If(self::If::Eq, label(1))]);
+                    code.add(&[Const(0), SetLocal(8)]).mark(2).add(&[Local(0)]).add(&rest(2, 7, 8));
+                    code.add(&[Sys(Sys::Write { at: false })]).or(throw, &[]).add(&counted(8));
+                    code.add(&[Local(8), Local(7), IfTwo(self::If::Lt, label(2)), Goto(label(0))]);
+                    code.mark(1).add(&[Return]).end()
                 }
                 // There are no libraries: what is native is here.
                 ("jdk/internal/loader/BootLoader", "loadLibrary(Ljava/lang/String;)V") => vec![Return],
@@ -261,7 +287,8 @@ impl Jvm {
                     vec![Const(if self.system.is_windows() { 16 } else { 1024 }), ReturnValue]
                 }
                 ("java/nio/MappedMemoryUtils", "force0(Ljava/io/FileDescriptor;JJ)V") => {
-                    let io = self.throw_io(IO_EXCEPTION);
+                    let after = if self.system.is_windows() { "" } else { " (msync with parameter MS_SYNC failed)" };
+                    let io = self.throw_io_with(IO_EXCEPTION, after);
                     let mut code = Code::new(&[LocalWide(1), LocalWide(3), Sys(Sys::SyncMapped)]);
                     code.or(io, &[]).add(&[Return]).end()
                 }
@@ -289,7 +316,10 @@ impl Jvm {
                 ("sun/nio/ch/NativeThread" | "sun/nio/fs/LinuxNativeDispatcher", "init()V") => vec![Return],
                 ("sun/nio/ch/NativeThread", "supportPendingSignals0()Z") => vec![Const(0), ReturnValue],
                 // IOStatus.UNSUPPORTED_CASE: it copies through a buffer then.
-                ("sun/nio/fs/LinuxNativeDispatcher", "directCopy0(IIJ)I") => vec![Const(-6), ReturnValue],
+                ("sun/nio/fs/LinuxNativeDispatcher", "directCopy0(IIJ)I") => {
+                    let throw = self.throw_io(IO_EXCEPTION);
+                    copies(throw)
+                }
                 ("sun/nio/fs/LinuxNativeDispatcher", "posix_fadvise(IJJI)I") => vec![Const(0), ReturnValue],
                 _ if class.starts_with("sun/nio/fs/") || self.system.is_mac() => {
                     return self.of_one_system(class, method)
@@ -308,16 +338,7 @@ impl Jvm {
         let mut code = Code::new(&[]);
         Some(match (class, method) {
             ("sun/nio/fs/BsdNativeDispatcher", "initIDs()V") => vec![Return],
-            // From one file to another, a piece at a time, as the C library does it.
-            ("sun/nio/fs/BsdFileSystem", "directCopy0(IIJ)I") => {
-                const PIECE: i64 = 32768;
-                code.add(&[Const(PIECE), Allocate, SetLocal(4)]).mark(0);
-                code.add(&[Local(1), Const(0), Local(4), Const(PIECE), Sys(Sys::Read { at: false }), SetLocal(5)]);
-                code.add(&[Local(5), If(self::If::Le, label(1)), Local(0), Const(0), Local(4), Local(5)]);
-                code.add(&[Sys(Sys::Write { at: false }), SetLocal(5), Local(5), If(self::If::Ge, label(0))]);
-                code.mark(1).add(&[Local(4), Free, Local(5)]).or(throw, &[]);
-                code.add(&[Pop(1), Const(0), ReturnValue]).end()
-            }
+            ("sun/nio/fs/BsdFileSystem", "directCopy0(IIJ)I") => copies(throw),
             // To the form that has letters and accents as one, 2; the other is only for who asks with a property.
             ("sun/nio/fs/MacOSXNativeDispatcher", "normalizepath([CI)[C") => {
                 const STRING: &str = "java/lang/String";
@@ -438,9 +459,11 @@ impl Jvm {
                 code.add(&fd).add(&[Local(1), Sys(Sys::WriteOne)]).or(io, &[]).add(&[Return]).end()
             }
             "writeBytes([BIIZ)V" | "writeBytes0([BII)V" => {
-                code.add(&[Local(3), If(self::If::Ne, label(1)), Return]).mark(1).add(&fd);
+                // What found no room is tried again, and then says so.
+                code.mark(0).add(&[Local(3), If(self::If::Gt, label(1)), Return]).mark(1).add(&fd);
                 code.add(&[Local(1), Local(2), Local(3), Sys(Sys::Write { at: false })]).or(io, &[]);
-                code.add(&[Return]).end()
+                code.add(&[SetLocal(5), Local(2), Local(5), Do(Ty::Int, self::Do::Add), SetLocal(2)]);
+                code.add(&[Local(3), Local(5), Do(Ty::Int, self::Do::Sub), SetLocal(3), Goto(label(0))]).end()
             }
             "isRegularFile0(Ljava/io/FileDescriptor;)Z" => {
                 code.add(&[Local(1)]).add(&number).add(&[Sys(Sys::Stat { path: false })]).or(io, &[]);
@@ -751,6 +774,12 @@ impl Jvm {
             // Simple: all at once, as for one buffer.
             "writev0(Ljava/io/FileDescriptor;JI)J" => {
                 code.add(&[Local(1), Local(3), Sys(Sys::WriteParts)]).or(io, &[]).add(&[Const(0), ReturnWide]).end()
+            }
+            // Nothing read is the end.
+            "readv0(Ljava/io/FileDescriptor;JI)J" => {
+                code.add(&[Local(1), Local(3), Sys(Sys::ReadParts)]).or(io, &[]);
+                code.add(&[Dup(1, 0), If(self::If::Ne, label(0)), Pop(1), Const(-1)]).mark(0);
+                code.add(&[Const(0), ReturnWide]).end()
             }
             "pwrite0(Ljava/io/FileDescriptor;JIJ)I" => {
                 code.add(&[Const(0), Local(1), Local(3), Local(4), Sys(Sys::Write { at: true })]).or(io, &[]);

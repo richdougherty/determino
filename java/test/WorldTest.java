@@ -222,6 +222,29 @@ public class WorldTest {
         }
     }
 
+    static void aQuirkIsSwitchedOff() {
+        try (World w = new World()) {
+            same(true, w.java(GUESTS, "Hello").start().quirks().get("c1-keeps-own-stores"));
+            Machine other = w.java(GUESTS, "Hello").quirk("c1-keeps-own-stores", false).start();
+            same(false, other.quirks().get("c1-keeps-own-stores"));
+            fails(IllegalArgumentException.class, () -> w.java(GUESTS, "Hello").quirk("none", true).start());
+        }
+    }
+
+    static void aFullDiskTakesAPartOfAWrite() {
+        try (World w = new World()) {
+            Machine jvm = w.java(GUESTS, "Full").arguments("/tmp").start();
+            // JAVA_HOME's JDK may be one for macOS or Windows, whose disks always have room.
+            if (!jvm.quirks().containsKey("linux-listener-end")) {
+                fails(IllegalStateException.class, () -> jvm.hasRoom(1));
+                return;
+            }
+            jvm.hasRoom(1);
+            w.run().go();
+            same(true, jvm.console().startsWith("a: 4096\nb in part: java.io.IOException: No space left on device\n"));
+        }
+    }
+
     static void anObjectCanFailToBeMade() {
         try (World w = new World()) {
             Machine jvm = w.java(GUESTS, "Buffers").start();

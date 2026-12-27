@@ -111,6 +111,16 @@ impl Image {
         Some(Version(u16::from_be_bytes([major[0], major[1]]).checked_sub(44)?))
     }
 
+    /// Its whole version, as [25, 0, 5, 1]; empty if it doesn't say.
+    pub fn release(&self) -> Vec<u16> {
+        let text = || {
+            let class = ClassFile::read(self.file("java/lang/VersionProps.class")?).ok()?;
+            let is = |f: &&Member| f.name == "VERSION_NUMBER";
+            class.text(class.fields.iter().find(is)?.constant?).ok().map(String::from)
+        };
+        text().iter().flat_map(|t| t.split('.')).map_while(|n| n.parse().ok()).collect()
+    }
+
     /// How long the addresses of its processors are, which the build wrote into a class.
     pub fn width(&self) -> Width {
         let bits = || {

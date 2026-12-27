@@ -18,7 +18,7 @@ does any one thing that `world.can()` names. The same calls give the same run ea
 from __future__ import annotations
 
 import re
-from typing import Callable, Iterable, Optional, Union
+from typing import Callable, Iterable, Mapping, Optional, Union
 
 from ._determino import CHOICES, COMPONENTS, NotModelled
 from ._determino import World as _World
@@ -528,6 +528,12 @@ class Machine:
         """A file that was there before anything ran; None makes a directory, as `after_power_cuts` tells of it."""
         self._world._w.put(self.number, path, contents)
 
+    @property
+    def quirks(self) -> dict[str, bool]:
+        """The faults of real JVMs and systems that can be had here, and whether this machine has them. `World.java` can switch
+        them."""
+        return dict(self._world._w.quirks(self.number))
+
     def compile(self, method: str, number: Optional[int] = None, **ways: Way) -> Compiled:
         """HotSpot's C2 compiles a method, as `Main.run`, or `Main.run(I)V` if there are several: calls from now on run that
         code, whose loads and stores may be fewer and in another order. As on a real JVM, what the method has never come to
@@ -612,6 +618,11 @@ class Machine:
             self._world.step(f"first {self.number}/0/{g._reference}")
         self._world.step(f"collect {self.number}/0{'/soft' if soft else ''}")
 
+    def has_room(self, pages: int | None) -> None:
+        """Its disk is full but for so many pages of 4096 bytes. A write that finds room for a part of its bytes writes
+        only these; the next one fails. None: there is always room again. Only on Linux."""
+        self._world.step(f"room {self.number}/{-1 if pages is None else pages}")
+
     def settle(self) -> None:
         """All stores are in memory, and all threads have seen them."""
         self._world.step(f"settle {self.number}")
@@ -638,7 +649,8 @@ class World:
              jdk: Optional[str] = None, name: Optional[str] = None, seed: Optional[int] = None, stack: int = 0,
              heap: int = 0, gc: Optional[bool] = None, disk: Optional[str] = None,
              pace: Optional[int] = None, options: Iterable[str] = (), arguments: Iterable[str] = (),
-             processors: Optional[int] = None, bits: Optional[int] = None, start: bool = True) -> Machine:
+             processors: Optional[int] = None, bits: Optional[int] = None,
+             quirks: Mapping[str, bool] = {}, start: bool = True) -> Machine:
         """A machine that runs a Java program.
 
         files: a directory of class files, or a jar. class_path: names within that directory, with commas between.
@@ -649,6 +661,8 @@ class World:
         processors: how many a program is told of; 4 if it isn't said.
         bits: 32 for a processor of 32 bits, x86 or ARM by the memory. So it is anyway with a JDK for one, or on armv7. The JDK has to
         be one for Linux.
+        quirks: faults of the JVM and the system by name, to switch on or off: {"c1-keeps-own-stores": False}. Those not said
+        are as in the JDK's release. `machine.quirks` lists them.
         seed: of what differs from machine to machine and run to run, such as random numbers and identity hashes. Without one, a
         world's second machine has 1 and so on, so that no two draw the same.
         pace: how many nanoseconds go by in each of its steps. 0 if it isn't said: time stands still while anything can go on, and a
@@ -660,7 +674,7 @@ class World:
         if seed is None and self._w.machines:
             seed = self._w.machines
         n = self._w.java(files, main, class_path, memory, jdk, name or f"m{self._w.machines}", seed, stack, heap, gc,
-                         disk, pace, list(options), list(arguments), processors, bits, start)
+                         disk, pace, list(options), list(arguments), processors, bits, list(quirks.items()), start)
         return Machine(self, n)
 
     def toy(self, program: str, *, memory: str = "plain", name: Optional[str] = None) -> Machine:

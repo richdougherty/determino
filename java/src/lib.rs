@@ -182,6 +182,10 @@ fn java(w: &mut World, words: &[&str]) -> Result<Vec<String>, No> {
         Some(other) => return Err(format!("there is no disk {other}: ext4, btrfs or apfs").into()),
     }
     m.arguments(&all("argument"));
+    for q in all("quirk") {
+        let (name, on) = q.split_once(':').ok_or("a quirk, and whether it is on")?;
+        m.quirk(name, on == "true")?;
+    }
     all("option").iter().try_for_each(|o| m.option(o))?;
     let m = if of("start") == Some("false") { m } else { started(m)? };
     Ok(vec![w.add(m).to_string()])
@@ -340,6 +344,10 @@ fn answer(world: i64, what: &str, words: &[&str]) -> Result<Vec<String>, No> {
         ("look", [m, component]) => {
             let m = of_machine(w, m)?;
             vec![w.look(component, m).ok_or(format!("there is no component {component}"))?]
+        }
+        ("quirks", [m]) => {
+            let all = w.machines[of_machine(w, m)? as usize].all_quirks();
+            all.iter().map(|(name, on)| format!("{name}:{on}")).collect()
         }
         ("console", [m]) => vec![w.console(of_machine(w, m)?)],
         ("type", [m, text]) => {

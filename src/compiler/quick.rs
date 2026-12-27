@@ -16,6 +16,8 @@ use crate::compiler::Compiled;
 use crate::guest::{stop, Stop};
 use crate::jvm::link::{ABSTRACT, NATIVE, STATIC, SYNCHRONIZED};
 use crate::jvm::{Check, Do, Element, Handler, Ins, Jvm, Method, Narrow, Thread, Ty};
+use crate::memory::Order;
+use crate::quirks::Quirk;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// HotSpot's `C1MaxInlineSize` in bytes, and `C1MaxInlineLevel`.
@@ -52,6 +54,8 @@ struct Known {
     objects: BTreeSet<Value>,
     /// Those whose class is known.
     classes: BTreeMap<Value, u32>,
+    /// Whether it goes on knowing that after a volatile load, too: [`Quirk::C1KeepsOwnStores`].
+    keeps: bool,
     /// The method's own object is in the first local all the time.
     has_this: bool,
     last: Value,
@@ -87,7 +91,14 @@ impl Known {
     }
 
     fn forget(&mut self) {
-        *self = Known { last: self.last, has_this: self.has_this, ..Known::default() };
+        *self = Known { last: self.last, has_this: self.has_this, keeps: self.keeps, ..Known::default() };
+    }
+
+    fn loads(&mut self, order: Order) {
+        if order == Order::Volatile && !self.keeps {
+            self.stored.clear();
+            self.made.clear();
+        }
     }
 
     /// The instruction is done, whose place is this.
@@ -135,7 +146,10 @@ impl Known {
                 self.classes.insert(self.last, c);
                 self.made.insert(self.last, BTreeMap::new());
             }
-            Ins::GetStatic(.., e) => self.push(1 + e.wide()),
+            Ins::GetStatic(_, order, e) => {
+                self.loads(order);
+                self.push(1 + e.wide());
+            }
             // An object that was made here is thought to be nobody else's still.
             Ins::PutStatic(.., e) => self.drop(1 + e.wide()),
             Ins::GetField(field, order, e) => {
@@ -146,9 +160,10 @@ impl Known {
                     Some(fields) => fields.get(&field).copied(),
                     None => self.stored.get(&field).filter(|s| s.0 == object).map(|s| s.1),
                 };
-                if let Some(store) = store.filter(|_| order == crate::memory::Order::Plain) {
+                if let Some(store) = store.filter(|_| order == Order::Plain) {
                     return Turns::Takes(store);
                 }
+                self.loads(order);
             }
             Ins::PutField(field, _, e) => {
                 let (value, _) = (self.pop(), self.drop(e.wide()));
@@ -428,8 +443,9 @@ impl Jvm {
                 begins.extend(to);
             }
         }
+        let keeps = self.quirks.contains(&Quirk::C1KeepsOwnStores);
         let has_this = own.flags & STATIC == 0 && !own.code.contains(&Ins::SetLocal(0));
-        let known = Known { has_this, ..Known::default() };
+        let known = Known { has_this, keeps, ..Known::default() };
         let (all, turns, calls) = Default::default();
         let mut taken = Taken { all, turns, known, locals: own.locals, calls };
         for (at, ins) in (0..).zip(&own.code) {

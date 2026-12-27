@@ -266,9 +266,10 @@ const WRITING: i64 = -2;
 pub(crate) const CLOSED: i64 = 10_000;
 
 /// Linux's numbers, and the C library's words.
-pub(crate) const ERRORS: [(&str, i64, &str); 56] = [
+pub(crate) const ERRORS: [(&str, i64, &str); 57] = [
     ("EPERM", 1, "Operation not permitted"),
     ("ENOENT", 2, "No such file or directory"),
+    ("EIO", 5, "Input/output error"),
     ("EBADF", 9, "Bad file descriptor"),
     ("EACCES", 13, "Permission denied"),
     ("EBUSY", 16, "Device or resource busy"),

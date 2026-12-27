@@ -174,7 +174,8 @@ On 25:
   taken by a thread that came by, and leaves once more.
 - So a platform thread can stay blocked at a free monitor: a virtual thread before it in the queue was told and gets
   no carrier. A real JDK 25 stood still in each of four runs of such a program (test program `Stranded`), and ended in
-  each of four with the platform thread first in the queue.
+  each of four with the platform thread first in the queue. From 25.0.6 on such a thread looks from time to time by
+  itself, as when the [quirk](quirks.md) `platform-thread-stranded` is off.
 - A virtual thread that cannot leave its carrier looks for the monitor from time to time by itself. Simpler here: it
   may do so at any moment; HotSpot does after 1, 8, 64 and 512 ms and then each second.
 
@@ -397,8 +398,13 @@ The memory beans tell how much of the heap is used. They have a pool for the hea
   `UnsupportedOperationException`.
 - Starting a process (`ProcessBuilder`, `Runtime.exec`) stops by name. If the machine's disk has no such program, it
   throws Java's `IOException` with `error: 2`, as it should. The disk has none unless you put it there.
-- The management beans tell a JVM's uptime, its threads and classes and the machine's free memory. Thread dumps,
-  `findDeadlockedThreads`, processor time and load average stop by name, and so does Java Flight Recorder.
+- The management beans tell a JVM's uptime, its threads and classes, the machine's free memory and how many files are
+  open. How busy a processor, a process or a thread is, and what a thread allocates, isn't measured: the beans say -1,
+  as they may. Java Flight Recorder stops by name.
+- `ThreadMXBean` tells what each thread waits for, who has it, and what it holds itself, all at one moment;
+  `findDeadlockedThreads` finds a circle. As in HotSpot, a thread that only waits for one of the circle can be told with
+  them, and one that was notified and wants its monitor back is not. The program `Dumps` was held against real JDKs 21
+  and 25. A lambda has no frame of its own in a trace, where HotSpot shows its hidden class.
 
 **Collection**
 

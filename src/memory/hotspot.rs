@@ -32,6 +32,19 @@ pub enum Cpu {
     Neoverse,
 }
 
+/// What C2 does for the processor about the full barriers in its code.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+pub enum FullBarriers {
+    /// Each is there.
+    #[default]
+    All,
+    /// One isn't there if another comes after it, or a store that has one, or a monitor is entered, with only plain
+    /// accesses between.
+    Last,
+    /// Each is there, and one before each volatile load.
+    BeforeLoads,
+}
+
 /// Which JVM makes the code, for what.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
 pub struct Code {
@@ -39,6 +52,8 @@ pub struct Code {
     /// The JDK's feature version.
     pub jdk: u32,
     pub cpu: Cpu,
+    /// [`crate::quirks::Quirk::Arm32FinalFields`].
+    pub bare: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -106,8 +121,7 @@ impl Code {
         match stays {
             Stays::All => self.release_barrier(),
             Stays::Stores => &[Barrier::Stores],
-            // The interpreter of 25 has none in this port: JDK-8333957.
-            Stays::Final if self.is_narrow() && self.runs == Runs::Interpreter && self.jdk >= 25 => &[],
+            Stays::Final if self.is_narrow() && self.runs == Runs::Interpreter && self.bare => &[],
             Stays::Final if self.runs == Runs::Compiled && self.jdk < 25 => FULL,
             Stays::Final => &[Barrier::Stores],
         }
@@ -134,6 +148,8 @@ impl Code {
         let releases = Atomic { weak: weak && self.cpu == Cpu::Pairs, ..self.atomic(false, true) };
         match order {
             Swaps::Volatile => Made { before: &[], how: Atomic { acquires: true, ..releases }, after: None },
+            // LDADDAL into the register of nought, and that doesn't acquire.
+            Swaps::Unused => Made { before: &[], how: Atomic { acquires: self.has_pairs(), ..releases }, after: None },
             Swaps::Acquire => Made { before: &[], how: releases, after: Some(Barrier::Loads) },
             Swaps::Release => Made { before: self.release_barrier(), how: releases, after: None },
             Swaps::Plain => Made { before: &[], how: releases, after: None },
@@ -221,7 +237,7 @@ impl Code {
         }
         match (self.runs, order) {
             (Runs::Interpreter, _) => OnPower { before: Some(Barrier::Full), stands: false, after: true },
-            (_, Swaps::Volatile) => OnPower { before: Some(Barrier::Full), stands: true, after: false },
+            (_, Swaps::Volatile | Swaps::Unused) => OnPower { before: Some(Barrier::Full), stands: true, after: false },
             (_, Swaps::Acquire) => OnPower { stands: true, ..OnPower::default() },
             (_, Swaps::Release) => OnPower { before: Some(Barrier::Light), ..OnPower::default() },
             (_, Swaps::Plain) => OnPower::default(),

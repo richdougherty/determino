@@ -7,6 +7,7 @@
 use crate::disk::Own;
 use crate::guest::{Answer, Request, Stop};
 use crate::net::Network;
+use crate::os::system::System;
 use crate::os::Machine;
 use serde::{Deserialize, Serialize};
 use std::fs::File;
@@ -98,6 +99,11 @@ pub enum Step {
     Set(u32, i64),
     /// The machine's clocks go so many billionths faster than its counter from now on, or slower.
     Slew(u32, i64),
+    /// The machine's disk is full but for so many pages of 4096 bytes, or, below 0, has room without end again. On Linux.
+    Room(u32, i64),
+    /// The next time that a page of a file is brought to the machine's drive, it can't write it: machine, file, page. On
+    /// ext4. The next who syncs the file is told of it, and the kernel doesn't try again.
+    Refuse(u32, u32, u32),
 }
 
 impl std::fmt::Display for Step {
@@ -140,6 +146,8 @@ impl std::fmt::Display for Step {
             Step::Tick(m, n) => write!(f, "tick {m}/{n}"),
             Step::Set(m, n) => write!(f, "set {m}/{n}"),
             Step::Slew(m, n) => write!(f, "slew {m}/{n}"),
+            Step::Room(m, n) => write!(f, "room {m}/{n}"),
+            Step::Refuse(m, n, p) => write!(f, "refuse {m}/{n}/{p}"),
         }
     }
 }
@@ -153,6 +161,7 @@ impl std::str::FromStr for Step {
             ("tick", Some((m, n))) if n >= 0 => return Ok(Step::Tick(m, n as u64)),
             ("set", Some((m, n))) => return Ok(Step::Set(m, n)),
             ("slew", Some((m, n))) => return Ok(Step::Slew(m, n)),
+            ("room", Some((m, n))) => return Ok(Step::Room(m, n)),
             _ => {}
         }
         if let ("collect", Some(rest)) = (word, rest.strip_suffix("/soft")) {
@@ -179,6 +188,7 @@ impl std::str::FromStr for Step {
             ("page", Some(&[m, n, p])) => Ok(Step::Disk(m, Own::Page(n, p))),
             ("commit", Some(&[m])) => Ok(Step::Disk(m, Own::Commit)),
             ("written", Some(&[m, n])) => Ok(Step::Disk(m, Own::Written(n))),
+            ("refuse", Some(&[m, n, p])) => Ok(Step::Refuse(m, n, p)),
             ("settle", Some(&[m])) => Ok(Step::Settle(m)),
             ("collect", Some(&[m, p])) => Ok(Step::Collect(m, p, false)),
             ("keep", Some(&[m, p, n])) => Ok(Step::Keep(m, p, n)),
@@ -428,6 +438,13 @@ impl World {
                 let m = self.machines.get_mut(m as usize);
                 return Ok(m.is_some_and(|m| m.clocks.slew(&m.counter, n)));
             }
+            Step::Refuse(m, n, p) => {
+                return Ok(self.machines.get_mut(m as usize).is_some_and(|m| m.disk.refuses(n, p)))
+            }
+            Step::Room(m, pages) => match self.machines.get_mut(m as usize) {
+                Some(m) if m.system == System::Linux => m.disk.has_room(u64::try_from(pages).ok()),
+                _ => return Ok(false),
+            },
         }
         Ok(true)
     }

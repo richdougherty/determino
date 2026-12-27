@@ -8,7 +8,7 @@ pub mod power;
 use crate::guest::Request;
 use crate::jvm::layout::Width;
 use crate::memory::arm::{Arm, Atomic, Barrier, Done, Known, Later, Loads, Part as Bytes, Way};
-use crate::memory::hotspot::{Code, Cpu, Runs, Stays};
+use crate::memory::hotspot::{Code, Cpu, FullBarriers, Runs, Stays};
 use crate::memory::power::Power;
 use crate::os::mapped::Space;
 use serde::{Deserialize, Serialize};
@@ -38,6 +38,8 @@ pub enum Swaps {
     Acquire,
     Release,
     Plain,
+    /// A volatile one in C2's code of which nobody takes what was there.
+    Unused,
 }
 
 /// If the old number is there, puts the new.
@@ -586,7 +588,7 @@ impl Memory {
             space: Space::default(),
             backend: Backend::Arm {
                 arm: Arm::default(),
-                code: Codes { all: Code { runs, jdk: 21, cpu }, by_thread: None },
+                code: Codes { all: Code { runs, jdk: 21, cpu, bare: false }, by_thread: None },
             },
         }
     }
@@ -595,12 +597,21 @@ impl Memory {
     pub fn for_jdk(&mut self, version: u32) {
         if let Backend::Arm { code, .. } | Backend::Power { code, .. } = &mut self.backend {
             code.all.jdk = version;
+            code.all.bare = version >= 25;
+        }
+    }
+
+    /// Whether the interpreter of 32-bit ARM leaves out the barrier for final fields.
+    pub fn has_bare_final_fields(&mut self, bare: bool) {
+        if let Backend::Arm { code, .. } | Backend::Power { code, .. } = &mut self.backend {
+            code.all.bare = bare;
         }
     }
 
     /// The JVM is one for 32 bits: on ARM that is another port of HotSpot, with other barriers. No for a processor that
     /// has none.
     pub fn runs_32_bits(&mut self) -> bool {
+        self.space.has_32_bits();
         match &mut self.backend {
             Backend::Arm { code, .. } => code.all.cpu = Cpu::Narrow,
             Backend::Power { code, .. } => return code.all.cpu == Cpu::Narrow,
@@ -612,6 +623,18 @@ impl Memory {
     /// Whether the processor has 32 bits and no more.
     pub fn is_of_32_bits(&self) -> bool {
         matches!(&self.backend, Backend::Power { code, .. } if code.all.cpu == Cpu::Narrow)
+    }
+
+    /// What C2 does about full barriers.
+    pub fn full_barriers(&self) -> FullBarriers {
+        match &self.backend {
+            Backend::StoreBuffers(_) => FullBarriers::Last,
+            Backend::Arm { code, .. } | Backend::Power { code, .. } if code.all.cpu == Cpu::Narrow => {
+                FullBarriers::Last
+            }
+            Backend::Power { .. } => FullBarriers::BeforeLoads,
+            _ => FullBarriers::All,
+        }
     }
 
     /// Whether it asks what each thread runs.
@@ -656,7 +679,7 @@ impl Memory {
                 let cpu = match cpu {
                     "power" | "armv7" => {
                         let cpu = if cpu == "armv7" { Cpu::Narrow } else { Cpu::default() };
-                        let all = Code { runs, jdk: 21, cpu };
+                        let all = Code { runs, jdk: 21, cpu, bare: false };
                         let code = Codes { all, by_thread: mixed.map(|_| vec![]) };
                         let power = if cpu == Cpu::Narrow { Power::of_armv7() } else { Power::default() };
                         let backend = Backend::Power { power, code };
@@ -2019,6 +2042,17 @@ mod tests {
         let n = m.power().unwrap().can_reach().iter().find(|r| r.1 == 2).unwrap().0;
         assert!(m.reaches(n, 2));
         assert_eq!(m.swap_so(2, &of(2), 0).0, 1);
+    }
+
+    #[test]
+    fn a_constructors_barrier_on_32_bit_arm_is_there_but_with_the_quirk() {
+        for (bare, count) in [(true, 0), (false, 1)] {
+            let mut m = Memory::named("armv7-interpreted").unwrap();
+            m.for_jdk(25);
+            m.has_bare_final_fields(bare);
+            let (Backend::Arm { code, .. } | Backend::Power { code, .. }) = &m.backend else { panic!("not ARM") };
+            assert_eq!(code.all.store_fence(Stays::Final).len(), count);
+        }
     }
 
     #[test]

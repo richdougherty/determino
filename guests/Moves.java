@@ -1,4 +1,6 @@
 import java.lang.invoke.VarHandle;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 
 /** Two threads each, for the compiler: what one of them can see when it moves, joins or drops loads and stores of the
  * other. Every one has run once before, so that all names are found. */
@@ -245,5 +247,67 @@ public class Moves {
             super.run(first);
         }
         public static void main(String[] args) throws Exception { new PublishesFinal().run(new PublishesFinal()); }
+    }
+
+    /** A full fence between the store and the load, and another behind. */
+    static final class TwoFences extends Move {
+        int a() { x = 1; VarHandle.fullFence(); int i = y; VarHandle.fullFence(); return i; }
+        int b() { y = 1; VarHandle.fullFence(); int i = x; VarHandle.fullFence(); return i; }
+        public static void main(String[] args) throws Exception { new TwoFences().run(new TwoFences()); }
+    }
+
+    static final class FenceThenVolatile extends Move {
+        int a() { x = 1; VarHandle.fullFence(); int i = y; v = 1; return i; }
+        int b() { y = 1; VarHandle.fullFence(); int i = x; w = 1; return i; }
+        public static void main(String[] args) throws Exception { new FenceThenVolatile().run(new FenceThenVolatile()); }
+    }
+
+    /** With a branch between. */
+    static final class FenceThenBranch extends Move {
+        int a() { x = 1; VarHandle.fullFence(); int i = y; if (i == 0) { VarHandle.fullFence(); } return i; }
+        int b() { y = 1; VarHandle.fullFence(); int i = x; if (i == 0) { VarHandle.fullFence(); } return i; }
+        public static void main(String[] args) throws Exception { new FenceThenBranch().run(new FenceThenBranch()); }
+    }
+
+    /** What stands between two volatile stores is a plain load. Java leaves it open when that is made. */
+    static final class LoadBetweenVolatiles extends Move {
+        int a() { v = 1; int i = y; w = 1; return i; }
+        int b() { y = 1; VarHandle.fullFence(); return v; }
+        public static void main(String[] args) throws Exception {
+            new LoadBetweenVolatiles().run(new LoadBetweenVolatiles());
+        }
+    }
+
+    /** Nobody takes the value of the volatile load. */
+    static final class Unused extends Move {
+        int a() { v = 1; int unused = w; return y; }
+        int b() { y = 1; VarHandle.fullFence(); return v; }
+        public static void main(String[] args) throws Exception { new Unused().run(new Unused()); }
+    }
+
+    /** Nobody takes what the add gives. The other's store to the counter comes before it or behind. */
+    static final class Adds extends Move {
+        final AtomicInteger count = new AtomicInteger();
+        int a() { count.getAndIncrement(); return y; }
+        int b() { y = 1; count.set(5); return 0; }
+        String end() { return r + " " + count; }
+        public static void main(String[] args) throws Exception { new Adds().run(new Adds()); }
+    }
+
+    /** The same, and it takes that. */
+    static final class AddsAndTakes extends Move {
+        final AtomicInteger count = new AtomicInteger();
+        int a() { x = count.getAndIncrement(); return y; }
+        int b() { y = 1; count.set(5); return 0; }
+        String end() { return r + " " + count; }
+        public static void main(String[] args) throws Exception { new AddsAndTakes().run(new AddsAndTakes()); }
+    }
+
+    static final class AddsLongs extends Move {
+        final AtomicLong count = new AtomicLong(1L << 40);
+        int a() { count.getAndAdd(3); return (int) (count.incrementAndGet() >> 38); }
+        int b() { return 0; }
+        String end() { return r + " " + count; }
+        public static void main(String[] args) throws Exception { new AddsLongs().run(new AddsLongs()); }
     }
 }

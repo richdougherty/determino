@@ -32,14 +32,15 @@ use crate::jvm::modules::Told;
 use crate::jvm::slots::Slots;
 use crate::jvm::version::Version;
 use crate::memory::arm::Known;
-use crate::memory::hotspot::Stays;
+use crate::memory::hotspot::{FullBarriers, Stays};
 use crate::memory::{Memory, Order, Swap, Swaps};
 use crate::os::clock::{Clock, Deadline};
-use crate::os::mapped::FILES;
 use crate::os::sys::{Left, Sys};
 use crate::os::system::System;
+use crate::os::threads::Report;
+use crate::quirks::Quirk;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
 
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -47,9 +48,13 @@ pub struct Jvm {
     pub main: String,
     /// Of the JDK whose classes it runs.
     pub version: Version,
+    /// The faults that it has.
+    pub quirks: BTreeSet<Quirk>,
     pub(crate) class_path: String,
     /// The processor's, by the name that Java has for it: `os.arch`.
     pub architecture: String,
+    /// What C2 makes of full barriers for it.
+    pub(crate) full_barriers: FullBarriers,
     pub width: Width,
     /// Whose class files it runs.
     pub system: System,
@@ -139,6 +144,12 @@ pub struct Jvm {
     pub(crate) streams: BTreeMap<i64, crate::zip::Stream>,
     /// Where an exception was made: methods and places in them, the innermost first.
     pub(crate) traces: BTreeMap<i64, Vec<(u32, u32)>>,
+    /// What is told of threads and hasn't been read yet, by the object that it is asked with: see `os/threads.rs`.
+    pub(crate) reports: BTreeMap<i64, VecDeque<i64>>,
+    /// By Thread object: how many times it was blocked at a monitor, and how many times it waited, parked or slept.
+    pub(crate) waits: BTreeMap<i64, (u32, u32)>,
+    /// The most threads that there were at one time, since that was last forgotten.
+    pub(crate) peak: u32,
     /// The exceptions that were made in a method that their traces leave out.
     pub(crate) hidden_tops: BTreeSet<i64>,
     pub(crate) objects: Vec<Object>,
@@ -473,9 +484,9 @@ impl Until {
     }
 
     /// The deadline, and whether it still has to be put onto the present; none is forever.
-    fn from(self, slots: &[i64], system: System) -> (Option<Deadline>, bool) {
+    fn from(self, slots: &[i64], jvm: &Jvm) -> (Option<Deadline>, bool) {
         // On macOS a thread waits by the wall clock, but where it waits for the kernel's things.
-        let clock = if system.is_mac() { Clock::Real } else { Clock::Monotonic };
+        let clock = if jvm.system.is_mac() { Clock::Real } else { Clock::Monotonic };
         // HotSpot waits this long at the most.
         const MOST: i64 = 100_000_000 * 1_000_000_000;
         let top = |n: usize| slots[slots.len() - 1 - n];
@@ -488,7 +499,7 @@ impl Until {
             Until::Poll if time < 0 => (None, false),
             Until::Poll => (on(Clock::Monotonic, time.saturating_mul(1_000_000).min(MOST)), true),
             // It takes the permit if there is one, and goes on in any case.
-            Until::Park if system.is_windows() && top(2) == 0 && top(1) != 0 && time <= 0 => {
+            Until::Park if jvm.quirks.contains(&Quirk::WindowsParkUntil) && top(2) == 0 && top(1) != 0 && time <= 0 => {
                 (on(Clock::Real, i64::MIN), false)
             }
             Until::Park if top(2) != 0 || time < 0 || (top(1) != 0 && time == 0) => {
@@ -660,6 +671,25 @@ pub(crate) enum Ins {
     /// Of a Thread, the continuation that it carries if that is meant, and whether with hidden frames: its trace is
     /// kept by the object below them. Answers how long it is.
     Look,
+    /// Of an object that what is told is kept by, an array of threads' numbers or null, how many frames, and whether with
+    /// their monitors and with their locks: see [`Report::Some`]. Then [`Ins::NextTold`] has the words.
+    Report,
+    /// Of such an object, and whether locks count as well: see [`Report::Circles`].
+    Circles,
+    /// The next word that is kept by this object.
+    NextTold,
+    /// Of such an object: the next words are a trace, which another object keeps from here on. Answers its length.
+    TraceTold,
+    /// This Thread waits, or if not is blocked, once more.
+    Counts {
+        waits: bool,
+    },
+    /// The most threads at one time.
+    Peak,
+    /// From now on it is this.
+    SetPeak,
+    /// How many files and sockets are open.
+    OpenNumbers,
     /// The same, of a Thread, a session that is being closed, and an error or null: see [`Request::LookInside`].
     LookInside,
     /// The Thread that began after this one, or the first after null. Null after the last.
@@ -938,6 +968,8 @@ pub struct Thread {
     pub(crate) entries: Vec<Entry>,
     /// How many times it has a monitor, counting one as often as it was entered.
     pub(crate) held: u32,
+    /// Which those are, and in which frame it entered them. Not where virtual threads have monitors of their own.
+    pub(crate) locked: Vec<(u32, i64)>,
     /// What it is about to run, not begun yet.
     begins: bool,
     /// Something to do before the next instruction.
@@ -1076,9 +1108,11 @@ impl Jvm {
         let mut j = Jvm {
             main: main.into(),
             version,
+            quirks: BTreeSet::new(),
             java_loads: class_path != "/app",
             class_path: class_path.into(),
             architecture: "amd64".into(),
+            full_barriers: FullBarriers::default(),
             width: Width::default(),
             system: System::Linux,
             salt: 0,
@@ -1126,6 +1160,9 @@ impl Jvm {
             listings: BTreeMap::new(),
             streams: BTreeMap::new(),
             traces: BTreeMap::new(),
+            reports: BTreeMap::new(),
+            waits: BTreeMap::new(),
+            peak: 0,
             hidden_tops: BTreeSet::new(),
             objects: Vec::new(),
             // Address 0 is null.
@@ -1239,6 +1276,16 @@ impl Jvm {
 
     pub(crate) fn class_of(&self, reference: i64) -> Result<&Class, Trouble> {
         Ok(&self.classes[self.object(reference)?.class as usize])
+    }
+
+    /// The next word of what this object keeps. After the last it keeps nothing.
+    fn next_told(&mut self, key: i64) -> i64 {
+        let Some(words) = self.reports.get_mut(&key) else { return 0 };
+        let v = words.pop_front().unwrap_or(0);
+        if words.is_empty() {
+            self.reports.remove(&key);
+        }
+        v
     }
 
     pub(crate) fn mirrored(&self, reference: i64) -> Result<u32, Trouble> {
@@ -1486,7 +1533,7 @@ impl Jvm {
     /// Where these bytes are that Unsafe names: in one object behind its header, or outside the heap.
     fn at_offset(&self, object: i64, offset: i64, count: i64) -> Result<u64, Trouble> {
         let at = object.wrapping_add(offset);
-        if object == 0 && at as u64 >= FILES && at > 0 {
+        if object == 0 && at as u64 >= self.width.files() && at > 0 {
             // A mapped file: whether that is there is asked when the thread does it.
             return Ok(at as u64);
         }
@@ -1700,6 +1747,7 @@ impl Thread {
             scoped: 0,
             entries: Vec::new(),
             held: 0,
+            locked: Vec::new(),
             begins: true,
             first: None,
             found: None,
@@ -1721,6 +1769,20 @@ impl Thread {
     }
 
     /// The virtual thread as which it takes monitors.
+    fn has_entered(&mut self, frame: usize, monitor: i64) {
+        self.held += 1;
+        if !self.lends {
+            self.locked.push((frame as u32, monitor));
+        }
+    }
+
+    fn has_left(&mut self, monitor: i64) {
+        self.held -= 1;
+        if let Some(n) = self.locked.iter().rposition(|l| l.1 == monitor) {
+            self.locked.remove(n);
+        }
+    }
+
     pub(crate) fn owns_as(&self) -> Option<i64> {
         self.lends.then_some(self.current)
     }
@@ -1969,7 +2031,7 @@ impl Thread {
             },
             Ins::Now(Now::Nanos) => Request::Clock(Clock::Monotonic),
             Ins::Now(_) => Request::Clock(Clock::Real),
-            Ins::Until(u) => match u.from(&self.slots, jvm.system) {
+            Ins::Until(u) => match u.from(&self.slots, jvm) {
                 (Some(d), true) => Request::Clock(d.clock),
                 _ => Request::Own,
             },
@@ -1987,6 +2049,18 @@ impl Thread {
                 None => Request::Own,
                 Some(t) => Request::Look { thread: *t, about: top(1) },
             },
+            Ins::Report => {
+                let ids = match top(3) {
+                    0 => None,
+                    ids => {
+                        let Kind::Array(count) = jvm.object(ids)?.kind else { return stop("numbers in no array")? };
+                        Some((ids as u64 + jvm.first(Element::Wide), count))
+                    }
+                };
+                Request::Report(Report::Some { ids, depth: top(2), monitors: top(1) != 0, locks: top(0) != 0 })
+            }
+            Ins::Circles => Request::Report(Report::Circles { locks: top(0) != 0 }),
+            Ins::OpenNumbers => Request::OpenNumbers,
             Ins::LookInside => match jvm.threads.get(&top(2)) {
                 None => Request::Own,
                 Some(t) => Request::LookInside { thread: *t, session: top(1), error: top(0) },
@@ -2107,6 +2181,7 @@ impl Thread {
             Ins::PutAt(..) => 1..3,
             Ins::SwapAt(..) => 1..4,
             Ins::Enter | Ins::Leave => last(1),
+            Ins::Now(Now::Since) => last(1),
             Ins::Now(_) => last(0),
             // Its object: for its class, its monitor, or as it mustn't be null.
             Ins::Call(m) | Ins::CallDirect(m) | Ins::CallVirtual(_, m) | Ins::CallInterface(_, m, _) => {
@@ -2366,7 +2441,8 @@ impl Thread {
                 self.slots.push(self.frames.last().expect("a frame").monitor);
                 self.call(jvm, jvm.blocked)?;
             } else {
-                self.held += 1;
+                let f = self.frames.last().expect("a frame");
+                self.has_entered(self.frames.len() - 1, f.monitor);
             }
             return Ok(());
         }
@@ -2399,8 +2475,9 @@ impl Thread {
             if std::mem::take(&mut f.fences) {
                 return Ok(());
             }
-            if std::mem::take(&mut f.monitor) != 0 {
-                self.held -= 1;
+            let monitor = std::mem::take(&mut f.monitor);
+            if monitor != 0 {
+                self.has_left(monitor);
                 return self.tells(jvm, &answer);
             }
             if self.was_reserved() {
@@ -2807,6 +2884,31 @@ impl Thread {
                 let count = jvm.keep_trace(key, &found, all);
                 self.slots.push(count);
             }
+            Ins::Report | Ins::Circles => {
+                self.drop(if ins == Ins::Report { 4 } else { 1 });
+                let key = self.pop();
+                let Answer::Words(told) = answer else { return stop("a report without an answer")? };
+                jvm.reports.insert(key, told.into());
+            }
+            Ins::NextTold => {
+                let key = self.pop();
+                let v = jvm.next_told(key);
+                self.slots.push(v);
+            }
+            Ins::TraceTold => {
+                let (by, key) = (self.pop(), self.pop());
+                let count = jvm.next_told(key);
+                let words: Vec<_> = (0..2 * count).map(|_| jvm.next_told(key)).collect();
+                jvm.traces.insert(by, words.chunks(2).map(|f| (f[0] as u32, f[1] as u32)).collect());
+                self.slots.push(count);
+            }
+            Ins::Counts { waits } => {
+                let of = jvm.waits.entry(self.pop()).or_default();
+                *if waits { &mut of.1 } else { &mut of.0 } += 1;
+            }
+            Ins::Peak => self.slots.push(jvm.peak as i64),
+            Ins::SetPeak => jvm.peak = self.pop() as u32,
+            Ins::OpenNumbers => self.slots.push(answer.word()?),
             Ins::LookInside => {
                 self.drop(3);
                 self.slots.push(if let Answer::Word(found) = answer { found } else { 0 });
@@ -3340,12 +3442,13 @@ impl Thread {
             }
             Ins::Enter if answer == Answer::Word(0) => self.call(jvm, jvm.blocked)?,
             Ins::Enter | Ins::EnterBlocked => {
-                self.drop(1);
-                self.held += 1;
+                let monitor = self.pop();
+                // The frame that waits for it isn't the one that enters.
+                self.has_entered(self.frames.len() - if ins == Ins::Enter { 1 } else { 2 }, monitor);
             }
             Ins::Leave => {
-                self.drop(1);
-                self.held -= 1;
+                let monitor = self.pop();
+                self.has_left(monitor);
                 self.tells(jvm, &answer)?;
             }
             Ins::Wait(_) => {
@@ -3353,7 +3456,10 @@ impl Thread {
                 self.tells(jvm, &answer)?;
             }
             Ins::Again => self.drop(1),
-            Ins::Entered => self.held += 1,
+            Ins::Entered => {
+                let monitor = self.slots[self.frames.last().expect("a frame").base as usize];
+                self.has_entered(self.frames.len() - 2, monitor);
+            }
             Ins::MayLeave => self.slots.push(self.may_leave(jvm) as i64),
             Ins::TakeTold => self.slots.push(answer.word()?),
             Ins::SwapTold | Ins::SwapTime => {
@@ -3403,7 +3509,7 @@ impl Thread {
                 self.slots.push(value);
             }
             Ins::Until(u) => {
-                let (deadline, from_now) = u.from(&self.slots, jvm.system);
+                let (deadline, from_now) = u.from(&self.slots, jvm);
                 self.drop(u.operands());
                 let deadline = match deadline {
                     None => [0, 0],
@@ -3530,8 +3636,9 @@ impl Thread {
         if std::mem::take(&mut f.fences) {
             return Ok(());
         }
-        if std::mem::take(&mut f.monitor) != 0 {
-            self.held -= 1;
+        let monitor = std::mem::take(&mut f.monitor);
+        if monitor != 0 {
+            self.has_left(monitor);
             if let Answer::Word(v @ 1..) = answer {
                 // That first, and from there it goes on unwinding.
                 self.first = None;

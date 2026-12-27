@@ -197,6 +197,13 @@ fn programs_that_see_no_width_print_the_same_as_ever() {
 }
 
 #[test]
+fn files_and_sockets_give_what_they_do_with_64_bits_mapped_ones_too() {
+    gives("Mapped", include_str!("../guests/Mapped.expected"));
+    gives("Paths", include_str!("../guests/Paths.expected"));
+    gives("Sockets", include_str!("../guests/Sockets.expected"));
+}
+
+#[test]
 fn on_arm_strings_have_two_bytes_for_each_character_whatever_is_in_them() {
     let bytes = |memory| {
         let mut w = world(memory, "Hello", &[]);

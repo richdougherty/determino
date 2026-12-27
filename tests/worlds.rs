@@ -1025,6 +1025,9 @@ fn on_21_a_notice_can_be_lost_to_an_interrupt_of_the_same_moment_and_only_if_ask
         until(&mut w, C, "notify");
         w
     };
+    let mut mended = begun(&["interrupt".into()]);
+    mended.machines[0].quirk("interrupt-takes-notify", false).unwrap();
+    assert!(!mended.step(lose).unwrap());
     // The first waiter sleeps: it can't overlook anything.
     assert!(!begun(&[]).step(lose).unwrap());
     let mut w = begun(&["before".into()]);
@@ -1754,11 +1757,13 @@ fn a_virtual_thread_whose_wait_ends_by_itself_misses_no_notice_whenever_it_comes
 }
 
 /// A real JDK 25 does the same, four times of four each: with the virtual thread first it stood still, with the platform
-/// thread first it ended.
+/// thread first it ended. Since 25.0.6 such a thread looks from time to time.
 #[test]
 fn a_platform_thread_is_stranded_behind_a_virtual_one_that_was_told_and_has_no_carrier() {
-    for (main, ends) in [("Stranded", false), ("Stranded$PlatformFirst", true)] {
-        let Some(m) = machine_25(main) else { return };
+    let ways = [("Stranded", true, false), ("Stranded", false, true), ("Stranded$PlatformFirst", true, true)];
+    for (main, has_quirk, ends) in ways {
+        let Some(mut m) = machine_25(main) else { return };
+        m.quirk("platform-thread-stranded", has_quirk).unwrap();
         let mut w = World::default();
         w.add(m);
         // Main and another ask again and again, so all take turns, and time goes by.
@@ -2618,6 +2623,35 @@ fn on_arm_the_toys_threads_see_each_others_stores_early_only_if_those_need_no_lo
     }
 }
 
+/// A machine tells of the faults that it can have: none of another system's, and none that its JDK can't do here.
+#[test]
+fn a_machine_lists_the_quirks_that_it_can_have() {
+    let names = |m: &determino::os::Machine| m.all_quirks().into_iter().map(|q| q.0).collect::<Vec<_>>();
+    let on_21 = names(&java("Hello", Memory::plain()).machines[0]);
+    assert!(on_21.contains(&"c1-keeps-own-stores") && on_21.contains(&"linux-listener-end"), "{on_21:?}");
+    for absent in ["platform-thread-stranded", "windows-park-until", "macos-sync"] {
+        assert!(!on_21.contains(&absent), "{on_21:?}");
+    }
+    if let Some(m) = machine_25("Hello") {
+        assert!(names(&m).contains(&"platform-thread-stranded"));
+    }
+}
+
+/// From which second on the wall clock is read is a number that `Instant.now()` loads: the clock waits for it.
+#[test]
+fn on_arm_the_wall_clock_is_read_from_a_second_that_was_loaded_late() {
+    let mut w = java("Instants", Memory::named("arm").unwrap());
+    until(&mut w, MAIN, "spawn");
+    w.must(step(MAIN)).unwrap();
+    // The first time everything is set up.
+    until(&mut w, MAIN, "Clock.offset");
+    until(&mut w, MAIN, "clock(");
+    until(&mut w, MAIN, "Clock.offset");
+    w.must(Step::Later(0, 0, 0)).unwrap();
+    w.finish().unwrap();
+    assert_eq!(w.console(0), "0\n");
+}
+
 #[test]
 fn what_libraries_ask_of_class_files_and_of_the_process_is_answered_as_a_real_jvm_does() {
     const EXPECTED: &str = include_str!("../guests/Told.expected");
@@ -2719,6 +2753,9 @@ fn a_connection_made_in_the_middle_of_its_listeners_close_can_end_as_if_it_had_b
     w.must(Step::Arrive(0, ends[0], 0)).unwrap();
     assert!(w.until(B, "close {").unwrap());
     let Step::Thread(m, p, t) = step(B) else { unreachable!("it is a thread's") };
+    let mut other = w.clone();
+    other.machines[0].quirk("linux-listener-end", false).unwrap();
+    assert!(!other.step(Step::Shut(m, p, t)).unwrap());
     w.must(Step::Shut(m, p, t)).unwrap();
     assert!(!w.step(Step::Shut(m, p, t)).unwrap());
     assert!(w.machines[0].sockets.sockets[&ends[1]].way.is_empty());
@@ -2896,8 +2933,17 @@ fn a_program_is_told_how_much_memory_it_uses_with_a_limit_and_without() {
         w.machines[0].limits(0, heap);
         let mut w = start(w);
         w.finish().unwrap();
-        assert_eq!(w.console(0), "true\n".repeat(11), "{heap}");
+        assert_eq!(w.console(0), "true\n".repeat(15), "{heap}");
     }
+}
+
+/// What each thread waits for and has, and those who wait in a circle, with those of the real JVM's oddities that show.
+#[test]
+fn what_threads_wait_for_and_hold_is_told_as_by_a_real_jvm() {
+    let mut w = java("Dumps", Memory::plain());
+    w.finish().unwrap();
+    assert_eq!(w.console(0), include_str!("../guests/Dumps.expected"));
+    on_25("Dumps", include_str!("../guests/Dumps.expected"));
 }
 
 #[test]
@@ -2905,6 +2951,65 @@ fn a_mapped_file_gives_a_real_jvms_output() {
     let mut w = java("Mapped", Memory::plain());
     w.finish().unwrap();
     assert_eq!(w.console(0), include_str!("../guests/Mapped.expected"));
+}
+
+/// What a real JVM printed on an ext4 with four free pages, mounted with `data=journal`: see `disk/room.rs`.
+#[test]
+fn a_disk_with_room_for_four_pages_gives_a_real_jvms_output() {
+    let mut w = from_the_start(CLASSES, "Full", Memory::plain());
+    w.machines[0].disk.with_ext4(4096);
+    w.machines[0].arguments(&["/tmp".into()]);
+    let mut w = start(w);
+    w.must(Step::Room(0, 4)).unwrap();
+    w.finish().unwrap();
+    assert_eq!(w.console(0), include_str!("../guests/Full.expected"));
+}
+
+/// What a real JVM printed, and what was left, on an ext4 whose drive refused each page that begins with "BAD!".
+#[test]
+fn a_drive_that_refuses_a_page_is_told_of_once_and_a_new_page_stays_lost_though_written_again() {
+    let mut w = from_the_start(CLASSES, "Drives", Memory::plain());
+    w.machines[0].disk.with_ext4(4096);
+    w.machines[0].arguments(&["/tmp".into()]);
+    let mut w = start(w);
+    use determino::disk::Place;
+    let file = |w: &World, name: &str| w.machines[0].disk.find(&format!("/tmp/{name}"));
+    let page = |w: &mut World, name: &str, p: u32| {
+        let Ok(Place::Node(n)) = file(w, name) else { panic!("{name}") };
+        w.must(Step::Refuse(0, n, p)).unwrap();
+    };
+    until(&mut w, MAIN, "\"BAD!");
+    page(&mut w, "a", 0);
+    until(&mut w, MAIN, "c, opened later: forced");
+    page(&mut w, "a", 1);
+    until(&mut w, MAIN, "the same page");
+    until(&mut w, MAIN, "\"BAD!");
+    page(&mut w, "d", 0);
+    until(&mut w, MAIN, "and one more");
+    until(&mut w, MAIN, "\"BAD!");
+    page(&mut w, "f", 0);
+    until(&mut w, MAIN, "syncmapped");
+    page(&mut w, "m", 0);
+    w.finish().unwrap();
+    assert_eq!(w.console(0), include_str!("../guests/Drives.expected"));
+    w.must(Step::Power(0)).unwrap();
+    let left = |name: &str| {
+        let place = file(&w, name).unwrap();
+        let all = w.machines[0].disk.bytes(&place).unwrap();
+        (all.len(), all.chunks(4096).map(|p| String::from_utf8_lossy(&p[..4]).into_owned()).collect::<Vec<_>>())
+    };
+    assert_eq!(left("a"), (4100, vec!["good".to_string(), "\0\0\0\0".to_string()]));
+    assert_eq!(left("d"), (8192, vec!["good".to_string(), "fine".to_string()]));
+    assert_eq!(left("f"), (4, vec!["\0\0\0\0".to_string()]));
+    assert_eq!(left("m"), (4096, vec!["good".to_string()]));
+}
+
+#[test]
+fn several_buffers_in_one_call_give_a_real_jvms_output() {
+    let mut w = java("Several", Memory::plain());
+    w.finish().unwrap();
+    assert_eq!(w.console(0), include_str!("../guests/Several.expected"));
+    on_25("Several", include_str!("../guests/Several.expected"));
 }
 
 #[test]

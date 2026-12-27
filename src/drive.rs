@@ -72,7 +72,7 @@ pub fn java_machine_on(
     if version < version::FIRST {
         return Err(format!("JDK {version} is too old: 21 is the first that this can run"));
     }
-    let system = jdk.system();
+    let (system, release) = (jdk.system(), jdk.release());
     let width = if memory.is_of_32_bits() { Width::Bits32 } else { jdk.width() };
     m.runs(system);
     m.disk.jdk = Some(jdk);
@@ -84,12 +84,14 @@ pub fn java_machine_on(
     };
     jvm.architecture = memory.architecture(Width::Bits64).into();
     jvm.system = system;
+    jvm.full_barriers = memory.full_barriers();
     let mut memory = memory;
     memory.for_jdk(version.0 as u32);
     m.start(memory, Program::Jvm(Box::new(jvm)));
     if width == Width::Bits32 {
         m.has_32_bits()?;
     }
+    m.has_quirks_of(&release);
     Ok(m)
 }
 
@@ -537,6 +539,12 @@ impl World {
             Step::Tick(..) => "cycles go by".into(),
             Step::Set(..) => "nanoseconds onto the wall clock".into(),
             Step::Slew(..) => "billionths faster than the counter".into(),
+            Step::Room(_, n) if n < 0 => "its disk always has room".into(),
+            Step::Refuse(m, n, _) => {
+                let named = self.machines.get(m as usize).and_then(|m| m.disk.named(n));
+                format!("the drive will not write that page of {}", named.unwrap_or("a file without a name".into()))
+            }
+            Step::Room(..) => "pages are free on its disk".into(),
         };
         format!("{step} {shown}")
     }
@@ -604,10 +612,10 @@ impl World {
         let mut out = String::new();
         match component {
             "disk" => {
-                for (path, f) in machine.disk.all() {
+                for (path, n, f) in machine.disk.all() {
                     let what = match &f.what {
                         What::File(b) if f.is_link() => format!("a link to {}", String::from_utf8_lossy(b)),
-                        What::File(b) => format!("{} bytes", b.len()),
+                        What::File(b) => format!("{} bytes, file {n}", b.len()),
                         What::Directory(_) => "a directory".into(),
                     };
                     out += &format!("{path}: {what}\n");

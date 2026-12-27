@@ -65,6 +65,21 @@ class Binding(unittest.TestCase):
         with self.assertRaises(ValueError):
             world("TwoWords", bits=16)
 
+    def test_a_full_disk_takes_a_part_of_a_write_and_then_nothing(self):
+        w, jvm = world("Full", arguments=["/tmp"])
+        # JAVA_HOME's JDK may be one for macOS or Windows, whose disks always have room.
+        if "linux-listener-end" not in jvm.quirks:
+            with self.assertRaises(ValueError):
+                jvm.has_room(1)
+            return
+        jvm.has_room(1)
+        w.run()
+        said = jvm.console.splitlines()
+        self.assertEqual(said[:2], ["a: 4096", "b in part: java.io.IOException: No space left on device"])
+        jvm.has_room(None)
+        with self.assertRaises(ValueError):
+            w.step("room 1/1")  # There is no such machine.
+
     def test_threads_are_taken_as_they_begin_and_run_to_their_end(self):
         w, jvm = world("Buffers")
         b, a = jvm.begin_all("Thread-1", "Thread-0")
@@ -182,6 +197,19 @@ class Binding(unittest.TestCase):
         w.run()
         # Java would have it find 12.
         self.assertEqual(jvm.console.splitlines()[4], "11")
+
+    def test_a_quirk_is_as_in_the_release_or_switched(self):
+        self.assertTrue(world("Quick")[1].quirks["c1-keeps-own-stores"])
+        w, jvm = world("Quick", quirks={"c1-keeps-own-stores": False})
+        self.assertFalse(jvm.quirks["c1-keeps-own-stores"])
+        jvm.main.until("new Thread")
+        jvm.compile_quickly("Quick.one")
+        jvm.main.until("store Quick.w")
+        jvm.thread("Thread-0").alone()
+        w.run()
+        self.assertEqual(jvm.console.splitlines()[4], "12")
+        with self.assertRaisesRegex(ValueError, "there is no quirk c2"):
+            world("Quick", quirks={"c2": True})
 
     def test_the_disk_tells_all_that_a_power_cut_can_leave(self):
         for main, states in [("Careful", {b"old", b"new"}), ("Careless", {b"old", b"new", bytes(3)})]:
