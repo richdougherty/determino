@@ -2,7 +2,7 @@
 
 ## 0.7.1-alpha.1, 27 December 2026
 
-- Machines of 32 bits, x86 and ARM: `bits=32`, or a JDK for 32-bit x86. A plain `long` goes in two halves there. `armv7` is an ARM processor where a store can reach one thread before another.
+- Machines of 32 bits, x86 and ARM, with a JDK for Linux: `bits=32`, or a JDK for 32-bit x86. A plain `long` goes in two halves there. `armv7` is an ARM processor where a store can reach one thread before another.
 - A JDK whose vendor gives more properties than others at its start (BellSoft's Liberica) runs, too. It ended in an `ArrayIndexOutOfBoundsException` before.
 - `machine.compile_quickly(method)`: what HotSpot's quick compiler C1 makes of a method. A thread can then find its own old value after a volatile load that shows a newer one ([JDK-8391181](https://bugs.openjdk.org/browse/JDK-8391181)).
 - Symbolic links, on Linux and macOS.

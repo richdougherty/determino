@@ -22,6 +22,11 @@ public class WorldTest {
         void run() throws Exception;
     }
 
+    /** Its console. With a JDK for Windows it is a Windows machine, and lines end as they do there. */
+    static String said(Machine m) {
+        return m.console().replace("\r\n", "\n");
+    }
+
     static void same(Object expected, Object found) {
         if (!expected.equals(found)) {
             throw new AssertionError("expected " + expected + " but found " + found);
@@ -51,11 +56,18 @@ public class WorldTest {
     /** The one thread has stored the high half when the other loads both. */
     static void aLongComesInTwoHalvesOn32Bits() {
         try (World w = new World()) {
-            Machine jvm = w.java(GUESTS, "TwoWords").arguments("static").bits(32).start();
+            Machine jvm;
+            try {
+                jvm = w.java(GUESTS, "TwoWords").arguments("static").bits(32).start();
+            } catch (RuntimeException e) {
+                // JAVA_HOME's JDK is this computer's, and that may be one for macOS or Windows.
+                same(true, e.getMessage().contains("needs a JDK for Linux"));
+                return;
+            }
             EmulatedThread a = jvm.begin("Thread-0").until(Point.store("TwoWords.all")).highFirst();
             jvm.begin("Thread-1", a).alone();
             w.run().go();
-            same("ffffffff00000000\n", jvm.console());
+            same("ffffffff00000000\n", said(jvm));
         }
     }
 
@@ -67,7 +79,7 @@ public class WorldTest {
             same(0L, jvm.get("Buffers.x"));
             same("lambda$main$1", b.calls().get(0).method());
             w.run().go();
-            same("0,0\n", jvm.console());
+            same("0,0\n", said(jvm));
         }
     }
 
@@ -186,7 +198,7 @@ public class WorldTest {
             Machine jvm = w.java(GUESTS, "Connections").arguments("overtaken").start();
             jvm.beginAll("Thread-0", "Thread-1");
             same(Ended.Why.RESTS, w.run().holdNetwork().go().why());
-            same("0, 0 | 1, 1\n", jvm.console());
+            same("0, 0 | 1, 1\n", said(jvm));
             same(true, w.can().stream().anyMatch(s -> s.startsWith("arrive ")));
         }
     }
@@ -241,7 +253,7 @@ public class WorldTest {
                 for (int i = 0; i < 20; i++) {
                     try (World mine = shared.copy()) {
                         mine.run().go();
-                        same("0,0\n".length(), mine.machines().get(0).console().length());
+                        same("0,1\n", said(mine.machines().get(0)));
                         jvm.look("threads");
                     }
                 }

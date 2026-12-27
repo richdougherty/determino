@@ -283,6 +283,9 @@ impl Machine {
     /// Its JVMs are those of a processor of 32 bits, whatever the JDK. Of one for 64 bits the classes are the same, but
     /// for few that say what it was built for. Before the first step.
     pub fn has_32_bits(&mut self) -> Result<(), String> {
+        if self.system != System::Linux {
+            return Err("a machine of 32 bits needs a JDK for Linux; any computer can read one".into());
+        }
         let programs = self.processes.iter_mut().map(|p| (&mut p.memory, &mut p.program));
         for (memory, program) in programs.chain(self.starts.iter_mut().map(|s| (&mut s.0, &mut s.1))) {
             if !memory.runs_32_bits() {

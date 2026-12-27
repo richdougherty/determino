@@ -44,7 +44,10 @@ public final class Machine {
             return with("memory", name);
         }
 
-        /** The directory of a JDK, from 21 on, whose classes are read. Without it, it is JAVA_HOME's. */
+        /**
+         * The directory of a JDK, from 21 on, whose classes are read. Without it, it is JAVA_HOME's. The machine has the system
+         * that this JDK is for: Linux, macOS or Windows 11.
+         */
         public Settings jdk(String home) {
             return with("jdk", home);
         }
@@ -78,7 +81,10 @@ public final class Machine {
             return with("seed", seed);
         }
 
-        /** 32 for a processor of 32 bits, x86 or ARM by the memory. So it is anyway with a JDK for one, or on armv7. */
+        /**
+         * 32 for a processor of 32 bits, x86 or ARM by the memory. So it is anyway with a JDK for one, or on armv7. The JDK has
+         * to be one for Linux.
+         */
         public Settings bits(int n) {
             return with("bits", n);
         }

@@ -30,12 +30,12 @@ def java(blocks, directory):
 
 class Samples(unittest.TestCase):
     def run_page(self, page):
-        blocks = BLOCK.findall(page.read_text())
+        blocks = BLOCK.findall(page.read_text(encoding="utf-8"))
         if not any(words in ("python", "commands") for words, _ in blocks):
             return
         with tempfile.TemporaryDirectory() as at:
             if page.name == "debugger.md":  # Its program is the tutorial's.
-                java(BLOCK.findall((ROOT / "docs" / "tutorial.md").read_text()), pathlib.Path(at))
+                java(BLOCK.findall((ROOT / "docs" / "tutorial.md").read_text(encoding="utf-8")), pathlib.Path(at))
             java(blocks, pathlib.Path(at))
             before = os.getcwd()
             os.chdir(at)
@@ -56,7 +56,7 @@ class Samples(unittest.TestCase):
                 with contextlib.redirect_stdout(out):
                     exec(compile(body, f"{page.name}, sample {i}", "exec"), names)
                 if i + 1 < len(blocks) and blocks[i + 1][0] == "text":
-                    self.assertEqual(blocks[i + 1][1].strip(), out.getvalue().strip(), f"{page}, sample {i}")
+                    self.assertEqual(blocks[i + 1][1].strip(), out.getvalue().replace("\r\n", "\n").strip(), f"{page}, sample {i}")
             os.chdir(before)
 
     def test_the_python_reference_is_what_the_library_says(self):
@@ -64,7 +64,7 @@ class Samples(unittest.TestCase):
 
     def test_links_lead_somewhere(self):
         for page in PAGES + [ROOT / "CONTRIBUTING.md"]:
-            for link in re.findall(r"\]\(([^)#\s]+)(?:#[^)]*)?\)", page.read_text()):
+            for link in re.findall(r"\]\(([^)#\s]+)(?:#[^)]*)?\)", page.read_text(encoding="utf-8")):
                 if not re.match(r"\w+:", link):
                     self.assertTrue((page.parent / link).exists(), f"{page.relative_to(ROOT)} links to {link}")
 

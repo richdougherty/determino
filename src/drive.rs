@@ -15,7 +15,6 @@ use crate::memory::{Memory, Order, Swap};
 use crate::net::sockets::{Socket, State};
 use crate::os::clock::{Clock, Deadline};
 use crate::os::ports::Act;
-use crate::os::system::System;
 use crate::os::{Body, Machine, Process, Program};
 use crate::world::{Step, World};
 use std::collections::BTreeMap;
@@ -75,9 +74,6 @@ pub fn java_machine_on(
     }
     let system = jdk.system();
     let width = if memory.is_of_32_bits() { Width::Bits32 } else { jdk.width() };
-    if width == Width::Bits32 && system != System::Linux {
-        return Err("a JDK of 32 bits for another system than Linux".into());
-    }
     m.runs(system);
     m.disk.jdk = Some(jdk);
     let inside = |p: &str| if p == "." { "/app".to_string() } else { format!("/app/{p}") };

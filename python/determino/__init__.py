@@ -643,10 +643,12 @@ class World:
 
         files: a directory of class files, or a jar. class_path: names within that directory, with commas between.
         memory: plain, x86, views, arm, arm-8.0, arm-neoverse, armv7, power; and the last five with -interpreted or -mixed.
-        jdk: the directory of a JDK, from 21 on; JAVA_HOME's if there is none.
+        jdk: the directory of a JDK, from 21 on; JAVA_HOME's if there is none. The machine has the system that this JDK is for:
+        Linux, macOS or Windows 11.
         options: of the `java` command, -Dname=value and those for modules. arguments: what `main` is given.
         processors: how many a program is told of; 4 if it isn't said.
-        bits: 32 for a processor of 32 bits, x86 or ARM by the memory. So it is anyway with a JDK for one, or on armv7.
+        bits: 32 for a processor of 32 bits, x86 or ARM by the memory. So it is anyway with a JDK for one, or on armv7. The JDK has to
+        be one for Linux.
         seed: of what differs from machine to machine and run to run, such as random numbers and identity hashes. Without one, a
         world's second machine has 1 and so on, so that no two draw the same.
         pace: how many nanoseconds go by in each of its steps. 0 if it isn't said: time stands still while anything can go on, and a
