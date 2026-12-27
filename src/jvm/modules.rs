@@ -9,6 +9,7 @@
 //! the JDK has follows here from its module, as each module has one.
 
 use crate::guest::Stop;
+use crate::jvm::intrinsics::Intrinsic;
 use crate::jvm::link::{call, class_in, SPECIAL, STATICALLY, VIRTUAL};
 use crate::jvm::loaders::{package, shown, stands_in, Piece};
 use crate::jvm::native::files::{label, Code};
@@ -140,11 +141,12 @@ const VERIFIES: [&str; 3] =
 /// Whether the assertions of the program's classes are on, all of them.
 const ASSERTS: [&str; 4] = ["-ea", "-enableassertions", "-da", "-disableassertions"];
 
-/// Is it one of them, one of assertions, one that says whether classes are verified, or a system property, `-Dname=value`?
+/// Is it one of them, one of assertions, one that says whether classes are verified or an intrinsic is on, or a system property, `-Dname=value`?
 pub fn is_option(text: &str) -> bool {
     text.starts_with("-D")
         || VERIFIES.contains(&text)
         || ASSERTS.contains(&text)
+        || Intrinsic::of_option(text).is_some()
         || OPTIONS.iter().any(|o| text.starts_with(o.0))
 }
 
@@ -163,6 +165,11 @@ impl Jvm {
         }
         if VERIFIES.contains(&text) {
             self.verifies = text != VERIFIES[0] && (self.verifies || text == VERIFIES[1]);
+            self.given.push(text.into());
+            return Ok(());
+        }
+        if let Some((i, way)) = Intrinsic::of_option(text) {
+            self.has_intrinsic(Some(i), way);
             self.given.push(text.into());
             return Ok(());
         }

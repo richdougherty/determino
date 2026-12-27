@@ -262,6 +262,9 @@ impl Taken {
             jvm.translate(m)?;
         }
         let of = jvm.methods[m as usize].clone();
+        if of.instead.is_some() {
+            return Ok(false);
+        }
         let base = self.locals;
         self.locals += of.locals;
         let is_large = of.bytecode.last().is_some_and(|b| *b >= LARGEST) || self.locals > u16::MAX as u32;

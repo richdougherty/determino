@@ -13,7 +13,7 @@ echo 'Loads$Runs' > classes/META-INF/services/java.lang.Runnable
 echo 'A file beside the classes.' > classes/loads.txt
 # With what the compiler writes of parameters if it is told to.
 javac -nowarn -parameters -g:lines -d classes Told.java
-for g in Arithmetic Library Wider Timed Streams Paths States Places Owners Bytes Layout Reflects Formats Elements Loads Handles Proxies Vars Dyn Notes Kept Fails Loaders Apart Carried Walks Resumes Zips Logs Cut Told Pairs Devices Wants Appends; do java $inside -Dstdout.encoding=UTF-8 -cp classes $g > $g.expected 2>&1; done
+for g in Arithmetic Library Wider Timed Streams Paths States Places Owners Bytes Layout Reflects Formats Elements Loads Handles Proxies Vars Dyn Notes Kept Fails Loaders Apart Carried Walks Resumes Zips Logs Cut Told Pairs Devices Wants Appends Digests; do java $inside -Dstdout.encoding=UTF-8 -cp classes $g > $g.expected 2>&1; done
 # Wants was run on a machine without IPv6, as the model's are.
 # OpenFiles and Winsock are held against what a real Windows 11 printed, in onwindows; nothing makes those files here.
 java -cp classes Mapped "$(mktemp)" > Mapped.expected
@@ -28,6 +28,11 @@ java -Xint -XX:+UseSerialGC -cp classes Cleared > Cleared.expected
 # Which operand's bits a result keeps is the interpreter's way on x86-64: compiled code can have them the other way round.
 java -Xint -cp classes Nans > Nans.expected
 java -Xint -Dstdout.encoding=UTF-8 -cp classes Odd > Odd.expected
+java -cp classes Sums > Sums.expected
+java -cp classes Scans > Scans.expected
+java -cp classes Coders > Coders.expected
+java -cp classes Coders ciphers > Coders-ciphers.expected
+java -cp classes Coders curve > Coders-curve.expected
 # The test gives it the same heap, and a stack of some depth: that isn't promised, so nothing of it is printed.
 java -Xint -Xmx8m -XX:+UseSerialGC -cp classes Limits > Limits.expected 2>&1
 java --enable-preview -cp classes Scoped > Scoped.expected

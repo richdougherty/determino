@@ -1,5 +1,11 @@
 # Changes
 
+## 0.8.1, 27 December 2026
+
+- Programs take far fewer steps: [HotSpot's intrinsics](docs/reference/emulated/compiler.md#hotspots-intrinsics) do what the JDK's Java code did before, for digests, AES, ChaCha20, large numbers, Base64, hash codes, and for making, comparing and searching strings. Each load and store of an array is still a step. `machine.intrinsic(name, on=False)` goes back to the Java code at any step, and `machine.intrinsics` lists them.
+- `System.arraycopy` takes two steps for each element, a load and a store. It took a third to count.
+- `CRC32`, `CRC32C` and `Adler32` take one step for each byte that they load, so another thread can store in the middle of a sum and the sum have a part of that. `CRC32` and `Adler32` took all bytes in one step. `machine.intrinsic(name, steps="word")` and `"whole"` take more in one step.
+
 ## 0.8.0, 27 December 2026
 
 Faster, with the same steps and the same results.

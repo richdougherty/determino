@@ -1,0 +1,412 @@
+//! The JDK's methods that HotSpot puts code of its own in the place of, where that is written here too. [`INTRINSICS`] has
+//! them, each by the name that HotSpot's option has. Whoever drives says by it how the method is done: see [`Way`].
+//!
+//! Only the calculation is done at once, by an instruction that asks nothing of the machine. The loads before it and the
+//! stores after it are ordinary ones, each a step, so that the memory model says what they see. The JDK's Java code is what
+//! each is tested against.
+//!
+//! HotSpot stops no thread inside such code: no collection comes there ([`Jvm::is_in_own_code`]).
+
+use crate::jvm::ciphers::Cipher;
+use crate::jvm::digests::Digest;
+use crate::jvm::link::NATIVE;
+use crate::jvm::numbers::Number;
+use crate::jvm::sums::Kind;
+use crate::jvm::{Ins, Jvm};
+use serde::{Deserialize, Serialize};
+use Ins::*;
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Serialize, Deserialize)]
+pub enum Intrinsic {
+    Md5,
+    Sha1,
+    Sha256,
+    Sha512,
+    Sha3,
+    Crc32,
+    Crc32c,
+    Adler32,
+    ArrayHash,
+    CountPositives,
+    StringEquals,
+    StringIndexOf,
+    Aes,
+    Ghash,
+    ChaCha20,
+    Poly1305,
+    Base64,
+    MultiplyToLen,
+    SquareToLen,
+    MulAdd,
+    ShiftLeft,
+    ShiftRight,
+    IntPoly,
+    EncodeISOArray,
+    CompressChars,
+    CompressBytes,
+    InflateChars,
+    InflateBytes,
+    GetChars,
+    ToBytes,
+}
+
+/// How an intrinsic's method is done.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default, Serialize, Deserialize)]
+pub enum Way {
+    /// HotSpot's code, from the first call on. Each element of an array that it reads or writes is a step.
+    #[default]
+    Element,
+    /// The same, but as many bytes as HotSpot's code takes with one instruction are one step where processors do that at once:
+    /// at a multiple of their number.
+    Word,
+    /// All in one step, which sees the newest that there is: fewer results than there can be.
+    Whole,
+    /// The JDK's Java code. What has none there is C's in HotSpot, and here the same as [`Way::Element`].
+    Java,
+}
+
+const WAYS: [(&str, Way); 4] =
+    [("element", Way::Element), ("word", Way::Word), ("whole", Way::Whole), ("off", Way::Java)];
+/// Those of all intrinsics.
+const COMMON: [Way; 2] = [Way::Element, Way::Java];
+
+impl Way {
+    pub fn name(self) -> &'static str {
+        WAYS.iter().find(|w| w.1 == self).expect("each has a name").0
+    }
+
+    pub fn named(name: &str) -> Result<Way, String> {
+        WAYS.iter().find(|w| w.0 == name).map(|w| w.1).ok_or_else(|| {
+            let all: Vec<_> = WAYS.iter().map(|w| w.0).collect();
+            format!("an intrinsic can't be {name}, but {}", all.join(", "))
+        })
+    }
+}
+
+pub struct About {
+    pub intrinsic: Intrinsic,
+    /// HotSpot's option for it, or if it has none, the name that `-XX:DisableIntrinsic=` takes.
+    pub name: &'static str,
+    /// Class.name(descriptor).
+    methods: &'static [&'static str],
+    /// Can it be done in words and as a whole too?
+    has_all_ways: bool,
+    /// For one of the methods.
+    code: fn(&mut Jvm, &str) -> Vec<Ins>,
+}
+
+pub const INTRINSICS: [About; 30] = [
+    About {
+        intrinsic: Intrinsic::Md5,
+        name: "UseMD5Intrinsics",
+        methods: &["sun/security/provider/MD5.implCompress0([BI)V"],
+        has_all_ways: false,
+        code: |jvm, _| jvm.digest(Digest::Md5),
+    },
+    About {
+        intrinsic: Intrinsic::Sha1,
+        name: "UseSHA1Intrinsics",
+        methods: &["sun/security/provider/SHA.implCompress0([BI)V"],
+        has_all_ways: false,
+        code: |jvm, _| jvm.digest(Digest::Sha1),
+    },
+    About {
+        intrinsic: Intrinsic::Sha256,
+        name: "UseSHA256Intrinsics",
+        methods: &["sun/security/provider/SHA2.implCompress0([BI)V"],
+        has_all_ways: false,
+        code: |jvm, _| jvm.digest(Digest::Sha256),
+    },
+    About {
+        intrinsic: Intrinsic::Sha512,
+        name: "UseSHA512Intrinsics",
+        methods: &["sun/security/provider/SHA5.implCompress0([BI)V"],
+        has_all_ways: false,
+        code: |jvm, _| jvm.digest(Digest::Sha512),
+    },
+    About {
+        intrinsic: Intrinsic::Sha3,
+        name: "UseSHA3Intrinsics",
+        methods: &["sun/security/provider/SHA3.implCompress0([BI)V"],
+        has_all_ways: false,
+        code: |jvm, _| jvm.digest(Digest::Sha3),
+    },
+    About {
+        intrinsic: Intrinsic::Crc32,
+        name: "UseCRC32Intrinsics",
+        methods: &["java/util/zip/CRC32.updateBytes0(I[BII)I", "java/util/zip/CRC32.updateByteBuffer0(IJII)I"],
+        has_all_ways: true,
+        code: |jvm, method| jvm.sum(Kind::Crc32, Intrinsic::Crc32, method),
+    },
+    About {
+        intrinsic: Intrinsic::Crc32c,
+        name: "UseCRC32CIntrinsics",
+        methods: &["java/util/zip/CRC32C.updateBytes(I[BII)I", "java/util/zip/CRC32C.updateDirectByteBuffer(IJII)I"],
+        has_all_ways: true,
+        code: |jvm, method| jvm.sum(Kind::Crc32c, Intrinsic::Crc32c, method),
+    },
+    About {
+        intrinsic: Intrinsic::Adler32,
+        name: "UseAdler32Intrinsics",
+        methods: &["java/util/zip/Adler32.updateBytes(I[BII)I", "java/util/zip/Adler32.updateByteBuffer(IJII)I"],
+        has_all_ways: true,
+        code: |jvm, method| jvm.sum(Kind::Adler32, Intrinsic::Adler32, method),
+    },
+    About {
+        intrinsic: Intrinsic::ArrayHash,
+        name: "UseVectorizedHashCodeIntrinsic",
+        methods: &["jdk/internal/util/ArraysSupport.vectorizedHashCode(Ljava/lang/Object;IIII)I"],
+        has_all_ways: false,
+        code: |jvm, _| jvm.hash_of_array(),
+    },
+    About {
+        intrinsic: Intrinsic::CountPositives,
+        name: "_countPositives",
+        methods: &["java/lang/StringCoding.countPositives([BII)I"],
+        has_all_ways: false,
+        code: |jvm, _| jvm.count_positives(),
+    },
+    About {
+        intrinsic: Intrinsic::StringEquals,
+        name: "SpecialStringEquals",
+        methods: &["java/lang/StringLatin1.equals([B[B)Z"],
+        has_all_ways: false,
+        code: |jvm, _| jvm.same_bytes(),
+    },
+    About {
+        intrinsic: Intrinsic::StringIndexOf,
+        name: "SpecialStringIndexOf",
+        methods: &["java/lang/StringLatin1.indexOf([BI[BII)I", "java/lang/StringLatin1.indexOfChar([BIII)I"],
+        has_all_ways: false,
+        code: |jvm, method| jvm.index_of(method),
+    },
+    About {
+        intrinsic: Intrinsic::Aes,
+        name: "UseAESIntrinsics",
+        methods: &[
+            "com/sun/crypto/provider/AESCrypt.implEncryptBlock([BI[BI)V",
+            "com/sun/crypto/provider/AESCrypt.implDecryptBlock([BI[BI)V",
+        ],
+        has_all_ways: false,
+        code: |jvm, method| jvm.aes_block(method),
+    },
+    About {
+        intrinsic: Intrinsic::Ghash,
+        name: "UseGHASHIntrinsics",
+        methods: &["com/sun/crypto/provider/GHASH.processBlocks([BII[J[J)V"],
+        has_all_ways: false,
+        code: |jvm, _| jvm.blocks_into_a_state(Cipher::Ghash),
+    },
+    About {
+        intrinsic: Intrinsic::ChaCha20,
+        name: "UseChaCha20Intrinsics",
+        methods: &["com/sun/crypto/provider/ChaCha20Cipher.implChaCha20Block([I[B)I"],
+        has_all_ways: false,
+        code: |jvm, _| jvm.chacha20_block(),
+    },
+    About {
+        intrinsic: Intrinsic::Poly1305,
+        name: "UsePoly1305Intrinsics",
+        methods: &["com/sun/crypto/provider/Poly1305.processMultipleBlocks([BII[J[J)V"],
+        has_all_ways: false,
+        code: |jvm, _| jvm.blocks_into_a_state(Cipher::Poly1305),
+    },
+    About {
+        intrinsic: Intrinsic::Base64,
+        name: "UseBASE64Intrinsics",
+        methods: &[
+            "java/util/Base64$Encoder.encodeBlock([BII[BIZ)V",
+            "java/util/Base64$Decoder.decodeBlock([BII[BIZZ)I",
+        ],
+        has_all_ways: false,
+        code: |jvm, method| if method.contains("encode") { jvm.encoded() } else { jvm.decoded() },
+    },
+    About {
+        intrinsic: Intrinsic::MultiplyToLen,
+        name: "UseMultiplyToLenIntrinsic",
+        methods: &["java/math/BigInteger.implMultiplyToLen([II[II[I)[I"],
+        has_all_ways: false,
+        code: |jvm, _| jvm.times(),
+    },
+    About {
+        intrinsic: Intrinsic::SquareToLen,
+        name: "UseSquareToLenIntrinsic",
+        methods: &["java/math/BigInteger.implSquareToLen([II[II)[I"],
+        has_all_ways: false,
+        code: |jvm, _| jvm.square(),
+    },
+    About {
+        intrinsic: Intrinsic::MulAdd,
+        name: "UseMulAddIntrinsic",
+        methods: &["java/math/BigInteger.implMulAdd([I[IIII)I"],
+        has_all_ways: false,
+        code: |jvm, _| jvm.times_and_added(),
+    },
+    About {
+        intrinsic: Intrinsic::ShiftLeft,
+        name: "_bigIntegerLeftShiftWorker",
+        methods: &["java/math/BigInteger.shiftLeftImplWorker([I[IIII)V"],
+        has_all_ways: false,
+        code: |jvm, _| jvm.shift(Number::Left),
+    },
+    About {
+        intrinsic: Intrinsic::ShiftRight,
+        name: "_bigIntegerRightShiftWorker",
+        methods: &["java/math/BigInteger.shiftRightImplWorker([I[IIII)V"],
+        has_all_ways: false,
+        code: |jvm, _| jvm.shift(Number::Right),
+    },
+    About {
+        intrinsic: Intrinsic::IntPoly,
+        name: "UseIntPolyIntrinsics",
+        methods: &[
+            "sun/security/util/math/intpoly/MontgomeryIntegerPolynomialP256.mult([J[J[J)V",
+            "sun/security/util/math/intpoly/IntegerPolynomial.conditionalAssign(I[J[J)V",
+        ],
+        has_all_ways: false,
+        code: |jvm, method| if method.contains("mult") { jvm.times_on_p256() } else { jvm.chosen() },
+    },
+    About {
+        intrinsic: Intrinsic::EncodeISOArray,
+        name: "SpecialEncodeISOArray",
+        methods: &[
+            "java/lang/StringCoding.implEncodeISOArray([BI[BII)I",
+            "java/lang/StringCoding.implEncodeAsciiArray([CI[BII)I",
+            "sun/nio/cs/ISO_8859_1$Encoder.implEncodeISOArray([CI[BII)I",
+        ],
+        has_all_ways: false,
+        code: |jvm, method| jvm.copied_text(method),
+    },
+    About {
+        intrinsic: Intrinsic::CompressChars,
+        name: "_compressStringC",
+        methods: &["java/lang/StringUTF16.compress([CI[BII)I"],
+        has_all_ways: false,
+        code: |jvm, method| jvm.copied_text(method),
+    },
+    About {
+        intrinsic: Intrinsic::CompressBytes,
+        name: "_compressStringB",
+        methods: &["java/lang/StringUTF16.compress([BI[BII)I"],
+        has_all_ways: false,
+        code: |jvm, method| jvm.copied_text(method),
+    },
+    About {
+        intrinsic: Intrinsic::InflateChars,
+        name: "_inflateStringC",
+        methods: &["java/lang/StringLatin1.inflate([BI[CII)V"],
+        has_all_ways: false,
+        code: |jvm, method| jvm.copied_text(method),
+    },
+    About {
+        intrinsic: Intrinsic::InflateBytes,
+        name: "_inflateStringB",
+        methods: &["java/lang/StringLatin1.inflate([BI[BII)V"],
+        has_all_ways: false,
+        code: |jvm, method| jvm.copied_text(method),
+    },
+    About {
+        intrinsic: Intrinsic::GetChars,
+        name: "_getCharsStringU",
+        methods: &["java/lang/StringUTF16.getChars([BII[CI)V"],
+        has_all_ways: false,
+        code: |jvm, _| jvm.text_as_chars(),
+    },
+    About {
+        intrinsic: Intrinsic::ToBytes,
+        name: "_toBytesStringU",
+        methods: &["java/lang/StringUTF16.toBytes([CII)[B"],
+        has_all_ways: false,
+        code: |jvm, _| jvm.chars_as_text(),
+    },
+];
+
+impl Intrinsic {
+    /// Whether it can be done in this way.
+    pub fn has(self, way: Way) -> bool {
+        COMMON.contains(&way) || INTRINSICS.iter().any(|a| a.intrinsic == self && a.has_all_ways)
+    }
+
+    pub fn name(self) -> &'static str {
+        INTRINSICS.iter().find(|a| a.intrinsic == self).expect("each has a row").name
+    }
+
+    /// By HotSpot's option for it, or by one of its methods, as in `sun.security.provider.SHA2.implCompress0`.
+    pub fn named(name: &str) -> Result<Intrinsic, String> {
+        let is_method = |m: &&str| m.split('(').next().is_some_and(|m| m.replace('/', ".") == name);
+        let is = |a: &&About| a.name == name || a.methods.iter().any(is_method);
+        INTRINSICS.iter().find(is).map(|a| a.intrinsic).ok_or_else(|| {
+            let all: Vec<_> = INTRINSICS.iter().map(|a| a.name).collect();
+            format!("there is no intrinsic {name}: {}", all.join(", "))
+        })
+    }
+
+    /// From an option, `-XX:-UseSHA256Intrinsics` or `-XX:DisableIntrinsic=_countPositives`.
+    pub(crate) fn of_option(text: &str) -> Option<(Intrinsic, Way)> {
+        let text = text.strip_prefix("-XX:")?;
+        let (way, name) = match (text.strip_prefix("DisableIntrinsic="), text.split_at_checked(1)?) {
+            (Some(name), _) => (Way::Java, name),
+            (_, ("+", name)) => (Way::default(), name),
+            (_, ("-", name)) => (Way::Java, name),
+            _ => return None,
+        };
+        let has_option = !text.starts_with("DisableIntrinsic=");
+        let a = INTRINSICS.iter().find(|a| a.name == name && a.name.starts_with('_') != has_option)?;
+        Some((a.intrinsic, way))
+    }
+}
+
+impl Jvm {
+    /// Says how one is done, or all of them that can be done so. It counts from the next call on: who is in such a method goes on as it began.
+    pub(crate) fn has_intrinsic(&mut self, which: Option<Intrinsic>, way: Way) {
+        let these = INTRINSICS.iter().map(|a| a.intrinsic).filter(|i| which.is_none_or(|w| w == *i) && i.has(way));
+        self.ways.extend(these.map(|i| (i, way)));
+    }
+
+    /// Each by its name, and how it is done.
+    pub fn intrinsics(&self) -> Vec<(&'static str, &'static str)> {
+        INTRINSICS.iter().map(|a| (a.name, self.way_of(a.intrinsic).name())).collect()
+    }
+
+    pub(crate) fn way_of(&self, i: Intrinsic) -> Way {
+        self.ways.get(&i).copied().unwrap_or_default()
+    }
+
+    /// Whether this is code that HotSpot has in the place of a method: it stops no thread there.
+    pub(crate) fn is_in_own_code(&self, method: u32) -> bool {
+        self.methods[method as usize].is_own
+    }
+
+    /// For a method of the JDK's that gets its code now: HotSpot's in its place, if that is here.
+    pub(crate) fn own_code_for(&mut self, id: u32) {
+        let m = &self.methods[id as usize];
+        let Some(about) = INTRINSICS.iter().find(|a| a.methods.contains(&&*m.name)) else { return };
+        if !self.is_jdks(m.class) {
+            return;
+        }
+        let mut own = m.clone();
+        (own.member, own.is_own) = (None, true);
+        own.code = (about.code)(self, &own.name);
+        let set = own.code.iter().filter_map(|i| match i {
+            SetLocal(l) => Some(*l as u32 + 1),
+            SetLocalWide(l) => Some(*l as u32 + 2),
+            _ => None,
+        });
+        own.locals = set.fold(own.arguments, u32::max);
+        let n = self.methods.len() as u32;
+        self.methods.push(own);
+        self.methods[id as usize].instead = Some((about.intrinsic, n));
+    }
+
+    /// The code of a native method that HotSpot has some of its own for, if this is one: there is no other here.
+    pub(crate) fn own_native(&mut self, id: u32) -> bool {
+        let m = &self.methods[id as usize];
+        let about = INTRINSICS.iter().find(|a| m.flags & NATIVE != 0 && a.methods.contains(&&*m.name));
+        let Some(about) = about.filter(|_| self.is_jdks(m.class)) else { return false };
+        let name = m.name.clone();
+        let code = (about.code)(self, &name);
+        let to = &mut self.methods[id as usize];
+        (to.code, to.is_own) = (code, true);
+        true
+    }
+}

@@ -1,7 +1,7 @@
 //! A Java thread's locals and operands. Of each it can say which loads it was made from: a processor that lets loads
 //! act out of order still has to wait for those before it can use the value, as an address for one.
 
-use crate::jvm::{Element, Ins};
+use crate::jvm::{calculate, Element, Ins};
 use crate::memory::arm::Known;
 use serde::{Deserialize, Serialize};
 use std::ops::Deref;
@@ -186,6 +186,20 @@ impl Slots {
         self.made.push(Made { number: known.open().expect("it is open"), ins, of });
         self.count += 1;
         self.taken = known;
+    }
+
+    /// The first of these places is what such an instruction gives of them all and of one more number. If one is still to
+    /// come, so is that.
+    pub fn makes(&mut self, ins: Ins, places: &[usize], more: Option<(i64, Known)>) {
+        let of: Vec<_> = places.iter().map(|i| (self.values[*i], self.known_at(*i))).chain(more).collect();
+        let v = if of.iter().any(|o| o.1.open().is_some()) {
+            self.make(ins, of);
+            0
+        } else {
+            self.taken = of.iter().fold(Known::default(), |k, o| k.and(o.1));
+            calculate(ins, &of.iter().map(|o| o.0).collect::<Vec<_>>())
+        };
+        self.set(places[0], v);
     }
 
     /// The load of this number has come with this: what it is as a value of its kind.

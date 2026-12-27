@@ -6,6 +6,7 @@
 
 use crate::disk::Own;
 use crate::guest::{Answer, Request, Stop};
+use crate::jvm::intrinsics::{Intrinsic, Way};
 use crate::net::Network;
 use crate::os::system::System;
 use crate::os::Machine;
@@ -94,6 +95,9 @@ pub enum Step {
     Discard(u32, u32, u32),
     /// The thread stands where a loop begins that was compiled, and goes over to that code.
     Over(u32, u32, u32),
+    /// From the next call on a JVM does the method of one of HotSpot's intrinsics in this way; none: those of all. Machine,
+    /// process, which, way. See [`crate::jvm::intrinsics`].
+    Intrinsic(u32, u32, Option<Intrinsic>, Way),
     /// The machine's power fails, and it starts again.
     Power(u32),
     /// A process is made to end at once: machine, process. What it had open is closed, and its locks are let go.
@@ -153,6 +157,9 @@ impl std::fmt::Display for Step {
             Step::Quick(m, p, method, at) => write!(f, "quick {m}/{p}/{method}/{at}"),
             Step::Discard(m, p, method) => write!(f, "discard {m}/{p}/{method}"),
             Step::Over(m, p, t) => write!(f, "over {m}/{p}/{t}"),
+            Step::Intrinsic(m, p, which, way) => {
+                write!(f, "intrinsic {m}/{p}/{}/{}", which.map_or("all", Intrinsic::name), way.name())
+            }
             Step::Power(m) => write!(f, "power {m}"),
             Step::Kill(m, p) => write!(f, "kill {m}/{p}"),
             Step::Signal(m, p, n) => write!(f, "signal {m}/{p}/{n}"),
@@ -181,6 +188,16 @@ impl std::str::FromStr for Step {
         if let ("collect", Some(rest)) = (word, rest.strip_suffix("/soft")) {
             if let Some((Ok(m), Ok(p))) = rest.split_once('/').map(|(m, p)| (m.parse(), p.parse())) {
                 return Ok(Step::Collect(m, p, true));
+            }
+        }
+        if let ("intrinsic", [m, p, name, way]) = (word, &*rest.split('/').collect::<Vec<_>>()) {
+            if let (Ok(m), Ok(p)) = (m.parse(), p.parse()) {
+                let which = if *name == "all" { None } else { Some(Intrinsic::named(name)?) };
+                let way = Way::named(way)?;
+                if let Some(i) = which.filter(|i| !i.has(way)) {
+                    return Err(format!("{} can't be {}, but element or off", i.name(), way.name()));
+                }
+                return Ok(Step::Intrinsic(m, p, which, way));
             }
         }
         if let ("compile", Some((rest, n))) = (word, rest.rsplit_once('/')) {
@@ -454,6 +471,10 @@ impl World {
             Step::Over(m, p, t) => {
                 let process = self.machines.get_mut(m as usize).and_then(|m| m.processes.get_mut(p as usize));
                 return Ok(process.is_some_and(|p| p.goes_over(t)));
+            }
+            Step::Intrinsic(m, p, which, way) => {
+                let process = self.machines.get_mut(m as usize).and_then(|m| m.processes.get_mut(p as usize));
+                return Ok(process.is_some_and(|p| p.intrinsic(which, way)));
             }
             Step::Power(m) => match self.machines.get_mut(m as usize) {
                 Some(m) => m.power(),

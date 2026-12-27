@@ -550,6 +550,22 @@ class _Runs:
         """The method's compiled code is thrown away; threads in it leave it at their next poll or return."""
         self._world.step(f"discard {self._written()}/{self._method(method)[0]}")
 
+    @property
+    def intrinsics(self) -> dict[str, str]:
+        """The methods of the JDK's for which HotSpot has code of its own that is here too, by the names of HotSpot's options, and
+        how each is done: "element", "word", "whole" or "off"; see `intrinsic`."""
+        return dict(self._world._w.intrinsics(self._of))
+
+    def intrinsic(self, name: str, on: bool = True, steps: str = "element") -> None:
+        """From the next call on HotSpot's own code runs in the place of a method of the JDK's, or if off the JDK's Java code,
+        which does the same in many more steps. All are on at first. `name` is one of `intrinsics`, a method as in
+        `sun.security.provider.SHA2.implCompress0`, or `"all"`. `steps` says what of an array is taken in one step, for the sums
+        of `java.util.zip`: `"element"`, `"word"`: as many bytes as HotSpot's code takes with one instruction and processors do
+        at once, or `"whole"`: all of it, so that no other thread comes in between. With `"all"` only those change that have
+        such steps. To have one off from the start, give the machine HotSpot's
+        option: `options=["-XX:-UseSHA256Intrinsics"]`."""
+        self._world.step(f"intrinsic {self._written()}/{name}/{steps if on else 'off'}")
+
     def _method(self, name: str) -> tuple[int, str]:
         all = self._world._w.methods(self._of, name)
         if len(all) != 1:

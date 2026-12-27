@@ -1,7 +1,8 @@
 # The compiler
 
 HotSpot's C2 compiler moves, joins and drops a method's loads and stores; the machine does this only when a script asks
-it to compile a method. What the quick compiler C1 does is [apart](#the-quick-compiler-c1).
+it to compile a method. What the quick compiler C1 does is [apart](#the-quick-compiler-c1), and so are
+[HotSpot's intrinsics](#hotspots-intrinsics), which are on unless a script switches them off.
 
 ## How it works
 
@@ -128,3 +129,84 @@ one load of two equal ones with nothing between them. The second gives nothing n
 How it was checked: test programs with all methods compiled that had run by then, the JDK's too, print the same.
 
 In the code: `src/compiler/mod.rs`, `src/compiler/quick.rs`, `src/compiler/graph.rs`, `src/compiler/rewrite.rs`, `src/compiler/flow.rs`; tests in `tests/compiler.rs`.
+
+## HotSpot's intrinsics
+
+The JDK marks some of its Java methods `@IntrinsicCandidate`: HotSpot may run code of its own in their place, an
+intrinsic. For some of them the machine has such code too:
+
+| HotSpot's option | Method | What it does |
+|---|---|---|
+| `UseMD5Intrinsics` | `sun.security.provider.MD5.implCompress0` | a block of MD5 |
+| `UseSHA1Intrinsics` | `sun.security.provider.SHA.implCompress0` | a block of SHA-1 |
+| `UseSHA256Intrinsics` | `sun.security.provider.SHA2.implCompress0` | a block of SHA-224 or SHA-256 |
+| `UseSHA512Intrinsics` | `sun.security.provider.SHA5.implCompress0` | a block of SHA-384, SHA-512, SHA-512/224 or SHA-512/256 |
+| `UseSHA3Intrinsics` | `sun.security.provider.SHA3.implCompress0` | a block of SHA-3 |
+| `UseCRC32Intrinsics` | `java.util.zip.CRC32.updateBytes0`, `updateByteBuffer0` | CRC-32 |
+| `UseCRC32CIntrinsics` | `java.util.zip.CRC32C.updateBytes`, `updateDirectByteBuffer` | CRC-32C |
+| `UseAdler32Intrinsics` | `java.util.zip.Adler32.updateBytes`, `updateByteBuffer` | Adler-32 |
+| `UseVectorizedHashCodeIntrinsic` | `jdk.internal.util.ArraysSupport.vectorizedHashCode` | hash codes of strings and of arrays of numbers |
+| `SpecialStringEquals` | `java.lang.StringLatin1.equals` | whether two strings are equal |
+| `SpecialStringIndexOf` | `java.lang.StringLatin1.indexOf`, `indexOfChar` | where a string or a character is in another |
+| `_countPositives` | `java.lang.StringCoding.countPositives` | whether bytes are ASCII, for each string made of bytes |
+| `_compressStringC`, `_compressStringB` | `java.lang.StringUTF16.compress` | two bytes for each character to one, if that is enough |
+| `_inflateStringC`, `_inflateStringB` | `java.lang.StringLatin1.inflate` | one byte to two |
+| `_getCharsStringU`, `_toBytesStringU` | `java.lang.StringUTF16.getChars`, `toBytes` | characters from and to a `char[]` |
+| `SpecialEncodeISOArray` | `java.lang.StringCoding.implEncodeISOArray`, `implEncodeAsciiArray`, `sun.nio.cs.ISO_8859_1$Encoder.implEncodeISOArray` | text to ISO 8859-1 or ASCII |
+| `UseBASE64Intrinsics` | `java.util.Base64$Encoder.encodeBlock`, `Base64$Decoder.decodeBlock` | Base64 |
+| `UseMultiplyToLenIntrinsic`, `UseSquareToLenIntrinsic`, `UseMulAddIntrinsic` | `java.math.BigInteger.implMultiplyToLen`, `implSquareToLen`, `implMulAdd` | products of large numbers, and so RSA |
+| `_bigIntegerLeftShiftWorker`, `_bigIntegerRightShiftWorker` | `java.math.BigInteger.shiftLeftImplWorker`, `shiftRightImplWorker` | shifts of large numbers |
+| `UseAESIntrinsics` | `com.sun.crypto.provider.AESCrypt.implEncryptBlock`, `implDecryptBlock` | a block of AES, in every mode |
+| `UseGHASHIntrinsics` | `com.sun.crypto.provider.GHASH.processBlocks` | the tag of AES/GCM |
+| `UseChaCha20Intrinsics`, `UsePoly1305Intrinsics` | `com.sun.crypto.provider.ChaCha20Cipher.implChaCha20Block`, `Poly1305.processMultipleBlocks` | ChaCha20-Poly1305 |
+| `UseIntPolyIntrinsics` | `sun.security.util.math.intpoly.MontgomeryIntegerPolynomialP256.mult`, `IntegerPolynomial.conditionalAssign` | the curve P-256; only on JDK 25, as in HotSpot |
+
+A name with `_` is of a method without an option: it is what `-XX:DisableIntrinsic=` calls it.
+
+- They are on from the first call, for every thread, whatever interprets or compiles it. Nothing counts calls. A real
+  JVM runs the Java code until its compiler has compiled the method or its caller (seen on JDK 21 on x86-64: after 0.5
+  to 1 MB hashed).
+- Each element of an array that such code loads or stores (each byte of the message's block, each word of the digest's
+  state) is a step of its own, an ordinary one of the [memory model](memory.md). Between the loads and the stores one
+  step calculates. So the digest can see a part of what another thread stores into the block meanwhile, as on a real JVM.
+  HotSpot loads the block 16 bytes at a time with vector instructions; no manual promises that such a load is one access.
+- One block of SHA-256 takes some 100 steps so, and some 17,000 in Java. A hash code or a search takes one step for each
+  element, and 10 to 15 in Java: it is a fifth of all steps of a typical library's start.
+- Those of strings and of arrays make the same loads and stores as the Java code, in the same order. The others load all that
+  they calculate from first, a block or a whole number, and then store.
+  `countPositives` gives the exact number, as the Java code does; the JDK also allows a smaller one if a byte is negative.
+- No garbage collection and no thread dump comes in the middle of such a method, as HotSpot has no safepoint there. In
+  the Java code one can come.
+- Results, exceptions and messages are the same both ways, compared with real JDKs 21 and 25 at lengths around a block's
+  end.
+- The field `W` of the JDK's digest objects, a work array of the Java code, stays null when the intrinsic runs, as it
+  does with HotSpot's.
+- HotSpot's code for several blocks of a cipher at once isn't there: the JDK's Java code goes from block to block. Nor are
+  those for ML-KEM and ML-DSA.
+- `CRC32` and `Adler32` have no Java code. Switched off they are C code of zlib's in HotSpot; here nothing changes then.
+- `CRC32C` loads 216 bytes and more in the order of HotSpot's code on x86: three pieces side by side, of 2,048, 592 or 72
+  bytes each, four bytes of each in turn. So it can see a later store of another thread and miss an earlier one, which the
+  Java code can't on x86.
+
+For the three sums a script also chooses how much of the array one step takes, as `steps`:
+
+| `steps` | One step loads | What it leaves out |
+|---|---|---|
+| `"element"` (the default) | one byte | nothing |
+| `"word"` | 8 bytes (`CRC32C`, and any JVM of 32 bits: 4) at an address that is a multiple of that, otherwise one | a store of another thread that comes between two of those bytes |
+| `"whole"` | all bytes, each the newest there is | every store of another thread in the middle, and on ARM and POWER every older value |
+
+`machine.intrinsic("UseCRC32Intrinsics", steps="whole")`, in Java `machine.intrinsic("UseCRC32Intrinsics", "whole")`, is for
+a part of a run that isn't under test, such as reading a large archive. With `"all"` it changes those that have such steps.
+
+To switch one off, in Python: `machine.intrinsic("UseSHA256Intrinsics", on=False)`. The name can also be a method
+(`"sun.security.provider.SHA2.implCompress0"`) or `"all"`. `machine.intrinsics` is a dict of name to how it is done,
+`"element"`, `"word"`, `"whole"` or `"off"`. In Java: `machine.intrinsic(name, false)` and `machine.intrinsics()`. A process has the same
+calls as a machine.
+
+A switch counts from the next call of the method on; a call that is under way goes on as it began. It can be done at any
+time in a run: for example off when the program gets to `main` or to the part under test. To have one off from the start,
+give HotSpot's own option, `options=["-XX:-UseSHA256Intrinsics"]` (Java: `.options("-XX:-UseSHA256Intrinsics")`), or
+`-XX:DisableIntrinsic=_countPositives` for what has none. A java process that a program starts takes what its parent has, or the option.
+
+The step is `intrinsic m/p/NAME/element`, or `/word`, `/whole` or `/off` at its end, with `NAME` as above or `all`.

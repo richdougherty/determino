@@ -314,6 +314,19 @@ public class WorldTest {
 
     static void aLoopIsCompiledAndItsCodeThrownAway() {
         try (World w = new World()) {
+            Machine jvm = w.java(GUESTS, "Hashed").options("-XX:-UseSHA512Intrinsics").start();
+            same("element", jvm.intrinsics().get("UseSHA256Intrinsics"));
+            same("off", jvm.intrinsics().get("UseSHA512Intrinsics"));
+            jvm.intrinsic("all", true);
+            jvm.intrinsic("UseSHA256Intrinsics", false);
+            jvm.intrinsic("UseCRC32Intrinsics", "whole");
+            same("off", jvm.intrinsics().get("UseSHA256Intrinsics"));
+            same("element", jvm.intrinsics().get("UseSHA512Intrinsics"));
+            same("whole", jvm.intrinsics().get("UseCRC32Intrinsics"));
+            fails(IllegalArgumentException.class, () -> jvm.intrinsic("UseSHA", false));
+        }
+
+        try (World w = new World()) {
             Machine jvm = w.java(GUESTS, "Moves$Waits").start();
             EmulatedThread a = jvm.begin("Thread-0").until(Point.method("Moves$Waits.a"));
             List<String> made = a.compileLoop("loop=1", "loop:nowhere=0");

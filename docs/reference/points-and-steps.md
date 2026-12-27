@@ -75,5 +75,6 @@ Classes are named with their package or without it, nested ones as `Outer$Inner`
 | `compile m/p/method/at/number` \* | code is made of a method, with these choices |
 | `quick m/p/method/at` \* | the quick compiler C1 makes code of it |
 | `over m/p/t`, `discard m/p/method` \* | a thread goes over to a loop's compiled code; the code is thrown away |
+| `intrinsic m/p/NAME/element`, or at its end `/word`, `/whole`, `/off` \* | one of [HotSpot's intrinsics](emulated/compiler.md#hotspots-intrinsics), or `all`, is done so, or off, from the next call |
 
 Most of them have a method in the [Python API](python.md) that is easier to use.

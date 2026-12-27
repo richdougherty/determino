@@ -203,21 +203,21 @@ fn time_goes_by_on_all_machines_alike() {
     assert_eq!(w.console(0), w.console(1));
 }
 
-/// A copy is a load and a store for each element, one after the other, and one step more to count: the start of a big library
+/// A copy is a load and a store for each element, one after the other, and to count takes no step: the start of a big library
 /// copies millions. Another thread can come at any of these.
 #[test]
-fn a_copy_of_an_array_takes_three_steps_for_each_element_and_can_be_seen_half_done() {
+fn a_copy_of_an_array_takes_two_steps_for_each_element_and_can_be_seen_half_done() {
     let mut w = java("HalfCopied", Memory::plain(), |_| ());
     let to_the_copy =
         Run { points: vec![(vec![MAIN], Point::Line("HalfCopied.main".into(), 14))], hold: vec![A], ..Run::default() };
     assert!(matches!(w.run(&to_the_copy), Ok((Ended::At(MAIN, 0), _))));
-    w.run(&Run { only: vec![MAIN], most: 1_500, ..Run::default() }).unwrap();
+    w.run(&Run { only: vec![MAIN], most: 1_000, ..Run::default() }).unwrap();
     w.run(&Run { hold: vec![MAIN], time: false, ..Run::default() }).unwrap();
     let seen: u32 = w.console(0).trim().parse().unwrap();
     assert!((400..=500).contains(&seen), "{seen}");
     let copied = Run { points: vec![(vec![MAIN], Point::Line("HalfCopied.main".into(), 15))], ..Run::default() };
     let (ended, n) = w.run(&copied).unwrap();
-    assert!(ended == Ended::At(MAIN, 0) && n < 1_700, "{ended:?} after {n}");
+    assert!(ended == Ended::At(MAIN, 0) && n < 1_200, "{ended:?} after {n}");
 }
 
 /// One thread links a lambda expression and stands still at once. What the JDK made for that is known to a thread that

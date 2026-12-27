@@ -5,6 +5,7 @@ use crate::disk::{Disk, Error, Own, Place, What};
 use crate::guest::{stop, Answer, Bytes, Of, PathCall, Request, Stop};
 use crate::jvm::collect::Idle;
 use crate::jvm::image::Image;
+use crate::jvm::intrinsics::Way;
 use crate::jvm::layout::Width;
 use crate::jvm::limits::Fails;
 use crate::jvm::version;
@@ -659,6 +660,8 @@ impl World {
             Step::Early(..) => "its wait is over a little early".into(),
             Step::Kill(..) => "somebody kills it".into(),
             Step::Signal(..) => "it gets a signal".into(),
+            Step::Intrinsic(.., Way::Java) => "the JDK's Java code runs from its next call on".into(),
+            Step::Intrinsic(.., way) => format!("HotSpot's own code runs from its next call on, by {}", way.name()),
             Step::Power(_) => "the power fails".into(),
             Step::Tick(..) => "cycles go by".into(),
             Step::Set(..) => "nanoseconds onto the wall clock".into(),
