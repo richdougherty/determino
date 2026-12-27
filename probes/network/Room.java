@@ -3,7 +3,7 @@ import java.net.*; import java.nio.ByteBuffer; import java.nio.channels.*; impor
 /** How many datagrams of one size a socket holds while nobody reads: for sizes and receive buffers, and by both families of socket. */
 public class Room {
     public static void main(String[] a) throws Exception {
-        int[] sizes = {0, 1, 50, 100, 150, 200, 228, 300, 400, 500, 700, 1000, 1400, 1472, 1900, 2048, 3000, 4000, 4096, 5000, 8000, 9000, 9216, 16000, 32000, 65507};
+        int[] sizes = {0, 1, 50, 60, 70, 80, 90, 100, 150, 200, 228, 300, 400, 500, 700, 1000, 1400, 1472, 1900, 2048, 3000, 4000, 4096, 5000, 8000, 9000, 9216, 16000, 32000, 65507};
         for (ProtocolFamily family : new ProtocolFamily[] {StandardProtocolFamily.INET, null}) {
             for (int room : new int[] {0, 8192, 65536, 262144, 1048576}) {
                 StringBuilder line = new StringBuilder(); int told = 0;
