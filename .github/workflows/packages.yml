@@ -1,0 +1,121 @@
+# What installs without Rust: a wheel for each system, and one jar for all of them. Made for each version's tag and kept with the
+# run for some weeks. Nothing is published from here.
+name: Packages
+on:
+  push:
+    tags: ['v*']
+    branches: ['packages-*']
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_PROFILE_RELEASE_STRIP: 'true'
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The oldest glibc that it runs with is in the target's name.
+          - { os: ubuntu-24.04, target: x86_64-unknown-linux-gnu, glibc: '2.17' }
+          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu, glibc: '2.17' }
+          - { os: macos-15, target: aarch64-apple-darwin }
+          - { os: macos-15, target: x86_64-apple-darwin }
+          - { os: windows-2025, target: x86_64-pc-windows-msvc }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - run: rustup toolchain install 1.97 --profile minimal && rustup default 1.97 && rustup target add ${{ matrix.target }}
+      - run: pip install 'maturin[zig]>=1.9,<2' 'cargo-zigbuild>=0.20,<1'
+      - run: python scripts/licences.py python/determino/licences
+      - name: The wheel
+        run: |
+          maturin build --release --locked -m python/Cargo.toml -o out --target ${{ matrix.target }} \
+            ${{ matrix.glibc && '--zig --compatibility manylinux2014' || '' }}
+      - name: The library in the jar
+        run: |
+          case ${{ matrix.target }} in
+            *linux*) cargo zigbuild --release --locked -p determino-java --target ${{ matrix.target }}.${{ matrix.glibc }} ;;
+            *) cargo build --release --locked -p determino-java --target ${{ matrix.target }} ;;
+          esac
+          case ${{ matrix.target }} in
+            x86_64-unknown-linux-gnu) to=linux-amd64 ;;
+            aarch64-unknown-linux-gnu) to=linux-aarch64 ;;
+            aarch64-apple-darwin) to=mac-aarch64 ;;
+            x86_64-apple-darwin) to=mac-x86_64 ;;
+            x86_64-pc-windows-msvc) to=windows-amd64 ;;
+          esac
+          mkdir -p out/native/$to
+          cp -R python/determino/licences out/
+          for f in libdetermino_java.so libdetermino_java.dylib determino_java.dll; do
+            if [ -f target/${{ matrix.target }}/release/$f ]; then cp target/${{ matrix.target }}/release/$f out/native/$to/; fi
+          done
+          find out -type f -exec ls -l {} +
+      - uses: actions/upload-artifact@v4
+        with:
+          name: part-${{ matrix.target }}
+          path: out
+          if-no-files-found: error
+
+  together:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/download-artifact@v5
+        with:
+          pattern: part-*
+          path: parts
+          merge-multiple: true
+      - run: sh java/jar.sh parts/native parts/licences
+      - run: mkdir packages && cp parts/*.whl java/target/determino.jar packages/ && cd packages && sha256sum * | tee SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: packages
+          path: packages
+
+  # As who has no Rust, and no source of ours.
+  try:
+    needs: together
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-python@v6
+        with:
+          # The oldest that the wheel names.
+          python-version: '3.9'
+      - uses: actions/download-artifact@v5
+        with:
+          name: packages
+          path: packages
+      - run: pip install --no-index --find-links packages determino
+      - name: Python
+        working-directory: packages
+        run: echo go | python -m determino ../guests/classes Hello | tee said && grep -q 'Hello' said
+      - run: sh java/test.sh packages/determino.jar
