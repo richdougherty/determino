@@ -725,6 +725,17 @@ impl Machine {
         process.threads.get(t as usize).map_or(Ok(None), |thread| process.next(thread))
     }
 
+    /// Whether what a thread stands before is surely [`Request::Own`], and nothing holds it up.
+    #[inline]
+    pub(crate) fn is_at_a_plain_one(&self, p: u32, t: u32) -> bool {
+        let Some(process) = self.processes.get(p as usize) else { return false };
+        let Some(Thread { gone: false, body: Body::Jvm(thread), .. }) = process.threads.get(t as usize) else {
+            return false;
+        };
+        let Program::Jvm(jvm) = &process.program else { return false };
+        thread.is_at_a_plain_one(jvm) && !process.wakes.contains_key(&t) && !self.is_held_up(p, t, &Request::Own)
+    }
+
     /// HotSpot 21 notifies in two steps: it takes the thread out of the wait set, and then writes down that it was
     /// notified. A thread that wakes by itself, by an interrupt or as its time is over, looks at both without the monitor.
     /// In between it finds itself neither waiting nor notified: it can throw, and nobody else gets the notice. Gives the

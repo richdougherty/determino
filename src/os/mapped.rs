@@ -11,6 +11,7 @@
 
 use crate::disk::{Node, Place};
 use crate::jvm::image::Image;
+use crate::shared::Shared;
 use serde::{Deserialize, Serialize};
 
 /// Where mapped files begin; nothing else has an address as high. In a process of 32 bits, and where its addresses end.
@@ -49,7 +50,7 @@ pub struct Mapped {
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 enum Holds {
     /// The whole file, up to the end of its last page.
-    Bytes(Vec<u8>),
+    Bytes(Shared<Vec<u8>>),
     /// A file of the JDK's, by name. Nobody changes it.
     Jdk(Image, String),
 }
@@ -190,7 +191,7 @@ impl Space {
         let n = known.unwrap_or_else(|| {
             let holds = match (&of, jdk) {
                 (Place::Jdk(name), Some(jdk)) if !private => Holds::Jdk(jdk.clone(), name.clone()),
-                _ => Holds::Bytes(in_pages(bytes.to_vec())),
+                _ => Holds::Bytes(in_pages(bytes.to_vec()).into()),
             };
             self.files.push(Some(Mapped { of: (!private).then_some(of), holds, parts: vec![] }));
             self.starts.push(next + room);

@@ -1072,4 +1072,46 @@ mod tests {
         started(there).unwrap();
         assert_eq!(starts(), [1, 1, 2]);
     }
+
+    /// A copy of a world is made at each place where a driver tries more than one way. What a JVM has read, its names and the
+    /// disk are most of a world, and copying them took as long as 40,000 steps.
+    #[test]
+    fn a_copy_that_goes_on_has_what_it_doesnt_change_in_common_with_the_first() {
+        let classes = Path::new(env!("CARGO_MANIFEST_DIR")).join("guests/classes");
+        let mut w = World::default();
+        w.add(started(java_machine("m0", Memory::plain(), &classes, "Loop").unwrap()).unwrap());
+        // The loop goes round, and what its instructions name has been found.
+        w.goes_on(200_000).unwrap();
+        let first = w.clone();
+        let steps = w.goes_on(10_000).unwrap();
+        assert!(steps >= 10_000 && w != first);
+        let (a, b) = (first.jvm(0, 0).unwrap(), w.jvm(0, 0).unwrap());
+        assert!(a.classes.is_same(&b.classes) && a.methods.is_same(&b.methods) && a.refs.is_same(&b.refs));
+        assert!(a.class_names.is_same(&b.class_names) && a.method_names.is_same(&b.method_names));
+        assert!(a.selectors.is_same(&b.selectors) && a.interned.is_same(&b.interned) && a.modules.is_same(&b.modules));
+        assert!(first.machines[0].disk.nodes.is_same(&w.machines[0].disk.nodes));
+    }
+
+    /// The short way through a step is taken only where the long one does the same: at each of these steps the thread stands
+    /// before nothing but its own.
+    #[test]
+    fn a_plain_instruction_asks_nothing_of_the_machine() {
+        let classes = Path::new(env!("CARGO_MANIFEST_DIR")).join("guests/classes");
+        let mut w = World::default();
+        w.add(java_machine("m0", Memory::x86(), &classes, "Hello").unwrap());
+        let (mut plain, mut all) = (0u64, 0u64);
+        loop {
+            let m = &w.machines[0];
+            if m.is_at_a_plain_one(0, 0) {
+                assert_eq!(m.stands(0, 0).unwrap(), Some(Request::Own));
+                assert!(m.ready(0, 0, &Request::Own));
+                plain += 1;
+            }
+            if !w.step(Step::Thread(0, 0, 0)).unwrap() && !w.step(Step::Drain(0, 0, 0)).unwrap() {
+                break;
+            }
+            all += 1;
+        }
+        assert!(w.console(0).contains("Hello, world") && 2 * plain > all, "{plain} of {all}");
+    }
 }

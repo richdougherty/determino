@@ -317,7 +317,8 @@ impl Jvm {
                     return throws(STATE, format!("Module {name} is already defined"));
                 }
                 let (version, location) = (optional(self, 3)?, optional(self, 4)?);
-                self.modules.by_object.insert(on[0], self.modules.all.len() as u32);
+                let next = self.modules.all.len() as u32;
+                self.modules.by_object.insert(on[0], next);
                 self.modules.all.push(Module {
                     object: on[0],
                     name,
