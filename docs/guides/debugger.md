@@ -119,7 +119,7 @@ print(writer, "is at line", writer.calls[0].line, "and the balance is", jvm.stat
 
 `script` shows what the session consists of:
 
-```text
+```console
 > rgo store Till.balance
 Ann at Till.pay:6: store Till.balance = 20
 > step
