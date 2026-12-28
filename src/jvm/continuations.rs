@@ -124,9 +124,9 @@ impl Thread {
     pub(crate) fn freeze(&mut self, jvm: &mut Jvm, chunk: i64) -> Result<(), Trouble> {
         let Some(e) = self.entries.last() else { return Err(Stop("a yield without a continuation".into()).into()) };
         let mut frames = self.frames.split_off(e.frame as usize + 1);
-        let base = frames[0].base;
+        let Frame { base, below, .. } = frames[0];
         let slots = self.slots.split_off(base as usize);
-        frames.iter_mut().for_each(|f| f.base -= base);
+        frames.iter_mut().for_each(|f| (f.base, f.below) = (f.base - base, f.below - below));
         let held = self.held - e.held;
         self.held = e.held;
         jvm.frozen.insert(chunk, Frozen { frames, slots, held });
@@ -136,8 +136,9 @@ impl Thread {
     pub(crate) fn thaw(&mut self, jvm: &mut Jvm, chunk: i64) -> Result<(), Trouble> {
         let mut of = jvm.frozen.remove(&chunk).ok_or_else(|| Stop("a continuation without its frames".into()))?;
         let base = self.slots.len() as u32;
+        let below = self.below(jvm, base as usize);
         self.slots.extend(of.slots);
-        of.frames.iter_mut().for_each(|f| f.base += base);
+        of.frames.iter_mut().for_each(|f| (f.base, f.below) = (f.base + base, f.below + below));
         self.frames.extend(of.frames);
         self.held += of.held;
         Ok(())

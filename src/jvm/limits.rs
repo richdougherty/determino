@@ -1,6 +1,7 @@
-//! Where the stack ends, the heap is full, or the system has no more threads. Nothing of it is by itself: a limit is set
-//! before the first step (`Jvm::stack`, `Jvm::heap`), or whoever drives lets one call, one object or one start fail
-//! (`Step::Fail`). A real JVM's depths and sizes aren't promised, differ from run to run, and aren't copied.
+//! Where the stack ends, the heap is full, or the system has no more threads. A stack ends by itself where that of a real
+//! JVM's interpreter does, to within a call or two (`Stacks`); compiled code takes less or more of it, and another amount in each run.
+//! The heap has a limit only if one is set before the first step (`Jvm::heap`), as a stack can have in calls
+//! (`Jvm::stack`). And whoever drives lets one call, one object or one start fail (`Step::Fail`).
 //!
 //! As in HotSpot, a StackOverflowError comes on entry to a Java method, after all that its caller did and before anything
 //! of its own; an OutOfMemoryError where something is made, after a look for room that clears soft references too.
@@ -8,7 +9,9 @@
 use crate::guest::Stop;
 use crate::jvm::loaders::is_lambda;
 use crate::jvm::native::files::{label, Code};
-use crate::jvm::{First, If, Ins, Jvm, Kind, Method, Ref, Thread, Trouble};
+use crate::jvm::{First, Flavour, If, Ins, Jvm, Kind, Method, Ref, Thread, Trouble, Width};
+use crate::os::system::System;
+use serde::{Deserialize, Serialize};
 use Ins::*;
 
 /// The messages, HotSpot's.
@@ -27,6 +30,37 @@ pub(crate) const ERRORS: u8 = 4;
 /// How many calls deeper a method with `@ReservedStackAccess` may go. Simple: HotSpot has a page of 4 KB for it, some 25 to
 /// 30 small frames of its interpreter.
 const RESERVED: usize = 25;
+/// The same where the stack is in bytes.
+const RESERVED_BYTES: u32 = 4096;
+
+const K: u32 = 1024;
+
+/// Of a thread's stack on a real JVM, in bytes. A call takes `call`, a word for each local and for each operand that its
+/// caller has below the arguments, and `monitor` for each that is held. Measured on HotSpot (x86-64, ARM of 64 and
+/// 32 bits) and on OpenJ9, on Linux; read for the others.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+pub(crate) struct Stack {
+    /// What there is for calls. 0: no end.
+    room: u32,
+    call: u16,
+    word: u8,
+    /// What a call's words are rounded up to.
+    rounds: u8,
+    /// Of each monitor that the thread holds, and of a synchronized method, whether or not it holds its own yet.
+    monitor: u8,
+    synchronized: u8,
+}
+
+/// What a JVM has for each platform.
+struct Stacks {
+    /// The default, and the least that can be asked for.
+    size: u32,
+    least: u32,
+    /// What no Java frame gets: guard pages, room for native code, and what is there before `main` or `run`.
+    kept: u32,
+    each: Stack,
+    page: u32,
+}
 
 const NO_MEMORY: &str = "java/lang/OutOfMemoryError";
 const NO_STACK: &str = "java/lang/StackOverflowError";
@@ -49,14 +83,68 @@ impl Kind {
 }
 
 impl Jvm {
+    fn stacks(&self) -> Stacks {
+        let of = |call, word, rounds, monitor| Stack { room: 0, call, word, rounds, monitor, synchronized: 0 };
+        let (intel, arm) = (of(88, 8, 8, 16), of(96, 8, 16, 16));
+        if self.flavour == Flavour::OpenJ9 {
+            let each = Stack { synchronized: 8, ..of(24, 8, 8, 0) };
+            return Stacks { size: K * K, least: 0, kept: 328, each, page: 4 * K };
+        }
+        let (size, least, kept, each, page) = match (self.system, &*self.architecture) {
+            // Simple: other processors of 32 bits as ARM's, and POWER as the 64 bits of ARM.
+            _ if self.width == Width::Bits32 => (320 * K, 64 * K, 32 * K + 5664, of(44, 4, 4, 8), 4 * K),
+            (System::Windows, "aarch64") => (K * K, 136 * K, 96 * K + 7808, arm, 4 * K),
+            (System::Windows, _) => (K * K, 88 * K, 48 * K + 6112, intel, 4 * K),
+            (System::Mac, "aarch64") => (2 * K * K, 208 * K, 128 * K + 7808, arm, 16 * K),
+            (System::Mac, _) => (K * K, 144 * K, 96 * K + 6112, intel, 4 * K),
+            (_, "amd64") => (K * K, 136 * K, 96 * K + 6112, intel, 4 * K),
+            _ => (2040 * K, 168 * K, 96 * K + 7808, arm, 4 * K),
+        };
+        Stacks { size, least, kept, each, page }
+    }
+
+    /// That of a thread that begins now, by what it was made with.
+    pub(crate) fn stack_of(&self, asked: Stack) -> Stack {
+        let s = self.stacks();
+        let usual = if self.stack_size > 0 { self.stack_size } else { s.size };
+        let size = match asked.room {
+            0 => usual,
+            // It hands on the default.
+            _ if self.flavour == Flavour::OpenJ9 => usual,
+            asks => asks.max(s.least).next_multiple_of(s.page),
+        };
+        // The JDK's own calls below `main` or `run`, some four with twenty words, were measured as used before. Here they are
+        // counted like all others.
+        let counted = 4 * s.each.call as u32 + 20 * s.each.word as u32;
+        Stack { room: size.saturating_sub(s.kept.saturating_sub(counted)).max(1), ..s.each }
+    }
+
+    /// `-Xss`, in bytes.
+    pub(crate) fn has_stacks_of(&mut self, size: u64) -> Result<(), String> {
+        let least = self.stacks().least;
+        if size > 0 && size < least as u64 {
+            let least = least / K;
+            return Err(format!("The Java thread stack size specified is too small. Specify at least {least}k"));
+        }
+        self.stack_size = size.min(K as u64 * K as u64) as u32;
+        Ok(())
+    }
+
+    /// The most bytes of objects that there were at one time. The same run gives the same number. What nobody can reach
+    /// counts until a look for room.
+    pub fn heap_at_most(&self) -> u64 {
+        self.most_used
+    }
+
     pub(crate) fn fits(&self, size: u64) -> bool {
         // Not even without a limit is there room for this: it is how whoever drives lets it fail.
         size != u64::MAX && (self.heap == 0 || self.used.saturating_add(size) <= self.heap)
     }
 
-    /// Whether a frame of this method is one on a real JVM's stack, too.
+    /// Whether a frame of this method is one on a real JVM's stack, too. The JDK would have made a class for a lambda.
     fn is_real(&self, method: u32) -> bool {
-        self.methods[method as usize].member.is_some()
+        let m = &self.methods[method as usize];
+        m.member.is_some() || is_lambda(&m.name)
     }
 
     fn is_reserved(&self, method: u32) -> bool {
@@ -156,19 +244,48 @@ impl Jvm {
     }
 }
 
+impl Stack {
+    /// Of a thread that hasn't begun: what it was made with. 0: the usual size.
+    pub(crate) fn asked(bytes: u64) -> Stack {
+        Stack { room: bytes.min(u32::MAX as u64 / 2) as u32, ..Stack::default() }
+    }
+
+    /// What a call takes with so many slots.
+    fn takes(&self, m: &Method, slots: usize) -> u32 {
+        let of_synchronized = if m.flags & 0x20 != 0 { self.synchronized as u32 } else { 0 };
+        self.call as u32 + of_synchronized + (slots as u32 * self.word as u32).next_multiple_of(self.rounds as u32)
+    }
+}
+
 impl Thread {
-    /// Asked on entry to every method. Counted only near the end, so the JVM's own frames, which have no part in it, are
-    /// looked at only there.
-    pub(crate) fn enough_stack(&mut self, jvm: &Jvm, method: u32) -> Result<(), Trouble> {
+    /// What the frames take below one that begins at this slot, on a real JVM's stack.
+    pub(crate) fn below(&self, jvm: &Jvm, base: usize) -> u32 {
+        let Some(f) = self.frames.last() else { return 0 };
+        let own = if jvm.is_real(f.method) {
+            self.stack.takes(&jvm.methods[f.method as usize], base - f.base as usize)
+        } else {
+            0
+        };
+        f.below + own
+    }
+
+    /// Asked on entry to every method. Answers what is below it. The JVM's own frames have no part in it.
+    pub(crate) fn enough_stack(&mut self, jvm: &Jvm, method: u32) -> Result<u32, Trouble> {
+        let m = &jvm.methods[method as usize];
+        let below = self.below(jvm, self.slots.len() - m.arguments as usize);
         if !jvm.is_real(method) {
-            return Ok(());
+            return Ok(below);
         }
-        let most = jvm.stack as usize + if self.reserved.is_some() { RESERVED } else { 0 };
-        let full = jvm.stack > 0
-            && self.frames.len() >= most
-            && self.frames.iter().filter(|f| jvm.is_real(f.method)).count() >= most;
+        let full = if jvm.stack > 0 {
+            let most = jvm.stack as usize + if self.reserved.is_some() { RESERVED } else { 0 };
+            self.frames.len() >= most && self.frames.iter().filter(|f| jvm.is_real(f.method)).count() >= most
+        } else {
+            let s = &self.stack;
+            let room = s.room + if self.reserved.is_some() { RESERVED_BYTES } else { 0 };
+            s.room > 0 && below + s.takes(m, m.locals as usize) + self.held * s.monitor as u32 > room
+        };
         if !std::mem::take(&mut self.fails) && !full {
-            return Ok(());
+            return Ok(below);
         }
         // A thread that carries a virtual one has no such reserve.
         if self.reserved.is_none() && !self.entries.iter().any(|e| e.is_virtual) {
@@ -183,7 +300,7 @@ impl Thread {
                     format!("{WARNING} {}{rest} [{n}]\n", class.replace('/', "."))
                 });
                 self.first = Some(First::Say(1, says.collect()));
-                return Ok(());
+                return Ok(below);
             }
         }
         Err(Trouble::Overflow(method))

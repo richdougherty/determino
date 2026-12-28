@@ -1,6 +1,7 @@
 synchronized: StackOverflowError, 0 free
 synchronized: done, 1 free
 lock: StackOverflowError (Delayed), locked
+lock: StackOverflowError, free
 lock: done, locked
 read lock: StackOverflowError (Delayed), 1 readers
 read lock: StackOverflowError, 0 readers

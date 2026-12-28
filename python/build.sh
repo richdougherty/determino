@@ -4,7 +4,7 @@
 set -e
 cd "$(dirname "$0")"
 profile=${PROFILE:-quick}
-cargo build --profile $profile --locked
+cargo build --profile $profile --locked $PACKAGES
 target=${CARGO_TARGET_DIR:-../target}
 if [ -f "$target/$profile/_determino.dll" ]; then cp "$target/$profile/_determino.dll" determino/_determino.pyd; fi
 # Moved into place: a program that uses the old one goes on with it.

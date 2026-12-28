@@ -453,25 +453,34 @@ impl World {
         Ok(told)
     }
 
-    /// Lets a JVM's first thread go on alone until its next step is the main class's, telling of each step before it is
-    /// done. Its stores reach memory only when it can't go on without. False: it waits, or it is gone, before that. And how
-    /// many steps.
+    /// Lets a JVM's first thread go on alone until its next step is the main class's, telling of each request before it is
+    /// done, but for loads, stores and what the thread does by itself. Its stores reach memory only when it can't go on
+    /// without. False: it waits, or it is gone, before that. And how many steps.
     pub fn until_main(&mut self, who: Who, mut before: impl FnMut(&World, &Request)) -> Result<(bool, u64), Stop> {
         let (m, p, t) = who;
-        for n in 0.. {
+        let mut n = 0;
+        loop {
             let process = self.machines.get(m as usize).and_then(|m| m.processes.get(p as usize));
             let there = process.and_then(|p| Some((&p.program, &p.threads.get(t as usize)?.body)));
             let Some((Program::Jvm(j), Body::Jvm(thread))) = there else { return Ok((false, n)) };
             if thread.before_main(j) {
                 return Ok((true, n));
             }
+            // What starts it is looked at after each step: from there it goes on to the main class.
+            let through = &mut |j: &Jvm, method: u32| !j.is_what_starts(method);
+            let of = Stretch { most: u64::MAX, memory: true, room: usize::MAX, through };
+            let went = self.machines[m as usize].stretch(p, t, of)?;
+            if went > 0 {
+                n += went;
+                continue;
+            }
             let Some(r) = self.stands(who)? else { return Ok((false, n)) };
             before(self, &r);
             if !self.step(Step::Thread(m, p, t))? && !self.step(Step::Drain(m, p, t))? {
                 return Ok((false, n));
             }
+            n += 1;
         }
-        unreachable!("without end")
     }
 
     pub fn jvm(&self, m: u32, p: u32) -> Option<&Jvm> {

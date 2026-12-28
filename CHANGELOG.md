@@ -1,5 +1,10 @@
 # Changes
 
+## 0.12.0, 28 December 2026
+
+- A stack has an end, where that of a real JVM's interpreter has it: by the bytes that each call takes, for each JVM, system and processor. `-Xss` and the stack size that a `Thread` is made with count. `stack=` still sets a number of calls.
+- A JVM's own start takes less time: it is done in stretches, too.
+
 ## 0.11.0, 28 December 2026
 
 - A run does a thread's own steps, its loads and its stores in one loop, and not each on its way through all layers. It is the same run, step for step, in less time.

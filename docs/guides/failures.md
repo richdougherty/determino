@@ -58,7 +58,7 @@ The error was survived, and the place is gone for good.
 | `until_it_can_fail("stack")` | `StackOverflowError` at the next call |
 | `until_it_can_fail("start")` | `OutOfMemoryError: unable to create native thread` at the next `Thread.start` |
 
-`until("new Node")` stops at the making of one kind of object. To run out in earnest, give the machine limits: `world.java(..., heap=8_000_000)` in bytes, and `stack=`.
+`until("new Node")` stops at the making of one kind of object. To run out of heap in earnest, give the machine a limit in bytes: `world.java(..., heap=8_000_000)`. A thread's stack ends by itself, about where that of a real JVM's interpreter does: [Running out of stack and memory](../reference/emulated/jvm.md#running-out-of-stack-and-memory).
 
 ## The collector, at the worst moment
 

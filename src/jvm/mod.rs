@@ -100,8 +100,10 @@ pub struct Jvm {
     pub collects: Collects,
     /// Of whoever drives, for the next collection.
     pub wishes: Wishes,
-    /// Of each thread: so many calls of Java methods deep, and no deeper. 0: no limit. Before the first step, as the next.
+    /// Of each thread: so many calls of Java methods deep, and no deeper. 0: its stack has bytes, as a real one. Before the first step, as the next.
     pub stack: u32,
+    /// Of each thread's stack, in bytes, as `-Xss` has it. 0: as the JVM has it on the platform. See `jvm/limits.rs`.
+    pub(crate) stack_size: u32,
     /// So many bytes of objects, and no more. 0: no limit. See `jvm/limits.rs`.
     pub heap: u64,
     /// What `main` is given. Before the first step.
@@ -379,6 +381,11 @@ pub(crate) fn mixed(salt: u64, n: u64) -> u64 {
 }
 
 impl Jvm {
+    /// Whether it is the call of `main` that a JVM makes when it has started.
+    pub(crate) fn is_what_starts(&self, method: u32) -> bool {
+        *self.methods[method as usize].name == *STARTS
+    }
+
     /// Will run the main class.
     pub fn new(main: &str, version: Version) -> Jvm {
         Jvm::with_path(main, "/app", version)
@@ -409,6 +416,7 @@ impl Jvm {
             collects: Collects::Asked,
             wishes: Wishes::default(),
             stack: 0,
+            stack_size: 0,
             heap: 0,
             arguments: Vec::new(),
             environment: Vec::new(),

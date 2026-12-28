@@ -1097,7 +1097,8 @@ class World:
         pace: how many nanoseconds go by in each of its steps. 0 if it isn't said: time stands still while anything can go on, and a
         program that computes until so much time is over never ends.
         start: the JVM has started already, and what comes next is the main class. False: it hasn't begun.
-        stack: how many calls deep a thread can go. heap: how many bytes of objects there can be. 0: no limit of its own.
+        stack: how many calls deep a thread can go; 0: as many as its stack has room for on a real JVM that interprets, by
+            `-Xss` in `options` or the usual size. heap: how many bytes of objects there can be; 0: no limit.
         gc: whether `collect` can be called.
         disk: ext4, btrfs or apfs, the rules of a file system for what outlasts a power failure. None: all is safe at once."""
         if seed is None and self._w.machines:

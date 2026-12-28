@@ -14,8 +14,6 @@ fn new(folder: &str, main: &str, quirks: &[(&str, bool)]) -> Machine {
 fn new_on(jdk: Image, folder: &str, main: &str, quirks: &[(&str, bool)]) -> Machine {
     let mut m = java_machine_on(jdk, "j9", Memory::plain(), Path::new(folder), None, main).unwrap();
     m.has_jvm("openj9").unwrap();
-    // How deep it goes, that never comes back.
-    m.limits(3000, 0);
     quirks.iter().for_each(|(name, on)| m.quirk(name, *on).unwrap());
     m
 }

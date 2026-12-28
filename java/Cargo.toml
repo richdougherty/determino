@@ -11,6 +11,9 @@ publish.workspace = true
 [lib]
 name = "determino_java"
 crate-type = ["cdylib"]
+# Its tests are in the other language.
+test = false
+doctest = false
 
 [dependencies]
 determino = { path = ".." }

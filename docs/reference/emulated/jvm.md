@@ -351,12 +351,19 @@ With a limit for the heap, it also happens when the heap is full.
 
 ## Running out of stack and memory
 
-The limits apply only when asked for.
-
-- `stack=N` lets each thread be N calls of Java methods deep. The JDK's start needs some 25. Without it there is no limit, and an endless recursion goes on as long as the run does.
-- `heap=N` gives the objects N bytes (`heap=8 << 20`). The JDK's start needs less than 400 KB. With it the JDK's threads
+- A thread's stack ends by itself, where that of a real JVM's interpreter (`-Xint`) does: a call takes a fixed number of bytes, one
+  word for each local and for each operand that its caller has left on its stack, and room for a monitor. So the depth depends
+  on the JVM, the system, the processor and the methods. For example, on Linux `void f() { f(); }` goes 10,728
+  calls deep on x86-64 and 20,654 on 64-bit ARM; with ten `int` locals it is 5,619 and 11,266.
+- `-Xss` and `-XX:ThreadStackSize`, in `options=`, change the size for all threads, and `new Thread(group, task, name, size)` for one, as
+  on HotSpot: not below a least size, and rounded up to a page. OpenJ9 takes no notice of the second.
+- With its compilers a real JVM usually gets deeper, and to another depth in each run: we saw 10,727 to 59,010 for the same method. A
+  program that needs a depth between the two can fail here and run there.
+- Measured on real JVMs: HotSpot on Linux (x86-64, ARM of 64 and 32 bits) and OpenJ9 on x86-64. Read, not measured: Windows and
+  macOS. Other processors have ARM's numbers. Not counted: the native frames of a call that the JVM makes into Java.
+- `stack=N` sets another limit: N calls of Java methods, whatever they take. The JDK's start needs some 25.
+- The heap has no limit unless you ask for one. `heap=N` gives the objects N bytes (`heap=8 << 20`). The JDK's start needs less than 400 KB. With it the JDK's threads
   for cleared references begin before `main`, as with `gc=True`; with `gc=False` nothing is cleared.
-- A real JVM's depth is not a fact of the program: it changes with the options and with when code is compiled.
 - `thread.until_it_can_fail("stack" | "heap" | "start")`, then `thread.fail()`, lets one thing fail that the thread
   stands before: a call, as if the stack ended there; a new object, as if the heap were full; the start of a thread, as
   if the system had no more.

@@ -1923,7 +1923,10 @@ impl Process {
 
     fn spawn(&mut self, argument: Option<i64>) -> u32 {
         let body = match &self.program {
-            Program::Jvm(_) => Body::Jvm(jvm::Thread::new(argument)),
+            Program::Jvm(j) => {
+                let asks = argument.map_or(0, |a| self.stack_asked(j, a));
+                Body::Jvm(jvm::Thread::new(argument, asks))
+            }
             Program::Toy(_) => Body::Toy(toy::Thread::new(argument)),
             Program::Played(_) => Body::Played(played::Thread::default()),
         };

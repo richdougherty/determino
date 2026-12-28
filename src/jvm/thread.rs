@@ -5,6 +5,7 @@ use crate::jvm::classfile::{text_of, ClassFile, Const};
 use crate::jvm::continuations::Entry;
 use crate::jvm::intrinsics::{Intrinsic, Way};
 use crate::jvm::layout::OUTSIDE;
+use crate::jvm::limits::Stack;
 use crate::jvm::link::{class_in, descriptor_of, primitive_letter, Found};
 use crate::jvm::loaders::{is_name, plain, seen_by, shown, told, For, MOST_DIMENSIONS};
 use crate::jvm::modules::Told;
@@ -47,6 +48,8 @@ pub struct Thread {
     pub(crate) reserved: Option<u32>,
     /// What it does now fails: whoever drives wants it so.
     pub(crate) fails: bool,
+    /// How much stack it has. See `jvm/limits.rs`.
+    pub(crate) stack: Stack,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -115,6 +118,8 @@ pub(crate) struct Frame {
     /// The next instruction: in every frame but the innermost, the one after the call.
     pub(crate) at: u32,
     pub(crate) base: u32,
+    /// What the frames below it take on a real JVM's stack, in bytes.
+    pub(crate) below: u32,
     /// Of a synchronized method: what it holds. 0: nothing, or no more.
     pub(crate) monitor: i64,
     /// It hasn't got the monitor yet.
@@ -165,7 +170,7 @@ fn fault() -> Trouble {
 
 impl Thread {
     /// The first one runs main; another runs the Thread object that it is given.
-    pub fn new(argument: Option<i64>) -> Thread {
+    pub(crate) fn new(argument: Option<i64>, stack: u64) -> Thread {
         let object = argument.unwrap_or(0);
         Thread {
             frames: Vec::new(),
@@ -182,6 +187,7 @@ impl Thread {
             found: None,
             reserved: None,
             fails: false,
+            stack: Stack::asked(stack),
         }
     }
 
@@ -198,9 +204,8 @@ impl Thread {
     /// The JVM has started, and what comes next is of the main class: its loading, or its call.
     pub(crate) fn before_main(&self, jvm: &Jvm) -> bool {
         let [f] = &self.frames[..] else { return false };
-        let m = &jvm.methods[f.method as usize];
         // From there on what is thrown is `main`'s, and that is where its handler begins.
-        *m.name == *STARTS && m.handlers[0].from == f.at
+        jvm.is_what_starts(f.method) && jvm.methods[f.method as usize].handlers[0].from == f.at
     }
 
     fn has_entered(&mut self, frame: usize, monitor: i64) {
@@ -595,7 +600,7 @@ impl Thread {
             Some((i, own)) if jvm.way_of(i) != Way::Java => own,
             _ => jvm.versions.get(&(method, 0)).copied().unwrap_or(method),
         };
-        self.enough_stack(jvm, method)?;
+        let below = self.enough_stack(jvm, method)?;
         let m = &jvm.methods[method as usize];
         let base = self.slots.len() - m.arguments as usize;
         let synchronized = m.flags & 0x20 != 0 && m.member.is_some();
@@ -615,6 +620,7 @@ impl Thread {
             method,
             at: 0,
             base: base as u32,
+            below,
             monitor,
             enters: synchronized,
             again: false,
@@ -996,6 +1002,7 @@ impl Thread {
     fn act(&mut self, jvm: &mut Jvm, t: u32, answer: Answer) -> Result<(), Trouble> {
         if self.begins {
             self.begins = false;
+            self.stack = jvm.stack_of(self.stack);
             if self.object != 0 {
                 self.slots.push(self.object);
             }

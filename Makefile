@@ -8,10 +8,12 @@ export PROFILE
 help:              ## this list
 	@sed -n 's/^\([a-z-]*\): *[a-z ]*## /  make \1	/p' Makefile | expand -t 20
 
+# Each binding's macros have cargo compile the library anew, unless all are always built together.
+test: export PACKAGES = --workspace
 test: world python java    ## all tests
 
 world:             ## the tests of the machine itself (Rust)
-	cargo test --profile $(PROFILE) --locked
+	cargo test --profile $(PROFILE) --locked $(PACKAGES)
 
 python:            ## the Python binding, built in place, and its tests
 	sh python/build.sh
