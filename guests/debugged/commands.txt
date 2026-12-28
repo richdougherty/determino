@@ -1,0 +1,37 @@
+stop in Debugged.sum
+run
+where
+print from
+print this.name
+dump this
+clear Debugged.sum
+print this
+print this.sum(from)
+print this.name.length() + 1
+eval this.name.concat(" more").hashCode()
+stop in Debugged.sum
+set this.numbers[1] = 20
+set this.half = 1.5
+set this.name = "One"
+dump this
+set this.numbers[1] = 2
+next
+next
+locals
+step up
+print Debugged.total
+watch Debugged.total
+cont
+where
+print sum
+cont
+print Debugged.total
+unwatch Debugged.total
+stop in Debugged$Later.says
+cont
+dump args
+print what
+print Debugged$Later.many
+set what = "changed"
+step
+cont

@@ -41,12 +41,107 @@ Its answers, after each command:
 | `step`, `line`, `into` | one step; a line over calls; a line into them |
 | `break POINT`, `go` | as in any debugger |
 | `profile` | as `go`, and then which methods took the steps |
+| `views Till.balance` | a field or an element as each thread has it |
+| `set Till.balance = 3` | gives a local, a field or an element another value, for all threads at once |
 | `can`, `do STEP` | each thing that can happen next, and one of them: a store that arrives, a packet, the disk |
 | `look memory` | a part of the machine: `clock`, `threads`, `memory`, `locks`, `jvm`, `gone`, `disk`, `console`, `net` |
 | `back`, `keep NAME`, `restore NAME` | there and back |
 | `record FILE` | writes down the commands that led here |
 
 `help` has them all, and the empty line does the last one again. Points are written [as in a script](../reference/points-and-steps.md#points).
+
+## One field, as each thread has it
+
+A field can have several values at once. The program [Dekker](memory-order.md#x86-a-store-that-waits) with `--memory x86`, `a` after its store and `b` before its load (`begin a`, `until load Dekker.y`, `hold`, `begin b`, `until load Dekker.x`):
+
+```text
+> views Dekker.x
+Dekker.x
+  in memory  0
+  main       0
+  a          1  on its way: 1
+  b          0
+```
+
+`a` has stored 1, which still waits in its processor's buffer: `a` itself sees it, `b` doesn't. On ARM or POWER, or with `jam`, there can be more than one value for a thread: `1 or 0` says that its next load may give either.
+
+`drain N` lets the stores of thread N reach memory, `settle` those of all, and `do STEP` a single one of them. In a script it is `jvm.views("Dekker.x")`: `.in_memory`, and for each thread `["b"].may_load` and `.on_its_way`.
+
+## Back in time
+
+When something is wrong, the cause was before. These go back from wherever the program is now, also from its end:
+
+| | |
+|---|---|
+| `rgo store Till.balance` | to the last write of a field: the thread stands before it, with its calls and its locals |
+| `rgo Till.pay:6` | to the last time that a thread came to a line; `rgo` alone, to the last breakpoint |
+| `rline`, `rstep` | the current thread, by a line over its calls, or by a single step |
+
+The tutorial's program from its end:
+
+```text
+> go
+after 6033 steps nothing more can happen
+machine 0: the program ended with 0
+console 0| left: 20
+> rgo store Till.balance
+Ann at Till.pay:6: store Till.balance = 20
+>    6             balance -= amount;
+> locals
+#0 amount = 80
+> print Till.balance
+100
+> rstep
+Ann at Till.pay:6: load Till.balance
+>    6             balance -= amount;
+```
+
+Nothing runs backwards. The program is run again from the beginning, or from a copy of the world on the way, in the same order. So to go back takes no longer than the way there took. `go` then goes on from there, and may take another way than before: hold a thread, let a store wait, and see what comes of it.
+
+In a script:
+
+```python
+import determino
+
+world = determino.World()
+jvm = world.java("classes", "Till")
+world.history = True
+world.run()
+writer = world.back_to("store Till.balance")
+print(writer, "is at line", writer.calls[0].line, "and the balance is", jvm.static("Till.balance"))
+```
+
+`world.on_to(...)` goes on through the same run to the next such place, and `world.undo()` back over the whole last run.
+
+## On one screen
+
+```sh
+python3 -m determino --screen --source src --memory x86 classes Till
+```
+
+shows the source, the threads, the current thread's calls and locals, and the console, all at once. A key does what a button does in an IDE: `n` for the next line, `s` into a call, `c` to go, `b` for a breakpoint at the cursor. The capital letters go back: `N` by a line, `C` to the last breakpoint before. `:` begins one of the commands above, and `?` lists the keys.
+
+Fields that some thread has other than memory does are shown by themselves, with each thread's value.
+
+On Windows it needs `pip install windows-curses`.
+
+## With jdb, or an IDE
+
+The debugger that comes with the JDK can be used instead, on the same world:
+
+```sh
+determino-jdb classes Till
+```
+
+`stop in Till.pay`, `run`, `next`, `locals`, `print`, `watch` and the rest are [`jdb`'s own](https://docs.oracle.com/en/java/javase/21/docs/specs/man/jdb.html). `--memory arm`, `--seed 7` and the other options go before the directory, as above. For an IDE, the program waits at a port of this computer:
+
+```sh
+python3 -m determino --listen 5005 classes Till
+```
+
+In IntelliJ that is a run configuration "Remote JVM Debug". [VS Code](vs-code.md) needs no port, and has determino's own commands beside its buttons.
+
+Two things are other than with a real JVM. While you look, everything stands still: no thread, no clock and no network goes on, whatever the breakpoint says that it stops. And the same commands give the same run each time. [What the protocol has](../reference/debugging-protocol.md), and what not.
 
 ## From there to a test
 

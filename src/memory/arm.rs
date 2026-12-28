@@ -892,6 +892,18 @@ impl Arm {
         }
     }
 
+    /// All stores to these bytes that went out are as if they had stored this.
+    pub fn had_always(&mut self, part: Part, value: i64) {
+        for s in self.history.get_mut(&part.cell).into_iter().flatten() {
+            s.cell = part.put(s.cell, value);
+        }
+        // What a thread stored itself it may have from there.
+        for p in self.cores.iter_mut().filter_map(|c| c.places.get_mut(&part.cell)) {
+            let bytes = part.put(0, value).to_le_bytes();
+            part.bytes().for_each(|b| p.values[b] = bytes[b]);
+        }
+    }
+
     /// From now on it notes what it reads and stores.
     pub fn notes(&mut self, t: u32) {
         self.core(t).noted.push(vec![]);

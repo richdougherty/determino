@@ -1,5 +1,38 @@
 # Changes
 
+## 0.20.0, 28 December 2026
+
+- `python3 -m determino --screen classes Main`: the debugger on one screen of a terminal, with source, threads, calls, locals, the console, and the fields that threads have differently. Its keys go back, too. [How](docs/guides/debugger.md#on-one-screen).
+- Locals, fields and elements can be changed by hand: `machine.change("Till.balance", 3)`, `call.change("amount", 7)`, `set` in the debugger, and Set Value in VS Code.
+- `determino.client.Client` speaks the Debug Adapter Protocol from the editor's side, for scripts and tools of your own.
+- `stopOnEntry` stops at the beginning of `main`.
+
+## 0.19.0, 28 December 2026
+
+- VS Code goes back in time: Step Back by a line, and Reverse to the last breakpoint before. With a data breakpoint that is where a field was last written. `"stopAtEnd": true` stays when the program has ended, to go back from there. [How](docs/guides/vs-code.md#back-in-time).
+- Beside the locals VS Code has each field of the call's object and class as each thread has it.
+
+## 0.18.0, 28 December 2026
+
+- VS Code debugs a program in a world: breakpoints with conditions, counts and messages, data breakpoints, exceptions, steps, and determino's own commands in the debug console. [How](docs/guides/vs-code.md). `python3 -m determino.dap` speaks the Debug Adapter Protocol, which other editors have too.
+- `call.values`: a call's locals as what they are, `call.source`: its source file, and `jvm.statics("Class")`. A run can stop at a line of a source file, `Point("source", "com/acme/Till.java", 14)`, and before each throw, `Point("throws")`.
+
+## 0.17.0, 28 December 2026
+
+- Back in time. With `world.history = True` a script can go back: `world.back_to("store Box.ready")` to the last write of a field, `thread.back_a_line()`, `thread.back_a_step()`, `world.undo()`, and on again with `world.on_to(...)` and `world.redo()`. In the debugger these are `rgo`, `rline` and `rstep`. What was run is run again, the same way, up to the wanted place.
+
+## 0.16.0, 28 December 2026
+
+- One field as each thread has it: `jvm.views("Class.field")`, or `views Class.field` in the debugger, says what is in memory, what each thread's next load may give, and which stores are on their way. `drain` and `settle` in the debugger bring them to memory.
+
+## 0.15.0, 28 December 2026
+
+- `determino-jdb classes Main` debugs a program in a world with the JDK's own `jdb`: breakpoints, steps, watched fields, exceptions, and calls of methods. `python3 -m determino --listen 5005 classes Main` waits for IntelliJ, VS Code or whatever else speaks [Java's debugging protocol](docs/reference/debugging-protocol.md). While you look, the whole world stands still, and the same commands give the same run.
+
+## 0.14.0, 28 December 2026
+
+- Java agents. `-javaagent:JAR=OPTIONS` among a JVM's options runs its `premain` before `main`, and a JVM can attach an agent to another of its machine, or to itself. Transformers see each class of the program as it is defined, and `redefineClasses` and `retransformClasses` change classes in one step while calls of them go on in the old version. So Mockito 5 and JaCoCo run as they are. [More](docs/reference/emulated/jvm.md#java-agents).
+
 ## 0.13.0, 28 December 2026
 
 - `memory="jam"`: what Java's access modes promise and no more, whatever the processor. A reference that is read plainly gives no order to what it leads to, `final` fields apart, and a compare-and-swap is as strong as its name.

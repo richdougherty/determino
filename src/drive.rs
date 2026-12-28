@@ -468,7 +468,7 @@ impl World {
             }
             // What starts it is looked at after each step: from there it goes on to the main class.
             let through = &mut |j: &Jvm, method: u32| !j.is_what_starts(method);
-            let of = Stretch { most: u64::MAX, memory: true, room: usize::MAX, through };
+            let of = Stretch { most: u64::MAX, memory: true, room: usize::MAX, defines: false, through };
             let went = self.machines[m as usize].stretch(p, t, of)?;
             if went > 0 {
                 n += went;
@@ -541,7 +541,11 @@ impl World {
     /// else, which is a step like any other.
     fn steps_at_once(&mut self, (m, p, t): Who, most: u64) -> Result<u64, Stop> {
         let Some(machine) = self.machines.get_mut(m as usize) else { return Ok(0) };
-        machine.stretch(p, t, Stretch { most, memory: true, room: usize::MAX, through: &mut |_, _| true })
+        machine.stretch(
+            p,
+            t,
+            Stretch { most, memory: true, room: usize::MAX, defines: false, through: &mut |_, _| true },
+        )
     }
 
     /// To the end in a plain order: the first thread that can go, for as long as it can; then what the machine does

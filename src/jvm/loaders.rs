@@ -569,7 +569,9 @@ impl Jvm {
         let intern = self.refer(call(VIRTUAL, "java/lang/String", &format!("intern(){TEXT}")));
         let name = all[1];
         let mut code = Code::new(&[Local(name), If(crate::jvm::If::Eq, label(0)), Local(name), intern, SetLocal(name)]);
-        code.mark(0).add(&all.map(Local));
+        code.mark(0);
+        self.asks_agents(&mut code, all);
+        code.add(&all.map(Local));
         // Name, loader, nest, bytes, from, count, flags; and the protection domain.
         let of = [Local(1), Local(0), Const(0), Local(2), Local(3), Local(4), Const(0), Define, Local(5), Defined];
         let define = self.holding("the JVM's definition of a class", 6, &of);

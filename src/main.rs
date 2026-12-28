@@ -38,9 +38,13 @@ const USAGE: &str =
   too if the JDK is one for 32 bits;
   quirk: a fault of a JVM or a system that the machines have, or haven't, whatever their JDK does; see determino quirks;
   jdk: where the JDK is that the machines after it have; without it JAVA_HOME's, or else the `java` command's;
+  -agentlib:jdwp=transport=dt_socket,server=y,suspend=y,address=5005: no commands here, but a debugger that comes over
+  the network, such as jdb or an IDE's: of the first machine, and from this computer only;
   -D, --add-exports and so on: as for the `java` command, with the `=`: --add-opens=java.base/java.lang=ALL-UNNAMED.
 determino quirks: the faults that can be switched on and off
 determino versions: what differs between the JDKs that can run, and what is done about it";
+
+const DEBUGGER: &str = "-agentlib:jdwp=";
 
 const HELP: &str = "can              what can happen now
 STEP             take it: 0/0/1 (machine/process/thread), drain 0/0/1, older 0/0/1/1, deliver 1, lose 1, twice 1,
@@ -227,7 +231,7 @@ fn main() -> Result<(), String> {
     for a in &args {
         let memory = memory.clone();
         let name = format!("m{}", world.machines.len());
-        if determino::jvm::modules::is_option(a) {
+        if a.starts_with(DEBUGGER) || determino::jvm::modules::is_option(a) {
             continue;
         }
         match a.split(':').collect::<Vec<_>>()[..] {
@@ -316,6 +320,13 @@ fn main() -> Result<(), String> {
     }
     if world.machines.is_empty() {
         return Err(USAGE.into());
+    }
+    if let Some(options) = args.iter().find_map(|a| a.strip_prefix(DEBUGGER)) {
+        let open = determino::debugger::connection::Comes::of(options)?.opens()?;
+        if open.listens {
+            println!("Listening for transport dt_socket at address: {}", open.port);
+        }
+        std::process::exit(open.runs(world, true)?);
     }
     let mut hand = Hand { world, steps: 0, counted: Default::default(), kept: Default::default(), last: String::new() };
     let prompt = || {

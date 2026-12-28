@@ -2,7 +2,7 @@
 
 <!-- Written by scripts/what_works.py from software.toml. -->
 
-**124** libraries and applications work, in the versions named here. Most run a small program of everyday use, which prints what it prints on a real JVM. For **45**, in bold, tests steer the library into a rare moment too.
+**126** libraries and applications work, in the versions named here. Most run a small program of everyday use, which prints what it prints on a real JVM. For **45**, in bold, tests steer the library into a rare moment too.
 
 A small program says little about all of a library, and no library's own test suite has been run whole yet. [What works, and what is still to do](features.md) has the rest.
 
@@ -24,14 +24,12 @@ A small program says little about all of a library, and no library's own test su
 | Templates | FreeMarker 2.3.34, Thymeleaf 3.1.3, Velocity 2.4.1 |
 | Utilities | Commons Collections 4.4, Commons Compress 1.27.1, **Commons IO** 2.18.0 and 2.22.0, **Commons Lang** 3.19.0 and 3.22.0, Eclipse Collections 11.1.0, ICU4J 76.1, JGit 7.1.0, Joda-Time 2.13.0, LZ4 1.8.0, picocli 4.7.6, Vavr 0.10.5 |
 | Security and cryptography | Bouncy Castle 1.79, Nimbus JOSE + JWT 9.48 |
-| Testing and build tools | Ant 1.10.15, AssertJ 3.26.3, Eclipse's Java compiler 3.40.0, JUnit 5.11.4, TestNG 7.10.2 |
+| Testing and build tools | Ant 1.10.15, AssertJ 3.26.3, Eclipse's Java compiler 3.40.0, JUnit 5.11.4, TestNG 7.10.2, Mockito 5.18.0, [as an agent](reference/emulated/jvm.md#java-agents), JaCoCo 0.8.12, as an agent |
 
 ## Not yet
 
 | | |
 |---|---|
-| Mockito 5 | needs a Java agent, which is planned. It works without one by [two settings](reference/limits.md#the-run-stops) |
-| JaCoCo | needs a Java agent, which is planned |
 
 ## Several machines
 

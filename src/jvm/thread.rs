@@ -1,6 +1,7 @@
 //! A thread of a JVM: its frames, what it asks of the machine next, and what the answer does.
 
 use crate::guest::{stop, Answer, By, Bytes, Request, Stop};
+use crate::jvm::agents::About as AgentAbout;
 use crate::jvm::classfile::{text_of, ClassFile, Const};
 use crate::jvm::continuations::Entry;
 use crate::jvm::intrinsics::{Intrinsic, Way};
@@ -40,6 +41,8 @@ pub struct Thread {
     pub(crate) locked: Vec<(u32, i64)>,
     /// What it is about to run, not begun yet.
     begins: bool,
+    /// In a method of the JVM's own.
+    begins_in: Option<u32>,
     /// Something to do before the next instruction.
     pub(crate) first: Option<First>,
     /// What a [`Ins::Find`] became for this thread, once.
@@ -183,12 +186,19 @@ impl Thread {
             held: 0,
             locked: Vec::new(),
             begins: true,
+            begins_in: None,
             first: None,
             found: None,
             reserved: None,
             fails: false,
             stack: Stack::asked(stack),
         }
+    }
+
+    /// It begins in this method of the JVM's own, which is given a number and another thread's object.
+    pub(crate) fn begins_in(&mut self, method: u32, other: i64) {
+        self.begins_in = Some(method);
+        self.dispatches(0, other);
     }
 
     /// It tells Java's code of this signal. Another thread's object says which thread groups there are.
@@ -238,15 +248,15 @@ impl Thread {
     }
 
     /// The n-th from the top of the operands: 0 is the top.
-    fn top(&self, n: usize) -> i64 {
+    pub(crate) fn top(&self, n: usize) -> i64 {
         self.slots[self.slots.len() - 1 - n]
     }
 
-    fn drop(&mut self, n: usize) {
+    pub(crate) fn drop(&mut self, n: usize) {
         self.slots.drop(n);
     }
 
-    fn pop(&mut self) -> i64 {
+    pub(crate) fn pop(&mut self) -> i64 {
         self.slots.pop().expect("an operand")
     }
 
@@ -451,6 +461,13 @@ impl Thread {
                 let from = jvm.bytes_at(top(3), top(2), top(1))?;
                 Request::Peek(Bytes::At { from, count: top(1) as u32 })
             }
+            Ins::Agents(AgentAbout::Keeps) => Request::Peek(jvm.whole(top(1))?),
+            Ins::Agents(AgentAbout::Reads(_) | AgentAbout::ForBoot) => Request::Peek(jvm.whole(top(0))?),
+            Ins::Agents(AgentAbout::Attach) => {
+                Request::Attach { process: top(1) - 1, agent: jvm.literal(top(0))?.to_string() }
+            }
+            Ins::Agents(AgentAbout::Attached) => Request::Attached { process: top(1) - 1, agent: top(0) as u32 },
+            Ins::Agents(AgentAbout::Changes) => Request::NewVersions,
             Ins::Last => Request::Last,
             Ins::Collect => Request::Collect,
             Ins::ListLock(true) => Request::Lock(crate::jvm::collect::LIST),
@@ -557,8 +574,11 @@ impl Thread {
     /// Where the innermost frame handles the exception, if it does. Or the class whose loader has to be asked first,
     /// and where the handler for it is.
     fn handler(&self, jvm: &Jvm, exception: i64) -> Result<Option<u32>, (String, u32)> {
-        let Some(f) = self.frames.last() else { return Ok(None) };
-        let at = f.at - 1;
+        self.frames.last().map_or(Ok(None), |f| self.handler_in(jvm, f, f.at - 1, exception))
+    }
+
+    /// The same for a frame that stands there.
+    fn handler_in(&self, jvm: &Jvm, f: &Frame, at: u32, exception: i64) -> Result<Option<u32>, (String, u32)> {
         let Ok(class) = jvm.class_of(exception) else { return Ok(None) };
         let m = &jvm.methods[f.method as usize];
         let loader = jvm.loader_of(m.class);
@@ -582,6 +602,18 @@ impl Thread {
         Ok(None)
     }
 
+    /// If the thread's next step is to throw something: that, and which frame of a program's or the JDK's has a handler for it,
+    /// and where that is.
+    pub(crate) fn throws(&self, jvm: &Jvm) -> Option<(i64, Option<(usize, u32)>)> {
+        let last = self.frames.last()?;
+        let stands = self.first.is_none() && self.slots.known(0).open().is_none();
+        let is_throw = jvm.methods[last.method as usize].code.get(last.at as usize) == Some(&Ins::Throw);
+        let e = (stands && is_throw).then(|| self.top(0))?;
+        let all = self.frames.iter().enumerate().rev().filter(|f| jvm.is_told(f.1.method, true));
+        let mut all = all.map(|(n, f)| (n, f, if n + 1 == self.frames.len() { f.at } else { f.at.saturating_sub(1) }));
+        Some((e, all.find_map(|(n, f, at)| Some((n, self.handler_in(jvm, f, at, e).ok()??)))))
+    }
+
     /// The names of the classes that the thread is defining, all but the innermost.
     fn defines(&self, jvm: &Jvm) -> Vec<String> {
         let calls = self.frames.windows(2).filter(|f| {
@@ -590,6 +622,24 @@ impl Thread {
         });
         let texts = calls.map(|f| self.slots[f[1].base as usize - 2] as usize);
         texts.map(|t| jvm.texts[t].clone()).collect()
+    }
+
+    /// Calls a method where it stands, between two instructions, for a debugger. None: it is within one. What it gives has
+    /// to be given back.
+    pub(crate) fn asked(&mut self, jvm: &mut Jvm, method: u32, arguments: &[i64]) -> Option<Option<Ins>> {
+        if self.first.is_some() || self.frames.is_empty() {
+            return None;
+        }
+        self.slots.extend(arguments.iter().copied());
+        self.call(jvm, method).ok()?;
+        Some(self.found.take())
+    }
+
+    /// That one is done with, and all is as it was before.
+    pub(crate) fn answered(&mut self, found: Option<Ins>) {
+        let f = self.frames.pop().expect("it was called");
+        self.slots.truncate(f.base as usize);
+        self.found = found;
     }
 
     fn call(&mut self, jvm: &mut Jvm, method: u32) -> Result<(), Trouble> {
@@ -1007,6 +1057,7 @@ impl Thread {
                 self.slots.push(self.object);
             }
             let m = match self.object {
+                0 if self.begins_in.is_some() => return self.call(jvm, self.begins_in.expect("it is there")),
                 0 if !self.slots.is_empty() => native::processes::DISPATCHES,
                 0 => STARTS,
                 _ => "the JVM's call of a thread",
@@ -1315,7 +1366,9 @@ impl Thread {
                 let (flags, nest, loader, name) = (self.top(0), self.top(4), self.top(5), self.top(6));
                 let nest = if nest == 0 { 0 } else { jvm.mirrored(nest)? };
                 let name = if name == 0 { None } else { Some(jvm.literal(name)?.replace('.', "/")) };
-                let file = jvm.read_class(&answer.bytes()?, name.as_deref(), loader, nest, flags)?;
+                let bytes = answer.bytes()?;
+                let file = jvm.read_class(&bytes, name.as_deref(), loader, nest, flags)?;
+                jvm.keeps_original(&file.name, self.top(3), bytes);
                 self.drop(7);
                 jvm.texts.push(file.name.clone());
                 self.slots.push(jvm.texts.len() as i64 - 1);
@@ -1327,6 +1380,7 @@ impl Thread {
                 let l = Loading { name: file.name.clone(), place: 0, file: Some(Arc::new(file)) };
                 self.first = Some(First::Load { classes: vec![l], stage: Stage::Define });
             }
+            Ins::Agents(about) => self.about_agents(jvm, t, about, answer)?,
             Ins::NewBytes(i) => {
                 let bytes = jvm.bytes[i as usize].clone();
                 let at = jvm.make_array(jvm.array_of_bytes(), bytes.len() as u32);
@@ -1374,6 +1428,7 @@ impl Thread {
                 }
                 let domain = self.pop();
                 let c = jvm.class_names[jvm.texts[self.pop() as usize].as_str()];
+                jvm.was_defined(c);
                 let loader = jvm.loader_object(&jvm.classes[c as usize].name);
                 if loader != 0 {
                     // In the Class object from the beginning: nobody can see it without.
@@ -2422,6 +2477,11 @@ impl Thread {
                     l.place += 1;
                     Stage::Open
                 }
+                Answer::Error(_) if jvm.for_boot.contains_key(&l.name) => {
+                    l.file = Some(Arc::new(ClassFile::read(&jvm.for_boot[&l.name])?));
+                    jvm.keeps_original(&l.name, 0, jvm.for_boot[&l.name].to_vec());
+                    Stage::Define
+                }
                 // Who asks for it by name is told so.
                 Answer::Error(_) if alone && self.instruction(jvm) == Ins::ClassForName => {
                     self.pop();
@@ -2437,7 +2497,9 @@ impl Thread {
                 a => Stage::Read(a.word()? as u32),
             },
             Stage::Read(fd) => {
-                let mut file = ClassFile::read(&answer.bytes()?)?;
+                let bytes = answer.bytes()?;
+                let mut file = ClassFile::read(&bytes)?;
+                jvm.keeps_original(&file.name, 0, bytes);
                 if l.place > 0 {
                     file.not_the_jdks();
                 }
@@ -2459,7 +2521,8 @@ impl Thread {
                             self.frame().at += 1;
                             return Err(e);
                         }
-                        jvm.define(file)?;
+                        jvm.define(file.clone())?;
+                        jvm.was_defined(jvm.class_names[file.name.as_str()]);
                         classes.pop();
                         if classes.is_empty() {
                             return Ok(());

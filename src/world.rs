@@ -123,6 +123,22 @@ pub enum Step {
     Tear(u32, u32, u32, u32, u32),
 }
 
+impl Step {
+    /// The thread that does what it stands before, if this is such a step.
+    pub fn thread(&self) -> Option<(u32, u32, u32)> {
+        match *self {
+            Step::Thread(m, p, t)
+            | Step::Older(m, p, t, _)
+            | Step::Later(m, p, t)
+            | Step::Partly(m, p, t, _)
+            | Step::High(m, p, t)
+            | Step::Overlook(m, p, t)
+            | Step::Fail(m, p, t) => Some((m, p, t)),
+            _ => None,
+        }
+    }
+}
+
 impl std::fmt::Display for Step {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         match self {

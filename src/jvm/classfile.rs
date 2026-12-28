@@ -68,9 +68,9 @@ pub struct Code {
     pub handlers: Vec<[u16; 4]>,
     /// From which byte on, which line of the source.
     pub lines: Vec<(u16, u16)>,
-    /// If the compiler kept them, the names of the locals: from which byte on, for how many, the number of the text, and
-    /// which local.
-    pub names: Vec<[u16; 4]>,
+    /// If the compiler kept them, the names of the locals: from which byte on, for how many, the numbers of the name and the
+    /// descriptor, and which local.
+    pub names: Vec<[u16; 5]>,
     /// The types at the places that are jumped to, as the file has them (`StackMapTable`).
     pub frames: Option<Vec<u8>>,
 }
@@ -442,8 +442,7 @@ impl ClassFile {
                         }
                     } else if what == "LocalVariableTable" {
                         for _ in 0..l.u2()? {
-                            let (from, n, name, _type) = (l.u2()?, l.u2()?, l.u2()?, l.u2()?);
-                            names.push([from, n, name, l.u2()?]);
+                            names.push([l.u2()?, l.u2()?, l.u2()?, l.u2()?, l.u2()?]);
                         }
                     } else if what == "StackMapTable" {
                         frames = Some(bytes.to_vec());

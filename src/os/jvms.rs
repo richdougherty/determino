@@ -48,6 +48,20 @@ impl Process {
         self.threads.iter().all(stops) && (0..self.threads.len() as u32).all(|t| self.memory.at_rest(t))
     }
 
+    /// Its classes get the new versions that this thread has read, and all see what it did until then.
+    pub(super) fn changes(&mut self, t: u32) {
+        let Program::Jvm(j) = &mut self.program else { return };
+        let old = j.has_changed(t);
+        for o in &mut self.threads {
+            if let Body::Jvm(o) = &mut o.body {
+                o.stands_in(&old);
+            }
+        }
+        for o in (0..self.threads.len() as u32).filter(|o| *o != t) {
+            self.memory.meet(o, t);
+        }
+    }
+
     /// Of a JVM: how one of its intrinsics is done from the next call on; none: all of them.
     pub fn intrinsic(&mut self, which: Option<Intrinsic>, way: Way) -> bool {
         let Program::Jvm(j) = &mut self.program else { return false };

@@ -1,0 +1,86 @@
+Set uncaught java.lang.Throwable
+Set deferred uncaught java.lang.Throwable
+Initializing jdb ...
+
+VM Started: > No frames on the current call stack
+
+main[1] Deferring breakpoint Debugged.sum.
+It will be set after the class is loaded.
+main[1] > Set deferred breakpoint Debugged.sum
+
+Breakpoint hit: "thread=main", Debugged.sum(), line=13 bci=0
+
+main[1]   [1] Debugged.sum (Debugged.java:13)
+  [2] Debugged.main (Debugged.java:37)
+main[1]  from = 1
+main[1]  this.name = "one"
+main[1]  this = {
+    total: 0
+    name: "one"
+    numbers: instance of int[3] (id=541)
+    half: 0.5
+}
+main[1] Removed: breakpoint Debugged.sum
+main[1]  this = "a one of 6"
+main[1]  this.sum(from) = 7
+main[1]  this.name.length() + 1 = 4
+main[1]  this.name.concat(" more").hashCode() = 1944030415
+main[1] Set breakpoint Debugged.sum
+main[1]  this.numbers[1] = 20 = 20
+main[1]  this.half = 1.5 = 1.5
+main[1] java.lang.IllegalArgumentException: Cannot set value of final field
+ this.name = "One" = null
+main[1]  this = {
+    total: 7
+    name: "one"
+    numbers: instance of int[3] (id=541)
+    half: 1.5
+}
+main[1]  this.numbers[1] = 2 = 2
+main[1] > 
+Step completed: "thread=main", Debugged.sum(), line=14 bci=2
+
+main[1] > 
+Step completed: "thread=main", Debugged.sum(), line=15 bci=27
+
+main[1] Method arguments:
+from = 1
+Local variables:
+sum = 1
+n = 1
+main[1] > 
+Step completed: "thread=main", Debugged.main(), line=37 bci=31
+
+main[1]  Debugged.total = 7
+main[1] Set watch modification of Debugged.total
+main[1] > 
+Breakpoint hit: "thread=other", Debugged.sum(), line=13 bci=0
+
+other[1]   [1] Debugged.sum (Debugged.java:13)
+  [2] Debugged.lambda$main$0 (Debugged.java:36)
+  [3] Debugged$$Lambda/0x00007f26c4000a20.run (null)
+  [4] java.lang.Thread.runWith (Thread.java:1,596)
+  [5] java.lang.Thread.run (Thread.java:1,583)
+other[1] com.sun.tools.example.debug.expr.ParseException: No such field in Debugged
+ sum = null
+other[1] > 
+Field (Debugged.total) is 7, will be 16: "thread=other", Debugged.sum(), line=17 bci=39
+
+other[1]  Debugged.total = 7
+other[1] Removed: watch modification of Debugged.total
+other[1] Deferring breakpoint Debugged$Later.says.
+It will be set after the class is loaded.
+other[1] > Set deferred breakpoint Debugged$Later.says
+
+Breakpoint hit: "thread=main", Debugged$Later.says(), line=30 bci=0
+
+main[1] com.sun.tools.example.debug.expr.ParseException: Name unknown: args
+ args = null
+main[1]  what = "total 16, 7"
+main[1]  Debugged$Later.many = 1099511627776
+main[1]  what = "changed" = "changed"
+main[1] > 
+Step completed: "thread=main", Debugged$Later.says(), line=31 bci=15
+
+main[1] > 
+The application exited

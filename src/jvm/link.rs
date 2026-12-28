@@ -19,7 +19,7 @@ const PRIVATE: u16 = 0x2;
 pub(crate) const STATIC: u16 = 0x8;
 pub(crate) const FINAL: u16 = 0x10;
 pub(crate) const SYNCHRONIZED: u16 = 0x20;
-const VOLATILE: u16 = 0x40;
+pub(crate) const VOLATILE: u16 = 0x40;
 pub(crate) const NATIVE: u16 = 0x100;
 const IS_INTERFACE: u16 = 0x200;
 pub(crate) const ABSTRACT: u16 = 0x400;
@@ -465,6 +465,7 @@ impl Jvm {
             file,
             mirror: 0,
             element: name.strip_prefix('[').map(Arc::from),
+            now: None,
             each: name.strip_prefix('[').map_or(Element::Reference, Element::of),
         });
         self.classes[id as usize].statics_at = self.make(id, size, Kind::Statics) as u64;
@@ -565,6 +566,7 @@ impl Jvm {
 
     /// The Class object. `java.lang.Class` has been loaded: nothing asks before.
     pub(crate) fn mirror(&mut self, c: u32) -> i64 {
+        let c = self.now(c);
         if self.classes[c as usize].mirror == 0 {
             let k = self.class_names["java/lang/Class"];
             let size = self.classes[k as usize].size as u64;
@@ -615,7 +617,7 @@ impl Jvm {
 
     /// `by`: the method that the instruction is in.
     pub(crate) fn find(&mut self, r: u32, thread: u32, by: u32) -> Result<Found, Trouble> {
-        let caller = self.methods[by as usize].class;
+        let caller = self.now(self.methods[by as usize].class);
         let site = r;
         let r = match self.refs[r as usize].clone() {
             Ref::Main => Ref::Text(self.main.clone()),
@@ -887,6 +889,14 @@ impl Jvm {
         }
         let captured: Vec<&str> = captured.iter().map(String::as_str).collect();
         Some(Found::Keep(Ins::Lambda(k, slots(&captured))))
+    }
+
+    /// Where each line of a method begins in its bytes, and which it is.
+    pub(crate) fn lines(&self, method: u32) -> Vec<(u16, u16)> {
+        let m = &self.methods[method as usize];
+        let file = self.classes[m.class as usize].file.as_ref();
+        let code = file.zip(m.member).and_then(|(f, i)| f.methods[i as usize].code.as_ref());
+        code.map_or(vec![], |c| c.lines.clone())
     }
 
     /// The line of the source that an instruction is from.

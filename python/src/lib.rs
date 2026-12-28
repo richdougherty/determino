@@ -1,10 +1,14 @@
 //! The world for Python, as thin as can be: numbers, texts and tuples. What is pleasant to use is in `determino/__init__.py`.
 
+use determino::change::Given;
 use determino::compiler::graph::{About, Choice};
 use determino::compiler::Compiled;
+use determino::debugger::connection::{Comes, Open};
 use determino::disk::Contents;
 use determino::drive::{empty_machine, java_machine_on, started, toy_machine, Java, Who};
 use determino::guest::Stop;
+use determino::history::History;
+use determino::jvm::classfile::ClassFile;
 use determino::jvm::collect::Collects;
 use determino::jvm::image::Image;
 use determino::jvm::limits::Fails;
@@ -18,7 +22,7 @@ use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyBytes;
 use pyo3::IntoPyObjectExt;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::sync::Mutex;
 
@@ -67,8 +71,19 @@ fn told(py: Python, v: Value) -> PyResult<Told> {
     })
 }
 
-/// What there is of one, the names of its locals, and its class's loader.
-type Call = (Frame, Vec<(String, u16)>, Option<u32>);
+/// The other way round.
+fn given(kind: &str, v: Bound<PyAny>) -> PyResult<Given> {
+    Ok(Given::Value(match kind {
+        "truth" => Value::Truth(v.extract()?),
+        "whole" => Value::Whole(v.extract()?),
+        "float" => Value::Float(v.extract()?),
+        "reference" => Value::Reference(v.extract()?),
+        _ => return Ok(Given::Text(v.extract()?)),
+    }))
+}
+
+/// What there is of one, the names of its locals and their values, its class's loader, and the source file.
+type Call = (Frame, Vec<(String, u16)>, Vec<Told>, Option<u32>, Option<String>);
 /// Class, method, descriptor, line, place in the bytecode, next instruction, locals, operands.
 type Frame = (String, String, String, Option<u16>, Option<u16>, String, Vec<i64>, Vec<i64>);
 
@@ -76,7 +91,7 @@ type Frame = (String, String, String, Option<u16>, Option<u16>, String, Vec<i64>
 type Files<'p> = BTreeMap<String, Option<Bound<'p, PyBytes>>>;
 
 #[pyclass(name = "World", module = "_determino")]
-struct PyWorld(World);
+struct PyWorld(History);
 
 impl PyWorld {
     fn has(&self, m: u32) -> PyResult<()> {
@@ -97,7 +112,7 @@ type Came = (&'static str, Vec<String>);
 impl PyWorld {
     #[new]
     fn new() -> PyWorld {
-        PyWorld(World::default())
+        PyWorld(World::default().into())
     }
 
     /// A machine with a JVM. Answers its number.
@@ -276,12 +291,50 @@ impl PyWorld {
         self.0.network.lossy = lossy;
     }
 
+    #[getter]
+    fn get_history(&self) -> bool {
+        self.0.is_kept()
+    }
+
+    #[setter]
+    fn set_history(&mut self, on: bool) {
+        self.0.keeps(on);
+    }
+
+    /// Back to the last time that a thread stood at one of the points, or on to the next: whose and which.
+    fn goes_to(
+        &mut self,
+        py: Python,
+        points: Vec<(Vec<Who>, Vec<String>)>,
+        on: bool,
+    ) -> PyResult<Option<(Who, usize)>> {
+        let points = points.into_iter().map(|(who, p)| Ok((who, point(p)?))).collect::<PyResult<Vec<_>>>()?;
+        let h = &mut self.0;
+        py.detach(|| if on { h.on_to(&points) } else { h.back_to(&points) }).map_err(stopped)
+    }
+
+    /// Back by one: "line" or "step" of a thread.
+    fn goes_back(&mut self, py: Python, who: Who, by: &str) -> PyResult<bool> {
+        let h = &mut self.0;
+        py.detach(|| if by == "line" { h.line_back(who) } else { h.step_back(who) }).map_err(stopped)
+    }
+
+    fn undo(&mut self, py: Python) -> PyResult<bool> {
+        let h = &mut self.0;
+        py.detach(|| h.undo()).map_err(stopped)
+    }
+
+    fn redo(&mut self, py: Python) -> PyResult<bool> {
+        let h = &mut self.0;
+        py.detach(|| h.redo()).map_err(stopped)
+    }
+
     fn copy(&self) -> PyWorld {
         PyWorld(self.0.clone())
     }
 
     fn __eq__(&self, other: &PyWorld) -> bool {
-        self.0 == other.0
+        *self.0 == *other.0
     }
 
     fn save(&self, py: Python<'_>, path: PathBuf) -> PyResult<()> {
@@ -290,7 +343,7 @@ impl PyWorld {
 
     #[staticmethod]
     fn load(py: Python<'_>, path: PathBuf) -> PyResult<PyWorld> {
-        py.detach(|| World::load(&path)).map(PyWorld).map_err(wrong)
+        py.detach(|| World::load(&path)).map(|w| PyWorld(w.into())).map_err(wrong)
     }
 
     fn can(&self) -> PyResult<Vec<String>> {
@@ -321,12 +374,22 @@ impl PyWorld {
         self.0.thread_name(who)
     }
 
-    fn calls(&self, who: Who) -> Vec<Call> {
-        let told = |c: determino::script::Call| {
+    fn calls(&self, py: Python, who: Who) -> PyResult<Vec<Call>> {
+        let call = |c: determino::script::Call| {
             let names = (c.class, c.method, c.descriptor, c.line, c.bytecode, c.instruction, c.locals, c.operands);
-            (names, c.names, c.loader)
+            let values = c.values.into_iter().map(|v| told(py, v)).collect::<PyResult<_>>()?;
+            Ok((names, c.names, values, c.loader, c.source))
         };
-        self.0.calls(who).into_iter().map(told).collect()
+        self.0.calls(who).into_iter().map(call).collect()
+    }
+
+    fn statics(&self, py: Python, of: (u32, u32), class: &str) -> PyResult<Vec<(String, Told)>> {
+        self.0.statics(of, class).into_iter().map(|(name, v)| Ok((name, told(py, v)?))).collect()
+    }
+
+    /// If a thread is about to throw: which exception, and whether its program catches it.
+    fn throws(&self, who: Who) -> Option<(i64, bool)> {
+        self.0.throws(who)
     }
 
     fn is_in(&self, who: Who, method: &str) -> bool {
@@ -373,6 +436,42 @@ impl PyWorld {
         self.0.static_field(of, name).map(|v| told(py, v)).transpose()
     }
 
+    /// Of a static field, or of an object's field or element: its name, whether it is volatile, what is in memory, and of each
+    /// thread what it may load and what is on its way.
+    #[pyo3(signature = (of, name, object=0))]
+    #[allow(clippy::type_complexity)]
+    fn views(
+        &self,
+        py: Python,
+        of: (u32, u32),
+        name: &str,
+        object: i64,
+    ) -> PyResult<Option<(String, bool, Told, Vec<(Who, Vec<Told>, Vec<Option<Told>>)>)>> {
+        let at = if object == 0 { self.0.address_of_static(of, name) } else { self.0.address_in(of, object, name) };
+        let Some(v) = at.and_then(|at| self.0.views(of, at)) else { return Ok(None) };
+        let mut threads = vec![];
+        for t in v.threads {
+            let may = t.may_load.into_iter().map(|v| told(py, v)).collect::<PyResult<_>>()?;
+            let own = t.on_its_way.into_iter().map(|v| v.map(|v| told(py, v)).transpose()).collect::<PyResult<_>>()?;
+            threads.push((t.who, may, own));
+        }
+        Ok(Some((v.name, v.is_volatile, told(py, v.in_memory)?, threads)))
+    }
+
+    /// Puts a value into a static field, or into a part of an object: its kind, and itself.
+    fn change(&mut self, of: (u32, u32), name: &str, object: i64, kind: &str, v: Bound<PyAny>) -> PyResult<()> {
+        let at = if object == 0 { self.0.address_of_static(of, name) } else { self.0.address_in(of, object, name) };
+        let at = at.ok_or_else(|| PyValueError::new_err(format!("nothing is there: {name}")))?;
+        let v = given(kind, v)?;
+        self.0.change(of, at, v).map_err(PyValueError::new_err)
+    }
+
+    /// The same with a local.
+    fn change_local(&mut self, who: Who, call: usize, name: &str, kind: &str, v: Bound<PyAny>) -> PyResult<()> {
+        let v = given(kind, v)?;
+        self.0.change_local(who, call, name, v).map_err(PyValueError::new_err)
+    }
+
     /// How many stores of the thread aren't in memory yet.
     fn waiting(&self, who: Who) -> usize {
         self.0.waiting(who)
@@ -400,7 +499,8 @@ impl PyWorld {
     ) -> PyResult<(&'static str, Option<Who>, Option<usize>, u64)> {
         let points = points.into_iter().map(|(who, p)| Ok((who, point(p)?))).collect::<PyResult<_>>()?;
         let time = time.map_or(u64::MAX, |seconds| (seconds * 1e9) as u64);
-        let run = Run { hold, only, points, turn, most: most.unwrap_or(u64::MAX), time, arrives, disk };
+        let run =
+            Run { hold, only, points, turn, most: most.unwrap_or(u64::MAX), time, arrives, disk, ..Run::default() };
         let world = &mut self.0;
         let mut profile = profile.as_ref().map(|p| p.borrow_mut());
         let profile = profile.as_mut().map(|p| &mut p.0);
@@ -573,10 +673,48 @@ impl PyProfile {
     }
 }
 
+/// Where a debugger is waited for that speaks Java's own protocol.
+#[pyclass(name = "Listener")]
+struct PyListener {
+    open: Mutex<Option<Open>>,
+    #[pyo3(get)]
+    port: u16,
+}
+
+#[pymethods]
+impl PyListener {
+    #[new]
+    fn new(port: u16) -> PyResult<PyListener> {
+        let comes =
+            Comes::of(&format!("transport=dt_socket,server=y,address={port}")).map_err(PyValueError::new_err)?;
+        let open = comes.opens().map_err(PyValueError::new_err)?;
+        let port = open.port;
+        Ok(PyListener { open: Mutex::new(Some(open)), port })
+    }
+
+    /// The program goes on under the debugger to its end: its exit status. The world itself stays as it is.
+    fn runs(&self, py: Python, world: &PyWorld, typed: bool) -> PyResult<i32> {
+        let open = self.open.lock().expect("nobody panics with it").take();
+        let open = open.ok_or(PyValueError::new_err("a debugger was here already"))?;
+        let world = world.0.world().clone();
+        py.detach(|| open.runs(world, typed)).map_err(PyValueError::new_err)
+    }
+}
+
+/// Of a class file: its name, the source file's, and the source's lines that have code.
+#[pyfunction]
+fn lines_of(bytes: &[u8]) -> PyResult<(String, Option<String>, BTreeSet<u16>)> {
+    let file = ClassFile::read(bytes).map_err(stopped)?;
+    let lines = file.methods.iter().flat_map(|m| &m.code).flat_map(|c| &c.lines).map(|l| l.1).collect();
+    Ok((file.name.to_string(), file.source, lines))
+}
+
 #[pymodule]
 fn _determino(m: &Bound<PyModule>) -> PyResult<()> {
     m.add_class::<PyWorld>()?;
     m.add_class::<PyProfile>()?;
+    m.add_class::<PyListener>()?;
+    m.add_function(wrap_pyfunction!(lines_of, m)?)?;
     m.add("NotModelled", m.py().get_type::<NotModelled>())?;
     m.add("CHOICES", About::NAMED.map(|a| a.0))?;
     m.add("COMPONENTS", determino::drive::COMPONENTS.to_vec())?;

@@ -85,4 +85,4 @@ There are more, for example for one kind of ARM core: [memory](../reference/emul
 
 ## Which steps are there now
 
-`world.can()` lists everything that can happen next, stores on their way included, and `world.step(...)` does one of them. `jvm.look("memory")` shows what waits where. `jvm.settle()` brings all stores to memory at once.
+`world.can()` lists everything that can happen next, stores on their way included, and `world.step(...)` does one of them. `jvm.views("Dekker.x")` says what each thread may load now, and what is still on its way; `jvm.look("memory")` shows all that waits. `jvm.settle()` brings all stores to memory at once.

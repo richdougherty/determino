@@ -66,3 +66,5 @@ sh nulls/build.sh
 sh openj9/build.sh
 # Programs in jars.
 sh jars/build.sh
+# Java agents.
+sh agents/build.sh

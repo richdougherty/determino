@@ -21,7 +21,7 @@ import contextlib
 import errno
 import os
 import re
-from typing import Callable, Iterable, Iterator, Mapping, NamedTuple, Optional, Union
+from typing import Any, Callable, Iterable, Iterator, Mapping, NamedTuple, Optional, Union
 
 from . import _kept
 from ._determino import CHOICES, COMPONENTS, NotModelled
@@ -31,7 +31,7 @@ from ._kept import kept
 
 __all__ = [
     "Array", "CHOICES", "Call", "Compiled", "Ended", "File", "Machine", "NotModelled", "NotReached", "Object", "Played", "Point",
-    "Process", "Profile", "Steps", "Thread", "World",
+    "Process", "Profile", "Steps", "Thread", "View", "Views", "World",
     "begins", "instruction", "kept", "line", "method", "new", "place", "says", "text",
 ]
 
@@ -146,6 +146,13 @@ def _points(until: object) -> list[Point]:
     return [_point(p) for p in until]
 
 
+def _points_of(until: object) -> list[tuple[list[tuple[int, int, int]], Point]]:
+    """Each with the threads that it is for: none are all."""
+    if isinstance(until, dict):
+        return [([t.who], p) for t, ps in until.items() for p in _points(ps)]
+    return [([], p) for p in _points(until)]
+
+
 class Ended:
     """How a run ended. `at` is the thread that stands at a point, and `point` which one. Without: nothing can happen but
     perhaps what was held (`rests`), or so many steps were done as were allowed (`limit`)."""
@@ -165,12 +172,24 @@ class Ended:
 Hold = Union["Thread", str]
 
 
+def _given(value: object) -> tuple[str, object]:
+    """A value as the world takes it: its kind, and itself."""
+    if value is None:
+        return "reference", 0
+    if isinstance(value, Object):
+        return "reference", value._at
+    for kind, of in (("truth", bool), ("whole", int), ("float", float), ("text", str)):
+        if isinstance(value, of):
+            return kind, value
+    raise TypeError(f"no value of Java's: {value!r}")
+
+
 class Call:
     """One call that a thread is in."""
 
-    def __init__(self, process: Process, told: tuple):
-        self._process = process
-        names, self._names, self.loader = told
+    def __init__(self, process: Process, told: tuple, who: tuple[int, int, int], number: int):
+        self._process, self._who, self._number = process, who, number
+        names, self._names, self._values, self.loader, self.source = told
         (self.class_name, self.method, self.descriptor, self.line, self.bytecode, self.instruction, self.locals,
          self.operands) = names
 
@@ -183,6 +202,15 @@ class Call:
         """The locals by their names, where the class file has them (javac -g). A reference is a number here:
         `thread.process.object(number)` is what is there."""
         return {name: self.locals[slot] for name, slot in self._names}
+
+    @property
+    def values(self) -> dict[str, object]:
+        """The same with each local as what it is: an object, a string, a number, a truth."""
+        return {name: self._process._value(v) for (name, _), v in zip(self._names, self._values)}
+
+    def change(self, name: str, value: object) -> None:
+        """Gives a local another value: a number, a truth, a string, an object or None. No step of the program does it."""
+        self._process._world._w.change_local(self._who, self._number, name, *_given(value))
 
     def object(self, local: Union[int, str]) -> object:
         """What a local refers to, by its number or its name. In an instance method local 0 is `this`."""
@@ -253,6 +281,40 @@ class Array(Object):
         return iter(self[:])
 
 
+class View:
+    """How one thread has a place in memory now.
+
+    may_load: what its next load of it may give, the newest first. Nothing: it has to wait for its own stores.
+    on_its_way: its own stores to it that no other thread can see yet, the oldest first. None: not known yet, as it depends on a load
+        that isn't done."""
+
+    def __init__(self, process: _Runs, who: tuple[int, int, int], may_load: list, on_its_way: list):
+        self.thread = Thread(process._world, who)
+        self.may_load = [process._value(v) for v in may_load]
+        self.on_its_way = [None if v is None else process._value(v) for v in on_its_way]
+
+    def __repr__(self) -> str:
+        on = f", on its way {self.on_its_way}" if self.on_its_way else ""
+        return f"<{self.thread.name}: may load {self.may_load}{on}>"
+
+
+class Views:
+    """A field or an element as memory has it, `in_memory`, and as each thread has it: `views["reader"].may_load`. A load is taken
+    to be one of its kind, plain or volatile, by a thread that has long known where the object is."""
+
+    def __init__(self, name: str, is_volatile: bool, in_memory: object, threads: list[View]):
+        self.name, self.is_volatile, self.in_memory, self.threads = name, is_volatile, in_memory, threads
+
+    def __getitem__(self, thread: Union[Thread, str]) -> View:
+        for v in self.threads:
+            if thread in (v.thread, v.thread.name):
+                return v
+        raise KeyError(thread)
+
+    def __repr__(self) -> str:
+        return f"<{self.name}: {self.in_memory!r}, {self.threads}>"
+
+
 class Thread:
     """A thread of a machine's process. It is a name for one: it says how the thread is now."""
 
@@ -291,7 +353,7 @@ class Thread:
     @property
     def calls(self) -> list[Call]:
         """The calls that it is in, the innermost first."""
-        return [Call(self.process, c) for c in self._world._w.calls(self.who)]
+        return [Call(self.process, c, self.who, n) for n, c in enumerate(self._world._w.calls(self.who))]
 
     def is_in(self, method: str) -> bool:
         """Whether one of its calls is of this method: `thread.is_in("Main.run")`."""
@@ -324,6 +386,21 @@ class Thread:
         """To the next line of its source, over the calls on the way or into them. Alone, or `all` go on beside it."""
         point = _next(self.calls, into)
         return self._world.run(until={self: point}, only=[] if all else [self], hold=hold)
+
+    def back_a_line(self) -> Thread:
+        """Back to where it began the line before, in the same call or in the one that called it. From within a line: to its
+        beginning. Only with `world.history`."""
+        return self._goes_back("line")
+
+    def back_a_step(self) -> Thread:
+        """Back to before its last step: an access to memory, a lock or the system. Only with `world.history`."""
+        return self._goes_back("step")
+
+    def _goes_back(self, by: str) -> Thread:
+        self._world._has_history()
+        if not self._world._w.goes_back(self.who, by):
+            raise NotReached(f"{self}: there is no {by} before this since the history began")
+        return self
 
     def alone(self) -> Thread:
         """Until it waits or is gone."""
@@ -519,9 +596,32 @@ class _Runs:
             raise ValueError(f"no static field {name}, or its class isn't there yet")
         return self._value(found)
 
+    def statics(self, name: str) -> dict[str, object]:
+        """The static fields that a class declares, as memory has them now. None of them if the class isn't there yet."""
+        return {field: self._value(v) for field, v in self._world._w.statics(self._of, name)}
+
+    def views(self, of: Union[str, Object], part: Union[str, int, None] = None) -> Views:
+        """How each thread has one place in memory: the static field `views("Class.field")`, the field `views(object, "name")`,
+        or the element `views(array, 3)`."""
+        if isinstance(of, Object):
+            found = self._world._w.views(self._of, str(part), of._at)
+        else:
+            found = self._world._w.views(self._of, of)
+        if found is None:
+            raise ValueError(f"nothing is there: {of}{'' if part is None else f', {part}'}")
+        name, volatile, in_memory, threads = found
+        return Views(name, volatile, self._value(in_memory), [View(self, *t) for t in threads])
+
     def object(self, at: int) -> object:
         """What a reference leads to: None, a str for a String, an Array or an Object."""
         return self._value(("reference", at))
+
+    def change(self, of: Union[str, Object], *rest: Any) -> None:
+        """Gives a place in memory another value at once, for all threads: `change("Class.field", 3)`, `change(object, "name", "x")`,
+        `change(array, 3, None)`. A string becomes a new String. No step of the program does it, so what comes after is no longer
+        what the program alone could do."""
+        name, at, value = (of, 0, *rest) if isinstance(of, str) else (str(rest[0]), of._at, rest[1])
+        self._world._w.change(self._of, name, at, *_given(value))
 
     def _value(self, told: tuple[str, object]) -> object:
         kind, v = told
@@ -1145,15 +1245,56 @@ class World:
         still = {h for h in hold if isinstance(h, str)}
         if unknown := still - {"disk", "network", "time"}:
             raise ValueError(f"{', '.join(sorted(unknown))}: a thread, or \"disk\", \"network\" or \"time\"")
-        if isinstance(until, dict):
-            points = [([t.who], p) for t, ps in until.items() for p in _points(ps)]
-        else:
-            points = [([], p) for p in _points(until)]
+        return self._runs(_points_of(until), hold, only, most=most, seconds=0.0 if "time" in still else seconds, turn=turn,
+                          network="network" not in still, disk="disk" not in still)
+
+    def _runs(self, points: list, hold: Iterable[Hold] = (), only: Iterable[Thread] = (), *, most: int,
+              seconds: Optional[float] = None, turn: int = 10_000, network: bool = True, disk: bool = True) -> Ended:
         told = [(who, p.words) for who, p in points]
         why, who, i, n = self._w.run([t.who for t in hold if not isinstance(t, str)], [t.who for t in only], told, turn, most,
-                                       0.0 if "time" in still else seconds, "network" not in still, "disk" not in still,
-                                       self._profile and self._profile._p)
+                                       seconds, network, disk, self._profile and self._profile._p)
         return Ended(why, Thread(self, who) if who is not None else None, points[i][1] if i is not None else None, n)
+
+    @property
+    def history(self) -> bool:
+        """Whether what is done from now on is written down, so that one can go back over it. Off at first. What a script changes
+        by other means than steps and runs can be gone back over, but not into."""
+        return self._w.history
+
+    @history.setter
+    def history(self, on: bool) -> None:
+        self._w.history = on
+
+    def back_to(self, *points: object) -> Optional[Thread]:
+        """Back to the last time before now that a thread stood at one of the points, as `run` takes them, and that thread:
+        `world.back_to("store Box.ready")` is before the last write of it. None: there was none since the history began, and the
+        world is as it was. It takes about as long as what was done since took."""
+        return self._goes_to(points, False)
+
+    def on_to(self, *points: object) -> Optional[Thread]:
+        """On through what was gone back over, to the next time that a thread stands at one of the points. None: to its end. What is
+        done in any other way takes the place of what was still to come."""
+        return self._goes_to(points, True)
+
+    def _goes_to(self, points: tuple, on: bool) -> Optional[Thread]:
+        self._has_history()
+        of = points[0] if len(points) == 1 else points
+        found = self._w.goes_to([(who, p.words) for who, p in _points_of(of)], on)
+        return found and Thread(self, found[0])
+
+    def undo(self) -> bool:
+        """Back to before the last run or change, or before some single steps on end. False: there is nothing."""
+        self._has_history()
+        return self._w.undo()
+
+    def redo(self) -> bool:
+        """On to after what was gone back over: a run, a change, or some steps. False: there is nothing."""
+        self._has_history()
+        return self._w.redo()
+
+    def _has_history(self) -> None:
+        if not self._w.history:
+            raise ValueError("nothing is written down: world.history = True before what is to be gone back over")
 
     def can(self) -> list[str]:
         """Each thing that can happen next, as `step` takes it."""
