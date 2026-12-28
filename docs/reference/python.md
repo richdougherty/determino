@@ -165,6 +165,12 @@ machine 0 to 1).
 
 **`mend(a, b)`**
 
+**`set_addresses(name, addresses)`**
+
+Sets what a host name resolves to on every machine from now on: IPv4 addresses such as `"10.0.0.9"`, or machines, in the
+order a lookup returns them. An empty list makes the name unknown. Without this, a machine's name resolves to its
+address. A machine always finds itself under its own name, and Java caches lookups for 30 seconds of machine time.
+
 **`describe(step)`**
 
 **`lossy`**
@@ -384,6 +390,14 @@ Advances time on this machine alone.
 **`shift_clock(seconds)`**
 
 Shifts the machine's wall clock forward or backward by the given amount.
+
+**`address`**
+
+The machine's IPv4 address, for example `"10.0.0.1"`.
+
+**`set_processors(count)`**
+
+Changes the number of processors the machine's programs see from now on, like changing a running container's limit.
 
 **`fail_power(directory=None, files=None)`**
 

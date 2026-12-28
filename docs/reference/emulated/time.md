@@ -27,6 +27,7 @@ A machine starts at 1 January 2026, one second after being switched on, never at
 
 - `world.possible_steps()` offers only the tick to the next waiting thread's time. `world.step` accepts any tick, set, or slew.
 - `world.run()` advances time only when nothing else can happen (also for threads that are held), unless `hold=["time"]`.
+- When a real computer sleeps and wakes up, Linux and macOS move only the wall clock, so `machine.shift_clock(3600)` is an hour of sleep. On Windows, both clocks advance: `machine.tick(3600)`.
 - A thread spinning on `nanoTime` never finishes while time stands still; give a pace or ticks.
 - `machine.look("clock")` shows the counter, the clocks, and how many cycles each waiting thread has left.
 

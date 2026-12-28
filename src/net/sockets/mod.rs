@@ -841,6 +841,9 @@ impl Sockets {
     pub fn receive(&mut self, n: u32, max: usize) -> Outcome<(Address, Vec<u8>)> {
         let s = self.at(n);
         s.take_error()?;
+        // Whoever comes to a damaged one throws it away and looks at the next.
+        s.damaged.retain(|before| *before > 0);
+        s.damaged.iter_mut().for_each(|before| *before -= 1);
         match s.datagrams.pop_front() {
             Some((from, mut bytes)) => {
                 bytes.truncate(max);
@@ -853,7 +856,7 @@ impl Sockets {
 
     /// Whose it is: of the sockets that it fits, the one that says the most about whom it speaks with, and of those the
     /// one that came last to its port.
-    fn receiver(&self, from: Address, to: Address) -> Option<u32> {
+    pub(crate) fn receiver(&self, from: Address, to: Address) -> Option<u32> {
         let fits = |s: &Socket| {
             let mine = s.kind == Kind::Datagram && s.local.port == to.port && s.local.ip.covers(to.ip);
             let theirs = s.remote.is_none_or(|r| r == from);
@@ -898,6 +901,12 @@ impl Sockets {
         }
     }
 
+    /// One whose checksum is wrong stands among those to be read. See [`World::damages`](crate::world::World).
+    pub(crate) fn damaged_datagram(&mut self, n: u32) {
+        let s = self.at(n);
+        s.damaged.push(s.datagrams.len() as u32);
+    }
+
     /// The word comes back that nobody has the port that `from` sent to.
     pub fn unreachable(&mut self, from: Address, to: Address) {
         let sender = |s: &&mut Socket| s.kind == Kind::Datagram && s.local.port == from.port && s.remote == Some(to);
@@ -915,7 +924,7 @@ impl Sockets {
         match (s.kind, s.state) {
             (_, State::Listening) => return if s.ready.is_empty() { 0 } else { IN },
             (Kind::Datagram, _) => {
-                let is_in = !s.datagrams.is_empty() || s.shut_receiving;
+                let is_in = !s.datagrams.is_empty() || !s.damaged.is_empty() || s.shut_receiving;
                 return out | OUT | if is_in { IN } else { 0 };
             }
             (_, State::Connecting) => return out,

@@ -607,6 +607,8 @@ pub(crate) enum Ins {
     /// How many classes were loaded, and how many threads began.
     ClassesLoaded,
     ThreadsBegun,
+    /// How many processors the machine has now.
+    Processors,
     Send,
     Receive,
     // Of compiled code alone.

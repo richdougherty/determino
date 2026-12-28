@@ -2321,6 +2321,7 @@ impl Thread {
             Ins::MostUsedAnew => jvm.most_used = jvm.used,
             Ins::ClassesLoaded => self.push_of(true, jvm.classes.iter().filter(|c| c.file.is_some()).count() as i64),
             Ins::ThreadsBegun => self.push_of(true, jvm.threads.len() as i64),
+            Ins::Processors => self.push_of(false, jvm.processors as i64),
             Ins::Spawn => {
                 let (object, daemon) = (self.pop(), self.pop());
                 let new = answer.word()? as u32;

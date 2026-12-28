@@ -12,6 +12,24 @@ The JDK's networking runs unmodified over an emulated kernel. Sent data stays wi
 - Machines find each other by name (`m0`, `m1`, or `name=` in `world.java`), and each gets an address (10.0.0.1 and so on).
 - A machine that lost power answers an old connection with a reset.
 
+## Names
+
+`world.set_addresses(name, addresses)` (Java `world.setAddresses(name, ...)`) sets what a host name resolves to on every machine from then on. Give addresses, or machines in Python. A lookup returns them in the given order, and an empty list makes the name unknown:
+
+```python
+import determino
+
+world = determino.World()
+
+# No machine has the first address: connecting to it times out.
+world.set_addresses("db", ["10.0.0.99", "10.0.0.2"])
+
+# Later, the name server gives another answer.
+world.set_addresses("db", ["10.0.0.2"])
+```
+
+A machine always finds itself under its own name. Java keeps an answer for 30 seconds of the machine's time and a failed lookup for 10, so a program can use an old address after the change, as on a real machine.
+
 ## Delivery
 
 Each end of a connection knows only itself. Sent data stays with the sender until a step lets it arrive. This applies on one machine too: loopback is not instant.
@@ -24,6 +42,7 @@ Each end of a connection knows only itself. Sent data stays with the sender unti
 | `arrive M/S/N` | delivers N bytes sent by machine M's socket S; 0 delivers all remaining bytes and the end behind them |
 | `reset M/S` | delivers the other end's reset to M/S; it can overtake bytes, which then never arrive |
 | `deliver N` | delivers datagram number N |
+| `damage N` | datagram N arrives with a wrong checksum, at a machine with Linux |
 | `lose N`, `twice N` | loses or duplicates datagram N, on a lossy network only |
 | `cut A/B` | blocks arrivals from machine A to B, one way |
 | `mend A/B` | heals the cut from A to B |
@@ -36,6 +55,10 @@ Each end of a connection knows only itself. Sent data stays with the sender unti
 - A datagram sent to a group (`MulticastSocket`, `DatagramChannel.join`) goes to every machine as a separate datagram for each: one machine can get it late or never, and another immediately. The sender's machine gets it too, unless `IP_MULTICAST_LOOP` is off. All machines are on one network, so the time to live matters only if it is 0.
 - `InetAddress.isReachable` queries the other machine's port 7, as a JDK does when it cannot ping: an answer that nobody listens there is enough.
 - `machine.look("net")` shows sockets, pipes, epoll watches, what is in flight, and what is cut.
+
+### Damaged datagrams
+
+Linux does not check a datagram longer than 68 bytes until somebody reads it or, on a blocking socket, asks for it. With a non-blocking channel, a selector therefore reports a damaged datagram as readable, and `receive` then returns null. An event loop that expects a datagram after each such report fails there. Shorter damaged datagrams are dropped on arrival. Real Linux 6.18 with JDK 21 shows both. Only the step `damage N` causes this, because damage is rare on real networks.
 
 ## Outcomes that can be reached
 

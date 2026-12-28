@@ -363,6 +363,16 @@ public final class Machine extends AbstractProcess {
         world.step("set " + number + "/" + by.toNanos());
     }
 
+    /** The machine's IPv4 address, for example {@code "10.0.0.1"}. */
+    public String address() {
+        return world.ask("address", number).get(0);
+    }
+
+    /** Changes the number of processors the machine's programs see from now on, like changing a running container's limit. */
+    public void setProcessors(int count) {
+        world.step("processors " + number + "/" + count);
+    }
+
     /**
      * Limits free disk space to the given number of 4096-byte pages. A write that finds room for only part of its bytes
      * writes that part, and the next write fails. Values below 0 restore unlimited space. Linux only.

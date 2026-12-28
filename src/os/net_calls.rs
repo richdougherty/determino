@@ -545,6 +545,16 @@ impl Machine {
         }
     }
 
+    /// A datagram that is too long to be looked at as it arrives has a wrong checksum. Simple: whether the socket's reads wait
+    /// is asked now, not when somebody asks for the socket.
+    pub(crate) fn gets_damaged(&mut self, from: Address, to: Address) {
+        let Some(n) = self.sockets.receiver(from, to) else { return };
+        let of = |o: &&Open| o.thing == Thing::Socket(n);
+        if self.open.values().find(of).is_some_and(|o| o.flags & flags::NO_WAIT != 0) {
+            self.sockets.damaged_datagram(n);
+        }
+    }
+
     /// A datagram that a thread sends, for the world to take on its way: by which socket, from whom, to whom, and what.
     pub(crate) fn sends(&mut self, p: u32, t: u32, r: &Request) -> Result<Option<Sent>, Error> {
         let (fd, to, bytes) = match r {

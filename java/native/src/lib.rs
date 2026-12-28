@@ -330,6 +330,11 @@ fn answer(world: i64, what: &str, words: &[&str]) -> Result<Vec<String>, Failure
             w.network.lossy = *lossy == "true";
             vec![]
         }
+        ("addresses", [name, all @ ..]) => {
+            let all: Vec<_> = all.iter().map(|a| a.to_string()).collect();
+            w.set_addresses(name, &all).map_err(Failure::Wrong)?;
+            vec![]
+        }
         ("save", [path]) => {
             w.save(path.as_ref())?;
             vec![]
@@ -417,7 +422,10 @@ fn answer(world: i64, what: &str, words: &[&str]) -> Result<Vec<String>, Failure
             vec![String::from_utf8_lossy(&w.machines[m as usize].processes[p as usize].output).into_owned()]
         }
         ("machine", [name]) => vec![w.add(empty_machine(name)).to_string()],
-        ("address", [m]) => vec![w.machines[of_machine(w, m)? as usize].sockets.ip.to_string()],
+        ("address", [m]) => {
+            let ip = w.machines[of_machine(w, m)? as usize].sockets.ip;
+            vec![std::net::Ipv4Addr::from(ip).to_string()]
+        }
         ("add scripted", [m, name, arguments @ ..]) => {
             let m = of_machine(w, m)?;
             let p = w.machines[m as usize].add_scripted(name, arguments.iter().map(|a| a.to_string()).collect());

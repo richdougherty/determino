@@ -1,5 +1,13 @@
 # Changes
 
+## 0.36.0, 28 December 2026
+
+- RMI and remote management (JMX over RMI) work, within one JVM and between machines. `java.util.prefs` works on Linux.
+- `world.set_addresses("db", [...])` (Java `setAddresses`) sets [what a host name resolves to](docs/reference/emulated/network.md#names): several addresses, other ones later, or none.
+- `machine.set_processors(2)` changes what `availableProcessors()` returns while a program runs, like changing a container's limit.
+- The step `damage N`: a datagram arrives [with a wrong checksum](docs/reference/emulated/network.md#damaged-datagrams), so a selector reports it on Linux and `receive` returns null.
+- `machine.address` returns a machine's IPv4 address.
+
 ## 0.35.0, 28 December 2026
 
 - The VS Code extension has a [World view](docs/guides/vs-code.md#the-world-view): all threads side by side with the memory each one sees, stores that other threads do not see yet, and buttons for what can happen next, such as an older value, a packet, a failed system call, or a power cut. The editor marks the line where each thread stands.

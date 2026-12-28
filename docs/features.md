@@ -14,10 +14,10 @@
 | [Language and bytecode](#language-and-bytecode) | 8 | 1 |  | 1 |  |
 | [Threads](#threads) | 7 |  |  |  |  |
 | [Memory and garbage collection](#memory-and-garbage-collection) | 4 |  | 1 |  |  |
-| [JDK standard library](#jdk-standard-library) | 12 | 4 | 6 |  |  |
+| [JDK standard library](#jdk-standard-library) | 13 | 5 | 4 |  |  |
 | [Compilers](#compilers) | 3 | 5 | 3 |  |  |
 | [Files and disks](#files-and-disks) | 3 | 3 | 3 |  |  |
-| [Network, clocks, and processes](#network-clocks-and-processes) | 7 | 2 |  |  | 1 |
+| [Network, clocks, and processes](#network-clocks-and-processes) | 8 | 1 |  |  | 1 |
 | [Scripting and execution control](#scripting-and-execution-control) | 10 |  | 1 |  |  |
 | [Automated schedule exploration](#automated-schedule-exploration) | 2 | 1 | 4 |  |  |
 | [Debuggers](#debuggers) | 5 | 3 | 1 |  |  |
@@ -153,19 +153,19 @@ Each has at least one program whose output matches a real JVM.
 | ✅ | Logging, JDBC |  |
 | ✅ | XML: parsers, XPath, signatures |  |
 | ✅ | Serialization |  |
-| 🟡 | Management beans | two memory pools only; not from another machine |
+| 🟡 | Management beans | two memory pools only |
 | ✅ | javac and JShell |  |
 | ✅ | Processes and signals | `java` runs normally; other programs run as [scripted programs](guides/started-programs.md) |
 | 🟡 | Naming (JNDI) | tried only without a server |
 | 🟡 | Images | create, read, and write PNG, GIF, and BMP; no drawing |
-| ⬜ | Preferences |  |
+| 🟡 | Preferences | Linux only |
 | ✅ | Foreign memory |  |
 | ⬜ | Foreign functions, JNI | a script could simulate the library, like a scripted program |
 | 🟡 | Java agents | `-javaagent`, attach, and new class versions work (Mockito 5 and JaCoCo run); transformers are not notified as JDK classes load. [More](reference/emulated/jvm.md#java-agents) |
 | ⬜ | Vector API |  |
 | ⬜ | Flight Recorder | behaves like a JVM built without it |
 | ⬜ | Swing and AWT windows |  |
-| ⬜ | RMI and remote management |  |
+| ✅ | RMI and remote management |  |
 
 ## Compilers
 
@@ -215,7 +215,7 @@ See [network](reference/emulated/network.md) and [time](reference/emulated/time.
 | ✅ | Clock adjustments and skew between machines |  |
 | ✅ | Clock drift | up to a tenth apart, as Linux allows |
 | ✅ | Killed processes and scripted processes |  |
-| 🟡 | Name resolution | machines find each other by name; lookups fail only by script |
+| ✅ | Name resolution | machines find each other by name, and a script can give a name [other addresses](reference/emulated/network.md#names) |
 | ➖ | Running native executables directly | scripts simulate them instead, which covers testing needs |
 
 ## Scripting and execution control
