@@ -33,7 +33,7 @@ world = determino.World()
 jvm = world.java("classes", "Till")            # classes/ has Till.class, from `javac -g -d classes Till.java`
 ann = jvm.begin("Ann").until("Till.pay:6")    # Ann has passed the balance check, before subtracting
 world.run(hold=[ann])                          # Bob runs and pays while Ann is paused
-print(ann.calls[0].names, jvm.static("Till.balance"))
+print(ann.calls[0].raw_locals, jvm.static_field("Till.balance"))
 world.run()                                    # Ann resumes and pays as well
 print(jvm.console)
 ```

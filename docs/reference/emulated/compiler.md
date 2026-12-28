@@ -18,7 +18,7 @@ In Python:
 - `machine.compile("Main.run")` compiles a method; later calls run that code. As on a real JVM, paths the method has never reached are left to the interpreter, so run the method once first.
 - `machine.compile(method, number)` or `machine.compile(method, branch=1)` sets the choices. `determino.CHOICES` names the kinds: `loop`, `poll`, `branch`, `call`, `load`, `store`, `leaves`, `lock`, `object`, `index`, `place`, `next`. A value is a 0-based index, or a function of the text describing what a choice is about.
 - The result has `number` and `choices`.
-- `machine.compiles(method, "load", "store")` gives the choice numbers for all distinct compiled versions produced by varying those kinds. It is an error if there are more than `most`.
+- `machine.compile_variants(method, "load", "store")` gives the choice numbers for all distinct compiled versions produced by varying those kinds. It is an error if there are more than `max_variants`.
 - `machine.code(method)` shows the method's instructions and those of each compile, formatted for reading.
 - `thread.compile_loop()` runs a thread alone until its loop begins again, compiles at that point, and moves the thread over to the compiled code.
 - `machine.discard(method)` discards the compiled code.
@@ -28,7 +28,7 @@ In Python:
 | Step | What it does |
 |---|---|
 | `compile 0/0/METHOD/ENTRY/NUMBER` | machine, process, method number (shown by `code`), entry (0, or where a loop begins), choices. With entry 0, later calls use this code |
-| `over 0/0/THREAD` | moves a thread in the interpreter at the head of a loop compiled for that entry into the compiled code (on-stack replacement); `world.can()` lists this step when possible |
+| `over 0/0/THREAD` | moves a thread in the interpreter at the head of a loop compiled for that entry into the compiled code (on-stack replacement); `world.possible_steps()` lists this step when possible |
 | `discard 0/0/METHOD` | discards the compiled code; threads in it return to the interpreter at their next poll (the end of a loop) or when a call they are in returns |
 
 ## Leaving compiled code

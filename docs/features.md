@@ -2,7 +2,7 @@
 
 <!-- Written by scripts/what_works.py from features.toml. -->
 
-**Done** means that a Java program can be led through what it could meet there, and that programs which use it gave what a real JVM gives, or what the documents say. If a script has to act as the other side, that counts. It doesn't mean that no fault is left. What isn't there stops the run by its name, or is told under [what isn't emulated](reference/limits.md).
+**Done** means that a Java program can be driven through what it could encounter there, and that programs using it behaved as on a real JVM or as the documentation says. If a script has to act as the other side, that counts. It does not mean no bugs remain. Anything unimplemented stops execution and names what is missing, or is listed under [what is not emulated](reference/limits.md).
 
 | | ✅ done | 🟡 in part | ⬜ not started | ❔ not tried | ➖ out of scope |
 |---|---|---|---|---|---|
@@ -11,111 +11,112 @@
 | [Operating systems](#operating-systems) | 1 | 2 | 1 |  |  |
 | [Libraries and applications](software.md) | 126 |  |  |  |  |
 | [JVMs](#jvms) | 1 | 1 | 3 |  |  |
-| [The language and its class files](#the-language-and-its-class-files) | 8 | 1 |  | 1 |  |
+| [Language and bytecode](#language-and-bytecode) | 8 | 1 |  | 1 |  |
 | [Threads](#threads) | 7 |  |  |  |  |
-| [Memory and the collector](#memory-and-the-collector) | 4 |  | 1 |  |  |
-| [The JDK's library](#the-jdks-library) | 12 | 4 | 6 |  |  |
+| [Memory and garbage collection](#memory-and-garbage-collection) | 4 |  | 1 |  |  |
+| [JDK standard library](#jdk-standard-library) | 12 | 4 | 6 |  |  |
 | [Compilers](#compilers) | 3 | 5 | 3 |  |  |
 | [Files and disks](#files-and-disks) | 2 | 3 | 4 |  |  |
-| [The world around](#the-world-around) | 7 | 2 |  |  | 1 |
-| [Steering a run](#steering-a-run) | 9 | 1 | 1 |  |  |
-| [Searching by itself](#searching-by-itself) | 1 |  | 6 |  |  |
+| [Network, clocks, and processes](#network-clocks-and-processes) | 7 | 2 |  |  | 1 |
+| [Scripting and execution control](#scripting-and-execution-control) | 9 | 1 | 1 |  |  |
+| [Automated schedule exploration](#automated-schedule-exploration) | 1 |  | 6 |  |  |
 | [Debuggers](#debuggers) | 5 | 3 | 1 |  |  |
-| [Installing and starting it](#installing-and-starting-it) | 7 | 1 | 5 |  |  |
+| [Installation and startup](#installation-and-startup) | 7 | 1 | 5 |  |  |
 
 ## What comes next
 
 In this order, as planned today.
 
 - [x] OpenJ9 as a second JVM (0.9)
-- [x] Faster runs, a fast start, and a profiler that counts steps (0.11)
+- [x] Faster execution, faster startup, and a profiler that counts steps (0.11)
 - [x] Stacks as deep as a real JVM's (0.12)
-- [x] Java's access modes as a memory model (JAM) (0.13)
-- [x] Java agents: `-javaagent`, and classes that change while they run (0.14)
-- [x] Java's debugging protocol, and `determino-jdb` (0.15)
-- [x] One field as each thread sees it, and commands to flush stores to memory (0.16)
-- [x] Back in time, from a script: by a line, or to the last write of a field (0.17)
-- [x] VS Code, via the Debug Adapter Protocol (0.18)
-- [x] VS Code's buttons to step back, and memory as each thread sees it beside the locals (0.19)
-- [x] A debugger on one screen (TUI) (0.20)
-- [x] Debugging sessions to save and share (0.21)
+- [x] Java access modes (JAM) as a memory model (0.13)
+- [x] Java agents: `-javaagent` and runtime class changes (0.14)
+- [x] Java's debugging protocol and `determino-jdb` (0.15)
+- [x] Per-thread memory views of a field, and commands to flush stores to memory (0.16)
+- [x] Stepping backwards from a script: by line, or to the last write of a field (0.17)
+- [x] VS Code integration via the Debug Adapter Protocol (0.18)
+- [x] Reverse-stepping buttons in VS Code, and per-thread memory views beside local variables (0.19)
+- [x] Full-screen terminal debugger (TUI) (0.20)
+- [x] Saving and sharing debugging sessions (0.21)
 - [x] Memory limits like a real JVM's (0.22)
-- [x] Debugger commands for the disk, clock, network and power (0.23)
-- [x] `determino-java`, with the words of the `java` command (0.25)
-- [x] Programs that are modules (0.26)
-- [x] Programs in the real world, with this computer's files, network and clock (0.27)
-- [x] Recording a run in the real world, and going back over it (0.28)
+- [x] Debugger commands for the disk, clock, network, and power (0.23)
+- [x] `determino-java`, accepting the same options as `java` (0.25)
+- [x] Modular Java programs (0.26)
+- [x] Programs using the host's real files, network, and clock (0.27)
+- [x] Recording a run with real files, network, and clock, and stepping back through it (0.28)
+- [x] Clearer names in the Python and Java libraries, and clearer guides and messages (0.30)
 - [ ] Packages: PyPI, Maven Central, crates.io
 
 ## Java versions
 
 | | | |
 |---|---|---|
-| ⬜ | 8 | no `lib/modules`: another way to start |
-| ⬜ | 11 | another start and other native methods |
-| ⬜ | 17 | the nearest of these |
+| ⬜ | 8 | no `lib/modules`; needs a different startup path |
+| ⬜ | 11 | different startup path and additional native methods |
+| ⬜ | 17 | closest to the supported versions |
 | ✅ | 21 |  |
 | ✅ | 25 |  |
 | ⬜ | 26 and later |  |
 
 ## Processors and memory models
 
-More: [memory](reference/emulated/memory.md).
+See [memory](reference/emulated/memory.md).
 
 | | | |
 |---|---|---|
-| ✅ | Sequential | nothing out of order |
+| ✅ | Sequential | no reordering |
 | ✅ | x86-64 |  |
-| ✅ | ARM64 | four kinds, by what HotSpot makes of a program |
-| ✅ | ARMv7 | 32 bits |
+| ✅ | ARM64 | four variants, by the instructions that HotSpot generates |
+| ✅ | ARMv7 | 32-bit |
 | ✅ | POWER |  |
-| ✅ | Views | a model weaker than x86, for a quick look |
+| ✅ | Views | weaker than x86, for quick checks |
 | 🟡 | Java access modes (JAM) | plain, opaque, acquire and release, volatile; no load buffering |
-| ⬜ | Java's own memory model | every order that Java allows, on any processor |
+| ⬜ | Java's own memory model | all orders permitted by Java on any processor |
 | ⬜ | RISC-V |  |
 | ⬜ | s390x |  |
 
 ## Operating systems
 
-Each can be emulated on any computer. More: [macOS](reference/emulated/macos.md), [Windows](reference/emulated/windows.md).
+Each can be emulated from any host OS. See [macOS](reference/emulated/macos.md) and [Windows](reference/emulated/windows.md).
 
 | | | |
 |---|---|---|
 | ✅ | Linux |  |
-| 🟡 | macOS | no half-seen writes, no full disk |
-| 🟡 | Windows | no symbolic links, half-seen writes or full disk |
+| 🟡 | macOS | no partial writes, no full disk |
+| 🟡 | Windows | no symbolic links, partial writes, or full disk |
 | ⬜ | 32-bit Windows |  |
 
 ## JVMs
 
-Whose behaviour is emulated, where Java leaves it open or a JVM differs from the specification.
+JVM implementations whose behaviour is emulated where Java leaves it open or implementations differ.
 
 | | | |
 |---|---|---|
 | ✅ | HotSpot (OpenJDK, Temurin, Corretto and others) |  |
-| 🟡 | OpenJ9 (Semeru) | its monitors, references and messages, for Linux; not its compiler. More: [OpenJ9](reference/emulated/openj9.md) |
+| 🟡 | OpenJ9 (Semeru) | monitors, references, and messages on Linux; not its compiler. See [OpenJ9](reference/emulated/openj9.md) |
 | ⬜ | GraalVM's compiler |  |
 | ⬜ | Native Image |  |
 | ⬜ | Android |  |
 
-## The language and its class files
+## Language and bytecode
 
 | | | |
 |---|---|---|
 | ✅ | All bytecodes |  |
-| ✅ | Verifier | the message of a `VerifyError` is shorter |
+| ✅ | Bytecode verifier | `VerifyError` messages are shorter |
 | ✅ | Lambdas, method references, string concatenation |  |
 | ✅ | Records, sealed classes, enums |  |
-| ✅ | Patterns in switch and instanceof |  |
+| ✅ | Pattern matching in switch and instanceof |  |
 | ✅ | Modules |  |
-| 🟡 | A program's own class loaders | loader constraints aren't checked |
+| 🟡 | Custom class loaders | loader constraints are not checked |
 | ✅ | Reflection, method handles, VarHandle, proxies |  |
 | ✅ | Helpful NullPointerException messages |  |
-| ❔ | Preview features, with `--enable-preview` |  |
+| ❔ | Preview features (`--enable-preview`) |  |
 
 ## Threads
 
-More: [the JVM](reference/emulated/jvm.md).
+See [the JVM](reference/emulated/jvm.md).
 
 | | | |
 |---|---|---|
@@ -125,160 +126,160 @@ More: [the JVM](reference/emulated/jvm.md).
 | ✅ | java.util.concurrent |  |
 | ✅ | Interrupts, park, timed waits |  |
 | ✅ | Thread dumps, contention times |  |
-| ✅ | Waits that end for no reason |  |
+| ✅ | Spurious wake-ups |  |
 
-## Memory and the collector
+## Memory and garbage collection
 
 | | | |
 |---|---|---|
-| ✅ | Memory that runs out, deep stacks |  |
+| ✅ | Out-of-memory errors and deep stacks |  |
 | ✅ | Weak, soft and phantom references, finalizers, cleaners |  |
-| ✅ | A collection at any moment | [when the script says](guides/failures.md) |
-| ⬜ | G1 and ZGC working beside the program | a collection is one step |
-| ✅ | Compressed references, object layout, 32 bits |  |
+| ✅ | Garbage collection at arbitrary points | [triggered by the script](guides/failures.md) |
+| ⬜ | Concurrent G1 and ZGC | collections currently run in one step |
+| ✅ | Compressed references, object layout, 32-bit mode |  |
 
-## The JDK's library
+## JDK standard library
 
-Each has at least a program whose output is that of a real JVM.
+Each has at least one program whose output matches a real JVM.
 
 | | | |
 |---|---|---|
 | ✅ | Collections, streams, text, time, locales |  |
 | ✅ | Files and channels, mapped files, locks |  |
-| ✅ | Zip and jar files, zip file systems |  |
+| ✅ | ZIP and JAR files, ZIP file systems |  |
 | ✅ | Sockets, selectors, asynchronous channels |  |
 | ✅ | HTTP client and server |  |
 | ✅ | TLS, certificates, ciphers |  |
 | ✅ | Logging, JDBC |  |
 | ✅ | XML: parsers, XPath, signatures |  |
 | ✅ | Serialization |  |
-| 🟡 | Management beans | two memory pools; not from another machine |
+| 🟡 | Management beans | two memory pools only; not from another machine |
 | ✅ | javac and JShell |  |
-| ✅ | Processes and signals | `java` runs as it is; any other program is [simulated by the script](guides/started-programs.md) |
+| ✅ | Processes and signals | `java` runs normally; other programs run as [scripted programs](guides/started-programs.md) |
 | 🟡 | Naming (JNDI) | tried only without a server |
-| 🟡 | Images | made, read and written as PNG, GIF, BMP; no drawing |
+| 🟡 | Images | create, read, and write PNG, GIF, and BMP; no drawing |
 | ⬜ | Preferences |  |
 | ✅ | Foreign memory |  |
-| ⬜ | Foreign functions, JNI | a script could simulate the library, as it simulates a program |
-| 🟡 | Java agents | `-javaagent`, attaching and new versions of classes, so Mockito 5 and JaCoCo run; transformers aren't notified of the JDK's own classes as they load. [More](reference/emulated/jvm.md#java-agents) |
+| ⬜ | Foreign functions, JNI | a script could simulate the library, like a scripted program |
+| 🟡 | Java agents | `-javaagent`, attach, and new class versions work (Mockito 5 and JaCoCo run); transformers are not notified as JDK classes load. [More](reference/emulated/jvm.md#java-agents) |
 | ⬜ | Vector API |  |
-| ⬜ | Flight Recorder | as on a JVM built without it |
+| ⬜ | Flight Recorder | behaves like a JVM built without it |
 | ⬜ | Swing and AWT windows |  |
-| ⬜ | RMI, and management from another machine |  |
+| ⬜ | RMI and remote management |  |
 
 ## Compilers
 
-When a real JVM compiles a method, and how, changes from run to run. Here a script says it, and that counts as done. More: [compilers](reference/emulated/compiler.md).
+On a real JVM, when and how a method is compiled varies across runs. Here the script controls compilation, which counts as done. See [compilers](reference/emulated/compiler.md).
 
 | | | |
 |---|---|---|
 | ✅ | Interpreter |  |
-| 🟡 | HotSpot's intrinsics | [digests, sums, ciphers, large numbers, Base64, strings and hash codes](reference/emulated/compiler.md#hotspots-intrinsics); its other methods run the JDK's Java code |
+| 🟡 | HotSpot intrinsics | [digests, sums, ciphers, large numbers, Base64, strings, and hash codes](reference/emulated/compiler.md#hotspots-intrinsics); other methods run the JDK's Java code |
 | ✅ | C1 | two [small differences](reference/emulated/compiler.md#the-quick-compiler-c1) |
-| ✅ | C2: loads and stores moved, joined and left out | by numbered choices |
-| 🟡 | C2: small methods inlined | not those that make calls or objects of their own |
-| 🟡 | C2: objects that don't leave a method | not one kept in another, nor joined with another |
-| 🟡 | C2: loops | those that count an `int` up or down |
-| 🟡 | C2: `VarHandle` and compare-and-swap | each works, but as a call, which nothing moves past |
+| ✅ | C2: reordered, merged, and eliminated loads and stores | controlled by numbered choices |
+| 🟡 | C2: inlining small methods | excludes methods that make calls or allocate objects |
+| 🟡 | C2: non-escaping objects | not if stored in another object or merged with another |
+| 🟡 | C2: loops | loops counting an `int` up or down |
+| 🟡 | C2: `VarHandle` and compare-and-swap | treated as calls, so loads and stores do not reorder across them |
 | ⬜ | C2: vector instructions |  |
-| ⬜ | OpenJ9's compiler | its methods run as its interpreter has them |
+| ⬜ | OpenJ9's compiler | methods run interpreted |
 | ⬜ | GraalVM's compiler |  |
 
 ## Files and disks
 
-More: [files](reference/emulated/files.md), [power cuts](guides/power-cuts.md).
+See [files](reference/emulated/files.md) and [power cuts](guides/power-cuts.md).
 
 | | | |
 |---|---|---|
 | ✅ | Power cuts: ext4 |  |
 | ✅ | Power cuts: btrfs |  |
-| 🟡 | Power cuts: APFS | no half-written page |
-| ⬜ | Power cuts: NTFS | Windows has Linux's rules so far |
+| 🟡 | Power cuts: APFS | no half-written pages |
+| ⬜ | Power cuts: NTFS | Windows currently uses Linux power-cut rules |
 | ⬜ | XFS, ZFS |  |
-| 🟡 | Full disk | on Linux |
-| 🟡 | Writes seen half done | on Linux |
+| 🟡 | Full disk | Linux only |
+| 🟡 | Partial writes | Linux only |
 | ⬜ | Read and write errors |  |
 | ⬜ | Network file systems |  |
 
-## The world around
+## Network, clocks, and processes
 
-More: [network](reference/emulated/network.md), [time](reference/emulated/time.md).
+See [network](reference/emulated/network.md) and [time](reference/emulated/time.md).
 
 | | | |
 |---|---|---|
-| ✅ | Several JVMs on one machine |  |
-| ✅ | Several machines |  |
-| ✅ | Networks that are disconnected, slow or lose datagrams |  |
+| ✅ | Multiple JVMs on one machine |  |
+| ✅ | Multiple machines |  |
+| ✅ | Network partitions, slow links, and dropped datagrams |  |
 | ✅ | TCP resets, lingering closes, full buffers |  |
-| 🟡 | IPv6 | within a machine |
-| ✅ | Clocks that are set, or differ between machines |  |
-| ✅ | Clocks that run at different speeds | up to a tenth apart, as Linux allows |
-| ✅ | Processes that are killed, or simulated by the script |  |
-| 🟡 | Name servers | machines find each other by name; a lookup can't be made to fail |
-| ➖ | Programs in machine code, really run | a script simulates them, which is what a test needs |
+| 🟡 | IPv6 | within a single machine only |
+| ✅ | Clock adjustments and skew between machines |  |
+| ✅ | Clock drift | up to a tenth apart, as Linux allows |
+| ✅ | Killed processes and scripted processes |  |
+| 🟡 | Name resolution | machines find each other by name; lookups cannot be made to fail |
+| ➖ | Running native executables directly | scripts simulate them instead, which covers testing needs |
 
-## Steering a run
+## Scripting and execution control
 
-What a script, or somebody at the [debugger](guides/debugger.md), can do. More: [tests](guides/tests.md), [points and steps](reference/points-and-steps.md).
+Actions available from a script or the [debugger](guides/debugger.md). See [tests](guides/tests.md) and [points and steps](reference/points-and-steps.md).
 
 | | | |
 |---|---|---|
-| ✅ | Step by step, to a line, to a condition |  |
-| ✅ | Hold a thread, let it go, choose who is next |  |
-| ✅ | Choose what happens next: a store that arrives, a packet, the disk |  |
-| ✅ | Look at threads, locals, objects, memory, locks, disks |  |
-| ✅ | Simulate the world outside: input, other programs, clocks, networks |  |
-| ✅ | Save a world and return to it, in memory or in a file |  |
-| ✅ | Go back | by the debugger's `back`, a command at a time |
-| 🟡 | By chance | a script can draw its choices from a seeded generator of its own; nothing is ready made |
-| ✅ | One place in memory as each thread sees it | `views`, for all models alike. [How](guides/debugger.md#one-field-as-each-thread-has-it) |
-| ✅ | Back in time: by a line, by a step, or to the last write of a field | [how](guides/debugger.md#back-in-time) |
+| ✅ | Stepping by step, to a line, or to a condition |  |
+| ✅ | Holding, releasing, and scheduling threads |  |
+| ✅ | Ordering events: memory stores, network packets, and disk operations |  |
+| ✅ | Inspecting threads, locals, objects, memory, locks, and disks |  |
+| ✅ | Simulating external state: input, scripted programs, clocks, and networks |  |
+| ✅ | Snapshotting and restoring a world in memory or on disk |  |
+| ✅ | Stepping back one command | using the debugger's `back` command |
+| 🟡 | Randomized choices | a script can use its own seeded generator; no built-in helper |
+| ✅ | Per-thread memory views | `views`, across all memory models. [How](guides/debugger.md#inspect-per-thread-memory-views) |
+| ✅ | Reverse stepping: by line, by step, or to the last write of a field | [how](guides/debugger.md#step-backwards-in-time) |
 | ⬜ | Runs larger than memory |  |
 
-## Searching by itself
+## Automated schedule exploration
 
-A script finds one order. These would look for it. None says that there is no other.
+A script drives one schedule. These features would search schedules automatically; none guarantees that other schedules are bug-free.
 
 | | | |
 |---|---|---|
-| ✅ | Every state after a power cut | a script goes through them |
-| ⬜ | At random, with a seed |  |
-| ⬜ | PCT: at random, with few changes of thread |  |
-| ⬜ | All orders of a few places |  |
-| ⬜ | With partial order reduction |  |
-| ⬜ | Guided by what was reached |  |
-| ⬜ | A hostile mode: collections, wake-ups and stores at the worst moment |  |
+| ✅ | Power-cut crash states | a script iterates through them |
+| ⬜ | Seeded random scheduling |  |
+| ⬜ | PCT: randomized scheduling with few thread switches |  |
+| ⬜ | Exploring thread orders at selected points |  |
+| ⬜ | Partial-order reduction |  |
+| ⬜ | Coverage-guided search |  |
+| ⬜ | Adversarial mode: collections, wake-ups, and stores at the worst points |  |
 
 ## Debuggers
 
-One protocol for all of them is the plan, so that each can do what the others can.
+A single protocol is planned, so that every debugger supports the same features.
 
 | | | |
 |---|---|---|
-| ✅ | A built-in debugger for a terminal | [in the manner of jdb and gdb](guides/debugger.md) |
-| 🟡 | What was done by hand, as a script | its commands can be saved and run again; not yet as Python or Java |
-| 🟡 | Java's wire protocol (JDWP), for existing debuggers | breakpoints, steps, fields, exceptions, calls. [More](reference/debugging-protocol.md) |
-| 🟡 | `determino-jdb`: jdb's commands, and determino's beside them | jdb's own |
-| ✅ | Threads, memory and the console on one screen (TUI) | `--screen`. [How](guides/debugger.md#on-one-screen) |
-| ✅ | VS Code, and other editors via the Debug Adapter Protocol | breakpoints with conditions, data and exceptions, steps, back in time, and determino's commands in its console. [How](guides/vs-code.md) |
+| ✅ | Built-in terminal debugger | [similar to jdb and gdb](guides/debugger.md) |
+| 🟡 | Exporting interactive sessions as scripts | commands can be saved and replayed, not yet exported as Python or Java |
+| 🟡 | Java Debug Wire Protocol (JDWP) | breakpoints, stepping, fields, exceptions, and calls. [More](reference/debugging-protocol.md) |
+| 🟡 | `determino-jdb`: jdb and determino commands | jdb commands only |
+| ✅ | Full-screen terminal view (TUI) | `--screen` shows threads, memory, and console. [How](guides/debugger.md#full-screen-terminal-view) |
+| ✅ | VS Code and Debug Adapter Protocol editors | conditional, data, and exception breakpoints, stepping, reverse stepping, and determino commands in the console. [How](guides/vs-code.md) |
 | ⬜ | IntelliJ |  |
-| ✅ | A saved session to share | with all there is to go back over, for the same version. [How](guides/debugger.md#save-a-session) |
-| ✅ | Recording a run in the real world | and going back over it. [How](guides/java-command.md#look-at-a-run-afterwards) |
+| ✅ | Saving and sharing sessions | includes full history for stepping back on the same determino version. [How](guides/debugger.md#save-and-replay-a-session) |
+| ✅ | Recording runs with real files, network, and clock | includes stepping back through the run. [How](guides/java-command.md#save-a-run-to-inspect-afterwards) |
 
-## Installing and starting it
+## Installation and startup
 
 | | | |
 |---|---|---|
-| ✅ | On Linux, macOS and Windows |  |
-| ✅ | From Python |  |
-| ✅ | From Java |  |
-| ✅ | From Rust |  |
-| ✅ | Built from source |  |
-| ⬜ | Wheels for Python (PyPI) |  |
-| ⬜ | A jar for Java (Maven Central) |  |
-| ⬜ | A crate for Rust (crates.io) |  |
-| ⬜ | Programs to download, without a compiler |  |
-| ✅ | JUnit's own tests, steered by a script | [how](guides/junit.md) |
+| ✅ | Linux, macOS, and Windows |  |
+| ✅ | Python API |  |
+| ✅ | Java API |  |
+| ✅ | Rust API |  |
+| ✅ | Building from source |  |
+| ⬜ | Python wheels (PyPI) |  |
+| ⬜ | Java JAR (Maven Central) |  |
+| ⬜ | Rust crate (crates.io) |  |
+| ⬜ | Prebuilt binaries |  |
+| ✅ | Running JUnit tests under script control | [how](guides/junit.md) |
 | ⬜ | JUnit extension |  |
-| ✅ | As the `java` command: the same options | `determino-java`. [How](guides/java-command.md) |
-| 🟡 | In the real world: this computer's files, network, clock and processes | on Linux and macOS. [How](guides/java-command.md), and [what differs](reference/emulated/real-world.md) |
+| ✅ | `determino-java` | same options as `java`. [How](guides/java-command.md) |
+| 🟡 | Running with the host's real files, network, clock, and processes | Linux and macOS only. [How](guides/java-command.md) and [what differs](reference/emulated/real-world.md) |

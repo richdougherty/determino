@@ -41,7 +41,7 @@ class Command:
         def value(word: str) -> str:
             for v in left:
                 return v
-            raise ValueError(f"{word} has to say more")
+            raise ValueError(f"{word} requires an argument")
 
         self.main = ""
         for word in left:
@@ -68,7 +68,7 @@ class Command:
             if self.main:
                 break
         if not self.main:
-            raise ValueError("no main class, no -jar and no -m")
+            raise ValueError("no main class, -jar, or -m specified")
         self.modules = modules
         if self.is_module:
             self.options.append(f"--module={self.main}")
@@ -80,9 +80,9 @@ class Command:
         if self.is_jar:
             return self.main
         if self.is_module and self.modules is None:
-            raise ValueError(f"-m {self.main}: -p has to say where the program's modules are")
+            raise ValueError(f"-m {self.main}: -p must specify the module path")
         if self.modules is not None and not self.is_module:
-            raise ValueError("-p without -m: modules beside a class path can't be had yet with --isolated")
+            raise ValueError("-p without -m is not yet supported with --isolated (cannot combine modules with a class path)")
         path = self.modules or self.path
         parts: list[str] = []
         for part in filter(None, path.split(os.pathsep)):
@@ -90,7 +90,7 @@ class Command:
             parts += sorted(glob.glob(glob.escape(part[:-1]) + "*.[jJ][aA][rR]")) if is_all else [part]
         there = [p for p in parts if os.path.exists(p)]
         if not there:
-            raise ValueError(f"nothing of this path is there: {path}")
+            raise ValueError(f"path not found: {path}")
         return os.pathsep.join(there)
 
 
@@ -165,7 +165,7 @@ class Signals:
                 machine.world.step(f"signal {machine.number}/0/{number}")
 
 
-def goes_outside(world: World, machine: Machine, turn: int, most: Optional[int]) -> int:
+def goes_outside(world: World, machine: Machine, turn: int, max_steps: Optional[int]) -> int:
     """Like `java`, it waits forever if nothing is happening: a signal can still arrive."""
     signals = Signals()
     steps = 0
@@ -173,15 +173,15 @@ def goes_outside(world: World, machine: Machine, turn: int, most: Optional[int])
         try:
             signals.tell(machine)
             piece = KEPT_SLICE if world.history else SLICE
-            ended = world.run(most=min(piece, (most or piece + steps) - steps), turn=turn)
+            ended = world.run(max_steps=min(piece, (max_steps or piece + steps) - steps), turn=turn)
             steps += ended.steps
             status = machine.processes[0].status
             if status is not None:
                 return status
-            if most and steps >= most:
-                print(f"determino: not at its end after {steps} steps", file=sys.stderr)
+            if max_steps and steps >= max_steps:
+                print(f"determino: did not finish after {steps} steps", file=sys.stderr)
                 return STUCK
-            if ended.why == "rests":
+            if ended.reason == "rests":
                 signal.pause()
         except Asked:
             pass
@@ -190,11 +190,11 @@ def goes_outside(world: World, machine: Machine, turn: int, most: Optional[int])
             return NOT_MODELLED
 
 
-def goes(world: World, machine: Machine, turn: int, most: Optional[int]) -> int:
+def goes(world: World, machine: Machine, turn: int, max_steps: Optional[int]) -> int:
     told = steps = 0
     while True:
         try:
-            ended = world.run(most=min(SLICE, (most or SLICE + steps) - steps), turn=turn)
+            ended = world.run(max_steps=min(SLICE, (max_steps or SLICE + steps) - steps), turn=turn)
         except NotModelled as e:
             ended, status = None, NOT_MODELLED
             why = f"determino: not modelled: {e}"
@@ -207,12 +207,12 @@ def goes(world: World, machine: Machine, turn: int, most: Optional[int]) -> int:
         status = machine.processes[0].status
         if status is not None:
             return status
-        if ended.why == "rests":
+        if ended.reason == "rests":
             status = STUCK
-            why = f"determino: after {steps} steps nothing more can happen, and the program hasn't ended\n{stands(machine)}"
+            why = f"determino: after {steps} steps, nothing more can happen and the program has not ended\n{stands(machine)}"
             break
-        if most and steps >= most:
-            status, why = STUCK, f"determino: not at its end after {steps} steps"
+        if max_steps and steps >= max_steps:
+            status, why = STUCK, f"determino: did not finish after {steps} steps"
             break
     print(why, file=sys.stderr)
     return status
@@ -231,17 +231,17 @@ def real(world: World, command: Command, a: argparse.Namespace) -> Machine:
 
 def main(args: Optional[list[str]] = None) -> int:
     p = argparse.ArgumentParser(prog="determino-java", usage="determino-java [OF DETERMINO...] [OF JAVA...] MAIN | -jar JAR [ARGUMENT...]",
-                                description="Runs a Java program as `java` does: with this computer's files, network, clock and terminal, or in a world of its own.", allow_abbrev=False)
-    p.add_argument("--isolated", action="store_true", help="in a world of its own, where each run is the same; the next two are only for that")
-    p.add_argument("--input", metavar="FILE", help="what is typed at its console")
-    p.add_argument("--file", action="append", default=[], metavar="FILE", help="put on its disk, by the same name")
-    p.add_argument("--save", metavar="FILE", help="the whole run, for `python3 -m determino --load FILE`, also if it fails")
-    p.add_argument("--memory", default="plain", help="plain, x86, arm and others: which orders of loads and stores there can be")
-    p.add_argument("--jdk", help="the directory of a JDK from 21 on; JAVA_HOME's if not said")
-    p.add_argument("--jvm", default="hotspot", help="hotspot, or openj9 for its rules")
-    p.add_argument("--seed", type=int, help="of random numbers, identity hashes and the like")
-    p.add_argument("--turn", type=int, default=10_000, help="so many steps a thread does before the next has its turn")
-    p.add_argument("--most", type=int, help="so many steps, and then it is stopped")
+                                description="Run a Java program like `java`: with the host's files, network, clock, and terminal, or in an isolated world.", allow_abbrev=False)
+    p.add_argument("--isolated", action="store_true", help="run in an isolated, deterministic world; the next two options apply only in this mode")
+    p.add_argument("--input", metavar="FILE", help="file to feed as standard input to the console")
+    p.add_argument("--file", action="append", default=[], metavar="FILE", help="copy FILE into the isolated disk under the same name")
+    p.add_argument("--save", metavar="FILE", help="save the entire run to FILE for `python3 -m determino --load FILE` (even on failure)")
+    p.add_argument("--memory", default="plain", help="memory model controlling allowed load/store reorderings: plain, x86, arm, and others")
+    p.add_argument("--jdk", help="path to a JDK (21 or newer); defaults to JAVA_HOME")
+    p.add_argument("--jvm", default="hotspot", help="JVM implementation rules: hotspot or openj9")
+    p.add_argument("--seed", type=int, help="seed for random numbers, identity hash codes, and similar values")
+    p.add_argument("--turn", type=int, default=10_000, help="number of steps a thread runs before switching to the next thread")
+    p.add_argument("--max-steps", type=int, help="maximum number of steps to run before stopping")
     words = sys.argv[1:] if args is None else args
     # Each of ours but two has a word after it. From the first other on they are those of `java`, which begin with a hyphen, too.
     ours = 0
@@ -255,7 +255,7 @@ def main(args: Optional[list[str]] = None) -> int:
     try:
         command = Command(words[ours:])
         if a.save and not is_real and any(pathlib.Path(p).resolve() in pathlib.Path(a.save).resolve().parents for p in command.files.split(os.pathsep)):
-            raise ValueError(f"--save {a.save}: that is on the class path, where the next run would read it")
+            raise ValueError(f"--save {a.save}: target path is on the class path and would be read by the next run")
         world = World()
         machine = real(world, command, a) if is_real else world.java(command.files, "" if command.is_jar or command.is_module else command.main, memory=a.memory, jdk=a.jdk, jvm=a.jvm, seed=a.seed,
                              options=command.options, arguments=command.arguments, pace=10)
@@ -269,7 +269,7 @@ def main(args: Optional[list[str]] = None) -> int:
         print(f"determino-java: {e}", file=sys.stderr)
         return 2
     world.history = bool(a.save)
-    status = (goes_outside if is_real else goes)(world, machine, a.turn, a.most)
+    status = (goes_outside if is_real else goes)(world, machine, a.turn, a.max_steps)
     if a.save:
         world.save(a.save)
     return status

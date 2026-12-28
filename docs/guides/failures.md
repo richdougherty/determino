@@ -1,10 +1,10 @@
-# Let things fail
+# Trigger failures and garbage collection
 
-A call can overflow the stack, a new object can find no room, or a thread can fail to start. On a real JVM, these failures happen at moments you cannot choose. Here you choose when they happen.
+On a real JVM, stack overflows, out-of-memory errors, failed thread starts, and garbage collection happen at moments you cannot choose. This page shows how to trigger these failures and collections at chosen steps in your program.
 
-## Memory that runs out in the middle
+## Fail allocations, calls, and thread starts
 
-This pool counts its places with a semaphore:
+This `Pool` class counts available places with a `Semaphore`:
 
 ```java
 import java.util.concurrent.Semaphore;
@@ -32,7 +32,7 @@ public class Pool {
 }
 ```
 
-Stop the thread after it takes a place, advance to the next new object, and make it fail:
+Stop the `first` thread after it acquires a place, advance to the next new object, and make it fail:
 
 ```python
 import determino
@@ -50,19 +50,23 @@ Java heap space
 places left: 0
 ```
 
-The thread survived the error, and the place is gone for good.
+The thread survives the error, and the place is gone for good.
 
-| | then `fail()` gives |
+Use `until_it_can_fail(...)` followed by `fail()` to inject a failure:
+
+| Call | Failure injected by `fail()` |
 |---|---|
 | `until_it_can_fail("heap")` | `OutOfMemoryError` at the next new object |
 | `until_it_can_fail("stack")` | `StackOverflowError` at the next call |
 | `until_it_can_fail("start")` | `OutOfMemoryError: unable to create native thread` at the next `Thread.start` |
 
-`until("new Node")` stops at the creation of one kind of object. To really run out of heap, give the machine a limit in bytes: `world.java(..., heap=8_000_000)`. A thread's stack ends on its own, about where a real JVM's interpreter does: [Running out of stack and memory](../reference/emulated/jvm.md#running-out-of-stack-and-memory).
+To stop at the creation of one kind of object, use `until("new Node")`.
 
-## The collector, at the worst moment
+To let the JVM really run out of heap, set a limit in bytes with `world.java(..., heap=8_000_000)`. A thread's stack ends on its own, about where a real JVM's interpreter does: [Running out of stack and memory](../reference/emulated/jvm.md#running-out-of-stack-and-memory).
 
-With `gc=True`, the garbage collector can run between any two steps.
+## Run garbage collection between steps
+
+With `gc=True`, the garbage collector can run between any two steps in this `Weak` class:
 
 ```java
 import java.lang.ref.WeakReference;
@@ -78,13 +82,13 @@ public class Weak {
 }
 ```
 
-`value` is still in scope at the `if`, but nothing reads it again. Compiled code does not keep its object, so a collection between the two `get` calls can reclaim it:
+`value` is still in scope at the `if`, but nothing reads it again. Compiled code does not keep its object, so a collection between the two `get` calls can reclaim it. In this script, `main` forgets its `idle_locals` before `collect()` runs:
 
 ```python
 world = determino.World()
 jvm = world.java("classes", "Weak", gc=True)
 main = jvm.main.until("Weak.main:8")
-for local in main.idle:              # locals that hold an object and are never read again
+for local in main.idle_locals:              # locals that hold an object and are never read again
     main.forget(local)
 print(len(jvm.would_clear()))           # what the next collection would clear
 jvm.collect()
@@ -97,4 +101,4 @@ print(jvm.console)
 null
 ```
 
-`collect(keep=..., first=...)` runs a partial collection and chooses which references are told of first. Finalizers, cleaners, and reference queues see them in that order.
+For partial collections, `collect(keep=..., first=...)` runs a partial collection and chooses which references are told of first. Finalizers, cleaners, and reference queues see them in that order.

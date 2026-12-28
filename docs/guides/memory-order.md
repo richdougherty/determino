@@ -1,8 +1,10 @@
 # See memory out of order
 
-Give the machine the memory of a processor, and stores and loads can take effect in a different order than in the source.
+Give a program the memory of a processor so that stores and loads can take effect in a different order than in the source.
 
-## x86: a store that waits
+## x86: a store waits in the buffer
+
+In `Dekker`, two threads each write one static field and read the other:
 
 ```java
 public class Dekker {
@@ -15,7 +17,9 @@ public class Dekker {
 }
 ```
 
-One of the two threads should see the other's 1, regardless of which runs first. On x86, a store stays in the processor's buffer for a while, and later loads do not wait for it:
+One of the two threads should see the other's `1`, regardless of which runs first. On x86, a store stays in the processor's buffer for a while, and later loads do not wait for it.
+
+Pass `memory="x86"` to `world.java` to run with x86 memory and stop each thread at its load:
 
 ```python
 import determino
@@ -25,7 +29,7 @@ jvm = world.java("classes", "Dekker", memory="x86")
 a, b = jvm.begin_all("a", "b")
 a.until("load Dekker.y")              # its store of x has been done, but is still on its way
 b.until("load Dekker.x")
-print(jvm.static("Dekker.x"))         # what memory has now
+print(jvm.static_field("Dekker.x"))         # what memory has now
 a.step()
 b.step()
 world.run()
@@ -38,9 +42,11 @@ y: 0
 x: 0
 ```
 
-Make `x` and `y` volatile, and `until` reaches the loads only after the stores are in memory. A fence stands between the stores and the loads.
+If you make `x` and `y` `volatile`, `until` reaches the loads only after the stores are in memory. A fence stands between the stores and the loads.
 
-## ARM: a store that overtakes another
+## ARM: a store overtakes another
+
+In `Flag`, one thread writes `data` and then `ready`, and the other reads `data` if `ready` is `true`:
 
 ```java
 public class Flag {
@@ -54,7 +60,7 @@ public class Flag {
 }
 ```
 
-An ARM processor may execute the store of `ready` before the store of `data`. `put_off` marks the thread's next operation to be performed later:
+An ARM processor may execute the store of `ready` before the store of `data`. Pass `memory="arm"` to `world.java`, and call `put_off()` to mark a thread's next operation to be performed later:
 
 ```python
 world = determino.World()
@@ -70,9 +76,11 @@ print(jvm.console)
 data: 0
 ```
 
-`older()` is the load counterpart: it makes a load read an older value instead of the newest one. If the processor does not allow either operation at that point, for example because `ready` is volatile, you get `NotReached`.
+`load_older()` is the load counterpart: it makes a load read an older value instead of the newest one. If the processor does not allow either operation at that point, for example because `ready` is `volatile`, you get `NotReached`.
 
 ## Which memory to choose
+
+Pass `memory=` to `world.java` to choose the memory model:
 
 | `memory=` | For |
 |---|---|
@@ -85,4 +93,10 @@ Other options exist, for example for one kind of ARM core: [memory](../reference
 
 ## Which steps are available
 
-`world.can()` lists everything that can happen next, including pending stores. `world.step(...)` executes one of them. `jvm.views("Dekker.x")` shows what each thread may load now and what is still pending. `jvm.look("memory")` shows everything that is waiting. `jvm.settle()` writes all pending stores to memory at once.
+You can inspect and control available steps and pending stores:
+
+- `world.possible_steps()`: lists everything that can happen next, including pending stores.
+- `world.step(...)`: executes one of the possible steps.
+- `jvm.views("Dekker.x")`: shows what each thread may load now and what is still pending.
+- `jvm.look("memory")`: shows everything that is waiting.
+- `jvm.settle()`: writes all pending stores to memory at once.

@@ -1,8 +1,12 @@
-# Try what the compiler may do
+# Test what the compiler may do
 
-HotSpot's C2 compiler may omit a method's loads and stores or do them in another order. Other threads can see this on any processor. Nothing compiles automatically here. The script specifies when and how to compile.
+Compile methods and loops in your program to test how HotSpot's C2 compiler affects your Java code. C2 may omit a method's loads and stores or do them in another order, which other threads can see on any processor.
 
-## A load done once
+Nothing compiles automatically. Your script specifies when and how to compile.
+
+## Hoist a load out of a loop
+
+In this class, `stop` is not `volatile`, and `count()` reads it in a loop while another thread sets it to `true`:
 
 ```java
 public class Stop {
@@ -23,7 +27,7 @@ public class Stop {
 }
 ```
 
-`stop` is not volatile, so C2 may load it once before the loop:
+Because `stop` is not volatile, C2 may load it once before the loop. Advance `counter` into the loop, then call `compile_loop()` to compile it:
 
 ```python
 import determino
@@ -33,8 +37,8 @@ jvm = world.java("classes", "Stop")
 counter, stopper = jvm.begin_all("counter", "stopper")
 counter.until("load Stop.stop").step(200)          # is in the loop
 counter.compile_loop()                             # which gets compiled, as a hot loop does
-ended = world.run(most=1_000_000)
-print(ended.why, jvm.static("Stop.stop"), repr(jvm.console))
+ended = world.run(max_steps=1_000_000)
+print(ended.reason, jvm.static_field("Stop.stop"), repr(jvm.console))
 ```
 
 ```text
@@ -43,7 +47,9 @@ limit True ''
 
 `stop` is true, and the counter loops forever.
 
-## Two reordered stores
+## Reorder two stores
+
+In `Pair`, `write()` stores `a = 1` followed by `b = 1`:
 
 ```java
 public class Pair {
@@ -64,16 +70,16 @@ public class Pair {
 }
 ```
 
-`compiles` lists the code variants a method can become if C2 chooses freely for the choices you name:
+`compile_variants` lists the code variants a method can become if C2 chooses freely for the choices you name, and `compile` applies a chosen variant:
 
 ```python
 world = determino.World()
 jvm = world.java("classes", "Pair")
 writer = jvm.begin("writer")
-print(jvm.compiles("Pair.write", "next"))          # "next": which of two goes first
+print(jvm.compile_variants("Pair.write", "next"))          # "next": which of two goes first
 jvm.compile("Pair.write", next=1)
 writer.until("store Pair.b").step()
-print(jvm.static("Pair.a"), jvm.static("Pair.b"))
+print(jvm.static_field("Pair.a"), jvm.static_field("Pair.b"))
 ```
 
 ```text
@@ -83,8 +89,10 @@ print(jvm.static("Pair.a"), jvm.static("Pair.b"))
 
 `b` is 1 while `a` is still 0, with memory that keeps every store in order.
 
+## Requirements and inspection
+
 - Run a method once before you compile it. As on a real JVM, code it has never reached stays in the interpreter.
-- `print(jvm.code("Pair.write"))` shows its instructions before and after compilation.
-- `print` what `compile` returns to see each choice there was. `determino.CHOICES` has their names, and [compiler](../reference/emulated/compiler.md) explains what they are.
+- Call `print(jvm.code("Pair.write"))` to see a method's instructions before and after compilation.
+- Print what `compile` returns to see each choice there was. `determino.CHOICES` has their names, and [compiler](../reference/emulated/compiler.md) explains what they are.
 
 Not everything C2 does is here. A fault that does not appear with these choices may still appear on a real JVM.

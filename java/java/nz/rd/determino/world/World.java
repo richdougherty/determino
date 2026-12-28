@@ -9,7 +9,7 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 /**
- * Machines and the network between them. The world is plain data, and nothing in it happens by itself: {@link #can}
+ * Machines and the network between them. The world is plain data, and nothing in it happens by itself: {@link #possibleSteps}
  * lists each step that can happen next, {@link #step} runs one, and {@link #run} runs many in a simple order. Threads
  * can share a world: each call has exclusive access.
  */
@@ -57,7 +57,7 @@ public final class World implements AutoCloseable {
         return new Machine.Settings(this, files, main);
     }
 
-    /** A Linux machine with nothing running on it yet, for scripted processes: {@link Machine#process}. */
+    /** A Linux machine with nothing running on it yet, for scripted processes: {@link Machine#scriptedProcess}. */
     public Machine machine(String name) {
         return new Machine(this, Integer.parseInt(ask("machine", name).get(0)));
     }
@@ -76,13 +76,13 @@ public final class World implements AutoCloseable {
     }
 
     /** Each step that can happen next, in the format accepted by {@link #step}. */
-    public List<String> can() {
+    public List<String> possibleSteps() {
         return ask("can");
     }
 
     public void step(String step) {
         if (!truth("step", step)) {
-            throw new IllegalStateException("it can't happen now: " + describe(step));
+            throw new IllegalStateException("cannot happen now: " + describe(step));
         }
     }
 
@@ -154,7 +154,7 @@ public final class World implements AutoCloseable {
         private String hold = "";
         private String only = "";
         private long turn = 10_000;
-        private long most = 100_000_000;
+        private long maxSteps = 100_000_000;
         /** In nanoseconds. */
         private long time = Long.MAX_VALUE;
         private boolean arrives = true;
@@ -170,7 +170,7 @@ public final class World implements AutoCloseable {
 
         /** Runs until this thread reaches one of these points. */
         public Run until(EmulatedThread thread, Point... points) {
-            Stream.of(points).forEach(p -> stops.add(new Stop(thread.number(), p)));
+            Stream.of(points).forEach(p -> stops.add(new Stop(thread.id(), p)));
             return this;
         }
 
@@ -196,8 +196,8 @@ public final class World implements AutoCloseable {
          * The maximum number of steps in total, defaulting to about half a minute if not specified: a thread can spin
          * for what never comes.
          */
-        public Run most(long steps) {
-            most = steps;
+        public Run maxSteps(long steps) {
+            maxSteps = steps;
             return this;
         }
 
@@ -211,7 +211,7 @@ public final class World implements AutoCloseable {
          * The maximum amount of time that advances when nothing else can happen; if threads only wait beyond that time,
          * the run stops. For a program with a thread that checks every minute and does nothing else.
          */
-        public Run most(java.time.Duration time) {
+        public Run maxTime(java.time.Duration time) {
             this.time = time.toNanos();
             return this;
         }
@@ -235,23 +235,23 @@ public final class World implements AutoCloseable {
         }
 
         public Ended go() {
-            List<Object> words = new ArrayList<>(List.of(hold, only, turn, most, time, arrives, disk));
+            List<Object> words = new ArrayList<>(List.of(hold, only, turn, maxSteps, time, arrives, disk));
             for (Stop s : stops) {
                 words.addAll(List.of(s.threads, s.point.words().size()));
                 words.addAll(s.point.words());
             }
             List<String> ended = ask("run", words.toArray());
-            Ended.Why why = Ended.Why.valueOf(ended.get(0).toUpperCase(java.util.Locale.ROOT));
+            Ended.Reason reason = Ended.Reason.valueOf(ended.get(0).toUpperCase(java.util.Locale.ROOT));
             long steps = Long.parseLong(ended.get(1));
-            if (why != Ended.Why.AT) {
-                return new Ended(why, Optional.empty(), Optional.empty(), steps);
+            if (reason != Ended.Reason.AT) {
+                return new Ended(reason, Optional.empty(), Optional.empty(), steps);
             }
             Point point = stops.get(Integer.parseInt(ended.get(3))).point;
-            return new Ended(why, Optional.of(new EmulatedThread(World.this, ended.get(2))), Optional.of(point), steps);
+            return new Ended(reason, Optional.of(new EmulatedThread(World.this, ended.get(2))), Optional.of(point), steps);
         }
 
         private static String numbers(EmulatedThread... threads) {
-            return Stream.of(threads).map(EmulatedThread::number).collect(Collectors.joining(" "));
+            return Stream.of(threads).map(EmulatedThread::id).collect(Collectors.joining(" "));
         }
     }
 

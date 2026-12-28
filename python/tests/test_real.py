@@ -61,7 +61,18 @@ class Real(unittest.TestCase):
 
     def same(self, *words, typed=""):
         real, ours = self.begins(*words, java=[BIN / "java"]), self.begins(*words)
-        expected, had = real.communicate(typed, timeout=60), ours.communicate(typed, timeout=100)
+        expected = real.communicate(typed, timeout=60)
+        try:
+            had = ours.communicate(typed, timeout=100)
+        except subprocess.TimeoutExpired:
+            ours.send_signal(signal.SIGQUIT)  # It says where its threads are.
+            try:
+                ours.communicate(timeout=10)
+            except subprocess.TimeoutExpired as e:
+                self.fail(f"{words} doesn't come to its end: {(e.stdout or b'').decode()}\n{(e.stderr or b'').decode()}")
+            finally:
+                ours.kill()
+            raise
         self.assertEqual((ours.returncode, *had), (real.returncode, *expected))
 
     def test_what_a_program_sees_around_it(self):
@@ -155,8 +166,8 @@ class Real(unittest.TestCase):
         first = world.threads[3]
         self.assertEqual((first.name, first.calls[0].line), ("HTTP-Dispatcher", 9))
         self.assertTrue(first.step())
-        self.assertEqual((world.run("Served.lambda$main$0").why, machine.status), ("at", None))
-        self.assertEqual((world.run().why, machine.status), ("rests", 143))
+        self.assertEqual((world.run("Served.lambda$main$0").reason, machine.status), ("at", None))
+        self.assertEqual((world.run().reason, machine.status), ("rests", 143))
 
     def test_what_comes_in_a_recording_wakes_the_same_threads(self):
         """Output of processes comes while other threads have their turn, too."""
@@ -200,7 +211,7 @@ except determino.NotModelled as e:
     def test_threads_can_be_held_and_without_a_history_nothing_is_kept(self):
         world = determino.World()
         machine = world.real_java(os.path.join(self.at, "classes"), "Served")
-        main = world.run("Served.main").at
+        main = world.run("Served.main").thread
         self.assertEqual(main.name, "main")
         for what in (world.copy, lambda: world.save("nowhere")):
             with self.assertRaisesRegex(ValueError, "history = True"):

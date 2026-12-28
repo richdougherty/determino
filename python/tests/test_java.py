@@ -52,7 +52,7 @@ class Java(unittest.TestCase):
             c = Command(["-Da=b", "--add-opens", "x/y=ALL-UNNAMED", "-cp", os.path.join(at, "*") + os.pathsep + "nowhere", "Main", "-cp", "z"])
             self.assertEqual((c.options, c.main, c.arguments), (["-Da=b", "--add-opens=x/y=ALL-UNNAMED"], "Main", ["-cp", "z"]))
             self.assertEqual([os.path.basename(p) for p in c.files.split(os.pathsep)], ["a.JAR", "b.jar"])
-        self.assertIn("nothing of this path is there: nowhere", self.runs("-cp", "nowhere", "Main")[2])
+        self.assertIn("path not found: nowhere", self.runs("-cp", "nowhere", "Main")[2])
         c = Command(["-jar", "x.jar", "1"])
         self.assertEqual((c.files, c.arguments), ("x.jar", ["1"]))
         for wrong in ([], ["-cp"], ["-cp", "x"], ["@nowhere", "Main"]):

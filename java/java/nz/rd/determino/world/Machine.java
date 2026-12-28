@@ -137,7 +137,7 @@ public final class Machine extends Runs {
         }
 
         /** Controls whether {@link Machine#collect} can collect at any time. When off, only System.gc() collects. */
-        public Settings collects(boolean on) {
+        public Settings autoCollect(boolean on) {
             return with("gc", on);
         }
 
@@ -272,7 +272,7 @@ public final class Machine extends Runs {
      * the new process does nothing until instructed, and {@link #processes} includes it as a {@link ScriptedProcess} at
      * the end.
      */
-    public void program(String path) {
+    public void registerProgram(String path) {
         world.ask("program", number(), path);
     }
 
@@ -280,7 +280,7 @@ public final class Machine extends Runs {
      * A scripted process whose behaviour is controlled through {@link ScriptedProcess}. The name and arguments are what
      * others see of it, as returned by {@link ProcessHandle#info()}.
      */
-    public ScriptedProcess process(String name, String... arguments) {
+    public ScriptedProcess scriptedProcess(String name, String... arguments) {
         List<Object> words = new ArrayList<>(List.of(number, name));
         words.addAll(List.of(arguments));
         return new ScriptedProcess(world, world.ask("add scripted", words.toArray()).get(0));
@@ -294,7 +294,7 @@ public final class Machine extends Runs {
 
     /** Returns all threads across all its processes that have not ended. */
     public List<EmulatedThread> threads() {
-        return world.threads().stream().filter(t -> t.number().startsWith(number + "/")).toList();
+        return world.threads().stream().filter(t -> t.id().startsWith(number + "/")).toList();
     }
 
     /** Returns all output written to the console by its processes. */
@@ -336,9 +336,9 @@ public final class Machine extends Runs {
      * have applied all or part of its pending operations. The first map is the state where nothing more was applied.
      * Checks at most the given number of disk states; if that is not enough, an error occurs.
      */
-    public List<Map<String, byte[]>> afterPowerCuts(String directory, int most) {
+    public List<Map<String, byte[]>> afterPowerCuts(String directory, int maxStates) {
         List<Map<String, byte[]>> found = new ArrayList<>();
-        for (Iterator<String> told = world.ask("after power cuts", number, directory, most).iterator(); told.hasNext(); ) {
+        for (Iterator<String> told = world.ask("after power cuts", number, directory, maxStates).iterator(); told.hasNext(); ) {
             Map<String, byte[]> files = new TreeMap<>();
             for (int n = Integer.parseInt(told.next()); n > 0; n--) {
                 files.put(told.next(), told.next().getBytes(StandardCharsets.ISO_8859_1));
@@ -367,7 +367,7 @@ public final class Machine extends Runs {
      * Limits free disk space to the given number of 4096-byte pages. A write that finds room for only part of its bytes
      * writes that part, and the next write fails. Values below 0 restore unlimited space. Linux only.
      */
-    public void hasRoom(long pages) {
+    public void limitDiskSpace(long pages) {
         world.step("room " + number + "/" + pages);
     }
 

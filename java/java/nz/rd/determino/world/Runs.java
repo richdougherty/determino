@@ -20,7 +20,7 @@ abstract class Runs {
     }
 
     private boolean has(EmulatedThread t) {
-        return t.number().startsWith(of + "/");
+        return t.id().startsWith(of + "/");
     }
 
     /** Returns this process's threads that are not gone. */
@@ -79,8 +79,8 @@ abstract class Runs {
                 continue;
             }
             if (ended.thread().isEmpty()) {
-                throw new NotReachedException("not all of " + names + " began on " + this + ": " + ended
-                    + (before.isEmpty() ? "" : "; had begun before, so that `thread` gives them: " + before));
+                throw new NotReachedException("not all of " + names + " started on " + this + ": " + ended
+                    + (before.isEmpty() ? "" : "; started earlier (`thread` returns them): " + before));
             }
             found.put(ended.at().name().get(), ended.at());
         }
@@ -115,7 +115,7 @@ abstract class Runs {
     /** Discards the method's compiled code. Threads in it leave it at their next poll or return. */
     public void discard(String method) {
         if (!world.truth("discard", of, method)) {
-            throw new IllegalStateException("nothing is compiled of " + method);
+            throw new IllegalStateException("no compiled code for " + method);
         }
     }
 
@@ -169,7 +169,7 @@ abstract class Runs {
      *
      * <pre>{@code
      * try (var quick = machine.quick()) {
-     *     world.run(until(says("ready")));
+     *     world.run().until(Point.says("ready")).go();
      * }
      * }</pre>
      *
@@ -213,21 +213,21 @@ abstract class Runs {
      * Returns the current value of the static field {@code Class.field} in memory, using the types of
      * {@link EmulatedObject#get}.
      */
-    public Object get(String staticField) {
-        List<String> found = world.ask("static", of, staticField);
+    public Object staticField(String name) {
+        List<String> found = world.ask("static", of, name);
         if (found.isEmpty()) {
-            throw new IllegalArgumentException("no static field " + staticField + ", or its class isn't there yet");
+            throw new IllegalArgumentException("no static field " + name + ", or its class is not loaded yet");
         }
         return value(found.get(0), found.get(1));
     }
 
     /** Returns the object referenced by a static field. */
     public EmulatedObject object(String staticField) {
-        return (EmulatedObject) get(staticField);
+        return (EmulatedObject) staticField(staticField);
     }
 
     /** What is at an address: null for 0, a String, or an EmulatedObject. */
-    public Object at(long address) {
+    public Object objectAt(long address) {
         return value("reference", Long.toString(address));
     }
 
@@ -259,7 +259,7 @@ abstract class Runs {
         return found;
     }
 
-    /** Runs the garbage collector to reclaim unreachable objects. Requires {@link Machine.Settings#collects}. */
+    /** Runs the garbage collector to reclaim unreachable objects. Requires {@link Machine.Settings#autoCollect}. */
     public void collect() {
         world.step("collect " + of);
     }

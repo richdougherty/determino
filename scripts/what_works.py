@@ -48,9 +48,9 @@ def row(title, link, counts):
 
 
 page = ["# What works, and what is still to do", "", written.format("features.toml"), "",
-        "**Done** means that a Java program can be led through what it could meet there, and that programs which use it gave what a real JVM gives, or what "
-        "the documents say. If a script has to act as the other side, that counts. It doesn't mean that no fault is left. What isn't there stops the run "
-        "by its name, or is told under [what isn't emulated](reference/limits.md).", "",
+        "**Done** means that a Java program can be driven through what it could encounter there, and that programs using it behaved as on a real JVM or as the "
+        "documentation says. If a script has to act as the other side, that counts. It does not mean no bugs remain. Anything unimplemented stops execution "
+        "and names what is missing, or is listed under [what is not emulated](reference/limits.md).", "",
         "| | " + " | ".join(f"{MARKS[s]} {WORDS[s]}" for s in MARKS) + " |", "|---|" + "---|" * len(MARKS)]
 for title, (_, items) in areas.items():
     page.append(row(title, anchor(title), [sum(status == s for _, status, _ in items) for s in MARKS]))
@@ -63,14 +63,15 @@ for title, (about, items) in areas.items():
     page += [f"| {MARKS[status]} | {name} | {note} |" for name, status, note in items]
 
 shelf = ["# Software that runs", "", written.format("software.toml"), "",
-         f"**{work}** libraries and applications work, in the versions named here. Most run a small program of everyday use, which prints what it prints on a "
-         f"real JVM. For **{steered}**, in bold, tests steer the library into a rare moment too.", "",
-         "A small program says little about all of a library, and no library's own test suite has been run whole yet. "
-         "[What works, and what is still to do](features.md) has the rest.", "", "| | |", "|---|---|"]
+         f"**{work}** libraries and applications work, in the versions listed here. Most run a small everyday program, printing the same output as on a "
+         f"real JVM. For **{steered}** (in bold), tests also steer the library into a rare moment.", "",
+         "A small program tells you little about a library as a whole, and no library's own test suite has been run in full yet. "
+         "See [What works, and what is still to do](features.md) for the rest.", "", "| | |", "|---|---|"]
 for title, items in libraries.items():
     names = [(f"**{name}**" if status == "steered" else name) + (f" {note}" if note else "") for name, status, note in items if status != "todo"]
     shelf.append(f"| {title} | {', '.join(names)} |")
-shelf += ["", "## Not yet", "", "| | |", "|---|---|"] + [f"| {name} | {note} |" for name, status, note in every if status == "todo"]
+if later := [f"| {name} | {note} |" for name, status, note in every if status == "todo"]:
+    shelf += ["", "## Not yet", "", "| | |", "|---|---|"] + later
 shelf += ["", "## Several machines", "", clusters.strip()]
 
 short = ["| | " + " | ".join(f"{MARKS[s]} {WORDS[s]}" for s in ("done", "part", "todo")) + " |", "|---|---|---|---|"]

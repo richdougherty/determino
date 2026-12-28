@@ -46,7 +46,7 @@ final class Native {
         String resource = "/native/" + os + "-" + System.getProperty("os.arch") + "/" + name;
         try (InputStream in = Native.class.getResourceAsStream(resource)) {
             if (in == null) {
-                throw new UnsatisfiedLinkError("no " + resource + " on the class path, and no -Ddetermino.library");
+                throw new UnsatisfiedLinkError("no " + resource + " on the class path, and -Ddetermino.library is not set");
             }
             Path copy = Files.createTempFile("determino", name);
             copy.toFile().deleteOnExit();

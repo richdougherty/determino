@@ -63,10 +63,10 @@ These disks use 4096-byte pages.
 | `written 0/7` | apfs only: the drive writes one thing it was given (number 7) |
 | `power 0` | the power fails and the machine restarts with its programs |
 
-- `world.can()` lists the first four steps. `power 0` (`machine.fail_power()`) is possible at any time and is not listed. The wall clock continues; the cycle counter restarts.
+- `world.possible_steps()` lists the first four steps. `power 0` (`machine.fail_power()`) is possible at any time and is not listed. The wall clock continues; the cycle counter restarts.
 - When nothing else can happen, `world.run()` lets the disks perform pending steps before time advances. With `hold=["disk"]`, what programs do not sync stays unsafe until the script runs these steps; Linux gets to it within half a minute.
 - `machine.fail_power()` keeps the state where the disk did nothing further.
-- `machine.after_power_cuts(directory, most=10_000)` returns every outcome a power failure could leave in `directory` right now, regardless of which disk steps came before it, as one dict of paths and contents per outcome. It raises an error if the disk has more than `most` states. `machine.put(path, contents)` places such files on another machine.
+- `machine.after_power_cuts(directory, max_states=10_000)` returns every outcome a power failure could leave in `directory` right now, regardless of which disk steps came before it, as one dict of paths and contents per outcome. It raises an error if the disk has more than `most` states. `machine.put(path, contents)` places such files on another machine.
 - `machine.look("disk")` shows files, open files, and what is not yet safe.
 
 The disk models are tested in all interleavings of their steps with a few calls per scenario (about nine scenarios, with small pages), against the outcomes given by ext4's source code and documentation.
@@ -113,7 +113,7 @@ import determino
 world = determino.World()
 jvm = world.java("classes", "Tail")
 writer, reader = jvm.begin_all("Thread-0", "Thread-1")
-while not writer.stands.startswith("write fd"):
+while not writer.next_step.startswith("write fd"):
     writer.step()
 writer.partly(4096)
 reader.alone()
@@ -131,7 +131,7 @@ print(jvm.console, end="")
 - `force` and the disk wait only for a page that is half written.
 - A program that exits leaves behind what it had written.
 
-Real Linux 6.18 showed all but the last two behaviours (on ext4 and in-memory files): of reads alongside a thread that wrote the same 4096 bytes repeatedly, one in three was a mixture. `world.can()` does not list these steps because there is one for each byte count. macOS and Windows were not checked, and on those platforms a call is always one step here.
+Real Linux 6.18 showed all but the last two behaviours (on ext4 and in-memory files): of reads alongside a thread that wrote the same 4096 bytes repeatedly, one in three was a mixture. `world.possible_steps()` does not list these steps because there is one for each byte count. macOS and Windows were not checked, and on those platforms a call is always one step here.
 
 ## A full disk
 

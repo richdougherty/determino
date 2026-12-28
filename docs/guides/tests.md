@@ -1,8 +1,10 @@
 # Write a test
 
-A determino test runs the program to a point and checks what must be true there or afterwards. It fails the same way each time, or does not fail.
+This page shows how to write determino tests that steer threads in your program, assert results, and speed up slow runs. A determino test runs the program to a point and checks what must be true there or afterwards. It fails the same way each time, or does not fail.
 
 ## Say where a thread is to stop
+
+Create a `World`, load the program, begin a thread, and call `until` to set where it stops:
 
 ```python
 import determino
@@ -13,9 +15,15 @@ taker = jvm.begin("taker")
 taker.until("Queue.take:9")
 ```
 
-`until` accepts a method (`"Queue.take"`), a line (`"Queue.take:9"`), an instruction (`"Queue.take@16"`), a step on a field (`"store Queue.items"`), or object creation (`"new Node"`). [Points and steps](../reference/points-and-steps.md) lists them all. A field name survives source changes better than a line number does.
+`until` accepts any of these targets (see [Points and steps](../reference/points-and-steps.md) for the full list):
 
-This is the program:
+- A method: `"Queue.take"`
+- A line: `"Queue.take:9"`
+- An instruction: `"Queue.take@16"`
+- A step on a field: `"store Queue.items"` (a field name survives source changes better than a line number does)
+- Object creation: `"new Node"`
+
+Here is the `Queue` program:
 
 ```java
 import java.util.ArrayDeque;
@@ -57,7 +65,7 @@ public class Queue {
 
 The fault is the `if` that should be a `while`: a woken thread does not check again.
 
-## Steer several threads
+## Steer multiple threads
 
 `begin_all` returns multiple threads, each held at its start. Specify which thread runs when:
 
@@ -78,7 +86,10 @@ late got bread
 taker got null
 ```
 
-`world.run(hold=[...])` lets all threads run except the held ones. `world.run(until=...)` stops when any thread reaches the given point.
+You can also steer multiple threads with `world.run`:
+
+- `world.run(hold=[...])` lets all threads run except the held ones.
+- `world.run(until=...)` stops when any thread reaches the given point.
 
 ## Test both the fault and its fix
 
@@ -119,9 +130,14 @@ def started(main):
 world = determino.kept(started, "Queue")
 ```
 
-The saved world is rebuilt when determino, the JDK, the classes, the function, or its arguments change. Pass anything else the function uses, such as an external variable, as an argument. Everything that follows continues from that single startup thread order, so keep what you want to test out of that function. The files are stored in your cache directory, or in `DETERMINO_KEPT`.
+Keep these rules in mind when you use `determino.kept`:
 
-## Go quickly to the part under test
+- `determino.kept` rebuilds the saved world when determino, the JDK, the classes, the function, or its arguments change.
+- Pass anything else the function uses, such as an external variable, as an argument.
+- Everything that follows continues from that single startup thread order, so keep what you want to test out of that function.
+- `determino.kept` stores files in your cache directory, or in `DETERMINO_KEPT`.
+
+## Go quickly to the code under test
 
 A processor's memory model and exact intrinsics cost steps, even in parts of the run nobody tests. `quick` leaves them out temporarily:
 
@@ -133,9 +149,11 @@ with jvm.quick():
 world.run()  # from here on with all that an ARM processor does
 ```
 
-Inside a `quick` block, every load and store takes effect immediately, and whole-array operations, such as unpacking a jar, take only a few steps. Everything that happens there can happen on a real JVM, but fewer outcomes are possible: a fault that needs a delayed store will not appear in that part. End the `quick` block before the code under test begins. It pairs well with `determino.kept`: save the world as it is at the end of the `quick` part.
+Inside a `quick` block, every load and store takes effect immediately, and whole-array operations, such as unpacking a jar, take only a few steps. Everything that happens there can happen on a real JVM, but fewer outcomes are possible: a fault that needs a delayed store will not appear in that part.
 
-## See where the steps go
+End the `quick` block before the code under test begins. It pairs well with `determino.kept`: save the world as it is at the end of the `quick` part.
+
+## Profile slow tests
 
 A slow test executes many steps. A profile shows which methods take them:
 
@@ -146,11 +164,20 @@ with world.profile() as p:
 print(p)
 ```
 
-This prints a table of the methods with the most steps. `p.by("within")` gives each method's steps including everything it called. `p.save(path)` writes a file for a flame graph. Profiling does not change the run. Hashing, compression, and other work that a real JVM does in a few instructions can take most of the steps. [`machine.intrinsic`](../reference/emulated/compiler.md) executes those at once.
+Profiling does not change the run. Use the profile `p` to inspect step counts:
 
-## Run it
+- `print(p)` prints a table of the methods with the most steps.
+- `p.by("within")` gives each method's steps including everything it called.
+- `p.save(path)` writes a file for a flame graph.
 
-These are ordinary functions, so `pytest` or `unittest` runs them. Compile the classes first; pass `-g` for local variable names. In CI, the runner needs the same version of determino and a known JDK version, because line numbers and steps inside the JDK itself differ between updates.
+Hashing, compression, and other work that a real JVM does in a few instructions can take most of the steps. [`machine.intrinsic`](../reference/emulated/compiler.md) executes those at once.
+
+## Run your tests
+
+Tests are ordinary functions, so `pytest` or `unittest` runs them:
+
+- Compile the classes first, and pass `-g` for local variable names.
+- In CI, give the runner the same version of determino and a known JDK version, because line numbers and steps inside the JDK itself differ between updates.
 
 ## See also
 

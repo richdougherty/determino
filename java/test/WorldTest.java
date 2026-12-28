@@ -51,7 +51,7 @@ public class WorldTest {
     static void aProgramRunsToItsEnd() {
         try (World w = new World()) {
             Machine jvm = w.java(GUESTS, "Given").arguments("one", "two words", "").options("-Da.b=1").processors(3).start();
-            same(Ended.Why.RESTS, w.run().go().why());
+            same(Ended.Reason.RESTS, w.run().go().reason());
             same(0, jvm.status().getAsInt());
             same(List.of("[one, two words, ] String[]", "a.b=1"), jvm.console().lines().limit(2).toList());
             same(List.of(), jvm.threads());
@@ -83,7 +83,7 @@ public class WorldTest {
             Machine jvm = w.java(Till.class).start();
             EmulatedThread ann = jvm.begin("Ann").until(Point.store("WorldTest$Till.balance"));
             w.run().hold(ann).go();
-            same(20L, jvm.get("WorldTest$Till.balance"));
+            same(20L, jvm.staticField("WorldTest$Till.balance"));
             same(true, ann.isIn("WorldTest$Till.pay"));
             same("WorldTest$Till", ann.calls().get(0).className());
             same(true, ann.calls().get(0).loader().isPresent());
@@ -120,7 +120,7 @@ public class WorldTest {
             String home = System.getenv("JAVA_HOME");
             String disk = home != null && Files.exists(Path.of(home, "bin", "java.exe")) ? "C:\\" : "/tmp/";
             Machine m = w.java(GUESTS, "Takes").arguments(disk, "one").start();
-            ScriptedProcess backup = m.process("backup", "--all");
+            ScriptedProcess backup = m.scriptedProcess("backup", "--all");
             fails(KernelException.class, () -> backup.act(Act.open(disk + "turns", "r")));
             OpenFile turns = backup.act(Act.open(disk + "turns", "w+"));
             same(4L, backup.act(Act.write(turns, new byte[] {0, 0, 0, 41})));
@@ -150,7 +150,7 @@ public class WorldTest {
         boolean isWindows = home != null && Files.exists(Path.of(home, "bin", "java.exe"));
         try (World w = new World()) {
             Machine m = w.java(GUESTS, "Consults").arguments("oracle", "-v").environment("NAME", "value").start();
-            m.program(isWindows ? "C:\\Windows\\oracle.exe" : "/usr/bin/oracle");
+            m.registerProgram(isWindows ? "C:\\Windows\\oracle.exe" : "/usr/bin/oracle");
             w.run().holdTime().go();
             ScriptedProcess oracle = (ScriptedProcess) m.processes().get(1);
             same(List.of("oracle", "-v"), oracle.command());
@@ -173,9 +173,9 @@ public class WorldTest {
     static void aTestPlaysTheClientOfAServer() {
         try (World w = new World()) {
             Machine server = w.java(GUESTS, "Machines").arguments("stream").name("m0").start();
-            ScriptedProcess client = w.machine("m1").process("client");
+            ScriptedProcess client = w.machine("m1").scriptedProcess("client");
             w.run().holdTime().go();
-            Act<OpenFile> connect = client.connects(server, 7000);
+            Act<OpenFile> connect = client.connect(server, 7000);
             w.run().holdTime().go();
             OpenFile s = client.answer(connect);
             client.act(Act.write(s, new byte[] {7}));
@@ -235,7 +235,7 @@ public class WorldTest {
             Machine jvm = w.java(GUESTS, "Buffers").memory("x86").start();
             EmulatedThread a = jvm.begin("Thread-0").until(Point.load("Buffers.y")).step();
             EmulatedThread b = jvm.begin("Thread-1", a).until(Point.load("Buffers.x")).step();
-            same(0L, jvm.get("Buffers.x"));
+            same(0L, jvm.staticField("Buffers.x"));
             same("lambda$main$1", b.calls().get(0).method());
             w.run().go();
             same("0,0\n", said(jvm));
@@ -267,7 +267,7 @@ public class WorldTest {
             try (World w = new World()) {
                 Machine jvm = w.java(GUESTS, main).disk("ext4").start();
                 jvm.put("/data/state", "old".getBytes());
-                for (Optional<String> own; (own = w.can().stream().filter(s -> s.matches("(send|page|commit) .*")).findFirst()).isPresent(); ) {
+                for (Optional<String> own; (own = w.possibleSteps().stream().filter(s -> s.matches("(send|page|commit) .*")).findFirst()).isPresent(); ) {
                     w.step(own.get());
                 }
                 w.run().holdDisk().go();
@@ -320,7 +320,7 @@ public class WorldTest {
         try (World w = new World()) {
             Machine jvm = w.java(GUESTS, "Buffers").memory("arm").start();
             EmulatedThread a = jvm.begin("Thread-0").until(Point.store("Buffers.x")).putOff();
-            same(true, w.can().contains("late " + a.number() + "/0/0"));
+            same(true, w.possibleSteps().contains("late " + a.id() + "/0/0"));
             fails(NotReachedException.class, () -> jvm.main().putOff());
         }
     }
@@ -329,9 +329,9 @@ public class WorldTest {
         try (World w = new World()) {
             Machine jvm = w.java(GUESTS, "Buffers").start();
             List<EmulatedThread> both = jvm.beginAll("Thread-1", "Thread-0");
-            same("0/0/2", both.get(0).number());
+            same("0/0/2", both.get(0).id());
             Ended ended = w.run().until(both.get(0), Point.ends()).hold(both.get(1)).go();
-            same(both.get(0).number(), ended.at().number());
+            same(both.get(0).id(), ended.at().id());
             fails(NotReachedException.class, () -> jvm.beginAll("Thread-7"));
         }
     }
@@ -342,9 +342,9 @@ public class WorldTest {
             Machine b = w.java(GUESTS, "Echo").start();
             a.type("one\n");
             b.type("one\ntwo\n");
-            same("1/0/0", w.run().until(b.says("said two")).go().at().number());
+            same("1/0/0", w.run().until(b.says("said two")).go().at().id());
             w.run().go();
-            same(Ended.Why.RESTS, w.run().until(Point.says("one")).go().why());
+            same(Ended.Reason.RESTS, w.run().until(Point.says("one")).go().reason());
             try (World before = w.copy()) {
                 w.cut(a, b);
                 same(false, w.sameAs(before));
@@ -358,9 +358,9 @@ public class WorldTest {
         try (World w = new World()) {
             Machine jvm = w.java(GUESTS, "Connections").arguments("overtaken").start();
             jvm.beginAll("Thread-0", "Thread-1");
-            same(Ended.Why.RESTS, w.run().holdNetwork().go().why());
+            same(Ended.Reason.RESTS, w.run().holdNetwork().go().reason());
             same("0, 0 | 1, 1\n", said(jvm));
-            same(true, w.can().stream().anyMatch(s -> s.startsWith("arrive ")));
+            same(true, w.possibleSteps().stream().anyMatch(s -> s.startsWith("arrive ")));
         }
     }
 
@@ -399,7 +399,7 @@ public class WorldTest {
             jvm.compile("Moves$Waits.b");
             w.run().go();
             same(0, jvm.status().getAsInt());
-            fails(NotReachedException.class, () -> a.older(1));
+            fails(NotReachedException.class, () -> a.loadOlder(1));
         }
     }
 
@@ -417,10 +417,10 @@ public class WorldTest {
             Machine jvm = w.java(GUESTS, "Full").arguments("/tmp").start();
             // JAVA_HOME's JDK may be one for macOS or Windows, whose disks always have room.
             if (!jvm.quirks().containsKey("linux-listener-end")) {
-                fails(IllegalStateException.class, () -> jvm.hasRoom(1));
+                fails(IllegalStateException.class, () -> jvm.limitDiskSpace(1));
                 return;
             }
-            jvm.hasRoom(1);
+            jvm.limitDiskSpace(1);
             w.run().go();
             same(true, jvm.console().startsWith("a: 4096\nb in part: java.io.IOException: No space left on device\n"));
         }
@@ -441,11 +441,11 @@ public class WorldTest {
         fails(NotReachedException.class, () -> jvm.begin("Thread-0").until(Point.method("Buffers.main")));
         fails(IllegalStateException.class, () -> w.step("9/9/9"));
         fails(IllegalArgumentException.class, () -> w.step("nonsense"));
-        fails(IllegalArgumentException.class, () -> jvm.get("Buffers.none"));
+        fails(IllegalArgumentException.class, () -> jvm.staticField("Buffers.none"));
         fails(IllegalArgumentException.class, () -> w.java(GUESTS, "Buffers").memory("none").start());
         w.close();
         w.close();
-        fails(IllegalArgumentException.class, w::can);
+        fails(IllegalArgumentException.class, w::possibleSteps);
     }
 
     /** Two threads, each with worlds of its own, and one that both use. */

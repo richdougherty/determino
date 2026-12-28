@@ -1,8 +1,8 @@
 {
   "name": "determino",
   "displayName": "determino",
-  "description": "Debug a Java program with its threads, memory, disk and network in your hands",
-  "version": "0.29.0",
+  "description": "Debug a Java program and control its threads, memory, disk, and network",
+  "version": "0.30.0",
   "publisher": "determino",
   "license": "Apache-2.0",
   "repository": "https://github.com/richdougherty/determino",
@@ -29,7 +29,7 @@
         "determino.python": {
           "type": "string",
           "default": "",
-          "description": "The Python that has determino installed. Empty: python3, or python on Windows."
+          "description": "Python executable of the environment where determino is installed. Defaults to python3, or python on Windows."
         }
       }
     },
@@ -45,21 +45,21 @@
             "properties": {
               "mainClass": {
                 "type": "string",
-                "description": "The class with main"
+                "description": "Main class name"
               },
               "classPath": {
                 "type": [
                   "string",
                   "array"
                 ],
-                "description": "Directories of classes, and jars",
+                "description": "Class directories and JAR files",
                 "default": [
                   "${workspaceFolder}/target/classes"
                 ]
               },
               "sourcePaths": {
                 "type": "array",
-                "description": "Where the packages of the source begin",
+                "description": "Root directories of Java source packages",
                 "default": [
                   "${workspaceFolder}/src/main/java"
                 ]
@@ -69,22 +69,22 @@
                   "string",
                   "array"
                 ],
-                "description": "What main is given"
+                "description": "Arguments passed to main"
               },
               "vmArgs": {
                 "type": [
                   "string",
                   "array"
                 ],
-                "description": "Options of java, such as -Dname=value"
+                "description": "JVM options, e.g. -Dname=value"
               },
               "env": {
                 "type": "object",
-                "description": "What System.getenv tells"
+                "description": "Environment variables of the program"
               },
               "memory": {
                 "type": "string",
-                "description": "Which orders of loads and stores there can be",
+                "description": "Memory model controlling allowed load/store reorderings",
                 "enum": [
                   "plain",
                   "x86",
@@ -100,7 +100,7 @@
               },
               "jdk": {
                 "type": "string",
-                "description": "The directory of a JDK, from 21 on. JAVA_HOME's if not said"
+                "description": "Path to a JDK (21 or newer). Defaults to JAVA_HOME"
               },
               "jvm": {
                 "type": "string",
@@ -112,11 +112,11 @@
               },
               "seed": {
                 "type": "integer",
-                "description": "Of random numbers, identity hashes and the like"
+                "description": "Seed for random numbers, identity hash codes, and similar values"
               },
               "processors": {
                 "type": "integer",
-                "description": "How many the program is told of"
+                "description": "Number of processors the program sees"
               },
               "bits": {
                 "type": "integer",
@@ -132,11 +132,11 @@
               "stopAtEnd": {
                 "type": "boolean",
                 "default": false,
-                "description": "Stay when the program has ended, to go back from there"
+                "description": "Keep the session open when the program ends, to step back from there"
               },
               "session": {
                 "type": "string",
-                "description": "A session that was saved, instead of a main class: it goes on, or back, from there"
+                "description": "Saved session to open instead of a main class; resumes forward or backward from there"
               }
             }
           }

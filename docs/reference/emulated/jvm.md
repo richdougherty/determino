@@ -122,7 +122,7 @@ For the fourth row, the error message depends on whether the instruction has wor
 A program can start other processes using `ProcessBuilder` or `Runtime.exec`:
 
 - `/jdk/bin/java` (on Windows, `C:\jdk\bin\java.exe`), which `java.home` and `ProcessHandle.current().info().command()` point to: this starts another JVM of the same JDK. It accepts `-cp`, `-jar`, `-D`, `-ea`, `-Xmx`, module options, and options that only state how fast or with which collector it runs. Any other option stops the run by name, as do `JAVA_TOOL_OPTIONS` and similar variables.
-- A scripted program: see `Machine.program` and [the guide](../../guides/started-programs.md).
+- A scripted program: see `Machine.register_program` and [the guide](../../guides/started-programs.md).
 - Any other program on disk stops the run by name. For a file that does not exist or may not be run, Java throws `IOException` as expected.
 
 A child inherits the environment, working directory, and three standard streams given to it. Starting it is one step, in which its executable either exists or does not; on a real machine, a child exists briefly before that failure appears. Children live on after the process that started them exits. Compared against HotSpot 21 and 25: the program `Spawns` gives the same output.
@@ -143,7 +143,7 @@ On Windows:
 - Entering a monitor starts with a try (`try lock`), which is always available. Only if another thread holds the monitor does the thread report `BLOCKED` and wait (`lock`). On JDK 25 it tries once more in between (`try again`), and if that fails it joins the monitor's queue.
 - A wait has three steps: entering the wait set; waking (notified, interrupted, or timed out); and reacquiring the monitor. A notified thread reacquires the monitor once it is free (`again`). A thread that left the wait on its own tries first (`try again`), and reports `BLOCKED` and waits if another thread holds it. On JDK 25, a notified thread joins the monitor's queue and reacquires the monitor when its turn comes.
 - The notify step returns which threads it woke.
-- HotSpot 21 can lose a `notify`, against what Java promises: a thread interrupted at that moment can throw `InterruptedException` even though it was the one notified and no other waiter exists. A real HotSpot 21 was observed to do so twice in millions of runs. The step `overlook` models this; `world.can()` omits it, so a search never takes it.
+- HotSpot 21 can lose a `notify`, against what Java promises: a thread interrupted at that moment can throw `InterruptedException` even though it was the one notified and no other waiter exists. A real HotSpot 21 was observed to do so twice in millions of runs. The step `overlook` models this; `world.possible_steps()` omits it, so a search never takes it.
 - A thread can be woken without a notify: HotSpot selects a thread to wake when releasing a monitor, releases the monitor, and then wakes that thread using the event a wait uses (`wake who waited`). If that thread has acquired the monitor by then and is waiting, it wakes from that wait.
 - `Thread.getState()` matches HotSpot: a thread stores its own state before waiting, sleeping, parking, or blocking on a monitor held by another thread, and again afterward. Whoever notifies a thread stores `BLOCKED` for it. These are plain stores like any other, so the [memory model](memory.md) applies.
 - `java.util.concurrent` locks run the JDK's own code.
@@ -250,7 +250,7 @@ It also runs when the heap is full.
 
 - Collection stops the program, like HotSpot's Serial collector: the step is available only when every thread's stores are in memory, and afterward all threads have seen everything stored before it.
 - Soft references remain unless `machine.collect(soft=True)` is used.
-- A frame retains what is in its slots until the method ends or the slot is overwritten, matching HotSpot's interpreter. Compiled code drops references after their last use. `thread.forget(...)`, given one of `thread.idle`, does that for a local that nothing reads anymore, regardless of how the method runs.
+- A frame retains what is in its slots until the method ends or the slot is overwritten, matching HotSpot's interpreter. Compiled code drops references after their last use. `thread.forget(...)`, given one of `thread.idle_locals`, does that for a local that nothing reads anymore, regardless of how the method runs.
 - A collection clears everything unreachable. `machine.collect(keep=[...])`, taking entries from `machine.would_clear()`, keeps those objects and everything reachable from them, as a partial heap collection would.
 - The order in which cleared references are handed over is not fixed by Java. By default it is the order in which they were created, or another order when `seed=N` is set. `machine.collect(first=[...])` puts selected references ahead.
 - `machine.look("gone")` shows what the next collection would take and what each thread can forget.

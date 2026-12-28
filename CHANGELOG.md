@@ -1,5 +1,34 @@
 # Changes
 
+## 0.30.0, 28 December 2026
+
+- Breaking change: many names in the Python and Java libraries are clearer. The table below lists all of them. The names for a method, a parameter or a class are the only change; what they do is the same.
+- The guides have a new structure: what each page is for comes first, then the example, then the details.
+- The feature matrix and the header of the findings say things in the same terms as the README.
+- Error messages, the help of the commands, and the descriptions of the settings in VS Code are clearer.
+- `determino-java --most` is `--max-steps`.
+
+| Python before | Python now | Java before | Java now |
+|---|---|---|---|
+| `determino.new` | `determino.creates` | | |
+| `world.can()` | `world.possible_steps()` | `world.can()` | `world.possibleSteps()` |
+| `run(most=)`, `until(most=)`, `begin(most=)`, `begin_all(most=)` | `max_steps=` | `run().most(n)`, `run().most(duration)` | `run().maxSteps(n)`, `run().maxTime(duration)` |
+| `ended.why`, `ended.at` | `ended.reason`, `ended.thread` | `ended.why()`, `Ended.Why` | `ended.reason()`, `Ended.Reason` |
+| `machine.process(name)` | `machine.scripted_process(name)` | `machine.process(name)` | `machine.scriptedProcess(name)` |
+| `machine.program(path)` | `machine.register_program(path)` | `machine.program(path)` | `machine.registerProgram(path)` |
+| `machine.has_room(n)` | `machine.limit_disk_space(n)` | `machine.hasRoom(n)` | `machine.limitDiskSpace(n)` |
+| `after_power_cuts(most=)` | `after_power_cuts(max_states=)` | | |
+| `jvm.static(name)`, `jvm.statics(name)` | `jvm.static_field(name)`, `jvm.static_fields(name)` | `jvm.get(name)` | `jvm.staticField(name)` |
+| `jvm.compiles(most=)` | `jvm.compile_variants(max_variants=)` | | |
+| `jvm.object(address)` | `jvm.object_at(address)` | `jvm.at(address)` | `jvm.objectAt(address)` |
+| `thread.stands` | `thread.next_step` | `thread.stands()` | `thread.nextStep()` |
+| `thread.older()` | `thread.load_older()` | `thread.older()` | `thread.loadOlder()` |
+| `thread.idle`, `Idle`, `Goes` | `thread.idle_locals`, `IdleLocal`, `Clearable` | `thread.number()` | `thread.id()` |
+| `call.names`, `call.object(name)` | `call.raw_locals`, `call.local(name)` | `call.names()` | `call.rawLocals()` |
+| `profile.all` | `profile.samples` | | |
+| `file.shut_output()` | `file.shutdown_output()` | `Act.shutOutput(file)`, `Act.connects(...)` | `Act.shutdownOutput(file)`, `Act.connect(...)` |
+| | | `collects(...)` of the settings | `autoCollect(...)` |
+
 ## 0.29.0, 28 December 2026
 
 - Breaking change: the class for a scripted process is `ScriptedProcess` in both Python (formerly `Played`) and Java (formerly `PlayedProcess`). The methods that create a scripted process, `Machine.process` and `Machine.program`, are unchanged.
@@ -7,7 +36,7 @@
 
 ## 0.28.0, 28 December 2026
 
-- A run in the real world can be recorded and gone back over: `determino-java --save FILE` keeps it with all that came from outside, and `python3 -m determino --load FILE` goes back into it, without touching anything. [How](docs/guides/java-command.md#look-at-a-run-afterwards).
+- A run in the real world can be recorded and gone back over: `determino-java --save FILE` keeps it with all that came from outside, and `python3 -m determino --load FILE` goes back into it, without touching anything. [How](docs/guides/java-command.md#save-a-run-to-inspect-afterwards).
 - In a script, `world.history = True` does the same for `World.real_java`: a copy of the world goes back while the real one goes on.
 - VS Code opens a session that was saved when its program had ended.
 - A history of a long run keeps fewer copies of the world, so that it takes less memory.
@@ -36,7 +65,7 @@
 
 ## 0.23.0, 28 December 2026
 
-- The debugger, its screen and VS Code's console have commands for what comes from outside: `hold disk`, `hold network` and `hold time`, `tick`, `clock`, `power`, `room`, `cut` and `mend`, `kill` and `term`, `collect`. [How](docs/guides/debugger.md#the-disk-the-clock-the-network-and-the-power).
+- The debugger, its screen and VS Code's console have commands for what comes from outside: `hold disk`, `hold network` and `hold time`, `tick`, `clock`, `power`, `room`, `cut` and `mend`, `kill` and `term`, `collect`. [How](docs/guides/debugger.md#control-the-disk-clock-network-power-and-gc).
 
 ## 0.22.0, 28 December 2026
 
@@ -44,20 +73,20 @@
 
 ## 0.21.0, 28 December 2026
 
-- A debugging session can be saved and given to somebody else: the world, where it stands, and all that there is to go back over. `save FILE` in the debugger, `world.save(path)` with `world.history`, and "Save This Debugging Session" in VS Code. [How](docs/guides/debugger.md#save-a-session).
+- A debugging session can be saved and given to somebody else: the world, where it stands, and all that there is to go back over. `save FILE` in the debugger, `world.save(path)` with `world.history`, and "Save This Debugging Session" in VS Code. [How](docs/guides/debugger.md#save-and-replay-a-session).
 - `world.script()` tells what was done as lines of text, steps and runs, and `world.follow(lines)` does it again.
 - A thread that is held in VS Code's debug console stays held when the program goes on by a button.
 
 ## 0.20.0, 28 December 2026
 
-- `python3 -m determino --screen classes Main`: the debugger on one screen of a terminal, with source, threads, calls, locals, the console, and the fields that threads have differently. Its keys go back, too. [How](docs/guides/debugger.md#on-one-screen).
+- `python3 -m determino --screen classes Main`: the debugger on one screen of a terminal, with source, threads, calls, locals, the console, and the fields that threads have differently. Its keys go back, too. [How](docs/guides/debugger.md#full-screen-terminal-view).
 - Locals, fields and elements can be changed by hand: `machine.change("Till.balance", 3)`, `call.change("amount", 7)`, `set` in the debugger, and Set Value in VS Code.
 - `determino.client.Client` speaks the Debug Adapter Protocol from the editor's side, for scripts and tools of your own.
 - `stopOnEntry` stops at the beginning of `main`.
 
 ## 0.19.0, 28 December 2026
 
-- VS Code goes back in time: Step Back by a line, and Reverse to the last breakpoint before. With a data breakpoint that is where a field was last written. `"stopAtEnd": true` stays when the program has ended, to go back from there. [How](docs/guides/vs-code.md#back-in-time).
+- VS Code goes back in time: Step Back by a line, and Reverse to the last breakpoint before. With a data breakpoint that is where a field was last written. `"stopAtEnd": true` stays when the program has ended, to go back from there. [How](docs/guides/vs-code.md#step-back-in-time).
 - Beside the locals VS Code has each field of the call's object and class as each thread has it.
 
 ## 0.18.0, 28 December 2026

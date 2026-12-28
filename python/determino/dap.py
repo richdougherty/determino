@@ -182,7 +182,7 @@ class Adapter:
                     goes()
                 except (NotModelled, NotReached, ValueError) as e:
                     self.event("output", category="important", output=f"{e}\n")
-                    self.stopped("exception", self.world.threads[0], description="determino can't go on", text=str(e))
+                    self.stopped("exception", self.world.threads[0], description="determino cannot continue", text=str(e))
 
     def answers(self, message: dict) -> None:
         if message.get("type") != "request":
@@ -192,7 +192,7 @@ class Adapter:
         does = getattr(self, "on_" + re.sub("[A-Z]", lambda c: "_" + c[0].lower(), name), None)
         try:
             if does is None:
-                raise Failed(f"there is no {name} here")
+                raise Failed(f"{name} not found here")
             body = does(message.get("arguments") or {})
         except NotModelled as e:
             self.fails(about, f"not modelled: {e}")
@@ -226,7 +226,7 @@ class Adapter:
             self.world = World.load(session)
             # Of a program that has ended nothing stands anywhere: to the last thing that one of its threads did.
             if not self.world.threads and not self.world.back_to(Point("text", "")):
-                raise Failed("no thread is left in this session, and there is nothing to go back over")
+                raise Failed("no threads remain in this session, and there is no history to step back through")
         else:
             names = {"memory": "memory", "jdk": "jdk", "arguments": "args", "options": "vmArgs", "environment": "env",
                      "seed": "seed", "processors": "processors", "bits": "bits", "jvm": "jvm", "gc": "gc", "disk": "disk",
@@ -265,13 +265,13 @@ class Adapter:
 
     def stays(self) -> None:
         """Where the session was saved, with a thread that is in the program's own code, if one is."""
-        self.stopped("entry", at_work(self.world), description="As it was saved")
+        self.stopped("entry", at_work(self.world), description="At saved state")
 
     def enters(self) -> None:
         """To where the program itself begins, if that is known."""
         main = self.world.threads[0]
         if self.main:
-            self.world._runs([([main.who], Point("method", f"{self.main}.main"))], most=100 * SLICE)
+            self.world._runs([([main.who], Point("method", f"{self.main}.main"))], max_steps=100 * SLICE)
         self.stopped("entry", main)
 
     def on_disconnect(self, _: dict) -> None:
@@ -294,7 +294,7 @@ class Adapter:
         name = path if path in self.sources.lines else self.sources.named(path)
         there = name and self.sources.line(name, int(line))
         if not there:
-            why = "no class of the program has code from here on" if self.is_launched else "the program isn't there yet"
+            why = "no program class has code from here on" if self.is_launched else "the program has not started yet"
             return {"id": b.id, "verified": False, "message": why, "line": int(line)}
         b.point = Point("source", name, there)
         return {"id": b.id, "verified": True, "line": there}
@@ -418,14 +418,14 @@ class Adapter:
                 self.leaves(points, only)
             first = False
             # A held thread can still be told to go alone.
-            ended = self.world._runs(points, sorted(self.debugger.still) if only else self.debugger.all_held, only, most=SLICE)
+            ended = self.world._runs(points, sorted(self.debugger.still) if only else self.debugger.all_held, only, max_steps=SLICE)
             self.tells()
-            if ended.at:
-                why = self.reason(ended.at, points, breaks, stepping)
+            if ended.thread:
+                why = self.reason(ended.thread, points, breaks, stepping)
                 if why:
-                    return self.stopped(why[0], ended.at, **why[1])
-                ended.at.step()
-            elif ended.why != "limit":
+                    return self.stopped(why[0], ended.thread, **why[1])
+                ended.thread.step()
+            elif ended.reason != "limit":
                 return self.ends()
             elif self.is_wanted():
                 return None
@@ -466,7 +466,7 @@ class Adapter:
         if hit:
             return hit[0].reason, {"hitBreakpointIds": [b.id for b in hit]}
         if self.is_a_throw(t):
-            return "exception", {"text": self.text(t.process.object(self.world._w.throws(t.who)[0]))}
+            return "exception", {"text": self.text(t.process.object_at(self.world._w.throws(t.who)[0]))}
         if stepping and t == stepping and t.is_at(points[-1][1]):
             return "step", {}
         return None
@@ -556,7 +556,7 @@ class Adapter:
         if id is None:
             return self.world.threads[0], 0
         if not 0 < id <= len(self.frames):
-            raise Failed("the program has gone on since")
+            raise Failed("the program has advanced since then")
         return self.frames[id - 1]
 
     def on_scopes(self, asked: dict) -> dict:
@@ -570,13 +570,13 @@ class Adapter:
             return [self.variable(f"#{n}", v) for n, v in enumerate(c.locals)]
 
         def statics() -> list[dict]:
-            return [self.variable(name, v, f"{c.class_name}.{name}") for name, v in t.process.statics(c.class_name).items()]
+            return [self.variable(name, v, f"{c.class_name}.{name}") for name, v in t.process.static_fields(c.class_name).items()]
 
         def static(name: str, v: object) -> None:
             t.process.change(f"{c.class_name}.{name}", v)
 
         scopes = [{"name": "Locals", "presentationHint": "locals", "variablesReference": self.opens(locals, c.change), "expensive": False}]
-        if t.process.statics(c.class_name):
+        if t.process.static_fields(c.class_name):
             scopes.append({"name": "Static fields", "variablesReference": self.opens(statics, static), "expensive": False})
         scopes.append({"name": "Memory, as each thread has it", "variablesReference": self.opens(lambda: self.views(t, c)),
                        "expensive": True})
@@ -586,7 +586,7 @@ class Adapter:
         """The fields of the object that a call is of, and its class's static ones: each opens to the threads."""
         this = c.values.get("this")
         all = [(name, t.process.views(this, name)) for name in this._fields()] if isinstance(this, Object) else []
-        all += [(name, t.process.views(f"{c.class_name}.{name}")) for name in t.process.statics(c.class_name)]
+        all += [(name, t.process.views(f"{c.class_name}.{name}")) for name in t.process.static_fields(c.class_name)]
 
         def threads(v: Views) -> Callable[[], list[dict]]:
             return lambda: [self.plain(o.thread.name or repr(o.thread), self.seen(o)) for o in v.threads]
@@ -634,7 +634,7 @@ class Adapter:
     def on_variables(self, asked: dict) -> dict:
         of = asked["variablesReference"]
         if not 0 < of <= len(self.shown):
-            raise Failed("the program has gone on since")
+            raise Failed("the program has advanced since then")
         some = {k: asked[k] for k in ("start", "count") if asked.get(k)}
         all = self.shown[of - 1][0](**some)
         for v in all:
@@ -645,10 +645,10 @@ class Adapter:
     def on_set_variable(self, asked: dict) -> dict:
         of, name = asked["variablesReference"], asked["name"]
         if not 0 < of <= len(self.shown):
-            raise Failed("the program has gone on since")
+            raise Failed("the program has advanced since then")
         all, change = self.shown[of - 1]
         if change is None:
-            raise Failed("this only shows what threads have; change the field itself")
+            raise Failed("this only shows per-thread values; modify the field itself")
         t, call = self.looked
         change(name, self.value(asked["value"], t or self.world.threads[0], call))
         n = re.fullmatch(r"\[(\d+)\]", name)
@@ -669,7 +669,7 @@ class Adapter:
         words = words.strip()
         d = self.debugger
         if d is None:
-            raise Failed("the program isn't there yet")
+            raise Failed("the program has not started yet")
         d.who, d.number, d.call = t.who, t.who[0], call
         first = re.match(r"\w+", words)
         calls = t.calls
@@ -684,7 +684,7 @@ class Adapter:
         name = words.split()[0] if words else ""
         name = WORDS.get(name, name)
         is_command = hasattr(Debugger, f"do_{name.replace('break', 'break_')}")
-        if asked.get("context") == "repl" and is_command and name not in (t.calls[call].names if t.calls else {}):
+        if asked.get("context") == "repl" and is_command and name not in (t.calls[call].raw_locals if t.calls else {}):
             return self.commands(words, name, t, call)
         told = self.variable("", self.value(words, t, call))
         return {"result": told["value"], **{k: v for k, v in told.items() if k in ("type", "variablesReference", "indexedVariables")}}
@@ -708,13 +708,13 @@ class Adapter:
         t = self.thread(asked["threadId"])
         found = self.world._w.throws(t.who)
         if not found:
-            raise Failed("it isn't about to throw")
-        e = t.process.object(found[0])
+            raise Failed("the thread is not about to throw an exception")
+        e = t.process.object_at(found[0])
         return {"exceptionId": e._class, "description": str(e._fields().get("detailMessage") or ""),
                 "breakMode": "always" if found[1] else "unhandled"}
 
     def on_source(self, _: dict) -> None:
-        raise Failed("there is no source for it")
+        raise Failed("no source code available")
 
     def forgets(self) -> None:
         """What was shown is no longer so."""
@@ -736,8 +736,8 @@ def is_count(wanted: str, came: int) -> bool:
 
 
 def main(args: Optional[list[str]] = None) -> int:
-    p = argparse.ArgumentParser(prog="determino-dap", description="The Debug Adapter Protocol for a Java program in a world.")
-    p.add_argument("--port", type=int, help="wait there for one client; else it is at the input and the output")
+    p = argparse.ArgumentParser(prog="determino-dap", description="Debug Adapter Protocol server for a Java program in a world.")
+    p.add_argument("--port", type=int, help="listen on this port for one client; otherwise use stdin and stdout")
     a = p.parse_args(args)
     if a.port is None:
         wire = Wire(sys.stdin.buffer, sys.stdout.buffer)
