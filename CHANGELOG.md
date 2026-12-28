@@ -1,5 +1,9 @@
 # Changes
 
+## 0.22.0, 28 December 2026
+
+- The heap has the limit that a real JVM would take on the machine, a quarter of its memory, and `Runtime.maxMemory()` and the memory beans say so. `-Xmx`, `-XX:MaxHeapSize` and `-XX:MaxDirectMemorySize` set others, and options that make no difference here, such as `-Xms` or `-XX:+UseG1GC`, are taken from any `java` command line. [More](docs/reference/emulated/jvm.md#running-out-of-stack-and-memory).
+
 ## 0.21.0, 28 December 2026
 
 - A debugging session can be saved and given to somebody else: the world, where it stands, and all that there is to go back over. `save FILE` in the debugger, `world.save(path)` with `world.history`, and "Save This Debugging Session" in VS Code. [How](docs/guides/debugger.md#save-a-session).

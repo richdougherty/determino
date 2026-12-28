@@ -2353,6 +2353,31 @@ fn the_ends_of_a_jdk_25s_stack_and_heap_give_a_real_jvms_output() {
     assert_eq!(w.console(0), include_str!("../guests/Limits.expected"));
 }
 
+/// Both options, against a real JVM that has them.
+#[test]
+fn how_much_memory_there_is_comes_by_the_options_of_java() {
+    let mut worlds = vec![from_the_start(CLASSES, "Heaps", Memory::plain())];
+    if let Some(m) = new_25(Memory::plain(), "Heaps") {
+        let mut w = World::default();
+        w.add(m);
+        worlds.push(w);
+    }
+    for mut w in worlds {
+        for o in ["-Xmx64m", "-XX:MaxDirectMemorySize=2m", "-Xms64m", "-XX:+UseG1GC"] {
+            w.machines[0].option(o).unwrap();
+        }
+        w.finish().unwrap();
+        assert_eq!(w.console(0), include_str!("../guests/Heaps.expected"));
+    }
+}
+
+/// Without a word about it a JVM takes a quarter of the machine's memory, which has 8 GB.
+#[test]
+fn a_heap_has_the_limit_that_a_real_jvm_would_take() {
+    let mut w = java("Heaps", Memory::plain());
+    until(&mut w, MAIN, "write fd 1 \"2147483648");
+}
+
 /// A look for room is a collection: it can come only when nobody's stores wait any more.
 #[test]
 fn on_x86_a_look_for_room_waits_for_all_stores() {

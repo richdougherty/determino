@@ -1,5 +1,6 @@
 //! The code behind `java.lang.management`.
 
+use crate::jvm::limits::RAM;
 use crate::jvm::link::{call, STATICALLY, VIRTUAL};
 use crate::jvm::native::files::{label, Code};
 use crate::jvm::native::sys::Sys as Kernel;
@@ -12,10 +13,10 @@ impl Jvm {
             // The machine has this much; nothing here fills it.
             ("com/sun/management/internal/OperatingSystemImpl", "initialize0()V") => vec![Return],
             ("com/sun/management/internal/OperatingSystemImpl", "getTotalMemorySize0()J") => {
-                vec![ConstWide(8 << 30), ReturnWide]
+                vec![ConstWide(RAM as i64), ReturnWide]
             }
             ("com/sun/management/internal/OperatingSystemImpl", "getFreeMemorySize0()J") => {
-                vec![ConstWide(8 << 30), Used, Do(Ty::Long, self::Do::Sub), ReturnWide]
+                vec![ConstWide(RAM as i64), Used, Do(Ty::Long, self::Do::Sub), ReturnWide]
             }
             // It has none.
             (

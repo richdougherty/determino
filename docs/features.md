@@ -39,7 +39,7 @@ In this order, as planned today.
 - [x] VS Code's buttons to step back, and memory as each thread has it beside the locals (0.19)
 - [x] A debugger on one screen (TUI) (0.20)
 - [x] Debugging sessions to save and to share (0.21)
-- [ ] Limits of memory like a real JVM's
+- [x] Limits of memory like a real JVM's (0.22)
 - [ ] Packages: PyPI, Maven Central, crates.io
 
 ## Java versions

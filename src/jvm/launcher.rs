@@ -19,6 +19,10 @@ const NOTHING: [&str; 12] = [
     "-XX:-HeapDumpOnOutOfMemoryError",
 ];
 
+pub(crate) fn does_nothing(option: &str) -> bool {
+    NOTHING.iter().any(|n| option.starts_with(n)) || is_collector(option)
+}
+
 /// A number of bytes as `-Xmx` has it: `64m`.
 pub(crate) fn bytes(text: &str) -> Option<u64> {
     let (number, times) = match text.char_indices().last()? {
@@ -96,7 +100,7 @@ impl Jvm {
             }
         }
         let mut path = of("CLASSPATH").unwrap_or("").to_string();
-        let (mut options, mut heap) = (Vec::new(), 0);
+        let mut options = Vec::new();
         let mut left = words.iter();
         let mut words = left.by_ref().map(|w| &*w.0);
         let mut is_jar = false;
@@ -113,13 +117,9 @@ impl Jvm {
                     options.push(format!("{word}={}", value()?));
                 }
                 _ if !word.starts_with('-') => break word,
-                _ => match (word.strip_prefix("--class-path="), word.strip_prefix("-Xmx")) {
-                    (Some(p), _) => path = p.into(),
-                    (_, Some(size)) => {
-                        heap = bytes(size).ok_or(format!("not emulated: java {word}"))?;
-                        options.push(word.into());
-                    }
-                    _ => options.push(word.into()),
+                _ => match word.strip_prefix("--class-path=") {
+                    Some(p) => path = p.into(),
+                    None => options.push(word.into()),
                 },
             }
         };
@@ -136,13 +136,8 @@ impl Jvm {
         let path = if path.is_empty() { ".".into() } else { wildcards(&path, &at, disk) };
         let mut new = Jvm::with_path(&main, if is_jar { &main } else { &path }, like.version);
         new.on_the_machine_of(like);
-        new.has_limits(0, heap);
         for o in options {
-            if o.starts_with("-Xmx") || NOTHING.iter().any(|n| o.starts_with(n)) || is_collector(&o) {
-                new.given.push(o);
-            } else {
-                new.option(&o).map_err(|e| format!("not emulated, of a JVM that a process starts: {e}"))?;
-            }
+            new.option(&o).map_err(|e| format!("not emulated, of a JVM that a process starts: {e}"))?;
         }
         new.arguments = left
             .flat_map(|(word, is_wild)| match is_wild {

@@ -47,6 +47,7 @@ what = "Debugging sessions to save and to share"
 in = "0.21"
 [[roadmap]]
 what = "Limits of memory like a real JVM's"
+in = "0.22"
 [[roadmap]]
 what = "Packages: PyPI, Maven Central, crates.io"
 
