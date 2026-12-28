@@ -18,9 +18,18 @@ pub struct Counter {
     pub hertz: u64,
     /// How many go by in each step that one of the machine's threads takes. 0: time stands still until a tick.
     pub pace: u64,
+    /// It goes by itself, as a clock outside does.
+    pub is_set: bool,
 }
 
 impl Counter {
+    /// So many steps were done.
+    pub(crate) fn goes_by(&mut self, cycles: u64) {
+        if !self.is_set {
+            self.cycles = self.cycles.saturating_add(cycles);
+        }
+    }
+
     /// What it says so many nanoseconds from now.
     pub fn after(&self, time: u64) -> u64 {
         let more = time as u128 * self.hertz as u128 / SECOND as u128;
@@ -63,7 +72,7 @@ pub struct Clocks {
 impl Default for Counter {
     /// A second after the start.
     fn default() -> Counter {
-        Counter { cycles: 1_000_000_000, hertz: 1_000_000_000, pace: 0 }
+        Counter { cycles: 1_000_000_000, hertz: 1_000_000_000, pace: 0, is_set: false }
     }
 }
 

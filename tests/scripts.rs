@@ -194,7 +194,7 @@ fn time_goes_by_on_all_machines_alike() {
         w.add(started(java_machine(name, Memory::plain(), &classes, "Timed").unwrap()).unwrap());
     }
     // The second's processor counts three times as fast.
-    w.machines[1].counter = Counter { cycles: 3_000_000_000, hertz: 3_000_000_000, pace: 0 };
+    w.machines[1].counter = Counter { cycles: 3_000_000_000, hertz: 3_000_000_000, pace: 0, is_set: false };
     let now = |w: &World, m: usize| w.machines[m].clocks.read(&w.machines[m].counter, Clock::Monotonic);
     let mut apart = 0;
     while w.run(&Run { most: 20_000, ..Run::default() }).unwrap().0 == Ended::Long {

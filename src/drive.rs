@@ -90,6 +90,12 @@ pub fn java_machine_on(
     m.disk.put("/etc/resolv.conf", b"nameserver 127.0.0.53\n".to_vec())?;
     let class_path = &wildcards(&m.disk, class_path);
     let version = jdk.version().ok_or("a JDK without java.lang.Object")?;
+    machine_for(jdk, memory, jvm_for(main, class_path, version), m)
+}
+
+/// The machine with this JVM, whose version is the JDK's.
+fn machine_for(jdk: Image, mut memory: Memory, mut jvm: Jvm, mut m: Machine) -> Result<Machine, String> {
+    let version = jvm.version;
     if version < version::FIRST {
         return Err(format!("JDK {version} is too old: 21 is the first that this can run"));
     }
@@ -99,12 +105,10 @@ pub fn java_machine_on(
     let width = if memory.is_of_32_bits() { Width::Bits32 } else { jdk.width() };
     m.runs(system);
     m.disk.jdk = Some(jdk);
-    let mut jvm = jvm_for(main, class_path, version);
     jvm.architecture = memory.architecture(Width::Bits64).into();
     jvm.system = system;
     jvm.build = build;
     jvm.full_barriers = memory.full_barriers();
-    let mut memory = memory;
     memory.for_jdk(version.0 as u32);
     m.start(memory, Program::Jvm(Box::new(jvm)));
     if width == Width::Bits32 {
@@ -112,6 +116,38 @@ pub fn java_machine_on(
     }
     m.has_quirks_of(&release);
     Ok(m)
+}
+
+/// One for the real world, before [`World::goes_outside`]: nothing is on its disk but the JDK. The class path is as the `java`
+/// command has it on this computer; the main class is one of it, or nothing, and then it is a jar with its own.
+pub fn java_machine_outside(
+    jdk: Image,
+    name: &str,
+    memory: Memory,
+    class_path: &str,
+    main: &str,
+) -> Result<Machine, String> {
+    let (class_path, main) = match main {
+        "" if class_path.ends_with(".jar") => (class_path.to_string(), class_path),
+        // Without one it is a module's, which an option names.
+        main => (real_wildcards(class_path), main),
+    };
+    let mut jvm = Jvm::with_path(main, &class_path, jdk.version().ok_or("a JDK without java.lang.Object")?);
+    // Whatever the path is called.
+    jvm.java_loads = true;
+    machine_for(jdk, memory, jvm, Machine::new(name))
+}
+
+fn real_wildcards(class_path: &str) -> String {
+    let jars = |part: &str| {
+        let below = part.strip_suffix('*').filter(|b| b.is_empty() || b.ends_with('/'))?;
+        let all = std::fs::read_dir(if below.is_empty() { "." } else { below }).ok()?.flatten();
+        let names = all.map(|e| e.file_name().to_string_lossy().into_owned());
+        let mut jars: Vec<_> = names.filter(|n| n.ends_with(".jar") || n.ends_with(".JAR")).collect();
+        jars.sort();
+        Some(jars.iter().map(|n| format!("{below}{n}")).collect::<Vec<_>>().join(":")).filter(|all| !all.is_empty())
+    };
+    class_path.split(':').map(|part| jars(part).unwrap_or(part.into())).collect::<Vec<_>>().join(":")
 }
 
 fn jar_of(files: &Path) -> String {

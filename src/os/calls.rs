@@ -24,7 +24,7 @@ fn events_of(open: &std::collections::BTreeMap<u32, Open>, sockets: &Sockets, n:
         Some(Thing::Queue(q)) if sockets.has_queued(*q, |s, n, writes| tells_queue(open, s, n, writes)) => events::IN,
         Some(Thing::Changes(c)) if !sockets.changes[c].events.is_empty() => events::IN,
         Some(Thing::Queue(_) | Thing::Port(_) | Thing::Changes(_)) => 0,
-        Some(Thing::File(_) | Thing::Console) => always,
+        Some(Thing::File(_) | Thing::Console | Thing::Real(_)) => always,
     }
 }
 
@@ -36,7 +36,7 @@ fn tells_queue(open: &std::collections::BTreeMap<u32, Open>, sockets: &Sockets, 
 }
 
 /// What was read, for the places that it goes to one after the other.
-pub(super) fn in_parts(places: Vec<(u64, u64)>, mut bytes: Vec<u8>) -> Answer {
+pub(crate) fn in_parts(places: Vec<(u64, u64)>, mut bytes: Vec<u8>) -> Answer {
     let mut out = Vec::new();
     for (at, n) in places {
         let left = bytes.split_off(bytes.len().min(n as usize));
@@ -269,7 +269,7 @@ impl Machine {
             }
             (Request::Watch { what, of, events, .. }, Thing::Watch(w)) => {
                 let of_open = self.processes[p as usize].number(*of).ok_or("EBADF")?;
-                if let Thing::File(_) = self.open[&of_open].thing {
+                if let Thing::File(_) | Thing::Real(_) = self.open[&of_open].thing {
                     return Err("EPERM");
                 }
                 self.sockets.watches(*w, *what, *of, of_open, *events)?;

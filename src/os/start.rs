@@ -134,7 +134,7 @@ impl Machine {
         for n in std::mem::replace(&mut process.numbers, theirs.to_vec()).into_iter().flatten() {
             self.closed(n);
         }
-        Ok(Answer::Word(new as i64 + 1))
+        Ok(Answer::Word(self.number_of(new as u32)))
     }
 
     /// The program's file by its real name, and the directory in which the process begins.
@@ -263,7 +263,7 @@ impl Machine {
     /// Is this one of the process's children that it hasn't waited for? On Windows any process will do, and as often as
     /// one likes.
     fn is_child(&self, p: u32, n: i64) -> Option<&Process> {
-        let found = usize::try_from(n - 1).ok().and_then(|n| self.processes.get(n));
+        let found = self.process_of(n).map(|n| &self.processes[n]);
         found.filter(|c| c.parent == Some(p) || self.system.is_windows())
     }
 
@@ -277,7 +277,8 @@ impl Machine {
         let status = self.is_child(p, n).ok_or("ECHILD")?.ended.expect("it is ready");
         let is_windows = self.system.is_windows();
         if reaps && !is_windows {
-            self.processes[n as usize - 1].parent = None;
+            let n = self.process_of(n).expect("the same");
+            self.processes[n].parent = None;
         }
         Ok(Answer::Word((if is_windows { status } else { status & 0xff }) as i64))
     }
@@ -330,7 +331,7 @@ impl Machine {
             Some(Heeds::Tells) => process.tells_its_code(signal),
             None if quiet.contains(&signal) => {}
             // Windows itself has none: C's library ends the program.
-            None => self.end(p, if is_windows { 3 } else { 128 + signal }),
+            None => self.ends(p, if is_windows { 3 } else { 128 + signal }),
         }
         true
     }

@@ -12,6 +12,7 @@ These pages say what determino 0.7's emulated machine does, what it simplifies a
 | [time.md](time.md) | Clocks, timed waits and pace |
 | [files.md](files.md) | Files, disks, power failures, mapped files, locks and devices |
 | [network.md](network.md) | Sockets, arrivals, resets, lost datagrams and selectors |
+| [real-world.md](real-world.md) | A program with this computer's own files, network, clocks and processes |
 | [macos.md](macos.md) | A machine with a JDK for macOS |
 | [windows.md](windows.md) | A machine with a JDK for Windows |
 

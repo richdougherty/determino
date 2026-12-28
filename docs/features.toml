@@ -58,6 +58,11 @@ in = "0.25"
 what = "Programs that are modules"
 in = "0.26"
 [[roadmap]]
+what = "Programs in the real world, with this computer's files, network and clock"
+in = "0.27"
+[[roadmap]]
+what = "Recording a run in the real world, and going back over it"
+[[roadmap]]
 what = "Packages: PyPI, Maven Central, crates.io"
 
 [areas."Java versions"]
@@ -237,5 +242,5 @@ about = "One protocol for all of them is the plan, so that each can do what the 
 "Programs to download, without a compiler" = "todo"
 "JUnit's own tests, steered by a script" = "done: [how](guides/junit.md)"
 "JUnit extension" = "todo"
-"As the `java` command: the same options, on a machine of your choice" = "part: `determino-java`, but for modules beside a class path. [How](guides/java-command.md)"
-"In the real world, as a JVM for daily use" = "todo"
+"As the `java` command: the same options" = "done: `determino-java`. [How](guides/java-command.md)"
+"In the real world: this computer's files, network, clock and processes" = "part: on Linux and macOS. [How](guides/java-command.md), and [what differs](reference/emulated/real-world.md)"

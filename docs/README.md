@@ -4,7 +4,7 @@
 
 **To get something done**
 - [Write a test](guides/tests.md) that keeps a fault from coming back
-- [Run a program as `java` does](guides/java-command.md), with the same words
+- [Run a program as `java` does](guides/java-command.md), with the same words, on this computer or in a world of its own
 - [Steer the JUnit tests that you have](guides/junit.md)
 - [See memory out of order](guides/memory-order.md)
 - [Cut the power](guides/power-cuts.md)

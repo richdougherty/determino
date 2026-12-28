@@ -70,6 +70,17 @@ pub struct Machine {
     pub programs: BTreeSet<String>,
     /// The faults of its system. Those of a JVM are in the JVM.
     pub quirks: BTreeSet<Quirk>,
+    /// Nothing more will be typed.
+    pub typed_ends: bool,
+    /// Processes that the real world knows, by the numbers that it has for them.
+    pub pids: BTreeMap<u32, i64>,
+    /// Threads, by process and number, that wait for an answer from there.
+    pub awaits: BTreeSet<(u32, u32)>,
+    /// Files on its disk that stand for real ones, and what was stored into them by way of memory: from where on, and what.
+    pub goes_through: BTreeSet<crate::disk::Node>,
+    pub stored: Vec<(crate::disk::Node, u64, Vec<u8>)>,
+    /// Real files that nobody has open any more, by their numbers in [`crate::outside`].
+    pub let_go: Vec<u32>,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -93,12 +104,17 @@ pub enum Thing {
     Console,
     File(Place),
     Socket(u32),
-    Pipe { of: u32, writes: bool },
+    Pipe {
+        of: u32,
+        writes: bool,
+    },
     Watch(u32),
     Queue(u32),
     Counter(u32),
     Port(u32),
     Changes(u32),
+    /// A file of the real world's, by its number in [`crate::outside`].
+    Real(u32),
 }
 
 impl Open {
@@ -142,6 +158,8 @@ pub mod flags {
     pub const ASKS: u32 = 1 << 27;
     pub const NO_DIRECTORY: u32 = 1 << 28;
     pub const GOES: u32 = 1 << 29;
+    /// The console, for what a program says of its errors.
+    pub const ERRORS: u32 = 1 << 30;
 }
 
 /// A JVM has the file with all of the JDK's classes open from its start: one that has no number left can load them still.
@@ -219,20 +237,32 @@ pub enum Body {
 impl Machine {
     /// The process of this number, if it hasn't ended.
     fn running(&self, n: i64) -> Option<&Process> {
-        usize::try_from(n - 1).ok().and_then(|n| self.processes.get(n)).filter(|p| p.ended.is_none())
+        self.process_of(n).map(|n| &self.processes[n]).filter(|p| p.ended.is_none())
+    }
+
+    /// By the number that programs know it by.
+    pub(crate) fn process_of(&self, n: i64) -> Option<usize> {
+        match self.pids.is_empty() {
+            true => usize::try_from(n - 1).ok().filter(|n| *n < self.processes.len()),
+            false => self.pids.iter().find(|p| *p.1 == n).map(|p| *p.0 as usize),
+        }
+    }
+
+    pub(crate) fn number_of(&self, p: u32) -> i64 {
+        self.pids.get(&p).copied().unwrap_or(p as i64 + 1)
     }
 
     /// The same, or if it has ended and the one that started it hasn't waited for that yet. Windows
     /// keeps none so.
     fn known(&self, n: i64) -> Option<&Process> {
-        let process = usize::try_from(n - 1).ok().and_then(|n| self.processes.get(n));
+        let process = self.process_of(n).map(|n| &self.processes[n]);
         process.filter(|p| p.ended.is_none() || p.parent.is_some() && !self.system.is_windows())
     }
 
     /// The time of one step, which this thread took.
     pub(crate) fn goes_by(&mut self, p: u32, t: u32) {
         let pace = self.counter.pace;
-        self.counter.cycles = self.counter.cycles.saturating_add(pace);
+        self.counter.goes_by(pace);
         let thread = &mut self.processes[p as usize].threads[t as usize];
         thread.cycles = thread.cycles.saturating_add(pace);
     }
@@ -256,6 +286,12 @@ impl Machine {
             starts: Vec::new(),
             programs: BTreeSet::new(),
             quirks: [Quirk::LinuxListenerEnd].into(),
+            typed_ends: false,
+            pids: BTreeMap::new(),
+            awaits: BTreeSet::new(),
+            goes_through: BTreeSet::new(),
+            stored: Vec::new(),
+            let_go: Vec::new(),
         }
     }
 
@@ -456,15 +492,7 @@ impl Machine {
 
     /// The same once, not when the machine is switched on again.
     pub(crate) fn with_process(&mut self, memory: Memory, program: Program) -> usize {
-        let console = self.opened(Open {
-            thing: Thing::Console,
-            at: 0,
-            flags: flags::READ_AND_WRITE,
-            users: 3,
-            told: 0,
-            wrote: false,
-            by: None,
-        });
+        let console = self.opened(Machine::console_opened());
         let mut p = Process {
             memory,
             monitors: Monitors::default(),
@@ -483,6 +511,36 @@ impl Machine {
         p.spawn(None);
         self.processes.push(p);
         self.processes.len() - 1
+    }
+
+    pub(crate) fn console_opened() -> Open {
+        let (thing, flags) = (Thing::Console, flags::READ_AND_WRITE);
+        Open { thing, at: 0, flags, users: 3, told: 0, wrote: false, by: None }
+    }
+
+    /// The first time that one of its threads waits for: in how many cycles.
+    pub(crate) fn next_timer(&self) -> Result<Option<u64>, Stop> {
+        let mut first = None;
+        for (p, process) in (0..).zip(&self.processes) {
+            for t in 0..process.threads.len() as u32 {
+                let left = self.stands(p, t)?.and_then(|r| self.timer(&r));
+                first = first.into_iter().chain(left).min();
+            }
+        }
+        Ok(first)
+    }
+
+    /// Whether a thread waits for what is typed.
+    pub(crate) fn reads_console(&self) -> Result<bool, Stop> {
+        for (p, process) in (0..).zip(&self.processes) {
+            for t in 0..process.threads.len() as u32 {
+                match self.stands(p, t)? {
+                    Some(Request::Read { fd, .. }) if self.is_console(p, fd) => return Ok(true),
+                    _ => {}
+                }
+            }
+        }
+        Ok(false)
     }
 
     /// The fewest cycles until the time that a thread waits for, if it does and that isn't over.
@@ -559,6 +617,7 @@ impl Machine {
             Thing::Port(p) => _ = self.sockets.ports.remove(&p),
             Thing::Changes(c) => _ = self.sockets.changes.remove(&c),
             Thing::Console => {}
+            Thing::Real(n) => self.let_go.push(n),
             Thing::File(ref place) => self.loses_locks(Holder::Open(n), place),
         }
         if let (Some(Place::Node(f)), true) = (o.place().cloned(), o.flags & flags::GOES != 0) {
@@ -659,14 +718,14 @@ impl Machine {
     pub(crate) fn kill(&mut self, p: u32) -> bool {
         let runs = self.processes.get(p as usize).is_some_and(|p| p.ended.is_none());
         if runs {
-            self.end(p, if self.system.is_windows() { 1 } else { 128 + 9 });
+            self.ends(p, if self.system.is_windows() { 1 } else { 128 + 9 });
         }
         runs
     }
 
     /// The process's threads are gone, and what it had open is closed. Stores that its threads had done reach memory yet,
     /// where a file can be that others have mapped too.
-    fn end(&mut self, p: u32, status: i32) {
+    pub(crate) fn ends(&mut self, p: u32, status: i32) {
         self.processes[p as usize].settle();
         self.carries_over();
         // Its children have nobody who could wait for them.
@@ -718,7 +777,7 @@ impl Machine {
         let p_number = p;
         let p = &self.processes[p as usize];
         let over = |d: &Option<Deadline>| d.is_some_and(|d| self.clocks.reached(&self.counter, d));
-        if self.is_held_up(p_number, t, r) {
+        if self.is_held_up(p_number, t, r) || self.awaits.contains(&(p_number, t)) {
             return false;
         }
         match r {
@@ -773,7 +832,7 @@ impl Machine {
                 p.monitors.interrupted.contains(&t) || self.has_waited(p_number, *process) || over(until)
             }
             Request::Read { fd, .. } if !p.calls.contains_key(&t) && self.is_console(p_number, *fd) => {
-                !self.typed.is_empty()
+                !self.typed.is_empty() || self.typed_ends
             }
             // Who sleeps in a call is woken; who comes to one falls asleep there, if there is nothing for it.
             Request::LockPart { .. } if p.calls.contains_key(&t) => {
@@ -988,12 +1047,12 @@ impl Machine {
                 process.memory.hand(t, Key::End(t));
                 if process.threads.iter().all(|t| t.gone) {
                     self.served.0 += 1;
-                    self.end(p, 0);
+                    self.ends(p, 0);
                 }
                 Ok(Answer::Done)
             }
             // Simple: the first is 1, as in a container, and nothing else runs on the machine.
-            Request::Me => Ok(Answer::Word(p as i64 + 1)),
+            Request::Me => Ok(Answer::Word(self.number_of(p))),
             Request::Since(n) => Ok(Answer::Word(self.known(n).map_or(-1, |p| p.since.div_euclid(1_000_000)))),
             Request::Ran(n) => {
                 // Linux tells it in hundredths of a second.
@@ -1003,7 +1062,8 @@ impl Machine {
                 Ok(Answer::Word(self.known(n).map_or(-1, |p| time(p) / grain * grain)))
             }
             Request::CommandLine(n) => {
-                let line = self.running(n).map_or(vec![], |_| self.command(n as u32 - 1));
+                let line =
+                    self.running(n).map_or(vec![], |_| self.command(self.process_of(n).expect("it runs") as u32));
                 Ok(Answer::Bytes(line.iter().flat_map(|w| w.bytes().chain([0])).collect()))
             }
             Request::Launch(l) => {
@@ -1026,7 +1086,7 @@ impl Machine {
             }
             Request::Signals { process, signal } => {
                 self.served.0 += 1;
-                let there = u32::try_from(process - 1).is_ok_and(|n| self.signals(n, signal));
+                let there = self.process_of(process).is_some_and(|n| self.signals(n as u32, signal));
                 Ok(if there { Answer::Word(0) } else { Answer::Error("ESRCH".into()) })
             }
             Request::Heeds { signal, how } => {
@@ -1037,13 +1097,16 @@ impl Machine {
                 Ok(Answer::Word(was.map_or(0, |h| 1 + (h == start::Heeds::Tells) as i64)))
             }
             // Nobody, if it is one that no process started.
-            Request::Parent(n) => Ok(Answer::Word(self.known(n).map_or(-1, |c| c.parent.map_or(0, |p| p as i64 + 1)))),
-            Request::Processes => Ok(Answer::Word(self.processes.len() as i64)),
+            Request::Parent(n) => {
+                Ok(Answer::Word(self.known(n).map_or(-1, |c| c.parent.map_or(0, |p| self.number_of(p)))))
+            }
+            // Simple: none, where the real world has them.
+            Request::Processes => Ok(Answer::Word(if self.pids.is_empty() { self.processes.len() as i64 } else { 0 })),
             Request::Host => Ok(Answer::Bytes(self.name.clone().into_bytes())),
             Request::Random(count) => Ok(Answer::Bytes((0..count).map(|_| self.random_byte()).collect())),
             Request::End(status) => {
                 self.served.0 += 1;
-                self.end(p, status);
+                self.ends(p, status);
                 Ok(Answer::Done)
             }
             Request::Receive { port } => {
@@ -1777,6 +1840,24 @@ impl Machine {
             bytes.truncate(end.saturating_sub(from) as usize);
             self.disk.write(n, from as usize, &bytes, now);
             self.shows(n, from, &bytes, (p as u32, None));
+            if self.goes_through.contains(&n) {
+                self.stored.push((n, from, bytes));
+            }
+        }
+    }
+
+    /// The real file that this one stands for was written by a call of this thread.
+    pub(crate) fn copies_write(&mut self, n: crate::disk::Node, from: u64, bytes: &[u8], (p, t): (u32, u32)) {
+        self.puts(n, from, bytes, self.clocks.read(&self.counter, Clock::Real), (p, t));
+    }
+
+    /// The real file has these bytes, whoever wrote them.
+    pub(crate) fn copies_are(&mut self, n: crate::disk::Node, bytes: &[u8]) {
+        if self.disk.bytes(&Place::Node(n)).is_ok_and(|b| b != bytes) {
+            let now = self.clocks.read(&self.counter, Clock::Real);
+            self.resizes(n, bytes.len(), now);
+            self.disk.write(n, 0, bytes, now);
+            self.shows(n, 0, bytes, (u32::MAX, None));
         }
     }
 

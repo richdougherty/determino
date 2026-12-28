@@ -10,6 +10,7 @@ use crate::jvm::intrinsics::{Intrinsic, Way};
 use crate::net::Network;
 use crate::os::system::System;
 use crate::os::Machine;
+use crate::outside::Outside;
 use serde::{Deserialize, Serialize};
 use std::fs::File;
 use std::io::{BufReader, BufWriter, Write};
@@ -19,6 +20,10 @@ use std::path::Path;
 pub struct World {
     pub machines: Vec<Machine>,
     pub network: Network,
+    /// The machine that has this computer's files, network, clock and terminal, if one has. See [`crate::outside`].
+    pub real: Option<u32>,
+    #[serde(skip)]
+    pub outside: Outside,
 }
 
 /// One thing that can happen.
@@ -324,6 +329,9 @@ impl World {
                 out.extend(reach.into_iter().map(|(n, t)| Step::Reach(m, p, n, t)));
             }
             out.extend(machine.disk.can().into_iter().filter(|o| machine.disk_may(o)).map(|o| Step::Disk(m, o)));
+            if machine.counter.is_set {
+                continue;
+            }
             ticks.extend(timer.map(|n| Step::Tick(m, n)));
             ticks.extend(nearly.into_iter().filter(|n| Some(*n) != timer).map(|n| Step::Tick(m, n)));
         }
@@ -370,7 +378,8 @@ impl World {
                 }
                 // The guest knows nothing of this one.
                 let wakes = r == Request::Wakes;
-                let answer = match self.asks((m, p, t), &r)? {
+                let outside = if self.real == Some(m) { self.asks_outside((m, p, t), &r)? } else { None };
+                let answer = match outside.map_or_else(|| self.asks((m, p, t), &r), |a| Ok(Some(a)))? {
                     Some(a) => a,
                     None => self.machines[m as usize].serve(p, t, r, way)?,
                 };

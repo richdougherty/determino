@@ -92,6 +92,16 @@ impl World {
         self.machines.iter().position(|m| Ip::Four(m.sockets.ip) == ip).map(|m| m as u32)
     }
 
+    /// Whether this address is one of the real world's for that machine: nobody inside has it, or it is the machine's own and
+    /// nobody listens there.
+    pub(crate) fn is_outside(&self, m: u32, to: Address) -> bool {
+        self.real == Some(m)
+            && match self.machine_at(m, to.ip) {
+                None => true,
+                Some(other) => other == m && !self.machines[m as usize].sockets.has_listener(to),
+            }
+    }
+
     fn next_of(&self, m: u32, s: u32) -> Next {
         let Some(machine) = self.machines.get(m as usize) else { return Next::Nothing };
         let Some(socket) = machine.sockets.sockets.get(&s).filter(|s| s.kind == Kind::Stream) else {
@@ -100,6 +110,7 @@ impl World {
         if socket.state == State::Connecting {
             let to = socket.remote.and_then(|r| self.machine_at(m, r.ip));
             return match to {
+                Some(_) if socket.remote.is_some_and(|r| self.is_outside(m, r)) => Next::Nothing,
                 Some(to) if !self.is_apart(m, to) && self.takes_request(to, socket.remote) => Next::Request(to),
                 _ => Next::Nothing,
             };
@@ -167,6 +178,7 @@ impl World {
                 if let Some(d) = self.patience(m, s) {
                     match machine.clocks.left(&machine.counter, d) {
                         Some(0) => out.push(Step::GiveUp(m, s)),
+                        _ if machine.counter.is_set => {}
                         n => ticks.extend(n.map(|n| Step::Tick(m, n))),
                     }
                 }

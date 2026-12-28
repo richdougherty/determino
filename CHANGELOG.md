@@ -1,5 +1,12 @@
 # Changes
 
+## 0.27.0, 28 December 2026
+
+- `determino-java` runs a program in the real world, as `java` does: with this computer's files, network, clock, terminal, environment and processes. [How](docs/guides/java-command.md), and [what differs from `java`](docs/reference/emulated/real-world.md). On Linux and macOS.
+- With `--isolated` the program is in a world of its own, and each run is the same. `--save`, `--input` and `--file` mean that, too.
+- `World.real_java` is the same for a script.
+- `-p` and `-cp` can stand together in the real world.
+
 ## 0.26.0, 28 December 2026
 
 - A program that is a module can be started: `determino-java -p mods -m app/app.Main`, or `options=["--module=app/app.Main"]` with the module path as the files. So can one that a program starts as a process.

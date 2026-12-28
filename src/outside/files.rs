@@ -1,0 +1,346 @@
+//! The real system's files, call by call. The JDK's own stay where they are, under `/jdk`.
+//!
+//! What there is no way to is told: a lock on a part of a file is had by everybody, attributes beside a file's contents aren't
+//! there, and a directory can't be watched.
+
+use super::posix::{Does, Number, Posix, Stat, Which};
+use super::real::bytes_of;
+use crate::disk::{plain, Error, Node, Place};
+use crate::guest::{stop, Answer, AttributeCall, Bytes, Of, PathCall, Request, Stop};
+use crate::os::mapped::PAGE;
+use crate::os::{calls, flags, Machine, Thing};
+use std::collections::BTreeMap;
+
+type Known = Result<Answer, Error>;
+
+const FORMAT: u32 = 0o170000;
+const REGULAR: u32 = 0o100000;
+/// As much as is read in one go.
+const MOST: u64 = 1 << 23;
+
+/// A file that is mapped has a copy on the machine's own disk, which the machine's memory goes with.
+struct Copy {
+    /// Open for as long as it is mapped.
+    file: Number,
+    node: Node,
+    path: String,
+}
+
+pub(super) struct Files {
+    /// Where the JDK is outside.
+    home: Vec<u8>,
+    /// The paths by which they were opened.
+    open: BTreeMap<Number, Vec<u8>>,
+    /// By what [`Stat::file`] says.
+    copies: BTreeMap<(u64, u64), Copy>,
+}
+
+fn stat(m: Stat) -> Answer {
+    Answer::Words(vec![m.mode as i64, m.file.1 as i64, m.names as i64, m.size as i64, m.changed])
+}
+
+fn is_of_the_jdk(path: &[u8]) -> bool {
+    path.strip_prefix(b"/jdk").is_some_and(|r| r.is_empty() || r[0] == b'/')
+}
+
+/// `path`, seen from there.
+pub(super) fn joined(directory: &str, path: &[u8]) -> Vec<u8> {
+    match path.first() {
+        Some(b'/') => path.to_vec(),
+        // No path at all is an error, and not the directory.
+        None => vec![],
+        _ => [directory.trim_end_matches('/').as_bytes(), b"/", path].concat(),
+    }
+}
+
+impl Files {
+    pub(super) fn new(home: Vec<u8>) -> Files {
+        Files { home, open: BTreeMap::new(), copies: BTreeMap::new() }
+    }
+
+    /// What the machine calls the JDK's directory is somewhere else outside.
+    pub(super) fn outside(&self, word: &[u8]) -> Vec<u8> {
+        if is_of_the_jdk(word) {
+            [&self.home, &word[4..]].concat()
+        } else {
+            word.to_vec()
+        }
+    }
+
+    /// The path that a call is about, from the directory that the process is in. None: it is the JDK's.
+    fn path(machine: &Machine, who: (u32, u32), b: &Bytes) -> Option<Vec<u8>> {
+        let bytes = bytes_of(machine, who, b);
+        (!is_of_the_jdk(&bytes)).then(|| joined(&machine.processes[who.0 as usize].directory, &bytes))
+    }
+
+    /// None: the call isn't about a file outside.
+    pub(super) fn answers(
+        &mut self,
+        machine: &mut Machine,
+        os: &mut dyn Posix,
+        who: (u32, u32),
+        r: &Request,
+    ) -> Result<Option<Known>, Stop> {
+        self.moves(machine, os);
+        let path = match r {
+            Request::Open { path, .. }
+            | Request::Stat(Of::Path(path) | Of::Itself(path))
+            | Request::List(path)
+            | Request::Map { of: Of::Path(path) | Of::Itself(path), .. }
+            | Request::WatchPath { path, .. }
+            | Request::Path { path, .. } => path,
+            Request::SyncMapped { .. } => {
+                // The machine's own rules say whether it is an error.
+                self.copies.values().for_each(|c| _ = os.sync(c.file, true));
+                return Ok(None);
+            }
+            _ => return Ok(self.about_open(machine, os, who, r)),
+        };
+        let Some(path) = Files::path(machine, who, path) else { return Ok(None) };
+        Ok(Some(match r {
+            Request::Open { flags, mode, .. } => self.opens(machine, os, who.0, path, *flags, *mode),
+            Request::Stat(Of::Path(_)) => os.stat(Which::Path(&path)).map(stat),
+            Request::Stat(_) => os.stat(Which::Itself(&path)).map(stat),
+            Request::List(_) => os.list(&path).map(|n| Answer::Names(n, Vec::new())),
+            Request::Map { from, count, writes, private, .. } => {
+                let flags = if *writes && !private { flags::READ_AND_WRITE } else { 0 };
+                os.open(&path, flags, 0).and_then(|f| {
+                    let done = self.maps(machine, os, who.0, f, (*from, *count), *private);
+                    self.closes(os, f);
+                    done
+                })
+            }
+            Request::WatchPath { .. } => return stop("not emulated: to watch a directory of the real world"),
+            Request::Path { call, .. } => about_path(machine, os, who, &path, call),
+            _ => unreachable!("it has a path"),
+        }))
+    }
+
+    fn opens(
+        &mut self,
+        machine: &mut Machine,
+        os: &mut dyn Posix,
+        p: u32,
+        path: Vec<u8>,
+        flags: u32,
+        mode: u32,
+    ) -> Known {
+        machine.processes[p as usize].free_number()?;
+        let n = os.open(&path, flags, mode)?;
+        self.open.insert(n, path);
+        Ok(Answer::Word(machine.leads_to(p, Thing::Real(n), flags)? as i64))
+    }
+
+    fn about_open(
+        &mut self,
+        machine: &mut Machine,
+        os: &mut dyn Posix,
+        (p, t): (u32, u32),
+        r: &Request,
+    ) -> Option<Known> {
+        let fd = match r {
+            Request::Stat(Of::Number(fd)) | Request::Map { of: Of::Number(fd), .. } => *fd,
+            Request::Read { fd, .. }
+            | Request::Scatter { fd, .. }
+            | Request::Write { fd, .. }
+            | Request::Left { fd }
+            | Request::Seek { fd, .. }
+            | Request::Resize { fd, .. }
+            | Request::Changed { fd, .. }
+            | Request::Mode { fd, .. }
+            | Request::Attribute { fd, .. }
+            | Request::PathOf { fd }
+            | Request::Sync { fd, .. }
+            | Request::LockPart { fd, .. }
+            | Request::UnlockPart { fd, .. } => *fd,
+            _ => return None,
+        };
+        let open = &machine.open[&machine.processes[p as usize].number(fd)?];
+        let (Thing::Real(n), flags) = (&open.thing, open.flags) else { return None };
+        let (n, writes) = (*n, flags & 3 != 0);
+        let size = |os: &mut dyn Posix| os.stat(Which::Open(n)).map(|m| m.size);
+        let done = |done: Result<(), Error>| done.map(|()| Answer::Done);
+        Some(match r {
+            Request::Stat(_) => os.stat(Which::Open(n)).map(stat),
+            Request::Map { writes: shares, private, .. }
+                if flags & 3 == flags::WRITE || *shares && !private && !writes =>
+            {
+                Err("EACCES")
+            }
+            Request::Map { from, count, private, .. } => self.maps(machine, os, p, n, (*from, *count), *private),
+            Request::Read { max, at, .. } => read(os, n, *max as u64, *at).map(Answer::Bytes),
+            Request::Scatter { from, count, .. } => {
+                let places = machine.processes[p as usize].parts(t, *from, *count);
+                let most = places.iter().map(|l| l.1).sum();
+                read(os, n, most, None).map(|b| calls::in_parts(places, b))
+            }
+            Request::Write { bytes, at, .. } => {
+                let bytes = bytes_of(machine, (p, t), bytes);
+                // One that has a copy: where in it they come to be.
+                let copy = if self.copies.is_empty() { None } else { os.stat(Which::Open(n)).ok() };
+                let copy = copy.and_then(|m| Some((self.copies.get(&m.file)?.node, m.size)));
+                let from = match at {
+                    _ if copy.is_none() => Ok(0),
+                    _ if flags & flags::APPEND != 0 => Ok(copy.expect("there is one").1),
+                    Some(at) => Ok(*at),
+                    None => os.seek(n, 0, 1),
+                };
+                let done = os.write(n, &bytes, *at);
+                if let (Ok(count), Some((node, _)), Ok(from)) = (&done, copy, from) {
+                    machine.copies_write(node, from, &bytes[..*count], (p, t));
+                }
+                done.map(|n| Answer::Word(n as i64))
+            }
+            Request::Left { .. } => size(os).and_then(|all| {
+                let at = os.seek(n, 0, 1)?;
+                Ok(Answer::Word(all.saturating_sub(at) as i64))
+            }),
+            Request::Seek { to, from, .. } => os.seek(n, *to, *from).map(|n| Answer::Word(n as i64)),
+            Request::Resize { size, .. } => done(os.resize(n, *size)),
+            Request::Changed { at, .. } => done(os.set_time(Which::Open(n), *at)),
+            Request::Mode { mode, .. } => done(os.set_mode(Which::Open(n), *mode)),
+            // None are there, and none can be made.
+            Request::Attribute { call: AttributeCall::Names { most: 0 }, .. } => Ok(Answer::Word(0)),
+            Request::Attribute { call: AttributeCall::Names { .. }, .. } => Ok(Answer::Bytes(vec![])),
+            Request::Attribute { .. } => Err("EOPNOTSUPP"),
+            Request::PathOf { .. } => Ok(Answer::Bytes(self.open[&n].clone())),
+            Request::Sync { contents_only, .. } => done(os.sync(n, *contents_only)),
+            // Simple: nobody else hears of it. The JDK itself keeps what one JVM has locked.
+            Request::LockPart { .. } => Ok(Answer::Word(1)),
+            Request::UnlockPart { .. } => Ok(Answer::Done),
+            _ => unreachable!("one of those"),
+        })
+    }
+
+    fn maps(
+        &mut self,
+        machine: &mut Machine,
+        os: &mut dyn Posix,
+        p: u32,
+        file: Number,
+        (from, count): (u64, u64),
+        private: bool,
+    ) -> Known {
+        let about = os.stat(Which::Open(file))?;
+        if about.mode & FORMAT != REGULAR {
+            return Err("ENODEV");
+        }
+        let mut bytes = Vec::with_capacity(about.size as usize);
+        loop {
+            let more = os.read(file, MOST as usize, Some(bytes.len() as u64))?;
+            if more.is_empty() {
+                break;
+            }
+            bytes.extend(more);
+        }
+        let count = if count == u64::MAX { bytes.len() as u64 } else { count };
+        if count == 0 || !from.is_multiple_of(PAGE) {
+            return Err("EINVAL");
+        }
+        let of = match self.copies.get(&about.file) {
+            _ if private => Place::Node(Node::MAX),
+            Some(c) => {
+                machine.copies_are(c.node, &bytes);
+                Place::Node(c.node)
+            }
+            None => {
+                let path = format!("/outside/{file}");
+                machine.disk.put(&path, bytes.clone())?;
+                let Place::Node(node) = machine.disk.find(&path)? else { unreachable!("it was put there") };
+                machine.goes_through.insert(node);
+                self.copies.insert(about.file, Copy { file, node, path });
+                Place::Node(node)
+            }
+        };
+        let space = &mut machine.processes[p as usize].memory.space;
+        let at = space.map(of, &bytes, None, private, (from, count)).ok_or("ENOMEM")?;
+        Ok(Answer::Words(vec![at as i64, count as i64]))
+    }
+
+    /// The machine has it open no more. A copy may still need it.
+    fn closes(&mut self, os: &mut dyn Posix, n: Number) {
+        self.open.remove(&n);
+        if !self.copies.values().any(|c| c.file == n) {
+            os.close(n);
+        }
+    }
+
+    /// What was stored in mapped files is written to them, and what nobody has open any more is closed.
+    pub(super) fn moves(&mut self, machine: &mut Machine, os: &mut dyn Posix) {
+        for (node, from, bytes) in std::mem::take(&mut machine.stored) {
+            if let Some(c) = self.copies.values().find(|c| c.node == node) {
+                _ = os.write(c.file, &bytes, Some(from));
+            }
+        }
+        for n in std::mem::take(&mut machine.let_go) {
+            self.closes(os, n);
+        }
+        let is_mapped = |n: Node| machine.processes.iter().any(|p| p.memory.space.file(n).is_some());
+        let gone: Vec<_> = self.copies.iter().filter(|c| !is_mapped(c.1.node)).map(|c| *c.0).collect();
+        for key in gone {
+            let c = self.copies.remove(&key).expect("the same");
+            if !self.open.contains_key(&c.file) {
+                os.close(c.file);
+            }
+            machine.goes_through.remove(&c.node);
+            if let Ok(name) = machine.disk.name(&c.path) {
+                _ = machine.disk.unlink(name, false, 0);
+            }
+            machine.disk.let_go(c.node);
+        }
+    }
+}
+
+fn about_path(machine: &Machine, os: &mut dyn Posix, who: (u32, u32), path: &[u8], call: &PathCall) -> Known {
+    let other = |b: &Bytes| Files::path(machine, who, b).ok_or("EROFS");
+    let does = match call {
+        PathCall::MakeDirectory(mode) => Does::MakeDirectory(*mode),
+        PathCall::Remove { directory } => Does::Remove { directory: *directory },
+        PathCall::Rename(to) => Does::Rename(other(to)?),
+        PathCall::Link(to) => Does::Link(other(to)?),
+        PathCall::MakeLink(to) => Does::MakeLink(bytes_of(machine, who, to)),
+        PathCall::LinkTo => return os.link_to(path).map(Answer::Bytes),
+        // The JDK then copies it by itself.
+        PathCall::Clone(_) => return Err("EOPNOTSUPP"),
+        PathCall::Mode(mode) => return os.set_mode(Which::Path(path), *mode).map(|()| Answer::Done),
+        PathCall::Time { itself: true, .. } => return Err("EOPNOTSUPP"),
+        PathCall::Time { at, .. } => return os.set_time(Which::Path(path), *at).map(|()| Answer::Done),
+        PathCall::May(what) => return os.may(path, *what).map(|()| Answer::Done),
+        PathCall::Space => {
+            let (free, all) = os.space(path)?;
+            return Ok(Answer::Words(vec![(free / PAGE) as i64, (all / PAGE) as i64]));
+        }
+        PathCall::Real { must } => {
+            return match os.real(path) {
+                Ok(p) => Ok(Answer::Bytes(p)),
+                Err(e) if *must => Err(e),
+                Err(_) => Ok(Answer::Bytes(without_links(os, &String::from_utf8_lossy(path)).into_bytes())),
+            }
+        }
+        PathCall::Move { .. } | PathCall::Attributes(_) => return Err("EINVAL"),
+    };
+    os.does(path, &does).map(|()| Answer::Done)
+}
+
+/// So many at the most, in one go.
+fn read(os: &mut dyn Posix, n: Number, max: u64, at: Option<u64>) -> Result<Vec<u8>, Error> {
+    let mut most = max.min(MOST);
+    if most > PAGE {
+        // Programs ask for much more than there is. Files that the system makes up say that they have nothing.
+        let about = os.stat(Which::Open(n))?;
+        most = most.min(about.size.max(1 << 16));
+    }
+    os.read(n, most as usize, at)
+}
+
+/// Of a path that leads nowhere, what there is of it without links.
+fn without_links(os: &mut dyn Posix, path: &str) -> String {
+    let (mut there, mut rest) = (path.trim_end_matches('/'), String::new());
+    while let Some((above, name)) = there.rsplit_once('/') {
+        if let Ok(real) = os.real(there.as_bytes()) {
+            return plain(&format!("{}{rest}", String::from_utf8_lossy(&real)));
+        }
+        (there, rest) = (above, format!("/{name}{rest}"));
+    }
+    plain(path)
+}

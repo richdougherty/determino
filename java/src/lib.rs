@@ -253,7 +253,8 @@ fn run(w: &mut World, words: &[&str]) -> Result<Vec<String>, No> {
     Ok(match ended {
         Ended::At(who, i) => vec!["at".into(), n, written(who), i.to_string()],
         Ended::Rests => vec!["rests".into(), n],
-        Ended::Long => vec!["limit".into(), n],
+        // Nothing interrupts one from Java.
+        Ended::Long | Ended::Interrupted => vec!["limit".into(), n],
     })
 }
 

@@ -180,7 +180,7 @@ impl Debugger {
                     }
                 }
                 Ended::Rests => return Ok((vec![], false)),
-                Ended::Long => return Ok((vec![], true)),
+                Ended::Long | Ended::Interrupted => return Ok((vec![], true)),
             }
         }
         Ok((vec![], true))
