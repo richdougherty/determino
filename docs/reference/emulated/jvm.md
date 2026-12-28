@@ -74,7 +74,11 @@ Program-defined class loaders work, including `URLClassLoader` over a directory 
 - `redefineClasses` and `retransformClasses` update all classes in a call in one step, during which all threads stand still. A call already under way continues in the old version; every later call, including calls made from an old version, goes to the new version. Requests that HotSpot rejects are rejected with its message.
 - `getAllLoadedClasses`, `getObjectSize`, and adding jars to the boot loader and the class path work.
 
-Simpler than on a real JVM: transformers are not notified of the JDK's own classes as they load, new versions are not verified, and a jar for the boot loader is read whole when added. `Boot-Class-Path` in a manifest and native method prefixes stop the run.
+Transformers are told of the JDK's own classes too: of those that load after the agent has started, by the thread that loads them, except while that thread is in a transformer of the same agent.
+
+Compared against HotSpot 21 and 25: a program whose agents change its own classes and the JDK's gives the same output.
+
+Simpler than on a real JVM: a transformer gets no `ProtectionDomain` for a class of the JDK, two threads that load the same one at once may both call the transformers, new versions are not verified, and a jar for the boot loader is read whole when added. `Boot-Class-Path` in a manifest and native method prefixes stop the run.
 
 A JVM **attaches** an agent to another JVM on its machine, or with `-Djdk.attach.allowAttachSelf=true` to itself, via `com.sun.tools.attach.VirtualMachine`. A thread named "Attach Listener" calls `agentmain` alongside the program's threads. It prints HotSpot's warning first unless the JVM has `-XX:+EnableDynamicAgentLoading`. Simpler: there is a separate thread for each agent without files, signals, or sockets, and `load` is the only command a JVM supports. The target JVM needs a class path of a jar or multiple entries.
 

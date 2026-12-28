@@ -269,6 +269,15 @@ impl Jvm {
         self.modules.all.get(*self.modules.packages.get(&key)? as usize)
     }
 
+    /// The objects of the module that a loader's class of this name is in and of its loader, or null.
+    pub(crate) fn module_with(&self, class: &str, loader: u32) -> (i64, i64) {
+        let of = class.rsplit_once('/').map_or("", |c| c.0).to_string();
+        self.modules.packages.get(&(loader, of)).map_or((0, 0), |m| {
+            let m = &self.modules.all[*m as usize];
+            (m.object, m.loader)
+        })
+    }
+
     /// The object of the loader that a class of the JDK's own has.
     pub(crate) fn loader_of_module(&self, c: u32) -> i64 {
         self.module_of(c).map_or(0, |m| m.loader)

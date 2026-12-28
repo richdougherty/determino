@@ -15,6 +15,7 @@ import threading
 from typing import Any, BinaryIO, Callable, Iterable, Iterator, Optional
 
 from . import Array, Call, NotModelled, NotReached, Object, Point, Thread, View, Views, World, address, class_name, fields
+from ._export import Made
 from ._expressions import Refused, Scope, follow
 from ._picture import picture
 from ._sources import Sources
@@ -182,6 +183,7 @@ class Adapter:
         session = asked.get("session")
         if session:
             self.world = World.load(session)
+            made = Made(session, is_saved=True)
             # Of a program that has ended nothing stands anywhere: to the last thing that one of its threads did.
             if not self.world.threads and not self.world.back_to(Point("text", "")):
                 raise Failed("no threads remain in this session, and there is no history to step back through")
@@ -194,7 +196,8 @@ class Adapter:
                 if isinstance(given.get(words), str):
                     given[words] = given[words].split()
             self.world.java(files, asked.get("mainClass", ""), **given)
-        self.debugger = Debugger(self.world, None, self.print)
+            made = Made(files, asked.get("mainClass", ""), given)
+        self.debugger = Debugger(self.world, None, self.print, made)
         self.main = asked.get("mainClass")
         self.stops_first, self.stops_last = bool(asked.get("stopOnEntry")), bool(asked.get("stopAtEnd"))
         self.number(self.world.threads[0])

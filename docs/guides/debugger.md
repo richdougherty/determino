@@ -49,6 +49,7 @@ Each command produces the following effect or output:
 | `look memory` | Inspect a machine part: `clock`, `threads`, `memory`, `locks`, `jvm`, `gone`, `disk`, `console`, `net` |
 | `back`, `keep NAME`, `restore NAME` | Undo the last command, or save and return to a named point |
 | `record FILE` | Write the commands that led to the current point into `FILE` |
+| `test FILE` | [Write a Python or JUnit test](#turn-a-session-into-a-test) that repeats the session |
 
 Run `help` to list all commands, and press Enter on an empty line to repeat the last command. Write points [as in a script](../reference/points-and-steps.md#points).
 
@@ -207,6 +208,26 @@ See [what the protocol supports](../reference/debugging-protocol.md) and what it
 
 ## Turn a session into a test
 
-Use `record FILE` to save the commands that led to an interesting point, then return to that point with `python3 -m determino classes Till --commands FILE`.
+`test FILE` writes a test that repeats the session: `test test_till.py` for pytest, or `test TillTest.java` for JUnit. After `begin Ann`, `until Till.pay:6`, `hold Ann`, `go`, and `print Till.balance`, `test test_till.py` writes:
 
-To write a [test](tests.md) in Python, use the same commands as method calls: for example, `until Till.pay:6` becomes `ann.until("Till.pay:6")`.
+```text
+import determino
+
+
+def test_till():
+    world = determino.World()
+    jvm = world.java("classes", "Till")
+    ann = jvm.begin("Ann")
+    ann.until("Till.pay:6")
+    world.run(hold=[ann])
+    assert jvm.static_field("Till.balance") == 20
+```
+
+- The test asserts what you printed since the last command that changed something. If you printed nothing and the program has ended, it asserts the console output and the exit status.
+- What you undid with `back`, `rgo`, `rline`, or `restore` is not in the test. Where you went back into the middle of a run, the test has a run of that many steps, `world.run(max_steps=1247)`, and a comment that says where it ends. Replace it with a [point](../reference/points-and-steps.md#points) to keep the test valid when the program or the JDK changes.
+- The test records the order of events, not whether the result is right. If it shows a bug, change the assertion to the correct value: the test then fails until the bug is fixed.
+- The command also works in the [VS Code](vs-code.md) debug console. It does not overwrite a file. A session with `set` on a local variable or an object's field cannot be written as a test, and in Java neither can one on a static field.
+
+Continue with [writing tests in Python](tests.md) or [in Java](java.md).
+
+`record FILE` saves the commands themselves. Return to that point with `python3 -m determino classes Till --commands FILE`.
