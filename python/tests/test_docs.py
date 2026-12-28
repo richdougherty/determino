@@ -16,6 +16,10 @@ from unittest import mock
 
 from support import ROOT, environment
 
+import determino
+from determino._export import Made
+from determino.debugger import Debugger
+
 PAGES = [ROOT / "README.md", *sorted((ROOT / "docs").rglob("*.md"))]
 BLOCK = re.compile(r"^```(\w+)\n(.*?)^```$", re.M | re.S)
 JAVAC = os.path.join(os.environ.get("JAVA_HOME", "/usr"), "bin", "javac")
@@ -69,6 +73,15 @@ class Samples(unittest.TestCase):
                                          env=environment())
                     answers = re.findall(r"^> print Till.balance\n(.*)$", out.stdout, re.M)
                     self.assertEqual(["20", "100"], answers, out.stdout)
+            if page.name == "debugger.md":
+                text = next(body for words, body in blocks if words == "text" and body.startswith("import determino"))
+                said = []
+                world = determino.World()
+                world.java("classes", "Till")
+                d = Debugger(world, None, said.append, Made("classes", "Till"))
+                for line in ("begin Ann", "until Till.pay:6", "hold Ann", "go", "print Till.balance", "test test_till.py"):
+                    d.command(line)
+                self.assertEqual(pathlib.Path("test_till.py").read_text(encoding="utf-8"), text)
             names = {}
             for i, (words, body) in enumerate(blocks):
                 if words != "python":

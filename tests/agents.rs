@@ -33,6 +33,25 @@ fn a_java_agent_changes_classes_as_on_a_real_jvm() {
     }
 }
 
+/// Also of a class that another needs, and of those of the platform's loader; and not of what it loads itself as it is asked.
+#[test]
+fn a_java_agent_is_told_of_the_jdks_classes() {
+    let home = std::env::var("JDK25").unwrap_or("/usr/lib/jvm/java-25-openjdk-amd64".into());
+    let mut all = vec![(None, Memory::plain()), (None, Memory::arm(Runs::Interpreter))];
+    all.extend(Image::of(Path::new(&home)).ok().map(|jdk| (Some(jdk), Memory::plain())));
+    for (jdk, memory) in all {
+        let mut w = java("OfTheJdks", ".", memory.clone());
+        if let Some(jdk) = jdk {
+            let classes = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/guests/agents/files");
+            w = World::default();
+            w.add(java_machine_on(jdk, "m0", memory, &classes, None, "OfTheJdks").unwrap());
+        }
+        w.machines[0].add_option("-javaagent:agent.jar=opts=1").unwrap();
+        w.run(&Run::default()).unwrap();
+        assert_eq!(w.console(0), include_str!("guests/agents/OfTheJdks.expected"));
+    }
+}
+
 /// By `sun.tools.attach`, from itself and from another JVM of the machine. The class was there before the agent.
 #[test]
 fn an_agent_is_attached_to_a_jvm_that_runs() {

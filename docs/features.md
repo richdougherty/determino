@@ -14,13 +14,13 @@
 | [Language and bytecode](#language-and-bytecode) | 8 | 1 |  | 1 |  |
 | [Threads](#threads) | 7 |  |  |  |  |
 | [Memory and garbage collection](#memory-and-garbage-collection) | 4 |  | 1 |  |  |
-| [JDK standard library](#jdk-standard-library) | 13 | 5 | 4 |  |  |
+| [JDK standard library](#jdk-standard-library) | 14 | 4 | 4 |  |  |
 | [Compilers](#compilers) | 3 | 5 | 3 |  |  |
 | [Files and disks](#files-and-disks) | 4 | 2 | 3 |  |  |
 | [Network, clocks, and processes](#network-clocks-and-processes) | 8 | 1 |  |  | 1 |
 | [Scripting and execution control](#scripting-and-execution-control) | 10 |  | 1 |  |  |
 | [Automated schedule exploration](#automated-schedule-exploration) | 2 | 1 | 4 |  |  |
-| [Debuggers](#debuggers) | 5 | 3 | 1 |  |  |
+| [Debuggers](#debuggers) | 6 | 2 | 1 |  |  |
 | [Installation and startup](#installation-and-startup) | 7 | 1 | 5 |  |  |
 
 ## What comes next
@@ -161,7 +161,7 @@ Each has at least one program whose output matches a real JVM.
 | 🟡 | Preferences | Linux only |
 | ✅ | Foreign memory |  |
 | ⬜ | Foreign functions, JNI | a script could simulate the library, like a scripted program |
-| 🟡 | Java agents | `-javaagent`, attach, and new class versions work (Mockito 5 and JaCoCo run); transformers are not notified as JDK classes load. [More](reference/emulated/jvm.md#java-agents) |
+| ✅ | Java agents | `-javaagent`, attach, and new versions of the program's and the JDK's classes; Mockito 5 and JaCoCo run. [More](reference/emulated/jvm.md#java-agents) |
 | ⬜ | Vector API |  |
 | ⬜ | Flight Recorder | behaves like a JVM built without it |
 | ⬜ | Swing and AWT windows |  |
@@ -257,7 +257,7 @@ A single protocol is planned, so that every debugger supports the same features.
 | | | |
 |---|---|---|
 | ✅ | Built-in terminal debugger | [similar to jdb and gdb](guides/debugger.md) |
-| 🟡 | Exporting interactive sessions as scripts | commands can be saved and replayed, not yet exported as Python or Java |
+| ✅ | Exporting interactive sessions as tests | [in Python or Java](guides/debugger.md#turn-a-session-into-a-test), with `test FILE` |
 | 🟡 | Java Debug Wire Protocol (JDWP) | breakpoints, stepping, fields, exceptions, and calls. [More](reference/debugging-protocol.md) |
 | 🟡 | `determino-jdb`: jdb and determino commands | jdb commands only |
 | ✅ | Full-screen terminal view (TUI) | `--screen` shows threads, memory, and console. [How](guides/debugger.md#full-screen-terminal-view) |

@@ -7,7 +7,7 @@ work=$(mktemp -d)
 trap 'rm -r "$work"' EXIT
 mkdir -p files
 javac -g:lines -d "$work/agent" Teller.java
-javac -g:lines -cp "$work/agent" -d files Changing.java Kept.java Attaching.java
+javac -g:lines -cp "$work/agent" -d files Changing.java Kept.java Attaching.java OfTheJdks.java
 version() { # NAME, and what sed does to Kept.java
   mkdir -p "$work/$1" "files/versions/$1"
   sed "$2" Kept.java > "$work/$1/Kept.java"
@@ -28,6 +28,7 @@ jar --create --date $date --file files/agent.jar --manifest "$work/agent.txt" -C
 javac -g:none -d "$work/boot" beside/Boot.java
 jar --create --date $date --file files/versions/boot.jar -C "$work/boot" .
 java -Xshare:off -javaagent:files/agent.jar=opts=1 -Dversions=files/versions -cp files Changing > Changing.expected 2>&1 || true
+java -Xshare:off -javaagent:files/agent.jar=opts=1 -cp files OfTheJdks > OfTheJdks.expected 2>&1
 # Without what HotSpot's own code says of its state, and with the jar where the machine has it.
 java -Xshare:off -Djdk.attach.allowAttachSelf=true -cp files:files/versions/boot.jar Attaching files/agent.jar 2>&1 |
   sed '/ASSERTION FAILED/d; s/(\/.*agent.jar)/(\/app\/agent.jar)/' > Attaching.expected

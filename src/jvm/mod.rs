@@ -157,6 +157,9 @@ pub struct Jvm {
     pub(crate) for_boot: BTreeMap<String, Arc<Vec<u8>>>,
     /// The bytes of classes that are being defined, by their names.
     pub(crate) unread: BTreeMap<String, Arc<Vec<u8>>>,
+    /// What agents answered about a class of the JDK's that is being loaded: None if they
+    /// changed nothing.
+    pub(crate) answered: BTreeMap<String, Option<crate::jvm::agents::Changed>>,
     /// The same before that, by the array that they came in.
     pub(crate) kept_bytes: BTreeMap<i64, Vec<u8>>,
     /// Classes that these are given to define, before those above them are there, by the text of their name.
@@ -463,6 +466,7 @@ impl Jvm {
             originals: BTreeMap::new(),
             for_boot: BTreeMap::new(),
             unread: BTreeMap::new(),
+            answered: BTreeMap::new(),
             kept_bytes: BTreeMap::new(),
             read: BTreeMap::new(),
             unresolved: BTreeMap::new(),

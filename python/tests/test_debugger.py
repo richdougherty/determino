@@ -14,7 +14,109 @@ from unittest import mock
 from support import CLASSES, GUESTS, environment
 
 import determino
+from determino import _export
 from determino.debugger import COMMANDS, HELP, QUIT, Debugger, main, words_of
+
+
+class Exports(unittest.TestCase):
+    """Sessions written as tests, which come to the same world again."""
+
+    def session(self, main, *commands, kind=".py", **options):
+        w, said = determino.World(), []
+        w.java(CLASSES, main, **options)
+        d = Debugger(w, None, said.append, _export.Made(CLASSES, main, options))
+        for c in commands:
+            d.command(c)
+        with tempfile.TemporaryDirectory() as at:
+            path = pathlib.Path(at, f"SessionTest{kind}")
+            d.command(f"test {shlex.quote(str(path))}")
+            self.assertIn("wrote", said[-1])
+            return d, path.read_text(encoding="utf-8")
+
+    def again(self, *session, **options):
+        d, text = self.session(*session, **options)
+        names = {}
+        exec(compile(text.replace("def test_SessionTest():\n", "def test_SessionTest():\n    global world\n"), "a test", "exec"), names)
+        names["test_SessionTest"]()
+        self.assertTrue(names["world"].same_as(d.world), text)
+        return text.split("def test_SessionTest():\n")[1].replace(_export.quoted(CLASSES), chr(34) + "classes" + chr(34))
+
+    def test_threads_that_are_steered_and_a_value_that_is_asked_for(self):
+        self.assertEqual("""\
+    world = determino.World()
+    jvm = world.java("classes", "Buffers", memory="x86")
+    thread_0 = jvm.begin("Thread-0")
+    thread_0.until("load Buffers.y")
+    thread_0.step()
+    thread_1 = jvm.thread("Thread-1")
+    thread_1.until("load Buffers.x")
+    thread_1.step()
+    assert jvm.static_field("Buffers.x") == 0
+""", self.again("Buffers", "begin Thread-0", "until load Buffers.y", "step", "hold", "begin Thread-1", "until load Buffers.x",
+                "step", "free Thread-0", "print Buffers.x", memory="x86"))
+
+    def test_what_went_back_is_said_as_far_as_it_was_done(self):
+        text = self.again("Hasty", "go", "rgo Hasty.main", "line", "line all", "until ServerSocket.accept", "back", "go")
+        self.assertIn("world.run(max_steps=", text)
+        self.assertIn("# now main is at Hasty.main:", text)
+        self.assertIn("main = jvm.main\n    main.next_line()\n    main.next_line(all=True)\n    world.run()\n", text)
+        self.assertTrue(text.endswith("assert jvm.status == 0\n"), text)
+        self.assertNotIn("until(", text)
+
+    def test_a_thread_is_held_before_it_begins(self):
+        """The session went back over its beginning."""
+        text = self.again("Buffers", "begin Thread-0", "hold", "rgo Buffers.main", "go store Buffers.y", "step", memory="x86")
+        self.assertIn("    thread_0 = determino.Thread(world, (0, 0, 1))\n"
+                      '    thread_1 = world.run(until="store Buffers.y", hold=[thread_0]).thread\n    thread_1.step()\n', text)
+
+    def test_what_comes_from_outside(self):
+        text = self.again("Hasty", "break Hasty.main", "go", "tick 1.5", "clock -3", "room 7", "room all", "type a \"b\" \\ é",
+                          "settle", "set Hasty.plain = 3", "chaos 5", "hold disk", "delete 0", "go")
+        for line in ('world.run(until="Hasty.main")',
+                     "jvm.tick(1.5)", "jvm.shift_clock(-3.0)", "jvm.limit_disk_space(7)", "jvm.limit_disk_space(None)", "jvm.settle()",
+                     'jvm.change("Hasty.plain", 3)', 'world.run(hold=["disk"], chaos=5)'):
+            self.assertIn(f"    {line}\n", text)
+
+    def test_a_file_is_never_written_over_and_a_saved_session_is_loaded(self):
+        with tempfile.TemporaryDirectory() as at:
+            w, said = determino.World(), []
+            w.java(CLASSES, "Hasty")
+            saved, path = str(pathlib.Path(at, "saved")), pathlib.Path(at, "test_it.py")
+            d = Debugger(w, None, said.append)
+            for c in ("go Hasty.main", f"test {shlex.quote(str(path))}", f"save {shlex.quote(saved)}", f"load {shlex.quote(saved)}",
+                      "go", f"test {shlex.quote(str(path))}", f"test {shlex.quote(str(path))}"):
+                d.command(c)
+            self.assertIn("does not know what it began with", "\n".join(said))
+            self.assertIn("exists", said[-1])
+            names = {}
+            exec(path.read_text(encoding="utf-8"), names)
+            names["test_it"]()
+
+    def test_in_java(self):
+        _, text = self.session("Buffers", "begin Thread-0", "until load Buffers.y", "line", "step 2", "hold", "begin Thread-1", "step",
+                               "tick 1", "go", "print Buffers.x", kind=".java", memory="x86", arguments=["a"], seed=3)
+        text = re.sub(r"(main.0.), \d+", r"\1, N", text)
+        # A second has other numbers of ticks on macOS and Windows.
+        text = re.sub(r"tick 0/\d+", "tick 0/T", text)
+        self.assertIn(f"""\
+class SessionTest {{
+    @Test
+    void theSameRunAgain() {{
+        try (World world = new World()) {{
+            Machine jvm = world.java({_export.quoted(CLASSES)}, "Buffers").memory("x86").arguments("a").seed(3L).start();
+            EmulatedThread thread0 = jvm.begin("Thread-0");
+            thread0.until(Point.load("Buffers.y"));
+            thread0.until(Point.instruction("Buffers.lambda$main$0", N));
+            for (int i = 0; i < 2; i++) thread0.step();
+            EmulatedThread thread1 = jvm.thread("Thread-1");
+            thread1.step();
+            world.step("tick 0/T");
+            world.run().hold(thread0).go();
+            assertEquals(1L, jvm.staticField("Buffers.x"));
+        }}
+    }}
+}}
+""", text)
 
 
 class Talks(unittest.TestCase):

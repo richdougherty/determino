@@ -1,5 +1,10 @@
 # Changes
 
+## 0.38.0, 28 December 2026
+
+- `test FILE` in the debugger writes [a Python or JUnit test](docs/guides/debugger.md#turn-a-session-into-a-test) that repeats the session and asserts the values you printed.
+- [Java agents](docs/reference/emulated/jvm.md#java-agents) are told of the JDK's own classes as they load, and can change them.
+
 ## 0.37.0, 28 December 2026
 
 - Machines created with `ipv6=True` reach each other [by IPv6](docs/reference/emulated/network.md#ipv6). `machine.ipv6_address` returns such an address, and `world.set_addresses` accepts them.

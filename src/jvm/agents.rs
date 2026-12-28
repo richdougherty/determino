@@ -2,7 +2,8 @@
 //!
 //! An agent's jar is on the end of the program's class path. When the JVM is up, the first thread calls the agent's `premain`, before it
 //! loads the main class. From then on the agent's transformers are called by the thread that defines a class, with its bytes,
-//! before they are read: first those that can't be asked again, then those that can. They aren't told of hidden classes. What
+//! before they are read: first those that can't be asked again, then those that can. They aren't told of hidden classes. Of a
+//! class of the JDK's the thread that loads it asks once its file is read. It keeps the answer, and begins to load again. What
 //! an agent changes later is parsed by its thread, and then all classes of that call change in one step, for which all threads stand still.
 //!
 //! A JVM attaches an agent to another of its machine, or to itself, by `sun.tools.attach`. A thread of that one then does what the
@@ -11,7 +12,8 @@
 //! A method that is under way goes on in its old version, which gets a number of its own as a method, and a class of its own to
 //! say which class file it is of. The new version has the old numbers: so whatever calls it, or holds it, leads there.
 //!
-//! Simple: transformers aren't told of the JDK's own classes as they load, and a new version isn't verified. Not here:
+//! Simple: two threads that load the same class of the JDK's at once may both ask, they are given no protection domain,
+//! and a new version isn't verified. Not here:
 //! native methods' prefixes, and `Boot-Class-Path` in a manifest.
 
 use crate::guest::Stop;
@@ -46,6 +48,14 @@ pub(crate) struct Agent {
     busy: BTreeSet<u32>,
 }
 
+/// What agents made of a class file.
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub(crate) struct Changed {
+    /// Before those that can be asked again.
+    from: Arc<Vec<u8>>,
+    bytes: Arc<Vec<u8>>,
+}
+
 /// A class's new version.
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub(crate) struct Change {
@@ -75,6 +85,16 @@ pub(crate) enum About {
     MayAgainAsked,
     /// Two arrays of bytes: what a class was before those that can be asked again, and after them.
     Keeps,
+    /// The name of a class as a text's number: as a String.
+    Name,
+    /// The same number: the bytes of its file, as a new array.
+    File,
+    /// The same number: the loader that Java's code says it has, the platform's or none.
+    Loader,
+    /// A class's name and its loader: the module that its package is in, or null.
+    Module,
+    /// That number, and the array that the agents gave back, or null if they changed nothing.
+    Answered,
     /// The bytes of the class of a Class object, as a new array; null if nobody kept them.
     Original,
     /// A Class object and the array of its new bytes. Whether only those were asked that can be asked again.
@@ -327,8 +347,12 @@ impl Jvm {
         let module = self.refer(call(VIRTUAL, "java/lang/Class", "getModule()Ljava/lang/Module;"));
         let transform = self.refer(call(SPECIAL, IMPLEMENTATION, TRANSFORM));
         // Without one the JDK takes the loader's unnamed module.
-        let mut code = Code::new(&[Const(0), SetLocal(6), Local(2), If(self::If::Eq, label(0))]);
-        code.add(&[Local(2), module, SetLocal(6)]).mark(0);
+        let mut code = Code::new(&[Local(2), If(self::If::Eq, label(20))]);
+        code.add(&[Local(2), module, SetLocal(6), Goto(label(0))]).mark(20);
+        // The name can be a text that some loader has just put together.
+        let intern = self.refer(call(VIRTUAL, "java/lang/String", &format!("intern(){TEXT}")));
+        code.add(&[Local(1), If(self::If::Eq, label(21)), Local(1), intern, SetLocal(1)]).mark(21);
+        code.add(&[Local(1), Local(0), Agents(About::Module), SetLocal(6)]).mark(0);
         code.add(&[Local(4), SetLocal(7), Local(5), If(self::If::Ne, label(1))]);
         let mut handlers = vec![];
         let mut next = 2;
@@ -366,6 +390,43 @@ impl Jvm {
         let m = self.made(NAME, 6, 10, code);
         self.methods[m as usize].handlers = handlers;
         m
+    }
+
+    /// What asks the agents about a class of the JDK's that is being loaded: it is given the name as a text's number.
+    fn asks_of_the_jdks(&mut self) -> u32 {
+        const NAME: &str = "the JVM's question to its agents about a class of the JDK's";
+        if let Some(m) = self.method_names.get(NAME) {
+            return *m;
+        }
+        let mut code =
+            Code::new(&[Local(0), Agents(About::File), SetLocal(1), Local(0), Agents(About::Loader), Local(0)]);
+        code.add(&[
+            Agents(About::Name),
+            Const(0),
+            Const(0),
+            Local(1),
+            Const(0),
+            Call(self.transformers()),
+            SetLocal(2),
+        ]);
+        code.add(&[Local(2), Local(1), IfTwo(self::If::Ne, label(0)), Const(0), SetLocal(2)]).mark(0);
+        let code = code.add(&[Local(0), Local(2), Agents(About::Answered), Return]).end();
+        self.made(NAME, 1, 3, code)
+    }
+
+    /// The class file of a class of the JDK's that this thread has just read, or what agents have made of it.
+    pub(crate) fn answered_for(&mut self, t: u32, name: &str, file: Arc<ClassFile>) -> Result<Arc<ClassFile>, Trouble> {
+        match self.answered.get(name).cloned() {
+            Some(None) => Ok(file),
+            Some(Some(Changed { from, bytes })) => {
+                self.unread.insert(name.into(), from);
+                Ok(Arc::new(self.read_class(&bytes, Some(name), 0, 0, 0)?))
+            }
+            None if self.agents.iter().any(|a| a.asks(t, false) || a.asks(t, true)) => {
+                Err(Trouble::First(self.asks_of_the_jdks()))
+            }
+            None => Ok(file),
+        }
     }
 
     /// What `defineClass1` does first if there are agents: which locals have the loader, the name with dots, the bytes, from
@@ -417,10 +478,14 @@ impl Jvm {
         let loader = self.refer(call(VIRTUAL, "java/lang/Class", "getClassLoader0()Ljava/lang/ClassLoader;"));
         let name = self.refer(call(VIRTUAL, "java/lang/Class", &format!("getName(){TEXT}")));
         let slashes = self.refer(call(VIRTUAL, "java/lang/String", &format!("replace(CC){TEXT}")));
-        // Simple: where there is only the public one, a class of the boot loader has one too.
-        let domain = if self.version.fills_classes() { "getProtectionDomain" } else { "getProtectionDomain0" };
-        let domain = format!("{domain}()Ljava/security/ProtectionDomain;");
-        let domain = self.refer(call(VIRTUAL, "java/lang/Class", &domain));
+        const DOMAIN: &str = "a class's domain, or null if it is the boot loader's";
+        let domain = match self.method_names.get(DOMAIN) {
+            Some(m) => *m,
+            None => {
+                let code = self.native("java/lang/Class.getProtectionDomain0()Ljava/security/ProtectionDomain;");
+                self.made(DOMAIN, 1, 2, code.expect("in every version"))
+            }
+        };
         let refused = self
             .throws_for("java/lang/instrument/UnmodifiableClassException", "throw that no agent may change a class");
         let mut code = Code::new(&[Agents(About::Forgets), Const(0), SetLocal(4)]);
@@ -446,7 +511,7 @@ impl Jvm {
         }
         let ask = Call(self.transformers());
         code.add(&[Local(6), Local(6), loader, Local(6), name, Const('.' as i64), Const('/' as i64), slashes]);
-        code.add(&[Local(6), Local(6), domain, Local(7), Const(again as i64), ask]);
+        code.add(&[Local(6), Local(6), Call(domain), Local(7), Const(again as i64), ask]);
         code.add(&[Agents(About::Reads(again))]);
         code.add(&[Local(4), Const(1), Do(crate::jvm::Ty::Int, crate::jvm::Do::Add), SetLocal(4), Goto(label(0))]);
         code.mark(1).add(&[Agents(About::Changes), Return]).end()
@@ -603,6 +668,7 @@ impl Jvm {
     }
 
     pub(crate) fn was_defined(&mut self, class: u32) {
+        self.answered.remove(&*self.classes[class as usize].name);
         if let Some(bytes) = self.unread.remove(&*self.classes[class as usize].name) {
             self.originals.insert(class, bytes);
         }
@@ -649,6 +715,13 @@ impl Thread {
         for f in &mut self.frames {
             f.method = old.get(&f.method).copied().unwrap_or(f.method);
         }
+    }
+
+    /// Makes an array with these bytes, on top.
+    fn has_array(&mut self, jvm: &mut Jvm, bytes: &[u8]) {
+        let at = jvm.make_array(jvm.array_of_bytes(), bytes.len() as u32);
+        self.slots.push(at);
+        self.first = Some(crate::jvm::First::Fill { at: jvm.bytes_of(at) as i64, bytes: bytes.to_vec(), text: None });
     }
 
     pub(crate) fn about_agents(
@@ -709,6 +782,42 @@ impl Thread {
                     jvm.kept_bytes.insert(after, answer.bytes()?);
                 }
             }
+            About::Name => {
+                let name = jvm.texts[self.top(0) as usize].clone();
+                if let Some(s) = self.text(jvm, &name)? {
+                    self.pop();
+                    self.slots.push(s);
+                }
+            }
+            About::File => {
+                let name = self.pop() as usize;
+                let Some(bytes) = jvm.unread.get(&jvm.texts[name]).cloned() else {
+                    return crate::guest::stop("a class for the agents whose file nobody kept")?;
+                };
+                self.has_array(jvm, &bytes);
+            }
+            About::Loader => {
+                let name = self.pop() as usize;
+                self.slots.push(jvm.module_with(&jvm.texts[name], 0).1);
+            }
+            About::Module => {
+                let (loader, name) = (self.pop(), self.pop());
+                let name = if name == 0 { None } else { Some(jvm.literal(name)?.to_string()) };
+                let loader = jvm.number_of_loader(loader)?;
+                self.slots.push(name.map_or(0, |n| jvm.module_with(&n, loader).0));
+            }
+            About::Answered => {
+                let (after, name) = (self.pop(), self.pop() as usize);
+                let answer = match after {
+                    0 => None,
+                    _ => {
+                        let bytes = answer.bytes()?;
+                        let from = jvm.kept_bytes.remove(&after).unwrap_or_else(|| bytes.clone());
+                        Some(Changed { from: from.into(), bytes: bytes.into() })
+                    }
+                };
+                jvm.answered.insert(jvm.texts[name].clone(), answer);
+            }
             About::Original => {
                 let c = jvm.mirrored(self.top(0))?;
                 let Some(bytes) = jvm.originals.get(&c).cloned() else {
@@ -724,10 +833,7 @@ impl Thread {
                     return Ok(());
                 };
                 self.pop();
-                let at = jvm.make_array(jvm.array_of_bytes(), bytes.len() as u32);
-                self.slots.push(at);
-                self.first =
-                    Some(crate::jvm::First::Fill { at: jvm.bytes_of(at) as i64, bytes: bytes.to_vec(), text: None });
+                self.has_array(jvm, &bytes);
             }
             About::Reads(again) => {
                 let (array, class) = (self.pop(), self.pop());

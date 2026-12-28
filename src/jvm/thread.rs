@@ -476,6 +476,7 @@ impl Thread {
             }
             Ins::Agents(AgentAbout::Keeps) => Request::Peek(jvm.whole(top(1))?),
             Ins::Agents(AgentAbout::Reads(_) | AgentAbout::ForBoot) => Request::Peek(jvm.whole(top(0))?),
+            Ins::Agents(AgentAbout::Answered) if top(0) != 0 => Request::Peek(jvm.whole(top(0))?),
             Ins::Agents(AgentAbout::Attach) => {
                 Request::Attach { process: top(1), agent: jvm.literal(top(0))?.to_string() }
             }
@@ -747,7 +748,7 @@ impl Thread {
     }
 
     /// The String of this text if there is one; if not, makes it, and the instruction comes again.
-    fn text(&mut self, jvm: &mut Jvm, text: &str) -> Result<Option<i64>, Trouble> {
+    pub(crate) fn text(&mut self, jvm: &mut Jvm, text: &str) -> Result<Option<i64>, Trouble> {
         if let Some(s) = jvm.interned.get(text) {
             return Ok(Some(*s));
         }
@@ -1108,7 +1109,7 @@ impl Thread {
                 }
                 return Ok(());
             }
-            Some(First::Load { classes, stage }) => return self.loaded(jvm, classes, stage, answer),
+            Some(First::Load { classes, stage }) => return self.loaded(jvm, t, classes, stage, answer),
             Some(First::Unwind(e)) => return self.unwind(jvm, e, &answer),
             Some(First::Halves(_)) if answer == Answer::Error("EFAULT".into()) => return Err(fault()),
             Some(First::Halves(h)) => return self.half_done(h, answer),
@@ -2495,6 +2496,7 @@ impl Thread {
     fn loaded(
         &mut self,
         jvm: &mut Jvm,
+        t: u32,
         mut classes: Vec<Loading>,
         stage: Stage,
         answer: Answer,
@@ -2510,6 +2512,7 @@ impl Thread {
                 Answer::Error(_) if jvm.for_boot.contains_key(&l.name) => {
                     l.file = Some(Arc::new(ClassFile::read(&jvm.for_boot[&l.name])?));
                     jvm.keeps_original(&l.name, 0, jvm.for_boot[&l.name].to_vec());
+                    self.asks_about(jvm, t, l)?;
                     Stage::Define
                 }
                 // Who asks for it by name is told so.
@@ -2540,7 +2543,10 @@ impl Thread {
                 l.file = Some(Arc::new(file));
                 Stage::Close(fd)
             }
-            Stage::Close(_) => Stage::Define,
+            Stage::Close(_) => {
+                self.asks_about(jvm, t, l)?;
+                Stage::Define
+            }
             Stage::Define => {
                 let file = l.file.clone().expect("read");
                 // A class comes after those above it. Another thread may have been quicker.
@@ -2571,6 +2577,26 @@ impl Thread {
             }
         };
         self.first = Some(First::Load { classes, stage });
+        Ok(())
+    }
+
+    /// Agents may change a class before it is defined. If they are to be asked first, all comes again after that.
+    fn asks_about(&mut self, jvm: &mut Jvm, t: u32, l: &mut Loading) -> Result<(), Trouble> {
+        let file = l.file.clone().expect("read");
+        if l.place > 0 || jvm.agents.is_empty() {
+            return Ok(());
+        }
+        match jvm.answered_for(t, &l.name, file) {
+            Ok(file) => l.file = Some(file),
+            Err(e) => {
+                self.frame().at += 1;
+                if matches!(e, Trouble::First(_)) {
+                    jvm.texts.push(l.name.clone());
+                    self.slots.push(jvm.texts.len() as i64 - 1);
+                }
+                return Err(e);
+            }
+        }
         Ok(())
     }
 

@@ -1,0 +1,17 @@
+premain opts=1 in main, loader AppClassLoader
+retransform true, redefine true, prefix false
+  once: java/util/OptionalDouble of module java.base, loader null, no domain
+  again: java/util/OptionalDouble of module java.base, loader null, no domain
+OptionalDoubleNOTHIN
+  again: java/util/OptionalDouble of module java.base, loader null, there already, no domain
+OptionalDoubleNOTHIN
+  once: java/util/JumboEnumSet of module java.base, loader null, no domain
+  again: java/util/JumboEnumSet of module java.base, loader null, no domain
+65
+  once: java/sql/SQLRecoverableException of module java.sql, loader PlatformClassLoader
+  again: java/sql/SQLRecoverableException of module java.sql, loader PlatformClassLoader
+class java.sql.SQLException
+0
+  once: Kept of an unnamed module, loader 
+  again: Kept of an unnamed module, loader 
+Kept

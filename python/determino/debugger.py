@@ -5,6 +5,7 @@ It can also go back: each command begins with a copy of the world, and `back` re
 from __future__ import annotations
 
 import argparse
+import collections
 import enum
 import re
 import shlex
@@ -14,9 +15,10 @@ from typing import Callable, NamedTuple, Optional
 import determino
 from determino import jdb
 from determino import Array, NotModelled, NotReached, Object, Thread, World, fields
+from determino import _export
 from determino._expressions import Refused, Scope
 from determino._options import add_machine_options, print_any_letter
-from determino._points import as_point, points_by_thread
+from determino._points import Point, as_point, points_by_thread
 
 HELP = """\
 where it stands
@@ -74,6 +76,8 @@ there and back
   save FILE, load FILE   the whole session: the world, and what there is to go back over
   script                 what was done, step by step and run by run, as `follow` in a script takes it
   record FILE            the commands that led here, for --commands
+  test FILE              a test that does the same: `test test_till.py` in Python, `test TillTest.java` for JUnit. What was printed
+                         since the last command that changed something is what it asserts
   machine N              look at another machine
   quit (q)"""
 
@@ -86,7 +90,8 @@ MAX_STEPS = 10_000_000
 
 
 class Debugger:
-    def __init__(self, world: World, source: Optional[str] = None, say: Callable[[str], None] = print):
+    def __init__(self, world: World, source: Optional[str] = None, say: Callable[[str], None] = print,
+                 made: Optional[_export.Made] = None):
         self.world, self.source, self.say = world, source, say
         world.history = True
         self.who = at_work(world).who if world.threads else (0, 0, 0)
@@ -101,6 +106,14 @@ class Debugger:
         self.recorded: list[str] = []
         self.printed = {m.number: len(m.console) for m in world.machines}
         self.last = ""
+        #: For `test`: what the session began with, what was done since then, how the last of it is said with the library, and
+        #: what was printed since.
+        self.made = made
+        self.before = world.script()
+        self.did: list[_export.Did] = []
+        self.there: frozenset[tuple[int, int, int]] = frozenset()
+        self.how: Optional[list[_export.How]] = None
+        self.asked: list[_export.Asked] = []
 
     # What it is about
 
@@ -171,6 +184,10 @@ class Debugger:
             return True
         changes_world = command.effect in (Effect.WORLD, Effect.HISTORY)
         state = self.state() if changes_world else None
+        if changes_world:
+            self.catch_up()
+            self.there = frozenset(t.who for t in self.world.threads)
+        self.how = None
         done = True
         try:
             command.run(self, words[1:])
@@ -182,6 +199,7 @@ class Debugger:
         if done and command.effect in (Effect.WORLD, Effect.SESSION):
             self.recorded.append(line)
         if state is not None:
+            self.catch_up(self.how if done else None)
             self.undo.append(state)
             del self.undo[:-MAX_UNDO]
             self.show_console()
@@ -198,6 +216,27 @@ class Debugger:
         finally:
             self.say = say
         return "\n".join(said)
+
+    def catch_up(self, how: Optional[list[_export.How]] = None) -> None:
+        """Notes what has been done since the last time, which `how` says, and forgets what was gone back over."""
+        script, at, n = self.world.script(), len(self.before), 0
+        while n < len(self.did) and script[at:at + len(self.did[n].lines)] == self.did[n].lines:
+            at += len(self.did[n].lines)
+            n += 1
+        is_shorter = n < len(self.did)
+        del self.did[n:]
+        lines = script[at:]
+        if not lines and not is_shorter:
+            return
+        self.asked = []
+        if lines:
+            threads = [t for t in self.world.threads if t.name]
+            count = collections.Counter((t.who[:2], t.name) for t in threads)
+            names = {t.who: t.name for t in threads if t.name and count[t.who[:2], t.name] == 1}
+            t = self.thread
+            note = f"{t.name or t} is at {t.calls[0]}: {t.next_step}" if is_shorter and not t.is_gone and t.calls else ""
+            there = None if how is None or is_shorter else self.there
+            self.did.append(_export.Did(lines, None if is_shorter else how, names, note, there))
 
     def show_console(self) -> None:
         for m in self.world.machines:
@@ -287,17 +326,36 @@ class Debugger:
             self.say(f"#{slot} {names.get(slot, '')} = {value}{'' if found is None else f'  or {found!r}'}")
 
     def do_print(self, words: list[str]) -> None:
-        self.say(self.described(self.scope.read(" ".join(words))))
+        text = " ".join(words)
+        value = self.scope.read(text)
+        self.say(self.described(value))
+        if value is None or isinstance(value, (bool, int, float, str)):
+            is_local = bool(self.thread.calls) and text in self.scope.call.raw_locals
+            if is_local or re.fullmatch(r"[\w$]+(\.[\w$]+)+", text) and self.has_static(text):
+                self.asked.append(_export.Asked(self.who, self.call, text, not is_local, value))
+
+    def has_static(self, name: str) -> bool:
+        try:
+            self.thread.process.static_field(name)
+        except ValueError:
+            return False
+        return True
 
     def do_set(self, words: list[str]) -> None:
         what, equals, value = " ".join(words).partition("=")
         if not equals:
             raise Refused('set what? As `set Till.balance = 3`, `set name = "x"`')
         try:
-            self.scope.assign(what.strip(), self.scope.evaluate(value.strip()))
+            given = self.scope.evaluate(value.strip())
+            self.scope.assign(what.strip(), given)
+            if (given is None or isinstance(given, (bool, int, float, str))) and self.has_static(what.strip()):
+                self.says_on(self.who[:2], "change", what.strip(), given)
         except (ValueError, TypeError, OverflowError) as e:
             raise Refused(str(e)) from None
-        self.do_print([what.strip()])
+        self.said_after(what.strip())
+
+    def said_after(self, what: str) -> None:
+        self.say(self.described(self.scope.read(what)))
 
     def do_views(self, words: list[str]) -> None:
         v = self.scope.views(" ".join(words))
@@ -334,7 +392,9 @@ class Debugger:
                 self.say(f"... and {len(lines) - 200} more; specify what to look for")
 
     def do_step(self, words: list[str]) -> None:
-        self.thread.step(int(words[0]) if words else 1)
+        n = int(words[0]) if words else 1
+        self.thread.step(n)
+        self.how = [_export.Steps(self.who, n)]
         self.show_place()
 
     def do_line(self, words: list[str], into: bool = False) -> None:
@@ -343,13 +403,23 @@ class Debugger:
         if not ended and not t.is_gone:
             self.say(f"did not reach another line: {ended.reason}; `can` shows what can happen, and `line all` allows it")
         self.call = 0
+        c = None if t.is_gone or not t.calls else t.calls[0]
+        to = None if c is None or c.bytecode is None or not ended else Point("instruction", f"{c.class_name}.{c.method}", c.bytecode)
+        hold = tuple(self.held_now) if words == ["all"] else None
+        self.how = [_export.NextLine(t.who, into, hold, to)]
         self.show_place()
+
+    @property
+    def held_now(self) -> list[tuple[int, int, int] | str]:
+        return [*sorted(self.held), *sorted(self.held_parts)]
 
     def do_into(self, words: list[str]) -> None:
         self.do_line(words, True)
 
     def do_until(self, words: list[str]) -> None:
-        self.thread.until(*self.points_in(words))
+        points = self.points_in(words)
+        self.thread.until(*points)
+        self.how = [_export.Until(self.who, tuple(map(as_point, points)))]
         self.call = 0
         self.show_place()
 
@@ -384,13 +454,18 @@ class Debugger:
     def run(self, points: list) -> None:
         t = self.thread
         waits = []
+        how: list[_export.How] = []
         if points and t.who not in self.held and not t.is_gone and t.is_at(*points):
             # It was stopped here before.
             if t.can_go:
                 t.step()
+                how.append(_export.Steps(t.who, 1))
             else:
                 waits.append(t)
         ended = self.world._run_to(points_by_thread(points), self.all_held, max_steps=MAX_STEPS, chaos=self.chaos, past=waits)
+        if not waits and ended.reason != "limit":
+            found = ended.thread.who if ended.thread else None
+            self.how = [*how, _export.Go(tuple(map(as_point, points)), tuple(self.held_now), self.chaos, found)]
         if ended.thread:
             self.who, self.number, self.call = ended.thread.who, ended.thread.who[0], 0
             self.say(f"after {ended.steps} steps")
@@ -471,29 +546,42 @@ class Debugger:
 
     def do_settle(self, _: list[str]) -> None:
         self.machine.settle()
+        self.says_on(self.number, "settle")
 
     def do_fail(self, words: list[str]) -> None:
         self.thread.fail(*words[:1])
+        self.says_on(self.who, "fail", *words[:1])
         self.show_place()
 
+    def says_on(self, what: tuple | int, method: str, *arguments: object) -> None:
+        """What was done was this method, of a thread, a process or a machine."""
+        self.how = [_export.On(what, method, arguments)]
+
     def do_type(self, words: list[str]) -> None:
-        self.machine.type(" ".join(words) + "\n")
+        text = " ".join(words) + "\n"
+        self.machine.type(text)
+        self.says_on(self.number, "type", text)
 
     # What comes from outside
 
     def do_tick(self, words: list[str]) -> None:
         self.machine.tick(float(words[0]))
+        self.says_on(self.number, "tick", float(words[0]))
 
     def do_clock(self, words: list[str]) -> None:
         self.machine.shift_clock(float(words[0]))
+        self.says_on(self.number, "shift_clock", float(words[0]))
 
     def do_power(self, _: list[str]) -> None:
         self.machine.fail_power()
+        self.says_on(self.number, "fail_power")
         self.who, self.call = (self.number, 0, 0), 0
         self.show_place()
 
     def do_room(self, words: list[str]) -> None:
-        self.machine.limit_disk_space(None if words[0] == "all" else int(words[0]))
+        pages = None if words[0] == "all" else int(words[0])
+        self.machine.limit_disk_space(pages)
+        self.says_on(self.number, "limit_disk_space", pages)
 
     def other_machine(self, words: list[str]) -> determino.Machine:
         n = int(words[0])
@@ -503,9 +591,11 @@ class Debugger:
 
     def do_cut(self, words: list[str]) -> None:
         self.world.cut(self.machine, self.other_machine(words))
+        self.says_on(self.number, "cut", _export.OtherMachine(int(words[0])))
 
     def do_mend(self, words: list[str]) -> None:
         self.world.mend(self.machine, self.other_machine(words))
+        self.says_on(self.number, "mend", _export.OtherMachine(int(words[0])))
 
     def process_named(self, words: list[str]) -> determino.Process:
         n = int(words[0]) if words else self.who[1]
@@ -515,13 +605,19 @@ class Debugger:
         return found
 
     def do_kill(self, words: list[str]) -> None:
-        self.process_named(words).kill()
+        p = self.process_named(words)
+        p.kill()
+        self.says_on((self.number, p.number), "kill")
 
     def do_term(self, words: list[str]) -> None:
-        self.process_named(words).terminate()
+        p = self.process_named(words)
+        p.terminate()
+        self.says_on((self.number, p.number), "terminate")
 
     def do_collect(self, words: list[str]) -> None:
-        self.process_named([]).collect(soft=words == ["soft"])
+        p = self.process_named([])
+        p.collect(soft=words == ["soft"])
+        self.says_on((self.number, p.number), "collect", *([True] if words == ["soft"] else []))
 
     def do_back(self, words: list[str]) -> None:
         n = int(words[0]) if words else 1
@@ -554,11 +650,25 @@ class Debugger:
         self.who, self.call, self.recorded = at_work(self.world).who, 0, [f"load {shlex.quote(words[0])}"]
         self.number = self.who[0]
         self.printed = {m.number: len(m.console) for m in self.world.machines}
+        self.made, self.before, self.did = _export.Made(words[0], is_saved=True), self.world.script(), []
         self.show_place()
 
     def do_record(self, words: list[str]) -> None:
         with open(words[0], "w", encoding="utf-8") as f:
             f.write("".join(f"{line}\n" for line in self.recorded))
+
+    def do_test(self, words: list[str]) -> None:
+        self.catch_up()
+        if self.made is None:
+            raise Refused("this session does not know what it began with")
+        if self.world.script()[:len(self.before)] != self.before:
+            raise Refused("this is before the moment that was saved: go forward to it first")
+        m = self.world.machines[0]
+        ends = [("console", m.console), ("status", m.status)] if m.status is not None else []
+        text = _export.test_of(words[0], self.made, self.did, self.asked, ends)
+        with open(words[0], "x", encoding="utf-8") as f:
+            f.write(text)
+        self.say(f"wrote {words[0]}")
 
 
 class Effect(enum.Enum):
@@ -635,6 +745,7 @@ COMMANDS = {
     "load": Command(Debugger.do_load, Effect.HISTORY),
     "script": Command(Debugger.do_script),
     "record": Command(Debugger.do_record),
+    "test": Command(Debugger.do_test),
     "machine": Command(Debugger.do_machine, Effect.SESSION),
 }
 FULL_NAMES = {short: name for name, command in COMMANDS.items() for short in command.short}
@@ -700,11 +811,15 @@ def main(args: list[str]) -> int:
     try:
         if a.load:
             world = World.load(a.files)
+            made = _export.Made(a.files, is_saved=True)
         else:
             world = World()
-            world.java(a.files, a.main, class_path=a.class_path, memory=a.memory, jdk=a.jdk, options=a.option,
-                       arguments=a.arguments, seed=a.seed, processors=a.processors, bits=a.bits, jvm=a.jvm,
-                       ipv6=a.ipv6, gc=True if a.gc else None, quirks=quirks)
+            options = {"class_path": a.class_path, "memory": a.memory, "jdk": a.jdk, "options": a.option, "arguments": a.arguments,
+                       "seed": a.seed, "processors": a.processors, "bits": a.bits, "jvm": a.jvm, "ipv6": a.ipv6,
+                       "gc": True if a.gc else None, "quirks": quirks}
+            usual = {"memory": "plain", "jvm": "hotspot"}
+            made = _export.Made(a.files, a.main, {k: v for k, v in options.items() if v and v != usual.get(k) or v == 0 and k == "seed"})
+            world.java(a.files, a.main, **made.options)
     except (ValueError, OSError) as e:
         print(e, file=sys.stderr)
         return 2
@@ -714,7 +829,7 @@ def main(args: list[str]) -> int:
         except (ValueError, OSError) as e:
             print(e, file=sys.stderr)
             return 2
-    d = Debugger(world, a.source)
+    d = Debugger(world, a.source, made=made)
     if a.commands:
         with open(a.commands, encoding="utf-8") as f:
             for line in f:

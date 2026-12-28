@@ -29,4 +29,5 @@ The machine uses HotSpot's classes from the JDK you provide and models OpenJ9 be
 - Where OpenJ9 replaces JDK Java classes with its own, a program sees HotSpot's classes. Line numbers in stack traces and messages when a library is not found can differ.
 - Error messages for class file and linking errors (`VerifyError`, `ClassFormatError`, `NoSuchMethodError`, `IllegalAccessError`) are HotSpot's.
 - OpenJ9's own threads other than the Finalizer thread, and what its management beans report.
+- IBM Semeru gives digests and AES to OpenSSL. Here, the JDK's Java code and [HotSpot's intrinsics](compiler.md#hotspots-intrinsics) do that work, with the same results.
 - The age at which it releases a soft reference, and the files it writes on an `OutOfMemoryError`.
