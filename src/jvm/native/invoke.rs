@@ -43,6 +43,8 @@ const CALL_INTERFACE: i64 = 9;
 /// Of a class that is defined: another may see its private members; nobody finds it by its name.
 const NEST_MATE: i64 = 1;
 const HIDDEN: i64 = 2;
+/// It is let go only with its loader.
+const STRONG: i64 = 4;
 /// HotSpot heeds the JDK's own annotations in it.
 const HEEDED: i64 = 8;
 
@@ -549,6 +551,7 @@ impl Jvm {
         if flags & HIDDEN != 0 {
             let n = self.unused(|n| seen_by(number, &hidden_name(&file.name, n)));
             file.hide(hidden_name(&file.name, n));
+            file.strong = flags & STRONG != 0;
         }
         if number > 0 {
             file.defined_by(number);

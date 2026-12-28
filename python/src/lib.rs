@@ -496,6 +496,12 @@ impl PyWorld {
         })
     }
 
+    /// What keeps the object at this address from being collected.
+    fn gc_root_path(&self, of: (u32, u32), object: i64) -> Vec<String> {
+        let process = self.0.machines.get(of.0 as usize).and_then(|m| m.processes.get(of.1 as usize));
+        process.map_or(vec![], |p| p.gc_root_path(object))
+    }
+
     /// What the next collection of a process clears: object and reference, each its number and where it is.
     fn would_go(&self, of: (u32, u32), soft: bool) -> Vec<((u32, i64), (u32, i64))> {
         let process = self.0.machines.get(of.0 as usize).and_then(|m| m.processes.get(of.1 as usize));

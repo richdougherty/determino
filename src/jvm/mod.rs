@@ -217,6 +217,8 @@ pub struct Jvm {
     pub(crate) peak: u32,
     /// The exceptions that were made in a method that their traces leave out.
     pub(crate) hidden_tops: BTreeSet<i64>,
+    /// The classes that a collection has let go of, with their loaders. Nobody can come by them.
+    pub(crate) unloaded: BTreeSet<u32>,
     pub(crate) objects: Shared<Vec<Object>>,
     /// For each eight bytes of memory, the object they are in, and one more than its number: 0 is none.
     pub(crate) owners: Shared<Vec<u32>>,
@@ -495,6 +497,7 @@ impl Jvm {
             times_waits: false,
             peak: 0,
             hidden_tops: BTreeSet::new(),
+            unloaded: BTreeSet::new(),
             objects: Shared::default(),
             // Address 0 is null.
             owners: vec![0; 2].into(),

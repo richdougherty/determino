@@ -563,10 +563,11 @@ impl Jvm {
         k.file.as_ref().is_some_and(|f| !f.hidden) && k.element.is_none()
     }
 
-    /// Which of the classes a program can be told of: those with a file, and not what is kept of an old version.
+    /// Which of the classes a program can be told of: those with a file, and neither what is kept of an old version nor
+    /// what a collection has let go of.
     fn told_of(&self) -> Vec<u32> {
-        let all = self.classes.iter().enumerate().filter(|(_, k)| k.file.is_some() && k.now.is_none());
-        all.map(|(c, _)| c as u32).collect()
+        let all = (0..).zip(self.classes.iter()).filter(|(_, k)| k.file.is_some() && k.now.is_none());
+        all.map(|(c, _)| c).filter(|c| !self.unloaded.contains(c)).collect()
     }
 
     /// Parses a class's new version, and looks whether it can take the old one's place.

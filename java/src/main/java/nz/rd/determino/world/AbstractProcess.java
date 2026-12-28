@@ -262,6 +262,15 @@ abstract class AbstractProcess {
         return HeapEntry.parse(found);
     }
 
+    /**
+     * What keeps an object from being collected: the shortest chain of references from a root to it. Each line is one
+     * holder, such as a static field, a local, a field, an array element, or a class loader; the last line is the object. Empty if
+     * a collection can take it. Weak references do not count; soft references do.
+     */
+    public List<String> gcRootPath(EmulatedObject object) {
+        return world.ask("gc root path", id, object.address());
+    }
+
     /** Runs the garbage collector to reclaim unreachable objects. Requires {@link Machine.Settings#autoCollect}. */
     public void collect() {
         world.step("collect " + id);

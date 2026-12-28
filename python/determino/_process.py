@@ -247,6 +247,12 @@ class _ProcessBase:
         made = [c for c in self._world._native.compiled(self._id, method) if c[:2] == (entry, number)]
         return Compiled(*made[-1])
 
+    def gc_root_path(self, of: Object) -> list[str]:
+        """What keeps an object from being collected: the shortest chain of references from a root to it. Each line is one
+        holder, such as a static field, a local, a field, an array element, or a class loader; the last line is the object. Empty if a
+        collection can take it. Weak references do not count; soft references do."""
+        return self._world._native.gc_root_path(self._id, of._address)
+
     def would_clear(self, soft: bool = False) -> list[Clearable]:
         """What the next `collect` clears, in the order in which it reports them."""
         return [Clearable(self, *found) for found in self._world._native.would_go(self._id, soft)]

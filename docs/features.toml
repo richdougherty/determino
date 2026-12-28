@@ -131,6 +131,7 @@ about = "See [the JVM](reference/emulated/jvm.md)."
 "Out-of-memory errors and deep stacks" = "done"
 "Weak, soft and phantom references, finalizers, cleaners" = "done"
 "Garbage collection at arbitrary points" = "done: [triggered by the script](guides/failures.md)"
+"Class loaders are collected, and what keeps an object" = "done: [find a class loader leak](guides/failures.md#find-what-keeps-a-class-loader)"
 "Concurrent G1 and ZGC" = "todo: collections currently run in one step"
 "Compressed references, object layout, 32-bit mode" = "done"
 

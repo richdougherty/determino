@@ -106,9 +106,9 @@ impl Told {
 }
 
 impl Table {
-    /// The objects that the JVM holds.
-    pub(crate) fn objects(&self) -> impl Iterator<Item = &i64> {
-        self.all.iter().flat_map(|m| [&m.object, &m.loader]).chain([&self.unnamed])
+    /// The objects that the JVM holds: each module, and its loader or null.
+    pub(crate) fn objects(&self) -> impl Iterator<Item = (i64, i64)> + '_ {
+        self.all.iter().map(|m| (m.object, m.loader)).chain([(self.unnamed, 0)])
     }
 
     /// A line for each module.

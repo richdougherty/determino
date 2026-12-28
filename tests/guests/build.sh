@@ -25,6 +25,7 @@ for g in Sockets Web Begun; do java -Djava.net.preferIPv4Stack=true -cp classes 
 # Its answers are those of the interpreter, whose frames hold their objects to the end, and of a collector that stops the
 # program for all of a collection.
 java -Xint -XX:+UseSerialGC -cp classes Cleared > Cleared.expected
+java -cp classes LoaderLeaks > LoaderLeaks.expected
 java -Xmx64m -XX:MaxDirectMemorySize=2m -cp classes Heaps > Heaps.expected
 # Which operand's bits a result keeps is the interpreter's way on x86-64: compiled code can have them the other way round.
 java -Xint -cp classes Nans > Nans.expected

@@ -125,9 +125,8 @@ impl Jvm {
                         let since = [Sys(Kernel::Me), Sys(Kernel::Since), Const(0), Do(Ty::Long, self::Do::Sub)];
                         [&[Now(self::Now::Millis), Const(0)][..], &since, &[ReturnWide]].concat()
                     }
-                    "getTotalClassCount()J" => vec![ClassesLoaded, ReturnWide],
-                    // None ever goes.
-                    "getUnloadedClassCount()J" => vec![ConstWide(0), ReturnWide],
+                    "getTotalClassCount()J" => vec![ClassesLoaded(false), ReturnWide],
+                    "getUnloadedClassCount()J" => vec![ClassesLoaded(true), ReturnWide],
                     // Those of the program and of the JDK's; HotSpot has some more of its own.
                     "getTotalThreadCount()J" => vec![ThreadsBegun, ReturnWide],
                     "getLiveThreadCount()I" => {

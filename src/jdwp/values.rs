@@ -64,7 +64,7 @@ impl Debugger {
 
     /// Those that a debugger is told of: with a file or arrays, and none that is kept of an old version.
     pub(super) fn classes(&self) -> impl Iterator<Item = u32> + '_ {
-        let all = (0..).zip(self.jvm().classes.iter());
+        let all = (0..).zip(self.jvm().classes.iter()).filter(|(c, _)| !self.jvm().unloaded.contains(c));
         all.filter(|(_, k)| (k.file.is_some() || k.element.is_some()) && k.now.is_none()).map(|c| c.0)
     }
 

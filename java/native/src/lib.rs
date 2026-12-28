@@ -417,6 +417,10 @@ fn answer(world: i64, what: &str, words: &[&str]) -> Result<Vec<String>, Failure
             let (m, p) = of_process(w, p)?;
             w.machines[m as usize].processes[p as usize].ended.iter().map(i32::to_string).collect()
         }
+        ("gc root path", [p, object]) => {
+            let (m, p) = of_process(w, p)?;
+            w.machines[m as usize].processes[p as usize].gc_root_path(number(object)?)
+        }
         ("output", [p]) => {
             let (m, p) = of_process(w, p)?;
             vec![String::from_utf8_lossy(&w.machines[m as usize].processes[p as usize].output).into_owned()]

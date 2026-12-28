@@ -111,6 +111,8 @@ pub struct ClassFile {
     pub program: bool,
     /// Nobody finds it by its name, which has a number.
     pub hidden: bool,
+    /// Of a hidden one: it stays as long as its loader. Else only as long as somebody has it.
+    pub strong: bool,
     /// The constant that is the class itself.
     this: u16,
     /// Of a module: each service that it provides, and by which classes.
@@ -207,6 +209,7 @@ impl ClassFile {
             permitted: None,
             program: false,
             hidden: false,
+            strong: false,
             this: 0,
             provides: Vec::new(),
             interfaces: Vec::new(),

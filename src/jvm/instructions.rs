@@ -604,8 +604,8 @@ pub(crate) enum Ins {
     MostUsed,
     /// From now on.
     MostUsedAnew,
-    /// How many classes were loaded, and how many threads began.
-    ClassesLoaded,
+    /// How many classes were loaded, or, if so, of those how many a collection has let go of; and how many threads began.
+    ClassesLoaded(bool),
     ThreadsBegun,
     /// How many processors the machine has now.
     Processors,
