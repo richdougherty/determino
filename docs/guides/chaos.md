@@ -44,16 +44,18 @@ for seed in range(4):
     print(seed, jvm.console.splitlines())
 ```
 
-```text
+With one build of JDK 21, this prints:
+
+```console
 0 ['th', 'ready: false']
 1 ['th', 'ready: true']
 2 ['t', 'ready: true']
 3 ['the whole message', 'ready: true']
 ```
 
-With seed 0 the first read returned two bytes, and `park` returned before the other thread had set `ready`.
+With seed 0 the first read returned two bytes, and `park` returned before the other thread had set `ready`. Another version or build of the JDK takes other steps, so its seeds give other runs.
 
-The same seed on the same world always gives the same run. Once a seed shows a problem, set `world.history = True` and step backwards from the failure, or use the seed again with `until` to stop at a point on the way. If you run on from that point, the threads take new turns.
+The same seed on the same world with the same JDK always gives the same run. Once a seed shows a problem, set `world.history = True` and step backwards from the failure, or use the seed again with `until` to stop at a point on the way. If you run on from that point, the threads take new turns.
 
 ## What changes
 
