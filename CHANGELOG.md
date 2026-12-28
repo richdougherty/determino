@@ -1,5 +1,11 @@
 # Changes
 
+## 0.21.0, 28 December 2026
+
+- A debugging session can be saved and given to somebody else: the world, where it stands, and all that there is to go back over. `save FILE` in the debugger, `world.save(path)` with `world.history`, and "Save This Debugging Session" in VS Code. [How](docs/guides/debugger.md#save-a-session).
+- `world.script()` tells what was done as lines of text, steps and runs, and `world.follow(lines)` does it again.
+- A thread that is held in VS Code's debug console stays held when the program goes on by a button.
+
 ## 0.20.0, 28 December 2026
 
 - `python3 -m determino --screen classes Main`: the debugger on one screen of a terminal, with source, threads, calls, locals, the console, and the fields that threads have differently. Its keys go back, too. [How](docs/guides/debugger.md#on-one-screen).

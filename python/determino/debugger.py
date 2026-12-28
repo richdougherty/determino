@@ -56,7 +56,8 @@ there and back
                          is who wrote it last
   back [TIMES]           before the last command that changed something
   keep NAME, restore NAME
-  save FILE, load FILE   the whole world
+  save FILE, load FILE   the whole session: the world, and what there is to go back over
+  script                 what was done, step by step and run by run, as `follow` in a script takes it
   record FILE            the commands that led here, for --commands
   machine N              look at another machine
   quit (q)"""
@@ -79,8 +80,8 @@ class Debugger:
     def __init__(self, world: World, source: Optional[str] = None, say: Callable[[str], None] = print):
         self.world, self.source, self.say = world, source, say
         world.history = True
-        self.number = 0
-        self.who = (0, 0, 0)
+        self.who = at_work(world).who if world.threads else (0, 0, 0)
+        self.number = self.who[0]
         self.call = 0
         self.points: list[determino.Point] = []
         self.held: set[tuple[int, int, int]] = set()
@@ -546,16 +547,30 @@ class Debugger:
     def do_save(self, words: list[str]) -> None:
         self.world.save(words[0])
 
+    def do_script(self, words: list[str]) -> None:
+        self.say("\n".join(self.world.script()) or "nothing yet")
+
     def do_load(self, words: list[str]) -> None:
         self.world = World.load(words[0])
         self.world.history = True
-        self.number, self.who, self.call, self.done = 0, (0, 0, 0), 0, [f"load {shlex.quote(words[0])}"]
+        self.who, self.call, self.done = at_work(self.world).who, 0, [f"load {shlex.quote(words[0])}"]
+        self.number = self.who[0]
         self.told = {m.number: len(m.console) for m in self.world.machines}
         self.shows_place()
 
     def do_record(self, words: list[str]) -> None:
         with open(words[0], "w", encoding="utf-8") as f:
             f.write("".join(f"{line}\n" for line in self.done))
+
+
+def at_work(world: World) -> Thread:
+    """The thread to look at in a world that was saved: one that is in the program's own code, rather than waiting in the JDK's."""
+    def own(call: determino.Call) -> bool:
+        return call.line is not None and not call.class_name.startswith(("java.", "jdk.", "sun."))
+
+    there = [t for t in world.threads if not t.is_gone and t.calls]
+    return next((t for t in there if own(t.calls[0])), None) or next(
+        (t for t in there if any(own(c) for c in t.calls)), world.threads[0])
 
 
 def words_of(line: str) -> list[str]:
@@ -600,7 +615,7 @@ def main(args: list[str]) -> int:
                  "gc": True if a.gc else None, "quirks": {q.removesuffix(":off"): not q.endswith(":off") for q in a.quirk}}
         try:
             return screen.runs(mainClass=a.main, classPath=a.files, sourcePaths=[a.source or "."], memory=a.memory, jvm=a.jvm,
-                               load=a.files if a.load else None, **given)
+                               session=a.files if a.load else None, **given)
         except (ValueError, OSError, screen.Refusal) as e:
             print(e, file=sys.stderr)
             return 2

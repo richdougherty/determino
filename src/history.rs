@@ -12,6 +12,7 @@ use crate::jvm::Jvm;
 use crate::os::Body;
 use crate::profile::Profile;
 use crate::script::{Ended, Point, Run, Tells};
+use crate::session::Line;
 use crate::world::{Step, World};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::{Deref, DerefMut};
@@ -74,6 +75,8 @@ impl Did {
 type Points = [(Vec<Who>, Point)];
 /// So many things were done, and so many steps of the next.
 type Place = (usize, u64);
+/// What was done, where in it the world is, and the worlds that can't be made again, each after so many things.
+type Parts<'h> = (Vec<Vec<Line>>, Place, Vec<(usize, &'h World)>);
 
 /// A world, and how it came to be as it is. As a world it can be looked at and changed in every way: what isn't one of the methods
 /// here can't be done again, but can be gone back over.
@@ -142,6 +145,64 @@ impl History {
         &self.now
     }
 
+    pub(crate) fn parts(&self) -> Parts<'_> {
+        let lines = |d: &Did| match &d.does {
+            Does::Steps(all) => all.iter().map(|s| Line::Step(*s)).collect(),
+            Does::Run(run) => vec![Line::Run(Run { most: d.steps, ..run.clone() })],
+            Does::Unknown => vec![Line::Changed],
+        };
+        let is_needed = |i: usize| i == 0 || matches!(self.done[i - 1].does, Does::Unknown);
+        let mut worlds: Vec<_> = self.kept.iter().filter(|(i, _)| is_needed(**i)).map(|(i, w)| (*i, w)).collect();
+        if self.changes {
+            worlds.push((self.done.len(), &self.now));
+        }
+        (self.done.iter().map(lines).collect(), self.at, worlds)
+    }
+
+    /// The history that has these parts.
+    pub(crate) fn again(done: Vec<Vec<Line>>, at: Place, worlds: Vec<(usize, World)>) -> Result<History, Stop> {
+        let wrong = || Stop("its parts don't fit together".into());
+        let mut given: BTreeMap<usize, World> = worlds.into_iter().collect();
+        let mut h = History::new(given.remove(&0).ok_or_else(wrong)?);
+        for d in done {
+            let n = h.done.len() + 1;
+            let does = match &d[..] {
+                [Line::Changed] => {
+                    h.now = given.remove(&n).ok_or_else(wrong)?;
+                    h.kept.insert(n, h.now.clone());
+                    Does::Unknown
+                }
+                [Line::Run(run)] => {
+                    if h.now.run(&Run { points: vec![], ..run.clone() })?.1 != run.most {
+                        return Err(wrong());
+                    }
+                    Does::Run(run.clone())
+                }
+                all => {
+                    let step = |l: &Line| if let Line::Step(s) = l { Ok(*s) } else { Err(wrong()) };
+                    let all = all.iter().map(step).collect::<Result<Vec<Step>, Stop>>()?;
+                    all.iter().try_for_each(|s| h.now.must(*s))?;
+                    Does::Steps(all)
+                }
+            };
+            let steps = match &does {
+                Does::Steps(all) => all.len() as u64,
+                Does::Run(run) => run.most,
+                Does::Unknown => 1,
+            };
+            h.done.push(Did { does, steps });
+            h.at = (n, 0);
+            h.keeps_now_and_then();
+        }
+        if at.0 > h.done.len() || at.1 > 0 && h.done.get(at.0).is_none_or(|d| at.1 >= d.steps) {
+            return Err(wrong());
+        }
+        if at != h.at {
+            h.goes_to(at)?;
+        }
+        Ok(h)
+    }
+
     /// How many steps there are to go back over.
     pub fn steps(&self) -> u64 {
         self.done[..self.at.0].iter().map(|d| d.steps).sum::<u64>() + self.at.1
@@ -207,6 +268,10 @@ impl History {
             (does, _) => self.done.push(Did { does, steps }),
         }
         self.at = (self.done.len(), 0);
+        self.keeps_now_and_then();
+    }
+
+    fn keeps_now_and_then(&mut self) {
         let last = self.kept.keys().last().copied().unwrap_or(0);
         if self.done[last..].iter().map(|d| d.steps).sum::<u64>() > EVERY {
             self.kept.insert(self.done.len(), self.now.clone());

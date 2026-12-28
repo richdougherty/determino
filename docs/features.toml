@@ -44,8 +44,7 @@ what = "A debugger on one screen (TUI)"
 in = "0.20"
 [[roadmap]]
 what = "Debugging sessions to save and to share"
-[[roadmap]]
-what = "What nobody decides, on purpose: at random with a seed, PCT, or hostile"
+in = "0.21"
 [[roadmap]]
 what = "Limits of memory like a real JVM's"
 [[roadmap]]
@@ -213,7 +212,7 @@ about = "One protocol for all of them is the plan, so that each can do what the 
 "Threads, memory and the console on one screen (TUI)" = "done: `--screen`. [How](guides/debugger.md#on-one-screen)"
 "VS Code, and other editors by the Debug Adapter Protocol" = "done: breakpoints with conditions, data and exceptions, steps, back in time, and determino's commands in its console. [How](guides/vs-code.md)"
 "IntelliJ" = "todo"
-"A session saved, to share" = "part: a world can be saved, and opened by the same version"
+"A session saved, to share" = "done: with all there is to go back over, for the same version. [How](guides/debugger.md#save-a-session)"
 "Recording a run in the real world" = "todo"
 
 [areas."Installing and starting it"]

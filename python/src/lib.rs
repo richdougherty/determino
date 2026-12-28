@@ -17,6 +17,7 @@ use determino::os::Process;
 use determino::played;
 use determino::profile::Profile;
 use determino::script::{Ended, Point, Run, Thing, Value};
+use determino::session::Line;
 use determino::world::{Step, World};
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
@@ -298,7 +299,9 @@ impl PyWorld {
 
     #[setter]
     fn set_history(&mut self, on: bool) {
-        self.0.keeps(on);
+        if self.0.is_kept() != on {
+            self.0.keeps(on);
+        }
     }
 
     /// Back to the last time that a thread stood at one of the points, or on to the next: whose and which.
@@ -317,6 +320,18 @@ impl PyWorld {
     fn goes_back(&mut self, py: Python, who: Who, by: &str) -> PyResult<bool> {
         let h = &mut self.0;
         py.detach(|| if by == "line" { h.line_back(who) } else { h.step_back(who) }).map_err(stopped)
+    }
+
+    /// What was done since the history began, a line for each.
+    fn script(&self) -> Vec<String> {
+        self.0.script().iter().map(|l| l.to_string()).collect()
+    }
+
+    fn follow(&mut self, py: Python, lines: Vec<String>) -> PyResult<()> {
+        let lines: Vec<Line> =
+            lines.iter().map(|l| l.parse()).collect::<Result<_, String>>().map_err(PyValueError::new_err)?;
+        let h = &mut self.0;
+        py.detach(|| h.follow(&lines)).map_err(|s| PyValueError::new_err(s.0))
     }
 
     fn undo(&mut self, py: Python) -> PyResult<bool> {
@@ -343,7 +358,7 @@ impl PyWorld {
 
     #[staticmethod]
     fn load(py: Python<'_>, path: PathBuf) -> PyResult<PyWorld> {
-        py.detach(|| World::load(&path)).map(|w| PyWorld(w.into())).map_err(wrong)
+        py.detach(|| History::load(&path)).map(PyWorld).map_err(wrong)
     }
 
     fn can(&self) -> PyResult<Vec<String>> {
