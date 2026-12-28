@@ -12,12 +12,25 @@ Written from the library's own words by `scripts/python_reference.py`. `help(det
 [Object](#object) ·
 [Array](#array) ·
 [Ended](#ended) ·
+[Profile](#profile) ·
+[Steps](#steps) ·
 [Compiled](#compiled) ·
 [Goes](#goes) ·
 [Idle](#idle) ·
 [Point](#point)
 
 ## World
+
+**`profile(every=1009)`**
+
+Sees where the steps go that threads do in here, however they are run:
+
+    with world.profile() as p:
+        world.run()
+    print(p)
+
+It looks at one of `every` steps. The run is the same as without, and the same run has the same profile. What
+`World.step` and `Thread.step` do isn't in it.
 
 **`java(files, main='', *, class_path=None, memory='plain', jdk=None, name=None, seed=None, stack=0, heap=0, gc=None, disk=None, pace=None, options=(), arguments=(), environment={}, processors=None, bits=None, ipv6=False, quirks={}, jvm='hotspot', start=True)`**
 
@@ -106,6 +119,7 @@ Whether all of the two is the same.
 **`save(path)`**
 
 Into a file, which `World.load` reads back, with the same version of determino and the same JDK there.
+`determino.kept` does it by itself, and knows when to make it anew.
 
 **`World.load(path)`**
 
@@ -191,6 +205,24 @@ at once, or `"whole"`: all of it, so that no other thread comes in between. With
 such steps: `intrinsic("all", steps="whole")` is for the start of a program with many libraries, and `steps="element"`
 for what is under test. To have one off from the start, give the machine HotSpot's
 option: `options=["-XX:-UseSHA256Intrinsics"]`.
+
+**`in_order(on=True)`**
+
+From now on each load and store happens at once and for all threads, as if there were one processor that does one thing
+after another; with False again as the processor of `memory=` does it. That is one of the orders that each processor
+allows, and the quickest to run: nothing waits, and nothing old can be seen. Both begin with all stores in memory,
+as after `settle`.
+
+**`quick()`**
+
+For a part of a run that isn't under test, such as a server's start:
+
+    with jvm.quick():
+        world.run(until="com.acme.Till.pay")
+
+Within it loads and stores happen `in_order`, and each intrinsic that can takes an array whole. Threads still take
+turns, and all that happens can happen on a real JVM. What is left out are orders that another run could have there.
+Afterwards everything is as it was before.
 
 **`would_clear(soft=False)`**
 
@@ -321,7 +353,7 @@ own beside the others. Not on Windows.
 
 The program that it was started as, and the words after it.
 
-And, of this process, what a [machine](#machine) has: `main`, `threads`, `thread(name)`, `begin(name, hold=(), *, most=100000000)`, `begin_all(*names, hold=(), most=100000000)`, `status`, `static(name)`, `object(at)`, `compile(method, number=None, **ways)`, `compile_quickly(method)`, `code(method)`, `compiles(method, *about, most=1000)`, `discard(method)`, `intrinsics`, `intrinsic(name, on=True, steps='element')`, `would_clear(soft=False)`, `collect(soft=False, *, keep=(), first=())`.
+And, of this process, what a [machine](#machine) has: `main`, `threads`, `thread(name)`, `begin(name, hold=(), *, most=100000000)`, `begin_all(*names, hold=(), most=100000000)`, `status`, `static(name)`, `object(at)`, `compile(method, number=None, **ways)`, `compile_quickly(method)`, `code(method)`, `compiles(method, *about, most=1000)`, `discard(method)`, `intrinsics`, `intrinsic(name, on=True, steps='element')`, `in_order(on=True)`, `quick()`, `would_clear(soft=False)`, `collect(soft=False, *, keep=(), first=())`.
 
 ## Played
 
@@ -527,6 +559,32 @@ An object as memory has it now. Its fields are attributes, or `object["name"]` w
 How a run ended. `at` is the thread that stands at a point, and `point` which one. Without: nothing can happen but
 perhaps what was held (`rests`), or so many steps were done as were allowed (`limit`).
 
+## Profile
+
+Where the steps of a program went: `World.profile` makes one. Printed, it is a table of the methods with the most
+steps. A step isn't a time: what takes many here can be quick on a real JVM, whose compiler leaves much of it out.
+
+**`all`**
+
+All that was seen, the most steps first. The kinds: "own", "load", "store", "swap", "fence", "lock" and "system".
+
+**`steps`**
+
+How many there were, as far as those that were looked at tell.
+
+**`by(what='method')`**
+
+The steps by one thing, the most first: "method", which is the innermost call; "within", each method with all that it
+called; "thread"; or "kind".
+
+**`save(path)`**
+
+Into a file for programs that draw flame graphs: a line for each stack, `thread;outer;inner steps`.
+
+## Steps
+
+Steps of a thread that were of one kind and in the same calls, the outermost first.
+
 ## Compiled
 
 What was compiled of a method: with which number, and what that chose: each about what, which way was taken, of how many,
@@ -547,6 +605,27 @@ A place where a thread stops, before it does what is there.
 ## Points
 
 See [points and steps](points-and-steps.md).
+
+**`kept(make, *of)`**
+
+The world that `make(*of)` gives. The first time it is made; from then on it is read from this computer's disk, also
+by other processes.
+
+    def ready(library):
+        world = determino.World()
+        world.java(f"build/{library}", "Server")
+        world.run(until="says ready")
+        return world
+
+    world = determino.kept(ready, "jetty")
+
+It is made anew when anything has changed that it came from: determino, the JDK, the files that `World.java` and
+`Machine.java` were given, what the function itself says, and `of`. **What else it uses has to be in `of`**: other functions'
+code, a variable from outside, the contents of a file that it reads itself. They count by their `repr`.
+
+A world that is read back stands where it stood. Its threads and machines are in `world.machines`; what `make` had in
+variables is gone. The files are in a folder for caches, or in DETERMINO_KEPT, where only you can read them, as they hold
+all that the program had in memory. "off" there keeps nothing.
 
 **`begins(name='')`**
 

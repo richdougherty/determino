@@ -25,6 +25,39 @@ def world(main, **options):
 
 
 class Binding(unittest.TestCase):
+    def test_a_profile_says_where_the_steps_went_and_changes_nothing(self):
+        w, jvm = world("PutOff", memory="x86")
+        other = w.copy()
+        plain = other.run()
+        with w.profile(every=1) as p:
+            ended = w.run()
+        self.assertTrue(w.same_as(other))
+        self.assertEqual((ended.why, ended.steps), (plain.why, plain.steps))
+        # What isn't a thread's own step isn't in it: a store that reaches memory, say.
+        self.assertLess(0.9 * ended.steps, p.steps)
+        self.assertLessEqual(p.steps, ended.steps)
+        self.assertIn("Thread-0", p.by("thread"))
+        self.assertLess(0, p.by("within")["PutOff.goes"])
+        self.assertLessEqual(p.by()["PutOff.goes"], p.by("within")["PutOff.goes"])
+        self.assertEqual({"own", "load", "store"}, set(list(p.by("kind"))[:3]))
+        with tempfile.TemporaryDirectory() as d:
+            p.save(os.path.join(d, "putoff.txt"))
+            with open(os.path.join(d, "putoff.txt")) as f:
+                self.assertTrue(any(line.startswith("Thread-0;") and "PutOff.goes " in line for line in f))
+
+    def test_a_profile_of_some_steps_is_near_that_of_more_and_the_same_each_time(self):
+        def seen(every):
+            w, jvm = world("Digests")
+            with w.profile(every) as p:
+                w.run()
+            return p
+        more, some = seen(101), seen(1009)
+        self.assertEqual(some.all, seen(1009).all)
+        self.assertLess(abs(more.steps - some.steps), 2 * 1009)
+        first = list(more.by())[0]
+        self.assertEqual(first, list(some.by())[0])
+        self.assertLess(abs(more.by()[first] - some.by()[first]), 0.02 * more.steps)
+
     def test_a_program_that_only_looks_round_now_and_then_rests(self):
         w, jvm = world("Idles")
         ended = w.run(until=determino.method("Idles$Work.does"))
@@ -427,6 +460,30 @@ class Binding(unittest.TestCase):
         self.assertEqual(sorted(taken, reverse=True), taken)
         with self.assertRaisesRegex(ValueError, "can't be whole"):
             jvm.intrinsic("UseSHA256Intrinsics", steps="whole")
+
+    def test_a_quick_part_of_a_run_leaves_everything_as_it_was(self):
+        for memory in ("x86", "power"):
+            w = determino.World()
+            jvm = w.java(GUESTS, "PutOff", memory=memory)
+            jvm.intrinsic("UseSHA256Intrinsics", on=False)
+            before = jvm.intrinsics
+            with jvm.quick():
+                self.assertEqual(jvm.intrinsics["UseCRC32Intrinsics"], "whole")
+                self.assertEqual(jvm.intrinsics["UseSHA256Intrinsics"], "off")
+                with jvm.quick():
+                    a = jvm.begin("Thread-0").until("store PutOff.plain")
+                a.step()
+                self.assertFalse([s for s in w.can() if s.startswith(("drain", "reach"))])
+            self.assertEqual(jvm.intrinsics, before)
+            # Now it is the processor's again: a store waits, or can be put off.
+            a.until("store PutOff.after")
+            if memory == "power":
+                self.assertIn("later 0/0/1", w.can())
+            else:
+                a.step()
+                self.assertIn("drain 0/0/1", w.can())
+            w.run()
+            self.assertEqual(jvm.console.split(), ["4"])
 
     def test_the_quick_compiler_can_give_a_thread_its_own_old_value(self):
         w, jvm = world("Quick")

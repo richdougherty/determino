@@ -10,8 +10,8 @@ sys.path.insert(0, str(ROOT / "python"))
 import determino  # noqa: E402
 
 PAGE = ROOT / "docs" / "reference" / "python.md"
-CLASSES = ["World", "Machine", "Process", "Played", "File", "Thread", "Call", "Object", "Array", "Ended", "Compiled", "Goes", "Idle", "Point"]
-FUNCTIONS = ["begins", "says", "method", "line", "instruction", "place", "new", "text"]
+CLASSES = ["World", "Machine", "Process", "Played", "File", "Thread", "Call", "Object", "Array", "Ended", "Profile", "Steps", "Compiled", "Goes", "Idle", "Point"]
+FUNCTIONS = ["kept", "begins", "says", "method", "line", "instruction", "place", "new", "text"]
 
 
 def signature(name, of):

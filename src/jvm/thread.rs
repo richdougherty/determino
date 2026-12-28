@@ -743,6 +743,110 @@ impl Thread {
         Ok(())
     }
 
+    fn of_two(&mut self, ty: Ty, what: Do) -> Result<i64, ByZero> {
+        let shift = matches!(what, Do::Shl | Do::Shr | Do::Ushr);
+        let b = self.pop_of(if shift { Ty::Int } else { ty });
+        let a = self.pop_of(ty);
+        calculated(ty, what, a, b)
+    }
+
+    /// The instructions that need nothing but the thread's slots and always go well. False: it is another one, and nothing has
+    /// happened. The frame is at the next one already.
+    #[inline]
+    fn only_moves(&mut self, jvm: &Jvm, ins: Ins, base: usize) -> bool {
+        match ins {
+            Ins::Const(v) => self.slots.push(v),
+            Ins::ConstWide(v) => self.push_of(true, v),
+            Ins::Local(i) => {
+                let v = self.slots.take(base + i as usize);
+                self.slots.push(v);
+            }
+            Ins::LocalWide(i) => {
+                let v = self.slots.take(base + i as usize);
+                self.push_of(true, v);
+            }
+            Ins::SetLocal(i) => {
+                let v = self.pop();
+                self.slots.set(base + i as usize, v);
+            }
+            Ins::SetLocalWide(i) => {
+                let v = self.pop_of(Ty::Long);
+                self.slots.set(base + i as usize, v);
+            }
+            Ins::Inc(i, by) => {
+                let v = self.slots.take(base + i as usize);
+                self.slots.set(base + i as usize, (v as i32).wrapping_add(by as i32) as i64);
+            }
+            Ins::Do(ty, what) if !matches!(what, Do::Div | Do::Rem) => {
+                let v = self.of_two(ty, what).expect("only a division can fail");
+                self.push_of(ty.wide(), v);
+            }
+            Ins::Neg(ty) => {
+                let v = self.pop_of(ty);
+                self.push_of(ty.wide(), negated(ty, v));
+            }
+            Ins::Convert(from, to) => {
+                let v = self.pop_of(from);
+                self.push_of(to.wide(), converted(from, to, v));
+            }
+            Ins::Narrow(n) => {
+                let v = self.pop();
+                self.slots.push(narrowed(n, v));
+            }
+            Ins::Compare(ty, otherwise) => {
+                let (b, a) = (self.pop_of(ty), self.pop_of(ty));
+                self.slots.push(compared(ty, otherwise, a, b));
+            }
+            Ins::If(c, to) => {
+                if holds(c, self.pop(), 0) {
+                    self.frame().at = to;
+                }
+            }
+            Ins::IfTwo(c, to) => {
+                let (b, a) = (self.pop(), self.pop());
+                if holds(c, a, b) {
+                    self.frame().at = to;
+                }
+            }
+            Ins::Goto(to) => self.frame().at = to,
+            Ins::Switch(i) => {
+                let v = self.pop() as i32;
+                let s = &jvm.switches[i as usize];
+                let to = s.cases.binary_search_by_key(&v, |c| c.0).map_or(s.other, |i| s.cases[i].1);
+                self.frame().at = to;
+            }
+            Ins::Pop(n) => self.drop(n as usize),
+            Ins::Dup(n, under) => self.slots.duplicate(n as usize, under as usize),
+            Ins::Swap => self.slots.swap(),
+            _ => return false,
+        }
+        true
+    }
+
+    /// Does so many of those one after the other, each as [`Thread::done`] does it by itself. How many it was: they end
+    /// before any other instruction. None of them leaves the method.
+    pub(crate) fn moves(&mut self, jvm: &Jvm, most: u64) -> u64 {
+        if self.begins || self.first.is_some() || self.found.is_some() || !self.slots.all_there() {
+            return 0;
+        }
+        let Some(f) = self.frames.last().filter(|f| !f.enters) else { return 0 };
+        let (code, base) = (&jvm.methods[f.method as usize].code, f.base as usize);
+        let mut n = 0;
+        while n < most {
+            let f = self.frame();
+            let at = f.at;
+            f.at += 1;
+            self.slots.begin(Known::default());
+            if !self.only_moves(jvm, code[at as usize], base) {
+                self.frame().at = at;
+                break;
+            }
+            n += 1;
+        }
+        self.slots.end();
+        n
+    }
+
     /// How many slots an instruction takes that only calculates, and whether what it gives is a long or a double.
     pub(crate) fn calculates(ins: Ins) -> Option<(usize, bool)> {
         let slots = |t: Ty| 1 + t.wide() as usize;
@@ -990,66 +1094,34 @@ impl Thread {
         let f = self.frame();
         let base = f.base as usize;
         f.at += 1;
-        if self.calculates_later(ins) {
+        if self.calculates_later(ins) || self.only_moves(jvm, ins, base) {
             return Ok(());
         }
         match ins {
-            Ins::Const(v) => self.slots.push(v),
-            Ins::ConstWide(v) => self.push_of(true, v),
-            Ins::Local(i) => {
-                let v = self.slots.take(base + i as usize);
-                self.slots.push(v);
-            }
-            Ins::LocalWide(i) => {
-                let v = self.slots.take(base + i as usize);
-                self.push_of(true, v);
-            }
-            Ins::SetLocal(i) => {
-                let v = self.pop();
-                self.slots.set(base + i as usize, v);
-            }
-            Ins::SetLocalWide(i) => {
-                let v = self.pop_of(Ty::Long);
-                self.slots.set(base + i as usize, v);
-            }
-            Ins::Inc(i, by) => {
-                let v = self.slots.take(base + i as usize);
-                self.slots.set(base + i as usize, (v as i32).wrapping_add(by as i32) as i64);
+            Ins::Const(_)
+            | Ins::ConstWide(_)
+            | Ins::Local(_)
+            | Ins::LocalWide(_)
+            | Ins::SetLocal(_)
+            | Ins::SetLocalWide(_)
+            | Ins::Inc(..)
+            | Ins::Neg(_)
+            | Ins::Convert(..)
+            | Ins::Narrow(_)
+            | Ins::Compare(..)
+            | Ins::If(..)
+            | Ins::IfTwo(..)
+            | Ins::Goto(_)
+            | Ins::Switch(_)
+            | Ins::Pop(_)
+            | Ins::Dup(..)
+            | Ins::Swap => {
+                unreachable!("only_moves did it")
             }
             Ins::Do(ty, what) => {
-                let shift = matches!(what, Do::Shl | Do::Shr | Do::Ushr);
-                let b = self.pop_of(if shift { Ty::Int } else { ty });
-                let a = self.pop_of(ty);
-                self.push_of(ty.wide(), calculated(ty, what, a, b).map_err(|_| jvm.flavour.by_zero())?);
+                let v = self.of_two(ty, what).map_err(|_| jvm.flavour.by_zero())?;
+                self.push_of(ty.wide(), v);
             }
-            Ins::Neg(ty) => {
-                let v = self.pop_of(ty);
-                self.push_of(ty.wide(), negated(ty, v));
-            }
-            Ins::Convert(from, to) => {
-                let v = self.pop_of(from);
-                self.push_of(to.wide(), converted(from, to, v));
-            }
-            Ins::Narrow(n) => {
-                let v = self.pop();
-                self.slots.push(narrowed(n, v));
-            }
-            Ins::Compare(ty, otherwise) => {
-                let (b, a) = (self.pop_of(ty), self.pop_of(ty));
-                self.slots.push(compared(ty, otherwise, a, b));
-            }
-            Ins::If(c, to) => {
-                if holds(c, self.pop(), 0) {
-                    self.frame().at = to;
-                }
-            }
-            Ins::IfTwo(c, to) => {
-                let (b, a) = (self.pop(), self.pop());
-                if holds(c, a, b) {
-                    self.frame().at = to;
-                }
-            }
-            Ins::Goto(to) => self.frame().at = to,
             Ins::Unless(check, to) => {
                 let holds = self.checks(jvm, check)?;
                 self.slots.drop(check.takes());
@@ -1064,15 +1136,6 @@ impl Thread {
                 self.frame().at = to;
             }
             Ins::Ret(i) => self.frame().at = self.slots[base + i as usize] as u32,
-            Ins::Switch(i) => {
-                let v = self.pop() as i32;
-                let s = &jvm.switches[i as usize];
-                let to = s.cases.binary_search_by_key(&v, |c| c.0).map_or(s.other, |i| s.cases[i].1);
-                self.frame().at = to;
-            }
-            Ins::Pop(n) => self.drop(n as usize),
-            Ins::Dup(n, under) => self.slots.duplicate(n as usize, under as usize),
-            Ins::Swap => self.slots.swap(),
             Ins::New(c) => {
                 let size = jvm.classes[c as usize].size as u64;
                 jvm.room(size)?;

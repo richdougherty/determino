@@ -97,6 +97,7 @@ fn not_a_number(what: Do, first: bool, second: bool) -> Nan {
 }
 
 /// A whole number divided by 0.
+#[derive(Debug)]
 pub(super) struct ByZero;
 
 pub(super) fn calculated(ty: Ty, what: Do, a: i64, b: i64) -> Result<i64, ByZero> {

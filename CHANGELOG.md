@@ -1,5 +1,12 @@
 # Changes
 
+## 0.11.0, 28 December 2026
+
+- A run does a thread's own steps, its loads and its stores in one loop, and not each on its way through all layers. It is the same run, step for step, in less time.
+- `with jvm.quick():` is for the part of a run before what is under test: each load and store happens at once, whatever the processor, and work on whole arrays takes few steps. `jvm.in_order()` does the first alone.
+- `determino.kept(make, ...)` keeps the world that a function makes in a file, so that a long start is done once, and makes it anew when what it came from has changed.
+- `with world.profile() as p:` sees where a program's steps go: by method, with and without what it calls, by thread and by kind. `print(p)` is a table, `p.save(path)` a file for flame graphs. In the debugger it is `profile`.
+
 ## 0.10.1, 27 December 2026
 
 - Two threads that each make a lambda's class at the same time get a class each. They could get one name for both, and one of them a `LinkageError`.

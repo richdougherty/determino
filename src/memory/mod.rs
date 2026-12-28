@@ -19,6 +19,10 @@ pub struct Memory {
     /// What each byte holds: with the last backend, what was stored last.
     pub space: Space,
     backend: Backend,
+    /// The processor's, while whoever drives has each load and store happen at once ([`Memory::in_order`]). It has seen all
+    /// that was stored before, and is told of nothing but the threads that begin and end.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    aside: Option<Box<Backend>>,
 }
 
 /// How a load or a store is ordered with the thread's others.
@@ -568,15 +572,15 @@ impl Codes {
 
 impl Memory {
     pub fn plain() -> Memory {
-        Memory { space: Space::default(), backend: Backend::Plain }
+        Memory { space: Space::default(), backend: Backend::Plain, aside: None }
     }
 
     pub fn x86() -> Memory {
-        Memory { space: Space::default(), backend: Backend::StoreBuffers(Vec::new()) }
+        Memory { space: Space::default(), backend: Backend::StoreBuffers(Vec::new()), aside: None }
     }
 
     pub fn views() -> Memory {
-        Memory { space: Space::default(), backend: Backend::Views(Views::default()) }
+        Memory { space: Space::default(), backend: Backend::Views(Views::default()), aside: None }
     }
 
     pub fn arm(runs: Runs) -> Memory {
@@ -590,12 +594,46 @@ impl Memory {
                 arm: Arm::default(),
                 code: Codes { all: Code { runs, jdk: 21, cpu, bare: false }, by_thread: None },
             },
+            aside: None,
         }
+    }
+
+    /// The processor's, also while it is set aside.
+    fn own(&self) -> &Backend {
+        self.aside.as_deref().unwrap_or(&self.backend)
+    }
+
+    fn own_mut(&mut self) -> &mut Backend {
+        self.aside.as_deref_mut().unwrap_or(&mut self.backend)
+    }
+
+    /// From now on each load and store happens at once, for everyone, as if there were one processor; or again as the
+    /// processor does it. Each of them allows the one order that there is then, and leaves out all others.
+    ///
+    /// It takes a memory that was settled, and gives one. So neither side knows anything of the other's time.
+    pub(crate) fn in_order(&mut self, on: bool) {
+        debug_assert!(self.put_off(0).is_empty(), "it wasn't settled");
+        match (on, self.aside.take()) {
+            (true, None) => self.aside = Some(Box::new(std::mem::replace(&mut self.backend, Backend::Plain))),
+            (true, aside) => self.aside = aside,
+            (false, None) => {}
+            (false, Some(own)) => {
+                self.backend = *own;
+                self.settle();
+                if let Backend::Power { power, .. } = &mut self.backend {
+                    power.begins_anew();
+                }
+            }
+        }
+    }
+
+    pub fn is_in_order(&self) -> bool {
+        self.aside.is_some()
     }
 
     /// What a JVM of this version makes for the processor.
     pub fn for_jdk(&mut self, version: u32) {
-        if let Backend::Arm { code, .. } | Backend::Power { code, .. } = &mut self.backend {
+        if let Backend::Arm { code, .. } | Backend::Power { code, .. } = self.own_mut() {
             code.all.jdk = version;
             code.all.bare = version >= 25;
         }
@@ -603,7 +641,7 @@ impl Memory {
 
     /// Whether the interpreter of 32-bit ARM leaves out the barrier for final fields.
     pub fn has_bare_final_fields(&mut self, bare: bool) {
-        if let Backend::Arm { code, .. } | Backend::Power { code, .. } = &mut self.backend {
+        if let Backend::Arm { code, .. } | Backend::Power { code, .. } = self.own_mut() {
             code.all.bare = bare;
         }
     }
@@ -612,7 +650,7 @@ impl Memory {
     /// has none.
     pub fn runs_32_bits(&mut self) -> bool {
         self.space.has_32_bits();
-        match &mut self.backend {
+        match self.own_mut() {
             Backend::Arm { code, .. } => code.all.cpu = Cpu::Narrow,
             Backend::Power { code, .. } => return code.all.cpu == Cpu::Narrow,
             _ => {}
@@ -622,12 +660,12 @@ impl Memory {
 
     /// Whether the processor has 32 bits and no more.
     pub fn is_of_32_bits(&self) -> bool {
-        matches!(&self.backend, Backend::Power { code, .. } if code.all.cpu == Cpu::Narrow)
+        matches!(self.own(), Backend::Power { code, .. } if code.all.cpu == Cpu::Narrow)
     }
 
     /// What C2 does about full barriers.
     pub fn full_barriers(&self) -> FullBarriers {
-        match &self.backend {
+        match self.own() {
             Backend::StoreBuffers(_) => FullBarriers::Last,
             Backend::Arm { code, .. } | Backend::Power { code, .. } if code.all.cpu == Cpu::Narrow => {
                 FullBarriers::Last
@@ -639,12 +677,12 @@ impl Memory {
 
     /// Whether it asks what each thread runs.
     pub fn is_mixed(&self) -> bool {
-        matches!(&self.backend, Backend::Arm { code, .. } | Backend::Power { code, .. } if code.by_thread.is_some())
+        matches!(self.own(), Backend::Arm { code, .. } | Backend::Power { code, .. } if code.by_thread.is_some())
     }
 
     /// What this thread runs from now on.
     pub fn runs(&mut self, thread: u32, runs: Runs) {
-        if let Backend::Arm { code, .. } | Backend::Power { code, .. } = &mut self.backend {
+        if let Backend::Arm { code, .. } | Backend::Power { code, .. } = self.own_mut() {
             let Codes { all, by_thread: Some(by) } = code else { return };
             if by.len() <= thread as usize {
                 by.resize(thread as usize + 1, all.runs);
@@ -655,7 +693,7 @@ impl Memory {
 
     /// Of the machine that it is in, by the name that Java has for it.
     pub fn architecture(&self, width: Width) -> &'static str {
-        match (&self.backend, width) {
+        match (self.own(), width) {
             (Backend::Arm { .. }, Width::Bits64) => "aarch64",
             (Backend::Arm { .. }, Width::Bits32) => "arm",
             _ if self.is_of_32_bits() => "arm",
@@ -683,7 +721,7 @@ impl Memory {
                         let code = Codes { all, by_thread: mixed.map(|_| vec![]) };
                         let power = if cpu == Cpu::Narrow { Power::of_armv7() } else { Power::default() };
                         let backend = Backend::Power { power, code };
-                        return Some(Memory { space: Space::default(), backend });
+                        return Some(Memory { space: Space::default(), backend, aside: None });
                     }
                     "arm" => Cpu::Atomics,
                     "arm-8.0" => Cpu::Pairs,
@@ -936,7 +974,7 @@ impl Memory {
         if let Backend::Arm { arm, .. } = &mut self.backend {
             arm.has_let_go(thread);
         }
-        if let (Backend::Power { power, .. }, Key::End(_)) = (&mut self.backend, key) {
+        if let (Backend::Power { power, .. }, Key::End(_)) = (self.own_mut(), key) {
             power.ends(thread);
             self.settles();
         }
@@ -981,13 +1019,13 @@ impl Memory {
     }
 
     pub fn remember(&mut self, thread: u32) {
-        if let Backend::Arm { arm, .. } = &mut self.backend {
+        if let Backend::Arm { arm, .. } = self.own_mut() {
             arm.notes(thread);
         }
-        if let Backend::Power { power, .. } = &mut self.backend {
+        if let Backend::Power { power, .. } = self.own_mut() {
             power.notes(thread);
         }
-        if let Backend::Views(v) = &mut self.backend {
+        if let Backend::Views(v) = self.own_mut() {
             let s = v.thread(thread);
             s.remembered.push(s.view.clone());
         }
@@ -995,13 +1033,13 @@ impl Memory {
 
     /// What the thread has seen since it last remembered, all have.
     pub fn publish(&mut self, thread: u32, threads: u32) {
-        if let Backend::Arm { arm, .. } = &mut self.backend {
+        if let Backend::Arm { arm, .. } = self.own_mut() {
             arm.tells_all(thread);
         }
-        if let Backend::Power { power, .. } = &mut self.backend {
+        if let Backend::Power { power, .. } = self.own_mut() {
             power.tells_all(thread);
         }
-        if let Backend::Views(v) = &mut self.backend {
+        if let Backend::Views(v) = self.own_mut() {
             let s = v.thread(thread);
             let before = s.remembered.pop().unwrap_or_default();
             let mut view = s.view.clone();
@@ -1016,13 +1054,13 @@ impl Memory {
 
     /// A thread begins knowing what the one that started it does.
     pub fn begin(&mut self, by: u32, thread: u32) {
-        if let Backend::Arm { arm, .. } = &mut self.backend {
+        if let Backend::Arm { arm, .. } = self.own_mut() {
             arm.begin(by, thread);
         }
-        if let Backend::Power { power, .. } = &mut self.backend {
+        if let Backend::Power { power, .. } = self.own_mut() {
             power.begin(by, thread);
         }
-        if let Backend::Views(v) = &mut self.backend {
+        if let Backend::Views(v) = self.own_mut() {
             let (view, before) = (v.thread(by).view.clone(), v.thread(by).before.clone());
             v.thread(thread).view = view;
             v.thread(thread).before = before;
@@ -2106,6 +2144,29 @@ mod tests {
             let (Backend::Arm { code, .. } | Backend::Power { code, .. }) = &m.backend else { panic!("not ARM") };
             assert_eq!(code.all.store_fence(Stays::Final).len(), count);
         }
+    }
+
+    /// It stood before a volatile store whose barrier had gone out, and did it in order. The next one has a barrier too.
+    #[test]
+    fn a_barrier_of_power_that_went_out_before_a_time_in_order_is_none_of_a_later_store() {
+        let mut m = Memory::named("power").unwrap();
+        (1..3).for_each(|t| m.begin(0, t));
+        let none = Known::default();
+        // Another store is on its way, so the barrier can go out by itself: the last way there is.
+        let sends_barrier = |m: &mut Memory, v| {
+            m.write(1, Y, 4, v, Plain, none, none, 1);
+            let way = m.ways_to_store(1, X, 4, Volatile, none, none) - 1;
+            m.write(1, X, 4, v, Volatile, none, none, way);
+            m.power().unwrap().is_ahead(1, X)
+        };
+        assert!(sends_barrier(&mut m, 1) && m.at(X, 4) == 0);
+        m.settle();
+        m.in_order(true);
+        m.write(1, X, 4, 1, Volatile, none, none, 0);
+        assert_eq!((m.at(X, 4), m.ways_to_load(2, X, 4, Plain, 0, none)), (1, 1));
+        m.in_order(false);
+        assert!(!m.power().unwrap().is_ahead(1, X), "that one is for the store that was done meanwhile");
+        assert!(sends_barrier(&mut m, 2) && m.at(X, 4) == 1);
     }
 
     #[test]

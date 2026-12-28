@@ -47,6 +47,7 @@ Classes are named with their package or without it, nested ones as `Outer$Inner`
 | `high m/p/t` | on [32 bits](emulated/jvm.md#32-bits): of a plain `long` or `double`, it loads or stores the high half first |
 | `reach m/p/n/t` | on POWER and `armv7`: store or barrier `n` reaches thread `t` |
 | `settle m` \* | all stores are in memory, and all threads have seen them |
+| `order m/p/plain` \* | from now on each load and store of a process happens at once for all its threads. `order m/p/own`: as its processor does them again |
 | **Network** | |
 | `arrive m/s/n` | `n` bytes that socket `s` of machine `m` has sent arrive; 0: all of them |
 | `reset m/s` | the other end's reset arrives at this socket |

@@ -904,6 +904,11 @@ impl Power {
         self.cores.get(t as usize)?.came.get(&cell)?.last().map(|c| c.cell)
     }
 
+    /// Its threads did other things meanwhile: no barrier that has gone out is the one before what they stand before now.
+    pub fn begins_anew(&mut self) {
+        self.cores.iter_mut().for_each(|c| c.ahead = None);
+    }
+
     /// All is everywhere, and all have seen it.
     pub fn settle(&mut self, last: &impl Fn(u64) -> u64) {
         self.brings_all(last);

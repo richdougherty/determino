@@ -40,7 +40,7 @@ impl Half {
 }
 
 impl Machine {
-    fn halves(&self) -> impl Iterator<Item = ((u32, u32), &Half)> {
+    pub(super) fn halves(&self) -> impl Iterator<Item = ((u32, u32), &Half)> {
         (0..).zip(&self.processes).flat_map(|(p, process)| process.halves.iter().map(move |(t, h)| ((p, *t), h)))
     }
 

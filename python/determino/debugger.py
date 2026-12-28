@@ -31,6 +31,7 @@ going on
   until (u) POINT...     the current thread alone, until it stands at one of these
   go (g) [POINT...]      all that aren't held, until a point or a breakpoint, or until nothing can happen
                          (the current thread first leaves the point that it stands at)
+  profile [POINT...]     as `go`, and then which methods took the steps
   hold N..., free N...   these threads stand still, or no longer
   can                    each thing that can happen next: threads, stores on their way, the disk, packets, time
   do STEP                one of these
@@ -54,7 +55,7 @@ there and back
 WORDS = {"t": "threads", "w": "where", "bt": "where", "l": "list", "p": "print", "s": "step", "n": "line", "i": "into",
          "u": "until", "g": "go", "c": "go", "b": "break", "q": "quit", "h": "help"}
 # These change the world, so `back` goes back over them.
-CHANGES = {"fail", "step", "line", "into", "until", "go", "do", "type", "begin", "restore", "load"}
+CHANGES = {"fail", "step", "line", "into", "until", "go", "profile", "do", "type", "begin", "restore", "load"}
 KEPT = 100
 # Steps of one `go`: a few seconds.
 MOST = 10_000_000
@@ -355,6 +356,11 @@ class Debugger:
 
     def do_go(self, words: list[str]) -> None:
         self.goes([*self.points_of(words), *self.points])
+
+    def do_profile(self, words: list[str]) -> None:
+        with self.world.profile() as p:
+            self.do_go(words)
+        self.say(str(p))
 
     def goes(self, points: list) -> None:
         t = self.thread

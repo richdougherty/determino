@@ -17,18 +17,22 @@ does any one thing that `world.can()` names. The same calls give the same run ea
 
 from __future__ import annotations
 
+import contextlib
 import errno
 import os
 import re
-from typing import Callable, Iterable, Mapping, Optional, Union
+from typing import Callable, Iterable, Iterator, Mapping, NamedTuple, Optional, Union
 
+from . import _kept
 from ._determino import CHOICES, COMPONENTS, NotModelled
+from ._determino import Profile as _Profile
 from ._determino import World as _World
+from ._kept import kept
 
 __all__ = [
     "Array", "CHOICES", "Call", "Compiled", "Ended", "File", "Machine", "NotModelled", "NotReached", "Object", "Played", "Point",
-    "Process", "Thread", "World",
-    "begins", "instruction", "line", "method", "new", "place", "says", "text",
+    "Process", "Profile", "Steps", "Thread", "World",
+    "begins", "instruction", "kept", "line", "method", "new", "place", "says", "text",
 ]
 
 
@@ -581,6 +585,35 @@ class _Runs:
         option: `options=["-XX:-UseSHA256Intrinsics"]`."""
         self._world.step(f"intrinsic {self._written()}/{name}/{steps if on else 'off'}")
 
+    def in_order(self, on: bool = True) -> None:
+        """From now on each load and store happens at once and for all threads, as if there were one processor that does one thing
+        after another; with False again as the processor of `memory=` does it. That is one of the orders that each processor
+        allows, and the quickest to run: nothing waits, and nothing old can be seen. Both begin with all stores in memory,
+        as after `settle`."""
+        self._world.step(f"order {self._written()}/{'plain' if on else 'own'}")
+
+    @contextlib.contextmanager
+    def quick(self) -> Iterator[None]:
+        """For a part of a run that isn't under test, such as a server's start:
+
+            with jvm.quick():
+                world.run(until="com.acme.Till.pay")
+
+        Within it loads and stores happen `in_order`, and each intrinsic that can takes an array whole. Threads still take
+        turns, and all that happens can happen on a real JVM. What is left out are orders that another run could have there.
+        Afterwards everything is as it was before."""
+        before = self.intrinsics
+        was_in_order = self._world._w.in_order(self._of)
+        self.in_order()
+        self.intrinsic("all", steps="whole")
+        try:
+            yield
+        finally:
+            for name, steps in self.intrinsics.items():
+                if steps != before[name]:
+                    self.intrinsic(name, on=before[name] != "off", steps=before[name])
+            self.in_order(was_in_order)
+
     def _method(self, name: str) -> tuple[int, str]:
         all = self._world._w.methods(self._of, name)
         if len(all) != 1:
@@ -867,6 +900,7 @@ class Machine(_Runs):
         environment: the first process's, too.
 
         The others are as in `World.java`. If the power fails, only the first starts again."""
+        _kept.reads(files)
         n = self._world._w.java_on(self.number, main, files, class_path, list(arguments), list(options),
                                   None if environment is None else _environment(environment), seed, stack, heap, start)
         return Process(self._world, self.number, n)
@@ -950,9 +984,89 @@ class Machine(_Runs):
         return f"<machine {self.number}>"
 
 
+class Steps(NamedTuple):
+    """Steps of a thread that were of one kind and in the same calls, the outermost first."""
+    thread: str
+    kind: str
+    calls: tuple[str, ...]
+    steps: int
+
+
+class Profile:
+    """Where the steps of a program went: `World.profile` makes one. Printed, it is a table of the methods with the most
+    steps. A step isn't a time: what takes many here can be quick on a real JVM, whose compiler leaves much of it out."""
+
+    def __init__(self, every: int = 1009):
+        self._p = _Profile(every)
+
+    @property
+    def all(self) -> list[Steps]:
+        """All that was seen, the most steps first. The kinds: "own", "load", "store", "swap", "fence", "lock" and "system"."""
+        return [Steps(thread, kind, tuple(calls), steps) for thread, kind, calls, steps in self._p.steps()]
+
+    @property
+    def steps(self) -> int:
+        """How many there were, as far as those that were looked at tell."""
+        return sum(s.steps for s in self.all)
+
+    def by(self, what: str = "method") -> dict[str, int]:
+        """The steps by one thing, the most first: "method", which is the innermost call; "within", each method with all that it
+        called; "thread"; or "kind"."""
+        ways: dict[str, Callable[[Steps], Iterable[str]]] = {
+            "method": lambda s: s.calls[-1:], "within": lambda s: set(s.calls),
+            "thread": lambda s: [s.thread], "kind": lambda s: [s.kind],
+        }
+        if what not in ways:
+            raise ValueError(f"{what!r} is none of {', '.join(ways)}")
+        of: dict[str, int] = {}
+        for s in self.all:
+            for name in ways[what](s):
+                of[name] = of.get(name, 0) + s.steps
+        return dict(sorted(of.items(), key=lambda i: (-i[1], i[0])))
+
+    def save(self, path: str) -> None:
+        """Into a file for programs that draw flame graphs: a line for each stack, `thread;outer;inner steps`."""
+        of: dict[str, int] = {}
+        for s in self.all:
+            line = ";".join(name.replace(";", ",") for name in (s.thread, *s.calls))
+            of[line] = of.get(line, 0) + s.steps
+        with open(path, "w", encoding="utf-8") as f:
+            f.writelines(f"{line} {steps}\n" for line, steps in sorted(of.items()))
+
+    def __str__(self) -> str:
+        all, own, within = self.steps, self.by("method"), self.by("within")
+        if not all:
+            return "no steps"
+
+        def share(steps: int) -> str:
+            return f"{100 * steps / all:5.1f}%"
+
+        lines = [f"{all:,} steps: " + ", ".join(f"{share(n).strip()} {kind}" for kind, n in self.by("kind").items()),
+                 "  itself  with calls  method"]
+        lines += [f"  {share(n)}      {share(within[name])}  {name}" for name, n in list(own.items())[:25]]
+        return "\n".join(lines)
+
+
 class World:
     def __init__(self) -> None:
         self._w = _World()
+        self._profile: Optional[Profile] = None
+
+    @contextlib.contextmanager
+    def profile(self, every: int = 1009) -> Iterator[Profile]:
+        """Sees where the steps go that threads do in here, however they are run:
+
+            with world.profile() as p:
+                world.run()
+            print(p)
+
+        It looks at one of `every` steps. The run is the same as without, and the same run has the same profile. What
+        `World.step` and `Thread.step` do isn't in it."""
+        before, self._profile = self._profile, Profile(every)
+        try:
+            yield self._profile
+        finally:
+            self._profile = before
 
     def java(self, files: str, main: str = "", *, class_path: Optional[str] = None, memory: str = "plain",
              jdk: Optional[str] = None, name: Optional[str] = None, seed: Optional[int] = None, stack: int = 0,
@@ -988,6 +1102,8 @@ class World:
         disk: ext4, btrfs or apfs, the rules of a file system for what outlasts a power failure. None: all is safe at once."""
         if seed is None and self._w.machines:
             seed = self._w.machines
+        for of in (files, jdk or _kept.jdk_here()):
+            _kept.reads(of)
         n = self._w.java(files, main, class_path, memory, jdk, name or f"m{self._w.machines}", seed, stack, heap, gc,
                          disk, pace, list(options), list(arguments), _environment(environment), processors, bits, ipv6, list(quirks.items()), start, jvm)
         return Machine(self, n)
@@ -1034,7 +1150,8 @@ class World:
             points = [([], p) for p in _points(until)]
         told = [(who, p.words) for who, p in points]
         why, who, i, n = self._w.run([t.who for t in hold if not isinstance(t, str)], [t.who for t in only], told, turn, most,
-                                       0.0 if "time" in still else seconds, "network" not in still, "disk" not in still)
+                                       0.0 if "time" in still else seconds, "network" not in still, "disk" not in still,
+                                       self._profile and self._profile._p)
         return Ended(why, Thread(self, who) if who is not None else None, points[i][1] if i is not None else None, n)
 
     def can(self) -> list[str]:
@@ -1067,7 +1184,7 @@ class World:
         self._w.lossy = lossy
 
     def copy(self) -> World:
-        w = World.__new__(World)
+        w = World()
         w._w = self._w.copy()
         return w
 
@@ -1076,11 +1193,13 @@ class World:
         return self._w == other._w
 
     def save(self, path: str) -> None:
-        """Into a file, which `World.load` reads back, with the same version of determino and the same JDK there."""
+        """Into a file, which `World.load` reads back, with the same version of determino and the same JDK there.
+        `determino.kept` does it by itself, and knows when to make it anew."""
         self._w.save(path)
 
     @staticmethod
     def load(path: str) -> World:
-        w = World.__new__(World)
+        _kept.reads(path)
+        w = World()
         w._w = _World.load(path)
         return w
