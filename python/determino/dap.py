@@ -415,7 +415,7 @@ class Adapter:
                 self.leaves(points, only)
             first = False
             # A held thread can still be told to go alone.
-            ended = self.world._runs(points, [] if only else self.debugger.held_threads, only, most=SLICE)
+            ended = self.world._runs(points, sorted(self.debugger.still) if only else self.debugger.all_held, only, most=SLICE)
             self.tells()
             if ended.at:
                 why = self.reason(ended.at, points, breaks, stepping)

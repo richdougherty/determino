@@ -40,6 +40,7 @@ In this order, as planned today.
 - [x] A debugger on one screen (TUI) (0.20)
 - [x] Debugging sessions to save and to share (0.21)
 - [x] Limits of memory like a real JVM's (0.22)
+- [x] Commands of the debugger for the disk, the clock, the network and the power (0.23)
 - [ ] Packages: PyPI, Maven Central, crates.io
 
 ## Java versions

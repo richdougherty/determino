@@ -113,6 +113,22 @@ print(writer, "is at line", writer.calls[0].line, "and the balance is", jvm.stat
 
 `world.on_to(...)` goes on through the same run to the next such place, and `world.undo()` back over the whole last run.
 
+## The disk, the clock, the network and the power
+
+What comes to a program from outside is yours to decide, too. These are about the current machine:
+
+| | |
+|---|---|
+| `hold disk`, `hold network`, `hold time` | `go` lets no disk write, no packet or no clock go on by itself; `free disk` and so on lets it again |
+| `can`, `do STEP` | what waits there, and one thing of it: the next bytes arrive, a page is written |
+| `tick 5`, `clock -3600` | five seconds go by; somebody puts the wall clock back by an hour |
+| `power`, `kill`, `term` | the power fails, and the machine starts again; the current thread's process ends at once, or is asked to |
+| `room 2` | the disk is full but for two pages |
+| `cut 1`, `mend 1` | nothing gets to machine 1 and back any more; or it does again |
+| `collect`, `fail` | the garbage collector comes now, with `gc=True`; what the current thread stands before fails |
+
+All of them can be gone back over with `back`. They work in the debug console of [VS Code](vs-code.md) and after `:` on the screen below, too.
+
 ## Save a session
 
 `save FILE` writes the whole session: the world, where in its run it stands, and all that there is to go back over. `python3 -m determino --load FILE` opens it, also on another computer with the same version of determino and the same JDK, and `rgo`, `rline` and `go` work from there. So a bug can be handed on at the moment where it is seen.
