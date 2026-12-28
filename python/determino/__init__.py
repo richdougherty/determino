@@ -1198,7 +1198,7 @@ class World:
         program that computes until so much time is over never ends.
         start: the JVM has started already, and what comes next is the main class. False: it hasn't begun.
         stack: how many calls deep a thread can go; 0: as many as its stack has room for on a real JVM that interprets, by
-            `-Xss` in `options` or the usual size. heap: how many bytes of objects there can be; 0: no limit.
+            `-Xss` in `options` or the usual size. heap: how many bytes of objects there can be; 0: `-Xmx` in `options`, or a quarter of the machine's 8 GB.
         gc: whether `collect` can be called.
         disk: ext4, btrfs or apfs, the rules of a file system for what outlasts a power failure. None: all is safe at once."""
         if seed is None and self._w.machines:

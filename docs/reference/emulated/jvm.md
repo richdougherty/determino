@@ -347,7 +347,7 @@ collection happens only when it is asked for:
 | no `gc` argument | collects | no | begin with the first `System.gc()` |
 | `gc=True` | collects | at any time | begin before `main`, as in a real JVM |
 
-With a limit for the heap, it also happens when the heap is full.
+It also happens when the heap is full.
 
 - It stops the program, as HotSpot's Serial collector does: the step is possible only when every thread's stores are in
   memory, and all threads have then seen what was stored before it.
@@ -375,8 +375,10 @@ With a limit for the heap, it also happens when the heap is full.
 - Measured on real JVMs: HotSpot on Linux (x86-64, ARM of 64 and 32 bits) and OpenJ9 on x86-64. Read, not measured: Windows and
   macOS. Other processors have ARM's numbers. Not counted: the native frames of a call that the JVM makes into Java.
 - `stack=N` sets another limit: N calls of Java methods, whatever they take. The JDK's start needs some 25.
-- The heap has no limit unless you ask for one. `heap=N` gives the objects N bytes (`heap=8 << 20`). The JDK's start needs less than 400 KB. With it the JDK's threads
-  for cleared references begin before `main`, as with `gc=True`; with `gc=False` nothing is cleared.
+- The heap has the limit that a real JVM takes: a quarter of the machine's 8 GB, and 1 GB with 32 bits. `-Xmx64m` or `-XX:MaxHeapSize=N`, in
+  `options=`, or `heap=N` in bytes set another. The JDK's start needs less than 400 KB. With a limit of your own the JDK's threads for cleared
+  references begin before `main`, as with `gc=True`; with `gc=False` nothing is cleared.
+- Direct buffers have the heap's limit, or that of `-XX:MaxDirectMemorySize`. The JDK's own code counts them.
 - `thread.until_it_can_fail("stack" | "heap" | "start")`, then `thread.fail()`, lets one thing fail that the thread
   stands before: a call, as if the stack ended there; a new object, as if the heap were full; the start of a thread, as
   if the system had no more.

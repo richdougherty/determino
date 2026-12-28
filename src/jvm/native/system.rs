@@ -194,8 +194,10 @@ impl Jvm {
                 vec![Sys(Kernel::Me), Local(0), Sys(Kernel::Signals), Pop(1), Return]
             }
             ("java/lang/Runtime", "availableProcessors()I") => vec![Const(self.processors as i64), ReturnValue],
-            ("java/lang/Runtime", "maxMemory()J") if self.heap == 0 => vec![ConstWide(i64::MAX), ReturnWide],
-            // Without a limit there is always as much more.
+            ("java/lang/Runtime", "maxMemory()J") if self.heap == 0 => {
+                vec![ConstWide(self.heap_limit() as i64), ReturnWide]
+            }
+            // Simple: it has always as much more, also where the limit is near.
             ("java/lang/Runtime", "totalMemory()J") if self.heap == 0 => {
                 vec![Used, ConstWide(SPARE), Do(Ty::Long, self::Do::Add), ReturnWide]
             }

@@ -11,6 +11,7 @@
 use crate::guest::Stop;
 use crate::jvm::intrinsics::Intrinsic;
 use crate::jvm::launcher::bytes;
+use crate::jvm::limits::is_of_memory;
 use crate::jvm::link::{call, class_in, SPECIAL, STATICALLY, VIRTUAL};
 use crate::jvm::loaders::{package, shown, stands_in, Piece};
 use crate::jvm::native::files::{label, Code};
@@ -150,6 +151,7 @@ pub fn is_option(text: &str) -> bool {
         || Intrinsic::of_option(text).is_some()
         || text.starts_with("-javaagent:")
         || text == "-XX:+EnableDynamicAgentLoading"
+        || is_of_memory(text)
         || OPTIONS.iter().any(|o| text.starts_with(o.0))
 }
 
@@ -184,6 +186,10 @@ impl Jvm {
             self.has_agent(agent);
             self.given.push(text.into());
             return Ok(());
+        }
+        if let Some(done) = self.memory_option(text) {
+            self.given.push(text.into());
+            return done;
         }
         let kilobytes = text.strip_prefix("-XX:ThreadStackSize=").map(|n| format!("{n}k"));
         if let Some(size) = text.strip_prefix("-Xss").or(kilobytes.as_deref()) {

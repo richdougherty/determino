@@ -32,7 +32,7 @@ impl Jvm {
             0 => code.add(&[LocalWide(2), ConstWide(SPARE), Do(Ty::Long, self::Do::Add)]),
             all => code.add(&[ConstWide(all as i64)]),
         };
-        let most = if self.heap == 0 { -1 } else { self.heap as i64 };
+        let most = self.heap_limit() as i64;
         code.add(&[SetLocal(5), SetLocal(4), new, Dup(1, 0), ConstWide(0), LocalWide(2), LocalWide(4)]);
         code.add(&[ConstWide(most), init, ReturnValue]).end()
     }
@@ -52,10 +52,14 @@ impl Jvm {
 
     /// The options that say something about this JVM; one of HotSpot's that isn't here is as one that no JVM has.
     fn vm_options(&self) -> Vec<(&'static str, Value, &'static str)> {
-        let most = if self.heap == 0 { i64::MAX } else { self.heap as i64 };
+        let most = self.heap_limit() as i64;
         let mut options = vec![
             ("CompactStrings", Value::Yes(self.strings_are_compact()), "DEFAULT"),
-            ("MaxDirectMemorySize", Value::Long(0), "DEFAULT"),
+            (
+                "MaxDirectMemorySize",
+                Value::Long(self.direct as i64),
+                if self.direct == 0 { "DEFAULT" } else { "VM_CREATION" },
+            ),
             ("MaxHeapSize", Value::Long(most), if self.heap == 0 { "ERGONOMIC" } else { "VM_CREATION" }),
         ];
         if self.width == Width::Bits64 {

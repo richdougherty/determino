@@ -105,8 +105,10 @@ pub struct Jvm {
     pub stack: u32,
     /// Of each thread's stack, in bytes, as `-Xss` has it. 0: as the JVM has it on the platform. See `jvm/limits.rs`.
     pub(crate) stack_size: u32,
-    /// So many bytes of objects, and no more. 0: no limit. See `jvm/limits.rs`.
+    /// So many bytes of objects, and no more. 0: as many as a real JVM would take on the machine. See `jvm/limits.rs`.
     pub heap: u64,
+    /// `-XX:MaxDirectMemorySize`. 0: as much as the heap can have.
+    pub(crate) direct: u64,
     /// What `main` is given. Before the first step.
     pub arguments: Vec<String>,
     /// `NAME=value` each. Before the first step, too.
@@ -432,6 +434,7 @@ impl Jvm {
             stack: 0,
             stack_size: 0,
             heap: 0,
+            direct: 0,
             arguments: Vec::new(),
             environment: Vec::new(),
             directory: "/".into(),

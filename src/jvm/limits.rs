@@ -1,12 +1,13 @@
 //! Where the stack ends, the heap is full, or the system has no more threads. A stack ends by itself where that of a real
 //! JVM's interpreter does, to within a call or two (`Stacks`); compiled code takes less or more of it, and another amount in each run.
-//! The heap has a limit only if one is set before the first step (`Jvm::heap`), as a stack can have in calls
-//! (`Jvm::stack`). And whoever drives lets one call, one object or one start fail (`Step::Fail`).
+//! The heap has the limit that a real JVM takes on such a machine, or the one that is set before the first step (`Jvm::heap`), as a
+//! stack can have one in calls (`Jvm::stack`). And whoever drives lets one call, one object or one start fail (`Step::Fail`).
 //!
 //! As in HotSpot, a StackOverflowError comes on entry to a Java method, after all that its caller did and before anything
 //! of its own; an OutOfMemoryError where something is made, after a look for room that clears soft references too.
 
 use crate::guest::Stop;
+use crate::jvm::launcher::{bytes, does_nothing};
 use crate::jvm::loaders::is_lambda;
 use crate::jvm::native::files::{label, Code};
 use crate::jvm::{First, Flavour, If, Ins, Jvm, Kind, Method, Ref, Thread, Trouble, Width};
@@ -34,6 +35,11 @@ const RESERVED: usize = 25;
 const RESERVED_BYTES: u32 = 4096;
 
 const K: u32 = 1024;
+
+const MEMORY: [&str; 3] = ["-Xmx", "-XX:MaxHeapSize=", "-XX:MaxDirectMemorySize="];
+
+/// The machine's memory. Nothing here fills it.
+pub(crate) const RAM: u64 = 8 << 30;
 
 /// Of a thread's stack on a real JVM, in bytes. A call takes `call`, a word for each local and for each operand that its
 /// caller has below the arguments, and `monitor` for each that is held. Measured on HotSpot (x86-64, ARM of 64 and
@@ -80,6 +86,11 @@ impl Kind {
     pub(crate) fn is_in_heap(&self) -> bool {
         matches!(self, Kind::Instance | Kind::Array(_) | Kind::Lambda(_) | Kind::Mirror(_))
     }
+}
+
+/// See [`Jvm::memory_option`].
+pub(crate) fn is_of_memory(option: &str) -> bool {
+    does_nothing(option) || MEMORY.iter().any(|m| option.starts_with(m))
 }
 
 impl Jvm {
@@ -137,8 +148,36 @@ impl Jvm {
     }
 
     pub(crate) fn fits(&self, size: u64) -> bool {
-        // Not even without a limit is there room for this: it is how whoever drives lets it fail.
-        size != u64::MAX && (self.heap == 0 || self.used.saturating_add(size) <= self.heap)
+        // There is never room for the most: it is how whoever drives lets it fail.
+        size != u64::MAX && self.used.saturating_add(size) <= self.heap_limit()
+    }
+
+    /// How many bytes of objects there can be. If nobody says it, a quarter of the machine's memory, as both JVMs take it; one of 32
+    /// bits counts 4 GB at most.
+    pub(crate) fn heap_limit(&self) -> u64 {
+        let counted = if self.width == Width::Bits32 { RAM.min(4 << 30) } else { RAM };
+        if self.heap > 0 {
+            self.heap
+        } else {
+            counted / 4
+        }
+    }
+
+    /// An option that says how much memory there is, or that changes nothing here. None: it is another one.
+    pub(crate) fn memory_option(&mut self, text: &str) -> Option<Result<(), String>> {
+        if does_nothing(text) {
+            return Some(Ok(()));
+        }
+        let size = |n: &str| bytes(n).filter(|n| *n > 0).ok_or(format!("no number of bytes: {text}"));
+        if let Some(n) = text.strip_prefix(MEMORY[0]).or(text.strip_prefix(MEMORY[1])) {
+            return Some(size(n).map(|n| self.has_limits(self.stack, n)));
+        }
+        let n = text.strip_prefix(MEMORY[2])?;
+        // 0 is as if nobody said it.
+        Some(bytes(n).ok_or(format!("no number of bytes: {text}")).map(|n| {
+            self.direct = n;
+            self.options.push(("sun.nio.MaxDirectMemorySize".into(), n.to_string()));
+        }))
     }
 
     /// Whether a frame of this method is one on a real JVM's stack, too. The JDK would have made a class for a lambda.

@@ -38,7 +38,7 @@ pub struct Java<'a> {
     pub environment: Option<Vec<String>>,
     /// None: another than the first's.
     pub seed: Option<u64>,
-    /// 0: no limit of its own.
+    /// 0: as usual.
     pub stack: u32,
     pub heap: u64,
 }

@@ -1,0 +1,6 @@
+67108864
+true
+67108864 2097152
+Cannot reserve 2097153 bytes of direct buffer memory (allocated, limit: 2097152)
+1048576
+Java heap space
