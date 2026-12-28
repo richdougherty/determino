@@ -67,7 +67,8 @@ class Editor(unittest.TestCase):
     def hears(self, m):
         self.events.append(m)
         if m["event"] == "output":
-            self.output += m["body"]["output"]
+            # On Windows a line of the program's ends as Windows has it.
+            self.output += m["body"]["output"].replace("\r\n", "\n")
 
     def until(self, event):
         while True:
