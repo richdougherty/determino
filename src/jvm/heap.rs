@@ -113,13 +113,18 @@ impl Jvm {
     /// Whether this access that the instruction asks for is two: a plain one of 8 bytes on a machine of 32 bits. Simple:
     /// also where HotSpot has one instruction for it, as for a double and in the x86 interpreter for a field. All that
     /// one can give two give too, when nobody comes between them.
+    #[inline]
     pub(super) fn halves(&self, ins: Ins, r: &Request) -> bool {
+        self.width == Width::Bits32 && Jvm::is_two(ins, r)
+    }
+
+    fn is_two(ins: Ins, r: &Request) -> bool {
         let whole = matches!(ins, Ins::GetAt(Element::Whole, _) | Ins::PutAt(Element::Whole, _));
         let plain = matches!(
             r,
             Request::Load { size: 8, order: Order::Plain, .. } | Request::Store { size: 8, order: Order::Plain, .. }
         );
-        self.width == Width::Bits32 && plain && !whole
+        plain && !whole
     }
 
     /// An object's hash if its class has none of its own: 31 bits, or 25 in the shorter mark of a JVM with 32, and never

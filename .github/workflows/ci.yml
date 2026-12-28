@@ -71,6 +71,10 @@ jobs:
           cargo test --profile quick --locked $PACKAGES -- --show-output 2>&1 | tee log
           # A test that finds no JDK of its kind says so and passes.
           ! grep 'not run: ' log
+      - name: JUnit, for the docs' samples with it
+        run: |
+          curl -sSfLo junit.jar https://repo.maven.apache.org/maven2/org/junit/platform/junit-platform-console-standalone/1.11.4/junit-platform-console-standalone-1.11.4.jar
+          echo "JUNIT_CONSOLE=$(pwd -W 2>/dev/null || pwd)/junit.jar" >> "$GITHUB_ENV"
       - run: make python
       - name: The docs' samples with JDK 25
         if: matrix.os == 'ubuntu-24.04'

@@ -1,5 +1,14 @@
 # Changes
 
+## 0.25.0, 28 December 2026
+
+- `determino-java` takes the words of the `java` command and runs the program in a world. It says where the threads stand when none can go on, and `--save` keeps the run to go back over. [How](docs/guides/java-command.md).
+
+## 0.24.0, 28 December 2026
+
+- A new guide: [steer the JUnit tests that you have](docs/guides/junit.md), unchanged, with JUnit running in the world.
+- Programs with much unpacking, copying and hashing take some percent less time.
+
 ## 0.23.0, 28 December 2026
 
 - The debugger, its screen and VS Code's console have commands for what comes from outside: `hold disk`, `hold network` and `hold time`, `tick`, `clock`, `power`, `room`, `cut` and `mend`, `kill` and `term`, `collect`. [How](docs/guides/debugger.md#the-disk-the-clock-the-network-and-the-power).

@@ -135,13 +135,13 @@ impl Slots {
     pub fn duplicate(&mut self, n: usize, under: usize) {
         let from = self.values.len() - n;
         let to = from - under;
-        let these = self.values[from..].to_vec();
         if self.known.len() > to {
             self.known.resize(self.values.len(), Known::default());
-            let these = self.known[from..].to_vec();
-            self.known.splice(to..to, these);
+            self.known.extend_from_within(from..);
+            self.known[to..].rotate_right(n);
         }
-        self.values.splice(to..to, these);
+        self.values.extend_from_within(from..);
+        self.values[to..].rotate_right(n);
     }
 
     /// The last two change places.
@@ -191,13 +191,24 @@ impl Slots {
     /// The first of these places is what such an instruction gives of them all and of one more number. If one is still to
     /// come, so is that.
     pub fn makes(&mut self, ins: Ins, places: &[usize], more: Option<(i64, Known)>) {
-        let of: Vec<_> = places.iter().map(|i| (self.values[*i], self.known_at(*i))).chain(more).collect();
-        let v = if of.iter().any(|o| o.1.open().is_some()) {
+        let mut numbers = [0; 4];
+        let mut known = Known::default();
+        let mut is_open = false;
+        let of = places.iter().map(|i| (self.values[*i], self.known_at(*i))).chain(more);
+        let mut n = 0;
+        for (v, k) in of.clone() {
+            numbers[n] = v;
+            n += 1;
+            is_open |= k.open().is_some();
+            known = known.and(k);
+        }
+        let v = if is_open {
+            let of = of.collect();
             self.make(ins, of);
             0
         } else {
-            self.taken = of.iter().fold(Known::default(), |k, o| k.and(o.1));
-            calculate(ins, &of.iter().map(|o| o.0).collect::<Vec<_>>())
+            self.taken = known;
+            calculate(ins, &numbers[..n])
         };
         self.set(places[0], v);
     }

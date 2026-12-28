@@ -13,6 +13,7 @@ dynamic = ["version"]
 [project.scripts]
 determino-jdb = "determino.jdb:main"
 determino-dap = "determino.dap:main"
+determino-java = "determino.java:main"
 
 [project.urls]
 Repository = "https://github.com/richdougherty/determino"

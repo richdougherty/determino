@@ -807,9 +807,9 @@ impl Thread {
     }
 
     /// The instructions that need nothing but the thread's slots and always go well. False: it is another one, and nothing has
-    /// happened. The frame is at the next one already.
+    /// happened. `at` is the next one already.
     #[inline]
-    fn only_moves(&mut self, jvm: &Jvm, ins: Ins, base: usize) -> bool {
+    fn only_moves(&mut self, jvm: &Jvm, ins: Ins, base: usize, at: &mut u32) -> bool {
         match ins {
             Ins::Const(v) => self.slots.push(v),
             Ins::ConstWide(v) => self.push_of(true, v),
@@ -855,21 +855,21 @@ impl Thread {
             }
             Ins::If(c, to) => {
                 if holds(c, self.pop(), 0) {
-                    self.frame().at = to;
+                    *at = to;
                 }
             }
             Ins::IfTwo(c, to) => {
                 let (b, a) = (self.pop(), self.pop());
                 if holds(c, a, b) {
-                    self.frame().at = to;
+                    *at = to;
                 }
             }
-            Ins::Goto(to) => self.frame().at = to,
+            Ins::Goto(to) => *at = to,
             Ins::Switch(i) => {
                 let v = self.pop() as i32;
                 let s = &jvm.switches[i as usize];
                 let to = s.cases.binary_search_by_key(&v, |c| c.0).map_or(s.other, |i| s.cases[i].1);
-                self.frame().at = to;
+                *at = to;
             }
             Ins::Pop(n) => self.drop(n as usize),
             Ins::Dup(n, under) => self.slots.duplicate(n as usize, under as usize),
@@ -887,18 +887,17 @@ impl Thread {
         }
         let Some(f) = self.frames.last().filter(|f| !f.enters) else { return 0 };
         let (code, base) = (&jvm.methods[f.method as usize].code, f.base as usize);
-        let mut n = 0;
+        let (mut n, mut at) = (0, f.at);
         while n < most {
-            let f = self.frame();
-            let at = f.at;
-            f.at += 1;
+            let mut next = at + 1;
             self.slots.begin(Known::default());
-            if !self.only_moves(jvm, code[at as usize], base) {
-                self.frame().at = at;
+            if !self.only_moves(jvm, code[at as usize], base, &mut next) {
                 break;
             }
+            at = next;
             n += 1;
         }
+        self.frame().at = at;
         self.slots.end();
         n
     }
@@ -1152,7 +1151,12 @@ impl Thread {
         let f = self.frame();
         let base = f.base as usize;
         f.at += 1;
-        if self.calculates_later(ins) || self.only_moves(jvm, ins, base) {
+        let mut next = f.at;
+        if self.calculates_later(ins) {
+            return Ok(());
+        }
+        if self.only_moves(jvm, ins, base, &mut next) {
+            self.frame().at = next;
             return Ok(());
         }
         match ins {
