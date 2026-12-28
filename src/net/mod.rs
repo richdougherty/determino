@@ -42,7 +42,7 @@ pub struct Network {
     pub cut: BTreeSet<(u32, u32)>,
     /// The addresses of names, as a name server would give them: in this order, and none for one that it doesn't know. A
     /// machine always finds itself by its own name. Names that aren't here are those of machines.
-    pub names: BTreeMap<String, Vec<u32>>,
+    pub names: BTreeMap<String, Vec<Ip>>,
     sent: u32,
 }
 
@@ -93,7 +93,7 @@ impl World {
         if self.machines.get(from as usize).is_some_and(|m| m.sockets.is_itself(ip)) {
             return Some(from);
         }
-        self.machines.iter().position(|m| Ip::Four(m.sockets.ip) == ip).map(|m| m as u32)
+        self.machines.iter().position(|m| m.sockets.is_known_as(ip)).map(|m| m as u32)
     }
 
     /// Whether this address is one of the real world's for that machine: nobody inside has it, or it is the machine's own and
@@ -312,11 +312,15 @@ impl World {
         true
     }
 
-    /// From now on a name has these addresses of IPv4, the first first; or nobody knows it, if there are none.
+    /// From now on a name has these addresses, the first first; or nobody knows it, if there are none.
     pub fn set_addresses(&mut self, name: &str, addresses: &[String]) -> Result<(), String> {
         let of = |a: &String| {
-            let four = a.parse::<std::net::Ipv4Addr>();
-            four.map(u32::from).map_err(|_| format!("{a:?} isn't an address, as in \"10.0.0.1\""))
+            let bytes = match a.parse::<std::net::IpAddr>() {
+                Ok(std::net::IpAddr::V4(a)) => a.octets().to_vec(),
+                Ok(std::net::IpAddr::V6(a)) => a.octets().to_vec(),
+                Err(_) => vec![],
+            };
+            Ip::of_bytes(&bytes).ok_or_else(|| format!("{a:?} isn't an address, as in \"10.0.0.1\" or \"fd00::1\""))
         };
         let all = addresses.iter().map(of).collect::<Result<_, _>>()?;
         self.network.names.insert(name.to_lowercase(), all);
@@ -361,18 +365,21 @@ impl World {
                 let own = |m: &&Machine| m.name.eq_ignore_ascii_case(&name);
                 let itself = self.machines.get(m as usize).filter(own);
                 if let (None, Some(all)) = (itself, self.network.names.get(&name.to_lowercase())) {
-                    return Ok(Some(Answer::Words(all.iter().map(|ip| *ip as i32 as i64).collect())));
+                    return Ok(Some(Answer::Addresses(all.clone())));
                 }
-                let ip = match itself.or_else(|| self.machines.iter().find(own)) {
-                    _ if name.eq_ignore_ascii_case("localhost") => Some(127 << 24 | 1),
-                    Some(m) => Some(m.sockets.ip),
-                    None => None,
-                };
-                Answer::Words(ip.map(|ip| ip as i32 as i64).into_iter().collect())
+                let there = itself.or_else(|| self.machines.iter().find(own));
+                Answer::Addresses(match there {
+                    _ if name.eq_ignore_ascii_case("localhost") => {
+                        let six = self.machines[m as usize].sockets.ipv6.then_some(Ip::ANY_SIX.loopback());
+                        six.into_iter().chain([Ip::default().loopback()]).collect()
+                    }
+                    Some(m) => m.sockets.six().into_iter().chain([Ip::Four(m.sockets.ip)]).collect(),
+                    None => vec![],
+                })
             }
             Request::NameOf(ip) => {
-                let name = match self.machines.iter().find(|m| m.sockets.ip == *ip) {
-                    _ if Ip::Four(*ip).is_loopback() => "localhost".into(),
+                let name = match self.machines.iter().find(|m| m.sockets.is_known_as(*ip)) {
+                    _ if ip.is_loopback() => "localhost".into(),
                     Some(m) => m.name.clone(),
                     None => return Ok(Some(Answer::Error("ENOENT".into()))),
                 };

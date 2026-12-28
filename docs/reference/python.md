@@ -52,7 +52,7 @@ Creates a machine that runs a Java program.
 - `processors`: number of processors reported to the program (default 4).
 - `bits`: 32 for a 32-bit processor (x86 or ARM depending on `memory`). Forced to 32 with a 32-bit JDK or on armv7;
     requires a Linux JDK.
-ipv6: enables IPv6 with ::1 for localhost, as on most real machines.
+ipv6: enables IPv6, as on most real machines: ::1 for localhost, and an address such as fd00::1 for other machines.
 - `environment`: environment variables returned by `System.getenv`, empty by default.
 - `quirks`: JVM and system faults to enable or disable by name: {"c1-keeps-own-stores": False}. Unspecified quirks match
     the JDK release. `machine.quirks` lists them.
@@ -167,9 +167,9 @@ machine 0 to 1).
 
 **`set_addresses(name, addresses)`**
 
-Sets what a host name resolves to on every machine from now on: IPv4 addresses such as `"10.0.0.9"`, or machines, in the
-order a lookup returns them. An empty list makes the name unknown. Without this, a machine's name resolves to its
-address. A machine always finds itself under its own name, and Java caches lookups for 30 seconds of machine time.
+Sets what a host name resolves to on every machine from now on: addresses such as `"10.0.0.9"` or `"fd00::9"`, or machines (their
+IPv4 address), in the order a lookup returns them. An empty list makes the name unknown. Without this, a machine's
+name resolves to its addresses. A machine always finds itself under its own name, and Java caches lookups for 30 seconds of machine time.
 
 **`describe(step)`**
 
@@ -395,6 +395,10 @@ Shifts the machine's wall clock forward or backward by the given amount.
 
 The machine's IPv4 address, for example `"10.0.0.1"`.
 
+**`ipv6_address`**
+
+The IPv6 address other machines reach this one at, for example `"fd00::1"`; `None` without `ipv6=True`.
+
 **`set_processors(count)`**
 
 Changes the number of processors the machine's programs see from now on, like changing a running container's limit.
@@ -406,8 +410,9 @@ from a state returned by `after_power_cuts(directory)`. The clock continues adva
 
 **`limit_disk_space(pages)`**
 
-Limits free disk space to the given number of 4096-byte pages. A write with room for part of its bytes writes only
-those, and the next write fails. Passing None removes the space limit. Linux only.
+Limits free disk space to the given number of 4096-byte pages. On Linux, a write with room for part of its bytes
+writes only those, and the next write fails; on macOS and Windows, a write that does not fit writes nothing. Passing
+None removes the space limit.
 
 **`settle()`**
 

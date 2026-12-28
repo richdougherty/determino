@@ -8,6 +8,7 @@ pub mod toy;
 use crate::memory::arm::Known;
 use crate::memory::hotspot::Stays;
 use crate::memory::{Order, Swap};
+use crate::net::ip::Ip;
 use crate::net::sockets::{Address, Kind};
 use crate::os::clock::{Clock, Deadline};
 use crate::os::spawn::{Launch, SignalAction};
@@ -231,6 +232,10 @@ pub enum Request {
         fd: u32,
     },
     /// The path that leads to an open file.
+    /// Where a link leads that was opened itself.
+    LinkOf {
+        fd: u32,
+    },
     PathOf {
         fd: u32,
     },
@@ -352,10 +357,10 @@ pub enum Request {
     },
     /// If the thread sleeps in a call of the kernel's, that ends.
     Signal(u32),
-    /// The addresses of a machine's name. Simple: one step, whoever is asked.
+    /// The addresses of a machine's name, those of IPv6 first as a system gives them. Simple: one step, whoever is asked.
     LookUp(Bytes),
     /// The name of a machine's address.
-    NameOf(u32),
+    NameOf(Ip),
     /// The number of the process, as `getpid` gives it.
     Me,
     /// When the process of this number began, in milliseconds since 1970, or -1 if there is none.
@@ -600,7 +605,7 @@ pub enum PathCall {
     },
     /// Another name for the same file.
     Link(Bytes),
-    /// A new file with the contents of this one, all at once.
+    /// A new file with the contents of this one, all at once. On Windows a new link like this one.
     Clone(Bytes),
     Mode(u32),
     /// Windows's: what `SetFileAttributes` is told.
@@ -612,8 +617,11 @@ pub enum PathCall {
     },
     /// Where a link leads, as it was written.
     LinkTo,
-    /// A link that leads there.
-    MakeLink(Bytes),
+    /// A link that leads there. Windows is told whether that is a directory.
+    MakeLink {
+        to: Bytes,
+        directory: bool,
+    },
     /// May the process read (4), write (2), run (1) it?
     May(u32),
     /// The disk that it is on: how many pages are free, and how many there are.
@@ -680,6 +688,8 @@ pub enum Answer {
     Words(Vec<i64>),
     Bytes(Vec<u8>),
     Names(Vec<String>, Vec<Vec<i64>>),
+    /// Of a name; none if nobody has it.
+    Addresses(Vec<Ip>),
     /// A datagram: from whom, whether it came to a socket of IPv6, and what.
     From(Address, bool, Vec<u8>),
     Parts(Vec<(u64, Vec<u8>)>),

@@ -1,0 +1,24 @@
+listens at 0.0.0.0/0.0.0.0:8000
+from fd00:0:0:0:0:0:0:2 to fd00:0:0:0:0:0:0:1
+from 10.0.0.2 to 10.0.0.1
+from fd00:0:0:0:0:0:0:2 to fd00:0:0:0:0:0:0:1
+a datagram of 5 from fd00:0:0:0:0:0:0:2
+a datagram of 5 from 10.0.0.2
+all of the name: [m0/10.0.0.1, m0/fd00:0:0:0:0:0:0:1]
+the first: m0/10.0.0.1
+own: m1/10.0.0.2
+a stream by IPv6: 16 fd00:0:0:0:0:0:0:2 m0/[fd00:0:0:0:0:0:0:1]:8000
+a stream by IPv4: 4 10.0.0.2
+a channel: 16 fd00:0:0:0:0:0:0:2
+nobody listens: java.net.ConnectException: Connection refused
+no way there: java.net.SocketException: Network is unreachable
+datagrams: fd00:0:0:0:0:0:0:1 10.0.0.1 
+no way for a datagram: java.net.SocketException: Network is unreachable
+name of the address: m0
+reachable: true true
+addresses: [fd00:0:0:0:0:0:0:2%eth0, 10.0.0.2]
+prefixes: [64 null, 24 /10.0.0.255]
+whose is it: eth0 null
+bound to it: fd00:0:0:0:0:0:0:2
+bound to another's: java.net.BindException: Cannot assign requested address
+mixed: java.net.SocketException: Network is unreachable

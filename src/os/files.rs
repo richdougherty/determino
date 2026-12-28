@@ -52,6 +52,9 @@ impl Machine {
                 match o.place().cloned() {
                     Some(Place::Node(f)) if o.flags & 3 != 0 && self.disk.directory(f).is_none() => {
                         self.disk.allows(size)?;
+                        if !self.disk.fits_size(f, size as usize) {
+                            return Err("ENOSPC");
+                        }
                         let shorter = self.disk.bytes(&Place::Node(f))?.len() > size as usize;
                         self.may_cut(&Place::Node(f), self.system.is_windows() && shorter)?;
                         let by = self.open[&n].by.clone();
@@ -126,6 +129,13 @@ impl Machine {
                 self.sockets.has_lingered((socket as u32).wrapping_sub(1));
                 Ok(Answer::Done)
             }
+            Request::LinkOf { fd } => match self.open[&self.number(p, fd)?].place() {
+                Some(Place::Node(n)) if self.disk.is_link(*n) => {
+                    let to = String::from_utf8_lossy(self.disk.bytes(&Place::Node(*n))?).into_owned();
+                    Ok(Answer::Bytes(crate::os::windows::link_outside(&to).into_bytes()))
+                }
+                _ => Err("ENOLINK"),
+            },
             Request::PathOf { fd } => match self.open[&self.number(p, fd)?].place() {
                 Some(Place::Node(n)) => {
                     let path = self.disk.path_of(*n).ok_or("ENOENT")?;
@@ -138,7 +148,10 @@ impl Machine {
                 IoTarget::Path(path) => {
                     self.disk.asked(&self.processes[p as usize].whole(self.raw(p, t, &path)), None)?
                 }
-                IoTarget::Itself(path) => self.disk.stat(&self.disk.find_nofollow(&self.path_given(p, t, &path)?)?),
+                IoTarget::Itself(path) => {
+                    let place = self.disk.find_nofollow(&self.path_given(p, t, &path)?)?;
+                    self.disk.asked_of(&place)?
+                }
                 IoTarget::Number(fd) => match self.open[&self.number(p, fd)?].place() {
                     None => Answer::Words(vec![0o020620, 0, 1, 0, 0]),
                     Some(place) => self.disk.stat(place),
@@ -473,24 +486,42 @@ impl Machine {
             _ => unreachable!("so it says what it is"),
         };
         let Some(folder) = path.strip_suffix('*') else {
-            let real = self.disk.canonicalize(&self.disk.here(&path)?)?;
-            let name = real.rsplit('/').next().unwrap_or_default().to_string();
-            let what = what(&self.disk.find(&real)?);
-            return Ok(Answer::Names(vec![name], vec![what]));
+            let here = self.disk.here(&path)?;
+            let place = self.disk.find_nofollow(&here)?;
+            // No directory has the name of one.
+            if let Place::Device(_) = place {
+                return Err("ENOENT");
+            }
+            self.is_searched(here.trim_end_matches('/').rsplit_once('/').map_or("", |h| h.0))?;
+            let name = match self.disk.name(&here) {
+                Ok((d, name)) => self.disk.stored_name(d, name),
+                Err(_) => String::new(),
+            };
+            return Ok(Answer::Names(vec![name], vec![what(&place)]));
         };
         let folder = self.disk.here(folder)?;
+        let folder = if folder == "/" { &folder } else { folder.trim_end_matches('/') };
+        self.is_searched(folder)?;
         // It says that the path is wrong if the directory isn't there, too.
-        let place = self.disk.find(&folder).map_err(|e| if e == "ENOENT" { "ENOTDIR" } else { e })?;
+        let place = self.disk.find(folder).map_err(|e| if e == "ENOENT" { "ENOTDIR" } else { e })?;
         let mut names = self.disk.listed(&place).ok_or("ENODIRECTORY")?;
         if place != Place::Node(crate::disk::ROOT) {
             names.splice(0..0, [".".to_string(), "..".to_string()]);
         }
-        let all = names.iter().map(|n| Ok(what(&self.disk.find(&format!("{folder}/{n}"))?)));
+        let all = names.iter().map(|n| Ok(what(&self.disk.find_nofollow(&format!("{folder}/{n}"))?)));
         let all = all.collect::<Result<_, Error>>()?;
         if names.is_empty() {
             return Err("ENOENT");
         }
         Ok(Answer::Names(names, all))
+    }
+
+    /// Names are looked for in a directory, or by a link that says that it leads to one.
+    fn is_searched(&self, folder: &str) -> Result<(), Error> {
+        match self.disk.find_nofollow(folder) {
+            Ok(Place::Node(n)) if self.disk.is_link(n) && !self.disk.links_directory(n) => Err("ENODIRECTORY"),
+            _ => Ok(()),
+        }
     }
 
     /// What is asked of a path, without opening it.
@@ -519,13 +550,21 @@ impl Machine {
             }
             PathCall::Remove { directory } => {
                 let name = self.old_name(&path)?;
-                if let (true, Ok(Place::Node(n))) = (self.system.is_windows(), self.disk.find(&path)) {
+                let mut as_directory = directory;
+                if let (true, Ok(Place::Node(n))) = (self.system.is_windows(), self.disk.find_nofollow(&path)) {
                     self.may_go(n)?;
                     if self.disk.nodes[&n].mode & 0o200 == 0 {
                         return Err("EACCES");
                     }
+                    // A link to a directory goes as a directory does.
+                    if self.disk.is_link(n) {
+                        if self.disk.links_directory(n) != directory {
+                            return Err(if directory { "ENODIRECTORY" } else { "EACCES" });
+                        }
+                        as_directory = false;
+                    }
                 }
-                let n = self.disk.unlink(name, directory, now)?;
+                let n = self.disk.unlink(name, as_directory, now)?;
                 self.reports_end(name, n);
                 self.unless_used(n);
                 self.tells(name, happens::REMOVED, directory);
@@ -556,13 +595,19 @@ impl Machine {
                 self.disk.link(n, to, now)?;
                 self.tells(to, happens::MADE, false);
             }
-            PathCall::MakeLink(to) => {
-                let to = self.raw(p, t, &to);
+            PathCall::MakeLink { to, directory } => {
+                let mut to = self.raw(p, t, &to);
+                if self.system.is_windows() {
+                    to = crate::os::windows::link_inside(&to)?;
+                }
                 if to.is_empty() {
                     return Err("ENOENT");
                 }
                 let (d, name) = self.new_name(&path)?;
-                self.disk.make_link((d, name), &to, now);
+                let n = self.disk.make_link((d, name), &to, now);
+                if self.system.is_windows() {
+                    self.disk.set_mode(n, crate::os::windows::mode_of_link(directory));
+                }
                 self.tells((d, name), happens::MADE, false);
             }
             PathCall::LinkTo => {
@@ -571,6 +616,17 @@ impl Machine {
                     Place::Node(n) if self.disk.is_link(n) => Ok(Answer::Bytes(self.disk.bytes(&place)?.into())),
                     _ => Err("EINVAL"),
                 };
+            }
+            // Windows copies a link.
+            PathCall::Clone(to) if self.system.is_windows() => {
+                let to = self.path_given(p, t, &to)?;
+                let place = self.disk.find_nofollow(&path)?;
+                let Place::Node(n) = place else { return Err("EINVAL") };
+                let leads = String::from_utf8_lossy(self.disk.bytes(&place)?).into_owned();
+                let (at, mode) = (self.new_name(&to)?, self.disk.nodes[&n].mode);
+                let new = self.disk.make_link(at, &leads, now);
+                self.disk.set_mode(new, mode);
+                self.tells(at, happens::MADE, false);
             }
             PathCall::Clone(to) => {
                 let place = self.disk.find(&path)?;
@@ -588,7 +644,7 @@ impl Machine {
             PathCall::Move { to, replaces } => {
                 let whole = self.path_given(p, t, &to)?;
                 let (from, to) = (self.in_directory(&path)?, self.in_directory(&whole)?);
-                let node = |name: &str| match self.disk.find(name) {
+                let node = |name: &str| match self.disk.find_nofollow(name) {
                     Ok(Place::Node(n)) => Some(n),
                     _ => None,
                 };
@@ -645,9 +701,10 @@ impl Machine {
         // A new file isn't made where a link leads, but one that may be there already is.
         let is_new = flags & flags::MAKE > 0 && flags & flags::NEW > 0;
         let given = path;
-        let path = &self.disk.without_links(path, !is_new && flags & flags::NO_LINK == 0)?;
+        let path = &self.disk.without_links(path, !is_new && flags & (flags::NO_LINK | flags::LINK_ITSELF) == 0)?;
         let place = match self.disk.find_nofollow(path) {
             Ok(_) if is_new => return Err("EEXIST"),
+            Ok(Place::Node(n)) if self.disk.is_link(n) && flags & flags::LINK_ITSELF > 0 => return Ok(Place::Node(n)),
             Ok(Place::Node(n)) if self.disk.is_link(n) => return Err("ELOOP"),
             // Only a directory could be named so.
             Err("ENOENT") if flags & flags::MAKE > 0 && !self.system.is_windows() && given.ends_with('/') => {
@@ -661,6 +718,7 @@ impl Machine {
             }
             found => found?,
         };
+        self.disk.leads_as_it_says(given, &place)?;
         let is_directory = self.disk.bytes(&place).is_err();
         // Windows makes no file anew in place of one that is hidden.
         let anew = self.disk.system.is_windows() && flags & flags::MAKE > 0 && flags & flags::CUT > 0;

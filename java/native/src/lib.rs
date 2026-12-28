@@ -426,6 +426,10 @@ fn answer(world: i64, what: &str, words: &[&str]) -> Result<Vec<String>, Failure
             let ip = w.machines[of_machine(w, m)? as usize].sockets.ip;
             vec![std::net::Ipv4Addr::from(ip).to_string()]
         }
+        ("ipv6 address", [m]) => {
+            let six = w.machines[of_machine(w, m)? as usize].sockets.six();
+            six.map(|ip| ip.short()).into_iter().collect()
+        }
         ("add scripted", [m, name, arguments @ ..]) => {
             let m = of_machine(w, m)?;
             let p = w.machines[m as usize].add_scripted(name, arguments.iter().map(|a| a.to_string()).collect());

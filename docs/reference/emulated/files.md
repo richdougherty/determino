@@ -135,15 +135,19 @@ Real Linux 6.18 showed all but the last two behaviours (on ext4 and in-memory fi
 
 ## A full disk
 
-There is always room until the script takes the step `room 0/4` (Linux only), which leaves machine 0's disk full except for 4 pages of 4096 bytes. `room 0/0` leaves no free pages, and `room 0/-1` ends the limit.
+There is always room until the script takes the step `room 0/4`, which leaves machine 0's disk full except for 4 pages of 4096 bytes. `room 0/0` leaves no free pages, and `room 0/-1` ends the limit.
 
-- A write that finds room for part of its bytes writes those bytes and reports how many. The next write fails with "No space left on device". Many programs expect only the failure.
+- On Linux, a write that finds room for part of its bytes writes those bytes and reports how many. The next write fails with "No space left on device". Many programs expect only the failure.
+- On macOS and Windows, a write that does not fit writes nothing and fails. Windows says "There is not enough space on the disk". `Files.write` still leaves a shorter file, because it writes in pieces of 8 KB.
+- On Windows, a longer file takes space even with nothing in it, so `setLength` can fail as well.
 - `getFreeSpace` and `getUsableSpace` report how much space is left.
 - Starting in Linux 6.16, a long write requests several pages at once and writes nothing if fewer are available. Use `room 0/0` for that case.
-- A write into pages the file already has always succeeds. A new directory takes one page. An empty file, a longer file with nothing in it (`setLength`), a link, and another name take no pages.
+- A write into pages the file already has always succeeds. A new directory takes one page. An empty file, a longer file with nothing in it (`setLength`, except on Windows), a link, and another name take no pages.
 - Space that is deleted, truncated, or lost in a power failure becomes free again immediately.
 
-The test program `Full` prints what OpenJDK 21 prints on a real ext4 with four free pages (Linux 6.18, `data=journal`, where writes proceed page by page).
+The test program `Full` prints what OpenJDK 21 prints on a real ext4 with four free pages (Linux 6.18, `data=journal`, where writes proceed page by page). The rules for macOS and Windows were measured on small, full APFS and NTFS volumes (macOS 15, Windows Server 2025).
+
+Simplified: a real NTFS keeps a file of a few hundred bytes without taking a page, and on a completely full APFS or NTFS volume, new names and moves can fail too.
 
 ## A page that is half written
 
@@ -207,7 +211,7 @@ On macOS, Java polls the directory every 2 seconds of machine time instead. For 
 
 ## Not modelled, or simpler
 
-- Symbolic links exist on Linux and macOS, not on Windows. After a power failure, a link exists with its target or not at all. In what `after_power_cuts` returns, a link is a file with its target as its contents, and becomes an ordinary file if put on a disk again.
+- Symbolic links exist on all three systems, each with its own rules and messages: the test program `LinkFacts` prints what real JVMs printed on Ubuntu 24.04, macOS 15, and Windows Server 2025. [Windows's links](windows.md#symbolic-links) differ most. After a power failure, a link exists with its target or not at all. In what `after_power_cuts` returns, a link is a file with its target as its contents, and becomes an ordinary file if put on a disk again.
 - Relative paths start at `/`.
 - A system call is one step, except for a read or write of a file on Linux that a script runs [in parts](#in-the-middle-of-a-write). Copies within the kernel (`transferTo`) are always one step.
 - A write writes everything unless the disk is [full](#a-full-disk), and a read returns all available bytes.

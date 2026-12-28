@@ -77,7 +77,7 @@ class World:
         processors: number of processors reported to the program (default 4).
         bits: 32 for a 32-bit processor (x86 or ARM depending on `memory`). Forced to 32 with a 32-bit JDK or on armv7;
             requires a Linux JDK.
-        ipv6: enables IPv6 with ::1 for localhost, as on most real machines.
+        ipv6: enables IPv6, as on most real machines: ::1 for localhost, and an address such as fd00::1 for other machines.
         environment: environment variables returned by `System.getenv`, empty by default.
         quirks: JVM and system faults to enable or disable by name: {"c1-keeps-own-stores": False}. Unspecified quirks match
             the JDK release. `machine.quirks` lists them.
@@ -261,9 +261,9 @@ class World:
         self._native.step(f"mend {b.number}/{a.number}")
 
     def set_addresses(self, name: str, addresses: Iterable[Union[str, Machine]]) -> None:
-        """Sets what a host name resolves to on every machine from now on: IPv4 addresses such as `"10.0.0.9"`, or machines, in the
-        order a lookup returns them. An empty list makes the name unknown. Without this, a machine's name resolves to its
-        address. A machine always finds itself under its own name, and Java caches lookups for 30 seconds of machine time."""
+        """Sets what a host name resolves to on every machine from now on: addresses such as `"10.0.0.9"` or `"fd00::9"`, or machines (their
+        IPv4 address), in the order a lookup returns them. An empty list makes the name unknown. Without this, a machine's
+        name resolves to its addresses. A machine always finds itself under its own name, and Java caches lookups for 30 seconds of machine time."""
         self._native.set_addresses(name, [a if isinstance(a, str) else a.address for a in addresses])
 
     def describe(self, step: str) -> str:

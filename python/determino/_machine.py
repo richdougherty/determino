@@ -121,6 +121,11 @@ class Machine(_ProcessBase):
         """The machine's IPv4 address, for example `"10.0.0.1"`."""
         return str(ipaddress.IPv4Address(self._world._native.address(self.number)))
 
+    @property
+    def ipv6_address(self) -> Optional[str]:
+        """The IPv6 address other machines reach this one at, for example `"fd00::1"`; `None` without `ipv6=True`."""
+        return self._world._native.ipv6_address(self.number)
+
     def set_processors(self, count: int) -> None:
         """Changes the number of processors the machine's programs see from now on, like changing a running container's limit."""
         self._world.step(f"processors {self.number}/{count}")
@@ -133,8 +138,9 @@ class Machine(_ProcessBase):
             self._world._native.replace(self.number, directory, files or {})
 
     def limit_disk_space(self, pages: Optional[int]) -> None:
-        """Limits free disk space to the given number of 4096-byte pages. A write with room for part of its bytes writes only
-        those, and the next write fails. Passing None removes the space limit. Linux only."""
+        """Limits free disk space to the given number of 4096-byte pages. On Linux, a write with room for part of its bytes
+        writes only those, and the next write fails; on macOS and Windows, a write that does not fit writes nothing. Passing
+        None removes the space limit."""
         self._world.step(f"room {self.number}/{-1 if pages is None else pages}")
 
     def settle(self) -> None:

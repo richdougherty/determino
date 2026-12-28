@@ -79,6 +79,8 @@ pub mod flags {
     pub const ASKS: u32 = 1 << 27;
     pub const NO_DIRECTORY: u32 = 1 << 28;
     pub const GOES: u32 = 1 << 29;
+    /// Not what a link leads to, but the link: Windows opens it.
+    pub const LINK_ITSELF: u32 = 1 << 31;
     /// The console, for what a program says of its errors.
     pub const ERRORS: u32 = 1 << 30;
 }

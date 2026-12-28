@@ -255,6 +255,22 @@ fn a_machine_finds_another_by_name_and_is_refused_if_nothing_listens() {
     assert_eq!(machines("stream", "serves, cut 1/0, asks, tick 1/131000000000, asks"), late);
 }
 
+/// The expected lines are those of real JVMs, 21 and 25, on two network namespaces of Ubuntu 24.04.
+#[test]
+fn two_machines_with_ipv6_reach_each_other_by_either_kind_of_address_as_on_a_real_linux() {
+    let mut w = from_the_start(CLASSES, "NearSix", Memory::plain());
+    w.machines[0].set_ipv6();
+    let second = World { machines: w.machines.clone(), ..World::default() }.machines.remove(0);
+    w.add(determino::os::Machine { name: "m1".into(), ..second });
+    for (m, part) in w.machines.iter_mut().zip(["serves", "m0"]) {
+        m.set_arguments(&[part.into()]);
+    }
+    let mut w = start(w);
+    w.run_thread(MAIN).unwrap();
+    w.finish().unwrap();
+    assert_eq!(w.console(0).to_string() + &w.console(1), include_str!("../guests/NearSix.expected"));
+}
+
 #[test]
 fn datagrams_are_lost_come_twice_and_in_another_order() {
     let served = |order: &str| {

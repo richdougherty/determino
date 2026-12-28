@@ -11,6 +11,16 @@ With `jdk="DIRECTORY"` set to a Windows JDK, the machine is a Windows 11 machine
 - An open file cannot be deleted, moved, or replaced unless whoever opened it allowed that (`java.io` does not, `java.nio.file` does). A mapped file cannot be truncated or replaced. A directory containing open files cannot be moved.
 - Error numbers and messages are Windows's own.
 
+## Symbolic links
+
+- A link records whether it leads to a directory. `Files.createSymbolicLink` looks at the target to find out, so a link created before its target directory exists is a link to a file. Paths through it still work (`late\x`), but the link itself then cannot be opened or listed, and `Files.exists` returns false.
+- A link's size is 0 and it has no `fileKey`. A chain of links that never ends fails with "The name of the file cannot be resolved by the system".
+- `File.getCanonicalPath` resolves links in JDK 25 but not in JDK 21.
+- Any program may create links, as an administrator may on a real system. On most desktops the call fails instead; `thread.fail("ENOPRIVILEGE")` [causes that](../../guides/failures.md#fail-reads-writes-and-other-system-calls).
+- Copying a link itself (`NOFOLLOW_LINKS`) is one step.
+
+The 176 lines that the test program `LinkFacts` prints match what JDK 21 and 25 printed on Windows Server 2025.
+
 ## Locks
 
 Locks on parts of a file belong to whoever opened it, and they also block others from reading and writing there. This, and what a read-only file rejects, follow the JDK source and Windows documentation; no real Windows was checked.
@@ -81,7 +91,7 @@ The tests need Windows JDKs with `lib/modules` and `conf`, specified by `JDK21_W
 These stop the run by name:
 
 - access control lists and owners;
-- symbolic links and junctions;
+- junctions;
 - Windows's own locale data, its DNS configuration, and NTLM.
 
 Also:

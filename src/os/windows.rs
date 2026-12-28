@@ -134,6 +134,7 @@ pub(crate) fn flags_of(access: u32, shares: u32, what: u32, more: u32) -> u32 {
     // Directories open only if one says so.
     out |= if more & 0x0200_0000 == 0 { flags::NO_DIRECTORY } else { 0 };
     out |= if more & 0x0400_0000 != 0 { flags::GOES } else { 0 };
+    out |= if more & 0x0020_0000 != 0 { flags::LINK_ITSELF } else { 0 };
     out | if more & 0x8000_0000 != 0 { flags::ALL_SAFE } else { 0 }
 }
 
@@ -145,13 +146,63 @@ pub(crate) fn file_time(nanos: i64) -> i64 {
 const ONLY_READ: u32 = 1;
 const HIDDEN: u32 = 2;
 const SYSTEM: u32 = 4;
+pub(crate) const DIRECTORY: u32 = 0x10;
 const TO_ARCHIVE: u32 = 0x20;
+/// It is a link, or something else that leads elsewhere.
+const LEADS: u32 = 0x400;
+/// Which kind of such: a symbolic link.
+const LINK: u32 = 0xA000_000C;
 /// Where in a mode the rest of what Windows keeps of a file stands: whether it is hidden or the system's; whether it is a
 /// directory's, only to be read, which hinders nothing; and whether it isn't as when it was made, to be archived or not.
 const KEPT: u32 = 16;
 
+fn is_link(mode: i64) -> bool {
+    mode & 0o170000 == 0o120000
+}
+
+/// The mode of a new link. It says itself whether it leads to a directory.
+pub(crate) fn mode_of_link(to_directory: bool) -> u32 {
+    0o777 | if to_directory { DIRECTORY << KEPT } else { 0 }
+}
+
+/// Where a link leads, as it is kept here: `C:\tmp\a` as `/tmp/a`.
+pub(crate) fn link_inside(to: &str) -> Result<String, Error> {
+    let is_whole = to.starts_with(['\\', '/']) || to.as_bytes().get(1) == Some(&b':');
+    if is_whole {
+        inside(to)
+    } else {
+        Ok(to.replace('\\', "/"))
+    }
+}
+
+/// The same as Windows has it.
+pub(crate) fn link_outside(to: &str) -> String {
+    if to.starts_with('/') {
+        outside(to)
+    } else {
+        to.replace('/', "\\")
+    }
+}
+
+/// What `FSCTL_GET_REPARSE_POINT` says of a link: its kind, and the path in letters of two bytes, once to be followed and
+/// once to be shown.
+pub(crate) fn link_data(to: &str) -> Vec<u8> {
+    let path: Vec<u8> = to.encode_utf16().flat_map(u16::to_le_bytes).collect();
+    let count = path.len() as u16;
+    let mut out = LINK.to_le_bytes().to_vec();
+    // The length of what comes, nothing, where each path begins and how long it is, and whether it is from here.
+    for n in [12 + 2 * count, 0, 0, count, count, count, !to.contains(':') as u16, 0] {
+        out.extend(n.to_le_bytes());
+    }
+    out.extend([&path[..], &path[..]].concat());
+    out
+}
+
 /// A file's attributes, by its mode here.
 pub(crate) fn attributes(mode: i64) -> u32 {
+    if is_link(mode) {
+        return LEADS | if (mode >> KEPT) as u32 & DIRECTORY != 0 { DIRECTORY } else { TO_ARCHIVE };
+    }
     let kept = (mode >> KEPT) as u32 & 0x27;
     if mode & 0o170000 == 0o040000 {
         return 0x10 | kept;
@@ -180,15 +231,17 @@ pub(crate) fn is_hidden(mode: u32) -> bool {
 
 /// How `GetFileInformationByHandle` and its like lay out what `Stat` says of a file: mode, number, names, size, time.
 pub(crate) enum Layout {
-    /// WIN32_FILE_ATTRIBUTE_DATA, and the beginning of WIN32_FIND_DATA.
+    /// WIN32_FILE_ATTRIBUTE_DATA.
     ByPath,
+    /// The beginning of WIN32_FIND_DATA.
+    Found,
     ByHandle,
 }
 
 pub(crate) fn laid_out(stat: &[i64], layout: Layout) -> Vec<u8> {
     let time = file_time(stat[4]).to_le_bytes();
     let is_directory = stat[0] & 0o170000 == 0o040000;
-    let size = if is_directory { 0 } else { stat[3] };
+    let size = if is_directory || is_link(stat[0]) { 0 } else { stat[3] };
     let mut out = attributes(stat[0]).to_le_bytes().to_vec();
     (0..3).for_each(|_| out.extend(time));
     if let Layout::ByHandle = layout {
@@ -200,6 +253,9 @@ pub(crate) fn laid_out(stat: &[i64], layout: Layout) -> Vec<u8> {
         out.extend((stat[2] as u32).to_le_bytes());
         out.extend(0u32.to_le_bytes());
         out.extend((stat[1] as u32).to_le_bytes());
+    }
+    if let Layout::Found = layout {
+        out.extend(if is_link(stat[0]) { LINK } else { 0 }.to_le_bytes());
     }
     out
 }

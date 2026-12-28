@@ -192,7 +192,10 @@ impl Jvm {
             return *m;
         }
         let init = self.refer(call(SPECIAL, class, "<init>(I)V"));
-        let mut code = Code::new(&[self.refer(Ref::New(class.into())), Dup(1, 0)]);
+        // `java.nio.file` hands on a number that nothing has, and the kernel says what it is.
+        let bad = -crate::jvm::native::sys::number_of("EBADF");
+        let mut code = Code::new(&[Local(0), Const(-crate::jvm::native::sys::CLOSED), IfTwo(self::If::Ne, label(0))]);
+        code.add(&[Const(bad), SetLocal(0)]).mark(0).add(&[self.refer(Ref::New(class.into())), Dup(1, 0)]);
         code.add(&self.number_for_java(0)).add(&[init, Throw]);
         self.made(&name, 1, 1, code.end())
     }
@@ -747,8 +750,9 @@ impl Jvm {
         let mut code = Code::new(&[]);
         let mut simple = |ins: &[Ins]| Some(code.add(ins).or(throw, &[]).add(&[Return]).end());
         Some(match method {
-            // None of what only some systems have: so it opens directories by their paths.
-            "init()I" => vec![Const(0), ReturnValue],
+            // Of what only some systems have, that a link can be given times (16): so it opens directories by their paths.
+            // On macOS the JDK does not get as far as that.
+            "init()I" => vec![Const(if self.system.is_mac() { 0 } else { 16 }), ReturnValue],
             "getcwd()[B" => {
                 let bytes = self.refer(call(VIRTUAL, "java/lang/String", "getBytes()[B"));
                 vec![self.refer(Ref::Text(self.directory.clone())), bytes, ReturnValue]
@@ -802,6 +806,10 @@ impl Jvm {
             "utimes0(JJJ)V" => {
                 let nanos = [LocalWide(4), ConstWide(1000), Do(Ty::Long, self::Do::Mul), Pop(1)];
                 return simple(&[&[Local(0)][..], &nanos, &[Sys(Sys::Time)]].concat());
+            }
+            "lutimes0(JJJ)V" => {
+                let nanos = [LocalWide(4), ConstWide(1000), Do(Ty::Long, self::Do::Mul), Pop(1)];
+                return simple(&[&[Local(0)][..], &nanos, &[Sys(Sys::TimeItself)]].concat());
             }
             // From the directory where the process is, in nanoseconds. With a flag it is of a link itself.
             "utimensat0(IJJJI)V" => {

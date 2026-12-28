@@ -5,10 +5,13 @@
 //! if there are fewer: for that say that there is no room at all. A new directory takes a page. An empty file, a longer
 //! one with nothing in it, a link and a name take none.
 //!
+//! macOS and Windows write all of it or nothing, and on Windows a file has no holes: `setLength` takes room.
+//!
 //! Simple: what a store in a mapped file needs is always there, files that had holes before the script spoke are counted
 //! as whole, and the pages of a file that is gone are free at once.
 
 use crate::disk::{Disk, Error, File, FileKind, Node};
+use crate::os::system::System;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -16,6 +19,8 @@ use std::collections::{BTreeMap, BTreeSet};
 pub struct Room {
     /// So many pages are free.
     pub left: u64,
+    /// Files have no holes here: what makes one longer takes room.
+    whole: bool,
     /// Pages within a file's size that take no room.
     holes: BTreeMap<Node, BTreeSet<usize>>,
 }
@@ -31,7 +36,9 @@ impl Room {
     pub(super) fn resized(&mut self, n: Node, was: usize, size: usize) {
         let (was, now) = (was.div_ceil(PAGE), size.div_ceil(PAGE));
         let holes = self.holes.entry(n).or_default();
-        if now > was {
+        if now > was && self.whole {
+            self.left = self.left.saturating_sub((now - was) as u64);
+        } else if now > was {
             holes.extend(was..now);
         } else {
             let gone = holes.split_off(&now).len();
@@ -87,7 +94,7 @@ impl Disk {
     /// Other programs have filled the disk but for so many pages, or there is always room again.
     pub fn has_room(&mut self, pages: Option<u64>) {
         let holes = self.room.take().map(|r| r.holes).unwrap_or_default();
-        self.room = pages.map(|left| Room { left, holes });
+        self.room = pages.map(|left| Room { left, whole: self.system.is_windows(), holes });
     }
 
     /// So many pages are free, and so many there are in all.
@@ -104,15 +111,30 @@ impl Disk {
             return Ok(count);
         };
         let holes = room.holes.get(&n);
+        // What lies between the file's end and these bytes is to be there too.
+        if room.whole && !self.fits_size(n, at) {
+            return Err("ENOSPC");
+        }
         let is_there = |p: &usize| *p < b.len().div_ceil(PAGE) && !holes.is_some_and(|h| h.contains(p));
         let mut wants = (at / PAGE..(at + count).div_ceil(PAGE)).filter(|p| !is_there(p));
         // The first page that finds no room ends it.
         let fits = wants.nth(room.left as usize).map_or(count, |p| (p * PAGE).saturating_sub(at));
-        if fits == 0 && count > 0 {
+        let is_all_or_nothing = self.system != System::Linux;
+        if (fits == 0 || is_all_or_nothing && fits < count) && count > 0 {
             Err("ENOSPC")
         } else {
             Ok(fits)
         }
+    }
+
+    /// The file can be made so long.
+    pub fn fits_size(&self, n: Node, size: usize) -> bool {
+        let Some(room) = self.room.as_ref().filter(|r| r.whole) else { return true };
+        let was = match self.nodes.get(&n) {
+            Some(File { what: FileKind::File(b), .. }) => b.len().div_ceil(PAGE),
+            _ => 0,
+        };
+        size.div_ceil(PAGE).saturating_sub(was) as u64 <= room.left
     }
 
     pub fn fits_directory(&self) -> Result<(), Error> {
@@ -153,5 +175,25 @@ mod tests {
         assert_eq!((left(&d), d.names(&crate::disk::Place::Node(ROOT)).unwrap().contains(&"b".into())), (3, false));
         d.has_room(None);
         assert_eq!(d.available_bytes(2, 0, 100 * PAGE), Ok(100 * PAGE));
+    }
+
+    /// Seen on small full volumes of macOS 15 (APFS) and Windows Server 2025 (NTFS).
+    #[test]
+    fn macos_and_windows_write_all_or_nothing_and_a_longer_file_takes_room_on_windows() {
+        for (system, long_fits) in [(System::Mac, true), (System::Windows, false)] {
+            let mut d = Disk { system, ..Disk::default() };
+            let a = d.make((ROOT, "a"), false, 0o644, 0);
+            d.has_room(Some(3));
+            assert_eq!(d.available_bytes(a, 0, 4 * PAGE), Err("ENOSPC"));
+            assert_eq!(d.available_bytes(a, 0, 3 * PAGE), Ok(3 * PAGE));
+            // A byte far behind the end, and only the size.
+            assert_eq!((d.available_bytes(a, 9 * PAGE, 1).is_ok(), d.fits_size(a, 9 * PAGE)), (long_fits, long_fits));
+            d.resize(a, 2 * PAGE, 0);
+            assert_eq!(d.space().0, if long_fits { 3 } else { 1 });
+            // The bytes that a longer file got have their room on Windows already.
+            assert_eq!(d.available_bytes(a, 0, 2 * PAGE), Ok(2 * PAGE));
+            d.write(a, 0, &vec![1; 2 * PAGE], 0);
+            assert_eq!(d.space().0, 1);
+        }
     }
 }

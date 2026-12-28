@@ -93,8 +93,8 @@ about = "See [memory](reference/emulated/memory.md)."
 [areas."Operating systems"]
 about = "Each can be emulated from any host OS. See [macOS](reference/emulated/macos.md) and [Windows](reference/emulated/windows.md)."
 "Linux" = "done"
-"macOS" = "part: no partial writes, no full disk"
-"Windows" = "part: no symbolic links, partial writes, or full disk"
+"macOS" = "part: no partial writes"
+"Windows" = "part: no partial writes, no access control lists"
 "32-bit Windows" = "todo"
 
 [areas."JVMs"]
@@ -180,7 +180,7 @@ about = "See [files](reference/emulated/files.md) and [power cuts](guides/power-
 "Power cuts: APFS" = "part: no half-written pages"
 "Power cuts: NTFS" = "todo: Windows currently uses Linux power-cut rules"
 "XFS, ZFS" = "todo"
-"Full disk" = "part: Linux only"
+"Full disk" = "done"
 "Partial writes" = "part: Linux only"
 "Read and write errors" = "done: [any error of the system, or fewer bytes than asked for](guides/failures.md#fail-reads-writes-and-other-system-calls)"
 "Network file systems" = "todo"
@@ -191,7 +191,7 @@ about = "See [network](reference/emulated/network.md) and [time](reference/emula
 "Multiple machines" = "done"
 "Network partitions, slow links, and dropped datagrams" = "done"
 "TCP resets, lingering closes, full buffers" = "done"
-"IPv6" = "part: within a single machine only"
+"IPv6" = "part: no multicast and no link-local addresses"
 "Clock adjustments and skew between machines" = "done"
 "Clock drift" = "done: up to a tenth apart, as Linux allows"
 "Killed processes and scripted processes" = "done"

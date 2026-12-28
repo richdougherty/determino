@@ -9,15 +9,13 @@ import determino
 class Disk(unittest.TestCase):
     def test_a_full_disk_takes_a_part_of_a_write_and_then_nothing(self):
         w, jvm = world("Full", arguments=["/tmp"])
-        # JAVA_HOME's JDK may be one for macOS or Windows, whose disks always have room.
-        if "linux-listener-end" not in jvm.quirks:
-            with self.assertRaises(ValueError):
-                jvm.limit_disk_space(1)
-            return
         jvm.limit_disk_space(1)
         w.run()
         said = jvm.console.splitlines()
-        self.assertEqual(said[:2], ["a: 4096", "b in part: java.io.IOException: No space left on device"])
+        if "linux-listener-end" in jvm.quirks:
+            self.assertEqual(said[:2], ["a: 4096", "b in part: java.io.IOException: No space left on device"])
+        else:  # JAVA_HOME's JDK is one for macOS or Windows, which write all or nothing.
+            self.assertRegex(said[0], "^a: java.io.IOException: (No space left on device|There is not enough space on the disk)$")
         jvm.limit_disk_space(None)
         with self.assertRaises(ValueError):
             w.step("room 1/1")  # There is no such machine.

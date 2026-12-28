@@ -11,6 +11,9 @@ pub enum Ip {
 
 pub const LOOPBACK: u32 = 127 << 24 | 1;
 
+/// The first half of the address of IPv6 that a machine has.
+pub const NEAR: u64 = 0xfd00 << 48;
+
 impl Default for Ip {
     fn default() -> Ip {
         Ip::Four(0)
@@ -106,6 +109,19 @@ impl Ip {
             Ip::Four(ip) => ip >> 24 == 127,
             Ip::Six(a, b) => (a, b) == (0, 1),
         }
+    }
+
+    /// As others write them: `fd00::1`.
+    pub fn short(self) -> String {
+        match self {
+            Ip::Four(_) => self.to_string(),
+            Ip::Six(a, b) => std::net::Ipv6Addr::from((a as u128) << 64 | b as u128).to_string(),
+        }
+    }
+
+    /// It is in the network that all machines of a world with IPv6 are in, `fd00::/64`. There is no way to any other.
+    pub fn is_near(self) -> bool {
+        matches!(self, Ip::Six(NEAR, _))
     }
 
     pub fn is_group(self) -> bool {

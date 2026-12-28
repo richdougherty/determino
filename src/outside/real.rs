@@ -224,7 +224,7 @@ impl Real {
                 let name = bytes_of(&world.machines[m as usize], (p, t), name);
                 Some(os.looks_up(&String::from_utf8_lossy(&name)))
             }
-            Request::NameOf(ip) if !Ip::Four(*ip).is_loopback() => Some(os.names(*ip)),
+            Request::NameOf(Ip::Four(ip)) if !Ip::Four(*ip).is_loopback() => Some(os.names(*ip)),
             _ => None,
         };
         if let Some(n) = asked {
@@ -291,7 +291,7 @@ impl Real {
         let (os, machine) = (&mut self.os, &mut world.machines[self.machine as usize]);
         match e {
             Event::Known(n, all) => {
-                self.is_known(world, n, Answer::Words(all.iter().map(|ip| *ip as i32 as i64).collect()));
+                self.is_known(world, n, Answer::Addresses(all.into_iter().map(Ip::Four).collect()));
             }
             Event::Named(n, name) => {
                 let name = name.map(|n| Answer::Bytes(n.into_bytes()));

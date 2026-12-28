@@ -155,11 +155,11 @@ impl Jvm {
                 ("sun/net/spi/DefaultProxySelector", "init()Z") => vec![Const(0), ReturnValue],
                 (IMPLEMENTATION, m) => return self.inet6(m),
                 ("java/net/Inet4AddressImpl", "lookupAllHostAddr(Ljava/lang/String;)[Ljava/net/InetAddress;") => {
-                    self.look_up()
+                    vec![Local(1), Const(1), self.look_up(), ReturnValue]
                 }
                 ("java/net/Inet4AddressImpl", "getHostByAddr([B)Ljava/lang/String;") => {
                     let none = self.thrower("java/net/UnknownHostException", None);
-                    let mut code = Code::new(&ip_of_bytes(1));
+                    let mut code = Code::new(&numbers_of_bytes(1, false));
                     code.add(&[Sys(Sys::NameOf), If(self::If::Lt, label(0)), SetLocal(2)]);
                     code.add(&self.text_of(2)).add(&[ReturnValue]).mark(0).add(&[Call(none)]).end()
                 }
@@ -199,53 +199,18 @@ impl Jvm {
         self.made(name, 3, 6, code)
     }
 
-    /// Of a JDK that speaks IPv6. Only `localhost` has an address of that.
+    /// Of a JDK that speaks IPv6.
     fn inet6(&mut self, method: &str) -> Option<Vec<Ins>> {
         let mut code = Code::new(&[]);
         Some(match method {
-            // A name, and what is wanted of it: 1, addresses of IPv4; 2, of IPv6; 4 and 8, those or these first.
             "lookupAllHostAddr(Ljava/lang/String;I)[Ljava/net/InetAddress;" => {
-                let all = match self.method_names.get("the addresses of a name") {
-                    Some(m) => *m,
-                    None => {
-                        let code = self.look_up();
-                        self.made("the addresses of a name", 2, 8, code)
-                    }
-                };
-                let and = Do(Ty::Int, self::Do::And);
-                let array = self.refer(Ref::NewArray("[Ljava/net/InetAddress;".into()));
-                let holder = self.get(INET, "holder", &format!("L{HOLDER};"));
-                let linux = ("", ": No address associated with hostname");
-                let words = if self.system == System::Linux { linux } else { unknown_words(self.system) };
-                let none = self.unknown_host(words);
-                code.add(&[Local(0), Local(1), Call(all), SetLocal(3)]);
-                code.add(&[Local(3), Const(0), GetElement(Element::Reference), SetLocal(4)]).add(&self.ip(4));
-                code.add(&[Const(LOOPBACK), IfTwo(self::If::Eq, label(0)), Local(2), Const(1), and]);
-                code.add(&[If(self::If::Ne, label(1)), Local(1), Call(none)]).mark(1).add(&[Local(3), ReturnValue]);
-                code.mark(0).add(&[Local(2), Const(2), and, If(self::If::Eq, label(1))]);
-                code.add(&[Const(0), Const(0), Const(0), Const(1), self.inet_of(), SetLocal(5)]);
-                for field in ["hostName", "originalHostName"] {
-                    code.add(&[Local(5), holder, Local(1), self.put(HOLDER, field, "Ljava/lang/String;")]);
-                }
-                code.add(&[Local(2), Const(1), and, If(self::If::Ne, label(2)), Const(1), array, Dup(1, 0)]);
-                code.add(&[Const(0), Local(5), PutElement(Element::Reference), ReturnValue]).mark(2);
-                // The system has that of IPv6 first.
-                code.add(&[Local(2), Const(4), and, If(self::If::Eq, label(3))]);
-                code.add(&[Local(4), Local(5), SetLocal(4), SetLocal(5)]).mark(3);
-                code.add(&[Const(2), array, SetLocal(3)]);
-                for (i, from) in [(0, 5), (1, 4)] {
-                    code.add(&[Local(3), Const(i), Local(from), PutElement(Element::Reference)]);
-                }
-                code.add(&[Local(3), ReturnValue]).end()
+                vec![Local(1), Local(2), self.look_up(), ReturnValue]
             }
             "getHostByAddr([B)Ljava/lang/String;" => {
                 let none = self.thrower("java/net/UnknownHostException", None);
-                code.add(&[Local(1), Length, Const(4), IfTwo(self::If::Eq, label(1)), Const(LOOPBACK), SetLocal(3)]);
-                for (i, want) in [(0, 0), (4, 0), (8, 0), (12, 1)] {
-                    code.add(&number_of_bytes(1, i)).add(&[Const(want), IfTwo(self::If::Ne, label(0))]);
-                }
-                code.add(&[Goto(label(2))]).mark(1).add(&ip_of_bytes(1)).add(&[SetLocal(3)]).mark(2);
-                code.add(&[Local(3), Sys(Sys::NameOf), If(self::If::Lt, label(0)), SetLocal(2)]);
+                code.add(&[Local(1), Length, Const(4), IfTwo(self::If::Eq, label(1))]).add(&numbers_of_bytes(1, true));
+                code.add(&[Goto(label(2))]).mark(1).add(&numbers_of_bytes(1, false)).mark(2);
+                code.add(&[Sys(Sys::NameOf), If(self::If::Lt, label(0)), SetLocal(2)]);
                 code.add(&self.text_of(2)).add(&[ReturnValue]).mark(0).add(&[Call(none)]).end()
             }
             "isReachable0([BII[BII)Z" => {
@@ -1026,27 +991,46 @@ impl Jvm {
         })
     }
 
-    /// The addresses of a name, as objects that know the name.
-    fn look_up(&mut self) -> Vec<Ins> {
+    /// The addresses of a name, as objects that know the name. The number behind it says which: 1, those of IPv4; 2, of IPv6;
+    /// 4 and 8, those or these first.
+    fn look_up(&mut self) -> Ins {
+        let name = "the addresses of a name";
+        if let Some(m) = self.method_names.get(name) {
+            return Call(*m);
+        }
         let bytes = self.refer(call(VIRTUAL, "java/lang/String", "getBytes()[B"));
-        let unknown = self.unknown_host(unknown_words(self.system));
+        let words = unknown_words(self.system);
+        let unknown = self.unknown_host(words);
+        let linux = ("", ": No address associated with hostname");
+        let none = self.unknown_host(if self.system == System::Linux { linux } else { words });
         let holder = self.get(INET, "holder", &format!("L{HOLDER};"));
         let array = self.refer(Ref::NewArray("[Ljava/net/InetAddress;".into()));
-        let mut code = Code::new(&[Local(1), bytes, Sys(Sys::LookUp), SetLocal(2), Local(2), Length]);
-        code.add(&[If(self::If::Ne, label(0)), Local(1), Call(unknown)]).mark(0);
-        code.add(&[Local(2), Length, array, SetLocal(3), Const(0), SetLocal(4)]).mark(1);
-        code.add(&[Local(4), Local(2), Length, IfTwo(self::If::Ge, label(2))]);
-        code.add(&[Local(2), Local(4), GetElement(Element::Int), self.inet(), SetLocal(5)]);
-        for field in ["hostName", "originalHostName"] {
-            code.add(&[Local(5), holder, Local(1), self.put(HOLDER, field, "Ljava/lang/String;")]);
+        let mut code = Code::new(&[Local(0), bytes, Local(1), Sys(Sys::LookUp), SetLocal(2)]);
+        code.add(&[Local(2), Const(0), GetElement(Element::Int), If(self::If::Ne, label(0)), Local(0), Call(unknown)]);
+        code.mark(0).add(&[Local(2), Length, Const(1), IfTwo(self::If::Ne, label(1)), Local(0), Call(none)]).mark(1);
+        code.add(&[Local(2), Length, Const(2), Do(Ty::Int, self::Do::Shr), array, SetLocal(3)]);
+        code.add(&[Const(0), SetLocal(4), Const(1), SetLocal(6)]).mark(2);
+        code.add(&[Local(4), Local(3), Length, IfTwo(self::If::Ge, label(3))]);
+        for _ in 0..4 {
+            code.add(&[Local(2), Local(6), GetElement(Element::Int), Inc(6, 1)]);
         }
-        code.add(&[Local(3), Local(4), Local(5), PutElement(Element::Reference), Inc(4, 1), Goto(label(1))]);
-        code.mark(2).add(&[Local(3), ReturnValue]).end()
+        code.add(&[self.inet_of(), SetLocal(5)]);
+        for field in ["hostName", "originalHostName"] {
+            code.add(&[Local(5), holder, Local(0), self.put(HOLDER, field, "Ljava/lang/String;")]);
+        }
+        code.add(&[Local(3), Local(4), Local(5), PutElement(Element::Reference), Inc(4, 1), Goto(label(2))]);
+        let code = code.mark(3).add(&[Local(3), ReturnValue]).end();
+        Call(self.made(name, 2, 7, code))
     }
 
     /// The machine's own address, by its name.
-    fn own_ip(&self) -> [Ins; 4] {
-        [Sys(Sys::Host), Sys(Sys::LookUp), Const(0), GetElement(Element::Int)]
+    fn own_ip(&self) -> [Ins; 5] {
+        [Sys(Sys::Host), Const(1), Sys(Sys::LookUp), Const(4), GetElement(Element::Int)]
+    }
+
+    /// The four numbers of its address of IPv6 go behind the first number of an array in this local.
+    fn own_six(&self, to: u16) -> [Ins; 4] {
+        [Sys(Sys::Host), Const(2), Sys(Sys::LookUp), SetLocal(to)]
     }
 
     /// The address of the interface whose number is on top, or 0.
@@ -1100,27 +1084,40 @@ impl Jvm {
         Call(self.made(&name, 0, 4, code))
     }
 
-    /// The first of them, with its address of IPv6 before the other. Windows doesn't say there of which interface it is.
-    fn loopback_of_both(&mut self) -> Ins {
-        let name = "the loopback interface with IPv6";
-        if let Some(m) = self.method_names.get(name) {
+    /// One of them with its address of IPv6 before the other, if there is IPv6. Windows doesn't say there of which interface it
+    /// is.
+    fn interface_of_both(&mut self, n: i64) -> Ins {
+        let one = self.interface(n);
+        if !self.ipv6 {
+            return one;
+        }
+        let name = format!("network interface {n} with IPv6");
+        if let Some(m) = self.method_names.get(name.as_str()) {
             return Call(*m);
         }
         let holder = self.get(INET6, "holder6", &format!("L{HOLDER6};"));
-        let mut code = Code::new(&[self.interface(1), SetLocal(0), self.speaks_ipv6(), If(self::If::Ne, label(0))]);
+        let mut code = Code::new(&[one, SetLocal(0), self.speaks_ipv6(), If(self::If::Ne, label(0))]);
         code.add(&[Local(0), ReturnValue]).mark(0);
-        code.add(&[Const(0), Const(0), Const(0), Const(1), self.inet_of(), SetLocal(1)]);
+        if n == 1 {
+            code.add(&[Const(0), Const(0), Const(0), Const(1)]);
+        } else {
+            code.add(&self.own_six(1));
+            for i in 1..=4 {
+                code.add(&[Local(1), Const(i), GetElement(Element::Int)]);
+            }
+        }
+        code.add(&[self.inet_of(), SetLocal(1)]);
         if !self.system.is_windows() {
             let interface = format!("L{INTERFACE};");
             code.add(&[Local(1), holder, SetLocal(2)]);
-            code.add(&[Local(2), Const(1), self.put(HOLDER6, "scope_id", "I")]);
+            code.add(&[Local(2), Const(n), self.put(HOLDER6, "scope_id", "I")]);
             code.add(&[Local(2), Const(1), self.put(HOLDER6, "scope_id_set", "Z")]);
             code.add(&[Local(2), Local(0), self.put(HOLDER6, "scope_ifname", &interface)]);
         }
         code.add(&[self.refer(Ref::New(BINDING.into())), Dup(1, 0)]);
         code.add(&[self.refer(call(SPECIAL, BINDING, "<init>()V")), SetLocal(2)]);
         code.add(&[Local(2), Local(1), self.put(BINDING, "address", "Ljava/net/InetAddress;")]);
-        code.add(&[Local(2), Const(128), self.put(BINDING, "maskLength", "S")]);
+        code.add(&[Local(2), Const(if n == 1 { 128 } else { 64 }), self.put(BINDING, "maskLength", "S")]);
         for (field, of, first) in [("addrs", INET, 1), ("bindings", BINDING, 2)] {
             let of = format!("[L{of};");
             code.add(&[Const(2), self.refer(Ref::NewArray(of.clone())), SetLocal(3)]);
@@ -1129,11 +1126,11 @@ impl Jvm {
             code.add(&[PutElement(Element::Reference), Local(0), Local(3), self.put(INTERFACE, field, &of)]);
         }
         let code = code.add(&[Local(0), ReturnValue]).end();
-        Call(self.made(name, 0, 4, code))
+        Call(self.made(&name, 0, 4, code))
     }
 
     fn interfaces(&mut self, method: &str) -> Option<Vec<Ins>> {
-        let (lo, eth) = (if self.ipv6 { self.loopback_of_both() } else { self.interface(1) }, self.interface(2));
+        let (lo, eth) = (self.interface_of_both(1), self.interface_of_both(2));
         let mut code = Code::new(&[]);
         Some(match method.split_once('(')?.0 {
             "init" => vec![Return],
@@ -1166,7 +1163,15 @@ impl Jvm {
                 if self.ipv6 {
                     let is_own = self.refer(call(VIRTUAL, INET, "isLoopbackAddress()Z"));
                     code.add(&self.family(0)).add(&[Const(2), IfTwo(self::If::Ne, label(2)), Local(0), is_own]);
-                    code.add(&[If(self::If::Eq, label(1)), yes(lo), ReturnValue]).mark(2);
+                    code.add(&[If(self::If::Eq, label(3)), yes(lo), ReturnValue]).mark(3);
+                    let holder = self.get(INET6, "holder6", &format!("L{HOLDER6};"));
+                    code.add(&[Local(0), holder, self.get(HOLDER6, "ipaddress", "[B"), SetLocal(1)]);
+                    code.add(&self.own_six(2));
+                    for i in 0..4 {
+                        code.add(&number_of_bytes(1, 4 * i)).add(&[Local(2), Const(1 + i), GetElement(Element::Int)]);
+                        code.add(&[IfTwo(self::If::Ne, label(1))]);
+                    }
+                    code.add(&[yes(eth), ReturnValue]).mark(2);
                 }
                 code.add(&asked).add(&[Const(LOOPBACK), IfTwo(self::If::Ne, label(0)), yes(lo), ReturnValue]).mark(0);
                 code.add(&asked).add(&self.own_ip()).add(&[IfTwo(self::If::Ne, label(1)), yes(eth), ReturnValue]);

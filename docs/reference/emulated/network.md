@@ -98,12 +98,14 @@ A machine has IPv6 if it is created with `ipv6=True` in `world.java(...)` (Java 
 - The loopback interface then has `::1` as well. `localhost` resolves to both addresses, and `java.net.preferIPv6Addresses` determines which comes first.
 - As on real systems, most sockets of a JVM then handle both: a server that names no address accepts clients from `127.0.0.1` and `::1`, and its own address is `/0:0:0:0:0:0:0:0`.
 - Operations that cannot reach, bind, or mix addresses fail with each system's own exception and message. The test program `BothKinds` tests about a hundred such cases. Its output on emulated Linux, macOS, and Windows matches the lines that real JVMs printed on Ubuntu 24.04, macOS 15 and 26, and Windows Server 2025 and 11.
-- Machines reach each other by IPv4 only. There are no link-local addresses and no scopes, and an IPv6 group stops the run by name.
+- Machines that both have IPv6 reach each other by it as well. Next to `10.0.0.1`, a machine has `fd00::1` (`machine.ipv6_address`, Java `ipv6Address()`), and its name resolves to both. As on real systems, Java returns the IPv4 address first unless `java.net.preferIPv6Addresses` says otherwise.
+- The test program `NearSix` checks streams, datagrams, names, and interfaces between two such machines. Its output matches what JDK 21 and 25 printed on Ubuntu 24.04. macOS and Windows were not compared.
+- There are no link-local addresses, and an IPv6 group stops the run by name.
 - With `-Djava.net.preferIPv4Stack=true`, a JVM does not use IPv6, as elsewhere.
 
 ## Not modelled, or simpler
 
-- IPv6 between machines, and its groups: see [above](#ipv6).
+- IPv6 groups and link-local addresses: see [above](#ipv6). [Scripted processes](../../guides/started-programs.md) connect by IPv4.
 - Edge-triggered epoll stops the run by name. The JDK never asks for it.
 - An urgent byte for which a non-blocking socket has no room: macOS has other words for that.
 

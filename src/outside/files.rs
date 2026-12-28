@@ -163,6 +163,7 @@ impl Files {
             | Request::Mode { fd, .. }
             | Request::Attribute { fd, .. }
             | Request::PathOf { fd }
+            | Request::LinkOf { fd }
             | Request::Sync { fd, .. }
             | Request::LockPart { fd, .. }
             | Request::UnlockPart { fd, .. } => *fd,
@@ -327,7 +328,7 @@ fn about_path(machine: &Machine, os: &mut dyn Posix, who: (u32, u32), path: &[u8
         PathCall::Remove { directory } => DirOp::Remove { directory: *directory },
         PathCall::Rename(to) => DirOp::Rename(other(to)?),
         PathCall::Link(to) => DirOp::Link(other(to)?),
-        PathCall::MakeLink(to) => DirOp::MakeLink(bytes_of(machine, who, to)),
+        PathCall::MakeLink { to, .. } => DirOp::MakeLink(bytes_of(machine, who, to)),
         PathCall::LinkTo => return os.link_to(path).map(Answer::Bytes),
         // The JDK then copies it by itself.
         PathCall::Clone(_) => return Err("EOPNOTSUPP"),

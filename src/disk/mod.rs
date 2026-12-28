@@ -45,7 +45,7 @@ pub type Node = u32;
 pub const ROOT: Node = 1;
 
 /// What a file's mode can hold: POSIX's nine bits, and what Windows keeps.
-const MODE: u32 = 0o777 | 0x27 << 16;
+const MODE: u32 = 0o777 | 0x37 << 16;
 
 /// The bits above them, which are nobody's to change: a socket, or a link, whose contents are the path that it leads to.
 const KIND: u32 = 0o170000;
@@ -429,8 +429,9 @@ impl Disk {
     }
 
     /// A link to a path, whether something is there or not. It is safe with the path in it: ext4 has that in the inode, or
-    /// in a block that goes through the journal; the others beside the file's other properties.
-    pub fn make_link(&mut self, at: (Node, &str), to: &str, now: i64) {
+    /// in a block that goes through the journal; the others beside the file's other properties. On Windows, too, the path is
+    /// kept as others have it.
+    pub fn make_link(&mut self, at: (Node, &str), to: &str, now: i64) -> Node {
         // macOS takes the bits from it that it takes from every new file.
         let mode = if self.system.is_mac() { 0o755 } else { 0o777 };
         let n = self.make(at, false, LINK | mode, now);
@@ -444,6 +445,7 @@ impl Disk {
         if let Some(a) = &mut self.apfs {
             a.init_file(n, to.as_bytes());
         }
+        n
     }
 
     /// macOS's `clonefile`: a new file with the contents of that one, whose pages both have from now on, and its mode and

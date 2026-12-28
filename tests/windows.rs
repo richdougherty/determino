@@ -86,6 +86,12 @@ fn with_ipv6_who_hears_whom_and_what_is_said_if_not_is_as_on_windows() {
     }
 }
 
+/// Each line is one that a real JVM printed on a Windows Server 2025, as an administrator.
+#[test]
+fn what_is_done_to_links_and_what_to_where_they_lead_is_as_on_windows() {
+    gives("LinkFacts", &[], &[("Windows Server 2025", "Windows 11")]);
+}
+
 #[test]
 fn what_doesnt_depend_on_the_system_is_the_same_on_windows() {
     gives("Library", &[], &[]);
