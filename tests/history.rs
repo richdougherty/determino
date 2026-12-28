@@ -1,9 +1,11 @@
 //! Back in time: what is before is found by doing it again, and is the same.
 
+use determino::change::Given;
 use determino::drive::{java_machine, started, Who};
 use determino::history::History;
 use determino::memory::Memory;
 use determino::script::{Ended, Point, Run, Value};
+use determino::session::Line;
 use determino::world::{Step, World};
 use std::path::Path;
 
@@ -34,7 +36,6 @@ fn who_wrote_a_field_is_found_by_going_back() {
         h.run(&Run { most, turn, ..Run::default() }).unwrap();
     }
     let end = h.world().clone();
-    assert_eq!(end.console(0).trim(), "0,0".replace("0,0", end.console(0).trim()));
     let steps = h.steps();
 
     assert_eq!(h.back_to(&stores("x")).unwrap(), Some((A, 0)));
@@ -101,4 +102,48 @@ fn what_was_done_by_hand_is_undone_and_done_again() {
     // Something else than before: what was ahead is gone.
     h.run(&Run { hold: vec![MAIN], most: 10, ..Run::default() }).unwrap();
     assert!(!h.redo().unwrap());
+}
+
+/// Runs, steps, a change by hand, and a place in the middle of a run that was gone back to.
+#[test]
+fn a_history_is_the_same_after_a_file() {
+    let mut h = buffers("x86");
+    h.run(&Run { most: 5000, turn: 7, ..Run::default() }).unwrap();
+    let at = h.address_of_static((0, 0), "Buffers.y").unwrap();
+    h.back_to(&stores("x")).unwrap();
+    assert!(h.step(Step::Thread(0, 0, 1)).unwrap() && h.step(Step::Drain(0, 0, 1)).unwrap());
+    h.change((0, 0), at, Given::Value(Value::Whole(9))).unwrap();
+    h.run(&Run { hold: vec![A], ..Run::default() }).unwrap();
+    let end = h.world().clone();
+    h.back_by(3).unwrap();
+
+    let file = std::env::temp_dir().join(format!("determino-session-{}", std::process::id()));
+    h.save(&file).unwrap();
+    let mut again = History::load(&file).unwrap();
+    std::fs::remove_file(&file).unwrap();
+    assert!(*again.world() == *h.world() && again.steps() == h.steps());
+    assert!(again.redo().unwrap() && *again.world() == end);
+    let lines: Vec<String> = again.script().iter().map(Line::to_string).collect();
+    assert!(lines[0].starts_with("run ") && lines[0].ends_with(" turn 7"), "{lines:?}");
+    assert_eq!(&lines[1..4], ["0/0/1", "drain 0/0/1", "changed"]);
+    assert!(lines[4].ends_with(" hold 0/0/1"), "{lines:?}");
+    // As far as the change it can be done without the file, too.
+    let script: Vec<Line> = lines[..3].iter().map(|l| l.parse().unwrap()).collect();
+    let mut other = buffers("x86");
+    other.follow(&script).unwrap();
+    assert!(again.undo().unwrap() && again.undo().unwrap() && *again.world() == *other.world());
+    let why = other.follow(&["drain 0/0/1".parse().unwrap()]).unwrap_err().0;
+    assert_eq!(why, "line 1, drain 0/0/1: this can't happen now");
+}
+
+#[test]
+fn a_run_as_a_line_is_the_same_run() {
+    for line in
+        ["run 12", "run 12 turn 3 time 0 hold 0/0/1 0/1/2 only 1/0/0 no-arrivals no-disk", "drain 0/0/1", "changed"]
+    {
+        assert_eq!(line.parse::<Line>().unwrap().to_string(), line);
+    }
+    for wrong in ["run", "run x", "run 3 hold", "run 3 turn 0", "run 3 hold 0/0", "run 3 faster"] {
+        assert!(wrong.parse::<Line>().is_err(), "{wrong}");
+    }
 }

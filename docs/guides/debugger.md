@@ -113,6 +113,26 @@ print(writer, "is at line", writer.calls[0].line, "and the balance is", jvm.stat
 
 `world.on_to(...)` goes on through the same run to the next such place, and `world.undo()` back over the whole last run.
 
+## Save a session
+
+`save FILE` writes the whole session: the world, where in its run it stands, and all that there is to go back over. `python3 -m determino --load FILE` opens it, also on another computer with the same version of determino and the same JDK, and `rgo`, `rline` and `go` work from there. So a bug can be handed on at the moment where it is seen.
+
+`script` shows what the session consists of:
+
+```text
+> rgo store Till.balance
+Ann at Till.pay:6: store Till.balance = 20
+> step
+> hold Ann
+> go
+> script
+run 1247
+0/0/1
+run 127 hold 0/0/1
+```
+
+A line is a step, or a run of so many steps with the threads that it held. In Python `world.script()` gives these lines, and `world.follow(lines)` does the same again on a world that begins alike. `changed` stands for something that isn't a step, such as `set`: that can only be loaded with its session.
+
 ## On one screen
 
 ```sh

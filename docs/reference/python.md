@@ -117,6 +117,16 @@ Back to before the last run or change, or before some single steps on end. False
 
 On to after what was gone back over: a run, a change, or some steps. False: there is nothing.
 
+**`script()`**
+
+What was done since the history began, up to now, a line for each: a step in its own form, `run 1200 hold 0/0/2` for a run
+of so many steps, or `changed` for something else, as a file that was put onto a disk.
+
+**`follow(script)`**
+
+Does what the lines of a script say, on a world as the one that it began with. ValueError: a line can't be done here, and those
+before it have been.
+
 **`can()`**
 
 Each thing that can happen next, as `step` takes it.
@@ -143,7 +153,8 @@ Whether all of the two is the same.
 
 **`save(path)`**
 
-Into a file, which `World.load` reads back, with the same version of determino and the same JDK there.
+Into a file, which `World.load` reads back, with the same version of determino and the same JDK there. With
+`world.history` all that there is to go back over is in it too: whoever loads it goes on, or back, from the same place.
 `determino.kept` does it by itself, and knows when to make it anew.
 
 **`World.load(path)`**

@@ -16,6 +16,7 @@ pub mod played;
 pub mod profile;
 pub mod quirks;
 pub mod script;
+pub mod session;
 pub mod shared;
 pub mod toy;
 pub mod views;

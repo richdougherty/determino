@@ -74,6 +74,11 @@ class Talks(unittest.TestCase):
         self.assertIn(":8", said)
         self.assertEqual("0", self.say("print Buffers.x"))
         self.assertIn("since the beginning", self.say("rc store Buffers.x"))
+        with tempfile.TemporaryDirectory() as folder:
+            file = str(pathlib.Path(folder) / "saved")
+            # It looks at who is at work there, and not at the main thread, which waits.
+            self.assertIn(said.splitlines()[0], self.say(f'save "{file}"', f'load "{file}"'))
+        self.assertTrue(self.say("script").startswith("run "))
         self.assertIn("ended with 0", self.say("go"))
         self.assertEqual(self.debugger.machine.console, end.machines[0].console)
 

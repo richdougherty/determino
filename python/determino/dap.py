@@ -17,7 +17,7 @@ from typing import Any, BinaryIO, Callable, Iterable, Iterator, Optional
 
 from . import Array, Call, NotModelled, NotReached, Object, Point, Thread, View, Views, World
 from ._determino import lines_of
-from .debugger import CHANGES, WORDS, Debugger, Refused
+from .debugger import CHANGES, WORDS, Debugger, Refused, at_work
 
 #: The world goes on for so many steps, and then it is looked whether the client wants something.
 SLICE = 2_000_000
@@ -159,6 +159,7 @@ class Adapter:
         self.is_configured = self.is_launched = self.is_over = False
         self.stops_first = self.stops_last = False
         self.main: Optional[str] = None
+        self.is_loaded = False
         self.goes_on: Optional[Callable[[], None]] = None
 
     # The conversation
@@ -220,8 +221,9 @@ class Adapter:
         files = files if isinstance(files, str) else os.pathsep.join(files)
         roots = asked.get("sourcePaths") or [asked["cwd"] if "cwd" in asked else "."]
         self.sources = Sources(files, [*roots, *files.split(os.pathsep)])
-        if asked.get("load"):
-            self.world = World.load(asked["load"])
+        session = asked.get("session")
+        if session:
+            self.world = World.load(session)
         else:
             names = {"memory": "memory", "jdk": "jdk", "arguments": "args", "options": "vmArgs", "environment": "env",
                      "seed": "seed", "processors": "processors", "bits": "bits", "jvm": "jvm", "gc": "gc", "disk": "disk",
@@ -235,6 +237,7 @@ class Adapter:
         self.main = asked.get("mainClass")
         self.stops_first, self.stops_last = bool(asked.get("stopOnEntry")), bool(asked.get("stopAtEnd"))
         self.number(self.world.threads[0])
+        self.is_loaded = bool(session)
         self.is_launched = True
         # Breakpoints that came before are put to the class files now.
         self.begins()
@@ -250,10 +253,16 @@ class Adapter:
             for b in all:
                 if b.reason == "breakpoint":
                     self.event("breakpoint", reason="changed", breakpoint=self.placed(b))
-        if self.stops_first:
+        if self.is_loaded:
+            self.goes_on = self.stays
+        elif self.stops_first:
             self.goes_on = self.enters
         else:
             self.goes_on = lambda: self.goes()
+
+    def stays(self) -> None:
+        """Where the session was saved, with a thread that is in the program's own code, if one is."""
+        self.stopped("entry", at_work(self.world), description="As it was saved")
 
     def enters(self) -> None:
         """To where the program itself begins, if that is known."""
@@ -405,7 +414,8 @@ class Adapter:
             if first:
                 self.leaves(points, only)
             first = False
-            ended = self.world._runs(points, only=only, most=SLICE)
+            # A held thread can still be told to go alone.
+            ended = self.world._runs(points, [] if only else self.debugger.held_threads, only, most=SLICE)
             self.tells()
             if ended.at:
                 why = self.reason(ended.at, points, breaks, stepping)
@@ -422,7 +432,7 @@ class Adapter:
         held = {t.who for t in only}
         for t in self.world.threads:
             mine = [p for who, p in points if not who or t.who in who]
-            if (not held or t.who in held) and t.can_go and mine and t.is_at(*mine):
+            if (t.who in held if held else t.who not in self.debugger.held) and t.can_go and mine and t.is_at(*mine):
                 t.step()
 
     def is_wanted(self) -> bool:

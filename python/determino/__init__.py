@@ -1292,6 +1292,17 @@ class World:
         self._has_history()
         return self._w.redo()
 
+    def script(self) -> list[str]:
+        """What was done since the history began, up to now, a line for each: a step in its own form, `run 1200 hold 0/0/2` for a run
+        of so many steps, or `changed` for something else, as a file that was put onto a disk."""
+        self._has_history()
+        return self._w.script()
+
+    def follow(self, script: Iterable[str]) -> None:
+        """Does what the lines of a script say, on a world as the one that it began with. ValueError: a line can't be done here, and those
+        before it have been."""
+        self._w.follow(list(script))
+
     def _has_history(self) -> None:
         if not self._w.history:
             raise ValueError("nothing is written down: world.history = True before what is to be gone back over")
@@ -1335,7 +1346,8 @@ class World:
         return self._w == other._w
 
     def save(self, path: str) -> None:
-        """Into a file, which `World.load` reads back, with the same version of determino and the same JDK there.
+        """Into a file, which `World.load` reads back, with the same version of determino and the same JDK there. With
+        `world.history` all that there is to go back over is in it too: whoever loads it goes on, or back, from the same place.
         `determino.kept` does it by itself, and knows when to make it anew."""
         self._w.save(path)
 

@@ -2,16 +2,27 @@
   "name": "determino",
   "displayName": "determino",
   "description": "Debug a Java program with its threads, memory, disk and network in your hands",
-  "version": "0.20.0",
+  "version": "0.21.0",
   "publisher": "determino",
   "license": "Apache-2.0",
   "repository": "https://github.com/richdougherty/determino",
-  "engines": { "vscode": "^1.80.0" },
-  "categories": ["Debuggers"],
+  "engines": {
+    "vscode": "^1.80.0"
+  },
+  "categories": [
+    "Debuggers"
+  ],
   "main": "./extension.js",
-  "activationEvents": ["onDebugResolve:determino"],
+  "activationEvents": [
+    "onDebugResolve:determino",
+    "onCommand:determino.open"
+  ],
   "contributes": {
-    "breakpoints": [{ "language": "java" }],
+    "breakpoints": [
+      {
+        "language": "java"
+      }
+    ],
     "configuration": {
       "title": "determino",
       "properties": {
@@ -26,38 +37,107 @@
       {
         "type": "determino",
         "label": "determino",
-        "languages": ["java"],
+        "languages": [
+          "java"
+        ],
         "configurationAttributes": {
           "launch": {
-            "required": ["mainClass"],
             "properties": {
-              "mainClass": { "type": "string", "description": "The class with main" },
+              "mainClass": {
+                "type": "string",
+                "description": "The class with main"
+              },
               "classPath": {
-                "type": ["string", "array"],
+                "type": [
+                  "string",
+                  "array"
+                ],
                 "description": "Directories of classes, and jars",
-                "default": ["${workspaceFolder}/target/classes"]
+                "default": [
+                  "${workspaceFolder}/target/classes"
+                ]
               },
               "sourcePaths": {
                 "type": "array",
                 "description": "Where the packages of the source begin",
-                "default": ["${workspaceFolder}/src/main/java"]
+                "default": [
+                  "${workspaceFolder}/src/main/java"
+                ]
               },
-              "args": { "type": ["string", "array"], "description": "What main is given" },
-              "vmArgs": { "type": ["string", "array"], "description": "Options of java, such as -Dname=value" },
-              "env": { "type": "object", "description": "What System.getenv tells" },
+              "args": {
+                "type": [
+                  "string",
+                  "array"
+                ],
+                "description": "What main is given"
+              },
+              "vmArgs": {
+                "type": [
+                  "string",
+                  "array"
+                ],
+                "description": "Options of java, such as -Dname=value"
+              },
+              "env": {
+                "type": "object",
+                "description": "What System.getenv tells"
+              },
               "memory": {
                 "type": "string",
                 "description": "Which orders of loads and stores there can be",
-                "enum": ["plain", "x86", "views", "jam", "arm", "arm-8.0", "arm-neoverse", "armv7", "power"],
+                "enum": [
+                  "plain",
+                  "x86",
+                  "views",
+                  "jam",
+                  "arm",
+                  "arm-8.0",
+                  "arm-neoverse",
+                  "armv7",
+                  "power"
+                ],
                 "default": "plain"
               },
-              "jdk": { "type": "string", "description": "The directory of a JDK, from 21 on. JAVA_HOME's if not said" },
-              "jvm": { "type": "string", "enum": ["hotspot", "openj9"], "default": "hotspot" },
-              "seed": { "type": "integer", "description": "Of random numbers, identity hashes and the like" },
-              "processors": { "type": "integer", "description": "How many the program is told of" },
-              "bits": { "type": "integer", "enum": [32, 64] },
-              "stopOnEntry": { "type": "boolean", "default": false },
-              "stopAtEnd": { "type": "boolean", "default": false, "description": "Stay when the program has ended, to go back from there" }
+              "jdk": {
+                "type": "string",
+                "description": "The directory of a JDK, from 21 on. JAVA_HOME's if not said"
+              },
+              "jvm": {
+                "type": "string",
+                "enum": [
+                  "hotspot",
+                  "openj9"
+                ],
+                "default": "hotspot"
+              },
+              "seed": {
+                "type": "integer",
+                "description": "Of random numbers, identity hashes and the like"
+              },
+              "processors": {
+                "type": "integer",
+                "description": "How many the program is told of"
+              },
+              "bits": {
+                "type": "integer",
+                "enum": [
+                  32,
+                  64
+                ]
+              },
+              "stopOnEntry": {
+                "type": "boolean",
+                "default": false
+              },
+              "stopAtEnd": {
+                "type": "boolean",
+                "default": false,
+                "description": "Stay when the program has ended, to go back from there"
+              },
+              "session": {
+                "type": "string",
+                "description": "A session that was saved, instead of a main class: it goes on, or back, from there"
+              }
             }
           }
         },
@@ -67,10 +147,27 @@
             "request": "launch",
             "name": "determino",
             "mainClass": "Main",
-            "classPath": ["${workspaceFolder}/target/classes"],
-            "sourcePaths": ["${workspaceFolder}/src/main/java"]
+            "classPath": [
+              "${workspaceFolder}/target/classes"
+            ],
+            "sourcePaths": [
+              "${workspaceFolder}/src/main/java"
+            ]
           }
         ]
+      }
+    ],
+    "commands": [
+      {
+        "command": "determino.save",
+        "title": "Save This Debugging Session...",
+        "category": "determino",
+        "enablement": "debugType == 'determino' && debugState == 'stopped'"
+      },
+      {
+        "command": "determino.open",
+        "title": "Open a Saved Debugging Session...",
+        "category": "determino"
       }
     ]
   }

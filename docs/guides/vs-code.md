@@ -52,6 +52,10 @@ With `"stopAtEnd": true` VS Code stays when the program has ended, so that you c
 
 From an earlier place the program can go on another way than before: let another thread go first, or drain a store.
 
+## Save a session
+
+"determino: Save This Debugging Session" in the command palette writes a file with the program, where it stands, and the way there. "Open a Saved Debugging Session" goes on from it, or back, also on a colleague's computer with the same version of determino and the same JDK.
+
 ## Memory, as each thread has it
 
 Beside "Locals" each call has a list with this name. It has the fields of its object and its class, and each opens to the threads: what its next load of the field may give, and its own stores that others don't see yet. Fields that aren't the same for all threads come first. With `memory` plain they all are; see [memory order](memory-order.md).

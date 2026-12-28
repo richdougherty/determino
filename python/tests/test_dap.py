@@ -5,6 +5,7 @@ import pathlib
 import queue
 import subprocess
 import sys
+import tempfile
 import threading
 import unittest
 
@@ -142,6 +143,34 @@ class Editor(unittest.TestCase):
         self.asks("next", threadId=self.at)
         self.assertEqual(self.stops()[2], 17)
         self.assertEqual(self.opened(self.scope()["this"]["variablesReference"])["balance"]["value"], "14")
+
+    def test_a_session_is_saved_and_opened_by_another(self):
+        self.begins([15], memory="x86")
+        self.stops()
+        self.asks("setBreakpoints", source={"path": TILL}, breakpoints=[{"line": 17}])
+        self.asks("continue", threadId=self.at)
+        self.assertEqual(self.stops()[2], 17)
+        of = self.frames[0]["id"]
+        with tempfile.TemporaryDirectory() as folder:
+            file = str(pathlib.Path(folder) / "a session.determino")
+            self.asks("evaluate", expression=f'save "{file}"', context="repl", frameId=of)
+            self.assertIn("run ", self.asks("evaluate", expression="script", context="repl", frameId=of)["result"])
+            self.asks("disconnect")
+            self.setUp()
+            self.begins([14], session=file)
+        self.assertEqual(self.stops(), ("entry", "shop.Till.pay", 17))
+        self.asks("reverseContinue", threadId=self.at)
+        self.assertEqual(self.stops(), ("breakpoint", "shop.Till.pay", 14))
+
+    def test_a_thread_that_is_held_stays_there_when_the_program_goes_on(self):
+        self.begins([15], memory="x86")
+        self.stops()
+        with_it = self.at
+        self.asks("evaluate", expression="hold", context="repl", frameId=self.frames[0]["id"])
+        self.asks("continue", threadId=self.at)
+        self.assertEqual(self.until("stopped")["reason"], "pause")
+        frames = self.asks("stackTrace", threadId=with_it)["stackFrames"]
+        self.assertEqual((frames[0]["name"], frames[0]["line"]), ("shop.Till.pay", 15))
 
     def test_steps(self):
         self.begins([32])

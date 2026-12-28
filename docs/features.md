@@ -20,7 +20,7 @@
 | [The world around](#the-world-around) | 7 | 2 |  |  | 1 |
 | [Steering a run](#steering-a-run) | 9 | 1 | 1 |  |  |
 | [Searching by itself](#searching-by-itself) | 1 |  | 6 |  |  |
-| [Debuggers](#debuggers) | 3 | 4 | 2 |  |  |
+| [Debuggers](#debuggers) | 4 | 3 | 2 |  |  |
 | [Installing and starting it](#installing-and-starting-it) | 5 |  | 7 |  |  |
 
 ## What comes next
@@ -38,8 +38,7 @@ In this order, as planned today.
 - [x] VS Code, by the Debug Adapter Protocol (0.18)
 - [x] VS Code's buttons to step back, and memory as each thread has it beside the locals (0.19)
 - [x] A debugger on one screen (TUI) (0.20)
-- [ ] Debugging sessions to save and to share
-- [ ] What nobody decides, on purpose: at random with a seed, PCT, or hostile
+- [x] Debugging sessions to save and to share (0.21)
 - [ ] Limits of memory like a real JVM's
 - [ ] Packages: PyPI, Maven Central, crates.io
 
@@ -258,7 +257,7 @@ One protocol for all of them is the plan, so that each can do what the others ca
 | ✅ | Threads, memory and the console on one screen (TUI) | `--screen`. [How](guides/debugger.md#on-one-screen) |
 | ✅ | VS Code, and other editors by the Debug Adapter Protocol | breakpoints with conditions, data and exceptions, steps, back in time, and determino's commands in its console. [How](guides/vs-code.md) |
 | ⬜ | IntelliJ |  |
-| 🟡 | A session saved, to share | a world can be saved, and opened by the same version |
+| ✅ | A session saved, to share | with all there is to go back over, for the same version. [How](guides/debugger.md#save-a-session) |
 | ⬜ | Recording a run in the real world |  |
 
 ## Installing and starting it
