@@ -1,7 +1,7 @@
 # What works and what is still to do. `python3 scripts/what_works.py` writes features.md from it, and the table in the README.
 #
 # "What": "status: note". The statuses:
-#   done     a Java program can be led through all that it could meet there. It counts if a script plays the other side
+#   done     a Java program can be led through all that it could meet there. It counts if a script acts as the other side
 #   part     some of it; the note says what isn't there
 #   todo     not started
 #   untried  nobody has looked
@@ -28,28 +28,28 @@ in = "0.14"
 what = "Java's debugging protocol, and `determino-jdb`"
 in = "0.15"
 [[roadmap]]
-what = "One field as each thread sees it, and commands to bring stores to memory"
+what = "One field as each thread sees it, and commands to flush stores to memory"
 in = "0.16"
 [[roadmap]]
 what = "Back in time, from a script: by a line, or to the last write of a field"
 in = "0.17"
 [[roadmap]]
-what = "VS Code, by the Debug Adapter Protocol"
+what = "VS Code, via the Debug Adapter Protocol"
 in = "0.18"
 [[roadmap]]
-what = "VS Code's buttons to step back, and memory as each thread has it beside the locals"
+what = "VS Code's buttons to step back, and memory as each thread sees it beside the locals"
 in = "0.19"
 [[roadmap]]
 what = "A debugger on one screen (TUI)"
 in = "0.20"
 [[roadmap]]
-what = "Debugging sessions to save and to share"
+what = "Debugging sessions to save and share"
 in = "0.21"
 [[roadmap]]
-what = "Limits of memory like a real JVM's"
+what = "Memory limits like a real JVM's"
 in = "0.22"
 [[roadmap]]
-what = "Commands of the debugger for the disk, the clock, the network and the power"
+what = "Debugger commands for the disk, clock, network and power"
 in = "0.23"
 [[roadmap]]
 what = "`determino-java`, with the words of the `java` command"
@@ -83,7 +83,7 @@ about = "More: [memory](reference/emulated/memory.md)."
 "POWER" = "done"
 "Views" = "done: a model weaker than x86, for a quick look"
 "Java access modes (JAM)" = "part: plain, opaque, acquire and release, volatile; no load buffering"
-"Java's own memory model" = "todo: every order that Java allows, on whatever processor"
+"Java's own memory model" = "todo: every order that Java allows, on any processor"
 "RISC-V" = "todo"
 "s390x" = "todo"
 
@@ -109,10 +109,10 @@ about = "Whose behaviour is emulated, where Java leaves it open or a JVM differs
 "Records, sealed classes, enums" = "done"
 "Patterns in switch and instanceof" = "done"
 "Modules" = "done"
-"Class loaders of a program's own" = "part: loader constraints aren't checked"
+"A program's own class loaders" = "part: loader constraints aren't checked"
 "Reflection, method handles, VarHandle, proxies" = "done"
 "Helpful NullPointerException messages" = "done"
-"Preview features, by `--enable-preview`" = "untried"
+"Preview features, with `--enable-preview`" = "untried"
 
 [areas."Threads"]
 about = "More: [the JVM](reference/emulated/jvm.md)."
@@ -144,13 +144,13 @@ about = "Each has at least a program whose output is that of a real JVM."
 "Serialization" = "done"
 "Management beans" = "part: two memory pools; not from another machine"
 "javac and JShell" = "done"
-"Processes and signals" = "done: `java` runs as it is; any other program is [played by the script](guides/started-programs.md)"
+"Processes and signals" = "done: `java` runs as it is; any other program is [simulated by the script](guides/started-programs.md)"
 "Naming (JNDI)" = "part: tried only without a server"
 "Images" = "part: made, read and written as PNG, GIF, BMP; no drawing"
 "Preferences" = "todo"
 "Foreign memory" = "done"
-"Foreign functions, JNI" = "todo: a script could play the library, as it plays a program"
-"Java agents" = "part: `-javaagent`, attaching and new versions of classes, so Mockito 5 and JaCoCo run; transformers aren't told of the JDK's own classes as they load. [More](reference/emulated/jvm.md#java-agents)"
+"Foreign functions, JNI" = "todo: a script could simulate the library, as it simulates a program"
+"Java agents" = "part: `-javaagent`, attaching and new versions of classes, so Mockito 5 and JaCoCo run; transformers aren't notified of the JDK's own classes as they load. [More](reference/emulated/jvm.md#java-agents)"
 "Vector API" = "todo"
 "Flight Recorder" = "todo: as on a JVM built without it"
 "Swing and AWT windows" = "todo"
@@ -159,10 +159,10 @@ about = "Each has at least a program whose output is that of a real JVM."
 [areas."Compilers"]
 about = "When a real JVM compiles a method, and how, changes from run to run. Here a script says it, and that counts as done. More: [compilers](reference/emulated/compiler.md)."
 "Interpreter" = "done"
-"HotSpot's intrinsics" = "part: [digests, sums, ciphers, large numbers, Base64, strings and hash codes](reference/emulated/compiler.md#hotspots-intrinsics); others of its methods run the JDK's Java code"
+"HotSpot's intrinsics" = "part: [digests, sums, ciphers, large numbers, Base64, strings and hash codes](reference/emulated/compiler.md#hotspots-intrinsics); its other methods run the JDK's Java code"
 "C1" = "done: two [small differences](reference/emulated/compiler.md#the-quick-compiler-c1)"
 "C2: loads and stores moved, joined and left out" = "done: by numbered choices"
-"C2: small methods taken in" = "part: not those that make calls or objects of their own"
+"C2: small methods inlined" = "part: not those that make calls or objects of their own"
 "C2: objects that don't leave a method" = "part: not one kept in another, nor joined with another"
 "C2: loops" = "part: those that count an `int` up or down"
 "C2: `VarHandle` and compare-and-swap" = "part: each works, but as a call, which nothing moves past"
@@ -186,14 +186,14 @@ about = "More: [files](reference/emulated/files.md), [power cuts](guides/power-c
 about = "More: [network](reference/emulated/network.md), [time](reference/emulated/time.md)."
 "Several JVMs on one machine" = "done"
 "Several machines" = "done"
-"Networks that are cut, slow or lose datagrams" = "done"
+"Networks that are disconnected, slow or lose datagrams" = "done"
 "TCP resets, lingering closes, full buffers" = "done"
 "IPv6" = "part: within a machine"
 "Clocks that are set, or differ between machines" = "done"
 "Clocks that run at different speeds" = "done: up to a tenth apart, as Linux allows"
-"Processes that are killed, or played by the script" = "done"
+"Processes that are killed, or simulated by the script" = "done"
 "Name servers" = "part: machines find each other by name; a lookup can't be made to fail"
-"Programs in machine code, really run" = "out: a script plays them, which is what a test needs"
+"Programs in machine code, really run" = "out: a script simulates them, which is what a test needs"
 
 [areas."Steering a run"]
 about = "What a script, or somebody at the [debugger](guides/debugger.md), can do. More: [tests](guides/tests.md), [points and steps](reference/points-and-steps.md)."
@@ -201,8 +201,8 @@ about = "What a script, or somebody at the [debugger](guides/debugger.md), can d
 "Hold a thread, let it go, choose who is next" = "done"
 "Choose what happens next: a store that arrives, a packet, the disk" = "done"
 "Look at threads, locals, objects, memory, locks, disks" = "done"
-"Play the world outside: input, other programs, clocks, networks" = "done"
-"Keep a world and come back to it, in memory or in a file" = "done"
+"Simulate the world outside: input, other programs, clocks, networks" = "done"
+"Save a world and return to it, in memory or in a file" = "done"
 "Go back" = "done: by the debugger's `back`, a command at a time"
 "By chance" = "part: a script can draw its choices from a seeded generator of its own; nothing is ready made"
 "One place in memory as each thread sees it" = "done: `views`, for all models alike. [How](guides/debugger.md#one-field-as-each-thread-has-it)"
@@ -221,14 +221,14 @@ about = "A script finds one order. These would look for it. None says that there
 
 [areas."Debuggers"]
 about = "One protocol for all of them is the plan, so that each can do what the others can."
-"A debugger of its own, for a terminal" = "done: [in the manner of jdb and gdb](guides/debugger.md)"
-"What was done by hand, as a script" = "part: its commands can be kept and run again; not yet as Python or Java"
-"Java's wire protocol (JDWP), for debuggers that there are" = "part: breakpoints, steps, fields, exceptions, calls. [More](reference/debugging-protocol.md)"
+"A built-in debugger for a terminal" = "done: [in the manner of jdb and gdb](guides/debugger.md)"
+"What was done by hand, as a script" = "part: its commands can be saved and run again; not yet as Python or Java"
+"Java's wire protocol (JDWP), for existing debuggers" = "part: breakpoints, steps, fields, exceptions, calls. [More](reference/debugging-protocol.md)"
 "`determino-jdb`: jdb's commands, and determino's beside them" = "part: jdb's own"
 "Threads, memory and the console on one screen (TUI)" = "done: `--screen`. [How](guides/debugger.md#on-one-screen)"
-"VS Code, and other editors by the Debug Adapter Protocol" = "done: breakpoints with conditions, data and exceptions, steps, back in time, and determino's commands in its console. [How](guides/vs-code.md)"
+"VS Code, and other editors via the Debug Adapter Protocol" = "done: breakpoints with conditions, data and exceptions, steps, back in time, and determino's commands in its console. [How](guides/vs-code.md)"
 "IntelliJ" = "todo"
-"A session saved, to share" = "done: with all there is to go back over, for the same version. [How](guides/debugger.md#save-a-session)"
+"A saved session to share" = "done: with all there is to go back over, for the same version. [How](guides/debugger.md#save-a-session)"
 "Recording a run in the real world" = "done: and going back over it. [How](guides/java-command.md#look-at-a-run-afterwards)"
 
 [areas."Installing and starting it"]

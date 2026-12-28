@@ -1,6 +1,6 @@
 package nz.rd.determino.world;
 
-/** The kernel refused what a {@link PlayedProcess} asked of it. The process goes on. */
+/** The kernel refused what a {@link ScriptedProcess} asked of it. The process goes on. */
 public final class KernelException extends RuntimeException {
     private static final long serialVersionUID = 1;
 
@@ -11,7 +11,7 @@ public final class KernelException extends RuntimeException {
         this.error = error;
     }
 
-    /** The error by the name that POSIX gives it, as {@code ENOENT}. */
+    /** The POSIX name of the error, such as {@code ENOENT}. */
     public String error() {
         return error;
     }

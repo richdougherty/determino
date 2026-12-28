@@ -1,7 +1,6 @@
-"""A debugger in the manner of jdb and gdb, for all of a world: its programs, its memory, its disks and its network.
+"""A debugger like jdb and gdb, for all of a world: its programs, its memory, its disks, and its network.
 
-It can also go back: each command begins with a copy of the world, and `back` returns to one.
-"""
+It can also go back: each command begins with a copy of the world, and `back` returns to one."""
 
 from __future__ import annotations
 
@@ -299,7 +298,7 @@ class Debugger:
         self.do_print([what.strip()])
 
     def given(self, words: str) -> object:
-        """A value as one writes it in Java, or that of another place."""
+        """A value as written in Java, or that of another place."""
         if words in ("true", "false", "null"):
             return {"true": True, "false": False, "null": None}[words]
         if re.fullmatch(r"-?\d+", words):
@@ -632,7 +631,7 @@ class Debugger:
 
 
 def at_work(world: World) -> Thread:
-    """The thread to look at in a world that was saved: one that is in the program's own code, rather than waiting in the JDK's."""
+    """The thread to look at in a saved world: one that is in the program's own code, rather than waiting in the JDK's."""
     def own(call: determino.Call) -> bool:
         return call.line is not None and not call.class_name.startswith(("java.", "jdk.", "sun."))
 

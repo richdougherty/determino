@@ -4,9 +4,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
-/** A thread of a machine. It is a name for one, and each question is about how that thread is now. */
+/** A thread of a machine. It identifies one thread, and each query checks its current state. */
 public final class EmulatedThread {
-    /** After so many steps alone a thread isn't thought to come to where it is to stop. */
+    /** After this many steps alone, a thread is assumed not to reach where it is to stop. */
     private static final long MOST = 10_000_000;
 
     private final World world;
@@ -17,7 +17,7 @@ public final class EmulatedThread {
         this.number = number;
     }
 
-    /** {@code machine/process/thread}, which is also its step. */
+    /** The {@code machine/process/thread} identifier, which is also its step. */
     public String number() {
         return number;
     }
@@ -30,7 +30,7 @@ public final class EmulatedThread {
         return new Machine(world, Integer.parseInt(number.substring(0, number.indexOf('/'))));
     }
 
-    /** Of the virtual thread, if it carries one. */
+    /** The name of the virtual thread that it carries, if any. */
     public Optional<String> name() {
         return world.ask("name", number).stream().findFirst();
     }
@@ -39,22 +39,22 @@ public final class EmulatedThread {
         return world.truth("gone", number);
     }
 
-    /** It could do its next step now. No: it waits, or is gone. */
+    /** Whether the thread can take its next step now. It cannot if it is waiting or gone. */
     public boolean canGo() {
         return world.truth("can go", number);
     }
 
-    /** The step that it is about to do. */
+    /** The step that the thread is about to execute. */
     public String stands() {
         return world.describe(number).substring(number.length() + 1);
     }
 
-    /** The calls that it is in, the innermost first. */
+    /** The calls the thread is currently in, innermost first. */
     public List<Call> calls() {
         return Call.all(process(), world.ask("calls", number));
     }
 
-    /** Whether one of its calls is of this method, {@code Main.run} for example. */
+    /** Whether one of the thread's current calls is to this method, for example {@code Main.run}. */
     public boolean isIn(String method) {
         return world.truth("in", number, method);
     }
@@ -74,8 +74,9 @@ public final class EmulatedThread {
     }
 
     /**
-     * Alone until it stands at one of these; it may stand there already. Other threads don't go on, so what it waits for must
-     * have been done. Its stores reach memory only when it can't go on without.
+     * Runs the thread alone until it stands at one of the given points; it may already stand there. Other threads do
+     * not run, so anything it waits for must already be done. Its stores reach memory only when it cannot continue
+     * otherwise.
      */
     public EmulatedThread until(Point... points) {
         Ended ended = world.run().only(this).until(points).most(MOST).go();
@@ -85,14 +86,14 @@ public final class EmulatedThread {
         return this;
     }
 
-    /** Until it waits or is gone. */
+    /** Runs the thread alone until it waits or is gone. */
     public EmulatedThread alone() {
         world.run().only(this).holdTime().go();
         return this;
     }
 
     /**
-     * What it stands before, a load or a store, is done later than what comes after it. Of an ARM processor.
+     * Executes the load or store that the thread stands before after what follows it. Applies to an ARM processor.
      *
      * @throws NotReachedException if the processor may not do that here
      */
@@ -106,9 +107,9 @@ public final class EmulatedThread {
     }
 
     /**
-     * It loads, and gets not the newest value but one so many before.
+     * Executes the load and returns not the newest value, but the one {@code back} values earlier.
      *
-     * @throws NotReachedException if the processor can't give that here
+     * @throws NotReachedException if the processor cannot provide that here
      */
     public EmulatedThread older(int back) {
         String older = "older " + number + "/" + back;
@@ -120,10 +121,10 @@ public final class EmulatedThread {
     }
 
     /**
-     * Of the two halves of a plain long or double that it stands before on 32 bits, it loads or stores the high one; the next
-     * step is the other.
+     * On 32-bit, for the two halves of a plain long or double that the thread stands before, loads or stores the high
+     * half first; the next step handles the other half.
      *
-     * @throws NotReachedException if it doesn't stand before such a one
+     * @throws NotReachedException if the thread does not stand before such an operation
      */
     public EmulatedThread highFirst() {
         String high = "high " + number;
@@ -135,8 +136,8 @@ public final class EmulatedThread {
     }
 
     /**
-     * Alone until the loop that it is in begins again; there C2 compiles the loop and what follows it, and the thread goes
-     * over to that code. The words are those of {@link Machine#compile}.
+     * Runs the thread alone until the loop it is in begins again; C2 then compiles the loop and what follows it, and
+     * the thread switches to that code. The arguments are those of {@link Machine#compile}.
      */
     public List<String> compileLoop(String... ways) {
         List<Object> words = new ArrayList<>(List.of(number));
@@ -148,12 +149,15 @@ public final class EmulatedThread {
         return made;
     }
 
-    /** What the thread stands before fails: a call, a new object, or a thread's start. */
+    /** Causes what the thread stands before to fail: a call, a new object, or a thread start. */
     public void fail() {
         world.step("fail " + number);
     }
 
-    /** Alone until {@link #fail} can let a call ({@code stack}), a new object ({@code heap}) or a {@code start} fail. */
+    /**
+     * Runs the thread alone until {@link #fail} can make a call ({@code stack}), a new object ({@code heap}), or a
+     * {@code start} fail.
+     */
     public EmulatedThread untilItCanFail(String what) {
         if (!world.truth("can fail", number, what)) {
             throw new NotReachedException(this + " came to no such place: it stands before " + stands());

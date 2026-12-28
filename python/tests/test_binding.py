@@ -150,18 +150,18 @@ class Binding(unittest.TestCase):
         turns.lock(100, 1, now=False)
         copy = w.copy()
         for world in w, copy:
-            played = world.machines[0].processes[1]
+            scripted = world.machines[0].processes[1]
             with self.assertRaises(determino.NotReached):
-                played.answer()
+                scripted.answer()
             world.run()
-            self.assertIs(played.answer(), True)
-            self.assertEqual(played.file(3), determino.File(played, 3))
-            played.print("saved\n")
-            played.exit(2)
-            self.assertEqual((played.status, played.output, said(world.machines[0])),
+            self.assertIs(scripted.answer(), True)
+            self.assertEqual(scripted.file(3), determino.File(scripted, 3))
+            scripted.print("saved\n")
+            scripted.exit(2)
+            self.assertEqual((scripted.status, scripted.output, said(world.machines[0])),
                              (2, "saved\n", "one has turn 42\none is done\nsaved\n"))
             with self.assertRaises(ValueError):
-                played.list(disk)
+                scripted.list(disk)
         self.assertTrue(w.same_as(copy))
 
     def test_a_script_plays_what_a_program_starts_and_asks_that_to_end(self):
@@ -207,7 +207,7 @@ class Binding(unittest.TestCase):
         w.run(hold=["time"])
         self.assertEqual((s.read(), s.read()), (b"\x02", b""))
         self.assertIn("heard 7 from m1", server.console)
-        # And the other way round: a process that is played listens.
+        # And the other way round: a process that is scripted listens.
         port = client.listen(9000)
         port.accept(now=False)
         other = server.process("other")

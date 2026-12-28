@@ -8,7 +8,7 @@ use crate::os::flags;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
-pub struct Played {
+pub struct Scripted {
     /// What the others see as its command, and the words after it.
     pub name: String,
     pub arguments: Vec<String>,

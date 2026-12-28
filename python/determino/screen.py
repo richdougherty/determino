@@ -1,7 +1,7 @@
-"""The debugger on one screen of a terminal: source, threads, calls, locals, memory as each thread has it, and the console.
+"""The debugger in one terminal screen: source, threads, calls, locals, each thread's view of memory, and the console.
 
-`python3 -m determino --screen classes Main`. What is shown and what a key does is in `Screen`, which knows no terminal; it asks
-as any editor does (`determino.client`)."""
+Run with `python3 -m determino --screen classes Main`. `Screen` defines what is shown and what keys do without a terminal;
+it sends requests as any editor does (`determino.client`)."""
 from __future__ import annotations
 
 import pathlib
@@ -27,7 +27,7 @@ Line = list[tuple[str, str]]
 
 
 class Screen:
-    """What there is to see, and what keys do."""
+    """Manages what is shown and what keys do."""
 
     def __init__(self, client: Client, **launch: Any):
         self.client = client
@@ -54,7 +54,7 @@ class Screen:
     # What comes
 
     def waits(self, seconds: Optional[float] = None) -> None:
-        """Takes in events until the program stands; or for so long at most."""
+        """Reads events until the program stops, or for at most the given time."""
         while self.runs and (found := self.client.event(seconds)):
             name, body = found
             if name == "output":
@@ -72,7 +72,7 @@ class Screen:
                 self.runs, self.is_over = False, True
 
     def looks(self) -> None:
-        """Asks for all that is shown."""
+        """Requests everything that is shown."""
         self.threads = self.client.asks("threads")["threads"]
         self.frames = self.client.asks("stackTrace", threadId=self.at)["stackFrames"]
         # The program's own call, if the innermost is one of the JDK's.
@@ -105,7 +105,7 @@ class Screen:
         self.runs, self.why = True, "it goes on"
 
     def key(self, key: str) -> None:
-        """One key, by its letter or its name. While a command is typed, all belong to that."""
+        """Handles a key press, given by its letter or name. While a command is being typed, all keys go to it."""
         if self.typed is not None:
             return self.types(key)
         steps: dict[str, Callable[[], None]] = {
@@ -199,7 +199,7 @@ class Screen:
     # What is seen
 
     def draws(self, wide: int, high: int) -> list[Line]:
-        """The whole screen: so many lines of so many letters."""
+        """Draws the whole screen with the given number of lines and characters per line."""
         below = max(high // 4, 4)
         above = high - below - 3
         right = max(wide // 3, 24)
@@ -252,13 +252,13 @@ class Screen:
 
 
 def cut(words: str, wide: int) -> str:
-    """So wide, whatever it was."""
+    """Makes the text the given width, whatever its original length."""
     words = "".join(c if c.isprintable() else " " for c in words)
     return words[:wide - 1] + "…" if len(words) > wide else words.ljust(wide)
 
 
 def runs(**launch: Any) -> int:
-    """On the terminal, until `q`."""
+    """Runs in the terminal until `q` is pressed."""
     try:
         import curses
     except ImportError:

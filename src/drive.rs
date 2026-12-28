@@ -18,7 +18,7 @@ use crate::os::clock::{Clock, Deadline};
 use crate::os::ports::Act;
 use crate::os::stretch::Stretch;
 use crate::os::{Body, Machine, Process, Program, Thing};
-use crate::played::{Call, Told};
+use crate::scripted::{Call, Told};
 use crate::world::{Step, World};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -476,8 +476,8 @@ impl World {
         Ok(p)
     }
 
-    /// A process that is played does this now. None: it would have to wait for that, and nothing has happened.
-    pub fn plays(&mut self, m: u32, p: u32, call: Call) -> Result<Option<Told>, String> {
+    /// A scripted process does this now. None: it would have to wait for that, and nothing has happened.
+    pub fn scripted_call(&mut self, m: u32, p: u32, call: Call) -> Result<Option<Told>, String> {
         let waits = |w: &World, call: &Call| match call {
             Call::Lock { waits, .. } => *waits,
             Call::Connect { .. } | Call::Accept { .. } => true,
@@ -495,11 +495,11 @@ impl World {
         while self.step(Step::Thread(m, p, 0)).map_err(wrong)? {}
         let machine = &mut self.machines[m as usize];
         let ended = machine.processes[p as usize].ended.is_some();
-        let told = machine.played(p).and_then(|t| t.told()).or(ended.then_some(Told::Nothing));
+        let told = machine.scripted(p).and_then(|t| t.told()).or(ended.then_some(Told::Nothing));
         if told.is_none() {
             if let Some(before) = before {
                 *self = before;
-            } else if let Body::Played(t) = &mut machine.processes[p as usize].threads[0].body {
+            } else if let Body::Scripted(t) = &mut machine.processes[p as usize].threads[0].body {
                 // It hasn't begun.
                 t.call = None;
             }

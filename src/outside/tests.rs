@@ -1,4 +1,4 @@
-//! The mapping, with a made-up system on its other side: processes that are played ask, and what reaches the system is looked at.
+//! The mapping, with a made-up system on its other side: scripted processes ask, and what reaches the system is looked at.
 
 use super::posix::*;
 use crate::disk::Error;
@@ -7,8 +7,8 @@ use crate::history::History;
 use crate::net::ip::Ip;
 use crate::net::sockets::Address;
 use crate::os::{flags, Machine};
-use crate::played::{Call, Told};
 use crate::script::{Ended, Run};
+use crate::scripted::{Call, Told};
 use crate::world::{Step, World};
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -270,11 +270,11 @@ impl Posix for Fake {
 const ME: u32 = 10 << 24 | 9;
 const FAR: Address = Address { ip: Ip::Four(20 << 24 | 1), port: 80 };
 
-/// A machine with one process that is played.
+/// A machine with one scripted process.
 fn begins() -> (World, Fake) {
     let (mut world, fake) = (World::default(), Fake::default());
     let mut m = Machine::new("m");
-    m.plays("p", vec![]);
+    m.add_scripted("p", vec![]);
     world.add(m);
     world.goes_outside_by(0, Box::new(fake.clone())).unwrap();
     (world, fake)
@@ -289,7 +289,7 @@ fn does(w: &mut World, call: Call) -> Option<Told> {
 fn goes(w: &mut World) -> Option<Told> {
     // It rests or goes on for ever, as something could always come: a second of its own time is enough here.
     w.run(&Run { time: 1_000_000_000, ..Run::default() }).unwrap();
-    w.machines[0].played(0).unwrap().told()
+    w.machines[0].scripted(0).unwrap().told()
 }
 
 fn call(name: &str, words: &[&str]) -> Call {
@@ -434,7 +434,7 @@ fn records(h: &mut History, call: Call) {
 }
 
 fn had(h: &History) -> Option<Told> {
-    h.machines[0].played(0).unwrap().told()
+    h.machines[0].scripted(0).unwrap().told()
 }
 
 #[test]

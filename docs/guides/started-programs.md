@@ -1,6 +1,6 @@
-# Play what a program starts
+# Script what a program starts
 
-A program under test can start others by `ProcessBuilder`. If it starts `java`, what comes is a JVM on the same machine. For anything else, say that the script [plays](several-processes.md) it:
+A program under test can start other programs with `ProcessBuilder`. If it starts `java`, a JVM starts on the same machine. For any other program, register a [scripted](several-processes.md#script-a-process) program at its path. Your script then controls each process that is started from it:
 
 ```java
 public class Report {
@@ -36,7 +36,7 @@ print(machine.console, end="")
 
 ## Ask it to end
 
-`terminate()` is `kill` without `-9`. A JVM runs its shutdown hooks then, and the other threads go on beside them. Whatever a hook closes, some thread may still be using:
+`terminate()` is `kill` without `-9`. The JVM then runs its shutdown hooks while the other threads keep running. Another thread may still be using whatever a hook closes:
 
 ```python
 machine.processes[0].terminate()
@@ -48,4 +48,4 @@ print(machine.console.splitlines()[-1], machine.status)
 goodbye 143
 ```
 
-Windows has no such signal: there `Process.destroy` ends a process at once, as `kill()` does. What else is emulated is under [processes and signals](../reference/emulated/jvm.md#processes-and-signals).
+Windows has no such signal. On Windows, `Process.destroy` ends a process immediately, just as `kill()` does. See [processes and signals](../reference/emulated/jvm.md#processes-and-signals) for what else is emulated.

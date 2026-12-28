@@ -13,9 +13,9 @@ import nz.rd.determino.world.Ended;
 import nz.rd.determino.world.KernelException;
 import nz.rd.determino.world.Machine;
 import nz.rd.determino.world.NotReachedException;
-import nz.rd.determino.world.PlayedProcess;
-import nz.rd.determino.world.PlayedProcess.Act;
-import nz.rd.determino.world.PlayedProcess.OpenFile;
+import nz.rd.determino.world.ScriptedProcess;
+import nz.rd.determino.world.ScriptedProcess.Act;
+import nz.rd.determino.world.ScriptedProcess.OpenFile;
 import nz.rd.determino.world.Point;
 import nz.rd.determino.world.World;
 
@@ -120,7 +120,7 @@ public class WorldTest {
             String home = System.getenv("JAVA_HOME");
             String disk = home != null && Files.exists(Path.of(home, "bin", "java.exe")) ? "C:\\" : "/tmp/";
             Machine m = w.java(GUESTS, "Takes").arguments(disk, "one").start();
-            PlayedProcess backup = m.process("backup", "--all");
+            ScriptedProcess backup = m.process("backup", "--all");
             fails(KernelException.class, () -> backup.act(Act.open(disk + "turns", "r")));
             OpenFile turns = backup.act(Act.open(disk + "turns", "w+"));
             same(4L, backup.act(Act.write(turns, new byte[] {0, 0, 0, 41})));
@@ -152,7 +152,7 @@ public class WorldTest {
             Machine m = w.java(GUESTS, "Consults").arguments("oracle", "-v").environment("NAME", "value").start();
             m.program(isWindows ? "C:\\Windows\\oracle.exe" : "/usr/bin/oracle");
             w.run().holdTime().go();
-            PlayedProcess oracle = (PlayedProcess) m.processes().get(1);
+            ScriptedProcess oracle = (ScriptedProcess) m.processes().get(1);
             same(List.of("oracle", "-v"), oracle.command());
             same("question\n", new String(oracle.act(Act.read(new OpenFile(oracle, 0), 100))));
             oracle.act(Act.write(new OpenFile(oracle, 1), "answer\n".getBytes()));
@@ -173,7 +173,7 @@ public class WorldTest {
     static void aTestPlaysTheClientOfAServer() {
         try (World w = new World()) {
             Machine server = w.java(GUESTS, "Machines").arguments("stream").name("m0").start();
-            PlayedProcess client = w.machine("m1").process("client");
+            ScriptedProcess client = w.machine("m1").process("client");
             w.run().holdTime().go();
             Act<OpenFile> connect = client.connects(server, 7000);
             w.run().holdTime().go();

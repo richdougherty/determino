@@ -1,8 +1,8 @@
 # Try what the compiler may do
 
-HotSpot's C2 may leave out a method's loads and stores or do them in another order. Other threads can see that, on any processor. Here nothing is compiled by itself: the script says when, and in which way.
+HotSpot's C2 compiler may omit a method's loads and stores or do them in another order. Other threads can see this on any processor. Nothing compiles automatically here. The script specifies when and how to compile.
 
-## A load that is done once
+## A load done once
 
 ```java
 public class Stop {
@@ -23,7 +23,7 @@ public class Stop {
 }
 ```
 
-`stop` isn't volatile, so C2 may load it once, before the loop:
+`stop` is not volatile, so C2 may load it once before the loop:
 
 ```python
 import determino
@@ -41,9 +41,9 @@ print(ended.why, jvm.static("Stop.stop"), repr(jvm.console))
 limit True ''
 ```
 
-`stop` is true, and the counter goes round for ever.
+`stop` is true, and the counter loops forever.
 
-## Two stores in the other order
+## Two reordered stores
 
 ```java
 public class Pair {
@@ -64,7 +64,7 @@ public class Pair {
 }
 ```
 
-`compiles` lists the different code that a method can become if C2 chooses freely in the matters you name:
+`compiles` lists the code variants a method can become if C2 chooses freely for the choices you name:
 
 ```python
 world = determino.World()
@@ -83,8 +83,8 @@ print(jvm.static("Pair.a"), jvm.static("Pair.b"))
 
 `b` is 1 while `a` is still 0, with memory that keeps every store in order.
 
-- Let a method run once before you compile it. As on a real JVM, what it has never come to is left to the interpreter.
-- `print(jvm.code("Pair.write"))` shows its instructions, before and after.
-- `print` what `compile` returns, and you see each choice that there was. `determino.CHOICES` has their names, and [compiler](../reference/emulated/compiler.md) says what they are.
+- Run a method once before you compile it. As on a real JVM, code it has never reached stays in the interpreter.
+- `print(jvm.code("Pair.write"))` shows its instructions before and after compilation.
+- `print` what `compile` returns to see each choice there was. `determino.CHOICES` has their names, and [compiler](../reference/emulated/compiler.md) explains what they are.
 
-Not all that C2 does is here. A fault that doesn't show with these choices may still show on a real JVM.
+Not everything C2 does is here. A fault that does not appear with these choices may still appear on a real JVM.

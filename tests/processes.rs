@@ -4,8 +4,8 @@ use determino::drive::{java_machine_on, started, Java};
 use determino::jvm::image::Image;
 use determino::memory::Memory;
 use determino::os::flags;
-use determino::played::{Call, Told};
 use determino::script::Run;
+use determino::scripted::{Call, Told};
 use determino::world::{Step, World};
 use std::path::Path;
 
@@ -85,7 +85,7 @@ fn number(told: Option<Told>) -> u32 {
     }
 }
 
-/// The JVM waits for a lock that a process has that the test plays.
+/// The JVM waits for a lock that a scripted process has.
 #[test]
 fn a_process_that_is_played_holds_a_lock_until_it_is_killed() {
     for (jdk, disk, _) in on_each_system() {
@@ -93,17 +93,18 @@ fn a_process_that_is_played_holds_a_lock_until_it_is_killed() {
         m.arguments(&[disk.into(), "one".into()]);
         let mut w = World::default();
         w.add(started(m).unwrap());
-        let p = w.machines[0].plays("backup", vec!["--all".into()]);
+        let p = w.machines[0].add_scripted("backup", vec!["--all".into()]);
         assert!(!w.step(Step::Thread(0, p, 0)).unwrap(), "it was told nothing yet");
         let path = format!("{disk}/turns");
-        let none = w.plays(0, p, Call::Open { path: path.clone(), flags: flags::READ_AND_WRITE, mode: 0 }).unwrap();
+        let none =
+            w.scripted_call(0, p, Call::Open { path: path.clone(), flags: flags::READ_AND_WRITE, mode: 0 }).unwrap();
         assert_eq!(none, Some(Told::Error("ENOENT".into())));
         let flags = flags::READ_AND_WRITE | flags::MAKE;
-        let fd = number(w.plays(0, p, Call::Open { path, flags, mode: 0o644 }).unwrap());
+        let fd = number(w.scripted_call(0, p, Call::Open { path, flags, mode: 0o644 }).unwrap());
         let write = Call::Write { fd, bytes: vec![0, 0, 0, 41], at: None };
-        assert_eq!(w.plays(0, p, write).unwrap(), Some(Told::Number(4)));
+        assert_eq!(w.scripted_call(0, p, write).unwrap(), Some(Told::Number(4)));
         let lock = |waits| Call::Lock { fd, from: 100, count: 1, shared: false, waits };
-        assert_eq!(w.plays(0, p, lock(true)).unwrap(), Some(Told::Truth(true)));
+        assert_eq!(w.scripted_call(0, p, lock(true)).unwrap(), Some(Told::Truth(true)));
         rests(&mut w);
         assert_eq!(w.console(0), "");
         let (mut lets_go, mut dark) = (w.clone(), w.clone());
@@ -112,28 +113,28 @@ fn a_process_that_is_played_holds_a_lock_until_it_is_killed() {
         dark.finish().unwrap();
         assert!(said(&dark.machines[0].console).ends_with("one is done\n"));
         w.must(Step::Kill(0, p)).unwrap();
-        assert!(w.plays(0, p, lock(true)).is_err(), "it has ended");
+        assert!(w.scripted_call(0, p, lock(true)).is_err(), "it has ended");
         w.finish().unwrap();
         assert_eq!(said(&w.machines[0].console), "one has turn 42\none is done\n");
 
         let w = &mut lets_go;
-        assert_eq!(w.plays(0, p, Call::Unlock { fd, from: 100, count: 1 }).unwrap(), Some(Told::Nothing));
+        assert_eq!(w.scripted_call(0, p, Call::Unlock { fd, from: 100, count: 1 }).unwrap(), Some(Told::Nothing));
         w.until((0, 0, 0), "write").unwrap();
         // Now the JVM has it. Whoever would wait has done nothing.
         let as_it_was = w.clone();
-        assert_eq!(w.plays(0, p, lock(true)).unwrap(), None);
+        assert_eq!(w.scripted_call(0, p, lock(true)).unwrap(), None);
         assert!(*w == as_it_was);
-        assert_eq!(w.plays(0, p, lock(false)).unwrap(), Some(Told::Truth(false)));
+        assert_eq!(w.scripted_call(0, p, lock(false)).unwrap(), Some(Told::Truth(false)));
         // Unless it is to wait: then it has the lock once the JVM lets it go.
         w.machines[0].tells_it(p, lock(true)).unwrap();
         assert!(w.can().unwrap().contains(&Step::Thread(0, p, 0)));
         w.must(Step::Thread(0, p, 0)).unwrap();
-        assert_eq!(w.machines[0].played(p).unwrap().told(), None);
+        assert_eq!(w.machines[0].scripted(p).unwrap().told(), None);
         let copy: World = serde_json::from_str(&serde_json::to_string(&w).unwrap()).unwrap();
         for mut w in [w.clone(), copy] {
             w.finish().unwrap();
-            assert_eq!(w.machines[0].played(p).unwrap().told(), Some(Told::Truth(true)));
-            assert_eq!(w.plays(0, p, Call::Exit { status: 3 }).unwrap(), Some(Told::Nothing));
+            assert_eq!(w.machines[0].scripted(p).unwrap().told(), Some(Told::Truth(true)));
+            assert_eq!(w.scripted_call(0, p, Call::Exit { status: 3 }).unwrap(), Some(Told::Nothing));
             assert_eq!(w.machines[0].processes[p as usize].ended, Some(3));
         }
     }

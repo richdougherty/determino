@@ -8,7 +8,7 @@ import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.TreeMap;
 
-/** What a machine's first process and any other have in common. */
+/** Common base for a machine's first process and any other process. */
 abstract class Runs {
     final World world;
     /** Machine and process, as in {@code 0/1}. */
@@ -23,7 +23,7 @@ abstract class Runs {
         return t.number().startsWith(of + "/");
     }
 
-    /** Its threads that aren't gone. */
+    /** Returns this process's threads that are not gone. */
     List<EmulatedThread> own() {
         return world.threads().stream().filter(this::has).toList();
     }
@@ -33,9 +33,10 @@ abstract class Runs {
     }
 
     /**
-     * The thread of this name, of those that have begun and aren't gone. For one that is still to come see {@link #begin}.
+     * Returns the thread with this name among those that have begun and are not gone. For a thread that has not begun
+     * yet, see {@link #begin}.
      *
-     * @throws IllegalArgumentException if there are several of the name: {@code threads()} has them, the oldest first
+     * @throws IllegalArgumentException if several threads have this name; {@code threads()} returns them, oldest first
      */
     public EmulatedThread thread(String name) {
         List<EmulatedThread> found = own().stream().filter(t -> t.name().equals(Optional.of(name))).toList();
@@ -46,12 +47,18 @@ abstract class Runs {
             () -> new NotReachedException("there is no thread " + name + " now on " + this));
     }
 
-    /** The thread of this name at its very beginning. If it isn't there yet, all go on until it begins, but for the held ones. */
+    /**
+     * Returns the thread with this name at its very beginning. If it has not begun yet, all threads except the held
+     * ones continue until it begins.
+     */
     public EmulatedThread begin(String name, EmulatedThread... held) {
         return begin(List.of(name), held).get(0);
     }
 
-    /** The threads of these names, each at its very beginning and held there until all have begun, in whatever order they do. */
+    /**
+     * Returns the threads with these names, each at its very beginning and held there until all have begun, in whatever
+     * order they begin.
+     */
     public List<EmulatedThread> beginAll(String... names) {
         return begin(List.of(names));
     }
@@ -81,13 +88,14 @@ abstract class Runs {
     }
 
     /**
-     * HotSpot's C2 compiles a method ({@code Main.run}, or {@code Main.run(I)V} if there are several): calls from now on run
-     * that code, whose loads and stores may be fewer and in another order. What the method has never come to is left to the
-     * interpreter, so let it run once before.
+     * HotSpot's C2 compiles a method ({@code Main.run}, or {@code Main.run(I)V} if there are several). Calls from now
+     * on run that compiled code, which may have fewer loads and stores in another order. Paths the method has never
+     * reached are left to the interpreter, so run it once beforehand.
      *
-     * @param ways how each thing is done that C2 may do one way or another, as {@code "loop=1"}, or
-     *     {@code "branch:Main.run=1"} for the choices with this text; the last that fits counts, and what none fits is done in way 0
-     * @return the compile's number, then a line for each choice: what it was about, the way taken, of how many, and where
+     * @param ways how each choice that C2 can make is handled, such as {@code "loop=1"}, or {@code "branch:Main.run=1"}
+     *     for choices with this text; the last matching entry applies, and any unmatched choice uses way 0
+     * @return the compilation number, then one line for each choice: what it was about, the way taken, out of how many,
+     *     and where
      */
     public List<String> compile(String method, String... ways) {
         List<Object> words = new ArrayList<>(List.of(of, method));
@@ -96,15 +104,15 @@ abstract class Runs {
     }
 
     /**
-     * HotSpot's quick compiler C1 compiles a method: calls from now on run that code. It keeps the order of loads and stores
-     * and leaves nothing to choose. But a load can get what the thread itself has stored in that field before, even if a
-     * volatile load between the two shows that another thread has stored something newer (JDK-8391181).
+     * HotSpot's quick compiler C1 compiles a method. Calls from now on run that compiled code. It preserves the order
+     * of loads and stores and leaves no choices. However, a load can read what the thread itself previously stored in
+     * that field, even if an intervening volatile load shows that another thread stored a newer value (JDK-8391181).
      */
     public void compileQuickly(String method) {
         world.ask("compile quickly", of, method);
     }
 
-    /** The method's compiled code is thrown away; threads in it leave it at their next poll or return. */
+    /** Discards the method's compiled code. Threads in it leave it at their next poll or return. */
     public void discard(String method) {
         if (!world.truth("discard", of, method)) {
             throw new IllegalStateException("nothing is compiled of " + method);
@@ -112,8 +120,8 @@ abstract class Runs {
     }
 
     /**
-     * The methods of the JDK's for which HotSpot has code of its own that is here too, by the names of HotSpot's options, and
-     * how each is done: {@code element} or {@code off}.
+     * Returns the JDK methods for which HotSpot has its own code implemented here, keyed by HotSpot's option names, and
+     * how each is handled: {@code element} or {@code off}.
      */
     public Map<String, String> intrinsics() {
         Map<String, String> all = new TreeMap<>();
@@ -125,36 +133,39 @@ abstract class Runs {
     }
 
     /**
-     * From the next call on HotSpot's own code runs in the place of a method of the JDK's, or if off the JDK's Java code, which
-     * does the same in many more steps. All are on at first. To have one off from the start, give the machine HotSpot's option:
-     * {@code options("-XX:-UseSHA256Intrinsics")}.
+     * Enables or disables HotSpot's own code for a JDK method from the next call onward. When off, the JDK's Java code
+     * runs instead, doing the same work in many more steps. All are on initially. To disable one from the start, pass
+     * HotSpot's option to the machine: {@code options("-XX:-UseSHA256Intrinsics")}.
      *
-     * @param name one of {@link #intrinsics}, a method as in {@code sun.security.provider.SHA2.implCompress0}, or {@code all}
+     * @param name one of {@link #intrinsics}, a method such as {@code sun.security.provider.SHA2.implCompress0}, or
+     *     {@code all}
      */
     public void intrinsic(String name, boolean on) {
         intrinsic(name, on ? "element" : "off");
     }
 
     /**
-     * The same, with how much of an array is taken in one step: {@code element}, or for the sums of {@code java.util.zip}
-     * also {@code word}, as many bytes as HotSpot's code takes with one instruction and processors do at once, and
-     * {@code whole}, all of it, so that no other thread comes in between. {@code off} is the JDK's Java code.
+     * Configures HotSpot's own code for a JDK method, specifying how much of an array is taken in one step:
+     * {@code element}, or for the sums of {@code java.util.zip} also {@code word} (as many bytes as HotSpot's code
+     * takes with one instruction and processors do at once) and {@code whole} (all of it, so no other thread runs in
+     * between). {@code off} uses the JDK's Java code.
      */
     public void intrinsic(String name, String steps) {
         world.step("intrinsic " + of + "/" + name + "/" + steps);
     }
 
     /**
-     * From now on each load and store happens at once and for all threads, as if there were one processor that does one thing
-     * after another; or again as the machine's processor does it. That is one of the orders that each processor allows, and the
-     * quickest to run: nothing waits, and nothing old can be seen. Both begin with all stores in memory.
+     * When on, each load and store happens immediately and for all threads from now on, as if one processor executed
+     * one operation after another; when off, they behave as the machine's processor does. That is one of the orders
+     * every processor allows, and the quickest to run: nothing waits, and no old value can be seen. Both modes begin
+     * with all stores in memory.
      */
     public void inOrder(boolean on) {
         world.step("order " + of + "/" + (on ? "plain" : "own"));
     }
 
     /**
-     * For a part of a run that isn't under test, such as a server's start:
+     * For a part of a run that is not under test, such as a server's start:
      *
      * <pre>{@code
      * try (var quick = machine.quick()) {
@@ -162,9 +173,9 @@ abstract class Runs {
      * }
      * }</pre>
      *
-     * Until it is closed loads and stores happen {@link #inOrder}, and each intrinsic that can takes an array whole. Threads
-     * still take turns, and all that happens can happen on a real JVM. What is left out are orders that another run could
-     * have there. Afterwards everything is as it was before.
+     * Until closed, loads and stores happen {@link #inOrder}, and every intrinsic that can takes arrays whole. Threads
+     * still take turns, and everything that happens can happen on a real JVM. What is omitted are orders that another run
+     * on a real JVM could take. Afterwards, everything is restored to how it was before.
      */
     public Quick quick() {
         Map<String, String> before = intrinsics();
@@ -187,18 +198,21 @@ abstract class Runs {
         void close();
     }
 
-    /** The method's instructions, and those of all that was compiled of it, for a person. */
+    /** Returns a human-readable listing of the method's instructions and all compiled code for it. */
     public String code(String method) {
         return world.ask("code", of, method).get(0);
     }
 
-    /** With what the program ended; empty: it hasn't. */
+    /** Returns the status the program ended with, or empty if it has not ended. */
     public OptionalInt status() {
         List<String> found = world.ask("status", of);
         return found.isEmpty() ? OptionalInt.empty() : OptionalInt.of(Integer.parseInt(found.get(0)));
     }
 
-    /** The static field {@code Class.field} as memory has it now, in the types of {@link EmulatedObject#get}. */
+    /**
+     * Returns the current value of the static field {@code Class.field} in memory, using the types of
+     * {@link EmulatedObject#get}.
+     */
     public Object get(String staticField) {
         List<String> found = world.ask("static", of, staticField);
         if (found.isEmpty()) {
@@ -207,7 +221,7 @@ abstract class Runs {
         return value(found.get(0), found.get(1));
     }
 
-    /** A static field that refers to an object. */
+    /** Returns the object referenced by a static field. */
     public EmulatedObject object(String staticField) {
         return (EmulatedObject) get(staticField);
     }
@@ -245,7 +259,7 @@ abstract class Runs {
         return found;
     }
 
-    /** The garbage collector lets go of what nobody can reach. Needs {@link Machine.Settings#collects}. */
+    /** Runs the garbage collector to reclaim unreachable objects. Requires {@link Machine.Settings#collects}. */
     public void collect() {
         world.step("collect " + of);
     }

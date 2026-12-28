@@ -14,9 +14,9 @@ use determino::jvm::image::Image;
 use determino::jvm::limits::Fails;
 use determino::memory::Memory;
 use determino::os::Process;
-use determino::played;
 use determino::profile::Profile;
 use determino::script::{Ended, Point, Run, Thing, Value};
+use determino::scripted;
 use determino::session::Line;
 use determino::world::{Step, World};
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
@@ -286,13 +286,13 @@ impl PyWorld {
         Ok(self.0.machines[m as usize].sockets.ip)
     }
 
-    /// Another process on a machine, that the script plays.
-    fn plays(&mut self, m: u32, name: &str, arguments: Vec<String>) -> PyResult<u32> {
+    /// Another process on a machine, that the script controls.
+    fn add_scripted(&mut self, m: u32, name: &str, arguments: Vec<String>) -> PyResult<u32> {
         self.has(m)?;
-        Ok(self.0.machines[m as usize].plays(name, arguments))
+        Ok(self.0.machines[m as usize].add_scripted(name, arguments))
     }
 
-    /// Whoever writes the script plays each process that this program is started as.
+    /// Whoever writes the script controls each process that this program is started as.
     fn program(&mut self, m: u32, path: &str) -> PyResult<()> {
         self.has(m)?;
         self.0.machines[m as usize].has_program(path).map_err(wrong)
@@ -303,30 +303,30 @@ impl PyWorld {
         Ok(self.0.machines[of.0 as usize].command(of.1))
     }
 
-    fn is_played(&self, of: (u32, u32)) -> bool {
-        self.0.machines.get(of.0 as usize).is_some_and(|m| m.played(of.1).is_some())
+    fn is_scripted(&self, of: (u32, u32)) -> bool {
+        self.0.machines.get(of.0 as usize).is_some_and(|m| m.scripted(of.1).is_some())
     }
 
     /// It does this now, and that comes of it. None: it would have to wait, and nothing has happened.
     fn act(&mut self, of: (u32, u32), call: &str, words: Vec<String>) -> PyResult<Option<Came>> {
         self.of(of)?;
         let words: Vec<_> = words.iter().map(String::as_str).collect();
-        let call = played::Call::of(call, &words).map_err(wrong)?;
-        Ok(self.0.plays(of.0, of.1, call).map_err(wrong)?.map(|t| t.words()))
+        let call = scripted::Call::of(call, &words).map_err(wrong)?;
+        Ok(self.0.scripted_call(of.0, of.1, call).map_err(wrong)?.map(|t| t.words()))
     }
 
     /// It stands before this from now on.
     fn leave(&mut self, of: (u32, u32), call: &str, words: Vec<String>) -> PyResult<()> {
         self.of(of)?;
         let words: Vec<_> = words.iter().map(String::as_str).collect();
-        let call = played::Call::of(call, &words).map_err(wrong)?;
+        let call = scripted::Call::of(call, &words).map_err(wrong)?;
         self.0.machines[of.0 as usize].tells_it(of.1, call).map_err(wrong)
     }
 
     /// What came of its last call. None: it is still in it, or has done none.
     fn answer(&self, of: (u32, u32)) -> PyResult<Option<Came>> {
         self.of(of)?;
-        Ok(self.0.machines[of.0 as usize].played(of.1).and_then(|t| t.told()).map(|t| t.words()))
+        Ok(self.0.machines[of.0 as usize].scripted(of.1).and_then(|t| t.told()).map(|t| t.words()))
     }
 
     /// A machine that runs a program of the small assembler's.

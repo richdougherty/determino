@@ -2,14 +2,17 @@ package nz.rd.determino.world;
 
 import java.util.List;
 
-/** A place where a thread stops, before it does what is there. Classes are named with their package or without. */
+/** A place where a thread stops before it does what is there. Name classes with or without their package. */
 public record Point(List<String> words) {
     public Point {
         words = List.copyOf(words);
     }
 
-    /** The first instruction of {@code Class.method}; of one of several with a descriptor, {@code Class.method(I)V}. If that has no code, as in
-     * an interface, the first instruction of whatever implements it. */
+    /**
+     * The first instruction of {@code Class.method}, or of a specific method with a descriptor such as
+     * {@code Class.method(I)V}. If it has no code, as in an interface, this is the first instruction of whatever
+     * implements it.
+     */
     public static Point method(String name) {
         return new Point(List.of("method", name));
     }
@@ -19,7 +22,7 @@ public record Point(List<String> words) {
         return new Point(List.of("line", where, Integer.toString(line)));
     }
 
-    /** The instruction of {@code Class.method} that is so many bytes into it, as {@code javap -c} numbers them. */
+    /** The instruction in {@code Class.method} at the given byte offset, as {@code javap -c} numbers instructions. */
     public static Point instruction(String where, int at) {
         return new Point(List.of("instruction", where, Integer.toString(at)));
     }
@@ -29,7 +32,10 @@ public record Point(List<String> words) {
         return place(name, "");
     }
 
-    /** The same, if it is of this kind: load, store, swap, lock, try lock, unlock, wait, notify and so on. */
+    /**
+     * A step on {@code Class.field} of any object, or on an object of {@code Class} as a lock, of this kind: load,
+     * store, swap, lock, try lock, unlock, wait, notify, and so on.
+     */
     public static Point place(String name, String kind) {
         return new Point(List.of("place", name, kind));
     }
@@ -42,7 +48,10 @@ public record Point(List<String> words) {
         return place(field, "store");
     }
 
-    /** The making of an object of this class, or of an array, {@code Node[]}. {@link EmulatedThread#fail} lets that fail. */
+    /**
+     * The creation of an object of this class, or of an array such as {@code Node[]}. {@link EmulatedThread#fail} lets
+     * it fail.
+     */
     public static Point creates(String className) {
         return new Point(List.of("new", className));
     }
@@ -52,17 +61,17 @@ public record Point(List<String> words) {
         return new Point(List.of("text", text));
     }
 
-    /** The very beginning of a thread, whichever. */
+    /** The beginning of any thread. */
     public static Point begins() {
         return new Point(List.of("begins", ""));
     }
 
-    /** The same of a thread of this name. */
+    /** The beginning of a thread with this name. */
     public static Point begins(String name) {
         return new Point(List.of("begins", name));
     }
 
-    /** A machine has just written this text to its console, on this run. Of one machine: {@link Machine#says}. */
+    /** A machine has just written this text to its console on this run. For one machine, see {@link Machine#says}. */
     public static Point says(String text) {
         return new Point(List.of("says", "", text));
     }

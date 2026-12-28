@@ -74,7 +74,7 @@ One run covers one thread order. To reach an order that breaks something, [write
 
 ## The real world in a script
 
-[`World.real_java`](../reference/python.md) provides the same behavior in a script. It can pause and inspect threads while the outside world continues:
+[`World.real_java`](../reference/python.md) provides the same behaviour in a script. It can pause and inspect threads while the outside world continues:
 
 ```java
 import com.sun.net.httpserver.HttpServer;

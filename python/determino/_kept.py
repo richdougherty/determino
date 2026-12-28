@@ -1,4 +1,4 @@
-"""Worlds that are kept on the disk, so that a long start is done once."""
+"""Worlds kept on disk so that a long startup runs only once."""
 
 from __future__ import annotations
 
@@ -32,13 +32,13 @@ def reads(path: Optional[str]) -> None:
 
 
 def jdk_here() -> Optional[str]:
-    """The JDK of a world that isn't told of one."""
+    """The JDK for a world when none is given."""
     java = shutil.which("java")
     return os.environ.get("JAVA_HOME") or (str(Path(java).resolve().parent.parent) if java else None)
 
 
 def folder() -> Optional[Path]:
-    """Where they are: DETERMINO_KEPT, or a folder where this system has such things. None if it says "off"."""
+    """The folder where kept files are stored: DETERMINO_KEPT, or the system folder for such files. None if DETERMINO_KEPT is "off"."""
     if said := os.environ.get("DETERMINO_KEPT"):
         return None if said == "off" else Path(said)
     if sys.platform == "win32":
@@ -65,7 +65,7 @@ def _file(path: Path) -> str:
 
 
 def _contents(path: str) -> str:
-    """Of a file, or of all files in a directory with their names. Of a JDK: which it is."""
+    """The contents of a file, or of all files in a directory with their names. For a JDK, which it is."""
     of = Path(path)
     if (of / "lib" / "modules").is_file():
         modules = (of / "lib" / "modules").stat()
@@ -132,8 +132,8 @@ def _makes_room(where: Path) -> None:
 
 
 def kept(make: Callable[..., World], *of: object) -> World:
-    """The world that `make(*of)` gives. The first time it is made; from then on it is read from this computer's disk, also
-    by other processes.
+    """Return the world produced by `make(*of)`. On the first call, `make(*of)` builds the world; after that, `kept` reads
+    it from this computer's disk, including in other processes.
 
         def ready(library):
             world = determino.World()
@@ -143,13 +143,14 @@ def kept(make: Callable[..., World], *of: object) -> World:
 
         world = determino.kept(ready, "jetty")
 
-    It is made anew when anything has changed that it came from: determino, the JDK, the files that `World.java` and
-    `Machine.java` were given, what the function itself says, and `of`. **What else it uses has to be in `of`**: other functions'
-    code, a variable from outside, the contents of a file that it reads itself. They count by their `repr`.
+    The world is rebuilt when any of its inputs change: determino, the JDK, the files given to `World.java` and
+    `Machine.java`, the function's own code, and `of`. **Anything else it uses must be in `of`**: other functions' code, an
+    external variable, or the contents of a file it reads itself. They count by their `repr`.
 
-    A world that is read back stands where it stood. Its threads and machines are in `world.machines`; what `make` had in
-    variables is gone. The files are in a folder for caches, or in DETERMINO_KEPT, where only you can read them, as they hold
-    all that the program had in memory. "off" there keeps nothing."""
+    A world read back from disk is in the same state as when it was saved. Its threads and machines are in
+    `world.machines`; what `make` had in variables is gone. The files are stored in a cache folder, or in DETERMINO_KEPT,
+    where only you can read them because they hold everything the program had in memory. Setting DETERMINO_KEPT to "off"
+    keeps nothing."""
     from . import World
     where = folder()
     if where is None:

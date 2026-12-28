@@ -10,7 +10,7 @@ sys.path.insert(0, str(ROOT / "python"))
 import determino  # noqa: E402
 
 PAGE = ROOT / "docs" / "reference" / "python.md"
-CLASSES = ["World", "Machine", "Process", "Played", "File", "Thread", "Call", "Object", "Array", "Ended", "Profile", "Steps", "Compiled", "Goes", "Idle", "Point"]
+CLASSES = ["World", "Machine", "Process", "ScriptedProcess", "File", "Thread", "Call", "Object", "Array", "Ended", "Profile", "Steps", "Compiled", "Goes", "Idle", "Point"]
 FUNCTIONS = ["kept", "begins", "says", "method", "line", "instruction", "place", "new", "text"]
 
 
@@ -31,7 +31,7 @@ def said(of):
 
 
 def members(of):
-    base = {} if of is determino.Played else vars(of.__base__)
+    base = {} if of is determino.ScriptedProcess else vars(of.__base__)
     for name, member in {**base, **vars(of)}.items():
         if name.startswith("_"):
             continue
@@ -59,7 +59,7 @@ def page():
             if name in alike:
                 continue
             out += [f"**`{name}`**", ""] + ([said(member), ""] if member.__doc__ else [])
-        if c == "Played":
+        if c == "ScriptedProcess":
             out += ["And what any [process](#process) has.", ""]
         if alike:
             out += ["And, of this process, what a [machine](#machine) has: " + ", ".join(f"`{n}`" for n in alike) + ".", ""]

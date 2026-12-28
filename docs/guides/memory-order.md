@@ -1,6 +1,6 @@
 # See memory out of order
 
-Give the machine the memory of a processor, and stores and loads can take effect in another order than the source has them.
+Give the machine the memory of a processor, and stores and loads can take effect in a different order than in the source.
 
 ## x86: a store that waits
 
@@ -15,7 +15,7 @@ public class Dekker {
 }
 ```
 
-One of the two should see the other's 1, whoever comes first. On x86 a store waits in the processor's buffer for a while, and later loads don't wait for it:
+One of the two threads should see the other's 1, regardless of which runs first. On x86, a store stays in the processor's buffer for a while, and later loads do not wait for it:
 
 ```python
 import determino
@@ -38,7 +38,7 @@ y: 0
 x: 0
 ```
 
-Make `x` and `y` volatile, and `until` comes to the loads only once the stores are in memory: a fence stands between them.
+Make `x` and `y` volatile, and `until` reaches the loads only after the stores are in memory. A fence stands between the stores and the loads.
 
 ## ARM: a store that overtakes another
 
@@ -54,7 +54,7 @@ public class Flag {
 }
 ```
 
-An ARM processor may do the store of `ready` before that of `data`. `put_off` says that what a thread stands before is done later:
+An ARM processor may execute the store of `ready` before the store of `data`. `put_off` marks the thread's next operation to be performed later:
 
 ```python
 world = determino.World()
@@ -70,19 +70,19 @@ print(jvm.console)
 data: 0
 ```
 
-`older()` is the other half: a load that gets an older value than the newest. If the processor may not do either at that place, for example because `ready` is volatile, you get `NotReached`.
+`older()` is the load counterpart: it makes a load read an older value instead of the newest one. If the processor does not allow either operation at that point, for example because `ready` is volatile, you get `NotReached`.
 
 ## Which memory to choose
 
 | `memory=` | For |
 |---|---|
-| `"plain"` | threads take turns and all see each store at once; the default, and the fastest |
+| `"plain"` | threads take turns and all see each store immediately; the default and the fastest |
 | `"x86"` | Intel and AMD |
-| `"arm"` | ARM servers, Macs, phones: what the architecture allows |
+| `"arm"` | ARM servers, Macs, and phones: what the architecture allows |
 | `"power"` | IBM's POWER, where a store can reach one thread before another |
 
-There are more, for example for one kind of ARM core: [memory](../reference/emulated/memory.md). What the *compiler* moves is a matter of its own: [compiled code](compiled-code.md).
+Other options exist, for example for one kind of ARM core: [memory](../reference/emulated/memory.md). What the *compiler* reorders is separate: [compiled code](compiled-code.md).
 
-## Which steps are there now
+## Which steps are available
 
-`world.can()` lists everything that can happen next, stores on their way included, and `world.step(...)` does one of them. `jvm.views("Dekker.x")` says what each thread may load now, and what is still on its way; `jvm.look("memory")` shows all that waits. `jvm.settle()` brings all stores to memory at once.
+`world.can()` lists everything that can happen next, including pending stores. `world.step(...)` executes one of them. `jvm.views("Dekker.x")` shows what each thread may load now and what is still pending. `jvm.look("memory")` shows everything that is waiting. `jvm.settle()` writes all pending stores to memory at once.

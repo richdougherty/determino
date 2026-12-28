@@ -1,6 +1,6 @@
 # Let things fail
 
-A call can overflow the stack, a new object may find no room, a thread may not start. On a real JVM these come at some moment that you can't choose. Here you choose it.
+A call can overflow the stack, a new object can find no room, or a thread can fail to start. On a real JVM, these failures happen at moments you cannot choose. Here you choose when they happen.
 
 ## Memory that runs out in the middle
 
@@ -32,7 +32,7 @@ public class Pool {
 }
 ```
 
-Stop the thread after it has taken its place, go on to the next new object, and let that fail:
+Stop the thread after it takes a place, advance to the next new object, and make it fail:
 
 ```python
 import determino
@@ -50,7 +50,7 @@ Java heap space
 places left: 0
 ```
 
-The error was survived, and the place is gone for good.
+The thread survived the error, and the place is gone for good.
 
 | | then `fail()` gives |
 |---|---|
@@ -58,11 +58,11 @@ The error was survived, and the place is gone for good.
 | `until_it_can_fail("stack")` | `StackOverflowError` at the next call |
 | `until_it_can_fail("start")` | `OutOfMemoryError: unable to create native thread` at the next `Thread.start` |
 
-`until("new Node")` stops at the making of one kind of object. To run out of heap in earnest, give the machine a limit in bytes: `world.java(..., heap=8_000_000)`. A thread's stack ends by itself, about where that of a real JVM's interpreter does: [Running out of stack and memory](../reference/emulated/jvm.md#running-out-of-stack-and-memory).
+`until("new Node")` stops at the creation of one kind of object. To really run out of heap, give the machine a limit in bytes: `world.java(..., heap=8_000_000)`. A thread's stack ends on its own, about where a real JVM's interpreter does: [Running out of stack and memory](../reference/emulated/jvm.md#running-out-of-stack-and-memory).
 
 ## The collector, at the worst moment
 
-With `gc=True` the garbage collector can come between any two steps.
+With `gc=True`, the garbage collector can run between any two steps.
 
 ```java
 import java.lang.ref.WeakReference;
@@ -78,7 +78,7 @@ public class Weak {
 }
 ```
 
-`value` is still in scope at the `if`, but nothing reads it any more. Compiled code then doesn't keep its object, so a collection between the two calls of `get` can take it:
+`value` is still in scope at the `if`, but nothing reads it again. Compiled code does not keep its object, so a collection between the two `get` calls can reclaim it:
 
 ```python
 world = determino.World()
@@ -97,4 +97,4 @@ print(jvm.console)
 null
 ```
 
-`collect(keep=..., first=...)` makes a partial collection, and chooses which references are told of first. Finalizers, cleaners and reference queues see them in that order.
+`collect(keep=..., first=...)` runs a partial collection and chooses which references are told of first. Finalizers, cleaners, and reference queues see them in that order.

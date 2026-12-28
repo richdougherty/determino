@@ -2,52 +2,55 @@ package nz.rd.determino.world;
 
 import java.util.List;
 
-/** A process of a machine. See {@link Machine#java} for more than the first. */
-public sealed class EmulatedProcess extends Runs permits PlayedProcess {
+/** A process on a machine. See {@link Machine#java} for additional processes. */
+public sealed class EmulatedProcess extends Runs permits ScriptedProcess {
     EmulatedProcess(World world, String of) {
         super(world, of);
     }
 
     static EmulatedProcess of(World world, String of) {
-        return world.truth("is played", of) ? new PlayedProcess(world, of) : new EmulatedProcess(world, of);
+        return world.truth("is scripted", of) ? new ScriptedProcess(world, of) : new EmulatedProcess(world, of);
     }
 
     public Machine machine() {
         return new Machine(world, Integer.parseInt(of.substring(0, of.indexOf('/'))));
     }
 
-    /** Counted from 0 on its machine. To programs it is one more: {@link ProcessHandle#pid()}. */
+    /**
+     * The process number on its machine, counted from 0. Programs see one more than this value:
+     * {@link ProcessHandle#pid()}.
+     */
     public int number() {
         return Integer.parseInt(of.substring(of.indexOf('/') + 1));
     }
 
-    /** Those that aren't gone. */
+    /** The threads that have not ended. */
     public List<EmulatedThread> threads() {
         return own();
     }
 
-    /** What it wrote to the console, where others may write, too. */
+    /** The text it wrote to the console, which others may also write to. */
     public String output() {
         return world.ask("output", of).get(0);
     }
 
     /**
-     * It ends at once, and its program has no say in it: {@code kill -9}. What it had open is closed, its locks are let go, and
-     * what it stored in mapped files stays.
+     * Ends the process immediately without letting its program intervene, like {@code kill -9}. Anything it had open is
+     * closed, its locks are released, and data stored in mapped files remains.
      */
     public void kill() {
         world.step("kill " + of);
     }
 
     /**
-     * It is asked to end: {@code kill} without more, or Ctrl-C at the console. A JVM runs its shutdown hooks, in threads of their
-     * own beside the others. Not on Windows.
+     * Requests the process to end, like {@code kill} with no options or Ctrl-C at the console. A JVM runs its shutdown
+     * hooks in their own threads alongside the other threads. Not on Windows.
      */
     public void terminate() {
         world.step("signal " + of + "/15");
     }
 
-    /** The program that it was started as, and the words after it. */
+    /** The program used to start the process, followed by its arguments. */
     public List<String> command() {
         return world.ask("command", of);
     }

@@ -1,6 +1,6 @@
 # Write tests in Java
 
-The Java library does the same as the Python one. The test runs on your own JVM, from 17 on; the program that it is about runs on the emulated machine, from its class files.
+The Java library provides the same features as the Python library. Your test runs on your own JVM (version 17 or later). The program under test runs from its class files on the emulated machine.
 
 ```java
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -23,7 +23,7 @@ class TillTest {
 }
 ```
 
-The program can also stand within the test, as a class of its own with a `main`. It then has the test's class path, libraries too:
+You can also place the program inside the test as its own class with a `main` method. It then has the test's class path, including libraries:
 
 ```java
 class TillTest {
@@ -60,7 +60,7 @@ class TillTest {
 }
 ```
 
-What the test holds in its own fields the program doesn't see: it runs on another machine, from the class files.
+The program does not see fields held by the test. It runs from the class files on another machine.
 
 ## Build it
 
@@ -68,7 +68,7 @@ What the test holds in its own fields the program doesn't see: it runs on anothe
 make java PROFILE=release
 ```
 
-needs Rust and a JDK, runs the library's tests, and leaves `java/target/determino.jar`. The jar has the native library for this kind of computer in it. Put it on the test's class path; JDK 24 and later warn unless they are started with `--enable-native-access=ALL-UNNAMED`.
+This command requires Rust and a JDK. It runs the library's tests and produces `java/target/determino.jar`. The JAR contains the native library for this platform. Add it to the test's class path. JDK 24 and later print a warning unless started with `--enable-native-access=ALL-UNNAMED`.
 
 ## From Python to Java
 
@@ -87,4 +87,4 @@ needs Rust and a JDK, runs the library's tests, and leaves `java/target/determin
 | `f.lock(now=False)`, later `p.answer()` | `p.leave(lock)` with `lock = Act.lock(f, 0, 1, false)`, later `p.answer(lock)` |
 | `world.copy()` | `world.copy()`; close each |
 
-Its javadoc has the rest. A list of what a power cut could leave, `afterPowerCuts`, is there too.
+See the Javadoc for the rest of the API. It also includes `afterPowerCuts`, a list of what a power cut could leave.

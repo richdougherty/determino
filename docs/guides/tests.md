@@ -1,6 +1,6 @@
 # Write a test
 
-A test with determino takes the program to one moment and says what must be so there, or afterwards. It fails the same way each time, or never.
+A determino test runs the program to a point and checks what must be true there or afterwards. It fails the same way each time, or does not fail.
 
 ## Say where a thread is to stop
 
@@ -13,7 +13,7 @@ taker = jvm.begin("taker")
 taker.until("Queue.take:9")
 ```
 
-`until` takes a method (`"Queue.take"`), a line (`"Queue.take:9"`), an instruction (`"Queue.take@16"`), a step on a field (`"store Queue.items"`) or the making of an object (`"new Node"`). [Points and steps](../reference/points-and-steps.md) has them all. A name of a field outlasts changes to the source better than a line does.
+`until` accepts a method (`"Queue.take"`), a line (`"Queue.take:9"`), an instruction (`"Queue.take@16"`), a step on a field (`"store Queue.items"`), or object creation (`"new Node"`). [Points and steps](../reference/points-and-steps.md) lists them all. A field name survives source changes better than a line number does.
 
 This is the program:
 
@@ -55,11 +55,11 @@ public class Queue {
 }
 ```
 
-Its fault is the `if` that should be a `while`: a thread that is woken doesn't look again.
+The fault is the `if` that should be a `while`: a woken thread does not check again.
 
 ## Steer several threads
 
-`begin_all` gives several threads, each held at its very beginning. Then say who goes when:
+`begin_all` returns multiple threads, each held at its start. Specify which thread runs when:
 
 ```python
 world = determino.World()
@@ -78,17 +78,17 @@ late got bread
 taker got null
 ```
 
-`world.run(hold=[...])` lets all but some go on. `world.run(until=...)` stops at a point, whichever thread comes there.
+`world.run(hold=[...])` lets all threads run except the held ones. `world.run(until=...)` stops when any thread reaches the given point.
 
-## Hold the fault and its mend
+## Test both the fault and its fix
 
-Run one script against the faulty program and the mended one, and assert both results, as at the [end of the tutorial](../tutorial.md#writing-a-regression-test). A test that only checks the good one passes just as well when it no longer reaches the place.
+Run the same script against the faulty program and the fixed program, and assert both results, as at the [end of the tutorial](../tutorial.md#writing-a-regression-test). A test that only checks the fixed program still passes if it stops reaching the target point.
 
-If the script can't reach a point it raises `NotReached` and says where the thread stands. Treat that as a failed test, not as a pass.
+If the script cannot reach a point, it raises `NotReached` and reports where the thread is. Treat that as a failed test, not as a pass.
 
 ## Start once, copy often
 
-The JDK's own start takes a quarter of a second. Do it once, and give each test a copy:
+Starting the JDK takes a quarter of a second. Do it once, and give each test a copy:
 
 ```python
 import functools
@@ -108,7 +108,7 @@ def test_one_taker_gets_the_bread():
 test_one_taker_gets_the_bread()
 ```
 
-A server can take a minute to start. `determino.kept` does it once and keeps the world in a file, for the next run of the tests too:
+A server can take a minute to start. `determino.kept` starts it once and keeps the world in a file for subsequent test runs:
 
 ```python
 def started(main):
@@ -119,11 +119,11 @@ def started(main):
 world = determino.kept(started, "Queue")
 ```
 
-It is made anew when determino, the JDK, the classes, the function or what it is given has changed. Whatever else the function uses, such as a variable from outside, has to be given to it. All that comes after goes on from that one order of the start, so leave out of it what you want to test. The files are in your folder for caches, or in `DETERMINO_KEPT`.
+The saved world is rebuilt when determino, the JDK, the classes, the function, or its arguments change. Pass anything else the function uses, such as an external variable, as an argument. Everything that follows continues from that single startup thread order, so keep what you want to test out of that function. The files are stored in your cache directory, or in `DETERMINO_KEPT`.
 
 ## Go quickly to the part under test
 
-A processor's memory model and exact intrinsics cost steps, also in parts of the run that nobody tests. `quick` leaves them out for a while:
+A processor's memory model and exact intrinsics cost steps, even in parts of the run nobody tests. `quick` leaves them out temporarily:
 
 ```python
 world = determino.World()
@@ -133,11 +133,11 @@ with jvm.quick():
 world.run()  # from here on with all that an ARM processor does
 ```
 
-Within it every load and store happens at once, and work on whole arrays, such as unpacking a jar, takes a few steps. All that happens there can happen on a real JVM, but there are fewer ways for it to go: a fault that needs a store to be late won't show in that part. So end it before the code under test begins. It goes well with `determino.kept`: keep the world as it is at the end of the quick part.
+Inside a `quick` block, every load and store takes effect immediately, and whole-array operations, such as unpacking a jar, take only a few steps. Everything that happens there can happen on a real JVM, but fewer outcomes are possible: a fault that needs a delayed store will not appear in that part. End the `quick` block before the code under test begins. It pairs well with `determino.kept`: save the world as it is at the end of the `quick` part.
 
 ## See where the steps go
 
-A test that is slow does many steps, and a profile says in which methods:
+A slow test executes many steps. A profile shows which methods take them:
 
 ```python
 world = ready().copy()
@@ -146,12 +146,12 @@ with world.profile() as p:
 print(p)
 ```
 
-This prints a table of the methods with the most steps. `p.by("within")` gives the steps of each with all that it called, and `p.save(path)` writes a file for a flame graph. The run is the same as without a profile. Hashing, compression and other work that a real JVM does with a few instructions can take most of the steps: [`machine.intrinsic`](../reference/emulated/compiler.md) does those at once.
+This prints a table of the methods with the most steps. `p.by("within")` gives each method's steps including everything it called. `p.save(path)` writes a file for a flame graph. Profiling does not change the run. Hashing, compression, and other work that a real JVM does in a few instructions can take most of the steps. [`machine.intrinsic`](../reference/emulated/compiler.md) executes those at once.
 
 ## Run it
 
-These are ordinary functions, so `pytest` or `unittest` runs them. Compile the classes first: `-g` for names of locals. In CI the machine needs the same version of determino and a JDK of a known version, since line numbers and steps within the JDK's own code differ between updates.
+These are ordinary functions, so `pytest` or `unittest` runs them. Compile the classes first; pass `-g` for local variable names. In CI, the runner needs the same version of determino and a known JDK version, because line numbers and steps inside the JDK itself differ between updates.
 
 ## See also
 
-[Some fifty well-known faults](../../python/examples/run.py) in small programs (lost updates and wakeups, locks in the wrong order, objects published too early), each with a script that goes straight to the fault.
+[About fifty well-known faults](../../python/examples/run.py) in small programs (lost updates and wakeups, locks in the wrong order, objects published too early), each with a script that goes straight to the fault.

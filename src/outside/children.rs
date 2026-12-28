@@ -167,7 +167,7 @@ impl Children {
             Err(e) => return Ok(Err(e)),
         };
         let shown_words = words(&arguments).into_iter().map(|w| String::from_utf8_lossy(w).into_owned()).collect();
-        let new = machine.plays(&String::from_utf8_lossy(&program), shown_words);
+        let new = machine.add_scripted(&String::from_utf8_lossy(&program), shown_words);
         machine.pids.insert(new, child.process);
         let process = &mut machine.processes[new as usize];
         (process.parent, process.directory) = (Some(p), shown);

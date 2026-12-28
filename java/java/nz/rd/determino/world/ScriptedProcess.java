@@ -6,23 +6,24 @@ import java.util.List;
 import java.util.stream.Stream;
 
 /**
- * A process without a program: the test says what it does, one call of the kernel's at a time ({@link Machine#process}). Files, locks
- * and the network treat it as any other process; only what it does next is the test's to say.
+ * A scripted process with no program: the test specifies what it does, one kernel call at a time
+ * ({@link Machine#process}). Files, locks and the network treat it as any other process; only what it does next is
+ * controlled by the test.
  *
- * <p>What the kernel refuses is a {@link KernelException}, and the process goes on. If a call would have to wait, it is a
- * {@link NotReachedException}, and nothing has happened. After {@link #leave} the process stands before the call instead, and does it
- * when it can while the world goes on.
+ * <p>If the kernel refuses a call, it throws {@link KernelException}, and the process continues. If a call would have
+ * to wait, it throws {@link NotReachedException}, and nothing has happened. After {@link #leave}, the process is left
+ * before the call instead, and performs it when it can while the world goes on.
  */
-public final class PlayedProcess extends EmulatedProcess {
-    PlayedProcess(World world, String of) {
+public final class ScriptedProcess extends EmulatedProcess {
+    ScriptedProcess(World world, String of) {
         super(world, of);
     }
 
-    /** What the process can be told to do, and what comes of it. */
+    /** An action the process can be told to perform, and its result. */
     public static final class Act<T> {
         /** How an answer in words is read. */
         interface Reads<T> {
-            T of(PlayedProcess p, List<String> words);
+            T of(ScriptedProcess p, List<String> words);
         }
 
         private final Reads<T> reads;
@@ -37,7 +38,10 @@ public final class PlayedProcess extends EmulatedProcess {
         private static final Reads<OpenFile> OPEN = (p, words) -> new OpenFile(p, Integer.parseInt(words.get(0)));
         private static final Reads<Long> NUMBER = (p, words) -> Long.valueOf(words.get(0));
 
-        /** How is {@code r}, {@code w}, {@code a} or {@code x}, and maybe a {@code +}, as C's {@code fopen} has them. */
+        /**
+         * The {@code how} argument is {@code r}, {@code w}, {@code a} or {@code x}, and optionally {@code +}, as in C's
+         * {@code fopen}.
+         */
         public static Act<OpenFile> open(String path, String how) {
             return new Act<>(OPEN, "open", path, how);
         }
@@ -58,7 +62,7 @@ public final class PlayedProcess extends EmulatedProcess {
             return new Act<>(NOTHING, "remove directory", path);
         }
 
-        /** What was there by the new name is replaced. */
+        /** Anything already at the new name is replaced. */
         public static Act<Void> rename(String path, String to) {
             return new Act<>(NOTHING, "rename", path, to);
         }
@@ -67,22 +71,22 @@ public final class PlayedProcess extends EmulatedProcess {
             return new Act<>(NOTHING, "exit", status);
         }
 
-        /** So many bytes at most, from where the file is. None at the end. */
+        /** Reads at most {@code count} bytes from the current file position. None at the end. */
         public static Act<byte[]> read(OpenFile file, int count) {
             return new Act<>((p, words) -> words.get(0).getBytes(StandardCharsets.ISO_8859_1), "read", file.number(), count, "");
         }
 
-        /** Where the file is. Gives how many bytes it wrote. */
+        /** Writes at the current file position. Returns how many bytes were written. */
         public static Act<Long> write(OpenFile file, byte[] bytes) {
             return new Act<>(NUMBER, "write", file.number(), new String(bytes, StandardCharsets.ISO_8859_1), "");
         }
 
-        /** So many bytes from there on are locked, as Java's FileLock does it. */
+        /** Locks {@code count} bytes starting at {@code from}, as Java's FileLock does. */
         public static Act<Boolean> lock(OpenFile file, long from, long count, boolean shared) {
             return new Act<>(Act::truth, "lock", file.number(), from, count, shared, true);
         }
 
-        /** The same if nobody else has them; else it is false. */
+        /** Same as lock if nobody else holds the bytes; otherwise returns false. */
         public static Act<Boolean> tryLock(OpenFile file, long from, long count, boolean shared) {
             return new Act<>(Act::truth, "lock", file.number(), from, count, shared, false);
         }
@@ -103,17 +107,17 @@ public final class PlayedProcess extends EmulatedProcess {
             return new Act<>(NOTHING, "resize", file.number(), size);
         }
 
-        /** Until it is safe on the disk: {@code fsync}. */
+        /** Waits until the file is safe on disk: {@code fsync}. */
         public static Act<Void> sync(OpenFile file) {
             return new Act<>(NOTHING, "sync", file.number(), false);
         }
 
-        /** The next connection that somebody has made with a port that it listens at. */
+        /** Accepts the next connection made to a port it listens on. */
         public static Act<OpenFile> accept(OpenFile listener) {
             return new Act<>(OPEN, "accept", listener.number());
         }
 
-        /** Nothing more comes from here; what the other end sends can still be read. */
+        /** Shuts down output; what the other end sends can still be read. */
         public static Act<Void> shutOutput(OpenFile connection) {
             return new Act<>(NOTHING, "says all", connection.number());
         }
@@ -122,7 +126,7 @@ public final class PlayedProcess extends EmulatedProcess {
             return new Act<>(NOTHING, "close", file.number());
         }
 
-        private static Boolean truth(PlayedProcess p, List<String> words) {
+        private static Boolean truth(ScriptedProcess p, List<String> words) {
             return words.get(0).equals("true");
         }
 
@@ -133,9 +137,9 @@ public final class PlayedProcess extends EmulatedProcess {
     }
 
     /** The number of a file or a connection that the process has open. */
-    public record OpenFile(PlayedProcess process, int number) {}
+    public record OpenFile(ScriptedProcess process, int number) {}
 
-    /** It does this now. */
+    /** Performs this act now. */
     public <T> T act(Act<T> act) {
         List<String> came = world.ask("act", all(act));
         if (came.isEmpty()) {
@@ -144,12 +148,12 @@ public final class PlayedProcess extends EmulatedProcess {
         return read(act, came);
     }
 
-    /** It stands before this from now on, and does it when it can while the world goes on. */
+    /** Leaves the process before this act; it performs it when it can while the world goes on. */
     public void leave(Act<?> act) {
         world.ask("leave", all(act));
     }
 
-    /** What came of an act that it was left before. */
+    /** Returns the result of an act that the process was left before. */
     public <T> T answer(Act<T> act) {
         List<String> came = world.ask("answer", of);
         if (came.isEmpty()) {
@@ -159,8 +163,8 @@ public final class PlayedProcess extends EmulatedProcess {
     }
 
     /**
-     * Asks for a connection with who listens at this port of a machine, and is left before that: its request has to arrive there. What
-     * is given is for {@link #answer}.
+     * Requests a connection to whoever listens at {@code port} on the target machine, and leaves the process before
+     * that act: the request has to arrive there. The returned act is for {@link #answer}.
      */
     public Act<OpenFile> connects(Machine to, int port) {
         OpenFile socket = act(new Act<>(Act.OPEN, "socket"));
@@ -169,7 +173,7 @@ public final class PlayedProcess extends EmulatedProcess {
         return connect;
     }
 
-    /** Connections to this port are let in; {@link Act#accept} gives them. */
+    /** Starts listening for connections on {@code port}; {@link Act#accept} returns them. */
     public OpenFile listen(int port) {
         OpenFile socket = act(new Act<>(Act.OPEN, "socket"));
         act(new Act<>(Act.NOTHING, "bind", socket.number(), port));

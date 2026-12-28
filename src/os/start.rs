@@ -68,7 +68,7 @@ impl Process {
 }
 
 impl Machine {
-    /// Whoever drives the world plays each process that is started with this program. If there is no such file, one is
+    /// Whoever drives the world controls each process that is started with this program. If there is no such file, one is
     /// made that says nothing.
     pub fn has_program(&mut self, path: &str) -> Result<(), String> {
         let here = self.disk.here(path)?;
@@ -113,7 +113,7 @@ impl Machine {
             new.salt = salt;
             self.with_process(memory, Program::Jvm(Box::new(new)))
         } else if self.programs.contains(&path) {
-            self.plays(&program, arguments.into_iter().map(|a| a.0).collect()) as usize
+            self.add_scripted(&program, arguments.into_iter().map(|a| a.0).collect()) as usize
         } else if is_windows && !path.to_lowercase().ends_with(".bat") && !path.to_lowercase().ends_with(".cmd") && {
             let bytes = self.disk.find(&path).and_then(|p| self.disk.bytes(&p).map(|b| b.starts_with(b"MZ")));
             bytes == Ok(false)
