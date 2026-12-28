@@ -11,7 +11,7 @@ use std::io::{BufRead, Write};
 use std::path::Path;
 
 const USAGE: &str =
-    "determino [x86 | arm[-8.0 | -neoverse][-interpreted | -mixed] | armv7[-interpreted | -mixed] | power[-interpreted | -mixed] | views] [lossy] [ext4 | btrfs | apfs] [pace:N] [seed:N] [gc:off | gc:on] [stack:N] [heap:N] [jdk:DIRECTORY]
+    "determino [x86 | arm[-8.0 | -neoverse][-interpreted | -mixed] | armv7[-interpreted | -mixed] | power[-interpreted | -mixed] | views | jam] [lossy] [ext4 | btrfs | apfs] [pace:N] [seed:N] [gc:off | gc:on] [stack:N] [heap:N] [jdk:DIRECTORY]
             [processors:N] [jvm:openj9] [bits:32] [ipv6] [quirk:NAME[:off]]... [give:ARGUMENT]... [-Dname=value | --add-exports=... | --add-opens=... | --add-reads=... | --add-modules=...] MACHINE...
   MACHINE: java:DIRECTORY:MAIN or toy:FILE; each is one machine, numbered from 0;
   java:FILE.jar[:MAIN], java:DIRECTORY:FILE.jar, java:DIRECTORY:PATH:MAIN with a class path as a.jar,lib/b.jar,. ;
@@ -22,14 +22,16 @@ const USAGE: &str =
   without atomic instructions; arm-neoverse: for those on which JDK 25 makes some barriers differently;
   armv7: an ARM processor of 32 bits, where a store can reach one thread before another; armv7-interpreted;
   power: a POWER processor, where each store reaches one thread after the other; power-interpreted;
-  views: a load may see an older value; lossy: a packet may be lost;
+  views: a load may see an older value; jam: the same, by Java's access modes and nothing more;
+  lossy: a packet may be lost;
   ext4: what is written is on the disk later, and may not outlast the power; btrfs: so too, and fsync makes one file safe;
   apfs: a Mac's, on a drive with a memory of its own that only FileChannel.force makes it write;
   pace: so many cycles, or nanoseconds, go by in each step; without it time stands still until a tick;
   seed: random bytes, identity hashes, and the orders of Set.of, of methods by reflection and of names in a directory
   follow from it;
   gc: a collection comes with System.gc(); off: that does nothing; on: also with the step collect.
-  stack: each thread can be N calls deep, then comes a StackOverflowError; the JDK's start needs some 25;
+  stack: each thread can be N calls deep, then comes a StackOverflowError; the JDK's start needs some 25; without it
+  the stack has the bytes of a real one;
   heap: N bytes, or with k or m, of objects, then comes an OutOfMemoryError; the JDK's start needs less than 400k.
   jvm: openj9 for its rules under the JDK's classes, or hotspot, as it is without that;
   bits: a processor of 32 bits, x86 or ARM by the memory, where a plain long goes in two halves; so it is without that

@@ -1079,7 +1079,7 @@ class World:
 
         files: a directory of class files, or a jar; or a class path of several, with `os.pathsep` between them.
         class_path: names within that directory, with commas between.
-        memory: plain, x86, views, arm, arm-8.0, arm-neoverse, armv7, power; and the last five with -interpreted or -mixed.
+        memory: plain, x86, views, jam, arm, arm-8.0, arm-neoverse, armv7, power; and the last five with -interpreted or -mixed.
         jdk: the directory of a JDK, from 21 on; JAVA_HOME's if there is none. The machine has the system that this JDK is for:
         Linux, macOS or Windows 11.
         jvm: hotspot, or openj9 for OpenJ9's rules under the JDK's classes: who gets a monitor and a notice, how references come, and

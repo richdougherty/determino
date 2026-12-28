@@ -226,7 +226,7 @@ fn a_copy_of_an_array_takes_two_steps_for_each_element_and_can_be_seen_half_done
 #[test]
 fn a_call_that_another_thread_has_just_linked_is_whole() {
     let guests = Path::new(env!("CARGO_MANIFEST_DIR")).join("guests");
-    for name in ["x86", "views", "arm", "arm-interpreted", "power", "power-interpreted"] {
+    for name in ["x86", "views", "jam", "arm", "arm-interpreted", "power", "power-interpreted"] {
         // With a class path of its own the JDK's code links it.
         let memory = Memory::named(name).unwrap();
         let mut w = World::default();
@@ -249,7 +249,9 @@ fn a_call_that_another_thread_has_just_linked_is_whole() {
 /// it puts off a store. A step of a mixed memory asks what runs, and that is told again too.
 #[test]
 fn a_memory_in_order_has_one_way_and_is_the_processors_again_afterwards() {
-    for name in ["plain", "x86", "views", "arm", "arm-8.0", "arm-8.0-mixed", "armv7", "power", "power-interpreted"] {
+    for name in
+        ["plain", "x86", "views", "jam", "arm", "arm-8.0", "arm-8.0-mixed", "armv7", "power", "power-interpreted"]
+    {
         let mut w = java("PutOff", Memory::named(name).unwrap(), |_| ());
         let was = w.can().unwrap();
         w.must("order 0/0/plain".parse().unwrap()).unwrap();
@@ -414,7 +416,7 @@ fn a_run_stops_at_a_method_of_an_interface_in_what_implements_it() {
 /// For what isn't under test, as the start of a big library: other threads see nothing of the copy or all of it.
 #[test]
 fn a_copy_that_is_done_whole_takes_a_few_steps_and_gives_the_same() {
-    for memory in ["plain", "x86", "views", "arm", "power"] {
+    for memory in ["plain", "x86", "views", "jam", "arm", "power"] {
         let mut w = java("HalfCopied", Memory::named(memory).unwrap(), |_| ());
         assert!(w.step("intrinsic 0/0/java.lang.System.arraycopy/whole".parse().unwrap()).unwrap());
         let to_the_copy = Run {
@@ -478,7 +480,7 @@ fn a_thread_that_goes_alone_does_the_same_steps_as_one_by_one() {
 /// A run of one step goes the plain way: it can't know yet that nothing is on its way to the thread.
 #[test]
 fn a_run_that_does_many_steps_at_once_is_the_same_run() {
-    for memory in ["plain", "x86", "views", "arm", "arm-8.0", "power"] {
+    for memory in ["plain", "x86", "views", "jam", "arm", "arm-8.0", "power"] {
         for (guest, point) in [
             ("Hello", None),
             ("PutOff", Some(Point::Method("PutOff.goes".into()))),

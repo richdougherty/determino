@@ -1,5 +1,10 @@
 # Changes
 
+## 0.13.0, 28 December 2026
+
+- `memory="jam"`: what Java's access modes promise and no more, whatever the processor. A reference that is read plainly gives no order to what it leads to, `final` fields apart, and a compare-and-swap is as strong as its name.
+- On `views` what a constructor stored is seen through two references as well as through one: a `String`'s bytes, by whoever has the `String`.
+
 ## 0.12.0, 28 December 2026
 
 - A stack has an end, where that of a real JVM's interpreter has it: by the bytes that each call takes, for each JVM, system and processor. `-Xss` and the stack size that a `Thread` is made with count. `stack=` still sets a number of calls.

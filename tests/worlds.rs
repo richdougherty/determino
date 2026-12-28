@@ -86,7 +86,7 @@ fn two_threads_of(mut w: World) -> World {
 #[test]
 fn a_jvm_started_once_for_all_programs_is_what_each_would_have_started() {
     let mut seen = 0;
-    for memory in ["plain", "x86", "arm", "arm-interpreted", "power", "power-interpreted", "views"] {
+    for memory in ["plain", "x86", "arm", "arm-interpreted", "power", "power-interpreted", "views", "jam"] {
         for (classes, main) in
             [("guests/classes", "Hello"), ("guests/bytecodes/classes", "Each"), ("guests/classes", "Paths")]
         {
@@ -100,7 +100,7 @@ fn a_jvm_started_once_for_all_programs_is_what_each_would_have_started() {
             seen += 1;
         }
     }
-    assert_eq!(seen, 3 * 7);
+    assert_eq!(seen, 3 * 8);
     // It goes on as one that never stopped there, and what is another machine isn't given that start.
     let mut w = from_the_start("guests/classes", "Orders", Memory::plain());
     let mut same = start(w.clone());
@@ -987,7 +987,7 @@ fn old_data_after_a_new_flag_reaches_the_console() {
 
 #[test]
 fn the_jdks_lock_parks_the_second_thread_until_the_first_unlocks() {
-    for memory in ["plain", "x86", "arm", "arm-interpreted", "power", "power-interpreted", "views"] {
+    for memory in ["plain", "x86", "arm", "arm-interpreted", "power", "power-interpreted", "views", "jam"] {
         let mut w = two_threads("Locks", Memory::named(memory).unwrap());
         until(&mut w, A, "store Locks.count");
         w.alone(B).unwrap();
@@ -1142,7 +1142,7 @@ fn who_an_interrupt_wakes_sees_that_it_is_interrupted() {
 
 #[test]
 fn a_threads_state_is_what_a_real_jvm_says_it_is() {
-    for memory in ["plain", "x86", "arm", "arm-interpreted", "power", "power-interpreted", "views"] {
+    for memory in ["plain", "x86", "arm", "arm-interpreted", "power", "power-interpreted", "views", "jam"] {
         let mut w = java("States", Memory::named(memory).unwrap());
         // Main asks again and again, so each thread has its turn: the other goes as far as it can after each step.
         while w.can().unwrap().iter().any(|s| !matches!(s, Step::Tick(..))) {

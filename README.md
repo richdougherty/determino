@@ -68,12 +68,12 @@ Tests can be written in Python or [in Java](docs/guides/java.md).
 |---|---|---|---|
 | [Java versions](docs/features.md#java-versions) | 21, 25 |  | 8, 11, 17, 26 and later |
 | [JVMs](docs/features.md#jvms) | HotSpot (OpenJDK, Temurin, Corretto and others) | OpenJ9 (Semeru) | GraalVM's compiler, Native Image, Android |
-| [Processors and memory models](docs/features.md#processors-and-memory-models) | Sequential, x86-64, ARM64, ARMv7, POWER, Views |  | Java access modes (JAM), Java's own memory model, RISC-V, s390x |
+| [Processors and memory models](docs/features.md#processors-and-memory-models) | Sequential, x86-64, ARM64, ARMv7, POWER, Views | Java access modes (JAM) | Java's own memory model, RISC-V, s390x |
 | [Operating systems](docs/features.md#operating-systems) | Linux | macOS, Windows | 32-bit Windows |
 | [Libraries and applications](docs/software.md) | 124, among them Spring Boot, Kafka, Netty and Hibernate; tests steer 45 of them into rare moments | | Mockito 5, JaCoCo |
 <!-- end -->
 
-[What works, and what is still to do](docs/features.md) goes through it all, from threads and disks to ways to search.
+[What works, and what is still to do](docs/features.md) goes through it all, from threads and disks to debuggers, and has the plan for what comes next.
 
 ## Install
 
