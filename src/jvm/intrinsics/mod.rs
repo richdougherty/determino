@@ -20,7 +20,7 @@ use crate::jvm::intrinsics::checksums::Kind;
 use crate::jvm::intrinsics::ciphers::Cipher;
 use crate::jvm::intrinsics::digests::Digest;
 use crate::jvm::link::NATIVE;
-use crate::jvm::{Ins, Jvm};
+use crate::jvm::{Element, Ins, Jvm};
 use serde::{Deserialize, Serialize};
 use Ins::*;
 
@@ -35,6 +35,8 @@ pub enum Intrinsic {
     Crc32c,
     Adler32,
     ArrayHash,
+    ArrayMismatch,
+    ArrayEquals,
     CountPositives,
     StringEquals,
     StringIndexOf,
@@ -46,6 +48,8 @@ pub enum Intrinsic {
     MultiplyToLen,
     SquareToLen,
     MulAdd,
+    MontgomeryMultiply,
+    MontgomerySquare,
     ShiftLeft,
     ShiftRight,
     IntPoly,
@@ -107,7 +111,7 @@ pub struct About {
     code: Option<fn(&mut Jvm, &str) -> Vec<Ins>>,
 }
 
-pub const INTRINSICS: [About; 32] = [
+pub const INTRINSICS: [About; 36] = [
     About {
         intrinsic: Intrinsic::Md5,
         name: "UseMD5Intrinsics",
@@ -170,6 +174,20 @@ pub const INTRINSICS: [About; 32] = [
         methods: &["jdk/internal/util/ArraysSupport.vectorizedHashCode(Ljava/lang/Object;IIII)I"],
         more: &[],
         code: Some(|jvm, _| jvm.hash_of_array()),
+    },
+    About {
+        intrinsic: Intrinsic::ArrayMismatch,
+        name: "UseVectorizedMismatchIntrinsic",
+        methods: &["jdk/internal/util/ArraysSupport.vectorizedMismatch(Ljava/lang/Object;JLjava/lang/Object;JII)I"],
+        more: &[],
+        code: Some(|jvm, _| jvm.first_that_differs()),
+    },
+    About {
+        intrinsic: Intrinsic::ArrayEquals,
+        name: "SpecialArraysEquals",
+        methods: &["java/util/Arrays.equals([B[B)Z", "java/util/Arrays.equals([C[C)Z"],
+        more: &[],
+        code: Some(|jvm, method| jvm.same_arrays(if method.contains("([B") { Element::Byte } else { Element::Char })),
     },
     About {
         intrinsic: Intrinsic::CountPositives,
@@ -253,6 +271,20 @@ pub const INTRINSICS: [About; 32] = [
         methods: &["java/math/BigInteger.implMulAdd([I[IIII)I"],
         more: &[],
         code: Some(|jvm, _| jvm.times_and_added()),
+    },
+    About {
+        intrinsic: Intrinsic::MontgomeryMultiply,
+        name: "UseMontgomeryMultiplyIntrinsic",
+        methods: &["java/math/BigInteger.implMontgomeryMultiply([I[I[IIJ[I)[I"],
+        more: &[],
+        code: Some(|jvm, _| jvm.by_montgomery(false)),
+    },
+    About {
+        intrinsic: Intrinsic::MontgomerySquare,
+        name: "UseMontgomerySquareIntrinsic",
+        methods: &["java/math/BigInteger.implMontgomerySquare([I[IIJ[I)[I"],
+        more: &[],
+        code: Some(|jvm, _| jvm.by_montgomery(true)),
     },
     About {
         intrinsic: Intrinsic::ShiftLeft,

@@ -104,6 +104,8 @@ The JDK marks some of its Java methods `@IntrinsicCandidate`: HotSpot may run co
 | `UseCRC32CIntrinsics` | `java.util.zip.CRC32C.updateBytes`, `updateDirectByteBuffer` | CRC-32C |
 | `UseAdler32Intrinsics` | `java.util.zip.Adler32.updateBytes`, `updateByteBuffer` | Adler-32 |
 | `UseVectorizedHashCodeIntrinsic` | `jdk.internal.util.ArraysSupport.vectorizedHashCode` | hash codes of strings and of arrays of numbers |
+| `UseVectorizedMismatchIntrinsic` | `jdk.internal.util.ArraysSupport.vectorizedMismatch` | `Arrays.equals`, `mismatch`, and `compare` of arrays, ranges, and buffers |
+| `SpecialArraysEquals` | `java.util.Arrays.equals(byte[], byte[])`, `equals(char[], char[])` | whether two arrays are the same |
 | `SpecialStringEquals` | `java.lang.StringLatin1.equals` | whether two strings are equal |
 | `SpecialStringIndexOf` | `java.lang.StringLatin1.indexOf`, `indexOfChar` | where a string or a character is in another |
 | `_countPositives` | `java.lang.StringCoding.countPositives` | whether bytes are ASCII, for each string made of bytes |
@@ -113,6 +115,7 @@ The JDK marks some of its Java methods `@IntrinsicCandidate`: HotSpot may run co
 | `SpecialEncodeISOArray` | `java.lang.StringCoding.implEncodeISOArray`, `implEncodeAsciiArray`, `sun.nio.cs.ISO_8859_1$Encoder.implEncodeISOArray` | text to ISO 8859-1 or ASCII |
 | `UseBASE64Intrinsics` | `java.util.Base64$Encoder.encodeBlock`, `Base64$Decoder.decodeBlock` | Base64 |
 | `UseMultiplyToLenIntrinsic`, `UseSquareToLenIntrinsic`, `UseMulAddIntrinsic` | `java.math.BigInteger.implMultiplyToLen`, `implSquareToLen`, `implMulAdd` | products of large numbers, and so RSA |
+| `UseMontgomeryMultiplyIntrinsic`, `UseMontgomerySquareIntrinsic` | `java.math.BigInteger.implMontgomeryMultiply`, `implMontgomerySquare` | `modPow`, and so RSA and Diffie-Hellman |
 | `_bigIntegerLeftShiftWorker`, `_bigIntegerRightShiftWorker` | `java.math.BigInteger.shiftLeftImplWorker`, `shiftRightImplWorker` | shifts of large numbers |
 | `UseAESIntrinsics` | `com.sun.crypto.provider.AESCrypt.implEncryptBlock`, `implDecryptBlock` | a block of AES, in every mode |
 | `UseGHASHIntrinsics` | `com.sun.crypto.provider.GHASH.processBlocks` | the tag of AES/GCM |

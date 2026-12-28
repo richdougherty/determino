@@ -16,6 +16,11 @@ pub(crate) enum Number {
     Square,
     /// A digit, a number and part of another: the number times the digit is added. Under the row it leaves what is over.
     Added,
+    /// A digit, two numbers and an odd one, all as long: the product by Montgomery's way, modulo the last. The digit is what
+    /// that one's lowest has to be multiplied by to be -1.
+    Montgomery,
+    /// The same with one number, for its square.
+    MontgomerySquare,
     /// How many bits, and a number: it goes left, and has one digit less.
     Left,
     Right,
@@ -45,6 +50,11 @@ impl Number {
         let made = match self {
             Number::Product => product(&take(slots), &b),
             Number::Square => product(&b, &b),
+            Number::Montgomery | Number::MontgomerySquare => {
+                let second = take(slots);
+                let first = if self == Number::Montgomery { take(slots) } else { second.clone() };
+                montgomery(&first, &second, &b, slots.pop().unwrap_or(0) as u32)
+            }
             Number::P256 => p256(&take(slots), &b).to_vec(),
             Number::Added => {
                 let a = take(slots);
@@ -113,6 +123,38 @@ fn product(a: &[u64], b: &[u64]) -> Vec<u64> {
         let (sum, over) = added(&all[i + 1..i + 1 + b.len()], b, *digit as u32);
         all[i + 1..i + 1 + b.len()].copy_from_slice(&sum);
         all[i] = over as u64;
+    }
+    all
+}
+
+/// `a * b / 2^bits` modulo `n`, where all have so many bits. `inverse * n` is -1 modulo 2³².
+fn montgomery(a: &[u64], b: &[u64], n: &[u64], inverse: u32) -> Vec<u64> {
+    let count = n.len();
+    // A digit is loaded with its sign.
+    let n: Vec<u64> = n.iter().map(|digit| digit & LOW).collect();
+    let mut all = product(a, b);
+    let mut top = 0;
+    for low in (count..2 * count).rev() {
+        // So many of `n` make the lowest digit 0.
+        let (sum, carry) = added(&all[low + 1 - count..=low], &n, (all[low] as u32).wrapping_mul(inverse));
+        all[low + 1 - count..=low].copy_from_slice(&sum);
+        let mut over = carry as u64;
+        for digit in all[..=low - count].iter_mut().rev() {
+            over += *digit & LOW;
+            *digit = over & LOW;
+            over >>= 32;
+        }
+        top += over;
+    }
+    all.truncate(count);
+    // From here on the highest digit may have more than its 32 bits.
+    all[0] += top << 32;
+    while all[0] > LOW || all >= n {
+        let mut under = 0;
+        for (i, (digit, n)) in all.iter_mut().zip(&n).enumerate().rev() {
+            let less = (*digit as i64) - (*n as i64) + under;
+            (*digit, under) = if i == 0 { (less as u64, 0) } else { (less as u64 & LOW, less >> 32) };
+        }
     }
     all
 }
@@ -186,6 +228,19 @@ impl Jvm {
         code.add(&[Const(0), Ins::Row(Row::Store(Element::Int)), Local(2), ReturnValue]).end()
     }
 
+    /// `implMontgomeryMultiply(int[] a, int[] b, int[] n, int digits, long inverse, int[] to)`, and without `b` for a square.
+    pub(crate) fn by_montgomery(&mut self, is_square: bool) -> Vec<Ins> {
+        let (numbers, kind): (&[u16], _) =
+            if is_square { (&[0, 1], Number::MontgomerySquare) } else { (&[0, 1, 2], Number::Montgomery) };
+        let digits = numbers.len() as u16;
+        let to = digits + 3;
+        let mut code = Code::new(&[Local(to), Const(0), Local(digits + 1)]);
+        for array in numbers {
+            code.add(&[Local(*array), Const(0), Local(digits), Const(0), Ins::Row(Row::Load(Element::Int))]);
+        }
+        code.add(&[Ins::Number(kind), Const(0), Ins::Row(Row::Store(Element::Int)), Local(to), ReturnValue]).end()
+    }
+
     /// `implMulAdd(int[] to, int[] a, int before the end, int digits, int by)`: what is over.
     pub(crate) fn times_and_added(&mut self) -> Vec<Ins> {
         let first = 5;
@@ -255,6 +310,15 @@ mod tests {
         let squared = [0x300, 0xf_ffff_fff0_0000, 0xf_fffe_ffff_fffb, 0xf_dfff_ffff_ffff, 0x4ff_ffff];
         let n = [5, 7, 11, 13, 17];
         assert_eq!(p256(&p256(&n, &squared), &[1, 0, 0, 0, 0]), n);
+        // 11 * 13⁻¹ modulo 2⁶⁴ - 59, and back. -1/(2⁶⁴ - 59) is 1/59 modulo 2³².
+        let (n, inverse) = ([LOW, LOW - 58], 59u32);
+        let inverse = (0..5).fold(inverse, |i, _| i.wrapping_mul(2u32.wrapping_sub(inverse.wrapping_mul(i))));
+        let made = montgomery(&[7, 11], &[LOW, 13], &n, inverse);
+        // As they are loaded, with their signs.
+        assert_eq!(montgomery(&[7, 11], &[u64::MAX, 13], &n.map(|digit| digit as i32 as u64), inverse), made);
+        // Times 2⁶⁴, which is 59 modulo the number.
+        let number = |d: &[u64]| (d[0] as u128) << 32 | d[1] as u128;
+        assert_eq!(number(&made) * 59 % number(&n), number(&[7, 11]) * number(&[LOW, 13]) % number(&n));
         assert_eq!(product(&[1, 2], &[LOW, LOW]), [1, 1, LOW - 1, LOW - 1]);
     }
 }

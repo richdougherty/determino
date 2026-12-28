@@ -174,7 +174,7 @@ On a real JVM, when and how a method is compiled varies across runs. Here the sc
 | | | |
 |---|---|---|
 | ✅ | Interpreter |  |
-| 🟡 | HotSpot intrinsics | [digests, sums, ciphers, large numbers, Base64, strings, and hash codes](reference/emulated/compiler.md#hotspots-intrinsics); other methods run the JDK's Java code |
+| 🟡 | HotSpot intrinsics | [digests, sums, ciphers, large numbers, Base64, strings, hash codes, and comparing arrays](reference/emulated/compiler.md#hotspots-intrinsics); other methods run the JDK's Java code |
 | ✅ | C1 | two [small differences](reference/emulated/compiler.md#the-quick-compiler-c1) |
 | ✅ | C2: reordered, merged, and eliminated loads and stores | controlled by numbered choices |
 | 🟡 | C2: inlining small methods | excludes methods that make calls or allocate objects |

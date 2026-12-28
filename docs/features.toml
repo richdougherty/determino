@@ -162,7 +162,7 @@ about = "Each has at least one program whose output matches a real JVM."
 [areas."Compilers"]
 about = "On a real JVM, when and how a method is compiled varies across runs. Here the script controls compilation, which counts as done. See [compilers](reference/emulated/compiler.md)."
 "Interpreter" = "done"
-"HotSpot intrinsics" = "part: [digests, sums, ciphers, large numbers, Base64, strings, and hash codes](reference/emulated/compiler.md#hotspots-intrinsics); other methods run the JDK's Java code"
+"HotSpot intrinsics" = "part: [digests, sums, ciphers, large numbers, Base64, strings, hash codes, and comparing arrays](reference/emulated/compiler.md#hotspots-intrinsics); other methods run the JDK's Java code"
 "C1" = "done: two [small differences](reference/emulated/compiler.md#the-quick-compiler-c1)"
 "C2: reordered, merged, and eliminated loads and stores" = "done: controlled by numbered choices"
 "C2: inlining small methods" = "part: excludes methods that make calls or allocate objects"
