@@ -68,7 +68,7 @@ class World:
         class_path: names within that directory, separated by commas.
         memory: plain, x86, views, jam, arm, arm-8.0, arm-neoverse, armv7, or power; the last five also accept -interpreted or
             -mixed.
-        jdk: directory of a JDK (version 21 or later), defaulting to JAVA_HOME. The machine uses the OS targeted by this JDK:
+        jdk: directory of a JDK (version 17 for Linux, or 21 and later), defaulting to JAVA_HOME. The machine uses the OS targeted by this JDK:
             Linux, macOS, or Windows 11.
         jvm: hotspot, or openj9 for OpenJ9's rules under the JDK's classes: monitor and notification order, reference handling,
             and JVM identity and messages. Requires JDK 21 or 25 for Linux.

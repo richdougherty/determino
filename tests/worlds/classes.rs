@@ -177,6 +177,29 @@ fn classes_of_different_loaders_keep_apart_as_in_a_real_jvm() {
     assert_eq!(w.console(0), include_str!("../guests/Apart.expected"));
 }
 
+/// JVMS 5.3.4: a caller and what it calls, or a method and the one it overrides, mean the same classes by the same names.
+#[test]
+fn loaders_that_share_a_method_or_a_field_must_agree_on_its_classes() {
+    let mut all = vec![java("Agrees", Memory::plain())];
+    if let Some(m) = machine_25("Agrees") {
+        let mut w = World::default();
+        w.add(m);
+        all.push(w);
+    }
+    for mut w in all {
+        w.finish().unwrap();
+        assert_eq!(w.console(0), include_str!("../guests/Agrees.expected"));
+    }
+}
+
+/// JVMS 5.4.3.6. HotSpot throws the error again without its cause; and asks again if it wasn't one of linking.
+#[test]
+fn a_call_whose_bootstrap_method_failed_throws_that_error_from_then_on() {
+    let mut w = java("Unlinked", Memory::plain());
+    w.finish().unwrap();
+    assert_eq!(w.console(0), include_str!("../guests/Unlinked.expected"));
+}
+
 /// The first stands before it reads the class's file; the second goes through it all.
 #[test]
 fn of_two_threads_that_define_one_class_at_once_the_later_is_told_that_it_is_there() {

@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::guest::{stop, Stop};
 use crate::jvm::classfile::ClassFile;
 use crate::jvm::link::{call, class_in, descriptor_of, types, INTERFACE, SPECIAL, STATICALLY, VIRTUAL};
+use crate::jvm::loaders::plain;
 use crate::jvm::native::files::{label, Code};
 use crate::jvm::{About, Do, Element, Handler, If, Ins, Jvm, Ref, Ty};
 use Ins::*;
@@ -237,6 +238,9 @@ impl Jvm {
         // How many there are: local 2.
         code.add(&[Const(0), SetLocal(2), Local(1), If(self::If::Eq, label(2)), Local(1), Length, SetLocal(2)]).mark(2);
         code.add(&[Local(2), Const(takes.len() as i64), IfTwo(self::If::Eq, label(3))]);
+        if self.version.is_earlier() {
+            code.add(&[Call(self.thrower(ILLEGAL, Some("wrong number of arguments".into())))]);
+        }
         code.add(&[
             self.refer(Ref::New(ILLEGAL.into())),
             Dup(1, 0),
@@ -445,6 +449,21 @@ impl Jvm {
             (About::Program, Some(f)) => vec![Const(f.program as i64)],
             (About::Program, None) => vec![Const(self.is_programs(&class) as i64)],
             (About::Loader, _) => vec![Const(self.loader_object(&class))],
+            (About::Holds(inner), f) => {
+                const DISAGREE: &str = "java/lang/IncompatibleClassChangeError";
+                let (outer, name) = (self.shown_class(c), self.shown_class(inner));
+                let says = format!("{outer} and {name} disagree on InnerClasses attribute");
+                let throws = Call(self.thrower(DISAGREE, Some(says)));
+                let own = self.classes[inner as usize].name.to_string();
+                let same = f.iter().flat_map(|f| &f.inner).find(|n| plain(n) == plain(&own));
+                let mut code = Code::new(&[]);
+                if let Some(n) = same {
+                    let there = if *n == own { Const(self.mirror(inner)) } else { mirror(self, n) };
+                    code.add(&[Const(self.mirror(inner)), there, IfTwo(self::If::Ne, label(0))]);
+                    code.add(&[Const(1), ReturnValue]);
+                }
+                code.mark(0).add(&[throws, Const(0)]).end()
+            }
             (About::Domain, _) => vec![Const(self.domains.get(&c).copied().unwrap_or(0))],
             (About::Flags, f) => vec![Const(f.as_ref().map_or(flags, |f| f.flags) as i64)],
             (About::Parts, Some(f)) => {
@@ -497,6 +516,10 @@ impl Jvm {
                 None => vec![Const(0)],
             },
             (About::Declaring, Some(f)) => match &f.outer {
+                // The JDK's own classes always agree.
+                Some((Some(outer), _)) if f.program => {
+                    vec![mirror(self, outer), Dup(1, 0), AboutClass(About::Holds(c)), Pop(1)]
+                }
                 Some((Some(outer), _)) => vec![mirror(self, outer)],
                 _ => vec![Const(0)],
             },

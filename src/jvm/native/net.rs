@@ -206,6 +206,10 @@ impl Jvm {
             "lookupAllHostAddr(Ljava/lang/String;I)[Ljava/net/InetAddress;" => {
                 vec![Local(1), Local(2), self.look_up(), ReturnValue]
             }
+            // Of 17, which puts them in order itself: both kinds, those of IPv4 first.
+            "lookupAllHostAddr(Ljava/lang/String;)[Ljava/net/InetAddress;" => {
+                vec![Local(1), Const(1 | 2 | 4), self.look_up(), ReturnValue]
+            }
             "getHostByAddr([B)Ljava/lang/String;" => {
                 let none = self.thrower("java/net/UnknownHostException", None);
                 code.add(&[Local(1), Length, Const(4), IfTwo(self::If::Eq, label(1))]).add(&numbers_of_bytes(1, true));
@@ -244,7 +248,7 @@ impl Jvm {
             code.add(&self.only_ipv4(local)).add(&[Const(0), Const(0), Const(0xffff)]).add(&self.ip(local));
             return;
         }
-        let throw = self.thrower("java/net/SocketException", Some("IPv6 protocol family unavailable".into()));
+        let throw = self.thrower("java/net/SocketException", Some(self.version.no_ipv6().into()));
         code.add(&self.family(local)).add(&[Const(2), IfTwo(self::If::Eq, label(90)), Const(0), Const(0)]);
         code.add(&[Local(six), If(self::If::Eq, label(91))]).add(&self.ip(local)).add(&[If(self::If::Ne, label(91))]);
         code.add(&[Const(0), Const(0), Goto(label(92))]).mark(91).add(&[Const(0xffff)]).add(&self.ip(local));
@@ -376,7 +380,7 @@ impl Jvm {
     fn only_ipv4(&mut self, local: u16) -> [Ins; 2] {
         let name = "that an address is one of IPv4";
         let checks = self.method_names.get(name).copied().unwrap_or_else(|| {
-            let throw = self.thrower("java/net/SocketException", Some("IPv6 protocol family unavailable".into()));
+            let throw = self.thrower("java/net/SocketException", Some(self.version.no_ipv6().into()));
             let (holder, family) = (self.get(INET, "holder", &format!("L{HOLDER};")), self.get(HOLDER, "family", "I"));
             let mut code = Code::new(&[Local(0), holder, family, Const(2), IfTwo(self::If::Ne, label(0)), Call(throw)]);
             self.made(name, 1, 1, code.mark(0).add(&[Return]).end())

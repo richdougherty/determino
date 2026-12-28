@@ -427,7 +427,7 @@ impl Debugger {
     }
 
     fn group_of(&self, t: u32) -> i64 {
-        self.thread(t).map_or(0, |t| self.named(self.named(t.object, "holder"), "group"))
+        self.thread(t).map_or(0, |t| self.process().held(self.jvm(), t.object, "group"))
     }
 
     /// Those that a thread is in, and those that they are in.

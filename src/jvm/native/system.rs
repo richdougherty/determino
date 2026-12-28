@@ -131,7 +131,7 @@ impl Jvm {
                 [&sizes[..], &[Const(1), across], &end].concat()
             }
             ("jdk/internal/misc/PreviewFeatures", "isPreviewEnabled()Z") => vec![Const(0), ReturnValue],
-            ("java/lang/ProcessImpl", "init()V") => vec![Return],
+            ("java/lang/ProcessImpl", "init()V") | ("java/net/DatagramPacket", "init()V") => vec![Return],
             ("java/lang/ProcessImpl", "forkAndExec(I[B[B[BI[BI[B[IZ)I") => self.forks(),
             ("java/lang/ProcessImpl", _) if self.system.is_windows() => return self.windows_process(method),
             ("java/lang/ProcessHandleImpl", "waitForProcessExit0(JZ)I") => self.waits_for_child(),
@@ -158,6 +158,8 @@ impl Jvm {
             ("sun/awt/PlatformGraphicsInfo", "isInAquaSession()Z") => vec![Const(0), ReturnValue],
             ("java/lang/ProcessHandleImpl$Info", "info0(J)V") => self.process_info(class),
             // Nobody sits before it.
+            // Of 17: it has none.
+            ("java/io/Console", "encoding()Ljava/lang/String;") => vec![Const(0), ReturnValue],
             ("java/io/Console", "ttyStatus()I") => vec![Const(0), ReturnValue],
             // No limits but the machine's own.
             ("jdk/internal/platform/CgroupMetrics", "isUseContainerSupport()Z") => vec![Const(0), ReturnValue],

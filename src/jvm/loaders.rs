@@ -5,19 +5,25 @@
 //! own loader finds. So the JVM asks the loader, once for each name, by a call of its `loadClass`, and `class_names`
 //! says under `a/C//3` what it was given: whichever loader defined that.
 //!
-//! Not here: loader constraints (JVMS 5.3.4).
+//! Where a class of one loader names a method or a field of another's, or overrides one, both must mean the same classes by
+//! the names in its descriptor (JVMS 5.3.4). As HotSpot does, this keeps which loaders have to agree on a name, also
+//! before any of them has a class for it: whichever comes later and is another isn't let in.
 
 use crate::guest::Stop;
 use crate::jvm::link::{call, class_in, descriptor_of, SPECIAL, STATICALLY, VIRTUAL};
 use crate::jvm::native::files::{label, Code};
 use crate::jvm::native::invoke::type_shown;
+use crate::jvm::resolve::{ABSTRACT, IS_INTERFACE, OVERPASS, PUBLIC};
 use crate::jvm::Ins::{self, *};
 use crate::jvm::{Jvm, Ref, Trouble};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 
 const TEXT: &str = "Ljava/lang/String;";
 const THROWS: &str = "java/lang/Throwable";
 const ABSENT: &str = "java/lang/ClassNotFoundException";
 const NONE: &str = "java/lang/NoClassDefFoundError";
+const LINKAGE: &str = "java/lang/LinkageError";
 const LOADER: &str = "java/lang/ClassLoader";
 const ACCESS: &str = "java/lang/IllegalAccessError";
 
@@ -25,6 +31,8 @@ const ACCESS: &str = "java/lang/IllegalAccessError";
 pub(crate) enum Piece {
     Text(String),
     Loader(i64),
+    /// The one above it, which may be the JVM's own.
+    Parent(i64),
     /// The identity hash of the module that the class of this object is in.
     ModuleHash(i64),
 }
@@ -92,6 +100,21 @@ pub(crate) fn is_name(name: &str) -> bool {
     }
 }
 
+/// `class`, `interface` or `abstract class`, as HotSpot calls it.
+pub(crate) fn kind_of(flags: u16) -> &'static str {
+    match flags & (IS_INTERFACE | ABSTRACT) {
+        0 => "class",
+        ABSTRACT => "abstract class",
+        _ => "interface",
+    }
+}
+
+/// A type as HotSpot names it in some of its messages: an array as in a descriptor.
+fn type_named(descriptor: &str) -> String {
+    let name = descriptor.strip_prefix('L').and_then(|d| d.strip_suffix(';')).unwrap_or(descriptor);
+    name.replace('/', ".")
+}
+
 /// Without the loaders.
 pub(crate) fn plain(name: &str) -> String {
     let mut parts = name.split("//");
@@ -133,7 +156,252 @@ pub(crate) fn package(class: &str) -> String {
     format!("{}//{loader}", name.rsplit_once('/').map_or("", |c| c.0))
 }
 
+/// Loaders, by their numbers, that must mean the same by a class's name, and that class if one of them has it.
+#[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+pub(crate) struct Agreed {
+    pub(crate) loaders: Vec<u32>,
+    pub(crate) class: Option<u32>,
+}
+
+/// The classes in a descriptor: how each is written there, and its name.
+fn classes_in(descriptor: &str) -> impl Iterator<Item = (&str, &str)> {
+    let mut left = descriptor;
+    std::iter::from_fn(move || {
+        let at = left.find('L')?;
+        let end = at + left[at..].find(';')?;
+        let from = left[..at].trim_end_matches('[').len();
+        let found = (&left[from..=end], &left[at + 1..end]);
+        left = &left[end + 1..];
+        Some(found)
+    })
+}
+
 impl Jvm {
+    /// These two loaders have to agree on each class in this descriptor. The first on which they don't, as it is written.
+    fn agree(&mut self, descriptor: &str, one: u32, other: u32) -> Option<String> {
+        if one == other {
+            return None;
+        }
+        let differs = |(written, name): (&str, &str)| (!self.agree_on(name, one, other)).then(|| written.to_string());
+        classes_in(descriptor).find_map(differs)
+    }
+
+    fn agree_on(&mut self, name: &str, one: u32, other: u32) -> bool {
+        let has = |l| self.class_names.get(seen_by(l, name).as_str()).copied();
+        let mut classes: Vec<u32> = [has(one), has(other)].into_iter().flatten().collect();
+        if let [a, b] = classes[..] {
+            return a == b;
+        }
+        let all = self.agreed.entry(name.into()).or_default();
+        let (with, mut rest): (Vec<_>, Vec<_>) =
+            std::mem::take(all).into_iter().partition(|a| a.loaders.contains(&one) || a.loaders.contains(&other));
+        classes.extend(with.iter().filter_map(|a| a.class));
+        classes.dedup();
+        if classes.len() > 1 {
+            rest.extend(with);
+            *all = rest;
+            return false;
+        }
+        let mut loaders: Vec<u32> = with.into_iter().flat_map(|a| a.loaders).chain([one, other]).collect();
+        loaders.sort();
+        loaders.dedup();
+        rest.push(Agreed { loaders, class: classes.first().copied() });
+        *all = rest;
+        true
+    }
+
+    /// A loader has found or defined this class. Err: it had to agree on another with other loaders, and this throws that.
+    pub(crate) fn may_have(&mut self, loader: u32, name: &str, class: Option<u32>, kind: &str) -> Result<(), u32> {
+        let name = plain(name);
+        let Some(all) = self.agreed.get_mut(&name) else { return Ok(()) };
+        let Some(agreed) = all.iter_mut().find(|a| a.loaders.contains(&loader)) else { return Ok(()) };
+        let Some(there) = agreed.class else {
+            agreed.class = class;
+            return Ok(());
+        };
+        if class == Some(there) {
+            return Ok(());
+        }
+        let object = self.loader_object(&seen_by(loader, &name));
+        let mut says = vec![Piece::Text("loader constraint violation: loader ".into()), Piece::Loader(object)];
+        let wants = format!(" wants to load {kind} {}. A different ", shown(&name));
+        let what = format!("{wants}{} with the same name was previously loaded by ", self.kind_shown(there));
+        says.extend([Piece::Text(what), self.loader_piece(there), Piece::Text(". (".into())]);
+        says.extend(self.home_shown(there));
+        says.push(Piece::Text(")".into()));
+        Err(self.throws(
+            LINKAGE,
+            &format!("throw that loader {loader} may not have {kind} {name}, as {there} is"),
+            says,
+        ))
+    }
+
+    /// After a collection: loaders that went have to agree with nobody.
+    pub(crate) fn let_go_of_agreed(&mut self) {
+        if self.unloaded.is_empty() || self.agreed.is_empty() {
+            return;
+        }
+        // A hidden class can go without its loader.
+        let whole = self.unloaded.iter().filter_map(|c| self.classes[*c as usize].file.as_ref()).filter(|f| !f.hidden);
+        let went: BTreeSet<u32> = whole.map(|f| f.loader).collect();
+        for all in self.agreed.values_mut() {
+            for a in all.iter_mut() {
+                a.loaders.retain(|l| !went.contains(l));
+                a.class = a.class.filter(|c| !self.unloaded.contains(c));
+            }
+            all.retain(|a| a.loaders.len() > 1);
+        }
+        self.agreed.retain(|_, all| !all.is_empty());
+    }
+
+    /// `class`, `interface` or `abstract class`, as HotSpot calls it.
+    pub(crate) fn kind_shown(&self, c: u32) -> &'static str {
+        kind_of(self.classes[c as usize].flags)
+    }
+
+    /// A class that calls a method, or uses a field, and the one that has it.
+    pub(crate) fn agrees_on_member(
+        &mut self,
+        by: u32,
+        of: u32,
+        kind: &str,
+        shown_as: &str,
+        types: &str,
+    ) -> Result<(), Trouble> {
+        let Some(on) = self.agree(types, self.loader_of(by), self.loader_of(of)) else { return Ok(()) };
+        let is_field = kind == "field";
+        let class = |c: u32| match is_field {
+            true => shown(&self.classes[c as usize].name),
+            false => plain(&self.classes[c as usize].name),
+        };
+        // Of an array both say all of its descriptor, and of a method's class its name as in the class file.
+        let on = match is_field || on.starts_with('[') {
+            true if !is_field => on,
+            true => type_named(&on),
+            false => on[1..on.len() - 1].to_string(),
+        };
+        let what = match is_field {
+            true => format!("\"{shown_as}\" of type {on},"),
+            false => format!("'{shown_as}'"),
+        };
+        let begins = format!("loader constraint violation: when resolving {kind} {what} the class loader ");
+        let middle = format!(" of the current class, {}, and the class loader ", class(by));
+        let ends = match is_field {
+            true => format!(" for the field's defining {}, {}, have different Class objects for type {on} (", self.kind_shown(of), class(of)),
+            false => format!(
+                " for the method's defining class, {}, have different Class objects for the type {on} used in the signature (",
+                class(of)
+            ),
+        };
+        let mut says = vec![Piece::Text(begins), self.loader_piece(by), Piece::Text(middle), self.loader_piece(of)];
+        says.push(Piece::Text(ends));
+        self.disagree(says, by, of, &format!("{kind} {shown_as} of {of} for {by}"))
+    }
+
+    /// The end of each of these messages: where the two classes are.
+    fn disagree(&mut self, mut says: Vec<Piece>, a: u32, b: u32, what: &str) -> Result<(), Trouble> {
+        says.extend(self.home_shown(a));
+        says.push(Piece::Text("; ".into()));
+        says.extend(self.home_shown(b));
+        says.push(Piece::Text(")".into()));
+        Err(Trouble::Do(self.throws(LINKAGE, &format!("throw that two loaders disagree: {what}"), says)))
+    }
+
+    /// Before a class is first used: its methods and those they override or implement.
+    pub(crate) fn agrees_with_those_above(&mut self, c: u32) -> Result<(), Trouble> {
+        let k = &self.classes[c as usize];
+        let differs = |a: &u32| self.loader_of(*a) != self.loader_of(c);
+        if self.loaders.is_empty() || self.is_interface(c) || !k.all.iter().any(differs) {
+            return Ok(());
+        }
+        let (above, own) = (k.above, k.virtuals.clone());
+        let was = above.map_or(vec![], |a| self.classes[a as usize].virtuals.clone());
+        let mut pairs: Vec<(u32, u32)> = own
+            .iter()
+            .filter_map(|(s, m)| was.binary_search_by_key(s, |v| v.0).ok().map(|i| (was[i].1, *m)))
+            .filter(|(old, new)| old != new && self.methods[*new as usize].flags & OVERPASS == 0)
+            .collect();
+        // In the order in which they were declared.
+        pairs.sort();
+        for (old, new) in pairs {
+            let [of, by] = [old, new].map(|m| self.methods[m as usize].class);
+            let descriptor = self.descriptor_of_method(new);
+            let Some(on) = self.agree(&descriptor, self.loader_of(by), self.loader_of(of)) else { continue };
+            let [c, by_name, of_name] = [c, by, of].map(|c| shown(&self.classes[c as usize].name));
+            let begins = format!(
+                "loader constraint violation for class {c}: when selecting overriding method '{}' the class loader ",
+                self.external_of(new)
+            );
+            let middle = format!(" of the selected method's type {by_name}, and the class loader ");
+            let ends = format!(
+                " for its super type {of_name} have different Class objects for the type {} used in the signature (",
+                type_named(&on)
+            );
+            let mut says = vec![Piece::Text(begins), self.loader_piece(by), Piece::Text(middle), self.loader_piece(of)];
+            says.push(Piece::Text(ends));
+            return self.disagree(says, by, of, &format!("method {new} over {old} in {c}"));
+        }
+        let interfaces: Vec<u32> =
+            self.classes[c as usize].all.iter().copied().filter(|i| self.is_interface(*i)).collect();
+        let mut pairs = vec![];
+        for i in interfaces {
+            for (s, m) in &self.classes[i as usize].virtuals {
+                let Ok(at) = own.binary_search_by_key(s, |v| v.0) else { continue };
+                let (asked, found) = (&self.methods[*m as usize], &self.methods[own[at].1 as usize]);
+                if asked.class == i && found.flags & (ABSTRACT | OVERPASS) == 0 && found.flags & PUBLIC != 0 {
+                    pairs.push((*m, own[at].1));
+                }
+            }
+        }
+        pairs.sort();
+        for (asked, found) in pairs {
+            let [of, by] = [asked, found].map(|m| self.methods[m as usize].class);
+            let descriptor = self.descriptor_of_method(found);
+            let Some(on) = self.agree(&descriptor, self.loader_of(by), self.loader_of(of)) else { continue };
+            let [c, by_name, of_name] = [c, by, of].map(|c| shown(&self.classes[c as usize].name));
+            let begins = format!(
+                "loader constraint violation in interface itable initialization for class {c}: when selecting method '{}' the class loader ",
+                self.external_of(asked)
+            );
+            let middle = format!(" for super interface {of_name}, and the class loader ");
+            let ends = format!(
+                " of the selected method's {}, {by_name} have different Class objects for the type {} used in the signature (",
+                self.kind_shown(by),
+                type_named(&on)
+            );
+            let mut says = vec![Piece::Text(begins), self.loader_piece(of), Piece::Text(middle), self.loader_piece(by)];
+            says.push(Piece::Text(ends));
+            return self.disagree(says, of, by, &format!("method {found} for {asked} in {c}"));
+        }
+        Ok(())
+    }
+
+    /// Without the brackets, and with the loader above if it is a program's own.
+    fn home_shown(&self, c: u32) -> Vec<Piece> {
+        let of = format!("{} is in {} of loader ", shown(&self.classes[c as usize].name), self.module_shown(c));
+        let mut says = vec![Piece::Text(of), self.loader_piece(c)];
+        if let Some(Piece::Loader(l)) = says.last().filter(|p| matches!(p, Piece::Loader(l) if !self.is_builtin(*l))) {
+            let parent = Piece::Parent(*l);
+            says.extend([Piece::Text(", parent loader ".into()), parent]);
+        }
+        says
+    }
+
+    /// The method that is given a loader, and gives how the one above it is called.
+    fn parents_name(&mut self) -> u32 {
+        const NAME: &str = "the name of the loader above";
+        if let Some(m) = self.method_names.get(NAME) {
+            return *m;
+        }
+        let above = self.get(LOADER, "parent", "Ljava/lang/ClassLoader;");
+        let first = self.refer(Ref::Text("'bootstrap'".into()));
+        let of = self.get(LOADER, "nameAndId", TEXT);
+        let mut code =
+            Code::new(&[Local(0), above, If(crate::jvm::If::Eq, label(0)), Local(0), above, of, ReturnValue]);
+        let code = code.mark(0).add(&[first, ReturnValue]).end();
+        self.made(NAME, 1, 1, code)
+    }
+
     pub(crate) fn loader_of(&self, class: u32) -> u32 {
         // At the very start there is none yet.
         self.classes.get(class as usize).and_then(|k| k.file.as_ref()).map_or(0, |f| f.loader)
@@ -434,6 +702,7 @@ impl Jvm {
             match p {
                 Piece::Text(t) => code.push(self.refer(Ref::Text(t))),
                 Piece::Loader(l) => code.extend([Const(l), self.get(LOADER, "nameAndId", TEXT)]),
+                Piece::Parent(l) => code.extend([Const(l), Call(self.parents_name())]),
                 Piece::ModuleHash(of) => {
                     let module = self.refer(call(VIRTUAL, "java/lang/Class", "getModule()Ljava/lang/Module;"));
                     let hex = call(STATICALLY, "java/lang/Integer", &format!("toHexString(I){TEXT}"));
@@ -551,24 +820,20 @@ impl Jvm {
     }
 
     /// Throws that a loader has a class of that name.
-    pub(crate) fn duplicate(&mut self, name: &str) -> u32 {
-        const CLASS: &str = "java/lang/LinkageError";
+    pub(crate) fn duplicate(&mut self, name: &str, kind: &str) -> u32 {
         let (class, loader) = (shown(name), self.loader_object(name));
-        let concat = self.refer(call(VIRTUAL, "java/lang/String", &format!("concat({TEXT}){TEXT}")));
-        let of = self.get(LOADER, "nameAndId", TEXT);
-        let above = self.get(LOADER, "parent", "Ljava/lang/ClassLoader;");
-        let mut text = |t: String| self.refer(Ref::Text(t));
-        let begins = text("loader ".into());
-        let attempts = text(format!(
-            " attempted duplicate class definition for {class}. ({class} is in unnamed module of loader "
-        ));
-        let (parent, first, ends) = (text(", parent loader ".into()), text("'bootstrap'".into()), text(")".into()));
-        let mut code = Code::new(&[self.refer(Ref::New(CLASS.into())), Dup(1, 0), begins]);
-        code.add(&[Const(loader), of, concat, attempts, concat, Const(loader), of, concat, parent, concat]);
-        code.add(&[Const(loader), above, If(crate::jvm::If::Eq, label(0)), Const(loader), above, of]);
-        code.add(&[Goto(label(1))]).mark(0).add(&[first]).mark(1).add(&[concat, ends, concat]);
-        code.add(&[self.refer(call(SPECIAL, CLASS, &format!("<init>({TEXT})V"))), Throw]);
-        self.made(&format!("throw that {name} is there already"), 0, 0, code.end())
+        let attempts =
+            format!(" attempted duplicate {kind} definition for {class}. ({class} is in unnamed module of loader ");
+        let says = vec![
+            Piece::Text("loader ".into()),
+            Piece::Loader(loader),
+            Piece::Text(attempts),
+            Piece::Loader(loader),
+            Piece::Text(", parent loader ".into()),
+            Piece::Parent(loader),
+            Piece::Text(")".into()),
+        ];
+        self.throws(LINKAGE, &format!("throw that {name} is there already"), says)
     }
 
     /// Which locals have the loader, the name, the bytes, from where, how many, and the protection domain.

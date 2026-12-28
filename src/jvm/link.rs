@@ -9,7 +9,7 @@ use crate::jvm::loaders::{lambda_in, package, seen_by, shown};
 use crate::jvm::native::files::{label, Code};
 use crate::jvm::native::invoke::{HANDLE, VAR_HANDLE};
 use crate::jvm::{
-    Class, Do, Element, Field, Handler, If, Init, Ins, Jvm, Kind, Method, Must, Narrow, Ref, Switch, Trouble, Ty,
+    Asked, Class, Do, Element, Field, Handler, If, Init, Ins, Jvm, Kind, Method, Must, Narrow, Ref, Switch, Trouble, Ty,
 };
 use crate::memory::Order;
 use std::collections::BTreeSet;
@@ -651,6 +651,9 @@ impl Jvm {
                 return Ok(match self.resolved.get(&(((*class as u64) << 16) | *index as u64)) {
                     Some(v) => Found::Keep(if wide { Ins::ConstWide(*v) } else { Ins::Const(*v) }),
                     None => {
+                        if let Some(throws) = self.throws_again(Asked::Constant(*class, *index)) {
+                            return Ok(Found::Ask(throws));
+                        }
                         if let Const::Pair(15, _, member) = file.get(*index)? {
                             let (of, name, descriptor) = file.member(*member)?;
                             let c = match self.known(&self.seen(*class, of)) {
@@ -669,7 +672,10 @@ impl Jvm {
             Ref::Site { class, index } => {
                 return Ok(match self.linked.get(&site) {
                     Some((m, with)) => Found::Keep(Ins::Linked(*m, *with)),
-                    None => Found::Ask(self.link_site(site, *class, *index)?),
+                    None => Found::Ask(match self.throws_again(Asked::Site(site)) {
+                        Some(throws) => throws,
+                        None => self.link_site(site, *class, *index)?,
+                    }),
                 });
             }
         };
@@ -758,7 +764,15 @@ impl Jvm {
                         }
                         initialized(self, self.methods[m as usize].class, Ins::Call(m))
                     }
-                    SPECIAL => Found::Keep(Ins::CallDirect(self.special(c, m, caller)?)),
+                    SPECIAL => {
+                        let found = self.special(c, m, caller)?;
+                        if programs && found != m {
+                            let of = self.methods[found as usize].class;
+                            let (shown_as, types) = (self.external(c, &name), self.descriptor_of_method(m));
+                            self.agrees_on_member(caller, of, "method", &shown_as, &types)?;
+                        }
+                        Found::Keep(Ins::CallDirect(found))
+                    }
                     _ if of.flags & PRIVATE != 0 => Found::Keep(Ins::CallDirect(m)),
                     INTERFACE => Found::Keep(Ins::CallInterface(self.selector_of(m), m, c)),
                     _ => Found::Keep(Ins::CallVirtual(self.selector_of(m), m)),
@@ -769,6 +783,9 @@ impl Jvm {
             } => {
                 if let Some((m, with)) = self.linked.get(&site) {
                     return Ok(Found::Keep(Ins::Linked(*m, *with)));
+                }
+                if let Some(throws) = self.throws_again(Asked::Site(site)) {
+                    return Ok(Found::Ask(throws));
                 }
                 let there = match self.target_is_there(kind, as_interfaces, &class, &target) {
                     Ok(there) => there,

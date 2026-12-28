@@ -8,8 +8,30 @@ use crate::os::system::System;
 use Ins::*;
 
 impl Jvm {
+    /// What 21's native method does, for that of 17.
+    fn sleeps_for_nanos(&mut self) -> u32 {
+        const NAME: &str = "a sleep of so many nanoseconds";
+        if let Some(m) = self.method_names.get(NAME) {
+            return *m;
+        }
+        let code = self.threads_native(THREAD, "sleep0(J)V").expect("it is here");
+        self.made(NAME, 2, 2, code)
+    }
+
     pub(super) fn threads_native(&mut self, class: &str, method: &str) -> Option<Vec<Ins>> {
         Some(match (class, method) {
+            // 17's: in milliseconds, and nobody has looked at them. HotSpot takes as many as a long has nanoseconds for.
+            (THREAD, "sleep(J)V") if self.version.is_earlier() => {
+                const MOST: i64 = i64::MAX / 1_000_000;
+                let negative = Some("timeout value is negative".into());
+                let negative = Call(self.thrower("java/lang/IllegalArgumentException", negative));
+                let sleeps = Call(self.sleeps_for_nanos());
+                let mut code =
+                    Code::new(&[LocalWide(0), ConstWide(0), Compare(Ty::Long, 0), If(self::If::Ge, label(0))]);
+                code.add(&[negative]).mark(0).add(&[LocalWide(0), ConstWide(MOST), Compare(Ty::Long, 0)]);
+                code.add(&[If(self::If::Le, label(1)), ConstWide(MOST), SetLocalWide(0)]).mark(1);
+                code.add(&[LocalWide(0), ConstWide(1_000_000), Do(Ty::Long, self::Do::Mul), sleeps, Return]).end()
+            }
             (THREAD, "sleep0(J)V" | "sleepNanos0(J)V") => {
                 let mut code = self.throw_if_interrupted(0, self.flavour.sleep_interrupted());
                 code.extend(self.status(SLEEPING));
@@ -30,8 +52,8 @@ impl Jvm {
             (THREAD, "start0()V") => {
                 let mut code = vec![Fails, Local(0), ConstWide(1), self.put(THREAD, "eetop", "J")];
                 code.extend(self.runnable());
-                let holder = self.get(THREAD, "holder", "Ljava/lang/Thread$FieldHolder;");
-                code.extend([Local(0), holder, self.get(HOLDER, "daemon", "Z"), Local(0), Spawn, Return]);
+                let holder = self.holder();
+                code.extend([Local(0), holder, self.get(self.holder_class(), "daemon", "Z"), Local(0), Spawn, Return]);
                 code
             }
             (THREAD, "interrupt0()V") => vec![Local(0), Interrupt, Return],
@@ -81,14 +103,14 @@ impl Jvm {
 
     /// The thread in the first local is alive and runs, as its status says it.
     pub(super) fn runnable(&mut self) -> Vec<Ins> {
-        let holder = self.get(THREAD, "holder", "Ljava/lang/Thread$FieldHolder;");
-        vec![Local(0), holder, Const(RUNNABLE), self.put(HOLDER, "threadStatus", "I")]
+        let holder = self.holder();
+        vec![Local(0), holder, Const(RUNNABLE), self.put_status()]
     }
 
     /// The current thread says of itself what it does, for `Thread.getState()`. It is a store like any other.
     pub(super) fn status(&mut self, status: i64) -> Vec<Ins> {
-        let holder = self.get(THREAD, "holder", "Ljava/lang/Thread$FieldHolder;");
-        vec![CurrentCarrier, holder, Const(status), self.put(HOLDER, "threadStatus", "I")]
+        let holder = self.holder();
+        vec![CurrentCarrier, holder, Const(status), self.put_status()]
     }
 
     /// Counts that the current thread waits, or is blocked, for `ThreadInfo`.
@@ -120,7 +142,7 @@ impl Jvm {
         if let Some(m) = self.method_names.get(name) {
             return *m;
         }
-        let holder = self.get(THREAD, "holder", "Ljava/lang/Thread$FieldHolder;");
+        let holder = self.holder();
         let mut code = Code::new(&self.owner(label(0)));
         // One after the other: until its turn comes, a thread can still be interrupted or be out of time.
         code.mark(0).add(&[Local(0), Notify(false), If(self::If::Eq, label(1))]);
@@ -128,7 +150,7 @@ impl Jvm {
             code.add(&[NotifiedVirtual, If(self::If::Ne, label(2))]);
         }
         code.add(&[Dup(1, 0), Counts { waits: false }]);
-        code.add(&[holder, Const(BLOCKED), self.put(HOLDER, "threadStatus", "I")]).mark(2);
+        code.add(&[holder, Const(BLOCKED), self.put_status()]).mark(2);
         if all {
             code.add(&[Goto(label(0))]);
         }
@@ -143,10 +165,10 @@ impl Jvm {
         if let Some(m) = self.method_names.get(name) {
             return *m;
         }
-        let holder = self.get(THREAD, "holder", "Ljava/lang/Thread$FieldHolder;");
+        let holder = self.holder();
         let mut code = Code::new(&[Local(0), Notify(true), SetLocal(1)]);
         code.mark(0).add(&[Local(1), If(self::If::Eq, label(1)), holder, Const(BLOCKED)]);
-        code.add(&[self.put(HOLDER, "threadStatus", "I"), Inc(1, -1), Goto(label(0))]);
+        code.add(&[self.put_status(), Inc(1, -1), Goto(label(0))]);
         let code = code.mark(1).add(&[Return]).end();
         self.made(name, 1, 2, code)
     }

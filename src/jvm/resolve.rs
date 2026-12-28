@@ -12,12 +12,12 @@ const ACCESS: &str = "java/lang/IllegalAccessError";
 const NO_FIELD: &str = "java/lang/NoSuchFieldError";
 const NO_METHOD: &str = "java/lang/NoSuchMethodError";
 
-const PUBLIC: u16 = 1;
+pub(crate) const PUBLIC: u16 = 1;
 const PRIVATE: u16 = 2;
 const STATIC: u16 = 8;
 const FINAL: u16 = 0x10;
-const IS_INTERFACE: u16 = 0x200;
-const ABSTRACT: u16 = 0x400;
+pub(crate) const IS_INTERFACE: u16 = 0x200;
+pub(crate) const ABSTRACT: u16 = 0x400;
 /// A method that HotSpot makes for a class whose interfaces leave it without one: it throws. No class file has this flag.
 pub(crate) const OVERPASS: u16 = 0x8000;
 
@@ -31,7 +31,7 @@ fn parts(short: &str) -> (&str, &str) {
 }
 
 impl Jvm {
-    fn shown_class(&self, c: u32) -> String {
+    pub(crate) fn shown_class(&self, c: u32) -> String {
         shown(&self.classes[c as usize].name)
     }
 
@@ -52,6 +52,14 @@ impl Jvm {
         let short = name.split_once('.').map_or(name, |n| n.1);
         let message = self.flavour.no_native(&self.external(class, short), &self.shown_class(class), short);
         self.thrower("java/lang/UnsatisfiedLinkError", Some(message))
+    }
+
+    pub(crate) fn external_of(&self, method: u32) -> String {
+        self.external(self.methods[method as usize].class, &self.short(method))
+    }
+
+    pub(crate) fn descriptor_of_method(&self, method: u32) -> String {
+        parts(&self.short(method)).1.into()
     }
 
     fn short(&self, method: u32) -> String {
@@ -82,7 +90,10 @@ impl Jvm {
     ) -> Result<(u32, usize), Trouble> {
         let class = self.shown_class(c);
         let Some((k, i, is_static)) = self.resolve_field(c, name, descriptor) else {
-            let what = self.flavour.no_field(&class, &type_shown(descriptor), name);
+            let what = match self.version.is_earlier() {
+                true => name.into(),
+                false => self.flavour.no_field(&class, &type_shown(descriptor), name),
+            };
             return throws(NO_FIELD, what);
         };
         let of = &self.classes[k as usize];
@@ -90,6 +101,7 @@ impl Jvm {
         let holder = self.owner_of(k, i, is_static);
         if let Some((caller, _)) = caller {
             self.may(caller, holder, flags, &format!("field {class}.{name}"))?;
+            self.agrees_on_member(caller, holder, "field", name, descriptor)?;
         }
         let (wants_static, puts) = (op < 0xb4, op & 1 != 0);
         let kind = |s| if s { "static" } else { "non-static" };
@@ -168,6 +180,8 @@ impl Jvm {
         if let Some(caller) = caller {
             let (takes, gives) = types(descriptor);
             self.may(caller, holder, flags, &method_shown(&class, name, takes, gives))?;
+            let kind = if op == INTERFACE { "interface method" } else { "method" };
+            self.agrees_on_member(caller, holder, kind, &self.external(c, short), descriptor)?;
         }
         if name == "<init>" && holder != c {
             let (takes, gives) = types(descriptor);

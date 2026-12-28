@@ -10,6 +10,7 @@ pub(crate) mod arithmetic;
 pub mod classfile;
 pub mod collect;
 pub(crate) mod continuations;
+pub mod fdlibm;
 pub mod flavour;
 pub(crate) mod heap;
 pub mod image;
@@ -38,6 +39,7 @@ use crate::jvm::flavour::Flavour;
 use crate::jvm::intrinsics::{Intrinsic, Way};
 use crate::jvm::layout::Width;
 use crate::jvm::loaders::{is_lambda, told};
+use crate::jvm::native::invoke::Unlinked;
 use crate::jvm::version::Version;
 use crate::memory::hotspot::FullBarriers;
 use crate::os::system::System;
@@ -142,6 +144,8 @@ pub struct Jvm {
     pub(crate) interned: Shared<BTreeMap<String, i64>>,
     /// The program's own class loaders, in the order in which they first had to do with a class. See `jvm/loaders.rs`.
     pub(crate) loaders: Vec<i64>,
+    /// By the name of a class: the loaders that must mean the same by it.
+    pub(crate) agreed: BTreeMap<String, Vec<crate::jvm::loaders::Agreed>>,
     pub(crate) modules: Shared<crate::jvm::modules::Table>,
     /// Properties that the JVM has from its options.
     pub(crate) options: Vec<(String, String)>,
@@ -180,6 +184,8 @@ pub struct Jvm {
     /// By what names it: the method that a call through a method handle or an invokedynamic goes to, and an object that
     /// it is given last (0: none).
     pub(crate) linked: BTreeMap<u32, (u32, u32)>,
+    /// What couldn't be linked, and the error: from then on it is thrown at once (JVMS 5.4.3).
+    pub(crate) unlinked: Vec<(Asked, Unlinked)>,
     /// What is kept of an initialization that failed: an exception to be the cause of others, or null.
     pub(crate) failures: BTreeMap<u32, i64>,
     /// Which of the program's classes have been looked at, and for those where that goes on, how far it is.
@@ -460,6 +466,7 @@ impl Jvm {
             bytes: Shared::default(),
             interned: Shared::default(),
             loaders: Vec::new(),
+            agreed: BTreeMap::new(),
             modules: Default::default(),
             options: Vec::new(),
             given: Vec::new(),
@@ -478,6 +485,7 @@ impl Jvm {
             domains: BTreeMap::new(),
             signers: BTreeMap::new(),
             linked: BTreeMap::new(),
+            unlinked: vec![],
             compiled: BTreeMap::new(),
             versions: BTreeMap::new(),
             failures: BTreeMap::new(),

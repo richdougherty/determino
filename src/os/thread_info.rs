@@ -105,17 +105,22 @@ impl Process {
 
     /// So many bytes of stack the maker of this Thread object asked for. 0: nothing.
     pub(super) fn stack_asked(&self, j: &Jvm, object: i64) -> u64 {
-        const HOLDER: &str = "java/lang/Thread$FieldHolder";
-        let holder = self.word(j, object, THREAD, "holder");
+        self.held(j, object, "stackSize").max(0) as u64
+    }
+
+    /// What a Thread's `FieldHolder` has, which in 17 it has itself. 0 of one that isn't made yet.
+    pub(crate) fn held(&self, j: &Jvm, object: i64, name: &str) -> i64 {
+        let class = j.holder_class();
+        let holder = if class == THREAD { object } else { self.word(j, object, THREAD, "holder") };
         if holder == 0 {
             0
         } else {
-            self.word(j, holder, HOLDER, "stackSize").max(0) as u64
+            self.word(j, holder, class, name)
         }
     }
 
     fn status(&self, j: &Jvm, object: i64) -> i64 {
-        self.word(j, self.word(j, object, THREAD, "holder"), "java/lang/Thread$FieldHolder", "threadStatus")
+        self.held(j, object, "threadStatus")
     }
 
     /// The Thread object of the platform thread that has a monitor.

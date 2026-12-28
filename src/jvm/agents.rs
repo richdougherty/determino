@@ -22,7 +22,7 @@ use crate::jvm::link::{call, SPECIAL, STATICALLY, VIRTUAL};
 use crate::jvm::loaders::plain;
 use crate::jvm::native::files::{label, Code};
 use crate::jvm::Ins::{self, *};
-use crate::jvm::{Element, Handler, If, Jvm, Kind, Method, Ref, Thread, Trouble};
+use crate::jvm::{Asked, Element, Handler, If, Jvm, Kind, Method, Ref, Thread, Trouble};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -197,8 +197,16 @@ impl Jvm {
         code.add(&[truth, Agents(About::MayAgain)]);
         code.add(&[self.refer(Ref::New(IMPLEMENTATION.into())), Dup(1, 0), SetLocal(3), Local(3)]);
         code.add(&[ConstWide(i as i64 + 1)]).add(&value(self, "Can-Redefine-Classes")).add(&[truth]);
-        code.add(&value(self, "Can-Set-Native-Method-Prefix")).add(&[truth, Const(0)]);
-        code.add(&[self.refer(call(SPECIAL, IMPLEMENTATION, "<init>(JZZZ)V")), Pop(1)]);
+        code.add(&value(self, "Can-Set-Native-Method-Prefix")).add(&[truth]);
+        // From 21 on: whether it says that it was attached.
+        let init = match self.version.is_earlier() {
+            true => "<init>(JZZ)V",
+            false => {
+                code.add(&[Const(0)]);
+                "<init>(JZZZ)V"
+            }
+        };
+        code.add(&[self.refer(call(SPECIAL, IMPLEMENTATION, init)), Pop(1)]);
         code.add(&[Local(3), Agents(About::IsThere(i)), Local(3), Local(2)]);
         let options = a.options.as_ref().map_or(Const(0), |o| self.text_local(o));
         let starts = self.refer(call(SPECIAL, IMPLEMENTATION, &format!("loadClassAndCall{}({TEXT}{TEXT})V", how[1])));
@@ -617,6 +625,11 @@ impl Jvm {
                     Ref::Constant { class: c, .. } | Ref::Site { class: c, .. } if *c == class => *c = kept,
                     Ref::Lambda { site, .. } if site.0 == class => site.0 = kept,
                     _ => {}
+                }
+            }
+            for (asked, _) in self.unlinked.iter_mut() {
+                if let Asked::Constant(c, _) = asked {
+                    *c = if *c == class { kept } else { *c };
                 }
             }
             let key = |c: u32| (c as u64) << 16;

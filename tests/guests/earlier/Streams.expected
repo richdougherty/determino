@@ -1,0 +1,28 @@
+true false true false
+/tmp/streams/a.txt false true false 0
+[one]
+[two]
+[3 three]
+[é]
+19 4 t 14
+14 119 10 0 -1 -1
+0
+18 18
+-2 text -1
+21
+5 5
+[1, 2, 3, 4, -1, 0, 0, 0]
+end: java.io.EOFException: null
+absent: java.io.FileNotFoundException: /tmp/streams/nope (No such file or directory)
+directory: java.io.FileNotFoundException: /tmp/streams (Is a directory)
+no directory: java.io.FileNotFoundException: /tmp/streams/nope/x (No such file or directory)
+only to read: java.io.FileNotFoundException: /tmp/streams/nope (No such file or directory)
+closed: java.io.IOException: Stream Closed
+true false 19 false
+[b, c] null
+true 86400000
+/tmp/streams/c
+false true false true
+true false
+1 2 -1 2
+true true false

@@ -10,7 +10,7 @@ use crate::os::monitors::Rules;
 use crate::quirks::Quirk;
 use serde::{Deserialize, Serialize};
 
-/// The first number of a JDK's version: 21, 25.
+/// The first number of a JDK's version: 17, 21, 25.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Serialize, Deserialize)]
 pub struct Version(pub u16);
 
@@ -24,9 +24,37 @@ impl std::fmt::Display for Version {
 }
 
 impl Version {
+    /// Of 18 to 20, and of what came before 17, nothing is known here.
+    pub(crate) fn can_run(self) -> bool {
+        self.is_earlier() || self >= FIRST
+    }
+
+    /// A `Thread` holds itself what 21's `FieldHolder` has, there are no virtual threads, and many native methods have
+    /// other names.
+    pub(crate) fn is_earlier(self) -> bool {
+        self == Version(17)
+    }
+
     /// From 22 to 25 the changes haven't been told apart: all count as 25's.
     pub(crate) fn is_later(self) -> bool {
         self > FIRST
+    }
+
+    pub(crate) fn no_ipv6(self) -> &'static str {
+        if self.is_earlier() {
+            "Protocol family unavailable"
+        } else {
+            "IPv6 protocol family unavailable"
+        }
+    }
+
+    /// Of an access behind the end of a mapped file.
+    pub(crate) fn fault(self) -> &'static str {
+        if self.is_earlier() {
+            "a fault occurred in a recent unsafe memory access operation in compiled Java code"
+        } else {
+            "a fault occurred in an unsafe memory access operation"
+        }
     }
 
     /// `Class` holds its modifiers and its protection domain in fields. Here its methods still ask the JVM.

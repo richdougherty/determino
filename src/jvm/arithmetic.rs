@@ -65,6 +65,7 @@ pub(crate) fn calculate(ins: Ins, of: &[i64]) -> i64 {
         Ins::Neg(ty) => negated(ty, of[0]),
         Ins::Convert(from, to) => converted(from, to, of[0]),
         Ins::Narrow(n) => narrowed(n, of[0]),
+        Ins::Exact(f) => of_d(f.of(db(of[0]), of.get(2).map_or(0.0, |y| db(*y)))),
         Ins::High => of[0] >> 32,
         Ins::Join => of[1] << 32 | of[0] as u32 as i64,
         Ins::Compare(ty, otherwise) => compared(ty, otherwise, of[0], of[1 + ty.wide() as usize]),

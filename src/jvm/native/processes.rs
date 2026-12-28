@@ -73,6 +73,9 @@ impl Jvm {
 
     /// Throws an IOException with these words, the error's number and what it is called.
     fn throw_start(&mut self, words: &str) -> u32 {
+        if self.version.is_earlier() {
+            return self.throw_told("error=", ", ", "");
+        }
         self.throw_told(&format!("{words}, error: "), " (", ") ")
     }
 
@@ -224,8 +227,8 @@ impl Jvm {
     /// The beginning of a thread that the JVM itself starts: a daemon of this name, in local 3. Local 1 is the Thread object of any
     /// other thread.
     pub(crate) fn own_thread(&mut self, name: &str) -> Code {
-        let holder = self.get(THREAD, "holder", "Ljava/lang/Thread$FieldHolder;");
-        let group = self.get(HOLDER, "group", "Ljava/lang/ThreadGroup;");
+        let holder = self.holder();
+        let group = self.get(self.holder_class(), "group", "Ljava/lang/ThreadGroup;");
         let parent = self.get(GROUP, "parent", "Ljava/lang/ThreadGroup;");
         let mut code = Code::new(&[Local(1), holder, group, SetLocal(2)]);
         code.mark(0).add(&[
@@ -238,11 +241,12 @@ impl Jvm {
             Goto(label(0)),
         ]);
         code.mark(1).add(&[self.refer(Ref::New(THREAD.into())), Dup(1, 0), SetLocal(3), SetCurrentThread]);
+        code.add(&self.takes_priority(3));
         code.add(&[Local(3), ConstWide(1), self.put(THREAD, "eetop", "J"), Local(3), Local(2)]);
         let named = "<init>(Ljava/lang/ThreadGroup;Ljava/lang/String;)V";
         code.add(&[self.refer(Ref::Text(name.into())), self.refer(call(SPECIAL, THREAD, named))]);
-        code.add(&[Local(3), holder, Const(1), self.put(HOLDER, "daemon", "Z")]);
-        code.add(&[Local(3), holder, Const(9), self.put(HOLDER, "priority", "I")]);
+        code.add(&[Local(3), holder, Const(1), self.put(self.holder_class(), "daemon", "Z")]);
+        code.add(&[Local(3), holder, Const(9), self.put(self.holder_class(), "priority", "I")]);
         code.add(&self.status(RUNNABLE));
         code
     }

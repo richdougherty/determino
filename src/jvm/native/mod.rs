@@ -9,6 +9,7 @@ pub(crate) mod invoke;
 mod management;
 pub(crate) mod net;
 mod objects;
+mod older;
 mod openj9;
 pub(crate) mod processes;
 pub(crate) mod reflect;
@@ -132,6 +133,36 @@ impl Jvm {
         self.refer(Ref::Field { op, class, name, descriptor })
     }
 
+    /// From a Thread to who has its status, and the group and whether it is a daemon. In 17 it is the Thread itself.
+    pub(crate) fn holder(&mut self) -> Ins {
+        if self.version.is_earlier() {
+            return Pop(0);
+        }
+        self.get(THREAD, "holder", "Ljava/lang/Thread$FieldHolder;")
+    }
+
+    /// The class of that one.
+    pub(crate) fn holder_class(&self) -> &'static str {
+        if self.version.is_earlier() {
+            THREAD
+        } else {
+            HOLDER
+        }
+    }
+
+    /// The constructor of 17 takes the priority of the current thread, and of these there is none before.
+    pub(super) fn takes_priority(&mut self, thread: u16) -> Vec<Ins> {
+        if self.version.is_earlier() {
+            vec![Local(thread), Const(5), self.put(THREAD, "priority", "I")]
+        } else {
+            vec![]
+        }
+    }
+
+    pub(crate) fn put_status(&mut self) -> Ins {
+        self.put(self.holder_class(), "threadStatus", "I")
+    }
+
     /// The methods that threads begin in. The first thread does what HotSpot does before `main`: the two thread
     /// groups, its own Thread object, and the three phases of the JDK's start.
     pub(crate) fn begin(&mut self) {
@@ -150,8 +181,8 @@ impl Jvm {
 
         // Where a thread ends, as HotSpot has it: whoever joins it waits on its monitor.
         let mut end = vec![Local(0), self.refer(call(SPECIAL, THREAD, "exit()V")), Local(0), Enter, Local(0)];
-        end.extend([self.get(THREAD, "holder", "Ljava/lang/Thread$FieldHolder;"), Const(2)]);
-        end.extend([self.put(HOLDER, "threadStatus", "I"), Local(0), ConstWide(0), self.put(THREAD, "eetop", "J")]);
+        end.extend([self.holder(), Const(2)]);
+        end.extend([self.put_status(), Local(0), ConstWide(0), self.put(THREAD, "eetop", "J")]);
         let notify = Call(self.notify(true));
         end.extend([Local(0), notify, Local(0), Leave, Return]);
         let end = self.made("the JVM's end of a thread", 1, 1, end);
@@ -175,6 +206,7 @@ impl Jvm {
         // the process. Local 0 is the group, 1 the status: 1 if `main` threw.
         let named = "<init>(Ljava/lang/ThreadGroup;Ljava/lang/String;)V";
         let mut code = vec![Last, self.refer(Ref::New(THREAD.into())), Dup(1, 0), SetLocal(2), SetCurrentThread];
+        code.extend(self.takes_priority(2));
         code.extend([Local(2), ConstWide(1), self.put(THREAD, "eetop", "J"), Local(2), Local(0)]);
         code.extend([self.refer(Ref::Text("DestroyJavaVM".into())), self.refer(call(SPECIAL, THREAD, named))]);
         code.extend(self.status(RUNNABLE));
@@ -198,6 +230,7 @@ impl Jvm {
             ConstWide(1),
             self.put(THREAD, "eetop", "J"),
         ]);
+        code.extend(self.takes_priority(0));
         code.extend([Local(0), Local(1), self.refer(Ref::Text("main".into()))]);
         code.push(self.refer(call(SPECIAL, THREAD, "<init>(Ljava/lang/ThreadGroup;Ljava/lang/String;)V")));
         if let Some((first, _)) = self.flavour.thread_ids() {
@@ -289,6 +322,15 @@ impl Jvm {
         if matches!(method, "registerNatives()V" | "initIDs()V") {
             return Some(vec![Return]);
         }
+        if self.version.is_earlier() {
+            if let Some((class, method)) = older::name_in_21(class, method) {
+                return self.native_of(&class, &method);
+            }
+        }
+        self.native_of(class, method)
+    }
+
+    fn native_of(&mut self, class: &str, method: &str) -> Option<Vec<Ins>> {
         // The first ones have some methods of classes that belong to the last.
         self.openj9_native(class, method)
             .or_else(|| self.file_native(class, method))

@@ -1,5 +1,6 @@
 //! The mapping, with a made-up system on its other side: scripted processes ask, and what reaches the system is looked at.
 
+use super::has;
 use super::posix::*;
 use crate::disk::Error;
 use crate::drive::history::History;
@@ -501,4 +502,20 @@ fn in_a_recording_one_goes_along_what_was_done() {
     assert_eq!(c.run(&Run::default()).unwrap(), (Ended::Rests, steps - 1));
     assert_eq!(c.machines[0].console, b"ab");
     assert_eq!(fake.asked(), ["output a", "output b"]);
+}
+
+/// Each list of a computer's interfaces asks for its own name, and a Mac may take half a minute for that.
+#[test]
+fn a_computer_is_asked_for_its_own_name_once() {
+    let (mut w, fake) = begins();
+    let asks = |w: &World, name| has(w.outside.real.as_ref().unwrap()).looks_up(name, name == "fake");
+    let n = asks(&w, "fake").unwrap();
+    fake.tells(Event::Known(n, vec![ME]));
+    goes(&mut w);
+    assert_eq!(asks(&w, "fake"), Err(Answer::Addresses(vec![Ip::Four(ME)])));
+    let n = asks(&w, "other").unwrap();
+    fake.tells(Event::Known(n, vec![7]));
+    goes(&mut w);
+    assert!(asks(&w, "other").is_ok());
+    assert_eq!(fake.asked().iter().filter(|a| a.ends_with(" fake")).count(), 1);
 }

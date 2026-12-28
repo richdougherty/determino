@@ -61,6 +61,9 @@ pub(super) struct Real {
     awaits: BTreeMap<Number, Who>,
     #[serde(with = "crate::memory::pairs")]
     known: BTreeMap<Who, Answer>,
+    /// The number of the question for this computer's own name, and the answer. It is asked once: a list of the interfaces needs
+    /// it for each, and a Mac can take half a minute for a name that no server has.
+    own_name: (Option<Number>, Option<Answer>),
 }
 
 /// Of the system only the place in its log is written down.
@@ -129,6 +132,7 @@ impl Real {
             typed: None,
             awaits: BTreeMap::new(),
             known: BTreeMap::new(),
+            own_name: (None, None),
         };
         real.looks_at_the_clock(world);
         let machine = &mut world.machines[m as usize];
@@ -147,6 +151,7 @@ impl Real {
             typed: self.typed.clone(),
             awaits: self.awaits.clone(),
             known: self.known.clone(),
+            own_name: self.own_name.clone(),
             ..*self
         })
     }
@@ -222,7 +227,11 @@ impl Real {
             Request::Random(count) => return Ok(Some(as_answer(os.random(*count as usize).map(Answer::Bytes)))),
             Request::LookUp(name) => {
                 let name = bytes_of(&world.machines[m as usize], (p, t), name);
-                Some(os.looks_up(&String::from_utf8_lossy(&name)))
+                let is_own = name == world.machines[m as usize].name.as_bytes();
+                match self.looks_up(&String::from_utf8_lossy(&name), is_own) {
+                    Ok(n) => Some(n),
+                    Err(known) => return Ok(Some(known)),
+                }
             }
             Request::NameOf(Ip::Four(ip)) if !Ip::Four(*ip).is_loopback() => Some(os.names(*ip)),
             _ => None,
@@ -243,6 +252,18 @@ impl Real {
             return Ok(Some(as_answer(a)));
         }
         Ok(self.network.answers(machine, os, (p, t), r)?.map(as_answer))
+    }
+
+    /// The number of the question. Err: the answer, which was here.
+    pub(super) fn looks_up(&mut self, name: &str, is_own: bool) -> Result<Number, Answer> {
+        if let Some(a) = self.own_name.1.clone().filter(|_| is_own) {
+            return Err(a);
+        }
+        let n = self.os.looks_up(name);
+        if is_own {
+            self.own_name.0 = Some(n);
+        }
+        Ok(n)
     }
 
     /// What is written to the console goes to where ours goes.
@@ -324,6 +345,9 @@ impl Real {
     }
 
     fn is_known(&mut self, world: &mut World, n: Number, a: Answer) {
+        if self.own_name.0 == Some(n) {
+            self.own_name = (None, Some(a.clone()));
+        }
         if let Some(who) = self.awaits.remove(&n) {
             self.known.insert(who, a);
             world.machines[who.0 as usize].awaits.remove(&(who.1, who.2));

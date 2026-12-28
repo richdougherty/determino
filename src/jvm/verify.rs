@@ -1075,7 +1075,10 @@ impl Jvm {
             let Some(ask) = all.asks.get(*done).cloned() else {
                 match all.fault.clone() {
                     Some(fault) => return self.is_wrong(c, &fault).map(|()| None),
-                    None => self.is_right(c),
+                    None => {
+                        self.agrees_with_those_above(c)?;
+                        self.is_right(c);
+                    }
                 }
                 continue;
             };
