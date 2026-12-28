@@ -1,0 +1,59 @@
+"""determino-java: the words of the `java` command, in a world."""
+import contextlib
+import io
+import os
+import pathlib
+import shutil
+import tempfile
+import unittest
+
+import determino
+from determino.java import Command, main
+
+GUESTS = pathlib.Path(__file__).resolve().parent.parent.parent / "guests"
+FILES = str(GUESTS / "debugged" / "files")
+
+
+class Java(unittest.TestCase):
+    def runs(self, *words):
+        out, wrong = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(wrong):
+            status = main(list(words))
+        return status, out.getvalue().replace("\r\n", "\n"), wrong.getvalue()
+
+    def test_a_program_prints_and_ends_as_with_java(self):
+        status, out, wrong = self.runs("--seed", "7", "-Xmx64m", "-cp", str(GUESTS / "classes"), "Wider")
+        self.assertEqual((status, wrong), (0, ""))
+        self.assertEqual(out, (GUESTS / "Wider.expected").read_text(encoding="utf-8"))
+        status, out, _ = self.runs("-cp", FILES, "Nowhere")
+        self.assertEqual(status, 1)
+        self.assertIn("NoClassDefFoundError: Nowhere", out)
+
+    def test_threads_that_wait_for_each_other_are_told_and_the_run_can_be_gone_back_over(self):
+        with tempfile.TemporaryDirectory() as at:
+            file = os.path.join(at, "run")
+            status, out, wrong = self.runs("--save", file, "-cp", FILES, "Embrace", "--memory", "-x")
+            self.assertEqual((status, out), (3, "begins with --memory -x\n"))
+            self.assertIn('"one"\n    at Embrace.takes:13', wrong)
+            self.assertIn('"two"\n    at Embrace.takes:13', wrong)
+            world = determino.World.load(file)
+            self.assertEqual(world.back_to("Embrace.takes:9").calls[0].line, 9)
+
+    def test_a_run_that_is_saved_isnt_put_where_the_next_would_read_it(self):
+        with tempfile.TemporaryDirectory() as at:
+            status, _, wrong = self.runs("--save", os.path.join(at, "run"), "-cp", at, "Embrace")
+            self.assertEqual(status, 2)
+            self.assertIn("on the class path", wrong)
+
+    def test_the_words_of_java(self):
+        with tempfile.TemporaryDirectory() as at:
+            for name in ("b.jar", "a.JAR", "c.txt"):
+                shutil.copy(__file__, os.path.join(at, name))
+            c = Command(["-Da=b", "--add-opens", "x/y=ALL-UNNAMED", "-cp", os.path.join(at, "*") + os.pathsep + "nowhere", "Main", "-cp", "z"])
+            self.assertEqual((c.options, c.main, c.arguments), (["-Da=b", "--add-opens=x/y=ALL-UNNAMED"], "Main", ["-cp", "z"]))
+            self.assertEqual([os.path.basename(p) for p in c.files.split(os.pathsep)], ["a.JAR", "b.jar"])
+        c = Command(["-jar", "x.jar", "1"])
+        self.assertEqual((c.files, c.arguments), ("x.jar", ["1"]))
+        for wrong in ([], ["-cp"], ["-cp", "x"], ["-m", "a/b"], ["@file", "Main"]):
+            with self.assertRaises(ValueError):
+                Command(wrong)

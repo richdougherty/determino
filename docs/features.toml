@@ -52,6 +52,9 @@ in = "0.22"
 what = "Commands of the debugger for the disk, the clock, the network and the power"
 in = "0.23"
 [[roadmap]]
+what = "`determino-java`, with the words of the `java` command"
+in = "0.25"
+[[roadmap]]
 what = "Packages: PyPI, Maven Central, crates.io"
 
 [areas."Java versions"]
@@ -229,6 +232,7 @@ about = "One protocol for all of them is the plan, so that each can do what the 
 "A jar for Java (Maven Central)" = "todo"
 "A crate for Rust (crates.io)" = "todo"
 "Programs to download, without a compiler" = "todo"
+"JUnit's own tests, steered by a script" = "done: [how](guides/junit.md)"
 "JUnit extension" = "todo"
-"As the `java` command: the same options, on a machine of your choice" = "todo"
+"As the `java` command: the same options, on a machine of your choice" = "part: `determino-java`, but for modules and files with options. [How](guides/java-command.md)"
 "In the real world, as a JVM for daily use" = "todo"

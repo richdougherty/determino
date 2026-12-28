@@ -21,7 +21,7 @@
 | [Steering a run](#steering-a-run) | 9 | 1 | 1 |  |  |
 | [Searching by itself](#searching-by-itself) | 1 |  | 6 |  |  |
 | [Debuggers](#debuggers) | 4 | 3 | 2 |  |  |
-| [Installing and starting it](#installing-and-starting-it) | 5 |  | 7 |  |  |
+| [Installing and starting it](#installing-and-starting-it) | 6 | 1 | 6 |  |  |
 
 ## What comes next
 
@@ -41,6 +41,7 @@ In this order, as planned today.
 - [x] Debugging sessions to save and to share (0.21)
 - [x] Limits of memory like a real JVM's (0.22)
 - [x] Commands of the debugger for the disk, the clock, the network and the power (0.23)
+- [x] `determino-java`, with the words of the `java` command (0.25)
 - [ ] Packages: PyPI, Maven Central, crates.io
 
 ## Java versions
@@ -274,6 +275,7 @@ One protocol for all of them is the plan, so that each can do what the others ca
 | ⬜ | A jar for Java (Maven Central) |  |
 | ⬜ | A crate for Rust (crates.io) |  |
 | ⬜ | Programs to download, without a compiler |  |
+| ✅ | JUnit's own tests, steered by a script | [how](guides/junit.md) |
 | ⬜ | JUnit extension |  |
-| ⬜ | As the `java` command: the same options, on a machine of your choice |  |
+| 🟡 | As the `java` command: the same options, on a machine of your choice | `determino-java`, but for modules and files with options. [How](guides/java-command.md) |
 | ⬜ | In the real world, as a JVM for daily use |  |

@@ -7,6 +7,7 @@ import io
 import os
 import pathlib
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -19,6 +20,10 @@ BLOCK = re.compile(r"^```(\w+)\n(.*?)^```$", re.M | re.S)
 JAVAC = os.path.join(os.environ.get("JAVA_HOME", "/usr"), "bin", "javac")
 
 
+# JUnit's own program, for the page about it: a jar that CI fetches.
+JUNIT = os.environ.get("JUNIT_CONSOLE")
+
+
 def java(blocks, directory):
     for words, body in blocks:
         name = re.search(r"^public (?:final )?(?:class|record|interface) (\w+)", body, re.M)
@@ -26,7 +31,8 @@ def java(blocks, directory):
             (directory / f"{name[1]}.java").write_text(body, encoding="utf-8")
     files = sorted(str(f) for f in directory.glob("*.java"))
     if files:
-        subprocess.run([JAVAC, "-g", "-d", str(directory / "classes"), *files], check=True)
+        path = os.pathsep.join(map(str, directory.glob("*.jar"))) or "."
+        subprocess.run([JAVAC, "-g", "-cp", path, "-d", str(directory / "classes"), *files], check=True)
 
 
 class Samples(unittest.TestCase):
@@ -41,6 +47,10 @@ class Samples(unittest.TestCase):
         if system and system[1] in without:
             self.skipTest("not on this system")
         with tempfile.TemporaryDirectory() as at:
+            if page.name == "junit.md":
+                if not JUNIT:
+                    self.skipTest("no JUNIT_CONSOLE")
+                shutil.copy(JUNIT, pathlib.Path(at, "junit-platform-console-standalone.jar"))
             if page.name == "debugger.md":  # Its program is the tutorial's.
                 java(BLOCK.findall((ROOT / "docs" / "tutorial.md").read_text(encoding="utf-8")), pathlib.Path(at))
             java(blocks, pathlib.Path(at))
