@@ -35,13 +35,23 @@ going on
   go (g) [POINT...]      all that aren't held, until a point or a breakpoint, or until nothing can happen
                          (the current thread first leaves the point that it stands at)
   profile [POINT...]     as `go`, and then which methods took the steps
-  hold N..., free N...   these threads stand still, or no longer
+  hold N..., free N...   these threads stand still, or no longer. `hold disk`: what programs don't sync stays unsafe; `hold network`:
+                         what a socket sends stays on its way until `do arrive ...`; `hold time`: no time goes by
   can                    each thing that can happen next: threads, stores on their way, the disk, packets, time
   do STEP                one of these
   drain [N...]           what these threads stored or put off, and nobody else sees yet, comes to memory
   settle                 all of the machine's stores are in memory, and all its threads have seen them
   fail                   what the current thread stands before fails: a call, a new object, a thread's start
   type TEXT              somebody types a line at the console
+
+what comes from outside, on the current machine
+  tick SECONDS           so much time goes by
+  clock SECONDS          somebody puts the wall clock forward by so much; or back, with a minus
+  power                  the power fails, and the machine starts again with what its disk kept
+  room PAGES             its disk is full but for so many pages of 4096 bytes; `room all`: no longer
+  cut N, mend N          nothing gets from this machine to machine N any more, nor back; or it does again
+  kill [N], term [N]     process N ends at once; or is asked to, as by Ctrl-C. Without N: the current thread's
+  collect [soft]         the garbage collector lets go of what nobody can reach; softly reached objects, too
   empty line             the last command again
 
 points
@@ -66,7 +76,9 @@ WORDS = {"t": "threads", "w": "where", "bt": "where", "l": "list", "p": "print",
          "u": "until", "g": "go", "c": "go", "b": "break", "q": "quit", "h": "help",
          "rn": "rline", "rs": "rstep", "rc": "rgo"}
 # These change the world, so `back` goes back over them.
-CHANGES = {"set", "rline", "rstep", "rgo", "drain", "settle", "fail", "step", "line", "into", "until", "go", "profile", "do", "type", "begin", "restore", "load"}
+OUTSIDE = {"tick", "clock", "power", "room", "cut", "mend", "kill", "term", "collect"}
+CHANGES = OUTSIDE | {"set", "rline", "rstep", "rgo", "drain", "settle", "fail", "step", "line", "into", "until", "go", "profile", "do", "type", "begin", "restore", "load"}
+STILL = ("disk", "network", "time")
 KEPT = 100
 # Steps of one `go`: a few seconds.
 MOST = 10_000_000
@@ -85,6 +97,7 @@ class Debugger:
         self.call = 0
         self.points: list[determino.Point] = []
         self.held: set[tuple[int, int, int]] = set()
+        self.still: set[str] = set()
         self.before: list[tuple] = []
         self.names: dict[str, tuple] = {}
         self.done: list[str] = []
@@ -105,6 +118,10 @@ class Debugger:
     def held_threads(self) -> list[Thread]:
         return [Thread(self.world, who) for who in sorted(self.held)]
 
+    @property
+    def all_held(self) -> list[determino.Hold]:
+        return [*self.held_threads, *sorted(self.still)]
+
     def threads_of(self, words: list[str]) -> list[Thread]:
         """`1` is thread 1 of the first process here, `0/0/1` the same with its machine and process, or a name."""
         if not words:
@@ -121,12 +138,13 @@ class Debugger:
         return found
 
     def state(self) -> tuple:
-        return self.world.copy(), self.number, self.who, set(self.held), dict(self.told), len(self.done)
+        return self.world.copy(), self.number, self.who, (set(self.held), set(self.still)), dict(self.told), len(self.done)
 
     def back_to(self, state: tuple) -> None:
         world, self.number, self.who, held, told, n = state
         # It may be gone back to again.
-        self.world, self.held, self.told, self.call = world.copy(), set(held), dict(told), 0
+        self.world, self.told, self.call = world.copy(), dict(told), 0
+        self.held, self.still = set(held[0]), set(held[1])
         del self.done[n:]
 
     # Commands
@@ -400,7 +418,7 @@ class Debugger:
 
     def do_line(self, words: list[str], into: bool = False) -> None:
         t = self.thread
-        ended = t.next_line(into, all=words == ["all"], hold=self.held_threads if words else [])
+        ended = t.next_line(into, all=words == ["all"], hold=self.all_held if words else [])
         if not ended and not t.is_gone:
             self.say(f"it didn't come to another line: {ended.why}. `can` says what can happen, and `line all` lets it")
         self.call = 0
@@ -442,7 +460,7 @@ class Debugger:
         if points and t.who not in self.held and not t.is_gone and t.can_go and t.is_at(*points):
             # It was stopped here before.
             t.step()
-        ended = self.world.run(until=points, hold=self.held_threads, most=MOST)
+        ended = self.world.run(until=points, hold=self.all_held, most=MOST)
         if ended.at:
             self.who, self.number, self.call = ended.at.who, ended.at.who[0], 0
             self.say(f"after {ended.steps} steps")
@@ -450,7 +468,7 @@ class Debugger:
         elif ended.why == "limit":
             self.say(f"after {ended.steps} steps it still goes on; `go` again lets it, `threads` says who does what")
         else:
-            held = f"; held: {', '.join(map(str, self.held_threads))}" if self.held else ""
+            held = f"; held: {', '.join(map(str, self.all_held))}" if self.all_held else ""
             self.say(f"after {ended.steps} steps nothing more can happen{held}")
             for m in self.world.machines:
                 if m.status is not None:
@@ -491,11 +509,17 @@ class Debugger:
         del self.points[int(words[0])]
 
     def do_hold(self, words: list[str]) -> None:
-        self.held.update(t.who for t in self.threads_of(words))
-        self.say(f"held: {', '.join(map(str, self.held_threads))}")
+        threads = [w for w in words if w not in STILL]
+        if threads or not words:
+            self.held.update(t.who for t in self.threads_of(threads))
+        self.still.update(w for w in words if w in STILL)
+        self.say(f"held: {', '.join(map(str, self.all_held))}")
 
     def do_free(self, words: list[str]) -> None:
-        self.held.difference_update(t.who for t in self.threads_of(words))
+        threads = [w for w in words if w not in STILL]
+        if threads or not words:
+            self.held.difference_update(t.who for t in self.threads_of(threads))
+        self.still.difference_update(words)
 
     def do_can(self, _: list[str]) -> None:
         for step in self.world.can():
@@ -524,6 +548,50 @@ class Debugger:
 
     def do_type(self, words: list[str]) -> None:
         self.machine.type(" ".join(words) + "\n")
+
+    # What comes from outside
+
+    def do_tick(self, words: list[str]) -> None:
+        self.machine.tick(float(words[0]))
+
+    def do_clock(self, words: list[str]) -> None:
+        self.machine.shift_clock(float(words[0]))
+
+    def do_power(self, _: list[str]) -> None:
+        self.machine.fail_power()
+        self.who, self.call = (self.number, 0, 0), 0
+        self.shows_place()
+
+    def do_room(self, words: list[str]) -> None:
+        self.machine.has_room(None if words[0] == "all" else int(words[0]))
+
+    def other(self, words: list[str]) -> determino.Machine:
+        n = int(words[0])
+        if not 0 <= n < len(self.world.machines) or n == self.number:
+            raise Refused(f"there is no other machine {n}")
+        return self.world.machines[n]
+
+    def do_cut(self, words: list[str]) -> None:
+        self.world.cut(self.machine, self.other(words))
+
+    def do_mend(self, words: list[str]) -> None:
+        self.world.mend(self.machine, self.other(words))
+
+    def process_of(self, words: list[str]) -> determino.Process:
+        n = int(words[0]) if words else self.who[1]
+        found = next((p for p in self.machine.processes if p.number == n), None)
+        if found is None:
+            raise Refused(f"there is no process {n}")
+        return found
+
+    def do_kill(self, words: list[str]) -> None:
+        self.process_of(words).kill()
+
+    def do_term(self, words: list[str]) -> None:
+        self.process_of(words).terminate()
+
+    def do_collect(self, words: list[str]) -> None:
+        self.process_of([]).collect(soft=words == ["soft"])
 
     def do_back(self, words: list[str]) -> None:
         n = int(words[0]) if words else 1

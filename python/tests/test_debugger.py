@@ -41,6 +41,32 @@ class Talks(unittest.TestCase):
         self.say("until load Buffers.x", "step", "free Thread-0")
         self.assertIn("console 0| 0,0", self.say("go"))
 
+    def test_a_disk_and_the_time_stand_still_and_the_power_fails(self):
+        w = determino.World()
+        (m := w.java(str(GUESTS / "classes"), "Buffers")).process("other")
+        w.java(str(GUESTS / "classes"), "Buffers")
+        self.debugger = Debugger(w, None, self.said.append)
+        self.assertIn("held: disk, time", self.say("hold disk time"))
+        now = m.look("clock")
+        self.assertIn("held: disk, time", self.say("go"))
+        self.assertEqual(m.look("clock"), now)
+        self.assertNotEqual((self.say("tick 1.5"), m.look("clock")), ("", now))
+        self.say("free disk time", "cut 1")
+        self.assertIn("no other machine 0", self.say("cut 0"))
+        self.assertIn("no process 7", self.say("kill 7"))
+        self.say("mend 1", "clock -3600", "power")
+        # What was printed before stays to be read.
+        self.assertIn("ended with 0", self.say("machine 0", "go"))
+        self.assertEqual(len(self.debugger.machine.console.splitlines()), 2)
+
+    def test_a_program_is_killed_and_that_is_gone_back_over(self):
+        self.say("begin Thread-0", "kill")
+        # As Linux and macOS have it, and Windows.
+        self.assertIn(self.debugger.machine.processes[0].status, (137, 1))
+        self.say("back")
+        self.assertIsNone(self.debugger.machine.processes[0].status)
+        self.assertIn("ended with 0", self.say("go"))
+
     def test_a_field_is_shown_as_each_thread_has_it(self):
         self.say("begin Thread-0", "until load Buffers.y", "hold", "begin Thread-1")
         self.assertEqual(self.say("views Buffers.x").splitlines(), [

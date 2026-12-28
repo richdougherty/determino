@@ -49,6 +49,9 @@ in = "0.21"
 what = "Limits of memory like a real JVM's"
 in = "0.22"
 [[roadmap]]
+what = "Commands of the debugger for the disk, the clock, the network and the power"
+in = "0.23"
+[[roadmap]]
 what = "Packages: PyPI, Maven Central, crates.io"
 
 [areas."Java versions"]

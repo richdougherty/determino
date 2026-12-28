@@ -1,5 +1,9 @@
 # Changes
 
+## 0.23.0, 28 December 2026
+
+- The debugger, its screen and VS Code's console have commands for what comes from outside: `hold disk`, `hold network` and `hold time`, `tick`, `clock`, `power`, `room`, `cut` and `mend`, `kill` and `term`, `collect`. [How](docs/guides/debugger.md#the-disk-the-clock-the-network-and-the-power).
+
 ## 0.22.0, 28 December 2026
 
 - The heap has the limit that a real JVM would take on the machine, a quarter of its memory, and `Runtime.maxMemory()` and the memory beans say so. `-Xmx`, `-XX:MaxHeapSize` and `-XX:MaxDirectMemorySize` set others, and options that make no difference here, such as `-Xms` or `-XX:+UseG1GC`, are taken from any `java` command line. [More](docs/reference/emulated/jvm.md#running-out-of-stack-and-memory).

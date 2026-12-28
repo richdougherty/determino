@@ -1241,18 +1241,17 @@ class World:
         seconds: so much time goes by at most where nothing else can happen. Where threads only wait for later than that, the
         run `rests`: `seconds=1` for a program with a thread that looks round every minute and does nothing else.
         turn: so many steps a thread does at most before the next has its turn."""
+        return self._runs(_points_of(until), hold, only, most=most, seconds=seconds, turn=turn)
+
+    def _runs(self, points: list, hold: Iterable[Hold] = (), only: Iterable[Thread] = (), *, most: int,
+              seconds: Optional[float] = None, turn: int = 10_000) -> Ended:
         hold = list(hold)
         still = {h for h in hold if isinstance(h, str)}
         if unknown := still - {"disk", "network", "time"}:
             raise ValueError(f"{', '.join(sorted(unknown))}: a thread, or \"disk\", \"network\" or \"time\"")
-        return self._runs(_points_of(until), hold, only, most=most, seconds=0.0 if "time" in still else seconds, turn=turn,
-                          network="network" not in still, disk="disk" not in still)
-
-    def _runs(self, points: list, hold: Iterable[Hold] = (), only: Iterable[Thread] = (), *, most: int,
-              seconds: Optional[float] = None, turn: int = 10_000, network: bool = True, disk: bool = True) -> Ended:
         told = [(who, p.words) for who, p in points]
         why, who, i, n = self._w.run([t.who for t in hold if not isinstance(t, str)], [t.who for t in only], told, turn, most,
-                                       seconds, network, disk, self._profile and self._profile._p)
+                                       0.0 if "time" in still else seconds, "network" not in still, "disk" not in still, self._profile and self._profile._p)
         return Ended(why, Thread(self, who) if who is not None else None, points[i][1] if i is not None else None, n)
 
     @property
