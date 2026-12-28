@@ -6,7 +6,7 @@ use crate::guest::{stop, Stop};
 use crate::jvm::classfile::{ClassFile, Const, TOO_SHORT};
 use crate::jvm::layout::Width;
 use crate::jvm::link::{call, class_in, slots, types, INTERFACE, SPECIAL, STATICALLY, VIRTUAL};
-use crate::jvm::loaders::shown;
+use crate::jvm::loaders::{hidden_name, seen_by, shown};
 use crate::jvm::native::files::{label, Code};
 use crate::jvm::native::reflect::box_of;
 use crate::jvm::{Do, Element, Handler, If, Ins, Jvm, Ref, Tail, Trouble, Ty};
@@ -527,8 +527,8 @@ impl Jvm {
             file.nest_host = Some(self.classes[self.host(nest) as usize].name.to_string());
         }
         if flags & HIDDEN != 0 {
-            // HotSpot has an address there.
-            file.hide(format!("{}+0x{:016x}", file.name, self.classes.len()));
+            let n = self.unused(|n| seen_by(number, &hidden_name(&file.name, n)));
+            file.hide(hidden_name(&file.name, n));
         }
         if number > 0 {
             file.defined_by(number);

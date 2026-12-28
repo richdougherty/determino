@@ -2711,6 +2711,10 @@ fn on_arm_a_compare_and_swap_is_a_barrier_only_if_it_is_volatile_and_one_instruc
     shape_gives_on("arm-8.0", 21, "StoreAfterSwap", &ALL_BY_ONE);
     shape_gives_on("arm-8.0", 21, "SwapThenLoad", &ALL_FOUR);
     // The interpreter has a barrier after it.
+    shape_gives_on("arm-8.0-interpreted", 21, "StoreAfterSwap", &KEPT);
+    // There it has one before it as well, which counts when it fails and so stores nothing.
+    shape_gives_on("arm-8.0-interpreted", 21, "StoreThenSwapFails", &["0,1", "1,0", "1,1"]);
+    shape_gives_on("arm-8.0", 21, "StoreThenSwapFails", &ALL_FOUR);
     shape_gives_on("arm-8.0-interpreted", 21, "SwapThenLoad", &["0,1", "1,0", "1,1"]);
     shape_gives_on("arm", 21, "StoreAfterSwapAcquire", &ALL_BY_ONE);
     shape_gives_on("arm-interpreted", 21, "StoreAfterSwapAcquire", &KEPT);

@@ -463,7 +463,8 @@ Until it waits or is gone.
 **`put_off()`**
 
 What it stands before, a load or a store, is done later than what comes after it. Of an ARM processor; if the
-processor may not do that here, NotReached.
+processor may not do that here, NotReached. A compare-and-set behind it brings the store out, unless that is put off
+too.
 
 **`older(back=1)`**
 

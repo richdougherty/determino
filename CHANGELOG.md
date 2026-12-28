@@ -1,5 +1,11 @@
 # Changes
 
+## 0.10.1, 27 December 2026
+
+- Two threads that each make a lambda's class at the same time get a class each. They could get one name for both, and one of them a `LinkageError`.
+- On `arm-8.0-interpreted` a compare-and-set has a barrier before it as well. One that failed could load before an earlier store of its thread was seen, which a real JVM's can't.
+- The README says which JVMs are emulated, how many libraries were tested, and how many bugs were found in how many projects.
+
 ## 0.10.0, 27 December 2026
 
 - `world.run(seconds=1)` rests where threads only wait for later than that. A program with a thread that looks round every minute went on until its steps were used up. In Java: `run().most(Duration)`.

@@ -102,8 +102,9 @@ An ARM processor, running what HotSpot makes of Java's accesses, with JDK 21 or 
   monitor by an atomic instruction that is a barrier.
 - `compareAndSet` is a barrier on `arm`. In compiled code on `arm-8.0` it is not: a store before it and one after it
   can be seen the other way round, and so can a store in it and a later load.
-- Compiled code has weaker instructions for the plain, acquire and release forms of `weakCompareAndSet`; the
-  interpreter has one for all. A weak one fails for no reason only in compiled code on `arm-8.0`.
+- Compiled code has weaker instructions for the plain, acquire and release forms of `weakCompareAndSet`; all of them
+  still release. The interpreter has one for all, with a barrier behind it, and on `arm-8.0` one before it too. A weak
+  one fails for no reason only in compiled code on `arm-8.0`.
 
 ### How it was checked
 

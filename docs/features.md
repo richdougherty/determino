@@ -7,9 +7,9 @@
 | | ✅ done | 🟡 in part | ⬜ not started | ❔ not tried | ➖ out of scope |
 |---|---|---|---|---|---|
 | [Java versions](#java-versions) | 2 |  | 4 |  |  |
-| [Processors and memory models](#processors-and-memory-models) | 6 |  | 3 |  |  |
+| [Processors and memory models](#processors-and-memory-models) | 6 |  | 4 |  |  |
 | [Operating systems](#operating-systems) | 1 | 2 | 1 |  |  |
-| [Libraries and applications](software.md) | 120 |  | 2 |  |  |
+| [Libraries and applications](software.md) | 124 |  | 2 |  |  |
 | [JVMs](#jvms) | 1 | 1 | 3 |  |  |
 | [The language and its class files](#the-language-and-its-class-files) | 7 | 2 |  | 1 |  |
 | [Threads](#threads) | 7 |  |  |  |  |
@@ -44,6 +44,7 @@ More: [memory](reference/emulated/memory.md).
 | ✅ | ARMv7 | 32 bits |
 | ✅ | POWER |  |
 | ✅ | Views | a model weaker than x86, for a quick look |
+| ⬜ | Java access modes (JAM) | what `java.util.concurrent` is written for: plain, opaque, acquire and release, volatile |
 | ⬜ | Java's own memory model | every order that Java allows, on whatever processor |
 | ⬜ | RISC-V |  |
 | ⬜ | s390x |  |

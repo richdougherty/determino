@@ -9,7 +9,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 DOCS = ROOT / "docs"
 MARKS = {"done": "✅", "part": "🟡", "todo": "⬜", "untried": "❔", "out": "➖"}
 WORDS = {"done": "done", "part": "in part", "todo": "not started", "untried": "not tried", "out": "out of scope"}
-IN_README = ["Java versions", "Processors and memory models", "Operating systems"]
+IN_README = ["Java versions", "JVMs", "Processors and memory models", "Operating systems"]
 
 
 def read(name):
@@ -75,7 +75,7 @@ for title in IN_README:
     items = areas[title][1]
     short.append(f"| [{title}](docs/features.md{anchor(title)}) | "
                  + " | ".join(", ".join(n for n, s, _ in items if s == wanted) for wanted in ("done", "part", "todo")) + " |")
-short.append(f"| [Libraries and applications](docs/software.md) | {work}, among them Spring Boot, Kafka, Netty and Hibernate | | "
+short.append(f"| [Libraries and applications](docs/software.md) | {work}, among them Spring Boot, Kafka, Netty and Hibernate; tests steer {steered} of them into rare moments | | "
              f"{', '.join(name for name, status, _ in every if status == 'todo')} |")
 
 readme = (ROOT / "README.md").read_text(encoding="utf-8")

@@ -872,7 +872,8 @@ impl Jvm {
             return None;
         }
         let object = self.class_names["java/lang/Object"];
-        let name = lambda_in(&self.classes[caller as usize].name, self.classes.len());
+        let named = |n| lambda_in(&self.classes[caller as usize].name, n);
+        let name = named(self.unused(named));
         let k = self.class(&name, 0, Some(object), vec![interface], vec![], vec![], None);
         const PUBLIC: u16 = 1;
         let n = slots(&arguments) + 1;

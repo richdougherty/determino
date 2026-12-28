@@ -1,10 +1,10 @@
 # What it has found
 
-_Generated on 27 December 2026 at 09:05 UTC from our own lists of issues._
+_Generated on 27 December 2026 at 14:25 UTC from our own lists of issues._
 
 234 bugs in 49 other projects, which came up while building and testing _determino_: by its searches, by stress tests, and by reading code and then making the bug happen. The most important come first, by project and within each.
 
-**117 more are withheld**, because they are, or might be, relevant to security. They aren't described here before a fix is out.
+**119 more are withheld**, because they are, or might be, relevant to security. They aren't described here before a fix is out.
 
 **Sorry about the length of this list**, and that 197 of these bugs aren't reported yet. They came up faster than one person can report them well: each needs a search for earlier reports, a small program that shows it, and a text that follows the project's own rules. Sending them all at once would only move that work to the maintainers, so they go out a few at a time.
 
