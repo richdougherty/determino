@@ -85,7 +85,6 @@ public class FullDisk {
 
     /** So many bytes are free again, more or less. */
     static void room(int bytes) throws Exception {
-        Files.write(at.resolve("spare"), new byte[0]);
         try (RandomAccessFile f = new RandomAccessFile(at.resolve("fill").toFile(), "rw")) {
             f.setLength(f.length() - bytes);
             f.getFD().sync();
@@ -119,7 +118,10 @@ public class FullDisk {
         say("is there one", () -> Files.exists(at.resolve("copy")) + " " + size("copy"));
         say("a write of nothing", () -> { try (FileChannel c = FileChannel.open(at.resolve("old"), WRITE, APPEND)) { return c.write(ByteBuffer.allocate(0)); } });
 
+        for (int i = 0; i < 200; i++) Files.deleteIfExists(at.resolve("d" + i));
+        for (String n : List.of("new", "long", "far", "copy", "small2", "empty")) Files.deleteIfExists(at.resolve(n));
         room(300_000);
+        say("100 bytes by a channel", () -> { try (FileChannel c = FileChannel.open(at.resolve("s"), CREATE, WRITE)) { return c.write(ByteBuffer.allocate(100)); } });
         say("1 MB by a channel", () -> { try (FileChannel c = FileChannel.open(at.resolve("a"), CREATE, WRITE)) { return c.write(ByteBuffer.allocate(1 << 20)); } });
         say("its length", () -> size("a") + ", free " + free());
         Files.deleteIfExists(at.resolve("a"));
