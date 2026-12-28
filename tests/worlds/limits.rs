@@ -183,7 +183,7 @@ fn what_cant_fail_isnt_let_fail_and_nothing_changes() {
     until(&mut w, MAIN, "write fd 1");
     let before = w.clone();
     assert_eq!("fail 0/0/0".parse(), Ok(Step::Fail(0, 0, 0)));
-    assert_eq!(w.describe(Step::Fail(0, 0, 0)), "fail 0/0/0 nothing that can fail");
+    assert_eq!(w.describe(Step::Fail(0, 0, 0)), "fail 0/0/0 it needs an error's name, as in fail 0/0/1/EIO");
     assert!(!w.step(Step::Fail(0, 0, 0)).unwrap());
     assert!(!w.step(Step::Fail(0, 0, 9)).unwrap());
     assert!(w == before);

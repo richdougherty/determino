@@ -38,6 +38,8 @@ Name classes with or without their package, and nested classes as `Outer$Inner`.
 |---|---|
 | `m/p/t` | the thread does what it stands before |
 | `fail m/p/t` \* | what the thread stands before fails: a call, a new object, or the start of a thread |
+| `fail m/p/t/ERROR` \* | the system call that the thread stands before fails with this error, such as `EIO`, and has no effect: see [the guide](../guides/failures.md#fail-reads-writes-and-other-system-calls) |
+| `short m/p/t/n` \* | the read or write that the thread stands before transfers only `n` bytes |
 | `overlook m/p/t` \* | on JDK 21: the thread notifies another thread that wakes up by itself at that moment and takes no note of it, so the notice is lost |
 | **Memory** | |
 | `drain m/p/t` | the thread's oldest waiting store reaches memory |

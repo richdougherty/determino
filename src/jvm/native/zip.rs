@@ -150,10 +150,10 @@ impl Jvm {
         }
     }
 
-    pub(crate) fn zip_message(&self, stream: i64) -> String {
+    pub(crate) fn zip_message(&self, stream: i64) -> Option<String> {
         match self.streams.get(&stream) {
-            Some(Stream::Inflate(s)) => s.message.clone().unwrap_or_default(),
-            _ => String::new(),
+            Some(Stream::Inflate(s)) => s.message.clone(),
+            _ => None,
         }
     }
 
@@ -187,9 +187,13 @@ impl Jvm {
             ("Deflater" | "Inflater", "reset") if descriptor == "J)V" => vec![Local(0), Ins::Zip(Zip::Reset), Return],
             ("Deflater" | "Inflater", "end") if descriptor == "J)V" => vec![Local(0), Ins::Zip(Zip::End), Return],
             ("Deflater" | "Inflater", "setDictionary" | "setDictionaryBuffer") if descriptor.starts_with('J') => {
-                let throw = Call(self.thrower("java/lang/IllegalArgumentException", None));
+                // zlib may still have the text of an earlier error.
+                let wrong = "java/lang/IllegalArgumentException";
+                let init = self.refer(call(SPECIAL, wrong, "<init>(Ljava/lang/String;)V"));
+                let new = self.refer(Ref::New(wrong.into()));
                 code.add(&[Local(0)]).add(&place(2, name.ends_with("Buffer"))).add(&[Ins::Zip(Zip::Dictionary)]);
-                code.add(&[If(self::If::Ne, label(0)), throw]).mark(0).add(&[Return]).end()
+                code.add(&[If(self::If::Ne, label(0)), new, Dup(1, 0), Local(0), ZipMessage, init, Throw]);
+                code.mark(0).add(&[Return]).end()
             }
             ("Inflater", "inflateBytesBytes" | "inflateBytesBuffer" | "inflateBufferBytes" | "inflateBufferBuffer") => {
                 let this = "java/util/zip/Inflater";

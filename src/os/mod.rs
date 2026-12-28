@@ -5,6 +5,7 @@ pub mod clock;
 pub mod completion_ports;
 pub mod directory_changes;
 pub(crate) mod fast_path;
+pub mod faults;
 mod files;
 pub mod inotify;
 pub(crate) mod jvm_process;
@@ -479,7 +480,7 @@ impl Machine {
         self.sockets.forgets(n);
         let now = self.clocks.read(&self.counter, Clock::Monotonic);
         match o.thing {
-            Thing::Socket(s) => self.sockets.close(s, now, false),
+            Thing::Socket(s) => self.sends_by(s, |sockets| sockets.close(s, now, false)),
             Thing::Pipe { of, writes } => self.sockets.pipe_closes(of, writes),
             Thing::Watch(w) => _ = self.sockets.watches.remove(&w),
             Thing::Queue(q) => _ = self.sockets.queues.remove(&q),

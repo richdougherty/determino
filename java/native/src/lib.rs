@@ -7,19 +7,21 @@ use determino::drive::{Ended, HeapObject, Point, Run, Value};
 use determino::guest::scripted::{Call, CallResult};
 use determino::guest::Stop;
 use determino::jvm::image::Image;
-use determino::jvm::limits::Fails;
 use determino::memory::Memory;
 use determino::world::{Step, World};
 use jni::errors::ThrowRuntimeExAndDefault;
 use jni::objects::{JClass, JObjectArray, JString};
 use jni::sys::jlong;
 use jni::EnvUnowned;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 /// The worlds by their numbers: a number that Java kept too long finds none, and nothing else goes wrong.
-static WORLDS: Mutex<Vec<Option<Arc<Mutex<World>>>>> = Mutex::new(Vec::new());
+/// Each by its number. A number is never given twice: whoever still has a closed world's is told so.
+static WORLDS: Mutex<BTreeMap<i64, Arc<Mutex<World>>>> = Mutex::new(BTreeMap::new());
+static MADE: AtomicI64 = AtomicI64::new(0);
 /// Reading a JDK takes a moment, so each is read once.
 static JDKS: Mutex<Option<HashMap<String, Image>>> = Mutex::new(None);
 
@@ -53,13 +55,9 @@ fn locked<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 fn keep(w: World) -> Vec<String> {
-    let mut all = locked(&WORLDS);
-    let free = all.iter().position(Option::is_none).unwrap_or(all.len());
-    if free == all.len() {
-        all.push(None);
-    }
-    all[free] = Some(Arc::new(Mutex::new(w)));
-    vec![free.to_string()]
+    let number = MADE.fetch_add(1, Ordering::Relaxed);
+    locked(&WORLDS).insert(number, Arc::new(Mutex::new(w)));
+    vec![number.to_string()]
 }
 
 fn jdk(home: &str) -> Result<Image, String> {
@@ -282,14 +280,11 @@ fn answer(world: i64, what: &str, words: &[&str]) -> Result<Vec<String>, Failure
         ("components", _) => return Ok(COMPONENTS.iter().map(|c| c.to_string()).collect()),
         _ => (),
     }
-    let found = |n: i64| {
-        let all = locked(&WORLDS);
-        usize::try_from(n).ok().and_then(|n| all.get(n)?.clone()).ok_or(Failure::Wrong("this world is closed".into()))
-    };
+    let found = |n: i64| locked(&WORLDS).get(&n).cloned().ok_or(Failure::Wrong("this world is closed".into()));
     let mine = found(world)?;
     match (what, words) {
         ("close", _) => {
-            locked(&WORLDS)[world as usize] = None;
+            locked(&WORLDS).remove(&world);
             return Ok(vec![]);
         }
         // Not both locked at once: two threads could each hold one.
@@ -338,6 +333,12 @@ fn answer(world: i64, what: &str, words: &[&str]) -> Result<Vec<String>, Failure
         }
         ("can", _) => w.can()?.iter().map(Step::to_string).collect(),
         ("step", [s]) => truth(w.step(step(s)?)?),
+        ("tick", [m, nanoseconds]) => {
+            let m: u32 = number(m)?;
+            let counter = &w.machines.get(m as usize).ok_or("no such machine")?.counter;
+            let cycles = counter.cycles_of(number(nanoseconds)?);
+            truth(w.step(Step::Tick(m, cycles))?)
+        }
         ("describe", [s]) => vec![w.describe(step(s)?)],
         ("threads", _) => w.threads().into_iter().filter(|t| !w.is_gone(*t)).map(thread_id).collect(),
         ("gone", [t]) => truth(w.is_gone(who(t)?)),
@@ -351,15 +352,8 @@ fn answer(world: i64, what: &str, words: &[&str]) -> Result<Vec<String>, Failure
         ("in", [t, method]) => truth(w.is_in(who(t)?, method)),
         ("at", [t, words @ ..]) => truth(w.is_at(who(t)?, &[Point::parse(words)?])?.is_some()),
         ("run", _) => run(w, words)?,
-        ("can fail", [t, what]) => {
-            let what = match *what {
-                "stack" => Fails::Stack,
-                "heap" => Fails::Heap,
-                "start" => Fails::Start,
-                _ => return Err("stack, heap or start".into()),
-            };
-            truth(w.run_until_failable(who(t)?, what)?.0)
-        }
+        ("can fail", [t, what]) => truth(w.run_until_failable(who(t)?, what.parse()?)?.0),
+        ("possible errors", [t]) => w.possible_errors(who(t)?)?.into_iter().map(String::from).collect(),
         ("compile", [p, name, ways @ ..]) => {
             let p = of_process(w, p)?;
             let method = method(w, p, name)?;

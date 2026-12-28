@@ -19,11 +19,15 @@ const REGULAR: u32 = 0o100000;
 /// As much as is read in one go.
 const MOST: u64 = 1 << 23;
 
+/// A file with more bytes than this can't be mapped.
+const LARGEST: u64 = 1 << 32;
+
 /// A file that is mapped has a copy on the machine's own disk, which the machine's memory goes with.
 #[derive(Clone, Serialize, Deserialize)]
 struct Copy {
-    /// Open for as long as it is mapped.
+    /// Open for as long as it is mapped, and for writing if any mapping is written to it.
     file: Number,
+    writes: bool,
     node: Node,
     path: String,
 }
@@ -40,7 +44,12 @@ pub(super) struct Files {
 }
 
 fn stat(m: Stat) -> Answer {
-    Answer::Words(vec![m.mode as i64, m.file.1 as i64, m.names as i64, m.size as i64, m.changed])
+    Answer::Words(
+        vec![m.mode as i64, m.file.1 as i64, m.names as i64, m.size as i64, m.changed]
+            .into_iter()
+            .chain([m.file.0 as i64, m.user as i64, m.group as i64])
+            .collect(),
+    )
 }
 
 fn is_of_the_jdk(path: &[u8]) -> bool {
@@ -109,7 +118,7 @@ impl Files {
             Request::Map { from, count, writes, private, .. } => {
                 let flags = if *writes && !private { flags::READ_AND_WRITE } else { 0 };
                 os.open(&path, flags, 0).and_then(|f| {
-                    let done = self.maps(machine, os, who.0, f, (*from, *count), *private);
+                    let done = self.maps(machine, os, who.0, (f, flags != 0), (*from, *count), *private);
                     self.closes(os, f);
                     done
                 })
@@ -171,7 +180,9 @@ impl Files {
             {
                 Err("EACCES")
             }
-            Request::Map { from, count, private, .. } => self.maps(machine, os, p, n, (*from, *count), *private),
+            Request::Map { from, count, private, .. } => {
+                self.maps(machine, os, p, (n, writes), (*from, *count), *private)
+            }
             Request::Read { max, at, .. } => read(os, n, *max as u64, *at).map(Answer::Bytes),
             Request::Scatter { from, count, .. } => {
                 let places = machine.processes[p as usize].parts(t, *from, *count);
@@ -221,13 +232,17 @@ impl Files {
         machine: &mut Machine,
         os: &mut dyn Posix,
         p: u32,
-        file: Number,
+        (file, writes): (Number, bool),
         (from, count): (u64, u64),
         private: bool,
     ) -> Known {
         let about = os.stat(FileTarget::Open(file))?;
         if about.mode & FORMAT != REGULAR {
             return Err("ENODEV");
+        }
+        // Simple: all of the file is read, whatever part is mapped.
+        if about.size > LARGEST {
+            return Err("ENOMEM");
         }
         let mut bytes = Vec::with_capacity(about.size as usize);
         loop {
@@ -245,14 +260,24 @@ impl Files {
             _ if private => Place::Node(Node::MAX),
             Some(c) => {
                 machine.copies_are(c.node, &bytes);
-                Place::Node(c.node)
+                let node = c.node;
+                if writes && !c.writes {
+                    // What is stored has to go by one that can write.
+                    let c = self.copies.get_mut(&about.file).expect("the same");
+                    let old = std::mem::replace(&mut c.file, file);
+                    c.writes = true;
+                    if !self.open.contains_key(&old) {
+                        os.close(old);
+                    }
+                }
+                Place::Node(node)
             }
             None => {
                 let path = format!("/outside/{file}");
                 machine.disk.put(&path, bytes.clone())?;
                 let Place::Node(node) = machine.disk.find(&path)? else { unreachable!("it was put there") };
                 machine.goes_through.insert(node);
-                self.copies.insert(about.file, Copy { file, node, path });
+                self.copies.insert(about.file, Copy { file, writes, node, path });
                 Place::Node(node)
             }
         };

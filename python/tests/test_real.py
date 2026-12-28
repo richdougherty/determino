@@ -81,6 +81,28 @@ class Real(unittest.TestCase):
     def test_files(self):
         self.same("Disk")
 
+    def test_what_files_seldom_show_and_a_child_that_reads_late(self):
+        real, ours = (subprocess.run([*java, "-cp", "classes", "Seldom", count], cwd=self.at, env=self.environment, text=True, timeout=100,
+                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                      for java, count in (([BIN / "java"], "real.count"), ([sys.executable, "-m", "determino.java"], "our.count")))
+        self.assertEqual((ours.stdout, ours.stderr), (real.stdout, real.stderr))
+        for count in "real.count", "our.count":
+            for _ in range(100):
+                said = pathlib.Path(self.at, count).read_text().strip()
+                if said:
+                    break
+                time.sleep(0.1)
+            self.assertEqual(said, "200000", count)
+
+    def test_who_sends_to_a_closed_connection_is_told(self):
+        p = self.begins("Closes")
+        with socket.create_connection(("127.0.0.1", int(p.stdout.readline())), timeout=60) as s, self.assertRaises(OSError):
+            self.assertEqual(p.stdout.readline(), "closed\n")
+            for _ in range(200):
+                s.sendall(b"x")
+                time.sleep(0.05)
+        p.communicate("\n", timeout=60)
+
     def test_processes_that_it_starts(self):
         self.same("Children")
 

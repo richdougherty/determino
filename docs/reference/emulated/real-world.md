@@ -14,6 +14,7 @@
 
 - It is slower: some hundred times slower when a program computes.
 - `java.home` is `/jdk`. A path below it refers to the real JDK, including for processes that the program starts.
+- A file larger than 4 GB cannot be mapped ("Map failed"). Smaller files are read whole, whatever part is mapped.
 - If another process changes a mapped file in the meantime, the mapping does not show the change until the file is read.
 - File locks are always granted. Other processes are not kept out.
 - `Files.isReadable` and similar methods go by the file's mode.
@@ -21,7 +22,9 @@
 - Watching a directory and sockets that have a path end the run with the name of what was asked for.
 - Extended file attributes cannot be written or read: "Operation not supported", as on a file system without them.
 - A socket closed with `SO_LINGER` 0 closes in the ordinary way. Urgent bytes arrive with the others.
-- `SO_REUSEPORT` makes no difference.
+- `SO_REUSEPORT` makes no difference. Two `MulticastSocket`s cannot share a port.
+- Datagrams to a group go out by the system's own choice of interface, whatever `IP_MULTICAST_IF` says.
+- A connected `DatagramSocket` is not told that nobody listens at the other end: it waits instead of throwing `PortUnreachableException`.
 - What [is not emulated](../limits.md) is not available here either, especially libraries with native code.
 
 ## What a script can do

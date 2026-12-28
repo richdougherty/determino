@@ -121,7 +121,15 @@ fn time(at: i64) -> FileTimes {
 
 fn stat_of(m: &Metadata) -> Stat {
     let changed = m.mtime().saturating_mul(1_000_000_000).saturating_add(m.mtime_nsec());
-    Stat { mode: m.mode(), file: (m.dev(), m.ino()), names: m.nlink(), size: m.size(), changed }
+    Stat {
+        mode: m.mode(),
+        file: (m.dev(), m.ino()),
+        names: m.nlink(),
+        size: m.size(),
+        changed,
+        user: m.uid(),
+        group: m.gid(),
+    }
 }
 
 /// Where who is at this address is reached from this computer.
@@ -153,6 +161,9 @@ fn says(command: &str, words: &[&str]) -> Option<String> {
     let out = std::process::Command::new(command).args(words).stdin(Stdio::null()).output().ok()?;
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim_end().to_string())
 }
+
+/// `O_NONBLOCK`.
+const NO_WAIT: i32 = if cfg!(target_os = "macos") { 4 } else { 0o4000 };
 
 /// The flags of `open` beside how it is read and written, from Linux's on x86 to this computer's.
 fn flags_here(all: u32) -> i32 {
@@ -189,6 +200,8 @@ fn of_the_user() -> Vec<(String, String)> {
     let mut has = |name: &str, value: Option<String>| all.extend(value.map(|v| (name.to_string(), v)));
     has("user_name", says("id", &["-un"]));
     has("group_name", says("id", &["-gn"]));
+    has("user_id", says("id", &["-u"]));
+    has("group_id", says("id", &["-g"]));
     has("user_home", variable("HOME"));
     has("os_version", if is_mac { says("sw_vers", &["-productVersion"]) } else { says("uname", &["-r"]) });
     has("java_io_tmpdir", variable("TMPDIR").filter(|_| is_mac));
@@ -399,7 +412,14 @@ impl Posix for Here {
 
     fn set_time(&mut self, of: FileTarget, at: i64) -> Result<(), Error> {
         told(match of {
-            FileTarget::Path(p) => File::open(path(p)).and_then(|f| f.set_times(time(at))),
+            FileTarget::Path(p) => {
+                // Whoever has a file may set its times, read it or not. A pipe mustn't be waited for.
+                let opens = |writes: bool| {
+                    let mut how = OpenOptions::new();
+                    how.read(!writes).write(writes).custom_flags(NO_WAIT).open(path(p))
+                };
+                opens(false).or_else(|_| opens(true)).and_then(|f| f.set_times(time(at)))
+            }
             FileTarget::Itself(_) => return Err("EOPNOTSUPP"),
             FileTarget::Open(n) => self.file(n)?.set_times(time(at)),
         })
@@ -557,10 +577,16 @@ impl Posix for Here {
         Ok((n, at))
     }
 
-    fn sends_datagram(&mut self, n: Number, to: Address, bytes: &[u8], to_all: bool) -> Result<(), Error> {
+    fn sends_datagram(&mut self, n: Number, to: Address, bytes: &[u8], goes: Goes) -> Result<(), Error> {
         let Some(There::Datagrams(_, own)) = self.all.get(&n) else { return Err("EBADF") };
-        if to_all {
+        if goes.to_all {
             told(own.set_broadcast(true))?;
+        }
+        if let Some(hops) = goes.hops {
+            told(own.set_multicast_ttl_v4(hops))?;
+        }
+        if let Some(to_ours) = goes.to_ours {
+            told(own.set_multicast_loop_v4(to_ours))?;
         }
         let mut to = real(to);
         if let (Ok(SocketAddr::V6(_)), IpAddr::V4(ip)) = (own.local_addr(), to.ip()) {

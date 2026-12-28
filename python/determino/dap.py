@@ -19,6 +19,9 @@ from ._expressions import Refused, Scope, follow
 from ._sources import Sources
 from .debugger import COMMANDS, Debugger, Effect, at_work, full_name
 
+#: What a client asks for that has no value.
+NO_VALUE = (NotModelled, Refused, ValueError, KeyError, IndexError, AttributeError, TypeError, OverflowError)
+
 #: The world goes on for so many steps, and then it is looked whether the client wants something.
 SLICE = 2_000_000
 #: So many elements of an array are shown if the client doesn't ask for others.
@@ -359,7 +362,7 @@ class Adapter:
     def resume(self, stepping: Optional[Thread] = None, to: Optional[Point] = None, only: Iterable[Thread] = ()) -> None:
         """Until there is something to tell the client, which can ask in between."""
         self.forget()
-        only, first = list(only), True
+        only, first, waits = list(only), True, []
         while True:
             # The client can set others while the program goes on.
             breaks = [b for some in self.breaks.values() for b in some]
@@ -369,10 +372,12 @@ class Adapter:
             if stepping and to:
                 points.append(([stepping.who], to))
             if first:
-                self.leave_points(points, only)
+                waits = self.leave_points(points, only)
             first = False
+            waits = [t for t in waits if not t.is_gone and not t.can_go]
             # A held thread can still be told to go alone.
-            ended = self.world._run_to(points, sorted(self.debugger.held_parts) if only else self.debugger.all_held, only, max_steps=SLICE)
+            ended = self.world._run_to(points, sorted(self.debugger.held_parts) if only else self.debugger.all_held, only,
+                                       max_steps=SLICE, past=waits)
             self.report_changes()
             if ended.thread:
                 why = self.reason(ended.thread, points, breaks, stepping)
@@ -384,13 +389,19 @@ class Adapter:
             elif self.answer_waiting():
                 return None
 
-    def leave_points(self, points: list, only: list[Thread]) -> None:
-        """Whoever was stopped somewhere goes on from there first."""
+    def leave_points(self, points: list, only: list[Thread]) -> list[Thread]:
+        """Whoever was stopped somewhere goes on from there first. Returns those that have to wait there: they have been told
+        of already."""
+        waits = []
         held = {t.who for t in only}
         for t in self.world.threads:
             mine = [p for who, p in points if not who or t.who in who]
-            if (t.who in held if held else t.who not in self.debugger.held) and t.can_go and mine and t.is_at(*mine):
-                t.step()
+            if (t.who in held if held else t.who not in self.debugger.held) and mine and t.is_at(*mine):
+                if t.can_go:
+                    t.step()
+                else:
+                    waits.append(t)
+        return waits
 
     def answer_waiting(self) -> bool:
         """What the client asks meanwhile. True: the program is to stand still."""
@@ -413,7 +424,7 @@ class Adapter:
             if (b.condition and not self.holds(b.condition, t)) or (b.hits and not is_count(b.hits, b.count)):
                 continue
             if b.log:
-                words = re.sub(r"\{([^}]*)\}", lambda m: self.text(self.value(m[1], t, 0)), b.log)
+                words = re.sub(r"\{([^}]*)\}", lambda m: self.logged(m[1], t), b.log)
                 self.event("output", category="console", output=words + "\n")
                 continue
             hit.append(b)
@@ -425,6 +436,12 @@ class Adapter:
             return "step", {}
         return None
 
+    def logged(self, expression: str, t: Thread) -> str:
+        try:
+            return self.text(self.value(expression, t, 0))
+        except NO_VALUE as e:
+            return f"<{e}>"
+
     def holds(self, condition: str, t: Thread) -> bool:
         m = re.fullmatch(r"(.+?)\s*(==|!=|<=|>=|<|>)\s*(.+)", condition)
         try:
@@ -433,7 +450,7 @@ class Adapter:
             a, b = self.value(m[1], t, 0), self.value(m[3], t, 0)
             return {"==": lambda: a == b, "!=": lambda: a != b, "<=": lambda: a <= b, ">=": lambda: a >= b,
                     "<": lambda: a < b, ">": lambda: a > b}[m[2]]()
-        except (Refused, ValueError, KeyError, IndexError, AttributeError, TypeError) as e:
+        except NO_VALUE as e:
             self.event("output", category="important", output=f"the condition {condition}: {e}\n")
             return True
 
@@ -508,7 +525,8 @@ class Adapter:
 
     def frame(self, number: Optional[int]) -> tuple[Thread, int]:
         if number is None:
-            return self.world.threads[0], 0
+            # At the end there is none left, and some commands need none.
+            return next(iter(self.world.threads), self.debugger.thread), 0
         if not 0 < number <= len(self.frames):
             raise Failed("the program has advanced since then")
         return self.frames[number - 1]
@@ -646,7 +664,11 @@ class Adapter:
         if COMMANDS[name].effect in (Effect.WORLD, Effect.HISTORY):
             self.world = d.world
             self.forget()
-            self.next_action = lambda: self.stopped("step", d.thread if not d.thread.is_gone else self.world.threads[0])
+
+            def shows() -> None:
+                t = d.thread if not d.thread.is_gone else next(iter(self.world.threads), None)
+                self.stopped("step", t) if t else self.stopped_for_good()
+            self.next_action = shows
         return {"result": said, "variablesReference": 0}
 
     def on_exception_info(self, asked: dict) -> dict:

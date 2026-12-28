@@ -198,6 +198,8 @@ pub struct Jvm {
     pub(crate) daemons: BTreeSet<u32>,
     /// Directories that are being read: the names that are left, the next one last.
     pub(crate) listings: BTreeMap<i64, Vec<Listed>>,
+    /// How many there have been: the number of the last.
+    pub(crate) listed: i64,
     /// What zlib keeps, by the number that a Deflater or Inflater has for it.
     pub(crate) streams: BTreeMap<i64, crate::jvm::native::zip::Stream>,
     /// Where an exception was made: methods and places in them, the innermost first.
@@ -386,6 +388,11 @@ pub(crate) enum Ref {
 }
 
 impl Jvm {
+    /// Its files are those of this computer.
+    pub(crate) fn is_in_the_real_world(&self) -> bool {
+        !self.here.is_empty()
+    }
+
     /// Whether it is the call of `main` that a JVM makes when it has started.
     pub(crate) fn is_what_starts(&self, method: u32) -> bool {
         *self.methods[method as usize].name == *STARTS
@@ -476,6 +483,7 @@ impl Jvm {
             blocked: 0,
             daemons: BTreeSet::new(),
             listings: BTreeMap::new(),
+            listed: 0,
             streams: BTreeMap::new(),
             traces: BTreeMap::new(),
             reports: BTreeMap::new(),

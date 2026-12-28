@@ -16,7 +16,7 @@
 | [Memory and garbage collection](#memory-and-garbage-collection) | 4 |  | 1 |  |  |
 | [JDK standard library](#jdk-standard-library) | 12 | 4 | 6 |  |  |
 | [Compilers](#compilers) | 3 | 5 | 3 |  |  |
-| [Files and disks](#files-and-disks) | 2 | 3 | 4 |  |  |
+| [Files and disks](#files-and-disks) | 3 | 3 | 3 |  |  |
 | [Network, clocks, and processes](#network-clocks-and-processes) | 7 | 2 |  |  | 1 |
 | [Scripting and execution control](#scripting-and-execution-control) | 9 | 1 | 1 |  |  |
 | [Automated schedule exploration](#automated-schedule-exploration) | 1 |  | 6 |  |  |
@@ -198,7 +198,7 @@ See [files](reference/emulated/files.md) and [power cuts](guides/power-cuts.md).
 | ⬜ | XFS, ZFS |  |
 | 🟡 | Full disk | Linux only |
 | 🟡 | Partial writes | Linux only |
-| ⬜ | Read and write errors |  |
+| ✅ | Read and write errors | [any error of the system, or fewer bytes than asked for](guides/failures.md#fail-reads-writes-and-other-system-calls) |
 | ⬜ | Network file systems |  |
 
 ## Network, clocks, and processes
@@ -215,7 +215,7 @@ See [network](reference/emulated/network.md) and [time](reference/emulated/time.
 | ✅ | Clock adjustments and skew between machines |  |
 | ✅ | Clock drift | up to a tenth apart, as Linux allows |
 | ✅ | Killed processes and scripted processes |  |
-| 🟡 | Name resolution | machines find each other by name; lookups cannot be made to fail |
+| 🟡 | Name resolution | machines find each other by name; lookups fail only by script |
 | ➖ | Running native executables directly | scripts simulate them instead, which covers testing needs |
 
 ## Scripting and execution control

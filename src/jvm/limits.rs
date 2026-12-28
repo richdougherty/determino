@@ -73,12 +73,27 @@ const NO_STACK: &str = "java/lang/StackOverflowError";
 const THROWABLE: &str = "java/lang/Throwable";
 const OBJECT: &str = "Ljava/lang/Object;";
 
-/// What there isn't enough of.
+/// What can fail: there isn't enough of it, or the system says no.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Fails {
     Stack,
     Heap,
     Start,
+    /// See [`crate::os::faults`].
+    SystemCall,
+}
+
+impl std::str::FromStr for Fails {
+    type Err = String;
+    fn from_str(s: &str) -> Result<Fails, String> {
+        Ok(match s {
+            "stack" => Fails::Stack,
+            "heap" => Fails::Heap,
+            "start" => Fails::Start,
+            "system call" => Fails::SystemCall,
+            _ => return Err("stack, heap, start or system call".into()),
+        })
+    }
 }
 
 impl Kind {

@@ -285,7 +285,7 @@ impl Machine {
 
     /// A JVM gets a Java agent, and a thread that starts it.
     pub(crate) fn attach(&mut self, p: i64, agent: &str) -> Option<u32> {
-        let process = self.processes.get_mut(usize::try_from(p).ok()?).filter(|p| p.ended.is_none())?;
+        let process = self.process_of(p).and_then(|n| self.processes.get_mut(n)).filter(|p| p.ended.is_none())?;
         let Program::Jvm(j) = &process.program else { return None };
         let (by, object) = process.platform_threads(j).first().map(|t| (t.0, t.1.object))?;
         let new = process.spawn(None);
@@ -305,7 +305,7 @@ impl Machine {
     }
 
     pub(crate) fn has_started(&self, p: i64, agent: u32) -> Option<i64> {
-        let there = usize::try_from(p).ok().and_then(|p| self.processes.get(p)).filter(|p| p.ended.is_none());
+        let there = self.process_of(p).map(|n| &self.processes[n]).filter(|p| p.ended.is_none());
         match there.map(|p| &p.program) {
             Some(Program::Jvm(j)) => j.agents[agent as usize].started,
             _ => Some(-1),

@@ -155,8 +155,29 @@ public final class EmulatedThread {
     }
 
     /**
-     * Runs the thread alone until {@link #fail} can make a call ({@code stack}), a new object ({@code heap}), or a
-     * {@code start} fail.
+     * Causes the system call that the thread stands before to fail with this error, such as {@code EIO}. The call has no
+     * effect.
+     */
+    public void fail(String error) {
+        world.step("fail " + number + "/" + error);
+    }
+
+    /**
+     * Errors the system call that the thread stands before commonly returns on this system, the most likely first. Empty if
+     * the thread is not at a system call that can fail.
+     */
+    public List<String> possibleErrors() {
+        return world.ask("possible errors", number);
+    }
+
+    /** Performs the read or write the thread stands before, but transfers at most this many bytes, as systems may do. */
+    public void transferAtMost(int count) {
+        world.step("short " + number + "/" + count);
+    }
+
+    /**
+     * Runs the thread alone until {@link #fail} can make a call ({@code stack}), a new object ({@code heap}), a
+     * {@code start}, or a {@code system call} fail.
      */
     public EmulatedThread untilItCanFail(String what) {
         if (!world.truth("can fail", number, what)) {

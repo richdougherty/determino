@@ -186,6 +186,23 @@ impl Codes {
     }
 }
 
+/// Bytes from this place on, in pieces that no load finds half: as many at once as the place is a multiple of, up to 8.
+fn pieces(at: u64, bytes: &[u8]) -> impl Iterator<Item = (u64, &[u8])> {
+    let (mut at, mut left) = (at, bytes);
+    std::iter::from_fn(move || {
+        let size = [8, 4, 2, 1].into_iter().find(|n| at.is_multiple_of(*n as u64) && left.len() >= *n)?;
+        let (piece, rest) = left.split_at(size);
+        (at, left) = (at + size as u64, rest);
+        Some((at - size as u64, piece))
+    })
+}
+
+fn number_of(bytes: &[u8]) -> i64 {
+    let mut all = [0; 8];
+    all[..bytes.len()].copy_from_slice(bytes);
+    i64::from_le_bytes(all)
+}
+
 impl Memory {
     pub fn plain() -> Memory {
         Memory { space: Space::default(), backend: Backend::Plain, aside: None }
@@ -420,13 +437,14 @@ impl Memory {
 
     fn stores_at_once(&mut self, thread: Option<u32>, at: u64, bytes: &[u8], put: fn(&mut Space, u64, &[u8])) {
         if let Backend::Views(v) = &mut self.backend {
-            for (a, b) in (at..).zip(bytes) {
+            for (a, b) in pieces(at, bytes) {
                 let was = number(&self.space, a / 8 * 8, 8) as u64;
+                let part = Part::of(a, b.len() as u8);
                 match thread {
-                    Some(t) => v.store(t, Part::of(a, 1), was, *b as i64, Order::Plain),
-                    None => v.stored_elsewhere(Part::of(a, 1), was, *b as i64),
+                    Some(t) => v.store(t, part, was, number_of(b), Order::Plain),
+                    None => v.stored_elsewhere(part, was, number_of(b)),
                 }
-                put(&mut self.space, a, &[*b]);
+                put(&mut self.space, a, b);
             }
         }
         self.all_have(thread, at, bytes);
@@ -435,16 +453,18 @@ impl Memory {
 
     /// The kernel puts these there, by a call of this thread. Simple: on ARM and POWER every thread has them then.
     fn all_have(&mut self, by: Option<u32>, at: u64, bytes: &[u8]) {
-        for (a, b) in (at..).zip(bytes) {
-            let part = Bytes::of(a, 1);
+        for (a, b) in pieces(at, bytes) {
+            let part = Bytes::of(a, b.len() as u8);
             match &mut self.backend {
-                Backend::Arm { arm, .. } => arm.kernel_write(part, *b as i64, by),
+                Backend::Arm { arm, .. } => arm.kernel_write(part, number_of(b), by),
                 Backend::Power { power, .. } => {
-                    power.is_put(part, *b as i64, by, &|cell| number(&self.space, 8 * cell, 8) as u64)
+                    power.is_put(part, number_of(b), by, &|cell| number(&self.space, 8 * cell, 8) as u64)
                 }
                 _ => return,
             }
         }
+        // What was on its way comes before what is put there now.
+        self.settles();
     }
 
     /// The thread's stores that haven't reached memory, oldest first.

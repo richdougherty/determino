@@ -305,6 +305,32 @@ public class WorldTest {
         }
     }
 
+    static void aFieldCanBeAChar() {
+        try (World w = new World()) {
+            Machine jvm = w.java(GUESTS, "Corners").arguments("record").start();
+            w.run().go();
+            same('9', jvm.staticField("Corners.LETTER"));
+        }
+    }
+
+    static void aSystemCallFailsOrDoesOnlyAPart() {
+        String home = System.getenv("JAVA_HOME");
+        if (home != null && Files.exists(Path.of(home, "bin", "java.exe"))) {
+            // Windows writes to a file all or nothing.
+            return;
+        }
+        try (World w = new World()) {
+            Machine jvm = w.java(GUESTS, "Refused").arguments("channel").start();
+            EmulatedThread main = jvm.main().until(Point.method("Refused.asks")).until(Point.text("write fd"));
+            same("ENOSPC", main.possibleErrors().get(0));
+            main.transferAtMost(3);
+            same(List.of(), main.possibleErrors());
+            main.until(Point.method("Refused.asks")).until(Point.text("write fd")).fail("ENOSPC");
+            w.run().go();
+            same("channel: 3 of 10\nagain: java.io.IOException: No space left on device\n", jvm.console());
+        }
+    }
+
     static void filesKeepEachByte() {
         try (World w = new World()) {
             Machine jvm = w.java(GUESTS, "Buffers").start();
@@ -350,6 +376,12 @@ public class WorldTest {
             try (World before = w.copy()) {
                 w.cut(a, b);
                 same(false, w.sameAs(before));
+                w.mend(a, b);
+                same(true, w.sameAs(before));
+                // One way is cut already.
+                w.step("cut 0/1");
+                w.cut(a, b);
+                w.step("mend 1/0");
                 w.mend(a, b);
                 same(true, w.sameAs(before));
             }
@@ -449,7 +481,11 @@ public class WorldTest {
         fails(IllegalArgumentException.class, () -> w.java(GUESTS, "Buffers").memory("none").start());
         w.close();
         w.close();
-        fails(IllegalArgumentException.class, w::possibleSteps);
+        // Another world doesn't take its place.
+        try (World other = new World()) {
+            other.java(GUESTS, "Buffers").start();
+            fails(IllegalArgumentException.class, w::possibleSteps);
+        }
     }
 
     /** Two threads, each with worlds of its own, and one that both use. */

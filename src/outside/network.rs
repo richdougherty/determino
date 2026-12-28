@@ -5,13 +5,13 @@
 //! What there is no way to is told or left: urgent bytes go among the others, two listeners can't share a port, and sockets with a
 //! path aren't here.
 
-use super::posix::{Number, Posix};
+use super::posix::{Goes, Number, Posix};
 use super::real::{Reader, WAITS};
 use crate::disk::Error;
 use crate::guest::{stop, Answer, NetCall, Request, Stop};
 use crate::net::groups::Change;
 use crate::net::ip::Ip;
-use crate::net::sockets::{Address, Kind, Socket, State};
+use crate::net::sockets::{options, Address, Kind, Socket, State};
 use crate::os::{Machine, Thing};
 use crate::world::World;
 use serde::{Deserialize, Serialize};
@@ -185,8 +185,13 @@ impl Network {
     ) -> Result<Answer, Error> {
         let n = self.has_real(machine, os, s)?;
         let (_, _, to, bytes) = machine.sends(p, t, r)?.ok_or("ENOTSOCK")?;
-        let to_all = machine.sockets.at(s).options.get(&BROADCAST).is_some_and(|v| *v != 0);
-        os.sends_datagram(n, to, &bytes, to_all).map(|()| Answer::Word(bytes.len() as i64))
+        let mut option = |o| machine.sockets.at(s).options.get(&o).copied();
+        let goes = Goes {
+            to_all: option(BROADCAST).is_some_and(|v| v != 0),
+            hops: option(options::GROUPS_HOPS).map(|v| v as u32),
+            to_ours: option(options::GROUPS_BACK).map(|v| v != 0),
+        };
+        os.sends_datagram(n, to, &bytes, goes).map(|()| Answer::Word(bytes.len() as i64))
     }
 
     /// Who was asked for a connection is there, or isn't.
@@ -374,8 +379,12 @@ impl Stream {
             let count = match sockets.write(self.ghost, first) {
                 Ok(Ok(n)) => n,
                 Ok(Err(waits)) => waits.0,
-                // Nobody wants it.
-                Err(_) => first.len(),
+                // The program has closed it. So is the real one, once what the program sent is gone out: whoever sends
+                // more is told so by the system.
+                Err(_) => {
+                    self.ended = true;
+                    first.len()
+                }
             };
             r.left.drain(..count);
             moved |= count > 0;

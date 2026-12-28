@@ -127,6 +127,12 @@ public class Zips {
                 System.out.println(s + " " + i.inflate(new byte[20]) + " " + i.finished());
             } catch (DataFormatException e) {
                 System.out.println(s + " " + e + " " + i.getTotalIn() + " " + i.getTotalOut() + " " + i.getRemaining());
+                try {
+                    i.setDictionary(in);
+                } catch (IllegalArgumentException again) {
+                    // It has the text of the earlier error.
+                    System.out.println(again.getMessage());
+                }
             }
         }
     }

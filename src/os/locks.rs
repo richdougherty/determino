@@ -108,6 +108,15 @@ impl FileLocks {
 }
 
 impl Machine {
+    /// But on Windows a range of no bytes is all from there on, however long the file gets.
+    fn end_of_range(&self, (from, count): (u64, u64)) -> u64 {
+        if count == 0 && !self.system.is_windows() {
+            u64::MAX
+        } else {
+            from.saturating_add(count)
+        }
+    }
+
     fn lock_of(&self, p: u32, open: u32, (from, count): (u64, u64), shared: bool) -> Result<FileLock, Error> {
         let Some(Open { thing: Thing::File(place), flags, .. }) = self.open.get(&open) else { return Err("EINVAL") };
         let is_windows = self.system.is_windows();
@@ -117,7 +126,7 @@ impl Machine {
             return Err("EBADF");
         }
         let holder = if is_windows { Holder::Open(open) } else { Holder::Process(p) };
-        Ok(FileLock { place: place.clone(), from, to: from.saturating_add(count), shared, holder })
+        Ok(FileLock { place: place.clone(), from, to: self.end_of_range((from, count)), shared, holder })
     }
 
     /// Something begun on Windows: is it there now?
@@ -156,7 +165,7 @@ impl Machine {
             let l = FileLock {
                 place,
                 from: range.0,
-                to: range.0.saturating_add(range.1),
+                to: self.end_of_range(range),
                 shared: true,
                 holder: Holder::Process(p),
             };

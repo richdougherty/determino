@@ -153,7 +153,7 @@ impl Posix for Fake {
             FileTarget::Open(n) => s.open[&n].0.clone(),
         };
         let at = s.files.keys().position(|p| *p == path).ok_or("ENOENT")? as u64;
-        Ok(Stat { mode: 0o100644, file: (1, at), names: 1, size: s.files[&path].len() as u64, changed: 0 })
+        Ok(Stat { mode: 0o100644, file: (1, at), names: 1, size: s.files[&path].len() as u64, ..Stat::default() })
     }
 
     fn set_mode(&mut self, _: FileTarget, mode: u32) -> Result<(), Error> {
@@ -228,7 +228,7 @@ impl Posix for Fake {
         Err("EACCES")
     }
 
-    fn sends_datagram(&mut self, _: Number, _: Address, _: &[u8], _: bool) -> Result<(), Error> {
+    fn sends_datagram(&mut self, _: Number, _: Address, _: &[u8], _: Goes) -> Result<(), Error> {
         Err("EACCES")
     }
 

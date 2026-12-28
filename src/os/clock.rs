@@ -23,6 +23,11 @@ pub struct Counter {
 }
 
 impl Counter {
+    /// How far it goes in so many nanoseconds.
+    pub fn cycles_of(&self, nanoseconds: u64) -> u64 {
+        (nanoseconds as u128 * self.hertz as u128 / 1_000_000_000).min(u64::MAX as u128) as u64
+    }
+
     /// So many steps were done.
     pub(crate) fn goes_by(&mut self, cycles: u64) {
         if !self.is_set {
@@ -142,7 +147,7 @@ impl Clocks {
     /// From now on both clocks go so many billionths faster than the counter, or slower; neither jumps. False: Linux
     /// doesn't let anyone ask for more than a tenth.
     pub fn slew(&mut self, c: &Counter, billionths: i64) -> bool {
-        if billionths.abs() > SECOND as i64 / 10 {
+        if billionths.unsigned_abs() > SECOND as u64 / 10 {
             return false;
         }
         self.since = (c.cycles, self.exact(c, c.cycles) as i64);

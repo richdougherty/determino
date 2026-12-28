@@ -211,7 +211,7 @@ impl Children {
                         break false;
                     }
                     match machine.sockets.pipe_reads(pipe.of, PIECE) {
-                        Ok(Ok(bytes)) if bytes.is_empty() => break true,
+                        Ok(Ok(bytes)) if bytes.is_empty() => break *waits == 0,
                         Ok(Ok(bytes)) => {
                             *waits += bytes.len();
                             os.sends(*n, bytes);

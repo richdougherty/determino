@@ -612,10 +612,24 @@ and the thread switches to that code. See `Machine.compile` for accepted argumen
 
 **`until_it_can_fail(what)`**
 
-Runs this thread alone until it stands before a call ("stack"), a new object ("heap"), or the start of a thread
-("start"); `fail` can then make that operation fail.
+Runs this thread alone until it stands before a call ("stack"), a new object ("heap"), the start of a thread
+("start"), or a "system call"; `fail` can then make that operation fail.
 
-**`fail()`**
+**`fail(error='')`**
+
+Makes the operation the thread stands before fail: a method call as if the stack ended there, a new object as if
+the heap were full, a thread start as if the system had no more threads. A system call fails with the given error,
+such as `fail("EIO")`, and has no effect; `possible_errors` lists the usual ones.
+
+**`possible_errors`**
+
+Errors the system call that the thread stands before commonly returns on this system, the most likely first.
+Empty if the thread is not at a system call that can fail.
+
+**`short(count)`**
+
+Performs the read or write the thread stands before, but transfers at most `count` bytes, as systems may do. If it
+transfers no more than that anyway, NotReached.
 
 **`idle_locals`**
 

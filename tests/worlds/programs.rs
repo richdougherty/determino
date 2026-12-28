@@ -53,6 +53,14 @@ fn hello_world_goes_through_descriptor_one_to_the_worlds_console() {
     assert_eq!(w.can().unwrap(), []);
 }
 
+/// The JDK compares arrays by eight bytes at a time. Its callers for longs and doubles don't look at what that leaves.
+#[test]
+fn arrays_that_differ_and_powers_of_large_numbers_are_a_real_jvms() {
+    let mut w = java("Compared", Memory::plain());
+    w.finish().unwrap();
+    assert_eq!(w.console(0), include_str!("../guests/Compared.expected"));
+}
+
 #[test]
 fn numbers_across_others_in_arrays_and_buffers_give_a_real_jvms_output() {
     let mut w = java("Bytes", Memory::plain());
@@ -116,7 +124,7 @@ fn hashes_orders_and_random_bytes_are_the_same_for_a_seed_and_others_for_another
 
 #[test]
 fn what_isnt_modelled_stops_by_its_name_when_a_run_comes_to_it() {
-    let mut w = java("Refused", Memory::plain());
+    let mut w = java("Launches", Memory::plain());
     // Of a machine without that program Java says so.
     w.machines[0].disk.put("/usr/bin/true", vec![0]).unwrap();
     let there = w.machines[0].disk.find("/usr/bin/true").unwrap();

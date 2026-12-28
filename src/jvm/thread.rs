@@ -218,6 +218,13 @@ impl Thread {
         jvm.is_what_starts(f.method) && jvm.methods[f.method as usize].handlers[0].from == f.at
     }
 
+    /// The lock of a class's initialization isn't one that the program holds: nobody counts it when it is let go.
+    fn has_waited_for(&mut self, jvm: &Jvm, monitor: i64) {
+        if jvm.object(monitor).is_ok_and(|o| o.kind != Kind::Statics) {
+            self.has_entered(self.frames.len() - 2, monitor);
+        }
+    }
+
     fn has_entered(&mut self, frame: usize, monitor: i64) {
         self.held += 1;
         if !self.lends {
@@ -290,6 +297,12 @@ impl Thread {
     pub(crate) fn is_at_its_own(&self, jvm: &Jvm) -> bool {
         let at_one = !self.begins && self.first.is_none() && self.frames.last().is_some_and(|f| !f.enters);
         at_one && matches!(self.next(jvm), Ok(Request::Own))
+    }
+
+    /// Whether the program's own code asks something of the system.
+    pub(crate) fn is_at_a_system_call(&self, jvm: &Jvm) -> bool {
+        let at_one = !self.begins && self.first.is_none() && self.frames.last().is_some_and(|f| !f.enters);
+        at_one && matches!(self.instruction(jvm), Ins::Sys(_))
     }
 
     /// Whether it is about to do one of those instructions that never ask anything of the machine, and has all that it needs:
@@ -464,9 +477,9 @@ impl Thread {
             Ins::Agents(AgentAbout::Keeps) => Request::Peek(jvm.whole(top(1))?),
             Ins::Agents(AgentAbout::Reads(_) | AgentAbout::ForBoot) => Request::Peek(jvm.whole(top(0))?),
             Ins::Agents(AgentAbout::Attach) => {
-                Request::Attach { process: top(1) - 1, agent: jvm.literal(top(0))?.to_string() }
+                Request::Attach { process: top(1), agent: jvm.literal(top(0))?.to_string() }
             }
-            Ins::Agents(AgentAbout::Attached) => Request::Attached { process: top(1) - 1, agent: top(0) as u32 },
+            Ins::Agents(AgentAbout::Attached) => Request::Attached { process: top(1), agent: top(0) as u32 },
             Ins::Agents(AgentAbout::Changes) => Request::NewVersions,
             Ins::Last => Request::Last,
             Ins::Collect => Request::Collect,
@@ -1070,6 +1083,8 @@ impl Thread {
                 if answer.word()? != 0 {
                     return Ok(());
                 }
+                // What the instruction was found to be is no longer asked for: the next is another's.
+                self.found = None;
                 self.frame().at += 1;
                 return Err(Trouble::Exhausted(crate::jvm::limits::HEAP));
             }
@@ -1807,7 +1822,10 @@ impl Thread {
                 let at = self.pop();
                 if at != 0 {
                     jvm.bytes_at(0, at, 0)?;
-                    let n = jvm.owners[at as usize / 8] as usize - 1;
+                    let owner = jvm.owners.get(at as usize / 8).filter(|n| **n != 0);
+                    let Some(n) = owner.map(|n| *n as usize - 1) else {
+                        return stop("freeing memory that nobody has allocated")?;
+                    };
                     let o = &mut jvm.objects[n];
                     if o.kind == Kind::Bytes(0) || at != o.at as i64 + OUTSIDE as i64 {
                         return stop("freeing memory twice, or from its middle")?;
@@ -1879,8 +1897,11 @@ impl Thread {
                 }
             }
             Ins::ZipMessage => {
-                let text = jvm.zip_message(self.top(0));
-                if let Some(s) = self.text(jvm, &text)? {
+                let s = match jvm.zip_message(self.top(0)) {
+                    Some(text) => self.text(jvm, &text)?,
+                    None => Some(0),
+                };
+                if let Some(s) = s {
                     self.drop(1);
                     self.slots.push(s);
                 }
@@ -2172,10 +2193,14 @@ impl Thread {
                 self.slots.push(e.cut(answer.word()?));
             }
             Ins::Enter if answer == Answer::Word(0) => self.call(jvm, jvm.blocked)?,
-            Ins::Enter | Ins::EnterBlocked => {
+            Ins::Enter => {
                 let monitor = self.pop();
-                // The frame that waits for it isn't the one that enters.
-                self.has_entered(self.frames.len() - if ins == Ins::Enter { 1 } else { 2 }, monitor);
+                self.has_entered(self.frames.len() - 1, monitor);
+            }
+            // The frame that waits for it isn't the one that enters.
+            Ins::EnterBlocked => {
+                let monitor = self.pop();
+                self.has_waited_for(jvm, monitor);
             }
             Ins::Leave => {
                 let monitor = self.pop();
@@ -2189,7 +2214,7 @@ impl Thread {
             Ins::Again => self.drop(1),
             Ins::Entered => {
                 let monitor = self.slots[self.frames.last().expect("a frame").base as usize];
-                self.has_entered(self.frames.len() - 2, monitor);
+                self.has_waited_for(jvm, monitor);
             }
             Ins::MayLeave => self.slots.push(self.may_leave(jvm) as i64),
             Ins::TakeTold => self.slots.push(answer.word()?),
@@ -2503,6 +2528,10 @@ impl Thread {
             Stage::Read(fd) => {
                 let bytes = answer.bytes()?;
                 let mut file = ClassFile::read(&bytes)?;
+                if let Err(e) = jvm.is_as_asked_for(&file, Some(&l.name)) {
+                    self.frame().at += 1;
+                    return Err(e);
+                }
                 jvm.keeps_original(&file.name, 0, bytes);
                 if l.place > 0 {
                     file.not_the_jdks();
@@ -2516,6 +2545,10 @@ impl Thread {
                 // A class comes after those above it. Another thread may have been quicker.
                 let mut above = file.interfaces.iter().chain((!file.super_name.is_empty()).then_some(&file.super_name));
                 match above.find(|n| !jvm.class_names.contains_key(n.as_str())) {
+                    Some(n) if classes.iter().any(|c| c.name == *n) => {
+                        self.frame().at += 1;
+                        return Err(Trouble::Throw("java/lang/ClassCircularityError", Some(plain(n))));
+                    }
                     Some(n) => {
                         classes.push(Loading { name: n.clone(), place: 0, file: None });
                         Stage::Open

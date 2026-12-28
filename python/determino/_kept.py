@@ -163,6 +163,7 @@ def kept(make: Callable[..., World], *of: object) -> World:
         return make(*of)
     where.mkdir(mode=0o700, parents=True, exist_ok=True)
     key = _digest(_determino_digest(), make.__module__, make.__qualname__, _code_identity(make.__code__), make.__defaults__,
+                  sorted((make.__kwdefaults__ or {}).items()),
                   [repr(o) for o in of], default_jdk())
     # Which files the function reads is known only once it has run. So there are two steps: the key leads to the list of
     # files, and the key with the contents of these leads to the world.

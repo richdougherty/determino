@@ -99,7 +99,7 @@ impl Disk {
 
     /// How many of these bytes there is room for.
     pub fn available_bytes(&self, n: Node, at: usize, count: usize) -> Result<usize, Error> {
-        self.allows(at as u64 + count as u64)?;
+        self.allows((at as u64).saturating_add(count as u64))?;
         let (Some(room), Some(File { what: FileKind::File(b), .. })) = (&self.room, self.nodes.get(&n)) else {
             return Ok(count);
         };

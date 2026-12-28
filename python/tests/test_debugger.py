@@ -224,6 +224,36 @@ class Talks(unittest.TestCase):
                 self.assertEqual(packet()[:4], (number, 0x80, 0, 0))
             self.assertEqual(runs.result(), 0)
 
+    def test_the_program_ends_with_what_the_debugger_says(self):
+        w = determino.World()
+        w.java(CLASSES, "Buffers")
+        listener = determino.jdb.Listener(0)
+        with ThreadPoolExecutor() as other, socket.create_connection(("127.0.0.1", listener.port)) as s:
+            runs = other.submit(listener.runs, w._native, False)
+            s.sendall(b"JDWP-Handshake" + struct.pack(">IIBBBi", 15, 1, 0, 1, 10, 3))
+            self.assertEqual(runs.result(), 3)
+
+    def test_what_makes_no_sense_is_said_and_nothing_else_happens(self):
+        w = determino.World()
+        w.java(CLASSES, "Corners", arguments=["record"])
+        self.debugger = Debugger(w, None, self.said.append)
+        self.say("break Corners.main", "go")
+        self.assertIn("3", self.say("print Corners.SOME.length"))
+        for command in "machine -1", "thread 99999999999", "hold 0/0/999999999999":
+            self.assertNotEqual(self.say(command), "", command)
+        self.assertIn("Corners.main", self.say("where"))
+
+    def test_who_waits_at_a_breakpoint_is_told_of_once(self):
+        w = determino.World()
+        w.java(CLASSES, "Counter")
+        self.debugger = Debugger(w, None, self.said.append)
+        # Thread-1 has the lock, and Thread-0, which comes before it in each round, waits for it.
+        self.say("begin Thread-0", "hold", "begin Thread-1", "until store Counter.with", "free Thread-0", "thread 0/0/1")
+        self.say("until lock Counter", "break lock Counter")
+        said = [self.say("go") for _ in range(3)]
+        self.assertIn("nothing more can happen", said[-1], said)
+        self.assertEqual(w.machines[0].console.replace("\r\n", "\n"), "with 2, without 2\n")
+
 
 if __name__ == "__main__":
     unittest.main()

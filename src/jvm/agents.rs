@@ -618,6 +618,13 @@ fn refused(old: &ClassFile, new: &ClassFile) -> Option<&'static str> {
     if old.flags != new.flags {
         return Some("change the class modifiers");
     }
+    let sorted = |names: &[String]| names.iter().cloned().collect::<BTreeSet<_>>();
+    let about = |f: &ClassFile| {
+        (f.nest_host.clone(), sorted(&f.nest_members), f.record, f.permitted.as_ref().map(|p| sorted(p)))
+    };
+    if about(old) != about(new) {
+        return Some("change the class NestHost, NestMembers, Record, or PermittedSubclasses attribute");
+    }
     let fields = |f: &ClassFile| {
         f.fields.iter().map(|m| (m.name.to_string(), m.descriptor.to_string(), m.flags)).collect::<Vec<_>>()
     };
@@ -705,6 +712,13 @@ impl Thread {
             About::Original => {
                 let c = jvm.mirrored(self.top(0))?;
                 let Some(bytes) = jvm.originals.get(&c).cloned() else {
+                    // By its name another may be found: only its own loader knows where it came from.
+                    let loader = jvm.loader_of(c);
+                    if loader != 0 && !jvm.is_app(jvm.loaders[loader as usize - 1]) {
+                        return crate::guest::stop(
+                            "a change of a class of the program's own loader that was there before the agents",
+                        )?;
+                    }
                     self.pop();
                     self.slots.push(0);
                     return Ok(());

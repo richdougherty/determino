@@ -136,7 +136,7 @@ impl Machine {
                 }
                 Ok(Some(bytes.len() as u32))
             }
-            Act::Send(bytes, done) => match self.sockets.write(s, &bytes[*done..])? {
+            Act::Send(bytes, done) => match self.sends_by(s, |sockets| sockets.write(s, &bytes[*done..]))? {
                 Ok(n) => Ok(Some((*done + n) as u32)),
                 Err(Waits(n)) => {
                     *done += n;

@@ -86,6 +86,8 @@ struct Found<'a> {
     /// The references whose object isn't followed, while these are looked for.
     references: Vec<u32>,
     looks: bool,
+    /// Soft ones aren't among them: they hold their object like any other field.
+    soft_hold: bool,
 }
 
 impl Found<'_> {
@@ -128,7 +130,9 @@ impl Found<'_> {
         match &o.kind {
             Kind::Instance => {
                 let mut except = None;
-                if let (Some(f), true) = (&self.fields, self.reference.is_some_and(|r| class.all.contains(&r))) {
+                let is = |c: Option<u32>| c.is_some_and(|c| class.all.contains(&c));
+                let holds = self.soft_hold && is(jvm.class_names.get("java/lang/ref/SoftReference").copied());
+                if let (Some(f), true) = (&self.fields, is(self.reference) && !holds) {
                     // One that has been dealt with holds its object like any other field.
                     if self.looks && self.load(o.at + f.next) == 0 && self.load(o.at + f.referent) != 0 {
                         except = Some(f.referent);
@@ -213,7 +217,8 @@ impl Jvm {
             Fields { referent: at("referent"), next: at("next"), discovered: at("discovered") }
         });
         let (seen, left, references) = (vec![false; self.objects.len()], vec![], vec![]);
-        let mut found = Found { jvm: self, memory, fields, reference, seen, left, references, looks: true };
+        let mut found =
+            Found { jvm: self, memory, fields, reference, seen, left, references, looks: true, soft_hold: !soft };
         // Simple: classes, their loaders and the texts of their constants stay.
         for c in &self.classes {
             found.from(c.mirror);
@@ -230,11 +235,6 @@ impl Jvm {
 
         // From here on a reference that is only now found holds what it refers to, as in HotSpot.
         found.looks = false;
-        if !soft {
-            for n in found.lost("java/lang/ref/SoftReference") {
-                found.from(found.referent(n));
-            }
-        }
         let mut cleared = found.lost("java/lang/ref/SoftReference");
         cleared.extend(found.lost("java/lang/ref/WeakReference"));
         let finals = found.lost("java/lang/ref/FinalReference");

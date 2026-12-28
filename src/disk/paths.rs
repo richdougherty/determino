@@ -249,6 +249,10 @@ impl Disk {
                 _ => "EACCES",
             });
         }
+        // That is a directory which is there, and never a name to give or to take away.
+        if path.ends_with("/.") && !self.system.is_windows() {
+            return self.walk(path).and(Err("EINVAL"));
+        }
         // Its last name is the same with links and without.
         let last = path.split('/').rfind(|n| !n.is_empty() && *n != ".");
         let Some(name) = last.filter(|n| *n != "..") else { return self.walk(path).and(Err("EBUSY")) };

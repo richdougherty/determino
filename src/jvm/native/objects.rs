@@ -92,11 +92,6 @@ impl Jvm {
                 vec![Local(0), Local(0), value, Local(0), coder, Intern, ReturnValue]
             }
             ("java/util/concurrent/atomic/AtomicLong", "VMSupportsCS8()Z") => vec![Const(1), ReturnValue],
-            // It has a body, that reads eight bytes at once where here each has a word. This says that it compared
-            // nothing and all is left: its callers then compare one by one.
-            ("jdk/internal/util/ArraysSupport", "vectorizedMismatch(Ljava/lang/Object;JLjava/lang/Object;JII)I") => {
-                vec![Local(6), Const(-1), Do(Ty::Int, self::Do::Xor), ReturnValue]
-            }
             ("jdk/internal/misc/Unsafe", m) => return self.unsafe_method(m),
             _ => return None,
         })

@@ -237,7 +237,7 @@ abstract class AbstractProcess {
             case "truth":
                 return Boolean.valueOf(text);
             case "char":
-                return text.charAt(0);
+                return (char) Integer.parseInt(text);
             case "whole":
                 return Long.valueOf(text);
             case "float":
