@@ -148,3 +148,21 @@ fn collections_at_any_moment_change_nothing_that_a_program_prints() {
         assert_eq!(w.console(0), expected, "{main}");
     }
 }
+
+/// Whoever drops a loader finds with this what still has it. OpenJ9's exceptions don't hold the classes of their frames.
+#[test]
+fn a_class_loader_goes_with_its_classes_once_nobody_has_one_of_them() {
+    let expected = include_str!("../guests/LoaderLeaks.expected").to_string();
+    for openj9 in [false, true] {
+        let mut w = from_the_start(CLASSES, "LoaderLeaks", Memory::plain());
+        w.machines[0].set_collects(Collects::Always);
+        let mut expected = expected.clone();
+        if openj9 {
+            w.machines[0].set_jvm("openj9").unwrap();
+            expected = expected.replace("frames: stays, then gone", "frames: gone, then gone");
+        }
+        w = start(w);
+        w.finish().unwrap();
+        assert_eq!(w.console(0), expected);
+    }
+}

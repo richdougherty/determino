@@ -44,6 +44,7 @@ Each command produces the following effect or output:
 | `break POINT`, `go` | Set a breakpoint and run, as in any debugger |
 | `profile` | Run like `go`, then show which methods took the steps |
 | `views Till.balance` | Show a field or array element as each thread currently sees it |
+| `gcroot Plugins.last.referent` | Show [what keeps an object](failures.md#find-what-keeps-a-class-loader) from being collected |
 | `set Till.balance = 3` | Set a local variable, field, or array element for all threads at once |
 | `can`, `do STEP` | List every action that can happen next (an arriving store, a network packet, or a disk operation), and execute one of them |
 | `look memory` | Inspect a machine part: `clock`, `threads`, `memory`, `locks`, `jvm`, `gone`, `disk`, `console`, `net` |

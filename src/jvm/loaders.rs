@@ -40,6 +40,13 @@ pub(crate) fn seen_by(loader: u32, name: &str) -> String {
     }
 }
 
+/// The loader that sees the classes in this name so. 0: none of the program's.
+pub(crate) fn loader_in(name: &str) -> u32 {
+    let Some((_, rest)) = name.split_once("//") else { return 0 };
+    let digits = rest.find(|c: char| !c.is_ascii_digit()).unwrap_or(rest.len());
+    rest[..digits].parse().unwrap_or(0)
+}
+
 /// The same for all the classes in a descriptor.
 pub(crate) fn types_seen_by(loader: u32, descriptor: &str) -> String {
     if loader == 0 || descriptor.contains("//") {

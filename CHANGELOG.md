@@ -1,5 +1,10 @@
 # Changes
 
+## 0.39.0, 28 December 2026
+
+- Class loaders are collected with their classes once nothing holds them, as on a real JVM. `getUnloadedClassCount` counts them.
+- [Find what keeps an object](docs/guides/failures.md#find-what-keeps-a-class-loader), such as a class loader that leaks: `machine.gc_root_path(object)`, `gcRootPath` in Java, and `gcroot` in the debugger.
+
 ## 0.38.0, 28 December 2026
 
 - `test FILE` in the debugger writes [a Python or JUnit test](docs/guides/debugger.md#turn-a-session-into-a-test) that repeats the session and asserts the values you printed.

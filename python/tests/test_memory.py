@@ -1,9 +1,11 @@
 """Loads and stores by the processor's rules, and the garbage collector."""
+import re
 import unittest
 
 from support import GUESTS, said, world
 
 import determino
+from determino.debugger import Debugger
 
 
 class Memory(unittest.TestCase):
@@ -50,6 +52,28 @@ class Memory(unittest.TestCase):
         jvm.collect(keep=[found["above"]], first=[found["other"]])
         w.run()
         self.assertEqual(said(jvm), "above there; below there; other gone; mine gone;  mine other\n")
+
+    def test_a_script_finds_what_keeps_a_class_loader(self):
+        w, jvm = world("Plugins", gc=True)
+        jvm.main.until("java.lang.System.gc")
+        loader = jvm.static_field("Plugins.last").referent
+        path = [re.sub("@[0-9]+", "", line) for line in jvm.gc_root_path(loader)]
+        self.assertEqual(path, ["Plugins.atExit", "java.util.ArrayList.elementData", "java.lang.Object[][0]",
+                                "Plugins$Clock of loader 1: its class", "Plugins$PluginLoader"])
+        lines = []
+        Debugger(w, None, lines.append).command("gcroot Plugins.last.referent")
+        self.assertIn("  Plugins.atExit", lines)
+        # The first element of the list is let go.
+        jvm.change(jvm.static_field("Plugins.atExit").elementData, 0, None)
+        self.assertEqual(jvm.gc_root_path(loader), [])
+        w.run()
+        self.assertEqual(said(jvm).strip(), "unloaded")
+
+    def test_a_script_sees_which_thread_holds_an_object(self):
+        w, jvm = world("Plugins", gc=True)
+        jvm.main.until("Plugins$PluginLoader.loadClass")
+        path = jvm.gc_root_path(jvm.object_at(jvm.main.calls[0].locals[0]))
+        self.assertEqual(path[0], "thread 0: local 0 of Plugins.load")
 
     def test_two_threads_remove_from_a_queue_of_openj9s(self):
         # Both are woken for the one reference. The second goes on without, but for HotSpot.

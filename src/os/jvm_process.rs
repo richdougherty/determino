@@ -207,20 +207,36 @@ impl Process {
     }
 
     fn collection(&self, j: &Jvm, soft: bool, wishes: &GcPlan) -> Collection {
-        let there = self.threads.iter().filter(|t| !t.gone);
-        let threads: Vec<_> = there.filter_map(|t| if let Body::Jvm(t) = &t.body { Some(t) } else { None }).collect();
-        // Virtual threads that wait for a monitor or on one: the JVM holds them.
-        let away: Vec<_> = self.monitors.all_waiters().map(|w| -w.who.0).collect();
-        j.determine(&threads, &away, &self.memory, soft, wishes)
+        j.determine(&self.held_by_threads(), &self.away(), &self.memory, soft, wishes)
+    }
+
+    fn held_by_threads(&self) -> Vec<(u32, &crate::jvm::Thread)> {
+        let there = (0..).zip(&self.threads).filter(|(_, t)| !t.gone);
+        there.filter_map(|(n, t)| if let Body::Jvm(t) = &t.body { Some((n, t)) } else { None }).collect()
+    }
+
+    /// Virtual threads that wait for a monitor or on one: the JVM holds them.
+    fn away(&self) -> Vec<i64> {
+        self.monitors.all_waiters().map(|w| -w.who.0).collect()
+    }
+
+    /// What keeps the object at this address from being collected: the shortest way to it from outside the heap, a line
+    /// for each holder, and the object last. Empty: nothing does. Soft references hold their objects.
+    pub fn gc_root_path(&self, object: i64) -> Vec<String> {
+        let mut p = self.clone();
+        p.settle();
+        let Program::Jvm(j) = &p.program else { return vec![] };
+        let Some(n) = j.object_number(object) else { return vec![] };
+        j.root_path(n, &p.held_by_threads(), &p.away(), &p.memory)
     }
 
     fn collect(&mut self, soft: bool, wishes: &GcPlan) {
         // What was stored before the threads stood still, all of them see after it.
         self.settle();
         let Program::Jvm(j) = &self.program else { return };
-        let Collection { stores, used, .. } = self.collection(j, soft, wishes);
+        let Collection { stores, used, unloaded, .. } = self.collection(j, soft, wishes);
         if let Program::Jvm(j) = &mut self.program {
-            j.used = used;
+            (j.used, j.unloaded) = (used, unloaded);
         }
         for (at, value) in stores {
             self.memory.fill(at, &(value as u32).to_le_bytes());

@@ -13,7 +13,7 @@
 | [JVMs](#jvms) | 1 | 1 | 3 |  |  |
 | [Language and bytecode](#language-and-bytecode) | 8 | 1 |  | 1 |  |
 | [Threads](#threads) | 7 |  |  |  |  |
-| [Memory and garbage collection](#memory-and-garbage-collection) | 4 |  | 1 |  |  |
+| [Memory and garbage collection](#memory-and-garbage-collection) | 5 |  | 1 |  |  |
 | [JDK standard library](#jdk-standard-library) | 14 | 4 | 4 |  |  |
 | [Compilers](#compilers) | 3 | 5 | 3 |  |  |
 | [Files and disks](#files-and-disks) | 4 | 2 | 3 |  |  |
@@ -135,6 +135,7 @@ See [the JVM](reference/emulated/jvm.md).
 | ✅ | Out-of-memory errors and deep stacks |  |
 | ✅ | Weak, soft and phantom references, finalizers, cleaners |  |
 | ✅ | Garbage collection at arbitrary points | [triggered by the script](guides/failures.md) |
+| ✅ | Class loaders are collected, and what keeps an object | [find a class loader leak](guides/failures.md#find-what-keeps-a-class-loader) |
 | ⬜ | Concurrent G1 and ZGC | collections currently run in one step |
 | ✅ | Compressed references, object layout, 32-bit mode |  |
 

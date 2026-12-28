@@ -67,6 +67,11 @@ impl Frozen {
         }
     }
 
+    /// Whose frames they are.
+    pub(crate) fn methods(&self) -> impl Iterator<Item = u32> + '_ {
+        self.frames.iter().map(|f| f.method)
+    }
+
     /// Their locals and operands, and the monitors they have.
     pub(crate) fn values(&self) -> impl Iterator<Item = i64> + '_ {
         self.slots.iter().copied().chain(self.frames.iter().map(|f| f.monitor))

@@ -307,6 +307,12 @@ Within it, loads and stores execute `in_order`, and each intrinsic that can take
 turns, and everything that happens can happen on a real JVM. What is omitted are orders that another run could take
 there. Everything is restored afterwards.
 
+**`gc_root_path(of)`**
+
+What keeps an object from being collected: the shortest chain of references from a root to it. Each line is one
+holder, such as a static field, a local, a field, an array element, or a class loader; the last line is the object. Empty if a
+collection can take it. Weak references do not count; soft references do.
+
 **`would_clear(soft=False)`**
 
 What the next `collect` clears, in the order in which it reports them.
@@ -450,7 +456,7 @@ separate threads alongside the others. Not supported on Windows.
 
 The program command and arguments used to start the process.
 
-And, of this process, what a [machine](#machine) has: `main`, `threads`, `thread(name)`, `begin(name, hold=(), *, max_steps=100000000)`, `begin_all(*names, hold=(), max_steps=100000000)`, `status`, `static_field(name)`, `static_fields(name)`, `views(of, part=None)`, `object_at(at)`, `change(of, *rest)`, `compile(method, number=None, **ways)`, `compile_quickly(method)`, `code(method)`, `compile_variants(method, *about, max_variants=1000)`, `discard(method)`, `intrinsics`, `intrinsic(name, on=True, steps='element')`, `in_order(on=True)`, `quick()`, `would_clear(soft=False)`, `collect(soft=False, *, keep=(), first=())`.
+And, of this process, what a [machine](#machine) has: `main`, `threads`, `thread(name)`, `begin(name, hold=(), *, max_steps=100000000)`, `begin_all(*names, hold=(), max_steps=100000000)`, `status`, `static_field(name)`, `static_fields(name)`, `views(of, part=None)`, `object_at(at)`, `change(of, *rest)`, `compile(method, number=None, **ways)`, `compile_quickly(method)`, `code(method)`, `compile_variants(method, *about, max_variants=1000)`, `discard(method)`, `intrinsics`, `intrinsic(name, on=True, steps='element')`, `in_order(on=True)`, `quick()`, `gc_root_path(of)`, `would_clear(soft=False)`, `collect(soft=False, *, keep=(), first=())`.
 
 ## ScriptedProcess
 

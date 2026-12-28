@@ -211,6 +211,16 @@ public class WorldTest {
         }
     }
 
+    static void whatKeepsAClassLoaderIsListed() {
+        try (World w = new World()) {
+            Machine jvm = w.java(GUESTS, "Plugins").autoCollect(true).start();
+            jvm.main().until(Point.method("java.lang.System.gc"));
+            List<String> path = jvm.gcRootPath(jvm.object("Plugins.last").object("referent"));
+            same("Plugins.atExit", path.get(0));
+            same(true, path.get(path.size() - 1).startsWith("Plugins$PluginLoader@"));
+        }
+    }
+
     /** The one thread has stored the high half when the other loads both. */
     static void aLongComesInTwoHalvesOn32Bits() {
         try (World w = new World()) {

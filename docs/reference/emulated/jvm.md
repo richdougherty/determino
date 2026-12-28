@@ -254,6 +254,8 @@ It also runs when the heap is full.
 
 - Collection stops the program, like HotSpot's Serial collector: the step is available only when every thread's stores are in memory, and afterward all threads have seen everything stored before it.
 - Soft references remain unless `machine.collect(soft=True)` is used.
+- A program's class loader is collected with all its classes once no object, class, thread, or static field elsewhere leads to one of them. Hidden classes that are not strong are collected on their own. The test program `LoaderLeaks` tries 37 ways of holding a loader or letting it go, and prints what HotSpot 21 and 25 print; on OpenJ9, where an exception does not hold the classes in its stack trace, it prints what Semeru 21 prints.
+- `machine.gc_root_path(object)` lists [what keeps an object](../../guides/failures.md#find-what-keeps-a-class-loader).
 - A frame retains what is in its slots until the method ends or the slot is overwritten, matching HotSpot's interpreter. Compiled code drops references after their last use. `thread.forget(...)`, given one of `thread.idle_locals`, does that for a local that nothing reads anymore, regardless of how the method runs.
 - A collection clears everything unreachable. `machine.collect(keep=[...])`, taking entries from `machine.would_clear()`, keeps those objects and everything reachable from them, as a partial heap collection would.
 - The order in which cleared references are handed over is not fixed by Java. By default it is the order in which they were created, or another order when `seed=N` is set. `machine.collect(first=[...])` puts selected references ahead.
@@ -342,7 +344,7 @@ With `setThreadContentionMonitoringEnabled(true)`, `ThreadInfo` reports how long
 
 - Concurrent collectors are not modelled.
 - Stack and local slots do not distinguish numbers from references, so a number equal to an object's address keeps that object alive. Java allows any object to stay alive, so this only omits outcomes.
-- Classes, their loaders, and interned strings are never collected. Space is never reused, so a collection frees no memory.
+- The JDK's own classes and interned strings are never collected. Space is never reused, so a collection frees no memory.
 - `getGarbageCollectorMXBeans` returns an empty list.
 
 **Limits**

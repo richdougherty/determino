@@ -29,6 +29,7 @@ where it stands
   print (p) WHAT         a local by its name (javac -g) or as #1, Class.field, @ADDRESS; then .field and [index]
   set WHAT = VALUE       gives a local, a field or an element another value, which no step of the program does
   views WHAT             the same place as each thread has it: what its next load may give, and stores that are on their way
+  gcroot WHAT            what keeps this object from being collected: a line for each holder, from a static field or a local on
   look [WHAT] [TEXT]     a component: {components}; only the lines with TEXT
 
 going on
@@ -369,6 +370,13 @@ class Debugger:
         for a, b, c in rows:
             self.say(f"  {a:{widths[0]}}  {b:{widths[1]}}  {c}".rstrip())
 
+    def do_gcroot(self, words: list[str]) -> None:
+        what = self.scope.read(" ".join(words))
+        if not isinstance(what, Object):
+            raise Refused(f"{' '.join(words)} is not an object")
+        for line in what._process.gc_root_path(what) or ["nothing: a collection can take it"]:
+            self.say(f"  {line}")
+
     @staticmethod
     def described(value: object) -> str:
         if isinstance(value, Array):
@@ -703,6 +711,7 @@ COMMANDS = {
     "print": Command(Debugger.do_print, short=("p",)),
     "set": Command(Debugger.do_set, Effect.WORLD),
     "views": Command(Debugger.do_views),
+    "gcroot": Command(Debugger.do_gcroot),
     "look": Command(Debugger.do_look),
     # going on
     "step": Command(Debugger.do_step, Effect.WORLD, short=("s",)),

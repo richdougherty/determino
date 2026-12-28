@@ -2320,7 +2320,10 @@ impl Thread {
             Ins::Used => self.push_of(true, jvm.used as i64),
             Ins::MostUsed => self.push_of(true, jvm.most_used as i64),
             Ins::MostUsedAnew => jvm.most_used = jvm.used,
-            Ins::ClassesLoaded => self.push_of(true, jvm.classes.iter().filter(|c| c.file.is_some()).count() as i64),
+            Ins::ClassesLoaded(gone) => {
+                let all = (0..).zip(jvm.classes.iter()).filter(|(_, c)| c.file.is_some());
+                self.push_of(true, all.filter(|(c, _)| !gone || jvm.unloaded.contains(c)).count() as i64)
+            }
             Ins::ThreadsBegun => self.push_of(true, jvm.threads.len() as i64),
             Ins::Processors => self.push_of(false, jvm.processors as i64),
             Ins::Spawn => {

@@ -9,13 +9,17 @@
 //! What a collection may do in more than one way, whoever drives can choose before it ([`GcPlan`]): which objects it
 //! leaves though nobody can reach them, as one of a part of the heap does, and which references come first. And a thread
 //! can forget what a local holds that nothing will read any more, as it does in compiled code ([`DeadLocal`]).
+//!
+//! The classes of a program's own loader go with it, all at once: whoever has one of them, an object of one, or a frame of
+//! one's method, has the loader, and that has all its classes and what is in their static fields (`Homes`).
 
 use crate::jvm::link::{call, STATICALLY, VIRTUAL};
+use crate::jvm::loaders::told;
 use crate::jvm::native::files::{label, Code};
-use crate::jvm::{Class, Element, First, If, Ins, Jvm, Kind, Thread};
+use crate::jvm::{Class, Element, First, Flavour, If, Ins, Jvm, Kind, Ref, Thread};
 use crate::memory::{Memory, Order};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use Ins::*;
 
 /// When there are collections.
@@ -75,6 +79,75 @@ struct Fields {
     discovered: u64,
 }
 
+/// With whom classes go: a loader of the program's, or, of a hidden class that isn't strong, its own Class object. They are
+/// numbered: first the loaders, from 1 on, then those classes. 0: the JDK's own, which stay.
+struct Homes {
+    /// Of each class.
+    of: Vec<u32>,
+    /// The object that a home stands and falls with; at 0 none.
+    objects: Vec<i64>,
+    /// The homes by those objects' numbers.
+    by_object: BTreeMap<u32, u32>,
+    /// What the JVM holds for the classes of each.
+    has: Vec<Vec<(How, i64)>>,
+}
+
+impl Homes {
+    fn new(jvm: &Jvm, memory: &Memory) -> Homes {
+        let mut objects = vec![0];
+        objects.extend(&jvm.loaders);
+        let mut has = vec![vec![]; objects.len()];
+        let mut of = Vec::with_capacity(jvm.classes.len());
+        for c in &jvm.classes {
+            // An array is where its elements are. The name says that.
+            let number = c.name.rsplit_once("//").and_then(|(_, n)| n.trim_end_matches(';').parse().ok()).unwrap_or(0);
+            let is_apart = c.mirror != 0 && c.file.as_ref().is_some_and(|f| f.hidden && !f.strong);
+            of.push(if is_apart { objects.len() as u32 } else { number });
+            if is_apart {
+                objects.push(c.mirror);
+                has.push(vec![(How::ItsClass, objects[number as usize])]);
+            }
+        }
+        let mut homes = Homes { of, objects, by_object: BTreeMap::new(), has };
+        for (home, object) in (1..).zip(&homes.objects[1..]) {
+            homes.by_object.extend(jvm.object_number(*object).map(|n| (n, home)));
+        }
+        for (home, v) in jvm.held_for_classes(&homes) {
+            homes.has[home as usize].push((if home == 0 { How::Jvm } else { How::ItsLoader }, v));
+        }
+        for (c, home) in jvm.classes.iter().zip(&homes.of) {
+            for f in c.statics.iter().filter(|f| Element::of(&f.descriptor) == Element::Reference) {
+                let at = c.statics_at + f.at as u64;
+                homes.has[*home as usize].push((How::At(at), memory.at(at, 4)));
+            }
+        }
+        homes
+    }
+}
+
+/// How something holds an object.
+#[derive(Clone, Copy)]
+enum How {
+    /// By the reference that is there: in a static field, a field or an element.
+    At(u64),
+    /// By a slot of this thread's stack.
+    Slot(u32, u32),
+    /// By a frame of this thread, that of a method of its class.
+    Runs(u32, u32),
+    /// An object holds its class, a Class object its loader.
+    ItsClass,
+    /// A loader holds its classes, with what the JVM has for them.
+    ItsLoader,
+    Captured,
+    /// By the methods in an exception's trace.
+    Trace,
+    /// By the frames of a virtual thread or another continuation that has yielded.
+    Yielded,
+    /// The JVM itself, for one of the JDK's own classes among others.
+    Jvm,
+    Script,
+}
+
 /// What has been found.
 struct Found<'a> {
     jvm: &'a Jvm,
@@ -82,12 +155,18 @@ struct Found<'a> {
     fields: Option<Fields>,
     reference: Option<u32>,
     seen: Vec<bool>,
-    left: Vec<u32>,
+    /// Found, and not yet looked into, the first found first: so whoever holds an object is the nearest to a root.
+    left: VecDeque<u32>,
+    /// If somebody wants to know: who held each when it was found (none: it is a root), and how.
+    holders: Option<BTreeMap<u32, (Option<u32>, How)>>,
+    /// The one that is being looked into.
+    holder: Option<u32>,
     /// The references whose object isn't followed, while these are looked for.
     references: Vec<u32>,
     looks: bool,
     /// Soft ones aren't among them: they hold their object like any other field.
     soft_hold: bool,
+    homes: Homes,
 }
 
 impl Found<'_> {
@@ -98,17 +177,57 @@ impl Found<'_> {
     /// Finds this, if it is an object, and all that can be reached from it. A slot of a frame doesn't say whether it
     /// holds a number or a reference: a number that is the place of an object keeps that. It errs only that way.
     fn from(&mut self, value: i64) {
-        self.mark(value);
-        while let Some(n) = self.left.pop() {
+        self.mark(value, How::Jvm);
+        self.follow_all();
+    }
+
+    fn follow_all(&mut self) {
+        while let Some(n) = self.left.pop_front() {
+            self.holder = Some(n);
             self.follow(n);
+        }
+        self.holder = None;
+    }
+
+    fn mark(&mut self, value: i64, how: How) {
+        if let Some(n) = self.jvm.object_number(value).filter(|n| !self.seen[*n as usize]) {
+            self.seen[n as usize] = true;
+            self.left.push_back(n);
+            if let Some(holders) = &mut self.holders {
+                holders.insert(n, (self.holder, how));
+            }
         }
     }
 
-    fn mark(&mut self, value: i64) {
-        if let Some(n) = self.jvm.object_number(value).filter(|n| !self.seen[*n as usize]) {
-            self.seen[n as usize] = true;
-            self.left.push(n);
+    /// Finds whom this class goes with.
+    fn mark_home(&mut self, class: u32, how: How) {
+        self.mark(self.homes.objects[self.homes.of[class as usize] as usize], how);
+    }
+
+    fn mark_method(&mut self, m: u32, how: How) {
+        self.mark_home(self.jvm.methods[m as usize].class, how);
+    }
+
+    /// Finds what is held from outside the heap, and all that it leads to.
+    fn follow_roots(&mut self, threads: &[(u32, &Thread)], held: &[i64], kept: &BTreeSet<u32>) {
+        // What the JDK's own classes have. Simple: they stay, and so do all texts that are constants.
+        for (how, v) in std::mem::take(&mut self.homes.has[0]) {
+            self.mark(v, how);
         }
+        for at in [LIST, TOLD] {
+            self.mark(self.load(at), How::Jvm);
+        }
+        held.iter().for_each(|v| self.mark(*v, How::Jvm));
+        for (n, t) in threads {
+            for (i, v) in (0..).zip(t.slots.iter()) {
+                self.mark(*v, How::Slot(*n, i));
+            }
+            t.values().for_each(|v| self.mark(v, How::Jvm));
+            t.frames.iter().for_each(|f| self.mark_method(f.method, How::Runs(*n, f.method)));
+        }
+        let kept = kept.iter().filter_map(|n| self.jvm.objects.get(*n as usize));
+        kept.for_each(|o| self.mark(o.at as i64, How::Script));
+        self.follow_all();
     }
 
     fn load(&self, at: u64) -> i64 {
@@ -118,7 +237,7 @@ impl Found<'_> {
     fn fields(&mut self, class: &Class, at: u64, except: Option<u64>) {
         for f in class.fields.iter().filter(|f| Element::of(&f.descriptor) == Element::Reference) {
             if Some(f.at as u64) != except {
-                self.mark(self.load(at + f.at as u64));
+                self.mark(self.load(at + f.at as u64), How::At(at + f.at as u64));
             }
         }
     }
@@ -127,6 +246,16 @@ impl Found<'_> {
         let jvm = self.jvm;
         let o = &jvm.objects[n as usize];
         let class = &jvm.classes[o.class as usize];
+        self.mark_home(o.class, How::ItsClass);
+        if let Some(home) = self.homes.by_object.get(&n) {
+            for (how, v) in std::mem::take(&mut self.homes.has[*home as usize]) {
+                self.mark(v, how);
+            }
+        }
+        // An exception holds the classes of the methods in its trace; OpenJ9 keeps only numbers.
+        if let Some(trace) = jvm.traces.get(&(o.at as i64)).filter(|_| jvm.flavour == Flavour::HotSpot) {
+            trace.iter().for_each(|(m, _)| self.mark_method(*m, How::Trace));
+        }
         match &o.kind {
             Kind::Instance => {
                 let mut except = None;
@@ -142,16 +271,20 @@ impl Found<'_> {
                 self.fields(class, o.at, except);
                 // What the JVM keeps for this object, and nobody can get at without it.
                 if let Some(f) = jvm.frozen.get(&(o.at as i64)) {
-                    f.values().for_each(|v| self.mark(v));
+                    f.values().for_each(|v| self.mark(v, How::Yielded));
+                    f.methods().for_each(|m| self.mark_method(m, How::Yielded));
                 }
             }
             Kind::Array(count) if class.each == Element::Reference => {
                 let first = o.at + jvm.width.before(4) as u64;
-                (0..*count as u64).for_each(|i| self.mark(self.load(first + 4 * i)));
+                (0..*count as u64).for_each(|i| self.mark(self.load(first + 4 * i), How::At(first + 4 * i)));
             }
-            Kind::Lambda(values) => values.iter().for_each(|v| self.mark(*v)),
+            Kind::Lambda(values) => values.iter().for_each(|v| self.mark(*v, How::Captured)),
             // The fields of a Class object.
-            Kind::Mirror(_) => self.fields(class, o.at, None),
+            Kind::Mirror(c) => {
+                self.mark_home(*c, How::ItsClass);
+                self.fields(class, o.at, None)
+            }
             Kind::Array(_) | Kind::Statics | Kind::Raw | Kind::Bytes(_) => {}
         }
     }
@@ -179,6 +312,8 @@ pub(crate) struct Collection {
     pub used: u64,
     /// In the order of the list.
     pub goes: Vec<GcAction>,
+    /// The classes that go or have gone before.
+    pub unloaded: BTreeSet<u32>,
 }
 
 impl Jvm {
@@ -198,16 +333,7 @@ impl Jvm {
         self.objects.get(n as usize).map(|o| &*self.classes[o.class as usize].name)
     }
 
-    /// What a collection does, and changes nothing. These threads aren't gone. With `soft` the soft
-    /// references go too; without, they all keep what they refer to. `held` are objects that the JVM holds besides.
-    pub(crate) fn determine(
-        &self,
-        threads: &[&Thread],
-        held: &[i64],
-        memory: &Memory,
-        soft: bool,
-        wishes: &GcPlan,
-    ) -> Collection {
+    fn found<'a>(&'a self, memory: &'a Memory, soft: bool) -> Found<'a> {
         let reference = self.class_names.get(REFERENCE).copied();
         let fields = reference.map(|r| {
             let at = |name: &str| {
@@ -216,22 +342,91 @@ impl Jvm {
             };
             Fields { referent: at("referent"), next: at("next"), discovered: at("discovered") }
         });
-        let (seen, left, references) = (vec![false; self.objects.len()], vec![], vec![]);
-        let mut found =
-            Found { jvm: self, memory, fields, reference, seen, left, references, looks: true, soft_hold: !soft };
-        // Simple: classes, their loaders and the texts of their constants stay.
-        for c in &self.classes {
-            found.from(c.mirror);
-            for f in c.statics.iter().filter(|f| Element::of(&f.descriptor) == Element::Reference) {
-                found.from(found.load(c.statics_at + f.at as u64));
-            }
+        Found {
+            jvm: self,
+            memory,
+            fields,
+            reference,
+            seen: vec![false; self.objects.len()],
+            left: VecDeque::new(),
+            holders: None,
+            holder: None,
+            references: vec![],
+            looks: true,
+            soft_hold: !soft,
+            homes: Homes::new(self, memory),
         }
-        self.values().for_each(|v| found.from(v));
-        found.from(found.load(LIST));
-        found.from(found.load(TOLD));
-        held.iter().for_each(|v| found.from(*v));
-        threads.iter().for_each(|t| t.values().for_each(|v| found.from(v)));
-        wishes.kept.iter().filter_map(|n| self.objects.get(*n as usize)).for_each(|o| found.from(o.at as i64));
+    }
+
+    /// What keeps this object from being collected: the shortest way to it from outside the heap, a line for each holder,
+    /// with its own name last. Empty: nothing does.
+    pub(crate) fn root_path(
+        &self,
+        object: u32,
+        threads: &[(u32, &Thread)],
+        held: &[i64],
+        memory: &Memory,
+    ) -> Vec<String> {
+        let mut found = self.found(memory, false);
+        found.holders = Some(BTreeMap::new());
+        found.follow_roots(threads, held, &BTreeSet::new());
+        let holders = found.holders.expect("just now");
+        let mut out = vec![];
+        let mut next = holders.contains_key(&object).then_some(object);
+        out.extend(next.map(|n| self.object_shown(n)));
+        while let Some((holder, how)) = next.and_then(|n| holders.get(&n)) {
+            out.push(self.holder_shown(*holder, *how, threads));
+            next = *holder;
+        }
+        out.reverse();
+        out
+    }
+
+    /// Of a Class object: which class.
+    fn object_shown(&self, n: u32) -> String {
+        let o = &self.objects[n as usize];
+        match o.kind {
+            Kind::Mirror(c) => format!("class {}", told(&self.classes[c as usize].name)),
+            _ => self.place(o.at).unwrap_or_default(),
+        }
+    }
+
+    fn holder_shown(&self, holder: Option<u32>, how: How, threads: &[(u32, &Thread)]) -> String {
+        let thread = |n: u32| threads.iter().find(|t| t.0 == n).map(|t| t.1);
+        let class_of = |m: u32| told(self.methods[m as usize].name.split('(').next().unwrap_or_default());
+        let it = holder.map(|n| self.object_shown(n)).unwrap_or_default();
+        match how {
+            How::At(at) => self.place(at).unwrap_or(it),
+            How::Slot(t, slot) => {
+                let frame = thread(t).and_then(|t| t.frames.iter().rev().find(|f| f.base <= slot));
+                let Some(f) = frame else { return format!("thread {t}: a value on its stack") };
+                let (m, i) = (&self.methods[f.method as usize], slot - f.base);
+                let what = if i < m.locals { format!("local {i}") } else { "a value on its stack".into() };
+                format!("thread {t}: {what} of {}", class_of(f.method))
+            }
+            How::Runs(t, m) => format!("thread {t}: runs {}", class_of(m)),
+            How::ItsClass => format!("{it}: its class"),
+            How::ItsLoader => format!("{it}: a class of this loader"),
+            How::Captured => format!("{it}: captured"),
+            How::Trace => format!("{it}: a class in its stack trace"),
+            How::Yielded => format!("{it}: the stack of a virtual thread"),
+            How::Jvm => "the JVM".into(),
+            How::Script => "kept by the script".into(),
+        }
+    }
+
+    /// What a collection does, and changes nothing. These threads aren't gone. With `soft` the soft
+    /// references go too; without, they all keep what they refer to. `held` are objects that the JVM holds besides.
+    pub(crate) fn determine(
+        &self,
+        threads: &[(u32, &Thread)],
+        held: &[i64],
+        memory: &Memory,
+        soft: bool,
+        wishes: &GcPlan,
+    ) -> Collection {
+        let mut found = self.found(memory, soft);
+        found.follow_roots(threads, held, &wishes.kept);
 
         // From here on a reference that is only now found holds what it refers to, as in HotSpot.
         found.looks = false;
@@ -246,7 +441,7 @@ impl Jvm {
             self.objects.iter().zip(ends).zip(&found.seen).filter(|((o, _), seen)| **seen && o.kind.is_in_heap());
         let used = stays.map(|((o, end), _)| end - o.at).sum();
         let Some(f) = found.fields.as_ref().filter(|_| self.collects != Collects::Never) else {
-            return Collection { stores: vec![], used, goes: vec![] };
+            return Collection { stores: vec![], used, goes: vec![], unloaded: BTreeSet::new() };
         };
         let at = |n: u32| self.objects[n as usize].at;
         let mut stores: Vec<_> = cleared.iter().map(|n| (at(*n) + f.referent, 0)).collect();
@@ -268,19 +463,53 @@ impl Jvm {
         }
         let object = |n: u32| self.object_number(found.referent(n));
         let goes = all.iter().filter_map(|n| Some(GcAction { object: object(*n)?, reference: *n })).collect();
-        Collection { stores, used, goes }
+        let homes = &found.homes;
+        let is_gone = |c: &u32| {
+            let home = homes.of[*c as usize] as usize;
+            home > 0 && !found.has(homes.objects[home])
+        };
+        let unloaded = (0..self.classes.len() as u32).filter(is_gone).collect();
+        Collection { stores, used, goes, unloaded }
     }
 
-    /// What the JVM itself holds.
-    fn values(&self) -> impl Iterator<Item = i64> + '_ {
-        let made = self.interned.values().chain(&self.loaders).chain(self.resolved.values());
-        let made = made.chain(self.unresolved.values()).chain(self.failures.values());
-        let made = made.chain(self.domains.values()).chain(self.signers.values());
-        let made = made.chain(self.last_errors.values()).chain(self.modules.objects());
-        let made = made.chain(self.reports.values().flatten()).copied();
+    /// What the JVM itself holds, each with the home that it is held for.
+    fn held_for_classes(&self, homes: &Homes) -> Vec<(u32, i64)> {
+        let home = |c: u32| homes.of[c as usize];
+        let all = self.interned.values().chain(self.last_errors.values()).chain(self.reports.values().flatten());
+        let mut out: Vec<_> = all.map(|v| (0, *v)).collect();
+        out.extend(self.resolved.iter().map(|(k, v)| (home((k >> 16) as u32), *v)));
+        out.extend(self.unresolved.iter().map(|((c, _), v)| (home(*c), *v)));
+        out.extend([&self.failures, &self.domains, &self.signers].into_iter().flatten().map(|(c, v)| (home(*c), *v)));
+        for (module, loader) in self.modules.objects() {
+            let at = homes.objects.iter().skip(1).position(|o| *o == loader && loader != 0);
+            out.extend([(at.map_or(0, |at| at as u32 + 1), module), (0, if at.is_some() { 0 } else { loader })]);
+        }
+        for (site, (m, with)) in &self.linked {
+            let of = match &self.refs[*site as usize] {
+                Ref::Site { class, .. } | Ref::Constant { class, .. } | Ref::Lambda { site: (class, _), .. } => {
+                    home(*class)
+                }
+                // Its types say which loader sees them.
+                Ref::Method { name, .. } => crate::jvm::loaders::loader_in(name),
+                _ => 0,
+            };
+            let made = homes.objects[home(self.methods[*m as usize].class) as usize];
+            out.extend([(of, *with as i64), (of, made)]);
+        }
         // A lambda that captures nothing is made once, for the instruction.
         let is = |o: &&crate::jvm::Object| matches!(&o.kind, Kind::Lambda(v) if v.is_empty());
-        made.chain(self.linked.values().map(|l| l.1 as i64)).chain(self.objects.iter().filter(is).map(|o| o.at as i64))
+        out.extend(self.objects.iter().filter(is).map(|o| (home(o.class), o.at as i64)));
+        // What a loader has found elsewhere stays with it.
+        for (name, c) in self.class_names.iter() {
+            let by = crate::jvm::loaders::loader_in(name);
+            if by != 0 && by != home(*c) {
+                out.push((by, homes.objects[home(*c) as usize]));
+            }
+        }
+        for (c, k) in (0..).zip(self.classes.iter()) {
+            out.push((home(c), k.mirror));
+        }
+        out
     }
 
     pub(crate) fn collector_native(&mut self, class: &str, method: &str) -> Option<Vec<Ins>> {
@@ -390,6 +619,7 @@ impl Thread {
         is
     }
 
+    /// What it holds beside the slots of its stack.
     fn values(&self) -> impl Iterator<Item = i64> + '_ {
         let first = match &self.first {
             Some(First::Unwind(e)) => *e,
@@ -400,6 +630,6 @@ impl Thread {
         let own = [self.object, self.current, self.scoped, first];
         let entries = self.entries.iter().flat_map(|e| [e.continuation, e.scope]);
         let monitors = self.frames.iter().map(|f| f.monitor);
-        own.into_iter().chain(entries).chain(monitors).chain(self.slots.iter().copied())
+        own.into_iter().chain(entries).chain(monitors)
     }
 }

@@ -175,3 +175,100 @@ null
 ```
 
 For partial collections, `collect(keep=..., first=...)` runs a partial collection and chooses which references are told of first. Finalizers, cleaners, and reference queues see them in that order.
+
+## Find what keeps a class loader
+
+A program that loads plugins, or an application server, drops a class loader to unload its classes. One forgotten reference to any object of those classes keeps the loader and all of them. This program registers each plugin in two lists and clears only one:
+
+```java
+import java.lang.ref.WeakReference;
+import java.util.ArrayList;
+import java.util.List;
+
+public class Plugins {
+    /** Plugins' classes come from another loader each. */
+    static class PluginLoader extends ClassLoader {
+        PluginLoader() {
+            super(Plugins.class.getClassLoader());
+        }
+
+        @Override
+        protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
+            if (!name.equals("Plugins$Clock")) {
+                return super.loadClass(name, resolve);
+            }
+            try (var in = Plugins.class.getResourceAsStream(name + ".class")) {
+                byte[] b = in.readAllBytes();
+                return defineClass(name, b, 0, b.length);
+            } catch (java.io.IOException e) {
+                throw new ClassNotFoundException(name, e);
+            }
+        }
+    }
+
+    public static class Clock implements Runnable {
+        public void run() {
+            System.out.println("tick");
+        }
+    }
+
+    static final List<Runnable> plugins = new ArrayList<>();
+    static final List<Runnable> atExit = new ArrayList<>();
+    static WeakReference<ClassLoader> last;
+
+    static void load() throws Exception {
+        ClassLoader loader = new PluginLoader();
+        Runnable plugin = (Runnable) loader.loadClass("Plugins$Clock").getConstructor().newInstance();
+        plugins.add(plugin);
+        atExit.add(plugin);
+        last = new WeakReference<>(loader);
+    }
+
+    static void unload() {
+        plugins.clear();
+    }
+
+    public static void main(String[] args) throws Exception {
+        load();
+        unload();
+        System.gc();
+        System.out.println(last.get() == null ? "unloaded" : "leaked");
+    }
+}
+```
+
+`gc_root_path` shows the shortest chain of references from outside the heap to an object, or an empty list if a collection can take it:
+
+```python
+import re
+
+world = determino.World()
+jvm = world.java("classes", "Plugins", gc=True)
+jvm.main.until("java.lang.System.gc")
+loader = jvm.static_field("Plugins.last").referent
+for line in jvm.gc_root_path(loader):
+    print(re.sub("@[0-9]+", "", line))
+```
+
+```text
+Plugins.atExit
+java.util.ArrayList.elementData
+java.lang.Object[][0]
+Plugins$Clock of loader 1: its class
+Plugins$PluginLoader
+```
+
+A static field holds a list, the list holds an object, and the object holds its class and so the loader. In Java, call `jvm.gcRootPath(object)`. In the debugger, enter `gcroot Plugins.last.referent`.
+
+A test can collect and then check that nothing is left:
+
+```python
+jvm.collect()
+print(jvm.static_field("Plugins.last").referent is None)
+```
+
+```text
+False
+```
+
+A real JVM collects when it chooses, and `System.gc()` is only a request, so such a test on a real JVM has to retry and wait. Here one `collect()` is enough.
