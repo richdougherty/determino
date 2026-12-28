@@ -783,7 +783,10 @@ impl Thread {
         }
         self.slots.truncate(base);
         slots.into_iter().for_each(|(v, k)| self.slots.put(v, k));
-        self.frames.extend(frames);
+        for f in frames {
+            let below = self.below(jvm, f.base as usize);
+            self.frames.push(Frame { below, ..f });
+        }
         Ok(())
     }
 

@@ -10,6 +10,7 @@
 
 use crate::guest::Stop;
 use crate::jvm::intrinsics::Intrinsic;
+use crate::jvm::launcher::bytes;
 use crate::jvm::link::{call, class_in, SPECIAL, STATICALLY, VIRTUAL};
 use crate::jvm::loaders::{package, shown, stands_in, Piece};
 use crate::jvm::native::files::{label, Code};
@@ -170,6 +171,12 @@ impl Jvm {
         }
         if let Some((i, way)) = Intrinsic::of_option(text) {
             self.has_intrinsic(Some(i), way);
+            self.given.push(text.into());
+            return Ok(());
+        }
+        let kilobytes = text.strip_prefix("-XX:ThreadStackSize=").map(|n| format!("{n}k"));
+        if let Some(size) = text.strip_prefix("-Xss").or(kilobytes.as_deref()) {
+            self.has_stacks_of(bytes(size).ok_or(format!("Invalid thread stack size: {text}"))?)?;
             self.given.push(text.into());
             return Ok(());
         }

@@ -41,6 +41,9 @@ jobs:
         os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15, windows-2025]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
+    env:
+      # One build of the library for its own tests and for both bindings.
+      PACKAGES: --workspace
     defaults:
       run:
         shell: bash
@@ -59,12 +62,13 @@ jobs:
             ~/.cargo/registry
             target
           key: ${{ matrix.os }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: ${{ matrix.os }}-
       # The emulated systems' own, the same on each computer. The bindings' tests take this computer's.
       - run: sh scripts/jdks.sh "$(cygpath -m "$HOME" 2>/dev/null || echo "$HOME")/jdks" >> "$GITHUB_ENV"
       - name: The machine
         run: |
           export JAVA_HOME=$LINUX_JDK21 JDK25=$LINUX_JDK25
-          cargo test --profile quick --locked -- --show-output 2>&1 | tee log
+          cargo test --profile quick --locked $PACKAGES -- --show-output 2>&1 | tee log
           # A test that finds no JDK of its kind says so and passes.
           ! grep 'not run: ' log
       - run: make python

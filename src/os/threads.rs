@@ -103,6 +103,17 @@ impl Process {
         self.memory.at(object as u64 + f.at as u64, Element::of(&f.descriptor).size())
     }
 
+    /// So many bytes of stack the maker of this Thread object asked for. 0: nothing.
+    pub(super) fn stack_asked(&self, j: &Jvm, object: i64) -> u64 {
+        const HOLDER: &str = "java/lang/Thread$FieldHolder";
+        let holder = self.word(j, object, THREAD, "holder");
+        if holder == 0 {
+            0
+        } else {
+            self.word(j, holder, HOLDER, "stackSize").max(0) as u64
+        }
+    }
+
     fn status(&self, j: &Jvm, object: i64) -> i64 {
         self.word(j, self.word(j, object, THREAD, "holder"), "java/lang/Thread$FieldHolder", "threadStatus")
     }

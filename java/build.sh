@@ -4,7 +4,7 @@
 set -e
 cd "$(dirname "$0")"
 profile=${PROFILE:-quick}
-cargo build --profile $profile --locked
+cargo build --profile $profile --locked $PACKAGES
 built=${CARGO_TARGET_DIR:-../target}/$profile
 settings=$(java -XshowSettings:properties -version 2>&1 | tr -d '\r')
 name=$(echo "$settings" | sed -n 's/^ *os.name = \([^ ]*\).*/\1/p' | tr 'A-Z' 'a-z')

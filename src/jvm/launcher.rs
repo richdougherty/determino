@@ -4,11 +4,10 @@ use crate::disk::{letters, Disk, Place};
 use crate::jvm::Jvm;
 
 /// Of the options that say how a JVM does its work: these change nothing here.
-const NOTHING: [&str; 13] = [
+const NOTHING: [&str; 12] = [
     "-server",
     "-Xms",
     "-Xmn",
-    "-Xss",
     "-Xshare:",
     "-Xint",
     "-Xbatch",
@@ -21,7 +20,7 @@ const NOTHING: [&str; 13] = [
 ];
 
 /// A number of bytes as `-Xmx` has it: `64m`.
-fn bytes(text: &str) -> Option<u64> {
+pub(crate) fn bytes(text: &str) -> Option<u64> {
     let (number, times) = match text.char_indices().last()? {
         (at, 'k' | 'K') => (&text[..at], 1 << 10),
         (at, 'm' | 'M') => (&text[..at], 1 << 20),
