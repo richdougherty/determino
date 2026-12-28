@@ -136,6 +136,22 @@ public final class EmulatedThread {
     }
 
     /**
+     * Within a vector instruction, loads or stores this element next instead of the lowest one left.
+     *
+     * @param element its place in the vector, from 0
+     * @throws NotReachedException if the thread is in no vector instruction, or this element is done
+     */
+    public EmulatedThread elementFirst(int element) {
+        String step = "element " + number + "/" + element;
+        try {
+            world.step(step);
+        } catch (IllegalStateException e) {
+            throw new NotReachedException(this + " is not at element " + element + " of a vector; next step is " + nextStep());
+        }
+        return step();
+    }
+
+    /**
      * Runs the thread alone until the loop it is in begins again; C2 then compiles the loop and what follows it, and
      * the thread switches to that code. The arguments are those of {@link Machine#compile}.
      */

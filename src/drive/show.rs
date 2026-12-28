@@ -133,6 +133,7 @@ impl World {
             },
             Step::Overlook(..) => "it notifies one that wakes at that moment and overlooks it".into(),
             Step::High(..) => "the high half goes first".into(),
+            Step::Element(_, _, _, n) => format!("element {n} of the vector goes first"),
             Step::Early(..) => "its wait is over a little early".into(),
             Step::Wake(..) => "its wait is over for no reason".into(),
             Step::Kill(..) => "somebody kills it".into(),

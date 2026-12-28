@@ -13,7 +13,7 @@ mod quick;
 pub(crate) mod rewrite;
 
 use crate::compiler::flow::{Tree, B};
-use crate::compiler::graph::{About, Choice, Draw, End, Exit, Graph, Op, N};
+use crate::compiler::graph::{About, Choice, Draw, End, Exit, Graph, Op, Slice, N};
 use crate::compiler::rewrite::User;
 use crate::guest::{stop, Stop};
 use crate::jvm::{Check, Frame, Ins, Jvm, Method, Switch, Thread, Trouble};
@@ -229,6 +229,19 @@ struct Writer<'a> {
     thrown: BTreeMap<u32, u32>,
 }
 
+/// Of an access to an array: which kind.
+fn of_array(g: &Graph, n: N) -> Option<Slice> {
+    match g.nodes[n].op {
+        Op::Load(Ins::GetElement(_), s) | Op::Store(Ins::PutElement(_), s) => Some(s),
+        _ => None,
+    }
+}
+
+/// Whether all that these need is done, but for themselves.
+fn is_ready(these: &[N], needs: &BTreeMap<N, BTreeSet<N>>, done: &BTreeSet<N>) -> bool {
+    these.iter().all(|n| needs[n].iter().all(|m| done.contains(m) || these.contains(m) && m != n))
+}
+
 impl Writer<'_> {
     fn local(&mut self, n: N) -> u32 {
         if let Op::Param(i) = self.g.nodes[n].op {
@@ -279,7 +292,7 @@ impl Writer<'_> {
         let g = self.g;
         let here: BTreeSet<N> = self.placed.block.iter().filter(|p| *p.1 == b).map(|p| *p.0).collect();
         let acts = |n: &N| matches!(g.nodes[*n].op, Op::Load(..) | Op::Store(..) | Op::Wide(_) | Op::Free | Op::Own(_));
-        let mut left: Vec<N> = here.iter().copied().filter(|n| acts(n)).collect();
+        let left: Vec<N> = here.iter().copied().filter(|n| acts(n)).collect();
         // What has to be done before each.
         let mut needs: BTreeMap<N, BTreeSet<N>> = BTreeMap::new();
         // Of those, what its values come from.
@@ -320,46 +333,101 @@ impl Writer<'_> {
                 }
             }
         }
-        self.vectors(&left, &mut needs);
-        values.into_iter().for_each(|(n, all)| needs.get_mut(&n).expect("it acts here").extend(all));
+        let mut others = needs.clone();
+        self.without_other_elements(&left, &mut others);
+        for (n, all) in values {
+            needs.get_mut(&n).expect("it acts here").extend(&all);
+            others.get_mut(&n).expect("it acts here").extend(&all);
+        }
+        let vectors = self.vectors(&left, &others);
+        if !vectors.is_empty() {
+            needs = others;
+        }
+        // Each is an instruction, for one access or for several.
+        let mut left: Vec<Vec<N>> = {
+            let is_in_one = |n: &N| vectors.iter().any(|v| v.contains(n));
+            let alone = left.iter().copied().filter(|n| !is_in_one(n)).map(|n| vec![n]);
+            alone.chain(vectors.iter().cloned()).collect()
+        };
+        left.sort_by_key(|v| v.iter().min().copied());
         let mut done = BTreeSet::new();
         while !left.is_empty() {
-            let ready: Vec<N> = left.iter().copied().filter(|n| needs[n].is_subset(&done)).collect();
+            let ready: Vec<&Vec<N>> = left.iter().filter(|v| is_ready(v, &needs, &done)).collect();
             // What has no instruction is nothing to choose, nor are fences: nothing that isn't done can pass them.
             // When its own object is made nobody can see.
-            let wide = ready.iter().position(|n| matches!(g.nodes[*n].op, Op::Wide(_) | Op::Own(_)));
+            let wide = ready.iter().position(|v| matches!(g.nodes[v[0]].op, Op::Wide(_) | Op::Own(_)));
             let i = wide.unwrap_or_else(|| {
                 draw.pick(About::Next, ready.len(), || {
-                    ready.iter().map(|n| g.named(jvm, *n)).collect::<Vec<_>>().join(" or ")
+                    let name = |v: &[N]| match v {
+                        [n] => g.named(jvm, *n),
+                        _ => format!("{} for {} elements", g.named(jvm, v[0]), v.len()),
+                    };
+                    ready.iter().map(|v| name(v)).collect::<Vec<_>>().join(" or ")
                 })
             });
-            let n = *ready.get(i).expect("something is always ready");
-            self.does(jvm, b, n);
-            left.retain(|m| *m != n);
-            done.insert(n);
+            let these = (*ready.get(i).expect("something is always ready")).clone();
+            match these[..] {
+                [n] => self.does(jvm, b, n),
+                _ => self.does_vector(jvm, b, &these),
+            }
+            left.retain(|v| *v != these);
+            done.extend(these);
         }
     }
 
-    /// Where several turns of a loop have become one, C2 makes vectors of their accesses to an array. Then two of them that are of
-    /// different elements hold each other no more; and on x86 the parts of a store across two cache lines come in no fixed order.
-    fn vectors(&self, left: &[N], needs: &mut BTreeMap<N, BTreeSet<N>>) {
+    /// Where several turns of a loop have become one, C2 makes vector instructions of their accesses to an array: of the same
+    /// instruction in each turn, if their elements are neighbours and none needs another. The lowest element first.
+    fn vectors(&self, left: &[N], needs: &BTreeMap<N, BTreeSet<N>>) -> Vec<Vec<N>> {
+        let g = self.g;
+        let mut all: BTreeMap<_, Vec<N>> = BTreeMap::new();
+        let accesses = || left.iter().copied().filter(|n| of_array(g, *n).is_some());
+        // An access has no check of its own to choose about if another's stands for it. Then it goes as those of its array do.
+        let is_chosen = |n: &N| g.vectors.contains(&g.nodes[*n].at);
+        let arrays: BTreeSet<N> = accesses().filter(is_chosen).map(|n| g.nodes[n].of[0]).collect();
+        let goes_along = |n: &N| arrays.contains(&g.nodes[*n].of[0]) && !g.alone.contains(&g.nodes[*n].at);
+        for n in accesses().filter(|n| is_chosen(n) || goes_along(n)) {
+            all.entry((g.nodes[n].at, g.nodes[n].of[0])).or_default().push(n);
+        }
+        let mut vectors: Vec<Vec<N>> = vec![];
+        for mut v in all.into_values() {
+            let from = |n: &N| g.how_far(&g.nodes[v[0]].of, &g.nodes[*n].of);
+            let Some(mut places) = v.iter().map(|n| from(n).map(|i| (i, *n))).collect::<Option<Vec<_>>>() else {
+                continue;
+            };
+            places.sort();
+            let size = crate::compiler::rewrite::element(match g.nodes[v[0]].op {
+                Op::Load(ins, _) | Op::Store(ins, _) => ins,
+                _ => unreachable!("an access"),
+            });
+            let bytes = v.len() * size.expect("an access").0.size() as usize;
+            let fits = v.len().is_power_of_two() && (8..=64).contains(&bytes) && v.len() > 1;
+            if fits && places.windows(2).all(|p| p[0].0 + 1 == p[1].0) {
+                v = places.into_iter().map(|p| p.1).collect();
+                vectors.push(v);
+            }
+        }
+        // One goes after the other if there is a way at all. If not, the last isn't one.
+        loop {
+            let mut units: Vec<Vec<N>> =
+                left.iter().filter(|n| !vectors.iter().any(|v| v.contains(n))).map(|n| vec![*n]).collect();
+            units.extend(vectors.iter().cloned());
+            let mut done = BTreeSet::new();
+            while let Some(i) = units.iter().position(|v| is_ready(v, needs, &done)) {
+                done.extend(units.remove(i));
+            }
+            if units.is_empty() {
+                return vectors;
+            }
+            let i = vectors.iter().rposition(|v| units.contains(v)).expect("each alone goes in the program's order");
+            vectors.remove(i);
+        }
+    }
+
+    /// What each needs if two accesses to different elements of an array don't hold each other.
+    fn without_other_elements(&self, left: &[N], needs: &mut BTreeMap<N, BTreeSet<N>>) {
         let g = self.g;
         let here: BTreeSet<N> = left.iter().copied().collect();
-        let of_array = |n: N| match g.nodes[n].op {
-            Op::Load(Ins::GetElement(_), s) | Op::Store(Ins::PutElement(_), s) => Some(s),
-            _ => None,
-        };
-        // The same instruction, of two turns.
-        let is_pair = |a: N, b: N| {
-            let same = g.vectors.contains(&g.nodes[a].at)
-                && g.nodes[a].at == g.nodes[b].at
-                && of_array(a).is_some()
-                && of_array(a) == of_array(b);
-            same && g.are_others(a, b)
-        };
-        if !left.iter().any(|a| left.iter().any(|b| a < b && is_pair(*a, *b))) {
-            return;
-        }
+        let of_array = |n: N| of_array(g, n);
         for &n in left {
             let node = &g.nodes[n];
             let states = match node.op {
@@ -401,6 +469,29 @@ impl Writer<'_> {
         for &n in left.iter().filter(|n| matches!(g.nodes[**n].op, Op::Store(..)) && of_array(**n).is_some()) {
             let is_other = |m: &N| of_array(*m) == of_array(n) && g.are_others(n, *m) && !g.nodes[n].of.contains(m);
             needs.get_mut(&n).expect("it acts here").retain(|m| !is_other(m));
+        }
+    }
+
+    /// One instruction for several accesses: the array, the lowest number, and what is stored.
+    fn does_vector(&mut self, jvm: &Jvm, b: B, all: &[N]) {
+        let g = self.g;
+        let first = &g.nodes[all[0]];
+        self.calculates(jvm, b, &first.of[..2]);
+        let values: Vec<N> = all.iter().flat_map(|n| &g.nodes[*n].of[2..]).copied().collect();
+        self.calculates(jvm, b, &values);
+        for n in first.of[..2].iter().chain(&values) {
+            self.push(jvm, first.at, *n);
+        }
+        match first.op {
+            Op::Store(Ins::PutElement(e), _) => self.write(jvm, first.at, Ins::PutVector(e, all.len() as u8)),
+            Op::Load(Ins::GetElement(e), _) => {
+                self.write(jvm, first.at, Ins::GetVector(e, all.len() as u8));
+                for n in all.iter().rev() {
+                    let to = self.local(*n) as u16;
+                    self.write(jvm, first.at, if e.wide() > 0 { Ins::SetLocalWide(to) } else { Ins::SetLocal(to) });
+                }
+            }
+            _ => unreachable!("an access to an array"),
         }
     }
 

@@ -27,6 +27,15 @@ class Compiler(unittest.TestCase):
         w.run()
         self.assertEqual(jvm.status, 0)
 
+    def test_the_elements_of_a_vector_instruction_go_in_the_order_that_was_asked_for(self):
+        w, jvm = world("Copying")
+        jvm.intrinsic("java.lang.System.arraycopy", steps="vector")
+        copier = jvm.begin("copier").until("store int[]")
+        copier.element_first(7).element_first(0).element_first(3)
+        self.assertEqual(list(jvm.static_field("Copying.TO")), [1, 0, 0, 1, 0, 0, 0, 1, 0, 0])
+        with self.assertRaises(determino.NotReached):
+            copier.element_first(7)
+
     def test_the_quick_compiler_can_give_a_thread_its_own_old_value(self):
         w, jvm = world("Quick")
         jvm.main.until("new Thread")

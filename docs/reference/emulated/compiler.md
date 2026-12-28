@@ -52,7 +52,7 @@ If a check in compiled code fails (null, index, division by zero, cast, or a bra
 - A `static final` field of an initialized class is a constant.
 - `getAndAdd`, `getAndSet`, and related methods on `VarHandle`, the atomic classes, and `Unsafe` are inlined as one atomic instruction. If nobody uses the return value of an addition, C2 in JDK 25 uses a form that does not acquire on 64-bit ARM with atomic instructions, against what Java promises: the quirk `c2-unused-add`.
 - Loops stay as written, or have the test moved to the end, the first iteration peeled, two or four iterations unrolled in a row, or groups of two or four iterations combined under one test (in which case only the group's last store to a field is emitted). Counted loops may have no poll.
-- Where iterations are grouped (the two highest values of `loop`: by two, then by four), C2 can turn their accesses to an array into vector instructions with `vector=1`. The index checks of a group are then made before its first access. Accesses to different elements of one array then come in any order (the choice `next`), even on x86, whose vector stores across two cache lines are not one access. A reader that sees the last element of a freshly filled array cannot rely on the others.
+- Where iterations are grouped (the three highest values of `loop`: by two, four, then eight), C2 can turn their accesses to an array into [vector instructions](#vector-instructions) with `vector=1`. The index checks of a group are then made before its first access. Accesses to different elements of one array no longer hold each other, so whole instructions can change places too (the choice `next`).
 - A lock that the thread already holds is omitted. Two consecutive locked regions on the same object become one.
 - In an object that never leaves its method, locks, volatile fields, and the constructor's fence enforce no ordering.
 - Methods are inlined if everything they call can be inlined as well and they allocate no objects. Virtual methods are inlined with a check if only one target method is possible.
@@ -64,6 +64,8 @@ If a check in compiled code fails (null, index, division by zero, cast, or a bra
 - One thread: 25 small methods give the same results as the interpreter, including exceptions: on `plain` with 60 sets of choices (a run of 3,000 found no difference), and on `arm`, `arm-mixed`, and `views` with 3 sets each.
 - Discarding code at many points in a run, and entering via `over` on many iterations, gives the same output.
 - Two threads: for most of the rewrites above, a small program is compiled in all combinations produced by the choices in question, run in all orders of the two threads' loads and stores on `plain` memory, and its set of results is compared with the expected set.
+- Programs without data races: 40 generated two-thread programs (volatile fields, a lock, a `VarHandle` in the volatile mode, loops over arrays, small methods) are run interpreted and compiled with several sets of choices, in all orders of the two threads' steps, on `plain` and `x86` memory. None prints anything that the interpreter on `plain` memory cannot: `tests/raceless.rs`.
+- Programs with data races: for 80 generated programs, every result that a real JDK 21 printed on x86-64 in 500,000 runs each is among the model's results on `x86` memory.
 
 ## Not modelled, or simpler
 
@@ -151,10 +153,25 @@ For the three sums, a script can also choose how much of the array one step load
 
 `machine.intrinsic("UseCRC32Intrinsics", steps="whole")` (in Java, `machine.intrinsic("UseCRC32Intrinsics", "whole")`) is for parts of a run not under test, such as reading a large archive. Passing `"all"` changes all intrinsics that support `steps`.
 
+`"java.lang.System.arraycopy"` also supports `"vector"`: see [vector instructions](#vector-instructions).
+
 Two more operations support `"whole"`, even though they are native code everywhere and cannot be switched off: `"java.lang.System.arraycopy"` for primitive arrays (where all loads happen in one step and all stores in another), and `"zlib"` (what `Inflater` writes). Startup in a program with many libraries consists mostly of these: call `machine.intrinsic("all", steps="whole")` before startup, and `steps="element"` where the test begins.
 
-To switch an intrinsic off in Python, call `machine.intrinsic("UseSHA256Intrinsics", on=False)`. The name can also be a method (`"sun.security.provider.SHA2.implCompress0"`) or `"all"`. `machine.intrinsics` is a dict mapping each name to its mode: `"element"`, `"word"`, `"whole"`, or `"off"`. In Java, use `machine.intrinsic(name, false)` and `machine.intrinsics()`. A process has the same calls as a machine.
+To switch an intrinsic off in Python, call `machine.intrinsic("UseSHA256Intrinsics", on=False)`. The name can also be a method (`"sun.security.provider.SHA2.implCompress0"`) or `"all"`. `machine.intrinsics` is a dict mapping each name to its mode: `"element"`, `"word"`, `"whole"`, `"vector"`, or `"off"`. In Java, use `machine.intrinsic(name, false)` and `machine.intrinsics()`. A process has the same calls as a machine.
 
 A change takes effect from the next call to the method; any call under way continues as it began. You can toggle intrinsics at any time in a run, such as turning them off when the program reaches `main` or the part under test. To turn one off from the start, pass HotSpot's own option, `options=["-XX:-UseSHA256Intrinsics"]` (Java: `.options("-XX:-UseSHA256Intrinsics")`), or `-XX:DisableIntrinsic=_countPositives` for intrinsics without an option. A Java process started by a program inherits what its parent has, or the option.
 
-The step is `intrinsic m/p/NAME/element`, or ending with `/word`, `/whole`, or `/off`, with `NAME` as above or `all`.
+The step is `intrinsic m/p/NAME/element`, or ending with `/word`, `/whole`, `/vector`, or `/off`, with `NAME` as above or `all`.
+
+## Vector instructions
+
+One vector instruction loads or stores several neighbouring array elements. Each element is accessed whole, but no processor manual promises that other threads see all the elements of such an instruction at once, or in which order. This holds on x86 as well: Intel promises it only for 16-byte accesses at a multiple of 16 by the aligned forms of the instructions, and HotSpot uses the unaligned forms.
+
+A thread in a vector instruction therefore performs one step per element, and other threads can run in between. The lowest element goes first, unless the step [`element`](../points-and-steps.md#steps) picks another (Python `thread.element_first(3)`, Java `elementFirst(3)`). Each step is an ordinary access in the [memory model](memory.md): on ARM and POWER it can also be deferred.
+
+Two things create vector instructions:
+
+- C2, with `vector=1`, for the array accesses of a loop with grouped iterations. An instruction covers a group: the same access in each iteration, to neighbouring elements, 8 to 64 bytes in total. Accesses with gaps, and those where one iteration needs the result of another, stay single.
+- `System.arraycopy` between primitive arrays, after `machine.intrinsic("java.lang.System.arraycopy", steps="vector")`. The copy loads 32 bytes, stores them, and continues with the next 32; the remainder is copied one element at a time. HotSpot does this in interpreted code too. The default, `steps="element"`, copies one element at a time in order.
+
+On a 32-bit JVM neither creates vector instructions. The Vector API is not modelled.

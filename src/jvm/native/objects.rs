@@ -107,12 +107,14 @@ impl Jvm {
 
     pub(super) fn array_copy(&mut self) -> Vec<Ins> {
         // From the end if the array is moved up within itself: the checks say so.
-        let mut code = vec![Local(0), Local(1), Local(2), Local(3), Local(4), CopyChecks, If(self::If::Ne, 14)];
-        code.extend([Const(-1), SetLocal(5), Goto(12)]);
-        code.extend([GetElement(Element::Any), PutElement(Element::Any), CopyNext(1, 10), Return]);
-        code.extend([Local(4), SetLocal(5), Goto(19)]);
-        code.extend([GetElement(Element::Any), PutElement(Element::Any), CopyNext(-1, 17), Return]);
-        code
+        let mut code = Code::new(&[Local(0), Local(1), Local(2), Local(3), Local(4), CopyChecks]);
+        code.add(&[If(self::If::Ne, label(3))]);
+        for (by, first, [begins, body, next]) in [(1, Const(-1), [0, 1, 2]), (-1, Local(4), [3, 4, 5])] {
+            code.mark(begins).add(&[first, SetLocal(5), CopiesByVector, If(self::If::Eq, label(next)), CopyVector(by)]);
+            code.add(&[Goto(label(next))]).mark(body).add(&[GetElement(Element::Any), PutElement(Element::Any)]);
+            code.mark(next).add(&[CopyNext(by, label(body)), Return]);
+        }
+        code.end()
     }
 
     /// Many of these have a

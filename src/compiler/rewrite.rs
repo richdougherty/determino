@@ -4,6 +4,7 @@
 use crate::compiler::flow::{Tree, B};
 use crate::compiler::graph::{About, Block, Draw, End, Graph, Node, Op, Place, Slice, N};
 use crate::guest::Stop;
+use crate::jvm::layout::Width;
 use crate::jvm::link::{types, IS_INTERFACE, STATIC};
 use crate::jvm::loaders::{loader_in, seen_by};
 use crate::jvm::{holds, Check, Do, Element, If, Ins, Jvm, Ty};
@@ -379,6 +380,9 @@ impl Graph<'_> {
             End::Branch(Ins::Unless(Check::Index, _), of, fails, on) => Some((of.clone(), *fails, *on)),
             _ => None,
         };
+        if jvm.width == Width::Bits32 {
+            return false;
+        }
         let all: Vec<_> = self.blocks_there().into_iter().filter_map(|b| Some((b, check(b)?))).collect();
         for (b, (of, fails, on)) in &all {
             let at = self.blocks[*b].at;
@@ -391,7 +395,10 @@ impl Graph<'_> {
                     && !all.iter().any(|(_, (there, to, _))| to == fails && there == other)
             });
             let Some((_, (other, ..))) = other.filter(|_| self.whole.contains(fails)) else { continue };
-            if !self.vectors.contains(&at) && draw.pick(About::Vector, 2, || self.named_at(jvm, at)) == 0 {
+            if !self.vectors.contains(&at)
+                && (self.alone.contains(&at) || draw.pick(About::Vector, 2, || self.named_at(jvm, at)) == 0)
+            {
+                self.alone.insert(at);
                 self.whole.remove(fails);
                 continue;
             }
@@ -510,8 +517,12 @@ impl Graph<'_> {
         self.are_others_of(&self.nodes[one].of, &self.nodes[other].of)
     }
 
-    /// Each an array and a number.
     fn are_others_of(&self, one: &[N], other: &[N]) -> bool {
+        self.how_far(one, other).is_some_and(|n| n != 0)
+    }
+
+    /// How many elements the second is behind the first, if they are surely of one array: each an array and a number.
+    pub fn how_far(&self, one: &[N], other: &[N]) -> Option<i32> {
         let of = |i: N| {
             let (mut i, mut more) = (i, 0);
             loop {
@@ -528,7 +539,7 @@ impl Graph<'_> {
         let ((a, more), (b, by)) = (of(one[1]), of(other[1]));
         let same = a == b || self.number(a).is_some() && self.number(b).is_some();
         let (more, by) = (more + self.number(a).unwrap_or(0), by + self.number(b).unwrap_or(0));
-        one[0] == other[0] && same && more as i32 != by as i32
+        (one[0] == other[0] && same).then_some((by as i32).wrapping_sub(more as i32))
     }
 
     fn are_apart(&self, one: &[N], other: &[N]) -> bool {

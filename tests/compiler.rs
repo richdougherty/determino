@@ -48,10 +48,10 @@ fn ends(w: &mut World) {
     panic!("it goes on\n{}", w.look("threads", 0).unwrap());
 }
 
-const METHODS: [&str; 25] = [
+const METHODS: [&str; 27] = [
     "loads", "again", "stores", "kinds", "branches", "orders", "locks", "loop", "behind", "nested", "elements",
     "fails", "calls", "follows", "chooses", "sums", "owns", "kept", "before", "within", "ends", "shifts", "adds",
-    "skips", "over",
+    "skips", "over", "arrays", "bigger",
 ];
 
 fn full(name: &str) -> String {
@@ -305,12 +305,19 @@ fn outcomes(mut w: World) -> BTreeSet<String> {
             continue;
         }
         for (t, _) in [A, B].into_iter().zip(ends).filter(|e| !e.1) {
-            let (mut next, mut stored) = (w.clone(), stored.clone());
-            if let Some((place, value)) = w.describe(step(t)).split_once(" = ") {
-                stored.insert(place.split(' ').next_back().unwrap().to_string(), value.to_string());
-            }
-            if next.step(step(t)).unwrap() {
-                to_do.push((next, stored));
+            // Of a vector any element that is left can be the next.
+            let others = w.can().unwrap().into_iter().filter(|s| matches!(s, Step::Element(_, _, of, _) if *of == t.2));
+            for first in std::iter::once(None).chain(others.map(Some)) {
+                let (mut next, mut stored) = (w.clone(), stored.clone());
+                if let Some(s) = first {
+                    next.must_step(s).unwrap();
+                }
+                if let Some((place, value)) = next.describe(step(t)).split_once(" = ") {
+                    stored.insert(place.split(' ').next_back().unwrap().to_string(), value.to_string());
+                }
+                if next.step(step(t)).unwrap() {
+                    to_do.push((next, stored));
+                }
             }
         }
     }
@@ -1031,18 +1038,19 @@ fn a_vector_loops_stores_can_be_seen_in_either_order() {
 fn a_vector_loop_gives_one_thread_what_the_interpreter_does() {
     let (w, expected) = second_round("plain");
     let mut last = 3;
-    for name in ["shifts", "adds", "skips", "over"] {
+    let mut chose = BTreeMap::new();
+    for name in ["shifts", "adds", "over", "arrays", "bigger"] {
         for n in 0..24 {
-            // There is room for so many in a number.
-            let mut room = 1u64 << 40;
-            let ways = |c: &Choice| match c.about {
-                About::Loop => c.of - 1 - n % 2,
-                About::Next if room > 100 => {
-                    room /= c.of as u64;
-                    any(&mut last, 8) as u32 % c.of
+            // There is room for so many in a number, whatever is taken of them.
+            let mut room = u64::MAX;
+            let ways = |c: &Choice| {
+                room /= c.of as u64;
+                match c.about {
+                    About::Loop => c.of - 1 - n % 3,
+                    About::Next if room > 0 => any(&mut last, 8) as u32 % c.of,
+                    About::Vector => 1,
+                    _ => 0,
                 }
-                About::Vector => 1,
-                _ => 0,
             };
             let number = w.number_for((0, 0), method(&w, &full(name)), 0, ways).unwrap();
             let mut w = w.clone();
@@ -1053,8 +1061,18 @@ fn a_vector_loop_gives_one_thread_what_the_interpreter_does() {
                 "{:?}",
                 compiled.choices
             );
-            ends(&mut w);
+            // With a vector's elements in any order.
+            let mut chosen = 0u32;
+            loop {
+                chosen += w.step(Step::Element(0, 0, 0, any(&mut last, 5) as u32)).unwrap() as u32;
+                if !w.step(step(MAIN)).unwrap() {
+                    break;
+                }
+            }
+            *chose.entry(name).or_insert(0) += chosen;
             same(&w, &expected);
         }
     }
+    println!("{chose:?}");
+    assert!(["shifts", "over", "arrays", "bigger"].iter().all(|n| chose[n] > 0), "{chose:?}");
 }

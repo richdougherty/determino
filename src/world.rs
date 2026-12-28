@@ -60,8 +60,10 @@ impl World {
                         out.extend(machine.is_nearly_over(p, t, &r).then_some(Step::Early(m, p, t)));
                         out.extend(machine.closes_in_two(p, &r).map(|_| Step::Shut(m, p, t)));
                         // One that can be put off can be the second anyway.
-                        let high = process.may_begin_high(t) && !machine.can_put_off(p, t, &r);
-                        out.extend(high.then_some(Step::High(m, p, t)));
+                        if !machine.can_put_off(p, t, &r) {
+                            out.extend(process.may_begin_high(t).then_some(Step::High(m, p, t)));
+                            out.extend(process.others_of_vector(t).into_iter().map(|n| Step::Element(m, p, t, n)));
+                        }
                     }
                     out.extend(process.can_osr(t).then_some(Step::Over(m, p, t)));
                     for n in 0..process.memory.put_off(t).len() {
@@ -281,6 +283,10 @@ impl World {
             Step::High(m, p, t) => {
                 let process = self.machines.get_mut(m as usize).and_then(|m| m.processes.get_mut(p as usize));
                 return Ok(process.is_some_and(|p| p.begins_high(t)));
+            }
+            Step::Element(m, p, t, n) => {
+                let process = self.machines.get_mut(m as usize).and_then(|m| m.processes.get_mut(p as usize));
+                return Ok(process.is_some_and(|p| p.takes_of_vector(t, n)));
             }
             Step::Compile(m, p, method, at, n) => {
                 let process = self.machines.get_mut(m as usize).and_then(|m| m.processes.get_mut(p as usize));

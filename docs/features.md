@@ -182,7 +182,7 @@ On a real JVM, when and how a method is compiled varies across runs. Here the sc
 | 🟡 | C2: non-escaping objects | not if stored in another object or merged with another |
 | 🟡 | C2: loops | loops counting an `int` up or down |
 | ✅ | C2: `VarHandle`, atomic classes, and compare-and-set | all but a few [rare access modes](reference/emulated/compiler.md#not-modelled-or-simpler) |
-| 🟡 | C2: vector instructions | loads and stores of one array in counted loops; one instruction is modelled as separate accesses in any order |
+| 🟡 | C2: vector instructions | loads and stores of one array in counted loops; the elements of an instruction can go in any order |
 | ⬜ | OpenJ9's compiler | methods run interpreted |
 | ⬜ | GraalVM's compiler |  |
 

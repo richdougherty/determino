@@ -116,6 +116,7 @@ impl Chaos {
         let has_room = machine.processes[p as usize].memory.put_off(t).len() < PUT_OFF;
         all.extend((has_room && machine.can_put_off(p, t, &r)).then_some(Step::Later(m, p, t)));
         all.extend(machine.processes[p as usize].may_begin_high(t).then_some(Step::High(m, p, t)));
+        all.extend(machine.processes[p as usize].others_of_vector(t).into_iter().map(|n| Step::Element(m, p, t, n)));
         Ok(self.dice.one_of(&all))
     }
 
