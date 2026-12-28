@@ -1,25 +1,43 @@
-//! determino's emulated world: machines on a network, as plain data. Begin with [`world`].
+//! determino's emulated world: machines on a network, as plain data, that change one step at a time.
+//!
+//! Begin with [`world`]: a [`World`](world::World) says which steps can happen now
+//! ([`can`](world::World::can)) and does the one that it is asked for ([`step`](world::World::step)). It never chooses.
+//! Whoever chooses is above it, in [`drive`], or in the Python and Java libraries.
+//!
+//! From the top down:
+//!
+//! - **Driving**: [`drive`] makes machines, runs to a point, looks at values and goes back; [`jdwp`] lets a Java debugger do so.
+//! - **What runs on a machine**: [`jvm`] interprets class files, and [`compiler`] works out what a JIT compiler may reorder.
+//! - **The boundary**: [`guest`] has every request that a program can make of its machine, and the answers. A guest never
+//!   touches anything of a machine but by these, so another kind of guest (a toy, a scripted process) can take a JVM's place.
+//! - **The machine**: [`os`] serves the requests, with [`memory`], [`disk`] and [`net`] below it. Each is plain data too.
+//! - **Outside**: [`outside`] connects one machine to this computer's files, network and clock, and records what came of it.
+//!
+//! What a real machine does and this one doesn't stops a run by name, as a [`Stop`](guest::Stop): no answer is better than a wrong
+//! one. Where a comment says "Simple:", the model does less than a real one there, and says what.
 #![forbid(unsafe_code)]
 
-pub mod change;
-pub mod compiler;
-pub mod debugger;
-pub mod disk;
+pub mod world;
+
+pub mod step;
+
 pub mod drive;
-pub mod guest;
-pub mod history;
+pub mod jdwp;
+
+pub mod compiler;
 pub mod jvm;
+
+pub mod guest;
+
+pub mod disk;
 pub mod memory;
 pub mod net;
 pub mod os;
+
 pub mod outside;
-pub mod profile;
+
 pub mod quirks;
-pub mod script;
-pub mod scripted;
-pub mod session;
+
+mod random;
 pub mod shared;
-pub mod toy;
-pub mod views;
-pub mod world;
 mod zip;

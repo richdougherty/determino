@@ -1,0 +1,377 @@
+//! Loading, linking and verifying classes, modules, reflection, and the errors of all that.
+
+use crate::support::*;
+use determino::drive::{java_machine, java_machine_on, java_machine_with, Who};
+use determino::jvm::image::Image;
+use determino::memory::Memory;
+use determino::world::World;
+use std::path::Path;
+
+#[test]
+fn reflection_and_a_failed_initializer_give_a_real_jvms_output() {
+    let mut w = java("Reflects", Memory::plain());
+    w.finish().unwrap();
+    assert_eq!(w.console(0), include_str!("../guests/Reflects.expected"));
+}
+
+#[test]
+fn arrays_by_reflection_give_a_real_jvms_output() {
+    let mut w = java("Elements", Memory::plain());
+    w.finish().unwrap();
+    assert_eq!(w.console(0), include_str!("../guests/Elements.expected"));
+}
+
+#[test]
+fn method_handles_and_their_errors_give_a_real_jvms_output() {
+    let mut w = java("Handles", Memory::plain());
+    w.finish().unwrap();
+    assert_eq!(w.console(0), include_str!("../guests/Handles.expected"));
+}
+
+#[test]
+fn annotations_at_run_time_give_a_real_jvms_output() {
+    let mut w = java("Notes", Memory::plain());
+    w.finish().unwrap();
+    assert_eq!(w.console(0), include_str!("../guests/Notes.expected"));
+}
+
+/// Of two modules one is a directory and the other a jar. The second time it starts another JVM as itself.
+#[test]
+fn a_program_that_is_a_module_gives_a_real_jvms_output() {
+    let at = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/guests/modular/files");
+    let new = std::env::var("JDK25").unwrap_or("/usr/lib/jvm/java-25-openjdk-amd64".into());
+    let jdks = [Image::of_this_computer().ok(), Image::of(Path::new(&new)).ok()];
+    for jdk in jdks.into_iter().flatten() {
+        let mut said = String::new();
+        for words in [&["a", "b"][..], &["again"]] {
+            let mut m = java_machine_on(jdk.clone(), "m0", Memory::plain(), &at, None, "").unwrap();
+            m.add_option("--module=app/app.Main").unwrap();
+            m.set_arguments(&words.iter().map(|w| w.to_string()).collect::<Vec<_>>());
+            let mut w = World::default();
+            w.add(m);
+            w.finish().unwrap();
+            said += &w.console(0);
+        }
+        assert_eq!(said.replace("\r\n", "\n"), include_str!("../guests/modular/real.txt"));
+    }
+}
+
+/// The JDK's own code says so, and the JVM ends.
+#[test]
+fn a_module_that_isnt_there_ends_the_jvm_at_its_start() {
+    let at = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/guests/modular/files");
+    let mut m = java_machine_on(Image::of_this_computer().unwrap(), "m0", Memory::plain(), &at, None, "").unwrap();
+    m.add_option("--module=nope/app.Main").unwrap();
+    let mut w = World::default();
+    w.add(m);
+    w.finish().unwrap();
+    let says =
+        "Error occurred during initialization of boot layer\njava.lang.module.FindException: Module nope not found\n";
+    assert_eq!(w.console(0).replace("\r\n", "\n"), says);
+    assert_eq!(w.machines[0].processes[0].ended, Some(1));
+}
+
+#[test]
+fn proxies_give_a_real_jvms_output() {
+    let mut w = java("Proxies", Memory::plain());
+    w.finish().unwrap();
+    assert_eq!(w.console(0), include_str!("../guests/Proxies.expected"));
+}
+
+#[test]
+fn var_handles_with_every_access_and_conversion_give_a_real_jvms_output() {
+    let mut w = java("Vars", Memory::plain());
+    w.finish().unwrap();
+    assert_eq!(w.console(0), include_str!("../guests/Vars.expected"));
+}
+
+#[test]
+fn lambdas_switches_and_hidden_classes_that_the_jdk_makes_give_a_real_jvms_output() {
+    let mut w = java("Dyn", Memory::plain());
+    w.finish().unwrap();
+    assert_eq!(w.console(0), include_str!("../guests/Dyn.expected"));
+}
+
+/// A dynamic constant has one value for all places that load it. The first thread has made one and stands before it
+/// writes that down; the second makes another, loads it once, and stands between its two loads when the first goes on.
+#[test]
+fn two_threads_that_make_one_constant_at_once_load_the_same_from_every_place() {
+    let mut w = two_threads_of(java_from("tests/guests/bytecodes/classes", "Twice", Memory::plain()));
+    // The thread's part of what is shown; the instruction it stands before is in the second line.
+    let stands = |w: &World, t: Who, text: &str| {
+        let all = w.look("threads", 0).unwrap();
+        let own = all.split(&format!("\n0/0/{} ", t.2)).nth(1).unwrap().lines().nth(1);
+        own.is_some_and(|l| l.contains(text))
+    };
+    let go = |w: &mut World, t: Who, text: &str| {
+        // The bootstrap counts what it makes. From there it isn't far.
+        until(w, t, "constantsMade");
+        while !stands(w, t, text) {
+            w.must_step(step(t)).unwrap();
+        }
+    };
+    go(&mut w, A, ": Keeps(");
+    // 32 is the constant between the two loads of the one, which is 29.
+    go(&mut w, B, "index: 32 }");
+    assert!(stands(&w, A, ": Keeps("));
+    w.finish().unwrap();
+    assert_eq!(w.console(0), "true true true\n");
+}
+
+/// The first thread has made its answer and stands before it writes it down; the second goes through it all.
+#[test]
+fn two_threads_that_link_one_call_at_once_are_given_the_same_object() {
+    let mut w = two_threads("Once", Memory::plain());
+    let linking = |w: &World| w.look("threads", 0).unwrap().contains(": Links(");
+    // Two loads come before it: of the method, and of the object that goes with it.
+    loop {
+        until(&mut w, A, "vmtarget");
+        // The method that links is innermost, and not waiting for a call.
+        let all = w.look("threads", 0).unwrap();
+        if all.lines().any(|l| l.contains("the linking of the call") && l.contains(": GetField(")) {
+            break;
+        }
+        w.must_step(step(A)).unwrap();
+    }
+    while !linking(&w) {
+        w.must_step(step(A)).unwrap();
+    }
+    w.run_thread(B).unwrap();
+    assert!(linking(&w));
+    w.finish().unwrap();
+    assert_eq!(w.console(0), "true\n");
+}
+
+#[test]
+fn the_class_loader_files_beside_classes_and_services_give_a_real_jvms_output() {
+    let mut w = java("Loads", Memory::plain());
+    w.finish().unwrap();
+    assert_eq!(w.console(0), include_str!("../guests/Loads.expected"));
+}
+
+#[test]
+fn failed_initializers_and_the_interfaces_above_a_class_give_a_real_jvms_output() {
+    let mut w = java("Fails", Memory::plain());
+    w.finish().unwrap();
+    assert_eq!(w.console(0), include_str!("../guests/Fails.expected"));
+}
+
+#[test]
+fn a_package_private_method_is_overridden_only_in_its_package_and_a_lambda_without_captures_is_one_object() {
+    let mut w = java("Places", Memory::plain());
+    w.finish().unwrap();
+    assert_eq!(w.console(0), include_str!("../guests/Places.expected"));
+}
+
+#[test]
+fn a_programs_own_loader_gives_a_real_jvms_output() {
+    let mut w = java("Loaders", Memory::plain());
+    w.finish().unwrap();
+    assert_eq!(w.console(0), include_str!("../guests/Loaders.expected"));
+}
+
+#[test]
+fn classes_of_different_loaders_keep_apart_as_in_a_real_jvm() {
+    let mut w = java("Apart", Memory::plain());
+    w.finish().unwrap();
+    assert_eq!(w.console(0), include_str!("../guests/Apart.expected"));
+}
+
+/// The first stands before it reads the class's file; the second goes through it all.
+#[test]
+fn of_two_threads_that_define_one_class_at_once_the_later_is_told_that_it_is_there() {
+    let mut w = two_threads("Rivals", Memory::plain());
+    until(&mut w, A, "Rivals$Kid.class");
+    w.run_thread(B).unwrap();
+    w.finish().unwrap();
+    assert_eq!(w.console(0), "class java.lang.LinkageError class Rivals$Kid false false\n");
+}
+
+#[test]
+fn a_program_in_a_jar_with_another_beside_it_gives_a_real_jvms_output() {
+    let mut w = java_from("tests/guests/jars/files", "main.jar", Memory::plain());
+    w.finish().unwrap();
+    assert_eq!(w.console(0), include_str!("../guests/jars/Main.expected"));
+}
+
+/// A path of more than one place is for the JDK's class loader: what a program sees stays as it was. Among it: no frame
+/// of a hidden class in a trace, and an array's name that can't be one.
+#[test]
+fn classes_that_the_jdks_own_loader_finds_give_a_real_jvms_output() {
+    let classes = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/guests/classes");
+    for (main, expected) in [
+        ("Fails", include_str!("../guests/Fails.expected")),
+        ("Loads", include_str!("../guests/Loads.expected")),
+        ("Walks", include_str!("../guests/Walks.expected")),
+    ] {
+        let mut w = World::default();
+        w.add(java_machine_with("m0", Memory::plain(), &classes, ".,absent.jar", main).unwrap());
+        w.finish().unwrap();
+        assert_eq!(w.console(0), expected);
+    }
+}
+
+#[test]
+fn class_files_that_end_too_early_give_a_real_jvms_errors() {
+    let mut w = java("Cut", Memory::plain());
+    w.finish().unwrap();
+    assert_eq!(w.console(0), include_str!("../guests/Cut.expected"));
+}
+
+/// `Changed` was compiled against other versions of some classes than it finds.
+fn changed(jdk: Image, path: &str) -> String {
+    let at = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/guests/changed");
+    let mut w = World::default();
+    let (at, path) = if path.is_empty() { (at.join("classes"), None) } else { (at, Some(path)) };
+    w.add(java_machine_on(jdk, "m0", Memory::plain(), &at, path, "Changed").unwrap());
+    w.finish().unwrap();
+    w.console(0)
+}
+
+#[test]
+fn what_changed_since_a_program_was_compiled_gives_a_real_jvms_errors() {
+    let found = changed(Image::of_this_computer().unwrap(), "classes,absent.jar");
+    assert_eq!(found, include_str!("../guests/changed/Changed.expected"));
+}
+
+#[test]
+fn what_changed_since_a_program_was_compiled_gives_a_jdk_25s_errors() {
+    let home = std::env::var("JDK25").unwrap_or("/usr/lib/jvm/java-25-openjdk-amd64".into());
+    let Ok(jdk) = Image::of(Path::new(&home)) else { return eprintln!("not run: no JDK 25 at {home}") };
+    assert_eq!(changed(jdk, "classes,absent.jar"), include_str!("../guests/changed/Changed.expected25"));
+}
+
+/// What the JVM keeps of classes that it looked for in vain has two parts in its key, which JSON has no keys for.
+#[test]
+fn a_world_whose_program_found_a_class_missing_can_be_written() {
+    let at = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/guests/changed");
+    let mut w = World::default();
+    w.add(java_machine("m0", Memory::plain(), &at.join("classes"), "Changed").unwrap());
+    w.finish().unwrap();
+    assert!(World::read(&w.written()).unwrap() == w);
+}
+
+/// The JVM loads the program's classes itself: only the frames of the JDK's class loader are missing.
+#[test]
+fn what_changed_gives_the_same_errors_if_the_jvm_loads_the_program() {
+    let errors = |s: &str| s.lines().filter(|l| !l.starts_with("    ")).map(String::from).collect::<Vec<_>>();
+    let found = changed(Image::of_this_computer().unwrap(), "");
+    assert_eq!(errors(&found), errors(include_str!("../guests/changed/Changed.expected")));
+}
+
+/// Guest `Nulls`, compiled with the names of the locals and without.
+fn nulls(jdk: Image, with: &str) -> String {
+    let at = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/guests/nulls/classes").join(with);
+    let mut w = World::default();
+    w.add(java_machine_on(jdk, "m0", Memory::plain(), &at, None, "Nulls").unwrap());
+    w.finish().unwrap();
+    w.console(0)
+}
+
+#[test]
+fn what_was_null_is_said_in_a_real_jvms_words() {
+    let jdk = || Image::of_this_computer().unwrap();
+    assert_eq!(nulls(jdk(), "names"), include_str!("../guests/nulls/names.expected"));
+    assert_eq!(nulls(jdk(), "plain"), include_str!("../guests/nulls/plain.expected"));
+}
+
+#[test]
+fn what_was_null_is_said_in_a_jdk_25s_words() {
+    let home = std::env::var("JDK25").unwrap_or("/usr/lib/jvm/java-25-openjdk-amd64".into());
+    let jdk = || Image::of(Path::new(&home));
+    if jdk().is_err() {
+        return eprintln!("not run: no JDK 25 at {home}");
+    }
+    assert_eq!(nulls(jdk().unwrap(), "names"), include_str!("../guests/nulls/names.expected25"));
+    assert_eq!(nulls(jdk().unwrap(), "plain"), include_str!("../guests/nulls/plain.expected25"));
+}
+
+/// Guest `Main` in `guests/modules`, with the inside of `java.base` as closed as it is, or with some of it opened.
+fn modules(jdk: Image, opened: bool) -> String {
+    let at = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/guests/modules/classes");
+    let mut m = java_machine_on(jdk, "m0", Memory::plain(), &at, None, "Main").unwrap();
+    if opened {
+        m.add_option("--add-opens=java.base/java.lang=ALL-UNNAMED").unwrap();
+        m.add_option("--add-exports=java.base/jdk.internal.misc=ALL-UNNAMED").unwrap();
+    }
+    let mut w = World::default();
+    w.add(m);
+    w.finish().unwrap();
+    w.console(0)
+}
+
+#[test]
+fn what_modules_refuse_a_program_is_what_a_real_jvm_refuses_it() {
+    let jdk = Image::of_this_computer().unwrap();
+    assert_eq!(modules(jdk, false), include_str!("../guests/modules/expected"));
+}
+
+#[test]
+fn options_open_a_module_as_for_a_real_jvm() {
+    let jdk = Image::of_this_computer().unwrap();
+    assert_eq!(modules(jdk, true), include_str!("../guests/modules/opened"));
+}
+
+#[test]
+fn a_jdk_25s_modules_refuse_and_open_the_same() {
+    let home = std::env::var("JDK25").unwrap_or("/usr/lib/jvm/java-25-openjdk-amd64".into());
+    let Ok(jdk) = Image::of(Path::new(&home)) else { return eprintln!("not run: no JDK 25 at {home}") };
+    assert_eq!(modules(jdk.clone(), false), include_str!("../guests/modules/expected25"));
+    assert_eq!(modules(jdk, true), include_str!("../guests/modules/opened25"));
+}
+
+#[test]
+fn a_constant_with_half_of_a_character_gives_a_real_jvms_output() {
+    let mut w = java("Pairs", Memory::plain());
+    w.finish().unwrap();
+    assert_eq!(w.console(0), include_str!("../guests/Pairs.expected"));
+}
+
+/// A program asks so whether its library is there, as Netty does.
+#[test]
+fn a_native_method_that_no_library_has_ends_as_in_a_real_jvm() {
+    let mut w = java("Natives", Memory::plain());
+    w.finish().unwrap();
+    assert_eq!(w.console(0), include_str!("../guests/Natives.expected"));
+    on_25("Natives", include_str!("../guests/Natives.expected"));
+}
+
+/// Which classes are loaded for it, and what a wrong or a missing one leads to.
+#[test]
+fn a_class_is_verified_before_its_first_use_as_a_real_jvm_does_it() {
+    let mut w = java("Verifies", Memory::plain());
+    w.finish().unwrap();
+    assert_eq!(w.console(0), include_str!("../guests/Verifies.expected"));
+    on_25("Verifies", include_str!("../guests/Verifies.expected"));
+}
+
+/// `-XX:-BytecodeVerificationRemote`: a class is loaded only when an instruction needs it.
+#[test]
+fn an_option_switches_verification_off() {
+    let mut w = from_the_start(CLASSES, "Verifies", Memory::plain());
+    w.machines[0].add_option("-XX:-BytecodeVerificationRemote").unwrap();
+    let mut w = start(w);
+    w.finish().unwrap();
+    let said = w.console(0);
+    assert!(said.starts_with("Shapes is right, asked for [Shapes, -, -, Base, Left, Unused]\n"), "{said}");
+}
+
+/// Libraries ask so for classes that needn't be there. The expected lines are a real JVM's.
+#[test]
+fn null_is_of_every_type_and_no_class_is_looked_for() {
+    for memory in ["plain", "arm"] {
+        let mut w = java("OfGone", Memory::named(memory).unwrap());
+        w.finish().unwrap();
+        assert_eq!(w.console(0), include_str!("../guests/OfGone.expected"), "{memory}");
+    }
+}
+
+/// By the class where it stands, not by the one whose method it calls. Byte Buddy defines classes as the guest does.
+#[test]
+fn a_lambda_is_of_the_class_that_makes_it() {
+    let mut w = from_the_start(CLASSES, "StandsIn", Memory::plain());
+    w.machines[0].add_option("--add-exports=java.base/jdk.internal.misc=ALL-UNNAMED").unwrap();
+    let mut w = start(w);
+    w.finish().unwrap();
+    assert_eq!(w.console(0), include_str!("../guests/StandsIn.expected"));
+}

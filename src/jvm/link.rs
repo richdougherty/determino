@@ -939,7 +939,7 @@ impl Jvm {
         let m = self.methods[id as usize].clone();
         // As in a HotSpot built without the flight recorder: the JDK takes the first error for its answer.
         let is_recorder = m.name.starts_with("jdk/jfr/internal/JVM.");
-        // `Net`: see guests/Net.java.
+        // `Net`: see tests/guests/Net.java.
         if m.flags & NATIVE != 0 && (is_recorder || !self.is_jdks(m.class) && !m.name.starts_with("Net.")) {
             // No library can be loaded that has it.
             let throw = self.native_missing(m.class, &m.name);

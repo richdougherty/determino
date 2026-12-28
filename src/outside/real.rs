@@ -4,7 +4,7 @@ use super::children::Children;
 use super::files::Files;
 use super::network::Network;
 use super::posix::{Event, Failed, Number, Posix};
-use super::tape::{Log, Tape};
+use super::recording::{Log, Tape};
 use super::{Asks, Waited};
 use crate::disk::Error;
 use crate::drive::Who;
@@ -96,7 +96,7 @@ impl Real {
         machine.sockets.ip = about.ip.unwrap_or(machine.sockets.ip);
         machine.sockets.is_real = true;
         if about.ipv6 {
-            machine.has_ipv6();
+            machine.set_ipv6();
         }
         let [process] = &mut machine.processes[..] else { return Err("not a machine with one process".into()) };
         process.directory = about.directory.clone();

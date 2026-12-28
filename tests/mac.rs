@@ -33,9 +33,9 @@ fn macs(main: &str, memory: Memory, arguments: &[&str]) -> Vec<World> {
 }
 
 fn world_on(jdk: Image, main: &str, memory: Memory, arguments: &[&str]) -> World {
-    let classes = Path::new(env!("CARGO_MANIFEST_DIR")).join("guests/classes");
+    let classes = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/guests/classes");
     let mut m = java_machine_on(jdk, "mac", memory, &classes, None, main).unwrap();
-    m.arguments(&arguments.iter().map(|a| a.to_string()).collect::<Vec<_>>());
+    m.set_arguments(&arguments.iter().map(|a| a.to_string()).collect::<Vec<_>>());
     let mut w = World::default();
     w.add(started(m).unwrap());
     w
@@ -44,11 +44,11 @@ fn world_on(jdk: Image, main: &str, memory: Memory, arguments: &[&str]) -> World
 /// JDK 21 and 25 are there for none.
 #[test]
 fn a_mac_of_32_bits_is_refused() {
-    let classes = Path::new(env!("CARGO_MANIFEST_DIR")).join("guests/classes");
+    let classes = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/guests/classes");
     for jdk in ["JDK21_MAC", "JDK25_MAC"].into_iter().filter_map(image) {
         let on =
             |memory| java_machine_on(jdk.clone(), "mac", Memory::named(memory).unwrap(), &classes, None, "Buffers");
-        for refused in [on("x86").unwrap().has_32_bits().err(), on("armv7").err()] {
+        for refused in [on("x86").unwrap().set_32_bits().err(), on("armv7").err()] {
             assert!(refused.unwrap().contains("needs a JDK for Linux"));
         }
     }
@@ -59,7 +59,7 @@ fn gives(main: &str, changes: &[(&str, &str)]) {
     for mut w in macs(main, Memory::plain(), &[]) {
         assert_eq!(w.machines[0].system, System::Mac);
         let version = if w.jvm(0, 0).unwrap().version.0 == 25 { "on25" } else { "" };
-        let guests = Path::new(env!("CARGO_MANIFEST_DIR")).join("guests");
+        let guests = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/guests");
         let files = ["onmac", version, ""].map(|d| guests.join(d).join(format!("{main}.expected")));
         let mut expected = std::fs::read_to_string(files.iter().find(|f| f.exists()).unwrap()).unwrap();
         for (linux, mac) in changes {
@@ -137,13 +137,13 @@ fn on_a_mac_an_urgent_byte_is_taken_out_and_its_place_still_ends_a_read() {
 #[test]
 fn with_ipv6_who_hears_whom_and_what_is_said_if_not_is_as_on_a_mac() {
     for jdk in ["JDK21_MAC", "JDK25_MAC"].into_iter().filter_map(image) {
-        let classes = Path::new(env!("CARGO_MANIFEST_DIR")).join("guests/classes");
+        let classes = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/guests/classes");
         let mut m = java_machine_on(jdk, "mac", Memory::plain(), &classes, None, "BothKinds").unwrap();
-        m.has_ipv6();
+        m.set_ipv6();
         let mut w = World::default();
         w.add(started(m).unwrap());
         w.finish().unwrap();
-        assert_eq!(w.console(0), include_str!("../guests/onmac/BothKinds.expected"));
+        assert_eq!(w.console(0), include_str!("guests/onmac/BothKinds.expected"));
     }
 }
 
@@ -184,11 +184,11 @@ fn on_a_mac_only_force_outlasts_the_drives_own_memory() {
             w.machines[0].disk.with_apfs(4096);
             for has_quirk in [true, false] {
                 let mut w = w.clone();
-                w.machines[0].quirk("macos-sync", has_quirk).unwrap();
+                w.machines[0].set_quirk("macos-sync", has_quirk).unwrap();
                 while w.console(0).is_empty() {
-                    w.must(step(MAIN)).unwrap();
+                    w.must_step(step(MAIN)).unwrap();
                 }
-                w.machines[0].disk.power();
+                w.machines[0].disk.power_fail();
                 let is_safe = w.machines[0].disk.find("/tmp/safe").is_ok();
                 assert_eq!(is_safe, how == "force" || !has_quirk, "{how}");
             }
@@ -209,22 +209,22 @@ fn a_store_before_nano_time_is_seen_before_a_load_after_it_on_a_mac_and_not_on_l
         let is_mac = w.machines[0].system == System::Mac;
         let (a, b) = ((0, 0, 1), (0, 0, 2));
         while w.step(step(MAIN)).unwrap() {}
-        assert!(w.until(b, "Between.y").unwrap(), "{}", w.describe(step(b)));
-        assert!(w.until(a, "Between.x").unwrap(), "{}", w.describe(step(a)));
-        w.must(Step::Later(0, 0, a.2)).unwrap();
+        assert!(w.run_until(b, "Between.y").unwrap(), "{}", w.describe(step(b)));
+        assert!(w.run_until(a, "Between.x").unwrap(), "{}", w.describe(step(a)));
+        w.must_step(Step::Later(0, 0, a.2)).unwrap();
         // Some time goes by, or there is nothing new to be swapped in.
-        w.must(Step::Tick(0, 100)).unwrap();
-        assert_eq!(w.until(a, "Between.y").unwrap(), !is_mac, "{}", w.describe(step(a)));
+        w.must_step(Step::Tick(0, 100)).unwrap();
+        assert_eq!(w.run_until(a, "Between.y").unwrap(), !is_mac, "{}", w.describe(step(a)));
     }
 }
 
 /// How many milliseconds a wait of a second takes in Parks if the wall clock is set forward by half a second when the
 /// thread stands before the first request that is so.
 fn waited(mut w: World, so: fn(&Request) -> bool) -> String {
-    while !w.stands(MAIN).unwrap().is_some_and(|r| so(&r)) {
-        w.must(step(MAIN)).unwrap();
+    while !w.next_request(MAIN).unwrap().is_some_and(|r| so(&r)) {
+        w.must_step(step(MAIN)).unwrap();
     }
-    w.must(Step::Set(0, 500_000_000)).unwrap();
+    w.must_step(Step::Set(0, 500_000_000)).unwrap();
     w.finish().unwrap();
     w.console(0).trim().to_string()
 }
@@ -256,7 +256,7 @@ fn a_thread_that_is_parked_until_a_time_doesnt_heed_a_new_time_on_a_mac_and_does
 #[test]
 fn a_mac_has_the_same_locks_on_parts_of_files() {
     let expected = [
-        ("holds", "asks", include_str!("../guests/Ranges.expected")),
+        ("holds", "asks", include_str!("guests/Ranges.expected")),
         ("circle 0", "circle 1", "java.io.IOException: Resource deadlock avoided\nhas both\n"),
     ];
     for (one, other, expected) in expected {
@@ -299,7 +299,7 @@ fn on_a_mac_an_attribute_that_isnt_there_has_other_words_and_names_are_shorter()
 fn on_a_mac_a_process_is_told_of_its_arguments() {
     for mut w in macs("Itself", Memory::plain(), &["one", "two 2"]) {
         w.finish().unwrap();
-        assert_eq!(w.console(0), include_str!("../guests/Itself.expected"));
+        assert_eq!(w.console(0), include_str!("guests/Itself.expected"));
     }
 }
 

@@ -1,0 +1,312 @@
+//! Helpers for whoever drives a world by hand, a step at a time: a test, or a person at the command line. Nothing
+//! here is part of a world. What proves useful in tests is what a debugger's commands could be.
+
+pub mod change;
+pub mod history;
+mod inspect;
+mod point;
+pub mod profile;
+mod run;
+mod setup;
+mod show;
+pub mod views;
+
+pub use inspect::*;
+pub use point::*;
+pub use run::*;
+pub use setup::*;
+pub use show::COMPONENTS;
+
+use crate::guest::scripted::{self, CallResult};
+use crate::guest::{stop, Request, Stop};
+use crate::jvm::limits::Fails;
+use crate::jvm::Jvm;
+use crate::os::fast_path::Stretch;
+use crate::os::{self, Body, Process, Program};
+use crate::world::{Step, World};
+use std::collections::BTreeMap;
+
+/// A thread: machine, process, thread.
+pub type Who = (u32, u32, u32);
+
+impl World {
+    pub fn console(&self, machine: u32) -> String {
+        String::from_utf8_lossy(&self.machines[machine as usize].console).into_owned()
+    }
+
+    /// Somebody types this at the machine's console.
+    pub fn type_text(&mut self, machine: u32, text: &str) {
+        self.machines[machine as usize].typed.extend(text.bytes());
+    }
+
+    fn has_thread(&self, (m, p, t): Who) -> bool {
+        let process = self.machines.get(m as usize).and_then(|m| m.processes.get(p as usize));
+        process.is_some_and(|p| (t as usize) < p.threads.len())
+    }
+
+    pub(crate) fn process(&self, (m, p, _): Who) -> &Process {
+        &self.machines[m as usize].processes[p as usize]
+    }
+
+    /// What a thread stands before; none if it is gone or not there.
+    pub fn next_request(&self, (m, p, t): Who) -> Result<Option<Request>, Stop> {
+        self.machines.get(m as usize).map_or(Ok(None), |m| m.next_request(p, t))
+    }
+
+    /// What the thread stands before that [`Step::Fail`] can let fail.
+    pub fn can_fail_now(&self, (m, p, t): Who) -> Option<Fails> {
+        self.machines.get(m as usize)?.processes.get(p as usize)?.can_fail_now(t)
+    }
+
+    /// Lets one thread go on alone until it stands before the first thing that can fail so. False: it waits, or it is
+    /// gone, before that. And how many steps it was.
+    pub fn run_until_failable(&mut self, who: Who, what: Fails) -> Result<(bool, u64), Stop> {
+        let mut n = 0;
+        while self.can_fail_now(who) != Some(what) {
+            if !self.step(Step::Thread(who.0, who.1, who.2))? {
+                return Ok((false, n));
+            }
+            n += 1;
+        }
+        Ok((true, n))
+    }
+
+    /// The step, which has to be possible.
+    pub fn must_step(&mut self, s: Step) -> Result<(), Stop> {
+        if self.step(s)? {
+            return Ok(());
+        }
+        // It changed nothing, so this is what it was.
+        stop(format!("a step that can't happen here: {}", self.describe(s)))
+    }
+
+    /// Lets one thread go on alone until it stands before a step whose description has this text. False: it waits, or
+    /// it is gone, before that.
+    pub fn run_until(&mut self, who: Who, text: &str) -> Result<bool, Stop> {
+        Ok(self.run_until_counted(who, text)?.0)
+    }
+
+    /// The same, and how many steps it was.
+    pub fn run_until_counted(&mut self, who: Who, text: &str) -> Result<(bool, u64), Stop> {
+        let s = Step::Thread(who.0, who.1, who.2);
+        for n in 0.. {
+            match self.next_request(who)? {
+                None => return Ok((false, n)),
+                Some(Request::Own) => {}
+                Some(_) if self.describe(s).contains(text) => return Ok((true, n)),
+                Some(_) => {}
+            }
+            if !self.step(s)? {
+                return Ok((false, n));
+            }
+        }
+        unreachable!("without end")
+    }
+
+    /// Another JVM on a machine, for a main class. If it is to be started already, its first thread has gone alone until the
+    /// next step is the main class's, while the machine's other threads stood still.
+    pub fn add_jvm(&mut self, m: u32, java: &Java, starts: bool) -> Result<u32, String> {
+        let machine = self.machines.get_mut(m as usize).ok_or("no such machine")?;
+        let p = machine.java(java)?;
+        if starts && !self.run_until_main((m, p, 0), |_, _| {}).map_err(|e| e.to_string())?.0 {
+            return Err(format!("its JVM doesn't come to its main class: {}", self.console(m)));
+        }
+        Ok(p)
+    }
+
+    /// A scripted process does this now. None: it would have to wait for that, and nothing has happened.
+    pub fn scripted_call(&mut self, m: u32, p: u32, call: scripted::Call) -> Result<Option<CallResult>, String> {
+        let waits = |w: &World, call: &scripted::Call| match call {
+            scripted::Call::Lock { waits, .. } => *waits,
+            scripted::Call::Connect { .. } | scripted::Call::Accept { .. } => true,
+            scripted::Call::Read { fd, .. } | scripted::Call::Write { fd, .. } => {
+                let of = &w.machines[m as usize];
+                let open = of.processes[p as usize].number(*fd).and_then(|n| of.open.get(&n));
+                open.is_some_and(|o| !matches!(o.thing, os::Thing::File(_) | os::Thing::Console))
+            }
+            _ => false,
+        };
+        self.machines.get_mut(m as usize).ok_or("no such machine")?;
+        let before = waits(self, &call).then(|| self.clone());
+        self.machines[m as usize].set_scripted_call(p, call)?;
+        let wrong = |e: Stop| e.to_string();
+        while self.step(Step::Thread(m, p, 0)).map_err(wrong)? {}
+        let machine = &mut self.machines[m as usize];
+        let ended = machine.processes[p as usize].ended.is_some();
+        let told = machine.scripted(p).and_then(|t| t.result()).or(ended.then_some(CallResult::Nothing));
+        if told.is_none() {
+            if let Some(before) = before {
+                *self = before;
+            } else if let Body::Scripted(t) = &mut machine.processes[p as usize].threads[0].body {
+                // It hasn't begun.
+                t.call = None;
+            }
+        }
+        Ok(told)
+    }
+
+    /// Lets a JVM's first thread go on alone until its next step is the main class's, telling of each request before it is
+    /// done, but for loads, stores and what the thread does by itself. Its stores reach memory only when it can't go on
+    /// without. False: it waits, or it is gone, before that. And how many steps.
+    pub fn run_until_main(&mut self, who: Who, mut before: impl FnMut(&World, &Request)) -> Result<(bool, u64), Stop> {
+        let (m, p, t) = who;
+        let mut n = 0;
+        loop {
+            let process = self.machines.get(m as usize).and_then(|m| m.processes.get(p as usize));
+            let there = process.and_then(|p| Some((&p.program, &p.threads.get(t as usize)?.body)));
+            let Some((Program::Jvm(j), Body::Jvm(thread))) = there else { return Ok((false, n)) };
+            if thread.before_main(j) {
+                return Ok((true, n));
+            }
+            // What starts it is looked at after each step: from there it goes on to the main class.
+            let through = &mut |j: &Jvm, method: u32| !j.is_what_starts(method);
+            let of = Stretch { most: u64::MAX, memory: true, room: usize::MAX, defines: false, through };
+            let went = self.machines[m as usize].stretch(p, t, of)?;
+            if went > 0 {
+                n += went;
+                continue;
+            }
+            let Some(r) = self.next_request(who)? else { return Ok((false, n)) };
+            before(self, &r);
+            if !self.step(Step::Thread(m, p, t))? && !self.step(Step::Drain(m, p, t))? {
+                return Ok((false, n));
+            }
+            n += 1;
+        }
+    }
+
+    pub fn jvm(&self, m: u32, p: u32) -> Option<&Jvm> {
+        match &self.machines.get(m as usize)?.processes.get(p as usize)?.program {
+            Program::Jvm(j) => Some(j),
+            _ => None,
+        }
+    }
+
+    /// Whether a process's loads and stores happen at once ([`Step::InOrder`]).
+    pub fn is_in_order(&self, m: u32, p: u32) -> bool {
+        self.machines.get(m as usize).and_then(|m| m.processes.get(p as usize)).is_some_and(|p| p.memory.is_in_order())
+    }
+
+    /// A method as it is now, by its name as in `Main.run(I)V`: its number, its instructions, and what was compiled of it.
+    pub fn code(&self, m: u32, p: u32, name: &str) -> Result<String, Stop> {
+        let Some(j) = self.jvm(m, p) else { return stop("no JVM") };
+        let Some(method) = j.method_named(name) else { return stop(format!("no method {name}")) };
+        let lines =
+            |of: u32| j.disassemble(of).iter().enumerate().map(|(i, l)| format!("{i:5} {l}\n")).collect::<String>();
+        let mut out = format!("method {method}\n{}", lines(method));
+        for (id, c) in j.compiled_of(method) {
+            let (gone, at) = (if c.gone { ", thrown away" } else { "" }, c.entry);
+            let how = if c.is_quick { "quickly".into() } else { format!("with {}", c.number) };
+            out += &format!("compiled from {at} {how}{gone}\n{}", lines(id));
+            for c in &c.choices {
+                out += &format!("      {:?} {} of {}: {}\n", c.about, c.taken, c.of, c.what);
+            }
+        }
+        Ok(out)
+    }
+
+    /// What the JVMs of a machine have made so far: of each class so many objects, and their bytes.
+    pub fn allocated(&self, m: u32) -> BTreeMap<String, (u64, u64)> {
+        let mut all = BTreeMap::new();
+        for p in self.machines.get(m as usize).into_iter().flat_map(|m| &m.processes) {
+            if let Program::Jvm(j) = &p.program {
+                for (class, n) in j.allocated() {
+                    let of: &mut (u64, u64) = all.entry(class).or_default();
+                    *of = (of.0 + n.0, of.1 + n.1);
+                }
+            }
+        }
+        all
+    }
+
+    /// One thread alone until it waits or is gone. How many steps.
+    pub fn run_thread(&mut self, who: Who) -> Result<u64, Stop> {
+        let (m, p, t) = who;
+        let mut n = self.steps_at_once(who, u64::MAX)?;
+        while self.step(Step::Thread(m, p, t))? {
+            n += 1 + self.steps_at_once(who, u64::MAX)?;
+        }
+        Ok(n)
+    }
+
+    /// What a thread does now that needs nothing but itself and memory. How many steps: none, if it is about to do something
+    /// else, which is a step like any other.
+    fn steps_at_once(&mut self, (m, p, t): Who, most: u64) -> Result<u64, Stop> {
+        let Some(machine) = self.machines.get_mut(m as usize) else { return Ok(0) };
+        machine.stretch(
+            p,
+            t,
+            Stretch { most, memory: true, room: usize::MAX, defines: false, through: &mut |_, _| true },
+        )
+    }
+
+    /// To the end in a plain order: the first thread that can go, for as long as it can; then what the machine does
+    /// by itself; and time goes by, everywhere, only when there is nothing else. Nothing is lost on the way. How many steps.
+    pub fn finish(&mut self) -> Result<u64, Stop> {
+        self.run_plainly(u64::MAX)
+    }
+
+    /// The same for about so many steps.
+    pub fn run_plainly(&mut self, most: u64) -> Result<u64, Stop> {
+        let mut n = 0;
+        while let Some(s) =
+            self.can()?.into_iter().find(|s| !matches!(s, Step::Lose(_) | Step::Early(..) | Step::Shut(..)))
+        {
+            n += self.step_everywhere(s)?;
+            let mut served = None;
+            // What goes to a socket is there at once: a thread may ask for it again and again without waiting.
+            while let Step::Thread(m, p, t) = s {
+                n += self.deliver_after(s, &mut served)?;
+                n += self.steps_at_once((m, p, t), most.saturating_sub(n))?;
+                if n >= most || !self.step(s)? {
+                    break;
+                }
+                n += 1;
+            }
+            if n >= most {
+                break;
+            }
+        }
+        Ok(n)
+    }
+
+    /// The step; but if it is time that goes by, then on every machine, and only as much as the first of them waits for:
+    /// with a clock to itself, one that never rests would have all the time there is. How many steps.
+    pub fn step_everywhere(&mut self, s: Step) -> Result<u64, Stop> {
+        let Step::Tick(..) = s else { return Ok(self.step(s)? as u64) };
+        let hertz = |m: u32| self.machines[m as usize].counter.hertz.max(1) as u128;
+        let ticks = self.can()?.into_iter().filter_map(|s| match s {
+            Step::Tick(m, n) => Some((n as u128, hertz(m))),
+            _ => None,
+        });
+        // A fraction of a second each: one processor's counter may be faster than another's.
+        let Some((cycles, of)) = ticks.min_by_key(|(n, hertz)| n * 1_000_000_000_000 / hertz) else { return Ok(0) };
+        let each: Vec<u128> = (0..self.machines.len() as u32).map(|m| (cycles * hertz(m)).div_ceil(of)).collect();
+        for (m, cycles) in (0..).zip(&each) {
+            self.must_step(Step::Tick(m, u64::try_from(*cycles).unwrap_or(u64::MAX)))?;
+        }
+        Ok(each.len() as u64)
+    }
+
+    /// The same after a step of a thread. Only a call of the kernel's can make something new arrive: it looks only if
+    /// there was one since the last time.
+    pub(crate) fn deliver_after(&mut self, s: Step, served: &mut Option<(u32, u64)>) -> Result<u64, Stop> {
+        let Step::Thread(m, ..) = s else { return self.deliver_all() };
+        let now = Some((m, self.machines[m as usize].served.0));
+        if *served == now {
+            return Ok(0);
+        }
+        *served = now;
+        self.deliver_all()
+    }
+
+    /// Whatever sockets have sent arrives, as far as there is room for it. How many steps.
+    pub fn deliver_all(&mut self) -> Result<u64, Stop> {
+        let mut n = 0;
+        while let Some(s) = self.arriving() {
+            self.must_step(s)?;
+            n += 1;
+        }
+        Ok(n)
+    }
+}

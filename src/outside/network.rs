@@ -143,7 +143,7 @@ impl Network {
             self.datagrams.insert(s, n);
             at.port
         };
-        machine.sockets.is_bound(s, Address { ip: a.ip, port }, a.port != 0);
+        machine.sockets.set_bound(s, Address { ip: a.ip, port }, a.port != 0);
         Ok(Answer::Done)
     }
 
@@ -206,7 +206,7 @@ impl Network {
         }
         let now = machine.now();
         match at {
-            Err(e) => machine.sockets.gives_up(s, e),
+            Err(e) => machine.sockets.fail_timeout(s, e),
             Ok((here, there)) => {
                 let ghost = self.carries(world, (m, s), n, (here, there), Reader::default());
                 let socket = world.machines[m as usize].sockets.at(s);
@@ -287,7 +287,7 @@ impl Network {
         self.asks_outside(world, m, os);
         loop {
             if arrives {
-                world.carry()?;
+                world.deliver_all()?;
             }
             let there = &mut world.machines[self.there as usize];
             let mut moved = false;

@@ -99,8 +99,8 @@ impl Zip {
                     (Zip::Sum, Stream::Inflate(s)) => slots.push(s.sum as i32 as i64),
                     (Zip::Reset, Stream::Deflate(s)) => s.reset(),
                     (Zip::Reset, Stream::Inflate(s)) => s.reset(),
-                    (Zip::Dictionary, Stream::Deflate(s)) => slots.push(s.dictionary(&input) as i64),
-                    (Zip::Dictionary, Stream::Inflate(s)) => slots.push(s.dictionary(&input) as i64),
+                    (Zip::Dictionary, Stream::Deflate(s)) => slots.push(s.set_dictionary(&input) as i64),
+                    (Zip::Dictionary, Stream::Inflate(s)) => slots.push(s.set_dictionary(&input) as i64),
                     (Zip::Deflate, Stream::Deflate(s)) => {
                         // Java's params: the level, two bits of strategy, and whether they are to be set.
                         let (params, room) = (o[8] as i32, o[6] as usize);

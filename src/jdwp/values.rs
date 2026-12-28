@@ -1,0 +1,361 @@
+//! The numbers that a debugger has for things, and values as it is told them.
+
+use super::wire::{In, Out, Refused, NO_CLASS, NO_FIELD, NO_FRAME, NO_METHOD, NO_OBJECT, NO_THREAD, WRONG};
+use super::{Debugger, Wish, READS};
+use crate::jvm::heap::Kind;
+use crate::jvm::link::descriptor_of;
+use crate::jvm::loaders::{is_lambda, plain, shown};
+use crate::jvm::{Class, Element, Field, Init, Jvm, Method};
+use crate::os::{Body, Program};
+
+const STATIC: u16 = 8;
+const INTERFACE: u16 = 0x200;
+
+/// What there is of a frame: its method, the place in the class file's bytes, and which of the thread's frames it is.
+pub(super) struct Standing {
+    pub(super) frame: usize,
+    pub(super) method: u32,
+    pub(super) at: u16,
+}
+
+impl Debugger {
+    pub(super) fn class_of(&self, id: i64) -> Result<u32, Refused> {
+        let there = |c: &u32| (*c as usize) < self.jvm().classes.len();
+        u32::try_from(id - 1).ok().filter(there).ok_or(NO_CLASS)
+    }
+
+    pub(super) fn class(&self, c: u32) -> &Class {
+        &self.jvm().classes[c as usize]
+    }
+
+    /// With dots; of an array its descriptor.
+    pub(super) fn class_name(&self, c: u32) -> String {
+        shown(&self.class(c).name)
+    }
+
+    pub(super) fn signature(&self, c: u32) -> String {
+        // A hidden class has a dot before its number here.
+        let name = descriptor_of(&plain(&self.class(c).name));
+        if self.class(c).is_hidden() {
+            name.replace('+', ".")
+        } else {
+            name
+        }
+    }
+
+    pub(super) fn class_kind(&self, c: u32) -> u8 {
+        let k = self.class(c);
+        if k.element.is_some() {
+            3
+        } else {
+            1 + (k.flags & INTERFACE != 0) as u8
+        }
+    }
+
+    pub(super) fn class_status(&self, c: u32) -> i32 {
+        const READY: i32 = 1 | 2;
+        match self.class(c).init {
+            Init::Done => READY | 4,
+            Init::Failed => READY | 8,
+            _ if self.class(c).element.is_some() => 0,
+            _ => READY,
+        }
+    }
+
+    /// Those that a debugger is told of: with a file or arrays, and none that is kept of an old version.
+    pub(super) fn classes(&self) -> impl Iterator<Item = u32> + '_ {
+        let all = (0..).zip(self.jvm().classes.iter());
+        all.filter(|(_, k)| (k.file.is_some() || k.element.is_some()) && k.now.is_none()).map(|c| c.0)
+    }
+
+    /// Those of them that are new since it was last told.
+    pub(super) fn new_classes(&self, of: &dyn Fn(u32) -> bool) -> Vec<u32> {
+        self.classes().filter(|c| *c >= self.known && self.class(*c).file.is_some() && of(*c)).collect()
+    }
+
+    pub(super) fn classes_told(&mut self) {
+        self.known = self.jvm().classes.len() as u32;
+    }
+
+    pub(super) fn method_of(&self, id: i64) -> Result<u32, Refused> {
+        let there = |m: &u32| (*m as usize) < self.jvm().methods.len();
+        u32::try_from(id - 1).ok().filter(there).ok_or(NO_METHOD)
+    }
+
+    /// The class that declares it, and it.
+    pub(super) fn field_of(&self, id: i64) -> Result<(u32, Field), Refused> {
+        let class = self.class_of(id >> 32).map_err(|_| NO_FIELD)?;
+        let k = self.class(class);
+        let member = k.file.as_ref().and_then(|f| f.fields.get(id as u32 as usize)).ok_or(NO_FIELD)?;
+        let is = |f: &&Field| f.name == member.name && f.descriptor == member.descriptor;
+        // An object's own come after those of the classes above.
+        let found = if member.flags & STATIC != 0 { k.statics.iter().rfind(is) } else { k.fields.iter().rfind(is) };
+        Ok((class, found.ok_or(NO_FIELD)?.clone()))
+    }
+
+    pub(super) fn field_number(class: u32, i: usize) -> i64 {
+        (class as i64 + 1) << 32 | i as i64
+    }
+
+    /// The object that a thread is for a debugger: the virtual thread, if it carries one.
+    pub(super) fn thread_number(&self, t: u32) -> i64 {
+        // One that has ended has its object still.
+        match &self.process().threads.get(t as usize).map(|t| &t.body) {
+            Some(Body::Jvm(t)) if t.current != 0 => t.current,
+            Some(Body::Jvm(t)) => t.object,
+            _ => 0,
+        }
+    }
+
+    pub(super) fn thread_of(&self, id: i64) -> Result<u32, Refused> {
+        let is = |t: &u32| self.thread(*t).is_some_and(|t| id != 0 && (t.current == id || t.object == id));
+        (0..self.process().threads.len() as u32).find(is).ok_or(NO_THREAD)
+    }
+
+    pub(super) fn object_class(&self, id: i64) -> Result<u32, Refused> {
+        self.jvm().object(id).ok().filter(|o| o.at == id as u64).map(|o| o.class).ok_or(NO_OBJECT)
+    }
+
+    /// Its frames that a program has, the innermost first.
+    pub(super) fn frames(&self, t: u32) -> Vec<Standing> {
+        let (Some(thread), jvm) = (self.thread(t), self.jvm()) else { return vec![] };
+        let last = thread.frames.len().wrapping_sub(1);
+        let mut all = vec![];
+        let is_told = |m: u32| jvm.is_told(m, true) || is_of_a_lambda(&jvm.methods[m as usize]);
+        for (frame, f) in thread.frames.iter().enumerate().rev().filter(|f| is_told(f.1.method)) {
+            // The next instruction is the one after a call; but the innermost stands before what it does.
+            let at = if frame == last && thread.first.is_none() { f.at } else { f.at.saturating_sub(1) };
+            let at = jvm.methods[f.method as usize].bytecode.get(at as usize).copied().unwrap_or(0);
+            all.push(Standing { frame, method: f.method, at });
+        }
+        all
+    }
+
+    pub(super) fn frame(&self, t: u32, id: i64) -> Result<Standing, Refused> {
+        self.frames(t).into_iter().find(|f| f.frame as i64 == id).ok_or(NO_FRAME)
+    }
+
+    /// The object that a call is of, and 0 of a static one's.
+    pub(super) fn this(&self, t: u32, f: &Standing) -> i64 {
+        let is_static = self.jvm().methods[f.method as usize].flags & STATIC != 0;
+        let thread = self.thread(t).filter(|_| !is_static);
+        thread.map_or(0, |t| t.slots[t.frames[f.frame].base as usize])
+    }
+
+    pub(super) fn line_of(&self, t: u32) -> Option<u16> {
+        let (thread, jvm) = (self.thread(t)?, self.jvm());
+        let f = thread.frames.last()?;
+        jvm.line(&jvm.methods[f.method as usize], f.at as usize)
+    }
+
+    pub(super) fn place_told(&self, f: &Standing, out: &mut Out) {
+        let class = self.jvm().methods[f.method as usize].class;
+        out.byte(self.class_kind(class)).long(class as i64 + 1).long(f.method as i64 + 1).long(f.at as i64);
+    }
+
+    pub(super) fn class_told(&self, t: u32, c: u32) -> Out {
+        let mut out = Out::default();
+        out.long(self.thread_number(t)).byte(self.class_kind(c)).long(c as i64 + 1).text(&self.signature(c));
+        out.int(self.class_status(c));
+        out
+    }
+
+    /// What is said of an event but its kind and which wish it is for.
+    pub(super) fn event_told(&self, w: &Wish, t: u32) -> Out {
+        let mut out = Out::default();
+        out.long(self.thread_number(t));
+        if w.kind == super::THREAD_BEGINS || w.kind == super::THREAD_ENDS {
+            return out;
+        }
+        match self.frames(t).first() {
+            Some(f) => self.place_told(f, &mut out),
+            None => out.byte(1).long(0).long(0).long(0).end(),
+        }
+        if let Some(id) = w.field {
+            let (at, value) = self.touches(t);
+            let class = (id >> 32) as u32 - 1;
+            out.byte(self.class_kind(class)).long(class as i64 + 1).long(id);
+            // Null: it is static.
+            let object =
+                at.and_then(|at| self.jvm().object(at as i64).ok()).filter(|o| !matches!(o.kind, Kind::Statics));
+            self.object_told(object.map_or(0, |o| o.at as i64), &mut out);
+            if w.kind != READS {
+                let f = self.field_of(id).map(|f| f.1.descriptor).unwrap_or_default();
+                self.value_told(&f, value, &mut out);
+            }
+        }
+        out
+    }
+
+    /// The same of an exception that is about to be thrown, if the wish is about it.
+    pub(super) fn throw_told(&self, w: &Wish, t: u32) -> Option<Out> {
+        let jvm = self.jvm();
+        let thread = self.thread(t)?;
+        let (e, caught) = thread.throws(jvm)?;
+        let innermost = thread.frames.last()?;
+        // The JVM's own methods catch it and throw it again.
+        if !jvm.is_told(innermost.method, true) && self.thrown.get(&t) == Some(&e) {
+            return None;
+        }
+        let (class, of_caught, of_uncaught) = w.thrown.unwrap_or((None, true, true));
+        let is = class.is_none_or(|c| self.object_class(e).is_ok_and(|x| jvm.is_a(x, c)));
+        if !is || !if caught.is_some() { of_caught } else { of_uncaught } {
+            return None;
+        }
+        let mut out = Out::default();
+        out.long(self.thread_number(t));
+        self.place_told(self.frames(t).first()?, &mut out);
+        self.object_told(e, &mut out);
+        match caught {
+            Some((frame, at)) => {
+                let method = thread.frames[frame].method;
+                let at = jvm.methods[method as usize].bytecode.get(at as usize).copied().unwrap_or(0);
+                self.place_told(&Standing { frame, method, at }, &mut out);
+            }
+            None => out.byte(1).long(0).long(0).long(0).end(),
+        }
+        Some(out)
+    }
+
+    /// Which address the thread's next step is about, and what it stores there.
+    fn touches(&self, t: u32) -> (Option<u64>, i64) {
+        use crate::guest::Request;
+        match self.world.next_request((self.of.0, self.of.1, t)) {
+            Ok(Some(Request::Load { at, .. })) => (Some(at), 0),
+            Ok(Some(Request::Store { at, value, .. })) => (Some(at), value),
+            Ok(Some(Request::Swap(s))) => (Some(s.at), s.new),
+            _ => (None, 0),
+        }
+    }
+
+    /// A reference with the letter for what it is.
+    pub(super) fn object_told(&self, id: i64, out: &mut Out) {
+        let jvm = self.jvm();
+        let letter = match self.object_class(id) {
+            Err(_) => return out.byte(b'L').long(0).end(),
+            Ok(c) => {
+                let is = |name: &str| jvm.class_names.get(name).is_some_and(|above| jvm.is_a(c, *above));
+                match () {
+                    _ if jvm.classes[c as usize].element.is_some() => b'[',
+                    _ if is("java/lang/String") => b's',
+                    _ if is("java/lang/Class") => b'c',
+                    _ if is("java/lang/Thread") => b't',
+                    _ if is("java/lang/ThreadGroup") => b'g',
+                    _ if is("java/lang/ClassLoader") => b'l',
+                    _ => b'L',
+                }
+            }
+        };
+        out.byte(letter).long(id);
+    }
+
+    /// A value of a type, with its letter.
+    pub(super) fn value_told(&self, descriptor: &str, v: i64, out: &mut Out) {
+        match descriptor.as_bytes().first() {
+            Some(b'L' | b'[') => self.object_told(v, out),
+            Some(letter) => {
+                out.byte(*letter);
+                Self::bare(*letter, v, out);
+            }
+            None => out.byte(b'V').end(),
+        }
+    }
+
+    /// The same without the letter.
+    pub(super) fn bare(letter: u8, v: i64, out: &mut Out) {
+        match size(letter) {
+            0 => out,
+            1 => out.byte(v as u8),
+            2 => out.short(v as u16),
+            4 => out.int(v as i32),
+            _ => out.long(v),
+        };
+    }
+
+    /// As memory has it: a store that waits in a thread isn't there yet.
+    pub(super) fn at(&self, at: u64, descriptor: &str) -> i64 {
+        let e = Element::of(descriptor);
+        e.cut(self.process().memory.at(at, e.size()))
+    }
+
+    /// Into memory at once, where all threads see it.
+    pub(super) fn puts(&mut self, at: u64, descriptor: &str, v: i64) {
+        let size = Element::of(descriptor).size() as usize;
+        let (m, p) = self.of;
+        let process = &mut self.world.machines[m as usize].processes[p as usize];
+        process.memory.debugger_stores(at, &v.to_le_bytes()[..size]);
+    }
+
+    /// A value of this type that the debugger gives.
+    pub(super) fn given(&self, letter: u8, data: &mut In) -> Result<i64, Refused> {
+        let v = data.number(size(letter))?;
+        Ok(match letter {
+            b'C' => v as u16 as i64,
+            b'Z' => (v != 0) as i64,
+            // The bits of a float.
+            b'F' => v as u32 as i64,
+            _ => v,
+        })
+    }
+
+    pub(super) fn sets_local(&mut self, t: u32, frame: usize, slot: usize, v: i64) -> Result<(), Refused> {
+        let (m, p) = self.of;
+        let process = &mut self.world.machines[m as usize].processes[p as usize];
+        let (Program::Jvm(jvm), Body::Jvm(thread)) = (&process.program, &mut process.threads[t as usize].body) else {
+            return Err(NO_THREAD);
+        };
+        let f = thread.frames.get(frame).ok_or(NO_FRAME)?;
+        if slot >= jvm.methods[f.method as usize].locals as usize {
+            return Err(WRONG);
+        }
+        thread.slots.set(f.base as usize + slot, v);
+        Ok(())
+    }
+
+    /// A field of an object by its name, and 0 if it has none.
+    pub(super) fn named(&self, object: i64, name: &str) -> i64 {
+        let Ok(c) = self.object_class(object) else { return 0 };
+        let f = self.class(c).fields.iter().find(|f| f.name == name);
+        f.map_or(0, |f| self.at(object as u64 + f.at as u64, &f.descriptor))
+    }
+
+    pub(super) fn text(&self, reference: i64) -> Option<String> {
+        self.jvm().java_text(reference, &self.process().memory)
+    }
+}
+
+/// How many bytes a value has, by the letter of its type.
+pub(super) fn size(letter: u8) -> u8 {
+    match letter {
+        b'Z' | b'B' => 1,
+        b'C' | b'S' => 2,
+        b'I' | b'F' => 4,
+        b'V' => 0,
+        _ => 8,
+    }
+}
+
+/// The JVM makes a lambda's class itself, without a file.
+fn is_of_a_lambda(m: &Method) -> bool {
+    m.member.is_none() && is_lambda(&m.name)
+}
+
+/// The names and descriptors of the methods that a lambda's class has.
+pub(super) fn methods_of_lambda(jvm: &Jvm, class: u32) -> Vec<(u32, &str, &str)> {
+    let all = (0..).zip(jvm.methods.iter()).filter(|(_, m)| m.class == class && is_of_a_lambda(m));
+    all.filter_map(|(n, m)| {
+        let (_, short) = m.name.rsplit_once('.').filter(|n| n.1.contains('('))?;
+        let at = short.find('(')?;
+        Some((n, &short[..at], &short[at..]))
+    })
+    .collect()
+}
+
+/// Of the methods of a class those with a class file's code behind them, in its order: the member and the JVM's number.
+pub(super) fn methods_of(jvm: &Jvm, class: u32) -> Vec<(usize, u32)> {
+    let all = (0..).zip(jvm.methods.iter()).filter(|(_, m)| m.class == class && !m.is_own);
+    let mut all: Vec<_> = all.filter_map(|(n, m)| Some((m.member? as usize, n))).collect();
+    all.sort_unstable();
+    all.dedup_by_key(|m| m.0);
+    all
+}

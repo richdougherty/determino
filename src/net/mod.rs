@@ -20,11 +20,11 @@ pub struct Packet {
     pub number: u32,
     pub from: u32,
     pub to: u32,
-    pub what: What,
+    pub what: PacketKind,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
-pub enum What {
+pub enum PacketKind {
     /// The toy's: to a port, and nobody asks whose it is.
     ToPort(u32, Vec<u8>),
     Datagram(Address, Address, Vec<u8>),
@@ -46,15 +46,15 @@ impl std::fmt::Display for Packet {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         let text = String::from_utf8_lossy;
         match &self.what {
-            What::ToPort(port, b) => write!(f, "from {} to {}:{port} {:?}", self.from, self.to, text(b)),
-            What::Datagram(from, to, b) => write!(f, "from {from} to {to} {:?}", text(b)),
-            What::Unreachable(from, to) => write!(f, "to {from}: nobody is at {to}"),
+            PacketKind::ToPort(port, b) => write!(f, "from {} to {}:{port} {:?}", self.from, self.to, text(b)),
+            PacketKind::Datagram(from, to, b) => write!(f, "from {from} to {to} {:?}", text(b)),
+            PacketKind::Unreachable(from, to) => write!(f, "to {from}: nobody is at {to}"),
         }
     }
 }
 
 impl Network {
-    pub fn send(&mut self, from: u32, to: u32, what: What) {
+    pub fn send(&mut self, from: u32, to: u32, what: PacketKind) {
         self.sent += 1;
         self.travelling.push(Packet { number: self.sent, from, to, what });
     }
@@ -149,7 +149,7 @@ impl World {
         let socket = machine.sockets.sockets.get(&s).filter(|s| s.kind == Kind::Stream)?;
         let until = |time: i64| Some(Deadline { clock: Clock::Monotonic, at: socket.since.saturating_add(time) });
         if socket.state == State::Connecting {
-            return if self.next_of(m, s) == Next::Nothing { until(machine.sockets.asks()) } else { None };
+            return if self.next_of(m, s) == Next::Nothing { until(machine.sockets.next_id()) } else { None };
         }
         let (to, _) = socket.peer.filter(|_| !socket.way.is_empty() && !socket.way.reset)?;
         // Who has no room for more answers all the same.
@@ -238,13 +238,13 @@ impl World {
                 let (bytes, urgent) = if greeting { (vec![], vec![]) } else { way.takes(most) };
                 let end = !greeting && way.bytes.is_empty() && n == 0 && std::mem::take(&mut way.end);
                 let had = greeting || !bytes.is_empty();
-                let is_there = self.machines[to as usize].sockets.arrives(other, greeting, bytes, &urgent, end);
+                let is_there = self.machines[to as usize].sockets.deliver(other, greeting, bytes, &urgent, end);
                 let machine = &mut self.machines[m as usize];
                 if !is_there && had {
                     machine.sockets.at(s).refused = true;
                 }
                 let time = now(machine);
-                machine.sockets.sent(s, time);
+                machine.sockets.ack_sent(s, time);
                 self.notice(&[m, to]);
             }
         }
@@ -261,7 +261,7 @@ impl World {
         let there = &mut self.machines[from as usize].sockets;
         if there.sockets.contains_key(&other) {
             there.at(other).way = Default::default();
-            there.sent(other, 0);
+            there.ack_sent(other, 0);
         }
         self.notice(&[m, from]);
         true
@@ -273,7 +273,7 @@ impl World {
         if !machine.clocks.reached(&machine.counter, d) {
             return false;
         }
-        machine.sockets.gives_up(s, "ETIMEDOUT");
+        machine.sockets.fail_timeout(s, "ETIMEDOUT");
         machine.notice();
         true
     }
@@ -293,16 +293,16 @@ impl World {
         }
         let to = &mut self.machines[p.to as usize];
         match p.what {
-            What::ToPort(port, bytes) => to.inbox.entry(port).or_default().push_back(bytes),
-            What::Datagram(from, there, bytes) if there.ip.is_group() => {
+            PacketKind::ToPort(port, bytes) => to.inbox.entry(port).or_default().push_back(bytes),
+            PacketKind::Datagram(from, there, bytes) if there.ip.is_group() => {
                 to.sockets.datagram_to_group(from, there, &bytes, p.from == p.to);
             }
-            What::Datagram(from, there, bytes) => {
+            PacketKind::Datagram(from, there, bytes) => {
                 if !to.sockets.datagram(from, there, bytes) {
-                    self.network.send(p.to, p.from, What::Unreachable(from, there));
+                    self.network.send(p.to, p.from, PacketKind::Unreachable(from, there));
                 }
             }
-            What::Unreachable(from, there) => to.sockets.unreachable(from, there),
+            PacketKind::Unreachable(from, there) => to.sockets.unreachable(from, there),
         }
         self.notice(&[p.to]);
         true
@@ -318,7 +318,7 @@ impl World {
                 if *to as usize >= self.machines.len() {
                     return crate::guest::stop(format!("a packet to machine {to}, which isn't there"));
                 }
-                self.network.send(m, *to, What::ToPort(*port, bytes));
+                self.network.send(m, *to, PacketKind::ToPort(*port, bytes));
                 Answer::Done
             }
             // As if each machine had a file with the names of all.
@@ -350,13 +350,13 @@ impl World {
                     if to.ip.is_group() {
                         let (itself, others) = machine.sockets.reaches(s, from);
                         for other in (0..self.machines.len() as u32).filter(|o| if *o == m { itself } else { others }) {
-                            self.network.send(m, other, What::Datagram(from, to, bytes.clone()));
+                            self.network.send(m, other, PacketKind::Datagram(from, to, bytes.clone()));
                         }
                         return Ok(Some(Answer::Word(n)));
                     }
                     // To nobody's address it goes all the same, and is never heard of.
                     if let Some(other) = self.machine_at(m, to.ip) {
-                        self.network.send(m, other, What::Datagram(from, to, bytes));
+                        self.network.send(m, other, PacketKind::Datagram(from, to, bytes));
                     }
                     Answer::Word(n)
                 }

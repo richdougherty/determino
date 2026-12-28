@@ -1,0 +1,826 @@
+//! The kernel's calls about files, and what else changes when one is written.
+
+use super::*;
+use crate::disk::{Device, Error, Place};
+use crate::guest::{Answer, AttributeCall, Bytes, IoTarget, PathCall, Request};
+use crate::os::clock::Clock;
+use crate::os::inotify::happens;
+use crate::os::mapped::PAGE;
+use crate::os::partial_io::Half;
+use crate::os::system::System;
+use crate::quirks::Quirk;
+
+impl Machine {
+    /// The calls about files. Each is one step, but for what a thread has done already of a read or a write: `half`.
+    pub(super) fn file(&mut self, p: u32, t: u32, r: Request, half: Option<Half>) -> Result<Answer, Error> {
+        let now = self.clocks.read(&self.counter, Clock::Real);
+        match r {
+            Request::Open { path, flags, mode } => self.open(p, t, &path, flags, mode, now),
+            Request::Read { fd, max, at } => self.read(p, fd, max, at, half),
+            Request::Scatter { fd, from, count } => {
+                let places = self.processes[p as usize].parts(t, from, count);
+                let max = places.iter().map(|l| l.1).sum::<u64>().min(i32::MAX as u64) as u32;
+                let Answer::Bytes(bytes) = self.file(p, t, Request::Read { fd, max, at: None }, half)? else {
+                    unreachable!("it read")
+                };
+                Ok(net_calls::in_parts(places, bytes))
+            }
+            Request::Write { fd, bytes, at } => self.write((p, t), fd, &bytes, at, half, now),
+            Request::Seek { fd, to, from } => {
+                let o = self.open.get_mut(&self.number(p, fd)?).expect("the same");
+                let place = o.place().ok_or("ESPIPE")?;
+                if let Place::Device(_) = place {
+                    return Ok(Answer::Word(0));
+                }
+                let base = match from {
+                    0 => 0,
+                    1 => o.at as i64,
+                    _ => self.disk.bytes(place)?.len() as i64,
+                };
+                let to = base.checked_add(to).and_then(|n| u64::try_from(n).ok());
+                o.at = to.filter(|n| *n <= self.disk.longest()).ok_or("EINVAL")?;
+                Ok(Answer::Word(o.at as i64))
+            }
+            Request::Left { fd } => {
+                let o = &self.open[&self.number(p, fd)?];
+                let Some(place) = o.place() else { return Ok(Answer::Word(self.typed.len() as i64)) };
+                Ok(Answer::Word((self.disk.bytes(place)?.len() as i64 - o.at as i64).max(0)))
+            }
+            Request::Resize { fd, size } => {
+                let n = self.number(p, fd)?;
+                let o = &self.open[&n];
+                match o.place().cloned() {
+                    Some(Place::Node(f)) if o.flags & 3 != 0 && self.disk.directory(f).is_none() => {
+                        self.disk.allows(size)?;
+                        let shorter = self.disk.bytes(&Place::Node(f))?.len() > size as usize;
+                        self.may_cut(&Place::Node(f), self.system.is_windows() && shorter)?;
+                        let by = self.open[&n].by.clone();
+                        self.resizes(f, size as usize, now);
+                        self.open.get_mut(&n).expect("the same").wrote = self.system.is_windows();
+                        self.tells_change(f, by, happens::WRITTEN);
+                        Ok(Answer::Done)
+                    }
+                    _ => Err("EINVAL"),
+                }
+            }
+            Request::Mode { fd, mode } => match self.open[&self.number(p, fd)?].place().cloned() {
+                Some(Place::Node(f)) => {
+                    let by = self.open[&self.number(p, fd)?].by.clone();
+                    self.disk.set_mode(f, mode);
+                    self.tells_change(f, by, happens::ABOUT);
+                    Ok(Answer::Done)
+                }
+                Some(Place::Device(_)) => Err("EPERM"),
+                None => Err("EINVAL"),
+                _ => Err("EROFS"),
+            },
+            Request::Changed { fd, at } => match self.open[&self.number(p, fd)?].place().cloned() {
+                Some(Place::Node(f)) => {
+                    let by = self.open[&self.number(p, fd)?].by.clone();
+                    self.disk.nodes.get_mut(&f).expect("open").changed = at;
+                    self.tells_change(f, by, happens::ABOUT);
+                    Ok(Answer::Done)
+                }
+                Some(Place::Device(_)) => Err("EPERM"),
+                _ => Err("EROFS"),
+            },
+            Request::Attribute { fd, call } => self.attribute(p, t, fd, call),
+            Request::Sync { fd, contents_only, full } => {
+                let full = full || self.always_flushes(p);
+                match self.open.get_mut(&self.number(p, fd)?) {
+                    Some(Open { thing: Thing::File(Place::Node(f)), told, by, wrote, .. }) => {
+                        let (f, wrote) = (*f, std::mem::take(wrote).then(|| by.clone()).flatten());
+                        if full {
+                            self.disk.full_sync(f);
+                        } else {
+                            self.disk.sync(f, contents_only);
+                        }
+                        self.disk.take_write_error(f, Some(told))?;
+                        self.tells_change(f, wrote, happens::WRITTEN);
+                        Ok(Answer::Done)
+                    }
+                    Some(Open { thing: Thing::File(Place::Jdk(_)), .. }) => Ok(Answer::Done),
+                    _ => Err("EINVAL"),
+                }
+            }
+            Request::Map { of, from, count, writes, private } => self.map(p, t, of, (from, count), writes, private),
+            Request::Unmap { at, count } => {
+                let space = &mut self.processes[p as usize].memory.space;
+                let of = space.files().find(|f| f.0 <= at && f.1.parts.contains(&(at - f.0, count)));
+                let of = of.and_then(|f| f.1.of.clone());
+                if !space.unmap(at, count) {
+                    return Err("EINVAL");
+                }
+                if let Some(Place::Node(n)) = of {
+                    self.unless_used(n);
+                }
+                Ok(Answer::Done)
+            }
+            Request::SyncMapped { at, count } => self.sync_mapped(p, at, count),
+            Request::Close { fd } => self.close(p, fd),
+            Request::LingersUntil(n) => {
+                let socket = self.sockets.sockets.get(&(n as u32).wrapping_sub(1));
+                Ok(Answer::Word(socket.and_then(|s| s.lingers).unwrap_or(0)))
+            }
+            Request::Lingers { socket, .. } => {
+                self.sockets.has_lingered((socket as u32).wrapping_sub(1));
+                Ok(Answer::Done)
+            }
+            Request::PathOf { fd } => match self.open[&self.number(p, fd)?].place() {
+                Some(Place::Node(n)) => {
+                    let path = self.disk.path_of(*n).ok_or("ENOENT")?;
+                    Ok(Answer::Bytes(self.disk.absolute(&path).into_bytes()))
+                }
+                Some(Place::Jdk(path)) => Ok(Answer::Bytes(self.disk.absolute(&format!("/jdk/{path}")).into_bytes())),
+                _ => Err("EINVAL"),
+            },
+            Request::Stat(of) => Ok(match of {
+                IoTarget::Path(path) => {
+                    self.disk.asked(&self.processes[p as usize].whole(self.raw(p, t, &path)), None)?
+                }
+                IoTarget::Itself(path) => self.disk.stat(&self.disk.find_nofollow(&self.path_given(p, t, &path)?)?),
+                IoTarget::Number(fd) => match self.open[&self.number(p, fd)?].place() {
+                    None => Answer::Words(vec![0o020620, 0, 1, 0, 0]),
+                    Some(place) => self.disk.stat(place),
+                },
+            }),
+            Request::List(path) => {
+                let folder = self.path_given(p, t, &path)?;
+                let place = self.disk.find(&folder)?;
+                let names = self.disk.listed(&place).ok_or("ENOTDIR")?;
+                self.may(&place, 4)?;
+                Ok(Answer::Names(names, Vec::new()))
+            }
+            Request::Streams(path) => {
+                let place = self.disk.find(&self.path_given(p, t, &path)?)?;
+                let names = match place {
+                    Place::Node(n) => self.disk.stream_names(n),
+                    _ => Vec::new(),
+                };
+                Ok(Answer::Names(names, Vec::new()))
+            }
+            Request::CopyStreams { fd, to } => {
+                let node = |fd| match self.open[&self.number(p, fd)?].place() {
+                    Some(Place::Node(n)) => Ok(Some(*n)),
+                    _ => Ok::<_, Error>(None),
+                };
+                if let (Some(from), Some(to)) = (node(fd)?, node(to)?) {
+                    self.disk.copy_streams(from, to, now);
+                }
+                Ok(Answer::Done)
+            }
+            Request::Find(path) => self.names_like(p, t, &path),
+            Request::Twin { fd } => {
+                let n = self.number(p, fd)?;
+                let twin = self.processes[p as usize].free_number()?;
+                self.open.get_mut(&n).expect("it is open").users += 1;
+                self.processes[p as usize].put_number(twin, n);
+                Ok(Answer::Word(twin as i64))
+            }
+            Request::Path { path, call } => self.path_call(p, t, &path, call, now),
+            r => unreachable!("not about files: {r:?}"),
+        }
+    }
+
+    fn raw(&self, p: u32, t: u32, b: &Bytes) -> String {
+        String::from_utf8_lossy(&self.processes[p as usize].bytes(t, b)).into_owned()
+    }
+
+    /// A path as the disk has it, from what the process gave.
+    fn path_given(&self, p: u32, t: u32, b: &Bytes) -> Result<String, Error> {
+        self.disk.here(&self.processes[p as usize].whole(self.raw(p, t, b)))
+    }
+
+    /// Which open file a process means.
+    fn number(&self, p: u32, fd: u32) -> Result<u32, Error> {
+        self.processes[p as usize].number(fd).ok_or("EBADF")
+    }
+
+    /// The same, but who is in the middle of a read or a write goes on with the file that it began with.
+    fn number_or(&self, p: u32, fd: u32, half: &Option<Half>) -> Result<u32, Error> {
+        half.as_ref().map_or_else(|| self.number(p, fd), |h| Ok(h.open))
+    }
+
+    /// Whether each flush goes through the drive's own memory: on a Mac, unless its quirk is on.
+    fn always_flushes(&self, p: u32) -> bool {
+        self.system.is_mac() && !self.processes[p as usize].has(Quirk::MacosSync)
+    }
+
+    fn open(&mut self, p: u32, t: u32, path: &Bytes, flags: u32, mode: u32, now: i64) -> Result<Answer, Error> {
+        let path = self.path_given(p, t, path)?;
+        if !matches!(self.disk.find(&path), Ok(place) if is_of_the_jvm(&place)) {
+            self.processes[p as usize].free_number()?;
+        }
+        if self.system.is_windows() {
+            if let Ok(place) = self.disk.find(&path) {
+                if flags & flags::NO_DIRECTORY != 0 && self.disk.bytes(&place).is_err() {
+                    return Err("EACCES");
+                }
+                self.shares(&place, flags)?;
+            }
+        }
+        let was_there = self.disk.find(&path).is_ok();
+        if flags & 3 != 0 || !was_there {
+            self.tells_directory(&path);
+        }
+        let place = self.place(&path, flags, mode, now)?;
+        let by = self.name_in(&path);
+        // It has been written now also if it was empty.
+        if let (Place::Node(n), true) = (&place, was_there && flags & flags::CUT > 0) {
+            self.resizes(*n, 0, now);
+            self.tells_change(*n, by.clone(), happens::WRITTEN);
+        }
+        let fd = self.leads_to(p, Thing::File(place), flags)?;
+        let n = self.processes[p as usize].number(fd).expect("it was given");
+        self.open.get_mut(&n).expect("the same").by = by;
+        Ok(Answer::Word(fd as i64))
+    }
+
+    fn read(&mut self, p: u32, fd: u32, max: u32, at: Option<u64>, half: Option<Half>) -> Result<Answer, Error> {
+        let n = self.number_or(p, fd, &half)?;
+        let o = &self.open[&n];
+        if o.flags & 3 == flags::WRITE {
+            return Err("EBADF");
+        }
+        let Some(place) = o.place() else {
+            // A line at the most, as a terminal gives it.
+            let line = self.typed.iter().position(|b| *b == b'\n').map_or(self.typed.len(), |n| n + 1);
+            return Ok(Answer::Bytes(self.typed.drain(..line.min(max as usize)).collect()));
+        };
+        if let Place::Device(d) = *place {
+            let mut bytes = vec![0; if d == Device::Null { 0 } else { max as usize }];
+            if matches!(d, Device::Random | Device::Urandom) {
+                bytes.iter_mut().for_each(|b| *b = self.random_byte());
+            }
+            return Ok(Answer::Bytes(bytes));
+        }
+        if at.is_some_and(|at| at + max as u64 > i64::MAX as u64) && !self.system.is_windows() {
+            return Err("EINVAL");
+        }
+        self.may_use(n, at.unwrap_or(o.at), max as u64, false)?;
+        // Simple: all that there is and was asked for, never fewer; and a write writes all.
+        let all = self.disk.bytes(place)?;
+        let mut bytes = half.map_or(vec![], |h| h.read);
+        let from = (at.unwrap_or(o.at) as usize + bytes.len()).min(all.len());
+        bytes.extend_from_slice(&all[from..(from + max as usize - bytes.len()).min(all.len())]);
+        if at.is_none() {
+            self.open.get_mut(&n).expect("the same").at += bytes.len() as u64;
+        }
+        Ok(Answer::Bytes(bytes))
+    }
+
+    fn write(
+        &mut self,
+        (p, t): (u32, u32),
+        fd: u32,
+        bytes: &Bytes,
+        at: Option<u64>,
+        half: Option<Half>,
+        now: i64,
+    ) -> Result<Answer, Error> {
+        let mut bytes = self.processes[p as usize].bytes(t, bytes);
+        let n = self.number_or(p, fd, &half)?;
+        let done = half.as_ref().map_or(0, |h| h.done as usize);
+        let o = &self.open[&n];
+        // On Windows the last place of all stands for the end, and the file's own place goes along with it.
+        let is_end = at == Some(u64::MAX) && self.disk.system.is_windows();
+        let (ends, at) = (is_end || o.flags & flags::APPEND > 0, at.filter(|_| !is_end));
+        if let (Some(place), true) = (o.place(), o.flags & 3 != 0) {
+            let end = || self.disk.bytes(place).map_or(0, |b| b.len() as u64);
+            let from = if ends { end() } else { at.unwrap_or(o.at) };
+            self.may_use(n, from, bytes.len() as u64, true)?;
+        }
+        let always_flushes = self.always_flushes(p);
+        let o = self.open.get_mut(&n).expect("a number leads somewhere");
+        match &o.thing {
+            Thing::File(Place::Device(Device::Full)) if o.flags & 3 != 0 => return Err("ENOSPC"),
+            // Simple: what is written to the random ones changes nothing.
+            Thing::File(Place::Device(_)) if o.flags & 3 != 0 => {}
+            Thing::Console => {
+                self.console.extend_from_slice(&bytes);
+                self.processes[p as usize].output.extend_from_slice(&bytes);
+            }
+            Thing::File(Place::Node(f)) if o.flags & 3 != 0 => {
+                // To the end also with a place given: that is Linux's way and not POSIX's.
+                let end = self.disk.bytes(&Place::Node(*f))?.len() as u64;
+                let from = if ends { end } else { at.unwrap_or(o.at) };
+                let from = half.as_ref().map_or(from, |h| h.from);
+                let (f, was) = (*f, o.at);
+                let rest = match self.disk.available_bytes(f, from as usize + done, bytes.len() - done) {
+                    Err(_) if done > 0 => 0,
+                    fits => fits?,
+                };
+                bytes.truncate(done + rest);
+                let now = half.as_ref().map_or(now, |h| h.since);
+                self.puts(f, from + done as u64, &bytes[done..], now, (p, t));
+                let o = self.open.get_mut(&n).expect("the same");
+                if at.is_none() && !bytes.is_empty() {
+                    o.at = from + bytes.len() as u64;
+                }
+                if o.flags & flags::CONTENTS_SAFE > 0 {
+                    self.disk.sync(f, o.flags & flags::ALL_SAFE != flags::ALL_SAFE);
+                    if always_flushes {
+                        self.disk.full_sync(f);
+                    }
+                }
+                // Who is told of it doesn't go on in the file, but the bytes are there.
+                let safe = match o.flags & flags::CONTENTS_SAFE > 0 {
+                    true => self.disk.take_write_error(f, Some(&mut o.told)),
+                    false => Ok(()),
+                };
+                if safe.is_err() {
+                    o.at = was;
+                }
+                let by = o.by.clone();
+                safe?;
+                if !bytes.is_empty() {
+                    match self.system.is_windows() {
+                        true => self.open.get_mut(&n).expect("the same").wrote = true,
+                        false => self.tells_change(f, by, happens::WRITTEN),
+                    }
+                }
+            }
+            _ => return Err("EBADF"),
+        }
+        Ok(Answer::Word(bytes.len() as i64))
+    }
+
+    fn attribute(&mut self, p: u32, t: u32, fd: u32, call: AttributeCall) -> Result<Answer, Error> {
+        let n = self.number(p, fd)?;
+        let place = self.open[&n].place().cloned().ok_or("EPERM")?;
+        let file = if let Place::Node(f) = place { Some(f) } else { None };
+        let all = file.map_or(&[][..], |f| &self.disk.nodes[&f].attributes);
+        let given = |bytes: Vec<u8>, most: u32| match most {
+            0 => Ok(Answer::Word(bytes.len() as i64)),
+            _ if bytes.len() > most as usize => Err("ERANGE"),
+            _ => Ok(Answer::Bytes(bytes)),
+        };
+        let (name, value) = match call {
+            AttributeCall::Names { most } => {
+                let names = all.iter().flat_map(|a| a.0.bytes().chain([0])).collect();
+                return given(names, most);
+            }
+            AttributeCall::Get { name, most } => {
+                self.may(&place, 4)?;
+                let none = if self.system.is_mac() { "ENOATTR" } else { "ENODATA" };
+                let found = file.and_then(|f| self.disk.nodes[&f].attribute(&self.raw(p, t, &name)));
+                return given(found.ok_or(none)?.clone(), most);
+            }
+            AttributeCall::Set { name, value } => {
+                (self.raw(p, t, &name), Some(self.processes[p as usize].bytes(t, &value)))
+            }
+            AttributeCall::Remove { name } => (self.raw(p, t, &name), None),
+        };
+        let f = file.ok_or("EROFS")?;
+        self.may(&place, 2)?;
+        self.disk.set_attribute(f, &name, value)?;
+        let by = self.open[&n].by.clone();
+        self.tells_change(f, by, happens::ABOUT);
+        Ok(Answer::Done)
+    }
+
+    fn map(
+        &mut self,
+        p: u32,
+        t: u32,
+        of: IoTarget,
+        (from, count): (u64, u64),
+        writes: bool,
+        private: bool,
+    ) -> Result<Answer, Error> {
+        let place = match of {
+            IoTarget::Path(path) | IoTarget::Itself(path) => self.disk.find(&self.path_given(p, t, &path)?)?,
+            IoTarget::Number(fd) => {
+                let o = &self.open[&self.number(p, fd)?];
+                let mode = o.flags & 3;
+                if mode == flags::WRITE || writes && !private && mode == 0 {
+                    return Err("EACCES");
+                }
+                o.place().cloned().ok_or("ENODEV")?
+            }
+        };
+        // Simple: Linux can map the one that gives noughts.
+        if let Place::Device(_) = place {
+            return Err("ENODEV");
+        }
+        let bytes = self.disk.bytes(&place).map_err(|_| "ENODEV")?;
+        let count = if count == u64::MAX { bytes.len() as u64 } else { count };
+        if count == 0 || !from.is_multiple_of(PAGE) {
+            return Err("EINVAL");
+        }
+        let space = &mut self.processes[p as usize].memory.space;
+        let at = space.map(place, bytes, self.disk.jdk.as_ref(), private, (from, count)).ok_or("ENOMEM")?;
+        Ok(Answer::Words(vec![at as i64, count as i64]))
+    }
+
+    fn sync_mapped(&mut self, p: u32, at: u64, count: u64) -> Result<Answer, Error> {
+        let space = &self.processes[p as usize].memory.space;
+        let of = space.files().find(|f| f.1.parts.iter().any(|p| f.0 + p.0 <= at && at < f.0 + p.0 + p.1));
+        let (start, file) = of.ok_or("ENOMEM")?;
+        if let Some(Place::Node(n)) = file.of {
+            let from = at - start;
+            // The JDK for Windows writes the part out, and then has all of the file flushed.
+            if self.disk.system.is_windows() {
+                self.disk.sync(n, false);
+                return Ok(Answer::Done);
+            }
+            self.disk.sync_part(n, (from / PAGE * PAGE, (from + count).next_multiple_of(PAGE)));
+            if self.always_flushes(p) {
+                self.disk.full_sync(n);
+            }
+            // Simple: the first who has it open here knows what the mapping was told.
+            let numbers = &self.processes[p as usize].numbers;
+            let is_mine = |i: &u32, o: &Open| numbers.contains(&Some(*i)) && o.place() == Some(&Place::Node(n));
+            let mine = self.open.iter_mut().find(|(i, o)| is_mine(i, o));
+            self.disk.take_write_error(n, mine.map(|(_, o)| &mut o.told))?;
+        }
+        Ok(Answer::Done)
+    }
+
+    fn close(&mut self, p: u32, fd: u32) -> Result<Answer, Error> {
+        let n = self.number(p, fd)?;
+        let was = &self.open[&n];
+        if let (Thing::Socket(s), true) = (&was.thing, was.flags & flags::NO_WAIT != 0) {
+            if self.sockets.refuses_to_close(*s) {
+                // The JDK has forgotten the number by then, so it stays open.
+                return Err("EAGAIN");
+            }
+        }
+        self.processes[p as usize].numbers[fd as usize] = None;
+        self.has_closed(p, n);
+        if self.system.is_windows() {
+            self.closes_at_once(p, n);
+        }
+        let was = &self.open[&n];
+        let (socket, waits) = (was.thing.clone(), was.flags & flags::NO_WAIT == 0);
+        self.closed(n);
+        let now = self.now();
+        Ok(match socket {
+            Thing::Socket(s) if self.sockets.lingers(s, waits, now) => Answer::Word(s as i64 + 1),
+            _ => Answer::Done,
+        })
+    }
+
+    /// The one of that name, or, if the path ends in a star, all in a directory: Windows asks so.
+    fn names_like(&mut self, p: u32, t: u32, path: &Bytes) -> Result<Answer, Error> {
+        let path = self.processes[p as usize].whole(self.raw(p, t, path));
+        let what = |place: &Place| match self.disk.stat(place) {
+            Answer::Words(w) => w,
+            _ => unreachable!("so it says what it is"),
+        };
+        let Some(folder) = path.strip_suffix('*') else {
+            let real = self.disk.canonicalize(&self.disk.here(&path)?)?;
+            let name = real.rsplit('/').next().unwrap_or_default().to_string();
+            let what = what(&self.disk.find(&real)?);
+            return Ok(Answer::Names(vec![name], vec![what]));
+        };
+        let folder = self.disk.here(folder)?;
+        // It says that the path is wrong if the directory isn't there, too.
+        let place = self.disk.find(&folder).map_err(|e| if e == "ENOENT" { "ENOTDIR" } else { e })?;
+        let mut names = self.disk.listed(&place).ok_or("ENODIRECTORY")?;
+        if place != Place::Node(crate::disk::ROOT) {
+            names.splice(0..0, [".".to_string(), "..".to_string()]);
+        }
+        let all = names.iter().map(|n| Ok(what(&self.disk.find(&format!("{folder}/{n}"))?)));
+        let all = all.collect::<Result<_, Error>>()?;
+        if names.is_empty() {
+            return Err("ENOENT");
+        }
+        Ok(Answer::Names(names, all))
+    }
+
+    /// What is asked of a path, without opening it.
+    fn path_call(&mut self, p: u32, t: u32, path: &Bytes, call: PathCall, now: i64) -> Result<Answer, Error> {
+        let path = self.processes[p as usize].whole(self.raw(p, t, path));
+        if let PathCall::Real { must } = call {
+            return self.disk.asked(&path, Some(must));
+        }
+        let path = self.disk.here(&path)?;
+        match call {
+            PathCall::May(what) => {
+                let place = self.disk.find(&path)?;
+                self.may(&place, what)?;
+            }
+            PathCall::Space => {
+                self.disk.find(&path)?;
+                let (free, all) = self.disk.space();
+                return Ok(Answer::Words(vec![free as i64, all as i64]));
+            }
+            PathCall::MakeDirectory(mode) => {
+                let (d, name) = self.new_name(&path)?;
+                self.disk.fits_directory()?;
+                self.tells_directory(&path);
+                self.disk.make((d, name), true, mode & !0o022, now);
+                self.tells((d, name), happens::MADE, true);
+            }
+            PathCall::Remove { directory } => {
+                let name = self.old_name(&path)?;
+                if let (true, Ok(Place::Node(n))) = (self.system.is_windows(), self.disk.find(&path)) {
+                    self.may_go(n)?;
+                    if self.disk.nodes[&n].mode & 0o200 == 0 {
+                        return Err("EACCES");
+                    }
+                }
+                let n = self.disk.unlink(name, directory, now)?;
+                self.reports_end(name, n);
+                self.unless_used(n);
+                self.tells(name, happens::REMOVED, directory);
+            }
+            PathCall::Rename(to) => {
+                let to_path = self.path_given(p, t, &to)?;
+                self.disk.name(&path).and(self.disk.name(&to_path))?;
+                let (from, to) = (self.old_name(&path)?, self.in_directory(&to_path)?);
+                let n = self.disk.find_nofollow(&path)?;
+                let is_same = self.disk.find_nofollow(&path).ok() == self.disk.find_nofollow(&to_path).ok();
+                let old = self.disk.rename(from, to, now)?;
+                if let (Place::Node(n), false) = (n, is_same) {
+                    self.tells_rename(n, from, to);
+                }
+                if let Some(old) = old {
+                    self.tells_change(old, None, happens::ABOUT);
+                    self.unless_used(old);
+                }
+            }
+            PathCall::Link(to) => {
+                let to = self.path_given(p, t, &to)?;
+                // Linux gives a link itself another name, macOS what it leads to.
+                let place = if self.system.is_mac() { self.disk.find(&path) } else { self.disk.find_nofollow(&path) };
+                let Place::Node(n) = place? else { return Err("EXDEV") };
+                let to = self.new_name(&to)?;
+                self.disk.link(n, to, now)?;
+                self.tells(to, happens::MADE, false);
+            }
+            PathCall::MakeLink(to) => {
+                let to = self.raw(p, t, &to);
+                if to.is_empty() {
+                    return Err("ENOENT");
+                }
+                let (d, name) = self.new_name(&path)?;
+                self.disk.make_link((d, name), &to, now);
+                self.tells((d, name), happens::MADE, false);
+            }
+            PathCall::LinkTo => {
+                let place = self.disk.find_nofollow(&path)?;
+                return match place {
+                    Place::Node(n) if self.disk.is_link(n) => Ok(Answer::Bytes(self.disk.bytes(&place)?.into())),
+                    _ => Err("EINVAL"),
+                };
+            }
+            PathCall::Clone(to) => {
+                let place = self.disk.find(&path)?;
+                self.may(&place, 4)?;
+                let Place::Node(n) = place else { return Err("EXDEV") };
+                self.disk.bytes(&place)?;
+                let to = self.path_given(p, t, &to)?;
+                let to = self.in_directory(&to)?;
+                if self.disk.has(to.0, to.1) {
+                    return Err("EEXIST");
+                }
+                self.disk.copy(n, to, now);
+            }
+            // Windows's, which says what may be.
+            PathCall::Move { to, replaces } => {
+                let whole = self.path_given(p, t, &to)?;
+                let (from, to) = (self.in_directory(&path)?, self.in_directory(&whole)?);
+                let node = |name: &str| match self.disk.find(name) {
+                    Ok(Place::Node(n)) => Some(n),
+                    _ => None,
+                };
+                let (n, old) = (node(&path).ok_or("ENOENT")?, node(&whole));
+                self.may_go(n)?;
+                self.holds_nothing_open(n)?;
+                match old.filter(|o| *o != n) {
+                    Some(_) if !replaces => return Err("EEXIST"),
+                    Some(old) => self.may_be_replaced(old)?,
+                    None => {}
+                }
+                let gone = self.disk.rename(from, to, now)?;
+                if let Some(old) = gone {
+                    self.tells(to, happens::REMOVED, false);
+                    self.unless_used(old);
+                }
+                // Another case of the same name isn't told.
+                if old != Some(n) {
+                    self.tells_rename(n, from, to);
+                }
+            }
+            PathCall::Real { .. } => unreachable!("answered already"),
+            PathCall::Time { at, itself: true } => {
+                let Place::Node(n) = self.disk.find_nofollow(&path)? else { return Err("EROFS") };
+                let by = self.disk.name(&path).ok().map(|(d, name)| (d, name.to_string()));
+                self.disk.nodes.get_mut(&n).expect("found").changed = at;
+                self.tells_change(n, by, happens::ABOUT);
+            }
+            PathCall::Mode(_) | PathCall::Attributes(_) | PathCall::Time { .. } => {
+                let Place::Node(n) = self.disk.find(&path)? else { return Err("EROFS") };
+                let was = self.disk.nodes[&n].mode;
+                match call {
+                    PathCall::Mode(mode) => self.disk.set_mode(n, mode),
+                    PathCall::Attributes(a) => {
+                        let is_directory = self.disk.directory(n).is_some();
+                        let mode = self.disk.nodes[&n].mode;
+                        self.disk.set_mode(n, crate::os::windows::with_attributes(mode, is_directory, a));
+                    }
+                    PathCall::Time { at, .. } => self.disk.nodes.get_mut(&n).expect("found").changed = at,
+                    _ => unreachable!("one of the three"),
+                }
+                // Windows doesn't tell of attributes that it has already.
+                if !matches!(call, PathCall::Attributes(_)) || self.disk.nodes[&n].mode != was {
+                    self.tells_change(n, self.name_in(&path), happens::ABOUT);
+                }
+            }
+        }
+        Ok(Answer::Done)
+    }
+
+    /// What `open` opens: finds it, or makes it.
+    pub(crate) fn place(&mut self, path: &str, flags: u32, mode: u32, now: i64) -> Result<Place, Error> {
+        let writes = flags & 3 != 0 || flags & flags::CUT > 0;
+        // A new file isn't made where a link leads, but one that may be there already is.
+        let is_new = flags & flags::MAKE > 0 && flags & flags::NEW > 0;
+        let path = &self.disk.without_links(path, !is_new && flags & flags::NO_LINK == 0)?;
+        let place = match self.disk.find_nofollow(path) {
+            Ok(_) if is_new => return Err("EEXIST"),
+            Ok(Place::Node(n)) if self.disk.is_link(n) => return Err("ELOOP"),
+            Err("ENOENT") if flags & flags::MAKE > 0 => {
+                let name = self.in_directory(path)?;
+                let new = self.disk.make(name, false, mode & !0o022, now);
+                self.tells(name, happens::MADE, false);
+                return Ok(Place::Node(new));
+            }
+            found => found?,
+        };
+        let is_directory = self.disk.bytes(&place).is_err();
+        // Windows makes no file anew in place of one that is hidden.
+        let anew = self.disk.system.is_windows() && flags & flags::MAKE > 0 && flags & flags::CUT > 0;
+        if anew && matches!(place, Place::Node(n) if crate::os::windows::is_hidden(self.disk.nodes[&n].mode)) {
+            return Err("EACCES");
+        }
+        if is_directory && writes {
+            return Err("EISDIR");
+        }
+        if !is_directory && flags & flags::DIRECTORY > 0 {
+            return Err("ENOTDIR");
+        }
+        self.may(&place, if flags & 3 != flags::WRITE { 4 } else { 0 } | if writes { 2 } else { 0 })?;
+        match place {
+            Place::Node(n) if self.disk.nodes[&n].mode & 0o170000 == 0o140000 => match self.system {
+                System::Linux => Err("ENXIO"),
+                System::Mac => Err("EOPNOTSUPP"),
+                System::Windows => Ok(place),
+            },
+            _ => Ok(place),
+        }
+    }
+
+    /// A name to be made. That it is taken comes before that the directory may not be written to.
+    pub(crate) fn new_name<'a>(&self, path: &'a str) -> Result<(crate::disk::Node, &'a str), Error> {
+        match self.disk.find_nofollow(path) {
+            Ok(Place::Node(crate::disk::ROOT)) if self.system.is_mac() => return Err("EISDIR"),
+            Ok(_) if !self.system.is_windows() => return Err("EEXIST"),
+            _ => {}
+        }
+        let (d, name) = self.in_directory(path)?;
+        if self.disk.has(d, name) {
+            return Err("EEXIST");
+        }
+        Ok((d, name))
+    }
+
+    /// A name to be taken away. That there is none comes before that the directory may not be written to.
+    pub(super) fn old_name<'a>(&self, path: &'a str) -> Result<(crate::disk::Node, &'a str), Error> {
+        self.disk.name(path)?;
+        if !self.system.is_windows() {
+            self.disk.find_nofollow(path)?;
+        }
+        self.in_directory(path)
+    }
+
+    /// A name to be made or taken away, in a directory that may be written to.
+    pub(crate) fn in_directory<'a>(&self, path: &'a str) -> Result<(crate::disk::Node, &'a str), Error> {
+        let (d, name) = self.disk.name(path)?;
+        if self.disk.directory(d).is_none() {
+            return Err("ENOTDIR");
+        }
+        self.may(&Place::Node(d), 2)?;
+        Ok((d, name))
+    }
+
+    /// Simple: every process is of the user who owns all files, and whom modes bind.
+    pub(crate) fn may(&self, p: &Place, what: u32) -> Result<(), Error> {
+        let mode = match p {
+            Place::Node(n) => self.disk.nodes[n].mode >> 6,
+            Place::Jdk(_) | Place::Device(Device::Folder) => 5,
+            Place::Device(_) => 6,
+        };
+        if mode & what == what {
+            Ok(())
+        } else {
+            Err("EACCES")
+        }
+    }
+
+    /// A file that has lost a name goes, if that was the last and nobody has it open.
+    pub(super) fn unless_used(&mut self, n: crate::disk::Node) {
+        let mapped = self.processes.iter().any(|p| p.memory.space.file(n).is_some());
+        if !mapped && !self.open.values().any(|o| o.place() == Some(&Place::Node(n))) {
+            self.disk.release_inode(n);
+            if !self.sockets.changes.is_empty() && !self.disk.nodes.contains_key(&n) {
+                self.tells_end(n);
+            }
+        }
+    }
+
+    // Files that processes have mapped into memory.
+
+    /// Whether all is there that the thread would use of its memory.
+    pub(super) fn reaches(&self, p: u32, r: &Request) -> bool {
+        let space = &self.processes[p as usize].memory.space;
+        let bytes = |b: &Bytes| match b {
+            Bytes::At { from, count } => space.is_there(*from, *count as u64),
+            _ => true,
+        };
+        match r {
+            Request::Load { at, size, .. } | Request::Store { at, size, .. } => space.is_there(*at, *size as u64),
+            Request::Swap(s) => space.is_there(s.at, s.size as u64),
+            Request::Fill { at, bytes } | Request::Put { at, bytes } => space.is_there(*at, bytes.len() as u64),
+            Request::Write { bytes: b, .. } => bytes(b),
+            _ => true,
+        }
+    }
+
+    pub(super) fn is_mapped_by(&self, p: &Process, fd: u32) -> bool {
+        let place = p.number(fd).and_then(|n| self.open[&n].place());
+        matches!(place, Some(Place::Node(n)) if p.memory.space.file(*n).is_some())
+    }
+
+    /// What a step's stores changed of mapped files is in the files, and in the memory of who else has mapped them.
+    #[inline]
+    pub(crate) fn write_mapped_stores(&mut self) {
+        for p in 0..self.processes.len() {
+            if self.processes[p].memory.space.is_touched() {
+                self.carries_over_from(p);
+            }
+        }
+    }
+
+    #[cold]
+    pub(super) fn carries_over_from(&mut self, p: usize) {
+        let now = self.clocks.read(&self.counter, Clock::Real);
+        for (n, from, mut bytes) in self.processes[p].memory.space.take_touched() {
+            let end = self.disk.bytes(&Place::Node(n)).map_or(0, |b| b.len() as u64);
+            // After the end of the file its last page is memory, and nothing of the file's.
+            bytes.truncate(end.saturating_sub(from) as usize);
+            self.disk.write(n, from as usize, &bytes, now);
+            self.shows(n, from, &bytes, (p as u32, None));
+            if self.goes_through.contains(&n) {
+                self.stored.push((n, from, bytes));
+            }
+        }
+    }
+
+    /// The real file that this one stands for was written by a call of this thread.
+    pub(crate) fn copies_write(&mut self, n: crate::disk::Node, from: u64, bytes: &[u8], (p, t): (u32, u32)) {
+        self.puts(n, from, bytes, self.clocks.read(&self.counter, Clock::Real), (p, t));
+    }
+
+    /// The real file has these bytes, whoever wrote them.
+    pub(crate) fn copies_are(&mut self, n: crate::disk::Node, bytes: &[u8]) {
+        if self.disk.bytes(&Place::Node(n)).is_ok_and(|b| b != bytes) {
+            let now = self.clocks.read(&self.counter, Clock::Real);
+            self.resizes(n, bytes.len(), now);
+            self.disk.write(n, 0, bytes, now);
+            self.shows(n, 0, bytes, (u32::MAX, None));
+        }
+    }
+
+    /// These bytes of the file have changed: all who mapped it have them. By a call of this thread, or, without one, by
+    /// a store in this process, which has them already.
+    pub(super) fn shows(&mut self, n: crate::disk::Node, from: u64, bytes: &[u8], by: (u32, Option<u32>)) {
+        for (p, process) in (0..).zip(&mut self.processes) {
+            let thread = if p == by.0 { by.1 } else { None };
+            if let (Some(at), false) = (process.memory.space.file(n), p == by.0 && by.1.is_none()) {
+                process.memory.kernel_stores(thread, at + from, bytes);
+            }
+        }
+    }
+
+    pub(super) fn resizes(&mut self, n: crate::disk::Node, size: usize, now: i64) {
+        let was = self.disk.bytes(&Place::Node(n)).map_or(0, |b| b.len());
+        self.disk.resize(n, size, now);
+        self.grows(n, was);
+    }
+
+    /// The file had this size, and may have another now.
+    pub(super) fn grows(&mut self, n: crate::disk::Node, was: usize) {
+        let size = self.disk.bytes(&Place::Node(n)).map_or(0, |b| b.len());
+        if size == was {
+            return;
+        }
+        for process in &mut self.processes {
+            if let Some((from, to)) = process.memory.space.resize(n, was as u64, size as u64) {
+                process.memory.kernel_stores(None, from, &vec![0; (to - from) as usize]);
+            }
+        }
+    }
+}

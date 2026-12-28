@@ -1,10 +1,10 @@
 [workspace]
-members = [".", "python", "java"]
+members = [".", "python", "java/native"]
 # The bindings want a Python or a JVM around them: `make python` and `make java`.
 default-members = ["."]
 
 [workspace.package]
-version = "0.30.0"
+version = "0.31.0"
 edition = "2021"
 rust-version = "1.88"
 license = "Apache-2.0"
@@ -29,6 +29,10 @@ name = "determino"
 path = "src/main.rs"
 # Its documentation would stand in the way of the library's.
 doc = false
+
+[[bench]]
+name = "speed"
+harness = false
 
 [dependencies]
 # Both MIT or Apache-2.0: a world's written form.

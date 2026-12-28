@@ -117,5 +117,5 @@ jobs:
       - run: pip install --no-index --find-links packages determino
       - name: Python
         working-directory: packages
-        run: echo go | python -m determino ../guests/classes Hello | tee said && grep -q 'Hello' said
+        run: echo go | python -m determino ../tests/guests/classes Hello | tee said && grep -q 'Hello' said
       - run: sh java/test.sh packages/determino.jar

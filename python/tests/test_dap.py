@@ -9,13 +9,12 @@ import tempfile
 import threading
 import unittest
 
-HERE = pathlib.Path(__file__).parent
-sys.path.insert(0, str(HERE.parent))
+from support import GUESTS, environment
 
-import determino  # noqa: E402
-from determino.dap import Adapter, Wire  # noqa: E402
+import determino
+from determino.dap import Adapter, Wire
 
-DEBUGGED = HERE.parent.parent / "guests" / "debugged"
+DEBUGGED = GUESTS / "debugged"
 TILL = str(DEBUGGED / "shop" / "Till.java")
 
 
@@ -43,7 +42,7 @@ class Editor(unittest.TestCase):
     def setUp(self):
         there, here = Pipe(), Pipe()
         adapter = Adapter(Wire(io.BufferedReader(there), here))
-        self.runs = threading.Thread(target=adapter.runs, daemon=True)
+        self.runs = threading.Thread(target=adapter.run, daemon=True)
         self.runs.start()
         self.wire, self.messages = Wire(io.BufferedReader(here), there), None
         self.messages = iter(self.wire)
@@ -53,7 +52,7 @@ class Editor(unittest.TestCase):
     def asks(self, command, **arguments):
         """The body of the answer. Events that come before it are kept."""
         self.seq += 1
-        self.wire.says("request", command=command, arguments=arguments)
+        self.wire.send("request", command=command, arguments=arguments)
         for m in self.messages:
             if m["type"] == "response":
                 self.assertEqual((m["request_seq"], m["command"]), (self.seq, command))
@@ -84,11 +83,11 @@ class Editor(unittest.TestCase):
         self.asks("initialize", adapterID="determino")
         self.until("initialized")
         self.asks("launch", mainClass="shop.Till", classPath=str(DEBUGGED / "files"), sourcePaths=[str(DEBUGGED)], **launch)
-        all = [n if isinstance(n, dict) else {"line": n} for n in lines]
-        told = self.asks("setBreakpoints", source={"path": TILL}, breakpoints=all)["breakpoints"]
+        wanted = [n if isinstance(n, dict) else {"line": n} for n in lines]
+        answer = self.asks("setBreakpoints", source={"path": TILL}, breakpoints=wanted)["breakpoints"]
         self.asks("setExceptionBreakpoints", filters=list(filters))
         self.asks("configurationDone")
-        return told
+        return answer
 
     def stops(self):
         """Why, whose, and the frames."""
@@ -113,10 +112,10 @@ class Editor(unittest.TestCase):
         self.assertEqual(self.stops(), ("breakpoint", "shop.Till.pay", 15))
         self.assertEqual(self.frames[0]["source"], {"name": "Till.java", "path": TILL})
         self.assertEqual([f["name"] for f in self.frames], ["shop.Till.pay", "shop.Till.main"])
-        locals = self.scope()
-        self.assertEqual({n: v["value"] for n, v in locals.items() if n != "this"},
+        variables = self.scope()
+        self.assertEqual({n: v["value"] for n, v in variables.items() if n != "this"},
                          {"who": '"main"', "amount": "0", "before": "0"})
-        this = self.opened(locals["this"]["variablesReference"])
+        this = self.opened(variables["this"]["variablesReference"])
         self.assertEqual(this["balance"]["value"], "0")
         self.assertEqual((this["coins"]["value"], this["coins"]["indexedVariables"]), ("int[3]", 3))
         coins = self.opened(this["coins"]["variablesReference"], start=1, count=2)
@@ -130,15 +129,15 @@ class Editor(unittest.TestCase):
     def test_a_variable_gets_another_value(self):
         self.begins([15])
         self.stops()
-        [locals, statics, memory] = [s["variablesReference"] for s in self.asks("scopes", frameId=self.frames[0]["id"])["scopes"]]
-        this = self.opened(locals)["this"]["variablesReference"]
+        [local, statics, memory] = [s["variablesReference"] for s in self.asks("scopes", frameId=self.frames[0]["id"])["scopes"]]
+        this = self.opened(local)["this"]["variablesReference"]
         coins = self.opened(this)["coins"]["variablesReference"]
-        for of, name, value in [(locals, "amount", "7"), (locals, "before", "amount"), (locals, "who", '"nobody"'), (statics, "opened", "-3"),
+        for of, name, value in [(local, "amount", "7"), (local, "before", "amount"), (local, "who", '"nobody"'), (statics, "opened", "-3"),
                                 (coins, "[2]", "10")]:
             told = self.asks("setVariable", variablesReference=of, name=name, value=value)["value"]
             self.assertEqual(told, {"amount": "7"}.get(value, value))
             self.assertEqual(self.opened(of)[name]["value"], told)
-        self.assertIn("can't be", self.refused("setVariable", variablesReference=locals, name="who", value="12"))
+        self.assertIn("can't be", self.refused("setVariable", variablesReference=local, name="who", value="12"))
         self.assertIn("modify the field itself", self.refused("setVariable", variablesReference=memory, name="opened", value="1"))
         # The program goes on with them.
         self.asks("next", threadId=self.at)
@@ -323,7 +322,7 @@ class Editor(unittest.TestCase):
         said = b"".join(b"Content-Length: %d\r\n\r\n%s" % (len(b), b) for b in (body, end))
         # The input stays open, as an editor leaves it.
         with subprocess.Popen([sys.executable, "-m", "determino.dap"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                              cwd=HERE.parent) as adapter:
+                              env=environment()) as adapter:
             adapter.stdin.write(said)
             adapter.stdin.flush()
             told = list(Wire(adapter.stdout, io.BytesIO()))

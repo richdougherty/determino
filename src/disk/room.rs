@@ -8,7 +8,7 @@
 //! Simple: what a store in a mapped file needs is always there, files that had holes before the script spoke are counted
 //! as whole, and the pages of a file that is gone are free at once.
 
-use crate::disk::{Disk, Error, File, Node, What};
+use crate::disk::{Disk, Error, File, FileKind, Node};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -62,9 +62,9 @@ impl Room {
     fn of(&self, n: Node, file: &File) -> u64 {
         let holes = self.holes.get(&n).map_or(0, BTreeSet::len);
         match &file.what {
-            What::Directory(_) => 1,
-            What::File(_) if file.is_link() => 0,
-            What::File(b) => (b.len().div_ceil(PAGE) - holes) as u64,
+            FileKind::Directory(_) => 1,
+            FileKind::File(_) if file.is_link() => 0,
+            FileKind::File(b) => (b.len().div_ceil(PAGE) - holes) as u64,
         }
     }
 
@@ -75,7 +75,7 @@ impl Room {
     /// After a failure of the power there are these files, and there was so much in the ones before.
     pub(super) fn begins_again(&mut self, nodes: &BTreeMap<Node, File>, was: u64) {
         self.holes.retain(|n, holes| {
-            let Some(File { what: What::File(b), .. }) = nodes.get(n) else { return false };
+            let Some(File { what: FileKind::File(b), .. }) = nodes.get(n) else { return false };
             holes.split_off(&b.len().div_ceil(PAGE));
             !holes.is_empty()
         });
@@ -98,9 +98,9 @@ impl Disk {
     }
 
     /// How many of these bytes there is room for.
-    pub fn fits(&self, n: Node, at: usize, count: usize) -> Result<usize, Error> {
+    pub fn available_bytes(&self, n: Node, at: usize, count: usize) -> Result<usize, Error> {
         self.allows(at as u64 + count as u64)?;
-        let (Some(room), Some(File { what: What::File(b), .. })) = (&self.room, self.nodes.get(&n)) else {
+        let (Some(room), Some(File { what: FileKind::File(b), .. })) = (&self.room, self.nodes.get(&n)) else {
             return Ok(count);
         };
         let holes = room.holes.get(&n);
@@ -138,17 +138,20 @@ mod tests {
         let left = |d: &Disk| d.room.as_ref().unwrap().left;
         let a = d.make((ROOT, "b"), false, 0o644, 0);
         // From the middle of a page: the first two pages have room, and the hole before them takes none.
-        assert_eq!(d.fits(a, 5 * PAGE + 10, 4 * PAGE), Ok(3 * PAGE - 10));
+        assert_eq!(d.available_bytes(a, 5 * PAGE + 10, 4 * PAGE), Ok(3 * PAGE - 10));
         d.write(a, 5 * PAGE + 10, &vec![1; 2 * PAGE], 0);
-        assert_eq!((left(&d), d.fits(a, 0, 1), d.fits(a, 5 * PAGE, 3 * PAGE)), (0, Err("ENOSPC"), Ok(3 * PAGE)));
+        assert_eq!(
+            (left(&d), d.available_bytes(a, 0, 1), d.available_bytes(a, 5 * PAGE, 3 * PAGE)),
+            (0, Err("ENOSPC"), Ok(3 * PAGE))
+        );
         // Cut in the middle, and longer again: what is new is a hole.
         d.resize(a, 6 * PAGE, 0);
         d.resize(a, 7 * PAGE, 0);
         assert_eq!((left(&d), d.space().0), (2, 2));
         // None of it was safe.
-        d.power();
+        d.power_fail();
         assert_eq!((left(&d), d.names(&crate::disk::Place::Node(ROOT)).unwrap().contains(&"b".into())), (3, false));
         d.has_room(None);
-        assert_eq!(d.fits(2, 0, 100 * PAGE), Ok(100 * PAGE));
+        assert_eq!(d.available_bytes(2, 0, 100 * PAGE), Ok(100 * PAGE));
     }
 }

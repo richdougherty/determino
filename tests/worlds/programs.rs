@@ -1,0 +1,402 @@
+//! Programs of all kinds, against what a real JVM printed.
+
+use crate::support::*;
+use determino::drive::started;
+use determino::jvm::image::Image;
+use determino::memory::Memory;
+use determino::world::{Step, World};
+
+/// A start that is handed out is the start itself, whatever the program, its memory and the disk; but for what came by
+/// the steps between.
+#[test]
+fn a_jvm_started_once_for_all_programs_is_what_each_would_have_started() {
+    let mut seen = 0;
+    for memory in ["plain", "x86", "arm", "arm-interpreted", "power", "power-interpreted", "views", "jam"] {
+        for (classes, main) in [
+            ("tests/guests/classes", "Hello"),
+            ("tests/guests/bytecodes/classes", "Each"),
+            ("tests/guests/classes", "Paths"),
+        ] {
+            let mut own = from_the_start(classes, main, Memory::named(memory).unwrap());
+            own.machines[0].disk.with_ext4(8);
+            own.machines[0].console = b"before\n".to_vec();
+            let given = start(own.clone());
+            let (there, steps) = own.run_until_main(MAIN, |_, _| {}).unwrap();
+            assert!(there && steps > 1_000_000, "{steps}");
+            assert!(given == own, "{memory} {main}");
+            seen += 1;
+        }
+    }
+    assert_eq!(seen, 3 * 8);
+    // It goes on as one that never stopped there, and what is another machine isn't given that start.
+    let mut w = from_the_start("tests/guests/classes", "Orders", Memory::plain());
+    let mut same = start(w.clone());
+    w.finish().unwrap();
+    same.finish().unwrap();
+    assert!(w == same);
+    let mut other = from_the_start("tests/guests/classes", "Orders", Memory::plain());
+    other.machines[0].set_seed(7);
+    let mut own = other.clone();
+    own.run_until_main(MAIN, |_, _| {}).unwrap();
+    assert!(start(other) == own);
+    assert!(started(own.machines.remove(0)).is_err());
+}
+
+#[test]
+fn hello_world_goes_through_descriptor_one_to_the_worlds_console() {
+    let mut w = java("Hello", Memory::plain());
+    assert!(w.run_until(MAIN, "write fd 1 \"Hello, world\\n\"").unwrap());
+    assert_eq!(w.console(0), "");
+    w.must_step(step(MAIN)).unwrap();
+    assert_eq!(w.console(0), "Hello, world\n");
+    w.finish().unwrap();
+    assert_eq!(w.can().unwrap(), []);
+}
+
+#[test]
+fn numbers_across_others_in_arrays_and_buffers_give_a_real_jvms_output() {
+    let mut w = java("Bytes", Memory::plain());
+    w.finish().unwrap();
+    assert_eq!(w.console(0), include_str!("../guests/Bytes.expected"));
+}
+
+#[test]
+fn fields_and_elements_are_where_hotspot_has_them() {
+    let mut w = java("Layout", Memory::plain());
+    w.finish().unwrap();
+    assert_eq!(w.console(0), include_str!("../guests/Layout.expected"));
+}
+
+/// A record's field that reflection doesn't set, programs that aren't there, what a JVM says of its threads and its time,
+/// a write of several buffers, a copy with all that a file has, and addresses of IPv6 on a machine without it.
+#[test]
+fn small_things_that_libraries_ask_for_give_a_real_jvms_output() {
+    let mut w = java("Wants", Memory::plain());
+    w.finish().unwrap();
+    assert_eq!(w.console(0), include_str!("../guests/Wants.expected"));
+    on_25("Wants", include_str!("../guests/Wants.expected"));
+}
+
+#[test]
+fn formats_locales_time_zones_and_digests_give_a_real_jvms_output() {
+    let mut w = java("Formats", Memory::plain());
+    w.finish().unwrap();
+    assert_eq!(w.console(0), include_str!("../guests/Formats.expected"));
+}
+
+#[test]
+fn objects_kept_in_a_stream_give_a_real_jvms_output() {
+    let mut w = java("Kept", Memory::plain());
+    w.finish().unwrap();
+    assert_eq!(w.console(0), include_str!("../guests/Kept.expected"));
+}
+
+#[test]
+fn hashes_orders_and_random_bytes_are_the_same_for_a_seed_and_others_for_another() {
+    let run = |seed| {
+        let mut w = from_the_start(CLASSES, "Orders", Memory::plain());
+        w.machines[0].set_seed(seed);
+        w = start(w);
+        w.finish().unwrap();
+        w.console(0)
+    };
+    assert_eq!(from_the_start(CLASSES, "Orders", Memory::plain()), {
+        let mut w = from_the_start(CLASSES, "Orders", Memory::plain());
+        w.machines[0].set_seed(0);
+        w
+    });
+    let (first, second) = (run(0), run(7));
+    assert_eq!(first, run(0));
+    assert_eq!(second, run(7));
+    for (what, (a, b)) in first.lines().zip(second.lines()).enumerate() {
+        assert_ne!(a, b, "line {what}");
+    }
+    assert_eq!(first.lines().nth(2), Some("abcdef"));
+}
+
+#[test]
+fn what_isnt_modelled_stops_by_its_name_when_a_run_comes_to_it() {
+    let mut w = java("Refused", Memory::plain());
+    // Of a machine without that program Java says so.
+    w.machines[0].disk.put("/usr/bin/true", vec![0]).unwrap();
+    let there = w.machines[0].disk.find("/usr/bin/true").unwrap();
+    let determino::disk::Place::Node(n) = there else { panic!("a file") };
+    w.machines[0].disk.set_mode(n, 0o755);
+    let e = w.finish().unwrap_err();
+    assert_eq!(e.0, "not emulated: the program /usr/bin/true, which a process starts");
+    assert_eq!(w.console(0), "before\n");
+    // The thread still stands there, and the world can be looked at.
+    assert!(w.look("threads", 0).unwrap().contains("forkAndExec"));
+}
+
+#[test]
+fn arithmetic_is_a_real_jvms() {
+    let mut w = java("Arithmetic", Memory::plain());
+    w.finish().unwrap();
+    // What OpenJDK 21 printed.
+    assert_eq!(w.console(0), include_str!("../guests/Arithmetic.expected"));
+}
+
+/// The same on whatever computer this runs: an x86 processor and an ARM one give other bits for 0 / 0.
+#[test]
+fn a_result_that_isnt_a_number_has_the_bits_that_a_real_jvm_gives_it_on_x86() {
+    let mut w = java("Nans", Memory::plain());
+    w.finish().unwrap();
+    assert_eq!(w.console(0), include_str!("../guests/Nans.expected"));
+}
+
+#[test]
+fn each_bytecode_does_what_a_real_jvm_does_with_it() {
+    let mut w = java_from("tests/guests/bytecodes/classes", "Each", Memory::plain());
+    w.finish().unwrap();
+    for (ours, theirs) in w.console(0).lines().zip(include_str!("../guests/bytecodes/Each.expected").lines()) {
+        assert_eq!(ours, theirs);
+    }
+    assert_eq!(w.console(0), include_str!("../guests/bytecodes/Each.expected"));
+}
+
+#[test]
+fn a_stack_trace_reads_as_a_real_jvms_does() {
+    let mut w = java("Traces", Memory::plain());
+    w.finish().unwrap();
+    assert_eq!(w.console(0), include_str!("../guests/Traces.expected"));
+}
+
+#[test]
+fn a_step_of_what_isnt_there_is_refused_and_described() {
+    let mut w = from_the_start(CLASSES, "Hello", Memory::x86());
+    w.must_step(step(MAIN)).unwrap();
+    w.must_step(step(MAIN)).unwrap();
+    assert_eq!(w.describe(step(MAIN)), "0/0/0 open \"/jdk/java/lang/Class.class\"");
+    for s in [step(A), step((9, 9, 9)), Step::Drain(0, 0, 1), Step::Drain(9, 9, 9)] {
+        assert_eq!(w.describe(s), format!("{s} not there"));
+        assert!(!w.step(s).unwrap());
+    }
+    assert!(!w.step(Step::Deliver(1)).unwrap());
+}
+
+/// The first time an instruction is come to its class file's names are looked up. What it will be is shown already.
+#[test]
+fn an_instruction_that_isnt_linked_yet_is_shown_as_what_it_will_be() {
+    let mut w = java("Hello", Memory::plain());
+    let mut linked = vec![];
+    while linked.len() < 3 {
+        let shown = w.describe(step(MAIN));
+        if let Some((_, links)) = shown.split_once(": links ").filter(|s| s.0.contains("own Hello.main")) {
+            linked.push(links.split("; locals").next().unwrap().to_string());
+            // It stands before a constant twice: at first to have it made.
+            linked.dedup();
+        }
+        w.must_step(step(MAIN)).unwrap();
+    }
+    let call = "call java/io/PrintStream.println(Ljava/lang/String;)V";
+    assert_eq!(linked, ["get java/lang/System.out", "\"Hello, world\"", call]);
+}
+
+#[test]
+fn walks_of_the_stack_and_traces_of_other_threads_are_a_real_jvms() {
+    let mut w = java("Walks", Memory::plain());
+    w.finish().unwrap();
+    assert_eq!(w.console(0), include_str!("../guests/Walks.expected"));
+}
+
+#[test]
+fn sums_and_compressed_bytes_are_a_real_jvms_also_from_a_world_kept_between_two_calls() {
+    let mut w = java("Zips", Memory::plain());
+    // Half of the lines: there are streams that have begun.
+    while w.console(0).lines().count() < 34 {
+        w.must_step(step(MAIN)).unwrap();
+    }
+    let mut read = World::read(&w.written()).unwrap();
+    assert!(read == w);
+    // Through a file it is the same.
+    let file = std::env::temp_dir().join(format!("half-a-zip-{}.world", std::process::id()));
+    w.save(&file).unwrap();
+    assert!(World::load(&file).unwrap() == w);
+    std::fs::write(&file, "{}").unwrap();
+    assert!(World::load(&file).unwrap_err().contains("this version can't read the world in"));
+    std::fs::remove_file(&file).unwrap();
+    for w in [&mut w, &mut read] {
+        w.finish().unwrap();
+        assert_eq!(w.console(0), include_str!("../guests/Zips.expected"));
+    }
+}
+
+#[test]
+fn the_jdks_logging_gives_a_real_jvms_output() {
+    let mut w = java("Logs", Memory::plain());
+    w.finish().unwrap();
+    assert_eq!(w.console(0), include_str!("../guests/Logs.expected"));
+}
+
+#[test]
+fn a_jdk_25_beside_a_21_each_lays_out_objects_as_its_own_jvm_does() {
+    let mut w = java("Layout", Memory::plain());
+    let Some(m) = machine_25("Layout") else { return };
+    w.add(m);
+    w.finish().unwrap();
+    assert_eq!(w.console(0), include_str!("../guests/Layout.expected"));
+    assert_eq!(w.console(1), include_str!("../guests/on25/Layout.expected"));
+}
+
+#[test]
+fn a_jdk_25s_files_stack_walks_and_references_give_a_real_jvms_output() {
+    on_25("Odd", include_str!("../guests/Odd.expected"));
+    on_25("Edges", include_str!("../guests/on25/Edges.expected"));
+    on_25("Paths", include_str!("../guests/on25/Paths.expected"));
+    on_25("Walks", include_str!("../guests/on25/Walks.expected"));
+    on_25("Loads", include_str!("../guests/on25/Loads.expected"));
+    on_25("Zips", include_str!("../guests/on25/Zips.expected"));
+    on_25("Cleared", include_str!("../guests/Cleared.expected"));
+}
+
+#[test]
+fn a_jdk_25s_reflection_and_logging_give_a_real_jvms_output() {
+    on_25("Reflects", include_str!("../guests/on25/Reflects.expected"));
+    on_25("Logs", include_str!("../guests/Logs.expected"));
+}
+
+/// Arrays by reflection, texts that aren't whole, and casts.
+#[test]
+fn odd_arrays_names_and_numbers_give_a_real_jvms_output() {
+    let mut w = java("Odd", Memory::plain());
+    w.finish().unwrap();
+    assert_eq!(w.console(0), include_str!("../guests/Odd.expected"));
+}
+
+#[test]
+fn a_program_is_told_which_processor_its_machine_has() {
+    for (memory, name) in [("plain", "amd64"), ("x86", "amd64"), ("arm", "aarch64"), ("power", "ppc64le")] {
+        let mut w = java("Processor", Memory::named(memory).unwrap());
+        w.finish().unwrap();
+        assert_eq!(w.console(0), format!("{name}\n"));
+    }
+}
+
+/// Programs choose by them what they do.
+#[test]
+fn a_jvm_calls_itself_what_its_jdks_hotspot_does() {
+    let mut w = from_the_start(CLASSES, "Whose", Memory::plain());
+    w.machines[0].add_option("--add-exports=java.base/jdk.internal.misc=ALL-UNNAMED").unwrap();
+    let mut w = start(w);
+    w.finish().unwrap();
+    let said = w.console(0);
+    let lines: Vec<_> = said.lines().collect();
+    let last: Vec<_> = lines[6].splitn(3, ' ').collect();
+    assert_eq!(lines[0], "name: OpenJDK 64-Bit Server VM");
+    assert_eq!((lines[1], lines[2]), (&*format!("vendor: {}", last[2]), &*format!("version: {}", last[1])));
+    assert_eq!(last[0], last[1]);
+    assert_eq!(lines[3], "info: mixed mode, sharing");
+}
+
+/// A machine tells of the faults that it can have: none of another system's, and none that its JDK can't do here.
+#[test]
+fn a_machine_lists_the_quirks_that_it_can_have() {
+    let names = |m: &determino::os::Machine| m.all_quirks().into_iter().map(|q| q.0).collect::<Vec<_>>();
+    let on_21 = names(&java("Hello", Memory::plain()).machines[0]);
+    assert!(on_21.contains(&"c1-keeps-own-stores") && on_21.contains(&"linux-listener-end"), "{on_21:?}");
+    for absent in ["platform-thread-stranded", "windows-park-until", "macos-sync"] {
+        assert!(!on_21.contains(&absent), "{on_21:?}");
+    }
+    if let Some(m) = machine_25("Hello") {
+        assert!(names(&m).contains(&"platform-thread-stranded"));
+    }
+}
+
+#[test]
+fn what_libraries_ask_of_class_files_and_of_the_process_is_answered_as_a_real_jvm_does() {
+    const EXPECTED: &str = include_str!("../guests/Told.expected");
+    let mut w = java("Told", Memory::plain());
+    w.finish().unwrap();
+    assert_eq!(w.console(0), EXPECTED);
+    let Some(m) = machine_25("Told") else { return };
+    let mut w = World { machines: vec![m], ..World::default() };
+    w.finish().unwrap();
+    // JDK 25 warns of what it will take away, with the place of the class, which is another here.
+    let all = w.console(0);
+    let without: Vec<_> = all.lines().filter(|l| !l.is_empty() && !l.starts_with("WARNING: ")).collect();
+    assert_eq!(without.join("\n") + "\n", EXPECTED);
+}
+
+/// The expected lines are a real JVM's, of 21 and of 25, started with `-Djfr.unsupported.vm=true`: what the JDK does itself
+/// on a JVM that was built without the recorder.
+#[test]
+fn who_uses_the_flight_recorder_is_told_that_there_is_none() {
+    let mut w = java("Recorder", Memory::plain());
+    w.finish().unwrap();
+    assert_eq!(w.console(0), include_str!("../guests/Recorder.expected"));
+    on_25("Recorder", include_str!("../guests/Recorder.expected"));
+}
+
+/// As a real JVM does that is told so, by `-Djdk.internal.foreign.CABI=UNSUPPORTED`.
+#[test]
+fn native_code_by_java_lang_foreign_is_refused_as_where_the_jdk_has_no_linker() {
+    let said = "java.lang.UnsupportedOperationException: Platform does not support native linker\n";
+    let mut w = java("Linkless", Memory::plain());
+    w.finish().unwrap();
+    assert_eq!(w.console(0), said);
+    on_25("Linkless", said);
+}
+
+/// Time goes by for the thread that takes a step, and what is allocated is the maker's.
+#[test]
+fn how_long_threads_ran_and_what_they_made_is_told_as_by_a_real_jvm() {
+    let run = |mut w: World| {
+        w.machines[0].counter.pace = 2;
+        w.finish().unwrap();
+        assert_eq!(w.console(0), include_str!("../guests/Spent.expected"));
+        w
+    };
+    let w = run(java("Spent", Memory::plain()));
+    let threads = &w.machines[0].processes[0].threads;
+    let cycles: u64 = threads.iter().map(|t| t.cycles).sum();
+    assert!(cycles <= w.machines[0].counter.cycles - 1_000_000_000, "no more than went by");
+    let other = threads.iter().filter(|t| t.made >= 1 << 20).count();
+    assert_eq!(other, 1);
+    if let Some(m) = machine_25("Spent") {
+        let mut w = World::default();
+        w.add(m);
+        run(w);
+    }
+}
+
+#[test]
+fn what_a_process_is_told_of_itself_is_what_a_real_one_is() {
+    let arguments = ["one", "two 2", ""].map(String::from);
+    let expected = include_str!("../guests/Itself.expected");
+    let mut w = from_the_start(CLASSES, "Itself", Memory::plain());
+    w.machines[0].set_arguments(&arguments);
+    let mut w = start(w);
+    w.finish().unwrap();
+    assert_eq!(w.console(0), expected);
+    if let Some(mut m) = new_25(Memory::plain(), "Itself") {
+        m.set_arguments(&arguments);
+        let mut w = World::default();
+        w.add(m);
+        let mut w = start(w);
+        w.finish().unwrap();
+        assert_eq!(w.console(0), expected);
+    }
+}
+
+/// `javac --release` reads one, whoever trusts a certificate another, and Eclipse's compiler the third.
+#[test]
+fn the_jdks_other_files_are_there_as_well() {
+    let names = ["release", "lib/ct.sym", "lib/security/cacerts", "lib/jrt-fs.jar"];
+    let mut w = from_the_start(CLASSES, "OwnFiles", Memory::plain());
+    w.machines[0].set_arguments(&names.map(String::from));
+    let jdk = Image::of_this_computer().unwrap();
+    let size = |n: &str| std::fs::metadata(jdk.home().join(n)).map_or(-1, |m| m.len() as i64);
+    let mut w = start(w);
+    w.finish().unwrap();
+    let expected: String = names.iter().map(|n| format!("{n}: {}\n", size(n))).collect();
+    assert_eq!(w.console(0), expected);
+}
+
+/// Written and read again; the JDK does that in Java.
+#[test]
+fn an_image_that_nothing_is_drawn_on_is_as_on_a_real_jvm() {
+    let mut w = java("Images", Memory::plain());
+    w.finish().unwrap();
+    assert_eq!(w.console(0), include_str!("../guests/Images.expected"));
+}

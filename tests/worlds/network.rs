@@ -1,0 +1,362 @@
+//! Sockets, datagrams and several machines.
+
+use crate::support::*;
+use determino::drive::{java_machine, toy_machine};
+use determino::guest::{NetCall, Request};
+use determino::memory::Memory;
+use determino::world::{Step, World};
+use std::path::Path;
+
+fn asks_and_answers(lossy: bool) -> World {
+    let mut w = java("Asks", Memory::plain());
+    w.add(toy_machine("m1", Memory::plain(), include_str!("../guests/answers.toy")));
+    w.network.lossy = lossy;
+    w
+}
+
+#[test]
+fn a_jvm_asks_and_another_kind_of_guest_answers_over_the_network() {
+    let mut w = asks_and_answers(false);
+    w.run_thread(MAIN).unwrap();
+    w.run_thread((1, 0, 0)).unwrap();
+    // Both wait, with the question on its way.
+    assert_eq!(w.can().unwrap(), [Step::Deliver(1)]);
+    assert!(w.look("net", 0).unwrap().contains("are you there?"));
+    w.finish().unwrap();
+    assert_eq!((w.console(0).as_str(), w.console(1).as_str()), ("answer: yes\n", "asked: are you there?\n"));
+}
+
+#[test]
+fn a_lost_packet_leaves_both_waiting() {
+    let mut w = asks_and_answers(true);
+    w.run_thread(MAIN).unwrap();
+    w.run_thread((1, 0, 0)).unwrap();
+    assert_eq!(w.can().unwrap(), [Step::Deliver(1), Step::Lose(1)]);
+    w.must_step(Step::Lose(1)).unwrap();
+    assert_eq!(w.can().unwrap(), []);
+    assert_eq!(w.console(0), "");
+    assert!(!asks_and_answers(false).step(Step::Lose(1)).unwrap());
+}
+
+#[test]
+fn a_machines_domain_is_what_stands_behind_the_first_dot_of_its_name() {
+    for (name, domain) in [("m0", "[]"), ("m0.example.org", "[example.org]")] {
+        let classes = Path::new(env!("CARGO_MANIFEST_DIR")).join(CLASSES);
+        let mut m = java_machine(name, Memory::plain(), &classes, "Domain").unwrap();
+        m.add_option("--add-exports=java.base/sun.net.dns=ALL-UNNAMED").unwrap();
+        let mut w = World::default();
+        w.add(m);
+        w.finish().unwrap();
+        assert_eq!(w.console(0).trim(), domain);
+    }
+}
+
+#[test]
+fn a_reset_tells_whoever_asks_first_and_takes_with_it_what_had_not_arrived() {
+    assert_eq!(found("cut", "arrive:1 reset:0 one"), "2, Connection reset | Broken pipe");
+    // The write is told, and the read finds nothing wrong: only an end.
+    assert_eq!(found("cut", "arrive:1 reset:0 two"), "2, the end | Connection reset by peer");
+    assert_eq!(found("cut", "two arrive:1 reset:0"), "2, Connection reset | 1");
+    // The channel remembers that, and says it again.
+    assert_eq!(found("cut", "reset:0 one"), "Connection reset, Connection reset | Broken pipe");
+}
+
+#[test]
+fn who_closes_with_something_unread_resets_the_connection() {
+    // The byte was there before the close; or it came to nobody, and nothing came back yet.
+    assert_eq!(found("unread", "one arrive:0 two arrive:1 reset:0 one"), "1, 3, Connection reset | 3");
+    assert_eq!(found("unread", "one arrive:0 two reset:0 one"), "1, Connection reset, Connection reset | 3");
+    assert_eq!(found("unread", "two arrive:1 one"), "1, 3, the end | 3");
+    // It did come back, but the end was there before: whoever reads isn't told.
+    assert_eq!(found("unread", "two arrive:1 one:read_{ arrive:0 reset:0 one"), "1, 3, the end | 3");
+}
+
+#[test]
+fn what_was_sent_later_on_another_connection_can_be_there_first() {
+    assert_eq!(found("overtaken", "one arrive:3 two"), "1, 0 | 1, 1");
+    assert_eq!(found("overtaken", "one arrive:1 two"), "0, 1 | 1, 1");
+}
+
+#[test]
+fn a_write_to_a_closed_end_goes_well_until_the_reset_is_back() {
+    assert_eq!(found("late", ""), "1 | \nBroken pipe |");
+}
+
+#[test]
+fn a_connection_that_nobody_accepted_is_reset_with_its_listener() {
+    assert_eq!(found("queued", "one arrive:0 two reset:0 one"), "1, Connection reset |");
+    assert_eq!(found("queued", "two reset:0 one"), "Connection reset by peer, the end |");
+}
+
+/// Seen on a real Linux 6.18: 2 of 200,000 times by a C program, and once in 10,000 with a JDK 25.
+#[test]
+fn a_connection_made_in_the_middle_of_its_listeners_close_can_end_as_if_it_had_been_served() {
+    assert_eq!(found("queued", "two:close_{ half:two arrive:0 arrive:1 one two"), "1, the end |");
+    // It was made before the close began.
+    let (mut w, ends) = connections("queued");
+    w.must_step(Step::Arrive(0, ends[0], 0)).unwrap();
+    assert!(w.run_until(B, "close {").unwrap());
+    let Step::Thread(m, p, t) = step(B) else { unreachable!("it is a thread's") };
+    let mut other = w.clone();
+    other.machines[0].set_quirk("linux-listener-end", false).unwrap();
+    assert!(!other.step(Step::Shut(m, p, t)).unwrap());
+    w.must_step(Step::Shut(m, p, t)).unwrap();
+    assert!(!w.step(Step::Shut(m, p, t)).unwrap());
+    assert!(w.machines[0].sockets.sockets[&ends[1]].way.is_empty());
+}
+
+#[test]
+fn a_read_that_sleeps_keeps_its_socket_open_while_another_thread_closes_it() {
+    let (mut w, ends) = connections("asleep");
+    w.run_thread(A).unwrap();
+    until(&mut w, B, "signal");
+    // The number leads elsewhere already, but the other end hears of no end.
+    assert!(w.machines[0].sockets.sockets[&ends[1]].way.is_empty());
+    until(&mut w, B, "write fd");
+    assert!(w.machines[0].sockets.sockets[&ends[1]].way.is_empty());
+    // So a byte that comes now still goes to the reader, though it has been signalled.
+    assert_eq!(found("asleep", "one two arrive:0 one"), "1 | 1, the end");
+    assert_eq!(found("asleep", "one two:write_fd one"), "AsynchronousCloseException | 1, the end");
+}
+
+#[test]
+fn a_reset_ends_a_long_write_with_what_it_had_written() {
+    // As much as the kernel holds, while nothing arrives.
+    assert_eq!(found("long", "one two reset:0 one"), "3781280 |");
+    assert_eq!(found("long", "two reset:0 one"), "Connection reset by peer |");
+}
+
+#[test]
+fn javas_sockets_give_a_real_jvms_output() {
+    let mut w = java("Sockets", Memory::plain());
+    w.finish().unwrap();
+    assert_eq!(w.console(0), include_str!("../guests/Sockets.expected"));
+    on_25("Sockets", include_str!("../guests/on25/Sockets.expected"));
+}
+
+/// The expected lines are a real JVM's on Linux 6.18; on macOS and Windows see `mac.rs` and `windows.rs`.
+#[test]
+fn a_read_ends_before_an_urgent_byte() {
+    let mut w = java("Urgent", Memory::plain());
+    w.finish().unwrap();
+    assert_eq!(w.console(0), include_str!("../guests/Urgent.expected"));
+}
+
+/// The expected lines are a real JVM's on Linux 6.18: tenths of a second.
+#[test]
+fn a_close_with_a_linger_time_waits_until_all_has_arrived_or_the_time_is_over() {
+    let mut w = java("Lingers", Memory::plain());
+    w.finish().unwrap();
+    assert_eq!(w.console(0), include_str!("../guests/Lingers.expected"));
+}
+
+/// A machine with IPv6, where [`java`] has none.
+fn java_with_ipv6(main: &str) -> World {
+    let mut w = from_the_start(CLASSES, main, Memory::plain());
+    w.machines[0].set_ipv6();
+    start(w)
+}
+
+/// Each expected line is one that a real JVM printed on Ubuntu 24.04; on macOS and Windows see `mac.rs` and `windows.rs`.
+#[test]
+fn with_ipv6_who_hears_whom_and_what_is_said_if_not_is_as_on_a_real_linux() {
+    let mut w = java_with_ipv6("BothKinds");
+    w.finish().unwrap();
+    assert_eq!(w.console(0), include_str!("../guests/BothKinds.expected"));
+}
+
+#[test]
+fn what_stands_upon_sockets_works_over_ipv6() {
+    let mut w = java_with_ipv6("OverSix");
+    w.finish().unwrap();
+    assert_eq!(w.console(0), include_str!("../guests/OverSix.expected"));
+}
+
+/// As on a real JVM: only its own reads end, and the other can go on writing.
+#[test]
+fn bytes_after_shutdown_input_are_thrown_away() {
+    let mut w = java("ShutInput", Memory::plain());
+    w.finish().unwrap();
+    assert_eq!(w.console(0), include_str!("../guests/ShutInput.expected"));
+}
+
+/// The kernel's own numbers among them are from Linux 6.18; on macOS see `mac.rs`.
+#[test]
+fn how_much_fits_into_sockets_and_who_may_bind_where_is_as_on_a_real_linux() {
+    let mut w = java("Rooms", Memory::plain());
+    w.finish().unwrap();
+    // A connection's room differs with the length of the writes there, and here it doesn't.
+    let expected = include_str!("../guests/Rooms.expected").replace("room: 4242592", "room: 3909280");
+    assert_eq!(w.console(0), expected);
+}
+
+/// Those of datagrams and of sockets with a path are a real Linux 6.18's to the byte.
+#[test]
+fn how_much_is_kept_for_a_reader_follows_the_room_that_was_asked_for() {
+    let mut w = java("Smaller", Memory::plain());
+    w.finish().unwrap();
+    assert_eq!(w.console(0), include_str!("../guests/Smaller.expected"));
+}
+
+#[test]
+fn room_that_is_asked_for_and_paths_of_sockets_have_the_limits_of_a_real_linux() {
+    let mut w = java("Limited", Memory::plain());
+    w.finish().unwrap();
+    assert_eq!(w.console(0), include_str!("../guests/Limited.expected"));
+}
+
+#[test]
+fn the_jdks_http_server_its_clients_and_channels_that_call_back_give_a_real_jvms_output() {
+    let mut w = java("Web", Memory::plain());
+    w.finish().unwrap();
+    assert_eq!(w.console(0), include_str!("../guests/Web.expected"));
+    on_25("Web", include_str!("../guests/Web.expected"));
+}
+
+#[test]
+fn channels_that_begin_and_tell_later_give_a_real_jvms_output() {
+    let mut w = java("Begun", Memory::plain());
+    w.finish().unwrap();
+    assert_eq!(w.console(0), include_str!("../guests/Begun.expected"));
+    on_25("Begun", include_str!("../guests/Begun.expected"));
+}
+
+/// What two machines print, `m0` that serves and `m1` that asks, if this is done and then what is left. Of each
+/// machine `serves` or `asks` goes until it waits.
+fn machines(part: &str, order: &str) -> (String, String) {
+    let mut w = from_the_start(CLASSES, "Machines", Memory::plain());
+    let second = World { machines: w.machines.clone(), ..World::default() }.machines.remove(0);
+    w.add(determino::os::Machine { name: "m1".into(), ..second });
+    w.machines.iter_mut().for_each(|m| m.set_arguments(&[part.into()]));
+    w.network.lossy = true;
+    let mut w = start(w);
+    for what in order.split(", ") {
+        match what {
+            "serves" => _ = w.run_thread(MAIN).unwrap(),
+            "asks" => _ = w.run_thread((1, 0, 0)).unwrap(),
+            step => w.must_step(step.parse().unwrap()).unwrap_or_else(|e| panic!("{step}: {e}")),
+        }
+    }
+    // Not to the end: a server that nobody reaches waits for ever.
+    w.run_plainly(1_000_000).unwrap();
+    (w.console(0).trim_end().to_string(), w.console(1).trim_end().to_string())
+}
+
+#[test]
+fn a_machine_finds_another_by_name_and_is_refused_if_nothing_listens() {
+    let both = |a: &str, b: &str| (a.to_string(), b.to_string());
+    let heard = both("m0/10.0.0.1 heard 1 from m1", "answer 2");
+    assert_eq!(machines("stream", "serves, asks"), heard);
+    // Its request is there before the other listens. The server that comes after waits for ever.
+    assert_eq!(machines("stream", "asks, arrive 1/2/0, asks"), both("", "ConnectException: Connection refused"));
+    // Cut off, the kernel asks again until it gives up; a cut that heals before that isn't noticed.
+    assert_eq!(machines("stream", "serves, cut 1/0, asks, mend 1/0"), heard);
+    let late = both("", "ConnectException: Connection timed out");
+    assert_eq!(machines("stream", "serves, cut 1/0, asks, tick 1/131000000000, asks"), late);
+}
+
+#[test]
+fn datagrams_are_lost_come_twice_and_in_another_order() {
+    let served = |order: &str| {
+        let (served, asked) = machines("datagram", order);
+        assert_eq!(asked, "");
+        served
+            .replace(" from m1", "")
+            .replace("SocketTimeoutException: Receive timed out", "no more")
+            .replace('\n', ", ")
+    };
+    assert_eq!(served("serves, asks, deliver 1, deliver 2"), "got 1, got 2, no more");
+    assert_eq!(served("serves, asks, deliver 2, deliver 1"), "got 2, got 1, no more");
+    assert_eq!(served("serves, asks, lose 1"), "got 2, no more");
+    assert_eq!(served("serves, asks, twice 1, deliver 2, deliver 1"), "got 1, got 2, got 1, no more");
+}
+
+#[test]
+fn a_machine_that_lost_its_power_answers_an_old_connection_with_a_reset() {
+    // The one that asks has its connection, and has sent its byte into the dark.
+    let order = "serves, asks, arrive 1/2/0, arrive 1/2/0, power 0, asks, serves, asks";
+    assert_eq!(machines("stream", order).1, "SocketException: Connection reset");
+}
+
+#[test]
+fn sockets_that_nobody_uses_dont_slow_the_steps_down() {
+    let works = |sockets: &str| {
+        let mut w = from_the_start(CLASSES, "Idle", Memory::plain());
+        w.machines[0].set_arguments(&[sockets.into()]);
+        let mut w = start(w);
+        while !w.console(0).starts_with("open\n") {
+            w.run_plainly(1000).unwrap();
+        }
+        let began = std::time::Instant::now();
+        w.run_plainly(500_000).unwrap();
+        assert_eq!(w.console(0), "open\n");
+        began.elapsed()
+    };
+    // Looked through after every step they made it slower by a hundred times.
+    let (few, many) = (works("1"), works("500"));
+    assert!(many < few * 10, "{few:?} and {many:?}");
+}
+
+/// Memberships, who hears what, and what is refused. Held against JDK 21 and 25 on Linux without IPv6.
+#[test]
+fn datagrams_to_groups_come_to_who_joined_as_with_a_real_jvm() {
+    let mut w = java("Rally", Memory::plain());
+    w.finish().unwrap();
+    assert_eq!(w.console(0), include_str!("../guests/Rally.expected"));
+    on_25("Rally", include_str!("../guests/Rally.expected"));
+}
+
+/// Each member's copy travels by itself, and the sender hears its own unless it has turned that off.
+#[test]
+fn a_datagram_to_a_group_comes_to_each_machine_at_its_own_time_or_never() {
+    let mut w = World::default();
+    for name in ["ann", "quiet", "cas"] {
+        let classes = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/guests/classes");
+        let mut m = java_machine(name, Memory::plain(), &classes, "Rally").unwrap();
+        m.set_arguments(&[name.to_string()]);
+        w.add(m);
+    }
+    let mut w = start(w);
+    let on = |m: u32| (m, 0, 0);
+    // All are in the group before anybody speaks.
+    for m in 0..3 {
+        while !matches!(w.next_request(on(m)).unwrap(), Some(Request::Net { call: NetCall::Send { .. }, .. })) {
+            w.must_step(step(on(m))).unwrap();
+        }
+    }
+    w.must_step(step(on(1))).unwrap();
+    w.must_step(step(on(0))).unwrap();
+    let to = |w: &World| w.network.travelling.iter().map(|p| (p.from, p.to)).collect::<Vec<_>>();
+    assert_eq!(to(&w), [(1, 0), (1, 2), (0, 0), (0, 1), (0, 2)]);
+    w.network.lossy = true;
+    let number =
+        |w: &World, from, to| w.network.travelling.iter().find(|p| (p.from, p.to) == (from, to)).unwrap().number;
+    w.must_step(Step::Lose(number(&w, 1, 2))).unwrap();
+    for (from, to) in [(0, 0), (1, 0), (0, 1), (0, 2)] {
+        w.must_step(Step::Deliver(number(&w, from, to))).unwrap();
+    }
+    for m in 0..3 {
+        w.run_thread(on(m)).unwrap();
+    }
+    let address = |m: usize| std::net::Ipv4Addr::from(w.machines[m].sockets.ip).to_string();
+    let says =
+        |all: &[(&str, usize)]| all.iter().map(|(n, m)| format!("{n} from {}\n", address(*m))).collect::<String>();
+    assert_eq!(w.console(0), says(&[("ann", 0), ("quiet", 1)]));
+    assert_eq!(w.console(1), says(&[("ann", 0)]));
+    assert_eq!(w.console(2), says(&[("ann", 0)]));
+}
+
+#[test]
+fn a_machine_is_reachable_unless_the_network_to_it_or_from_it_is_cut() {
+    let classes = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/guests/classes");
+    let mut w = World::default();
+    for name in ["m0", "m1", "m2"] {
+        let mut m = java_machine(name, Memory::plain(), &classes, "Reaches").unwrap();
+        m.set_arguments(&["m1", "m2", "10.9.9.9"].map(String::from));
+        w.add(m);
+    }
+    let mut w = start(w);
+    w.must_step("cut 2/0".parse().unwrap()).unwrap();
+    w.finish().unwrap();
+    assert_eq!(w.console(0), "itself: true\nm1: true\nm2: false\n10.9.9.9: false\n");
+}

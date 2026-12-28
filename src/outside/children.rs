@@ -2,11 +2,11 @@
 //! What goes through the pipes between the two is carried.
 
 use super::files::{joined, Files};
-use super::posix::{Command, Has, Number, Posix, Which};
+use super::posix::{ChildStdio, Command, FileTarget, Number, Posix};
 use super::real::{bytes_of, Reader, WAITS};
 use crate::disk::Error;
 use crate::guest::{stop, Answer, Request, Stop};
-use crate::os::start::Launch;
+use crate::os::spawn::Launch;
 use crate::os::{flags, Machine, Program, Thing};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -45,7 +45,7 @@ fn words(bytes: &[u8]) -> Vec<&[u8]> {
 
 /// Where the program is, as the JDK's own helper looks for it.
 fn finds(os: &mut dyn Posix, program: &[u8], directory: &str, path: &str) -> Result<Vec<u8>, Error> {
-    let mut can_run = |p: Vec<u8>| match os.stat(Which::Path(&p)) {
+    let mut can_run = |p: Vec<u8>| match os.stat(FileTarget::Path(&p)) {
         Ok(m) if m.mode & 0o170000 == 0o100000 && m.mode & 0o111 != 0 => Ok(p),
         Ok(_) => Err("EACCES"),
         Err(e) => Err(e),
@@ -119,7 +119,7 @@ impl Children {
             Some(d) => joined(&by.directory, &files.outside(&text(d))),
             None => by.directory.clone().into_bytes(),
         };
-        let about = os.stat(Which::Path(&directory));
+        let about = os.stat(FileTarget::Path(&directory));
         if let Err(e) = about.and_then(|m| if m.mode & 0o170000 == DIRECTORY { Ok(()) } else { Err("ENOTDIR") }) {
             return Ok(Err(e));
         }
@@ -135,16 +135,16 @@ impl Children {
             None => jvm.environment.iter().flat_map(|e| e.bytes().chain([0])).collect(),
         };
         let theirs = l.numbers.map(|fd| by.number(fd));
-        let mut has = [Has::Nothing; 3];
+        let mut has = [ChildStdio::Nothing; 3];
         for (i, open) in theirs.iter().enumerate() {
             let Some(n) = open else { continue };
             let of = &machine.open[n];
             has[i] = match &of.thing {
-                Thing::Console if i == 0 => Has::Ours(0),
-                Thing::Console => Has::Ours(if of.flags & flags::ERRORS != 0 { 2 } else { 1 }),
-                Thing::Real(f) => Has::File(*f),
-                Thing::Pipe { writes: true, .. } if i == 2 && theirs[1] == *open => Has::Same,
-                Thing::Pipe { writes, .. } if *writes == (i > 0) => Has::Pipe,
+                Thing::Console if i == 0 => ChildStdio::Ours(0),
+                Thing::Console => ChildStdio::Ours(if of.flags & flags::ERRORS != 0 { 2 } else { 1 }),
+                Thing::Real(f) => ChildStdio::File(*f),
+                Thing::Pipe { writes: true, .. } if i == 2 && theirs[1] == *open => ChildStdio::Same,
+                Thing::Pipe { writes, .. } if *writes == (i > 0) => ChildStdio::Pipe,
                 other => {
                     return stop(format!("not emulated: a process of the real world with {other:?} as its number {i}"))
                 }

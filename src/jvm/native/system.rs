@@ -8,7 +8,7 @@ use crate::jvm::native::sys::Sys as Kernel;
 use crate::jvm::native::*;
 use crate::jvm::{Do, Element, If, Ins, Jvm, Now, Ref, Ty};
 use crate::memory::Order;
-use crate::os::start;
+use crate::os::spawn;
 use crate::os::system::System;
 use std::collections::BTreeMap;
 use Ins::*;
@@ -45,7 +45,7 @@ impl Jvm {
             }
             ("jdk/internal/util/SystemProps$Raw", "vmProperties()[Ljava/lang/String;") => {
                 let (path, version) = (self.class_path.clone(), self.version.to_string());
-                let there = |path: &str| path.split(':').map(|p| self.there(p)).collect::<Vec<_>>().join(";");
+                let there = |path: &str| path.split(':').map(|p| self.absolute(p)).collect::<Vec<_>>().join(";");
                 let windows = [
                     ("java.home", there("/jdk")),
                     ("sun.boot.library.path", there("/jdk/bin")),
@@ -137,8 +137,8 @@ impl Jvm {
             ("java/lang/ProcessHandleImpl", "waitForProcessExit0(JZ)I") => self.waits_for_child(),
             ("java/lang/ProcessHandleImpl", "destroy0(JJZ)Z") => {
                 // Windows has only the one that asks nobody.
-                let ask = if self.system.is_windows() { start::KILL } else { start::TERMINATE };
-                let (kill, terminate) = (Const(start::KILL as i64), Const(ask as i64));
+                let ask = if self.system.is_windows() { spawn::KILL } else { spawn::TERMINATE };
+                let (kill, terminate) = (Const(spawn::KILL as i64), Const(ask as i64));
                 let mut code = Code::new(&[Local(0), Local(4), If(self::If::Ne, label(0)), terminate, Goto(label(1))]);
                 code.mark(0).add(&[kill]).mark(1).add(&[Sys(Kernel::Signals), If(self::If::Lt, label(2))]);
                 code.add(&[Const(1), ReturnValue]).mark(2).add(&[Const(0), ReturnValue]).end()

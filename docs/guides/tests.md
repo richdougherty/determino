@@ -181,4 +181,4 @@ Tests are ordinary functions, so `pytest` or `unittest` runs them:
 
 ## See also
 
-[About fifty well-known faults](../../python/examples/run.py) in small programs (lost updates and wakeups, locks in the wrong order, objects published too early), each with a script that goes straight to the fault.
+[About fifty well-known faults](../../examples/concurrency/cases.py) in small programs (lost updates and wakeups, locks in the wrong order, objects published too early), each with a script that goes straight to the fault.

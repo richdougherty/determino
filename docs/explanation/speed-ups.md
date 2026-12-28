@@ -15,10 +15,10 @@ Control high costs in the script or the test driver: use `settle`, use a less pr
 
 ## In the drivers
 
-- [ ] **POWER: leave out steps that lead nowhere new** when a driver goes through all orders. The `Shapes` test in `tests/worlds.rs` is where these are tried:
+- [ ] **POWER: leave out steps that lead nowhere new** when a driver goes through all orders. The `Shapes` test in `tests/worlds/orders.rs` is where these are tried:
   - what comes to a thread that reads no more waits until somebody needs all to have it;
   - a store goes to its own thread alone, and is not also offered as one that all have at once, or as one put off.
 
 ## In the tests
 
-- [ ] **Started machines are kept until the program ends** (`STARTS` in `src/drive.rs`), one for each JDK, memory, and set of options, so a second matching test starts immediately. In a full run of `tests/worlds.rs`, about 1.8 GB remains for these and the JDKs' images. The peak was 5 GB when several tests with many worlds ran beside each other. Worlds themselves are released when a test ends. If this grows too much: keep only the last few started machines.
+- [ ] **Started machines are kept until the program ends** (`STARTS` in `src/drive/setup.rs`), one for each JDK, memory, and set of options, so a second matching test starts immediately. In a full run of `tests/worlds/`, about 1.8 GB remains for these and the JDKs' images. The peak was 5 GB when several tests with many worlds ran beside each other. Worlds themselves are released when a test ends. If this grows too much: keep only the last few started machines.

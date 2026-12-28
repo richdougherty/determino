@@ -1,0 +1,631 @@
+//! What threads see of each other's stores, on each model of memory.
+
+use crate::support::*;
+use determino::compiler::graph::About;
+use determino::drive::{toy_machine, Who};
+use determino::memory::hotspot::Runs;
+use determino::memory::Memory;
+use determino::world::{Step, World};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
+
+/// The first thread has stored to its half, and stands before the load of the other half.
+fn halves(memory: Memory) -> World {
+    let mut w = two_threads("Halves", memory);
+    until(&mut w, A, "load byte[]");
+    w
+}
+
+#[test]
+fn a_load_of_eight_bytes_waits_until_the_store_to_four_of_them_has_left_the_buffer() {
+    let mut w = halves(Memory::x86());
+    until(&mut w, B, "store byte[]");
+    w.must_step(step(B)).unwrap();
+    // It reads the other half around its own store, which waits, and before the other's arrives.
+    w.must_step(step(A)).unwrap();
+    while !w.describe(step(A)).contains("load byte[]") {
+        w.must_step(step(A)).unwrap();
+    }
+    assert!(w.can().unwrap().contains(&Step::Drain(0, 0, 1)) && !w.can().unwrap().contains(&step(A)));
+    assert!(!w.step(step(A)).unwrap());
+    w.must_step(Step::Drain(0, 0, 1)).unwrap();
+    w.must_step(step(A)).unwrap();
+    w.finish().unwrap();
+    assert_eq!(w.console(0), "0,1\n");
+}
+
+/// What the first thread prints that loads the other half and then all eight bytes, with stores so much older.
+fn halves_seen(half: u32, all: u32) -> Option<String> {
+    let mut w = halves(Memory::views());
+    until(&mut w, B, "store byte[]");
+    w.must_step(step(B)).unwrap();
+    for older in [half, all] {
+        until(&mut w, A, "load byte[]");
+        if !w.step(if older > 0 { Step::Older(0, 0, 1, older) } else { step(A) }).unwrap() {
+            return None;
+        }
+    }
+    w.finish().unwrap();
+    Some(w.console(0).trim().into())
+}
+
+#[test]
+fn a_load_of_eight_bytes_sees_an_older_half_unless_that_half_was_seen() {
+    assert_eq!(halves_seen(0, 0).as_deref(), Some("2,200000001"));
+    assert_eq!(halves_seen(1, 0).as_deref(), Some("0,200000001"));
+    assert_eq!(halves_seen(1, 1).as_deref(), Some("0,1"));
+    // Who has seen the other's store can't see the bytes without it.
+    assert_eq!(halves_seen(0, 1), None);
+}
+
+#[test]
+fn both_stores_wait_in_their_buffers_and_both_threads_read_zero() {
+    let mut w = two_threads("Buffers", Memory::x86());
+    for t in [A, B] {
+        until(&mut w, t, "load Buffers");
+    }
+    let memory = w.look("memory", 0).unwrap();
+    assert!(
+        memory.contains("thread 1's buffer: Buffers.x = 1") && memory.contains("thread 2's buffer: Buffers.y = 1"),
+        "{memory}"
+    );
+    for t in [A, B] {
+        w.must_step(step(t)).unwrap();
+    }
+    w.finish().unwrap();
+    assert_eq!(w.console(0), "0,0\n");
+}
+
+#[test]
+fn the_same_steps_on_plain_memory_read_one() {
+    let mut w = two_threads("Buffers", Memory::plain());
+    for t in [A, B] {
+        until(&mut w, t, "load Buffers");
+    }
+    for t in [A, B] {
+        w.must_step(step(t)).unwrap();
+    }
+    w.finish().unwrap();
+    assert_eq!(w.console(0), "1,1\n");
+}
+
+#[test]
+fn an_update_is_lost_without_the_monitor_and_a_thread_waits_with_it() {
+    let mut w = two_threads("Counter", Memory::plain());
+    // A holds the monitor; B comes to it and can't go on.
+    until(&mut w, A, "store Counter@");
+    assert!(!w.run_until(B, "with").unwrap());
+    assert!(w.look("threads", 0).unwrap().contains("(waits)"));
+    assert!(!w.step(step(B)).unwrap());
+    // A has read the other counter and not yet written it when B does both.
+    until(&mut w, A, ".without = 1");
+    w.run_thread(B).unwrap();
+    w.finish().unwrap();
+    assert_eq!(w.console(0), "with 2, without 1\n");
+}
+
+#[test]
+fn a_copy_and_what_is_read_back_go_on_as_the_world_does_on_plain() {
+    copied_and_read_back("plain");
+}
+
+#[test]
+fn a_copy_and_what_is_read_back_go_on_as_the_world_does_on_arm() {
+    copied_and_read_back("arm");
+    // Not in compiled code: the last way of a weak compare-and-swap there is that it fails, and its loop would never end.
+    copied_and_read_back("power-interpreted");
+}
+
+#[test]
+fn a_copy_and_what_is_read_back_go_on_as_the_world_does_on_x86() {
+    copied_and_read_back("x86");
+}
+
+#[test]
+fn a_copy_and_what_is_read_back_go_on_as_the_world_does_on_views() {
+    copied_and_read_back("views");
+}
+
+fn copied_and_read_back(memory: &str) {
+    let mut w = two_threads("Buffers", Memory::named(memory).unwrap());
+    let start = w.clone();
+    let mut taken = Vec::new();
+    let mut there = World::default();
+    // The last that can happen each time: another order than finish()'s.
+    while let Some(s) = w.can().unwrap().last().copied() {
+        if taken.len() % 50 == 0 {
+            there = World::read(&w.written()).unwrap();
+            assert_eq!(there, w);
+        }
+        // A state kept outside the world would show here: the one read back had none.
+        there.must_step(s).unwrap();
+        w.must_step(s).unwrap();
+        // What went apart stays so: it is enough to look at some of the steps, the first and the last of each round.
+        if matches!(taken.len() % 50, 0..5 | 49) {
+            assert_eq!(there, w);
+        }
+        taken.push(s);
+    }
+    assert!(taken.len() > 30);
+    // At the end too, when the threads have left one another all there is to leave.
+    assert_eq!(World::read(&w.written()).unwrap(), w);
+    let mut again = start.clone();
+    for s in &taken {
+        again.must_step(s.to_string().parse().unwrap()).unwrap();
+    }
+    assert_eq!(again, w);
+    // And the first copy is as it was: it can go another way.
+    let mut other = start;
+    other.finish().unwrap();
+    assert_ne!(other.console(0), "");
+    assert_ne!(other, w);
+}
+
+/// The reader comes to a load of this field: how many older values may it see?
+fn older(w: &World, t: Who) -> usize {
+    w.can().unwrap().iter().filter(|s| matches!(s, Step::Older(m, p, n, _) if (*m, *p, *n) == t)).count()
+}
+
+#[test]
+fn a_plain_flag_leaves_old_data_to_be_seen_and_a_volatile_flag_or_a_final_field_doesnt() {
+    let mut w = two_threads("Flags", Memory::views());
+    w.run_thread(A).unwrap();
+    let mut to = |text: &str| {
+        assert!(w.run_until(B, text).unwrap(), "{text}");
+        older(&w, B)
+    };
+    assert_eq!(to("load Flags.flag"), 1);
+    // `until` goes on from here with the newest: the flag is seen, and the data may still be the old.
+    assert_eq!(to("load Flags.data"), 1);
+    // Nothing that the reader has seen says that the volatile flag is up. Once it sees that, only the new data.
+    assert_eq!(to("load Flags.volatileFlag"), 1);
+    assert_eq!(to("load Flags.data2"), 0);
+    to("load Flags.box");
+    assert_eq!(to(".plain"), 1);
+    to("load Flags.fin");
+    assert_eq!(to(".kept"), 0);
+}
+
+#[test]
+fn old_data_after_a_new_flag_reaches_the_console() {
+    let mut w = two_threads("Flags", Memory::views());
+    w.run_thread(A).unwrap();
+    for field in ["load Flags.data", ".plain"] {
+        assert!(w.run_until(B, field).unwrap());
+        w.must_step(Step::Older(0, 0, 2, 1)).unwrap();
+    }
+    w.finish().unwrap();
+    assert_eq!(w.console(0), "10 11 0 1\n");
+}
+
+#[test]
+fn the_call_of_a_native_method_is_a_fence_unless_it_is_compiled_in_place() {
+    // A calls Thread.yield() between its store and its load, B only Thread.currentThread().
+    let mut w = two_threads("Yields", Memory::x86());
+    until(&mut w, B, "load Yields.x");
+    until(&mut w, A, "load Yields.y");
+    let memory = w.look("memory", 0).unwrap();
+    assert!(memory.contains("thread 2's buffer: Yields.y = 1"), "{memory}");
+    assert!(!memory.contains("thread 1's buffer: Yields"), "{memory}");
+}
+
+/// All that this program of `Shapes` can print, in every order that its two threads' accesses can act in, from where
+/// they begin with what is theirs to where they are through with it. What a thread does by itself is one step with what
+/// comes after. It ends early once it has all of these.
+fn shape(mut w: World, name: &str, enough: &[&str]) -> BTreeSet<String> {
+    // The first of its own objects that each comes to.
+    until(&mut w, A, " Shapes$");
+    until(&mut w, B, " Shapes$");
+    let (mut to_do, mut seen, mut out) = (vec![w], HashSet::new(), BTreeMap::new());
+    while let Some(mut w) = to_do.pop() {
+        // Its own steps are nobody else's concern, nor what the JDK's code looks up in objects that nobody stores to.
+        let alone = |s: &str| {
+            s.contains(" own ")
+                || s.contains(" load ")
+                    && !s.contains(" Shapes$")
+                    && s.ends_with(char::is_alphanumeric)
+                    && !s.ends_with(" Volatile")
+                    && !s.ends_with(" AcquireRelease")
+        };
+        for t in [A, B] {
+            while alone(&w.describe(step(t))) && w.step(step(t)).unwrap() {}
+        }
+        let p = &w.machines[0].processes[0];
+        let mut power = p.memory.power().cloned();
+        power.iter_mut().for_each(|p| p.renumber());
+        if !seen.insert(
+            serde_json::to_string(&(&p.threads[1..], p.memory.processor(), power, &p.monitors.permits)).unwrap(),
+        ) {
+            continue;
+        }
+        assert!(seen.len() < 20_000, "{name} has too many states");
+        // Each is a whole world: a program gone wrong would fill the computer's memory before it has that many states.
+        assert!(to_do.len() < 150, "{name} has too many states to go on from");
+        let stands = [A, B].map(|t| w.describe(step(t)));
+        let ends = [0, 1].map(|t| [".r = ", ".s = "].iter().any(|r| stands[t].contains(r)));
+        if ends == [true; 2] && [A, B].iter().all(|t| p.memory.at_rest(t.2)) {
+            // What there is to print: the object's fields and what each is about to store.
+            let object: u64 = stands[0].split(['@', '.']).nth(1).unwrap().parse().unwrap();
+            let fields: Vec<_> = (0..12).map(|i| p.memory.at(object + 4 * i, 4)).collect();
+            out.entry((stands, fields)).or_insert_with(|| {
+                w.finish().unwrap();
+                w.console(0).trim().to_string()
+            });
+            if !enough.is_empty() && enough.iter().all(|e| out.values().any(|o: &String| o == e)) {
+                break;
+            }
+            continue;
+        }
+        // What the JDK's own code loads and stores acts in the program's order here, but for the swap that it is asked for.
+        let its = [0, 1].map(|t| [" Shapes$", " swap ", " unlock "].iter().any(|s| stands[t].contains(s)));
+        // What comes to a thread that reads no more makes a difference only once somebody waits until all have it.
+        let reads = |t: u32| t > 0 && (!ends[t as usize - 1] || !p.memory.put_off(t).is_empty());
+        let every = w.can().unwrap();
+        let waits = ends == [true; 2] || [A, B].iter().any(|t| !ends[t.2 as usize - 1] && !every.contains(&step(*t)));
+        let theirs = |s: &Step| match *s {
+            Step::Thread(_, _, t) => t > 0 && !ends[t as usize - 1],
+            Step::Older(_, _, t, _) | Step::Later(_, _, t) => t > 0 && !ends[t as usize - 1] && its[t as usize - 1],
+            Step::Late(..) => true,
+            Step::Reach(.., t) => waits || reads(t),
+            _ => false,
+        };
+        let mut can: Vec<_> = every.iter().copied().filter(theirs).collect();
+        // On POWER a store that goes to its own thread alone, and from there to the others, can do all that one can which
+        // all have at once, or which is put off.
+        let alone = |t: u32| {
+            let stores = [" store ", " unlock "].iter().any(|s| stands[t as usize - 1].contains(s));
+            stores && p.memory.power().is_some() && every.contains(&Step::Older(0, 0, t, 1))
+        };
+        let alone = [false, alone(1), alone(2)];
+        can.retain(
+            |s| !matches!(*s, Step::Thread(_, _, t) | Step::Later(_, _, t) if alone[t as usize] && its[t as usize - 1]),
+        );
+        let last = can.pop().unwrap_or_else(|| panic!("{name} doesn't go on: {stands:?}"));
+        for s in can {
+            let mut next = w.clone();
+            next.must_step(s).unwrap();
+            to_do.push(next);
+        }
+        w.must_step(last).unwrap();
+        to_do.push(w);
+    }
+    let out = out.into_values().collect();
+    let bytes: usize = seen.iter().map(|s: &String| s.len()).sum();
+    println!("{name}: {} states of {} bytes, {out:?}", seen.len(), bytes / seen.len());
+    out
+}
+
+fn shape_gives(name: &str, runs: Runs, expected: &[&str]) {
+    let w = two_threads(&format!("Shapes${name}"), Memory::arm(runs));
+    let expected: BTreeSet<_> = expected.iter().map(|s| s.to_string()).collect();
+    assert_eq!(shape(w, name, &[]), expected, "{name} {runs:?}");
+}
+
+/// Compiled code stores a volatile field by an instruction that holds no later load but one of its own kind. The
+/// interpreter's load isn't, so it has a barrier before it.
+#[test]
+fn on_arm_a_compiled_volatile_store_comes_before_an_interpreted_volatile_load() {
+    let name = "StoreBufferingMixed";
+    let expected: BTreeSet<_> = ["0,1", "1,0", "1,1"].map(String::from).into();
+    for which in [&["sets()V"][..], &["a()I"], &["sets()V", "a()I"], &[]] {
+        let mut w = two_threads(&format!("Shapes${name}"), Memory::named("arm-mixed").unwrap());
+        for m in which {
+            let m = w.jvm(0, 0).unwrap().method_named(&format!("Shapes${name}.{m}")).unwrap();
+            // The call is left a call.
+            let all = w.jvm(0, 0).unwrap().compile_variants(m, 0, |c| c.about == About::Call, 9).unwrap();
+            w.must_step(Step::Compile(0, 0, m, 0, *all.last().unwrap())).unwrap();
+        }
+        assert_eq!(shape(w, name, &[]), expected, "{which:?}");
+    }
+}
+
+/// By the memory's name; on a JDK 25 if there is one.
+fn shape_gives_on(memory: &str, version: u32, name: &str, expected: &[&str]) {
+    let (memory_, main) = (Memory::named(memory).unwrap(), format!("Shapes${name}"));
+    let w = match version {
+        21 => two_threads(&main, memory_),
+        _ => match machine_25_on(memory_, &main) {
+            Some(m) => two_threads_of(World { machines: vec![m], ..World::default() }),
+            None => return,
+        },
+    };
+    let expected: BTreeSet<_> = expected.iter().map(|s| s.to_string()).collect();
+    assert_eq!(shape(w, name, &[]), expected, "{name} on {memory}, {version}");
+}
+
+const ALL_FOUR: [&str; 4] = ["0,0", "0,1", "1,0", "1,1"];
+
+/// A second thread that loads twice says both.
+const ALL_BY_ONE: [&str; 4] = ["0,0", "0,1", "0,10", "0,11"];
+
+#[test]
+fn on_arm_a_store_can_pass_and_be_passed_unless_a_volatile_access_keeps_it() {
+    use Runs::*;
+    for runs in [Compiled, Interpreter] {
+        shape_gives("StoreBuffering", runs, &ALL_FOUR);
+        shape_gives("StoreBufferingVolatile", runs, &["0,1", "1,0", "1,1"]);
+        shape_gives("TwoStoresEach", runs, &["1,1", "2,1", "2,2", "1,2"]);
+    }
+    // C2's volatile store lets a later plain load pass, the interpreter's doesn't.
+    shape_gives("StoreBufferingPlainLoads", Compiled, &ALL_FOUR);
+    shape_gives("StoreBufferingPlainLoads", Interpreter, &["0,1", "1,0", "1,1"]);
+}
+
+#[test]
+fn on_arm_a_flag_brings_what_was_stored_before_it_only_with_an_order_on_both_sides() {
+    use Runs::*;
+    for runs in [Compiled, Interpreter] {
+        shape_gives("MessagePassing", runs, &ALL_BY_ONE);
+        shape_gives("MessagePassingVolatile", runs, &["0,0", "0,1", "0,11"]);
+        shape_gives("TwoLoadsOfOne", runs, &["0,0", "0,1", "0,11"]);
+    }
+}
+
+/// A load comes after the one that its address is made from, an array's index too; not after one that a branch before it
+/// looks at.
+#[test]
+fn on_arm_a_load_stays_behind_the_one_that_gave_its_address_and_not_behind_a_branch() {
+    use Runs::*;
+    shape_gives("MessagePassingIndex", Compiled, &["0,0", "0,11"]);
+    shape_gives("MessagePassingBranch", Compiled, &["0,0", "0,1", "0,2"]);
+    shape_gives("Publishes", Compiled, &["0,0", "0,1", "0,2"]);
+    shape_gives("CallsLoaded", Compiled, &["0,0", "0,1", "0,2"]);
+    for runs in [Compiled, Interpreter] {
+        shape_gives("PublishesFinal", runs, &["0,1", "0,2"]);
+    }
+}
+
+#[test]
+fn on_arm_a_store_can_be_seen_before_an_earlier_load_is_done_unless_it_is_made_from_that() {
+    use Runs::*;
+    for runs in [Compiled, Interpreter] {
+        shape_gives("LoadBuffering", runs, &ALL_FOUR);
+        shape_gives("LoadBufferingData", runs, &["0,0", "1,0", "1,1"]);
+        shape_gives("LoadBufferingVolatile", runs, &["0,0", "0,1", "1,0"]);
+    }
+}
+
+/// On 21 C2 puts a full barrier at the end of such a constructor, on 25 one for stores, as the interpreter has it.
+#[test]
+fn on_arm_what_comes_after_a_final_fields_constructor_stays_behind_it_only_in_a_jdk_21s_compiled_code() {
+    shape_gives("FinalThenLoads", Runs::Compiled, &["0,1", "1,0", "1,1"]);
+    let w = two_threads("Shapes$FinalThenLoads", Memory::arm(Runs::Interpreter));
+    assert!(shape(w, "FinalThenLoads", &["0,0"]).contains("0,0"));
+    if let Some(m) = machine_25_on(Memory::arm(Runs::Compiled), "Shapes$FinalThenLoads") {
+        let w = two_threads_of(World { machines: vec![m], ..World::default() });
+        assert!(shape(w, "FinalThenLoads", &["0,0"]).contains("0,0"));
+    }
+}
+
+#[test]
+fn on_arm_monitors_keep_what_is_in_them_in_order_and_a_jdk_25s_lets_earlier_stores_in() {
+    shape_gives("StoreBufferingLocked", Runs::Compiled, &["0,1", "1,0"]);
+    shape_gives("StoresIntoMonitor", Runs::Compiled, &["0,0", "0,1", "0,11"]);
+    if let Some(m) = machine_25_on(Memory::arm(Runs::Compiled), "Shapes$StoresIntoMonitor") {
+        let w = two_threads_of(World { machines: vec![m], ..World::default() });
+        assert!(shape(w, "StoresIntoMonitor", &["0,10"]).contains("0,10"));
+    }
+}
+
+/// The code that leaves a monitor by an atomic instruction which also acquires is a barrier: that of JDK 21's
+/// interpreter.
+#[test]
+fn on_arm_a_store_can_be_seen_before_the_unlock_that_it_comes_after_unless_that_is_a_barrier() {
+    shape_gives_on("arm", 21, "StoreAfterMonitor", &ALL_BY_ONE);
+    shape_gives_on("arm-interpreted", 21, "StoreAfterMonitor", &["0,0", "0,1", "0,11"]);
+    shape_gives_on("arm", 25, "StoreAfterMonitor", &ALL_BY_ONE);
+    shape_gives_on("arm-interpreted", 25, "StoreAfterMonitor", &ALL_BY_ONE);
+}
+
+#[test]
+fn on_arm_a_compare_and_swap_is_a_barrier_only_if_it_is_volatile_and_one_instruction() {
+    const KEPT: [&str; 3] = ["0,0", "0,1", "0,11"];
+    for runs in ["", "-interpreted"] {
+        shape_gives_on(&format!("arm{runs}"), 21, "StoreAfterSwap", &KEPT);
+        shape_gives_on(&format!("arm{runs}"), 21, "SwapThenLoad", &["0,1", "1,0", "1,1"]);
+        shape_gives_on(&format!("arm-8.0{runs}"), 21, "StoreBeforeSwapPlain", &KEPT);
+    }
+    // The pair of exclusives that HotSpot makes for a volatile one lets later accesses go between them.
+    shape_gives_on("arm-8.0", 21, "StoreAfterSwap", &ALL_BY_ONE);
+    shape_gives_on("arm-8.0", 21, "SwapThenLoad", &ALL_FOUR);
+    // The interpreter has a barrier after it.
+    shape_gives_on("arm-8.0-interpreted", 21, "StoreAfterSwap", &KEPT);
+    // There it has one before it as well, which counts when it fails and so stores nothing.
+    shape_gives_on("arm-8.0-interpreted", 21, "StoreThenSwapFails", &["0,1", "1,0", "1,1"]);
+    shape_gives_on("arm-8.0", 21, "StoreThenSwapFails", &ALL_FOUR);
+    shape_gives_on("arm-8.0-interpreted", 21, "SwapThenLoad", &["0,1", "1,0", "1,1"]);
+    shape_gives_on("arm", 21, "StoreAfterSwapAcquire", &ALL_BY_ONE);
+    shape_gives_on("arm-interpreted", 21, "StoreAfterSwapAcquire", &KEPT);
+    shape_gives_on("arm", 21, "SwapThenLoadRelease", &ALL_FOUR);
+}
+
+#[test]
+fn a_weak_compare_and_swap_fails_for_no_reason_only_in_compiled_code_for_a_processor_without_atomics() {
+    shape_gives_on("arm-8.0", 21, "SwapFails", &["0,0", "1,0"]);
+    for memory in ["arm", "arm-interpreted", "arm-8.0-interpreted"] {
+        shape_gives_on(memory, 21, "SwapFails", &["1,0"]);
+    }
+    shape_gives_on("arm-8.0", 21, "SwapFailsStrong", &["1,0"]);
+    for memory in ["arm", "arm-8.0"] {
+        shape_gives_on(memory, 21, "SwapBoth", &["0,1", "2,0"]);
+    }
+}
+
+#[test]
+fn on_arm_a_store_passes_a_load_that_only_other_numbers_are_made_from() {
+    shape_gives_on("arm", 21, "LoadBufferingBeside", &["2,0", "2,1", "6,0", "6,1"]);
+    shape_gives_on("arm", 21, "LoadBufferingMade", &["0,0", "0,1", "1,0", "1,2"]);
+}
+
+/// Upstream's JDK-8262877: the sync is before a volatile load, and nothing but an lwsync before the volatile stores. An
+/// lwsync doesn't put those of two threads in one order.
+#[test]
+fn on_power_volatile_accesses_of_two_threads_can_have_no_common_order_and_on_arm_they_have_one() {
+    shape_gives_on("power", 21, "StoresBesideLoad", &["0,1", "0,2", "1,1", "1,2"]);
+    shape_gives_on("arm", 21, "StoresBesideLoad", &["0,1", "1,1", "1,2"]);
+}
+
+/// The expectations are from the instructions that HotSpot makes, worked out before the runs.
+fn on_power_all(half: usize) {
+    const KEPT: [&str; 3] = ["0,0", "0,1", "0,11"];
+    const NOT_BOTH_0: [&str; 3] = ["0,1", "1,0", "1,1"];
+    // In compiled code, and in the interpreter.
+    let all: [(&str, &[&str], &[&str]); 29] = [
+        ("StoreBuffering", &ALL_FOUR, &ALL_FOUR),
+        ("StoreBufferingVolatile", &NOT_BOTH_0, &NOT_BOTH_0),
+        // The barrier is before a volatile load: nothing keeps a plain one behind a volatile store.
+        ("StoreBufferingPlainLoads", &ALL_FOUR, &ALL_FOUR),
+        ("StoreBufferingLocked", &["0,1", "1,0"], &["0,1", "1,0"]),
+        ("TwoStoresEach", &["1,1", "2,1", "2,2", "1,2"], &["1,1", "2,1", "2,2", "1,2"]),
+        ("MessagePassing", &ALL_BY_ONE, &ALL_BY_ONE),
+        ("MessagePassingVolatile", &KEPT, &KEPT),
+        ("MessagePassingIndex", &["0,0", "0,11"], &["0,0", "0,11"]),
+        ("MessagePassingBranch", &["0,0", "0,1", "0,2"], &["0,0", "0,1", "0,2"]),
+        ("TwoLoadsOfOne", &KEPT, &KEPT),
+        ("Publishes", &["0,0", "0,1", "0,2"], &["0,0", "0,1", "0,2"]),
+        ("PublishesFinal", &["0,1", "0,2"], &["0,1", "0,2"]),
+        // An lwsync at its end, whatever the version.
+        ("FinalThenLoads", &ALL_FOUR, &ALL_FOUR),
+        ("CallsLoaded", &["0,0", "0,1", "0,2"], &["0,0", "0,1", "0,2"]),
+        ("LoadBuffering", &ALL_FOUR, &ALL_FOUR),
+        ("LoadBufferingData", &["0,0", "1,0", "1,1"], &["0,0", "1,0", "1,1"]),
+        ("LoadBufferingVolatile", &["0,0", "0,1", "1,0"], &["0,0", "0,1", "1,0"]),
+        ("LoadBufferingBeside", &["2,0", "2,1", "6,0", "6,1"], &["2,0", "2,1", "6,0", "6,1"]),
+        ("LoadBufferingMade", &["0,0", "0,1", "1,0", "1,2"], &["0,0", "0,1", "1,0", "1,2"]),
+        ("StoresIntoMonitor", &KEPT, &KEPT),
+        // Leaving a monitor begins with an lwsync.
+        ("StoreAfterMonitor", &KEPT, &KEPT),
+        // Behind a compiled one is only an isync, which doesn't order what reaches the others.
+        ("StoreAfterSwap", &ALL_BY_ONE, &KEPT),
+        ("StoreAfterSwapAcquire", &ALL_BY_ONE, &KEPT),
+        ("StoreBeforeSwapPlain", &ALL_BY_ONE, &KEPT),
+        ("SwapThenLoad", &ALL_FOUR, &NOT_BOTH_0),
+        ("SwapThenLoadRelease", &ALL_FOUR, &NOT_BOTH_0),
+        ("SwapFails", &["0,0", "1,0"], &["1,0"]),
+        ("SwapFailsStrong", &["1,0"], &["1,0"]),
+        ("SwapBoth", &["0,1", "2,0"], &["0,1", "2,0"]),
+    ];
+    for (name, compiled, interpreted) in all.into_iter().skip(half).step_by(2) {
+        shape_gives_on("power", 21, name, compiled);
+        if interpreted != compiled {
+            shape_gives_on("power-interpreted", 21, name, interpreted);
+        }
+    }
+}
+
+#[test]
+fn on_power_each_pair_of_threads_gives_what_hotspots_barriers_leave_open() {
+    on_power_all(0);
+}
+
+#[test]
+fn on_power_each_other_pair_of_threads_gives_what_hotspots_barriers_leave_open() {
+    on_power_all(1);
+}
+
+/// HotSpot's port for 32 bits has a full barrier behind each volatile load and both before and behind each volatile store:
+/// two threads can do the same on either processor.
+fn on_32_bit_arm(memory: &str, half: usize) {
+    const KEPT: [&str; 3] = ["0,0", "0,1", "0,11"];
+    const NOT_BOTH_0: [&str; 3] = ["0,1", "1,0", "1,1"];
+    // In compiled code, and in the interpreter.
+    let all: [(&str, &[&str], &[&str]); 20] = [
+        ("StoreBuffering", &ALL_FOUR, &ALL_FOUR),
+        ("StoreBufferingVolatile", &NOT_BOTH_0, &NOT_BOTH_0),
+        ("StoreBufferingPlainLoads", &NOT_BOTH_0, &NOT_BOTH_0),
+        ("StoreBufferingLocked", &["0,1", "1,0"], &["0,1", "1,0"]),
+        ("MessagePassing", &ALL_BY_ONE, &ALL_BY_ONE),
+        ("MessagePassingVolatile", &KEPT, &KEPT),
+        ("MessagePassingIndex", &["0,0", "0,11"], &["0,0", "0,11"]),
+        ("PublishesFinal", &["0,1", "0,2"], &["0,1", "0,2"]),
+        // Of a constructor's end only C2's, before 25, holds loads.
+        ("FinalThenLoads", &NOT_BOTH_0, &ALL_FOUR),
+        ("LoadBufferingVolatile", &["0,0", "0,1", "1,0"], &["0,0", "0,1", "1,0"]),
+        ("StoresBesideLoad", &["0,1", "1,1", "1,2"], &["0,1", "1,1", "1,2"]),
+        ("StoresIntoMonitor", &KEPT, &KEPT),
+        ("StoreAfterMonitor", &KEPT, &KEPT),
+        ("StoreAfterSwap", &KEPT, &KEPT),
+        // Weak ones are strong there, and of any mode as volatile.
+        ("StoreAfterSwapAcquire", &KEPT, &KEPT),
+        ("StoreBeforeSwapPlain", &KEPT, &KEPT),
+        ("SwapThenLoad", &NOT_BOTH_0, &NOT_BOTH_0),
+        ("SwapThenLoadRelease", &NOT_BOTH_0, &NOT_BOTH_0),
+        ("SwapFails", &["1,0"], &["1,0"]),
+        ("SwapFailsStrong", &["1,0"], &["1,0"]),
+    ];
+    for (name, compiled, interpreted) in all.into_iter().skip(half).step_by(2) {
+        for (how, expected) in [("", compiled), ("-interpreted", interpreted)] {
+            let memory = Memory::named(&format!("{memory}{how}")).unwrap();
+            let mut w = from_the_start(CLASSES, &format!("Shapes${name}"), memory);
+            w.machines[0].set_32_bits().unwrap();
+            let expected: BTreeSet<_> = expected.iter().map(|s| s.to_string()).collect();
+            assert_eq!(shape(two_threads_of(start(w)), name, &[]), expected, "{name}{how}");
+        }
+    }
+}
+
+#[test]
+fn on_an_armv7_each_pair_of_threads_gives_what_hotspots_barriers_leave_open() {
+    on_32_bit_arm("armv7", 0);
+}
+
+#[test]
+fn on_an_armv7_each_other_pair_of_threads_gives_what_hotspots_barriers_leave_open() {
+    on_32_bit_arm("armv7", 1);
+}
+
+#[test]
+fn on_an_armv8_that_runs_code_of_32_bits_each_pair_of_threads_gives_the_same() {
+    on_32_bit_arm("arm", 0);
+    on_32_bit_arm("arm", 1);
+}
+
+/// JDK-8333957: at the end of a constructor the interpreter of 25 has no barrier in the port for 32-bit ARM. C2 has one of
+/// stores.
+#[test]
+fn on_an_armv7_a_final_field_can_be_seen_without_its_value_in_the_interpreter_of_a_jdk_25() {
+    shape_gives_on("armv7-interpreted", 25, "PublishesFinal", &["0,0", "0,1", "0,2"]);
+    shape_gives_on("armv7", 25, "PublishesFinal", &["0,1", "0,2"]);
+}
+
+/// On 25 nothing is before the taking of a monitor.
+#[test]
+fn on_power_a_jdk_25s_monitors_let_earlier_stores_in() {
+    shape_gives_on("power", 25, "StoresIntoMonitor", &ALL_BY_ONE);
+}
+
+/// The toy's registers are known when their loads are done too: both threads store what they load, or something else.
+#[test]
+fn on_arm_the_toys_threads_see_each_others_stores_early_only_if_those_need_no_load() {
+    for (stores, seen) in [("1", true), ("r1", false)] {
+        let program = format!("spawn r0 other\nload r1 x1\nstore x2 {stores}\nexit\nother:\nload r1 x2\nstore x1 1\n");
+        let mut w = World::default();
+        w.add(toy_machine("t", Memory::named("arm").unwrap(), &program));
+        assert!(w.run_until(MAIN, "load x1").unwrap());
+        assert!(w.run_until(A, "load x2").unwrap());
+        w.must_step(Step::Later(0, 0, 0)).unwrap();
+        let goes_on = w.step(step(MAIN)).unwrap();
+        assert_eq!(goes_on, seen);
+        if goes_on {
+            w.must_step(step(A)).unwrap();
+            w.must_step(step(A)).unwrap();
+            w.must_step(Step::Late(0, 0, 0, 0, 0)).unwrap();
+            let all = w.look("threads", 0).unwrap();
+            assert_eq!(all.matches(", 1, 0, 0, 0, 0, 0, 0]").count(), 2, "{all}");
+        }
+    }
+}
+
+/// From which second on the wall clock is read is a number that `Instant.now()` loads: the clock waits for it.
+#[test]
+fn on_arm_the_wall_clock_is_read_from_a_second_that_was_loaded_late() {
+    let mut w = java("Instants", Memory::named("arm").unwrap());
+    until(&mut w, MAIN, "spawn");
+    w.must_step(step(MAIN)).unwrap();
+    // The first time everything is set up.
+    until(&mut w, MAIN, "Clock.offset");
+    until(&mut w, MAIN, "clock(");
+    until(&mut w, MAIN, "Clock.offset");
+    w.must_step(Step::Later(0, 0, 0)).unwrap();
+    w.finish().unwrap();
+    assert_eq!(w.console(0), "0\n");
+}

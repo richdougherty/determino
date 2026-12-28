@@ -1,0 +1,439 @@
+//! For whoever drives a world by a program of their own, in another language too: what a debugger would answer, as data and
+//! not as text, and a run that stops at places. Nothing here is part of a world, and nothing is chosen
+//! in secret: [`Run`] says in which order it goes.
+
+use super::*;
+use crate::drive::profile::Profile;
+use crate::drive::Who;
+use crate::guest::{Request, Stop};
+use crate::jvm::loaders::shown;
+use crate::jvm::Jvm;
+use crate::os::fast_path::Stretch;
+use crate::os::Body;
+use crate::outside::Waited;
+use crate::world::{Step, World};
+use std::collections::HashMap;
+
+/// Whoever is told where a run comes past: the world as it is there, which thread, which point, and after how many steps.
+pub type Tells<'t> = &'t mut dyn FnMut(&World, Who, usize, u64);
+
+/// How a run ended.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Ended {
+    /// This thread stands at the point of this number.
+    At(Who, usize),
+    /// Nothing can happen, but perhaps what is held.
+    Rests,
+    /// So many steps were done as were allowed.
+    Long,
+    /// Whoever drives was asked and wanted the end ([`World::set_stop_check`]).
+    Interrupted,
+}
+
+/// How many stores of a thread wait at most in a [`Run`]: with one more the first goes to memory. x86 processors have room
+/// for some 50 to 110. A world itself allows any number; but each load looks through them all, so that a thread that
+/// stores a hundred thousand and goes on alone would take minutes.
+const ROOM: usize = 64;
+
+/// A run in a plain order. The first thread that can go does so for `turn` steps at most, then the next that can, and round
+/// again. Where there are several, the stores and loads that wait are done after each round, so that a thread that spins sees in
+/// the end what it waits for. If no thread can go, the machines' own steps come: stores that wait, the disk, packets. If there is none of these
+/// either, time goes by, on all machines alike, as much as the first wait that ends needs. A packet is never lost.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Run {
+    /// These threads stand still, and so does what they stored or put off and isn't in memory yet.
+    pub hold: Vec<Who>,
+    /// If it isn't empty, all but these stand still.
+    pub only: Vec<Who>,
+    /// Each with the threads that it is for: none are all.
+    pub points: Vec<(Vec<Who>, Point)>,
+    pub turn: u64,
+    pub most: u64,
+    /// So many nanoseconds may go by when nothing else can happen. A wait that is over later isn't begun: the run rests.
+    pub time: u64,
+    /// What one socket sends to another arrives at once. If not, only the steps that whoever drives does himself let it.
+    pub arrives: bool,
+    /// The disks do what waits once nothing else can happen. If not, what programs don't sync stays unsafe.
+    pub disk: bool,
+    /// These have been told of already, where they stand now: they count again once they have gone on.
+    pub past: Vec<Who>,
+}
+
+impl Default for Run {
+    fn default() -> Run {
+        Run {
+            hold: vec![],
+            only: vec![],
+            points: vec![],
+            turn: 10_000,
+            most: u64::MAX,
+            time: u64::MAX,
+            arrives: true,
+            disk: true,
+            past: vec![],
+        }
+    }
+}
+
+impl World {
+    /// The thread alone until it has jumped back in the method that it is in, to where a loop begins: that method's number
+    /// and the instruction's, for a compile. None: it can't go on, or left the method.
+    pub fn run_until_loop(&mut self, who: Who) -> Result<Option<(u32, u32)>, Stop> {
+        let at = |w: &World| match &w.process(who).threads.get(who.2 as usize)?.body {
+            Body::Jvm(t) => t.frames.last().map(|f| (t.frames.len(), f.method, f.at)),
+            _ => None,
+        };
+        let Some((deep, method, mut last)) = at(self) else { return Ok(None) };
+        while self.step(Step::Thread(who.0, who.1, who.2))? {
+            match at(self) {
+                Some((d, m, now)) if (d, m) == (deep, method) => {
+                    if now < last {
+                        return Ok(Some((method, now)));
+                    }
+                    last = now;
+                }
+                Some((d, ..)) if d > deep => {}
+                _ => break,
+            }
+        }
+        Ok(None)
+    }
+
+    /// What was put off and has to be done before the compare-and-set that the thread stands at can do anything but fail.
+    /// Without it a loop round that would go on for ever.
+    fn keeps_it_back(&self, who: Who) -> Result<Option<Step>, Stop> {
+        let memory = &self.process(who).memory;
+        if !memory.has_put_off(who.2) {
+            return Ok(None);
+        }
+        let Some(Request::Swap(s)) = self.next_request(who)? else { return Ok(None) };
+        if !memory.is_blocked_by_deferred(who.2, &s) {
+            return Ok(None);
+        }
+        let is_its_own = |s: &Step| matches!(*s, Step::Late(m, p, t, ..) if (m, p, t) == who);
+        Ok(self.can()?.into_iter().find(is_its_own))
+    }
+
+    /// A run, and how many steps it was. A thread that stands at one of its points when it begins stops it at once.
+    pub fn run(&mut self, run: &Run) -> Result<(Ended, u64), Stop> {
+        self.run_with(run, None)
+    }
+
+    /// The same run, and where its steps went. Only the threads' are counted.
+    pub fn run_with(&mut self, run: &Run, profile: Option<&mut Profile>) -> Result<(Ended, u64), Stop> {
+        self.runs(run, profile, None)
+    }
+
+    /// The same run, but its points stop nothing: each time a thread comes to one, it is told of, with the number of steps until
+    /// then. A run with that number as its `most`, and else the same, ends there.
+    pub fn run_past(&mut self, run: &Run, tells: Tells) -> Result<(Ended, u64), Stop> {
+        self.runs(run, None, Some(tells))
+    }
+
+    fn runs(&mut self, run: &Run, profile: Option<&mut Profile>, tells: Option<Tells>) -> Result<(Ended, u64), Stop> {
+        let mut runner = Runner::new(self, run, profile, tells);
+        let ended = runner.goes(self)?;
+        Ok((ended, runner.n))
+    }
+}
+
+/// What a run looks for at its points, and what it has seen so far.
+struct Watch<'r, 't> {
+    run: &'r Run,
+    /// If there is one, no point ends the run.
+    tells: Option<Tells<'t>>,
+    /// For each point.
+    known: Vec<Known>,
+    /// Where those stand that have been told of.
+    past: HashMap<Who, (usize, Option<(u32, u32)>)>,
+    /// For each machine, how long its console was at the beginning, and when it was last looked at.
+    consoles: Vec<(usize, usize)>,
+    /// Whether a point waits for classes, and then of each process, how many it had when it was last looked at.
+    defines: bool,
+    classes: HashMap<(u32, u32), usize>,
+}
+
+impl<'r, 't> Watch<'r, 't> {
+    fn new(world: &World, run: &'r Run, tells: Option<Tells<'t>>) -> Watch<'r, 't> {
+        let defines = run.points.iter().any(|p| matches!(p.1, Point::Defines(_)));
+        let mut classes = HashMap::new();
+        if defines {
+            let all = world.threads().into_iter().map(|w| (w.0, w.1));
+            classes.extend(all.filter_map(|of| Some((of, world.process_of(of)?.jvm()?.classes.len()))));
+        }
+        Watch {
+            run,
+            tells,
+            known: vec![Known::new(); run.points.len()],
+            past: run.past.iter().map(|who| (*who, world.position(*who))).collect(),
+            consoles: world.machines.iter().map(|m| (m.console.len(), m.console.len())).collect(),
+            defines,
+            classes,
+        }
+    }
+
+    /// The point that the thread stands at now.
+    fn stands(&mut self, world: &World, who: Who) -> Result<Option<usize>, Stop> {
+        if self.past.get(&who).is_some_and(|was| !world.is_gone(who) && world.position(who) == *was) {
+            return Ok(None);
+        }
+        self.past.remove(&who);
+        for (i, (threads, point)) in self.run.points.iter().enumerate() {
+            if is_for(threads, who) && point.is_at(world, who, &mut self.known[i])? {
+                if self.tells.is_some() {
+                    self.past.insert(who, world.position(who));
+                }
+                return Ok(Some(i));
+            }
+        }
+        Ok(None)
+    }
+
+    /// The point whose text the thread's last step has completed on the console.
+    fn says(&mut self, world: &World, who: Who) -> Option<usize> {
+        let (from, seen) = &mut self.consoles[who.0 as usize];
+        let console = &world.machines[who.0 as usize].console;
+        if console.len() == *seen {
+            return None;
+        }
+        *seen = console.len();
+        self.run.points.iter().position(|(threads, point)| match point {
+            Point::Says(m, text) if m.is_none_or(|m| m == who.0) && is_for(threads, who) => {
+                String::from_utf8_lossy(&console[(*from).min(console.len())..]).contains(text.as_str())
+            }
+            _ => false,
+        })
+    }
+
+    /// The point that waits for a class that the thread's last steps have defined.
+    fn defined(&mut self, world: &World, who: Who) -> Option<usize> {
+        let jvm = world.process_of((who.0, who.1))?.jvm().filter(|_| self.defines)?;
+        let was = self.classes.insert((who.0, who.1), jvm.classes.len()).unwrap_or(0);
+        let new = &jvm.classes[was.min(jvm.classes.len())..];
+        self.run.points.iter().position(|(threads, point)| match point {
+            Point::Defines(names) if is_for(threads, who) => {
+                new.iter().any(|c| names.iter().any(|n| is_like(&shown(&c.name), n)))
+            }
+            _ => false,
+        })
+    }
+
+    /// The end of the run, if the thread has come to a point and nobody is told of it instead.
+    fn ends(&mut self, world: &World, who: Who, point: Option<usize>, n: u64) -> Option<Ended> {
+        let i = point?;
+        match &mut self.tells {
+            Some(tells) => tells(world, who, i, n),
+            None => return Some(Ended::At(who, i)),
+        }
+        None
+    }
+}
+
+/// No threads stands for all.
+fn is_for(threads: &[Who], who: Who) -> bool {
+    threads.is_empty() || threads.contains(&who)
+}
+
+/// A run while it goes on.
+struct Runner<'r, 't, 'p> {
+    run: &'r Run,
+    watch: Watch<'r, 't>,
+    profile: Option<&'p mut Profile>,
+    /// What many steps may be done in one go for: those that are the thread's own, and loads and stores.
+    own: bool,
+    memory: bool,
+    is_in_none: Free,
+    /// Up to when time may go by, on each machine's counter.
+    last: Vec<u64>,
+    /// How many steps there were.
+    n: u64,
+}
+
+impl<'r, 't, 'p> Runner<'r, 't, 'p> {
+    fn new(
+        world: &World,
+        run: &'r Run,
+        profile: Option<&'p mut Profile>,
+        tells: Option<Tells<'t>>,
+    ) -> Runner<'r, 't, 'p> {
+        let marks = run.points.iter().map(|p| p.1.is_at_marks());
+        let (own, memory) = marks.fold((true, true), |a, b| (a.0 && b.0, a.1 && b.1));
+        Runner {
+            run,
+            watch: Watch::new(world, run, tells),
+            profile,
+            own,
+            memory,
+            is_in_none: Free::default(),
+            last: world.machines.iter().map(|m| m.counter.after(run.time)).collect(),
+            n: 0,
+        }
+    }
+
+    /// Whether the thread takes part.
+    fn takes_part(&self, who: &Who) -> bool {
+        !self.run.hold.contains(who) && (self.run.only.is_empty() || self.run.only.contains(who))
+    }
+
+    fn goes(&mut self, world: &mut World) -> Result<Ended, Stop> {
+        // One that is gone already has no turn below.
+        for (i, (threads, _)) in self.run.points.iter().enumerate().filter(|p| p.1 .1 == Point::Ends) {
+            if let Some(who) = threads.iter().find(|t| self.watch.tells.is_none() && world.is_gone(**t)) {
+                return Ok(Ended::At(*who, i));
+            }
+        }
+        loop {
+            if world.hears(self.run.arrives)? {
+                return Ok(Ended::Interrupted);
+            }
+            let (before, mut threads, mut served) = (self.n, 0, None);
+            // Those that begin on the way have their turn in the next round.
+            for who in world.threads() {
+                if !self.takes_part(&who) || world.is_gone(who) {
+                    continue;
+                }
+                threads += 1;
+                if let Some(ended) = self.turn(world, who, &mut served)? {
+                    return Ok(ended);
+                }
+            }
+            if self.n > before {
+                self.brings_what_waits(world, threads > 1)?;
+            } else if let Some(ended) = self.rests(world)? {
+                return Ok(ended);
+            }
+        }
+    }
+
+    /// A thread goes for a turn, or until it can't. Where something is asked of the kernel, `served` says which was the last.
+    fn turn(&mut self, world: &mut World, who: Who, served: &mut Option<(u32, u64)>) -> Result<Option<Ended>, Stop> {
+        let run = self.run;
+        let mut done = 0;
+        while done < run.turn {
+            let at = self.watch.stands(world, who)?;
+            if let Some(ended) = self.watch.ends(world, who, at, self.n) {
+                return Ok(Some(ended));
+            }
+            if self.n >= run.most && !world.is_before_that() {
+                return Ok(Some(Ended::Long));
+            }
+            let mut seen = match &mut self.profile {
+                Some(p) if p.is_due() => p.looks(world, who),
+                _ => None,
+            };
+            // Before the kernel was last asked for something nothing new can arrive.
+            let is_quiet = !run.arrives || *served == Some((who.0, world.machines[who.0 as usize].served.0));
+            if is_quiet && self.own {
+                let went = self.goes_far(world, who, run.turn - done)?;
+                if went > 0 {
+                    (self.n, done) = (self.n + went, done + went);
+                    world.outside.steps += went;
+                    if let Some(p) = &mut self.profile {
+                        p.passes(went, seen);
+                    }
+                    let defined = self.watch.defined(world, who);
+                    if let Some(ended) = self.watch.ends(world, who, defined, self.n) {
+                        return Ok(Some(ended));
+                    }
+                    continue;
+                }
+            }
+            done += 1;
+            if let Some(s) = world.keeps_it_back(who)? {
+                self.n += world.step(s)? as u64;
+                continue;
+            }
+            if !world.step(Step::Thread(who.0, who.1, who.2))? {
+                // One that waits for its own stores has them go to memory and goes on. If its turn ended here, the others
+                // would always look between a volatile store and its arrival, and a lock that is let go would seem held.
+                let mut drained = 0;
+                while !world.process(who).memory.waiting(who.2).is_empty()
+                    && world.step(Step::Drain(who.0, who.1, who.2))?
+                {
+                    drained += 1;
+                }
+                self.n += drained;
+                if drained == 0 {
+                    break;
+                }
+                continue;
+            }
+            self.n += 1;
+            if let Some(p) = &mut self.profile {
+                p.passes(1, seen.take());
+            }
+            let past = self.watch.says(world, who).or_else(|| self.watch.defined(world, who));
+            if let Some(ended) = self.watch.ends(world, who, past, self.n) {
+                return Ok(Some(ended));
+            }
+            if run.arrives {
+                self.n += world.deliver_after(Step::Thread(who.0, who.1, who.2), served)?;
+            }
+            if world.process(who).memory.waiting(who.2).len() > ROOM {
+                self.n += world.step(Step::Drain(who.0, who.1, who.2))? as u64;
+            }
+        }
+        let at = if world.is_gone(who) { self.watch.stands(world, who)? } else { None };
+        Ok(self.watch.ends(world, who, at, self.n))
+    }
+
+    /// Many of a thread's steps in one go, as far as no point can be among them: how many. See [`Stretch`].
+    fn goes_far(&mut self, world: &mut World, who: Who, turn: u64) -> Result<u64, Stop> {
+        let (run, is_in_none) = (self.run, &mut self.is_in_none);
+        let mut through = |jvm: &Jvm, method: u32| {
+            let m = &jvm.methods[method as usize];
+            run.points.is_empty()
+                || !m.code.is_empty() && is_in_none.is_in_none(&run.points, jvm, (who.0, who.1, method))
+        };
+        let looks = self.profile.as_ref().map_or(u64::MAX, |p| p.most());
+        let most = turn.min(run.most - self.n).min(looks);
+        let of = Stretch { most, memory: self.memory, room: ROOM, defines: self.watch.defines, through: &mut through };
+        world.machines[who.0 as usize].stretch(who.1, who.2, of)
+    }
+
+    /// Whether it is a store or a load that waits, of a thread that takes part.
+    fn waits(&self, s: &Step) -> bool {
+        match *s {
+            Step::Drain(m, p, t) | Step::Late(m, p, t, ..) | Step::Reach(m, p, _, t) => self.takes_part(&(m, p, t)),
+            _ => false,
+        }
+    }
+
+    /// After a round: the stores and loads that wait are done, if somebody is there who could see it.
+    fn brings_what_waits(&mut self, world: &mut World, are_several: bool) -> Result<(), Stop> {
+        // One that has ended may have left a store that hasn't come to the only one there is.
+        let reaches = |p: &Process| p.memory.power().is_some_and(|p| !p.can_reach().is_empty());
+        let is_awaited = are_several || world.machines.iter().flat_map(|m| &m.processes).any(reaches);
+        while is_awaited && self.n < self.run.most {
+            let Some(s) = world.can()?.into_iter().find(|s| self.waits(s)) else { break };
+            self.n += world.step(s)? as u64;
+        }
+        Ok(())
+    }
+
+    /// No thread can go: a step of the machines' own, or the end if there is none.
+    fn rests(&mut self, world: &mut World) -> Result<Option<Ended>, Stop> {
+        let run = self.run;
+        let own = |s: &Step| match *s {
+            Step::Drain(..) | Step::Late(..) | Step::Reach(..) => self.waits(s),
+            Step::Deliver(_) => true,
+            Step::Disk(..) => run.disk,
+            Step::Arrive(..) | Step::Reset(..) => run.arrives,
+            Step::Tick(m, n) => {
+                let end = world.machines[m as usize].counter.cycles.saturating_add(n);
+                run.time > 0 && self.last.get(m as usize).is_none_or(|last| end <= *last)
+            }
+            Step::GiveUp(..) => run.time > 0,
+            _ => false,
+        };
+        if let Some(s) = world.can()?.into_iter().find(own) {
+            self.n += world.step_everywhere(s)?;
+            return Ok(None);
+        }
+        Ok(match world.waits_outside(&self.last, run.arrives)? {
+            Waited::Goes => None,
+            Waited::Rests => Some(Ended::Rests),
+            Waited::Interrupted => Some(Ended::Interrupted),
+        })
+    }
+}

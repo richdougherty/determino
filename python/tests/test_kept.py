@@ -8,13 +8,11 @@ import time
 import unittest
 from unittest import mock
 
-HERE = pathlib.Path(__file__).parent
-sys.path.insert(0, str(HERE.parent))
+from support import CLASSES
 
-import determino  # noqa: E402
-from determino import _kept  # noqa: E402
+import determino
+from determino import _kept
 
-GUESTS = HERE.parent.parent / "guests" / "classes"
 made = []
 
 
@@ -32,7 +30,7 @@ class Kept(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.where, self.classes = pathlib.Path(temporary.name, "kept"), pathlib.Path(temporary.name, "classes")
         self.classes.mkdir()
-        for f in GUESTS.glob("PutOff*.class"):
+        for f in pathlib.Path(CLASSES).glob("PutOff*.class"):
             shutil.copy(f, self.classes)
         kept = mock.patch.dict(os.environ, {"DETERMINO_KEPT": str(self.where)})
         kept.start()
@@ -69,14 +67,14 @@ class Kept(unittest.TestCase):
         self.assertTrue(self.is_made())
         file.write_text("one")
         self.assertFalse(self.is_made(), "that one is still there")
-        with mock.patch.object(_kept, "_this", "another determino"):
+        with mock.patch.object(_kept, "_known_digest", "another determino"):
             self.assertTrue(self.is_made())
         self.assertFalse(self.is_made())
 
     def test_another_jdk_is_another_world(self):
         self.assertTrue(self.is_made())
         self.assertFalse(self.is_made())
-        with mock.patch.object(_kept, "jdk_here", lambda: str(self.classes)):
+        with mock.patch.object(_kept, "default_jdk", lambda: str(self.classes)):
             self.assertTrue(self.is_made())
 
     def test_a_function_that_says_something_else_is_another_one(self):
@@ -111,7 +109,7 @@ class Kept(unittest.TestCase):
         self.is_made("PutOff", 10)
         one, = self.where.glob("*.world")
         os.utime(one, (time.time() - 100,) * 2)
-        with mock.patch.object(_kept, "ROOM", one.stat().st_size + 1000):
+        with mock.patch.object(_kept, "MAX_BYTES", one.stat().st_size + 1000):
             self.is_made("PutOff", 11)
         self.assertFalse(self.is_made("PutOff", 11))
         self.assertTrue(self.is_made("PutOff", 10))

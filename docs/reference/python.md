@@ -21,6 +21,9 @@ Written from the library's own words by `scripts/python_reference.py`. `help(det
 
 ## World
 
+Emulated machines and the network between them. A new world has no machines: `java`, `real_java`, `machine`, and `toy` each
+add one. Nothing happens in it except by `run` and `step`, and by the methods of its machines and threads that use them.
+
 **`profile(every=1009)`**
 
 Context manager that profiles steps executed by threads inside the block, however they are run:
@@ -704,6 +707,23 @@ frame: counted from the outermost, 0.
 
 A place where a thread stops before doing what is there.
 
+## Of an object
+
+What an [object](#object) has beside its fields, which are its attributes.
+
+**`class_name(obj)`**
+
+The class of an object or an array, such as `java.lang.Thread` or `int[]`.
+
+**`address(obj)`**
+
+The number of an object, as `Call.raw_locals` has it. `Machine.object_at` returns the object.
+
+**`fields(obj)`**
+
+The fields of an object by name, those of superclasses first. If two have the same name, the last one takes precedence. An
+array has none.
+
 ## Points
 
 See [points and steps](points-and-steps.md).
@@ -771,6 +791,8 @@ A step whose description, as returned by `Thread.next_step`, contains these word
 A thread is gone: `world.run(until={thread: determino.ENDS})`.
 
 ## Errors
+
+**`DeterminoError`**: Base class of `NotReached` and `NotModelled`. Wrong arguments raise ValueError.
 
 **`NotReached`**: A run ended before reaching the requested place.
 

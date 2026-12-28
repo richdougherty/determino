@@ -1,0 +1,201 @@
+//! Where the stack, the heap or the system's threads end.
+
+use crate::support::*;
+use determino::jvm::limits::Fails;
+use determino::memory::Memory;
+use determino::os::Body;
+use determino::world::{Step, World};
+use std::collections::BTreeSet;
+
+/// What `Deep` says of an act of this name if one thing in it fails: each that can in turn, and at last none.
+fn with_each_failing(w: &World, name: &str, what: Fails) -> BTreeSet<String> {
+    let mut w = w.clone();
+    let mut all = BTreeSet::new();
+    // To the look at the clock behind the act.
+    w.must_step(step(MAIN)).unwrap();
+    while !w.describe(step(MAIN)).contains("clock(") {
+        if w.can_fail_now(MAIN) == Some(what) {
+            let mut other = w.clone();
+            if other.step(Step::Fail(0, 0, 0)).unwrap() {
+                all.extend(told(other, name));
+            }
+        }
+        w.must_step(step(MAIN)).unwrap();
+    }
+    all.insert(told(w, name).unwrap());
+    all
+}
+
+fn acts(m: World, mut look: impl FnMut(&str, &World)) {
+    let mut w = m;
+    until(&mut w, MAIN, "write fd 1 \"begins");
+    for name in ACTS {
+        until(&mut w, MAIN, "clock(");
+        look(name, &w);
+        until(&mut w, MAIN, &format!("write fd 1 \"{name}"));
+        w.must_step(step(MAIN)).unwrap();
+    }
+}
+
+const ACTS: [&str; 11] = [
+    "synchronized",
+    "lock",
+    "read lock",
+    "semaphore",
+    "deque",
+    "hash map",
+    "concurrent map",
+    "skip list",
+    "task",
+    "future",
+    "initializer",
+];
+
+#[test]
+fn a_thread_that_the_system_refuses_is_new_and_can_be_started_again() {
+    let told = with_starts_failing(java("Starts", Memory::plain()), &[0]);
+    let first =
+        format!("platform {REFUSED}, is NEW, alive false\nagain start returned\nit runs\nvirtual 1 start returned\n");
+    assert!(told.starts_with(&first), "{told}");
+    assert!(told.ends_with("5 ran\n"), "{told}");
+}
+
+/// What `Deep` says if one thing fails in each of its acts, at every place in turn.
+fn failures(m: World) -> [String; 3] {
+    let mut out = [const { String::new() }; 3];
+    acts(m, |name, w| {
+        let Body::Jvm(t) = &w.machines[0].processes[0].threads[0].body else { unreachable!("a JVM's") };
+        // All frames but the one of the JVM's own. With so many calls the look at the clock is the last that fits.
+        let deep = t.depth() as u32 - 1;
+        let mut ends = BTreeSet::new();
+        for d in deep..deep + 25 {
+            let mut w = w.clone();
+            jvm(&mut w).stack = d;
+            w.must_step(step(MAIN)).unwrap();
+            until(&mut w, MAIN, "clock(");
+            jvm(&mut w).stack = 0;
+            ends.insert(told(w, name).unwrap());
+        }
+        let all = [ends, with_each_failing(w, name, Fails::Stack), with_each_failing(w, name, Fails::Heap)];
+        for (out, all) in out.iter_mut().zip(all) {
+            *out += &all.into_iter().map(|s| format!("{name}: {s}\n")).collect::<String>();
+        }
+    });
+    out
+}
+
+fn assert_failures(m: World, no_room_for_the_cause: &str) {
+    let expected = [
+        include_str!("../guests/failing/stack-ends.txt").replace("cause null", no_room_for_the_cause),
+        include_str!("../guests/failing/each-call.txt").into(),
+        include_str!("../guests/failing/each-object.txt").into(),
+    ];
+    for (now, expected) in failures(m).iter().zip(expected) {
+        assert_eq!(now.replace("\\\"", "\""), expected);
+    }
+}
+
+#[test]
+fn an_act_of_the_jdk_leaves_these_states_when_a_call_or_an_object_of_it_fails() {
+    assert_failures(java("Deep", Memory::plain()), "cause null");
+}
+
+#[test]
+fn an_act_of_jdk_25_leaves_the_same_states_when_a_call_or_an_object_of_it_fails() {
+    let Some(m) = machine_25("Deep") else { return };
+    let mut w = World::default();
+    w.add(m);
+    assert_failures(w, "cause java.lang.StackOverflowError");
+}
+
+#[test]
+fn the_ends_of_the_stack_and_of_the_heap_give_a_real_jvms_output() {
+    let mut w = from_the_start(CLASSES, "Limits", Memory::plain());
+    w.machines[0].set_limits(1500, 8 << 20);
+    w = start(w);
+    w.finish().unwrap();
+    assert_eq!(w.console(0), include_str!("../guests/Limits.expected"));
+}
+
+#[test]
+fn the_ends_of_a_jdk_25s_stack_and_heap_give_a_real_jvms_output() {
+    let Some(m) = new_25(Memory::plain(), "Limits") else { return };
+    let mut w = World::default();
+    w.add(m);
+    w.machines[0].set_limits(1500, 8 << 20);
+    w.finish().unwrap();
+    assert_eq!(w.console(0), include_str!("../guests/Limits.expected"));
+}
+
+/// Both options, against a real JVM that has them.
+#[test]
+fn how_much_memory_there_is_comes_by_the_options_of_java() {
+    let mut worlds = vec![from_the_start(CLASSES, "Heaps", Memory::plain())];
+    if let Some(m) = new_25(Memory::plain(), "Heaps") {
+        let mut w = World::default();
+        w.add(m);
+        worlds.push(w);
+    }
+    for mut w in worlds {
+        for o in ["-Xmx64m", "-XX:MaxDirectMemorySize=2m", "-Xms64m", "-XX:+UseG1GC"] {
+            w.machines[0].add_option(o).unwrap();
+        }
+        w.finish().unwrap();
+        assert_eq!(w.console(0), include_str!("../guests/Heaps.expected"));
+    }
+}
+
+/// Without a word about it a JVM takes a quarter of the machine's memory, which has 8 GB.
+#[test]
+fn a_heap_has_the_limit_that_a_real_jvm_would_take() {
+    let mut w = java("Heaps", Memory::plain());
+    until(&mut w, MAIN, "write fd 1 \"2147483648");
+}
+
+/// A look for room is a collection: it can come only when nobody's stores wait any more.
+#[test]
+fn on_x86_a_look_for_room_waits_for_all_stores() {
+    let mut w = java("Deep", Memory::x86());
+    until(&mut w, MAIN, "write fd 1 \"begins");
+    let drain = Step::Drain(0, 0, 0);
+    while w.can_fail_now(MAIN) != Some(Fails::Heap) || !w.can().unwrap().contains(&drain) {
+        if !w.step(step(MAIN)).unwrap() {
+            w.must_step(drain).unwrap();
+        }
+    }
+    w.must_step(Step::Fail(0, 0, 0)).unwrap();
+    assert_eq!(w.describe(step(MAIN)), "0/0/0 room, in vain");
+    while w.can().unwrap().contains(&drain) {
+        assert!(!w.step(step(MAIN)).unwrap());
+        w.must_step(drain).unwrap();
+    }
+    w.must_step(step(MAIN)).unwrap();
+    assert!(
+        w.look("threads", 0).unwrap().contains("throw java/lang/OutOfMemoryError"),
+        "{}",
+        w.look("threads", 0).unwrap()
+    );
+}
+
+#[test]
+fn what_cant_fail_isnt_let_fail_and_nothing_changes() {
+    let mut w = java("Hello", Memory::plain());
+    until(&mut w, MAIN, "write fd 1");
+    let before = w.clone();
+    assert_eq!("fail 0/0/0".parse(), Ok(Step::Fail(0, 0, 0)));
+    assert_eq!(w.describe(Step::Fail(0, 0, 0)), "fail 0/0/0 nothing that can fail");
+    assert!(!w.step(Step::Fail(0, 0, 0)).unwrap());
+    assert!(!w.step(Step::Fail(0, 0, 9)).unwrap());
+    assert!(w == before);
+}
+
+#[test]
+fn a_program_is_told_how_much_memory_it_uses_with_a_limit_and_without() {
+    for heap in [0, 64 << 20] {
+        let mut w = from_the_start(CLASSES, "Beans", Memory::plain());
+        w.machines[0].set_limits(0, heap);
+        let mut w = start(w);
+        w.finish().unwrap();
+        assert_eq!(w.console(0), "true\n".repeat(15), "{heap}");
+    }
+}

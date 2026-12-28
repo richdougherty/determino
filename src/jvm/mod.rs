@@ -7,11 +7,9 @@
 
 pub(crate) mod agents;
 pub(crate) mod arithmetic;
-pub(crate) mod ciphers;
 pub mod classfile;
 pub mod collect;
 pub(crate) mod continuations;
-pub(crate) mod digests;
 pub mod flavour;
 pub(crate) mod heap;
 pub mod image;
@@ -25,13 +23,8 @@ pub(crate) mod loaders;
 pub mod modules;
 pub(crate) mod native;
 pub(crate) mod nulls;
-pub(crate) mod numbers;
 pub(crate) mod resolve;
-pub(crate) mod rows;
-pub(crate) mod scans;
 pub(crate) mod slots;
-pub(crate) mod sums;
-pub(crate) mod texts;
 pub mod thread;
 pub(crate) mod verify;
 pub mod version;
@@ -39,7 +32,7 @@ pub mod version;
 use crate::compiler::Compiled;
 use crate::guest::Stop;
 use crate::jvm::classfile::ClassFile;
-use crate::jvm::collect::{Collects, Wishes};
+use crate::jvm::collect::{Collects, GcPlan};
 use crate::jvm::continuations::{Frozen, Walk};
 use crate::jvm::flavour::Flavour;
 use crate::jvm::intrinsics::{Intrinsic, Way};
@@ -49,6 +42,7 @@ use crate::jvm::version::Version;
 use crate::memory::hotspot::FullBarriers;
 use crate::os::system::System;
 use crate::quirks::Quirk;
+use crate::random::mixed;
 use crate::shared::Shared;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -77,7 +71,7 @@ pub struct Jvm {
     pub flavour: Flavour,
     /// The faults that it has.
     pub quirks: BTreeSet<Quirk>,
-    /// How HotSpot's intrinsics are done, where somebody has said so. See `jvm/intrinsics.rs`.
+    /// How HotSpot's intrinsics are done, where somebody has said so. See `jvm/intrinsics/mod.rs`.
     pub(crate) ways: BTreeMap<Intrinsic, Way>,
     pub(crate) class_path: String,
     /// The processor's, by the name that Java has for it: `os.arch`.
@@ -100,7 +94,7 @@ pub struct Jvm {
     /// To be set before the first step, too.
     pub collects: Collects,
     /// Of whoever drives, for the next collection.
-    pub wishes: Wishes,
+    pub wishes: GcPlan,
     /// Of each thread: so many calls of Java methods deep, and no deeper. 0: its stack has bytes, as a real one. Before the first step, as the next.
     pub stack: u32,
     /// Of each thread's stack, in bytes, as `-Xss` has it. 0: as the JVM has it on the platform. See `jvm/limits.rs`.
@@ -146,8 +140,6 @@ pub struct Jvm {
     pub(crate) texts: Shared<Vec<String>>,
     pub(crate) bytes: Shared<Vec<Vec<u8>>>,
     pub(crate) interned: Shared<BTreeMap<String, i64>>,
-    /// By what names it: the method that a call through a method handle or an invokedynamic goes to, and an object that
-    /// it is given last (0: none).
     /// The program's own class loaders, in the order in which they first had to do with a class. See `jvm/loaders.rs`.
     pub(crate) loaders: Vec<i64>,
     pub(crate) modules: Shared<crate::jvm::modules::Table>,
@@ -161,10 +153,11 @@ pub struct Jvm {
     pub(crate) changes: BTreeMap<u32, Vec<agents::Change>>,
     /// If there are agents: of each class the bytes that those are given who are asked again.
     pub(crate) originals: BTreeMap<u32, Arc<Vec<u8>>>,
-    /// Those of classes that are being defined, by their names, and before that by the array with what became of them.
     /// Classes of jars that an agent gave to the boot loader.
     pub(crate) for_boot: BTreeMap<String, Arc<Vec<u8>>>,
+    /// The bytes of classes that are being defined, by their names.
     pub(crate) unread: BTreeMap<String, Arc<Vec<u8>>>,
+    /// The same before that, by the array that they came in.
     pub(crate) kept_bytes: BTreeMap<i64, Vec<u8>>,
     /// Classes that these are given to define, before those above them are there, by the text of their name.
     pub(crate) read: BTreeMap<u32, Arc<ClassFile>>,
@@ -181,6 +174,8 @@ pub struct Jvm {
     pub(crate) domains: BTreeMap<u32, i64>,
     /// Who signed a class: an array.
     pub(crate) signers: BTreeMap<u32, i64>,
+    /// By what names it: the method that a call through a method handle or an invokedynamic goes to, and an object that
+    /// it is given last (0: none).
     pub(crate) linked: BTreeMap<u32, (u32, u32)>,
     /// What is kept of an initialization that failed: an exception to be the cause of others, or null.
     pub(crate) failures: BTreeMap<u32, i64>,
@@ -207,7 +202,7 @@ pub struct Jvm {
     pub(crate) streams: BTreeMap<i64, crate::jvm::native::zip::Stream>,
     /// Where an exception was made: methods and places in them, the innermost first.
     pub(crate) traces: BTreeMap<i64, Vec<(u32, u32)>>,
-    /// What is told of threads and hasn't been read yet, by the object that it is asked with: see `os/threads.rs`.
+    /// What is told of threads and hasn't been read yet, by the object that it is asked with: see `os/thread_info.rs`.
     pub(crate) reports: BTreeMap<i64, VecDeque<i64>>,
     /// By Thread object: how it was blocked at a monitor, and how it waited, parked or slept.
     pub(crate) waits: BTreeMap<i64, [Waited; 2]>,
@@ -390,14 +385,6 @@ pub(crate) enum Ref {
     },
 }
 
-/// Another number for each, by the salt (the end of SplitMix64).
-pub(crate) fn mixed(salt: u64, n: u64) -> u64 {
-    let mut n = n.wrapping_add(salt.wrapping_mul(0x9e37_79b9_7f4a_7c15));
-    n = (n ^ n >> 30).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-    n = (n ^ n >> 27).wrapping_mul(0x94d0_49bb_1331_11eb);
-    n ^ n >> 31
-}
-
 impl Jvm {
     /// Whether it is the call of `main` that a JVM makes when it has started.
     pub(crate) fn is_what_starts(&self, method: u32) -> bool {
@@ -432,7 +419,7 @@ impl Jvm {
             system: System::Linux,
             salt: 0,
             collects: Collects::Asked,
-            wishes: Wishes::default(),
+            wishes: GcPlan::default(),
             stack: 0,
             stack_size: 0,
             heap: 0,
@@ -546,7 +533,7 @@ impl Jvm {
     }
 
     /// A path of the disk's as the program is told of it. One that begins nowhere stays so.
-    pub(crate) fn there(&self, path: &str) -> String {
+    pub(crate) fn absolute(&self, path: &str) -> String {
         match self.system.is_windows() {
             true if path.starts_with('/') => crate::os::windows::outside(path),
             true => path.replace('/', "\\"),
@@ -566,7 +553,7 @@ impl Jvm {
     /// The words of the command that would start it.
     pub(crate) fn command_line(&self) -> Vec<String> {
         let is_windows = self.system.is_windows();
-        let there = |p: &str| self.there(p);
+        let there = |p: &str| self.absolute(p);
         let mut all = vec![there(if is_windows { "/jdk/bin/java.exe" } else { "/jdk/bin/java" })];
         all.extend(self.given.iter().cloned());
         if self.has_main_module() {
@@ -584,7 +571,7 @@ impl Jvm {
 
     /// Another main class, while the thread that runs it hasn't come to it. Gives the one it had. None if either is a jar,
     /// or a module's: that is part of the path, too, so it can't be another for the same start.
-    pub(crate) fn runs(&mut self, main: &str) -> Option<String> {
+    pub(crate) fn replace_main(&mut self, main: &str) -> Option<String> {
         let jar = |m: &str| m.ends_with(".jar");
         (!jar(main) && !jar(&self.main) && !self.has_main_module())
             .then(|| std::mem::replace(&mut self.main, main.into()))
@@ -610,7 +597,7 @@ impl Jvm {
     }
 
     /// Each class that was loaded, and how many objects there are of each.
-    pub fn shown(&self) -> String {
+    pub fn class_summary(&self) -> String {
         let mut counts = vec![0u32; self.classes.len()];
         self.objects.iter().filter(|o| o.kind != Kind::Statics).for_each(|o| counts[o.class as usize] += 1);
         let mut out = String::new();

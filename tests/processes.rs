@@ -1,17 +1,17 @@
 //! Several processes on one machine.
 
+use determino::drive::Run;
 use determino::drive::{java_machine_on, started, Java};
+use determino::guest::scripted::{Call, CallResult};
 use determino::jvm::image::Image;
 use determino::memory::Memory;
 use determino::os::flags;
-use determino::script::Run;
-use determino::scripted::{Call, Told};
 use determino::world::{Step, World};
 use std::path::Path;
 
 fn takes(jdk: Image, memory: Memory, disk: &str) -> World {
-    let mut m = java_machine_on(jdk, "m0", memory, Path::new("guests/classes"), None, "Takes").unwrap();
-    m.arguments(&[disk.into(), "one".into(), "waits".into()]);
+    let mut m = java_machine_on(jdk, "m0", memory, Path::new("tests/guests/classes"), None, "Takes").unwrap();
+    m.set_arguments(&[disk.into(), "one".into(), "waits".into()]);
     let mut w = World::default();
     w.add(started(m).unwrap());
     w
@@ -19,7 +19,7 @@ fn takes(jdk: Image, memory: Memory, disk: &str) -> World {
 
 fn another(w: &mut World, disk: &str, name: &str) -> u32 {
     let arguments = vec![disk.into(), name.into()];
-    w.java(0, &Java { main: "Takes", arguments, ..Java::default() }, true).unwrap()
+    w.add_jvm(0, &Java { main: "Takes", arguments, ..Java::default() }, true).unwrap()
 }
 
 /// Everybody goes on until nobody can but by time, which stands still.
@@ -56,7 +56,7 @@ fn a_file_lock_of_a_process_that_is_killed_goes_to_the_next_which_sees_what_it_s
             // It can be written down in between, and goes on the same.
             let mut again: World = serde_json::from_str(&serde_json::to_string(&w).unwrap()).unwrap();
             for w in [&mut w, &mut again] {
-                w.must(Step::Kill(0, 0)).unwrap();
+                w.must_step(Step::Kill(0, 0)).unwrap();
                 assert!(!w.step(Step::Kill(0, 0)).unwrap(), "it has ended");
                 w.finish().unwrap();
                 assert_eq!(said(&w.machines[0].console), "one has turn 1\ntwo has turn 2\ntwo is done\n");
@@ -73,14 +73,14 @@ fn a_file_lock_of_a_process_that_is_killed_goes_to_the_next_which_sees_what_it_s
 fn a_power_failure_starts_only_the_first_again() {
     let mut w = takes(Image::of_this_computer().unwrap(), Memory::plain(), "/tmp");
     another(&mut w, "/tmp", "two");
-    w.must(Step::Power(0)).unwrap();
+    w.must_step(Step::Power(0)).unwrap();
     assert_eq!(w.machines[0].processes.len(), 1);
     assert_eq!(another(&mut w, "/tmp", "three"), 1);
 }
 
-fn number(told: Option<Told>) -> u32 {
+fn number(told: Option<CallResult>) -> u32 {
     match told {
-        Some(Told::Open(fd)) => fd,
+        Some(CallResult::Open(fd)) => fd,
         other => panic!("nothing was opened: {other:?}"),
     }
 }
@@ -89,8 +89,9 @@ fn number(told: Option<Told>) -> u32 {
 #[test]
 fn a_process_that_is_played_holds_a_lock_until_it_is_killed() {
     for (jdk, disk, _) in on_each_system() {
-        let mut m = java_machine_on(jdk, "m0", Memory::plain(), Path::new("guests/classes"), None, "Takes").unwrap();
-        m.arguments(&[disk.into(), "one".into()]);
+        let mut m =
+            java_machine_on(jdk, "m0", Memory::plain(), Path::new("tests/guests/classes"), None, "Takes").unwrap();
+        m.set_arguments(&[disk.into(), "one".into()]);
         let mut w = World::default();
         w.add(started(m).unwrap());
         let p = w.machines[0].add_scripted("backup", vec!["--all".into()]);
@@ -98,51 +99,51 @@ fn a_process_that_is_played_holds_a_lock_until_it_is_killed() {
         let path = format!("{disk}/turns");
         let none =
             w.scripted_call(0, p, Call::Open { path: path.clone(), flags: flags::READ_AND_WRITE, mode: 0 }).unwrap();
-        assert_eq!(none, Some(Told::Error("ENOENT".into())));
+        assert_eq!(none, Some(CallResult::Error("ENOENT".into())));
         let flags = flags::READ_AND_WRITE | flags::MAKE;
         let fd = number(w.scripted_call(0, p, Call::Open { path, flags, mode: 0o644 }).unwrap());
         let write = Call::Write { fd, bytes: vec![0, 0, 0, 41], at: None };
-        assert_eq!(w.scripted_call(0, p, write).unwrap(), Some(Told::Number(4)));
+        assert_eq!(w.scripted_call(0, p, write).unwrap(), Some(CallResult::Number(4)));
         let lock = |waits| Call::Lock { fd, from: 100, count: 1, shared: false, waits };
-        assert_eq!(w.scripted_call(0, p, lock(true)).unwrap(), Some(Told::Truth(true)));
+        assert_eq!(w.scripted_call(0, p, lock(true)).unwrap(), Some(CallResult::Truth(true)));
         rests(&mut w);
         assert_eq!(w.console(0), "");
         let (mut lets_go, mut dark) = (w.clone(), w.clone());
         // Nor does a lock outlast the machine.
-        dark.must(Step::Power(0)).unwrap();
+        dark.must_step(Step::Power(0)).unwrap();
         dark.finish().unwrap();
         assert!(said(&dark.machines[0].console).ends_with("one is done\n"));
-        w.must(Step::Kill(0, p)).unwrap();
+        w.must_step(Step::Kill(0, p)).unwrap();
         assert!(w.scripted_call(0, p, lock(true)).is_err(), "it has ended");
         w.finish().unwrap();
         assert_eq!(said(&w.machines[0].console), "one has turn 42\none is done\n");
 
         let w = &mut lets_go;
-        assert_eq!(w.scripted_call(0, p, Call::Unlock { fd, from: 100, count: 1 }).unwrap(), Some(Told::Nothing));
-        w.until((0, 0, 0), "write").unwrap();
+        assert_eq!(w.scripted_call(0, p, Call::Unlock { fd, from: 100, count: 1 }).unwrap(), Some(CallResult::Nothing));
+        w.run_until((0, 0, 0), "write").unwrap();
         // Now the JVM has it. Whoever would wait has done nothing.
         let as_it_was = w.clone();
         assert_eq!(w.scripted_call(0, p, lock(true)).unwrap(), None);
         assert!(*w == as_it_was);
-        assert_eq!(w.scripted_call(0, p, lock(false)).unwrap(), Some(Told::Truth(false)));
+        assert_eq!(w.scripted_call(0, p, lock(false)).unwrap(), Some(CallResult::Truth(false)));
         // Unless it is to wait: then it has the lock once the JVM lets it go.
-        w.machines[0].tells_it(p, lock(true)).unwrap();
+        w.machines[0].set_scripted_call(p, lock(true)).unwrap();
         assert!(w.can().unwrap().contains(&Step::Thread(0, p, 0)));
-        w.must(Step::Thread(0, p, 0)).unwrap();
-        assert_eq!(w.machines[0].scripted(p).unwrap().told(), None);
+        w.must_step(Step::Thread(0, p, 0)).unwrap();
+        assert_eq!(w.machines[0].scripted(p).unwrap().result(), None);
         let copy: World = serde_json::from_str(&serde_json::to_string(&w).unwrap()).unwrap();
         for mut w in [w.clone(), copy] {
             w.finish().unwrap();
-            assert_eq!(w.machines[0].scripted(p).unwrap().told(), Some(Told::Truth(true)));
-            assert_eq!(w.scripted_call(0, p, Call::Exit { status: 3 }).unwrap(), Some(Told::Nothing));
+            assert_eq!(w.machines[0].scripted(p).unwrap().result(), Some(CallResult::Truth(true)));
+            assert_eq!(w.scripted_call(0, p, Call::Exit { status: 3 }).unwrap(), Some(CallResult::Nothing));
             assert_eq!(w.machines[0].processes[p as usize].ended, Some(3));
         }
     }
 }
 
 fn runs(jdk: Image, main: &str, options: &[&str]) -> World {
-    let mut m = java_machine_on(jdk, "m0", Memory::plain(), Path::new("guests/classes"), None, main).unwrap();
-    options.iter().for_each(|o| m.option(o).unwrap());
+    let mut m = java_machine_on(jdk, "m0", Memory::plain(), Path::new("tests/guests/classes"), None, main).unwrap();
+    options.iter().for_each(|o| m.add_option(o).unwrap());
     let mut w = World::default();
     w.add(started(m).unwrap());
     w
@@ -227,10 +228,11 @@ fn a_process_watches_and_binds_from_its_own_directory() {
 fn who_waits_for_a_process_can_be_interrupted() {
     for (jdk, disk, status) in on_each_system() {
         let is_windows = status == 1;
-        let mut m = java_machine_on(jdk, "m0", Memory::plain(), Path::new("guests/classes"), None, "Awaited").unwrap();
-        m.arguments(&["sleeper".into(), "100".into()]);
+        let mut m =
+            java_machine_on(jdk, "m0", Memory::plain(), Path::new("tests/guests/classes"), None, "Awaited").unwrap();
+        m.set_arguments(&["sleeper".into(), "100".into()]);
         let program = if is_windows { r"C:\Windows\sleeper.exe" } else { "/usr/bin/sleeper" };
-        m.has_program(program).unwrap();
+        m.register_scripted_program(program).unwrap();
         let mut w = World::default();
         w.add(started(m).unwrap());
         w.finish().unwrap();
@@ -246,7 +248,7 @@ fn who_waits_for_a_process_can_be_interrupted() {
 #[test]
 fn a_program_is_told_of_the_words_that_its_system_makes_of_a_line() {
     for (jdk, _, status) in on_each_system() {
-        let file = if status == 1 { "guests/onwindows/Words.expected" } else { "guests/Words.expected" };
+        let file = if status == 1 { "tests/guests/onwindows/Words.expected" } else { "tests/guests/Words.expected" };
         let mut w = runs(jdk, "Words", &[]);
         w.finish().unwrap();
         assert_eq!(said(&w.machines[0].console), std::fs::read_to_string(file).unwrap());
@@ -257,11 +259,11 @@ fn a_program_is_told_of_the_words_that_its_system_makes_of_a_line() {
 #[test]
 fn windows_finds_a_program_by_the_line_it_is_given() {
     let Some((jdk, ..)) = on_each_system().into_iter().find(|s| s.2 == 1) else { return };
-    let mut m = java_machine_on(jdk, "m0", Memory::plain(), Path::new("guests/classes"), None, "Finds").unwrap();
+    let mut m = java_machine_on(jdk, "m0", Memory::plain(), Path::new("tests/guests/classes"), None, "Finds").unwrap();
     for program in ["only.exe", "both.exe", "my tool.exe", "other.txt", "bare", "two.parts.exe", "sub.exe"] {
-        m.has_program(&format!("C:\\t\\{program}")).unwrap();
+        m.register_scripted_program(&format!("C:\\t\\{program}")).unwrap();
     }
-    m.has_program(r"C:\Windows\System32\hostname.exe").unwrap();
+    m.register_scripted_program(r"C:\Windows\System32\hostname.exe").unwrap();
     for text in ["both", "text", "empty.exe"] {
         m.disk.put(&format!("/t/{text}"), if text == "empty.exe" { vec![] } else { b"text".to_vec() }).unwrap();
     }
@@ -294,7 +296,7 @@ fn windows_finds_a_program_by_the_line_it_is_given() {
         (";hostname", "123"),
         (r"C:\t\none;no-such-program", "2"),
     ];
-    m.arguments(&cases.map(|c| c.0.to_string()));
+    m.set_arguments(&cases.map(|c| c.0.to_string()));
     let mut w = World::default();
     w.add(started(m).unwrap());
     w.finish().unwrap();
@@ -324,10 +326,10 @@ hook
 #[test]
 fn a_signal_ends_a_jvm_that_has_just_begun() {
     let jdk = Image::of_this_computer().unwrap();
-    let m = java_machine_on(jdk, "m0", Memory::plain(), Path::new("guests/classes"), None, "Takes").unwrap();
+    let m = java_machine_on(jdk, "m0", Memory::plain(), Path::new("tests/guests/classes"), None, "Takes").unwrap();
     let mut w = World::default();
     w.add(m);
-    w.must(Step::Signal(0, 0, 15)).unwrap();
+    w.must_step(Step::Signal(0, 0, 15)).unwrap();
     assert_eq!(w.machines[0].processes[0].ended, Some(143));
     assert!(!w.step(Step::Signal(0, 0, 15)).unwrap());
 }

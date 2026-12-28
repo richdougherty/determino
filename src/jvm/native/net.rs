@@ -7,7 +7,7 @@ use crate::jvm::native::sys::{event_layout, number_of, Begins, Sys, What, QUEUED
 use crate::jvm::{Do, Element, If, Ins, Jvm, Ref, Ty, Until};
 use crate::memory::Order;
 use crate::net::sockets::{events, options, LONGEST};
-use crate::os::ports::PORT_ERRORS;
+use crate::os::completion_ports::PORT_ERRORS;
 use crate::os::system::System;
 use Ins::*;
 

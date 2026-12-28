@@ -1,5 +1,4 @@
 """The debugger, by its commands and what it says."""
-import os
 import pathlib
 import re
 import shlex
@@ -12,20 +11,17 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 from unittest import mock
 
-HERE = pathlib.Path(__file__).parent
-sys.path.insert(0, str(HERE.parent))
+from support import CLASSES, GUESTS, environment
 
-import determino  # noqa: E402
-from determino.debugger import HELP, WORDS, Debugger, main, words_of  # noqa: E402
-
-GUESTS = HERE.parent.parent / "guests"
+import determino
+from determino.debugger import COMMANDS, HELP, QUIT, Debugger, main, words_of
 
 
 class Talks(unittest.TestCase):
     def setUp(self):
         self.said = []
         w = determino.World()
-        w.java(str(GUESTS / "classes"), "Buffers", memory="x86")
+        w.java(CLASSES, "Buffers", memory="x86")
         self.debugger = Debugger(w, str(GUESTS), self.said.append)
 
     def say(self, *commands):
@@ -43,8 +39,8 @@ class Talks(unittest.TestCase):
 
     def test_a_disk_and_the_time_stand_still_and_the_power_fails(self):
         w = determino.World()
-        (m := w.java(str(GUESTS / "classes"), "Buffers")).scripted_process("other")
-        w.java(str(GUESTS / "classes"), "Buffers")
+        (m := w.java(CLASSES, "Buffers")).scripted_process("other")
+        w.java(CLASSES, "Buffers")
         self.debugger = Debugger(w, None, self.said.append)
         self.assertIn("held: disk, time", self.say("hold disk time"))
         now = m.look("clock")
@@ -81,17 +77,6 @@ class Talks(unittest.TestCase):
         self.assertTrue(self.say("settle", "views Buffers.x").endswith("  Thread-1   1"))
         self.assertIn("not a field or element", self.say("views Buffers.none"))
 
-    def test_views_from_a_script(self):
-        w = determino.World()
-        jvm = w.java(str(GUESTS / "classes"), "Buffers", memory="arm")
-        a = jvm.begin("Thread-0")
-        b = jvm.begin("Thread-1", hold=[a])
-        a.until("store Buffers.x").step()
-        x = jvm.views("Buffers.x")
-        self.assertEqual((x.in_memory, x[a].may_load, x["Thread-1"].may_load, x[b].on_its_way), (1, [1], [1, 0], []))
-        arguments = jvm.main.calls[-1].local(0)
-        self.assertRaises(ValueError, jvm.views, arguments, 0)
-
     def test_it_goes_back_to_who_wrote_a_field_last(self):
         self.assertIn("ended with 0", self.say("go"))
         end = self.debugger.world.copy()
@@ -115,22 +100,6 @@ class Talks(unittest.TestCase):
         self.assertIn("no earlier line", self.say("rn 9"))
         self.assertIn("Buffers.main:16", self.say("until Buffers.main:16"))
         self.assertIn("Thread.start", self.say("rs", "where"))
-
-    def test_a_script_goes_back_and_on(self):
-        w = determino.World()
-        jvm = w.java(str(GUESTS / "classes"), "Buffers")
-        self.assertRaises(ValueError, w.back_to, "store Buffers.x")
-        w.history = True
-        w.run()
-        end = w.copy()
-        writer = w.back_to("store Buffers.x")
-        self.assertEqual((writer.name, jvm.static_field("Buffers.x")), ("Thread-0", 0))
-        self.assertIsNone(w.back_to("store Buffers.x"))
-        self.assertEqual(w.on_to("store Buffers.rb").name, "Thread-1")
-        self.assertIsNone(w.on_to("store Buffers.rb"))
-        self.assertTrue(w.same_as(end))
-        self.assertTrue(w.undo() and not w.undo() and w.redo())
-        self.assertTrue(w.same_as(end))
 
     def test_back_is_as_it_was(self):
         self.say("break Buffers:16")
@@ -157,7 +126,7 @@ class Talks(unittest.TestCase):
         self.assertIn("no local variable or static field", self.say("print Buffers.none"))
 
     def local(self, n):
-        return self.debugger.the_call().locals[n]
+        return self.debugger.scope.call.locals[n]
 
     def test_what_was_recorded_leads_to_the_same_world(self):
         self.say("begin Thread-0", "until load Buffers.y", "do 9/9", "nonsense", "hold", "go")
@@ -177,10 +146,31 @@ class Talks(unittest.TestCase):
 
     def test_letters_that_the_console_does_not_have_are_shown_by_number(self):
         """As on Windows, where they often are few."""
-        p = subprocess.run([sys.executable, "-m", "determino", str(GUESTS / "classes"), "Streams"], input="go\n",
-                           capture_output=True, text=True, cwd=HERE.parent, env={**os.environ, "PYTHONIOENCODING": "ascii"})
+        p = subprocess.run([sys.executable, "-m", "determino", CLASSES, "Streams"], input="go\n",
+                           capture_output=True, text=True, env=environment(PYTHONIOENCODING="ascii"))
         self.assertEqual((p.returncode, p.stderr), (0, ""))
         self.assertIn(r"[\xe9]", p.stdout)
+
+    def test_a_field_is_set_by_the_address_of_its_object(self):
+        w = determino.World()
+        w.java(str(GUESTS / "debugged" / "files"), "shop.Till")
+        self.debugger = Debugger(w, None, self.said.append)
+        thread = next(iter(w.machines)).begin("other").until("shop.Till.pay")
+        self.say("thread " + "/".join(map(str, thread.who)))
+        at = re.search(r"@(\d+)", self.say("print this"))[1]
+        self.say(f"set @{at}.names = null")
+        self.assertEqual("None", self.say(f"print @{at}.names"))
+        self.assertIn("has no field name", self.say(f"print @{at}.name"))
+        self.assertIn("has 3 elements", self.say(f"print @{at}.coins[3]"))
+
+    def test_fields_are_those_of_the_threads_own_process(self):
+        w = determino.World()
+        m = w.java(CLASSES, "Buffers", start=False)
+        other = m.java("Buffers")
+        thread = other.begin("Thread-0").until("load Buffers.y")
+        self.debugger = Debugger(w, None, self.said.append)
+        self.say("thread " + "/".join(map(str, thread.who)))
+        self.assertEqual("1", self.say("print Buffers.x"))
 
     def test_a_quirk_is_switched_by_an_option(self):
         with mock.patch.object(determino.World, "java", side_effect=ValueError("enough")) as java, \
@@ -189,9 +179,10 @@ class Talks(unittest.TestCase):
         self.assertEqual(java.call_args.kwargs["quirks"], {"c1-keeps-own-stores": False, "macos-sync": True})
 
     def test_all_commands_are_told_of(self):
-        for name in [n[3:].strip("_") for n in dir(Debugger) if n.startswith("do_")]:
+        for name in [n[3:] for n in dir(Debugger) if n.startswith("do_")]:
             self.assertIn(name, HELP + " help", name)
-        for name in WORDS.values():
+            self.assertIn(name, COMMANDS)
+        for name in [*COMMANDS, *QUIT]:
             self.assertIn(name, HELP + " help")
 
     def test_a_machine_without_a_program_has_no_end_to_tell_of(self):
@@ -213,10 +204,10 @@ class Talks(unittest.TestCase):
 
     def test_a_debugger_comes_by_javas_own_protocol(self):
         w = determino.World()
-        w.java(str(GUESTS / "classes"), "Buffers")
+        w.java(CLASSES, "Buffers")
         listener = determino.jdb.Listener(0)
         with ThreadPoolExecutor() as other, socket.create_connection(("127.0.0.1", listener.port)) as s:
-            runs = other.submit(listener.runs, w._w, False)
+            runs = other.submit(listener.runs, w._native, False)
             said = s.makefile("rwb")
             said.write(b"JDWP-Handshake")
             said.flush()

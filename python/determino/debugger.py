@@ -5,15 +5,18 @@ It can also go back: each command begins with a copy of the world, and `back` re
 from __future__ import annotations
 
 import argparse
-import io
+import enum
 import re
 import shlex
 import sys
-from typing import Callable, Optional
+from typing import Callable, NamedTuple, Optional
 
 import determino
 from determino import jdb
-from determino import Array, NotModelled, NotReached, Object, Thread, World
+from determino import Array, NotModelled, NotReached, Object, Thread, World, fields
+from determino._expressions import Refused, Scope
+from determino._options import add_machine_options, print_any_letter
+from determino._points import as_point
 
 HELP = """\
 where it stands
@@ -71,20 +74,12 @@ there and back
   machine N              look at another machine
   quit (q)"""
 
-WORDS = {"t": "threads", "w": "where", "bt": "where", "l": "list", "p": "print", "s": "step", "n": "line", "i": "into",
-         "u": "until", "g": "go", "c": "go", "b": "break", "q": "quit", "h": "help",
-         "rn": "rline", "rs": "rstep", "rc": "rgo"}
-# These change the world, so `back` goes back over them.
-OUTSIDE = {"tick", "clock", "power", "room", "cut", "mend", "kill", "term", "collect"}
-CHANGES = OUTSIDE | {"set", "rline", "rstep", "rgo", "drain", "settle", "fail", "step", "line", "into", "until", "go", "profile", "do", "type", "begin", "restore", "load"}
-STILL = ("disk", "network", "time")
-KEPT = 100
-# Steps of one `go`: a few seconds.
-MOST = 10_000_000
-
-
-class Refused(Exception):
-    pass
+#: What `hold` takes besides threads.
+PARTS = ("disk", "network", "time")
+#: So many commands can be gone back over.
+MAX_UNDO = 100
+#: Steps of one `go`: a few seconds.
+MAX_STEPS = 10_000_000
 
 
 class Debugger:
@@ -96,11 +91,11 @@ class Debugger:
         self.call = 0
         self.points: list[determino.Point] = []
         self.held: set[tuple[int, int, int]] = set()
-        self.still: set[str] = set()
-        self.before: list[tuple] = []
-        self.names: dict[str, tuple] = {}
-        self.done: list[str] = []
-        self.told = {m.number: len(m.console) for m in world.machines}
+        self.held_parts: set[str] = set()
+        self.undo: list[tuple] = []
+        self.kept: dict[str, tuple] = {}
+        self.recorded: list[str] = []
+        self.printed = {m.number: len(m.console) for m in world.machines}
         self.last = ""
 
     # What it is about
@@ -114,14 +109,19 @@ class Debugger:
         return Thread(self.world, self.who)
 
     @property
+    def scope(self) -> Scope:
+        """The call that is looked at, for the names in an expression."""
+        return Scope(self.thread, self.call)
+
+    @property
     def held_threads(self) -> list[Thread]:
         return [Thread(self.world, who) for who in sorted(self.held)]
 
     @property
     def all_held(self) -> list[determino.Hold]:
-        return [*self.held_threads, *sorted(self.still)]
+        return [*self.held_threads, *sorted(self.held_parts)]
 
-    def threads_of(self, words: list[str]) -> list[Thread]:
+    def threads_named(self, words: list[str]) -> list[Thread]:
         """`1` is thread 1 of the first process here, `0/0/1` the same with its machine and process, or a name."""
         if not words:
             return [self.thread]
@@ -137,14 +137,14 @@ class Debugger:
         return found
 
     def state(self) -> tuple:
-        return self.world.copy(), self.number, self.who, (set(self.held), set(self.still)), dict(self.told), len(self.done)
+        return self.world.copy(), self.number, self.who, (set(self.held), set(self.held_parts)), dict(self.printed), len(self.recorded)
 
     def back_to(self, state: tuple) -> None:
-        world, self.number, self.who, held, told, n = state
+        world, self.number, self.who, held, printed, n = state
         # It may be gone back to again.
-        self.world, self.told, self.call = world.copy(), dict(told), 0
-        self.held, self.still = set(held[0]), set(held[1])
-        del self.done[n:]
+        self.world, self.printed, self.call = world.copy(), dict(printed), 0
+        self.held, self.held_parts = set(held[0]), set(held[1])
+        del self.recorded[n:]
 
     # Commands
 
@@ -159,36 +159,46 @@ class Debugger:
         except ValueError as e:
             self.say(str(e))
             return True
-        name = WORDS.get(words[0], words[0])
-        if name == "quit":
+        if words[0] in QUIT:
             return False
-        does = getattr(self, f"do_{name.replace('break', 'break_')}", None)
-        if does is None:
+        command = COMMANDS.get(full_name(words[0]))
+        if command is None:
             self.say(f"unknown command {words[0]!r}; try help")
             return True
-        state = self.state() if name in CHANGES else None
+        changes_world = command.effect in (Effect.WORLD, Effect.HISTORY)
+        state = self.state() if changes_world else None
         done = True
         try:
-            does(words[1:])
+            command.run(self, words[1:])
         except (Refused, NotReached, NotModelled, ValueError, IndexError, KeyError, OSError) as e:
             kind = "not modelled: " if isinstance(e, NotModelled) else ""
             self.say(f"{kind}{e}")
             # These two went on until then.
             done = isinstance(e, (NotModelled, NotReached))
-        if done and state is not None and name not in ("restore", "load"):
-            self.done.append(line)
-        elif done and name in ("hold", "free", "thread", "machine", "break", "delete"):
-            self.done.append(line)
+        if done and command.effect in (Effect.WORLD, Effect.SESSION):
+            self.recorded.append(line)
         if state is not None:
-            self.before.append(state)
-            del self.before[:-KEPT]
-            self.shows_console()
+            self.undo.append(state)
+            del self.undo[:-MAX_UNDO]
+            self.show_console()
         return True
 
-    def shows_console(self) -> None:
+    def output_of(self, line: str, thread: Thread, call: int) -> str:
+        """Does a command as if this thread and this call had been chosen, and returns what it says."""
+        self.who, self.number, self.call = thread.who, thread.who[0], call
+        say = self.say
+        said: list[str] = []
+        self.say = said.append
+        try:
+            self.command(line)
+        finally:
+            self.say = say
+        return "\n".join(said)
+
+    def show_console(self) -> None:
         for m in self.world.machines:
-            new = m.console[self.told.get(m.number, 0):]
-            self.told[m.number] = len(m.console)
+            new = m.console[self.printed.get(m.number, 0):]
+            self.printed[m.number] = len(m.console)
             for line in new.splitlines():
                 self.say(f"console {m.number}| {line}")
 
@@ -204,9 +214,9 @@ class Debugger:
                      f"at {where}: {t.next_step}")
 
     def do_thread(self, words: list[str]) -> None:
-        self.who, self.call = self.threads_of(words)[0].who, 0
+        self.who, self.call = self.threads_named(words)[0].who, 0
         self.number = self.who[0]
-        self.shows_place()
+        self.show_place()
 
     def do_machine(self, words: list[str]) -> None:
         n = int(words[0])
@@ -214,45 +224,39 @@ class Debugger:
             raise Refused(f"there is no machine {n}")
         self.number, self.who, self.call = n, (n, 0, 0), 0
 
-    def shows_place(self) -> None:
+    def show_place(self) -> None:
         t = self.thread
         if t.is_gone:
             self.say(f"{t} no longer exists")
             return
         calls = t.calls
         self.say(f"{t.name or t} at {calls[0] if calls else 'its beginning'}: {t.next_step}")
-        self.shows_source(0)
+        self.show_source(0)
 
     def do_where(self, words: list[str]) -> None:
-        for i, c in enumerate(self.threads_of(words)[0].calls):
+        for i, c in enumerate(self.threads_named(words)[0].calls):
             mark = "*" if i == self.call and not words else " "
             self.say(f"{mark}{i} {c}")
 
     def do_up(self, words: list[str]) -> None:
-        self.chooses(self.call + int(words[0] if words else 1))
+        self.choose_call(self.call + int(words[0] if words else 1))
 
     def do_down(self, words: list[str]) -> None:
-        self.chooses(self.call - int(words[0] if words else 1))
+        self.choose_call(self.call - int(words[0] if words else 1))
 
-    def chooses(self, n: int) -> None:
+    def choose_call(self, n: int) -> None:
         calls = self.thread.calls
         if not 0 <= n < len(calls):
             raise Refused("there is no such call")
         self.call = n
         self.say(f"{n} {calls[n]}")
-        self.shows_source(0)
-
-    def the_call(self) -> determino.Call:
-        calls = self.thread.calls
-        if self.call >= len(calls):
-            raise Refused("the thread has no such call")
-        return calls[self.call]
+        self.show_source(0)
 
     def do_list(self, _: list[str]) -> None:
-        if not self.shows_source(5):
+        if not self.show_source(5):
             raise Refused("no source for this line")
 
-    def shows_source(self, around: int) -> bool:
+    def show_source(self, around: int) -> bool:
         calls = self.thread.calls
         c = calls[self.call] if self.call < len(calls) else None
         if c is None or c.line is None:
@@ -271,131 +275,45 @@ class Debugger:
         return bool(lines)
 
     def do_locals(self, _: list[str]) -> None:
-        call = self.the_call()
+        scope = self.scope
+        call = scope.call
         names = {slot: name for name, slot in call.names_and_slots}
         for slot, value in enumerate(call.locals):
-            self.say(f"#{slot} {names.get(slot, '')} = {value}{self.as_object(value)}")
-
-    def as_object(self, value: int) -> str:
-        """A class file doesn't say which locals are references. If an object begins there, it may be one."""
-        try:
-            found = self.machine.object_at(value) if value > 0 else None
-        except ValueError:
-            return ""
-        return "" if found is None else f"  or {found!r}"
+            found = scope.object_in(value)
+            self.say(f"#{slot} {names.get(slot, '')} = {value}{'' if found is None else f'  or {found!r}'}")
 
     def do_print(self, words: list[str]) -> None:
-        self.say(self.shown(self.value(" ".join(words))))
+        self.say(self.described(self.scope.read(" ".join(words))))
 
     def do_set(self, words: list[str]) -> None:
         what, equals, value = " ".join(words).partition("=")
         if not equals:
             raise Refused('set what? As `set Till.balance = 3`, `set name = "x"`')
         try:
-            self.changes(what.strip(), self.given(value.strip()))
+            self.scope.assign(what.strip(), self.scope.evaluate(value.strip()))
         except (ValueError, TypeError, OverflowError) as e:
             raise Refused(str(e)) from None
         self.do_print([what.strip()])
 
-    def given(self, words: str) -> object:
-        """A value as written in Java, or that of another place."""
-        if words in ("true", "false", "null"):
-            return {"true": True, "false": False, "null": None}[words]
-        if re.fullmatch(r"-?\d+", words):
-            return int(words)
-        if re.fullmatch(r"-?\d+\.\d*(e-?\d+)?", words):
-            return float(words)
-        if re.fullmatch(r'"[^"]*"|\'[^\']\'', words):
-            return words[1:-1]
-        return self.value(words)
-
-    def changes(self, what: str, value: object) -> None:
-        *before, last = re.findall(r"\[\d+\]|[\w$<>]+", what) or [""]
-        if not before and self.thread.calls and last in self.the_call().raw_locals:
-            return self.the_call().change(last, value)
-        try:
-            self.machine.views(what)
-        except ValueError:
-            of = self.value(".".join(before).replace(".[", "[")) if before else None
-            if not isinstance(of, Object):
-                raise Refused(f"{what} is not a local variable, field, or element") from None
-            return self.machine.change(of, last.strip("[]"), value)
-        self.machine.change(what, value)
-
-    def value(self, what: str) -> object:
-        """A local, a static field or an address, and what it leads to."""
-        parts = re.findall(r"@\d+|#\d+|\[\d+\]|[\w$<>]+", what)
-        if not parts:
-            raise Refused("missing expression to print")
-        first, rest = parts[0], parts[1:]
-        if first.startswith("@"):
-            found = self.machine.object_at(int(first[1:]))
-        elif first.startswith("#"):
-            found = self.the_call().locals[int(first[1:])]
-            found = self.machine.object_at(found) if rest else found
-        elif self.thread.calls and first in self.the_call().raw_locals:
-            call = self.the_call()
-            found = call.raw_locals[first]
-            if rest or self.as_object(found):
-                found = call.local(first)
-        elif first == "this" and self.thread.calls:
-            found = self.the_call().local(0)
-        else:
-            for n in range(1, len(rest) + 1):
-                try:
-                    found = self.machine.static_field(".".join(parts[:n + 1]))
-                except ValueError:
-                    continue
-                rest = rest[n:]
-                break
-            else:
-                raise Refused(f"no local variable or static field named {what}")
-        return self.within(found, "".join(p if p.startswith("[") else f".{p}" for p in rest))
-
-    @staticmethod
-    def within(found: object, path: str) -> object:
-        """`.field[3].other` of it."""
-        for part in re.findall(r"\[\d+\]|[\w$<>]+", path):
-            if part.startswith("["):
-                if not isinstance(found, Array):
-                    raise Refused(f"{found!r} is not an array")
-                found = found[int(part[1:-1])]
-            elif not isinstance(found, Object):
-                raise Refused(f"{found!r} has no field {part}")
-            else:
-                found = found[part]
-        return found
-
     def do_views(self, words: list[str]) -> None:
-        what = " ".join(words)
-        *before, last = re.findall(r"@\d+|#\d+|\[\d+\]|[\w$<>]+", what) or [""]
-        try:
-            v = self.machine.views(what)
-        except ValueError:
-            try:
-                of = self.value(".".join(before).replace(".[", "[")) if before else None
-            except Refused:
-                of = None
-            if not isinstance(of, Object):
-                raise Refused(f"{what} is not a field or element") from None
-            v = self.machine.views(of, last.strip("[]"))
+        v = self.scope.views(" ".join(words))
         rows = [("in memory", repr(v.in_memory), "")]
         for t in v.threads:
             may = " or ".join(map(repr, t.may_load)) or "nothing yet"
             own = ", ".join("not known yet" if o is None else repr(o) for o in t.on_its_way)
             rows.append((str(t.thread.name or t.thread), may, f"on its way: {own}" if own else ""))
-        wide = [max(len(r[i]) for r in rows) for i in (0, 1)]
+        widths = [max(len(r[i]) for r in rows) for i in (0, 1)]
         self.say(f"{'volatile ' if v.is_volatile else ''}{v.name}")
         for a, b, c in rows:
-            self.say(f"  {a:{wide[0]}}  {b:{wide[1]}}  {c}".rstrip())
+            self.say(f"  {a:{widths[0]}}  {b:{widths[1]}}  {c}".rstrip())
 
     @staticmethod
-    def shown(value: object) -> str:
+    def described(value: object) -> str:
         if isinstance(value, Array):
             some = value[:20]
             return f"{value!r} of {len(value)}: {some}{' ...' if len(value) > 20 else ''}"
         if isinstance(value, Object):
-            return "\n".join([repr(value), *(f"  {k} = {v!r}" for k, v in value._fields().items())])
+            return "\n".join([repr(value), *(f"  {k} = {v!r}" for k, v in fields(value).items())])
         return repr(value)
 
     def do_look(self, words: list[str]) -> None:
@@ -413,7 +331,7 @@ class Debugger:
 
     def do_step(self, words: list[str]) -> None:
         self.thread.step(int(words[0]) if words else 1)
-        self.shows_place()
+        self.show_place()
 
     def do_line(self, words: list[str], into: bool = False) -> None:
         t = self.thread
@@ -421,18 +339,18 @@ class Debugger:
         if not ended and not t.is_gone:
             self.say(f"did not reach another line: {ended.reason}; `can` shows what can happen, and `line all` allows it")
         self.call = 0
-        self.shows_place()
+        self.show_place()
 
     def do_into(self, words: list[str]) -> None:
         self.do_line(words, True)
 
     def do_until(self, words: list[str]) -> None:
-        self.thread.until(*self.points_of(words))
+        self.thread.until(*self.points_in(words))
         self.call = 0
-        self.shows_place()
+        self.show_place()
 
     @staticmethod
-    def points_of(words: list[str]) -> list[str]:
+    def points_in(words: list[str]) -> list[str]:
         """`store A.x load A.y` are two points."""
         found: list[str] = []
         kind = ""
@@ -447,23 +365,23 @@ class Debugger:
         return found
 
     def do_go(self, words: list[str]) -> None:
-        self.goes([*self.points_of(words), *self.points])
+        self.run([*self.points_in(words), *self.points])
 
     def do_profile(self, words: list[str]) -> None:
         with self.world.profile() as p:
             self.do_go(words)
         self.say(str(p))
 
-    def goes(self, points: list) -> None:
+    def run(self, points: list) -> None:
         t = self.thread
         if points and t.who not in self.held and not t.is_gone and t.can_go and t.is_at(*points):
             # It was stopped here before.
             t.step()
-        ended = self.world.run(until=points, hold=self.all_held, max_steps=MOST)
+        ended = self.world.run(until=points, hold=self.all_held, max_steps=MAX_STEPS)
         if ended.thread:
             self.who, self.number, self.call = ended.thread.who, ended.thread.who[0], 0
             self.say(f"after {ended.steps} steps")
-            self.shows_place()
+            self.show_place()
         elif ended.reason == "limit":
             self.say(f"still running after {ended.steps} steps; run `go` again to continue, or `threads` to inspect threads")
         else:
@@ -474,33 +392,33 @@ class Debugger:
                     self.say(f"machine {m.number}: the program ended with {m.status}")
 
     def do_rgo(self, words: list[str]) -> None:
-        points = [determino._point(p) for p in self.points_of(words)] or self.points
+        points = [as_point(p) for p in self.points_in(words)] or self.points
         if not points:
             raise Refused("missing target: specify a point or a breakpoint")
         at = self.world.back_to(*points)
         if at is None:
             raise Refused("no thread has been there since the beginning")
         self.who, self.number, self.call = at.who, at.who[0], 0
-        self.shows_place()
+        self.show_place()
 
     def do_rline(self, words: list[str]) -> None:
         for _ in range(int(words[0]) if words else 1):
             self.thread.back_a_line()
         self.call = 0
-        self.shows_place()
+        self.show_place()
 
     def do_rstep(self, words: list[str]) -> None:
         for _ in range(int(words[0]) if words else 1):
             self.thread.back_a_step()
         self.call = 0
-        self.shows_place()
+        self.show_place()
 
     def do_begin(self, words: list[str]) -> None:
-        self.goes([determino.begins(" ".join(words))])
+        self.run([determino.begins(" ".join(words))])
 
-    def do_break_(self, words: list[str]) -> None:
-        for p in self.points_of(words):
-            self.points.append(determino._point(p))
+    def do_break(self, words: list[str]) -> None:
+        for p in self.points_in(words):
+            self.points.append(as_point(p))
         for i, p in enumerate(self.points):
             self.say(f"{i} {p}")
 
@@ -508,17 +426,17 @@ class Debugger:
         del self.points[int(words[0])]
 
     def do_hold(self, words: list[str]) -> None:
-        threads = [w for w in words if w not in STILL]
+        threads = [w for w in words if w not in PARTS]
         if threads or not words:
-            self.held.update(t.who for t in self.threads_of(threads))
-        self.still.update(w for w in words if w in STILL)
+            self.held.update(t.who for t in self.threads_named(threads))
+        self.held_parts.update(w for w in words if w in PARTS)
         self.say(f"held: {', '.join(map(str, self.all_held))}")
 
     def do_free(self, words: list[str]) -> None:
-        threads = [w for w in words if w not in STILL]
+        threads = [w for w in words if w not in PARTS]
         if threads or not words:
-            self.held.difference_update(t.who for t in self.threads_of(threads))
-        self.still.difference_update(words)
+            self.held.difference_update(t.who for t in self.threads_named(threads))
+        self.held_parts.difference_update(words)
 
     def do_can(self, _: list[str]) -> None:
         for step in self.world.possible_steps():
@@ -526,10 +444,10 @@ class Debugger:
 
     def do_do(self, words: list[str]) -> None:
         self.world.step(" ".join(words))
-        self.shows_place()
+        self.show_place()
 
     def do_drain(self, words: list[str]) -> None:
-        for t in self.threads_of(words):
+        for t in self.threads_named(words):
             who = "/".join(map(str, t.who))
             own = re.compile(rf"(drain|late) {who}(/|$)")
             n = 0
@@ -543,7 +461,7 @@ class Debugger:
 
     def do_fail(self, _: list[str]) -> None:
         self.thread.fail()
-        self.shows_place()
+        self.show_place()
 
     def do_type(self, words: list[str]) -> None:
         self.machine.type(" ".join(words) + "\n")
@@ -559,24 +477,24 @@ class Debugger:
     def do_power(self, _: list[str]) -> None:
         self.machine.fail_power()
         self.who, self.call = (self.number, 0, 0), 0
-        self.shows_place()
+        self.show_place()
 
     def do_room(self, words: list[str]) -> None:
         self.machine.limit_disk_space(None if words[0] == "all" else int(words[0]))
 
-    def other(self, words: list[str]) -> determino.Machine:
+    def other_machine(self, words: list[str]) -> determino.Machine:
         n = int(words[0])
         if not 0 <= n < len(self.world.machines) or n == self.number:
             raise Refused(f"there is no other machine {n}")
         return self.world.machines[n]
 
     def do_cut(self, words: list[str]) -> None:
-        self.world.cut(self.machine, self.other(words))
+        self.world.cut(self.machine, self.other_machine(words))
 
     def do_mend(self, words: list[str]) -> None:
-        self.world.mend(self.machine, self.other(words))
+        self.world.mend(self.machine, self.other_machine(words))
 
-    def process_of(self, words: list[str]) -> determino.Process:
+    def process_named(self, words: list[str]) -> determino.Process:
         n = int(words[0]) if words else self.who[1]
         found = next((p for p in self.machine.processes if p.number == n), None)
         if found is None:
@@ -584,32 +502,32 @@ class Debugger:
         return found
 
     def do_kill(self, words: list[str]) -> None:
-        self.process_of(words).kill()
+        self.process_named(words).kill()
 
     def do_term(self, words: list[str]) -> None:
-        self.process_of(words).terminate()
+        self.process_named(words).terminate()
 
     def do_collect(self, words: list[str]) -> None:
-        self.process_of([]).collect(soft=words == ["soft"])
+        self.process_named([]).collect(soft=words == ["soft"])
 
     def do_back(self, words: list[str]) -> None:
         n = int(words[0]) if words else 1
-        if not 0 < n <= len(self.before):
-            raise Refused(f"only {len(self.before)} available to go back over")
-        self.back_to(self.before[-n])
-        del self.before[-n:]
-        self.shows_place()
+        if not 0 < n <= len(self.undo):
+            raise Refused(f"only {len(self.undo)} available to go back over")
+        self.back_to(self.undo[-n])
+        del self.undo[-n:]
+        self.show_place()
 
     def do_keep(self, words: list[str]) -> None:
-        self.names[words[0]] = (self.state(), list(self.done))
+        self.kept[words[0]] = (self.state(), list(self.recorded))
 
     def do_restore(self, words: list[str]) -> None:
-        if words[0] not in self.names:
+        if words[0] not in self.kept:
             raise Refused(f"nothing saved as {words[0]}")
-        state, done = self.names[words[0]]
+        state, done = self.kept[words[0]]
         self.back_to(state)
-        self.done = list(done)
-        self.shows_place()
+        self.recorded = list(done)
+        self.show_place()
 
     def do_save(self, words: list[str]) -> None:
         self.world.save(words[0])
@@ -620,14 +538,98 @@ class Debugger:
     def do_load(self, words: list[str]) -> None:
         self.world = World.load(words[0])
         self.world.history = True
-        self.who, self.call, self.done = at_work(self.world).who, 0, [f"load {shlex.quote(words[0])}"]
+        self.who, self.call, self.recorded = at_work(self.world).who, 0, [f"load {shlex.quote(words[0])}"]
         self.number = self.who[0]
-        self.told = {m.number: len(m.console) for m in self.world.machines}
-        self.shows_place()
+        self.printed = {m.number: len(m.console) for m in self.world.machines}
+        self.show_place()
 
     def do_record(self, words: list[str]) -> None:
         with open(words[0], "w", encoding="utf-8") as f:
-            f.write("".join(f"{line}\n" for line in self.done))
+            f.write("".join(f"{line}\n" for line in self.recorded))
+
+
+class Effect(enum.Enum):
+    """What a command changes."""
+    #: Nothing: it shows something, or keeps it.
+    NONE = enum.auto()
+    #: What the debugger looks at, holds or stops at. `record` writes the command.
+    SESSION = enum.auto()
+    #: The world. `record` writes the command, and `back` goes back over it.
+    WORLD = enum.auto()
+    #: The world, and what `record` writes. `back` goes back over it.
+    HISTORY = enum.auto()
+
+
+class Command(NamedTuple):
+    run: Callable[[Debugger, list[str]], None]
+    effect: Effect = Effect.NONE
+    short: tuple[str, ...] = ()
+
+
+#: The commands by their full names, in the order of `HELP`.
+COMMANDS = {
+    "help": Command(Debugger.do_help, short=("h",)),
+    # where it stands
+    "threads": Command(Debugger.do_threads, short=("t",)),
+    "thread": Command(Debugger.do_thread, Effect.SESSION),
+    "where": Command(Debugger.do_where, short=("w", "bt")),
+    "up": Command(Debugger.do_up),
+    "down": Command(Debugger.do_down),
+    "list": Command(Debugger.do_list, short=("l",)),
+    "locals": Command(Debugger.do_locals),
+    "print": Command(Debugger.do_print, short=("p",)),
+    "set": Command(Debugger.do_set, Effect.WORLD),
+    "views": Command(Debugger.do_views),
+    "look": Command(Debugger.do_look),
+    # going on
+    "step": Command(Debugger.do_step, Effect.WORLD, short=("s",)),
+    "line": Command(Debugger.do_line, Effect.WORLD, short=("n",)),
+    "into": Command(Debugger.do_into, Effect.WORLD, short=("i",)),
+    "until": Command(Debugger.do_until, Effect.WORLD, short=("u",)),
+    "go": Command(Debugger.do_go, Effect.WORLD, short=("g", "c")),
+    "profile": Command(Debugger.do_profile, Effect.WORLD),
+    "hold": Command(Debugger.do_hold, Effect.SESSION),
+    "free": Command(Debugger.do_free, Effect.SESSION),
+    "can": Command(Debugger.do_can),
+    "do": Command(Debugger.do_do, Effect.WORLD),
+    "drain": Command(Debugger.do_drain, Effect.WORLD),
+    "settle": Command(Debugger.do_settle, Effect.WORLD),
+    "fail": Command(Debugger.do_fail, Effect.WORLD),
+    "type": Command(Debugger.do_type, Effect.WORLD),
+    # what comes from outside
+    "tick": Command(Debugger.do_tick, Effect.WORLD),
+    "clock": Command(Debugger.do_clock, Effect.WORLD),
+    "power": Command(Debugger.do_power, Effect.WORLD),
+    "room": Command(Debugger.do_room, Effect.WORLD),
+    "cut": Command(Debugger.do_cut, Effect.WORLD),
+    "mend": Command(Debugger.do_mend, Effect.WORLD),
+    "kill": Command(Debugger.do_kill, Effect.WORLD),
+    "term": Command(Debugger.do_term, Effect.WORLD),
+    "collect": Command(Debugger.do_collect, Effect.WORLD),
+    # points
+    "break": Command(Debugger.do_break, Effect.SESSION, short=("b",)),
+    "delete": Command(Debugger.do_delete, Effect.SESSION),
+    "begin": Command(Debugger.do_begin, Effect.WORLD),
+    # there and back
+    "rline": Command(Debugger.do_rline, Effect.WORLD, short=("rn",)),
+    "rstep": Command(Debugger.do_rstep, Effect.WORLD, short=("rs",)),
+    "rgo": Command(Debugger.do_rgo, Effect.WORLD, short=("rc",)),
+    "back": Command(Debugger.do_back),
+    "keep": Command(Debugger.do_keep),
+    "restore": Command(Debugger.do_restore, Effect.HISTORY),
+    "save": Command(Debugger.do_save),
+    "load": Command(Debugger.do_load, Effect.HISTORY),
+    "script": Command(Debugger.do_script),
+    "record": Command(Debugger.do_record),
+    "machine": Command(Debugger.do_machine, Effect.SESSION),
+}
+FULL_NAMES = {short: name for name, command in COMMANDS.items() for short in command.short}
+QUIT = ("quit", "q")
+
+
+def full_name(word: str) -> str:
+    """Of a command that may be a short form."""
+    return FULL_NAMES.get(word, word)
 
 
 def at_work(world: World) -> Thread:
@@ -654,13 +656,10 @@ def main(args: list[str]) -> int:
     p.add_argument("arguments", nargs="*", help="arguments passed to main")
     p.add_argument("--load", action="store_true")
     p.add_argument("--class-path", help="comma-separated entries within the directory")
-    p.add_argument("--memory", default="plain", help="memory model: plain, x86, arm, and others")
-    p.add_argument("--jdk", help="path to a JDK (21 or newer); defaults to JAVA_HOME")
+    add_machine_options(p)
     p.add_argument("--option", action="append", default=[], help="JVM option, e.g. --option=-Dname=value")
-    p.add_argument("--seed", type=int)
     p.add_argument("--processors", type=int)
     p.add_argument("--bits", type=int, help="word size in bits (use 32 for a 32-bit processor)")
-    p.add_argument("--jvm", default="hotspot", help="JVM implementation rules for JDK classes: hotspot or openj9")
     p.add_argument("--ipv6", action="store_true", help="enable IPv6 on the emulated machine")
     p.add_argument("--quirk", action="append", default=[], metavar="NAME[:off]",
                    help="enable or disable a JVM or system quirk (see docs for the list)")
@@ -672,16 +671,14 @@ def main(args: list[str]) -> int:
     p.add_argument("--listen", type=int, metavar="PORT",
                    help="listen on this port for a JDWP debugger (such as an IDE)")
     a = p.parse_args(args)
-    # A program can print letters that the console here doesn't have, as those of Windows often don't.
-    for out in (sys.stdout, sys.stderr):
-        if isinstance(out, io.TextIOWrapper):
-            out.reconfigure(errors="backslashreplace")
+    print_any_letter()
+    quirks = {q.removesuffix(":off"): not q.endswith(":off") for q in a.quirk}
     if a.screen:
         from determino import screen
         given = {"jdk": a.jdk, "args": a.arguments, "vmArgs": a.option, "seed": a.seed, "processors": a.processors, "bits": a.bits,
-                 "gc": True if a.gc else None, "quirks": {q.removesuffix(":off"): not q.endswith(":off") for q in a.quirk}}
+                 "gc": True if a.gc else None, "quirks": quirks}
         try:
-            return screen.runs(mainClass=a.main, classPath=a.files, sourcePaths=[a.source or "."], memory=a.memory, jvm=a.jvm,
+            return screen.run(mainClass=a.main, classPath=a.files, sourcePaths=[a.source or "."], memory=a.memory, jvm=a.jvm,
                                session=a.files if a.load else None, **given)
         except (ValueError, OSError, screen.Refusal) as e:
             print(e, file=sys.stderr)
@@ -693,15 +690,13 @@ def main(args: list[str]) -> int:
             world = World()
             world.java(a.files, a.main, class_path=a.class_path, memory=a.memory, jdk=a.jdk, options=a.option,
                        arguments=a.arguments, seed=a.seed, processors=a.processors, bits=a.bits, jvm=a.jvm,
-                       ipv6=a.ipv6,
-                       gc=True if a.gc else None,
-                       quirks={q.removesuffix(":off"): not q.endswith(":off") for q in a.quirk})
+                       ipv6=a.ipv6, gc=True if a.gc else None, quirks=quirks)
     except (ValueError, OSError) as e:
         print(e, file=sys.stderr)
         return 2
     if a.jdb or a.listen is not None:
         try:
-            return jdb.runs(world, a.jdk, a.source) if a.jdb else jdb.listens(world, a.listen)
+            return jdb.run(world, a.jdk, a.source) if a.jdb else jdb.listen(world, a.listen)
         except (ValueError, OSError) as e:
             print(e, file=sys.stderr)
             return 2
@@ -714,8 +709,8 @@ def main(args: list[str]) -> int:
                     print(f"> {line.strip()}")
                     if not d.command(line):
                         return 0
-    asks = "> " if sys.stdin.isatty() else ""
-    if asks:
+    prompt = "> " if sys.stdin.isatty() else ""
+    if prompt:
         try:
             import readline  # noqa: F401
         except ImportError:
@@ -723,7 +718,7 @@ def main(args: list[str]) -> int:
         print("type help for available commands")
     while True:
         try:
-            line = input(asks)
+            line = input(prompt)
         except EOFError:
             return 0
         except KeyboardInterrupt:

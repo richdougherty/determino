@@ -78,7 +78,7 @@ jobs:
       - run: make python
       - name: The docs' samples with JDK 25
         if: matrix.os == 'ubuntu-24.04'
-        run: cd python && JAVA_HOME=$LINUX_JDK25 python3 -m unittest tests.test_docs
+        run: cd python/tests && JAVA_HOME=$LINUX_JDK25 python3 -m unittest test_docs
       - run: make java
 
   # The way the README says.
@@ -93,5 +93,5 @@ jobs:
           java-version: '21'
       - run: pip install ./python
       - run: |
-          javac -g -d /tmp/classes guests/Hello.java
+          javac -g -d /tmp/classes tests/guests/Hello.java
           cd /tmp && echo go | python3 -m determino classes Hello

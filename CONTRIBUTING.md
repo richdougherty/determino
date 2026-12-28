@@ -16,7 +16,28 @@ make check      # formatting and lints
 make test       # all tests, some ten minutes on four cores
 ```
 
-Run `make world`, `make python`, or `make java` to run one part. Run a single test with `cargo test --profile quick --test worlds NAME`.
+Run `make world`, `make python`, or `make java` to run one part. To run a single test:
+
+```sh
+cargo test --profile quick --test worlds NAME
+cd python/tests && PYTHONPATH=.. python3 -m unittest test_disk.Disk.test_a_disk_nobody_knows_is_refused
+sh java/test.sh java/target/determino.jar callsLeadToObjects
+```
+
+The last two use the library as `sh python/build.sh` or `sh java/build.sh` built it. Changes to the Python files need no new build.
+
+The tests of the Python library are in `python/tests`, one file for each subject. `support.py` has what they share.
+
+| | |
+|---|---|
+| `test_run`, `test_memory`, `test_values` | Runs and their points; loads, stores and the garbage collector; calls and objects. |
+| `test_compiler`, `test_profile`, `test_kept` | Compiled code, intrinsics and quirks; profiles; kept worlds. |
+| `test_disk`, `test_network`, `test_processes` | Files and power cuts; connections; several processes on a machine. |
+| `test_debugger`, `test_dap`, `test_screen` | The text debugger, the Debug Adapter Protocol server, and the screen. |
+| `test_java`, `test_real` | `determino-java --isolated`, and the same command with this computer's files and network. |
+| `test_examples`, `test_docs`, `test_stub` | `examples/`, the samples and links in the documentation, and the types of the native module. |
+
+The tests of the Java library are in `java/src/test/java/WorldTest.java`.
 
 For tests of macOS and Windows programs, set `JDK21_MAC`, `JDK25_MAC`, `JDK21_WINDOWS`, and `JDK25_WINDOWS` to unpacked JDKs for those systems. Set `JDK21_32` to an unpacked JDK for Linux on 32-bit x86. Any computer works, because only their class files are read. `scripts/jdks.sh` downloads all of them (about 2.5 GB):
 
@@ -32,13 +53,19 @@ Use the last line to test on a Mac. The emulated machine uses the system of the 
 
 | | |
 |---|---|
-| `src/` | The machine. Start with `world.rs`, then `guest.rs`, which is the boundary between a machine and what runs on it. Below that boundary are `os/`, `disk/`, `net/`, and `memory/`. Above it is `jvm/`, with `compiler/` and `zip/`. `drive.rs` and `script.rs` are for whoever drives. |
-| `tests/` | Rust tests, each driving one world to one place. |
-| `guests/` | Java programs that the tests run, their class files, and what a real JVM printed. |
-| `python/` | The Python library, its debugger, examples, and `findings/` (faults in the JDK's own classes). |
-| `java/` | The Java library. |
-| `clusters/` | ZooKeeper and Kafka on several machines. `run.py` requires Maven and network access. |
-| `scripts/`, `examples/` | The reference page generator, and programs that measure speed. |
+| `src/` | The machine. Start with `lib.rs`, which describes the layers, then `world.rs` and `step.rs`. |
+| `src/drive/`, `src/jdwp/` | For whoever drives a world: create machines (`setup.rs`), run to a point (`run.rs`), read values (`inspect.rs`), go back (`history/`), and serve a Java debugger. |
+| `src/jvm/`, `src/compiler/` | The JVM that interprets class files, and what a JIT compiler may reorder. |
+| `src/guest/` | The boundary between a machine and what runs on it: every request a program can make, and the answers. |
+| `src/os/`, `src/memory/`, `src/disk/`, `src/net/` | The machine below that boundary. |
+| `src/outside/` | Connects a machine to the real files, network and clock, and records them. |
+| `src/quirks.rs` | Known faults of real JVMs and systems that can be switched on and off. |
+| `tests/` | Rust tests, each driving one world to one place. `tests/worlds/` has a file for each subject. |
+| `tests/guests/` | Java programs that the tests of all three languages run, their class files, and what a real JVM printed. |
+| `python/` | The Python library and its debugger. |
+| `examples/` | Programs with well-known faults (`concurrency/`), faults in the JDK's own classes (`jdk-faults/`), and ZooKeeper and Kafka on several machines (`clusters/`), each with scripts. |
+| `java/` | The Java library, with the native code that it calls in `native/`. |
+| `scripts/`, `benches/` | The reference page generator, and a program that measures speed. |
 | `docs/` | The documentation. `python/tests/test_docs.py` runs each sample in it. |
 
 ## Making a change
@@ -46,7 +73,7 @@ Use the last line to test on a Mac. The emulated machine uses the system of the 
 - **Include a small test with every fix**, named after the behaviour, that fails without the fix. A test in `tests/` drives one world straight to the place and takes well under a second.
 - **Cite a source for what the machine does**: the Java specification, the JDK's code, a processor manual, a kernel manual, or what a real machine printed. State the source in the commit or a comment.
 - **Read GPL code, such as HotSpot or Linux, for facts only.** Write them down in your own words, and copy nothing from it.
-- **Stop by name (`Stop::NotModelled`) if exact emulation is not possible.** A wrong answer is worse than none.
+- **Stop by name (`stop("...")`) if exact emulation is not possible.** The libraries raise it as `NotModelled`. A wrong answer is worse than none.
 - **Nothing in `src/` chooses.** A new way for things to go is a new step that `can()` lists.
 - After changing a guest's Java, run `make programs` to compile it and query a real JDK 21 again.
 - After changing the Python library, run `python3 scripts/python_reference.py` to write its reference page.

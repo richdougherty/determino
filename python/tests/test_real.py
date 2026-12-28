@@ -13,9 +13,10 @@ import time
 import unittest
 import urllib.request
 
+from support import ROOT, environment
+
 import determino
 
-ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
 HOME = pathlib.Path(os.environ.get("JAVA_HOME", "/usr"))
 BIN = HOME / "bin"
 
@@ -48,10 +49,9 @@ class Real(unittest.TestCase):
     def setUpClass(cls):
         cls.at = tempfile.mkdtemp()
         cls.addClassCleanup(shutil.rmtree, cls.at)
-        sources = sorted(map(str, (ROOT / "guests" / "real").glob("*.java")))
+        sources = sorted(map(str, (ROOT / "tests" / "guests" / "real").glob("*.java")))
         # Without what would make `java` say more than the program.
-        cls.environment = {k: v for k, v in os.environ.items() if k not in ("JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "CLASSPATH")}
-        cls.environment |= {"PYTHONPATH": str(ROOT / "python"), "SAID": "by the test"}
+        cls.environment = {k: v for k, v in environment(SAID="by the test").items() if k not in ("JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "CLASSPATH")}
         subprocess.run([BIN / "javac", "-d", os.path.join(cls.at, "classes"), *sources], check=True, env=cls.environment, stderr=subprocess.DEVNULL)
 
     def begins(self, *words, java=None, **more):
@@ -67,12 +67,12 @@ class Real(unittest.TestCase):
         except subprocess.TimeoutExpired:
             ours.send_signal(signal.SIGQUIT)  # It says where its threads are.
             try:
-                ours.communicate(timeout=10)
+                had = ours.communicate(timeout=10)
             except subprocess.TimeoutExpired as e:
-                self.fail(f"{words} doesn't come to its end: {(e.stdout or b'').decode()}\n{(e.stderr or b'').decode()}")
+                had = (e.stdout or b"").decode(), (e.stderr or b"").decode()
             finally:
                 ours.kill()
-            raise
+            self.fail(f"{words} doesn't come to its end:\n" + "\n".join(had))
         self.assertEqual((ours.returncode, *had), (real.returncode, *expected))
 
     def test_what_a_program_sees_around_it(self):
@@ -135,10 +135,10 @@ class Real(unittest.TestCase):
         self.assertEqual((p.communicate(timeout=60)[1], p.returncode), ("", 128 + signal.SIGTERM))
 
     def test_modules_beside_a_class_path(self):
-        self.same("-p", str(ROOT / "guests" / "modular" / "files"), "--add-modules", "app", "Waits", "modules")
+        self.same("-p", str(ROOT / "tests" / "guests" / "modular" / "files"), "--add-modules", "app", "Waits", "modules")
 
     def test_javac_writes_the_same_classes(self):
-        source = str(ROOT / "guests" / "real" / "Echoes.java")
+        source = str(ROOT / "tests" / "guests" / "real" / "Echoes.java")
         self.assertEqual(self.begins("-m", "jdk.compiler/com.sun.tools.javac.Main", "-d", "ours", source).communicate(timeout=100), ("", ""))
         for name in os.listdir(os.path.join(self.at, "ours")):
             self.assertEqual(pathlib.Path(self.at, "ours", name).read_bytes(), pathlib.Path(self.at, "classes", name).read_bytes())

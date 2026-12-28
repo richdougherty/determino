@@ -27,6 +27,6 @@ check:             ## formatting and lints
 	cargo clippy --workspace --all-targets --locked -- -D warnings
 
 programs:          ## the test programs' class files and what a real JVM prints of them, made anew
-	sh guests/build.sh
+	sh tests/guests/build.sh
 
 .PHONY: help test world python java check programs

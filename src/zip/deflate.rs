@@ -124,7 +124,7 @@ enum Did {
     Finished,
 }
 
-pub struct Made {
+pub struct DeflateOutput {
     pub end: End,
     pub took: usize,
     pub out: Vec<u8>,
@@ -165,15 +165,15 @@ impl Deflate {
         *self = Deflate::new(self.level as i32, self.strategy, self.framed);
     }
 
-    pub fn run(&mut self, input: &[u8], room: usize, flush: u32) -> Made {
+    pub fn run(&mut self, input: &[u8], room: usize, flush: u32) -> DeflateOutput {
         let mut io = Io { input, out: Vec::new(), room };
         let end = self.deflate(&mut io, flush);
-        Made { end, took: input.len() - io.input.len(), out: io.out }
+        DeflateOutput { end, took: input.len() - io.input.len(), out: io.out }
     }
 
     /// Another level or strategy from here on. What came before is written first, and if there isn't room for that,
     /// nothing changes.
-    pub fn change(&mut self, input: &[u8], room: usize, level: i32, strategy: u32) -> Made {
+    pub fn change(&mut self, input: &[u8], room: usize, level: i32, strategy: u32) -> DeflateOutput {
         let mut io = Io { input, out: Vec::new(), room };
         let level = if level < 0 { 6 } else { level as usize };
         let another = strategy != self.strategy || LEVELS[level].0 != LEVELS[self.level].0;
@@ -197,11 +197,11 @@ impl Deflate {
             }
             (self.level, self.strategy) = (level, strategy);
         }
-        Made { end, took: input.len() - io.input.len(), out: io.out }
+        DeflateOutput { end, took: input.len() - io.input.len(), out: io.out }
     }
 
     /// Whether it can be given now. As in zlib, after the sum at the end it can, and changes nothing that is seen.
-    pub fn dictionary(&mut self, bytes: &[u8]) -> bool {
+    pub fn set_dictionary(&mut self, bytes: &[u8]) -> bool {
         if self.framed && self.stage != Stage::Begins && !self.closed || self.ahead > 0 {
             return false;
         }
@@ -1100,12 +1100,12 @@ mod tests {
     #[test]
     fn a_dictionary_is_taken_before_the_first_byte_and_after_the_last_but_not_between() {
         let mut d = Deflate::new(6, 0, true);
-        assert!(d.dictionary(b"known"));
+        assert!(d.set_dictionary(b"known"));
         d.run(b"some", 100, NONE);
-        assert!(!d.dictionary(b"known"));
+        assert!(!d.set_dictionary(b"known"));
         d.run(b"", 100, FINISH);
         let sum = d.sum;
-        assert!(d.dictionary(b"known"));
+        assert!(d.set_dictionary(b"known"));
         assert_eq!(d.sum, sum);
     }
 

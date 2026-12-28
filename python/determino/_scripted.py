@@ -1,0 +1,180 @@
+"""Processes that a script drives instead of a program."""
+
+from __future__ import annotations
+
+import errno
+import os
+from typing import TYPE_CHECKING, Any, List, Optional, Union
+
+from ._errors import NotReached
+from ._process import Process
+
+if TYPE_CHECKING:
+    from ._machine import Machine
+
+
+class ScriptedProcess(Process):
+    """A scripted process without a program: the script drives it one kernel call at a time (`Machine.scripted_process`). Files, locks,
+    and the network treat it like any other process; only what it does next comes from the script.
+
+    Kernel errors raise Python's `OSError` (such as `FileNotFoundError`), and the process continues. If a call would have
+    to wait, it is `NotReached` and nothing happens. With `now=False`, the process stands before the call instead, completes
+    it when it can while the world runs, and `answer` holds the result."""
+
+    def open(self, path: str, mode: str = "r", *, now: bool = True) -> File:
+        """Opens a file.
+
+        mode: r, w, a, or x, optionally with +, as in Python's `open`. Always in bytes."""
+        return self._call(now, "open", path, mode)
+
+    def file(self, number: int) -> File:
+        """The file that it has open by this number. 0 is standard input, 1 is standard output, and 2 is standard error: the
+        console, or whatever the parent process chose."""
+        return File(self, number)
+
+    def list(self, path: str, *, now: bool = True) -> List[str]:
+        return self._call(now, "list", path)
+
+    def make_directory(self, path: str, *, now: bool = True) -> None:
+        self._call(now, "make directory", path)
+
+    def remove(self, path: str, *, now: bool = True) -> None:
+        self._call(now, "remove", path)
+
+    def remove_directory(self, path: str, *, now: bool = True) -> None:
+        self._call(now, "remove directory", path)
+
+    def rename(self, path: str, to: str, *, now: bool = True) -> None:
+        """Renames a file, replacing whatever was at the new name."""
+        self._call(now, "rename", path, to)
+
+    def connect(self, port: int, to: Optional[Machine] = None, *, now: bool = True) -> File:
+        """Connects to a listener on this machine or another machine. Its connection request must arrive as a network step, so
+        this is mostly used with `now=False`."""
+        socket = self._call(True, "socket")
+        address = self._world._native.address(to.number) if to else ""
+        try:
+            return self._call(now, "connect", socket.number, address, port)
+        except (NotReached, OSError):
+            socket.close()
+            raise
+
+    def listen(self, port: int) -> File:
+        """Listens for incoming connections on this port; `accept` returns them."""
+        socket = self._call(True, "socket")
+        try:
+            self._call(True, "bind", socket.number, port)
+            self._call(True, "listen", socket.number)
+        except OSError:
+            socket.close()
+            raise
+        return socket
+
+    def print(self, words: str) -> None:
+        """Writes to the console."""
+        self.file(1).write(words)
+
+    def exit(self, status: int = 0, *, now: bool = True) -> None:
+        self._call(now, "exit", status)
+
+    def answer(self) -> Any:
+        """The result of its last call: the return value of the method that began it, or its error. If still in
+        progress, `NotReached`."""
+        answer = self._world._native.answer(self._id)
+        if answer is None:
+            raise NotReached(f"{self} has no answer yet: next step is {self.main.next_step}")
+        return self._result(*answer)
+
+    def _call(self, now: bool, call: str, *arguments: object) -> Any:
+        """Makes a kernel call and returns its result, or with `now` false only stands before it."""
+        words = [str(a).lower() if isinstance(a, bool) else str(a) for a in arguments]
+        if not now:
+            self._world._native.leave(self._id, call, words)
+            return None
+        answer = self._world._native.act(self._id, call, words)
+        if answer is None:
+            raise NotReached(f"{self} would have to wait: {call}; pass now=False to allow waiting")
+        return self._result(*answer)
+
+    # Within this class `list` is the method above.
+    def _result(self, kind: str, words: List[str]) -> Any:
+        if kind == "error":
+            number = getattr(errno, words[0], 0)
+            raise OSError(number, os.strerror(number) if number else words[0])
+        if kind == "nothing":
+            return None
+        if kind == "names":
+            return words
+        if kind == "number":
+            return int(words[0])
+        if kind == "truth":
+            return words[0] == "true"
+        if kind == "open":
+            return File(self, int(words[0]))
+        if kind == "bytes":
+            return words[0].encode("latin-1")
+        raise AssertionError(f"the native module answered with {kind!r}")
+
+    def __repr__(self) -> str:
+        return f"<scripted process {self._step_id}>"
+
+
+class File:
+    """An open file or connection held by a scripted process. Each call behaves like those of `ScriptedProcess`."""
+
+    def __init__(self, process: ScriptedProcess, number: int):
+        self._process, self.number = process, number
+
+    def read(self, count: int = 1 << 20, at: Optional[int] = None, *, now: bool = True) -> bytes:
+        """Reads at most the given number of bytes from the current position or a given offset. Returns no bytes at end of file."""
+        return self._call(now, "read", count, "" if at is None else at)
+
+    def write(self, data: Union[bytes, str], at: Optional[int] = None, *, now: bool = True) -> int:
+        """Writes bytes or UTF-8 text and returns the number of bytes written."""
+        data = data.encode() if isinstance(data, str) else bytes(data)
+        return self._call(now, "write", data.decode("latin-1"), "" if at is None else at)
+
+    def seek(self, to: int, *, now: bool = True) -> int:
+        return self._call(now, "seek", to)
+
+    def size(self, *, now: bool = True) -> int:
+        return self._call(now, "size")
+
+    def truncate(self, size: int, *, now: bool = True) -> None:
+        self._call(now, "resize", size)
+
+    def sync(self, contents_only: bool = False, *, now: bool = True) -> None:
+        """Flushes buffered data until durable: `fsync` or `fdatasync`."""
+        self._call(now, "sync", contents_only)
+
+    def lock(self, start: int = 0, count: int = (1 << 63) - 1, *, shared: bool = False, wait: bool = True,
+             now: bool = True) -> bool:
+        """Locks the byte range for the process, matching Java's `FileLock`. If another process holds the lock, `wait=False`
+        returns False."""
+        return self._call(now, "lock", start, count, shared, wait)
+
+    def unlock(self, start: int = 0, count: int = (1 << 63) - 1, *, now: bool = True) -> None:
+        self._call(now, "unlock", start, count)
+
+    def accept(self, *, now: bool = True) -> File:
+        """Accepts the next incoming connection on a listening port."""
+        return self._call(now, "accept")
+
+    def shutdown_output(self, *, now: bool = True) -> None:
+        """Closes the write half of the connection; data sent by the other end can still be read."""
+        self._call(now, "says all")
+
+    def close(self, *, now: bool = True) -> None:
+        self._call(now, "close")
+
+    def _call(self, now: bool, call: str, *arguments: object) -> Any:
+        return self._process._call(now, call, self.number, *arguments)
+
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, File) and (self._process, self.number) == (other._process, other.number)
+
+    def __hash__(self) -> int:
+        return hash(self.number)
+
+    def __repr__(self) -> str:
+        return f"<open {self.number} of {self._process!r}>"

@@ -6,7 +6,7 @@
 //! and what that one is sent goes out by a real one; so a link can be cut there as between two emulated machines.
 //!
 //! All of it goes through a thin layer: [`posix::Posix`] is what is asked of a real system, `here` answers it with this
-//! computer's, and another can stand in its place ([`World::goes_outside_by`]), as in tests.
+//! computer's, and another can stand in its place ([`World::connect_to`]), as in tests.
 //!
 //! What is open outside isn't data. A copy of such a world hasn't got it. But what comes from there can be written down, in a `tape`:
 //! then a copy has it told again, and is a world like any other, to go on in and back.
@@ -14,11 +14,11 @@
 mod children;
 mod files;
 #[cfg(unix)]
-mod here;
+mod host;
 mod network;
 pub mod posix;
 mod real;
-mod tape;
+mod recording;
 #[cfg(test)]
 mod tests;
 
@@ -27,9 +27,9 @@ use crate::guest::{stop, Answer, Request, Stop};
 use crate::world::World;
 use posix::Posix;
 use real::Real;
+pub use recording::Log;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::sync::{Mutex, MutexGuard};
-pub use tape::Log;
 
 /// What a world has of the real one. It isn't a part of what the world is: all are equal. A copy has what came from there since, if
 /// that is written down, and tells it again; else nothing.
@@ -99,15 +99,15 @@ const NOWHERE: &str = "a copy of a world that is in touch with the real one has 
 
 impl World {
     /// From now on this machine, whose one process hasn't begun, has what this computer has in place of its own. Only one can.
-    pub fn goes_outside(&mut self, m: u32) -> Result<(), String> {
+    pub fn connect_to_host(&mut self, m: u32) -> Result<(), String> {
         #[cfg(unix)]
-        return self.goes_outside_by(m, Box::<here::Here>::default());
+        return self.connect_to(m, Box::<host::Here>::default());
         #[cfg(not(unix))]
         return Err(format!("the real world can be had on Linux and macOS only, so far, and not by machine {m}"));
     }
 
     /// The same with another system in the place of this computer's.
-    pub fn goes_outside_by(&mut self, m: u32, system: Box<dyn Posix>) -> Result<(), String> {
+    pub fn connect_to(&mut self, m: u32, system: Box<dyn Posix>) -> Result<(), String> {
         if self.real.is_some() {
             return Err("only one machine of a world can be in touch with the real one".into());
         }
@@ -117,7 +117,7 @@ impl World {
     }
 
     /// See [`Asks`].
-    pub fn asks_to_end(&mut self, asks: Option<Asks>) {
+    pub fn set_stop_check(&mut self, asks: Option<Asks>) {
         if let Some(real) = &mut self.outside.real {
             real.get_mut().expect("nobody panics with it").asks = asks;
         }
@@ -161,12 +161,12 @@ impl World {
         self.has_outside(Real::is_before_that) == Some(true)
     }
 
-    /// What was written down since. It isn't written into a file with the world: [`World::has_log`] gives it back.
+    /// What was written down since. It isn't written into a file with the world: [`World::set_log`] gives it back.
     pub(crate) fn log(&self) -> Option<Log> {
         self.has_outside(|r| r.log().cloned()).flatten()
     }
 
-    pub(crate) fn has_log(&mut self, log: &Log) {
+    pub(crate) fn set_log(&mut self, log: &Log) {
         if let Some(real) = &mut self.outside.real {
             real.get_mut().expect("nobody panics with it").has(log);
         }

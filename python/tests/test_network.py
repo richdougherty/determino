@@ -1,0 +1,77 @@
+"""Connections between machines."""
+import unittest
+
+from support import CLASSES, said, world
+
+import determino
+
+
+class Network(unittest.TestCase):
+    def test_a_script_plays_both_ends_of_a_connection(self):
+        w, server = world("Machines", arguments=["stream"], name="m0")
+        client = w.machine("m1").scripted_process("client")
+        with self.assertRaises(ConnectionRefusedError):
+            client.connect(7001, server, now=False)
+            w.run(hold=["time"])
+            client.answer()
+        client.connect(7000, server, now=False)
+        w.run(hold=["time"])
+        s = client.answer()
+        with self.assertRaises(determino.NotReached):
+            s.read()
+        s.write(b"\x07")
+        w.run(hold=["time"])
+        self.assertEqual((s.read(), s.read()), (b"\x02", b""))
+        self.assertIn("heard 7 from m1", server.console)
+        # And the other way round: a process that is scripted listens.
+        port = client.listen(9000)
+        port.accept(now=False)
+        other = server.scripted_process("other")
+        other.connect(9000, client.machine, now=False)
+        w.run(hold=["time"])
+        a, b = client.answer(), other.answer()
+        b.write("text é")
+        b.shutdown_output()
+        w.run(hold=["time"])
+        self.assertEqual((a.read(), a.read()), ("text é".encode(), b""))
+
+    def test_what_a_socket_sends_arrives_when_the_script_says_so(self):
+        # One thread writes a byte on each of two connections; then the other reads from both, the second first.
+        for still, expected in ([], "1, 1 | 1, 1\n"), (["network"], "0, 0 | 1, 1\n"):
+            w, jvm = world("Connections", arguments=["overtaken"])
+            writes, reads = jvm.begin_all("Thread-0", "Thread-1")
+            w.run(until={writes: determino.ENDS}, hold=[reads, *still])
+            on_its_way = [s for s in w.possible_steps() if s.startswith("arrive ")]
+            self.assertEqual(bool(on_its_way), bool(still))
+            second_only = w.copy()
+            w.run(hold=still)
+            self.assertEqual(said(jvm), expected)
+        second_only.step(on_its_way[1])
+        second_only.run(hold=["network"])
+        self.assertEqual(said(second_only.machines[0]), "1, 0 | 1, 1\n")
+
+    def test_links_are_cut_and_mended_both_ways(self):
+        w, a = world("Echo")
+        b = w.java(CLASSES, "Echo")
+        before, one_way = w.copy(), w.copy()
+        w.cut(a, b)
+        one_way.step("cut 0/1")
+        self.assertFalse(w.same_as(before) or w.same_as(one_way))
+        one_way.step("cut 1/0")
+        self.assertTrue(w.same_as(one_way))
+        w.mend(a, b)
+        self.assertTrue(w.same_as(before))
+
+    def test_a_machine_has_ipv6_if_it_is_told_to(self):
+        said_first = {}
+        for ipv6 in (False, True):
+            w, jvm = world("BothKinds", ipv6=ipv6)
+            w.run()
+            said_first[ipv6] = said(jvm).splitlines()[0]
+        self.assertEqual(said_first, {
+            False: 'every address of "localhost": [localhost/127.0.0.1]',
+            True: 'every address of "localhost": [localhost/127.0.0.1, localhost/0:0:0:0:0:0:0:1]'})
+
+
+if __name__ == "__main__":
+    unittest.main()

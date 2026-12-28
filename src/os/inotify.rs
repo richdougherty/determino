@@ -186,7 +186,7 @@ impl Machine {
 
     /// The file has other contents, or its mode or time was set: by this name.
     pub(crate) fn tells_change(&mut self, n: Node, by: Option<Name>, what: u32) {
-        if let Some((d, name)) = by.as_ref().filter(|(d, name)| self.disk.leads(*d, name, n)) {
+        if let Some((d, name)) = by.as_ref().filter(|(d, name)| self.disk.points_to(*d, name, n)) {
             self.reports(&[(*d, name, what)]);
         }
         if self.sockets.changes.is_empty() {

@@ -92,4 +92,4 @@ Time does not advance while any thread can run. A program that computes until 20
 
 ## Start a cluster once
 
-Starting a cluster may take a minute. Start it once, call `world.save("cluster")`, and load it in each test with `World.load`. [clusters/](../../clusters) contains ZooKeeper and Kafka examples.
+Starting a cluster may take a minute. Start it once, call `world.save("cluster")`, and load it in each test with `World.load`. [examples/clusters/](../../examples/clusters) contains ZooKeeper and Kafka examples.
