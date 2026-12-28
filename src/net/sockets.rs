@@ -265,6 +265,8 @@ pub struct Sockets {
     pub ip: u32,
     /// It has IPv6 too, with `::1` for itself. Simple: nothing else of it, so that others are reached by IPv4 only.
     pub ipv6: bool,
+    /// It speaks with the real world, which knows by itself what can be reached from where.
+    pub is_real: bool,
     pub sockets: BTreeMap<u32, Socket>,
     pub pipes: BTreeMap<u32, Pipe>,
     pub watches: BTreeMap<u32, Watch>,
@@ -296,6 +298,7 @@ impl Default for Sockets {
             system: System::Linux,
             ip: 10 << 24 | 1,
             ipv6: false,
+            is_real: false,
             sockets: BTreeMap::new(),
             pipes: BTreeMap::new(),
             watches: BTreeMap::new(),
@@ -752,6 +755,17 @@ impl Sockets {
         ip == ip.loopback() || (ip.is_loopback() && !self.system.is_mac())
     }
 
+    /// It has this address: a real one is bound there.
+    pub(crate) fn is_bound(&mut self, n: u32, a: Address, chose_port: bool) {
+        let s = self.at(n);
+        (s.local, s.bound, s.chose_port) = (a, true, chose_port);
+    }
+
+    /// The last of a connection's three greetings is there.
+    pub(crate) fn greets(&mut self, n: u32) {
+        self.arrives(n, true, vec![], &[], false);
+    }
+
     /// Whether a socket of this kind could have the address, beside the others.
     fn is_free(&self, kind: Kind, a: Address, reuse: bool, reuse_port: bool, now: i64) -> bool {
         let rests = kind == Kind::Stream && !reuse && self.resting.get(&a.port).is_some_and(|until| *until > now);
@@ -868,6 +882,15 @@ impl Sockets {
                 System::Linux => "ENETUNREACH",
                 System::Mac => "EAFNOSUPPORT",
                 System::Windows => "EADDRNOTAVAIL",
+            });
+        }
+        if self.is_real {
+            return Ok(if own.is_any() && to.is_loopback() {
+                to.loopback()
+            } else if own.is_any() {
+                Ip::Four(self.ip)
+            } else {
+                own
             });
         }
         let has_way = to.is_four() || to.is_loopback();
@@ -1543,6 +1566,10 @@ impl Sockets {
         };
         let all = self.sockets.iter().filter_map(|(n, s)| Some((fits(s)?, std::cmp::Reverse(*n))));
         all.max().map(|s| s.1 .0)
+    }
+
+    pub(crate) fn has_listener(&self, to: Address) -> bool {
+        self.listener(to).is_some()
     }
 
     /// Whether there is room for one more connection there, or nobody to have it. Windows says at once that there is

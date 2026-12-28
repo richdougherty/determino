@@ -211,6 +211,13 @@ impl System {
         })
     }
 
+    /// The name of an error that a real system of this kind has told by its own number.
+    pub(crate) fn error_of(self, number: i64) -> Option<crate::disk::Error> {
+        // Simple: macOS has two for what isn't supported.
+        let number = if self == System::Mac && number == 102 { 45 } else { number };
+        self.errors().zip(&ERRORS).find(|(e, _)| e.1 == number).map(|(_, e)| e.0)
+    }
+
     /// The same with the words that `java.net` has for them.
     pub(crate) fn net_errors(self) -> impl Iterator<Item = (i64, i64, &'static str)> {
         self.errors().zip(&ERRORS).map(move |((here, number, words), (name, _, usual))| {

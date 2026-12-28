@@ -115,6 +115,8 @@ pub struct Jvm {
     pub environment: Vec<String>,
     /// Where it was started.
     pub(crate) directory: String,
+    /// What the system says of its user and of itself where that isn't as usual, by the names that the JDK has for it.
+    pub(crate) here: BTreeMap<String, String>,
     /// Are the assertions of the program's classes on?
     pub(crate) asserts: bool,
     /// How many processors `Runtime` tells of. It is only what it says: whoever drives decides how many threads go on.
@@ -438,6 +440,7 @@ impl Jvm {
             arguments: Vec::new(),
             environment: Vec::new(),
             directory: "/".into(),
+            here: BTreeMap::new(),
             asserts: false,
             processors: 4,
             used: 0,

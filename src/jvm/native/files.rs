@@ -705,7 +705,10 @@ impl Jvm {
             }
             "getpwuid(I)[B" | "getgrgid(I)[B" => {
                 let bytes = self.refer(call(VIRTUAL, "java/lang/String", "getBytes()[B"));
-                vec![self.refer(Ref::Text("user".into())), bytes, ReturnValue]
+                // Simple: whoever has this process has all files.
+                let of = if method.starts_with("getpw") { "user_name" } else { "group_name" };
+                let name = self.here.get(of).cloned().unwrap_or("user".into());
+                vec![self.refer(Ref::Text(name)), bytes, ReturnValue]
             }
             "strerror(I)[B" => {
                 let bytes = self.refer(call(VIRTUAL, "java/lang/String", "getBytes()[B"));

@@ -1,0 +1,153 @@
+"""Programs in the real world: they do what they do with this computer's own `java`, which is asked, too."""
+import http.server
+import os
+import pathlib
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+import urllib.request
+
+import determino
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
+HOME = pathlib.Path(os.environ.get("JAVA_HOME", "/usr"))
+BIN = HOME / "bin"
+
+
+def is_for_this_computer():
+    """The emulated machines take JDKs for other systems, too."""
+    release = HOME / "release"
+    system = {"linux": "Linux", "darwin": "Darwin"}.get(sys.platform)
+    return system is not None and (BIN / "javac").exists() and (not release.exists() or f'OS_NAME="{system}"' in release.read_text(encoding="utf-8"))
+
+
+class Answers(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        body = b"x" * (2_000_000 if self.path == "/large" else 5)
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    do_POST = do_GET
+
+    def log_message(self, *_):
+        pass
+
+
+@unittest.skipUnless(is_for_this_computer(), "needs a JDK for this computer, with Linux or macOS")
+class Real(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.at = tempfile.mkdtemp()
+        cls.addClassCleanup(shutil.rmtree, cls.at)
+        sources = sorted(map(str, (ROOT / "guests" / "real").glob("*.java")))
+        # Without what would make `java` say more than the program.
+        cls.environment = {k: v for k, v in os.environ.items() if k not in ("JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "CLASSPATH")}
+        cls.environment |= {"PYTHONPATH": str(ROOT / "python"), "SAID": "by the test"}
+        subprocess.run([BIN / "javac", "-d", os.path.join(cls.at, "classes"), *sources], check=True, env=cls.environment, stderr=subprocess.DEVNULL)
+
+    def begins(self, *words, java=None, **more):
+        java = java or [sys.executable, "-m", "determino.java"]
+        return subprocess.Popen([*java, "-cp", "classes", *words], cwd=self.at, env=self.environment, text=True, stdin=subprocess.PIPE,
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, **more)
+
+    def same(self, *words, typed=""):
+        real, ours = self.begins(*words, java=[BIN / "java"]), self.begins(*words)
+        expected, had = real.communicate(typed, timeout=60), ours.communicate(typed, timeout=100)
+        self.assertEqual((ours.returncode, *had), (real.returncode, *expected))
+
+    def test_what_a_program_sees_around_it(self):
+        self.same("Surroundings", "a", "b c", typed="one\ntwo\n")
+
+    def test_files(self):
+        self.same("Disk")
+
+    def test_processes_that_it_starts(self):
+        self.same("Children")
+
+    def test_the_network_from_inside(self):
+        with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Answers) as s:
+            threading.Thread(target=s.serve_forever, daemon=True).start()
+            self.same("Peers", str(s.server_address[1]))
+            s.shutdown()
+
+    def test_many_clients_at_once(self):
+        p = self.begins("Echoes", "20")
+        port, wrong = int(p.stdout.readline()), []
+
+        def client(n):
+            data = os.urandom(100_000 + n)
+            with socket.create_connection(("127.0.0.1", port), timeout=60) as c:
+                says = threading.Thread(target=lambda: (c.sendall(data), c.shutdown(socket.SHUT_WR)))
+                says.start()
+                had = b"".join(iter(lambda: c.recv(65536), b""))
+                says.join()
+            if had != data:
+                wrong.append((n, len(had)))
+
+        clients = [threading.Thread(target=client, args=(n,)) for n in range(20)]
+        [c.start() for c in clients]
+        [c.join() for c in clients]
+        self.assertEqual(wrong, [])
+        self.assertEqual(p.communicate(timeout=60), (f"{sum(100_000 + n for n in range(20))}\n", ""))
+
+    def test_a_web_server_until_it_is_told_to_end(self):
+        for number in (signal.SIGTERM, signal.SIGINT):
+            p = self.begins("Served")
+            port = int(p.stdout.readline())
+            direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+            for path, body, answer in (("a", None, "/a 0"), ("b?c=d", b"x" * 100_000, "/b?c=d 100000")):
+                with direct.open(f"http://localhost:{port}/{path}", body, timeout=60) as r:
+                    self.assertEqual(r.read().decode(), answer)
+            p.send_signal(number)
+            self.assertEqual((*p.communicate(timeout=60), p.returncode), ("ends\n", "", 128 + number))
+
+    def test_one_that_waits_for_ever_tells_where_and_ends_by_a_signal(self):
+        p = self.begins("Waits")
+        self.assertEqual(p.stdout.readline(), "waits\n")
+        time.sleep(1)
+        p.send_signal(signal.SIGQUIT)
+        said = [p.stdout.readline() for _ in range(3)]
+        self.assertEqual(said, ["The threads:\n", '"main"\n', "    at java.lang.Object.wait0\n"])
+        self.assertIsNone(p.poll())
+        while "Waits.main:" not in p.stdout.readline():
+            pass
+        p.send_signal(signal.SIGTERM)
+        self.assertEqual((p.communicate(timeout=60)[1], p.returncode), ("", 128 + signal.SIGTERM))
+
+    def test_modules_beside_a_class_path(self):
+        self.same("-p", str(ROOT / "guests" / "modular" / "files"), "--add-modules", "app", "Waits", "modules")
+
+    def test_javac_writes_the_same_classes(self):
+        source = str(ROOT / "guests" / "real" / "Echoes.java")
+        self.assertEqual(self.begins("-m", "jdk.compiler/com.sun.tools.javac.Main", "-d", "ours", source).communicate(timeout=100), ("", ""))
+        for name in os.listdir(os.path.join(self.at, "ours")):
+            self.assertEqual(pathlib.Path(self.at, "ours", name).read_bytes(), pathlib.Path(self.at, "classes", name).read_bytes())
+
+    def test_threads_can_be_held_and_nothing_can_be_undone(self):
+        world = determino.World()
+        machine = world.real_java(os.path.join(self.at, "classes"), "Served")
+        main = world.run("Served.main").at
+        self.assertEqual(main.name, "main")
+        for what in (world.copy, lambda: world.save("nowhere"), lambda: setattr(world, "history", True)):
+            with self.assertRaisesRegex(ValueError, "real one"):
+                what()
+        self.assertIsNone(machine.status)
+
+    def test_there_is_one_such_machine_at_most(self):
+        world = determino.World()
+        world.real_java("nowhere", "A")
+        with self.assertRaisesRegex(ValueError, "only one"):
+            world.real_java("nowhere", "B")
+
+
+if __name__ == "__main__":
+    unittest.main()

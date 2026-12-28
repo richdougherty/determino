@@ -100,7 +100,7 @@ impl Machine {
         thread.made += jvm.used.saturating_sub(used);
         let cycles = self.counter.pace.saturating_mul(n);
         thread.cycles = thread.cycles.saturating_add(cycles);
-        self.counter.cycles = self.counter.cycles.saturating_add(cycles);
+        self.counter.goes_by(cycles);
         self.carries_over();
         done.map(|_| n)
     }

@@ -1,4 +1,4 @@
-"""determino-java: the words of the `java` command, in a world."""
+"""determino-java: the words of the `java` command, in a world of its own. test_real.py has it in the real one."""
 import contextlib
 import io
 import os
@@ -18,7 +18,7 @@ class Java(unittest.TestCase):
     def runs(self, *words):
         out, wrong = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(wrong):
-            status = main(list(words))
+            status = main(["--isolated", *words])
         return status, out.getvalue().replace("\r\n", "\n"), wrong.getvalue()
 
     def test_a_program_prints_and_ends_as_with_java(self):
@@ -55,9 +55,11 @@ class Java(unittest.TestCase):
         self.assertIn("nothing of this path is there: nowhere", self.runs("-cp", "nowhere", "Main")[2])
         c = Command(["-jar", "x.jar", "1"])
         self.assertEqual((c.files, c.arguments), ("x.jar", ["1"]))
-        for wrong in ([], ["-cp"], ["-cp", "x"], ["-m", "a/b"], ["-p", "x", "Main"], ["@nowhere", "Main"]):
+        for wrong in ([], ["-cp"], ["-cp", "x"], ["@nowhere", "Main"]):
             with self.assertRaises((ValueError, OSError)):
                 Command(wrong)
+        for wrong in (["-m", "a/b"], ["-p", "x", "Main"]):
+            self.assertEqual(self.runs(*wrong)[0], 2)
 
     def test_words_can_stand_in_a_file(self):
         with tempfile.TemporaryDirectory() as at:

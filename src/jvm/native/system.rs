@@ -25,7 +25,10 @@ impl Jvm {
             ("java/lang/System", "identityHashCode(Ljava/lang/Object;)I") => vec![Local(0), IdentityHash, ReturnValue],
             // The machine has neither a TZ nor an /etc/localtime.
             ("java/util/TimeZone", "getSystemTimeZoneID(Ljava/lang/String;)Ljava/lang/String;") => {
-                vec![Const(0), ReturnValue]
+                match self.here.get("time_zone").cloned() {
+                    Some(zone) => vec![self.refer(Ref::Text(zone)), ReturnValue],
+                    None => vec![Const(0), ReturnValue],
+                }
             }
             ("java/util/TimeZone", "getSystemGMTOffsetID()Ljava/lang/String;") => {
                 vec![self.refer(Ref::Text("GMT".into())), ReturnValue]
@@ -94,6 +97,8 @@ impl Jvm {
                 if !(self.system.is_windows() && directory == "/") {
                     all.insert("user_dir", &directory);
                 }
+                let here = self.here.clone();
+                all.extend(here.iter().map(|(name, says)| (&**name, &**says)));
                 let raw = self.class_names.get(class).and_then(|c| self.classes[*c as usize].file.clone());
                 let (mut texts, mut n) = (vec![], 0);
                 for f in raw.iter().flat_map(|r| &r.fields) {

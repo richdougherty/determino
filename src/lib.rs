@@ -12,6 +12,7 @@ pub mod jvm;
 pub mod memory;
 pub mod net;
 pub mod os;
+pub mod outside;
 pub mod played;
 pub mod profile;
 pub mod quirks;

@@ -203,7 +203,8 @@ impl Jvm {
             code.add(&[self.refer(Ref::Text("\\user".into()))]);
             code.add(&[self.refer(call(VIRTUAL, TEXT, "concat(Ljava/lang/String;)Ljava/lang/String;"))]);
         } else {
-            code.add(&[self.refer(Ref::Text("user".into()))]);
+            let name = self.here.get("user_name").cloned().unwrap_or("user".into());
+            code.add(&[self.refer(Ref::Text(name))]);
         }
         code.add(&[self.put(class, "user", "Ljava/lang/String;"), Local(1), Sys(Kernel::CommandLine), SetLocal(3)]);
         code.add(&[self.refer(Ref::New(TEXT.into())), Dup(1, 0), Local(3), init]);

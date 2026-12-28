@@ -5,7 +5,7 @@ use determino::compiler::graph::{About, Choice};
 use determino::compiler::Compiled;
 use determino::debugger::connection::{Comes, Open};
 use determino::disk::Contents;
-use determino::drive::{empty_machine, java_machine_on, started, toy_machine, Java, Who};
+use determino::drive::{empty_machine, java_machine_on, java_machine_outside, started, toy_machine, Java, Who};
 use determino::guest::Stop;
 use determino::history::History;
 use determino::jvm::classfile::ClassFile;
@@ -25,7 +25,7 @@ use pyo3::types::PyBytes;
 use pyo3::IntoPyObjectExt;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 pyo3::create_exception!(_determino, NotModelled, PyRuntimeError, "Something that isn't modelled, by its name.");
 
@@ -92,11 +92,15 @@ type Frame = (String, String, String, Option<u16>, Option<u16>, String, Vec<i64>
 type Files<'p> = BTreeMap<String, Option<Bound<'p, PyBytes>>>;
 
 #[pyclass(name = "World", module = "_determino")]
-struct PyWorld(History);
+struct PyWorld(History, Raised);
 
 impl PyWorld {
     fn has(&self, m: u32) -> PyResult<()> {
         ((m as usize) < self.0.machines.len()).then_some(()).ok_or_else(|| wrong(format!("there is no machine {m}")))
+    }
+
+    fn isnt_real(&self) -> PyResult<()> {
+        self.0.real.map_or(Ok(()), |_| Err(wrong(REAL)))
     }
 
     fn of(&self, (m, p): (u32, u32)) -> PyResult<&Process> {
@@ -106,6 +110,11 @@ impl PyWorld {
     }
 }
 
+const REAL: &str =
+    "a world with a machine in the real one can't be copied, saved or gone back over: what is outside has no copy";
+/// What a handler of a signal raised while something ran.
+type Raised = Arc<Mutex<Option<PyErr>>>;
+
 /// What came of a call: what it is, and itself in words.
 type Came = (&'static str, Vec<String>);
 
@@ -113,7 +122,7 @@ type Came = (&'static str, Vec<String>);
 impl PyWorld {
     #[new]
     fn new() -> PyWorld {
-        PyWorld(World::default().into())
+        PyWorld(World::default().into(), Raised::default())
     }
 
     /// A machine with a JVM. Answers its number.
@@ -187,6 +196,54 @@ impl PyWorld {
             }
         })?;
         Ok(self.0.add(made))
+    }
+
+    /// A machine with a JVM that has this computer's files, network, clock and terminal. Answers its number.
+    #[allow(clippy::too_many_arguments)]
+    fn real_java(
+        &mut self,
+        py: Python,
+        class_path: &str,
+        main: &str,
+        memory: &str,
+        jdk_home: Option<PathBuf>,
+        jvm: &str,
+        seed: Option<u64>,
+        gc: Option<bool>,
+        pace: u64,
+        options: Vec<String>,
+        arguments: Vec<String>,
+        processors: u32,
+    ) -> PyResult<u32> {
+        if self.0.is_kept() {
+            return Err(wrong(REAL));
+        }
+        let memory = Memory::named(memory).ok_or_else(|| wrong(format!("there is no memory {memory}")))?;
+        let mut m = java_machine_outside(jdk(jdk_home)?, "here", memory, class_path, main).map_err(wrong)?;
+        m.has_jvm(jvm).map_err(wrong)?;
+        m.counter.pace = pace;
+        if let Some(n) = seed {
+            m.seed(n);
+        }
+        if let Some(on) = gc {
+            m.collects(if on { Collects::Always } else { Collects::Never });
+        }
+        m.arguments(&arguments);
+        m.processors(processors);
+        options.iter().try_for_each(|o| m.option(o)).map_err(wrong)?;
+        let n = self.0.add(m);
+        py.detach(|| self.0.goes_outside(n)).map_err(wrong)?;
+        // Python's own handlers of signals are what can end a run early, by an exception.
+        let raised = self.1.clone();
+        let asks = move || match Python::attach(|py| py.check_signals()) {
+            Ok(()) => false,
+            Err(e) => {
+                *raised.lock().expect("nobody panics with it") = Some(e);
+                true
+            }
+        };
+        self.0.asks_to_end(Some(Box::new(asks)));
+        Ok(n)
     }
 
     /// Another JVM on a machine: its number there.
@@ -298,10 +355,14 @@ impl PyWorld {
     }
 
     #[setter]
-    fn set_history(&mut self, on: bool) {
+    fn set_history(&mut self, on: bool) -> PyResult<()> {
+        if on {
+            self.isnt_real()?;
+        }
         if self.0.is_kept() != on {
             self.0.keeps(on);
         }
+        Ok(())
     }
 
     /// Back to the last time that a thread stood at one of the points, or on to the next: whose and which.
@@ -344,8 +405,9 @@ impl PyWorld {
         py.detach(|| h.redo()).map_err(stopped)
     }
 
-    fn copy(&self) -> PyWorld {
-        PyWorld(self.0.clone())
+    fn copy(&self) -> PyResult<PyWorld> {
+        self.isnt_real()?;
+        Ok(PyWorld(self.0.clone(), Raised::default()))
     }
 
     fn __eq__(&self, other: &PyWorld) -> bool {
@@ -353,12 +415,13 @@ impl PyWorld {
     }
 
     fn save(&self, py: Python<'_>, path: PathBuf) -> PyResult<()> {
+        self.isnt_real()?;
         py.detach(|| self.0.save(&path)).map_err(wrong)
     }
 
     #[staticmethod]
     fn load(py: Python<'_>, path: PathBuf) -> PyResult<PyWorld> {
-        py.detach(|| History::load(&path)).map(PyWorld).map_err(wrong)
+        py.detach(|| History::load(&path)).map(|h| PyWorld(h, Raised::default())).map_err(wrong)
     }
 
     fn can(&self) -> PyResult<Vec<String>> {
@@ -524,6 +587,10 @@ impl PyWorld {
             Ended::At(who, i) => ("at", Some(who), Some(i), n),
             Ended::Rests => ("rests", None, None, n),
             Ended::Long => ("limit", None, None, n),
+            Ended::Interrupted => match self.1.lock().expect("nobody panics with it").take() {
+                Some(e) => return Err(e),
+                None => ("limit", None, None, n),
+            },
         })
     }
 

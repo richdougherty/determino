@@ -63,6 +63,20 @@ program that computes until so much time is over never ends.
 - `gc`: whether `collect` can be called.
 - `disk`: ext4, btrfs or apfs, the rules of a file system for what outlasts a power failure. None: all is safe at once.
 
+**`real_java(class_path, main='', *, memory='plain', jdk=None, jvm='hotspot', seed=None, gc=None, pace=100, options=(), arguments=(), processors=None)`**
+
+A machine that runs a Java program in the real world, as `java` does: with the files, the network, the clock, the
+terminal and the environment of this computer, from the directory that this Python program is in. What it writes and
+sends is really written and sent, and processes that it starts are real ones. The JVM hasn't begun.
+
+Its threads can still be held, stopped at a point and looked at. But nothing outside can be taken back, so such a world has no
+history and can't be copied or saved. There can be one such machine in a world, beside others of the usual kind. On Linux
+and macOS, with a JDK for this computer.
+
+- `class_path`: as `java` takes it. Without `main` it is a jar with a main class of its own.
+- `pace`: how many nanoseconds of processor time each step counts for, where the program asks for that; the clock is the real one.
+- `processors`: this computer's if it isn't said. The others are as in `java`.
+
 **`machine(name=None)`**
 
 A machine with Linux on which nothing runs yet, for processes that the script plays (`Machine.process`).

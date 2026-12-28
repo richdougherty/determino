@@ -21,7 +21,7 @@
 | [Steering a run](#steering-a-run) | 9 | 1 | 1 |  |  |
 | [Searching by itself](#searching-by-itself) | 1 |  | 6 |  |  |
 | [Debuggers](#debuggers) | 4 | 3 | 2 |  |  |
-| [Installing and starting it](#installing-and-starting-it) | 6 | 1 | 6 |  |  |
+| [Installing and starting it](#installing-and-starting-it) | 7 | 1 | 5 |  |  |
 
 ## What comes next
 
@@ -43,6 +43,8 @@ In this order, as planned today.
 - [x] Commands of the debugger for the disk, the clock, the network and the power (0.23)
 - [x] `determino-java`, with the words of the `java` command (0.25)
 - [x] Programs that are modules (0.26)
+- [x] Programs in the real world, with this computer's files, network and clock (0.27)
+- [ ] Recording a run in the real world, and going back over it
 - [ ] Packages: PyPI, Maven Central, crates.io
 
 ## Java versions
@@ -278,5 +280,5 @@ One protocol for all of them is the plan, so that each can do what the others ca
 | ⬜ | Programs to download, without a compiler |  |
 | ✅ | JUnit's own tests, steered by a script | [how](guides/junit.md) |
 | ⬜ | JUnit extension |  |
-| 🟡 | As the `java` command: the same options, on a machine of your choice | `determino-java`, but for modules beside a class path. [How](guides/java-command.md) |
-| ⬜ | In the real world, as a JVM for daily use |  |
+| ✅ | As the `java` command: the same options | `determino-java`. [How](guides/java-command.md) |
+| 🟡 | In the real world: this computer's files, network, clock and processes | on Linux and macOS. [How](guides/java-command.md), and [what differs](reference/emulated/real-world.md) |

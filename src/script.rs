@@ -10,6 +10,7 @@ use crate::jvm::{Element, Field, Ins, Jvm, Kind, Method};
 use crate::memory::{Memory, Swap};
 use crate::os::stretch::Stretch;
 use crate::os::{Body, Process, Program};
+use crate::outside::Waited;
 use crate::profile::Profile;
 use crate::world::{Step, World};
 use std::collections::HashMap;
@@ -130,6 +131,8 @@ pub enum Ended {
     Rests,
     /// So many steps were done as were allowed.
     Long,
+    /// Whoever drives was asked and wanted the end ([`World::asks_to_end`]).
+    Interrupted,
 }
 
 /// How many stores of a thread wait at most in a [`Run`]: with one more the first goes to memory. x86 processors have room
@@ -725,6 +728,9 @@ impl World {
         let goes = |who: &Who| !run.hold.contains(who) && (run.only.is_empty() || run.only.contains(who));
         let mut n = 0;
         loop {
+            if self.hears(run.arrives)? {
+                return Ok((Ended::Interrupted, n));
+            }
             let (before, mut threads, mut served) = (n, 0, None);
             // Those that begin on the way have their turn in the next round.
             for who in self.threads().into_iter().filter(goes) {
@@ -841,7 +847,11 @@ impl World {
             };
             match self.can()?.into_iter().find(own) {
                 Some(s) => n += self.takes(s)?,
-                None => return Ok((Ended::Rests, n)),
+                None => match self.waits_outside(&last, run.arrives)? {
+                    Waited::Goes => {}
+                    Waited::Rests => return Ok((Ended::Rests, n)),
+                    Waited::Interrupted => return Ok((Ended::Interrupted, n)),
+                },
             }
         }
     }
