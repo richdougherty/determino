@@ -28,7 +28,8 @@ def anchor(title):
 
 
 areas = {}
-for title, items in read("features.toml")["areas"].items():
+features = read("features.toml")
+for title, items in features["areas"].items():
     about = items.pop("about", None)
     areas[title] = about, [(name, *split(text, MARKS)) for name, text in items.items()]
 software = read("software.toml")
@@ -55,6 +56,8 @@ for title, (_, items) in areas.items():
     page.append(row(title, anchor(title), [sum(status == s for _, status, _ in items) for s in MARKS]))
     if title == IN_README[-1]:
         page.append(row("Libraries and applications", "software.md", [work, 0, len(every) - work, 0, 0]))
+page += ["", "## What comes next", "", "In this order, as planned today.", ""]
+page += [f"- [x] {r['what']} ({r['in']})" if "in" in r else f"- [ ] {r['what']}" for r in features["roadmap"]]
 for title, (about, items) in areas.items():
     page += ["", f"## {title}", ""] + ([about, ""] if about else []) + ["| | | |", "|---|---|---|"]
     page += [f"| {MARKS[status]} | {name} | {note} |" for name, status, note in items]

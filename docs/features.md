@@ -7,7 +7,7 @@
 | | ✅ done | 🟡 in part | ⬜ not started | ❔ not tried | ➖ out of scope |
 |---|---|---|---|---|---|
 | [Java versions](#java-versions) | 2 |  | 4 |  |  |
-| [Processors and memory models](#processors-and-memory-models) | 6 |  | 4 |  |  |
+| [Processors and memory models](#processors-and-memory-models) | 6 | 1 | 3 |  |  |
 | [Operating systems](#operating-systems) | 1 | 2 | 1 |  |  |
 | [Libraries and applications](software.md) | 124 |  | 2 |  |  |
 | [JVMs](#jvms) | 1 | 1 | 3 |  |  |
@@ -15,11 +15,31 @@
 | [Threads](#threads) | 7 |  |  |  |  |
 | [Memory and the collector](#memory-and-the-collector) | 4 |  | 1 |  |  |
 | [The JDK's library](#the-jdks-library) | 12 | 3 | 7 |  |  |
-| [Compilers](#compilers) | 3 | 5 | 1 |  |  |
+| [Compilers](#compilers) | 3 | 5 | 3 |  |  |
 | [Files and disks](#files-and-disks) | 2 | 3 | 4 |  |  |
 | [The world around](#the-world-around) | 7 | 2 |  |  | 1 |
-| [Finding the order that breaks](#finding-the-order-that-breaks) | 4 |  | 5 |  |  |
-| [Using it](#using-it) | 4 |  | 5 |  |  |
+| [Steering a run](#steering-a-run) | 7 | 2 | 2 |  |  |
+| [Searching by itself](#searching-by-itself) | 1 |  | 6 |  |  |
+| [Debuggers](#debuggers) | 1 | 2 | 6 |  |  |
+| [Installing and starting it](#installing-and-starting-it) | 5 |  | 7 |  |  |
+
+## What comes next
+
+In this order, as planned today.
+
+- [x] OpenJ9 as a second JVM (0.9)
+- [x] Faster runs, a fast start, and a profiler that counts steps (0.11)
+- [x] Stacks as deep as a real JVM's (0.12)
+- [x] Java's access modes as a memory model (JAM) (0.13)
+- [ ] Java agents: `-javaagent`, and classes that change while they run
+- [ ] Java's debugging protocol, and `determino-jdb`
+- [ ] One field as each thread and its processor sees it, and commands to let memory, files, clocks and networks go on
+- [ ] Time travel, and sessions to share
+- [ ] A debugger on one screen (TUI)
+- [ ] VS Code and IntelliJ
+- [ ] What nobody decides, on purpose: at random with a seed, PCT, or hostile
+- [ ] Limits of memory like a real JVM's
+- [ ] Packages: PyPI, Maven Central, crates.io
 
 ## Java versions
 
@@ -44,7 +64,7 @@ More: [memory](reference/emulated/memory.md).
 | ✅ | ARMv7 | 32 bits |
 | ✅ | POWER |  |
 | ✅ | Views | a model weaker than x86, for a quick look |
-| ⬜ | Java access modes (JAM) | what `java.util.concurrent` is written for: plain, opaque, acquire and release, volatile |
+| 🟡 | Java access modes (JAM) | plain, opaque, acquire and release, volatile; no load buffering |
 | ⬜ | Java's own memory model | every order that Java allows, on whatever processor |
 | ⬜ | RISC-V |  |
 | ⬜ | s390x |  |
@@ -155,6 +175,8 @@ When a real JVM compiles a method, and how, changes from run to run. Here a scri
 | 🟡 | C2: loops | those that count an `int` up or down |
 | 🟡 | C2: `VarHandle` and compare-and-swap | each works, but as a call, which nothing moves past |
 | ⬜ | C2: vector instructions |  |
+| ⬜ | OpenJ9's compiler | its methods run as its interpreter has them |
+| ⬜ | GraalVM's compiler |  |
 
 ## Files and disks
 
@@ -189,32 +211,67 @@ More: [network](reference/emulated/network.md), [time](reference/emulated/time.m
 | 🟡 | Name servers | machines find each other by name; a lookup can't be made to fail |
 | ➖ | Programs in machine code, really run | a script plays them, which is what a test needs |
 
-## Finding the order that breaks
+## Steering a run
 
-A script finds one order. A search that tries many by itself is still to come.
+What a script, or somebody at the [debugger](guides/debugger.md), can do. More: [tests](guides/tests.md), [points and steps](reference/points-and-steps.md).
 
 | | | |
 |---|---|---|
-| ✅ | By a script, step by step |  |
-| ✅ | By hand, with a debugger that goes back |  |
-| ✅ | Again and again from one point (snapshots) |  |
-| ✅ | Every state after a power cut |  |
+| ✅ | Step by step, to a line, to a condition |  |
+| ✅ | Hold a thread, let it go, choose who is next |  |
+| ✅ | Choose what happens next: a store that arrives, a packet, the disk |  |
+| ✅ | Look at threads, locals, objects, memory, locks, disks |  |
+| ✅ | Play the world outside: input, other programs, clocks, networks |  |
+| ✅ | Keep a world and come back to it, in memory or in a file |  |
+| ✅ | Go back | by the debugger's `back`, a command at a time |
+| 🟡 | By chance | a script can draw its choices from a seeded generator of its own; nothing is ready made |
+| 🟡 | One place in memory as each thread sees it | `look memory` tells of all of it; not yet of one field, for all models alike |
+| ⬜ | Time travel: back by a line, or to the last write of a field |  |
+| ⬜ | Runs larger than memory |  |
+
+## Searching by itself
+
+A script finds one order. These would look for it. None says that there is no other.
+
+| | | |
+|---|---|---|
+| ✅ | Every state after a power cut | a script goes through them |
 | ⬜ | At random, with a seed |  |
 | ⬜ | PCT: at random, with few changes of thread |  |
 | ⬜ | All orders of a few places |  |
 | ⬜ | With partial order reduction |  |
 | ⬜ | Guided by what was reached |  |
+| ⬜ | A hostile mode: collections, wake-ups and stores at the worst moment |  |
 
-## Using it
+## Debuggers
+
+One protocol for all of them is the plan, so that each can do what the others can.
 
 | | | |
 |---|---|---|
-| ✅ | Python |  |
-| ✅ | Java |  |
-| ✅ | Rust |  |
+| ✅ | A debugger of its own, for a terminal | [in the manner of jdb and gdb](guides/debugger.md) |
+| 🟡 | What was done by hand, as a script | its commands can be kept and run again; not yet as Python or Java |
+| ⬜ | Java's wire protocol (JDWP), for debuggers that there are |  |
+| ⬜ | `determino-jdb`: jdb's commands, and determino's beside them |  |
+| ⬜ | Threads, memory and the console on one screen (TUI) |  |
+| ⬜ | VS Code |  |
+| ⬜ | IntelliJ |  |
+| 🟡 | A session saved, to share | a world can be saved, and opened by the same version |
+| ⬜ | Recording a run in the real world |  |
+
+## Installing and starting it
+
+| | | |
+|---|---|---|
+| ✅ | On Linux, macOS and Windows |  |
+| ✅ | From Python |  |
+| ✅ | From Java |  |
+| ✅ | From Rust |  |
+| ✅ | Built from source |  |
+| ⬜ | Wheels for Python (PyPI) |  |
+| ⬜ | A jar for Java (Maven Central) |  |
+| ⬜ | A crate for Rust (crates.io) |  |
+| ⬜ | Programs to download, without a compiler |  |
 | ⬜ | JUnit extension |  |
-| ⬜ | Install without building |  |
+| ⬜ | As the `java` command: the same options, on a machine of your choice |  |
 | ⬜ | In the real world, as a JVM for daily use |  |
-| ⬜ | Recording a run and going back in it |  |
-| ⬜ | Runs larger than memory |  |
-| ✅ | Runs on Linux, macOS, Windows |  |

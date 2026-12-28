@@ -160,6 +160,10 @@ fn low(size: u8) -> u64 {
 /// buffering), and two stores to one place taking another order than they were made in.
 #[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
 struct Views {
+    /// JAM: as weak as Java's access modes, whatever a processor would do: only final fields are seen through a reference, and a
+    /// compare-and-swap is as strong as its name says.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    jam: bool,
     /// A second thread has begun. Until then no history is kept: whoever comes later has seen it all.
     several: bool,
     /// By cell, those stored to since: the first is what was there before.
@@ -189,6 +193,9 @@ struct Stored {
     /// The whole cell after it: stores to a cell have one order, so whoever sees this one and none later sees this.
     cell: u64,
     carries: View,
+    /// By Java's rules: what the thread had seen when it last ended a constructor. It counts for loads through what is stored.
+    #[serde(default, skip_serializing_if = "View::is_empty")]
+    frozen: View,
     /// Of a volatile store: the volatile stores up to it, itself too, in the order of the volatile accesses.
     before: View,
 }
@@ -210,6 +217,9 @@ struct Seen {
     /// Carried by the store a reference was read from: counts for loads through that reference, as processors keep
     /// a load after the one that gave its address. Simple: goes by the reference, not by the register it is in.
     through: BTreeMap<i64, View>,
+    /// What was seen when it last ended a constructor.
+    #[serde(default, skip_serializing_if = "View::is_empty")]
+    frozen: View,
     /// What was seen when each initialization that isn't over began.
     remembered: Vec<View>,
 }
@@ -331,6 +341,14 @@ impl Views {
                 join(&mut carries, &self.history[&p.cell][sources[b] as usize].carries);
             }
         }
+        let follows = if self.jam {
+            let store = self.history.get(&p.cell).map(|h| &h[sources[p.from] as usize].frozen);
+            store.cloned().unwrap_or_default()
+        } else if order == Order::Plain {
+            carries.clone()
+        } else {
+            View::new()
+        };
         if let Some(v) = value {
             let s = self.thread(t);
             let seen = s.view.entry(p.cell).or_default();
@@ -343,8 +361,12 @@ impl Views {
                 p.bytes().for_each(|b| read[b] = read[b].max(sources[b]));
                 join(&mut s.at_fence, &carries);
             }
-            if leads && order == Order::Plain && v != 0 && !carries.is_empty() {
-                join(s.through.entry(v).or_default(), &carries);
+            // What comes through the first reference comes through one that is read by it, too.
+            if let Some(more) = s.through.get(&base).filter(|_| leads && v != 0 && v != base).cloned() {
+                join(s.through.entry(v).or_default(), &more);
+            }
+            if leads && v != 0 && !follows.is_empty() {
+                join(s.through.entry(v).or_default(), &follows);
             }
         }
         if order == Order::Volatile && self.several {
@@ -399,7 +421,8 @@ impl Views {
     /// Another process stored it: who sees it knows nothing more by that.
     fn stored_elsewhere(&mut self, p: Part, was: u64, value: i64) {
         if self.several {
-            let one = |mask, cell| Stored { mask, cell, carries: View::new(), before: View::new() };
+            let one =
+                |mask, cell| Stored { mask, cell, carries: View::new(), frozen: View::new(), before: View::new() };
             self.history.entry(p.cell).or_insert_with(|| vec![one(0xff, was)]).push(one(p.mask(), p.put(was, value)));
         }
     }
@@ -412,17 +435,24 @@ impl Views {
         if order == Order::Volatile {
             *self.volatile.entry(p.cell).or_default() |= p.mask();
         }
-        let h = self
-            .history
-            .entry(p.cell)
-            .or_insert_with(|| vec![Stored { mask: 0xff, cell: was, carries: View::new(), before: View::new() }]);
+        let h = self.history.entry(p.cell).or_insert_with(|| {
+            vec![Stored { mask: 0xff, cell: was, carries: View::new(), frozen: View::new(), before: View::new() }]
+        });
         let at = h.len();
-        h.push(Stored { mask: p.mask(), cell: p.put(was, value), carries: View::new(), before: View::new() });
+        h.push(Stored {
+            mask: p.mask(),
+            cell: p.put(was, value),
+            carries: View::new(),
+            frozen: View::new(),
+            before: View::new(),
+        });
         let s = self.thread(t);
         let seen = s.view.entry(p.cell).or_default();
         p.bytes().for_each(|b| seen[b] = at as u32);
         let carries = if order == Order::Plain { s.at_fence.clone() } else { s.view.clone() };
-        self.history.get_mut(&p.cell).expect("made above")[at].carries = carries;
+        let frozen = s.frozen.clone();
+        let stored = &mut self.history.get_mut(&p.cell).expect("made above")[at];
+        (stored.carries, stored.frozen) = (carries, frozen);
         if order == Order::Volatile {
             let mut before = std::mem::take(&mut self.thread(t).before);
             for (mask, b) in self.before.get(&p.cell).into_iter().flatten() {
@@ -703,11 +733,18 @@ impl Memory {
         }
     }
 
+    /// What Java's access modes allow, whatever the processor.
+    pub fn jam() -> Memory {
+        let views = Views { jam: true, ..Views::default() };
+        Memory { space: Space::default(), backend: Backend::Views(views), aside: None }
+    }
+
     pub fn named(name: &str) -> Option<Memory> {
         match name {
             "plain" => Some(Memory::plain()),
             "x86" => Some(Memory::x86()),
             "views" => Some(Memory::views()),
+            "jam" => Some(Memory::jam()),
             _ => {
                 let mixed = name.strip_suffix("-mixed");
                 let (cpu, runs) = match mixed.or(name.strip_suffix("-interpreted")) {
@@ -880,17 +917,24 @@ impl Memory {
 
     /// Compare and swap, in one step, on the last value, and as volatile. Gives what was there.
     pub fn swap(&mut self, thread: u32, a: u64, size: u8, old: i64, new: i64) -> i64 {
+        self.swap_as(thread, (a, size), old, new, (Order::Volatile, Order::Volatile))
+    }
+
+    /// Its load and its store are ordered so.
+    fn swap_as(&mut self, thread: u32, (a, size): (u64, u8), old: i64, new: i64, order: (Order, Order)) -> i64 {
         // The thread's buffer is empty: it waited for that.
-        let was = self.load(thread, a, size, Order::Volatile, 0, false, 0);
+        let was = self.load(thread, a, size, order.0, 0, false, 0);
         if was as u64 != old as u64 & low(size) {
             return was;
         }
         let p = Part::of(a, size);
         let cell = self.at(8 * p.cell, 8) as u64;
         if let Backend::Views(v) = &mut self.backend {
-            v.store(thread, p, cell, new, Order::Volatile);
+            v.store(thread, p, cell, new, order.1);
             v.thread(thread);
-            v.agree(thread);
+            if order.1 == Order::Volatile {
+                v.agree(thread);
+            }
         }
         self.put(a, size, new);
         was
@@ -961,7 +1005,7 @@ impl Memory {
     /// Earlier stores stay before later ones, and maybe loads. Simple: with views they always do.
     pub fn store_fence(&mut self, thread: u32, stays: Stays) {
         match &mut self.backend {
-            Backend::Views(v) => v.store_fence(thread),
+            Backend::Views(v) => v.store_fence(thread, stays),
             Backend::Arm { arm, code } => {
                 code.of(thread).store_fence(stays).iter().for_each(|b| arm.barrier(thread, *b));
             }
@@ -1268,7 +1312,8 @@ impl Memory {
         } else if let Backend::Arm { .. } = self.backend {
             self.swaps(thread, s).iter().filter(|w| !matches!(w, Way::Loads(_))).count()
         } else {
-            self.waiting(thread).is_empty() as usize
+            let is_weak = s.weak && matches!(&self.backend, Backend::Views(v) if v.jam);
+            self.waiting(thread).is_empty() as usize * (1 + is_weak as usize)
         }
     }
 
@@ -1282,7 +1327,18 @@ impl Memory {
             let on = OnPower::swap(s, code.of(thread));
             return self.goes_on_power(thread, &on, way);
         }
-        let was = self.swap(thread, s.at, s.size, s.old, s.new);
+        let order = match (&self.backend, s.order) {
+            (Backend::Views(v), Swaps::Acquire) if v.jam => (Order::AcquireRelease, Order::Plain),
+            (Backend::Views(v), Swaps::Release) if v.jam => (Order::Plain, Order::AcquireRelease),
+            (Backend::Views(v), Swaps::Plain) if v.jam => (Order::Plain, Order::Plain),
+            _ => (Order::Volatile, Order::Volatile),
+        };
+        if way == 1 {
+            // A weak one that fails for no reason.
+            self.load(thread, s.at, s.size, order.0, 0, false, 0);
+            return (0, Known::default());
+        }
+        let was = self.swap_as(thread, (s.at, s.size), s.old, s.new, order);
         let result = if s.tells { was } else { (was == (s.old as u64 & low(s.size)) as i64) as i64 };
         (result, Known::default())
     }
@@ -1684,9 +1740,14 @@ impl Memory {
 }
 
 impl Views {
-    fn store_fence(&mut self, t: u32) {
+    fn store_fence(&mut self, t: u32, stays: Stays) {
+        let jam = self.jam;
         let s = self.thread(t);
-        s.at_fence = s.view.clone();
+        if jam && stays == Stays::Final {
+            s.frozen.clone_from(&s.view);
+        } else {
+            s.at_fence.clone_from(&s.view);
+        }
     }
 }
 
@@ -2102,6 +2163,164 @@ mod tests {
             m.kernel_stores(Some(2), x, &7i32.to_le_bytes());
             for way in 0..m.ways_to_load(2, x, 4, Plain, 0, none) {
                 assert_eq!(m.clone().read(2, x, 4, Plain, 0, false, none, way).0, 7, "{name}, {way}");
+            }
+        }
+    }
+
+    /// Processors keep the order through an object's reference; Java's rules have none for who reads that plainly.
+    #[test]
+    fn by_javas_rules_an_object_that_is_read_plainly_can_come_without_its_field() {
+        let (element, field) = (Y, Y + 0x100);
+        let olders = |name: &str, stored: Order, read: Order| {
+            let (mut m, none) = (Memory::named(name).unwrap(), Known::default());
+            (1..3).for_each(|t| m.begin(0, t));
+            m.write(1, field, 4, 42, Plain, none, none, 0);
+            m.write(1, element, 4, field as i64, stored, none, none, 0);
+            let (item, known) = m.read(2, element, 4, read, 0, true, none, 0);
+            assert_eq!(item, field as i64);
+            m.ways_to_load(2, field, 4, Plain, item, known) - 1
+        };
+        assert_eq!(olders("jam", AcquireRelease, Plain), 1);
+        assert_eq!(olders("views", AcquireRelease, Plain), 0);
+        assert_eq!(olders("jam", AcquireRelease, AcquireRelease), 0);
+        assert_eq!(olders("jam", Plain, AcquireRelease), 1);
+        assert_eq!(olders("views", Plain, AcquireRelease), 1);
+    }
+
+    /// What a program's loads can give, in the order of its threads. An access is `x=1.rel`, `x.acq` or `x+1.rel` (a
+    /// compare-and-swap to one more, whose old value counts as loaded); without an ending it is plain. A word alone is a fence.
+    fn seen(memory: Memory, program: &str) -> BTreeSet<String> {
+        let threads: Vec<Vec<&str>> = program.split('|').map(|t| t.split(';').map(str::trim).collect()).collect();
+        let mut m = memory;
+        (1..threads.len() as u32).for_each(|t| m.begin(0, t));
+        let mut out = BTreeSet::new();
+        let mut to_do = vec![(m, vec![0; threads.len()], vec![String::new(); threads.len()])];
+        while let Some((m, at, seen)) = to_do.pop() {
+            if at.iter().zip(&threads).all(|(at, ops)| *at == ops.len()) {
+                out.insert(seen.concat());
+            }
+            for (t, ops) in threads.iter().enumerate().filter(|(t, ops)| at[*t] < ops.len()) {
+                let (what, ending) = ops[at[t]].split_once('.').unwrap_or((ops[at[t]], ""));
+                let a = if what.starts_with('x') { X } else { Y };
+                let order = match ending {
+                    "" => Plain,
+                    "acq" | "rel" => AcquireRelease,
+                    _ => Volatile,
+                };
+                let (mut done, thread) = (vec![], t as u32);
+                if let Some((_, v)) = what.split_once('=') {
+                    let mut m = m.clone();
+                    m.store(thread, a, 4, v.parse().unwrap(), order);
+                    done.push((m, None));
+                } else if what.ends_with("+1") {
+                    let (mut m, was) = (m.clone(), m.at(a, 4));
+                    let order = match ending {
+                        "" => Swaps::Plain,
+                        "acq" => Swaps::Acquire,
+                        "rel" => Swaps::Release,
+                        _ => Swaps::Volatile,
+                    };
+                    m.swap_so(thread, &Swap { order, ..Swap::whole(a, 4, was, was + 1) }, 0);
+                    done.push((m, Some(was)));
+                } else if what.len() > 1 {
+                    let mut m = m.clone();
+                    match what {
+                        "full" => m.fence(thread),
+                        "acquire" => m.load_fence(thread),
+                        _ => m.store_fence(thread, Stays::All),
+                    }
+                    done.push((m, None));
+                } else {
+                    for older in 0..=m.older(thread, a, 4, order, 0) {
+                        let mut m = m.clone();
+                        let v = m.load(thread, a, 4, order, 0, false, older);
+                        done.push((m, Some(v)));
+                    }
+                }
+                for (m, v) in done {
+                    let (mut at, mut seen) = (at.clone(), seen.clone());
+                    at[t] += 1;
+                    seen[t].extend(v.map(|v| v.to_string()));
+                    to_do.push((m, at, seen));
+                }
+            }
+        }
+        out
+    }
+
+    /// What to expect was worked out beforehand from the rules in "A Formalization of Java's Concurrent Access Modes".
+    #[test]
+    fn small_programs_give_what_javas_access_modes_allow() {
+        let programs = [
+            // Is what was stored before the flag there for who sees the flag?
+            ("x=1; y=1 | y; x", "10", true),
+            ("x=1; y=1.rel | y; x", "10", true),
+            ("x=1; y=1 | y.acq; x", "10", true),
+            ("x=1; y=1.rel | y.acq; x", "10", false),
+            ("x=1; y=1.vol | y.vol; x", "10", false),
+            ("x=1; release; y=1 | y; acquire; x", "10", false),
+            ("x=1; release; y=1 | y; x", "10", true),
+            ("x=1; full; y=1 | y; full; x", "10", false),
+            // A later plain store to the flag hands nothing over.
+            ("x=1; y=1.rel; y=2 | y.acq; x", "20", true),
+            // A flag set by a compare-and-swap, and one that is taken by it.
+            ("x=1; y+1 | y.acq; x", "010", true),
+            ("x=1; y+1.acq | y.acq; x", "010", true),
+            ("x=1; y+1.rel | y.acq; x", "010", false),
+            ("x=1; y+1.vol | y.acq; x", "010", false),
+            ("x=1; y=1.rel | y+1; x", "10", true),
+            ("x=1; y=1.rel | y+1.rel; x", "10", true),
+            ("x=1; y=1.rel | y+1.acq; x", "10", false),
+            ("x=1; y=1.rel | y+1.vol; x", "10", false),
+            // Each stores, and then looks at the other's.
+            ("x=1.rel; y.acq | y=1.rel; x.acq", "00", true),
+            ("x=1.vol; y.vol | y=1.vol; x.vol", "00", false),
+            ("x=1; full; y | y=1; full; x", "00", false),
+            ("x=1; release; y | y=1; release; x", "00", true),
+            // Two stores, seen in two orders.
+            ("x=1.rel | y=1.rel | x.acq; y.acq | y.acq; x.acq", "1010", true),
+            ("x=1.vol | y=1.vol | x.vol; y.vol | y.vol; x.vol", "1010", false),
+            ("x=1 | y=1 | x; full; y | y; full; x", "1010", false),
+            // One place: nobody goes back, and all agree.
+            ("x=1 | x; x", "10", false),
+            ("x=1; x=2 | x; x", "21", false),
+            ("x=1 | x=2 | x; x | x; x", "1221", false),
+            // Each loads, and then stores for the other.
+            ("x.acq; y=1.rel | y.acq; x=1.rel", "11", false),
+        ];
+        for (program, given, is_allowed) in programs {
+            assert_eq!(seen(Memory::jam(), program).contains(given), is_allowed, "{program}: {given}");
+        }
+    }
+
+    /// Where `jam` isn't as the paper has it: `docs/reference/emulated/memory.md` tells of these.
+    #[test]
+    fn what_differs_from_the_rules_of_javas_access_modes() {
+        // The rules allow it: plain loads can be put off.
+        assert!(!seen(Memory::jam(), "x; y=1 | y; x=1").contains("11"));
+        // They don't, and HotSpot on ARM does it: a plain load goes before a volatile store.
+        assert!(seen(Memory::jam(), "x=1.vol; y | y=1.vol; x").contains("00"));
+        // Nor do they allow this, which ARMv8.0 does: a plain store is seen before that of the compare-and-swap that it follows.
+        assert!(seen(Memory::jam(), "x+1.vol; y=1 | y.acq; x").contains("010"));
+    }
+
+    /// A String's bytes: who has the String has its array, and so what is in that.
+    #[test]
+    fn what_was_there_before_a_constructors_end_is_seen_through_two_references() {
+        let (published, object, array) = (X, Y, Y + 0x100);
+        for name in ["views", "jam", "arm", "power", "armv7"] {
+            let (mut m, none) = (Memory::named(name).unwrap(), Known::default());
+            (1..3).for_each(|t| m.begin(0, t));
+            m.write(1, array, 4, 7, Plain, none, none, 0);
+            m.write(1, object, 4, array as i64, Plain, none, none, 0);
+            m.fences(1, Fences::Stores(crate::memory::hotspot::Stays::Final), 0);
+            m.write(1, published, 4, object as i64, Plain, none, none, 0);
+            let (o, known) = m.read(2, published, 4, Plain, 0, true, none, 0);
+            assert_eq!(o, object as i64);
+            assert_eq!(m.ways_to_load(2, object, 4, Plain, o, known), 1, "{name}");
+            let (a, known) = m.read(2, object, 4, Plain, o, true, known, 0);
+            for way in 0..m.ways_to_load(2, a as u64, 4, Plain, a, known) {
+                assert_eq!(m.clone().read(2, a as u64, 4, Plain, a, false, known, way).0, 7, "{name}, {way}");
             }
         }
     }

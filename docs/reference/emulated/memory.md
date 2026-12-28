@@ -8,6 +8,7 @@ give.
 | `"plain"` (default) | one memory | act in program order only | `amd64` |
 | `"x86"` | store buffers | have a store wait while later loads go on | `amd64` |
 | `"views"` | C11-style views; weaker than x86, near ARM | also give an older value | `amd64` |
+| `"jam"` | JAM: what Java's access modes promise, and no more | as `views`, and lose the order through a reference | `amd64` |
 | `"arm"` | 64-bit ARM, code of HotSpot's C2 | also be put off, and load buffering | `aarch64` |
 | `"arm-interpreted"` | the same, code of HotSpot's interpreter | as `arm`, with other barriers | `aarch64` |
 | `"arm-8.0"`, `"arm-8.0-interpreted"` | ARMv8.0, no atomic instructions | as `arm` | `aarch64` |
@@ -57,6 +58,32 @@ Checked: all programs of two threads with three volatile accesses each, and of t
 words (4,096 programs each), in all interleavings with all older values, give the same outcomes as on `plain`. So do
 all interleavings of programs that mix halves and whole words: two threads with two volatile accesses each, and three
 with one each. Larger programs are not covered.
+
+## `jam`
+
+`"jam"` is for code that should be right by Java's rules, and not only on the processors of today. It is no processor: it has the
+order that the access modes of a `VarHandle` promise (plain, opaque, acquire and release, volatile), and no more. "JAM" is what Bender and
+Palsberg call these rules in "A Formalization of Java's Concurrent Access Modes" (2019), after Doug Lea's "Using JDK 9 Memory Order Modes".
+
+It is `views` with these differences:
+
+- **A reference gives no order.** Who reads an object's reference plainly can see an old value in its fields, though no processor here
+  shows that. To read the reference with acquire, or as volatile, gives the order.
+- **`final` fields are the exception**: they are seen as they were at the constructor's end, and so is what they lead to.
+  Simple: the object's other fields are too, where they were stored before that.
+- **A compare-and-swap has the strength of its name.** `weakCompareAndSetPlain` orders nothing, the acquiring one is a plain
+  store and the releasing one a plain load. On `views` all are volatile.
+- **A weak compare-and-swap can fail for no reason.** That is a second way for the thread to take its step.
+
+For example, one thread fills an object's field and stores the object with `setRelease`. A reader that loads it plainly gets the object, and in it the
+field's old value. On `views`, `arm` and `power` it doesn't.
+
+Where the paper and today's processors differ:
+
+- By the paper a volatile store comes before all that follows it, and so does a compare-and-swap. On ARM a later plain access can go
+  ahead of either, and so it can on `jam`.
+- By the paper two plain loads can both be put off, each behind the store that follows it (load buffering). `jam` can't, as `views`
+  [can't](#not-modelled-or-simpler).
 
 ## `arm` and its variants
 
@@ -247,13 +274,13 @@ settling.
 
 ## Not modelled, or simpler
 
-Our `views` model cannot reproduce some things that a processor may do:
+Our `views` model, and with it `jam`, cannot reproduce some things that a processor may do:
 
 - a load that sees a store made later in the run (load buffering);
 - two stores to one cell taking another order than the one they were made in;
 - two threads that each load all eight bytes of a cell disagreeing about which half was stored first (stores to a cell
   have one order, which a load over several of them sees: a simplification);
-- a weak compare-and-swap failing for no reason.
+- a weak compare-and-swap failing for no reason (`jam` can).
 
 `views` is also too weak in two places: a load whose address was made from an earlier load by a number, such as an array
 index, can see an older value here, and on AArch64 it cannot. `arm` does not show this. After `VarHandle.acquireFence` or

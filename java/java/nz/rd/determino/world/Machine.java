@@ -40,7 +40,7 @@ public final class Machine extends Runs {
             return this;
         }
 
-        /** plain, x86, arm, arm-8.0, arm-neoverse, the ARM ones with -interpreted, or views. */
+        /** plain, x86, arm, arm-8.0, arm-neoverse, the ARM ones with -interpreted, views, or jam. */
         public Settings memory(String name) {
             return with("memory", name);
         }

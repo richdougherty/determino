@@ -8,6 +8,38 @@
 #   out      out of scope
 # Change a line here together with the code and test that make it true.
 
+# In this order. A tick comes with the release that has it; what isn't done yet has no number, as the order can change.
+[[roadmap]]
+what = "OpenJ9 as a second JVM"
+in = "0.9"
+[[roadmap]]
+what = "Faster runs, a fast start, and a profiler that counts steps"
+in = "0.11"
+[[roadmap]]
+what = "Stacks as deep as a real JVM's"
+in = "0.12"
+[[roadmap]]
+what = "Java's access modes as a memory model (JAM)"
+in = "0.13"
+[[roadmap]]
+what = "Java agents: `-javaagent`, and classes that change while they run"
+[[roadmap]]
+what = "Java's debugging protocol, and `determino-jdb`"
+[[roadmap]]
+what = "One field as each thread and its processor sees it, and commands to let memory, files, clocks and networks go on"
+[[roadmap]]
+what = "Time travel, and sessions to share"
+[[roadmap]]
+what = "A debugger on one screen (TUI)"
+[[roadmap]]
+what = "VS Code and IntelliJ"
+[[roadmap]]
+what = "What nobody decides, on purpose: at random with a seed, PCT, or hostile"
+[[roadmap]]
+what = "Limits of memory like a real JVM's"
+[[roadmap]]
+what = "Packages: PyPI, Maven Central, crates.io"
+
 [areas."Java versions"]
 "8" = "todo: no `lib/modules`: another way to start"
 "11" = "todo: another start and other native methods"
@@ -24,7 +56,7 @@ about = "More: [memory](reference/emulated/memory.md)."
 "ARMv7" = "done: 32 bits"
 "POWER" = "done"
 "Views" = "done: a model weaker than x86, for a quick look"
-"Java access modes (JAM)" = "todo: what `java.util.concurrent` is written for: plain, opaque, acquire and release, volatile"
+"Java access modes (JAM)" = "part: plain, opaque, acquire and release, volatile; no load buffering"
 "Java's own memory model" = "todo: every order that Java allows, on whatever processor"
 "RISC-V" = "todo"
 "s390x" = "todo"
@@ -109,6 +141,8 @@ about = "When a real JVM compiles a method, and how, changes from run to run. He
 "C2: loops" = "part: those that count an `int` up or down"
 "C2: `VarHandle` and compare-and-swap" = "part: each works, but as a call, which nothing moves past"
 "C2: vector instructions" = "todo"
+"OpenJ9's compiler" = "todo: its methods run as its interpreter has them"
+"GraalVM's compiler" = "todo"
 
 [areas."Files and disks"]
 about = "More: [files](reference/emulated/files.md), [power cuts](guides/power-cuts.md)."
@@ -135,25 +169,52 @@ about = "More: [network](reference/emulated/network.md), [time](reference/emulat
 "Name servers" = "part: machines find each other by name; a lookup can't be made to fail"
 "Programs in machine code, really run" = "out: a script plays them, which is what a test needs"
 
-[areas."Finding the order that breaks"]
-about = "A script finds one order. A search that tries many by itself is still to come."
-"By a script, step by step" = "done"
-"By hand, with a debugger that goes back" = "done"
-"Again and again from one point (snapshots)" = "done"
-"Every state after a power cut" = "done"
+[areas."Steering a run"]
+about = "What a script, or somebody at the [debugger](guides/debugger.md), can do. More: [tests](guides/tests.md), [points and steps](reference/points-and-steps.md)."
+"Step by step, to a line, to a condition" = "done"
+"Hold a thread, let it go, choose who is next" = "done"
+"Choose what happens next: a store that arrives, a packet, the disk" = "done"
+"Look at threads, locals, objects, memory, locks, disks" = "done"
+"Play the world outside: input, other programs, clocks, networks" = "done"
+"Keep a world and come back to it, in memory or in a file" = "done"
+"Go back" = "done: by the debugger's `back`, a command at a time"
+"By chance" = "part: a script can draw its choices from a seeded generator of its own; nothing is ready made"
+"One place in memory as each thread sees it" = "part: `look memory` tells of all of it; not yet of one field, for all models alike"
+"Time travel: back by a line, or to the last write of a field" = "todo"
+"Runs larger than memory" = "todo"
+
+[areas."Searching by itself"]
+about = "A script finds one order. These would look for it. None says that there is no other."
+"Every state after a power cut" = "done: a script goes through them"
 "At random, with a seed" = "todo"
 "PCT: at random, with few changes of thread" = "todo"
 "All orders of a few places" = "todo"
 "With partial order reduction" = "todo"
 "Guided by what was reached" = "todo"
+"A hostile mode: collections, wake-ups and stores at the worst moment" = "todo"
 
-[areas."Using it"]
-"Python" = "done"
-"Java" = "done"
-"Rust" = "done"
+[areas."Debuggers"]
+about = "One protocol for all of them is the plan, so that each can do what the others can."
+"A debugger of its own, for a terminal" = "done: [in the manner of jdb and gdb](guides/debugger.md)"
+"What was done by hand, as a script" = "part: its commands can be kept and run again; not yet as Python or Java"
+"Java's wire protocol (JDWP), for debuggers that there are" = "todo"
+"`determino-jdb`: jdb's commands, and determino's beside them" = "todo"
+"Threads, memory and the console on one screen (TUI)" = "todo"
+"VS Code" = "todo"
+"IntelliJ" = "todo"
+"A session saved, to share" = "part: a world can be saved, and opened by the same version"
+"Recording a run in the real world" = "todo"
+
+[areas."Installing and starting it"]
+"On Linux, macOS and Windows" = "done"
+"From Python" = "done"
+"From Java" = "done"
+"From Rust" = "done"
+"Built from source" = "done"
+"Wheels for Python (PyPI)" = "todo"
+"A jar for Java (Maven Central)" = "todo"
+"A crate for Rust (crates.io)" = "todo"
+"Programs to download, without a compiler" = "todo"
 "JUnit extension" = "todo"
-"Install without building" = "todo"
+"As the `java` command: the same options, on a machine of your choice" = "todo"
 "In the real world, as a JVM for daily use" = "todo"
-"Recording a run and going back in it" = "todo"
-"Runs larger than memory" = "todo"
-"Runs on Linux, macOS, Windows" = "done"
