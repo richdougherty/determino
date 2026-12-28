@@ -3,6 +3,7 @@
 //! in secret: [`Run`] says in which order it goes.
 
 use super::*;
+use crate::drive::chaos::Chaos;
 use crate::drive::profile::Profile;
 use crate::drive::Who;
 use crate::guest::{Request, Stop};
@@ -39,6 +40,7 @@ const ROOM: usize = 64;
 /// again. Where there are several, the stores and loads that wait are done after each round, so that a thread that spins sees in
 /// the end what it waits for. If no thread can go, the machines' own steps come: stores that wait, the disk, packets. If there is none of these
 /// either, time goes by, on all machines alike, as much as the first wait that ends needs. A packet is never lost.
+/// With `chaos` the order is another.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Run {
     /// These threads stand still, and so does what they stored or put off and isn't in memory yet.
@@ -55,6 +57,9 @@ pub struct Run {
     pub arrives: bool,
     /// The disks do what waits once nothing else can happen. If not, what programs don't sync stays unsafe.
     pub disk: bool,
+    /// The seed of a run that is legal but odd: threads have turns by chance, of any length, stores and packets come late and
+    /// in another order, reads and writes do a part, waits end for no reason or late. `turn` says nothing then.
+    pub chaos: Option<u64>,
     /// These have been told of already, where they stand now: they count again once they have gone on.
     pub past: Vec<Who>,
 }
@@ -70,6 +75,7 @@ impl Default for Run {
             time: u64::MAX,
             arrives: true,
             disk: true,
+            chaos: None,
             past: vec![],
         }
     }
@@ -247,6 +253,7 @@ struct Runner<'r, 't, 'p> {
     last: Vec<u64>,
     /// How many steps there were.
     n: u64,
+    chaos: Option<Chaos>,
 }
 
 impl<'r, 't, 'p> Runner<'r, 't, 'p> {
@@ -267,6 +274,7 @@ impl<'r, 't, 'p> Runner<'r, 't, 'p> {
             is_in_none: Free::default(),
             last: world.machines.iter().map(|m| m.counter.after(run.time)).collect(),
             n: 0,
+            chaos: run.chaos.map(|seed| Chaos::new(seed, world)),
         }
     }
 
@@ -286,6 +294,12 @@ impl<'r, 't, 'p> Runner<'r, 't, 'p> {
             if world.hears(self.run.arrives)? {
                 return Ok(Ended::Interrupted);
             }
+            if self.chaos.is_some() {
+                if let Some(ended) = self.round_by_chance(world)? {
+                    return Ok(ended);
+                }
+                continue;
+            }
             let (before, mut threads, mut served) = (self.n, 0, None);
             // Those that begin on the way have their turn in the next round.
             for who in world.threads() {
@@ -293,7 +307,7 @@ impl<'r, 't, 'p> Runner<'r, 't, 'p> {
                     continue;
                 }
                 threads += 1;
-                if let Some(ended) = self.turn(world, who, &mut served)? {
+                if let Some(ended) = self.turn(world, who, self.run.turn, &mut served)? {
                     return Ok(ended);
                 }
             }
@@ -305,11 +319,66 @@ impl<'r, 't, 'p> Runner<'r, 't, 'p> {
         }
     }
 
+    /// One turn of a thread by chance, and what comes between it and the next.
+    fn round_by_chance(&mut self, world: &mut World) -> Result<Option<Ended>, Stop> {
+        let (run, before) = (self.run, self.n);
+        let mut threads = world.threads();
+        threads.retain(|who| self.takes_part(who) && !world.is_gone(*who));
+        let Some(chaos) = &mut self.chaos else { return Ok(None) };
+        let (order, turn) = (chaos.order(threads, before), chaos.turn());
+        for who in &order {
+            if let Some(ended) = self.turn(world, *who, turn, &mut None)? {
+                return Ok(Some(ended));
+            }
+            if self.n > before {
+                break;
+            }
+        }
+        if self.n == before {
+            return self.rests(world);
+        }
+        let takes_part = |who: &Who| !run.hold.contains(who) && (run.only.is_empty() || run.only.contains(who));
+        let Some(chaos) = &mut self.chaos else { return Ok(None) };
+        while self.n < run.most {
+            let Some(s) = chaos.between(world, run, takes_part)? else { break };
+            self.n += world.step(s)? as u64;
+        }
+        for s in [chaos.wakes(world, &order)?, order.first().and_then(|who| chaos.collects(world, *who))] {
+            if let Some(s) = s.filter(|_| self.n < run.most) {
+                self.n += world.step(s)? as u64;
+            }
+        }
+        if let Some(time) = chaos.pause() {
+            self.passes(world, time)?;
+        }
+        Ok(None)
+    }
+
+    /// So many nanoseconds go by on each machine whose time isn't the real one, if the run may let them.
+    fn passes(&mut self, world: &mut World, time: u64) -> Result<(), Stop> {
+        for m in 0..world.machines.len() as u32 {
+            let c = &world.machines[m as usize].counter;
+            let (now, then) = (c.cycles, c.after(time));
+            let may = !c.is_set && self.run.time > 0 && self.last.get(m as usize).is_none_or(|last| then <= *last);
+            if may && then > now && self.n < self.run.most {
+                self.n += world.step(Step::Tick(m, then - now))? as u64;
+            }
+        }
+        Ok(())
+    }
+
     /// A thread goes for a turn, or until it can't. Where something is asked of the kernel, `served` says which was the last.
-    fn turn(&mut self, world: &mut World, who: Who, served: &mut Option<(u32, u64)>) -> Result<Option<Ended>, Stop> {
+    fn turn(
+        &mut self,
+        world: &mut World,
+        who: Who,
+        turn: u64,
+        served: &mut Option<(u32, u64)>,
+    ) -> Result<Option<Ended>, Stop> {
         let run = self.run;
+        let at_once = run.arrives && self.chaos.is_none();
         let mut done = 0;
-        while done < run.turn {
+        while done < turn {
             let at = self.watch.stands(world, who)?;
             if let Some(ended) = self.watch.ends(world, who, at, self.n) {
                 return Ok(Some(ended));
@@ -322,9 +391,9 @@ impl<'r, 't, 'p> Runner<'r, 't, 'p> {
                 _ => None,
             };
             // Before the kernel was last asked for something nothing new can arrive.
-            let is_quiet = !run.arrives || *served == Some((who.0, world.machines[who.0 as usize].served.0));
+            let is_quiet = !at_once || *served == Some((who.0, world.machines[who.0 as usize].served.0));
             if is_quiet && self.own {
-                let went = self.goes_far(world, who, run.turn - done)?;
+                let went = self.goes_far(world, who, turn - done)?;
                 if went > 0 {
                     (self.n, done) = (self.n + went, done + went);
                     world.outside.steps += went;
@@ -342,6 +411,12 @@ impl<'r, 't, 'p> Runner<'r, 't, 'p> {
             if let Some(s) = world.keeps_it_back(who)? {
                 self.n += world.step(s)? as u64;
                 continue;
+            }
+            if let Some(s) = self.chaos.as_mut().map_or(Ok(None), |c| c.instead(world, who, self.n, done == 1))? {
+                if world.step(s)? {
+                    self.n += 1;
+                    continue;
+                }
             }
             if !world.step(Step::Thread(who.0, who.1, who.2))? {
                 // One that waits for its own stores has them go to memory and goes on. If its turn ended here, the others
@@ -366,7 +441,7 @@ impl<'r, 't, 'p> Runner<'r, 't, 'p> {
             if let Some(ended) = self.watch.ends(world, who, past, self.n) {
                 return Ok(Some(ended));
             }
-            if run.arrives {
+            if at_once {
                 self.n += world.deliver_after(Step::Thread(who.0, who.1, who.2), served)?;
             }
             if world.process(who).memory.waiting(who.2).len() > ROOM {
@@ -386,7 +461,8 @@ impl<'r, 't, 'p> Runner<'r, 't, 'p> {
                 || !m.code.is_empty() && is_in_none.is_in_none(&run.points, jvm, (who.0, who.1, method))
         };
         let looks = self.profile.as_ref().map_or(u64::MAX, |p| p.most());
-        let most = turn.min(run.most - self.n).min(looks);
+        let odd = self.chaos.as_ref().map_or(u64::MAX, |c| c.odd.saturating_sub(self.n));
+        let most = turn.min(run.most - self.n).min(looks).min(odd);
         let of = Stretch { most, memory: self.memory, room: ROOM, defines: self.watch.defines, through: &mut through };
         world.machines[who.0 as usize].stretch(who.1, who.2, of)
     }
@@ -428,6 +504,8 @@ impl<'r, 't, 'p> Runner<'r, 't, 'p> {
         };
         if let Some(s) = world.can()?.into_iter().find(own) {
             self.n += world.step_everywhere(s)?;
+            let late = self.chaos.as_mut().filter(|_| matches!(s, Step::Tick(..))).map_or(0, |c| c.oversleeps());
+            self.passes(world, late)?;
             return Ok(None);
         }
         Ok(match world.waits_outside(&self.last, run.arrives)? {

@@ -187,6 +187,11 @@ class Thread:
         if not self._world._native.step(f"short {self._step_id}/{count}"):
             raise NotReached(f"{self} cannot transfer only {count} bytes in {self.next_step}")
 
+    def wake(self) -> None:
+        """Ends the park or `Object.wait` this thread is in for no reason, as Java allows. The thread's own step comes next."""
+        if not self._world._native.step(f"wake {self._step_id}"):
+            raise NotReached(f"{self} is not waiting: next step is {self.next_step}")
+
     @property
     def idle_locals(self) -> list[IdleLocal]:
         """Local variables that hold an object and are no longer read. In compiled code, they do not hold the object."""

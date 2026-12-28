@@ -18,8 +18,8 @@
 | [Compilers](#compilers) | 3 | 5 | 3 |  |  |
 | [Files and disks](#files-and-disks) | 3 | 3 | 3 |  |  |
 | [Network, clocks, and processes](#network-clocks-and-processes) | 7 | 2 |  |  | 1 |
-| [Scripting and execution control](#scripting-and-execution-control) | 9 | 1 | 1 |  |  |
-| [Automated schedule exploration](#automated-schedule-exploration) | 1 |  | 6 |  |  |
+| [Scripting and execution control](#scripting-and-execution-control) | 10 |  | 1 |  |  |
+| [Automated schedule exploration](#automated-schedule-exploration) | 2 | 1 | 4 |  |  |
 | [Debuggers](#debuggers) | 5 | 3 | 1 |  |  |
 | [Installation and startup](#installation-and-startup) | 7 | 1 | 5 |  |  |
 
@@ -231,7 +231,7 @@ Actions available from a script or the [debugger](guides/debugger.md). See [test
 | ✅ | Simulating external state: input, scripted programs, clocks, and networks |  |
 | ✅ | Snapshotting and restoring a world in memory or on disk |  |
 | ✅ | Stepping back one command | using the debugger's `back` command |
-| 🟡 | Randomized choices | a script can use its own seeded generator; no built-in helper |
+| ✅ | Legal but unusual runs: random thread order, late stores and packets, short reads | [chaos](guides/chaos.md), from a seed |
 | ✅ | Per-thread memory views | `views`, across all memory models. [How](guides/debugger.md#inspect-per-thread-memory-views) |
 | ✅ | Reverse stepping: by line, by step, or to the last write of a field | [how](guides/debugger.md#step-backwards-in-time) |
 | ⬜ | Runs larger than memory |  |
@@ -243,12 +243,12 @@ A script drives one schedule. These features would search schedules automaticall
 | | | |
 |---|---|---|
 | ✅ | Power-cut crash states | a script iterates through them |
-| ⬜ | Seeded random scheduling |  |
+| ✅ | Seeded random scheduling | one run for each seed, [with other legal but unusual behaviour](guides/chaos.md) |
 | ⬜ | PCT: randomized scheduling with few thread switches |  |
 | ⬜ | Exploring thread orders at selected points |  |
 | ⬜ | Partial-order reduction |  |
 | ⬜ | Coverage-guided search |  |
-| ⬜ | Adversarial mode: collections, wake-ups, and stores at the worst points |  |
+| 🟡 | Adversarial mode: collections, wake-ups, and stores at the worst points | [at random points](guides/chaos.md) |
 
 ## Debuggers
 

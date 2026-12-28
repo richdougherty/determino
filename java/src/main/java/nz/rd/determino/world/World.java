@@ -161,6 +161,7 @@ public final class World implements AutoCloseable {
         private long time = Long.MAX_VALUE;
         private boolean arrives = true;
         private boolean disk = true;
+        private String chaos = "";
 
         private Run() {}
 
@@ -191,6 +192,16 @@ public final class World implements AutoCloseable {
         /** The maximum number of steps a thread takes before another thread gets a turn. */
         public Run turn(long steps) {
             turn = steps;
+            return this;
+        }
+
+        /**
+         * Makes the run legal but unusual, as this seed has it: threads take turns in a random order for random lengths,
+         * stores and network data arrive late and in pieces, reads and writes transfer only a part, and waits end early or
+         * late. A correct program still completes. The same seed on the same world gives the same run.
+         */
+        public Run chaos(long seed) {
+            chaos = Long.toUnsignedString(seed);
             return this;
         }
 
@@ -237,7 +248,7 @@ public final class World implements AutoCloseable {
         }
 
         public Ended go() {
-            List<Object> words = new ArrayList<>(List.of(hold, only, turn, maxSteps, time, arrives, disk));
+            List<Object> words = new ArrayList<>(List.of(hold, only, turn, maxSteps, time, arrives, disk, chaos));
             for (Stop s : stops) {
                 words.addAll(List.of(s.threads, s.point.words().size()));
                 words.addAll(s.point.words());

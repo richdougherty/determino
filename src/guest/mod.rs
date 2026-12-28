@@ -443,6 +443,12 @@ impl Request {
         ) || matches!(self, Notify { .. } | Park(_) | Unpark(_) | Interrupt(_) | ClearInterrupt | Holds(_) | TakeFreed)
     }
 
+    /// A load, a store, a compare-and-set or a fence.
+    pub(crate) fn is_of_memory(&self) -> bool {
+        use Request::*;
+        matches!(self, Load { .. } | Store { .. } | Swap(_) | Fence | AfterVolatile | LoadFence | StoreFence(_))
+    }
+
     /// When it can be done if nothing else comes first.
     pub fn deadline(&self) -> Option<Deadline> {
         match self {

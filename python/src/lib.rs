@@ -568,12 +568,13 @@ impl PyWorld {
         time: Option<f64>,
         arrives: bool,
         disk: bool,
+        chaos: Option<u64>,
         past: Vec<Who>,
         profile: Option<Bound<PyProfile>>,
     ) -> PyResult<(&'static str, Option<Who>, Option<usize>, u64)> {
         let points = points.into_iter().map(|(who, p)| Ok((who, point(p)?))).collect::<PyResult<_>>()?;
         let time = time.map_or(u64::MAX, |seconds| (seconds * 1e9) as u64);
-        let run = Run { hold, only, points, turn, most: most.unwrap_or(u64::MAX), time, arrives, disk, past };
+        let run = Run { hold, only, points, turn, most: most.unwrap_or(u64::MAX), time, arrives, disk, chaos, past };
         let world = &mut self.0;
         let mut profile = profile.as_ref().map(|p| p.borrow_mut());
         let profile = profile.as_mut().map(|p| &mut p.0);

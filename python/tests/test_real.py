@@ -54,9 +54,9 @@ class Real(unittest.TestCase):
         cls.environment = {k: v for k, v in environment(SAID="by the test").items() if k not in ("JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "CLASSPATH")}
         subprocess.run([BIN / "javac", "-d", os.path.join(cls.at, "classes"), *sources], check=True, env=cls.environment, stderr=subprocess.DEVNULL)
 
-    def begins(self, *words, java=None, **more):
+    def begins(self, *words, java=None, options=(), **more):
         java = java or [sys.executable, "-m", "determino.java"]
-        return subprocess.Popen([*java, "-cp", "classes", *words], cwd=self.at, env=self.environment, text=True, stdin=subprocess.PIPE,
+        return subprocess.Popen([*java, *options, "-cp", "classes", *words], cwd=self.at, env=self.environment, text=True, stdin=subprocess.PIPE,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, **more)
 
     def same(self, *words, typed=""):
@@ -113,7 +113,14 @@ class Real(unittest.TestCase):
             s.shutdown()
 
     def test_many_clients_at_once(self):
-        p = self.begins("Echoes", "20")
+        self.many_clients()
+
+    def test_a_sound_program_ends_as_ever_under_chaos(self):
+        self.many_clients("--chaos", "1")
+        self.javac("--chaos", "1")
+
+    def many_clients(self, *options):
+        p = self.begins("Echoes", "20", options=options)
         port, wrong = int(p.stdout.readline()), []
 
         def client(n):
@@ -160,8 +167,13 @@ class Real(unittest.TestCase):
         self.same("-p", str(ROOT / "tests" / "guests" / "modular" / "files"), "--add-modules", "app", "Waits", "modules")
 
     def test_javac_writes_the_same_classes(self):
+        self.javac()
+
+    def javac(self, *options):
         source = str(ROOT / "tests" / "guests" / "real" / "Echoes.java")
-        self.assertEqual(self.begins("-m", "jdk.compiler/com.sun.tools.javac.Main", "-d", "ours", source).communicate(timeout=100), ("", ""))
+        shutil.rmtree(os.path.join(self.at, "ours"), ignore_errors=True)
+        p = self.begins("-m", "jdk.compiler/com.sun.tools.javac.Main", "-d", "ours", source, options=options)
+        self.assertEqual(p.communicate(timeout=200), ("", ""))
         for name in os.listdir(os.path.join(self.at, "ours")):
             self.assertEqual(pathlib.Path(self.at, "ours", name).read_bytes(), pathlib.Path(self.at, "classes", name).read_bytes())
 

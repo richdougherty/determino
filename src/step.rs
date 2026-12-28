@@ -63,6 +63,9 @@ pub enum Step {
     /// A thread's timed park or wait is over a little before its time, as on Windows, whose own clock for that goes in
     /// large steps: machine, process, thread. Then the thread's own step can come.
     Early(u32, u32, u32),
+    /// A thread's park or wait on a monitor is over for no reason, as Java allows: machine, process, thread. Then the thread's
+    /// own step can come.
+    Wake(u32, u32, u32),
     /// On Linux a thread that closes a listener has done half of it: machine, process, thread. A connection that is made from
     /// now on until the thread's own step is ended at once, before it is reset as all are that nobody accepted.
     Shut(u32, u32, u32),
@@ -160,6 +163,7 @@ impl std::fmt::Display for Step {
             Step::Refused(m, p, t, error) => write!(f, "fail {m}/{p}/{t}/{error}"),
             Step::Short(m, p, t, n) => write!(f, "short {m}/{p}/{t}/{n}"),
             Step::Early(m, p, t) => write!(f, "early {m}/{p}/{t}"),
+            Step::Wake(m, p, t) => write!(f, "wake {m}/{p}/{t}"),
             Step::Shut(m, p, t) => write!(f, "shut {m}/{p}/{t}"),
             Step::Partly(m, p, t, n) => write!(f, "partly {m}/{p}/{t}/{n}"),
             Step::Overlook(m, p, t) => write!(f, "overlook {m}/{p}/{t}"),
@@ -252,6 +256,7 @@ impl std::str::FromStr for Step {
             ("fail", Some(&[m, p, t])) => Ok(Step::Fail(m, p, t)),
             ("short", Some(&[m, p, t, n])) => Ok(Step::Short(m, p, t, n)),
             ("early", Some(&[m, p, t])) => Ok(Step::Early(m, p, t)),
+            ("wake", Some(&[m, p, t])) => Ok(Step::Wake(m, p, t)),
             ("shut", Some(&[m, p, t])) => Ok(Step::Shut(m, p, t)),
             ("partly", Some(&[m, p, t, n])) => Ok(Step::Partly(m, p, t, n)),
             ("overlook", Some(&[m, p, t])) => Ok(Step::Overlook(m, p, t)),

@@ -3,6 +3,7 @@
 
 mod support;
 
+mod chaos;
 mod classes;
 mod collector;
 mod faults;

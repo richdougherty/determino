@@ -96,7 +96,7 @@ A machine that runs a program of the small assembler.
 
 Live threads across all machines.
 
-**`run(until=None, *, hold=(), only=(), max_steps=100000000, seconds=None, turn=10000)`**
+**`run(until=None, *, hold=(), only=(), max_steps=100000000, seconds=None, turn=10000, chaos=None)`**
 
 Runs in a plain schedule until a thread stands at one of the points, or nothing else can happen.
 
@@ -110,6 +110,9 @@ Runs in a plain schedule until a thread stands at one of the points, or nothing 
 - `seconds`: maximum time to advance when nothing else can happen. If threads only wait beyond that, the run `rests`:
     `seconds=1` for a program with a thread that checks every minute and does nothing else.
 - `turn`: maximum steps a thread runs before the next thread gets a turn.
+- `chaos`: a seed for a run that is legal but unusual: threads take turns in a random order for random lengths, stores and
+    network data arrive late and in pieces, reads and writes transfer only a part, and waits end early or late. A correct
+    program still completes. The same seed on the same world gives the same run.
 
 **`history`**
 
@@ -630,6 +633,10 @@ Empty if the thread is not at a system call that can fail.
 
 Performs the read or write the thread stands before, but transfers at most `count` bytes, as systems may do. If it
 transfers no more than that anyway, NotReached.
+
+**`wake()`**
+
+Ends the park or `Object.wait` this thread is in for no reason, as Java allows. The thread's own step comes next.
 
 **`idle_locals`**
 

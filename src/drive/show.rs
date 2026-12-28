@@ -134,6 +134,7 @@ impl World {
             Step::Overlook(..) => "it notifies one that wakes at that moment and overlooks it".into(),
             Step::High(..) => "the high half goes first".into(),
             Step::Early(..) => "its wait is over a little early".into(),
+            Step::Wake(..) => "its wait is over for no reason".into(),
             Step::Kill(..) => "somebody kills it".into(),
             Step::Signal(..) => "it gets a signal".into(),
             Step::InOrder(.., true) => "each load and store happens at once from now on".into(),

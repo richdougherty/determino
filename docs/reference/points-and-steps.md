@@ -71,6 +71,7 @@ Name classes with or without their package, and nested classes as `Outer$Inner`.
 | `set m/ns` \* | the machine's wall clock moves forward or back by `ns` nanoseconds |
 | `slew m/n` \* | the machine's clocks run `n` billionths faster or slower |
 | `early m/p/t` | on Windows: a timed wait ends a little before its time |
+| `wake m/p/t` \* | the thread's `park` or `Object.wait` ends for no reason, as Java allows |
 | **Garbage collection** | with `gc=True` |
 | `collect m/p`, `collect m/p/soft` | run a garbage collection; `soft` also lets go of soft references |
 | `keep m/p/object`, `first m/p/reference`, `forget m/p/t/frame/local` \* | control what the next collection leaves, reports first, or may take |

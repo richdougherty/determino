@@ -39,6 +39,9 @@ impl fmt::Display for Line {
                 write!(f, " {word} {n}")?;
             }
         }
+        if let Some(seed) = run.chaos {
+            write!(f, " chaos {seed}")?;
+        }
         for (word, all) in [("hold", &run.hold), ("only", &run.only)] {
             if !all.is_empty() {
                 write!(f, " {word}")?;
@@ -71,6 +74,7 @@ impl FromStr for Line {
             match word {
                 "turn" => run.turn = number(words.next())?,
                 "time" => run.time = number(words.next())?,
+                "chaos" => run.chaos = Some(number(words.next())?),
                 "no-arrivals" => run.arrives = false,
                 "no-disk" => run.disk = false,
                 "hold" | "only" => {

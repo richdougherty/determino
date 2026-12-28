@@ -214,17 +214,6 @@ impl Request {
     /// Not the thread's own work, its memory's or its locks'.
     fn is_of_the_system(&self) -> bool {
         use Request::*;
-        !self.is_of_a_monitor()
-            && !matches!(
-                self,
-                Own | Load { .. }
-                    | Store { .. }
-                    | Swap(_)
-                    | Fence
-                    | AfterVolatile
-                    | LoadFence
-                    | StoreFence(_)
-                    | Fill { .. }
-            )
+        !self.is_of_a_monitor() && !self.is_of_memory() && !matches!(self, Own | Fill { .. })
     }
 }

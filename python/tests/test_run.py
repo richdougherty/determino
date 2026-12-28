@@ -40,6 +40,27 @@ class Run(unittest.TestCase):
         b.type("two\n")
         self.assertEqual(w.run(until=determino.says("two")).thread.who, (1, 0, 0))
 
+    def test_a_run_under_chaos_is_the_same_for_the_same_seed(self):
+        ends = set()
+        for seed in range(12):
+            (one, a), (other, b) = world("Hasty"), world("Hasty")
+            one.run(chaos=seed)
+            other.run(chaos=seed)
+            self.assertEqual((a.console, a.status), (b.console, b.status))
+            ends.add(said(a))
+        self.assertIn("one read: all of it\none park: true\ntwo threads: 100\n", ends)
+        self.assertGreater(len(ends), 2)
+
+    def test_a_park_ends_for_no_reason(self):
+        w, jvm = world("Hasty")
+        main = jvm.main.until(determino.method("Hasty.main")).until(determino.method("LockSupport.park"))
+        with self.assertRaisesRegex(determino.NotReached, "is not waiting"):
+            main.wake()
+        w.run(only=[main])
+        main.wake()
+        w.run(only=[main])
+        self.assertIn("one park: false", said(jvm))
+
     def test_a_run_holds_threads_the_disk_the_network_and_time_and_nothing_else(self):
         w, _ = world("Buffers")
         with self.assertRaises(ValueError):
