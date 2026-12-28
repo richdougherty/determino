@@ -1,5 +1,10 @@
 # Changes
 
+## 0.29.0, 28 December 2026
+
+- Breaking change: the class for a scripted process is `ScriptedProcess` in both Python (formerly `Played`) and Java (formerly `PlayedProcess`). The methods that create a scripted process, `Machine.process` and `Machine.program`, are unchanged.
+- Rewrote the guides, the reference pages and the docstrings of the Python library to be easier to read.
+
 ## 0.28.0, 28 December 2026
 
 - A run in the real world can be recorded and gone back over: `determino-java --save FILE` keeps it with all that came from outside, and `python3 -m determino --load FILE` goes back into it, without touching anything. [How](docs/guides/java-command.md#look-at-a-run-afterwards).

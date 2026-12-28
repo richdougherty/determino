@@ -1,6 +1,6 @@
 # Run several processes
 
-A machine can run more than one process. They have one disk, one set of clocks, one network address and one console between them. Here is a program that counts in a file, with a lock so that two can't count at once:
+A machine can run more than one process. Its processes share one disk, one set of clocks, one network address, and one console. This program counts in a file, using a lock so that two processes cannot count at once:
 
 ```java
 import java.io.IOException;
@@ -23,7 +23,7 @@ public class Counter {
 
 ## Kill the one that holds the lock
 
-`machine.java` starts another JVM on the same machine. Stop the first when it has the lock, hold it there, and let the second run into it:
+`machine.java` starts another JVM on the same machine. Stop the first process when it has the lock, hold it there, and let the second process run until it waits for the lock:
 
 ```python
 import determino
@@ -47,13 +47,13 @@ second counted 1
 0
 ```
 
-`kill()` is `kill -9`. The files are closed and the locks let go, but nothing of the program runs: no `finally`, no shutdown hook. `first.status` is 137 on Linux and macOS, and 1 on Windows. `machine.console` has what all processes wrote, `second.output` what one wrote.
+`kill()` is `kill -9`. Open files are closed and locks are released, and no program code runs: no `finally` blocks and no shutdown hooks. `first.status` is 137 on Linux and macOS, and 1 on Windows. `machine.console` contains what all processes wrote. `second.output` contains what one process wrote.
 
-`machine.main`, `machine.begin` and `machine.status` are about the first process. A process has these too, as `second.main`. `machine.threads` has the threads of all.
+`machine.main`, `machine.begin`, and `machine.status` refer to the first process. Every process has these attributes too, such as `second.main`. `machine.threads` contains the threads of all processes.
 
-## Play a process yourself
+## Script a process
 
-The second process doesn't have to be a program that you have. `machine.process` gives one that does what the script says, one call of the kernel's at a time. This one takes the lock and writes half of a number:
+The second process does not have to be a program you have. `machine.process` gives you a process that does what the script says, one kernel call at a time. This one takes the lock and writes half of a number:
 
 ```python
 world = determino.World()
@@ -78,13 +78,13 @@ jvm has the lock
 jvm counted 5
 ```
 
-The lock kept the two apart while both lived. It says nothing about what a dead process left behind: the count went from 41 to 5, and no error told of it. Killed a moment earlier, the writer leaves an empty file, and `parseInt` throws. To mend both, write a new file and move it over the old one with `ATOMIC_MOVE`.
+The lock kept the two processes apart while both lived. It says nothing about what a dead process left behind: the count went from 41 to 5, and no error reported it. Killed a moment earlier, the writer leaves an empty file, and `parseInt` throws. To fix both problems, write to a new file and move it over the old one with `ATOMIC_MOVE`.
 
-Only what the process does next is made up. Its files, locks and sockets are as any process's. What the kernel refuses is Python's `OSError`, and the process goes on.
+Only what the process does next is scripted. Its files, locks, and sockets behave like those of any process. Calls that the kernel refuses raise Python's `OSError`, and the process continues.
 
 ## A client for a server
 
-`world.machine` is a Linux machine on which nothing runs. Its processes can be the clients of a server under test. This server takes one connection at a time:
+`world.machine` creates a Linux machine with nothing running on it. Its processes can act as clients for a server under test. This server accepts one connection at a time:
 
 ```java
 import java.io.*;
@@ -105,7 +105,7 @@ public class Greeter {
 }
 ```
 
-One client connects and says nothing. Another asks properly:
+One client connects and says nothing. Another sends a request:
 
 ```python
 world = determino.World()
@@ -138,11 +138,11 @@ ann still waits
 b'hello ann\n'
 ```
 
-The server waits for ever, so `hold=["time"]`: without it, time goes on until the run's step limit.
+The server waits forever, so use `hold=["time"]`. Without it, time advances until the run reaches its step limit.
 
 ## Calls that wait
 
-A played process can't wait in the middle of your script. A call that would have to wait raises `determino.NotReached`, and nothing has happened. There are two other ways:
+A scripted process cannot wait in the middle of your script. A call that would have to wait raises `determino.NotReached`, and nothing happens. There are two other options:
 
 ```python
 world = determino.World()
@@ -165,10 +165,10 @@ True
 False
 ```
 
-For a program that starts others itself, see [play what a program starts](started-programs.md).
+For a program that starts other processes itself, see [script what a program starts](started-programs.md).
 
-## The power
+## Power failure
 
-`machine.fail_power()` ends all processes, and only the first starts again. The script starts the others itself, with `machine.java`. For what the disk may keep, see [cut the power](power-cuts.md).
+`machine.fail_power()` ends all processes, and only the first process restarts. The script starts the other processes itself with `machine.java`. For what the disk may keep, see [cut the power](power-cuts.md).
 
-Tests in [Java](java.md) have the same, as `Machine.java` and `Machine.process`.
+Tests in [Java](java.md) provide the same features as `Machine.java` and `Machine.process`.

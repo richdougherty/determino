@@ -34,8 +34,8 @@ use crate::os::locks::{FileLocks, Holder};
 use crate::os::mapped::PAGE;
 use crate::os::monitors::Monitors;
 use crate::os::system::{System, MAC_TEMPORARY};
-use crate::played::{self, Played};
 use crate::quirks::{Quirk, QUIRKS};
+use crate::scripted::{self, Scripted};
 use crate::toy::{self, Toy};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -66,7 +66,7 @@ pub struct Machine {
     pub processes: Vec<Process>,
     /// What starts when the machine is switched on: each process's memory and program.
     pub starts: Vec<(Memory, Program)>,
-    /// The programs on its disk that whoever drives plays, by their real names.
+    /// The programs on its disk that whoever drives scripts, by their real names.
     pub programs: BTreeSet<String>,
     /// The faults of its system. Those of a JVM are in the JVM.
     pub quirks: BTreeSet<Quirk>,
@@ -213,8 +213,8 @@ pub struct Process {
 pub enum Program {
     Jvm(Box<Jvm>),
     Toy(Toy),
-    /// None: see [`crate::played`].
-    Played(Played),
+    /// None: see [`crate::scripted`].
+    Scripted(Scripted),
 }
 
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -231,7 +231,7 @@ pub struct Thread {
 pub enum Body {
     Jvm(jvm::Thread),
     Toy(toy::Thread),
-    Played(played::Thread),
+    Scripted(scripted::Thread),
 }
 
 impl Machine {
@@ -416,7 +416,7 @@ impl Machine {
     pub fn command(&self, p: u32) -> Vec<String> {
         match self.processes.get(p as usize).map(|p| &p.program) {
             Some(Program::Jvm(j)) => j.command_line(),
-            Some(Program::Played(p)) => [&p.name].into_iter().chain(&p.arguments).cloned().collect(),
+            Some(Program::Scripted(p)) => [&p.name].into_iter().chain(&p.arguments).cloned().collect(),
             _ => vec![],
         }
     }
@@ -675,31 +675,31 @@ impl Machine {
         }
     }
 
-    /// A process that whoever drives the world plays: its number.
-    pub fn plays(&mut self, name: &str, arguments: Vec<String>) -> u32 {
-        self.with_process(Memory::plain(), Program::Played(Played { name: name.into(), arguments })) as u32
+    /// A process that whoever drives the world scripts: its number.
+    pub fn add_scripted(&mut self, name: &str, arguments: Vec<String>) -> u32 {
+        self.with_process(Memory::plain(), Program::Scripted(Scripted { name: name.into(), arguments })) as u32
     }
 
-    /// The thread of a process that is played.
-    pub fn played(&self, p: u32) -> Option<&played::Thread> {
+    /// The thread of a scripted process.
+    pub fn scripted(&self, p: u32) -> Option<&scripted::Thread> {
         match &self.processes.get(p as usize)?.threads.first()?.body {
-            Body::Played(t) => Some(t),
+            Body::Scripted(t) => Some(t),
             _ => None,
         }
     }
 
     /// It stands before this call now, and what came of the last is forgotten.
-    pub fn tells_it(&mut self, p: u32, call: played::Call) -> Result<(), String> {
+    pub fn tells_it(&mut self, p: u32, call: scripted::Call) -> Result<(), String> {
         let call = match call {
-            played::Call::Rename { path, to } if self.system.is_windows() => played::Call::Move { path, to },
+            scripted::Call::Rename { path, to } if self.system.is_windows() => scripted::Call::Move { path, to },
             call => call,
         };
         let process =
             self.processes.get_mut(p as usize).filter(|p| p.ended.is_none()).ok_or("the process has ended")?;
         match &mut process.threads[0].body {
-            Body::Played(t) if t.next().is_some() => Err(format!("it is still in the last call:\n{}", t.shown())),
-            Body::Played(t) => {
-                *t = played::Thread { call: Some(call), answer: None };
+            Body::Scripted(t) if t.next().is_some() => Err(format!("it is still in the last call:\n{}", t.shown())),
+            Body::Scripted(t) => {
+                *t = scripted::Thread { call: Some(call), answer: None };
                 Ok(())
             }
             _ => Err("it has a program of its own".into()),
@@ -1959,7 +1959,7 @@ impl Process {
         if let Some((number, value, known)) = done.loaded {
             let known = match &mut self.threads[t as usize].body {
                 Body::Jvm(t) => t.comes(number, value, known),
-                Body::Played(_) => unreachable!("it loads nothing"),
+                Body::Scripted(_) => unreachable!("it loads nothing"),
                 Body::Toy(t) => {
                     t.loaded(number, value, known);
                     vec![(number, value, known)]
@@ -2022,7 +2022,7 @@ impl Process {
                 Body::Jvm(jvm::Thread::new(argument, asks))
             }
             Program::Toy(_) => Body::Toy(toy::Thread::new(argument)),
-            Program::Played(_) => Body::Played(played::Thread::default()),
+            Program::Scripted(_) => Body::Scripted(scripted::Thread::default()),
         };
         self.threads.push(Thread { gone: false, cycles: 0, made: 0, body });
         self.threads.len() as u32 - 1
@@ -2035,7 +2035,7 @@ impl Process {
         match (&self.program, &thread.body) {
             (Program::Jvm(j), Body::Jvm(t)) => t.next(j),
             (Program::Toy(y), Body::Toy(t)) => t.next(y),
-            (Program::Played(_), Body::Played(t)) => return Ok(t.next()),
+            (Program::Scripted(_), Body::Scripted(t)) => return Ok(t.next()),
             _ => unreachable!("a thread is of its process's program"),
         }
         .map(Some)
@@ -2059,7 +2059,7 @@ impl Process {
                 done
             }
             (Program::Toy(y), Body::Toy(t)) => t.done(y, answer),
-            (Program::Played(_), Body::Played(t)) => {
+            (Program::Scripted(_), Body::Scripted(t)) => {
                 t.answer = Some(answer);
                 Ok(())
             }
@@ -2072,7 +2072,7 @@ impl Process {
         match &self.program {
             Program::Jvm(j) => j.place(a),
             Program::Toy(t) => t.place(a),
-            Program::Played(_) => None,
+            Program::Scripted(_) => None,
         }
         .unwrap_or_else(|| format!("[{a}]"))
     }
@@ -2082,7 +2082,7 @@ impl Process {
         let found = match &self.program {
             Program::Jvm(j) => j.value(a, &self.memory),
             Program::Toy(t) => t.place(a).map(|name| (name, a / 8 * 8, 8, self.memory.at(a / 8 * 8, 8))),
-            Program::Played(_) => None,
+            Program::Scripted(_) => None,
         };
         found.unwrap_or_else(|| (format!("[{a}]"), a, 1, self.memory.at(a, 1)))
     }
@@ -2092,7 +2092,7 @@ impl Process {
         match (&self.program, &self.threads[t as usize].body) {
             (Program::Jvm(j), Body::Jvm(t)) => t.shown(j),
             (Program::Toy(y), Body::Toy(t)) => t.shown(y),
-            (Program::Played(_), Body::Played(t)) => t.shown(),
+            (Program::Scripted(_), Body::Scripted(t)) => t.shown(),
             _ => unreachable!("a thread is of its process's program"),
         }
     }

@@ -1,38 +1,32 @@
 # OpenJ9
 
-With `jvm="openj9"` in `world.java(...)` (Java `.jvm("openj9")`, the debugger `--jvm openj9`, the Rust
-program `jvm:openj9`) the machine's JVM is
-OpenJ9, the one in IBM Semeru. Without it the JVM is HotSpot. One world can hold machines of both kinds; all JVMs of one
-machine are of the same kind. Needs JDK 21 or 25 for Linux on 64 bits; anything else is refused.
+To run a machine on OpenJ9 (the JVM in IBM Semeru), set `jvm="openj9"` in `world.java(...)` (`.jvm("openj9")` in Java, `--jvm openj9` in the debugger, or `jvm:openj9` in the Rust program). Without this setting, the JVM is HotSpot. One world can hold machines of both kinds; all JVMs in one machine are of the same kind. It requires 64-bit Linux with JDK 21 or 25; anything else is refused.
 
-The classes are those of the JDK you give, HotSpot's, and beneath them the machine does what OpenJ9 does. What is here
-was compared with Semeru 21.0.13 and 25.0.5 (OpenJ9 0.63).
+The machine uses HotSpot's classes from the JDK you provide and models OpenJ9 behaviour underneath them. This implementation was compared with Semeru 21.0.13 and 25.0.5 (OpenJ9 0.63).
 
-## What it does its own way
+## Differences from HotSpot
 
 | | OpenJ9 | HotSpot |
 |---|---|---|
-| Whoever leaves a monitor | wakes one waiting thread, and any thread may have it first | the same on 21 |
-| Virtual threads on 25 | wait for a monitor and on it apart from the platform threads. A `notify` is for the newest of them that isn't interrupted, and for a platform thread only if there is none. When a monitor is free, all virtual threads that wait for it are told, and any may have it | the one that has waited longest is next, of either kind |
-| `wait` | ends by a notice, an interrupt or its time | can also end by a wake that was meant for something else |
-| References and finalizers | one thread, "Finalizer thread": all references first, then one finalizer. While a finalizer waits, no reference gets into its queue and no `Cleaner` acts | two threads, that don't hold each other up |
-| `ReferenceQueue` | gives the oldest first | gives the newest first |
-| `ReferenceQueue.remove()` | can give `null` when two threads wait: the quirk [`openj9-remove-null`](quirks.md), on by default | waits until there is one |
-| Exceptions' messages | "divide by zero", "Array index out of range: 3", "A incompatible with B", none for a monitor that isn't held | |
-| An initializer that failed | later errors have the first error as their cause | they have a new one that tells of it |
-| Stack traces | all frames | at most 1,024 |
-| Hash codes | can be below 0 | never are |
-| Methods and constructors by reflection | in the class file's order | in another |
-| Thread ids | `main` is 2, the next is 24 | `main` is 1 |
+| Thread exiting a monitor | Wakes one waiting thread, and any thread may acquire it first. | Same on 21. |
+| Virtual threads on 25 | Wait for a monitor and on it separately from platform threads. A `notify` selects the newest virtual thread that is not interrupted, and a platform thread only if there is none. When a monitor is free, all virtual threads waiting for it are woken, and any may acquire it. | The thread that has waited longest goes next, of either kind. |
+| `wait` | Ends on a notification, an interrupt, or its timeout. | Can also end on a wakeup meant for something else. |
+| References and finalizers | One thread ("Finalizer thread") handles all references first, then one finalizer. While a finalizer waits, no reference enters its queue and no `Cleaner` acts. | Two threads that do not block each other. |
+| `ReferenceQueue` | Returns the oldest first. | Returns the newest first. |
+| `ReferenceQueue.remove()` | Can return `null` when two threads wait (the [`openj9-remove-null`](quirks.md) quirk, enabled by default). | Waits until there is one. |
+| Exception messages | "divide by zero", "Array index out of range: 3", "A incompatible with B", and none for a monitor that is not held. | |
+| A failed initializer | Later errors have the first error as their cause. | Later errors have a new error that refers to it. |
+| Stack traces | All frames. | At most 1,024 frames. |
+| Hash codes | Can be below 0. | Never below 0. |
+| Methods and constructors via reflection | In class file order. | In a different order. |
+| Thread IDs | `main` is 2; the next is 24. | `main` is 1. |
 | `java.vm.name` and others | Eclipse OpenJ9 VM | |
 
-## What isn't there
+## What is not included
 
-- OpenJ9's compiler isn't modelled: the program runs as in the interpreter, and code can't be compiled by hand.
-- macOS, Windows, 32 bits.
-- Where OpenJ9 has Java classes of its own in place of the JDK's, a program sees HotSpot's. Line numbers in stack traces
-  can differ, and the messages for a library that isn't found.
-- The messages of errors in class files and in linking (`VerifyError`, `ClassFormatError`, `NoSuchMethodError`,
-  `IllegalAccessError`) are HotSpot's.
-- OpenJ9's own threads other than the Finalizer thread, and what its management beans say.
-- The age at which it lets go of a soft reference, and the files that it writes at an `OutOfMemoryError`.
+- OpenJ9's compiler is not modelled: the program runs as in the interpreter, and code cannot be compiled manually.
+- macOS, Windows, and 32-bit platforms.
+- Where OpenJ9 replaces JDK Java classes with its own, a program sees HotSpot's classes. Line numbers in stack traces and messages when a library is not found can differ.
+- Error messages for class file and linking errors (`VerifyError`, `ClassFormatError`, `NoSuchMethodError`, `IllegalAccessError`) are HotSpot's.
+- OpenJ9's own threads other than the Finalizer thread, and what its management beans report.
+- The age at which it releases a soft reference, and the files it writes on an `OutOfMemoryError`.

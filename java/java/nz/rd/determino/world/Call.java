@@ -47,12 +47,12 @@ public final class Call {
         return number(words.get(3));
     }
 
-    /** Where in the bytes of the method's code. */
+    /** The position in the bytes of the method's code. */
     public OptionalInt bytecode() {
         return number(words.get(4));
     }
 
-    /** The next one, as the process has it; of a method that called another, the call. */
+    /** The next instruction, as the process has it; for a method that called another, the call. */
     public String instruction() {
         return words.get(5);
     }
@@ -78,7 +78,7 @@ public final class Call {
         return all;
     }
 
-    /** What this local refers to: see {@link EmulatedProcess#at}. Of an instance method, local 0 is {@code this}. */
+    /** What this local refers to: see {@link EmulatedProcess#at}. In an instance method, local 0 is {@code this}. */
     public Object local(int n) {
         return process.at(locals()[n]);
     }

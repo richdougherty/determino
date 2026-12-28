@@ -49,7 +49,7 @@ def row(title, link, counts):
 
 page = ["# What works, and what is still to do", "", written.format("features.toml"), "",
         "**Done** means that a Java program can be led through what it could meet there, and that programs which use it gave what a real JVM gives, or what "
-        "the documents say. If a script has to play the other side, that counts. It doesn't mean that no fault is left. What isn't there stops the run "
+        "the documents say. If a script has to act as the other side, that counts. It doesn't mean that no fault is left. What isn't there stops the run "
         "by its name, or is told under [what isn't emulated](reference/limits.md).", "",
         "| | " + " | ".join(f"{MARKS[s]} {WORDS[s]}" for s in MARKS) + " |", "|---|" + "---|" * len(MARKS)]
 for title, (_, items) in areas.items():

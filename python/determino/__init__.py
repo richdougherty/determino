@@ -1,4 +1,4 @@
-"""determino's emulated world, from Python.
+"""Python interface to determino's emulated world.
 
     import determino
 
@@ -11,9 +11,8 @@
     world.run()                                  # and a goes on too, to the end
     print(jvm.console)
 
-Nothing happens by itself. A world is plain data: `world.copy()` is another that goes its own way, and `world.step(...)`
-does any one thing that `world.can()` names. The same calls give the same run each time.
-"""
+Nothing happens by itself. A world is plain data: `world.copy()` creates an independent copy, and `world.step(...)` runs
+any single step named by `world.can()`. Identical calls give the same run each time."""
 
 from __future__ import annotations
 
@@ -30,18 +29,18 @@ from ._determino import World as _World
 from ._kept import kept
 
 __all__ = [
-    "Array", "CHOICES", "Call", "Compiled", "Ended", "File", "Machine", "NotModelled", "NotReached", "Object", "Played", "Point",
+    "Array", "CHOICES", "Call", "Compiled", "Ended", "File", "Machine", "NotModelled", "NotReached", "Object", "ScriptedProcess", "Point",
     "Process", "Profile", "Steps", "Thread", "View", "Views", "World",
     "begins", "instruction", "kept", "line", "method", "new", "place", "says", "text",
 ]
 
 
 class NotReached(Exception):
-    """A run ended before it came to the place that was asked for."""
+    """A run ended before reaching the requested place."""
 
 
 class Point:
-    """A place where a thread stops, before it does what is there."""
+    """A place where a thread stops before doing what is there."""
 
     def __init__(self, *words: object):
         self.words = [str(w) for w in words]
@@ -57,10 +56,10 @@ class Point:
 
 
 def method(name: str) -> Point:
-    """The first instruction of `Class.method`; of one of several with a descriptor, `Class.method(I)V`. If that has no code, as in
-    an interface, the first instruction of whatever implements it.
+    """The first instruction of `Class.method`, or `Class.method(I)V` with a descriptor when there are overloads. If it has no
+    code, as in an interface, the first instruction of whatever implements it.
 
-    Classes are named with their package or without."""
+    Classes can be named with or without their package."""
     return Point("method", name)
 
 
@@ -70,33 +69,33 @@ def line(where: str, number: int) -> Point:
 
 
 def instruction(where: str, at: int) -> Point:
-    """The instruction of `Class.method` that is `at` bytes into it, as `javap -c` and `Call.bytecode` number them."""
+    """The instruction of `Class.method` at byte offset `at`, as numbered by `javap -c` and `Call.bytecode`."""
     return Point("instruction", where, at)
 
 
 def place(name: str, kind: str = "") -> Point:
-    """A step on `Class.field` of any object, on an element of an array, `int[]`, or on `Class` itself as a lock. The kind: load, store, swap, lock, try lock,
-    unlock, wait, notify, and the others that `Thread.stands` shows. None: any."""
+    """A step on `Class.field` of any object, on an array element such as `int[]`, or on `Class` itself as a lock. The kind:
+    load, store, swap, lock, try lock, unlock, wait, notify, or any other kind shown by `Thread.stands`. None: any."""
     return Point("place", name, kind)
 
 
 def text(words: str) -> Point:
-    """A step whose description, as `Thread.stands` gives it, has these words."""
+    """A step whose description, as returned by `Thread.stands`, contains these words."""
     return Point("text", words)
 
 
 def new(name: str) -> Point:
-    """The making of an object of this class, or of an array, `new("Node[]")`. `Thread.fail` lets that fail."""
+    """The allocation of an object of this class, or of an array such as `new("Node[]")`. `Thread.fail` can make it fail."""
     return Point("new", name)
 
 
 def begins(name: str = "") -> Point:
-    """The very beginning of a thread of this name, or of any."""
+    """The very beginning of a thread with this name, or of any thread."""
     return Point("begins", name)
 
 
 def says(words: str) -> Point:
-    """A machine has just written these words to its console, on this run. Of one machine: `machine.says(words)`."""
+    """A machine has just written these words to its console during this run. For one machine, use `machine.says(words)`."""
     return Point("says", "", words)
 
 
@@ -154,8 +153,8 @@ def _points_of(until: object) -> list[tuple[list[tuple[int, int, int]], Point]]:
 
 
 class Ended:
-    """How a run ended. `at` is the thread that stands at a point, and `point` which one. Without: nothing can happen but
-    perhaps what was held (`rests`), or so many steps were done as were allowed (`limit`)."""
+    """How a run ended. `at` is the thread standing at a point, and `point` is that point. Without those, either nothing else
+    can happen except perhaps what was held (`rests`), or the step limit was reached (`limit`)."""
 
     def __init__(self, why: str, at: Optional[Thread], point: Optional[Point], steps: int):
         self.why, self.at, self.point, self.steps = why, at, point, steps
@@ -185,7 +184,7 @@ def _given(value: object) -> tuple[str, object]:
 
 
 class Call:
-    """One call that a thread is in."""
+    """One active call of a thread."""
 
     def __init__(self, process: Process, told: tuple, who: tuple[int, int, int], number: int):
         self._process, self._who, self._number = process, who, number
@@ -199,21 +198,22 @@ class Call:
 
     @property
     def names(self) -> dict[str, int]:
-        """The locals by their names, where the class file has them (javac -g). A reference is a number here:
-        `thread.process.object(number)` is what is there."""
+        """Local variables by name, where the class file includes them (javac -g). References are numbers here:
+        `thread.process.object(number)` returns the referenced object."""
         return {name: self.locals[slot] for name, slot in self._names}
 
     @property
     def values(self) -> dict[str, object]:
-        """The same with each local as what it is: an object, a string, a number, a truth."""
+        """Local variables by name, with each value resolved to an object, a string, a number, or a boolean."""
         return {name: self._process._value(v) for (name, _), v in zip(self._names, self._values)}
 
     def change(self, name: str, value: object) -> None:
-        """Gives a local another value: a number, a truth, a string, an object or None. No step of the program does it."""
+        """Sets a local variable to another value: a number, a boolean, a string, an object, or None. No step of the program
+        performs this change."""
         self._process._world._w.change_local(self._who, self._number, name, *_given(value))
 
     def object(self, local: Union[int, str]) -> object:
-        """What a local refers to, by its number or its name. In an instance method local 0 is `this`."""
+        """The object a local variable refers to, by its slot number or name. In an instance method, local 0 is `this`."""
         return self._process.object(self.names[local] if isinstance(local, str) else self.locals[local])
 
     def __repr__(self) -> str:
@@ -223,7 +223,8 @@ class Call:
 
 
 class Object:
-    """An object as memory has it now. Its fields are attributes, or `object["name"]` where a name is one of Python's."""
+    """An object as memory currently holds it. Access its fields as attributes, or `object["name"]` when a name conflicts
+    with Python's."""
 
     def __init__(self, process: Process, at: int):
         self._process, self._at = process, at
@@ -241,7 +242,7 @@ class Object:
         return self._told[1]
 
     def _fields(self) -> dict[str, object]:
-        """Those of the classes above come first; of two with one name the last counts."""
+        """Fields of superclasses come first; if two share a name, the last one takes precedence."""
         kind, _, all_of = self._told
         return {name: self._process._value(v) for name, v in all_of} if kind == "object" else {}
 
@@ -282,11 +283,11 @@ class Array(Object):
 
 
 class View:
-    """How one thread has a place in memory now.
+    """How one thread currently sees a location in memory.
 
-    may_load: what its next load of it may give, the newest first. Nothing: it has to wait for its own stores.
-    on_its_way: its own stores to it that no other thread can see yet, the oldest first. None: not known yet, as it depends on a load
-        that isn't done."""
+    may_load: values its next load may return, newest first. Nothing: it has to wait for its own stores.
+    on_its_way: its own stores to this location that no other thread can see yet, oldest first. None: not known yet, as it
+        depends on a load that is not done."""
 
     def __init__(self, process: _Runs, who: tuple[int, int, int], may_load: list, on_its_way: list):
         self.thread = Thread(process._world, who)
@@ -299,8 +300,8 @@ class View:
 
 
 class Views:
-    """A field or an element as memory has it, `in_memory`, and as each thread has it: `views["reader"].may_load`. A load is taken
-    to be one of its kind, plain or volatile, by a thread that has long known where the object is."""
+    """A field or array element as held in `in_memory`, and as seen by each thread: `views["reader"].may_load`. A load is
+    taken to match the field's kind (plain or volatile) by a thread that has long known where the object is."""
 
     def __init__(self, name: str, is_volatile: bool, in_memory: object, threads: list[View]):
         self.name, self.is_volatile, self.in_memory, self.threads = name, is_volatile, in_memory, threads
@@ -316,7 +317,7 @@ class Views:
 
 
 class Thread:
-    """A thread of a machine's process. It is a name for one: it says how the thread is now."""
+    """A thread of a machine's process. It acts as a handle for the thread and reflects its current state."""
 
     def __init__(self, world: World, who: tuple[int, int, int]):
         self._world, self.who = world, tuple(who)
@@ -331,7 +332,7 @@ class Thread:
 
     @property
     def name(self) -> Optional[str]:
-        """Of the virtual thread, if it carries one."""
+        """The name of the virtual thread that it carries, if any."""
         return self._world._w.thread_name(self.who)
 
     @property
@@ -340,23 +341,24 @@ class Thread:
 
     @property
     def can_go(self) -> bool:
-        """It could do its next step now. False: it waits, or it is gone."""
+        """Whether the thread can perform its next step now. False if it is waiting or has finished."""
         return self._world._w.can_go(self.who)
 
     @property
     def stands(self) -> str:
-        """The step that it is about to do. What only concerns the thread itself is `own` and the next instruction."""
+        """The step the thread is about to perform. Operations that concern only the thread itself are `own` and the next
+        instruction."""
         step = self._world._w.describe(self._written()).split(" ", 1)[1]
         calls = self.calls if step.startswith("own ") else []
         return f"own {calls[0].instruction}" if calls else step
 
     @property
     def calls(self) -> list[Call]:
-        """The calls that it is in, the innermost first."""
+        """The thread's active calls, innermost first."""
         return [Call(self.process, c, self.who, n) for n, c in enumerate(self._world._w.calls(self.who))]
 
     def is_in(self, method: str) -> bool:
-        """Whether one of its calls is of this method: `thread.is_in("Main.run")`."""
+        """Whether any of the thread's active calls is in this method: `thread.is_in("Main.run")`."""
         return self._world._w.is_in(self.who, method)
 
     def is_at(self, *points: Union[Point, str]) -> bool:
@@ -372,9 +374,9 @@ class Thread:
         return self
 
     def until(self, *points: Union[Point, str], again: bool = False, most: int = 10_000_000) -> Thread:
-        """Alone until it stands at one of these; it may stand there already, unless `again`. What it waits for must have
-        been done: other threads don't go on. Its stores reach memory only when it can't go on without. After `most` steps
-        it isn't thought to come there."""
+        """Runs this thread alone until it stands at one of these points; it may already stand there unless `again` is true.
+        Anything it waits for must already be done, because other threads do not run. Its stores reach memory only when it
+        cannot proceed without them. After `most` steps, it is assumed not to get there."""
         if again:
             self.step()
         ended = self._world.run(until=points, only=[self], most=most)
@@ -383,17 +385,18 @@ class Thread:
         return self
 
     def next_line(self, into: bool = False, *, all: bool = False, hold: Iterable[Hold] = ()) -> Ended:
-        """To the next line of its source, over the calls on the way or into them. Alone, or `all` go on beside it."""
+        """Runs to the next line of source, stepping over or into calls along the way. Runs this thread alone, or with `all`
+        threads alongside it."""
         point = _next(self.calls, into)
         return self._world.run(until={self: point}, only=[] if all else [self], hold=hold)
 
     def back_a_line(self) -> Thread:
-        """Back to where it began the line before, in the same call or in the one that called it. From within a line: to its
-        beginning. Only with `world.history`."""
+        """Steps back to the beginning of the previous source line, in the same call or its caller. From within a line, steps back
+        to its beginning. Only with `world.history`."""
         return self._goes_back("line")
 
     def back_a_step(self) -> Thread:
-        """Back to before its last step: an access to memory, a lock or the system. Only with `world.history`."""
+        """Steps back to before the thread's last step: a memory access, a lock, or a system operation. Only with `world.history`."""
         return self._goes_back("step")
 
     def _goes_back(self, by: str) -> Thread:
@@ -403,14 +406,14 @@ class Thread:
         return self
 
     def alone(self) -> Thread:
-        """Until it waits or is gone."""
+        """Runs this thread alone until it waits or finishes."""
         self._world.run(only=[self], hold=["time"])
         return self
 
     def put_off(self) -> Thread:
-        """What it stands before, a load or a store, is done later than what comes after it. Of an ARM processor; if the
-        processor may not do that here, NotReached. A compare-and-set behind it brings the store out, unless that is put off
-        too."""
+        """Defers the load or store the thread stands before so it happens after what follows it. Applies to an ARM processor; if
+        the processor cannot reorder it here, NotReached. A compare-and-set after it forces the store out, unless that is put
+        off too."""
         later = f"later {self._written()}"
         if later not in self._world.can():
             raise NotReached(f"{self} can't put off {self.stands}")
@@ -418,7 +421,8 @@ class Thread:
         return self
 
     def older(self, back: int = 1) -> Thread:
-        """It loads, and gets not the newest value but one so many before; if the processor can't give it here, NotReached."""
+        """Performs a load that returns a value from a given number of writes earlier rather than the newest value; if the processor
+        cannot provide it here, NotReached."""
         machine, process, thread = self.who
         older = f"older {machine}/{process}/{thread}/{back}"
         if older not in self._world.can():
@@ -427,8 +431,9 @@ class Thread:
         return self
 
     def high_first(self) -> Thread:
-        """Of the two halves of a plain long or double that it stands before on 32 bits, it loads or stores the high one; the
-        next step is the other. If it stands before no such one, or one that can be put off (then that does it), NotReached."""
+        """On a 32-bit processor, loads or stores the high half first of the plain long or double access the thread stands
+        before; the next step accesses the other half. If the thread does not stand before such an access, or stands before
+        one that can be put off (which handles it), NotReached."""
         high = f"high {self._written()}"
         if high not in self._world.can():
             raise NotReached(f"{self} doesn't stand before two halves, but before {self.stands}")
@@ -436,16 +441,16 @@ class Thread:
         return self.step()
 
     def partly(self, count: int) -> Thread:
-        """On Linux: it does the next `count` bytes of the read or write of a file that it stands before, and stays in the
-        middle of it, where others see what is written so far. If that can't be, NotReached: there are no more than so many
-        bytes, or a file that gets longer would not end with a page."""
+        """On Linux, performs the next `count` bytes of the file read or write the thread stands before and pauses in the middle,
+        so others see what has been written so far. If that cannot happen, NotReached: there are no more than `count` bytes, or
+        an extending file would not end on a page boundary."""
         if not self._world._w.step(f"partly {self._written()}/{count}"):
             raise NotReached(f"{self} can't do {count} bytes of {self.stands}")
         return self
 
     def compile_loop(self, number: Optional[int] = None, **ways: Way) -> Compiled:
-        """Alone until the loop that it is in begins again; there HotSpot's C2 compiles the loop and what follows it, and the
-        thread goes over to that code. For what can be given see `Machine.compile`."""
+        """Runs this thread alone until the loop it is in begins again; HotSpot's C2 then compiles the loop and what follows it,
+        and the thread switches to that code. See `Machine.compile` for accepted arguments."""
         at = self._world._w.until_a_loop(self.who)
         if at is None:
             raise NotReached(f"{self} left the method, or waits, before a loop of it began again: it stands before {self.stands}")
@@ -454,8 +459,8 @@ class Thread:
         return compiled
 
     def until_it_can_fail(self, what: str) -> Thread:
-        """Alone until it stands before a call ("stack"), a new object ("heap") or the start of a thread ("start"); then
-        `fail` lets that fail."""
+        """Runs this thread alone until it stands before a call ("stack"), a new object ("heap"), or the start of a thread
+        ("start"); `fail` can then make that operation fail."""
         if not self._world._w.until_it_can_fail(self.who, what):
             raise NotReached(f"{self} came to no such place: it stands before {self.stands}")
         return self
@@ -465,12 +470,12 @@ class Thread:
 
     @property
     def idle(self) -> list[Idle]:
-        """The locals that hold an object and that nothing reads any more. In compiled code they don't hold it."""
+        """Local variables that hold an object and are no longer read. In compiled code, they do not hold the object."""
         process = self.process
         return [Idle(frame, local, method, process.object(at)) for frame, local, method, at in self._world._w.idle(self.who)]
 
     def forget(self, idle: Idle) -> None:
-        """Lets go of what such a local holds, as compiled code does: a collection can take it."""
+        """Releases the object held by such a local variable, as compiled code does, so garbage collection can collect it."""
         self._world.step(f"forget {self._written()}/{idle.frame}/{idle.local}")
 
     def _written(self) -> str:
@@ -488,7 +493,9 @@ class Thread:
 
 
 class Idle:
-    """A local that holds an object and that nothing reads any more. frame: counted from the outermost, 0."""
+    """A local variable that holds an object and is no longer read.
+
+    frame: counted from the outermost, 0."""
 
     def __init__(self, frame: int, local: int, method: str, object: object):
         self.frame, self.local, self.method, self.object = frame, local, method, object
@@ -498,7 +505,7 @@ class Idle:
 
 
 class Goes:
-    """A reference that the next collection clears, or a finalizer that it has run; and the object."""
+    """A reference that the next garbage collection clears, or a finalizer that it has run, together with the object."""
 
     def __init__(self, process: _Runs, object: tuple[int, int], reference: tuple[int, int]):
         self._object, self._reference = object[0], reference[0]
@@ -513,8 +520,8 @@ Way = Union[int, Callable[[str], int]]
 
 
 class Compiled:
-    """What was compiled of a method: with which number, and what that chose: each about what, which way was taken, of how many,
-    and where."""
+    """Details of a compiled method: its compilation number and the choices made (what each choice was about, which way was
+    taken out of how many, and where)."""
 
     def __init__(self, at: int, number: int, gone: bool, choices: list[tuple[str, int, int, str]]):
         self.number, self.choices = number, choices
@@ -525,7 +532,7 @@ class Compiled:
 
 
 class _Runs:
-    """What a machine's first process and any other have in common."""
+    """Common interface shared by a machine's first process and additional processes."""
 
     _world: World
     #: Machine and process.
@@ -543,15 +550,15 @@ class _Runs:
 
     @property
     def threads(self) -> list[Thread]:
-        """Those that aren't gone."""
+        """Threads that have not finished."""
         return self._threads()
 
     def _threads(self) -> list[Thread]:
         return [t for t in self._world.threads if self._has(t)]
 
     def thread(self, name: str) -> Thread:
-        """The thread of this name, of those that have begun and aren't gone. For one that is still to come see `begin`; of several
-        of one name take yours from `threads`, which has the oldest first."""
+        """The live thread with this name. For a thread that has not started yet, see `begin`; if several share a name, select
+        from `threads`, which lists the oldest first."""
         found = [t for t in self._threads() if t.name == name]
         if len(found) > 1:
             raise ValueError(f"there are {len(found)} threads {name!r} on {self}; `threads` has them, the oldest first")
@@ -560,13 +567,13 @@ class _Runs:
         raise NotReached(f"there is no thread {name!r} on {self} now; `begin` goes on until one begins")
 
     def begin(self, name: str, hold: Iterable[Hold] = (), *, most: int = 100_000_000) -> Thread:
-        """The thread of this name at its very beginning. If it isn't there yet, all go on until it begins, but for those that
-        are held. For several see `begin_all`."""
+        """Returns the thread with this name at its very beginning. If it has not started yet, runs all non-held threads until it
+        begins. For multiple threads, see `begin_all`."""
         return self.begin_all(name, hold=hold, most=most)[0]
 
     def begin_all(self, *names: str, hold: Iterable[Hold] = (), most: int = 100_000_000) -> list[Thread]:
-        """The threads of these names, each at its very beginning and held there until all have begun, in whatever order they
-        do. After `most` steps without one that begins, none is thought to: a program with a large library may need more."""
+        """Returns the threads with these names, each held at its very beginning until all have begun, in whatever order they
+        start. If `most` steps pass without one starting, none is assumed to start; a program with a large library may need more."""
         there = [t for t in reversed(self._threads()) if t.name in names]
         found = {t.name: t for t in there if t.is_at(begins())}
         gone_on = sorted({t.name for t in there} - set(found))
@@ -586,23 +593,23 @@ class _Runs:
 
     @property
     def status(self) -> Optional[int]:
-        """With what the process ended. None: it hasn't."""
+        """The exit status of the process, or None if it has not ended."""
         return self._world._w.status(self._of)
 
     def static(self, name: str) -> object:
-        """The static field `Class.field`, as memory has it now."""
+        """The current value of the static field `Class.field` in memory."""
         found = self._world._w.static_field(self._of, name)
         if found is None:
             raise ValueError(f"no static field {name}, or its class isn't there yet")
         return self._value(found)
 
     def statics(self, name: str) -> dict[str, object]:
-        """The static fields that a class declares, as memory has them now. None of them if the class isn't there yet."""
+        """The static fields declared by a class as currently held in memory. None of them if the class is not loaded yet."""
         return {field: self._value(v) for field, v in self._world._w.statics(self._of, name)}
 
     def views(self, of: Union[str, Object], part: Union[str, int, None] = None) -> Views:
-        """How each thread has one place in memory: the static field `views("Class.field")`, the field `views(object, "name")`,
-        or the element `views(array, 3)`."""
+        """How each thread currently sees one memory location: the static field `views("Class.field")`, the field
+        `views(object, "name")`, or the element `views(array, 3)`."""
         if isinstance(of, Object):
             found = self._world._w.views(self._of, str(part), of._at)
         else:
@@ -613,13 +620,13 @@ class _Runs:
         return Views(name, volatile, self._value(in_memory), [View(self, *t) for t in threads])
 
     def object(self, at: int) -> object:
-        """What a reference leads to: None, a str for a String, an Array or an Object."""
+        """What a reference points to: None, a str for a String, an Array, or an Object."""
         return self._value(("reference", at))
 
     def change(self, of: Union[str, Object], *rest: Any) -> None:
-        """Gives a place in memory another value at once, for all threads: `change("Class.field", 3)`, `change(object, "name", "x")`,
-        `change(array, 3, None)`. A string becomes a new String. No step of the program does it, so what comes after is no longer
-        what the program alone could do."""
+        """Immediately sets a memory location to another value for all threads: `change("Class.field", 3)`,
+        `change(object, "name", "x")`, or `change(array, 3, None)`. A string creates a new String. No step of the program
+        performs this change, so subsequent behaviour is no longer what the program alone could do."""
         name, at, value = (of, 0, *rest) if isinstance(of, str) else (str(rest[0]), of._at, rest[1])
         self._world._w.change(self._of, name, at, *_given(value))
 
@@ -637,71 +644,71 @@ class _Runs:
         return (Array if found[0] == "array" else Object)(Process(self._world, *self._of), v)
 
     def compile(self, method: str, number: Optional[int] = None, **ways: Way) -> Compiled:
-        """HotSpot's C2 compiles a method, as `Main.run`, or `Main.run(I)V` if there are several: calls from now on run that
-        code, whose loads and stores may be fewer and in another order. As on a real JVM, what the method has never come to
-        isn't compiled but left to the interpreter, so let it run once before.
+        """Compiles a method with HotSpot's C2, specified as `Main.run` or `Main.run(I)V` when overloaded. Subsequent calls run
+        that code, whose loads and stores may be fewer and in another order. As on a real JVM, paths the method has never
+        reached are left to the interpreter rather than compiled, so run it once beforehand.
 
-        Much can be done one way or another. `ways` says how, by the names in `determino.CHOICES`: `branch=1` takes way 1 of
-        every such choice; a function is given the text of what each choice is about and says which way. The others take
-        way 0. What came of it tells all choices, and its number, which gives the same code again."""
+        `ways` controls compilation choices by the names in `determino.CHOICES`: `branch=1` takes way 1 of every such choice,
+        or pass a function that receives the description of each choice and returns which way to take. Other choices take way 0.
+        The result reports all choices made and a compilation number that reproduces the same code."""
         return self._compile(self._of, self._method(method)[0], 0, number, ways)
 
     def compile_quickly(self, method: str) -> None:
-        """HotSpot's quick compiler C1 compiles a method: calls from now on run that code. It keeps the order of loads and
-        stores and leaves nothing to choose. But a load can get what the thread itself has stored in that field before, even
-        if a volatile load between the two shows that another thread has stored something newer (JDK-8391181)."""
+        """Compiles a method with HotSpot's C1 quick compiler; subsequent calls run that code. It preserves the order of loads and
+        stores and leaves no choices. However, a load can return a value the thread itself previously stored to that field,
+        even if an intervening volatile load shows that another thread stored something newer (JDK-8391181)."""
         self._world.step(f"quick {self._written()}/{self._method(method)[0]}/0")
 
     def code(self, method: str) -> str:
-        """The method's instructions, and those of all that was compiled of it, for a person."""
+        """Human-readable instructions for the method and all compiled versions of it."""
         return self._world._w.code(self._of, self._method(method)[0])
 
     def compiles(self, method: str, *about: str, most: int = 1000) -> list[int]:
-        """The numbers of all different code that the method becomes if C2 may choose freely in these matters, and does the
-        usual in others. `determino.CHOICES` has their names. An error if there are more than `most`."""
+        """Compilation numbers of all distinct code variants C2 can produce when choosing freely in these matters and using
+        defaults in others. `determino.CHOICES` has their names. An error if there are more than `most`."""
         for a in about:
             if a not in CHOICES:
                 raise ValueError(f"{a!r} is none of {', '.join(CHOICES)}")
         return self._world._w.compiles(self._of, self._method(method)[0], 0, list(about), most)
 
     def discard(self, method: str) -> None:
-        """The method's compiled code is thrown away; threads in it leave it at their next poll or return."""
+        """Discards the method's compiled code; threads running it leave it at their next poll or return."""
         self._world.step(f"discard {self._written()}/{self._method(method)[0]}")
 
     @property
     def intrinsics(self) -> dict[str, str]:
-        """The methods of the JDK's for which HotSpot has code of its own that is here too, by the names of HotSpot's options, and
-        how each is done: "element", "word", "whole" or "off"; see `intrinsic`."""
+        """JDK methods that have HotSpot intrinsics modelled here, keyed by HotSpot option name, with how each is done:
+        "element", "word", "whole", or "off"; see `intrinsic`."""
         return dict(self._world._w.intrinsics(self._of))
 
     def intrinsic(self, name: str, on: bool = True, steps: str = "element") -> None:
-        """From the next call on HotSpot's own code runs in the place of a method of the JDK's, or if off the JDK's Java code,
-        which does the same in many more steps. All are on at first. `name` is one of `intrinsics`, a method as in
-        `sun.security.provider.SHA2.implCompress0`, or `"all"`. `steps` says what of an array is taken in one step, for the sums
-        of `java.util.zip`, `System.arraycopy` and zlib: `"element"`, `"word"`: as many bytes as HotSpot's code takes with one instruction and processors do
-        at once, or `"whole"`: all of it, so that no other thread comes in between. With `"all"` only those change that have
-        such steps: `intrinsic("all", steps="whole")` is for the start of a program with many libraries, and `steps="element"`
-        for what is under test. To have one off from the start, give the machine HotSpot's
-        option: `options=["-XX:-UseSHA256Intrinsics"]`."""
+        """Configures whether subsequent calls to a JDK method run HotSpot's intrinsic or, when off, the JDK's Java code (which
+        does the same work in many more steps). All intrinsics are enabled initially. `name` is a key from `intrinsics`, a
+        method such as `sun.security.provider.SHA2.implCompress0`, or `"all"`. `steps` sets how much of an array is processed
+        in one step for `java.util.zip` checksums, `System.arraycopy`, and zlib: `"element"`, `"word"` (as many bytes as
+        HotSpot's instruction takes and processors do atomically), or `"whole"` (the entire array at once, with no other thread
+        interleaving). With `"all"`, only intrinsics with step sizes change: `intrinsic("all", steps="whole")` suits program
+        startup with many libraries, and `steps="element"` suits code under test. To disable an intrinsic from startup, give
+        the machine HotSpot's option: `options=["-XX:-UseSHA256Intrinsics"]`."""
         self._world.step(f"intrinsic {self._written()}/{name}/{steps if on else 'off'}")
 
     def in_order(self, on: bool = True) -> None:
-        """From now on each load and store happens at once and for all threads, as if there were one processor that does one thing
-        after another; with False again as the processor of `memory=` does it. That is one of the orders that each processor
-        allows, and the quickest to run: nothing waits, and nothing old can be seen. Both begin with all stores in memory,
-        as after `settle`."""
+        """When enabled, each load and store takes effect immediately for all threads, as on a single processor executing
+        operations sequentially; passing False restores the processor behaviour of `memory=`. Sequential execution is one of the
+        orders every processor allows and the fastest to run: nothing waits and no stale values are visible. Both modes start
+        by flushing all stores to memory, as after `settle`."""
         self._world.step(f"order {self._written()}/{'plain' if on else 'own'}")
 
     @contextlib.contextmanager
     def quick(self) -> Iterator[None]:
-        """For a part of a run that isn't under test, such as a server's start:
+        """Context manager for parts of a run not under test, such as a server's start:
 
             with jvm.quick():
                 world.run(until="com.acme.Till.pay")
 
-        Within it loads and stores happen `in_order`, and each intrinsic that can takes an array whole. Threads still take
-        turns, and all that happens can happen on a real JVM. What is left out are orders that another run could have there.
-        Afterwards everything is as it was before."""
+        Within it, loads and stores execute `in_order`, and each intrinsic that can takes an array whole. Threads still take
+        turns, and everything that happens can happen on a real JVM. What is omitted are orders that another run could take
+        there. Everything is restored afterwards."""
         before = self.intrinsics
         was_in_order = self._world._w.in_order(self._of)
         self.in_order()
@@ -737,17 +744,17 @@ class _Runs:
         return [Compiled(*told) for told in self._world._w.compiled(of, method) if told[0] == at and told[1] == number][-1]
 
     def would_clear(self, soft: bool = False) -> list[Goes]:
-        """What the next `collect` clears, in the order in which it tells of it."""
+        """What the next `collect` clears, in the order in which it reports them."""
         return [Goes(self, *found) for found in self._world._w.would_go(self._of, soft)]
 
     def collect(self, soft: bool = False, *, keep: Iterable[Goes] = (), first: Iterable[Goes] = ()) -> None:
-        """The garbage collector lets go of what nobody can reach. Of a machine with `gc=True`.
+        """Runs the garbage collector to reclaim unreachable objects on a machine with `gc=True`.
 
-        A program hears of cleared references by a thread of the JDK's, so others have to go on for that: `world.run(...)`, not
-        `thread.until(...)`, which has one thread go alone.
+        A JDK thread notifies the program of cleared references, so other threads must be allowed to run (`world.run(...)`, not
+        `thread.until(...)`, which runs one thread alone).
 
-        keep: of `would_clear`, what this collection leaves, with all that it leads to. first: which references it tells of
-        first, in this order."""
+        keep: entries from `would_clear` to retain in this collection, along with everything reachable from them.
+        first: references to report first, in this order."""
         for g in keep:
             self._world.step(f"keep {self._written()}/{g._object}")
         for g in first:
@@ -756,7 +763,7 @@ class _Runs:
 
 
 class Process(_Runs):
-    """A process of a machine. See `Machine.java` for more than the first."""
+    """A process of a machine. See `Machine.java` to start additional processes."""
 
     def __init__(self, world: World, machine: int, number: int):
         self._world, self._of = world, (machine, number)
@@ -767,27 +774,27 @@ class Process(_Runs):
 
     @property
     def number(self) -> int:
-        """Counted from 0 on its machine. To programs it is one more: `ProcessHandle.pid()`."""
+        """Process index on its machine, counted from 0. Programs see it as one higher: `ProcessHandle.pid()`."""
         return self._of[1]
 
     @property
     def output(self) -> str:
-        """What it wrote to the console, where others may write, too."""
+        """What this process wrote to the console (other processes may write there too)."""
         return self._world._w.output(self._of)
 
     def kill(self) -> None:
-        """It ends at once, and its program has no say in it: `kill -9`. What it had open is closed, its locks are let go, and
-        what it stored in mapped files stays."""
+        """Terminates the process immediately without giving its program a say (`kill -9`). Open files are closed, its locks are
+        released, and data stored in mapped files remains."""
         self._world.step(f"kill {self._written()}")
 
     def terminate(self) -> None:
-        """It is asked to end: `kill` without more, or Ctrl-C at the console. A JVM runs its shutdown hooks, in threads of their
-        own beside the others. Not on Windows."""
+        """Requests the process to end (`kill` without a signal, or Ctrl-C at the console). A JVM runs its shutdown hooks in
+        separate threads alongside the others. Not supported on Windows."""
         self._world.step(f"signal {self._written()}/15")
 
     @property
     def command(self) -> list[str]:
-        """The program that it was started as, and the words after it."""
+        """The program command and arguments used to start the process."""
         return self._world._w.command(self._of)
 
     def __eq__(self, other: object) -> bool:
@@ -800,21 +807,23 @@ class Process(_Runs):
         return f"<process {self._written()}>"
 
 
-class Played(Process):
-    """A process without a program: the script says what it does, one call of the kernel's at a time (`Machine.process`). Files,
-    locks and the network treat it as any other process; only what it does next is the script's to say.
+class ScriptedProcess(Process):
+    """A scripted process without a program: the script drives it one kernel call at a time (`Machine.process`). Files, locks,
+    and the network treat it like any other process; only what it does next comes from the script.
 
-    What the kernel refuses is Python's `OSError`, as `FileNotFoundError`; the process goes on. If a call would have to wait, it
-    is `NotReached`, and nothing has happened. With `now=False` the process stands before the call instead, does it when it can
-    while the world goes on, and `answer` has what came of it."""
+    Kernel errors raise Python's `OSError` (such as `FileNotFoundError`), and the process continues. If a call would have
+    to wait, it is `NotReached` and nothing happens. With `now=False`, the process stands before the call instead, completes
+    it when it can while the world runs, and `answer` holds the result."""
 
     def open(self, path: str, mode: str = "r", *, now: bool = True) -> File:
-        """mode: r, w, a or x, and maybe a +, as Python's own `open` has them. Bytes, always."""
+        """Opens a file.
+
+        mode: r, w, a, or x, optionally with +, as in Python's `open`. Always in bytes."""
         return self._act(now, "open", path, mode)
 
     def file(self, number: int) -> File:
-        """What it has open by this number. 0 is its input, 1 its output, 2 its errors: the console, or what the program chose
-        that started it."""
+        """The file that it has open by this number. 0 is standard input, 1 is standard output, and 2 is standard error: the
+        console, or whatever the parent process chose."""
         return File(self, number)
 
     def list(self, path: str, *, now: bool = True) -> list[str]:
@@ -830,12 +839,12 @@ class Played(Process):
         self._act(now, "remove directory", path)
 
     def rename(self, path: str, to: str, *, now: bool = True) -> None:
-        """What was there by the new name is replaced."""
+        """Renames a file, replacing whatever was at the new name."""
         self._act(now, "rename", path, to)
 
     def connect(self, port: int, to: Optional[Machine] = None, *, now: bool = True) -> File:
-        """With who listens there: on another machine, or on its own. Its request has to arrive there, which is a step of the
-        network's, so this is mostly for `now=False`."""
+        """Connects to a listener on this machine or another machine. Its connection request must arrive as a network step, so
+        this is mostly used with `now=False`."""
         socket = self._act(True, "socket")
         address = self._world._w.address(to.number) if to else ""
         try:
@@ -845,7 +854,7 @@ class Played(Process):
             raise
 
     def listen(self, port: int) -> File:
-        """Connections to this port are let in; `accept` gives them."""
+        """Listens for incoming connections on this port; `accept` returns them."""
         socket = self._act(True, "socket")
         try:
             self._act(True, "bind", socket.number, port)
@@ -856,14 +865,15 @@ class Played(Process):
         return socket
 
     def print(self, words: str) -> None:
-        """To the console."""
+        """Writes to the console."""
         self.file(1).write(words)
 
     def exit(self, status: int = 0, *, now: bool = True) -> None:
         self._act(now, "exit", status)
 
     def answer(self) -> object:
-        """What came of its last call: what the method gives that began it, or its error. If it is still in it, `NotReached`."""
+        """The result of its last call: the return value of the method that began it, or its error. If still in
+        progress, `NotReached`."""
         came = self._world._w.answer(self._of)
         if came is None:
             raise NotReached(f"{self} has no answer yet: it stands before {self.main.stands}")
@@ -888,7 +898,7 @@ class Played(Process):
                 "bytes": lambda: words[0].encode("latin-1")}[kind]()
 
     def __repr__(self) -> str:
-        return f"<played process {self._written()}>"
+        return f"<scripted process {self._written()}>"
 
 
 def _environment(all: Mapping[str, str]) -> list[str]:
@@ -896,21 +906,21 @@ def _environment(all: Mapping[str, str]) -> list[str]:
 
 
 def _process(world: World, machine: int, number: int) -> Process:
-    return (Played if world._w.is_played((machine, number)) else Process)(world, machine, number)
+    return (ScriptedProcess if world._w.is_scripted((machine, number)) else Process)(world, machine, number)
 
 
 class File:
-    """What a played process has open: a file, or a connection. Each call is as those of `Played`."""
+    """An open file or connection held by a scripted process. Each call behaves like those of `ScriptedProcess`."""
 
-    def __init__(self, process: Played, number: int):
+    def __init__(self, process: ScriptedProcess, number: int):
         self._process, self.number = process, number
 
     def read(self, count: int = 1 << 20, at: Optional[int] = None, *, now: bool = True) -> bytes:
-        """So many bytes at most, from where it is, or from a place. None at the end."""
+        """Reads at most the given number of bytes from the current position or a given offset. Returns None at end of file."""
         return self._act(now, "read", count, "" if at is None else at)
 
     def write(self, data: Union[bytes, str], at: Optional[int] = None, *, now: bool = True) -> int:
-        """How many bytes it wrote. Text is UTF-8."""
+        """Writes bytes or UTF-8 text and returns the number of bytes written."""
         data = data.encode() if isinstance(data, str) else bytes(data)
         return self._act(now, "write", data.decode("latin-1"), "" if at is None else at)
 
@@ -924,23 +934,24 @@ class File:
         self._act(now, "resize", size)
 
     def sync(self, contents_only: bool = False, *, now: bool = True) -> None:
-        """Until it is safe: `fsync`, or `fdatasync`."""
+        """Flushes buffered data until durable: `fsync` or `fdatasync`."""
         self._act(now, "sync", contents_only)
 
     def lock(self, start: int = 0, count: int = (1 << 63) - 1, *, shared: bool = False, wait: bool = True,
              now: bool = True) -> bool:
-        """The bytes are locked for the process, as Java's `FileLock` does it. If another has them, `wait=False` gives False."""
+        """Locks the byte range for the process, matching Java's `FileLock`. If another process holds the lock, `wait=False`
+        returns False."""
         return self._act(now, "lock", start, count, shared, wait)
 
     def unlock(self, start: int = 0, count: int = (1 << 63) - 1, *, now: bool = True) -> None:
         self._act(now, "unlock", start, count)
 
     def accept(self, *, now: bool = True) -> File:
-        """The next connection that somebody has made with a port that it listens at."""
+        """Accepts the next incoming connection on a listening port."""
         return self._act(now, "accept")
 
     def shut_output(self, *, now: bool = True) -> None:
-        """Nothing more comes from here; what the other end sends can still be read."""
+        """Closes the write half of the connection; data sent by the other end can still be read."""
         self._act(now, "says all")
 
     def close(self, *, now: bool = True) -> None:
@@ -960,8 +971,8 @@ class File:
 
 
 class Machine(_Runs):
-    """One machine of a world. What it says of threads, objects and code is about its first process, but for `threads`; see
-    `processes` for others."""
+    """One machine in a world. Methods for threads, objects, and code apply to its first process, except `threads`; see
+    `processes` for other processes."""
 
     def __init__(self, world: World, number: int):
         self._world, self.number, self._of = world, number, (number, 0)
@@ -972,34 +983,35 @@ class Machine(_Runs):
 
     @property
     def threads(self) -> list[Thread]:
-        """Those of all its processes that aren't gone."""
+        """Live threads across all processes on this machine."""
         return [t for t in self._world.threads if t.who[0] == self.number]
 
     @property
     def processes(self) -> list[Process]:
-        """All since it was switched on, with those that have ended."""
+        """All processes since boot, including those that have ended."""
         return [_process(self._world, self.number, p) for p in range(self._world._w.processes(self.number))]
 
-    def process(self, name: str, *, arguments: Iterable[str] = ()) -> Played:
-        """Another process, that the script plays: what it does is what `Played` is told. name, arguments: what others see of
-        it, as `ProcessHandle.info()` gives them."""
-        return Played(self._world, self.number, self._world._w.plays(self.number, name, list(arguments)))
+    def process(self, name: str, *, arguments: Iterable[str] = ()) -> ScriptedProcess:
+        """Adds a scripted process, which does what the methods of `ScriptedProcess` tell it.
+
+        name, arguments: command name and arguments visible to others via `ProcessHandle.info()`."""
+        return ScriptedProcess(self._world, self.number, self._world._w.add_scripted(self.number, name, list(arguments)))
 
     def program(self, path: str) -> None:
-        """There is a program at this path, and the script plays it: if a program under test starts it, as by `ProcessBuilder`,
-        the new process does nothing until it is told, and `processes` has it as a `Played` at the end."""
+        """Registers a scripted program at this path. When a program under test starts it (such as via `ProcessBuilder`), the
+        new process does nothing until driven by the script, and appears at the end of `processes` as a `ScriptedProcess`."""
         self._world._w.program(self.number, path)
 
     def java(self, main: str = "", *, files: Optional[str] = None, class_path: Optional[str] = None,
              arguments: Iterable[str] = (), options: Iterable[str] = (), environment: Optional[Mapping[str, str]] = None,
              seed: Optional[int] = None, stack: int = 0, heap: int = 0, start: bool = True) -> Process:
-        """Another process with a JVM, of the same JDK. It has the same disk, network, clocks and console as the others.
+        """Starts another JVM process using the same JDK. It shares the machine's disk, network, clocks, and console.
 
-        files: a directory of more class files, or a jar, to put onto the disk; else it finds what is there.
-        class_path: the first process's, if it isn't said.
-        environment: the first process's, too.
+        files: a directory of more class files or a jar to place on the disk; otherwise it uses what is already there.
+        class_path: defaults to the first process's class path.
+        environment: defaults to the first process's environment.
 
-        The others are as in `World.java`. If the power fails, only the first starts again."""
+        Other parameters match `World.java`. On power failure, only the first process starts again."""
         _kept.reads(files)
         n = self._world._w.java_on(self.number, main, files, class_path, list(arguments), list(options),
                                   None if environment is None else _environment(environment), seed, stack, heap, start)
@@ -1007,71 +1019,72 @@ class Machine(_Runs):
 
     @property
     def console(self) -> str:
-        """What all its processes wrote to it."""
+        """What all processes on this machine wrote to the console."""
         return self._world._w.console(self.number)
 
     def says(self, words: str) -> Point:
-        """For a run until this machine writes these words to its console."""
+        """A point, for a run until this machine writes these words to its console."""
         return Point("says", self.number, words)
 
     def type(self, words: str) -> None:
-        """Somebody types this at the console."""
+        """Sends typed input to the console."""
         self._world._w.types(self.number, words)
 
     @property
     def files(self) -> list[str]:
-        """The names on its disk but for the JDK's, as programs see them now."""
+        """Current file paths on this machine's disk, excluding JDK files."""
         return self._world._w.files(self.number)
 
     def file(self, path: str) -> Optional[bytes]:
         return self._world._w.file(self.number, path)
 
     def after_power_cuts(self, directory: str, most: int = 10_000) -> list[dict[str, Optional[bytes]]]:
-        """What can be in the directory if the power fails now: one dict of paths and contents for each way in which the disk
-        may have done what waits, or a part of it. A directory within has None. The first is that where it did nothing more.
+        """Possible directory states if power fails now: one dict of paths and contents for each way pending disk operations may
+        have completed in full or in part. Subdirectories map to None. The first dict represents no further disk writes
+        completing.
 
-        It looks at so many states of the disk at most; if that isn't enough, it is an error. `world.step` can do some of what waits before."""
+        Checks at most the given number of disk states; an error if that is not enough. `world.step` can complete some pending
+        operations beforehand."""
         found = self._world._w.after_power_cuts(self.number, directory, most)
         if found is None:
             raise ValueError(f"the disk has more than {most} states that it can come to from here")
         return found
 
     def put(self, path: str, contents: Optional[bytes]) -> None:
-        """A file that was there before anything ran; None makes a directory, as `after_power_cuts` tells of it."""
+        """Places a file on disk before anything runs; passing None creates a directory, matching `after_power_cuts`."""
         self._world._w.put(self.number, path, contents)
 
     @property
     def quirks(self) -> dict[str, bool]:
-        """The faults of real JVMs and systems that can be had here, and whether this machine has them. `World.java` can switch
-        them."""
+        """Modelled faults of real JVMs and systems, and whether each is enabled on this machine. `World.java` can toggle them."""
         return dict(self._world._w.quirks(self.number))
 
     def tick(self, seconds: float) -> None:
-        """Time goes by, on this machine alone."""
+        """Advances time on this machine alone."""
         self._world.step(f"tick {self.number}/{round(seconds * 1e9)}")
 
     def shift_clock(self, seconds: float) -> None:
-        """Somebody puts the wall clock forward by so much, or back."""
+        """Shifts the machine's wall clock forward or backward by the given amount."""
         self._world.step(f"set {self.number}/{round(seconds * 1e9)}")
 
     def fail_power(self, directory: Optional[str] = None, files: Optional[dict[str, Optional[bytes]]] = None) -> None:
-        """The power fails and the machine starts again. With what its disk kept if it did nothing more; or, given one of
-        `after_power_cuts(directory)`, with these files in the directory. Its clock goes on."""
+        """Simulates a power failure and reboot. Starts with what the disk kept if no further writes completed, or with the files
+        from a state returned by `after_power_cuts(directory)`. The clock continues advancing."""
         self._world.step(f"power {self.number}")
         if directory is not None:
             self._world._w.replace(self.number, directory, files or {})
 
     def has_room(self, pages: int | None) -> None:
-        """Its disk is full but for so many pages of 4096 bytes. A write that finds room for a part of its bytes writes
-        only these; the next one fails. None: there is always room again. Only on Linux."""
+        """Limits free disk space to the given number of 4096-byte pages. A write with room for part of its bytes writes only
+        those, and the next write fails. Passing None removes the space limit. Linux only."""
         self._world.step(f"room {self.number}/{-1 if pages is None else pages}")
 
     def settle(self) -> None:
-        """All stores are in memory, and all threads have seen them."""
+        """Flushes all pending stores to memory so all threads see them."""
         self._world.step(f"settle {self.number}")
 
     def look(self, component: str) -> str:
-        """The state of a component, as text for a person. `determino.COMPONENTS` has their names."""
+        """Returns the state of a component as human-readable text. `determino.COMPONENTS` lists component names."""
         return self._world._w.look(component, self.number)
 
     def __eq__(self, other: object) -> bool:
@@ -1085,7 +1098,7 @@ class Machine(_Runs):
 
 
 class Steps(NamedTuple):
-    """Steps of a thread that were of one kind and in the same calls, the outermost first."""
+    """Steps of one kind performed by a thread in the same call stack, outermost frame first."""
     thread: str
     kind: str
     calls: tuple[str, ...]
@@ -1093,25 +1106,26 @@ class Steps(NamedTuple):
 
 
 class Profile:
-    """Where the steps of a program went: `World.profile` makes one. Printed, it is a table of the methods with the most
-    steps. A step isn't a time: what takes many here can be quick on a real JVM, whose compiler leaves much of it out."""
+    """Profile of where a program's steps went, created by `World.profile`. Printed, it shows a table of the methods with the
+    most steps. A step is not time: code taking many steps here may run quickly on a real JVM whose compiler optimizes much
+    of it out."""
 
     def __init__(self, every: int = 1009):
         self._p = _Profile(every)
 
     @property
     def all(self) -> list[Steps]:
-        """All that was seen, the most steps first. The kinds: "own", "load", "store", "swap", "fence", "lock" and "system"."""
+        """All sampled step groups, most steps first. Kinds: "own", "load", "store", "swap", "fence", "lock", and "system"."""
         return [Steps(thread, kind, tuple(calls), steps) for thread, kind, calls, steps in self._p.steps()]
 
     @property
     def steps(self) -> int:
-        """How many there were, as far as those that were looked at tell."""
+        """Estimated total step count based on the sampled steps."""
         return sum(s.steps for s in self.all)
 
     def by(self, what: str = "method") -> dict[str, int]:
-        """The steps by one thing, the most first: "method", which is the innermost call; "within", each method with all that it
-        called; "thread"; or "kind"."""
+        """Aggregates steps by a key, most first: "method" (innermost call), "within" (each method including its callees),
+        "thread", or "kind"."""
         ways: dict[str, Callable[[Steps], Iterable[str]]] = {
             "method": lambda s: s.calls[-1:], "within": lambda s: set(s.calls),
             "thread": lambda s: [s.thread], "kind": lambda s: [s.kind],
@@ -1125,7 +1139,7 @@ class Profile:
         return dict(sorted(of.items(), key=lambda i: (-i[1], i[0])))
 
     def save(self, path: str) -> None:
-        """Into a file for programs that draw flame graphs: a line for each stack, `thread;outer;inner steps`."""
+        """Saves the profile to a file for flame graph tools, with one line per stack: `thread;outer;inner steps`."""
         of: dict[str, int] = {}
         for s in self.all:
             line = ";".join(name.replace(";", ",") for name in (s.thread, *s.calls))
@@ -1154,14 +1168,14 @@ class World:
 
     @contextlib.contextmanager
     def profile(self, every: int = 1009) -> Iterator[Profile]:
-        """Sees where the steps go that threads do in here, however they are run:
+        """Context manager that profiles steps executed by threads inside the block, however they are run:
 
             with world.profile() as p:
                 world.run()
             print(p)
 
-        It looks at one of `every` steps. The run is the same as without, and the same run has the same profile. What
-        `World.step` and `Thread.step` do isn't in it."""
+        Samples one of every `every` steps. The run matches one without profiling, and identical runs produce the same profile.
+        Steps run via `World.step` and `Thread.step` are excluded."""
         before, self._profile = self._profile, Profile(every)
         try:
             yield self._profile
@@ -1175,32 +1189,34 @@ class World:
              environment: Mapping[str, str] = {},
              processors: Optional[int] = None, bits: Optional[int] = None, ipv6: bool = False,
              quirks: Mapping[str, bool] = {}, jvm: str = "hotspot", start: bool = True) -> Machine:
-        """A machine that runs a Java program.
+        """Creates a machine that runs a Java program.
 
-        files: a directory of class files, or a jar; or a class path of several, with `os.pathsep` between them.
-        class_path: names within that directory, with commas between.
-        memory: plain, x86, views, jam, arm, arm-8.0, arm-neoverse, armv7, power; and the last five with -interpreted or -mixed.
-        jdk: the directory of a JDK, from 21 on; JAVA_HOME's if there is none. The machine has the system that this JDK is for:
-        Linux, macOS or Windows 11.
-        jvm: hotspot, or openj9 for OpenJ9's rules under the JDK's classes: who gets a monitor and a notice, how references come, and
-        what the JVM says of itself and in its messages. With JDK 21 or 25 for Linux.
-        options: of the `java` command, -Dname=value and those for modules. arguments: what `main` is given.
-        processors: how many a program is told of; 4 if it isn't said.
-        bits: 32 for a processor of 32 bits, x86 or ARM by the memory. So it is anyway with a JDK for one, or on armv7. The JDK has to
-        be one for Linux.
-        ipv6: the machine has IPv6 too, with ::1 for itself, as most real ones have.
-        environment: what `System.getenv` tells. Nothing, if it isn't said.
-        quirks: faults of the JVM and the system by name, to switch on or off: {"c1-keeps-own-stores": False}. Those not said
-        are as in the JDK's release. `machine.quirks` lists them.
-        seed: of what differs from machine to machine and run to run, such as random numbers, identity hashes and the order of names
-        in a directory. Without one, a world's second machine has 1 and so on, so that no two draw the same.
-        pace: how many nanoseconds go by in each of its steps. 0 if it isn't said: time stands still while anything can go on, and a
-        program that computes until so much time is over never ends.
-        start: the JVM has started already, and what comes next is the main class. False: it hasn't begun.
-        stack: how many calls deep a thread can go; 0: as many as its stack has room for on a real JVM that interprets, by
-            `-Xss` in `options` or the usual size. heap: how many bytes of objects there can be; 0: `-Xmx` in `options`, or a quarter of the machine's 8 GB.
+        files: a directory of class files, a jar, or a class path of several separated by `os.pathsep`.
+        class_path: names within that directory, separated by commas.
+        memory: plain, x86, views, jam, arm, arm-8.0, arm-neoverse, armv7, or power; the last five also accept -interpreted or
+            -mixed.
+        jdk: directory of a JDK (version 21 or later), defaulting to JAVA_HOME. The machine uses the OS targeted by this JDK:
+            Linux, macOS, or Windows 11.
+        jvm: hotspot, or openj9 for OpenJ9's rules under the JDK's classes: monitor and notification order, reference handling,
+            and JVM identity and messages. Requires JDK 21 or 25 for Linux.
+        options: options for the `java` command, such as -Dname=value and module options.
+        arguments: arguments passed to `main`.
+        processors: number of processors reported to the program (default 4).
+        bits: 32 for a 32-bit processor (x86 or ARM depending on `memory`). Forced to 32 with a 32-bit JDK or on armv7;
+            requires a Linux JDK.
+        ipv6: enables IPv6 with ::1 for localhost, as on most real machines.
+        environment: environment variables returned by `System.getenv`, empty by default.
+        quirks: JVM and system faults to enable or disable by name: {"c1-keeps-own-stores": False}. Unspecified quirks match
+            the JDK release. `machine.quirks` lists them.
+        seed: seed for values that vary between machines and runs, such as random numbers, identity hashes, and directory entry
+            order. Without one, a world's second machine gets 1 and so on, so no two use the same seed.
+        pace: nanoseconds elapsed per step. Defaults to 0: time stands still while anything can run, so a program that loops
+            until elapsed time passes never ends.
+        start: when True, starts the JVM up to the main class; when False, leaves the JVM unstarted.
+        stack: maximum call depth per thread; 0 uses the interpreter stack capacity from `-Xss` in `options` or the default size.
+        heap: maximum heap size in bytes; 0 uses `-Xmx` in `options` or one quarter of the machine's 8 GB.
         gc: whether `collect` can be called.
-        disk: ext4, btrfs or apfs, the rules of a file system for what outlasts a power failure. None: all is safe at once."""
+        disk: ext4, btrfs, or apfs filesystem rules for what survives a power failure, or None if all writes are durable at once."""
         if seed is None and self._w.machines:
             seed = self._w.machines
         for of in (files, jdk or _kept.jdk_here()):
@@ -1212,23 +1228,24 @@ class World:
     def real_java(self, class_path: str, main: str = "", *, memory: str = "plain", jdk: Optional[str] = None, jvm: str = "hotspot",
                   seed: Optional[int] = None, gc: Optional[bool] = None, pace: int = 100, options: Iterable[str] = (),
                   arguments: Iterable[str] = (), processors: Optional[int] = None) -> Machine:
-        """A machine that runs a Java program in the real world, as `java` does: with the files, the network, the clock, the
-        terminal and the environment of this computer, from the directory that this Python program is in. What it writes and
-        sends is really written and sent, and processes that it starts are real ones. The JVM hasn't begun.
+        """Creates a machine that runs a Java program in the real world, as `java` does, using this computer's files, network,
+        clock, terminal, and environment from the Python process's current directory. File writes and network sends are real,
+        and child processes are real OS processes. The JVM has not begun.
 
-        Its threads can still be held, stopped at a point and looked at. But nothing outside can be taken back. With
-        `world.history = True` before it runs, what comes from outside is written down. Then a `copy` of the world is a recording of it,
-        as is one that was saved and loaded: it can go back, and on along what was done, and nothing in it touches the real world.
-        There can be one such machine in a world, beside others of the usual kind. On Linux and macOS, with a JDK for this computer.
+        Threads can still be held, stopped at a point, and inspected, but external side effects cannot be taken back. If
+        `world.history = True` is set before running, external inputs are recorded. A `copy` of the world (or a saved and loaded
+        world) then acts as a recording: it can go backward and forward along what was done without touching the real world. A
+        world can have one such machine alongside machines of the usual kind. Supported on Linux and macOS with a JDK for this
+        computer.
 
-        class_path: as `java` takes it. Without `main` it is a jar with a main class of its own.
-        pace: how many nanoseconds of processor time each step counts for, where the program asks for that; the clock is the real one.
-        processors: this computer's if it isn't said. The others are as in `java`."""
+        class_path: as `java` takes it. Without `main`, specifies a jar with its own main class.
+        pace: nanoseconds of processor time counted per step when queried by the program; the wall clock is the real one.
+        processors: defaults to this computer's processor count. Other parameters match `java`."""
         n = self._w.real_java(class_path, main, memory, jdk, jvm, seed, gc, pace, list(options), list(arguments), processors or os.cpu_count() or 1)
         return Machine(self, n)
 
     def machine(self, name: Optional[str] = None) -> Machine:
-        """A machine with Linux on which nothing runs yet, for processes that the script plays (`Machine.process`)."""
+        """Creates a Linux machine on which nothing runs yet, for scripted processes (`Machine.process`)."""
         return Machine(self, self._w.machine(name or f"m{self._w.machines}"))
 
     def toy(self, program: str, *, memory: str = "plain", name: Optional[str] = None) -> Machine:
@@ -1241,24 +1258,23 @@ class World:
 
     @property
     def threads(self) -> list[Thread]:
-        """Of all machines, those that aren't gone."""
+        """Live threads across all machines."""
         return [Thread(self, who) for who in self._w.threads() if not self._w.is_gone(who)]
 
     def run(self, until: object = None, *, hold: Iterable[Hold] = (), only: Iterable[Thread] = (),
             most: int = 100_000_000, seconds: Optional[float] = None, turn: int = 10_000) -> Ended:
-        """Goes on in a plain order until a thread stands at one of the points, or nothing can happen.
+        """Runs in a plain schedule until a thread stands at one of the points, or nothing else can happen.
 
-        until: a point or several; or a dict from thread to its points.
-        hold: what stands still. Threads, with the stores of theirs that aren't in memory yet; and any of these words:
-        "disk", so that what programs don't sync stays unsafe (else the disks do what waits when nothing else can happen;
-        Linux gets to it within half a minute); "network", so that what a socket sends stays on its way until
-        `step("arrive ...")` (else it is at the other end at once); "time", so that no time goes by (else it does when
-        nothing else can happen, for threads that are held, too).
-        only: all threads but these stand still.
-        most: so many steps at most, some half a minute: a thread can spin for what never comes.
-        seconds: so much time goes by at most where nothing else can happen. Where threads only wait for later than that, the
-        run `rests`: `seconds=1` for a program with a thread that looks round every minute and does nothing else.
-        turn: so many steps a thread does at most before the next has its turn."""
+        until: a point, several points, or a dict mapping threads to their points.
+        hold: what stands still: threads (with their unflushed stores) and any of "disk", "network", or "time". "disk" keeps
+            unsynced writes unsafe instead of flushing pending disk work when idle (Linux gets to it within half a minute).
+            "network" keeps sent socket data in flight until `step("arrive ...")` instead of delivering it at once. "time" stops
+            time from advancing when idle (otherwise time advances for held threads too).
+        only: holds all threads except these.
+        most: maximum number of steps, by default some half a minute of them, to stop a thread spinning for what never arrives.
+        seconds: maximum time to advance when nothing else can happen. If threads only wait beyond that, the run `rests`:
+            `seconds=1` for a program with a thread that checks every minute and does nothing else.
+        turn: maximum steps a thread runs before the next thread gets a turn."""
         return self._runs(_points_of(until), hold, only, most=most, seconds=seconds, turn=turn)
 
     def _runs(self, points: list, hold: Iterable[Hold] = (), only: Iterable[Thread] = (), *, most: int,
@@ -1274,12 +1290,12 @@ class World:
 
     @property
     def history(self) -> bool:
-        """Whether what is done from now on is written down, so that one can go back over it. Off at first. What a script changes
-        by other means than steps and runs can be gone back over, but not into.
+        """Whether actions from now on are recorded so you can go back over them. Off initially. Script changes made outside
+        steps and runs can be gone back over, but not into.
 
-        With a machine in the real world (`real_java`) what comes from there is written down, too. That world can't go back itself,
-        but a copy of it can, while the real one goes on. In the copy `run` and `step` go along what was done, to its end, and
-        threads go as they went."""
+        With a machine in the real world (`real_java`), external inputs are recorded too. That world cannot go back itself, but
+        a copy of it can while the real one continues. In the copy, `run` and `step` replay what was done to the end, following
+        the original thread order."""
         return self._w.history
 
     @history.setter
@@ -1287,14 +1303,14 @@ class World:
         self._w.history = on
 
     def back_to(self, *points: object) -> Optional[Thread]:
-        """Back to the last time before now that a thread stood at one of the points, as `run` takes them, and that thread:
-        `world.back_to("store Box.ready")` is before the last write of it. None: there was none since the history began, and the
-        world is as it was. It takes about as long as what was done since took."""
+        """Rewinds to the last time before now that a thread stood at one of the points (as `run` takes them), returning that
+        thread: `world.back_to("store Box.ready")` rewinds to before the last write of it. Returns None if none occurred since
+        history began, leaving the world as it was. Takes about as long as what was done since took."""
         return self._goes_to(points, False)
 
     def on_to(self, *points: object) -> Optional[Thread]:
-        """On through what was gone back over, to the next time that a thread stands at one of the points. None: to its end. What is
-        done in any other way takes the place of what was still to come."""
+        """Replays forward through rewound history to the next time a thread stands at one of the points, or to the end if None.
+        Performing any other action replaces what was still to come."""
         return self._goes_to(points, True)
 
     def _goes_to(self, points: tuple, on: bool) -> Optional[Thread]:
@@ -1304,24 +1320,24 @@ class World:
         return found and Thread(self, found[0])
 
     def undo(self) -> bool:
-        """Back to before the last run or change, or before some single steps on end. False: there is nothing."""
+        """Rewinds to before the last run, change, or sequence of single steps. Returns False if there is nothing to undo."""
         self._has_history()
         return self._w.undo()
 
     def redo(self) -> bool:
-        """On to after what was gone back over: a run, a change, or some steps. False: there is nothing."""
+        """Replays forward past the last undone run, change, or sequence of steps. Returns False if there is nothing to redo."""
         self._has_history()
         return self._w.redo()
 
     def script(self) -> list[str]:
-        """What was done since the history began, up to now, a line for each: a step in its own form, `run 1200 hold 0/0/2` for a run
-        of so many steps, or `changed` for something else, as a file that was put onto a disk."""
+        """Returns a script of everything done since history began up to now, one line per action: a step in its own form,
+        `run 1200 hold 0/0/2` for a run of that many steps, or `changed` for something else, such as putting a file on a disk."""
         self._has_history()
         return self._w.script()
 
     def follow(self, script: Iterable[str]) -> None:
-        """Does what the lines of a script say, on a world as the one that it began with. ValueError: a line can't be done here, and those
-        before it have been."""
+        """Executes the lines of a script on a world matching the one it began with. Raises ValueError if a line cannot run here,
+        after applying all lines before it."""
         self._w.follow(list(script))
 
     def _has_history(self) -> None:
@@ -1329,7 +1345,7 @@ class World:
             raise ValueError("nothing is written down: world.history = True before what is to be gone back over")
 
     def can(self) -> list[str]:
-        """Each thing that can happen next, as `step` takes it."""
+        """Lists everything that can happen next, in the form `step` accepts."""
         return self._w.can()
 
     def step(self, step: str) -> None:
@@ -1337,7 +1353,8 @@ class World:
             raise ValueError(f"it can't happen now: {self._w.describe(step)}")
 
     def cut(self, a: Machine, b: Machine) -> None:
-        """Nothing that either sends to the other arrives. For one way only: `step("cut 0/1")`, from machine 0 to 1."""
+        """Drops all network traffic between two machines in both directions. For one way only, use `step("cut 0/1")` (from
+        machine 0 to 1)."""
         self.step(f"cut {a.number}/{b.number}")
         self.step(f"cut {b.number}/{a.number}")
 
@@ -1350,7 +1367,7 @@ class World:
 
     @property
     def lossy(self) -> bool:
-        """Whether a packet can be lost."""
+        """Whether a network packet can be lost."""
         return self._w.lossy
 
     @lossy.setter
@@ -1363,13 +1380,13 @@ class World:
         return w
 
     def same_as(self, other: World) -> bool:
-        """Whether all of the two is the same."""
+        """Whether two worlds have identical state."""
         return self._w == other._w
 
     def save(self, path: str) -> None:
-        """Into a file, which `World.load` reads back, with the same version of determino and the same JDK there. With
-        `world.history` all that there is to go back over is in it too: whoever loads it goes on, or back, from the same place.
-        `determino.kept` does it by itself, and knows when to make it anew."""
+        """Saves the world to a file for `World.load` to read back, requiring the same version of determino and the same JDK.
+        With `world.history`, everything available to rewind is saved too, so whoever loads it can go forward or backward from
+        the same place. `determino.kept` manages saving and rebuilding automatically."""
         self._w.save(path)
 
     @staticmethod

@@ -1,98 +1,80 @@
 # Windows
 
-With `jdk="DIRECTORY"` of a JDK for Windows, the machine is a Windows 11 machine. JDK 21 and 25 for Windows work (x64
-class files were tried).
+With `jdk="DIRECTORY"` set to a Windows JDK, the machine is a Windows 11 machine. JDK 21 and 25 for Windows work (x64 class files were tried).
 
 ## Files
 
-- There is one drive, `C:`. Paths may use `\` or `/`, a drive letter or `\\?\`.
-- Names keep their case but are found by any case. Dots and spaces at the end of a name are dropped. The characters
-  `<>"|?*:` are refused.
-- `NUL` is the null device in every directory. Other old device names (`CON`, `COM1`) are ordinary names, as on
-  Windows 11.
-- Files and directories keep the attributes read-only, hidden, system and archive. A hidden or system file isn't made
-  anew over itself: `FileOutputStream` is refused it.
-- An open file cannot be deleted, moved or replaced unless whoever opened it allowed that (`java.io` does not,
-  `java.nio.file` does). A mapped file cannot be cut or replaced. A directory with open files in it cannot be moved.
-- Error numbers and words are Windows's own.
+- There is one drive, `C:`. Paths may use `\` or `/`, a drive letter, or `\\?\`.
+- Names keep their case, and lookups match any case. Trailing dots and spaces are dropped from names. The characters `<>"|?*:` are rejected.
+- `NUL` is the null device in every directory. Other old device names (`CON`, `COM1`) are ordinary names, as on Windows 11.
+- Files and directories keep the attributes read-only, hidden, system, and archive. A hidden or system file is not recreated over itself: `FileOutputStream` is rejected on it.
+- An open file cannot be deleted, moved, or replaced unless whoever opened it allowed that (`java.io` does not, `java.nio.file` does). A mapped file cannot be truncated or replaced. A directory containing open files cannot be moved.
+- Error numbers and messages are Windows's own.
 
 ## Locks
 
-Locks on parts of a file belong to whoever opened it, and also hinder others from reading and writing there. This, and
-what a read-only file refuses, follow the JDK's source and Windows's documentation; no real Windows was asked.
+Locks on parts of a file belong to whoever opened it, and they also block others from reading and writing there. This, and what a read-only file rejects, follow the JDK source and Windows documentation; no real Windows was checked.
 
 ## Power failures
 
-`FileDescriptor.sync`, `"rwd"`, `FileChannel.force` and `MappedByteBuffer.force` all end in Windows's one flush, which
-has the drive write, so all of them outlast a power failure. What is not flushed is lost as our Linux disk loses it
-(the default disk, or ext4's rules with `disk="ext4"`), not by NTFS's own rules.
+`FileDescriptor.sync`, `"rwd"`, `FileChannel.force`, and `MappedByteBuffer.force` all end in Windows's single flush, which writes to the drive, so all of them survive a power failure. Unflushed data is lost as our Linux disk loses it (the default disk, or ext4 rules with `disk="ext4"`), not by NTFS's own rules.
 
 ## Sockets
 
-- A listener with a backlog of n lets in n that wait; the next is refused at once (on Linux it waits).
-- The sender keeps 64 KB and the receiver holds 384 KB.
-- A long write waits until less than 64 KB of it are left; a real one until the other side has all.
-- After a reset, what had arrived is lost.
-- When a socket is closed with something unread, the other side first gets the end, then a reset.
-- Closing wakes threads that sleep in a call about that socket.
-- UDP lets a datagram in as long as less than 64 KB wait for the receiver, however long it is, and drops the rest. An empty
-  one counts 104 bytes. A datagram to a port with nobody is told only to a connected socket.
+- A listener with a backlog of n allows n waiting connections; the next is refused immediately (on Linux it waits).
+- The sender buffers 64 KB and the receiver buffers 384 KB.
+- A large write waits until less than 64 KB of it remain; a real write waits until the other side has all of it.
+- After a reset, data that had already arrived is lost.
+- When a socket is closed with unread data, the other side first receives end-of-stream, then a reset.
+- Closing a socket wakes threads sleeping in a call on that socket.
+- UDP accepts an incoming datagram, regardless of its size, as long as less than 64 KB wait for the receiver, and drops the rest. An empty datagram counts as 104 bytes. A datagram to an unbound port is reported only to a connected socket.
 
 ## Selectors and asynchronous channels
 
-- Selectors use Windows's own way (`WEPoll`). Opening one takes tens of millions of steps here: the JDK looks for a
-  random-number algorithm that Windows does not have and loads all security providers. A real JDK does that too.
-- Asynchronous channels use completion ports; `machine.look("net")` shows them and what was begun. This follows the
-  JDK's source and Windows's documentation; no real Windows was asked.
+- Selectors use Windows's `WEPoll` mechanism. Opening one takes tens of millions of steps here: the JDK looks for a random-number algorithm that Windows does not have and loads all security providers. A real JDK does that too.
+- Asynchronous channels use completion ports; `machine.look("net")` shows them and what was begun. This follows the JDK source and Windows documentation; no real Windows was checked.
 
 ## Time
 
-The kernel ends timed waits by a clock that steps 64 times a second (every 15.6 ms). So a timed park or `Object.wait`
-can end before its time by `nanoTime`. This was seen on real Windows: up to 0.92 ms early when 1 ms was asked, and
-50 ms early when 1 s was asked.
+The kernel ends timed waits on a clock that ticks 64 times a second (every 15.6 ms). So a timed park or `Object.wait` can end early according to `nanoTime`. This was observed on real Windows: up to 0.92 ms early when 1 ms was requested, and 50 ms early when 1 s was requested.
 
-- The step `early 0/0/1` (machine/process/thread) does this, by up to 15.6 ms. `world.run()` never takes it by itself.
+- The step `early 0/0/1` (machine/process/thread) triggers an early wakeup of up to 15.6 ms. `world.run()` never takes this step by itself.
 - `Thread.sleep` is never short.
-- `LockSupport.parkUntil` with a time that is over leaves the permit, so the next `park` returns at once. This was seen
-  on real Windows too; on Linux and macOS the permit is taken, as the documentation says.
-- Our model cannot reproduce the 50 ms.
+- `LockSupport.parkUntil` with a deadline already past leaves the permit, so the next `park` returns immediately. This was observed on real Windows too; on Linux and macOS the permit is taken, as the documentation states.
+- Our model cannot reproduce the 50 ms early wakeup.
 
 ## Streams
 
-`a:b` is a second content `b` of the file `a`, or of a directory. `UserDefinedFileAttributeView` keeps a program's
-attributes there, and `FileOutputStream` can write to one by its path (`Path` refuses the colon). Each is opened, shared
-and measured as a file of its own. `Files.copy` and a move take them along, and they go with the file. A file can't be
-deleted while `java.io` has one of its streams open.
+`a:b` is a second content `b` of the file `a`, or of a directory. `UserDefinedFileAttributeView` stores a program's attributes there, and `FileOutputStream` can write to one by its path (`Path` rejects the colon). Each stream is opened, shared, and measured as a file of its own. `Files.copy` and moves carry them along, and deleting the file removes them. A file cannot be deleted while `java.io` has one of its streams open.
 
-That `new FileOutputStream("a:b")` makes the file `a` was seen on a real Windows 11. The rest is as Microsoft's pages
-say.
+That `new FileOutputStream("a:b")` creates the file `a` was observed on a real Windows 11. The rest follows Microsoft's documentation.
 
 ## Watching a directory
 
-`WatchService` works by `ReadDirectoryChangesW` and tells what it told on a Windows Server 2025, step by step:
+`WatchService` works through `ReadDirectoryChangesW` and reports what was observed on Windows Server 2025, step by step:
 
-- That a file was written to is told when it is flushed or closed, not by the write. `Files.write` gives two `MODIFY`: for the file that is emptied, and for the close.
-- A rename is a `DELETE` and a `CREATE`. With `REPLACE_EXISTING` the old file's `DELETE` comes first and a `MODIFY` last. Another case of the same name is not told.
-- That a directory below has changed is told late: when a next file is made or opened to be written in it, after a file in it was renamed, or before it is deleted. No page of Microsoft's says so. It is the rule that fits what was seen.
-- What happens before the program asks again is kept, up to 16 KB. If it is more, all of it is lost and there is one `OVERFLOW`.
-- With `ExtendedWatchEventModifier.FILE_TREE` names come as `sub\f`.
-- Whoever deletes the watched directory ends the watch: a key without events, and `reset` is false.
+- Writes to a file are reported when it is flushed or closed, not by the write call. `Files.write` produces two `MODIFY` events: one when the file is emptied, and one on close.
+- A rename produces a `DELETE` and a `CREATE`. With `REPLACE_EXISTING`, the old file's `DELETE` comes first and a `MODIFY` comes last. Renaming to another case of the same name is not reported.
+- Changes in a subdirectory are reported late: when the next file is created or opened for writing in it, after a file in it was renamed, or before it is deleted. No Microsoft documentation states this; it is the rule that fits what was observed.
+- Events before the program polls again are buffered up to 16 KB. If the buffer overflows, all of it is lost and there is one `OVERFLOW` event.
+- With `ExtendedWatchEventModifier.FILE_TREE`, names are reported as `sub\f`.
+- Deleting the watched directory ends the watch: the key has no events, and `reset` returns false.
 
-Simple: what comes and goes of a file's streams is not told, nor is a store through a mapped file.
+Simplified: changes to a file's streams are not reported, nor are stores through a mapped file.
 
-## Held against a real Windows
+## Compared against real Windows
 
-A Windows Server 2025 on x86, with JDK 21.0.13 and 25.0.5: `WatchedSteps`, 69 lines about `WatchService`. All are equal; its last section, on renames, isn't among them and was put together from what another program was told there.
+A Windows Server 2025 on x86, with JDK 21.0.13 and 25.0.5: `WatchedSteps`, 69 lines about `WatchService`. All match; its last section, on renames, is not among those 69 lines and was put together from what another program observed there.
 
 A virtual machine with Windows 11 on ARM, with JDK 21.0.13 and 25.0.5:
 
 | Test program | Covers | Result |
 |---|---|---|
-| `OpenFiles`, 177 lines | open files and odd names | all equal on both versions; one name is shown in full where the real record shortens it |
-| `Winsock`, 27 lines | closes, resets, full queues, datagrams | written after behaviours measured there with other programs; its expected file is this model's output, and each behaviour in it was seen on the real one |
-| `Sockets` | sockets | its expected file for Windows is this model's output; only parts of it were seen on a real one |
+| `OpenFiles`, 177 lines | open files and odd names | all match on both versions; one name is shown in full where the real record shortens it |
+| `Winsock`, 27 lines | closes, resets, full queues, datagrams | written from behaviours measured there with other programs; its expected file is this model's output, and each behaviour in it was observed on real Windows |
+| `Sockets` | sockets | its expected file for Windows is this model's output; only parts of it were observed on real Windows |
 
-The tests need Windows JDKs with `lib/modules` and `conf`, given by `JDK21_WINDOWS` and `JDK25_WINDOWS`.
+The tests need Windows JDKs with `lib/modules` and `conf`, specified by `JDK21_WINDOWS` and `JDK25_WINDOWS`.
 
 ## Not modelled, or simpler
 
@@ -100,15 +82,14 @@ These stop the run by name:
 
 - access control lists and owners;
 - symbolic links and junctions;
-- Windows's own locale data, its DNS configuration and NTLM.
+- Windows's own locale data, its DNS configuration, and NTLM.
 
 Also:
 
-- A long write waits only until less than 64 KB of it are left, where a real one waits until the other side has all.
-- What is written to a stream (`a:b`) doesn't change the time of file `a`.
-- Cancelling a file copy is not heard.
-- With asynchronous channels, a file is read or written before the call returns and only its outcome comes later; what
-  a socket is to send is taken from memory at once.
+- A large write waits only until less than 64 KB of it remain, whereas a real write waits until the other side has all of it.
+- Writing to a stream (`a:b`) does not change the timestamp of file `a`.
+- Cancelling a file copy is ignored.
+- With asynchronous channels, a file is read or written before the call returns and only its outcome arrives later; what a socket is to send is taken from memory immediately.
 - NTFS's own crash rules are not modelled.
 
 In the code: `src/os/windows.rs`, `src/disk/streams.rs`, `src/jvm/native/windows.rs`, `src/os/ports.rs`, `src/os/reports.rs`, `src/os/locks.rs`; tests in `tests/windows.rs`.

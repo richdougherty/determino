@@ -1,6 +1,6 @@
 # Run several machines
 
-A world can have many machines, each with its own disk, clocks and program. They find each other by name.
+A world can have multiple machines, each with its own disk, clocks, and program. Machines find each other by name.
 
 ```java
 import java.io.*;
@@ -57,13 +57,13 @@ print(client.console)
 no answer
 ```
 
-The five seconds of the connection's limit went by in no time: when all threads wait, the clocks go on to the next thing that is due.
+The five-second connection timeout passes immediately. When all threads wait, the clocks advance to the next event that is due.
 
-`world.mend(a, b)` heals the cut. `before.step("cut 0/1")` cuts one way only, from machine 0 to machine 1. With `world.lossy = True` a datagram can be lost, doubled or late.
+`world.mend(a, b)` removes the cut. `before.step("cut 0/1")` cuts one direction only, from machine 0 to machine 1. With `world.lossy = True`, a datagram can be lost, duplicated, or delayed.
 
 ## Let each byte travel by itself
 
-`world.run(hold=["network"])` leaves what was sent on its way. `world.can()` then has an `arrive` step for each connection, and a `reset` can overtake what was sent before it: see [network](../reference/emulated/network.md).
+`world.run(hold=["network"])` holds sent data in transit. `world.can()` then lists an `arrive` step for each connection, and a `reset` can overtake earlier sent data. See [network](../reference/emulated/network.md).
 
 ## Clocks
 
@@ -72,8 +72,8 @@ server.tick(3)          # three seconds go by, on this machine alone
 server.shift_clock(-60)  # somebody puts its wall clock back by a minute
 ```
 
-Time stands still while any thread can go on. A program that computes until 200 ms are over would never end: give its machine a `pace`, the nanoseconds that each step takes. 10 or 20 do.
+Time does not advance while any thread can run. A program that computes until 200 ms elapse will never finish. Give its machine a `pace`, which is the number of nanoseconds each step takes. A value of 10 or 20 works.
 
 ## Start a cluster once
 
-A cluster may take a minute to come up. Bring it up once, `world.save("cluster")`, and let each test `World.load` it. [clusters/](../../clusters) has ZooKeeper and Kafka as examples.
+Starting a cluster may take a minute. Start it once, call `world.save("cluster")`, and have each test load it with `World.load`. [clusters/](../../clusters) contains ZooKeeper and Kafka examples.

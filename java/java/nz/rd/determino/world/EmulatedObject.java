@@ -6,7 +6,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/** An object in the emulated heap, as memory has it now. A store that still waits in a thread isn't in it. */
+/** An object in the emulated heap, as currently stored in memory. A store still waiting in a thread is not included. */
 public final class EmulatedObject {
     private final EmulatedProcess process;
     private final long address;
@@ -28,7 +28,10 @@ public final class EmulatedObject {
         return words().get(1);
     }
 
-    /** By name, those of the classes above first. Of two with one name, the last class's. Of an array: none. */
+    /**
+     * Fields by name, with superclass fields first. If two have the same name, that of the last class is kept. An array
+     * has none.
+     */
     public Map<String, Object> fields() {
         List<String> words = words();
         Map<String, Object> all = new LinkedHashMap<>();
@@ -38,7 +41,9 @@ public final class EmulatedObject {
         return all;
     }
 
-    /** A field: a Boolean, a Character, a Long for each whole number, a Double, a String, an EmulatedObject or null. */
+    /**
+     * The value of a field: a Boolean, Character, Long for any whole number, Double, String, EmulatedObject, or null.
+     */
     public Object get(String field) {
         Map<String, Object> all = fields();
         if (!all.containsKey(field)) {
@@ -52,7 +57,7 @@ public final class EmulatedObject {
         return (EmulatedObject) get(field);
     }
 
-    /** What is in an array. */
+    /** The elements of an array. */
     public List<Object> elements() {
         List<String> words = words();
         if (!words.get(0).equals("array")) {

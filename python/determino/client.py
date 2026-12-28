@@ -1,4 +1,4 @@
-"""The other side of the Debug Adapter Protocol: what an editor does, for programs and scripts that want to be one."""
+"""The editor side of the Debug Adapter Protocol, for programs and scripts that act as an editor."""
 from __future__ import annotations
 
 import io
@@ -34,11 +34,11 @@ class _Pipe(io.RawIOBase):
 
 
 class Refusal(Exception):
-    """The adapter said no, and why."""
+    """The adapter refused, and why."""
 
 
 class Client:
-    """One session with an adapter that runs beside it in this process. Events are kept until they are asked for."""
+    """A session with an adapter that runs in this process. Events are kept until requested."""
 
     def __init__(self) -> None:
         there, here = _Pipe(), _Pipe()
@@ -69,7 +69,7 @@ class Client:
                 return m.get("body") or {}
 
     def event(self, wait: Optional[float] = None) -> Optional[tuple[str, dict]]:
-        """The next one, and what it tells. None: there was none within so many seconds; without a number it waits."""
+        """The next event and what it tells. None if none arrived within the given seconds; without a number, it waits."""
         if self._events:
             m = self._events.pop(0)
         else:

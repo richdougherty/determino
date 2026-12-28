@@ -92,6 +92,20 @@ class Samples(unittest.TestCase):
                 if not re.match(r"\w+:", link):
                     self.assertTrue((page.parent / link).exists(), f"{page.relative_to(ROOT)} links to {link}")
 
+    def test_links_to_headings_lead_somewhere(self):
+        def anchors(page):
+            """As GitHub makes them, a second one of a name with a number."""
+            seen, found = {}, set()
+            for head in re.findall(r"^#+ (.*)$", re.sub(r"^```.*?^```", "", page.read_text(encoding="utf-8"), flags=re.M | re.S), re.M):
+                a = re.sub(r"[^\w\- ]", "", re.sub(r"\]\([^)]*\)", "", head).lower()).replace(" ", "-")
+                found.add(f"{a}-{seen[a]}" if a in seen else a)
+                seen[a] = seen.get(a, 0) + 1
+            return found
+
+        for page in PAGES + [ROOT / "CONTRIBUTING.md"]:
+            for link, heading in re.findall(r"\]\(([^)#\s:]*)#([^)\s]+)\)", page.read_text(encoding="utf-8")):
+                self.assertIn(heading, anchors(page.parent / link if link else page), f"{page.relative_to(ROOT)} links to {link}")
+
 
 for page in PAGES:
     name = "test_" + re.sub(r"\W", "_", str(page.relative_to(ROOT).with_suffix("")))

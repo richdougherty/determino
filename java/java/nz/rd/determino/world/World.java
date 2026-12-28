@@ -9,9 +9,9 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 /**
- * Some machines and the network between them. It is plain data, and nothing in it happens by itself: {@link #can} names each
- * thing that can happen next, {@link #step} lets one happen, and {@link #run} many in a plain order. Threads can share one:
- * each call has it for itself.
+ * Machines and the network between them. The world is plain data, and nothing in it happens by itself: {@link #can}
+ * lists each step that can happen next, {@link #step} runs one, and {@link #run} runs many in a simple order. Threads
+ * can share a world: each call has exclusive access.
  */
 public final class World implements AutoCloseable {
     private static final Cleaner CLEANER = Cleaner.create();
@@ -42,22 +42,22 @@ public final class World implements AutoCloseable {
     }
 
     /**
-     * A machine for a program that stands beside the test: a class with a {@code main}, also one within the test's class. It has the
-     * test's own class path.
+     * A machine for a program alongside the test: a class with a {@code main} method, including one inside the test's
+     * class. It uses the test's own class path.
      */
     public Machine.Settings java(Class<?> main) {
         return java(System.getProperty("java.class.path"), main.getName());
     }
 
     /**
-     * A machine for a Java program. {@code files} is a directory of class files or a jar, or a class path of several, as the
-     * {@code java} command has it.
+     * A machine for a Java program. {@code files} is a directory of class files, a JAR, or a class path of several
+     * entries, as accepted by the {@code java} command.
      */
     public Machine.Settings java(String files, String main) {
         return new Machine.Settings(this, files, main);
     }
 
-    /** A machine with Linux on which nothing runs yet, for processes that the test plays: {@link Machine#process}. */
+    /** A Linux machine with nothing running on it yet, for scripted processes: {@link Machine#process}. */
     public Machine machine(String name) {
         return new Machine(this, Integer.parseInt(ask("machine", name).get(0)));
     }
@@ -70,12 +70,12 @@ public final class World implements AutoCloseable {
         return all;
     }
 
-    /** Of all machines, those that aren't gone. */
+    /** The live threads across all machines. */
     public List<EmulatedThread> threads() {
         return ask("threads").stream().map(t -> new EmulatedThread(this, t)).toList();
     }
 
-    /** Each thing that can happen next, as {@link #step} takes it. */
+    /** Each step that can happen next, in the format accepted by {@link #step}. */
     public List<String> can() {
         return ask("can");
     }
@@ -86,7 +86,10 @@ public final class World implements AutoCloseable {
         }
     }
 
-    /** Nothing that either sends to the other arrives. For one way only: {@code step("cut 0/1")}, from machine 0 to 1. */
+    /**
+     * Nothing sent between the two machines arrives. For one direction only, use {@code step("cut 0/1")}, from machine
+     * 0 to machine 1.
+     */
     public void cut(Machine a, Machine b) {
         step("cut " + a.number() + "/" + b.number());
         step("cut " + b.number() + "/" + a.number());
@@ -101,17 +104,20 @@ public final class World implements AutoCloseable {
         return ask("describe", step).get(0);
     }
 
-    /** Whether a packet can be lost. */
+    /** Sets whether a packet can be lost. */
     public void lossy(boolean lossy) {
         ask("lossy", lossy);
     }
 
-    /** Another that is the same now, and goes its own way. */
+    /** An independent copy of this world in its current state. */
     public World copy() {
         return new World(ask("copy"));
     }
 
-    /** All of it into a file, for {@link #load} by the same version of determino, where the same JDK is. */
+    /**
+     * Saves the entire world to a file, to be loaded by {@link #load} with the same version of determino and the same
+     * JDK.
+     */
     public void save(Path file) {
         ask("save", file.toAbsolutePath());
     }
@@ -120,7 +126,7 @@ public final class World implements AutoCloseable {
         return new World(Native.answer(0, "load", file.toAbsolutePath().toString()));
     }
 
-    /** Whether all of the two is the same. */
+    /** Whether the entire state of the two worlds is the same. */
     public boolean sameAs(World other) {
         try {
             return truth("same", other.number);
@@ -138,8 +144,8 @@ public final class World implements AutoCloseable {
     }
 
     /**
-     * A run in a plain order: the first thread that can go does so for a turn, then the next. If none can, the machines' own
-     * steps come: stores that wait, the disk, packets; and then time goes by.
+     * A run in a simple schedule: the first thread that can run does so for a turn, then the next. If no thread can
+     * run, the machines' own steps happen (pending stores, the disk, packets), and then time advances.
      */
     public final class Run {
         private record Stop(String threads, Point point) {}
@@ -156,64 +162,73 @@ public final class World implements AutoCloseable {
 
         private Run() {}
 
-        /** Until a thread stands at one of these. */
+        /** Runs until a thread reaches one of these points. */
         public Run until(Point... points) {
             Stream.of(points).forEach(p -> stops.add(new Stop("", p)));
             return this;
         }
 
-        /** Until this thread does. */
+        /** Runs until this thread reaches one of these points. */
         public Run until(EmulatedThread thread, Point... points) {
             Stream.of(points).forEach(p -> stops.add(new Stop(thread.number(), p)));
             return this;
         }
 
-        /** These stand still, with the stores of theirs that aren't in memory yet. */
+        /** Holds these threads so they do not advance, along with their stores that are not in memory yet. */
         public Run hold(EmulatedThread... threads) {
             hold = (hold + " " + numbers(threads)).strip();
             return this;
         }
 
-        /** All but these stand still. */
+        /** All threads except these do not run. */
         public Run only(EmulatedThread... threads) {
             only = (only + " " + numbers(threads)).strip();
             return this;
         }
 
-        /** So many steps a thread does at most before it is another's turn. */
+        /** The maximum number of steps a thread takes before another thread gets a turn. */
         public Run turn(long steps) {
             turn = steps;
             return this;
         }
 
-        /** So many steps at most, some half a minute if it isn't said: a thread can spin for what never comes. */
+        /**
+         * The maximum number of steps in total, defaulting to about half a minute if not specified: a thread can spin
+         * for what never comes.
+         */
         public Run most(long steps) {
             most = steps;
             return this;
         }
 
-        /** No time goes by, also if nothing else can happen. */
+        /** Prevents time from advancing, even if nothing else can happen. */
         public Run holdTime() {
             time = 0;
             return this;
         }
 
         /**
-         * So much time goes by at most where nothing else can happen: where threads only wait for later than that, the run
-         * rests. For a program with a thread that looks round every minute and does nothing else.
+         * The maximum amount of time that advances when nothing else can happen; if threads only wait beyond that time,
+         * the run stops. For a program with a thread that checks every minute and does nothing else.
          */
         public Run most(java.time.Duration time) {
             this.time = time.toNanos();
             return this;
         }
 
-        /** What a socket sends stays on its way until the step {@code arrive} lets it come. Else it is there at once. */
+        /**
+         * Data sent over a socket stays in transit until the {@code arrive} step delivers it. Otherwise, it arrives
+         * immediately.
+         */
         public Run holdNetwork() {
             arrives = false;
             return this;
         }
 
-        /** The disks don't do by themselves what waits, so what programs don't sync stays unsafe. Else they do it when nothing else can happen. */
+        /**
+         * Disks do not automatically flush pending changes, so anything programs do not sync stays unsafe. Without
+         * this, they flush pending changes when nothing else can happen.
+         */
         public Run holdDisk() {
             disk = false;
             return this;
@@ -240,7 +255,10 @@ public final class World implements AutoCloseable {
         }
     }
 
-    /** Gives back what it takes up. Without it, that happens some time after nobody has the world any more. */
+    /**
+     * Releases the resources used by the world. Without calling this, they are released some time after the world is no
+     * longer referenced.
+     */
     @Override
     public void close() {
         cleanable.clean();

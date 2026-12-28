@@ -1,6 +1,7 @@
-"""python3 -m determino.java: the `java` command. It takes the same words, has the files, network, clock and terminal of this
-computer, as `java` has, and ends with the program's status. With `--isolated` the program is in a world of its own instead, and each
-run is the same; that also ends when all threads wait for each other, and says where they stand."""
+"""python3 -m determino.java: the `java` command. It takes the same arguments, has this computer's files, network, clock,
+and terminal like `java`, and exits with the program's status. With `--isolated`, the program is in a world of its own
+instead, and each run is the same. That mode also exits when all threads wait for each other, and reports where they
+stand."""
 from __future__ import annotations
 
 import argparse
@@ -26,7 +27,7 @@ STUCK, NOT_MODELLED = 3, 4
 
 
 class Command:
-    """What a command line of `java` says."""
+    """What a `java` command line specifies."""
 
     def __init__(self, words: list[str]):
         self.path = os.environ.get("CLASSPATH") or "."
@@ -75,7 +76,7 @@ class Command:
 
     @property
     def files(self) -> str:
-        """What there is of the class path here."""
+        """The part of the class path given here."""
         if self.is_jar:
             return self.main
         if self.is_module and self.modules is None:
@@ -94,7 +95,7 @@ class Command:
 
 
 class Words:
-    """The words after `java`, with those of a file in place of `@FILE` until the program is named."""
+    """The words after `java`, replacing `@FILE` with the words from that file until the program is named."""
 
     def __init__(self, words: list[str]):
         self.left = [(w, True) for w in reversed(words)]
@@ -111,13 +112,13 @@ class Words:
                     self.left += [(w, False) for w in reversed(in_a_file(f.read()))]
 
     def rest(self) -> list[str]:
-        """What is the program's, as it stands there."""
+        """The words for the program, as they appear there."""
         return [w for w, _ in reversed(self.left)]
 
 
 def in_a_file(text: str) -> list[str]:
-    """Words with blanks or lines between them. Quotes keep blanks in, a backslash within them stands before what is meant as it is,
-    and # begins a remark."""
+    """Words separated by blanks or newlines. Quotes keep blanks inside, a backslash inside quotes escapes the next
+    character, and # starts a comment."""
     words = []
     for m in re.finditer(r"""#[^\n]*|((?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s"'])+)""", text, re.DOTALL):
         if m[1]:
@@ -138,11 +139,11 @@ def stands(machine: Machine) -> str:
 
 
 class Asked(Exception):
-    """This program got a signal."""
+    """This program received a signal."""
 
 
 class Signals:
-    """Those that this program gets. Each interrupts what is going on, by `Asked`, and waits here."""
+    """Signals that this program receives. Each interrupts what is running with `Asked` and waits here."""
 
     def __init__(self) -> None:
         self.left: list[int] = []
@@ -165,7 +166,7 @@ class Signals:
 
 
 def goes_outside(world: World, machine: Machine, turn: int, most: Optional[int]) -> int:
-    """As `java` it waits for ever if nothing goes on: a signal can still come."""
+    """Like `java`, it waits forever if nothing is happening: a signal can still arrive."""
     signals = Signals()
     steps = 0
     while True:

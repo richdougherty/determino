@@ -32,7 +32,9 @@ final class Native {
         };
     }
 
-    /** The system property {@code determino.library} names the library's file; if not set, it is the one in the jar. */
+    /**
+     * The system property {@code determino.library} names the library file. If not set, the file is the one in the jar.
+     */
     private static void load() {
         String file = System.getProperty("determino.library");
         if (file != null) {

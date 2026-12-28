@@ -11,8 +11,8 @@ import java.util.TreeMap;
 import java.util.stream.IntStream;
 
 /**
- * One machine of a world, with a JVM. What it says of threads, objects and code is about its first process, but for
- * {@link #threads}; see {@link #processes} for others.
+ * A machine in a world, with a JVM. Information and operations for threads, objects and code apply to its first
+ * process, except {@link #threads}; see {@link #processes} for other processes.
  */
 public final class Machine extends Runs {
     private final int number;
@@ -22,7 +22,7 @@ public final class Machine extends Runs {
         this.number = number;
     }
 
-    /** What a machine is given before it starts. */
+    /** Configuration given to a machine before it starts. */
     public static final class Settings {
         private final World world;
         private final String files;
@@ -40,20 +40,24 @@ public final class Machine extends Runs {
             return this;
         }
 
-        /** plain, x86, arm, arm-8.0, arm-neoverse, the ARM ones with -interpreted, views, or jam. */
+        /**
+         * Sets the memory behaviour: plain, x86, arm, arm-8.0, arm-neoverse, the ARM variants with -interpreted, views,
+         * or jam.
+         */
         public Settings memory(String name) {
             return with("memory", name);
         }
 
         /**
-         * The directory of a JDK, from 21 on, whose classes are read. Without it, it is JAVA_HOME's, or if that isn't set
-         * the one that the test runs on. The machine has the system that this JDK is for: Linux, macOS or Windows 11.
+         * Sets the directory of a JDK, from version 21 onward, whose classes are read. If unset, it defaults to
+         * JAVA_HOME, or to the JDK running the test if JAVA_HOME is not set. The machine uses the system that this JDK
+         * targets: Linux, macOS or Windows 11.
          */
         public Settings jdk(String home) {
             return with("jdk", home);
         }
 
-        /** Names within the directory of files, with commas between. */
+        /** Comma-separated names within the directory of files. */
         public Settings classPath(String path) {
             return with("class_path", path);
         }
@@ -65,12 +69,12 @@ public final class Machine extends Runs {
             return this;
         }
 
-        /** A variable that {@link System#getenv} tells of. */
+        /** Sets an environment variable returned by {@link System#getenv}. */
         public Settings environment(String name, String value) {
             return with("environment", name + "=" + value);
         }
 
-        /** Of the {@code java} command: {@code -Dname=value} and those for modules. */
+        /** Command-line options for the {@code java} command: {@code -Dname=value} and module options. */
         public Settings options(String... all) {
             for (String o : all) {
                 with("option", o);
@@ -78,7 +82,10 @@ public final class Machine extends Runs {
             return this;
         }
 
-        /** A fault of the JVM or the system, by its name, on or off, whatever the JDK's release has. See {@link Machine#quirks}. */
+        /**
+         * Enables or disables a named fault of the JVM or system, overriding the JDK release default. See
+         * {@link Machine#quirks}.
+         */
         public Settings quirk(String name, boolean on) {
             return with("quirk", name + ":" + on);
         }
@@ -87,71 +94,72 @@ public final class Machine extends Runs {
             return with("name", name);
         }
 
-        /** Random bytes, identity hashes and the orders that Java leaves open follow from it. */
+        /** Sets the seed that determines random bytes, identity hashes and the orders that Java leaves unspecified. */
         public Settings seed(long seed) {
             return with("seed", seed);
         }
 
         /**
-         * 32 for a processor of 32 bits, x86 or ARM by the memory. So it is anyway with a JDK for one, or on armv7. The JDK has
-         * to be one for Linux.
+         * Sets 32 for a 32-bit processor, x86 or ARM according to the memory setting. This applies automatically with a
+         * 32-bit JDK or on armv7. The JDK must be for Linux.
          */
         public Settings bits(int n) {
             return with("bits", n);
         }
 
         /**
-         * {@code hotspot}, or {@code openj9} for OpenJ9's rules under the JDK's classes: who gets a monitor and a notice, how
-         * references come, and what the JVM says. It is hotspot if it isn't said.
+         * Sets the JVM to {@code hotspot} or {@code openj9}. {@code openj9} uses OpenJ9's rules under the JDK's
+         * classes: who gets a monitor and a notice, how references come, and what the JVM says. Defaults to
+         * {@code hotspot}.
          */
         public Settings jvm(String name) {
             return with("jvm", name);
         }
 
-        /** The machine has IPv6 too, with ::1 for itself, as most real ones have. It is off if it isn't said. */
+        /** Enables IPv6 on the machine as well, with ::1 for itself, as most real ones have. Defaults to off. */
         public Settings ipv6(boolean on) {
             return with("ipv6", on);
         }
 
-        /** How many processors a program is told of; 4 if it isn't said. */
+        /** Sets how many processors a program is told of. Defaults to 4. */
         public Settings processors(int n) {
             return with("processors", n);
         }
 
-        /** So many calls deep, then comes a StackOverflowError. */
+        /** Sets the call depth at which a StackOverflowError occurs. */
         public Settings stack(int calls) {
             return with("stack", calls);
         }
 
-        /** So many bytes of objects, then comes an OutOfMemoryError. */
+        /** Sets the limit in bytes of objects before an OutOfMemoryError occurs. */
         public Settings heap(long bytes) {
             return with("heap", bytes);
         }
 
-        /** Whether {@link Machine#collect} can collect at any time; without it, only System.gc() does. */
+        /** Controls whether {@link Machine#collect} can collect at any time. When off, only System.gc() collects. */
         public Settings collects(boolean on) {
             return with("gc", on);
         }
 
         /**
-         * The rules of a file system for what outlasts a power failure: {@code ext4} or {@code btrfs} of Linux, or macOS's
-         * {@code apfs}. If it isn't said, all that is written is safe at once.
+         * Sets the file system persistence rules for power failures: {@code ext4} or {@code btrfs} on Linux, or
+         * {@code apfs} on macOS. If unset, all written data is persisted immediately.
          */
         public Settings disk(String name) {
             return with("disk", name);
         }
 
-        /** So many nanoseconds go by in each step. Without it, time stands still until nothing else can happen. */
+        /** Sets how many nanoseconds pass in each step. If unset, time stands still until nothing else can happen. */
         public Settings pace(long nanoseconds) {
             return with("pace", nanoseconds);
         }
 
-        /** The JVM starts, and stands before the main class. */
+        /** Starts the JVM, positioned before the main class. */
         public Machine start() {
             return makes();
         }
 
-        /** The JVM stands before its very first step. */
+        /** Returns the machine with the JVM positioned before its very first step. */
         public Machine unstarted() {
             with("start", false);
             return makes();
@@ -173,13 +181,14 @@ public final class Machine extends Runs {
     }
 
     /**
-     * Another process with a JVM, of the same JDK and with the same disk, network, clocks and console. If the power fails, only the first starts again.
+     * Configures another JVM process using the same JDK, disk, network, clocks and console. If power fails, only the
+     * first process restarts.
      */
     public ProcessSettings java(String main) {
         return new ProcessSettings(this, main);
     }
 
-    /** What another process is given before it starts. */
+    /** Configuration given to another process before it starts. */
     public static final class ProcessSettings {
         private final Machine machine;
         private final String main;
@@ -195,12 +204,12 @@ public final class Machine extends Runs {
             return this;
         }
 
-        /** A directory of more class files, or a jar, to put onto the disk. */
+        /** Adds a directory of extra class files, or a jar, to place on the disk. */
         public ProcessSettings files(String path) {
             return with("files", path);
         }
 
-        /** As {@link Settings#classPath}. If it isn't said, it is that of the first process. */
+        /** As {@link Settings#classPath}. Defaults to the class path of the first process. */
         public ProcessSettings classPath(String path) {
             return with("class_path", path);
         }
@@ -212,7 +221,7 @@ public final class Machine extends Runs {
             return this;
         }
 
-        /** As {@link Settings#environment}. If none is said, those of the first process. */
+        /** As {@link Settings#environment}. If none are set, uses those of the first process. */
         public ProcessSettings environment(String name, String value) {
             return with("environment", name + "=" + value);
         }
@@ -240,12 +249,12 @@ public final class Machine extends Runs {
             return with("heap", bytes);
         }
 
-        /** The JVM starts, and stands before the main class. */
+        /** Starts the JVM, positioned before the main class. */
         public EmulatedProcess start() {
             return makes();
         }
 
-        /** The JVM stands before its very first step. */
+        /** Returns the process with the JVM positioned before its very first step. */
         public EmulatedProcess unstarted() {
             with("start", false);
             return makes();
@@ -259,50 +268,51 @@ public final class Machine extends Runs {
     }
 
     /**
-     * There is a program at this path, and the test plays it: if a program under test starts it, as by {@link ProcessBuilder}, the
-     * new process does nothing until it is told, and {@link #processes} has it as a {@link PlayedProcess} at the end.
+     * Registers a scripted program at this path. If a program under test starts it, such as via {@link ProcessBuilder},
+     * the new process does nothing until instructed, and {@link #processes} includes it as a {@link ScriptedProcess} at
+     * the end.
      */
     public void program(String path) {
         world.ask("program", number(), path);
     }
 
     /**
-     * Another process, that the test plays: what it does is what a {@link PlayedProcess} is told. The name and the arguments are what
-     * others see of it, as {@link ProcessHandle#info()} gives them.
+     * A scripted process whose behaviour is controlled through {@link ScriptedProcess}. The name and arguments are what
+     * others see of it, as returned by {@link ProcessHandle#info()}.
      */
-    public PlayedProcess process(String name, String... arguments) {
+    public ScriptedProcess process(String name, String... arguments) {
         List<Object> words = new ArrayList<>(List.of(number, name));
         words.addAll(List.of(arguments));
-        return new PlayedProcess(world, world.ask("plays", words.toArray()).get(0));
+        return new ScriptedProcess(world, world.ask("add scripted", words.toArray()).get(0));
     }
 
-    /** All since it was switched on, with those that have ended. */
+    /** Returns all processes since the machine was switched on, including those that have ended. */
     public List<EmulatedProcess> processes() {
         int n = Integer.parseInt(world.ask("processes", number).get(0));
         return IntStream.range(0, n).mapToObj(p -> EmulatedProcess.of(world, number + "/" + p)).toList();
     }
 
-    /** Those of all its processes that aren't gone. */
+    /** Returns all threads across all its processes that have not ended. */
     public List<EmulatedThread> threads() {
         return world.threads().stream().filter(t -> t.number().startsWith(number + "/")).toList();
     }
 
-    /** What all its processes wrote to it. */
+    /** Returns all output written to the console by its processes. */
     public String console() {
         return world.ask("console", number).get(0);
     }
 
-    /** For a run until this machine writes this text to its console. */
+    /** Returns a point for running until this machine writes this text to its console. */
     public Point says(String text) {
         return new Point(List.of("says", Integer.toString(number), text));
     }
 
-    /** Somebody types this at the console. */
+    /** Sends this text as typed input at the console. */
     public void type(String text) {
         world.ask("type", number, text);
     }
 
-    /** The faults of real JVMs and systems that can be had here, by name, and whether this machine has them. */
+    /** Returns the faults of real JVMs and systems available here, by name, mapped to whether this machine has them. */
     public Map<String, Boolean> quirks() {
         Map<String, Boolean> all = new TreeMap<>();
         for (String q : world.ask("quirks", number)) {
@@ -312,7 +322,7 @@ public final class Machine extends Runs {
         return all;
     }
 
-    /** The names on its disk but for the JDK's, as programs see them. */
+    /** Returns the file names on the disk excluding JDK files, as seen by programs. */
     public List<String> files() {
         return world.ask("files", number);
     }
@@ -322,9 +332,9 @@ public final class Machine extends Runs {
     }
 
     /**
-     * What can be in this directory if the power fails now: the files by their paths, once for each way in which the disk may have done
-     * what waits, or a part of it. The first is that where it did nothing more. It looks at so many states of the disk at most, and if
-     * that isn't enough, it is an error.
+     * Returns what can be in this directory if power fails now: maps of files by path, one for each way the disk may
+     * have applied all or part of its pending operations. The first map is the state where nothing more was applied.
+     * Checks at most the given number of disk states; if that is not enough, an error occurs.
      */
     public List<Map<String, byte[]>> afterPowerCuts(String directory, int most) {
         List<Map<String, byte[]>> found = new ArrayList<>();
@@ -338,35 +348,38 @@ public final class Machine extends Runs {
         return found;
     }
 
-    /** A file that was there before anything ran. */
+    /** Places a file on the disk before anything runs. */
     public void put(String path, byte[] contents) {
         world.ask("put", number, path, new String(contents, StandardCharsets.ISO_8859_1));
     }
 
-    /** Time goes by, on this machine alone. */
+    /** Advances time on this machine alone by the given duration. */
     public void tick(Duration time) {
         world.step("tick " + number + "/" + time.toNanos());
     }
 
-    /** Somebody puts the wall clock forward by so much, or back. */
+    /** Shifts the wall clock forward or backward by the given duration. */
     public void shiftClock(Duration by) {
         world.step("set " + number + "/" + by.toNanos());
     }
 
     /**
-     * Its disk is full but for so many pages of 4096 bytes. A write that finds room for a part of its bytes writes only
-     * these; the next one fails. Below 0: there is always room again. Only on Linux.
+     * Limits free disk space to the given number of 4096-byte pages. A write that finds room for only part of its bytes
+     * writes that part, and the next write fails. Values below 0 restore unlimited space. Linux only.
      */
     public void hasRoom(long pages) {
         world.step("room " + number + "/" + pages);
     }
 
-    /** The power fails and the machine starts again, with what its disk kept. */
+    /** Simulates a power failure and restarts the machine with what its disk kept. */
     public void failPower() {
         world.step("power " + number);
     }
 
-    /** The same, and the disk kept these files in the directory: one of the ways of {@link #afterPowerCuts}. */
+    /**
+     * Simulates a power failure and restarts the machine, keeping these files in the directory (one of the outcomes
+     * from {@link #afterPowerCuts}).
+     */
     public void failPower(String directory, Map<String, byte[]> files) {
         failPower();
         List<Object> words = new ArrayList<>(List.of(number, directory));
@@ -374,7 +387,7 @@ public final class Machine extends Runs {
         world.ask("replace", words.toArray());
     }
 
-    /** The state of a component, for a person to read. {@link World#components} has their names. */
+    /** Returns a human-readable state of a component. See {@link World#components} for component names. */
     public String look(String component) {
         return world.ask("look", number, component).get(0);
     }

@@ -1,6 +1,6 @@
 """The Debug Adapter Protocol for a world: an editor such as VS Code debugs a Java program in it, and all there is besides.
 
-`python3 -m determino.dap` speaks it at its input and output, `--port N` with one client there."""
+`python3 -m determino.dap` speaks it at its input and output, or with one client on `--port N`."""
 from __future__ import annotations
 
 import argparse
@@ -48,7 +48,7 @@ CAN = {
 
 
 class Wire:
-    """Messages of JSON, each after a header with its length."""
+    """JSON messages, each after a header with its length."""
 
     def __init__(self, comes: BinaryIO, goes: BinaryIO):
         self._comes, self._goes, self._number = comes, goes, 0
@@ -75,7 +75,7 @@ class Wire:
 
 
 class Sources:
-    """What the class files of a program say of its sources: which files, and which of their lines have code."""
+    """What a program's class files say about its sources: which files, and which of their lines have code."""
 
     def __init__(self, files: str, roots: Iterable[str]):
         self.roots = [pathlib.Path(r) for r in roots]
@@ -107,13 +107,13 @@ class Sources:
                             yield z.read(name)
 
     def named(self, path: str) -> Optional[str]:
-        """The program's name for a file of the client's: the longest that the path ends with."""
+        """The program's name for a client's file: the longest name that the path ends with."""
         path = path.replace("\\", "/")
         found = [name for name in self.lines if path == name or path.endswith("/" + name)]
         return max(found, key=len, default=None)
 
     def line(self, name: str, line: int) -> Optional[int]:
-        """This one, or the next that has code."""
+        """This line, or the next that has code."""
         return min((n for n in self.lines.get(name, ()) if n >= line), default=None)
 
     def path(self, name: str) -> Optional[str]:
@@ -131,7 +131,7 @@ class Break:
 
 
 class Failed(Exception):
-    """What the client asked for can't be. It is told so."""
+    """What the client asked for cannot be done. The client is told so."""
 
 
 class Adapter:
@@ -289,7 +289,7 @@ class Adapter:
         return {"breakpoints": [self.placed(b) for b in self.breaks[path]]}
 
     def placed(self, b: Break) -> dict:
-        """A line of the client's file is made one of the program's, once the program is known."""
+        """A line of the client's file is mapped to one of the program's, once the program is known."""
         _, path, line = b.point.words
         name = path if path in self.sources.lines else self.sources.named(path)
         there = name and self.sources.line(name, int(line))
@@ -383,7 +383,7 @@ class Adapter:
         self.is_back("entry", self.world.threads[0], description="At the beginning")
 
     def is_back(self, reason: str, t: Thread, **more: Any) -> None:
-        """What was printed since is still on the client's console, and is printed again when it comes to that."""
+        """What was printed since remains on the client's console, and is printed again when it comes to that."""
         self.forgets()
         self.printed = {m.number: len(m.console) for m in self.world.machines}
         self.stopped(reason, t, **more)
@@ -403,7 +403,7 @@ class Adapter:
             self.goes_on = lambda: self.stopped("pause", self.world.threads[0])
 
     def goes(self, stepping: Optional[Thread] = None, to: Optional[Point] = None, only: Iterable[Thread] = ()) -> None:
-        """Until something is to be told to the client, which can ask in between."""
+        """Until there is something to tell the client, which can ask in between."""
         self.forgets()
         only, first = list(only), True
         while True:
@@ -488,7 +488,7 @@ class Adapter:
         self.event("stopped", reason=reason, threadId=self.number(t), allThreadsStopped=True, **more)
 
     def ends(self) -> None:
-        """Nothing more can happen: the program has ended, or all of it waits for ever."""
+        """Nothing more can happen: the program has ended, or all of it waits forever."""
         waits = [t for t in self.world.threads if t.process.status is None and t.calls]
         if waits and self.world.machines[0].status is None:
             return self.stopped("pause", waits[0], description="Nothing more can happen",
@@ -690,7 +690,7 @@ class Adapter:
         return {"result": told["value"], **{k: v for k, v in told.items() if k in ("type", "variablesReference", "indexedVariables")}}
 
     def commands(self, words: str, name: str, t: Thread, call: int) -> dict:
-        """One of determino's own debugger's."""
+        """One of determino's own debugger commands."""
         d = self.debugger
         said: list[str] = []
         d.who, d.number, d.call, d.say = t.who, t.who[0], call, said.append

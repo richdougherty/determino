@@ -1,6 +1,6 @@
 # Cut the power
 
-What a program has written isn't on the disk until something makes it safe. Here is a program that saves its settings as many do, by a new file that is renamed over the old one:
+Data a program writes is not safe on disk until an operation persists it. This program saves its settings by writing a new file and renaming it over the old one:
 
 ```java
 import java.io.IOException;
@@ -18,7 +18,7 @@ public class Settings {
 
 ## All that a cut could leave
 
-Give the machine a disk with the rules of a file system, stop at the moment of interest, and ask:
+Give the machine a disk with a file system's rules, stop at the moment of interest, and inspect the possible states:
 
 ```python
 import determino
@@ -40,12 +40,12 @@ for files in jvm.after_power_cuts("/data"):
 {'/data/settings': b'colour=blue'}
 ```
 
-Old and new are fine. The others are lost settings, after the program said "saved". They have two causes:
+Only the old and new states are valid. The others lose settings even though the program printed "saved". They have two causes:
 
-- The contents were still on their way when the name was already new. `FileChannel.force` before the move mends that.
-- With `REPLACE_EXISTING` alone the JDK deletes the old file and then renames, so for a moment there is none, and an empty file can be all that is left. `ATOMIC_MOVE` mends that.
+- The file contents were still pending when the new name was already on disk. Calling `FileChannel.force` before the move fixes this.
+- With `REPLACE_EXISTING` alone, the JDK deletes the old file and then renames. For a moment no file exists, and an empty file can be all that remains. Using `ATOMIC_MOVE` fixes this.
 
-With both, two states are left:
+With both fixes, two states remain:
 
 ```java
 import java.io.IOException;
@@ -79,13 +79,13 @@ for files in jvm.after_power_cuts("/data"):
 {'/data/settings': b'colour=blue'}
 ```
 
-The program said "saved" and the old colour may still be there: the new name isn't safe until its directory is.
+Even after the program prints "saved", the old colour may still be there: the new name is not safe until its directory is.
 
-`hold=["disk"]` matters. Without it the disk does what waits as soon as no thread can go on, and by the end little is left to lose.
+`hold=["disk"]` matters. Without it, the disk processes pending work as soon as no thread can proceed, leaving little that can be lost by the end.
 
 ## Does it start again?
 
-Given one of these states, `fail_power` starts the machine again with it. Do that on a copy for each:
+Given one of these states, `fail_power` restarts the machine with it. Run this on a copy for each state:
 
 ```python
 def starts_again(files):
@@ -102,19 +102,19 @@ print(all(starts_again(files) for files in jvm.after_power_cuts("/data")))
 True
 ```
 
-The machine's clock goes on over the cut. To see what the program makes of a clock that is wrong afterwards, `machine.shift_clock(-60)`.
+The machine's clock continues across the power cut. To see how the program handles an incorrect clock afterwards, call `machine.shift_clock(-60)`.
 
-The interesting cut is seldom at the end. Go from change to change with `world.run(until=...)`, and ask at each.
+The interesting power cut is rarely at the end. Advance from change to change with `world.run(until=...)`, and check at each.
 
-Without files, `jvm.fail_power()` takes the state where the disk did nothing more.
+Without files, `jvm.fail_power()` uses the state where the disk did nothing more.
 
 ## Which disk
 
 | | |
 |---|---|
-| none given | all is safe at once |
+| none given | all writes are safe immediately |
 | `disk="ext4"` | ext4 as Linux mounts it by default |
 | `disk="btrfs"` | btrfs with its defaults |
-| `disk="apfs"` | macOS; only `FileChannel.force` reaches the drive itself there, `FileDescriptor.sync` doesn't |
+| `disk="apfs"` | macOS; only `FileChannel.force` reaches the drive itself, and `FileDescriptor.sync` does not |
 
-Their rules, and what is simplified, are under [files and disks](../reference/emulated/files.md).
+See [files and disks](../reference/emulated/files.md) for their rules and simplifications.

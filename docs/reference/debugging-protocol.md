@@ -1,30 +1,30 @@
 # Java's debugging protocol
 
-A world can be debugged by whatever speaks JDWP, the Java Debug Wire Protocol: the JDK's `jdb`, IntelliJ, VS Code. There are three ways to begin:
+Any tool that speaks JDWP (the Java Debug Wire Protocol) can debug a world, including the JDK's `jdb`, IntelliJ, and VS Code. There are three ways to start:
 
 | | |
 |---|---|
-| `determino-jdb classes Main` | the JDK's `jdb` starts on the program. The JDK is that of `--jdk`, else of `JAVA_HOME` |
-| `python3 -m determino --listen 5005 classes Main` | the program waits at this port for a debugger. 0 takes a free one |
-| `-agentlib:jdwp=transport=dt_socket,server=y,suspend=y,address=5005` | the same for the Rust command `determino`, as for `java`. With `server=n` it connects to a debugger that waits |
+| `determino-jdb classes Main` | Starts the JDK's `jdb` on the program. It uses the JDK from `--jdk`, or from `JAVA_HOME` if `--jdk` is not given. |
+| `python3 -m determino --listen 5005 classes Main` | The program waits at port 5005 for a debugger. Using 0 selects a free port. |
+| `-agentlib:jdwp=transport=dt_socket,server=y,suspend=y,address=5005` | The same for the Rust command `determino`, written as for `java`. With `server=n`, it connects to a waiting debugger. |
 
-The port is on this computer and can't be reached from others. The program doesn't see it: it isn't on the emulated machine. Debugged is the first JVM of the first machine, from its main class on. Other machines and processes go on with it.
+The port is on this computer and cannot be reached from other computers. The program cannot see it because it is not on the emulated machine. The debugger attaches to the first JVM of the first machine, starting from its main class. Other machines and processes continue running alongside it.
 
 ## How it runs
 
-- **While the debugger looks, all stands still**, also where a breakpoint stops only its thread. Once it lets anything go, whatever isn't held goes on.
-- **The order is fixed**: threads take turns as in `world.run()`. The same program with the same commands gives the same run. To try another order, hold a thread with `suspend`.
-- **Nothing waits for real time.** `Thread.sleep` is over once nobody else can do anything.
-- **Values are those in memory.** A store that still waits in its thread's buffer isn't there yet, with `--memory x86` and others. What the debugger sets is there for all threads at once.
-- **An expression with a method call runs it**, in the thread that stands there, and the world is another one after that, as with a real JVM. The others stand still meanwhile, unless the call needs them, as for a lock that one of them has. Breakpoints within it aren't told. If it can't come to an end at all, there is an error, and everything is as it was before the call.
+- **While the debugger inspects state, everything stops.** This applies even when a breakpoint stops only its thread. Once the debugger lets anything resume, every thread that is not held continues.
+- **The thread order is fixed.** Threads take turns as in `world.run()`. The same program with the same commands produces the same run. To try another thread order, hold a thread with `suspend`.
+- **Nothing waits for real time.** `Thread.sleep` ends once no other thread can do anything.
+- **Values are those in memory.** With `--memory x86` and others, a store still waiting in its thread's buffer is not in memory yet. Any value the debugger sets is visible to all threads at once.
+- **An expression with a method call runs that method.** It runs in the paused thread, and the world state changes afterward as with a real JVM. Other threads stay stopped meanwhile, unless the call needs them, such as for a lock held by one of them. Breakpoints inside the call are not reported. If the call cannot finish at all, an error occurs, and everything returns to its state before the call.
 
-## What there is
+## What is supported
 
 | | |
 |---|---|
-| Stops | breakpoints, steps by line and by instruction, fields that are read or changed, exceptions, threads that begin and end, classes that are defined |
-| Conditions | a thread, an object, a class, names of classes to have or to leave out, a count |
-| To see | threads, groups, frames, locals, fields, arrays, monitors, classes, methods, modules, all objects of a class |
-| To change | locals, fields, elements; calls of methods and constructors |
+| Stops | Breakpoints, steps by line and by instruction, fields that are read or changed, exceptions, threads that begin and end, classes that are defined |
+| Conditions | A thread, an object, a class, class names to include or exclude, a count |
+| Inspect | Threads, groups, frames, locals, fields, arrays, monitors, classes, methods, modules, all objects of a class |
+| Change | Locals, fields, elements; calls of methods and constructors |
 
-Not there: stops at the entry and exit of methods and at monitors, `redefine`, `pop`, to stop or interrupt a thread, to return early, and the frames of a virtual thread that no thread carries. The debugger is told so, and says it.
+Not supported: stops at method entry and exit or at monitors, `redefine`, `pop`, stopping or interrupting a thread, returning early, and frames of a virtual thread that no thread carries. The debugger is notified of this and reports it.

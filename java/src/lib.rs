@@ -8,8 +8,8 @@ use determino::jvm::collect::Collects;
 use determino::jvm::image::Image;
 use determino::jvm::limits::Fails;
 use determino::memory::Memory;
-use determino::played::{Call, Told};
 use determino::script::{Ended, Point, Run, Thing, Value};
+use determino::scripted::{Call, Told};
 use determino::world::{Step, World};
 use jni::errors::ThrowRuntimeExAndDefault;
 use jni::objects::{JClass, JObjectArray, JString};
@@ -437,9 +437,9 @@ fn answer(world: i64, what: &str, words: &[&str]) -> Result<Vec<String>, No> {
         }
         ("machine", [name]) => vec![w.add(empty_machine(name)).to_string()],
         ("address", [m]) => vec![w.machines[of_machine(w, m)? as usize].sockets.ip.to_string()],
-        ("plays", [m, name, arguments @ ..]) => {
+        ("add scripted", [m, name, arguments @ ..]) => {
             let m = of_machine(w, m)?;
-            let p = w.machines[m as usize].plays(name, arguments.iter().map(|a| a.to_string()).collect());
+            let p = w.machines[m as usize].add_scripted(name, arguments.iter().map(|a| a.to_string()).collect());
             vec![format!("{m}/{p}")]
         }
         ("program", [m, path]) => {
@@ -451,13 +451,13 @@ fn answer(world: i64, what: &str, words: &[&str]) -> Result<Vec<String>, No> {
             let (m, p) = of_process(w, p)?;
             w.machines[m as usize].command(p)
         }
-        ("is played", [p]) => {
+        ("is scripted", [p]) => {
             let (m, p) = of_process(w, p)?;
-            truth(w.machines[m as usize].played(p).is_some())
+            truth(w.machines[m as usize].scripted(p).is_some())
         }
         ("act", [p, name, words @ ..]) => {
             let (m, p) = of_process(w, p)?;
-            came(w.plays(m, p, Call::of(name, words)?)?)
+            came(w.scripted_call(m, p, Call::of(name, words)?)?)
         }
         ("leave", [p, name, words @ ..]) => {
             let (m, p) = of_process(w, p)?;
@@ -466,7 +466,7 @@ fn answer(world: i64, what: &str, words: &[&str]) -> Result<Vec<String>, No> {
         }
         ("answer", [p]) => {
             let (m, p) = of_process(w, p)?;
-            came(w.machines[m as usize].played(p).and_then(|t| t.told()))
+            came(w.machines[m as usize].scripted(p).and_then(|t| t.told()))
         }
         ("processes", [m]) => vec![w.machines[of_machine(w, m)? as usize].processes.len().to_string()],
         ("java on", [m, words @ ..]) => {

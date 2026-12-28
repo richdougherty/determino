@@ -1,4 +1,4 @@
-//! The JDK's own `jdb`, in one world, debugs a program in another. Its socket is played: what comes over it goes to our
+//! The JDK's own `jdb`, in one world, debugs a program in another. Its socket is scripted: what comes over it goes to our
 //! debugger, which looks at the other world. No real socket, no real time, and the same session each time.
 //! What it says is held against what it said of a real JVM (`guests/debugged`).
 
@@ -8,8 +8,8 @@ use determino::drive::java_machine_with;
 use determino::memory::Memory;
 use determino::net::ip::Ip;
 use determino::net::sockets::Address;
-use determino::played::{Call, Told};
 use determino::script::Run;
+use determino::scripted::{Call, Told};
 use determino::world::World;
 use std::path::Path;
 
@@ -38,11 +38,11 @@ impl Session {
         assert!(program.until_main((0, 0, 0), |_, _| {}).unwrap().0);
         let mut jdb = of("com.sun.tools.example.debug.tty.TTY", Memory::plain());
         jdb.machines[0].arguments(&["-attach".into(), PORT.to_string()]);
-        let p = jdb.machines[0].plays("debugged", vec![]);
-        let mut plays = |call| jdb.plays(0, p, call).unwrap();
-        let Some(Told::Open(fd)) = plays(Call::Socket) else { panic!("no socket") };
-        plays(Call::Bind { fd, to: Address { ip: Ip::Four(0), port: PORT } });
-        plays(Call::Listen { fd, backlog: 1 });
+        let p = jdb.machines[0].add_scripted("debugged", vec![]);
+        let mut call = |call| jdb.scripted_call(0, p, call).unwrap();
+        let Some(Told::Open(fd)) = call(Call::Socket) else { panic!("no socket") };
+        call(Call::Bind { fd, to: Address { ip: Ip::Four(0), port: PORT } });
+        call(Call::Listen { fd, backlog: 1 });
         let mut s = Session {
             jdb,
             at: (p, fd),
@@ -52,7 +52,9 @@ impl Session {
             come: vec![],
         };
         s.goes_on();
-        let Some(Told::Open(fd)) = s.jdb.plays(0, p, Call::Accept { fd }).unwrap() else { panic!("{}", s.said()) };
+        let Some(Told::Open(fd)) = s.jdb.scripted_call(0, p, Call::Accept { fd }).unwrap() else {
+            panic!("{}", s.said())
+        };
         s.at.1 = fd;
         s.goes_on();
         s
@@ -65,7 +67,7 @@ impl Session {
     fn writes(&mut self, bytes: Vec<u8>) {
         let (p, fd) = self.at;
         if !bytes.is_empty() {
-            self.jdb.plays(0, p, Call::Write { fd, bytes, at: None }).unwrap();
+            self.jdb.scripted_call(0, p, Call::Write { fd, bytes, at: None }).unwrap();
         }
     }
 
@@ -79,7 +81,9 @@ impl Session {
                 return;
             }
             let mut moved = false;
-            while let Some(Told::Bytes(b)) = self.jdb.plays(0, p, Call::Read { fd, count: 65536, at: None }).unwrap() {
+            while let Some(Told::Bytes(b)) =
+                self.jdb.scripted_call(0, p, Call::Read { fd, count: 65536, at: None }).unwrap()
+            {
                 if b.is_empty() {
                     return;
                 }
@@ -98,7 +102,7 @@ impl Session {
                 self.writes(answer);
             }
             if self.debugger.has_ended() && !self.closed {
-                self.jdb.plays(0, p, Call::Close { fd }).unwrap();
+                self.jdb.scripted_call(0, p, Call::Close { fd }).unwrap();
                 self.closed = true;
                 continue;
             }

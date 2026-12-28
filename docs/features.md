@@ -2,7 +2,7 @@
 
 <!-- Written by scripts/what_works.py from features.toml. -->
 
-**Done** means that a Java program can be led through what it could meet there, and that programs which use it gave what a real JVM gives, or what the documents say. If a script has to play the other side, that counts. It doesn't mean that no fault is left. What isn't there stops the run by its name, or is told under [what isn't emulated](reference/limits.md).
+**Done** means that a Java program can be led through what it could meet there, and that programs which use it gave what a real JVM gives, or what the documents say. If a script has to act as the other side, that counts. It doesn't mean that no fault is left. What isn't there stops the run by its name, or is told under [what isn't emulated](reference/limits.md).
 
 | | ✅ done | 🟡 in part | ⬜ not started | ❔ not tried | ➖ out of scope |
 |---|---|---|---|---|---|
@@ -33,14 +33,14 @@ In this order, as planned today.
 - [x] Java's access modes as a memory model (JAM) (0.13)
 - [x] Java agents: `-javaagent`, and classes that change while they run (0.14)
 - [x] Java's debugging protocol, and `determino-jdb` (0.15)
-- [x] One field as each thread sees it, and commands to bring stores to memory (0.16)
+- [x] One field as each thread sees it, and commands to flush stores to memory (0.16)
 - [x] Back in time, from a script: by a line, or to the last write of a field (0.17)
-- [x] VS Code, by the Debug Adapter Protocol (0.18)
-- [x] VS Code's buttons to step back, and memory as each thread has it beside the locals (0.19)
+- [x] VS Code, via the Debug Adapter Protocol (0.18)
+- [x] VS Code's buttons to step back, and memory as each thread sees it beside the locals (0.19)
 - [x] A debugger on one screen (TUI) (0.20)
-- [x] Debugging sessions to save and to share (0.21)
-- [x] Limits of memory like a real JVM's (0.22)
-- [x] Commands of the debugger for the disk, the clock, the network and the power (0.23)
+- [x] Debugging sessions to save and share (0.21)
+- [x] Memory limits like a real JVM's (0.22)
+- [x] Debugger commands for the disk, clock, network and power (0.23)
 - [x] `determino-java`, with the words of the `java` command (0.25)
 - [x] Programs that are modules (0.26)
 - [x] Programs in the real world, with this computer's files, network and clock (0.27)
@@ -71,7 +71,7 @@ More: [memory](reference/emulated/memory.md).
 | ✅ | POWER |  |
 | ✅ | Views | a model weaker than x86, for a quick look |
 | 🟡 | Java access modes (JAM) | plain, opaque, acquire and release, volatile; no load buffering |
-| ⬜ | Java's own memory model | every order that Java allows, on whatever processor |
+| ⬜ | Java's own memory model | every order that Java allows, on any processor |
 | ⬜ | RISC-V |  |
 | ⬜ | s390x |  |
 
@@ -108,10 +108,10 @@ Whose behaviour is emulated, where Java leaves it open or a JVM differs from the
 | ✅ | Records, sealed classes, enums |  |
 | ✅ | Patterns in switch and instanceof |  |
 | ✅ | Modules |  |
-| 🟡 | Class loaders of a program's own | loader constraints aren't checked |
+| 🟡 | A program's own class loaders | loader constraints aren't checked |
 | ✅ | Reflection, method handles, VarHandle, proxies |  |
 | ✅ | Helpful NullPointerException messages |  |
-| ❔ | Preview features, by `--enable-preview` |  |
+| ❔ | Preview features, with `--enable-preview` |  |
 
 ## Threads
 
@@ -154,13 +154,13 @@ Each has at least a program whose output is that of a real JVM.
 | ✅ | Serialization |  |
 | 🟡 | Management beans | two memory pools; not from another machine |
 | ✅ | javac and JShell |  |
-| ✅ | Processes and signals | `java` runs as it is; any other program is [played by the script](guides/started-programs.md) |
+| ✅ | Processes and signals | `java` runs as it is; any other program is [simulated by the script](guides/started-programs.md) |
 | 🟡 | Naming (JNDI) | tried only without a server |
 | 🟡 | Images | made, read and written as PNG, GIF, BMP; no drawing |
 | ⬜ | Preferences |  |
 | ✅ | Foreign memory |  |
-| ⬜ | Foreign functions, JNI | a script could play the library, as it plays a program |
-| 🟡 | Java agents | `-javaagent`, attaching and new versions of classes, so Mockito 5 and JaCoCo run; transformers aren't told of the JDK's own classes as they load. [More](reference/emulated/jvm.md#java-agents) |
+| ⬜ | Foreign functions, JNI | a script could simulate the library, as it simulates a program |
+| 🟡 | Java agents | `-javaagent`, attaching and new versions of classes, so Mockito 5 and JaCoCo run; transformers aren't notified of the JDK's own classes as they load. [More](reference/emulated/jvm.md#java-agents) |
 | ⬜ | Vector API |  |
 | ⬜ | Flight Recorder | as on a JVM built without it |
 | ⬜ | Swing and AWT windows |  |
@@ -173,10 +173,10 @@ When a real JVM compiles a method, and how, changes from run to run. Here a scri
 | | | |
 |---|---|---|
 | ✅ | Interpreter |  |
-| 🟡 | HotSpot's intrinsics | [digests, sums, ciphers, large numbers, Base64, strings and hash codes](reference/emulated/compiler.md#hotspots-intrinsics); others of its methods run the JDK's Java code |
+| 🟡 | HotSpot's intrinsics | [digests, sums, ciphers, large numbers, Base64, strings and hash codes](reference/emulated/compiler.md#hotspots-intrinsics); its other methods run the JDK's Java code |
 | ✅ | C1 | two [small differences](reference/emulated/compiler.md#the-quick-compiler-c1) |
 | ✅ | C2: loads and stores moved, joined and left out | by numbered choices |
-| 🟡 | C2: small methods taken in | not those that make calls or objects of their own |
+| 🟡 | C2: small methods inlined | not those that make calls or objects of their own |
 | 🟡 | C2: objects that don't leave a method | not one kept in another, nor joined with another |
 | 🟡 | C2: loops | those that count an `int` up or down |
 | 🟡 | C2: `VarHandle` and compare-and-swap | each works, but as a call, which nothing moves past |
@@ -208,14 +208,14 @@ More: [network](reference/emulated/network.md), [time](reference/emulated/time.m
 |---|---|---|
 | ✅ | Several JVMs on one machine |  |
 | ✅ | Several machines |  |
-| ✅ | Networks that are cut, slow or lose datagrams |  |
+| ✅ | Networks that are disconnected, slow or lose datagrams |  |
 | ✅ | TCP resets, lingering closes, full buffers |  |
 | 🟡 | IPv6 | within a machine |
 | ✅ | Clocks that are set, or differ between machines |  |
 | ✅ | Clocks that run at different speeds | up to a tenth apart, as Linux allows |
-| ✅ | Processes that are killed, or played by the script |  |
+| ✅ | Processes that are killed, or simulated by the script |  |
 | 🟡 | Name servers | machines find each other by name; a lookup can't be made to fail |
-| ➖ | Programs in machine code, really run | a script plays them, which is what a test needs |
+| ➖ | Programs in machine code, really run | a script simulates them, which is what a test needs |
 
 ## Steering a run
 
@@ -227,8 +227,8 @@ What a script, or somebody at the [debugger](guides/debugger.md), can do. More: 
 | ✅ | Hold a thread, let it go, choose who is next |  |
 | ✅ | Choose what happens next: a store that arrives, a packet, the disk |  |
 | ✅ | Look at threads, locals, objects, memory, locks, disks |  |
-| ✅ | Play the world outside: input, other programs, clocks, networks |  |
-| ✅ | Keep a world and come back to it, in memory or in a file |  |
+| ✅ | Simulate the world outside: input, other programs, clocks, networks |  |
+| ✅ | Save a world and return to it, in memory or in a file |  |
 | ✅ | Go back | by the debugger's `back`, a command at a time |
 | 🟡 | By chance | a script can draw its choices from a seeded generator of its own; nothing is ready made |
 | ✅ | One place in memory as each thread sees it | `views`, for all models alike. [How](guides/debugger.md#one-field-as-each-thread-has-it) |
@@ -255,14 +255,14 @@ One protocol for all of them is the plan, so that each can do what the others ca
 
 | | | |
 |---|---|---|
-| ✅ | A debugger of its own, for a terminal | [in the manner of jdb and gdb](guides/debugger.md) |
-| 🟡 | What was done by hand, as a script | its commands can be kept and run again; not yet as Python or Java |
-| 🟡 | Java's wire protocol (JDWP), for debuggers that there are | breakpoints, steps, fields, exceptions, calls. [More](reference/debugging-protocol.md) |
+| ✅ | A built-in debugger for a terminal | [in the manner of jdb and gdb](guides/debugger.md) |
+| 🟡 | What was done by hand, as a script | its commands can be saved and run again; not yet as Python or Java |
+| 🟡 | Java's wire protocol (JDWP), for existing debuggers | breakpoints, steps, fields, exceptions, calls. [More](reference/debugging-protocol.md) |
 | 🟡 | `determino-jdb`: jdb's commands, and determino's beside them | jdb's own |
 | ✅ | Threads, memory and the console on one screen (TUI) | `--screen`. [How](guides/debugger.md#on-one-screen) |
-| ✅ | VS Code, and other editors by the Debug Adapter Protocol | breakpoints with conditions, data and exceptions, steps, back in time, and determino's commands in its console. [How](guides/vs-code.md) |
+| ✅ | VS Code, and other editors via the Debug Adapter Protocol | breakpoints with conditions, data and exceptions, steps, back in time, and determino's commands in its console. [How](guides/vs-code.md) |
 | ⬜ | IntelliJ |  |
-| ✅ | A session saved, to share | with all there is to go back over, for the same version. [How](guides/debugger.md#save-a-session) |
+| ✅ | A saved session to share | with all there is to go back over, for the same version. [How](guides/debugger.md#save-a-session) |
 | ✅ | Recording a run in the real world | and going back over it. [How](guides/java-command.md#look-at-a-run-afterwards) |
 
 ## Installing and starting it
