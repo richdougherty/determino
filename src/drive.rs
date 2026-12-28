@@ -135,7 +135,13 @@ pub fn java_machine_outside(
     let mut jvm = Jvm::with_path(main, &class_path, jdk.version().ok_or("a JDK without java.lang.Object")?);
     // Whatever the path is called.
     jvm.java_loads = true;
-    machine_for(jdk, memory, jvm, Machine::new(name))
+    // Only a memory that is some processor's says which one that is.
+    let is_plain = memory == Memory::plain();
+    let mut m = machine_for(jdk, memory, jvm, Machine::new(name))?;
+    if let (true, "aarch64", Program::Jvm(jvm)) = (is_plain, std::env::consts::ARCH, &mut m.processes[0].program) {
+        jvm.architecture = "aarch64".into();
+    }
+    Ok(m)
 }
 
 fn real_wildcards(class_path: &str) -> String {
