@@ -1,6 +1,12 @@
 # Run several machines
 
+Run multiple Java programs on separate machines in one world, control their network and clocks, and reuse a started cluster across tests.
+
 A world can have multiple machines, each with its own disk, clocks, and program. Machines find each other by name.
+
+## Connect a client and server
+
+In the following Java example, `Talk` runs as either a server or a client. The server listens on port 7000 and writes `"hello"` to each connection, while the client connects to `"server"` with a five-second timeout:
 
 ```java
 import java.io.*;
@@ -28,6 +34,8 @@ public class Talk {
 }
 ```
 
+Start both machines in `determino.World()`, run until the server prints `"listening"`, copy `world` to `before`, and run until the client prints `"hello"`:
+
 ```python
 import determino
 
@@ -46,6 +54,8 @@ hello
 
 ## Cut the network
 
+Use `cut` on `before` to disconnect `server` and `client`. The client times out and prints `"no answer"`:
+
 ```python
 server, client = before.machines
 before.cut(server, client)
@@ -59,13 +69,19 @@ no answer
 
 The five-second connection timeout passes immediately. When all threads wait, the clocks advance to the next event that is due.
 
-`world.mend(a, b)` removes the cut. `before.step("cut 0/1")` cuts one direction only, from machine 0 to machine 1. With `world.lossy = True`, a datagram can be lost, duplicated, or delayed.
+Other network controls:
 
-## Let each byte travel by itself
+- `world.mend(a, b)` removes the cut between `a` and `b`.
+- `before.step("cut 0/1")` cuts one direction only, from machine 0 to machine 1.
+- `world.lossy = True` allows a datagram to be lost, duplicated, or delayed.
 
-`world.run(hold=["network"])` holds sent data in transit. `world.can()` then lists an `arrive` step for each connection, and a `reset` can overtake earlier sent data. See [network](../reference/emulated/network.md).
+## Hold data in transit
 
-## Clocks
+Call `world.run(hold=["network"])` to hold sent data in transit. `world.possible_steps()` then lists an `arrive` step for each connection, and a `reset` can overtake earlier sent data. See [network](../reference/emulated/network.md).
+
+## Control clocks
+
+Advance or shift a machine's clock:
 
 ```python
 server.tick(3)          # three seconds go by, on this machine alone
@@ -76,4 +92,4 @@ Time does not advance while any thread can run. A program that computes until 20
 
 ## Start a cluster once
 
-Starting a cluster may take a minute. Start it once, call `world.save("cluster")`, and have each test load it with `World.load`. [clusters/](../../clusters) contains ZooKeeper and Kafka examples.
+Starting a cluster may take a minute. Start it once, call `world.save("cluster")`, and load it in each test with `World.load`. [clusters/](../../clusters) contains ZooKeeper and Kafka examples.

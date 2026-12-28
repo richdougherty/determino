@@ -22,7 +22,7 @@ def ready(classes, main="PutOff", steps=1000):
     made.append(main)
     w = determino.World()
     w.java(classes, main, memory="x86")
-    w.run(most=steps)
+    w.run(max_steps=steps)
     return w
 
 
@@ -81,7 +81,7 @@ class Kept(unittest.TestCase):
 
     def test_a_function_that_says_something_else_is_another_one(self):
         def of(steps):
-            text = f"def make(c):\n    made.append(1)\n    w = determino.World()\n    w.java(c, 'PutOff')\n    w.run(most={steps})\n    return w\n"
+            text = f"def make(c):\n    made.append(1)\n    w = determino.World()\n    w.java(c, 'PutOff')\n    w.run(max_steps={steps})\n    return w\n"
             names = {"determino": determino, "made": made, "__name__": "somewhere"}
             exec(text, names)
             return names["make"]

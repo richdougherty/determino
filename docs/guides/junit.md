@@ -1,6 +1,8 @@
 # Steer your JUnit tests
 
-A JUnit test that starts threads nearly always passes, even when the code is wrong. Run the test unchanged in a world. A script controls the thread order.
+Control the thread order of an existing JUnit test without changing its Java code. A JUnit test that starts threads nearly always passes, even when the code is wrong. Run the test unchanged in a `determino` world, where a script controls the thread order of the program.
+
+## Example: Counter
 
 This class counts:
 
@@ -18,7 +20,7 @@ public class Counter {
 }
 ```
 
-This test passes on nearly every run:
+This test starts two threads (`"first"` and `"second"`), joins them, and checks the count. It passes on nearly every run:
 
 ```java
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -42,7 +44,7 @@ public class CounterTest {
 
 ## Start JUnit in the world
 
-JUnit provides a standalone test runner in one jar: [`junit-platform-console-standalone`](https://central.sonatype.com/artifact/org.junit.platform/junit-platform-console-standalone). Pass it to the world as the main class, with your classes and libraries on the class path:
+JUnit provides a standalone test runner in one jar: [`junit-platform-console-standalone`](https://central.sonatype.com/artifact/org.junit.platform/junit-platform-console-standalone). Pass `org.junit.platform.console.ConsoleLauncher` to `world.java` as the main class, with your classes and libraries on the class path, then run until JUnit is about to call your test method:
 
 ```python
 import determino
@@ -54,19 +56,20 @@ def ready(test):
                      class_path="classes,junit-platform-console-standalone.jar",
                      arguments=["execute", "--select-method", test, "--disable-banner", "--disable-ansi-colors"])
     with jvm.quick():
-        world.run(until=test.replace("#", "."), most=1_000_000_000)
+        world.run(until=test.replace("#", "."), max_steps=1_000_000_000)
     return world
 
 world = determino.kept(ready, "CounterTest#twoThreadsCount")
 ```
 
-Starting JUnit takes about ten seconds here. `quick` and `kept` are [for that](tests.md#go-quickly-to-the-part-under-test): on the second run, the world is read from a file.
+Note two details about this setup:
 
-Names on the class path are relative to the first argument and separated by commas, so `"classes,lib/*.jar"` has to be written out.
+- **Faster restarts:** Starting JUnit takes about ten seconds here. `quick` and `kept` are [for that](tests.md#go-quickly-to-the-code-under-test): on the second run, the world is read from a file.
+- **Class path format:** Names on the class path are relative to the first argument and separated by commas, so `"classes,lib/*.jar"` has to be written out.
 
 ## Trigger the failure
 
-`count++` consists of a load and a store. Stop the first thread between them until the second thread finishes:
+`count++` consists of a load and a store. Stop the `"first"` thread between them (at `"store Counter.count"`) and hold it there until `"second"` finishes:
 
 ```python
 jvm, = world.machines
@@ -86,4 +89,6 @@ JUnit ended with 1
 
 With this script, the test fails every time. `jvm.console` contains JUnit's full report, including the stack trace. When you fix the counter, the same script still reaches the store, and JUnit ends with 0. Assert that in a [test of your own](tests.md#test-both-the-fault-and-its-fix).
 
-To find the right point, inspect the execution first. You can [step through it manually](debugger.md) with `python3 -m determino`, or use [VS Code](vs-code.md) with the same main class and arguments.
+## Find a stopping point
+
+To find the right stopping point for your script, inspect the execution first. You can [step through it manually](debugger.md) with `python3 -m determino`, or use [VS Code](vs-code.md) with the same main class and arguments.

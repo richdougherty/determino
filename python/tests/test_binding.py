@@ -32,7 +32,7 @@ class Binding(unittest.TestCase):
         with w.profile(every=1) as p:
             ended = w.run()
         self.assertTrue(w.same_as(other))
-        self.assertEqual((ended.why, ended.steps), (plain.why, plain.steps))
+        self.assertEqual((ended.reason, ended.steps), (plain.reason, plain.steps))
         # What isn't a thread's own step isn't in it: a store that reaches memory, say.
         self.assertLess(0.9 * ended.steps, p.steps)
         self.assertLessEqual(p.steps, ended.steps)
@@ -52,7 +52,7 @@ class Binding(unittest.TestCase):
                 w.run()
             return p
         more, some = seen(101), seen(1009)
-        self.assertEqual(some.all, seen(1009).all)
+        self.assertEqual(some.samples, seen(1009).samples)
         self.assertLess(abs(more.steps - some.steps), 2 * 1009)
         first = list(more.by())[0]
         self.assertEqual(first, list(some.by())[0])
@@ -61,18 +61,18 @@ class Binding(unittest.TestCase):
     def test_a_program_that_only_looks_round_now_and_then_rests(self):
         w, jvm = world("Idles")
         ended = w.run(until=determino.method("Idles$Work.does"))
-        self.assertEqual((ended.at, ended.at.calls[0].method), (jvm.main, "does"))
-        self.assertEqual(w.run(seconds=59).why, "rests")
-        self.assertEqual(jvm.static("Idles.rounds"), 0)
-        self.assertEqual(w.run(seconds=121).why, "rests")
-        self.assertEqual(jvm.static("Idles.rounds"), 2)
+        self.assertEqual((ended.thread, ended.thread.calls[0].method), (jvm.main, "does"))
+        self.assertEqual(w.run(seconds=59).reason, "rests")
+        self.assertEqual(jvm.static_field("Idles.rounds"), 0)
+        self.assertEqual(w.run(seconds=121).reason, "rests")
+        self.assertEqual(jvm.static_field("Idles.rounds"), 2)
         with self.assertRaisesRegex(determino.NotReached, "there are main, looks round"):
-            jvm.begin("worker", most=1_000_000)
+            jvm.begin("worker", max_steps=1_000_000)
 
     def test_of_several_threads_of_a_name_none_is_taken(self):
         w, jvm = world("OneName")
         w.run()
-        with self.assertRaisesRegex(ValueError, "there are 2 threads 'worker'"):
+        with self.assertRaisesRegex(ValueError, "there are 2 threads named 'worker'"):
             jvm.thread("worker")
         self.assertEqual([t.name for t in jvm.threads], ["main", "worker", "worker"])
 
@@ -81,7 +81,7 @@ class Binding(unittest.TestCase):
         jvm = w.java(os.pathsep.join(["no-such.jar", GUESTS]), "OneName")
         w.run()
         worker = jvm.threads[-1]
-        self.assertEqual(jvm.static("OneName.started"), 1)
+        self.assertEqual(jvm.static_field("OneName.started"), 1)
         self.assertTrue(worker.is_in("LockSupport.park") and worker.is_in("Thread.run"))
         self.assertFalse(worker.is_in("OneName.main"))
         begun = determino.World()
@@ -91,12 +91,12 @@ class Binding(unittest.TestCase):
 
     def test_a_thread_that_waits_for_its_own_stores_says_so(self):
         w, jvm = world("OneName", memory="x86")
-        with self.assertRaisesRegex(determino.NotReached, "waits for its own stores"):
+        with self.assertRaisesRegex(determino.NotReached, "waiting for its own stores"):
             jvm.main.step(100_000_000)
 
     def test_a_program_runs_to_its_end(self):
         w, jvm = world("Given", arguments=["one", "two words"], options=["-Da.b=1"], processors=3)
-        self.assertEqual(w.run().why, "rests")
+        self.assertEqual(w.run().reason, "rests")
         self.assertEqual(jvm.status, 0)
         self.assertEqual(jvm.console.splitlines()[:2], ["[one, two words] String[]", "a.b=1"])
         self.assertEqual(jvm.threads, [])
@@ -131,7 +131,7 @@ class Binding(unittest.TestCase):
         w = determino.World()
         disk = "C:\\" if os.path.exists(os.path.join(os.environ.get("JAVA_HOME", ""), "bin", "java.exe")) else "/tmp/"
         m = w.java(GUESTS, "Takes", arguments=[disk, "one"])
-        backup = m.process("backup", arguments=["--all"])
+        backup = m.scripted_process("backup", arguments=["--all"])
         with self.assertRaises(FileNotFoundError):
             backup.open(disk + "turns")
         turns = backup.open(disk + "turns", "w+")
@@ -168,7 +168,7 @@ class Binding(unittest.TestCase):
         is_windows = os.path.exists(os.path.join(os.environ.get("JAVA_HOME", ""), "bin", "java.exe"))
         w = determino.World()
         m = w.java(GUESTS, "Consults", arguments=["oracle", "-v"], environment={"NAME": "value", "PATH": "C:\\opt" if is_windows else "/opt"})
-        m.program("C:\\opt\\oracle.exe" if is_windows else "/opt/oracle")
+        m.register_program("C:\\opt\\oracle.exe" if is_windows else "/opt/oracle")
         w.run(hold=["time"])
         oracle = m.processes[-1]
         self.assertEqual((oracle.command, oracle.number), (["oracle", "-v"], 1))
@@ -193,7 +193,7 @@ class Binding(unittest.TestCase):
 
     def test_a_script_plays_both_ends_of_a_connection(self):
         w, server = world("Machines", arguments=["stream"], name="m0")
-        client = w.machine("m1").process("client")
+        client = w.machine("m1").scripted_process("client")
         with self.assertRaises(ConnectionRefusedError):
             client.connect(7001, server, now=False)
             w.run(hold=["time"])
@@ -210,12 +210,12 @@ class Binding(unittest.TestCase):
         # And the other way round: a process that is scripted listens.
         port = client.listen(9000)
         port.accept(now=False)
-        other = server.process("other")
+        other = server.scripted_process("other")
         other.connect(9000, client.machine, now=False)
         w.run(hold=["time"])
         a, b = client.answer(), other.answer()
         b.write("text é")
-        b.shut_output()
+        b.shutdown_output()
         w.run(hold=["time"])
         self.assertEqual((a.read(), a.read()), ("text é".encode(), b""))
 
@@ -225,7 +225,7 @@ class Binding(unittest.TestCase):
         a = other.begin("Thread-0", hold=[m.main])
         self.assertEqual(a.who[:2], (0, 1))
         a.until("load Buffers.y")
-        self.assertEqual((other.static("Buffers.x"), len({t.process for t in m.threads})), (0, 2))
+        self.assertEqual((other.static_field("Buffers.x"), len({t.process for t in m.threads})), (0, 2))
         self.assertEqual(a.calls[0].method, "lambda$main$0")
         w.run()
         self.assertEqual([p.status for p in m.processes], [0, 0])
@@ -237,7 +237,7 @@ class Binding(unittest.TestCase):
         self.assertEqual(a.calls[0].method, "lambda$main$0")
         b = jvm.begin("Thread-1", hold=[a])
         b.until("load Buffers.x").step()
-        self.assertEqual((jvm.static("Buffers.x"), jvm.static("Buffers.y")), (0, 0))
+        self.assertEqual((jvm.static_field("Buffers.x"), jvm.static_field("Buffers.y")), (0, 0))
         w.run()
         self.assertEqual(said(jvm), "0,0\n")
 
@@ -293,20 +293,20 @@ class Binding(unittest.TestCase):
         # JAVA_HOME's JDK may be one for macOS or Windows, whose disks always have room.
         if "linux-listener-end" not in jvm.quirks:
             with self.assertRaises(ValueError):
-                jvm.has_room(1)
+                jvm.limit_disk_space(1)
             return
-        jvm.has_room(1)
+        jvm.limit_disk_space(1)
         w.run()
         said = jvm.console.splitlines()
         self.assertEqual(said[:2], ["a: 4096", "b in part: java.io.IOException: No space left on device"])
-        jvm.has_room(None)
+        jvm.limit_disk_space(None)
         with self.assertRaises(ValueError):
             w.step("room 1/1")  # There is no such machine.
 
     def test_a_thread_stays_in_the_middle_of_a_write(self):
         w, jvm = world("Midway", arguments=["over"])
         writer, reader = jvm.begin_all("Thread-0", "Thread-1")
-        while not writer.stands.startswith("write fd"):
+        while not writer.next_step.startswith("write fd"):
             writer.step()
         with self.assertRaises(determino.NotReached):
             writer.partly(12)  # That is all of it.
@@ -324,18 +324,18 @@ class Binding(unittest.TestCase):
         b, a = jvm.begin_all("Thread-1", "Thread-0")
         self.assertEqual([a.who, b.who], [(0, 0, 1), (0, 0, 2)])
         ended = w.run(until={b: determino.ENDS}, hold=[a])
-        self.assertEqual((ended.at.who, b.is_gone, a.is_gone, a.stands), (b.who, True, False, "own "))
+        self.assertEqual((ended.thread.who, b.is_gone, a.is_gone, a.next_step), (b.who, True, False, "own "))
         with self.assertRaises(determino.NotReached):
             jvm.begin_all("Thread-7")
         with self.assertRaisesRegex(determino.NotReached, "limit after 10 steps"):
-            world("Counter")[1].begin("Thread-0", most=10)
+            world("Counter")[1].begin("Thread-0", max_steps=10)
 
     def test_a_script_says_what_a_collection_takes_and_in_which_order(self):
         w, jvm = world("Goes", gc=True)
         jvm.main.until(determino.text("Goes.asked = 1"))
         found = {g.object.name: g for g in jvm.would_clear() if g.object._class == "Goes$Node"}
         self.assertEqual(list(found), ["above", "below", "other"])
-        [mine] = [i for i in jvm.main.idle if getattr(i.object, "name", None) == "mine"]
+        [mine] = [i for i in jvm.main.idle_locals if getattr(i.object, "name", None) == "mine"]
         jvm.main.forget(mine)
         jvm.collect(keep=[found["above"]], first=[found["other"]])
         w.run()
@@ -347,7 +347,7 @@ class Binding(unittest.TestCase):
             w, jvm = world("Connections", arguments=["overtaken"])
             writes, reads = jvm.begin_all("Thread-0", "Thread-1")
             w.run(until={writes: determino.ENDS}, hold=[reads, *still])
-            on_its_way = [s for s in w.can() if s.startswith("arrive ")]
+            on_its_way = [s for s in w.possible_steps() if s.startswith("arrive ")]
             self.assertEqual(bool(on_its_way), bool(still))
             second_only = w.copy()
             w.run(hold=still)
@@ -362,13 +362,13 @@ class Binding(unittest.TestCase):
         a.type("one\ntwo\n")
         b.type("two\n")
         ended = w.run(until=a.says("said two"))
-        self.assertEqual((ended.at.who, ended.point, said(a)), ((0, 0, 0), a.says("said two"), "you said one\nyou said two\n"))
-        self.assertEqual(w.run().why, "rests")
+        self.assertEqual((ended.thread.who, ended.point, said(a)), ((0, 0, 0), a.says("said two"), "you said one\nyou said two\n"))
+        self.assertEqual(w.run().reason, "rests")
         self.assertEqual(said(b), "you said two\n")
         # What was said before doesn't count.
-        self.assertEqual(w.run(until=determino.says("two")).why, "rests")
+        self.assertEqual(w.run(until=determino.says("two")).reason, "rests")
         b.type("two\n")
-        self.assertEqual(w.run(until=determino.says("two")).at.who, (1, 0, 0))
+        self.assertEqual(w.run(until=determino.says("two")).thread.who, (1, 0, 0))
 
     def test_links_are_cut_and_mended_both_ways(self):
         w, a = world("Echo")
@@ -399,11 +399,11 @@ class Binding(unittest.TestCase):
     def test_calls_lead_to_objects(self):
         w, jvm = world("Buffers")
         at = w.run(until="Buffers.main:16")
-        self.assertEqual((at.at, at.point), (jvm.main, determino.line("Buffers.main", 16)))
+        self.assertEqual((at.thread, at.point), (jvm.main, determino.line("Buffers.main", 16)))
         call = jvm.main.calls[0]
         self.assertEqual((call.class_name, call.method, call.line), ("Buffers", "main", 16))
-        self.assertEqual(list(call.object(0)), [])
-        thread = call.object(1)
+        self.assertEqual(list(call.local(0)), [])
+        thread = call.local(1)
         self.assertEqual((thread._class, thread.name), ("java.lang.Thread", "Thread-0"))
         with self.assertRaises(AttributeError):
             thread.nothing
@@ -419,7 +419,7 @@ class Binding(unittest.TestCase):
         compiled = jvm.compile("Moves$Waits.a", loop=lambda what: asked.append(what) or 1)
         self.assertEqual([(about, taken) for about, taken, _, _ in compiled.choices if about == "loop"], [("loop", 1)])
         self.assertEqual(asked, [what for about, _, _, what in compiled.choices if about == "loop"])
-        self.assertIn(compiled.number, jvm.compiles("Moves$Waits.a", "loop"))
+        self.assertIn(compiled.number, jvm.compile_variants("Moves$Waits.a", "loop"))
         self.assertIn(f"compiled from 0 with {compiled.number}", jvm.code("Moves$Waits.a"))
         self.assertIn("loop 1 of", repr(compiled))
         # The thread was in the method already, so it is in the interpreter still.
@@ -473,15 +473,15 @@ class Binding(unittest.TestCase):
                 with jvm.quick():
                     a = jvm.begin("Thread-0").until("store PutOff.plain")
                 a.step()
-                self.assertFalse([s for s in w.can() if s.startswith(("drain", "reach"))])
+                self.assertFalse([s for s in w.possible_steps() if s.startswith(("drain", "reach"))])
             self.assertEqual(jvm.intrinsics, before)
             # Now it is the processor's again: a store waits, or can be put off.
             a.until("store PutOff.after")
             if memory == "power":
-                self.assertIn("later 0/0/1", w.can())
+                self.assertIn("later 0/0/1", w.possible_steps())
             else:
                 a.step()
-                self.assertIn("drain 0/0/1", w.can())
+                self.assertIn("drain 0/0/1", w.possible_steps())
             w.run()
             self.assertEqual(jvm.console.split(), ["4"])
 
@@ -513,15 +513,15 @@ class Binding(unittest.TestCase):
         for main, states in [("Careful", {b"old", b"new"}), ("Careless", {b"old", b"new", bytes(3)})]:
             w, jvm = world(main, disk="ext4")
             jvm.put("/data/state", b"old")
-            while own := [s for s in w.can() if s.startswith(("send ", "page ", "commit "))]:
+            while own := [s for s in w.possible_steps() if s.startswith(("send ", "page ", "commit "))]:
                 w.step(own[0])
-            self.assertEqual(w.run(hold=["disk"]).why, "rests")
+            self.assertEqual(w.run(hold=["disk"]).reason, "rests")
             found = jvm.after_power_cuts("/data")
             self.assertEqual({files["/data/state"] for files in found}, states)
             if main == "Careless":
                 self.assertEqual(found[0], {"/data/state": b"old"})
                 with self.assertRaises(ValueError):
-                    jvm.after_power_cuts("/data", most=2)
+                    jvm.after_power_cuts("/data", max_states=2)
             self.assertEqual(jvm.file("/data/state"), b"new")
 
     def test_after_a_power_cut_the_machine_goes_on_with_any_of_what_the_disk_may_have_kept(self):
@@ -554,7 +554,7 @@ class Binding(unittest.TestCase):
         self.assertEqual(jvm.thread("Thread-0"), begun)
         self.assertEqual(jvm.begin("Thread-0"), begun)  # It still stands at its beginning.
         begun.step()
-        with self.assertRaisesRegex(determino.NotReached, "had begun before"):
+        with self.assertRaisesRegex(determino.NotReached, "started earlier"):
             jvm.begin("Thread-0")
 
     def test_a_disk_nobody_knows_is_refused(self):
@@ -591,7 +591,7 @@ class Binding(unittest.TestCase):
             with self.assertRaises(ValueError):
                 w.step(wrong)
         with self.assertRaises(ValueError):
-            jvm.static("Buffers.none")
+            jvm.static_field("Buffers.none")
         with self.assertRaises(ValueError):
             w.run(until="load")
 

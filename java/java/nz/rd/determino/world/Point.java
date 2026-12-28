@@ -56,7 +56,7 @@ public record Point(List<String> words) {
         return new Point(List.of("new", className));
     }
 
-    /** A step whose description, as {@link EmulatedThread#stands} gives it, has this text. */
+    /** A step whose description, as {@link EmulatedThread#nextStep} gives it, has this text. */
     public static Point text(String text) {
         return new Point(List.of("text", text));
     }

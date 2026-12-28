@@ -62,9 +62,9 @@ def result(program, start, variant, memory, threads, steer, is_right):
             raise
         # The right variant needn't have the place: it may wait for a lock, say. Then what is left goes on as it does.
         pass
-    ended = world.run(most=3_000_000)
+    ended = world.run(max_steps=3_000_000)
     lines = [line[5:] for line in jvm.console.splitlines() if line.startswith("gave ")]
-    return lines[0] if lines else jvm.console.strip() or ("goes on" if ended.why == "limit" else "stuck")
+    return lines[0] if lines else jvm.console.strip() or ("goes on" if ended.reason == "limit" else "stuck")
 
 
 # The classic ones: a stack, a queue, a buffer.
@@ -284,7 +284,7 @@ def a_thread_does_not_start(jvm):
 @case("queues.SpscRing", "TAIL_FIRST", gives="123456", instead="?23456")
 def the_tail_is_there_before_the_element(jvm):
     producer = jvm.begin("producer").until("SpscRing.offer:57", "SpscRing.offer:59")
-    jvm.world.run(only=[jvm.begin("consumer")], most=20_000)
+    jvm.world.run(only=[jvm.begin("consumer")], max_steps=20_000)
 
 
 @case("queues.MpscLinkedQueue", "NON_ATOMIC_TAIL", gives="ok", instead="goes on")
@@ -296,21 +296,21 @@ def two_producers_have_the_same_tail(jvm):
 @case("queues.MpscArrayQueue", "NON_ATOMIC_CLAIM", gives="ok", instead="goes on")
 def two_producers_claim_the_same_slot(jvm):
     a = jvm.begin("a").until("store MpscArrayQueue.producerIndex", "swap MpscArrayQueue.producerIndex")
-    jvm.world.run(only=[jvm.begin("b")], most=20_000)
+    jvm.world.run(only=[jvm.begin("b")], max_steps=20_000)
 
 
 @case("queues.MpscArrayQueue", "NO_SPIN_ON_NULL", gives="ok", instead="null a2 a3 b1 b2 b3")
 def a_slot_is_claimed_and_still_empty(jvm):
     a = jvm.begin("a").until("store Object[]")
-    jvm.world.run(only=[jvm.begin("consumer")], most=20_000)
+    jvm.world.run(only=[jvm.begin("consumer")], max_steps=20_000)
 
 
 @case("queues.MpscArrayQueue", "INDEX_BEFORE_CLEAR", gives="ok", instead="goes on")
 def a_slot_is_cleared_after_it_is_filled_again(jvm):
     a = jvm.begin("a")
-    jvm.world.run(only=[a], most=20_000)
+    jvm.world.run(only=[a], max_steps=20_000)
     consumer = jvm.begin("consumer").until("store Object[]")
-    jvm.world.run(only=[a], most=20_000)
+    jvm.world.run(only=[a], max_steps=20_000)
 
 
 # HotSpot's compiler makes one load of all those in a loop, if nothing in the loop says that another thread may write.
@@ -321,7 +321,7 @@ def the_flag_is_loaded_once_ahead_of_the_loop(jvm):
     main = jvm.main.until("store StopFlag.plainStop", "store StopFlag.stop")
     worker = jvm.begin("worker", hold=[main]).until("StopFlag.lambda$scenario$0")
     worker.compile_loop(loop=1, branch=lambda what: int("IfTwo" in what))
-    jvm.world.run(only=[worker], most=1000, hold=["time"])
+    jvm.world.run(only=[worker], max_steps=1000, hold=["time"])
 
 
 # A final field is safe to read only if the constructor didn't give its object away.
@@ -349,7 +349,7 @@ def the_tail_is_visible_before_the_element(jvm):
     producer = jvm.begin("producer").until("SpscRing.offer:59").until("SpscRing.offer:59", again=True)
     producer.until("store Object[]").put_off()
     producer.until("store SpscRing.tail").step()
-    jvm.world.run(only=[jvm.begin("consumer")], most=20_000)
+    jvm.world.run(only=[jvm.begin("consumer")], max_steps=20_000)
 
 
 @case("queues.SpscRing", "PLAIN_HEAD_READ", memory="arm", gives="123456", instead="12?456")
@@ -357,11 +357,11 @@ def the_element_is_older_than_the_tail(jvm):
     # The third element, in the slot that the first one was taken out of.
     producer, consumer = jvm.begin("producer"), jvm.begin("consumer")
     jvm.world.run(until={consumer: "store SpscRing.head"})
-    jvm.world.run(only=[producer], most=30_000)
-    jvm.world.run(only=[consumer], most=30_000)
+    jvm.world.run(only=[producer], max_steps=30_000)
+    jvm.world.run(only=[consumer], max_steps=30_000)
     consumer.until("SpscRing.poll", again=True)
     producer.until("store SpscRing.tail").step()
-    consumer.until("load Object[]").older()
+    consumer.until("load Object[]").load_older()
 
 
 def main(wanted=""):

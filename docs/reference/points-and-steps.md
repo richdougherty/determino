@@ -26,13 +26,13 @@ And for a run of all:
 | `"begins worker"`, `"begins"` | the very beginning of a thread with that name, or of any thread |
 | `"ends"` | a thread has ended |
 | `"says ready"` | a machine has just written these words to its console; for one machine: `machine.says("ready")` |
-| `determino.text("write fd 4")` | a step whose description, `thread.stands`, contains these words |
+| `determino.text("write fd 4")` | a step whose description, `thread.next_step`, contains these words |
 
 Name classes with or without their package, and nested classes as `Outer$Inner`. Use a dictionary to give threads their own points: `world.run(until={ann: "Till.pay:6", bob: "ends"})`.
 
 ## Steps
 
-`world.can()` lists what can happen next, and `world.step(...)` executes one step. Steps marked with \* can happen at any time and are not listed. `m` is a machine number, `p` is a process number, and `t` is a thread number.
+`world.possible_steps()` lists what can happen next, and `world.step(...)` executes one step. Steps marked with \* can happen at any time and are not listed. `m` is a machine number, `p` is a process number, and `t` is a thread number.
 
 | Step | |
 |---|---|

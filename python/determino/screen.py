@@ -35,7 +35,7 @@ class Screen:
         self.fields: list[str] = []
         self.console: list[str] = [""]
         self.runs, self.is_over, self.is_alone, self.all_memory = True, False, False, False
-        self.why = "it begins"
+        self.why = "starting"
         self.typed: Optional[str] = None
         self.threads: list[dict] = []
         self.frames: list[dict] = []
@@ -102,7 +102,7 @@ class Screen:
     def goes(self, command: str, **more: Any) -> None:
         alone = {"singleThread": True} if self.is_alone and command in ("continue", "next", "stepIn", "stepOut") else {}
         self.client.asks(command, threadId=self.at, **alone, **more)
-        self.runs, self.why = True, "it goes on"
+        self.runs, self.why = True, "running"
 
     def key(self, key: str) -> None:
         """Handles a key press, given by its letter or name. While a command is being typed, all keys go to it."""
@@ -182,14 +182,14 @@ class Screen:
 
     def alone(self) -> None:
         self.is_alone = not self.is_alone
-        self.why = "the current thread goes alone" if self.is_alone else "all threads go on"
+        self.why = "running current thread only" if self.is_alone else "running all threads"
 
     def shows_memory(self) -> None:
         self.all_memory = not self.all_memory
 
     def breaks_here(self) -> None:
         if self.path is None:
-            raise Refusal("there is no source here")
+            raise Refusal("no source available here")
         lines = self.breaks.setdefault(self.path, set())
         lines ^= {self.cursor}
         told = self.client.asks("setBreakpoints", source={"path": self.path}, breakpoints=[{"line": n} for n in sorted(lines)])
@@ -262,7 +262,7 @@ def runs(**launch: Any) -> int:
     try:
         import curses
     except ImportError:
-        raise ValueError("this Python has no curses, which draws the screen; on Windows `pip install windows-curses` has it") from None
+        raise ValueError("Python's curses module is required for the TUI; on Windows, install it with `pip install windows-curses`") from None
     screen = Screen(Client(), **launch)
     names = {curses.KEY_UP: "up", curses.KEY_DOWN: "down", curses.KEY_PPAGE: "page up", curses.KEY_NPAGE: "page down",
              curses.KEY_BACKSPACE: "backspace", curses.KEY_ENTER: "enter"}

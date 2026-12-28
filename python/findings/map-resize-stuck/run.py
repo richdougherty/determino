@@ -9,7 +9,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 
 def shows(jvm, when):
-    m = jvm.static("Resize.map")
+    m = jvm.static_field("Resize.map")
     following = len(m.nextTable) if m.nextTable else None
     print(f"{when}: a table of {len(m.table)}, the next one {following}, sizeCtl {m.sizeCtl}")
 

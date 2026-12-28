@@ -42,7 +42,7 @@ A load may see an older value unless something orders it after a newer one. It f
 - A plain store stays behind an earlier acquiring load, and so behind a volatile store before a volatile load or a compare-and-swap.
 - All volatile accesses, locks, and full fences share one order (JLS 17.4.4).
 - Compare-and-swap is always volatile. The end of class initialization is seen by all threads at once.
-- `thread.older(n)`, or the step `older 0/0/1/1`, makes a thread's load see the value n stores older (here one).
+- `thread.load_older(n)`, or the step `older 0/0/1/1`, makes a thread's load see the value n stores older (here one).
 
 Checked: all programs of two threads with three volatile accesses each, and of three threads with two each, on two words (4,096 programs each), run in all interleavings with all older values, give the same outcomes as on `plain`. All interleavings of programs that mix halves and whole words also give the same outcomes: two threads with two volatile accesses each, and three with one each. Larger programs are not covered.
 
@@ -86,9 +86,9 @@ An ARM processor, running the instructions that HotSpot of JDK 21 or 25 uses for
 |---|---|---|
 | `later 0/0/1` | `thread.put_off()` | thread 1 puts off its next load, store, compare-and-swap, or unlock |
 | `late 0/0/1/0/0` | `world.step(...)` | something put off happens now: 4th number selects which (0 oldest), 5th selects which value a load sees (0 newest) |
-| `older 0/0/1/1` | `thread.older(1)` | as on `views`, for a load, and also for a compare-and-swap |
+| `older 0/0/1/1` | `thread.load_older(1)` | as on `views`, for a load, and also for a compare-and-swap |
 
-`world.can()` lists these steps when they are possible. `machine.look("threads")` shows a value that is not loaded yet as 0.
+`world.possible_steps()` lists these steps when they are possible. `machine.look("threads")` shows a value that is not loaded yet as 0.
 
 ### Compiled code, interpreter and JDK versions
 
@@ -140,8 +140,8 @@ As a result:
 
 ### Steps
 
-- `reach 0/0/7/2` (machine/process/number/thread): store or barrier number 7 reaches thread 2. `world.can()` lists those that are possible, and `machine.look("memory")` shows which threads have not received what.
-- A store can happen in two ways. With `thread.step()`, all threads get it at once, so a plain run matches plain memory. With `thread.older(1)`, only its own thread has it. A `sync` before an access can go out by itself on the last of its `older` steps, and the thread then waits.
+- `reach 0/0/7/2` (machine/process/number/thread): store or barrier number 7 reaches thread 2. `world.possible_steps()` lists those that are possible, and `machine.look("memory")` shows which threads have not received what.
+- A store can happen in two ways. With `thread.step()`, all threads get it at once, so a plain run matches plain memory. With `thread.load_older(1)`, only its own thread has it. A `sync` before an access can go out by itself on the last of its `older` steps, and the thread then waits.
 - `later` and `late` put off loads and stores, as on `arm`.
 
 ### How it was checked
@@ -192,9 +192,9 @@ Where the 64-bit port uses acquiring loads and releasing stores, HotSpot's 32-bi
 
 ## Settling
 
-`views` keeps every older value, and each ordered store carries a copy of its thread's view, so a long run becomes slow and large. The memory leaves nothing out by itself. `machine.settle()`, or the step `settle 0`, puts all stores in memory and lets all threads see them. That is one way the run could have gone; older values from before settling can no longer be seen. On `x86`, settling empties the store buffers. On `arm`, put-off operations finish first. On `power`, everything on its way arrives. `world.can()` does not list it.
+`views` keeps every older value, and each ordered store carries a copy of its thread's view, so a long run becomes slow and large. The memory leaves nothing out by itself. `machine.settle()`, or the step `settle 0`, puts all stores in memory and lets all threads see them. That is one way the run could have gone; older values from before settling can no longer be seen. On `x86`, settling empties the store buffers. On `arm`, put-off operations finish first. On `power`, everything on its way arrives. `world.possible_steps()` does not list it.
 
-A JVM that a program starts itself performs its whole startup within the run, and on `views` that alone keeps about 4 GB. Settling periodically during startup, such as after each `world.run(most=100_000)`, brings memory use to about 300 MB.
+A JVM that a program starts itself performs its whole startup within the run, and on `views` that alone keeps about 4 GB. Settling periodically during startup, such as after each `world.run(max_steps=100_000)`, brings memory use to about 300 MB.
 
 ## In order for a while
 
@@ -202,7 +202,7 @@ A JVM that a program starts itself performs its whole startup within the run, an
 
 - Every processor here allows that single order, so what happens can happen on a real machine. All other orders are left out: no store waits, no old value is seen, and nothing is put off.
 - The machine stays what it is: `os.arch`, the JVM's processor-specific code, and the barriers its compiler leaves out stay the same.
-- Use it for a part of a run that is not under test; it is much faster on `arm`, `views`, and especially `power`. A bug in that part that needs another order cannot show. `machine.quick()` does this [together with other things](../../guides/tests.md#go-quickly-to-the-part-under-test).
+- Use it for a part of a run that is not under test; it is much faster on `arm`, `views`, and especially `power`. A bug in that part that needs another order cannot show. `machine.quick()` does this [together with other things](../../guides/tests.md#go-quickly-to-the-code-under-test).
 - It applies to the whole process. Two threads with different rules at the same time would be a machine nobody has.
 
 ## Other effects on memory

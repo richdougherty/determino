@@ -5,7 +5,7 @@
  * <pre>{@code
  * try (World world = new World()) {
  *     Machine jvm = world.java("classes", "Main").memory("x86").start();
- *     EmulatedThread a = jvm.thread("a");                // all go on until a thread of that name begins
+ *     EmulatedThread a = jvm.begin("a");                 // all go on until a thread of that name begins
  *     a.until(Point.line("Cache.put", 42));              // alone until it is about to do that line
  *     world.run().hold(a).go();                          // the others go on for as long as they can
  *     System.out.println(a.calls().get(0) + " " + jvm.object("Main.cache").get("size"));

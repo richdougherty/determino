@@ -13,7 +13,7 @@ With `jdk="DIRECTORY"` set to a JDK for macOS, the machine acts as a Mac.
 
 - Selectors use kqueue with separate entries for reading and writing, processed in turn. `machine.look("net")` shows them.
 - Buffer sizes, data capacities, and listening socket queue lengths match measurements on real Macs or values in the kernel source.
-- A socket buffer can request at most 6,710,884 bytes, and a TCP socket has at least 1,024 bytes for receiving.
+- A program can request at most 6,710,884 bytes for a socket's buffer, and a TCP socket has at least 1,024 bytes for receiving.
 - Connecting to port 0 fails with "Can't assign requested address". Connecting to a file that is not a socket fails with "Socket operation on non-socket".
 - A Unix domain socket (with a path) holds 8,192 bytes. A pipe holds 65,536 bytes, and a write of up to 512 bytes is written completely or not at all.
 - A listener's backlog is exact and at most 128. A connection to a full listener with a path is refused immediately (on Linux it waits).

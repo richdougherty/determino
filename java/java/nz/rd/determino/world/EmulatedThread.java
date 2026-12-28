@@ -18,7 +18,7 @@ public final class EmulatedThread {
     }
 
     /** The {@code machine/process/thread} identifier, which is also its step. */
-    public String number() {
+    public String id() {
         return number;
     }
 
@@ -45,7 +45,7 @@ public final class EmulatedThread {
     }
 
     /** The step that the thread is about to execute. */
-    public String stands() {
+    public String nextStep() {
         return world.describe(number).substring(number.length() + 1);
     }
 
@@ -79,9 +79,9 @@ public final class EmulatedThread {
      * otherwise.
      */
     public EmulatedThread until(Point... points) {
-        Ended ended = world.run().only(this).until(points).most(MOST).go();
+        Ended ended = world.run().only(this).until(points).maxSteps(MOST).go();
         if (ended.thread().isEmpty()) {
-            throw new NotReachedException(this + " didn't come to " + List.of(points) + ": it stands before " + stands());
+            throw new NotReachedException(this + " did not reach " + List.of(points) + ": next step is " + nextStep());
         }
         return this;
     }
@@ -99,8 +99,8 @@ public final class EmulatedThread {
      */
     public EmulatedThread putOff() {
         String later = "later " + number;
-        if (!world.can().contains(later)) {
-            throw new NotReachedException(this + " can't put off " + stands());
+        if (!world.possibleSteps().contains(later)) {
+            throw new NotReachedException(this + " cannot defer " + nextStep());
         }
         world.step(later);
         return this;
@@ -111,10 +111,10 @@ public final class EmulatedThread {
      *
      * @throws NotReachedException if the processor cannot provide that here
      */
-    public EmulatedThread older(int back) {
+    public EmulatedThread loadOlder(int back) {
         String older = "older " + number + "/" + back;
-        if (!world.can().contains(older)) {
-            throw new NotReachedException(this + " can't get an older value of " + stands());
+        if (!world.possibleSteps().contains(older)) {
+            throw new NotReachedException(this + " cannot get an older value of " + nextStep());
         }
         world.step(older);
         return this;
@@ -128,8 +128,8 @@ public final class EmulatedThread {
      */
     public EmulatedThread highFirst() {
         String high = "high " + number;
-        if (!world.can().contains(high)) {
-            throw new NotReachedException(this + " doesn't stand before two halves, but before " + stands());
+        if (!world.possibleSteps().contains(high)) {
+            throw new NotReachedException(this + " is not at two halves; next step is " + nextStep());
         }
         world.step(high);
         return step();
@@ -144,7 +144,7 @@ public final class EmulatedThread {
         words.addAll(List.of(ways));
         List<String> made = world.ask("compile loop", words.toArray());
         if (made.isEmpty()) {
-            throw new NotReachedException(this + " left the method, or waits, before a loop of it began again: it stands before " + stands());
+            throw new NotReachedException(this + " left the method, or is waiting, before the loop began again: next step is " + nextStep());
         }
         return made;
     }
@@ -160,7 +160,7 @@ public final class EmulatedThread {
      */
     public EmulatedThread untilItCanFail(String what) {
         if (!world.truth("can fail", number, what)) {
-            throw new NotReachedException(this + " came to no such place: it stands before " + stands());
+            throw new NotReachedException(this + " did not reach such a place: next step is " + nextStep());
         }
         return this;
     }

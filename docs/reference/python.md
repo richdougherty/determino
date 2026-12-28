@@ -15,8 +15,8 @@ Written from the library's own words by `scripts/python_reference.py`. `help(det
 [Profile](#profile) ·
 [Steps](#steps) ·
 [Compiled](#compiled) ·
-[Goes](#goes) ·
-[Idle](#idle) ·
+[Clearable](#clearable) ·
+[IdleLocal](#idlelocal) ·
 [Point](#point)
 
 ## World
@@ -81,7 +81,7 @@ computer.
 
 **`machine(name=None)`**
 
-Creates a Linux machine on which nothing runs yet, for scripted processes (`Machine.process`).
+Creates a Linux machine on which nothing runs yet, for scripted processes (`Machine.scripted_process`).
 
 **`toy(program, *, memory='plain', name=None)`**
 
@@ -93,7 +93,7 @@ A machine that runs a program of the small assembler.
 
 Live threads across all machines.
 
-**`run(until=None, *, hold=(), only=(), most=100000000, seconds=None, turn=10000)`**
+**`run(until=None, *, hold=(), only=(), max_steps=100000000, seconds=None, turn=10000)`**
 
 Runs in a plain schedule until a thread stands at one of the points, or nothing else can happen.
 
@@ -103,7 +103,7 @@ Runs in a plain schedule until a thread stands at one of the points, or nothing 
     "network" keeps sent socket data in flight until `step("arrive ...")` instead of delivering it at once. "time" stops
     time from advancing when idle (otherwise time advances for held threads too).
 - `only`: holds all threads except these.
-- `most`: maximum number of steps, by default some half a minute of them, to stop a thread spinning for what never arrives.
+- `max_steps`: maximum number of steps, by default some half a minute of them, to stop a thread spinning for what never arrives.
 - `seconds`: maximum time to advance when nothing else can happen. If threads only wait beyond that, the run `rests`:
     `seconds=1` for a program with a thread that checks every minute and does nothing else.
 - `turn`: maximum steps a thread runs before the next thread gets a turn.
@@ -146,7 +146,7 @@ Returns a script of everything done since history began up to now, one line per 
 Executes the lines of a script on a world matching the one it began with. Raises ValueError if a line cannot run here,
 after applying all lines before it.
 
-**`can()`**
+**`possible_steps()`**
 
 Lists everything that can happen next, in the form `step` accepts.
 
@@ -195,25 +195,25 @@ Live threads across all processes on this machine.
 The live thread with this name. For a thread that has not started yet, see `begin`; if several share a name, select
 from `threads`, which lists the oldest first.
 
-**`begin(name, hold=(), *, most=100000000)`**
+**`begin(name, hold=(), *, max_steps=100000000)`**
 
 Returns the thread with this name at its very beginning. If it has not started yet, runs all non-held threads until it
 begins. For multiple threads, see `begin_all`.
 
-**`begin_all(*names, hold=(), most=100000000)`**
+**`begin_all(*names, hold=(), max_steps=100000000)`**
 
 Returns the threads with these names, each held at its very beginning until all have begun, in whatever order they
-start. If `most` steps pass without one starting, none is assumed to start; a program with a large library may need more.
+start. If `max_steps` steps pass without one starting, none is assumed to start; a program with a large library may need more.
 
 **`status`**
 
 The exit status of the process, or None if it has not ended.
 
-**`static(name)`**
+**`static_field(name)`**
 
 The current value of the static field `Class.field` in memory.
 
-**`statics(name)`**
+**`static_fields(name)`**
 
 The static fields declared by a class as currently held in memory. None of them if the class is not loaded yet.
 
@@ -222,7 +222,7 @@ The static fields declared by a class as currently held in memory. None of them 
 How each thread currently sees one memory location: the static field `views("Class.field")`, the field
 `views(object, "name")`, or the element `views(array, 3)`.
 
-**`object(at)`**
+**`object_at(at)`**
 
 What a reference points to: None, a str for a String, an Array, or an Object.
 
@@ -252,10 +252,10 @@ even if an intervening volatile load shows that another thread stored something 
 
 Human-readable instructions for the method and all compiled versions of it.
 
-**`compiles(method, *about, most=1000)`**
+**`compile_variants(method, *about, max_variants=1000)`**
 
 Compilation numbers of all distinct code variants C2 can produce when choosing freely in these matters and using
-defaults in others. `determino.CHOICES` has their names. An error if there are more than `most`.
+defaults in others. `determino.CHOICES` has their names. An error if there are more than `max_variants`.
 
 **`discard(method)`**
 
@@ -315,13 +315,13 @@ A JDK thread notifies the program of cleared references, so other threads must b
 
 All processes since boot, including those that have ended.
 
-**`process(name, *, arguments=())`**
+**`scripted_process(name, *, arguments=())`**
 
 Adds a scripted process, which does what the methods of `ScriptedProcess` tell it.
 
 name, arguments: command name and arguments visible to others via `ProcessHandle.info()`.
 
-**`program(path)`**
+**`register_program(path)`**
 
 Registers a scripted program at this path. When a program under test starts it (such as via `ProcessBuilder`), the
 new process does nothing until driven by the script, and appears at the end of `processes` as a `ScriptedProcess`.
@@ -354,7 +354,7 @@ Current file paths on this machine's disk, excluding JDK files.
 
 **`file(path)`**
 
-**`after_power_cuts(directory, most=10000)`**
+**`after_power_cuts(directory, max_states=10000)`**
 
 Possible directory states if power fails now: one dict of paths and contents for each way pending disk operations may
 have completed in full or in part. Subdirectories map to None. The first dict represents no further disk writes
@@ -384,7 +384,7 @@ Shifts the machine's wall clock forward or backward by the given amount.
 Simulates a power failure and reboot. Starts with what the disk kept if no further writes completed, or with the files
 from a state returned by `after_power_cuts(directory)`. The clock continues advancing.
 
-**`has_room(pages)`**
+**`limit_disk_space(pages)`**
 
 Limits free disk space to the given number of 4096-byte pages. A write with room for part of its bytes writes only
 those, and the next write fails. Passing None removes the space limit. Linux only.
@@ -425,11 +425,11 @@ separate threads alongside the others. Not supported on Windows.
 
 The program command and arguments used to start the process.
 
-And, of this process, what a [machine](#machine) has: `main`, `threads`, `thread(name)`, `begin(name, hold=(), *, most=100000000)`, `begin_all(*names, hold=(), most=100000000)`, `status`, `static(name)`, `statics(name)`, `views(of, part=None)`, `object(at)`, `change(of, *rest)`, `compile(method, number=None, **ways)`, `compile_quickly(method)`, `code(method)`, `compiles(method, *about, most=1000)`, `discard(method)`, `intrinsics`, `intrinsic(name, on=True, steps='element')`, `in_order(on=True)`, `quick()`, `would_clear(soft=False)`, `collect(soft=False, *, keep=(), first=())`.
+And, of this process, what a [machine](#machine) has: `main`, `threads`, `thread(name)`, `begin(name, hold=(), *, max_steps=100000000)`, `begin_all(*names, hold=(), max_steps=100000000)`, `status`, `static_field(name)`, `static_fields(name)`, `views(of, part=None)`, `object_at(at)`, `change(of, *rest)`, `compile(method, number=None, **ways)`, `compile_quickly(method)`, `code(method)`, `compile_variants(method, *about, max_variants=1000)`, `discard(method)`, `intrinsics`, `intrinsic(name, on=True, steps='element')`, `in_order(on=True)`, `quick()`, `would_clear(soft=False)`, `collect(soft=False, *, keep=(), first=())`.
 
 ## ScriptedProcess
 
-A scripted process without a program: the script drives it one kernel call at a time (`Machine.process`). Files, locks,
+A scripted process without a program: the script drives it one kernel call at a time (`Machine.scripted_process`). Files, locks,
 and the network treat it like any other process; only what it does next comes from the script.
 
 Kernel errors raise Python's `OSError` (such as `FileNotFoundError`), and the process continues. If a call would have
@@ -487,7 +487,7 @@ An open file or connection held by a scripted process. Each call behaves like th
 
 **`read(count=1048576, at=None, *, now=True)`**
 
-Reads at most the given number of bytes from the current position or a given offset. Returns None at end of file.
+Reads at most the given number of bytes from the current position or a given offset. Returns no bytes at end of file.
 
 **`write(data, at=None, *, now=True)`**
 
@@ -514,7 +514,7 @@ returns False.
 
 Accepts the next incoming connection on a listening port.
 
-**`shut_output(*, now=True)`**
+**`shutdown_output(*, now=True)`**
 
 Closes the write half of the connection; data sent by the other end can still be read.
 
@@ -538,7 +538,7 @@ The name of the virtual thread that it carries, if any.
 
 Whether the thread can perform its next step now. False if it is waiting or has finished.
 
-**`stands`**
+**`next_step`**
 
 The step the thread is about to perform. Operations that concern only the thread itself are `own` and the next
 instruction.
@@ -555,11 +555,11 @@ Whether any of the thread's active calls is in this method: `thread.is_in("Main.
 
 **`step(times=1)`**
 
-**`until(*points, again=False, most=10000000)`**
+**`until(*points, again=False, max_steps=10000000)`**
 
 Runs this thread alone until it stands at one of these points; it may already stand there unless `again` is true.
 Anything it waits for must already be done, because other threads do not run. Its stores reach memory only when it
-cannot proceed without them. After `most` steps, it is assumed not to get there.
+cannot proceed without them. After `max_steps` steps, it is assumed not to get there.
 
 **`next_line(into=False, *, all=False, hold=())`**
 
@@ -585,7 +585,7 @@ Defers the load or store the thread stands before so it happens after what follo
 the processor cannot reorder it here, NotReached. A compare-and-set after it forces the store out, unless that is put
 off too.
 
-**`older(back=1)`**
+**`load_older(back=1)`**
 
 Performs a load that returns a value from a given number of writes earlier rather than the newest value; if the processor
 cannot provide it here, NotReached.
@@ -614,7 +614,7 @@ Runs this thread alone until it stands before a call ("stack"), a new object ("h
 
 **`fail()`**
 
-**`idle`**
+**`idle_locals`**
 
 Local variables that hold an object and are no longer read. In compiled code, they do not hold the object.
 
@@ -628,10 +628,10 @@ One active call of a thread.
 
 **`names_and_slots`**
 
-**`names`**
+**`raw_locals`**
 
 Local variables by name, where the class file includes them (javac -g). References are numbers here:
-`thread.process.object(number)` returns the referenced object.
+`thread.process.object_at(number)` returns the referenced object.
 
 **`values`**
 
@@ -642,7 +642,7 @@ Local variables by name, with each value resolved to an object, a string, a numb
 Sets a local variable to another value: a number, a boolean, a string, an object, or None. No step of the program
 performs this change.
 
-**`object(local)`**
+**`local(local)`**
 
 The object a local variable refers to, by its slot number or name. In an instance method, local 0 is `this`.
 
@@ -655,7 +655,7 @@ with Python's.
 
 ## Ended
 
-How a run ended. `at` is the thread standing at a point, and `point` is that point. Without those, either nothing else
+How a run ended. `thread` is the thread standing at a point, and `point` is that point. Without those, either nothing else
 can happen except perhaps what was held (`rests`), or the step limit was reached (`limit`).
 
 ## Profile
@@ -664,7 +664,7 @@ Profile of where a program's steps went, created by `World.profile`. Printed, it
 most steps. A step is not time: code taking many steps here may run quickly on a real JVM whose compiler optimizes much
 of it out.
 
-**`all`**
+**`samples`**
 
 All sampled step groups, most steps first. Kinds: "own", "load", "store", "swap", "fence", "lock", and "system".
 
@@ -690,11 +690,11 @@ Steps of one kind performed by a thread in the same call stack, outermost frame 
 Details of a compiled method: its compilation number and the choices made (what each choice was about, which way was
 taken out of how many, and where).
 
-## Goes
+## Clearable
 
 A reference that the next garbage collection clears, or a finalizer that it has run, together with the object.
 
-## Idle
+## IdleLocal
 
 A local variable that holds an object and is no longer read.
 
@@ -756,15 +756,15 @@ The instruction of `Class.method` at byte offset `at`, as numbered by `javap -c`
 **`place(name, kind='')`**
 
 A step on `Class.field` of any object, on an array element such as `int[]`, or on `Class` itself as a lock. The kind:
-load, store, swap, lock, try lock, unlock, wait, notify, or any other kind shown by `Thread.stands`. None: any.
+load, store, swap, lock, try lock, unlock, wait, notify, or any other kind shown by `Thread.next_step`. Without one: any.
 
-**`new(name)`**
+**`creates(name)`**
 
-The allocation of an object of this class, or of an array such as `new("Node[]")`. `Thread.fail` can make it fail.
+The allocation of an object of this class, or of an array such as `creates("Node[]")`. `Thread.fail` can make it fail.
 
 **`text(words)`**
 
-A step whose description, as returned by `Thread.stands`, contains these words.
+A step whose description, as returned by `Thread.next_step`, contains these words.
 
 **`ENDS`**
 

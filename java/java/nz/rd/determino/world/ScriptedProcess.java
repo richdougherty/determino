@@ -7,7 +7,7 @@ import java.util.stream.Stream;
 
 /**
  * A scripted process with no program: the test specifies what it does, one kernel call at a time
- * ({@link Machine#process}). Files, locks and the network treat it as any other process; only what it does next is
+ * ({@link Machine#scriptedProcess}). Files, locks and the network treat it as any other process; only what it does next is
  * controlled by the test.
  *
  * <p>If the kernel refuses a call, it throws {@link KernelException}, and the process continues. If a call would have
@@ -118,7 +118,7 @@ public final class ScriptedProcess extends EmulatedProcess {
         }
 
         /** Shuts down output; what the other end sends can still be read. */
-        public static Act<Void> shutOutput(OpenFile connection) {
+        public static Act<Void> shutdownOutput(OpenFile connection) {
             return new Act<>(NOTHING, "says all", connection.number());
         }
 
@@ -143,7 +143,7 @@ public final class ScriptedProcess extends EmulatedProcess {
     public <T> T act(Act<T> act) {
         List<String> came = world.ask("act", all(act));
         if (came.isEmpty()) {
-            throw new NotReachedException(this + " would have to wait for " + act + "; after `leave` it does");
+            throw new NotReachedException(this + " would have to wait for " + act + "; after `leave` it can wait");
         }
         return read(act, came);
     }
@@ -157,7 +157,7 @@ public final class ScriptedProcess extends EmulatedProcess {
     public <T> T answer(Act<T> act) {
         List<String> came = world.ask("answer", of);
         if (came.isEmpty()) {
-            throw new NotReachedException(this + " has no answer yet: it stands before " + main().stands());
+            throw new NotReachedException(this + " has no answer yet: next step is " + main().nextStep());
         }
         return read(act, came);
     }
@@ -166,7 +166,7 @@ public final class ScriptedProcess extends EmulatedProcess {
      * Requests a connection to whoever listens at {@code port} on the target machine, and leaves the process before
      * that act: the request has to arrive there. The returned act is for {@link #answer}.
      */
-    public Act<OpenFile> connects(Machine to, int port) {
+    public Act<OpenFile> connect(Machine to, int port) {
         OpenFile socket = act(new Act<>(Act.OPEN, "socket"));
         Act<OpenFile> connect = new Act<>(Act.OPEN, "connect", socket.number(), world.ask("address", to.number()).get(0), port);
         leave(connect);

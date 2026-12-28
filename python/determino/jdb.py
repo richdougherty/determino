@@ -20,7 +20,7 @@ def tool(jdk: str | None) -> str:
                 return str(path)
     found = shutil.which("jdb")
     if not found:
-        raise ValueError("there is no jdb: say with --jdk where a JDK is, not only a Java runtime")
+        raise ValueError("jdb not found: pass --jdk pointing to a full JDK, not just a JRE")
     return found
 
 

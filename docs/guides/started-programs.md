@@ -1,6 +1,13 @@
 # Script what a program starts
 
-A program under test can start other programs with `ProcessBuilder`. If it starts `java`, a JVM starts on the same machine. For any other program, register a [scripted](several-processes.md#script-a-process) program at its path. Your script then controls each process that is started from it:
+Use this page to control other programs that a program under test starts with `ProcessBuilder`, and to ask a process to end.
+
+When your program starts another program with `ProcessBuilder`:
+
+- **`java`**: a JVM starts on the same machine.
+- **Any other program**: register a [scripted program](several-processes.md#control-a-scripted-process) at its path so your script controls each scripted process started from it.
+
+In this example, `Report` adds a shutdown hook, starts `pg_dump`, reads its output, and sleeps:
 
 ```java
 public class Report {
@@ -14,12 +21,14 @@ public class Report {
 }
 ```
 
+This script registers `/usr/bin/pg_dump` as a scripted program, writes to its output, and kills the scripted process:
+
 ```python
 import determino
 
 world = determino.World()
 machine = world.java("classes", "Report")
-machine.program("/usr/bin/pg_dump")
+machine.register_program("/usr/bin/pg_dump")
 world.run(hold=["time"])
 dump = machine.processes[-1]
 print(dump.command)
@@ -34,7 +43,7 @@ print(machine.console, end="")
 137: 10 characters
 ```
 
-## Ask it to end
+## Ask a process to end
 
 `terminate()` is `kill` without `-9`. The JVM then runs its shutdown hooks while the other threads keep running. Another thread may still be using whatever a hook closes:
 

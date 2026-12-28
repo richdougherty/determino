@@ -66,7 +66,7 @@ public final class Call {
     }
 
     /** The locals here that the class file has names for, if it was compiled with {@code -g}. */
-    public Map<String, Long> names() {
+    public Map<String, Long> rawLocals() {
         Map<String, Long> all = new LinkedHashMap<>();
         long[] locals = locals();
         for (String line : words.get(8).split("\n")) {
@@ -78,17 +78,17 @@ public final class Call {
         return all;
     }
 
-    /** What this local refers to: see {@link EmulatedProcess#at}. In an instance method, local 0 is {@code this}. */
+    /** What this local refers to: see {@link EmulatedProcess#objectAt}. In an instance method, local 0 is {@code this}. */
     public Object local(int n) {
-        return process.at(locals()[n]);
+        return process.objectAt(locals()[n]);
     }
 
     public Object local(String name) {
-        Long value = names().get(name);
+        Long value = rawLocals().get(name);
         if (value == null) {
-            throw new IllegalArgumentException("no local " + name + " in " + this);
+            throw new IllegalArgumentException("no local variable " + name + " in " + this);
         }
-        return process.at(value);
+        return process.objectAt(value);
     }
 
     private static OptionalInt number(String text) {

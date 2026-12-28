@@ -1,20 +1,20 @@
-# What it has found
+# What determino has found
 
-_Generated on 27 December 2026 at 14:25 UTC from our own lists of issues._
+_Generated on 27 December 2026 at 14:25 UTC from determino's issue lists._
 
 This page lists 234 bugs in 49 other projects, found while building and testing determino: by automated searches, by stress tests, and by reading code and then triggering the bug. The most important come first, by project and within each.
 
-Another 119 issues are withheld because they are, or might be, relevant to security. They aren't described here before a fix is out.
+Another 119 issues are withheld because they are, or might be, security-relevant. They are not described here before a fix is out.
 
-197 of the bugs listed here have not been reported upstream yet. Each report needs a search for duplicates, a minimal reproducer, and a text that follows the project's own guidelines, so they are being filed gradually rather than sent to maintainers all at once.
+197 of the bugs listed here have not been reported upstream yet. Each report needs a search for duplicates, a minimal reproducer, and text that follows the project's guidelines, so they are being filed gradually rather than sent to maintainers all at once.
 
-If you maintain one of these projects, or another that determino may have been run on, email [rich@rd.nz](mailto:rich@rd.nz) for details of any listed bug, or to ask about withheld ones.
+If you maintain one of these projects, or another that determino may have been run on, email [rich@rd.nz](mailto:rich@rd.nz) for details of any listed bug or to ask about withheld ones.
 
-- **Bugs with a link** have a report or a fix. "Our" links were filed by determino's author. "Known" links were reported earlier by someone else: we either hit the bug independently or reproduced it from the report.
-- **Bugs without a link** have not been reported by us. We know of no existing report, but have not searched for each one. The project has not confirmed the bug and may consider the behaviour intentional.
+- **Bugs with a link** have a report or a fix. "Our" links were filed by determino's author. "Known" links were reported earlier by someone else. In those cases, the bug was either hit independently or reproduced from the report.
+- **Bugs without a link** have not been reported by determino's author. No existing report is known, though not every bug has been searched for. The project has not confirmed the bug and may consider the behaviour intentional.
 - **†** marks a bug seen only in determino or a model so far, not yet on a real machine.
-- **The date** is when we first wrote the bug down.
-- **The long ID** is our own reference number.
+- **The date** is when the bug was first recorded.
+- **The long ID** is an internal reference number.
 
 ## Netty
 

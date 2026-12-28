@@ -139,7 +139,7 @@ class Editor(unittest.TestCase):
             self.assertEqual(told, {"amount": "7"}.get(value, value))
             self.assertEqual(self.opened(of)[name]["value"], told)
         self.assertIn("can't be", self.refused("setVariable", variablesReference=locals, name="who", value="12"))
-        self.assertIn("change the field itself", self.refused("setVariable", variablesReference=memory, name="opened", value="1"))
+        self.assertIn("modify the field itself", self.refused("setVariable", variablesReference=memory, name="opened", value="1"))
         # The program goes on with them.
         self.asks("next", threadId=self.at)
         self.assertEqual(self.stops()[2], 17)
@@ -266,7 +266,7 @@ class Editor(unittest.TestCase):
         # A command that changes the world has the editor look again.
         self.asks("evaluate", expression="line all", frameId=of, context="repl")
         self.assertEqual(self.stops(), ("step", "shop.Till.main", 38))
-        self.assertIn("gone on", self.refused("scopes", frameId=1000))
+        self.assertIn("has advanced", self.refused("scopes", frameId=1000))
 
     def test_who_waits_for_ever_is_shown(self):
         self.asks("initialize", adapterID="determino")

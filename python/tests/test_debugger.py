@@ -43,7 +43,7 @@ class Talks(unittest.TestCase):
 
     def test_a_disk_and_the_time_stand_still_and_the_power_fails(self):
         w = determino.World()
-        (m := w.java(str(GUESTS / "classes"), "Buffers")).process("other")
+        (m := w.java(str(GUESTS / "classes"), "Buffers")).scripted_process("other")
         w.java(str(GUESTS / "classes"), "Buffers")
         self.debugger = Debugger(w, None, self.said.append)
         self.assertIn("held: disk, time", self.say("hold disk time"))
@@ -79,7 +79,7 @@ class Talks(unittest.TestCase):
         self.assertIn("  Thread-1   1", self.say("views Buffers.x"))
         self.assertTrue(self.say("back", "views Buffers.x").endswith("  Thread-1   0"))
         self.assertTrue(self.say("settle", "views Buffers.x").endswith("  Thread-1   1"))
-        self.assertIn("no field and no element", self.say("views Buffers.none"))
+        self.assertIn("not a field or element", self.say("views Buffers.none"))
 
     def test_views_from_a_script(self):
         w = determino.World()
@@ -89,7 +89,7 @@ class Talks(unittest.TestCase):
         a.until("store Buffers.x").step()
         x = jvm.views("Buffers.x")
         self.assertEqual((x.in_memory, x[a].may_load, x["Thread-1"].may_load, x[b].on_its_way), (1, [1], [1, 0], []))
-        arguments = jvm.main.calls[-1].object(0)
+        arguments = jvm.main.calls[-1].local(0)
         self.assertRaises(ValueError, jvm.views, arguments, 0)
 
     def test_it_goes_back_to_who_wrote_a_field_last(self):
@@ -112,7 +112,7 @@ class Talks(unittest.TestCase):
         self.say("until Buffers.main:16")
         self.assertIn("Buffers.main:15", self.say("rline"))
         self.assertIn("Buffers.main:7", self.say("rn 2"))
-        self.assertIn("no line before this", self.say("rn 9"))
+        self.assertIn("no earlier line", self.say("rn 9"))
         self.assertIn("Buffers.main:16", self.say("until Buffers.main:16"))
         self.assertIn("Thread.start", self.say("rs", "where"))
 
@@ -124,7 +124,7 @@ class Talks(unittest.TestCase):
         w.run()
         end = w.copy()
         writer = w.back_to("store Buffers.x")
-        self.assertEqual((writer.name, jvm.static("Buffers.x")), ("Thread-0", 0))
+        self.assertEqual((writer.name, jvm.static_field("Buffers.x")), ("Thread-0", 0))
         self.assertIsNone(w.back_to("store Buffers.x"))
         self.assertEqual(w.on_to("store Buffers.rb").name, "Thread-1")
         self.assertIsNone(w.on_to("store Buffers.rb"))
@@ -140,7 +140,7 @@ class Talks(unittest.TestCase):
         self.assertIn("Buffers.main:16", self.say("back"))
         self.assertTrue(self.debugger.world.same_as(there))
         self.assertIn("console 0| 0,1", self.say("go"))
-        self.assertIn("there are 2 to go back over", self.say("back 5"))
+        self.assertIn("only 2 available to go back over", self.say("back 5"))
 
     def test_lines_go_over_calls_and_into_them(self):
         self.say("until Buffers.main:15")
@@ -154,7 +154,7 @@ class Talks(unittest.TestCase):
         self.assertIn("name = 'Thread-0'", self.say("print @%d" % self.local(1)))
         self.assertEqual("'Thread-0'", self.say("print #1.name"))
         self.assertEqual("0", self.say("print Buffers.x"))
-        self.assertIn("no local and no static field", self.say("print Buffers.none"))
+        self.assertIn("no local variable or static field", self.say("print Buffers.none"))
 
     def local(self, n):
         return self.debugger.the_call().locals[n]
@@ -200,7 +200,7 @@ class Talks(unittest.TestCase):
 
     def test_a_profile_goes_on_and_says_where_the_steps_went(self):
         said = self.say("profile")
-        self.assertIn("steps nothing more can happen", said)
+        self.assertIn("steps, nothing more can happen", said)
         self.assertRegex(said, r"[\d,]+ steps: .*% own")
         steps = re.search(r"after (\d+) steps", said)[1]
         self.say("back")

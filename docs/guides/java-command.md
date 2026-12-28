@@ -1,6 +1,6 @@
 # Run a program as `java` does
 
-`determino-java` takes the same arguments as `java` and runs the program with your files, network, clock, terminal, and environment:
+`determino-java` runs a Java program with the same arguments as `java`, using your real files, network, clock, terminal, and environment. You can also isolate a run from your system, save a run to debug afterwards, or control a real-world run in a Python script.
 
 ```sh
 determino-java -Xmx512m -Dstage=test -cp target/classes:lib/* Main one two
@@ -8,30 +8,32 @@ determino-java -jar app.jar
 determino-java -p mods -m app/app.Main
 ```
 
-Without an installation, run `python3 -m determino.java`. It exits with the program's status. Ctrl-C and `kill` start the program's shutdown, and Ctrl-\ prints where its threads are.
+- **Run without installing:** Use `python3 -m determino.java` instead of `determino-java`.
+- **Exit status and signals:** `determino-java` exits with the program's status. Ctrl-C and `kill` start the program's shutdown, and Ctrl-\ prints where its threads are.
+- **Real effects:** What the program writes, sends, and starts is real.
+- **Speed:** It runs about a hundred times slower than `java` when computing, and at the same speed when waiting.
+- **Platforms:** Real-world runs work on Linux and macOS, using a JDK for that computer. See [what differs from `java`](../reference/emulated/real-world.md) for a short list of differences.
 
-What the program writes, sends, and starts is real. It runs about a hundred times slower than `java` when computing, and at the same speed when waiting.
+## Isolate a run from your system
 
-This works on Linux and macOS, using a JDK for that computer. [What differs from `java`](../reference/emulated/real-world.md) is a short list.
-
-## In a world of its own
-
-With `--isolated`, the program touches nothing on your system. The same command produces the same run every time, down to random numbers and identity hashes. `--seed 2` produces a different run.
+Pass `--isolated` to run the program in an isolated world where it touches nothing on your system. The same command produces the same run every time, down to random numbers and identity hashes. Use `--seed 2` to produce a different run.
 
 ```sh
 determino-java --isolated -cp target/classes Main
 ```
 
-Files the program writes, sockets, and processes stay inside the isolated world. It sees none of your files except its class path, and no environment variables. Error output is printed with the rest of the output. Modules alongside a class path are not supported there yet.
+- Files the program writes, sockets, and processes stay inside the isolated world.
+- The program sees none of your files except its class path, and no environment variables.
+- Error output is printed with the rest of the output.
+- Modules alongside a class path are not supported in `--isolated` mode yet.
+- On Windows, all runs require `--isolated`.
 
-On Windows, all runs require `--isolated`.
-
-## When nothing goes on
+### Detect when all threads wait
 
 If all threads wait on each other, `java` hangs. With `--isolated`, `determino-java` prints where the threads are and exits with status 3:
 
 ```text
-determino: after 15615 steps nothing more can happen, and the program hasn't ended
+determino: after 15615 steps, nothing more can happen and the program has not ended
 "one"
     at Embrace.takes:13
     at Embrace.lambda$main$0:22
@@ -42,39 +44,41 @@ determino: after 15615 steps nothing more can happen, and the program hasn't end
     ...
 ```
 
-## Look at a run afterwards
+## Save a run to inspect afterwards
 
-`--save FILE` saves the entire run, however it ended, with or without `--isolated`:
+Pass `--save FILE` to save the entire run, however it ended, with or without `--isolated`, then load the file to inspect it:
 
 ```sh
 determino-java --save crash -cp target/classes Main
 python3 -m determino --load crash
 ```
 
-In the debugger, `rgo`, `rline`, and the other commands [go back from the end](debugger.md#back-in-time) to where it failed. [VS Code opens it](vs-code.md#save-a-session) as well, and you can share the file with someone else.
+In the debugger, `rgo`, `rline`, and the other commands [go back from the end](debugger.md#step-backwards-in-time) to where the program failed. [VS Code opens it](vs-code.md#save-and-share-a-session) as well, and you can share the file with someone else.
 
-For a real-world run, the file stores everything that came from outside: data read from files, connections, and the terminal, plus the time. You can step through it anywhere with the same JDK, without touching anything on that machine. Treat it like a heap dump: it contains everything the program read. The recording stays in memory until the program exits.
+For a real-world run, the file stores everything that came from outside: data read from files, connections, and the terminal, plus the time. You can step through it anywhere with the same JDK, without touching anything on that machine.
 
-## Its own options
+**Warning:** Treat the file like a heap dump: it contains everything the program read. The recording stays in memory until the program exits.
 
-Place these before `java` options:
+## Options
 
-| | |
+Place `determino-java` options before `java` options:
+
+| Option | Description |
 |---|---|
-| `--memory arm` | allowed orders of loads and stores: plain, x86, arm, and [others](memory-order.md) |
+| `--memory arm` | Allowed orders of loads and stores: `plain`, `x86`, `arm`, and [others](memory-order.md) |
 | `--jdk DIR` | JDK to use instead of `JAVA_HOME`, including one for [another system](../reference/emulated/README.md) |
-| `--turn 50` | switch threads after this many steps instead of 10,000 |
-| `--most N` | stop after this many steps |
-| `--save FILE` | save the run |
-| `--isolated` | run in an isolated world (the next two options also enable this) |
-| `--input FILE` | input typed at its console |
-| `--file FILE` | put a file on its disk under the same name |
+| `--turn 50` | Switch threads after this many steps instead of 10,000 |
+| `--max-steps N` | Stop after this many steps |
+| `--save FILE` | Save the run |
+| `--isolated` | Run in an isolated world (the next two options also enable this) |
+| `--input FILE` | Input typed at the program's console |
+| `--file FILE` | Put a file on the isolated disk under the same name |
 
-One run covers one thread order. To reach an order that breaks something, [write a test](tests.md) that controls when each thread runs.
+One run shows one thread order. To reach an order that breaks something, [write a test](tests.md) that controls when each thread runs.
 
-## The real world in a script
+## Control a real-world run in a script
 
-[`World.real_java`](../reference/python.md) provides the same behaviour in a script. It can pause and inspect threads while the outside world continues:
+[`World.real_java`](../reference/python.md) provides the same behaviour in a Python script. It lets you pause and inspect threads while the outside world continues. Take this `Server` program:
 
 ```java
 import com.sun.net.httpserver.HttpServer;
@@ -92,6 +96,8 @@ public class Server {
 }
 ```
 
+This script starts `Server`, pauses at line 12, and prints the `main` thread:
+
 ```python
 import determino
 
@@ -106,7 +112,7 @@ print([t.name for t in world.threads if t.name == "main"])
 ['main']
 ```
 
-What was sent cannot be undone, so this world cannot go back. If you set `world.history = True` before it runs, external inputs are recorded. A copy can then go back while the real run continues:
+What the program sent cannot be undone, so this world cannot go back. If you set `world.history = True` before it runs, external inputs are recorded, and a copy can then go back while the real run continues:
 
 ```python
 past = world.copy()

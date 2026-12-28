@@ -61,7 +61,7 @@ public final class EmulatedObject {
     public List<Object> elements() {
         List<String> words = words();
         if (!words.get(0).equals("array")) {
-            throw new IllegalArgumentException(this + " is no array");
+            throw new IllegalArgumentException(this + " is not an array");
         }
         List<Object> all = new ArrayList<>();
         for (int i = 2; i < words.size(); i += 2) {

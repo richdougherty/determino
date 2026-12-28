@@ -11,10 +11,10 @@
 - [Run several machines](guides/several-machines.md), with a network that fails and clocks that differ
 - [Run several processes](guides/several-processes.md) on one machine, kill one, or script one yourself
 - [Script the programs that yours starts](guides/started-programs.md) with `ProcessBuilder`, or ask a JVM to end
-- [Let things fail](guides/failures.md): memory, stack, threads, and the garbage collector's moment
-- [Try what the compiler may do](guides/compiled-code.md)
-- [Debug by hand](guides/debugger.md)
-- [In VS Code](guides/vs-code.md)
+- [Trigger failures and garbage collection](guides/failures.md) at a step you choose
+- [Test what the compiler may do](guides/compiled-code.md)
+- [Debug interactively](guides/debugger.md)
+- [Debug in VS Code](guides/vs-code.md)
 - [Write tests in Java](guides/java.md)
 
 **To look something up**
@@ -26,7 +26,7 @@
 
 **To understand it**
 - [How it works, and how far to trust it](explanation/how-it-works.md)
-- [What it has found](findings.md): bugs in Netty, the JDK, Kafka, and other projects
+- [What determino has found](findings.md): bugs in Netty, the JDK, Kafka, and other projects
 - [Speed-ups that aren't made](explanation/speed-ups.md), and why
 
 A test runs every sample on these pages and compares its output.

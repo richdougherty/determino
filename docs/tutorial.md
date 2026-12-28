@@ -63,7 +63,7 @@ world = determino.World()
 jvm = world.java("classes", "Till")
 ann = jvm.begin("Ann")
 ann.until("Till.pay:6")
-print(ann.calls[0], ann.calls[0].names)
+print(ann.calls[0], ann.calls[0].raw_locals)
 ```
 
 ```text
@@ -76,7 +76,7 @@ Now run the rest of the program while holding `Ann` in place:
 
 ```python
 world.run(hold=[ann])
-print(jvm.static("Till.balance"))
+print(jvm.static_field("Till.balance"))
 ```
 
 ```text
@@ -102,7 +102,7 @@ Re-running this script will reproduce `left: -60` deterministically every time.
 Because a `World` is plain in-memory state, `moment` is still paused right after `Bob` paid and before `Ann` subtracts:
 
 ```python
-print(moment.machines[0].static("Till.balance"))
+print(moment.machines[0].static_field("Till.balance"))
 print([t.name for t in moment.threads])
 ```
 

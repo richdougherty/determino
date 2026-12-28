@@ -164,7 +164,7 @@ class Debugger:
             return False
         does = getattr(self, f"do_{name.replace('break', 'break_')}", None)
         if does is None:
-            self.say(f"no command {words[0]!r}; try help")
+            self.say(f"unknown command {words[0]!r}; try help")
             return True
         state = self.state() if name in CHANGES else None
         done = True
@@ -201,7 +201,7 @@ class Debugger:
             how = "held" if t.who in self.held else "" if t.can_go else "waits"
             where = t.calls[0] if t.calls else "about to begin"
             self.say(f"{mark}{'/'.join(map(str, t.who))} {t.name or ''} {f'({how}) ' if how else ''}"
-                     f"at {where}: {t.stands}")
+                     f"at {where}: {t.next_step}")
 
     def do_thread(self, words: list[str]) -> None:
         self.who, self.call = self.threads_of(words)[0].who, 0
@@ -217,10 +217,10 @@ class Debugger:
     def shows_place(self) -> None:
         t = self.thread
         if t.is_gone:
-            self.say(f"{t} is gone")
+            self.say(f"{t} no longer exists")
             return
         calls = t.calls
-        self.say(f"{t.name or t} at {calls[0] if calls else 'its beginning'}: {t.stands}")
+        self.say(f"{t.name or t} at {calls[0] if calls else 'its beginning'}: {t.next_step}")
         self.shows_source(0)
 
     def do_where(self, words: list[str]) -> None:
@@ -245,7 +245,7 @@ class Debugger:
     def the_call(self) -> determino.Call:
         calls = self.thread.calls
         if self.call >= len(calls):
-            raise Refused("the thread is in no such call")
+            raise Refused("the thread has no such call")
         return calls[self.call]
 
     def do_list(self, _: list[str]) -> None:
@@ -279,7 +279,7 @@ class Debugger:
     def as_object(self, value: int) -> str:
         """A class file doesn't say which locals are references. If an object begins there, it may be one."""
         try:
-            found = self.machine.object(value) if value > 0 else None
+            found = self.machine.object_at(value) if value > 0 else None
         except ValueError:
             return ""
         return "" if found is None else f"  or {found!r}"
@@ -311,14 +311,14 @@ class Debugger:
 
     def changes(self, what: str, value: object) -> None:
         *before, last = re.findall(r"\[\d+\]|[\w$<>]+", what) or [""]
-        if not before and self.thread.calls and last in self.the_call().names:
+        if not before and self.thread.calls and last in self.the_call().raw_locals:
             return self.the_call().change(last, value)
         try:
             self.machine.views(what)
         except ValueError:
             of = self.value(".".join(before).replace(".[", "[")) if before else None
             if not isinstance(of, Object):
-                raise Refused(f"{what} is no local, no field and no element") from None
+                raise Refused(f"{what} is not a local variable, field, or element") from None
             return self.machine.change(of, last.strip("[]"), value)
         self.machine.change(what, value)
 
@@ -326,30 +326,30 @@ class Debugger:
         """A local, a static field or an address, and what it leads to."""
         parts = re.findall(r"@\d+|#\d+|\[\d+\]|[\w$<>]+", what)
         if not parts:
-            raise Refused("print what?")
+            raise Refused("missing expression to print")
         first, rest = parts[0], parts[1:]
         if first.startswith("@"):
-            found = self.machine.object(int(first[1:]))
+            found = self.machine.object_at(int(first[1:]))
         elif first.startswith("#"):
             found = self.the_call().locals[int(first[1:])]
-            found = self.machine.object(found) if rest else found
-        elif self.thread.calls and first in self.the_call().names:
+            found = self.machine.object_at(found) if rest else found
+        elif self.thread.calls and first in self.the_call().raw_locals:
             call = self.the_call()
-            found = call.names[first]
+            found = call.raw_locals[first]
             if rest or self.as_object(found):
-                found = call.object(first)
+                found = call.local(first)
         elif first == "this" and self.thread.calls:
-            found = self.the_call().object(0)
+            found = self.the_call().local(0)
         else:
             for n in range(1, len(rest) + 1):
                 try:
-                    found = self.machine.static(".".join(parts[:n + 1]))
+                    found = self.machine.static_field(".".join(parts[:n + 1]))
                 except ValueError:
                     continue
                 rest = rest[n:]
                 break
             else:
-                raise Refused(f"there is no local and no static field {what}")
+                raise Refused(f"no local variable or static field named {what}")
         return self.within(found, "".join(p if p.startswith("[") else f".{p}" for p in rest))
 
     @staticmethod
@@ -358,7 +358,7 @@ class Debugger:
         for part in re.findall(r"\[\d+\]|[\w$<>]+", path):
             if part.startswith("["):
                 if not isinstance(found, Array):
-                    raise Refused(f"{found!r} is no array")
+                    raise Refused(f"{found!r} is not an array")
                 found = found[int(part[1:-1])]
             elif not isinstance(found, Object):
                 raise Refused(f"{found!r} has no field {part}")
@@ -377,7 +377,7 @@ class Debugger:
             except Refused:
                 of = None
             if not isinstance(of, Object):
-                raise Refused(f"{what} is no field and no element") from None
+                raise Refused(f"{what} is not a field or element") from None
             v = self.machine.views(of, last.strip("[]"))
         rows = [("in memory", repr(v.in_memory), "")]
         for t in v.threads:
@@ -409,7 +409,7 @@ class Debugger:
             for line in lines[:200]:
                 self.say(line)
             if len(lines) > 200:
-                self.say(f"... and {len(lines) - 200} more: say what to look for")
+                self.say(f"... and {len(lines) - 200} more; specify what to look for")
 
     def do_step(self, words: list[str]) -> None:
         self.thread.step(int(words[0]) if words else 1)
@@ -419,7 +419,7 @@ class Debugger:
         t = self.thread
         ended = t.next_line(into, all=words == ["all"], hold=self.all_held if words else [])
         if not ended and not t.is_gone:
-            self.say(f"it didn't come to another line: {ended.why}. `can` says what can happen, and `line all` lets it")
+            self.say(f"did not reach another line: {ended.reason}; `can` shows what can happen, and `line all` allows it")
         self.call = 0
         self.shows_place()
 
@@ -459,16 +459,16 @@ class Debugger:
         if points and t.who not in self.held and not t.is_gone and t.can_go and t.is_at(*points):
             # It was stopped here before.
             t.step()
-        ended = self.world.run(until=points, hold=self.all_held, most=MOST)
-        if ended.at:
-            self.who, self.number, self.call = ended.at.who, ended.at.who[0], 0
+        ended = self.world.run(until=points, hold=self.all_held, max_steps=MOST)
+        if ended.thread:
+            self.who, self.number, self.call = ended.thread.who, ended.thread.who[0], 0
             self.say(f"after {ended.steps} steps")
             self.shows_place()
-        elif ended.why == "limit":
-            self.say(f"after {ended.steps} steps it still goes on; `go` again lets it, `threads` says who does what")
+        elif ended.reason == "limit":
+            self.say(f"still running after {ended.steps} steps; run `go` again to continue, or `threads` to inspect threads")
         else:
             held = f"; held: {', '.join(map(str, self.all_held))}" if self.all_held else ""
-            self.say(f"after {ended.steps} steps nothing more can happen{held}")
+            self.say(f"after {ended.steps} steps, nothing more can happen{held}")
             for m in self.world.machines:
                 if m.processes and m.status is not None:
                     self.say(f"machine {m.number}: the program ended with {m.status}")
@@ -476,10 +476,10 @@ class Debugger:
     def do_rgo(self, words: list[str]) -> None:
         points = [determino._point(p) for p in self.points_of(words)] or self.points
         if not points:
-            raise Refused("back to what? A point, or a breakpoint")
+            raise Refused("missing target: specify a point or a breakpoint")
         at = self.world.back_to(*points)
         if at is None:
-            raise Refused("no thread stood there since the beginning")
+            raise Refused("no thread has been there since the beginning")
         self.who, self.number, self.call = at.who, at.who[0], 0
         self.shows_place()
 
@@ -521,7 +521,7 @@ class Debugger:
         self.still.difference_update(words)
 
     def do_can(self, _: list[str]) -> None:
-        for step in self.world.can():
+        for step in self.world.possible_steps():
             self.say(f"{step:16} {self.world.describe(step)}")
 
     def do_do(self, words: list[str]) -> None:
@@ -533,7 +533,7 @@ class Debugger:
             who = "/".join(map(str, t.who))
             own = re.compile(rf"(drain|late) {who}(/|$)")
             n = 0
-            while step := next(filter(own.match, self.world.can()), None):
+            while step := next(filter(own.match, self.world.possible_steps()), None):
                 self.world.step(step)
                 n += 1
             self.say(f"{t.name or who}: {n} steps")
@@ -562,7 +562,7 @@ class Debugger:
         self.shows_place()
 
     def do_room(self, words: list[str]) -> None:
-        self.machine.has_room(None if words[0] == "all" else int(words[0]))
+        self.machine.limit_disk_space(None if words[0] == "all" else int(words[0]))
 
     def other(self, words: list[str]) -> determino.Machine:
         n = int(words[0])
@@ -595,7 +595,7 @@ class Debugger:
     def do_back(self, words: list[str]) -> None:
         n = int(words[0]) if words else 1
         if not 0 < n <= len(self.before):
-            raise Refused(f"there are {len(self.before)} to go back over")
+            raise Refused(f"only {len(self.before)} available to go back over")
         self.back_to(self.before[-n])
         del self.before[-n:]
         self.shows_place()
@@ -605,7 +605,7 @@ class Debugger:
 
     def do_restore(self, words: list[str]) -> None:
         if words[0] not in self.names:
-            raise Refused(f"nothing is kept as {words[0]}")
+            raise Refused(f"nothing saved as {words[0]}")
         state, done = self.names[words[0]]
         self.back_to(state)
         self.done = list(done)
@@ -649,28 +649,28 @@ def words_of(line: str) -> list[str]:
 
 def main(args: list[str]) -> int:
     p = argparse.ArgumentParser(prog="determino", description="A debugger for a Java program and the machine it is on.")
-    p.add_argument("files", help="a directory of classes, or a jar; or a world that was saved, with --load")
-    p.add_argument("main", nargs="?", default="", help="the main class")
-    p.add_argument("arguments", nargs="*", help="what main is given")
+    p.add_argument("files", help="directory of classes, JAR file, or saved world (with --load)")
+    p.add_argument("main", nargs="?", default="", help="main class name")
+    p.add_argument("arguments", nargs="*", help="arguments passed to main")
     p.add_argument("--load", action="store_true")
-    p.add_argument("--class-path", help="names within the directory, with commas between")
-    p.add_argument("--memory", default="plain", help="plain, x86, arm and others")
-    p.add_argument("--jdk", help="the directory of a JDK from 21 on; JAVA_HOME's if not said")
-    p.add_argument("--option", action="append", default=[], help="of java: --option=-Dname=value")
+    p.add_argument("--class-path", help="comma-separated entries within the directory")
+    p.add_argument("--memory", default="plain", help="memory model: plain, x86, arm, and others")
+    p.add_argument("--jdk", help="path to a JDK (21 or newer); defaults to JAVA_HOME")
+    p.add_argument("--option", action="append", default=[], help="JVM option, e.g. --option=-Dname=value")
     p.add_argument("--seed", type=int)
     p.add_argument("--processors", type=int)
-    p.add_argument("--bits", type=int, help="32: a processor of 32 bits")
-    p.add_argument("--jvm", default="hotspot", help="hotspot, or openj9 for its rules under the classes of the JDK")
-    p.add_argument("--ipv6", action="store_true", help="the machine has IPv6 too")
+    p.add_argument("--bits", type=int, help="word size in bits (use 32 for a 32-bit processor)")
+    p.add_argument("--jvm", default="hotspot", help="JVM implementation rules for JDK classes: hotspot or openj9")
+    p.add_argument("--ipv6", action="store_true", help="enable IPv6 on the emulated machine")
     p.add_argument("--quirk", action="append", default=[], metavar="NAME[:off]",
-                   help="a fault of a JVM or a system to switch on or off; the list is in the docs")
-    p.add_argument("--gc", action="store_true", help="the garbage collector can come at any time")
-    p.add_argument("--source", help="where the source is, as directories of packages")
-    p.add_argument("--commands", help="a file with commands to begin with")
-    p.add_argument("--screen", action="store_true", help="on one screen: source, threads, calls, locals, memory and console")
-    p.add_argument("--jdb", action="store_true", help="the JDK's own jdb instead of this debugger")
+                   help="enable or disable a JVM or system quirk (see docs for the list)")
+    p.add_argument("--gc", action="store_true", help="allow garbage collection to run at any point")
+    p.add_argument("--source", help="root directories of Java source packages")
+    p.add_argument("--commands", help="file of initial debugger commands to run at startup")
+    p.add_argument("--screen", action="store_true", help="split-screen TUI showing source, threads, calls, locals, memory, and console")
+    p.add_argument("--jdb", action="store_true", help="use the JDK's jdb instead of the built-in debugger")
     p.add_argument("--listen", type=int, metavar="PORT",
-                   help="wait there for a debugger that speaks Java's protocol, such as an IDE's")
+                   help="listen on this port for a JDWP debugger (such as an IDE)")
     a = p.parse_args(args)
     # A program can print letters that the console here doesn't have, as those of Windows often don't.
     for out in (sys.stdout, sys.stderr):
@@ -720,7 +720,7 @@ def main(args: list[str]) -> int:
             import readline  # noqa: F401
         except ImportError:
             pass
-        print("help says what there is")
+        print("type help for available commands")
     while True:
         try:
             line = input(asks)

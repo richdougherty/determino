@@ -86,6 +86,17 @@ class Samples(unittest.TestCase):
     def test_the_python_reference_is_what_the_library_says(self):
         subprocess.run([sys.executable, str(ROOT / "scripts" / "python_reference.py"), "--check"], check=True)
 
+    @unittest.skipUnless(JUNIT, "no JUNIT_CONSOLE")
+    def test_the_java_guides_samples_compile(self):
+        first, *others = [body for words, body in BLOCK.findall((ROOT / "docs" / "guides" / "java.md").read_text(encoding="utf-8")) if words == "java"]
+        imports = "".join(re.findall(r"^import .*\n", first, re.M))
+        for i, body in enumerate([first, *(imports + b for b in others)]):
+            with self.subTest(i), tempfile.TemporaryDirectory() as at:
+                pathlib.Path(at, "TillTest.java").write_text(body, encoding="utf-8")
+                done = subprocess.run([JAVAC, "-cp", JUNIT, "-sourcepath", str(ROOT / "java" / "java"), "-d", at, str(pathlib.Path(at, "TillTest.java"))],
+                                      capture_output=True, text=True)
+                self.assertEqual(done.returncode, 0, done.stderr)
+
     def test_links_lead_somewhere(self):
         for page in PAGES + [ROOT / "CONTRIBUTING.md"]:
             for link in re.findall(r"\]\(([^)#\s]+)(?:#[^)]*)?\)", page.read_text(encoding="utf-8")):
