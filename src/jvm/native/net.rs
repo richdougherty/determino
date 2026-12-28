@@ -1023,12 +1023,20 @@ impl Jvm {
         Call(self.made(name, 2, 7, code))
     }
 
-    /// The machine's own address, by its name.
-    fn own_ip(&self) -> [Ins; 5] {
-        [Sys(Sys::Host), Const(1), Sys(Sys::LookUp), Const(4), GetElement(Element::Int)]
+    /// The machine's own address, by its name. Not every computer's name has one: then it is the loopback address.
+    fn own_ip(&mut self) -> [Ins; 1] {
+        let name = "the machine's own address";
+        if let Some(m) = self.method_names.get(name) {
+            return [Call(*m)];
+        }
+        let mut code = Code::new(&[Sys(Sys::Host), Const(1), Sys(Sys::LookUp), SetLocal(0)]);
+        code.add(&[Local(0), Length, Const(1), IfTwo(self::If::Ne, label(0)), Const(LOOPBACK), ReturnValue]);
+        let code = code.mark(0).add(&[Local(0), Const(4), GetElement(Element::Int), ReturnValue]).end();
+        [Call(self.made(name, 0, 1, code))]
     }
 
-    /// The four numbers of its address of IPv6 go behind the first number of an array in this local.
+    /// The four numbers of its address of IPv6 go behind the first number of an array in this local. That is all there is in it
+    /// if its name has none, as on many a computer that has IPv6.
     fn own_six(&self, to: u16) -> [Ins; 4] {
         [Sys(Sys::Host), Const(2), Sys(Sys::LookUp), SetLocal(to)]
     }
@@ -1101,7 +1109,8 @@ impl Jvm {
         if n == 1 {
             code.add(&[Const(0), Const(0), Const(0), Const(1)]);
         } else {
-            code.add(&self.own_six(1));
+            code.add(&self.own_six(1)).add(&[Local(1), Length, Const(1), IfTwo(self::If::Ne, label(1))]);
+            code.add(&[Local(0), ReturnValue]).mark(1);
             for i in 1..=4 {
                 code.add(&[Local(1), Const(i), GetElement(Element::Int)]);
             }
@@ -1166,7 +1175,7 @@ impl Jvm {
                     code.add(&[If(self::If::Eq, label(3)), yes(lo), ReturnValue]).mark(3);
                     let holder = self.get(INET6, "holder6", &format!("L{HOLDER6};"));
                     code.add(&[Local(0), holder, self.get(HOLDER6, "ipaddress", "[B"), SetLocal(1)]);
-                    code.add(&self.own_six(2));
+                    code.add(&self.own_six(2)).add(&[Local(2), Length, Const(1), IfTwo(self::If::Eq, label(1))]);
                     for i in 0..4 {
                         code.add(&number_of_bytes(1, 4 * i)).add(&[Local(2), Const(1 + i), GetElement(Element::Int)]);
                         code.add(&[IfTwo(self::If::Ne, label(1))]);

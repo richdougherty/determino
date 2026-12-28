@@ -137,3 +137,24 @@ fn what_is_no_system_call_of_the_programs_cannot_fail_so() {
     assert_eq!(w.step("short 0/0/0/10".parse().unwrap()), Ok(false));
     assert_eq!(w.step("short 0/0/0/0".parse().unwrap()), Ok(false));
 }
+
+/// Its interfaces have the addresses that are known without the name.
+#[test]
+fn a_machine_whose_own_name_has_no_address_lists_its_interfaces() {
+    let mut w = from_the_start(CLASSES, "OwnAddresses", Memory::plain());
+    w.machines[0].set_ipv6();
+    let mut w = start(w);
+    let mut refused = 0;
+    loop {
+        let looks_up = matches!(w.machines[0].system_call(MAIN.1, MAIN.2).unwrap(), Some(Request::LookUp(_)));
+        if looks_up {
+            w.must_step("fail 0/0/0/ENOENT".parse().unwrap()).unwrap();
+            refused += 1;
+        } else if !w.step(step(MAIN)).unwrap() {
+            let Some(s) = w.can().unwrap().into_iter().next() else { break };
+            w.must_step(s).unwrap();
+        }
+    }
+    assert_ne!(refused, 0);
+    assert_eq!(w.console(0), "eth0 [127.0.0.1]\nlo [0:0:0:0:0:0:0:1%lo, 127.0.0.1]\nnull\n");
+}
