@@ -16,7 +16,7 @@
 | [Memory and garbage collection](#memory-and-garbage-collection) | 4 |  | 1 |  |  |
 | [JDK standard library](#jdk-standard-library) | 13 | 5 | 4 |  |  |
 | [Compilers](#compilers) | 3 | 5 | 3 |  |  |
-| [Files and disks](#files-and-disks) | 3 | 3 | 3 |  |  |
+| [Files and disks](#files-and-disks) | 4 | 2 | 3 |  |  |
 | [Network, clocks, and processes](#network-clocks-and-processes) | 8 | 1 |  |  | 1 |
 | [Scripting and execution control](#scripting-and-execution-control) | 10 |  | 1 |  |  |
 | [Automated schedule exploration](#automated-schedule-exploration) | 2 | 1 | 4 |  |  |
@@ -83,8 +83,8 @@ Each can be emulated from any host OS. See [macOS](reference/emulated/macos.md) 
 | | | |
 |---|---|---|
 | ✅ | Linux |  |
-| 🟡 | macOS | no partial writes, no full disk |
-| 🟡 | Windows | no symbolic links, partial writes, or full disk |
+| 🟡 | macOS | no partial writes |
+| 🟡 | Windows | no partial writes, no access control lists |
 | ⬜ | 32-bit Windows |  |
 
 ## JVMs
@@ -196,7 +196,7 @@ See [files](reference/emulated/files.md) and [power cuts](guides/power-cuts.md).
 | 🟡 | Power cuts: APFS | no half-written pages |
 | ⬜ | Power cuts: NTFS | Windows currently uses Linux power-cut rules |
 | ⬜ | XFS, ZFS |  |
-| 🟡 | Full disk | Linux only |
+| ✅ | Full disk |  |
 | 🟡 | Partial writes | Linux only |
 | ✅ | Read and write errors | [any error of the system, or fewer bytes than asked for](guides/failures.md#fail-reads-writes-and-other-system-calls) |
 | ⬜ | Network file systems |  |
@@ -211,7 +211,7 @@ See [network](reference/emulated/network.md) and [time](reference/emulated/time.
 | ✅ | Multiple machines |  |
 | ✅ | Network partitions, slow links, and dropped datagrams |  |
 | ✅ | TCP resets, lingering closes, full buffers |  |
-| 🟡 | IPv6 | within a single machine only |
+| 🟡 | IPv6 | no multicast and no link-local addresses |
 | ✅ | Clock adjustments and skew between machines |  |
 | ✅ | Clock drift | up to a tenth apart, as Linux allows |
 | ✅ | Killed processes and scripted processes |  |

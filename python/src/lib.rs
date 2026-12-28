@@ -272,6 +272,12 @@ impl PyWorld {
         Ok(self.0.machines[m as usize].sockets.ip)
     }
 
+    /// Its address of IPv6, if it has IPv6.
+    fn ipv6_address(&self, m: u32) -> PyResult<Option<String>> {
+        self.has(m)?;
+        Ok(self.0.machines[m as usize].sockets.six().map(|ip| ip.short()))
+    }
+
     /// Another process on a machine, that the script controls.
     fn add_scripted(&mut self, m: u32, name: &str, arguments: Vec<String>) -> PyResult<u32> {
         self.has(m)?;

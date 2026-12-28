@@ -116,7 +116,7 @@ public final class Machine extends AbstractProcess {
             return with("jvm", name);
         }
 
-        /** Enables IPv6 on the machine as well, with ::1 for itself, as most real ones have. Defaults to off. */
+        /** Enables IPv6 on the machine as well, as most real ones have. Defaults to off. */
         public Settings ipv6(boolean on) {
             return with("ipv6", on);
         }
@@ -368,14 +368,20 @@ public final class Machine extends AbstractProcess {
         return world.ask("address", number).get(0);
     }
 
+    /** The IPv6 address other machines reach this one at, for example {@code "fd00::1"}; empty without IPv6. */
+    public Optional<String> ipv6Address() {
+        return world.ask("ipv6 address", number).stream().findFirst();
+    }
+
     /** Changes the number of processors the machine's programs see from now on, like changing a running container's limit. */
     public void setProcessors(int count) {
         world.step("processors " + number + "/" + count);
     }
 
     /**
-     * Limits free disk space to the given number of 4096-byte pages. A write that finds room for only part of its bytes
-     * writes that part, and the next write fails. Values below 0 restore unlimited space. Linux only.
+     * Limits free disk space to the given number of 4096-byte pages. On Linux, a write that finds room for only
+     * part of its bytes writes that part, and the next write fails; on macOS and Windows, a write that does not fit writes
+     * nothing. Values below 0 restore unlimited space.
      */
     public void limitDiskSpace(long pages) {
         world.step("room " + number + "/" + pages);

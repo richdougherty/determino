@@ -47,7 +47,7 @@ impl Machine {
         }
         match r {
             // A name without an address has no error of its own here.
-            Request::LookUp(_) => Answer::Words(vec![]),
+            Request::LookUp(_) => Answer::Addresses(vec![]),
             _ => Answer::Error(error.into()),
         }
     }
@@ -101,7 +101,8 @@ fn usual_errors(system: System, r: &Request) -> Vec<Error> {
         Request::Stat(_) => vec!["EACCES", "ENOENT", "EIO"],
         Request::List(_) | Request::Find(_) => vec!["EACCES", "EMFILE", "ENOENT", "EIO"],
         Request::Path { call, .. } => match call {
-            PathCall::MakeDirectory(_) | PathCall::Link(_) | PathCall::MakeLink(_) | PathCall::Clone(_) => {
+            PathCall::MakeLink { .. } if windows => vec!["ENOPRIVILEGE", "ENOSPC", "EACCES"],
+            PathCall::MakeDirectory(_) | PathCall::Link(_) | PathCall::MakeLink { .. } | PathCall::Clone(_) => {
                 vec!["ENOSPC", "EACCES", "EROFS", "EIO"]
             }
             PathCall::Rename(_) | PathCall::Move { .. } => vec!["EACCES", "EXDEV", "EBUSY", "ENOSPC", "EROFS", "EIO"],

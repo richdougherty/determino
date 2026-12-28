@@ -107,9 +107,9 @@ public final class World implements AutoCloseable {
     }
 
     /**
-     * Sets what a host name resolves to on every machine from now on: IPv4 addresses such as {@code "10.0.0.9"}, in the
-     * order a lookup returns them. No addresses make the name unknown. Without this, a machine's name resolves to its
-     * address. A machine always finds itself under its own name, and Java caches lookups for 30 seconds of machine time.
+     * Sets what a host name resolves to on every machine from now on: addresses such as {@code "10.0.0.9"} or
+     * {@code "fd00::9"}, in the order a lookup returns them. No addresses make the name unknown. Without this, a machine's
+     * name resolves to its addresses. A machine always finds itself under its own name, and Java caches lookups for 30 seconds of machine time.
      */
     public void setAddresses(String name, String... addresses) {
         Object[] all = new Object[addresses.length + 1];

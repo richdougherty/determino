@@ -140,6 +140,7 @@ impl Machine {
             | Request::CopyStreams { fd, .. }
             | Request::Attribute { fd, .. }
             | Request::PathOf { fd }
+            | Request::LinkOf { fd }
             | Request::Twin { fd }
             | Request::Sync { fd, .. }
             | Request::Net { fd, .. }

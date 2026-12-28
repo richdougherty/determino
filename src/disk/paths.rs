@@ -30,11 +30,11 @@ impl Disk {
         }
     }
 
-    /// As Windows gives it: what is there with the names that it has, and what isn't as it was said.
+    /// As Windows gives it: what is there with the names that it has, and what isn't as it was said. Links stay.
     pub(super) fn real_or_not(&self, path: &str) -> String {
         let (mut there, mut rest) = (plain(path), String::new());
         loop {
-            if let Ok(real) = self.canonicalize(&there) {
+            if let Ok(real) = self.stored_path(&there) {
                 return format!("{}{rest}", if real == "/" { "" } else { &real });
             }
             let Some((above, name)) = there.rsplit_once('/') else { return rest };
@@ -70,15 +70,20 @@ impl Disk {
             Some(true) if self.system.is_windows() => {
                 Ok(Answer::Bytes(self.absolute(&self.canonicalize(path)?).into_bytes()))
             }
-            None => match self.find(path)? {
-                Place::Device(_) if self.system.is_windows() => Err("EINVAL"),
-                place => Ok(self.stat(&place)),
-            },
+            None => self.asked_of(&self.find(path)?),
             Some(must) => match self.canonicalize(path) {
                 Err(e) if must => Err(e),
                 Err(_) => Ok(Answer::Bytes(self.without_links_or_not(path).into_bytes())),
                 Ok(path) => Ok(Answer::Bytes(path.into_bytes())),
             },
+        }
+    }
+
+    /// The same of what the path has led to. Windows says nothing of a device by its path.
+    pub(crate) fn asked_of(&self, place: &Place) -> Result<Answer, Error> {
+        match place {
+            Place::Device(_) if self.system.is_windows() => Err("EINVAL"),
+            place => Ok(self.stat(place)),
         }
     }
 
@@ -282,7 +287,28 @@ impl Disk {
 
     /// What it leads to, through links.
     pub fn find(&self, path: &str) -> Result<Place, Error> {
-        self.place(&self.without_links(path, true)?)
+        let place = self.place(&self.without_links(path, true)?)?;
+        self.leads_as_it_says(path, &place)?;
+        Ok(place)
+    }
+
+    /// Windows's links say whether they lead to a directory. One that says it wrongly can't be opened.
+    pub(crate) fn leads_as_it_says(&self, path: &str, place: &Place) -> Result<(), Error> {
+        if !self.system.is_windows() {
+            return Ok(());
+        }
+        let is_directory = matches!(place, Place::Node(n) if self.directory(*n).is_some());
+        match self.find_nofollow(path) {
+            Ok(Place::Node(n)) if self.is_link(n) && self.links_directory(n) != is_directory => {
+                Err(if is_directory { "EACCES" } else { "ENODIRECTORY" })
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// It is one of Windows's links that say that they lead to a directory.
+    pub(crate) fn links_directory(&self, n: Node) -> bool {
+        self.is_link(n) && windows::attributes(self.nodes[&n].mode as i64) & windows::DIRECTORY != 0
     }
 
     /// The same, but if the last name is a link's: the link.
@@ -318,17 +344,29 @@ impl Disk {
 
     /// The path without links, `.`, `..` and `/` twice, if it leads somewhere; on macOS with each name as the disk has it.
     pub fn canonicalize(&self, path: &str) -> Result<String, Error> {
-        let path = self.without_links(path, true)?;
-        let (place, path) = (self.place(&path)?, plain(&path));
+        let place = self.find(path)?;
+        let path = plain(&self.without_links(path, true)?);
         if self.system == System::Linux || !matches!(place, Place::Node(_)) {
             return Ok(path);
         }
+        self.stored_path(&path)
+    }
+
+    /// The path with each name as the disk has it, if all of it is there. Its links stay as they are.
+    fn stored_path(&self, path: &str) -> Result<String, Error> {
+        if !matches!(self.find_nofollow(path)?, Place::Node(_)) {
+            return Ok(plain(path));
+        }
+        let path = plain(path);
         let (mut d, mut out) = (ROOT, String::new());
         for name in path.split('/').filter(|n| !n.is_empty()) {
             let (kept, n) = self.entry(d, name).ok_or("ENOENT")?;
             out += "/";
             out += kept;
-            d = n;
+            d = match self.find(&out) {
+                Ok(Place::Node(to)) if self.is_link(n) => to,
+                _ => n,
+            };
         }
         Ok(if out.is_empty() { "/".into() } else { out })
     }

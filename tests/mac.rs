@@ -60,7 +60,8 @@ fn gives(main: &str, changes: &[(&str, &str)]) {
         assert_eq!(w.machines[0].system, System::Mac);
         let version = if w.jvm(0, 0).unwrap().version.0 == 25 { "on25" } else { "" };
         let guests = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/guests");
-        let files = ["onmac", version, ""].map(|d| guests.join(d).join(format!("{main}.expected")));
+        let files = [&format!("onmac/{version}")[..], "onmac", version, ""]
+            .map(|d| guests.join(d).join(format!("{main}.expected")));
         let mut expected = std::fs::read_to_string(files.iter().find(|f| f.exists()).unwrap()).unwrap();
         for (linux, mac) in changes {
             assert!(expected.contains(linux), "{linux}");
@@ -131,6 +132,12 @@ fn on_a_mac_a_linger_time_is_in_hundredths_of_a_second() {
 #[test]
 fn on_a_mac_an_urgent_byte_is_taken_out_and_its_place_still_ends_a_read() {
     gives("Urgent", &[]);
+}
+
+/// Each line is one that a real JVM printed on macOS 15.
+#[test]
+fn what_is_done_to_links_and_what_to_where_they_lead_is_as_on_a_mac() {
+    gives("LinkFacts", &[]);
 }
 
 /// Each line is one that a real JVM printed on macOS 15.

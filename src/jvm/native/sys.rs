@@ -127,6 +127,12 @@ pub(crate) enum Sys {
     SetAttributes,
     /// Those of a path.
     AttributesOf,
+    /// The same of a link, not of what it leads to.
+    AttributesItself,
+    /// Where an open link leads, in the form of Windows's, into memory.
+    LinkData,
+    /// Where it is, where it leads, and whether to a directory.
+    MakeLinkFor,
     /// Path, nanoseconds.
     Time,
     /// Number, nanoseconds.
@@ -430,6 +436,9 @@ impl Sys {
             Sys::Move => 3,
             Sys::Attributes { .. } | Sys::NextFound => 2,
             Sys::PathOf | Sys::Forget | Sys::Find | Sys::Streams | Sys::Whole | Sys::Twin | Sys::AttributesOf => 1,
+            Sys::AttributesItself => 1,
+            Sys::LinkData => 2,
+            Sys::MakeLinkFor => 3,
             Sys::Rename | Sys::Link | Sys::Clone | Sys::Mode | Sys::SetAttributes | Sys::Time | Sys::May => 2,
             Sys::MakeLink | Sys::TimeItself => 2,
             Sys::StatItself | Sys::LinkTo | Sys::Space => 1,
@@ -442,7 +451,9 @@ impl Sys {
             Sys::WaitFor | Sys::Signals | Sys::Heeds => 2,
             Sys::Me | Sys::Processes | Sys::Host | Sys::Make(_) => 0,
             Sys::Disconnect | Sys::Accept | Sys::Name { .. } | Sys::PathName { .. } | Sys::Signal => 1,
-            Sys::LookUp | Sys::NameOf | Sys::Kill | Sys::Joined => 1,
+            Sys::Kill | Sys::Joined => 1,
+            Sys::LookUp => 2,
+            Sys::NameOf => 4,
             Sys::Same | Sys::BindPath | Sys::ConnectPath | Sys::Listen | Sys::Shutdown | Sys::Waits => 2,
             Sys::Option | Sys::Receive | Sys::ReadParts | Sys::WriteParts => 3,
             Sys::Bind | Sys::Connect => 6,
@@ -484,6 +495,7 @@ impl Sys {
                 | Sync
                 | Close
                 | PathOf
+                | LinkData
                 | LockPart
                 | UnlockPart
                 | Twin
@@ -559,7 +571,9 @@ impl Sys {
             Sys::CopyStreams => Request::CopyStreams { fd, to: o[1] as u32 },
             Sys::Whole => Request::Peek(path(0)?),
             Sys::Attributes { path: false } => Request::Stat(IoTarget::Number(fd)),
-            Sys::Attributes { path: true } => Request::Stat(IoTarget::Path(path(0)?)),
+            Sys::Attributes { path: true } | Sys::AttributesItself => Request::Stat(IoTarget::Itself(path(0)?)),
+            Sys::LinkData => Request::LinkOf { fd },
+            Sys::MakeLinkFor => return of(PathCall::MakeLink { to: path(1)?, directory: o[2] != 0 }),
             Sys::OpenFor => {
                 let flags = jvm.system.flags(o[1] as u32 as i64) as u32;
                 Request::Open { path: path(0)?, flags, mode: o[2] as u32 }
@@ -609,7 +623,9 @@ impl Sys {
             Sys::Stat { path: true } | Sys::AttributesOf => Request::Stat(IoTarget::Path(path(0)?)),
             Sys::StatItself => Request::Stat(IoTarget::Itself(path(0)?)),
             Sys::LinkTo => return of(PathCall::LinkTo),
-            Sys::MakeLink => Request::Path { path: path(1)?, call: PathCall::MakeLink(path(0)?) },
+            Sys::MakeLink => {
+                Request::Path { path: path(1)?, call: PathCall::MakeLink { to: path(0)?, directory: false } }
+            }
             Sys::List => Request::List(path(0)?),
             Sys::NextName | Sys::NamesLeft | Sys::NextFound | Sys::Forget => Request::Own,
             Sys::MakeDirectory => return of(PathCall::MakeDirectory(o[1] as u32)),
@@ -713,7 +729,7 @@ impl Sys {
                 Request::Scatter { fd, from: o[1] as u64, count: o[2] as u32 }
             }
             Sys::LookUp => Request::LookUp(path(0)?),
-            Sys::NameOf => Request::NameOf(o[0] as u32),
+            Sys::NameOf => Request::NameOf(Ip::of_numbers(&o[..4]).expect("four numbers")),
             Sys::JoinPort => Request::Port { fd, call: PortCall::Join { of: o[1] as u32, key: o[2] as u32 } },
             Sys::Post => Request::Port { fd, call: PortCall::Post { key: o[1] as u32 } },
             Sys::TakeDone => Request::Port { fd, call: PortCall::Take },
@@ -831,17 +847,33 @@ impl Sys {
                     return Ok(Left::Store(o[1] as u64, b));
                 }
             }
-            (Sys::LookUp, Answer::Words(w)) => {
+            (Sys::LookUp, Answer::Addresses(all)) => {
+                let is_wanted = |ip: &&Ip| o[1] & if ip.is_four() { 1 } else { 2 } != 0;
+                let mut wanted: Vec<_> = all.iter().filter(is_wanted).collect();
+                // Else in the system's order.
+                match o[1] & 12 {
+                    4 => wanted.sort_by_key(|ip| !ip.is_four()),
+                    8 => wanted.sort_by_key(|ip| ip.is_four()),
+                    _ => {}
+                }
+                let numbers = wanted.iter().flat_map(|ip| ip.numbers());
+                let told: Vec<_> = std::iter::once(!all.is_empty() as i64).chain(numbers).collect();
                 let ints = jvm.class_names["[I"];
-                let at = jvm.make_array(ints, w.len() as u32);
+                let at = jvm.make_array(ints, told.len() as u32);
                 slots.push(at);
-                let bytes = w.iter().flat_map(|w| (*w as i32).to_le_bytes()).collect();
+                let bytes = told.iter().flat_map(|w| (*w as i32).to_le_bytes()).collect();
                 return Ok(Left::Fill(at + jvm.first(crate::jvm::Element::Int) as i64, bytes));
             }
             // As much as an int can say.
             (Sys::Left, Answer::Word(w)) => slots.push(w.min(i32::MAX as i64)),
             (Sys::ReadOne, Answer::Bytes(b)) => slots.extend([b.first().map_or(-1, |b| *b as i64), 0]),
-            (Sys::AttributesOf, Answer::Words(w)) => slots.push(windows::attributes(w[0]) as i64),
+            (Sys::LinkData, Answer::Bytes(b)) => {
+                slots.push(0);
+                return Ok(Left::Store(o[1] as u64, windows::link_data(&String::from_utf8_lossy(&b))));
+            }
+            (Sys::AttributesOf | Sys::AttributesItself, Answer::Words(w)) => {
+                slots.push(windows::attributes(w[0]) as i64)
+            }
             (Sys::Stat { .. } | Sys::StatItself | Sys::Space, Answer::Words(mut w)) => {
                 if jvm.is_in_the_real_world() && self != Sys::Space {
                     // The JDK's own files have no device and nobody that they belong to.
@@ -866,7 +898,7 @@ impl Sys {
                 let next = jvm.listings.get(&o[0]).and_then(|l| l.last());
                 slots.push(0);
                 if let Some((_, stat)) = next {
-                    return Ok(Left::Store(o[1] as u64, windows::laid_out(stat, Layout::ByPath)));
+                    return Ok(Left::Store(o[1] as u64, windows::laid_out(stat, Layout::Found)));
                 }
             }
             (Sys::Forget, _) => {

@@ -341,6 +341,15 @@ fn several_buffers_in_one_call_give_a_real_jvms_output() {
     on_25("Several", include_str!("../guests/Several.expected"));
 }
 
+/// Each line is one that real JVMs, 21 and 25, printed on Ubuntu 24.04.
+#[test]
+fn what_is_done_to_links_and_what_to_where_they_lead_is_as_on_a_real_linux() {
+    let mut w = java("LinkFacts", Memory::plain());
+    w.finish().unwrap();
+    assert_eq!(w.console(0), include_str!("../guests/LinkFacts.expected"));
+    on_25("LinkFacts", include_str!("../guests/LinkFacts.expected"));
+}
+
 #[test]
 fn symbolic_links_are_followed_or_not_as_on_a_real_machine() {
     let mut w = from_the_start(CLASSES, "Links", Memory::plain());

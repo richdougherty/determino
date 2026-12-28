@@ -60,7 +60,7 @@ const MAC_WORDS: [(&str, &str); 9] = [
 ];
 
 /// Windows's numbers and words; those of sockets are Winsock's.
-const WINDOWS_ERRORS: [(&str, i64, &str); 48] = [
+const WINDOWS_ERRORS: [(&str, i64, &str); 49] = [
     ("EAFNOSUPPORT", 10047, "Address family not supported by protocol family"),
     ("ENOENT", 2, "The system cannot find the file specified"),
     ("ENOTDIR", 3, "The system cannot find the path specified"),
@@ -89,6 +89,7 @@ const WINDOWS_ERRORS: [(&str, i64, &str); 48] = [
     ("ENOLOCK", 158, "The segment is already unlocked"),
     ("EEXIST", 183, "Cannot create a file when that file already exists"),
     ("EMAPPED", 1224, "The requested operation cannot be performed on a file with a user-mapped section open"),
+    ("ELOOP", 1921, "The name of the file cannot be resolved by the system"),
     ("ENOLINK", 4390, "The file or directory is not a reparse point"),
     ("EINTR", 10004, "A blocking operation was interrupted by a call to WSACancelBlockingCall"),
     ("EAGAIN", 10035, "A non-blocking socket operation could not be completed immediately"),

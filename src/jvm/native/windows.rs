@@ -135,8 +135,10 @@ impl Jvm {
             "delete0(Ljava/io/File;)Z" | "delete0(Ljava/io/File;Z)Z" => {
                 let remove = |directory| Sys(Sys::Remove { directory });
                 let asks = method.contains(";Z");
-                mode(&mut code);
-                code.add(&is_directory(1)).add(&[Local(5), Const(WRITABLE), AND, If(self::If::Ne, label(0))]);
+                code.add(&file).add(&[Sys(Sys::StatItself), If(self::If::Lt, label(8)), SetLocal(5)]);
+                code.add(&file)
+                    .add(&[Sys(Sys::AttributesItself), Const(0x10), AND, If(self::If::Ne, label(1))])
+                    .add(&[Local(5), Const(WRITABLE), AND, If(self::If::Ne, label(0))]);
                 if asks {
                     code.add(&[Local(2), If(self::If::Eq, label(0))]);
                 }
@@ -186,14 +188,11 @@ impl Jvm {
             "RemoveDirectory0(J)V" => return simple(&[Local(0), Sys(Sys::Remove { directory: true })]),
             "CreateDirectory0(JJ)V" => return simple(&[Local(0), Const(0o777), Sys(Sys::MakeDirectory)]),
             "CreateHardLink0(JJ)V" => return simple(&[Local(2), Local(0), Sys(Sys::Link)]),
-            // Only an administrator may, or who has switched it on for developers.
+            // Whoever runs the program may, as an administrator does: a script can have it fail (ENOPRIVILEGE).
             "CreateSymbolicLink0(JJI)V" => {
-                return simple(&[Const(-crate::jvm::native::sys::number_of("ENOPRIVILEGE"))])
+                return simple(&[Local(0), Local(2), Local(4), Const(1), AND, Sys(Sys::MakeLinkFor)])
             }
-            // Nothing here leads elsewhere.
-            "DeviceIoControlGetReparsePoint(JJI)V" => {
-                return simple(&[Const(-crate::jvm::native::sys::number_of("ENOLINK"))])
-            }
+            "DeviceIoControlGetReparsePoint(JJI)V" => return simple(&[Local(0), Local(2), Sys(Sys::LinkData)]),
             "MoveFileEx0(JJI)V" => {
                 return simple(&[Local(0), Local(2), Local(4), Const(1), AND, Sys(Sys::Move)]);
             }
@@ -253,7 +252,7 @@ impl Jvm {
             "GetFileInformationByHandle0(JJ)V" => return simple(&[Local(0), Local(2), attributes(false)]),
             "GetFileAttributesEx0(JJ)V" => return simple(&[Local(0), Local(2), attributes(true)]),
             "GetFileAttributes0(J)I" => {
-                code.add(&[Local(0), Sys(Sys::AttributesOf)]).or(throw, &[]).add(&[ReturnValue]).end()
+                code.add(&[Local(0), Sys(Sys::AttributesItself)]).or(throw, &[]).add(&[ReturnValue]).end()
             }
             "SetFileAttributes0(JI)V" => return simple(&[Local(0), Local(2), Sys(Sys::SetAttributes)]),
             // When it was made, read and written; -1 leaves it. One time is kept here, the last.
@@ -314,6 +313,11 @@ impl Jvm {
                 let fail_or_on = |code: &mut Code, n: u32| {
                     code.add(&[Dup(1, 0), If(self::If::Ge, label(n))]).add(&fails).mark(n);
                 };
+                // A link itself, if that is what is wanted (0x800). Simple: in one step.
+                code.add(&[Local(4), Const(0x800), AND, If(self::If::Eq, label(8))]);
+                code.add(&[Local(0), Sys(Sys::AttributesItself)]).or(throw, &[]);
+                code.add(&[Const(0x400), AND, If(self::If::Eq, label(8)), Local(0), Local(2), Sys(Sys::Clone)]);
+                code.or(throw, &[]).add(&[Return]).mark(8);
                 code.add(&create(0, 0x8000_0000, 3, Const(3), 0)).or(throw, &[]).add(&[SetLocal(7)]);
                 code.add(&[Local(7), stat(false), Pop(1), SetLocal(8), Pop(3), SetLocal(9)]);
                 // Not if something is there (1), or in its stead.

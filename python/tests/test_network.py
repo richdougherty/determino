@@ -72,6 +72,15 @@ class Network(unittest.TestCase):
             False: 'every address of "localhost": [localhost/127.0.0.1]',
             True: 'every address of "localhost": [localhost/127.0.0.1, localhost/0:0:0:0:0:0:0:1]'})
 
+    def test_machines_with_ipv6_find_each_other_by_it(self):
+        w, a = world("NearSix", ipv6=True, name="db", arguments=["serves"])
+        b = w.java(CLASSES, "NearSix", ipv6=True, arguments=["other.example"])
+        self.assertEqual((a.ipv6_address, b.ipv6_address, w.java(CLASSES, "NearSix").ipv6_address), ("fd00::1", "fd00::2", None))
+        w.set_addresses("other.example", ["fd00::1", a])
+        w.run(until={a.main: determino.text("accept")}, only=[a.main])
+        w.run(max_steps=30_000_000)
+        self.assertIn("a stream by IPv6: 16 fd00:0:0:0:0:0:0:2 other.example/[fd00:0:0:0:0:0:0:1]:8000", said(b))
+
 
 if __name__ == "__main__":
     unittest.main()

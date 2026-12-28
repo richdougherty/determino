@@ -19,7 +19,7 @@ pub use pipes::Pipe;
 pub use socket::{options, Kind, Socket, State, Way};
 
 use crate::disk::{Error, Node};
-use crate::net::ip::Ip;
+use crate::net::ip::{Ip, NEAR};
 use crate::os::completion_ports::{Begun, Port};
 use crate::os::directory_changes::Reports;
 use crate::os::inotify::Changes;
@@ -62,7 +62,7 @@ pub struct Sockets {
     pub system: System,
     /// The machine's own, beside 127.0.0.1.
     pub ip: u32,
-    /// It has IPv6 too, with `::1` for itself. Simple: nothing else of it, so that others are reached by IPv4 only.
+    /// It has IPv6 too: `::1` for itself, and [`Sockets::six`]. Simple: no link-local addresses.
     pub ipv6: bool,
     /// It speaks with the real world, which knows by itself what can be reached from where.
     pub is_real: bool,
@@ -226,8 +226,18 @@ impl Sockets {
         self.sockets.get_mut(&n).expect("an open socket is there")
     }
 
+    /// The machine's address of IPv6 that others know, if it has one: `fd00::1` beside 10.0.0.1.
+    pub fn six(&self) -> Option<Ip> {
+        self.ipv6.then_some(Ip::Six(NEAR, (self.ip & 0xff_ffff) as u64))
+    }
+
+    /// It has this address, which others can reach.
+    pub fn is_known_as(&self, ip: Ip) -> bool {
+        ip == Ip::Four(self.ip) || self.six() == Some(ip)
+    }
+
     fn is_own(&self, ip: Ip) -> bool {
-        (self.is_itself(ip) && (self.ipv6 || ip.is_four())) || ip == Ip::Four(self.ip)
+        (self.is_itself(ip) && (self.ipv6 || ip.is_four())) || self.is_known_as(ip)
     }
 
     /// macOS has one address of its own for that, and Linux all that begin with 127.
@@ -373,7 +383,7 @@ impl Sockets {
                 own
             });
         }
-        let has_way = to.is_four() || to.is_loopback();
+        let has_way = to.is_four() || to.is_loopback() || (self.ipv6 && to.is_near());
         let is_other = !own.is_any() && own.is_four() != to.is_four();
         match self.system {
             System::Linux if !has_way && is_stream && to.needs_scope() => return Err("EINVAL"),
@@ -391,7 +401,7 @@ impl Sockets {
         Ok(match own {
             _ if !own.is_any() => own,
             _ if to.is_loopback() => to.loopback(),
-            _ => Ip::Four(self.ip),
+            _ => self.six().filter(|_| !to.is_four()).unwrap_or(Ip::Four(self.ip)),
         })
     }
 

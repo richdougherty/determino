@@ -10,7 +10,6 @@ use crate::disk::BackgroundOp;
 use crate::drive::Who;
 use crate::guest::{Answer, Request, Stop};
 use crate::net::Network;
-use crate::os::system::System;
 use crate::os::Machine;
 use crate::outside::Outside;
 use serde::{Deserialize, Serialize};
@@ -342,7 +341,7 @@ impl World {
                 return Ok(machine.is_some_and(|m| m.disk.tear(n, p, from, to)));
             }
             Step::Room(m, pages) => match self.machines.get_mut(m as usize) {
-                Some(m) if m.system == System::Linux => m.disk.has_room(u64::try_from(pages).ok()),
+                Some(m) => m.disk.has_room(u64::try_from(pages).ok()),
                 _ => return Ok(false),
             },
         }

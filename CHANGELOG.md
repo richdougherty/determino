@@ -1,5 +1,12 @@
 # Changes
 
+## 0.37.0, 28 December 2026
+
+- Machines created with `ipv6=True` reach each other [by IPv6](docs/reference/emulated/network.md#ipv6). `machine.ipv6_address` returns such an address, and `world.set_addresses` accepts them.
+- [A full disk](docs/reference/emulated/files.md#a-full-disk) on macOS and Windows: a write that does not fit writes nothing, and on Windows `setLength` takes space.
+- [Symbolic links on Windows](docs/reference/emulated/windows.md#symbolic-links).
+- On Linux with JDK 21, a program can set the times of a symbolic link itself.
+
 ## 0.36.0, 28 December 2026
 
 - RMI and remote management (JMX over RMI) work, within one JVM and between machines. `java.util.prefs` works on Linux.

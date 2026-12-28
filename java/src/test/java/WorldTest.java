@@ -198,6 +198,19 @@ public class WorldTest {
         }
     }
 
+    static void machinesWithIpv6FindEachOtherByIt() {
+        try (World w = new World()) {
+            Machine db = w.java(GUESTS, "NearSix").ipv6(true).name("db").arguments("serves").start();
+            Machine other = w.java(GUESTS, "NearSix").ipv6(true).arguments("other.example").start();
+            same("fd00::1", db.ipv6Address().get());
+            same(false, w.java(GUESTS, "NearSix").start().ipv6Address().isPresent());
+            w.setAddresses("other.example", "fd00::1", db.address());
+            w.run().only(db.main()).until(Point.text("accept")).go();
+            w.run().maxSteps(30_000_000).go();
+            same(true, other.console().contains("a stream by IPv6: 16 fd00:0:0:0:0:0:0:2 other.example/[fd00:0:0:0:0:0:0:1]:8000"));
+        }
+    }
+
     /** The one thread has stored the high half when the other loads both. */
     static void aLongComesInTwoHalvesOn32Bits() {
         try (World w = new World()) {
@@ -492,14 +505,13 @@ public class WorldTest {
     static void aFullDiskTakesAPartOfAWrite() {
         try (World w = new World()) {
             Machine jvm = w.java(GUESTS, "Full").arguments("/tmp").start();
-            // JAVA_HOME's JDK may be one for macOS or Windows, whose disks always have room.
-            if (!jvm.quirks().containsKey("linux-listener-end")) {
-                fails(IllegalStateException.class, () -> jvm.limitDiskSpace(1));
-                return;
-            }
             jvm.limitDiskSpace(1);
             w.run().go();
-            same(true, jvm.console().startsWith("a: 4096\nb in part: java.io.IOException: No space left on device\n"));
+            // JAVA_HOME's JDK may be one for macOS or Windows, which write nothing of what doesn't fit.
+            boolean linux = jvm.quirks().containsKey("linux-listener-end");
+            String first = jvm.console().lines().findFirst().orElseThrow();
+            same(true, linux ? first.equals("a: 4096") : first.startsWith("a: java.io.IOException: "));
+            same(true, jvm.console().contains("b in part: java.io.IOException: "));
         }
     }
 

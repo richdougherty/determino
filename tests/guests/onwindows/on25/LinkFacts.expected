@@ -1,0 +1,176 @@
+Windows Server 2025
+  f -> file: AT\f
+  d -> dir: AT\d
+  n -> nothing: AT\n
+  o -> o: AT\o
+  two -> f: AT\two
+  abs -> AT\file: AT\abs
+  up -> dir\..\file: AT\up
+  slash -> dir/in: AT\slash
+  f -> file: java.nio.file.FileAlreadyExistsException "AT\f"
+  late -> later: AT\late
+f
+  exists, not following: true true false
+  File: true true false 4 AT\file
+  attributes: file 4
+  attributes of the link: link 0
+  is: true false false true
+  target: file
+  real: AT\file
+  real, not following: AT\f
+  read: text
+  listed: java.nio.file.NotDirectoryException "AT\f"
+  the same as file: true
+d
+  exists, not following: true true false
+  File: true false true 0 AT\dir
+  attributes: directory 0
+  attributes of the link: link 0
+  is: true true false false
+  target: dir
+  real: AT\dir
+  real, not following: AT\d
+  read: java.nio.file.AccessDeniedException "AT\d"
+  listed: [in]
+  the same as file: false
+n
+  exists, not following: false true true
+  File: false false false 0 AT\n
+  attributes: java.nio.file.NoSuchFileException "AT\n"
+  attributes of the link: link 0
+  is: true false false false
+  target: nothing
+  real: java.nio.file.NoSuchFileException "AT\n"
+  real, not following: AT\n
+  read: java.nio.file.NoSuchFileException "AT\n"
+  listed: java.nio.file.NotDirectoryException "AT\n"
+  the same as file: java.nio.file.NoSuchFileException "AT\n"
+o
+  exists, not following: false true false
+  File: false false false 0 AT\o
+  attributes: java.nio.file.FileSystemException "AT\o: The name of the file cannot be resolved by the system"
+  attributes of the link: link 0
+  is: true false false false
+  target: o
+  real: java.nio.file.FileSystemException "AT\o: The name of the file cannot be resolved by the system"
+  real, not following: AT\o
+  read: java.nio.file.FileSystemException "AT\o: The name of the file cannot be resolved by the system"
+  listed: java.nio.file.NotDirectoryException "AT\o"
+  the same as file: java.nio.file.FileSystemException "AT\o: The name of the file cannot be resolved by the system"
+two
+  exists, not following: true true false
+  File: true true false 4 AT\file
+  attributes: file 4
+  attributes of the link: link 0
+  is: true false false true
+  target: f
+  real: AT\file
+  real, not following: AT\two
+  read: text
+  listed: java.nio.file.NotDirectoryException "AT\two"
+  the same as file: true
+abs
+  exists, not following: true true false
+  File: true true false 4 AT\file
+  attributes: file 4
+  attributes of the link: link 0
+  is: true false false true
+  target: AT\file
+  real: AT\file
+  real, not following: AT\abs
+  read: text
+  listed: java.nio.file.NotDirectoryException "AT\abs"
+  the same as file: true
+up
+  exists, not following: true true false
+  File: true true false 4 AT\file
+  attributes: file 4
+  attributes of the link: link 0
+  is: true false false true
+  target: dir\..\file
+  real: AT\file
+  real, not following: AT\up
+  read: text
+  listed: java.nio.file.NotDirectoryException "AT\up"
+  the same as file: true
+slash
+  exists, not following: true true false
+  File: true true false 5 AT\dir\in
+  attributes: file 5
+  attributes of the link: link 0
+  is: true false false true
+  target: dir\in
+  real: AT\dir\in
+  real, not following: AT\slash
+  read: inner
+  listed: java.nio.file.NotDirectoryException "AT\slash"
+  the same as file: false
+late
+  exists, not following: false true false
+  File: false false false 0 AT\late
+  attributes: java.nio.file.AccessDeniedException "AT\late"
+  attributes of the link: link 0
+  is: true false false false
+  target: later
+  real: java.nio.file.AccessDeniedException "AT\late"
+  real, not following: AT\late
+  read: java.nio.file.AccessDeniedException "AT\late"
+  listed: java.nio.file.NotDirectoryException "AT\late"
+  the same as file: java.nio.file.AccessDeniedException "AT\late"
+d\in
+  exists, not following: true true false
+  File: true true false 5 AT\dir\in
+  attributes: file 5
+  attributes of the link: file 5
+  is: false false false true
+  target: java.nio.file.NotLinkException "AT\d\in: The file or directory is not a reparse point"
+  real: AT\dir\in
+  real, not following: AT\d\in
+  read: inner
+  listed: java.nio.file.NotDirectoryException "AT\d\in"
+  the same as file: false
+late\x
+  exists, not following: true true false
+  File: true true false 1 AT\later\x
+  attributes: file 1
+  attributes of the link: file 1
+  is: false false false true
+  target: java.nio.file.NotLinkException "AT\late\x: The file or directory is not a reparse point"
+  real: AT\later\x
+  real, not following: java.nio.file.FileSystemException "AT\late\x: The directory name is invalid"
+  read: x
+  listed: java.nio.file.NotDirectoryException "AT\late\x"
+  the same as file: false
+Changes
+  written through f: more text, f is link 0
+  written through n: true file 4
+  made new where a link is: java.nio.file.FileAlreadyExistsException "AT\f"
+  opened, not following: java.io.IOException "File is symbolic link"
+  a stream through o: java.io.FileNotFoundException "AT\o (The name of the file cannot be resolved by the system)"
+  a directory where a link is: java.nio.file.FileAlreadyExistsException "AT\d"
+  directories through a link: AT\d\a\b
+  createDirectories of a link to one: AT\d
+  a hard link to a link: link 0
+  copy of f: file 9
+  copy of the link f: link 0 to file
+  copy of d: directory 0
+  move of f: link 0, more text
+  move of d: link 0
+  a file moved over a link: file 1, file is still more text
+  a file moved over a link at once: file 1
+  File.renameTo of a link: true true
+  times of the link: 1970-01-01T00:00:05Z false
+  delete of a link to a file: true
+  delete of a link to a directory: true
+  File.delete of a link to a directory: true true
+  delete of a link to nothing: false
+  w -> dir: AT\w
+  walk: [, c1, c2, c3, dir, dir/a, dir/a/b, dir/in, file, hard, later, later/x, m, n, nothing, slash, two, up, w]
+  walk, following: [, c1, c2, c3, dir, dir/a, dir/a/b, dir/in, file, hard, later, later/x, m, n, nothing, slash, two, up, w, w/a, w/a/b, w/in]
+A mapped file that is made shorter
+  setLength: java.io.IOException "The requested operation cannot be performed on a file with a user-mapped section open"
+  a load within its last page: 0
+  a load behind: 0
+  a store behind: true
+  force: goes well
+  delete: java.nio.file.FileSystemException "AT\big: The process cannot access the file because it is being used by another process"

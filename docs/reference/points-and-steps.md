@@ -61,7 +61,7 @@ Name classes with or without their package, and nested classes as `Outer$Inner`.
 | **Disk** | |
 | `partly m/p/t/n` \* | on Linux: the thread performs the next `n` bytes of the file read or write it stands before, and stays [in the middle of it](emulated/files.md#in-the-middle-of-a-write) |
 | `send m/n`, `page m/n/p`, `commit m`, `written m/n` | the disk performs a waiting operation: see [files](emulated/files.md) |
-| `room m/n` \* | on Linux: the disk is full except for `n` pages of 4096 bytes; -1 restores free space |
+| `room m/n` \* | the disk is full except for `n` pages of 4096 bytes; -1 restores free space |
 | `refuse m/n/p` \* | on ext4: the drive refuses to write page `p` of file `n` the next time it receives it |
 | `tear m/n/p/from/to` \* | on ext4: the drive writes page `p` of file `n` from byte `from` to byte `to`, and [not the rest yet](emulated/files.md#a-page-that-is-half-written) |
 | `kill m/p` \* | process `p` ends, and its program has no say in it: what it had open is closed, and its locks are released |
