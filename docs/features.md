@@ -11,7 +11,7 @@
 | [Operating systems](#operating-systems) | 1 | 2 | 1 |  |  |
 | [Libraries and applications](software.md) | 126 |  |  |  |  |
 | [JVMs](#jvms) | 1 | 1 | 3 |  |  |
-| [The language and its class files](#the-language-and-its-class-files) | 7 | 2 |  | 1 |  |
+| [The language and its class files](#the-language-and-its-class-files) | 8 | 1 |  | 1 |  |
 | [Threads](#threads) | 7 |  |  |  |  |
 | [Memory and the collector](#memory-and-the-collector) | 4 |  | 1 |  |  |
 | [The JDK's library](#the-jdks-library) | 12 | 4 | 6 |  |  |
@@ -42,6 +42,7 @@ In this order, as planned today.
 - [x] Limits of memory like a real JVM's (0.22)
 - [x] Commands of the debugger for the disk, the clock, the network and the power (0.23)
 - [x] `determino-java`, with the words of the `java` command (0.25)
+- [x] Programs that are modules (0.26)
 - [ ] Packages: PyPI, Maven Central, crates.io
 
 ## Java versions
@@ -104,7 +105,7 @@ Whose behaviour is emulated, where Java leaves it open or a JVM differs from the
 | ✅ | Lambdas, method references, string concatenation |  |
 | ✅ | Records, sealed classes, enums |  |
 | ✅ | Patterns in switch and instanceof |  |
-| 🟡 | Modules | a program can't itself be started as a module |
+| ✅ | Modules |  |
 | 🟡 | Class loaders of a program's own | loader constraints aren't checked |
 | ✅ | Reflection, method handles, VarHandle, proxies |  |
 | ✅ | Helpful NullPointerException messages |  |
@@ -277,5 +278,5 @@ One protocol for all of them is the plan, so that each can do what the others ca
 | ⬜ | Programs to download, without a compiler |  |
 | ✅ | JUnit's own tests, steered by a script | [how](guides/junit.md) |
 | ⬜ | JUnit extension |  |
-| 🟡 | As the `java` command: the same options, on a machine of your choice | `determino-java`, but for modules and files with options. [How](guides/java-command.md) |
+| 🟡 | As the `java` command: the same options, on a machine of your choice | `determino-java`, but for modules beside a class path. [How](guides/java-command.md) |
 | ⬜ | In the real world, as a JVM for daily use |  |

@@ -1,5 +1,11 @@
 # Changes
 
+## 0.26.0, 28 December 2026
+
+- A program that is a module can be started: `determino-java -p mods -m app/app.Main`, or `options=["--module=app/app.Main"]` with the module path as the files. So can one that a program starts as a process.
+- `determino-java` takes `@file` for words of its command line.
+- A file of more than 1 GB on the class path is refused with a message, instead of filling this computer's memory.
+
 ## 0.25.0, 28 December 2026
 
 - `determino-java` takes the words of the `java` command and runs the program in a world. It says where the threads stand when none can go on, and `--save` keeps the run to go back over. [How](docs/guides/java-command.md).

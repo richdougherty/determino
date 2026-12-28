@@ -213,8 +213,9 @@ impl Jvm {
         for c in ["MethodHandle", "MemberName", "MethodHandleNatives"] {
             code.extend([self.refer(Ref::Mirror(format!("java/lang/invoke/{c}"))), InitClass]);
         }
-        // The modules, then the loader of the program's classes.
-        code.extend([Const(1), Const(1), self.refer(call(STATICALLY, "java/lang/System", "initPhase2(ZZ)I")), Pop(1)]);
+        // The modules, then the loader of the program's classes. If a module isn't there, it says so itself.
+        code.extend([Const(0), Const(0), self.refer(call(STATICALLY, "java/lang/System", "initPhase2(ZZ)I"))]);
+        code.extend([self::If(self::If::Eq, code.len() as u32 + 3), Const(1), Sys(crate::jvm::native::sys::Sys::End)]);
         code.push(self.refer(call(STATICALLY, "java/lang/System", "initPhase3()V")));
         if self.version.starts_continuations() {
             code.extend([self.refer(Ref::Mirror("jdk/internal/vm/Continuation".into())), InitClass]);
@@ -228,7 +229,11 @@ impl Jvm {
             let check = "checkAndLoadMain(ZILjava/lang/String;)Ljava/lang/Class;";
             let check = self.refer(call(STATICALLY, "sun/launcher/LauncherHelper", check));
             let what = self.refer(Ref::Main);
-            let mode = if self.main.ends_with(".jar") { 2 } else { 1 };
+            let mode = match self.has_main_module() {
+                true => 3,
+                false if self.main.ends_with(".jar") => 2,
+                false => 1,
+            };
             code.extend([Const(1), Const(mode), what, check, SetLocal(1), Local(1), InitClass]);
             code.extend([Const(0), self.refer(Ref::Arguments), Local(1), CallMain]);
         } else {

@@ -52,8 +52,24 @@ class Java(unittest.TestCase):
             c = Command(["-Da=b", "--add-opens", "x/y=ALL-UNNAMED", "-cp", os.path.join(at, "*") + os.pathsep + "nowhere", "Main", "-cp", "z"])
             self.assertEqual((c.options, c.main, c.arguments), (["-Da=b", "--add-opens=x/y=ALL-UNNAMED"], "Main", ["-cp", "z"]))
             self.assertEqual([os.path.basename(p) for p in c.files.split(os.pathsep)], ["a.JAR", "b.jar"])
+        self.assertIn("nothing of this path is there: nowhere", self.runs("-cp", "nowhere", "Main")[2])
         c = Command(["-jar", "x.jar", "1"])
         self.assertEqual((c.files, c.arguments), ("x.jar", ["1"]))
-        for wrong in ([], ["-cp"], ["-cp", "x"], ["-m", "a/b"], ["@file", "Main"]):
-            with self.assertRaises(ValueError):
+        for wrong in ([], ["-cp"], ["-cp", "x"], ["-m", "a/b"], ["-p", "x", "Main"], ["@nowhere", "Main"]):
+            with self.assertRaises((ValueError, OSError)):
                 Command(wrong)
+
+    def test_words_can_stand_in_a_file(self):
+        with tempfile.TemporaryDirectory() as at:
+            file = pathlib.Path(at, "words")
+            file.write_text("# a remark\n-Da='b c' -Dd=\"e \\\\ f\"\n-cp \"@x y\"\n", encoding="utf-8")
+            c = Command([f"@{file}", "Main", "@two"])
+            self.assertEqual((c.options, c.path, c.main, c.arguments), (["-Da=b c", "-Dd=e \\ f"], "@x y", "Main", ["@two"]))
+
+    def test_a_program_that_is_a_module(self):
+        status, out, wrong = self.runs("-p", str(GUESTS / "modular" / "files"), "-m", "app/app.Main", "a", "b")
+        self.assertEqual((status, wrong), (0, ""))
+        self.assertTrue((GUESTS / "modular" / "real.txt").read_text(encoding="utf-8").startswith(out))
+        status, _, wrong = self.runs("-p", FILES, "-m", "nope/x.Y")
+        self.assertNotEqual(status, 0)
+        self.assertIn("Module nope not found", wrong)

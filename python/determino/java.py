@@ -7,8 +7,9 @@ import glob
 import io
 import os
 import pathlib
+import re
 import sys
-from typing import Optional
+from typing import Iterator, Optional
 
 from . import Machine, NotModelled, World
 
@@ -26,8 +27,10 @@ class Command:
     def __init__(self, words: list[str]):
         self.path = os.environ.get("CLASSPATH") or "."
         self.options: list[str] = []
-        self.is_jar = False
-        left = iter(words)
+        self.is_jar = self.is_module = False
+        modules: Optional[str] = None
+        all_words = Words(words)
+        left = iter(all_words)
 
         def value(word: str) -> str:
             for v in left:
@@ -44,8 +47,14 @@ class Command:
                 self.main, self.is_jar = value(word), True
             elif word in WITH_A_WORD:
                 self.options.append(f"{word}={value(word)}")
-            elif word in ("-m", "--module", "-p", "--module-path") or word.startswith(("--module=", "--module-path=", "@")):
-                raise ValueError(f"{word}: a program that is a module, and files with options, can't be started so")
+            elif word in ("-p", "--module-path"):
+                modules = value(word)
+            elif word.startswith("--module-path="):
+                modules = word.split("=", 1)[1]
+            elif word in ("-m", "--module"):
+                self.main, self.is_module = value(word), True
+            elif word.startswith("--module="):
+                self.main, self.is_module = word.split("=", 1)[1], True
             elif word.startswith("-"):
                 self.options.append(word)
             else:
@@ -53,8 +62,15 @@ class Command:
             if self.main:
                 break
         if not self.main:
-            raise ValueError("no main class, and no -jar")
-        self.arguments = list(left)
+            raise ValueError("no main class, no -jar and no -m")
+        if self.is_module:
+            if modules is None:
+                raise ValueError(f"-m {self.main}: -p has to say where the program's modules are")
+            self.path = modules
+            self.options.append(f"--module={self.main}")
+        elif modules is not None:
+            raise ValueError("-p without -m: modules beside a class path can't be had yet")
+        self.arguments = all_words.rest()
 
     @property
     def files(self) -> str:
@@ -65,7 +81,43 @@ class Command:
         for part in filter(None, self.path.split(os.pathsep)):
             is_all = part == "*" or part.endswith(("/*", os.sep + "*"))
             parts += sorted(glob.glob(glob.escape(part[:-1]) + "*.[jJ][aA][rR]")) if is_all else [part]
-        return os.pathsep.join(p for p in parts if os.path.exists(p))
+        there = [p for p in parts if os.path.exists(p)]
+        if not there:
+            raise ValueError(f"nothing of this path is there: {self.path}")
+        return os.pathsep.join(there)
+
+
+class Words:
+    """The words after `java`, with those of a file in place of `@FILE` until the program is named."""
+
+    def __init__(self, words: list[str]):
+        self.left = [(w, True) for w in reversed(words)]
+
+    def __iter__(self) -> Iterator[str]:
+        while self.left:
+            word, can_be_file = self.left.pop()
+            if not can_be_file or not word.startswith("@"):
+                yield word
+            elif word.startswith("@@"):
+                yield word[1:]
+            else:
+                with open(word[1:], encoding="utf-8") as f:
+                    self.left += [(w, False) for w in reversed(in_a_file(f.read()))]
+
+    def rest(self) -> list[str]:
+        """What is the program's, as it stands there."""
+        return [w for w, _ in reversed(self.left)]
+
+
+def in_a_file(text: str) -> list[str]:
+    """Words with blanks or lines between them. Quotes keep blanks in, a backslash within them stands before what is meant as it is,
+    and # begins a remark."""
+    words = []
+    for m in re.finditer(r"""#[^\n]*|((?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s"'])+)""", text, re.DOTALL):
+        if m[1]:
+            words.append(re.sub(r""""((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)'""",
+                                lambda q: re.sub(r"\\(.)", r"\1", q[1] if q[1] is not None else q[2]), m[1], flags=re.DOTALL))
+    return words
 
 
 def tells(machine: Machine, steps: int) -> str:
@@ -133,7 +185,7 @@ def main(args: Optional[list[str]] = None) -> int:
         if a.save and any(pathlib.Path(p).resolve() in pathlib.Path(a.save).resolve().parents for p in command.files.split(os.pathsep)):
             raise ValueError(f"--save {a.save}: that is on the class path, where the next run would read it")
         world = World()
-        machine = world.java(command.files, "" if command.is_jar else command.main, memory=a.memory, jdk=a.jdk, jvm=a.jvm, seed=a.seed,
+        machine = world.java(command.files, "" if command.is_jar or command.is_module else command.main, memory=a.memory, jdk=a.jdk, jvm=a.jvm, seed=a.seed,
                              options=command.options, arguments=command.arguments, pace=10)
         for name in a.file:
             with open(name, "rb") as f:

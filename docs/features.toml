@@ -55,6 +55,9 @@ in = "0.23"
 what = "`determino-java`, with the words of the `java` command"
 in = "0.25"
 [[roadmap]]
+what = "Programs that are modules"
+in = "0.26"
+[[roadmap]]
 what = "Packages: PyPI, Maven Central, crates.io"
 
 [areas."Java versions"]
@@ -99,7 +102,7 @@ about = "Whose behaviour is emulated, where Java leaves it open or a JVM differs
 "Lambdas, method references, string concatenation" = "done"
 "Records, sealed classes, enums" = "done"
 "Patterns in switch and instanceof" = "done"
-"Modules" = "part: a program can't itself be started as a module"
+"Modules" = "done"
 "Class loaders of a program's own" = "part: loader constraints aren't checked"
 "Reflection, method handles, VarHandle, proxies" = "done"
 "Helpful NullPointerException messages" = "done"
@@ -234,5 +237,5 @@ about = "One protocol for all of them is the plan, so that each can do what the 
 "Programs to download, without a compiler" = "todo"
 "JUnit's own tests, steered by a script" = "done: [how](guides/junit.md)"
 "JUnit extension" = "todo"
-"As the `java` command: the same options, on a machine of your choice" = "part: `determino-java`, but for modules and files with options. [How](guides/java-command.md)"
+"As the `java` command: the same options, on a machine of your choice" = "part: `determino-java`, but for modules beside a class path. [How](guides/java-command.md)"
 "In the real world, as a JVM for daily use" = "todo"
