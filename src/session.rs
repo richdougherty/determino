@@ -7,6 +7,7 @@
 use crate::drive::Who;
 use crate::guest::Stop;
 use crate::history::History;
+use crate::outside::Log;
 use crate::script::Run;
 use crate::world::{Step, World};
 use serde::{Deserialize, Serialize};
@@ -105,11 +106,14 @@ fn who(word: &str) -> Option<Who> {
 struct Session<W> {
     /// The version that wrote it, which has to come first: by it a session is told from a world.
     determino: String,
-    done: Vec<Vec<String>>,
+    /// Each with its place then in the log.
+    done: Vec<(Vec<String>, usize)>,
     /// So many of these, and so many steps of the next: there the world is.
     at: (usize, u64),
     /// After so many of what was done.
     worlds: Vec<(usize, W)>,
+    /// What came from the real world, if it was in touch with that.
+    log: Option<Log>,
 }
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -121,9 +125,9 @@ impl History {
             return self.world().save(path);
         }
         let (done, at, worlds) = self.parts();
-        let done = done.iter().map(|d| d.iter().map(Line::to_string).collect()).collect();
+        let done = done.iter().map(|(d, told)| (d.iter().map(Line::to_string).collect(), *told)).collect();
         let mut file = BufWriter::new(File::create(path).map_err(|e| e.to_string())?);
-        let session = Session { determino: VERSION.into(), done, at, worlds };
+        let session = Session { determino: VERSION.into(), done, at, worlds, log: self.world().log() };
         serde_json::to_writer(&mut file, &session).map_err(|e| e.to_string())?;
         file.flush().map_err(|e| e.to_string())
     }
@@ -144,8 +148,12 @@ impl History {
             ));
         }
         let wrong = |e: String| format!("this version can't read the session in {}: {e}", path.display());
-        let session: Session<World> = serde_json::from_reader(file).map_err(|e| wrong(e.to_string()))?;
-        let lines = |d: &Vec<String>| d.iter().map(|l| l.parse()).collect::<Result<Vec<Line>, String>>();
+        let mut session: Session<World> = serde_json::from_reader(file).map_err(|e| wrong(e.to_string()))?;
+        if let Some(log) = &session.log {
+            session.worlds.iter_mut().for_each(|w| w.1.has_log(log));
+        }
+        let line = |l: &String| l.parse::<Line>();
+        let lines = |(d, told): &(Vec<String>, usize)| Ok((d.iter().map(line).collect::<Result<_, String>>()?, *told));
         let done = session.done.iter().map(lines).collect::<Result<_, _>>().map_err(wrong)?;
         History::again(done, session.at, session.worlds).map_err(|e| wrong(e.0))
     }
@@ -153,8 +161,8 @@ impl History {
     /// What was done since the history began, up to now.
     pub fn script(&self) -> Vec<Line> {
         let (done, (i, n), _) = self.parts();
-        let mut all: Vec<Line> = done[..i].concat();
-        match done.get(i).map(|d| &d[..]) {
+        let mut all: Vec<Line> = done[..i].iter().flat_map(|d| d.0.clone()).collect();
+        match done.get(i).map(|d| &d.0[..]) {
             Some([Line::Run(run)]) if n > 0 => all.push(Line::Run(Run { most: n, ..run.clone() })),
             Some(steps) => all.extend_from_slice(&steps[..n as usize]),
             None => {}

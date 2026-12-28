@@ -8,12 +8,14 @@ use crate::disk::Error;
 use crate::guest::{stop, Answer, Request, Stop};
 use crate::os::start::Launch;
 use crate::os::{flags, Machine, Program, Thing};
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 const PIECE: usize = 1 << 16;
 const DIRECTORY: u32 = 0o040000;
 
 /// An end of a pipe of the machine's that a child has.
+#[derive(Clone, Serialize, Deserialize)]
 struct Pipe {
     of: u32,
     /// The open file that keeps it open.
@@ -21,13 +23,14 @@ struct Pipe {
     goes: Goes,
 }
 
+#[derive(Clone, Serialize, Deserialize)]
 enum Goes {
     /// What the program writes to the child: so much is on its way.
     In(usize),
     Out(Reader),
 }
 
-#[derive(Default)]
+#[derive(Clone, Default, Serialize, Deserialize)]
 pub(super) struct Children {
     pipes: BTreeMap<Number, Pipe>,
     /// Those that run: the machine's number for each, and the system's.

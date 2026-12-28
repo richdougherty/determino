@@ -187,6 +187,11 @@ const MAC_OPTIONS: [((i64, i64), (i64, i64)); 20] = [
 /// Each user has a folder of their own for that.
 pub(crate) const MAC_TEMPORARY: &str = "/var/folders/us/er/T/";
 
+/// The error that has this name.
+pub(crate) fn error_named(name: &str) -> Option<crate::disk::Error> {
+    ERRORS.iter().map(|e| e.0).find(|e| *e == name)
+}
+
 impl System {
     pub(crate) fn is_mac(self) -> bool {
         self == System::Mac

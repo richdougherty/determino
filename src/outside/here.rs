@@ -82,6 +82,8 @@ pub struct Here {
     all: BTreeMap<Number, There>,
     tells: Sender<Event>,
     events: Receiver<Event>,
+    /// The next, which was waited for.
+    early: Option<Event>,
     /// Accepted by a thread, and not told yet.
     came: Receiver<(Number, TcpStream)>,
     comes: Sender<(Number, TcpStream)>,
@@ -221,7 +223,7 @@ impl Default for Here {
     fn default() -> Here {
         let ((tells, events), (comes, came)) = (channel(), channel());
         let (began, next, all) = (Instant::now(), Arc::new(AtomicU32::new(1)), BTreeMap::new());
-        Here { began, next, all, tells, events, came, comes, who: None }
+        Here { began, next, all, tells, events, early: None, came, comes, who: None }
     }
 }
 
@@ -239,7 +241,7 @@ fn reads(n: Number, mut from: impl Read + Send + 'static, tells: Sender<Event>) 
                     }
                 }
                 Err(e) if e.kind() == ErrorKind::Interrupted => {}
-                Err(e) => break Some(name_of(&e)),
+                Err(e) => break Some(Failed(name_of(&e))),
             }
         };
         _ = tells.send(Event::End(n, end));
@@ -528,7 +530,7 @@ impl Posix for Here {
                 _ = comes.send((n, own));
                 Ok(at)
             });
-            Event::Connected(n, told(made))
+            Event::Connected(n, told(made).map_err(Failed))
         });
         n
     }
@@ -674,12 +676,18 @@ impl Posix for Here {
         says("kill", &[&format!("-{signal}"), &process.to_string()]).map(|_| ()).ok_or("ESRCH")
     }
 
-    fn next(&mut self, wait: Duration) -> Option<Event> {
-        let e = if wait.is_zero() { self.events.try_recv().ok() } else { self.events.recv_timeout(wait).ok() }?;
+    fn waits(&mut self, most: Duration) {
+        if self.early.is_none() {
+            self.early = self.events.recv_timeout(most).ok();
+        }
+    }
+
+    fn comes(&mut self) -> Option<Event> {
+        let e = self.early.take().or_else(|| self.events.try_recv().ok())?;
         while let Ok((n, own)) = self.came.try_recv() {
             match carries(n, own, &self.tells) {
                 Ok(there) => _ = self.all.insert(n, there),
-                Err(e) => _ = self.tells.send(Event::End(n, Some(name_of(&e)))),
+                Err(e) => _ = self.tells.send(Event::End(n, Some(Failed(name_of(&e))))),
             }
         }
         Some(e)

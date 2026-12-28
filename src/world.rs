@@ -22,7 +22,7 @@ pub struct World {
     pub network: Network,
     /// The machine that has this computer's files, network, clock and terminal, if one has. See [`crate::outside`].
     pub real: Option<u32>,
-    #[serde(skip)]
+    #[serde(default)]
     pub outside: Outside,
 }
 
@@ -352,6 +352,7 @@ impl World {
     /// After a [`Stop`] the thread still stands before what isn't modelled.
     pub fn step(&mut self, s: Step) -> Result<bool, Stop> {
         let done = self.does(s);
+        self.outside.steps += matches!(done, Ok(true)) as u64;
         // Whatever of a mapped file it stored is in the file with the same step.
         self.machines.iter_mut().for_each(|m| m.carries_over());
         done
@@ -561,6 +562,9 @@ impl World {
 
     /// The written form into a file, bit by bit: that of a large world takes several times the memory of the world.
     pub fn save(&self, path: &Path) -> Result<(), String> {
+        if self.real.is_some() {
+            return Err("a world in touch with the real one can be saved with its history only".into());
+        }
         let mut file = BufWriter::new(File::create(path).map_err(|e| e.to_string())?);
         serde_json::to_writer(&mut file, self).map_err(|e| e.to_string())?;
         file.flush().map_err(|e| e.to_string())

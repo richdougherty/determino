@@ -471,7 +471,7 @@ class Debugger:
             held = f"; held: {', '.join(map(str, self.all_held))}" if self.all_held else ""
             self.say(f"after {ended.steps} steps nothing more can happen{held}")
             for m in self.world.machines:
-                if m.status is not None:
+                if m.processes and m.status is not None:
                     self.say(f"machine {m.number}: the program ended with {m.status}")
 
     def do_rgo(self, words: list[str]) -> None:

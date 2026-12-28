@@ -14,12 +14,14 @@ use crate::net::ip::Ip;
 use crate::net::sockets::{Address, Kind, Socket, State};
 use crate::os::{Machine, Thing};
 use crate::world::World;
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, VecDeque};
 
 const PIECE: usize = 1 << 16;
 /// The option that lets datagrams go to everybody.
 const BROADCAST: u32 = 1 << 16 | 6;
 
+#[derive(Clone, Serialize, Deserialize)]
 struct Stream {
     /// Of the socket on the machine `outside`.
     ghost: u32,
@@ -31,6 +33,7 @@ struct Stream {
     sent: bool,
 }
 
+#[derive(Clone, Serialize, Deserialize)]
 struct Listener {
     n: Number,
     listens: bool,
@@ -38,6 +41,7 @@ struct Listener {
 }
 
 /// Who was let in outside, and not yet inside.
+#[derive(Clone, Serialize, Deserialize)]
 struct Came {
     n: Number,
     /// The program's address, and theirs.
@@ -46,6 +50,7 @@ struct Came {
     reader: Reader,
 }
 
+#[derive(Clone, Serialize, Deserialize)]
 pub(super) struct Network {
     pub(super) there: u32,
     streams: BTreeMap<Number, Stream>,

@@ -1,39 +1,39 @@
 # How it works, and how far to trust it
 
-## A world is data
+## The world as data
 
-A world is a value: machines, and the network between them. A machine has memory, a disk, clocks and a small operating system with processes; a JVM is one kind of process. Nothing in it is a real thread, file or socket.
+A `World` is an isolated, self-contained data structure representing simulated machines and the network connecting them. Each machine simulates memory, disks, clocks, and a minimal OS with processes (including JVMs). Nothing inside an isolated world touches real OS threads, files, or sockets. The exception is a machine that you [connect to the real one](../guides/java-command.md), as `determino-java` does: its files, network and clock are your computer's.
 
-That is why a world can be copied in a few milliseconds, compared with another, written to a file and read back. It is also why nothing outside gets in: a program sees only the machine that it is on.
+Because the entire state is plain data, a world can be copied in a few milliseconds, diffed against another world, or serialized to disk and reloaded later. It is also why nothing outside gets in: the Java program sees only the simulated environment.
 
-## Whoever drives decides
+## Explicit scheduling and determinism
 
-The world only says what *can* happen next and does the one thing that it is told. It never chooses. A thread's next access to memory, a packet that arrives, a page that reaches the disk, a power cut: each is one step, and the script, the debugger or `world.run()` picks it.
+The simulator exposes every possible next action—a thread's next memory access, a network packet arriving, a dirty page flushing to disk, a power cut—and only executes the exact step requested by your script, the debugger, or `world.run()`.
 
-`world.run()` picks in a plain fixed order. That is a convenience, not a claim about what a real machine would do.
+`world.run()` simply picks runnable steps in a fixed, arbitrary order. It is a convenience for advancing execution, not an attempt to model realistic hardware timing.
 
-What Java leaves open and no step decides, such as identity hashes, the order of `Set.of` or random bytes, is fixed as well. A `seed` gives another choice.
+Sources of non-determinism within a JVM, such as identity hash codes, `Set.of` iteration order, and random bytes, are also fixed deterministically and controlled via a `seed`.
 
-## The JVM
+## The JVM and layers
 
-The JVM reads class files, the program's and the JDK's, and interprets them. Locks, thread pools and the HTTP client are the JDK's own code. Only a few of the JDK's methods are done directly instead, such as what makes plain lambdas and joins strings; the [reference](../reference/emulated/jvm.md) names them. What the JDK leaves to native methods is emulated, as are monitors, class loading, references, virtual threads and memory limits, in the way that HotSpot does them.
+Determino interprets JVM bytecode directly from your `.class` files and the JDK's class files. Standard JDK components such as `java.util.concurrent` locks, thread pools, and the HTTP client run as actual JDK bytecode. Only a small set of JDK internals (such as lambda metafactories and string concatenation; see [the JVM reference](../reference/emulated/jvm.md)) are implemented directly, while native methods, monitors, class loading, references, virtual threads, and heap limits are emulated the way HotSpot does them.
 
-Memory is a layer of its own. The same program runs on memory where threads take turns, or with the rules of an x86, ARM or POWER processor. What a compiler may move is a third layer, over both.
+Memory consistency is implemented as a separate layer underneath execution, allowing the same bytecode to run with sequential consistency or under x86, ARM, or POWER memory rules. Simulated compiler optimizations (moving loads and stores) sit as a third layer on top.
 
-## Why it doesn't search
+## Why it doesn't search automatically
 
-Determino 0.7 is the machine, and leaves the choice of orders to you. That suits a fault that you know or suspect, and a test that keeps it from coming back: the script goes straight there. It doesn't suit the question "is there any order that breaks this?".
+Determino is a deterministic execution engine, not an automated schedule explorer. That makes it well suited to reproducing known or suspected bugs and writing targeted regression tests, rather than answering "is there any schedule that breaks this code?".
 
-So mind what a run says:
+Keep two caveats in mind when interpreting results:
 
-- **A fault that shows here** is one that the rules of the emulated parts allow. It is worth a look at the real thing, as our rules can be wrong.
-- **No fault** says that this one order went well. It says nothing about the others.
+- **A bug triggered in determino** is valid according to our models of the JVM, CPU, and OS. Because those models can have bugs or simplifications, you should still confirm the issue on a real machine.
+- **A passing run** tells you only that the one schedule your script executed passed. It says nothing about other thread interleavings or hardware reorderings.
 
-## How it is held against real machines
+## Validation against real machines
 
-- The test programs in [guests/](../../guests) print hundreds of details, and the expected output is what a real JDK printed. Every JVM instruction is run and compared.
-- Doug Lea's tests of `java.util.concurrent` (the JSR 166 TCK), 4,131 of them, each once in one order: on JDK 21 all but three ended as on a real JVM. Two of the three were due to the plain order that we ran them in, since changed; the third is a fault of ours in how a lambda is linked. On `arm` memory all of them ended as on a real JVM.
-- The ARM memory gave the same outcomes as an earlier model of ours on some 11,000 small programs but one, whose difference is [known](../reference/emulated/memory.md#not-modelled-or-simpler). That model was compared with the one that Arm publishes. So was POWER's, on fewer programs. x86's is the usual one with a store buffer per processor.
-- Disks and networks follow Linux's sources and what real machines answered. The rules for macOS's APFS are partly an assumption, as its source isn't open: the [reference](../reference/emulated/README.md) says where.
+- **Instruction and JDK test suite:** The test programs in [guests/](../../guests) check hundreds of observable JVM details—including every bytecode instruction—against output recorded from real JDKs.
+- **Doug Lea's JSR 166 tests:** We ran all 4,131 tests of the JSR 166 TCK for `java.util.concurrent` once each in a fixed schedule. On JDK 21, 4,128 matched a real JVM; two of the remaining three failed due to our fixed scheduling order (since changed), and one is a known bug in how determino links a lambda. Under the `arm` memory model, all 4,131 matched a real JVM.
+- **Memory models:** The `arm` memory model was cross-checked against an earlier model (which was itself tested against Arm's official specification) across ~11,000 small litmus programs, matching on all but one [known difference](../reference/emulated/memory.md#not-modelled-or-simpler). The `power` model was checked similarly on a smaller test set. The `x86` model implements standard TSO with per-core store buffers.
+- **OS, disks, and networking:** Linux behaviour is modelled from kernel source code and tests on real machines. macOS APFS behaviour is partially inferred because APFS is closed-source; see [the emulation reference](../reference/emulated/README.md) for specifics.
 
-None of this shows that it is right everywhere. If the machine does something that a real one can't, or can't do something that a real one does, [please tell us](../../CONTRIBUTING.md#report-a-difference): that is the most useful report there is.
+None of this shows full equivalence. If determino allows a behaviour that a real JVM or OS cannot produce, or fails to reproduce one that it can, please [report the discrepancy](../../CONTRIBUTING.md#report-a-difference).

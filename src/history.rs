@@ -4,6 +4,10 @@
 //! what is written in it. After anything else, the world is kept as it was then. So it is, too, now and then on a long way, so that
 //! to go back never takes much longer than some seconds of running.
 //!
+//! The real world can't be done again. But what came from it is written down with the rest: a copy of such a world has it told
+//! again, and that one can go back while the real one goes on. There the threads go as they went, and to go on is to go along
+//! what was done, up to its end.
+//!
 //! What a run comes past is found by doing it again and being told where ([`World::run_past`]).
 
 use crate::drive::Who;
@@ -19,6 +23,10 @@ use std::ops::{Deref, DerefMut};
 
 /// After so many steps the world is kept.
 const EVERY: u64 = 1_000_000;
+/// Once there are more, every other one goes, and the next are twice as far apart.
+const KEPT: usize = 32;
+const LIVE: &str = "what was done in the real world can't be undone; a copy of this one can go back";
+const AS_IT_WENT: &str = "a recording goes as it went: this is only for after its end";
 
 #[derive(Clone, Debug)]
 enum Does {
@@ -32,24 +40,32 @@ enum Does {
 struct Did {
     does: Does,
     steps: u64,
+    /// The place then in what came from the real world: some may have come after the last step.
+    told: usize,
 }
 
 impl Did {
     /// Its first so many steps, on the world before it.
     fn again(&self, world: &mut World, n: u64) -> Result<(), Stop> {
-        match &self.does {
+        world.is_told_until((n == self.steps).then_some(self.told));
+        let done = match &self.does {
             Does::Steps(all) => all[..n as usize].iter().try_for_each(|s| world.must(*s)),
             Does::Run(run) => world.run(&Run { most: n, ..run.clone() }).map(|_| ()),
             Does::Unknown if n == 0 => Ok(()),
             Does::Unknown => Err(Stop("what was done to the world here isn't known".into())),
-        }
+        };
+        world.is_told_until(None);
+        done
     }
 
     /// The same, and tells of each time that a thread stands at one of the points and then goes on.
     fn comes_past(&self, world: &mut World, n: u64, points: &Points, tells: Tells) -> Result<(), Stop> {
         match &self.does {
             Does::Run(run) => {
-                world.run_past(&Run { points: points.to_vec(), most: n, ..run.clone() }, tells)?;
+                world.is_told_until((n == self.steps).then_some(self.told));
+                let done = world.run_past(&Run { points: points.to_vec(), most: n, ..run.clone() }, tells);
+                world.is_told_until(None);
+                done?;
             }
             Does::Steps(all) => {
                 for (n, s) in (0..n).zip(all) {
@@ -75,8 +91,8 @@ impl Did {
 type Points = [(Vec<Who>, Point)];
 /// So many things were done, and so many steps of the next.
 type Place = (usize, u64);
-/// What was done, where in it the world is, and the worlds that can't be made again, each after so many things.
-type Parts<'h> = (Vec<Vec<Line>>, Place, Vec<(usize, &'h World)>);
+/// What was done, each with its place in the log, where in it the world is, and the worlds that can't be made again, each after so many things.
+type Parts<'h> = (Vec<(Vec<Line>, usize)>, Place, Vec<(usize, &'h World)>);
 
 /// A world, and how it came to be as it is. As a world it can be looked at and changed in every way: what isn't one of the methods
 /// here can't be done again, but can be gone back over.
@@ -92,13 +108,15 @@ pub struct History {
     kept: BTreeMap<usize, World>,
     /// It is being changed in a way that isn't known: what came of it is to be kept.
     changes: bool,
+    /// After so many steps the world is kept.
+    every: u64,
 }
 
 impl From<World> for History {
     /// Without a history: only the world.
     fn from(now: World) -> History {
         let (done, at, kept) = (vec![], (0, 0), BTreeMap::new());
-        History { now, keeps: false, done, at, kept, changes: false }
+        History { now, keeps: false, done, at, kept, changes: false, every: EVERY }
     }
 }
 
@@ -137,6 +155,7 @@ impl History {
         *self = History::from(std::mem::take(&mut self.now));
         self.keeps = on;
         if on {
+            self.now.records();
             self.kept.insert(0, self.now.clone());
         }
     }
@@ -151,21 +170,26 @@ impl History {
             Does::Run(run) => vec![Line::Run(Run { most: d.steps, ..run.clone() })],
             Does::Unknown => vec![Line::Changed],
         };
-        let is_needed = |i: usize| i == 0 || matches!(self.done[i - 1].does, Does::Unknown);
-        let mut worlds: Vec<_> = self.kept.iter().filter(|(i, _)| is_needed(**i)).map(|(i, w)| (*i, w)).collect();
+        let mut worlds: Vec<_> =
+            self.kept.iter().filter(|(i, _)| is_needed(&self.done, **i)).map(|(i, w)| (*i, w)).collect();
         if self.changes {
             worlds.push((self.done.len(), &self.now));
         }
-        (self.done.iter().map(lines).collect(), self.at, worlds)
+        (self.done.iter().map(|d| (lines(d), d.told)).collect(), self.at, worlds)
     }
 
     /// The history that has these parts.
-    pub(crate) fn again(done: Vec<Vec<Line>>, at: Place, worlds: Vec<(usize, World)>) -> Result<History, Stop> {
+    pub(crate) fn again(
+        done: Vec<(Vec<Line>, usize)>,
+        at: Place,
+        worlds: Vec<(usize, World)>,
+    ) -> Result<History, Stop> {
         let wrong = || Stop("its parts don't fit together".into());
         let mut given: BTreeMap<usize, World> = worlds.into_iter().collect();
         let mut h = History::new(given.remove(&0).ok_or_else(wrong)?);
-        for d in done {
+        for (d, told) in done {
             let n = h.done.len() + 1;
+            h.now.is_told_until(Some(told));
             let does = match &d[..] {
                 [Line::Changed] => {
                     h.now = given.remove(&n).ok_or_else(wrong)?;
@@ -190,7 +214,8 @@ impl History {
                 Does::Run(run) => run.most,
                 Does::Unknown => 1,
             };
-            h.done.push(Did { does, steps });
+            h.now.is_told_until(None);
+            h.done.push(Did { does, steps, told });
             h.at = (n, 0);
             h.keeps_now_and_then();
         }
@@ -214,10 +239,16 @@ impl History {
         if !self.keeps {
             return self.now.run_with(run, profile);
         }
+        if self.is_along() {
+            return self.goes_along(run);
+        }
+        let told = self.now.told();
         let ended = self.now.run_with(run, profile);
         match &ended {
-            // Whatever stopped it, no point does the next time.
-            Ok((_, n)) if *n > 0 => self.did(Does::Run(Run { points: vec![], ..run.clone() }), *n),
+            // Whatever stopped it, no point does the next time. In the real world it may only have waited.
+            Ok((_, n)) if *n > 0 || self.now.told() > told => {
+                self.did(Does::Run(Run { points: vec![], ..run.clone() }), *n)
+            }
             Ok(_) => {}
             // How far it came isn't known.
             Err(_) => {
@@ -235,11 +266,34 @@ impl History {
     /// One step. False: it can't be done now.
     pub fn step(&mut self, step: Step) -> Result<bool, Stop> {
         self.has_changed();
+        if self.is_along() {
+            let Step::Thread(m, p, t) = step else { return Err(Stop(AS_IT_WENT.into())) };
+            let run = Run { points: vec![(vec![(m, p, t)], Point::Any)], ..Run::default() };
+            return self.goes_along(&run).map(|(ended, _)| matches!(ended, Ended::At(..)));
+        }
         let could = self.now.step(step)?;
         if could && self.keeps {
             self.did(Does::Steps(vec![step]), 1);
         }
         Ok(could)
+    }
+
+    /// It stands within a recording.
+    fn is_along(&self) -> bool {
+        self.now.is_recorded() && self.at.0 < self.done.len()
+    }
+
+    /// On through what was recorded: to a point, by so many steps, or to its end. Who goes when is as it was, whatever the run says.
+    fn goes_along(&mut self, run: &Run) -> Result<(Ended, u64), Stop> {
+        let (here, before) = (self.at, self.steps());
+        let found = self.on_to(&run.points)?;
+        if self.steps() - before > run.most {
+            self.goes_to(here)?;
+            self.goes_by_steps(before + run.most)?;
+            return Ok((Ended::Long, run.most));
+        }
+        let ended = found.map_or(Ended::Rests, |(who, i)| Ended::At(who, i));
+        Ok((ended, self.steps() - before))
     }
 
     fn has_changed(&mut self) {
@@ -254,27 +308,42 @@ impl History {
         self.kept.retain(|k, _| *k <= i);
         self.done.truncate(if n > 0 { i + 1 } else { i });
         if n > 0 {
-            self.done[i].steps = n;
+            (self.done[i].steps, self.done[i].told) = (n, 0);
             if let Does::Steps(all) = &mut self.done[i].does {
                 all.truncate(n as usize);
             }
         }
+        let told = self.now.told();
         let is_kept_here = self.kept.contains_key(&self.done.len());
         match (does, self.done.last_mut()) {
-            (Does::Steps(new), Some(Did { does: Does::Steps(all), steps: before })) if !is_kept_here => {
+            (Does::Steps(new), Some(Did { does: Does::Steps(all), steps: before, told: last })) if !is_kept_here => {
                 all.extend(new);
                 *before += steps;
+                *last = told;
             }
-            (does, _) => self.done.push(Did { does, steps }),
+            (does, _) => self.done.push(Did { does, steps, told }),
         }
         self.at = (self.done.len(), 0);
         self.keeps_now_and_then();
     }
 
     fn keeps_now_and_then(&mut self) {
+        // What really goes on isn't held up for it.
+        if self.now.is_live() {
+            return;
+        }
         let last = self.kept.keys().last().copied().unwrap_or(0);
-        if self.done[last..].iter().map(|d| d.steps).sum::<u64>() > EVERY {
+        if self.done[last..].iter().map(|d| d.steps).sum::<u64>() > self.every {
             self.kept.insert(self.done.len(), self.now.clone());
+        }
+        let done = &self.done;
+        if self.kept.len() > KEPT && self.kept.keys().filter(|i| !is_needed(done, **i)).count() > KEPT {
+            self.every *= 2;
+            let mut goes = false;
+            self.kept.retain(|i, _| {
+                goes = !goes;
+                is_needed(done, *i) || goes
+            });
         }
     }
 
@@ -290,8 +359,11 @@ impl History {
     }
 
     fn goes_to(&mut self, (i, n): Place) -> Result<(), Stop> {
+        if self.now.is_live() {
+            return Err(Stop(LIVE.into()));
+        }
         self.has_changed();
-        let to = if self.done.get(i).is_some_and(|d| n >= d.steps) { (i + 1, 0) } else { (i, n) };
+        let to = if self.done.get(i).is_some_and(|d| n > 0 && n >= d.steps) { (i + 1, 0) } else { (i, n) };
         self.now = self.world_at(to)?;
         self.at = to;
         Ok(())
@@ -309,6 +381,9 @@ impl History {
         is_it: impl Fn(&World, Who) -> bool,
     ) -> Result<Option<(Who, usize)>, Stop> {
         self.has_changed();
+        if self.now.is_live() {
+            return Err(Stop(LIVE.into()));
+        }
         // How far one kept world leads, those behind it first.
         let mut end = self.at;
         while end > (0, 0) {
@@ -386,7 +461,11 @@ impl History {
 
     /// Back by so many steps, or to the beginning.
     pub fn back_by(&mut self, steps: u64) -> Result<(), Stop> {
-        let mut to = self.steps().saturating_sub(steps);
+        self.goes_by_steps(self.steps().saturating_sub(steps))
+    }
+
+    /// To where so many steps were done.
+    fn goes_by_steps(&mut self, mut to: u64) -> Result<(), Stop> {
         let mut i = 0;
         while self.done.get(i).is_some_and(|d| d.steps <= to) {
             to -= self.done[i].steps;
@@ -417,6 +496,11 @@ impl History {
     }
 }
 
+/// The world after so many things can't be made again.
+fn is_needed(done: &[Did], i: usize) -> bool {
+    i == 0 || matches!(done[i - 1].does, Does::Unknown)
+}
+
 fn nothing_kept() -> Stop {
     Stop("the world has no history: it wasn't kept".into())
 }
@@ -429,4 +513,24 @@ fn calls(world: &World, (m, p, t): Who) -> Option<(&Jvm, Vec<u32>)> {
 
 fn depth(world: &World, who: Who) -> usize {
     calls(world, who).map_or(0, |c| c.1.len())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn worlds_that_can_be_made_again_get_fewer_and_the_others_stay() {
+        let mut h = History::new(World::default());
+        for _ in 0..3 * KEPT {
+            h.did(Does::Unknown, 1);
+            h.kept.insert(h.done.len(), World::default());
+        }
+        assert_eq!((h.kept.len(), h.every), (3 * KEPT + 1, EVERY));
+        for _ in 0..3 * KEPT {
+            h.did(Does::Run(Run::default()), 2 * EVERY);
+        }
+        assert!(h.every > EVERY && h.every <= 8 * EVERY);
+        assert!(h.kept.len() <= 4 * KEPT + 1 && (0..=3 * KEPT).all(|i| h.kept.contains_key(&i)));
+    }
 }

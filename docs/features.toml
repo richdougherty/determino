@@ -62,6 +62,7 @@ what = "Programs in the real world, with this computer's files, network and cloc
 in = "0.27"
 [[roadmap]]
 what = "Recording a run in the real world, and going back over it"
+in = "0.28"
 [[roadmap]]
 what = "Packages: PyPI, Maven Central, crates.io"
 
@@ -228,7 +229,7 @@ about = "One protocol for all of them is the plan, so that each can do what the 
 "VS Code, and other editors by the Debug Adapter Protocol" = "done: breakpoints with conditions, data and exceptions, steps, back in time, and determino's commands in its console. [How](guides/vs-code.md)"
 "IntelliJ" = "todo"
 "A session saved, to share" = "done: with all there is to go back over, for the same version. [How](guides/debugger.md#save-a-session)"
-"Recording a run in the real world" = "todo"
+"Recording a run in the real world" = "done: and going back over it. [How](guides/java-command.md#look-at-a-run-afterwards)"
 
 [areas."Installing and starting it"]
 "On Linux, macOS and Windows" = "done"

@@ -69,9 +69,10 @@ A machine that runs a Java program in the real world, as `java` does: with the f
 terminal and the environment of this computer, from the directory that this Python program is in. What it writes and
 sends is really written and sent, and processes that it starts are real ones. The JVM hasn't begun.
 
-Its threads can still be held, stopped at a point and looked at. But nothing outside can be taken back, so such a world has no
-history and can't be copied or saved. There can be one such machine in a world, beside others of the usual kind. On Linux
-and macOS, with a JDK for this computer.
+Its threads can still be held, stopped at a point and looked at. But nothing outside can be taken back. With
+`world.history = True` before it runs, what comes from outside is written down. Then a `copy` of the world is a recording of it,
+as is one that was saved and loaded: it can go back, and on along what was done, and nothing in it touches the real world.
+There can be one such machine in a world, beside others of the usual kind. On Linux and macOS, with a JDK for this computer.
 
 - `class_path`: as `java` takes it. Without `main` it is a jar with a main class of its own.
 - `pace`: how many nanoseconds of processor time each step counts for, where the program asks for that; the clock is the real one.
@@ -111,6 +112,10 @@ run `rests`: `seconds=1` for a program with a thread that looks round every minu
 
 Whether what is done from now on is written down, so that one can go back over it. Off at first. What a script changes
 by other means than steps and runs can be gone back over, but not into.
+
+With a machine in the real world (`real_java`) what comes from there is written down, too. That world can't go back itself,
+but a copy of it can, while the real one goes on. In the copy `run` and `step` go along what was done, to its end, and
+threads go as they went.
 
 **`back_to(*points)`**
 

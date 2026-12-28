@@ -1,10 +1,10 @@
-# Tutorial: a race, on demand
+# Tutorial: reproducing a race condition
 
-You will take a small program to its fault, look around there, and turn that into a test. It takes ten minutes. You need determino [installed](../README.md#install), and `JAVA_HOME` set.
+In this tutorial you will steer a simple Java program into a race condition, inspect its state, and turn that script into a regression test. It takes about ten minutes and assumes you have determino [installed](../README.md#install) with `JAVA_HOME` set.
 
-## A program with a race
+## A racy program
 
-Two people pay from one till, which must never go below zero. Save this as `Till.java`:
+Save this as `Till.java`. Two threads withdraw from a shared balance, which should never go negative:
 
 ```java
 public class Till {
@@ -28,16 +28,16 @@ public class Till {
 }
 ```
 
-Compile it with `-g`, so that the script can name local variables, and run it as usual a few times:
+Compile with `-g` so determino can read local variable names, and run it on a normal JVM a few times:
 
 ```sh
 javac -g -d classes Till.java
 java -cp classes Till
 ```
 
-It prints `left: 20`. It will very likely print that all day.
+On a real JVM this will almost always print `left: 20`.
 
-## The same program on an emulated machine
+## Running it in determino
 
 ```python
 import determino
@@ -52,11 +52,11 @@ print(jvm.console)
 left: 20
 ```
 
-A **world** has machines, and this one has a JVM on it that is about to run `Till`. Nothing in a world happens by itself: `world.run()` lets everything go on until nothing more can.
+A `World` holds one or more simulated machines and the processes running on them—in this case, a single machine with a JVM about to start `Till`. Nothing advances until you tell it to; `world.run()` steps all runnable threads in a fixed order until everything finishes.
 
-## Stop a thread where it matters
+## Pausing a thread at a race point
 
-The fault needs both threads past the check before either has paid. So stop Ann there, on line 6:
+To trigger the bug, both threads need to pass the `if (balance >= amount)` check before either updates `balance`. Start by running until the `Ann` thread is created, then step `Ann` alone to the start of line 6:
 
 ```python
 world = determino.World()
@@ -70,9 +70,9 @@ print(ann.calls[0], ann.calls[0].names)
 Till.pay:6 {'amount': 80}
 ```
 
-`jvm.begin("Ann")` let the program go on until a thread of that name began. `until` then took Ann, and only Ann, to the first instruction of line 6. She has seen a balance of 100 and hasn't paid yet.
+`jvm.begin("Ann")` runs the world until a thread named `Ann` starts. `ann.until("Till.pay:6")` then steps only `Ann` until it reaches the first instruction of line 6. At this point `Ann` has read `balance == 100` and is about to subtract `80`.
 
-Let everyone else go on for as long as they can, while Ann stands still:
+Now run the rest of the program while holding `Ann` in place:
 
 ```python
 world.run(hold=[ann])
@@ -83,7 +83,7 @@ print(jvm.static("Till.balance"))
 20
 ```
 
-Bob has paid. Before Ann does, keep this moment:
+`Bob` ran to completion and updated `balance` to `20`. Before letting `Ann` continue, save a snapshot of the entire simulated world:
 
 ```python
 moment = world.copy()
@@ -95,11 +95,11 @@ print(jvm.console)
 left: -60
 ```
 
-There it is. Run the script again, and it will be there again.
+Re-running this script will reproduce `left: -60` deterministically every time.
 
-## Go back
+## Snapshots and branching
 
-A world is plain data. `moment` is still at the point where Bob has paid and Ann hasn't:
+Because a `World` is plain in-memory state, `moment` is still paused right after `Bob` paid and before `Ann` subtracts:
 
 ```python
 print(moment.machines[0].static("Till.balance"))
@@ -111,11 +111,11 @@ print([t.name for t in moment.threads])
 ['main', 'Ann']
 ```
 
-You can go on from it as often as you like, each time another way.
+You can copy or resume from `moment` as many times as needed to explore different schedules from that point.
 
-## Make it a test
+## Writing a regression test
 
-The mended program takes a lock:
+Suppose you fix the race by adding `synchronized`:
 
 ```java
 public class SafeTill {
@@ -139,7 +139,7 @@ public class SafeTill {
 }
 ```
 
-The same steps now go well, as Bob can't get in while Ann is there:
+With the lock in place, `Bob` blocks waiting for `Ann` to exit `pay` instead of sneaking in while `Ann` is paused at line 6:
 
 ```python
 def left_after_both_pay(program):
@@ -154,10 +154,10 @@ assert left_after_both_pay("Till") == "left: -60"
 assert left_after_both_pay("SafeTill") == "left: 20"
 ```
 
-Keep both lines. The first shows that the script really reaches the fault; without it, the second would also pass if line 6 became another line.
+Keeping both assertions is good practice: testing the buggy version shows that the script still reaches the race. Without it, the second assertion would also pass if line 6 became a different line.
 
-## Where next
+## Next steps
 
-- [Write a test](guides/tests.md) in a project of your own
-- [See memory out of order](guides/memory-order.md), a fault that no order of the source lines explains
-- [Debug by hand](guides/debugger.md): the same, typed at a prompt
+- [Write tests](guides/tests.md) in an existing Java project
+- [Test weak memory models](guides/memory-order.md) to reproduce reorderings that cannot be explained by source-line interleaving
+- [Use the interactive debugger](guides/debugger.md) to step forwards and backwards from the command line

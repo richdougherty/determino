@@ -99,8 +99,11 @@ impl PyWorld {
         ((m as usize) < self.0.machines.len()).then_some(()).ok_or_else(|| wrong(format!("there is no machine {m}")))
     }
 
-    fn isnt_real(&self) -> PyResult<()> {
-        self.0.real.map_or(Ok(()), |_| Err(wrong(REAL)))
+    fn has_a_copy(&self) -> PyResult<()> {
+        if self.0.is_live() && !self.0.is_kept() {
+            return Err(wrong(REAL));
+        }
+        Ok(())
     }
 
     fn of(&self, (m, p): (u32, u32)) -> PyResult<&Process> {
@@ -111,7 +114,8 @@ impl PyWorld {
 }
 
 const REAL: &str =
-    "a world with a machine in the real one can't be copied, saved or gone back over: what is outside has no copy";
+    "a world with a machine in the real one can be copied and saved only if what comes from outside is written down: \
+                    world.history = True before it runs";
 /// What a handler of a signal raised while something ran.
 type Raised = Arc<Mutex<Option<PyErr>>>;
 
@@ -215,9 +219,6 @@ impl PyWorld {
         arguments: Vec<String>,
         processors: u32,
     ) -> PyResult<u32> {
-        if self.0.is_kept() {
-            return Err(wrong(REAL));
-        }
         let memory = Memory::named(memory).ok_or_else(|| wrong(format!("there is no memory {memory}")))?;
         let mut m = java_machine_outside(jdk(jdk_home)?, "here", memory, class_path, main).map_err(wrong)?;
         m.has_jvm(jvm).map_err(wrong)?;
@@ -243,6 +244,10 @@ impl PyWorld {
             }
         };
         self.0.asks_to_end(Some(Box::new(asks)));
+        // It begins with what is outside.
+        if self.0.is_kept() {
+            self.0.keeps(true);
+        }
         Ok(n)
     }
 
@@ -355,14 +360,10 @@ impl PyWorld {
     }
 
     #[setter]
-    fn set_history(&mut self, on: bool) -> PyResult<()> {
-        if on {
-            self.isnt_real()?;
-        }
+    fn set_history(&mut self, on: bool) {
         if self.0.is_kept() != on {
             self.0.keeps(on);
         }
-        Ok(())
     }
 
     /// Back to the last time that a thread stood at one of the points, or on to the next: whose and which.
@@ -406,7 +407,7 @@ impl PyWorld {
     }
 
     fn copy(&self) -> PyResult<PyWorld> {
-        self.isnt_real()?;
+        self.has_a_copy()?;
         Ok(PyWorld(self.0.clone(), Raised::default()))
     }
 
@@ -415,7 +416,7 @@ impl PyWorld {
     }
 
     fn save(&self, py: Python<'_>, path: PathBuf) -> PyResult<()> {
-        self.isnt_real()?;
+        self.has_a_copy()?;
         py.detach(|| self.0.save(&path)).map_err(wrong)
     }
 

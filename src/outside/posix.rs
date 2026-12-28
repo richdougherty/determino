@@ -7,6 +7,8 @@
 
 use crate::disk::Error;
 use crate::net::sockets::Address;
+use crate::os::system::error_named;
+use serde::{Deserialize, Serialize};
 use std::time::Duration;
 
 pub type Number = u32;
@@ -27,7 +29,7 @@ pub struct About {
     pub properties: Vec<(String, String)>,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
 pub struct Stat {
     pub mode: u32,
     /// The device, and the number there.
@@ -39,7 +41,7 @@ pub struct Stat {
 }
 
 /// A file by its path, or, where that is a link, the link itself; or one that is open.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Which<'a> {
     Path(&'a [u8]),
     Itself(&'a [u8]),
@@ -47,7 +49,7 @@ pub enum Which<'a> {
 }
 
 /// What is done to a name.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub enum Does {
     MakeDirectory(u32),
     Remove {
@@ -60,7 +62,7 @@ pub enum Does {
 }
 
 /// What a child has as its input, output or errors.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Has {
     Nothing,
     /// This program's own, by its number.
@@ -72,7 +74,7 @@ pub enum Has {
     Same,
 }
 
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub struct Command {
     /// The file.
     pub path: Vec<u8>,
@@ -83,7 +85,7 @@ pub struct Command {
     pub has: [Has; 3],
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub struct Child {
     pub number: Number,
     pub process: i64,
@@ -91,21 +93,38 @@ pub struct Child {
     pub pipes: [Option<Number>; 3],
 }
 
-#[derive(Clone, PartialEq, Eq, Debug)]
+/// An error in what is written down and read again.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Failed(pub Error);
+
+impl Serialize for Failed {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(self.0)
+    }
+}
+
+impl<'d> Deserialize<'d> for Failed {
+    fn deserialize<D: serde::Deserializer<'d>>(d: D) -> Result<Failed, D::Error> {
+        // There are few of them.
+        String::deserialize(d).map(|name| Failed(error_named(&name).unwrap_or_else(|| name.leak())))
+    }
+}
+
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub enum Event {
     /// This was read from the terminal, a connection or a pipe. More is read there once [`Posix::goes_on`] is called.
-    Bytes(Number, Vec<u8>),
+    Bytes(Number, #[serde(with = "super::tape::bytes")] Vec<u8>),
     /// It is at its end, or can't be read any more.
-    End(Number, Option<Error>),
+    End(Number, Option<Failed>),
     /// So many bytes are written.
     Wrote(Number, usize),
     /// Nothing more can be.
     Broke(Number),
     /// Its own address, and the other end's.
-    Connected(Number, Result<(Address, Address), Error>),
+    Connected(Number, Result<(Address, Address), Failed>),
     /// By that listener: the connection, and the same two.
     Accepted(Number, Number, Address, Address),
-    Datagram(Number, Address, Vec<u8>),
+    Datagram(Number, Address, #[serde(with = "super::tape::bytes")] Vec<u8>),
     /// What [`Posix::looks_up`] was asked.
     Known(Number, Vec<u32>),
     Named(Number, Option<String>),
@@ -169,6 +188,8 @@ pub trait Posix: Send {
     fn starts(&mut self, command: &Command) -> Result<Child, Error>;
     fn signals(&mut self, process: i64, signal: i32) -> Result<(), Error>;
 
-    /// What happened next, after so much time at the most.
-    fn next(&mut self, wait: Duration) -> Option<Event>;
+    /// What happened next, if something has.
+    fn comes(&mut self) -> Option<Event>;
+    /// Until something has happened that nobody has heard of, or for so much time at the most.
+    fn waits(&mut self, most: Duration);
 }

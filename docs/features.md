@@ -20,7 +20,7 @@
 | [The world around](#the-world-around) | 7 | 2 |  |  | 1 |
 | [Steering a run](#steering-a-run) | 9 | 1 | 1 |  |  |
 | [Searching by itself](#searching-by-itself) | 1 |  | 6 |  |  |
-| [Debuggers](#debuggers) | 4 | 3 | 2 |  |  |
+| [Debuggers](#debuggers) | 5 | 3 | 1 |  |  |
 | [Installing and starting it](#installing-and-starting-it) | 7 | 1 | 5 |  |  |
 
 ## What comes next
@@ -44,7 +44,7 @@ In this order, as planned today.
 - [x] `determino-java`, with the words of the `java` command (0.25)
 - [x] Programs that are modules (0.26)
 - [x] Programs in the real world, with this computer's files, network and clock (0.27)
-- [ ] Recording a run in the real world, and going back over it
+- [x] Recording a run in the real world, and going back over it (0.28)
 - [ ] Packages: PyPI, Maven Central, crates.io
 
 ## Java versions
@@ -263,7 +263,7 @@ One protocol for all of them is the plan, so that each can do what the others ca
 | ✅ | VS Code, and other editors by the Debug Adapter Protocol | breakpoints with conditions, data and exceptions, steps, back in time, and determino's commands in its console. [How](guides/vs-code.md) |
 | ⬜ | IntelliJ |  |
 | ✅ | A session saved, to share | with all there is to go back over, for the same version. [How](guides/debugger.md#save-a-session) |
-| ⬜ | Recording a run in the real world |  |
+| ✅ | Recording a run in the real world | and going back over it. [How](guides/java-command.md#look-at-a-run-afterwards) |
 
 ## Installing and starting it
 

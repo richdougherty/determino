@@ -109,7 +109,7 @@ pub mod options {
     pub const ASKED: u32 = 6 << 16 | 6;
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Debug, Serialize, Deserialize)]
 pub struct Address {
     pub ip: Ip,
     pub port: u16,

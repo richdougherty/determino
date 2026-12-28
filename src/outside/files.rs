@@ -9,6 +9,7 @@ use crate::disk::{plain, Error, Node, Place};
 use crate::guest::{stop, Answer, AttributeCall, Bytes, Of, PathCall, Request, Stop};
 use crate::os::mapped::PAGE;
 use crate::os::{calls, flags, Machine, Thing};
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 type Known = Result<Answer, Error>;
@@ -19,6 +20,7 @@ const REGULAR: u32 = 0o100000;
 const MOST: u64 = 1 << 23;
 
 /// A file that is mapped has a copy on the machine's own disk, which the machine's memory goes with.
+#[derive(Clone, Serialize, Deserialize)]
 struct Copy {
     /// Open for as long as it is mapped.
     file: Number,
@@ -26,12 +28,14 @@ struct Copy {
     path: String,
 }
 
+#[derive(Clone, Serialize, Deserialize)]
 pub(super) struct Files {
     /// Where the JDK is outside.
     home: Vec<u8>,
     /// The paths by which they were opened.
     open: BTreeMap<Number, Vec<u8>>,
     /// By what [`Stat::file`] says.
+    #[serde(with = "crate::memory::pairs")]
     copies: BTreeMap<(u64, u64), Copy>,
 }
 
