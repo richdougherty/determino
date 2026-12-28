@@ -41,12 +41,19 @@ java.lang.IllegalArgumentException
 74 true
 Deflater has been closed
 0000 java.util.zip.DataFormatException: unknown compression method 2 0 0
+unknown compression method
 789d java.util.zip.DataFormatException: incorrect header check 2 0 0
+incorrect header check
 7f9c java.util.zip.DataFormatException: incorrect header check 2 0 0
+incorrect header check
 889c java.util.zip.DataFormatException: incorrect header check 2 0 0
+incorrect header check
 789c06 java.util.zip.DataFormatException: invalid block type 3 0 0
+invalid block type
 789c0100000000 java.util.zip.DataFormatException: invalid stored block lengths 7 0 0
+invalid stored block lengths
 789c05ffffffffff java.util.zip.DataFormatException: too many length or distance symbols 5 0 3
+too many length or distance symbols
 789c4b04000062006200 1 true
 789c4b030200 4 false
 789c4bfc0f 2 false

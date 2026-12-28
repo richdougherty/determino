@@ -70,6 +70,8 @@ pub struct Debugger {
     past: BTreeSet<u32>,
     goes: bool,
     ended: bool,
+    /// What the debugger said the program is to end with.
+    exits_with: Option<i32>,
     left: bool,
     /// Classes with a number below this were told of.
     known: u32,
@@ -93,6 +95,7 @@ impl Debugger {
             past: BTreeSet::new(),
             goes: false,
             ended: false,
+            exits_with: None,
             left: false,
             known: 0,
             thrown: BTreeMap::new(),
@@ -137,7 +140,7 @@ impl Debugger {
 
     /// The program's exit status, once it has ended.
     pub fn status(&self) -> Option<i32> {
-        self.process().ended
+        self.exits_with.or(self.process().ended)
     }
 
     pub fn has_ended(&self) -> bool {

@@ -838,14 +838,22 @@ impl Sys {
                 let bytes = w.iter().flat_map(|w| (*w as i32).to_le_bytes()).collect();
                 return Ok(Left::Fill(at + jvm.first(crate::jvm::Element::Int) as i64, bytes));
             }
+            // As much as an int can say.
+            (Sys::Left, Answer::Word(w)) => slots.push(w.min(i32::MAX as i64)),
             (Sys::ReadOne, Answer::Bytes(b)) => slots.extend([b.first().map_or(-1, |b| *b as i64), 0]),
             (Sys::AttributesOf, Answer::Words(w)) => slots.push(windows::attributes(w[0]) as i64),
-            (Sys::Stat { .. } | Sys::StatItself | Sys::Space, Answer::Words(w)) => {
+            (Sys::Stat { .. } | Sys::StatItself | Sys::Space, Answer::Words(mut w)) => {
+                if jvm.is_in_the_real_world() && self != Sys::Space {
+                    // The JDK's own files have no device and nobody that they belong to.
+                    w.resize(8, 0);
+                }
                 slots.extend(w.into_iter().rev());
                 slots.push(0);
             }
             (Sys::List | Sys::Find | Sys::Streams, Answer::Names(names, stats)) => {
-                let n = jvm.listings.last_key_value().map_or(1, |l| l.0 + 1);
+                // Never that of an old one: whoever closes that one again would take this one's names.
+                jvm.listed += 1;
+                let n = jvm.listed;
                 jvm.listings.insert(n, {
                     let stats = stats.into_iter().chain(std::iter::repeat(Vec::new()));
                     let mut all: Vec<_> = names.into_iter().zip(stats).collect();

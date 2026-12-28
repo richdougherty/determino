@@ -91,13 +91,15 @@ public final class World implements AutoCloseable {
      * 0 to machine 1.
      */
     public void cut(Machine a, Machine b) {
-        step("cut " + a.number() + "/" + b.number());
-        step("cut " + b.number() + "/" + a.number());
+        // One of the two may be so already.
+        ask("step", "cut " + a.number() + "/" + b.number());
+        ask("step", "cut " + b.number() + "/" + a.number());
     }
 
     public void mend(Machine a, Machine b) {
-        step("mend " + a.number() + "/" + b.number());
-        step("mend " + b.number() + "/" + a.number());
+        // One of the two may be so already.
+        ask("step", "mend " + a.number() + "/" + b.number());
+        ask("step", "mend " + b.number() + "/" + a.number());
     }
 
     public String describe(String step) {

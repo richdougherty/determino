@@ -3,7 +3,7 @@
 //! for a MemberName, the last step of a call goes to the method that such a name holds, and classes are made of bytes.
 
 use crate::guest::{stop, Stop};
-use crate::jvm::classfile::{ClassFile, Const, TOO_SHORT};
+use crate::jvm::classfile::{ClassFile, Const, NO_TEXT, TOO_SHORT};
 use crate::jvm::layout::Width;
 use crate::jvm::link::{call, class_in, slots, types, INTERFACE, SPECIAL, STATICALLY, VIRTUAL};
 use crate::jvm::loaders::{hidden_name, seen_by, shown};
@@ -491,6 +491,24 @@ impl Jvm {
         })
     }
 
+    /// That this JVM is new enough for it, and that it is the class of this name.
+    pub(crate) fn is_as_asked_for(&self, file: &ClassFile, name: Option<&str>) -> Result<(), Trouble> {
+        let (newest, is) = (self.version.0 + 44, file.version);
+        if is > newest {
+            let what = format!(
+                "{} has been compiled by a more recent version of the Java Runtime (class file version {is}.0), this \
+                 version of the Java Runtime only recognizes class file versions up to {newest}.0",
+                name.unwrap_or(&file.name)
+            );
+            return Err(Trouble::Throw("java/lang/UnsupportedClassVersionError", Some(what)));
+        }
+        if let Some(name) = name.filter(|n| *n != file.name) {
+            let what = format!("{name} (wrong name: {})", file.name);
+            return Err(Trouble::Throw("java/lang/NoClassDefFoundError", Some(what)));
+        }
+        Ok(())
+    }
+
     /// Reads a class from the bytes it is to be made of. `nest` is the class whose private members it may see.
     pub(crate) fn read_class(
         &mut self,
@@ -509,12 +527,14 @@ impl Jvm {
             Err(s) if s.0 == TOO_SHORT => {
                 return Err(Trouble::Throw("java/lang/ClassFormatError", Some("Truncated class file".into())));
             }
+            Err(s) if s.0.starts_with(NO_TEXT) => {
+                let i = s.0.trim_start_matches(NO_TEXT);
+                let what = format!("Invalid constant pool index {i} in class file {}", name.unwrap_or("<Unknown>"));
+                return Err(Trouble::Throw("java/lang/ClassFormatError", Some(what)));
+            }
             read => read?,
         };
-        if let Some(name) = name.filter(|n| *n != file.name) {
-            let what = format!("{name} (wrong name: {})", file.name);
-            return Err(Trouble::Throw("java/lang/NoClassDefFoundError", Some(what)));
-        }
+        self.is_as_asked_for(&file, name)?;
         let number = self.number_of_loader(loader)?;
         if loader != 0 && flags & HEEDED == 0 {
             file.not_the_jdks();

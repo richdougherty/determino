@@ -5,6 +5,7 @@ mod support;
 
 mod classes;
 mod collector;
+mod faults;
 mod files;
 mod intrinsics;
 mod limits;

@@ -38,6 +38,10 @@ pub struct Stat {
     pub size: u64,
     /// In nanoseconds since 1970.
     pub changed: i64,
+    #[serde(default)]
+    pub user: u32,
+    #[serde(default)]
+    pub group: u32,
 }
 
 /// A file by its path, or, where that is a link, the link itself; or one that is open.
@@ -91,6 +95,17 @@ pub struct Child {
     pub process: i64,
     /// Of its input, output and errors: those that are pipes.
     pub pipes: [Option<Number>; 3],
+}
+
+/// How far a datagram goes. `None`: as the system does it.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
+pub struct Goes {
+    /// To an address that is everybody's.
+    pub to_all: bool,
+    /// Over so many networks, to a group; 0 stays on this computer.
+    pub hops: Option<u32>,
+    /// Whether this computer's own members of the group get it.
+    pub to_ours: Option<bool>,
 }
 
 /// An error in what is written down and read again.
@@ -179,7 +194,7 @@ pub trait Posix: Send {
     fn listens(&mut self, n: Number);
     fn connects(&mut self, to: Address) -> Number;
     fn has_datagrams(&mut self, at: Address) -> Result<(Number, Address), Error>;
-    fn sends_datagram(&mut self, n: Number, to: Address, bytes: &[u8], to_all: bool) -> Result<(), Error>;
+    fn sends_datagram(&mut self, n: Number, to: Address, bytes: &[u8], goes: Goes) -> Result<(), Error>;
     /// Joins the group, or leaves it, by the interface with this address.
     fn joins(&mut self, n: Number, group: u32, by: u32, joins: bool) -> Result<(), Error>;
     fn looks_up(&mut self, name: &str) -> Number;

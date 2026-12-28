@@ -326,7 +326,18 @@ impl Apfs {
                 .collect::<BTreeSet<_>>()
                 .into_iter()
                 .filter_map(|p| Some((*p, later.get(p)?.iter().cloned().map(Some))))
-                .map(|(p, later)| (p, std::iter::once(self.pages.get(&p).cloned()).chain(later).collect()))
+                .map(|(p, later)| {
+                    // Two that read the same are one choice: else a file of noughts has as many as there are sets of pages.
+                    let mut known = BTreeSet::new();
+                    let read = |b: &Option<Vec<u8>>| {
+                        let mut page = b.clone().unwrap_or_default();
+                        page.resize(self.page.max(page.len()), 0);
+                        page
+                    };
+                    let all = std::iter::once(self.pages.get(&p).cloned()).chain(later);
+                    (p, all.filter(|b| known.insert(read(b))).collect::<Vec<_>>())
+                })
+                .filter(|(_, all)| all.len() > 1)
                 .collect();
             let mut choice = vec![0; open.len()];
             loop {

@@ -214,6 +214,11 @@ class Editor(unittest.TestCase):
         self.assertIn('"main" paid 1\n', self.output)
         self.assertIn('"other" paid 10\n', self.output)
 
+    def test_words_that_name_nothing_are_said_and_the_program_goes_on(self):
+        self.begins([{"line": 17, "logMessage": "{who} paid {nothing}"}])
+        self.until("terminated")
+        self.assertIn('"main" paid <', self.output)
+
     def test_it_stops_before_a_field_is_written(self):
         self.begins([14])
         self.stops()

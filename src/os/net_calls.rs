@@ -104,6 +104,18 @@ impl Machine {
         self.sockets.notice_queues(|s, n, writes| tells_queue(open, s, n, writes));
     }
 
+    /// The kernel's patience with the other end begins when there is something to send, not with what came last.
+    pub(super) fn sends_by<T>(&mut self, s: u32, does: impl FnOnce(&mut Sockets) -> T) -> T {
+        let nothing = |sockets: &Sockets| sockets.sockets.get(&s).is_some_and(|s| s.way.is_empty());
+        let before = nothing(&self.sockets);
+        let done = does(&mut self.sockets);
+        if before && !nothing(&self.sockets) {
+            let now = self.clocks.read(&self.counter, Clock::Monotonic);
+            self.sockets.sockets.entry(s).and_modify(|s| s.since = now);
+        }
+        done
+    }
+
     /// The calls about what isn't a file. None: it's about one, or about the console.
     pub(crate) fn kernel(&mut self, p: u32, t: u32, r: &Request) -> Option<Result<Answer, Error>> {
         let process = &mut self.processes[p as usize];
@@ -349,7 +361,7 @@ impl Machine {
                     return Ok(Ok(Answer::Word(done as i64)));
                 }
                 let had = self.sockets.sockets[s].way.bytes.len();
-                let done = self.sockets.write(*s, b);
+                let done = self.sends_by(*s, |sockets| sockets.write(*s, b));
                 let way = &mut self.sockets.at(*s).way;
                 if is_urgent && way.bytes.len() > had {
                     way.urgent.push_back(had);
@@ -490,7 +502,9 @@ impl Machine {
                 let [a, b, c, d] = from.ip.numbers();
                 Ok(Ok(Answer::Words(vec![fd as i64, d, c, b, a, from.port as i64])))
             }
-            NetCall::Shutdown { receiving, sending } => self.sockets.shutdown(s, *receiving, *sending).map(done),
+            NetCall::Shutdown { receiving, sending } => {
+                self.sends_by(s, |sockets| sockets.shutdown(s, *receiving, *sending)).map(done)
+            }
             NetCall::Name { other } => {
                 let socket = self.sockets.at(s);
                 let is_there = socket.kind == Kind::Datagram || socket.state == State::Connected;

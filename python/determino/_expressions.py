@@ -124,6 +124,10 @@ def follow(found: object, path: str) -> object:
             if n >= len(found):
                 raise Refused(f"the array has {len(found)} elements, and none [{n}]")
             found = found[n]
+        elif isinstance(found, Array):
+            if part != "length":
+                raise Refused(f"{found!r} has no field {part}")
+            found = len(found)
         elif not isinstance(found, Object):
             raise Refused(f"{found!r} has no field {part}")
         else:

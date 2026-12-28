@@ -1,6 +1,6 @@
 # Trigger failures and garbage collection
 
-On a real JVM, stack overflows, out-of-memory errors, failed thread starts, and garbage collection happen at moments you cannot choose. This page shows how to trigger these failures and collections at chosen steps in your program.
+On a real JVM, stack overflows, out-of-memory errors, failed thread starts, I/O errors, and garbage collection happen at moments you cannot choose. This page shows how to trigger these failures and collections at chosen steps in your program.
 
 ## Fail allocations, calls, and thread starts
 
@@ -59,10 +59,83 @@ Use `until_it_can_fail(...)` followed by `fail()` to inject a failure:
 | `until_it_can_fail("heap")` | `OutOfMemoryError` at the next new object |
 | `until_it_can_fail("stack")` | `StackOverflowError` at the next call |
 | `until_it_can_fail("start")` | `OutOfMemoryError: unable to create native thread` at the next `Thread.start` |
+| `until_it_can_fail("system call")` | an error of the system you choose, such as `fail("ENOSPC")`: see [below](#fail-reads-writes-and-other-system-calls) |
 
 To stop at the creation of one kind of object, use `until("new Node")`.
 
 To let the JVM really run out of heap, set a limit in bytes with `world.java(..., heap=8_000_000)`. A thread's stack ends on its own, about where a real JVM's interpreter does: [Running out of stack and memory](../reference/emulated/jvm.md#running-out-of-stack-and-memory).
+
+## Fail reads, writes, and other system calls
+
+This `Save` class writes its new state to a second file and then moves it over the old one:
+
+```java
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+
+public class Save {
+    static void save(Path file, String text) throws IOException {
+        Path next = Path.of(file + ".new");
+        Files.writeString(next, text);
+        Files.move(next, file, StandardCopyOption.ATOMIC_MOVE);
+    }
+
+    public static void main(String[] args) throws IOException {
+        Path file = Path.of("/tmp/state");
+        save(file, "one");
+        try {
+            save(file, "two");
+        } catch (IOException e) {
+            System.out.println(e.getMessage() + "; kept: " + Files.readString(file));
+        }
+    }
+}
+```
+
+Stop the thread in the second `save`, before it writes, and make that write fail:
+
+```python
+world = determino.World()
+jvm = world.java("classes", "Save")
+main = jvm.main.until("Save.main:17").until(determino.text("write fd"))
+print(main.next_step)
+print(main.possible_errors)
+main.fail("ENOSPC")
+world.run()
+print(jvm.console, end="")
+print(sorted(f.rpartition("/")[2] for f in jvm.files if "/tmp/state" in f))
+```
+
+```text
+write fd 3 "two"
+['ENOSPC', 'EIO', 'EFBIG']
+No space left on device; kept: one
+['state', 'state.new']
+```
+
+The old state is safe, but `Save.save` leaves a file behind.
+
+`possible_errors` lists what the call commonly fails with on the system of the machine, the most likely first. `fail` accepts these and other errors of the system. A call that fails has no effect, with one exception: `close` closes the file or socket before it reports the error, as Linux does.
+
+To make a read or write transfer fewer bytes than the program asked for, use `short`. A correct program continues with the rest:
+
+```python
+world = determino.World()
+jvm = world.java("classes", "Save")
+main = jvm.main.until("Save.main:17").until(determino.text("write fd"))
+main.short(1)
+print(main.until(determino.text("write fd")).next_step)
+```
+
+```text
+write fd 3 "wo"
+```
+
+From Java, the methods of `EmulatedThread` are `fail("ENOSPC")`, `possibleErrors()`, and `transferAtMost(1)`. In the debugger, `fail ENOSPC` fails the call the current thread stands before.
+
+For other failures of the outside world, see [power cuts](power-cuts.md), [networks between machines](several-machines.md), and [steps](../reference/points-and-steps.md#steps) such as `room` for a full disk and `refuse` for a page that the drive cannot write.
 
 ## Run garbage collection between steps
 

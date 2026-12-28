@@ -135,7 +135,7 @@ fn hears(mut stream: TcpStream, sends: Sender<Said>) -> std::io::Result<()> {
 fn follows(mut debugger: Debugger, waits: bool, said: &Receiver<Said>) -> Result<i32, String> {
     let mut stream: Option<TcpStream> = None;
     let (sends, packets) = channel();
-    let mut printed = String::new();
+    let mut printed = 0;
     // Until the debugger is there, or nobody waits for it.
     let mut stands = waits;
     if !waits {
@@ -179,11 +179,12 @@ fn follows(mut debugger: Debugger, waits: bool, said: &Receiver<Said>) -> Result
             }
             None => {}
         }
-        let now = debugger.world.console(0);
-        if let Some(new) = now.strip_prefix(printed.as_str()).filter(|n| !n.is_empty()) {
-            print!("{new}");
-            let _ = std::io::stdout().flush();
-            printed = now;
+        // Byte for byte: the program may be in the middle of a character.
+        let console = &debugger.world.machines[0].console;
+        if console.len() > printed {
+            let mut out = std::io::stdout();
+            let _ = out.write_all(&console[printed..]).and_then(|()| out.flush());
+            printed = console.len();
         }
         if debugger.has_ended() {
             return Ok(debugger.status().unwrap_or(0));

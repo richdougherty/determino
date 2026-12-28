@@ -187,6 +187,11 @@ impl World {
         self.with_outside(|real, world| real.answers(world, who, r))
     }
 
+    /// Whether the outside has answered the thread already, and it hasn't heard.
+    pub(crate) fn has_answer_from_outside(&self, who: Who) -> bool {
+        self.has_outside(|real| real.has_answered(who)).unwrap_or(false)
+    }
+
     /// What has come from outside since the last time, and the time it is. True: the run is to end.
     pub(crate) fn hears(&mut self, arrives: bool) -> Result<bool, Stop> {
         if self.real.is_none() {

@@ -215,6 +215,18 @@ impl Default for Disk {
     }
 }
 
+/// Noughts behind it, up to so many bytes. Many at once are this computer's own fresh memory, which takes no room until it is
+/// written: programs make files of gigabytes and use little of them.
+fn lengthen(bytes: &mut Vec<u8>, size: usize) {
+    const MANY: usize = 1 << 20;
+    if size > bytes.capacity() && size - bytes.len() > MANY {
+        let mut new = vec![0; size];
+        new[..bytes.len()].copy_from_slice(bytes);
+        *bytes = new;
+    }
+    bytes.resize(size, 0);
+}
+
 impl Disk {
     pub(crate) fn stat(&self, place: &Place) -> Answer {
         let what = |directory| if directory { 0o040000 } else { 0o100000 };
@@ -289,7 +301,11 @@ impl Disk {
         let d = self.folder(above)?;
         self.directory(d).ok_or("ENOTDIR")?;
         let there = self.entry(d, last).map(|e| e.1);
+        if there.is_some_and(|n| self.directory(n).is_some()) {
+            return Err("EISDIR");
+        }
         let f = there.unwrap_or_else(|| self.make((d, last), false, 0o644, 0));
+        self.resize(f, 0, 0);
         self.write(f, 0, &bytes, 0);
         self.settle();
         Ok(())
@@ -307,13 +323,15 @@ impl Disk {
     /// their paths; none is a directory.
     pub fn replace(&mut self, directory: &str, files: BTreeMap<String, Option<Vec<u8>>>) -> Result<(), Error> {
         let within = format!("{}/", self.without_links(directory, true)?.trim_end_matches('/'));
-        let mut gone: Vec<_> = paths(&self.nodes).into_iter().filter(|(path, _)| path.starts_with(&within)).collect();
+        let mut gone: Vec<_> =
+            paths(&self.nodes).into_iter().filter(|(path, _)| path.starts_with(&within) && path != "/").collect();
         // What is in a directory goes before the directory.
         gone.sort_by_key(|(path, _)| std::cmp::Reverse(path.len()));
         for (path, n) in gone {
             let (above, name) = path.rsplit_once('/').expect("it begins with one");
             let above = self.folder(above)?;
             self.unlink((above, name), self.directory(n).is_some(), 0)?;
+            self.release_inode(n);
         }
         self.settle();
         for (path, bytes) in files {
@@ -474,7 +492,7 @@ impl Disk {
             return;
         }
         let (was, end) = (b.len(), at + bytes.len());
-        b.resize(was.max(end), 0);
+        lengthen(b, was.max(end));
         b[at..end].copy_from_slice(bytes);
         *changed = now;
         if let Some(r) = &mut self.room {
@@ -507,7 +525,8 @@ impl Disk {
     pub fn resize(&mut self, n: Node, size: usize, now: i64) {
         let Some(File { what: FileKind::File(b), changed, .. }) = self.nodes.get_mut(&n) else { return };
         let was = b.len();
-        b.resize(size, 0);
+        b.truncate(size);
+        lengthen(b, size);
         *changed = now;
         if let Some(r) = &mut self.room {
             r.resized(n, was, size);

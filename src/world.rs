@@ -7,6 +7,7 @@
 pub use crate::step::Step;
 
 use crate::disk::BackgroundOp;
+use crate::drive::Who;
 use crate::guest::{Answer, Request, Stop};
 use crate::net::Network;
 use crate::os::system::System;
@@ -107,6 +108,28 @@ impl World {
         done
     }
 
+    /// Whoever can answers the request. `way`: which of [`Machine::ways`].
+    fn answer_to(&mut self, (m, p, t): Who, r: Request, way: usize) -> Result<Answer, Stop> {
+        let outside = if self.real == Some(m) { self.asks_outside((m, p, t), &r)? } else { None };
+        match outside.map_or_else(|| self.asks((m, p, t), &r), |a| Ok(Some(a)))? {
+            Some(a) => Ok(a),
+            None => self.machines[m as usize].serve(p, t, r, way),
+        }
+    }
+
+    /// The same, and the thread goes on with that unless it falls asleep.
+    fn answers(&mut self, (m, p, t): Who, r: Request, way: usize) -> Result<(), Stop> {
+        // The guest knows nothing of this one.
+        let wakes = r == Request::Wakes;
+        let answer = self.answer_to((m, p, t), r, way)?;
+        let machine = &mut self.machines[m as usize];
+        if !wakes && !matches!(answer, Answer::Asleep) {
+            machine.processes[p as usize].complete_request(t, answer)?;
+        }
+        machine.count_step(p, t);
+        Ok(())
+    }
+
     fn try_step(&mut self, s: Step) -> Result<bool, Stop> {
         match s {
             Step::Thread(m, p, t) | Step::Older(m, p, t, _) => {
@@ -126,18 +149,7 @@ impl World {
                 if way >= machine.ways(p, t, &r) {
                     return Ok(false);
                 }
-                // The guest knows nothing of this one.
-                let wakes = r == Request::Wakes;
-                let outside = if self.real == Some(m) { self.asks_outside((m, p, t), &r)? } else { None };
-                let answer = match outside.map_or_else(|| self.asks((m, p, t), &r), |a| Ok(Some(a)))? {
-                    Some(a) => a,
-                    None => self.machines[m as usize].serve(p, t, r, way)?,
-                };
-                let machine = &mut self.machines[m as usize];
-                if !wakes && !matches!(answer, Answer::Asleep) {
-                    machine.processes[p as usize].complete_request(t, answer)?;
-                }
-                machine.count_step(p, t);
+                self.answers((m, p, t), r, way)?;
             }
             Step::Drain(m, p, t) => {
                 let process = self.machines.get_mut(m as usize).and_then(|m| m.processes.get_mut(p as usize));
@@ -206,6 +218,29 @@ impl World {
                     return Ok(false);
                 }
                 machine.count_step(p, t);
+            }
+            Step::Refused(m, p, t, error) => {
+                let Some(machine) = self.machines.get(m as usize) else { return Ok(false) };
+                let Some(r) = machine.system_call(p, t)? else { return Ok(false) };
+                if self.has_answer_from_outside((m, p, t)) {
+                    return Ok(false);
+                }
+                // Its number is free, whatever the kernel says of it.
+                if let Request::Close { .. } = r {
+                    self.answer_to((m, p, t), r.clone(), 0)?;
+                }
+                let machine = &mut self.machines[m as usize];
+                let answer = machine.refuses(p, t, &r, error);
+                machine.processes[p as usize].complete_request(t, answer)?;
+                machine.count_step(p, t);
+            }
+            Step::Short(m, p, t, n) => {
+                let Some(machine) = self.machines.get(m as usize) else { return Ok(false) };
+                let Some(r) = machine.cut_short(p, t, n)?.filter(|r| machine.ready(p, t, r)) else { return Ok(false) };
+                if self.has_answer_from_outside((m, p, t)) {
+                    return Ok(false);
+                }
+                self.answers((m, p, t), r, 0)?;
             }
             Step::Early(m, p, t) => {
                 let Some(machine) = self.machines.get_mut(m as usize) else { return Ok(false) };

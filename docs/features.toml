@@ -182,7 +182,7 @@ about = "See [files](reference/emulated/files.md) and [power cuts](guides/power-
 "XFS, ZFS" = "todo"
 "Full disk" = "part: Linux only"
 "Partial writes" = "part: Linux only"
-"Read and write errors" = "todo"
+"Read and write errors" = "done: [any error of the system, or fewer bytes than asked for](guides/failures.md#fail-reads-writes-and-other-system-calls)"
 "Network file systems" = "todo"
 
 [areas."Network, clocks, and processes"]
@@ -195,7 +195,7 @@ about = "See [network](reference/emulated/network.md) and [time](reference/emula
 "Clock adjustments and skew between machines" = "done"
 "Clock drift" = "done: up to a tenth apart, as Linux allows"
 "Killed processes and scripted processes" = "done"
-"Name resolution" = "part: machines find each other by name; lookups cannot be made to fail"
+"Name resolution" = "part: machines find each other by name; lookups fail only by script"
 "Running native executables directly" = "out: scripts simulate them instead, which covers testing needs"
 
 [areas."Scripting and execution control"]

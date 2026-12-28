@@ -165,8 +165,9 @@ class World:
         return self._run_to(points_by_thread(until), hold, only, max_steps=max_steps, seconds=seconds, turn=turn)
 
     def _run_to(self, points: list[tuple[list[tuple[int, int, int]], Point]], hold: Iterable[Hold] = (), only: Iterable[Thread] = (),
-                *, max_steps: int, seconds: Optional[float] = None, turn: int = 10_000) -> Ended:
-        """`run`, with the points as `points_by_thread` gives them."""
+                *, max_steps: int, seconds: Optional[float] = None, turn: int = 10_000, past: Iterable[Thread] = ()) -> Ended:
+        """`run`, with the points as `points_by_thread` gives them. The point where a thread of `past` stands now doesn't
+        count until it has left it."""
         hold = list(hold)
         parts = {h for h in hold if isinstance(h, str)}
         if unknown := parts - {"disk", "network", "time"}:
@@ -175,7 +176,7 @@ class World:
             [t.who for t in hold if not isinstance(t, str)], [t.who for t in only],
             [(threads, p.words) for threads, p in points], turn, max_steps,
             0.0 if "time" in parts else seconds, "network" not in parts, "disk" not in parts,
-            self._profile._native if self._profile else None)
+            [t.who for t in past], self._profile._native if self._profile else None)
         thread = Thread(self, who) if who is not None else None
         return Ended(reason, thread, points[reached][1] if reached is not None else None, steps)
 
@@ -246,12 +247,13 @@ class World:
     def cut(self, a: Machine, b: Machine) -> None:
         """Drops all network traffic between two machines in both directions. For one way only, use `step("cut 0/1")` (from
         machine 0 to 1)."""
-        self.step(f"cut {a.number}/{b.number}")
-        self.step(f"cut {b.number}/{a.number}")
+        # One of the two may be cut already.
+        self._native.step(f"cut {a.number}/{b.number}")
+        self._native.step(f"cut {b.number}/{a.number}")
 
     def mend(self, a: Machine, b: Machine) -> None:
-        self.step(f"mend {a.number}/{b.number}")
-        self.step(f"mend {b.number}/{a.number}")
+        self._native.step(f"mend {a.number}/{b.number}")
+        self._native.step(f"mend {b.number}/{a.number}")
 
     def describe(self, step: str) -> str:
         return self._native.describe(step)

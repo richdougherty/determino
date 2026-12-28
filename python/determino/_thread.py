@@ -163,14 +163,29 @@ class Thread:
         return compiled
 
     def until_it_can_fail(self, what: str) -> Thread:
-        """Runs this thread alone until it stands before a call ("stack"), a new object ("heap"), or the start of a thread
-        ("start"); `fail` can then make that operation fail."""
+        """Runs this thread alone until it stands before a call ("stack"), a new object ("heap"), the start of a thread
+        ("start"), or a "system call"; `fail` can then make that operation fail."""
         if not self._world._native.until_it_can_fail(self.who, what):
             raise NotReached(f"{self} did not reach such a place: next step is {self.next_step}")
         return self
 
-    def fail(self) -> None:
-        self._world.step(f"fail {self._step_id}")
+    def fail(self, error: str = "") -> None:
+        """Makes the operation the thread stands before fail: a method call as if the stack ended there, a new object as if
+        the heap were full, a thread start as if the system had no more threads. A system call fails with the given error,
+        such as `fail("EIO")`, and has no effect; `possible_errors` lists the usual ones."""
+        self._world.step(f"fail {self._step_id}" + (f"/{error}" if error else ""))
+
+    @property
+    def possible_errors(self) -> list[str]:
+        """Errors the system call that the thread stands before commonly returns on this system, the most likely first.
+        Empty if the thread is not at a system call that can fail."""
+        return self._world._native.possible_errors(self.who)
+
+    def short(self, count: int) -> None:
+        """Performs the read or write the thread stands before, but transfers at most `count` bytes, as systems may do. If it
+        transfers no more than that anyway, NotReached."""
+        if not self._world._native.step(f"short {self._step_id}/{count}"):
+            raise NotReached(f"{self} cannot transfer only {count} bytes in {self.next_step}")
 
     @property
     def idle_locals(self) -> list[IdleLocal]:

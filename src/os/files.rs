@@ -254,7 +254,7 @@ impl Machine {
             }
             return Ok(Answer::Bytes(bytes));
         }
-        if at.is_some_and(|at| at + max as u64 > i64::MAX as u64) && !self.system.is_windows() {
+        if at.is_some_and(|at| at.saturating_add(max as u64) > i64::MAX as u64) && !self.system.is_windows() {
             return Err("EINVAL");
         }
         self.may_use(n, at.unwrap_or(o.at), max as u64, false)?;
@@ -282,6 +282,10 @@ impl Machine {
         let n = self.number_or(p, fd, &half)?;
         let done = half.as_ref().map_or(0, |h| h.done as usize);
         let o = &self.open[&n];
+        // They take it for a number below nought.
+        if at.is_some_and(|at| at > i64::MAX as u64) && !self.system.is_windows() {
+            return Err("EINVAL");
+        }
         // On Windows the last place of all stands for the end, and the file's own place goes along with it.
         let is_end = at == Some(u64::MAX) && self.disk.system.is_windows();
         let (ends, at) = (is_end || o.flags & flags::APPEND > 0, at.filter(|_| !is_end));
@@ -528,7 +532,9 @@ impl Machine {
             }
             PathCall::Rename(to) => {
                 let to_path = self.path_given(p, t, &to)?;
-                self.disk.name(&path).and(self.disk.name(&to_path))?;
+                let on_linux = self.system == System::Linux;
+                let busy = |e| if on_linux && e == "EINVAL" { "EBUSY" } else { e };
+                self.disk.name(&path).and(self.disk.name(&to_path)).map_err(busy)?;
                 let (from, to) = (self.old_name(&path)?, self.in_directory(&to_path)?);
                 let n = self.disk.find_nofollow(&path)?;
                 let is_same = self.disk.find_nofollow(&path).ok() == self.disk.find_nofollow(&to_path).ok();
@@ -638,11 +644,16 @@ impl Machine {
         let writes = flags & 3 != 0 || flags & flags::CUT > 0;
         // A new file isn't made where a link leads, but one that may be there already is.
         let is_new = flags & flags::MAKE > 0 && flags & flags::NEW > 0;
+        let given = path;
         let path = &self.disk.without_links(path, !is_new && flags & flags::NO_LINK == 0)?;
         let place = match self.disk.find_nofollow(path) {
             Ok(_) if is_new => return Err("EEXIST"),
             Ok(Place::Node(n)) if self.disk.is_link(n) => return Err("ELOOP"),
-            Err("ENOENT") if flags & flags::MAKE > 0 => {
+            // Only a directory could be named so.
+            Err("ENOENT") if flags & flags::MAKE > 0 && !self.system.is_windows() && given.ends_with('/') => {
+                return Err("EISDIR");
+            }
+            Err("ENOENT") if flags & flags::MAKE > 0 && (self.system.is_windows() || !given.ends_with("/.")) => {
                 let name = self.in_directory(path)?;
                 let new = self.disk.make(name, false, mode & !0o022, now);
                 self.tells(name, happens::MADE, false);
@@ -722,8 +733,16 @@ impl Machine {
 
     /// A file that has lost a name goes, if that was the last and nobody has it open.
     pub(super) fn unless_used(&mut self, n: crate::disk::Node) {
-        let mapped = self.processes.iter().any(|p| p.memory.space.file(n).is_some());
-        if !mapped && !self.open.values().any(|o| o.place() == Some(&Place::Node(n))) {
+        let is_used = |n: crate::disk::Node| {
+            self.processes.iter().any(|p| p.memory.space.file(n).is_some())
+                || self.open.values().any(|o| o.place() == Some(&Place::Node(n)))
+        };
+        // Whoever has one of its streams open has the file.
+        let (nodes, whole) = (&self.disk.nodes, |f: &crate::disk::File| f.streams.values().any(|s| *s == n));
+        let mut nodes_of_streams = nodes.iter().filter(|_| self.system.is_windows());
+        let n = nodes_of_streams.find(|(_, f)| f.names == 0 && whole(f)).map_or(n, |(n, _)| *n);
+        let streams = nodes.get(&n).map_or(vec![], |f| f.streams.values().copied().collect());
+        if !is_used(n) && !streams.into_iter().any(is_used) {
             self.disk.release_inode(n);
             if !self.sockets.changes.is_empty() && !self.disk.nodes.contains_key(&n) {
                 self.tells_end(n);

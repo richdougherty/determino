@@ -110,6 +110,7 @@ impl World {
                 Some(Fails::Stack) => "the stack ends at this call",
                 Some(Fails::Heap) => "there is no room for this object",
                 Some(Fails::Start) => "the system has no more threads",
+                Some(Fails::SystemCall) => "it needs an error's name, as in fail 0/0/1/EIO",
                 None => "nothing that can fail",
             }
             .into(),
@@ -120,6 +121,14 @@ impl World {
             Step::Shut(..) => "its close of the listener is half done".into(),
             Step::Partly(m, p, t, _) => match self.next_request((m, p, t)) {
                 Ok(Some(r)) => format!("so many bytes and no more yet of {}", self.request((m, p, t), &r)),
+                _ => "nothing".into(),
+            },
+            Step::Refused(m, p, t, error) => match self.next_request((m, p, t)) {
+                Ok(Some(r)) => format!("the system answers {error} to {}", self.request((m, p, t), &r)),
+                _ => "nothing".into(),
+            },
+            Step::Short(m, p, t, _) => match self.next_request((m, p, t)) {
+                Ok(Some(r)) => format!("so many bytes at the most of {}", self.request((m, p, t), &r)),
                 _ => "nothing".into(),
             },
             Step::Overlook(..) => "it notifies one that wakes at that moment and overlooks it".into(),

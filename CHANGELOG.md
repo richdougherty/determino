@@ -1,5 +1,39 @@
 # Changes
 
+## 0.32.0, 28 December 2026
+
+- A script can make a system call fail with an error it chooses, or transfer fewer bytes than the program asked for ([guide](docs/guides/failures.md#fail-reads-writes-and-other-system-calls)): `thread.fail("ENOSPC")`, `thread.possible_errors`, `thread.short(1)`, and the steps `fail 0/0/1/ENOSPC` and `short 0/0/1/1`. In Java: `fail("ENOSPC")`, `possibleErrors()`, `transferAtMost(1)`. In the debugger: `fail ENOSPC`.
+
+Fixes, from a review of all of the code. Programs on the emulated JVM:
+
+- `Arrays.equals`, `mismatch` and `compare` of `long[]` and `double[]` find a difference after the first element. Before, they took such arrays for equal.
+- A lock on an object that a static field holds is no longer removed by the compiler's model.
+- `arraycopy` and other whole copies are not torn within an element.
+- `Runtime.freeMemory`, soft references and running out of memory follow the heap limit more closely.
+- A record's `equals` compares and its `toString` names as a real JVM does it, also for nested records.
+- Class files that are too new, damaged, or have another name give `UnsupportedClassVersionError`, `ClassFormatError` and `NoClassDefFoundError` with a real JVM's text, and a class that extends itself gives `ClassCircularityError`.
+- Skipping, seeking and writing beyond 2 GB and 8 EB, times of files before 1970, locks to the end of a file, and paths that end in `/.` work as on the real systems.
+- `Inflater.setDictionary` throws with the text of the earlier error.
+
+In the real world:
+
+- What is stored in a file that was first mapped for reading reaches the file.
+- A child process that reads its input late gets all of it.
+- `Files.getOwner`, `Files.isSameFile` and the keys of files go by the real owner, group and device.
+- Who sends to a connection that the program has closed is told so.
+- `setLastModified` works on files that the program may only write, and does not wait for a pipe.
+- `MulticastSocket.setTimeToLive` and `setLoopbackMode` have an effect.
+- A file larger than 4 GB cannot be mapped, where it filled the memory before.
+
+Debugging and scripts:
+
+- A breakpoint that a thread waits at is reported once, and other threads can go on past it.
+- A log point with an unknown name says so and does not end the session.
+- The debugger answers senseless commands with an error instead of ending.
+- `determino` returns the program's exit code when a JDWP debugger is attached.
+- `clock.tick(seconds)` advances by the time asked for on machines whose counter does not run at 1 GHz.
+- The Java library sets fields of type `char`, and cuts one direction of a connection.
+
 ## 0.31.0, 28 December 2026
 
 - The source has a new structure, and what it does is the same: `src/drive/`, `src/guest/`, `src/net/sockets/` and others are divided into files by subject, and many functions have clearer names. `src/lib.rs` describes the layers, and CONTRIBUTING.md lists the folders.

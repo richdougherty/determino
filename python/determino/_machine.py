@@ -109,7 +109,7 @@ class Machine(_ProcessBase):
 
     def tick(self, seconds: float) -> None:
         """Advances time on this machine alone."""
-        self._world.step(f"tick {self.number}/{round(seconds * 1e9)}")
+        self._world._native.tick(self.number, round(seconds * 1e9))
 
     def shift_clock(self, seconds: float) -> None:
         """Shifts the machine's wall clock forward or backward by the given amount."""

@@ -2,6 +2,7 @@
 
 use crate::disk::BackgroundOp;
 use crate::jvm::intrinsics::{Intrinsic, Way};
+use crate::os::system::error_named;
 
 /// One thing that can happen.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -54,6 +55,11 @@ pub enum Step {
     /// start of a thread as if the system had no more. Only the first and the last throw at once: for the second the
     /// thread first looks for room.
     Fail(u32, u32, u32),
+    /// The system call that a thread stands before fails with this error, and has done nothing: machine, process, thread.
+    /// See [`crate::os::faults`].
+    Refused(u32, u32, u32, crate::disk::Error),
+    /// The read or write that a thread stands before does so many bytes at the most: machine, process, thread, bytes.
+    Short(u32, u32, u32, u32),
     /// A thread's timed park or wait is over a little before its time, as on Windows, whose own clock for that goes in
     /// large steps: machine, process, thread. Then the thread's own step can come.
     Early(u32, u32, u32),
@@ -113,6 +119,8 @@ impl Step {
             | Step::Older(m, p, t, _)
             | Step::Later(m, p, t)
             | Step::Partly(m, p, t, _)
+            | Step::Refused(m, p, t, _)
+            | Step::Short(m, p, t, _)
             | Step::High(m, p, t)
             | Step::Overlook(m, p, t)
             | Step::Fail(m, p, t) => Some((m, p, t)),
@@ -149,6 +157,8 @@ impl std::fmt::Display for Step {
             Step::First(m, p, n) => write!(f, "first {m}/{p}/{n}"),
             Step::Forget(m, p, t, frame, local) => write!(f, "forget {m}/{p}/{t}/{frame}/{local}"),
             Step::Fail(m, p, t) => write!(f, "fail {m}/{p}/{t}"),
+            Step::Refused(m, p, t, error) => write!(f, "fail {m}/{p}/{t}/{error}"),
+            Step::Short(m, p, t, n) => write!(f, "short {m}/{p}/{t}/{n}"),
             Step::Early(m, p, t) => write!(f, "early {m}/{p}/{t}"),
             Step::Shut(m, p, t) => write!(f, "shut {m}/{p}/{t}"),
             Step::Partly(m, p, t, n) => write!(f, "partly {m}/{p}/{t}/{n}"),
@@ -197,6 +207,12 @@ impl std::str::FromStr for Step {
                 return Ok(Step::InOrder(m, p, *which == "plain"));
             }
         }
+        if let ("fail", [m, p, t, error]) = (word, &*rest.split('/').collect::<Vec<_>>()) {
+            let known = error_named(error).ok_or_else(|| format!("there is no error {error:?}, as in \"EIO\""))?;
+            if let (Ok(m), Ok(p), Ok(t)) = (m.parse(), p.parse(), t.parse()) {
+                return Ok(Step::Refused(m, p, t, known));
+            }
+        }
         if let ("intrinsic", [m, p, name, way]) = (word, &*rest.split('/').collect::<Vec<_>>()) {
             if let (Ok(m), Ok(p)) = (m.parse(), p.parse()) {
                 let which = if *name == "all" { None } else { Some(Intrinsic::named(name)?) };
@@ -234,6 +250,7 @@ impl std::str::FromStr for Step {
             ("first", Some(&[m, p, n])) => Ok(Step::First(m, p, n)),
             ("forget", Some(&[m, p, t, frame, local])) => Ok(Step::Forget(m, p, t, frame, local)),
             ("fail", Some(&[m, p, t])) => Ok(Step::Fail(m, p, t)),
+            ("short", Some(&[m, p, t, n])) => Ok(Step::Short(m, p, t, n)),
             ("early", Some(&[m, p, t])) => Ok(Step::Early(m, p, t)),
             ("shut", Some(&[m, p, t])) => Ok(Step::Shut(m, p, t)),
             ("partly", Some(&[m, p, t, n])) => Ok(Step::Partly(m, p, t, n)),
@@ -266,7 +283,7 @@ mod tests {
         let texts =
             "0/0/1|older 0/0/1/2|drain 0/0/1|later 0/0/1|late 0/0/1/2/0|reach 0/0/7/2|deliver 3|lose 3|twice 3|\
             arrive 0/4/0|reset 0/4|give-up 0/4|cut 0/1|mend 0/1|send 0/3|page 0/3/1|commit 0|written 0/3|settle 0|\
-            collect 0/0|collect 0/0/soft|keep 0/0/99|first 0/0/99|forget 0/0/1/2/3|fail 0/0/1|early 0/0/1|shut 0/0/1|\
+            collect 0/0|collect 0/0/soft|keep 0/0/99|first 0/0/99|forget 0/0/1/2/3|fail 0/0/1|fail 0/0/1/EIO|short 0/0/1/9|early 0/0/1|shut 0/0/1|\
             partly 0/0/1/9|overlook 0/0/1|high 0/0/1|compile 0/0/12/0/5|quick 0/0/12/0|discard 0/0/12|over 0/0/1|\
             order 0/0/plain|order 0/0/own|intrinsic 0/0/all/off|power 0|kill 0/1|signal 0/1/15|tick 0/100|set 0/-5|\
             slew 0/-5|room 0/-1|refuse 0/3/1|tear 0/3/1/0/512";
@@ -274,6 +291,7 @@ mod tests {
             let step: Step = text.parse().unwrap();
             assert_eq!(step.to_string(), text);
         }
+        assert!("fail 0/0/1/EIGHT".parse::<Step>().is_err());
         assert!("wander 0/0/1".parse::<Step>().is_err());
     }
 }

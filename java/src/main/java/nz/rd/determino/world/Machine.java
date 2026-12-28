@@ -355,7 +355,7 @@ public final class Machine extends AbstractProcess {
 
     /** Advances time on this machine alone by the given duration. */
     public void tick(Duration time) {
-        world.step("tick " + number + "/" + time.toNanos());
+        world.ask("tick", number, Math.max(0, time.toNanos()));
     }
 
     /** Shifts the wall clock forward or backward by the given duration. */

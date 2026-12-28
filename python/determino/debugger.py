@@ -16,7 +16,7 @@ from determino import jdb
 from determino import Array, NotModelled, NotReached, Object, Thread, World, fields
 from determino._expressions import Refused, Scope
 from determino._options import add_machine_options, print_any_letter
-from determino._points import as_point
+from determino._points import as_point, points_by_thread
 
 HELP = """\
 where it stands
@@ -43,7 +43,8 @@ going on
   do STEP                one of these
   drain [N...]           what these threads stored or put off, and nobody else sees yet, comes to memory
   settle                 all of the machine's stores are in memory, and all its threads have seen them
-  fail                   what the current thread stands before fails: a call, a new object, a thread's start
+  fail [ERROR]           what the current thread stands before fails: a call, a new object, a thread's start, or a
+                         system call with this error, such as EIO
   type TEXT              somebody types a line at the console
 
 what comes from outside, on the current machine
@@ -170,7 +171,7 @@ class Debugger:
         done = True
         try:
             command.run(self, words[1:])
-        except (Refused, NotReached, NotModelled, ValueError, IndexError, KeyError, OSError) as e:
+        except (Refused, NotReached, NotModelled, ValueError, IndexError, KeyError, TypeError, OverflowError, OSError) as e:
             kind = "not modelled: " if isinstance(e, NotModelled) else ""
             self.say(f"{kind}{e}")
             # These two went on until then.
@@ -220,7 +221,7 @@ class Debugger:
 
     def do_machine(self, words: list[str]) -> None:
         n = int(words[0])
-        if n >= len(self.world.machines):
+        if not 0 <= n < len(self.world.machines):
             raise Refused(f"there is no machine {n}")
         self.number, self.who, self.call = n, (n, 0, 0), 0
 
@@ -374,10 +375,14 @@ class Debugger:
 
     def run(self, points: list) -> None:
         t = self.thread
-        if points and t.who not in self.held and not t.is_gone and t.can_go and t.is_at(*points):
+        waits = []
+        if points and t.who not in self.held and not t.is_gone and t.is_at(*points):
             # It was stopped here before.
-            t.step()
-        ended = self.world.run(until=points, hold=self.all_held, max_steps=MAX_STEPS)
+            if t.can_go:
+                t.step()
+            else:
+                waits.append(t)
+        ended = self.world._run_to(points_by_thread(points), self.all_held, max_steps=MAX_STEPS, past=waits)
         if ended.thread:
             self.who, self.number, self.call = ended.thread.who, ended.thread.who[0], 0
             self.say(f"after {ended.steps} steps")
@@ -459,8 +464,8 @@ class Debugger:
     def do_settle(self, _: list[str]) -> None:
         self.machine.settle()
 
-    def do_fail(self, _: list[str]) -> None:
-        self.thread.fail()
+    def do_fail(self, words: list[str]) -> None:
+        self.thread.fail(*words[:1])
         self.show_place()
 
     def do_type(self, words: list[str]) -> None:

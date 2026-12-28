@@ -282,7 +282,7 @@ impl Posix for Tape {
         listens(n: Number);
         connects(to: Address) -> Number;
         has_datagrams(at: Address) -> Result<(Number, Address), Error>;
-        sends_datagram(n: Number, to: Address, bytes: &[u8], to_all: bool) -> Result<(), Error>;
+        sends_datagram(n: Number, to: Address, bytes: &[u8], goes: Goes) -> Result<(), Error>;
         joins(n: Number, group: u32, by: u32, joins: bool) -> Result<(), Error>;
         looks_up(name: &str) -> Number;
         names(ip: u32) -> Number;

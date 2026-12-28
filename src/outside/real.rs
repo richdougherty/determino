@@ -194,6 +194,10 @@ impl Real {
         (there.counter, there.clocks) = (counter, clocks);
     }
 
+    pub(super) fn has_answered(&self, who: Who) -> bool {
+        self.known.contains_key(&who)
+    }
+
     /// None: the emulated kernel has the answer.
     pub(super) fn answers(&mut self, world: &mut World, who: Who, r: &Request) -> Result<Option<Answer>, Stop> {
         let answer = self.asks_for(world, who, r)?;

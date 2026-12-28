@@ -148,16 +148,15 @@ impl Hand {
                 out = if met { format!("{n} steps\n") } else { "it doesn't come to a main class\n".into() };
             }
             "failing" => {
-                let what = match need(2)? {
-                    "stack" => Fails::Stack,
-                    "heap" => Fails::Heap,
-                    "start" => Fails::Start,
-                    _ => return Err("stack, heap or start".into()),
-                };
+                let what: Fails = need(2)?.parse()?;
                 let who = who(need(1)?)?;
                 let (met, n) = self.world.run_until_failable(who, what).map_err(|e| e.to_string())?;
                 self.steps += n;
-                let s = Step::Fail(who.0, who.1, who.2);
+                let s = if what == Fails::SystemCall {
+                    Step::Thread(who.0, who.1, who.2)
+                } else {
+                    Step::Fail(who.0, who.1, who.2)
+                };
                 return Ok(if met { self.world.describe(s) } else { "it waits or is gone before that".into() });
             }
             "alone" => {

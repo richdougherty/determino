@@ -419,6 +419,13 @@ impl PyWorld {
         self.0.step(step(s)?).map_err(stopped)
     }
 
+    /// So much time goes by on one machine: its counter's cycles, of which each system has another number a second.
+    fn tick(&mut self, m: u32, nanoseconds: u64) -> PyResult<bool> {
+        self.has(m)?;
+        let cycles = self.0.machines[m as usize].counter.cycles_of(nanoseconds);
+        self.0.step(Step::Tick(m, cycles)).map_err(stopped)
+    }
+
     fn describe(&self, s: &str) -> PyResult<String> {
         Ok(self.0.describe(step(s)?))
     }
@@ -561,12 +568,12 @@ impl PyWorld {
         time: Option<f64>,
         arrives: bool,
         disk: bool,
+        past: Vec<Who>,
         profile: Option<Bound<PyProfile>>,
     ) -> PyResult<(&'static str, Option<Who>, Option<usize>, u64)> {
         let points = points.into_iter().map(|(who, p)| Ok((who, point(p)?))).collect::<PyResult<_>>()?;
         let time = time.map_or(u64::MAX, |seconds| (seconds * 1e9) as u64);
-        let run =
-            Run { hold, only, points, turn, most: most.unwrap_or(u64::MAX), time, arrives, disk, ..Run::default() };
+        let run = Run { hold, only, points, turn, most: most.unwrap_or(u64::MAX), time, arrives, disk, past };
         let world = &mut self.0;
         let mut profile = profile.as_ref().map(|p| p.borrow_mut());
         let profile = profile.as_mut().map(|p| &mut p.0);
@@ -582,16 +589,16 @@ impl PyWorld {
         })
     }
 
-    /// The thread alone until it stands before a call ("stack"), a new object ("heap") or a thread's start ("start") that
-    /// the step `fail` can let fail.
+    /// The thread alone until it stands before a call ("stack"), a new object ("heap"), a thread's start ("start") or
+    /// a "system call" that the step `fail` can let fail.
     fn until_it_can_fail(&mut self, who: Who, what: &str) -> PyResult<bool> {
-        let what = match what {
-            "stack" => Fails::Stack,
-            "heap" => Fails::Heap,
-            "start" => Fails::Start,
-            _ => return Err(wrong("stack, heap or start")),
-        };
+        let what: Fails = what.parse().map_err(|e: String| wrong(&e))?;
         Ok(self.0.run_until_failable(who, what).map_err(stopped)?.0)
+    }
+
+    /// The errors that the system call a thread stands before can well have, the likeliest first.
+    fn possible_errors(&self, who: Who) -> PyResult<Vec<&'static str>> {
+        self.0.possible_errors(who).map_err(stopped)
     }
 
     /// The methods of this name: their numbers and whole names.

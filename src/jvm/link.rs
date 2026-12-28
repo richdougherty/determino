@@ -1278,8 +1278,8 @@ impl Jvm {
         let mut arguments = 1;
         match what {
             "toString" => {
-                let simple =
-                    c.name.rsplit(['/', '$']).next().unwrap_or("").trim_start_matches(|c: char| c.is_ascii_digit());
+                let own = c.outer.as_ref().and_then(|o| o.1.as_deref());
+                let simple = own.unwrap_or_else(|| c.name.rsplit('/').next().unwrap_or(""));
                 let all: Vec<_> = fields.iter().map(|f| format!("{}=\u{1}", f.1)).collect();
                 for f in fields {
                     code.extend([Ins::Local(0), get(self, f)]);
@@ -1301,7 +1301,8 @@ impl Jvm {
             _ => {
                 arguments = 2;
                 code.extend([Ins::Local(1), self.refer(Ref::InstanceOf(c.name.clone())), Ins::If(If::Eq, 0)]);
-                for f in fields {
+                // The JDK puts each component's test around those before it.
+                for f in fields.iter().rev() {
                     code.extend([Ins::Local(0), get(self, f), Ins::Local(1), get(self, f)]);
                     let (same, c) = match of(f.2) {
                         "" => (

@@ -17,6 +17,8 @@ const ATTRIBUTES: &str = "sun/nio/fs/UnixFileAttributes";
 const KIND: i64 = 0o170000;
 const DIRECTORY: i64 = 0o040000;
 const REGULAR: i64 = 0o100000;
+/// The bit of `commonattr` that says the time of the last change is among those to be set, on macOS.
+const MODIFIED: i64 = 0x400;
 /// A page on the disk.
 pub(crate) const PAGE: i64 = 4096;
 
@@ -248,7 +250,12 @@ impl Jvm {
                     let number = self.get(DESCRIPTOR, "fd", "I");
                     let put = self.put(class, "st_ino", "J");
                     let mut code = Code::new(&[Local(1), number, Sys(Sys::Stat { path: false })]);
-                    code.or(io, &[]).add(&[Pop(2), SetLocal(2), Local(0), Local(2), Const(0), put, Return]).end()
+                    code.or(io, &[]).add(&[Pop(2), SetLocal(2), Local(0), Local(2), Const(0), put]);
+                    if self.is_in_the_real_world() {
+                        let put = self.put(class, "st_dev", "J");
+                        code.add(&[Pop(3), SetLocal(2), Local(0), Local(2), Const(0), put]);
+                    }
+                    code.add(&[Return]).end()
                 }
                 // The same, told in an array: its disk, and its number there.
                 ("sun/nio/ch/FileKey", "init(Ljava/io/FileDescriptor;[J)V") => {
@@ -256,7 +263,12 @@ impl Jvm {
                     let number = self.get(DESCRIPTOR, "fd", "I");
                     let mut code = Code::new(&[Local(0), number, Sys(Sys::Stat { path: false })]);
                     code.or(io, &[]).add(&[Pop(2), SetLocal(2), Local(1), Const(1), Local(2), Const(0)]);
-                    code.add(&[PutElement(Element::Wide), Return]).end()
+                    code.add(&[PutElement(Element::Wide)]);
+                    if self.is_in_the_real_world() {
+                        code.add(&[Pop(3), SetLocal(2), Local(1), Const(0), Local(2), Const(0)]);
+                        code.add(&[PutElement(Element::Wide)]);
+                    }
+                    code.add(&[Return]).end()
                 }
                 // To a file, from one, through memory of a size. Simple: nobody can call it off.
                 ("sun/nio/fs/UnixFileSystem", "bufferedCopy0(IIJIJ)V") => {
@@ -422,10 +434,16 @@ impl Jvm {
             }
             // The times are when it was made, changed or read, by the bits of what is asked for; one time is kept here.
             ("sun/nio/fs/BsdNativeDispatcher", "setattrlist0(JIJJJJ)V") => {
-                code.add(&[Local(0), LocalWide(3), Pop(1), Sys(Sys::Time)]).or(throw, &[]).add(&[Return]).end()
+                code.add(&[Local(2), Const(MODIFIED), Do(Ty::Int, self::Do::And), If(self::If::Eq, label(0))]);
+                code.add(&[Local(0), LocalWide(3), Pop(1), Sys(Sys::Time)]).or(throw, &[]).mark(0).add(&[Return]).end()
             }
             ("sun/nio/fs/BsdNativeDispatcher", "fsetattrlist0(IIJJJJ)V") => {
-                code.add(&[Local(0), LocalWide(2), Pop(1), Sys(Sys::TimeOf)]).or(throw, &[]).add(&[Return]).end()
+                code.add(&[Local(1), Const(MODIFIED), Do(Ty::Int, self::Do::And), If(self::If::Eq, label(0))]);
+                code.add(&[Local(0), LocalWide(2), Pop(1), Sys(Sys::TimeOf)])
+                    .or(throw, &[])
+                    .mark(0)
+                    .add(&[Return])
+                    .end()
             }
             // One disk. The list is an address that says how many have been told.
             ("sun/nio/fs/BsdNativeDispatcher", "getfsstat()J")
@@ -542,7 +560,7 @@ impl Jvm {
             }
             "skip0(J)J" => {
                 code.add(&seek(Const(0), 1)).or(io, &[]).add(&[SetLocal(3)]).add(&seek(Local(1), 1)).or(io, &[]);
-                code.add(&[Local(3), Do(Ty::Int, self::Do::Sub), Const(0), ReturnWide]).end()
+                code.add(&[Const(0), Local(3), Const(0), Do(Ty::Long, self::Do::Sub), ReturnWide]).end()
             }
             "length0()J" => {
                 code.add(&fd).add(&[Sys(Sys::Stat { path: false })]).or(io, &[]);
@@ -705,10 +723,17 @@ impl Jvm {
             }
             "getpwuid(I)[B" | "getgrgid(I)[B" => {
                 let bytes = self.refer(call(VIRTUAL, "java/lang/String", "getBytes()[B"));
-                // Simple: whoever has this process has all files.
-                let of = if method.starts_with("getpw") { "user_name" } else { "group_name" };
-                let name = self.here.get(of).cloned().unwrap_or("user".into());
-                vec![self.refer(Ref::Text(name)), bytes, ReturnValue]
+                let of = if method.starts_with("getpw") { "user" } else { "group" };
+                let name = self.here.get(&format!("{of}_name")).cloned().unwrap_or("user".into());
+                let name = self.refer(Ref::Text(name));
+                let number = self.here.get(&format!("{of}_id")).and_then(|n| n.parse::<u32>().ok());
+                // Simple: with a disk of its own whoever has this process has all files, and in the real world others go by
+                // their numbers.
+                let Some(number) = number.map(|n| n as i32 as i64) else { return Some(vec![name, bytes, ReturnValue]) };
+                let root = self.refer(Ref::Text("root".into()));
+                code.add(&[Local(0), Const(number), IfTwo(self::If::Ne, label(0)), name, bytes, ReturnValue]).mark(0);
+                code.add(&[Local(0), If(self::If::Ne, label(1)), root, bytes, ReturnValue]).mark(1);
+                code.add(&[Const(0), ReturnValue]).end()
             }
             "strerror(I)[B" => {
                 let bytes = self.refer(call(VIRTUAL, "java/lang/String", "getBytes()[B"));
@@ -773,7 +798,7 @@ impl Jvm {
             }
             "opendir0(J)J" => code.add(&[Local(0), Sys(Sys::List)]).or(throw, &[]).add(&[Const(0), ReturnWide]).end(),
             "readdir0(J)[B" => vec![Local(0), Sys(Sys::NextName), ReturnValue],
-            "closedir(J)V" => vec![Return],
+            "closedir(J)V" => vec![Local(0), Sys(Sys::Forget), Pop(1), Return],
             "read0(IJI)I" | "write0(IJI)I" => {
                 let what = if method.starts_with('r') { Sys::Read { at: false } } else { Sys::Write { at: false } };
                 code.add(&[Local(0), Const(0), Local(1), Local(3), Sys(what)]).or(throw, &[]);
@@ -826,6 +851,13 @@ impl Jvm {
             for time in ["atime", "mtime", "ctime", "birthtime"] {
                 code.extend([Local(object), LocalWide(scratch), ConstWide(1_000_000_000), Do(Ty::Long, what)]);
                 code.push(self.put(ATTRIBUTES, &format!("st_{time}_{part}"), "J"));
+            }
+        }
+        if self.is_in_the_real_world() {
+            code.extend([Const(0), SetLocalWide(scratch)]);
+            code.extend([Local(object), LocalWide(scratch), self.put(ATTRIBUTES, "st_dev", "J")]);
+            for whose in ["st_uid", "st_gid"] {
+                code.extend([SetLocal(scratch), Local(object), Local(scratch), self.put(ATTRIBUTES, whose, "I")]);
             }
         }
         code

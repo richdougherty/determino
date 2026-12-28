@@ -125,6 +125,9 @@ pub struct ClassFile {
     pub bootstraps: Vec<(u16, Vec<u16>)>,
 }
 
+/// Before the number of a constant that a class or a String names, and that is no text.
+pub(crate) const NO_TEXT: &str = "a class file whose constant should be a text: ";
+
 const TYPED: &str = "RuntimeVisibleTypeAnnotations";
 const CONTENDED: &str = "Ljdk/internal/vm/annotation/Contended;";
 
@@ -480,7 +483,11 @@ impl ClassFile {
     pub fn text(&self, i: u16) -> Result<&str, Stop> {
         match self.get(i)? {
             Const::Utf8(s) => Ok(s),
-            Const::Text(_, i) => self.text(*i),
+            // One that names another such, or itself, names no text.
+            Const::Text(_, i) => match self.consts.get(*i as usize) {
+                Some(Const::Utf8(s)) => Ok(s),
+                _ => stop(format!("{NO_TEXT}{i}")),
+            },
             c => stop(format!("a text was looked for in a class file, and there is {c:?}")),
         }
     }

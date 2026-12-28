@@ -17,6 +17,7 @@ pub use run::*;
 pub use setup::*;
 pub use show::COMPONENTS;
 
+use crate::disk::Error;
 use crate::guest::scripted::{self, CallResult};
 use crate::guest::{stop, Request, Stop};
 use crate::jvm::limits::Fails;
@@ -55,7 +56,14 @@ impl World {
 
     /// What the thread stands before that [`Step::Fail`] can let fail.
     pub fn can_fail_now(&self, (m, p, t): Who) -> Option<Fails> {
-        self.machines.get(m as usize)?.processes.get(p as usize)?.can_fail_now(t)
+        let machine = self.machines.get(m as usize)?;
+        let calls = || machine.system_call(p, t).ok().flatten().map(|_| Fails::SystemCall);
+        machine.processes.get(p as usize)?.can_fail_now(t).or_else(calls)
+    }
+
+    /// The errors that the system call a thread stands before can well have, the likeliest first.
+    pub fn possible_errors(&self, (m, p, t): Who) -> Result<Vec<Error>, Stop> {
+        self.machines.get(m as usize).map_or(Ok(vec![]), |m| m.possible_errors(p, t))
     }
 
     /// Lets one thread go on alone until it stands before the first thing that can fail so. False: it waits, or it is

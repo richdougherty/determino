@@ -429,7 +429,11 @@ impl Graph {
             users.get(n).into_iter().flatten().all(|u| match *u {
                 User::Node(u) => match &self.nodes[u].op {
                     Op::Load(..) | Op::Wide(_) | Op::Free | Op::Pure(_) => true,
-                    Op::Store(..) => !self.nodes[u].of[1..].contains(n),
+                    // Into one of its own fields. What is stored in a field that is static anybody can find.
+                    Op::Store(..) => {
+                        let of = &self.nodes[u].of;
+                        of.len() > 1 && !of[1..].contains(n)
+                    }
                     _ => false,
                 },
                 User::Joins(..) => false,

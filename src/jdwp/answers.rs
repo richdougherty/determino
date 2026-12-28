@@ -117,7 +117,10 @@ impl Debugger {
                 all.into_iter().for_each(|t| self.lets_go(t));
                 self.goes = true;
             }
-            10 => (self.left, self.ended) = (true, true),
+            10 => {
+                self.exits_with = Some(data.int()?);
+                (self.left, self.ended) = (true, true);
+            }
             11 => {
                 let text = data.text()?;
                 let made = self.world.makes_text(self.of, &text).map_err(|_| Refused(112))?;
