@@ -249,6 +249,15 @@ impl World {
                 }
                 machine.processes[p as usize].monitors.roused.insert(t);
             }
+            Step::Wake(m, p, t) => {
+                let Some(machine) = self.machines.get_mut(m as usize) else { return Ok(false) };
+                match machine.next_request(p, t)? {
+                    Some(r @ (Request::Park(_) | Request::Woken { .. })) if machine.ways(p, t, &r) == 0 => {
+                        machine.processes[p as usize].monitors.roused.insert(t);
+                    }
+                    _ => return Ok(false),
+                }
+            }
             Step::Shut(m, p, t) => {
                 let Some(machine) = self.machines.get_mut(m as usize) else { return Ok(false) };
                 let listener = machine.next_request(p, t)?.and_then(|r| machine.closes_in_two(p, &r));

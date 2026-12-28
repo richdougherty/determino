@@ -182,7 +182,7 @@ class Console:
         self.printed = len(text)
 
 
-def run(world: World, machine: Machine, turn: int, max_steps: Optional[int], is_real: bool) -> int:
+def run(world: World, machine: Machine, turn: int, max_steps: Optional[int], is_real: bool, chaos: Optional[int] = None) -> int:
     """Runs the program until it ends or can't go on, and returns the status to exit with. On this computer the program's
     output appears without us, and it waits forever if nothing is happening, like `java`: a signal can still arrive."""
     signals = Signals() if is_real else None
@@ -193,7 +193,7 @@ def run(world: World, machine: Machine, turn: int, max_steps: Optional[int], is_
         try:
             if signals:
                 signals.pass_on(machine)
-            ended = world.run(max_steps=min(longest, max_steps - steps) if max_steps else longest, turn=turn)
+            ended = world.run(max_steps=min(longest, max_steps - steps) if max_steps else longest, turn=turn, chaos=chaos)
             steps += ended.steps
             if console:
                 console.show()
@@ -242,6 +242,7 @@ def main(args: Optional[list[str]] = None) -> int:
     p.add_argument("--save", metavar="FILE", help="save the entire run to FILE for `python3 -m determino --load FILE` (even on failure)")
     add_machine_options(p)
     p.add_argument("--turn", type=int, default=10_000, help="number of steps a thread runs before switching to the next thread")
+    p.add_argument("--chaos", type=int, metavar="SEED", help="run with legal but unusual thread order, delays, and short reads and writes")
     p.add_argument("--max-steps", type=int, help="maximum number of steps to run before stopping")
     words = sys.argv[1:] if args is None else args
     # Each of ours but two has a word after it. From the first other on they are those of `java`, which begin with a hyphen, too.
@@ -267,7 +268,7 @@ def main(args: Optional[list[str]] = None) -> int:
         print(f"determino-java: {e}", file=sys.stderr)
         return 2
     world.history = bool(a.save)
-    status = run(world, machine, a.turn, a.max_steps, is_real)
+    status = run(world, machine, a.turn, a.max_steps, is_real, a.chaos)
     if a.save:
         world.save(a.save)
     return status

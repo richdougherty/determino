@@ -37,6 +37,21 @@ class Talks(unittest.TestCase):
         self.say("until load Buffers.x", "step", "free Thread-0")
         self.assertIn("console 0| 0,0", self.say("go"))
 
+    def test_a_run_under_chaos_until_it_is_off(self):
+        ends = set()
+        for seed in range(8):
+            w = determino.World()
+            jvm = w.java(CLASSES, "Hasty")
+            self.debugger = Debugger(w, None, self.said.append)
+            self.say(f"chaos {seed}", "go")
+            ends.add(jvm.console)
+            self.say("back")
+            self.assertEqual(self.debugger.chaos, seed)
+            self.say("chaos off")
+            self.assertIsNone(self.debugger.chaos)
+        self.assertGreater(len(ends), 1)
+        self.assertIn("which seed", self.say("chaos"))
+
     def test_a_disk_and_the_time_stand_still_and_the_power_fails(self):
         w = determino.World()
         (m := w.java(CLASSES, "Buffers")).scripted_process("other")

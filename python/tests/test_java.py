@@ -40,6 +40,11 @@ class Java(unittest.TestCase):
             world = determino.World.load(file)
             self.assertEqual(world.back_to("Embrace.takes:9").calls[0].line, 9)
 
+    def test_a_run_under_chaos(self):
+        status, out, wrong = self.runs("--chaos", "3", "-cp", CLASSES, "Sound")
+        self.assertEqual((status, out, wrong), (0, self.runs("-cp", CLASSES, "Sound")[1], ""))
+        self.assertEqual(len({self.runs("--chaos", str(seed), "-cp", CLASSES, "Hasty")[1] for seed in (5, 5)}), 1)
+
     def test_a_run_that_is_saved_isnt_put_where_the_next_would_read_it(self):
         with tempfile.TemporaryDirectory() as at:
             status, _, wrong = self.runs("--save", os.path.join(at, "run"), "-cp", at, "Embrace")

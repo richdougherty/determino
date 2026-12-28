@@ -207,7 +207,7 @@ about = "Actions available from a script or the [debugger](guides/debugger.md). 
 "Simulating external state: input, scripted programs, clocks, and networks" = "done"
 "Snapshotting and restoring a world in memory or on disk" = "done"
 "Stepping back one command" = "done: using the debugger's `back` command"
-"Randomized choices" = "part: a script can use its own seeded generator; no built-in helper"
+"Legal but unusual runs: random thread order, late stores and packets, short reads" = "done: [chaos](guides/chaos.md), from a seed"
 "Per-thread memory views" = "done: `views`, across all memory models. [How](guides/debugger.md#inspect-per-thread-memory-views)"
 "Reverse stepping: by line, by step, or to the last write of a field" = "done: [how](guides/debugger.md#step-backwards-in-time)"
 "Runs larger than memory" = "todo"
@@ -215,12 +215,12 @@ about = "Actions available from a script or the [debugger](guides/debugger.md). 
 [areas."Automated schedule exploration"]
 about = "A script drives one schedule. These features would search schedules automatically; none guarantees that other schedules are bug-free."
 "Power-cut crash states" = "done: a script iterates through them"
-"Seeded random scheduling" = "todo"
+"Seeded random scheduling" = "done: one run for each seed, [with other legal but unusual behaviour](guides/chaos.md)"
 "PCT: randomized scheduling with few thread switches" = "todo"
 "Exploring thread orders at selected points" = "todo"
 "Partial-order reduction" = "todo"
 "Coverage-guided search" = "todo"
-"Adversarial mode: collections, wake-ups, and stores at the worst points" = "todo"
+"Adversarial mode: collections, wake-ups, and stores at the worst points" = "part: [at random points](guides/chaos.md)"
 
 [areas."Debuggers"]
 about = "A single protocol is planned, so that every debugger supports the same features."

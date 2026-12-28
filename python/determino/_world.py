@@ -149,7 +149,8 @@ class World:
         return [Thread(self, who) for who in self._native.threads() if not self._native.is_gone(who)]
 
     def run(self, until: object = None, *, hold: Iterable[Hold] = (), only: Iterable[Thread] = (),
-            max_steps: int = 100_000_000, seconds: Optional[float] = None, turn: int = 10_000) -> Ended:
+            max_steps: int = 100_000_000, seconds: Optional[float] = None, turn: int = 10_000,
+            chaos: Optional[int] = None) -> Ended:
         """Runs in a plain schedule until a thread stands at one of the points, or nothing else can happen.
 
         until: a point, several points, or a dict mapping threads to their points.
@@ -161,11 +162,15 @@ class World:
         max_steps: maximum number of steps, by default some half a minute of them, to stop a thread spinning for what never arrives.
         seconds: maximum time to advance when nothing else can happen. If threads only wait beyond that, the run `rests`:
             `seconds=1` for a program with a thread that checks every minute and does nothing else.
-        turn: maximum steps a thread runs before the next thread gets a turn."""
-        return self._run_to(points_by_thread(until), hold, only, max_steps=max_steps, seconds=seconds, turn=turn)
+        turn: maximum steps a thread runs before the next thread gets a turn.
+        chaos: a seed for a run that is legal but unusual: threads take turns in a random order for random lengths, stores and
+            network data arrive late and in pieces, reads and writes transfer only a part, and waits end early or late. A correct
+            program still completes. The same seed on the same world gives the same run."""
+        return self._run_to(points_by_thread(until), hold, only, max_steps=max_steps, seconds=seconds, turn=turn, chaos=chaos)
 
     def _run_to(self, points: list[tuple[list[tuple[int, int, int]], Point]], hold: Iterable[Hold] = (), only: Iterable[Thread] = (),
-                *, max_steps: int, seconds: Optional[float] = None, turn: int = 10_000, past: Iterable[Thread] = ()) -> Ended:
+                *, max_steps: int, seconds: Optional[float] = None, turn: int = 10_000, chaos: Optional[int] = None,
+                past: Iterable[Thread] = ()) -> Ended:
         """`run`, with the points as `points_by_thread` gives them. The point where a thread of `past` stands now doesn't
         count until it has left it."""
         hold = list(hold)
@@ -175,7 +180,7 @@ class World:
         reason, who, reached, steps = self._native.run(
             [t.who for t in hold if not isinstance(t, str)], [t.who for t in only],
             [(threads, p.words) for threads, p in points], turn, max_steps,
-            0.0 if "time" in parts else seconds, "network" not in parts, "disk" not in parts,
+            0.0 if "time" in parts else seconds, "network" not in parts, "disk" not in parts, chaos,
             [t.who for t in past], self._profile._native if self._profile else None)
         thread = Thread(self, who) if who is not None else None
         return Ended(reason, thread, points[reached][1] if reached is not None else None, steps)

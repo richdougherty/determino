@@ -39,6 +39,8 @@ going on
   profile [POINT...]     as `go`, and then which methods took the steps
   hold N..., free N...   these threads stand still, or no longer. `hold disk`: what programs don't sync stays unsafe; `hold network`:
                          what a socket sends stays on its way until `do arrive ...`; `hold time`: no time goes by
+  chaos SEED, chaos off  from now on `go` runs in a legal but unusual way: threads in a random order for random lengths, stores
+                         and network data late and in pieces, short reads and writes, waits that end early or late
   can                    each thing that can happen next: threads, stores on their way, the disk, packets, time
   do STEP                one of these
   drain [N...]           what these threads stored or put off, and nobody else sees yet, comes to memory
@@ -93,6 +95,7 @@ class Debugger:
         self.points: list[determino.Point] = []
         self.held: set[tuple[int, int, int]] = set()
         self.held_parts: set[str] = set()
+        self.chaos: Optional[int] = None
         self.undo: list[tuple] = []
         self.kept: dict[str, tuple] = {}
         self.recorded: list[str] = []
@@ -138,13 +141,13 @@ class Debugger:
         return found
 
     def state(self) -> tuple:
-        return self.world.copy(), self.number, self.who, (set(self.held), set(self.held_parts)), dict(self.printed), len(self.recorded)
+        return self.world.copy(), self.number, self.who, (set(self.held), set(self.held_parts), self.chaos), dict(self.printed), len(self.recorded)
 
     def back_to(self, state: tuple) -> None:
         world, self.number, self.who, held, printed, n = state
         # It may be gone back to again.
         self.world, self.printed, self.call = world.copy(), dict(printed), 0
-        self.held, self.held_parts = set(held[0]), set(held[1])
+        self.held, self.held_parts, self.chaos = set(held[0]), set(held[1]), held[2]
         del self.recorded[n:]
 
     # Commands
@@ -368,6 +371,11 @@ class Debugger:
     def do_go(self, words: list[str]) -> None:
         self.run([*self.points_in(words), *self.points])
 
+    def do_chaos(self, words: list[str]) -> None:
+        if len(words) != 1 or words[0] != "off" and not words[0].isdigit():
+            raise ValueError("chaos with which seed? A number, or `off`")
+        self.chaos = None if words[0] == "off" else int(words[0])
+
     def do_profile(self, words: list[str]) -> None:
         with self.world.profile() as p:
             self.do_go(words)
@@ -382,7 +390,7 @@ class Debugger:
                 t.step()
             else:
                 waits.append(t)
-        ended = self.world._run_to(points_by_thread(points), self.all_held, max_steps=MAX_STEPS, past=waits)
+        ended = self.world._run_to(points_by_thread(points), self.all_held, max_steps=MAX_STEPS, chaos=self.chaos, past=waits)
         if ended.thread:
             self.who, self.number, self.call = ended.thread.who, ended.thread.who[0], 0
             self.say(f"after {ended.steps} steps")
@@ -595,6 +603,7 @@ COMMANDS = {
     "profile": Command(Debugger.do_profile, Effect.WORLD),
     "hold": Command(Debugger.do_hold, Effect.SESSION),
     "free": Command(Debugger.do_free, Effect.SESSION),
+    "chaos": Command(Debugger.do_chaos, Effect.SESSION),
     "can": Command(Debugger.do_can),
     "do": Command(Debugger.do_do, Effect.WORLD),
     "drain": Command(Debugger.do_drain, Effect.WORLD),

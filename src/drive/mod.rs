@@ -2,6 +2,7 @@
 //! here is part of a world. What proves useful in tests is what a debugger's commands could be.
 
 pub mod change;
+mod chaos;
 pub mod history;
 mod inspect;
 mod point;

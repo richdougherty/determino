@@ -331,6 +331,34 @@ public class WorldTest {
         }
     }
 
+    static void aRunUnderChaosIsTheSameForTheSameSeed() {
+        java.util.Set<String> ends = new java.util.HashSet<>();
+        for (int seed = 0; seed < 12; seed++) {
+            String[] said = new String[2];
+            for (int i = 0; i < 2; i++) {
+                try (World w = new World()) {
+                    Machine jvm = w.java(GUESTS, "Hasty").start();
+                    w.run().chaos(seed).go();
+                    said[i] = jvm.console();
+                }
+            }
+            same(said[0], said[1]);
+            ends.add(said[0]);
+        }
+        same(true, ends.size() > 2);
+    }
+
+    static void aParkEndsForNoReason() {
+        try (World w = new World()) {
+            Machine jvm = w.java(GUESTS, "Hasty").start();
+            EmulatedThread main = jvm.main().until(Point.method("Hasty.main")).until(Point.method("LockSupport.park"));
+            w.run().only(main).go();
+            main.wake();
+            w.run().only(main).go();
+            same(true, jvm.console().contains("one park: false"));
+        }
+    }
+
     static void filesKeepEachByte() {
         try (World w = new World()) {
             Machine jvm = w.java(GUESTS, "Buffers").start();

@@ -205,7 +205,9 @@ fn java_on(w: &mut World, m: u32, words: &[&str]) -> Result<Vec<String>, Failure
 }
 
 fn run(w: &mut World, words: &[&str]) -> Result<Vec<String>, Failure> {
-    let [hold, only, turn, most, time, arrives, disk, points @ ..] = words else { return Err("how to run".into()) };
+    let [hold, only, turn, most, time, arrives, disk, chaos, points @ ..] = words else {
+        return Err("how to run".into());
+    };
     // Of each point: its threads, how many words it has, and these.
     let (mut all, mut rest) = (Vec::new(), points);
     while let [of, n, more @ ..] = rest {
@@ -224,6 +226,7 @@ fn run(w: &mut World, words: &[&str]) -> Result<Vec<String>, Failure> {
         time,
         arrives,
         disk,
+        chaos: if chaos.is_empty() { None } else { Some(number(chaos)?) },
         ..Run::default()
     };
     let (ended, n) = w.run(&run)?;

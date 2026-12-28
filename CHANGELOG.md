@@ -1,5 +1,10 @@
 # Changes
 
+## 0.33.0, 28 December 2026
+
+- Run a program under [chaos](docs/guides/chaos.md): `world.run(chaos=1)`, `chaos(1)` in Java, `determino-java --chaos 1`, and `chaos 1` in the debugger. Threads take turns in a random order for random lengths, stores and network data arrive late and in pieces, reads and writes transfer only a part, and waits end early or late. All of it is legal, so a correct program still completes. The number is a seed: the same seed on the same world gives the same run.
+- `thread.wake()` and the step `wake 0/0/1` end a `park` or `Object.wait` for no reason, as Java allows.
+
 ## 0.32.0, 28 December 2026
 
 - A script can make a system call fail with an error it chooses, or transfer fewer bytes than the program asked for ([guide](docs/guides/failures.md#fail-reads-writes-and-other-system-calls)): `thread.fail("ENOSPC")`, `thread.possible_errors`, `thread.short(1)`, and the steps `fail 0/0/1/ENOSPC` and `short 0/0/1/1`. In Java: `fail("ENOSPC")`, `possibleErrors()`, `transferAtMost(1)`. In the debugger: `fail ENOSPC`.

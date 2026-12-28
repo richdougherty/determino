@@ -44,7 +44,7 @@ class Samples(unittest.TestCase):
         # Samples of what only some systems do; and the emulated machine has the system of JAVA_HOME's JDK.
         release = pathlib.Path(os.environ.get("JAVA_HOME", ""), "release")
         system = re.search('OS_NAME="(.*)"', release.read_text(encoding="utf-8")) if release.exists() else None
-        without = {"files.md": ("Darwin", "Windows"), "started-programs.md": ("Windows",), "failures.md": ("Windows",), "java-command.md": ("Darwin" if sys.platform == "linux" else "Linux", "Windows")}.get(page.name, ())
+        without = {"files.md": ("Darwin", "Windows"), "started-programs.md": ("Windows",), "failures.md": ("Windows",), "chaos.md": ("Darwin", "Windows"), "java-command.md": ("Darwin" if sys.platform == "linux" else "Linux", "Windows")}.get(page.name, ())
         if system and system[1] in without:
             self.skipTest("not on this system")
         with tempfile.TemporaryDirectory() as at:

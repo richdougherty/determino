@@ -170,6 +170,11 @@ public final class EmulatedThread {
         return world.ask("possible errors", number);
     }
 
+    /** Ends the park or {@code Object.wait} this thread is in for no reason, as Java allows. */
+    public void wake() {
+        world.step("wake " + number);
+    }
+
     /** Performs the read or write the thread stands before, but transfers at most this many bytes, as systems may do. */
     public void transferAtMost(int count) {
         world.step("short " + number + "/" + count);
