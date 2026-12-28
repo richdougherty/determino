@@ -644,7 +644,7 @@ impl Jvm {
     }
 
     /// Its instructions, one in a line.
-    pub fn code_shown(&self, method: u32) -> Vec<String> {
+    pub fn disassemble(&self, method: u32) -> Vec<String> {
         let shown = |i: &Ins| match *i {
             Ins::Switch(s) => format!("{:?}", self.switches[s as usize]),
             i => self.named(i),
@@ -676,7 +676,7 @@ impl Jvm {
 
     /// The numbers with which this method gives different code: each of the choices that `free` lets go through all that
     /// it can be, the others at their first. An error if there are more than `most`.
-    pub fn compiles(
+    pub fn compile_variants(
         &self,
         method: u32,
         entry: u32,
@@ -688,7 +688,7 @@ impl Jvm {
         for _ in 0..most * 50 {
             let id = own.compiled_by(method, entry, Draw::taking(std::mem::take(&mut taken)))?;
             let of = &own.compiled[&id];
-            if seen.insert((own.code_shown(id), format!("{:?}", of.exits))) {
+            if seen.insert((own.disassemble(id), format!("{:?}", of.exits))) {
                 out.push(of.number);
             }
             if out.len() > most {

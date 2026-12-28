@@ -92,4 +92,4 @@ Also:
 - With asynchronous channels, a file is read or written before the call returns and only its outcome arrives later; what a socket is to send is taken from memory immediately.
 - NTFS's own crash rules are not modelled.
 
-In the code: `src/os/windows.rs`, `src/disk/streams.rs`, `src/jvm/native/windows.rs`, `src/os/ports.rs`, `src/os/reports.rs`, `src/os/locks.rs`; tests in `tests/windows.rs`.
+In the code: `src/os/windows.rs`, `src/disk/streams.rs`, `src/jvm/native/windows.rs`, `src/os/completion_ports.rs`, `src/os/directory_changes.rs`, `src/os/locks.rs`; tests in `tests/windows.rs`.

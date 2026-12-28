@@ -15,7 +15,7 @@
 //! tells its drive to write all wasn't seen there. That pages go one by one is an assumption.
 
 use crate::disk::attributes::Attributes;
-use crate::disk::{Contents, File, Node, What};
+use crate::disk::{Contents, File, FileKind, Node};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -69,8 +69,8 @@ impl Tree {
     fn of(nodes: &Nodes, places: &BTreeMap<Node, Places>) -> Tree {
         let stored = |f: &File| {
             let (names, size) = match &f.what {
-                What::Directory(names) => (Some(names.clone()), 0),
-                What::File(b) => (None, b.len()),
+                FileKind::Directory(names) => (Some(names.clone()), 0),
+                FileKind::File(b) => (None, b.len()),
             };
             Stored { names, size, mode: f.mode, changed: f.changed, attributes: f.attributes.clone() }
         };
@@ -94,15 +94,15 @@ impl Apfs {
             pages: BTreeMap::new(),
         };
         for (n, f) in nodes {
-            if let What::File(b) = &f.what {
+            if let FileKind::File(b) = &f.what {
                 a.written(*n, 0, b.len());
             }
         }
         for (n, p) in a.pages().collect::<Vec<_>>() {
-            a.hands(nodes, n, p);
+            a.enqueue_page(nodes, n, p);
         }
         a.commit(nodes);
-        a.full();
+        a.flush_all();
         a
     }
 
@@ -113,7 +113,7 @@ impl Apfs {
     }
 
     /// The file was made just now, with these contents.
-    pub fn has_with_it(&mut self, n: Node, bytes: &[u8]) {
+    pub fn init_file(&mut self, n: Node, bytes: &[u8]) {
         self.written(n, 0, bytes.len());
         for (p, b) in (0..).zip(bytes.chunks(self.page)) {
             self.waiting.remove(&(n, p));
@@ -182,11 +182,11 @@ impl Apfs {
     }
 
     /// The drive is given a page.
-    pub fn hands(&mut self, nodes: &Nodes, n: Node, p: u32) -> bool {
+    pub fn enqueue_page(&mut self, nodes: &Nodes, n: Node, p: u32) -> bool {
         if !self.waiting.remove(&(n, p)) {
             return false;
         }
-        let Some(What::File(b)) = nodes.get(&n).map(|f| &f.what) else { return false };
+        let Some(FileKind::File(b)) = nodes.get(&n).map(|f| &f.what) else { return false };
         let at = (p as usize * self.page).min(b.len());
         let bytes = b[at..(at + self.page).min(b.len())].to_vec();
         let place = self.places[&n][&p];
@@ -207,7 +207,7 @@ impl Apfs {
     }
 
     /// The drive writes one thing that it was given.
-    pub fn writes(&mut self, number: u32) -> bool {
+    pub fn flush_one(&mut self, number: u32) -> bool {
         match self.given.remove(&number) {
             None => return false,
             Some(Given::Page { place, bytes }) => _ = self.pages.insert(place, bytes),
@@ -231,14 +231,14 @@ impl Apfs {
     pub fn fsync(&mut self, nodes: &Nodes, of: Node, pages: std::ops::RangeInclusive<u32>) {
         let among: Vec<_> = self.pages().filter(|(n, p)| *n == of && pages.contains(p)).collect();
         for (n, p) in among {
-            self.hands(nodes, n, p);
+            self.enqueue_page(nodes, n, p);
         }
     }
 
     /// The drive writes all that it was given.
-    pub fn full(&mut self) {
+    pub fn flush_all(&mut self) {
         while let Some(first) = self.given.keys().next().copied() {
-            self.writes(first);
+            self.flush_one(first);
         }
     }
 
@@ -264,8 +264,8 @@ impl Apfs {
         let named = self.safe.files.iter().filter_map(|(n, f)| Some((*n, f, *names.get(n)?)));
         let file = |(n, f, names): (Node, &Stored, u32)| {
             let what = match &f.names {
-                Some(d) => What::Directory(d.clone()),
-                None => What::File(self.contents(n, f.size).into()),
+                Some(d) => FileKind::Directory(d.clone()),
+                None => FileKind::File(self.contents(n, f.size).into()),
             };
             (
                 n,
@@ -311,7 +311,7 @@ impl Apfs {
             }
         }
         for (n, p) in &self.waiting {
-            if let Some(What::File(b)) = nodes.get(n).map(|f| &f.what) {
+            if let Some(FileKind::File(b)) = nodes.get(n).map(|f| &f.what) {
                 let at = (*p as usize * self.page).min(b.len());
                 let bytes = b[at..(at + self.page).min(b.len())].to_vec();
                 later.entry(self.places[n][p]).or_default().insert(bytes);

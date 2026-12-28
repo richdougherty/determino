@@ -35,7 +35,7 @@ pub enum Change {
 
 impl Sockets {
     /// `by`: the address of an interface, or 0. `sender`: only this one is meant, or 0 for all.
-    pub fn changes_group(&mut self, n: u32, what: Change, group: u32, by: u32, sender: u32) -> Result<(), Error> {
+    pub fn change_membership(&mut self, n: u32, what: Change, group: u32, by: u32, sender: u32) -> Result<(), Error> {
         let is_own = Ip::Four(by).is_loopback();
         if by != 0 && !is_own && by != self.ip {
             return Err("ENODEV");

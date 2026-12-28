@@ -1,0 +1,113 @@
+"""HotSpot's compiled code and intrinsics, and the quirks that they have."""
+import unittest
+
+from support import CLASSES, world
+
+import determino
+
+
+class Compiler(unittest.TestCase):
+    def test_a_method_is_compiled_in_the_ways_that_were_asked_for(self):
+        w, jvm = world("Moves$Waits")
+        a = jvm.begin("Thread-0").until("Moves$Waits.a")
+        with self.assertRaises(ValueError):
+            jvm.compile("Moves$Waits.nothing")
+        with self.assertRaises(ValueError):
+            jvm.compile("Moves$Waits.a", loops=1)
+        asked = []
+        compiled = jvm.compile("Moves$Waits.a", loop=lambda what: asked.append(what) or 1)
+        self.assertEqual([(about, taken) for about, taken, _, _ in compiled.choices if about == "loop"], [("loop", 1)])
+        self.assertEqual(asked, [what for about, _, _, what in compiled.choices if about == "loop"])
+        self.assertIn(compiled.number, jvm.compile_variants("Moves$Waits.a", "loop"))
+        self.assertIn(f"compiled from 0 with {compiled.number}", jvm.code("Moves$Waits.a"))
+        self.assertIn("loop 1 of", repr(compiled))
+        # The thread was in the method already, so it is in the interpreter still.
+        self.assertIn("loop", [choice[0] for choice in a.compile_loop().choices])
+        jvm.discard("Moves$Waits.a")
+        w.run()
+        self.assertEqual(jvm.status, 0)
+
+    def test_the_quick_compiler_can_give_a_thread_its_own_old_value(self):
+        w, jvm = world("Quick")
+        jvm.main.until("new Thread")
+        jvm.compile_quickly("Quick.one")
+        self.assertIn("compiled from 0 quickly", jvm.code("Quick.one"))
+        jvm.main.until("store Quick.w")
+        jvm.thread("Thread-0").alone()
+        w.run()
+        # Java would have it find 12.
+        self.assertEqual(jvm.console.splitlines()[4], "11")
+
+    def test_a_quirk_is_as_in_the_release_or_switched(self):
+        self.assertTrue(world("Quick")[1].quirks["c1-keeps-own-stores"])
+        w, jvm = world("Quick", quirks={"c1-keeps-own-stores": False})
+        self.assertFalse(jvm.quirks["c1-keeps-own-stores"])
+        jvm.main.until("new Thread")
+        jvm.compile_quickly("Quick.one")
+        jvm.main.until("store Quick.w")
+        jvm.thread("Thread-0").alone()
+        w.run()
+        self.assertEqual(jvm.console.splitlines()[4], "12")
+        with self.assertRaisesRegex(ValueError, "there is no quirk c2"):
+            world("Quick", quirks={"c2": True})
+
+    def test_hotspots_own_code_for_a_method_is_switched_off_at_the_start_or_later(self):
+        steps = []
+        method = "sun.security.provider.SHA2.implCompress0"
+        for options, later in (((), None), (["-XX:-UseSHA256Intrinsics"], None), ((), "UseSHA256Intrinsics"), ((), method), ((), "all")):
+            w = determino.World()
+            jvm = w.java(CLASSES, "Hashed", options=options)
+            if later:
+                self.assertEqual(set(jvm.intrinsics.values()), {"element"})
+                jvm.intrinsic(later, on=False)
+            self.assertEqual(jvm.intrinsics["UseSHA256Intrinsics"], "off" if options or later else "element")
+            self.assertEqual(jvm.intrinsics["UseSHA512Intrinsics"], "off" if later == "all" else "element")
+            steps.append(w.run().steps)
+            self.assertIn("saw ", jvm.console)
+        self.assertEqual(steps[1:4], [steps[1]] * 3)
+        self.assertGreater(steps[1], steps[0] + 10_000)
+        # Other methods are in Java then, too.
+        self.assertGreater(steps[4], steps[1])
+        with self.assertRaises(ValueError):
+            jvm.intrinsic("UseSHA", on=False)
+
+    def test_the_steps_of_a_sum_are_chosen(self):
+        taken = []
+        for steps in ("element", "word", "whole"):
+            w = determino.World()
+            jvm = w.java(CLASSES, "Sums", arguments=["CRC32", "0", "8"])
+            jvm.intrinsic("java.util.zip.CRC32.updateBytes0", steps=steps)
+            self.assertEqual(jvm.intrinsics["UseCRC32Intrinsics"], steps)
+            taken.append(w.run().steps)
+            self.assertIn("saw ", jvm.console)
+        self.assertEqual(sorted(taken, reverse=True), taken)
+        with self.assertRaisesRegex(ValueError, "can't be whole"):
+            jvm.intrinsic("UseSHA256Intrinsics", steps="whole")
+
+    def test_a_quick_part_of_a_run_leaves_everything_as_it_was(self):
+        for memory in ("x86", "power"):
+            w = determino.World()
+            jvm = w.java(CLASSES, "PutOff", memory=memory)
+            jvm.intrinsic("UseSHA256Intrinsics", on=False)
+            before = jvm.intrinsics
+            with jvm.quick():
+                self.assertEqual(jvm.intrinsics["UseCRC32Intrinsics"], "whole")
+                self.assertEqual(jvm.intrinsics["UseSHA256Intrinsics"], "off")
+                with jvm.quick():
+                    a = jvm.begin("Thread-0").until("store PutOff.plain")
+                a.step()
+                self.assertFalse([s for s in w.possible_steps() if s.startswith(("drain", "reach"))])
+            self.assertEqual(jvm.intrinsics, before)
+            # Now it is the processor's again: a store waits, or can be put off.
+            a.until("store PutOff.after")
+            if memory == "power":
+                self.assertIn("later 0/0/1", w.possible_steps())
+            else:
+                a.step()
+                self.assertIn("drain 0/0/1", w.possible_steps())
+            w.run()
+            self.assertEqual(jvm.console.split(), ["4"])
+
+
+if __name__ == "__main__":
+    unittest.main()

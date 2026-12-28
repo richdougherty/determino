@@ -2,13 +2,13 @@
 
 use super::posix::*;
 use crate::disk::Error;
+use crate::drive::history::History;
+use crate::drive::{Ended, Run};
+use crate::guest::scripted::{Call, CallResult};
 use crate::guest::Answer;
-use crate::history::History;
 use crate::net::ip::Ip;
 use crate::net::sockets::Address;
 use crate::os::{flags, Machine};
-use crate::script::{Ended, Run};
-use crate::scripted::{Call, Told};
 use crate::world::{Step, World};
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -146,21 +146,21 @@ impl Posix for Fake {
         self.asks("sync", Ok(()))
     }
 
-    fn stat(&mut self, of: Which) -> Result<Stat, Error> {
+    fn stat(&mut self, of: FileTarget) -> Result<Stat, Error> {
         let s = self.has();
         let path = match of {
-            Which::Path(p) | Which::Itself(p) => text(p),
-            Which::Open(n) => s.open[&n].0.clone(),
+            FileTarget::Path(p) | FileTarget::Itself(p) => text(p),
+            FileTarget::Open(n) => s.open[&n].0.clone(),
         };
         let at = s.files.keys().position(|p| *p == path).ok_or("ENOENT")? as u64;
         Ok(Stat { mode: 0o100644, file: (1, at), names: 1, size: s.files[&path].len() as u64, changed: 0 })
     }
 
-    fn set_mode(&mut self, _: Which, mode: u32) -> Result<(), Error> {
+    fn set_mode(&mut self, _: FileTarget, mode: u32) -> Result<(), Error> {
         self.asks(format!("mode {mode:o}"), Ok(()))
     }
 
-    fn set_time(&mut self, _: Which, at: i64) -> Result<(), Error> {
+    fn set_time(&mut self, _: FileTarget, at: i64) -> Result<(), Error> {
         self.asks(format!("time {at}"), Ok(()))
     }
 
@@ -169,7 +169,7 @@ impl Posix for Fake {
         Ok(self.has().files.keys().filter_map(|p| p.strip_prefix(&below).map(String::from)).collect())
     }
 
-    fn does(&mut self, path: &[u8], what: &Does) -> Result<(), Error> {
+    fn does(&mut self, path: &[u8], what: &DirOp) -> Result<(), Error> {
         self.asks(format!("{what:?} {}", text(path)), Ok(()))
     }
 
@@ -276,38 +276,38 @@ fn begins() -> (World, Fake) {
     let mut m = Machine::new("m");
     m.add_scripted("p", vec![]);
     world.add(m);
-    world.goes_outside_by(0, Box::new(fake.clone())).unwrap();
+    world.connect_to(0, Box::new(fake.clone())).unwrap();
     (world, fake)
 }
 
-fn does(w: &mut World, call: Call) -> Option<Told> {
-    w.machines[0].tells_it(0, call).unwrap();
+fn does(w: &mut World, call: Call) -> Option<CallResult> {
+    w.machines[0].set_scripted_call(0, call).unwrap();
     goes(w)
 }
 
 /// What came of the call that it is in. None: it still waits.
-fn goes(w: &mut World) -> Option<Told> {
+fn goes(w: &mut World) -> Option<CallResult> {
     // It rests or goes on for ever, as something could always come: a second of its own time is enough here.
     w.run(&Run { time: 1_000_000_000, ..Run::default() }).unwrap();
-    w.machines[0].scripted(0).unwrap().told()
+    w.machines[0].scripted(0).unwrap().result()
 }
 
 fn call(name: &str, words: &[&str]) -> Call {
-    Call::of(name, words).unwrap()
+    Call::parse(name, words).unwrap()
 }
 
 #[test]
 fn files_are_those_outside() {
     let (mut w, fake) = begins();
     fake.has().files.insert("/there/old".into(), b"there".into());
-    assert_eq!(does(&mut w, call("open", &["old", "r"])), Some(Told::Open(3)));
-    assert_eq!(does(&mut w, call("read", &["3", "100", ""])), Some(Told::Bytes(b"there".into())));
-    assert_eq!(does(&mut w, call("open", &["/there/new", "w"])), Some(Told::Open(4)));
-    assert_eq!(does(&mut w, call("write", &["4", "abc", ""])), Some(Told::Number(3)));
-    assert_eq!(does(&mut w, call("write", &["4", "X", "1"])), Some(Told::Number(1)));
+    assert_eq!(does(&mut w, call("open", &["old", "r"])), Some(CallResult::Open(3)));
+    assert_eq!(does(&mut w, call("read", &["3", "100", ""])), Some(CallResult::Bytes(b"there".into())));
+    assert_eq!(does(&mut w, call("open", &["/there/new", "w"])), Some(CallResult::Open(4)));
+    assert_eq!(does(&mut w, call("write", &["4", "abc", ""])), Some(CallResult::Number(3)));
+    assert_eq!(does(&mut w, call("write", &["4", "X", "1"])), Some(CallResult::Number(1)));
     assert_eq!(fake.has().files["/there/new"], b"aXc");
-    assert_eq!(does(&mut w, call("list", &["/there"])), Some(Told::Names(vec!["new".into(), "old".into()])));
-    assert_eq!(does(&mut w, call("open", &["none", "r"])), Some(Told::Error("ENOENT".into())));
+    assert_eq!(does(&mut w, call("list", &["/there"])), Some(CallResult::Names(vec!["new".into(), "old".into()])));
+    assert_eq!(does(&mut w, call("open", &["none", "r"])), Some(CallResult::Error("ENOENT".into())));
     does(&mut w, call("close", &["4"]));
     does(&mut w, call("remove", &["new"]));
     assert_eq!(fake.has().open.len(), 1);
@@ -331,20 +331,20 @@ fn what_is_typed_comes_line_by_line_until_it_ends() {
     assert_eq!(does(&mut w, call("read", &["0", "100", ""])), None);
     assert_eq!(fake.asked(), ["input 1"]);
     fake.tells(Event::Bytes(1, b"one\n".into()));
-    assert_eq!(goes(&mut w), Some(Told::Bytes(b"one\n".into())));
+    assert_eq!(goes(&mut w), Some(CallResult::Bytes(b"one\n".into())));
     // The next is read outside only when this one was here.
     fake.tells(Event::End(1, None));
-    assert_eq!(does(&mut w, call("read", &["0", "100", ""])), Some(Told::Bytes(vec![])));
+    assert_eq!(does(&mut w, call("read", &["0", "100", ""])), Some(CallResult::Bytes(vec![])));
     assert_eq!(fake.asked(), ["go on 1"]);
 }
 
 #[test]
 fn what_comes_between_two_waits_wakes_who_waits() {
     let (mut w, fake) = begins();
-    w.machines[0].tells_it(0, call("read", &["0", "100", ""])).unwrap();
+    w.machines[0].set_scripted_call(0, call("read", &["0", "100", ""])).unwrap();
     // It is typed while nobody looks, half a second later: nothing else comes that could wake it.
     fake.has().events.push_back((500_000_000, Event::Bytes(1, b"one\n".into())));
-    assert_eq!(goes(&mut w), Some(Told::Bytes(b"one\n".into())));
+    assert_eq!(goes(&mut w), Some(CallResult::Bytes(b"one\n".into())));
 }
 
 #[test]
@@ -355,17 +355,17 @@ fn a_connection_goes_out_and_comes_back() {
     assert_eq!(fake.asked(), ["connect 1 20.0.0.1:80"]);
     let here = Address { ip: Ip::Four(ME), port: 40000 };
     fake.tells(Event::Connected(1, Ok((here, FAR))));
-    assert_eq!(goes(&mut w), Some(Told::Open(3)));
-    assert_eq!(does(&mut w, call("write", &["3", "question", ""])), Some(Told::Number(8)));
+    assert_eq!(goes(&mut w), Some(CallResult::Open(3)));
+    assert_eq!(does(&mut w, call("write", &["3", "question", ""])), Some(CallResult::Number(8)));
     assert_eq!(does(&mut w, call("read", &["3", "3", ""])), None);
     assert_eq!(fake.asked(), ["send 1 question"]);
     fake.tells(Event::Wrote(1, 8));
     fake.tells(Event::Bytes(1, b"answer".into()));
-    assert_eq!(goes(&mut w), Some(Told::Bytes(b"ans".into())));
-    assert_eq!(does(&mut w, call("says all", &["3"])), Some(Told::Nothing));
+    assert_eq!(goes(&mut w), Some(CallResult::Bytes(b"ans".into())));
+    assert_eq!(does(&mut w, call("says all", &["3"])), Some(CallResult::Nothing));
     fake.tells(Event::End(1, None));
-    assert_eq!(does(&mut w, call("read", &["3", "10", ""])), Some(Told::Bytes(b"wer".into())));
-    assert_eq!(does(&mut w, call("read", &["3", "10", ""])), Some(Told::Bytes(vec![])));
+    assert_eq!(does(&mut w, call("read", &["3", "10", ""])), Some(CallResult::Bytes(b"wer".into())));
+    assert_eq!(does(&mut w, call("read", &["3", "10", ""])), Some(CallResult::Bytes(vec![])));
     assert_eq!(fake.asked(), ["go on 1", "end 1", "close 1"]);
 }
 
@@ -375,21 +375,21 @@ fn an_error_of_connecting_is_told_by_its_name() {
     does(&mut w, Call::Socket);
     does(&mut w, Call::Connect { fd: 3, to: FAR });
     fake.tells(Event::Connected(1, Err(Failed("EHOSTUNREACH"))));
-    assert_eq!(goes(&mut w), Some(Told::Error("EHOSTUNREACH".into())));
+    assert_eq!(goes(&mut w), Some(CallResult::Error("EHOSTUNREACH".into())));
 }
 
 #[test]
 fn who_comes_from_outside_is_let_in() {
     let (mut w, fake) = begins();
     does(&mut w, Call::Socket);
-    assert_eq!(does(&mut w, call("bind", &["3", "0"])), Some(Told::Nothing));
+    assert_eq!(does(&mut w, call("bind", &["3", "0"])), Some(CallResult::Nothing));
     does(&mut w, call("listen", &["3"]));
     assert_eq!(fake.asked(), ["bind 1 0.0.0.0:0", "listen 1"]);
     assert_eq!(does(&mut w, call("accept", &["3"])), None);
     fake.tells(Event::Accepted(1, 2, Address { ip: Ip::Four(ME), port: 5555 }, FAR));
     fake.tells(Event::Bytes(2, b"hello".into()));
-    assert_eq!(goes(&mut w), Some(Told::Open(4)));
-    assert_eq!(does(&mut w, call("read", &["4", "10", ""])), Some(Told::Bytes(b"hello".into())));
+    assert_eq!(goes(&mut w), Some(CallResult::Open(4)));
+    assert_eq!(does(&mut w, call("read", &["4", "10", ""])), Some(CallResult::Bytes(b"hello".into())));
     does(&mut w, call("close", &["3"]));
     does(&mut w, call("write", &["4", "bye", ""]));
     assert_eq!(fake.asked(), ["go on 2", "close 1", "send 2 bye"]);
@@ -400,16 +400,16 @@ fn a_copy_has_nothing_outside() {
     let (mut w, _) = begins();
     let mut copy = w.clone();
     assert_eq!(copy, w);
-    assert_eq!(does(&mut w, call("write", &["1", "said", ""])), Some(Told::Number(4)));
-    copy.machines[0].tells_it(0, call("write", &["1", "said", ""])).unwrap();
+    assert_eq!(does(&mut w, call("write", &["1", "said", ""])), Some(CallResult::Number(4)));
+    copy.machines[0].set_scripted_call(0, call("write", &["1", "said", ""])).unwrap();
     assert!(copy.run(&Run::default()).unwrap_err().0.contains("copy"));
 }
 
 #[test]
 fn a_run_ends_when_somebody_asks_for_it() {
     let (mut w, _) = begins();
-    w.machines[0].tells_it(0, call("read", &["0", "1", ""])).unwrap();
-    w.asks_to_end(Some(Box::new(|| true)));
+    w.machines[0].set_scripted_call(0, call("read", &["0", "1", ""])).unwrap();
+    w.set_stop_check(Some(Box::new(|| true)));
     // Nothing is typed, ever: else it would wait on.
     assert_eq!(w.run(&Run::default()).unwrap().0, Ended::Interrupted);
 }
@@ -429,12 +429,12 @@ fn begins_with_a_history() -> (History, Fake) {
 
 /// As [`does`], with each step written down.
 fn records(h: &mut History, call: Call) {
-    h.machines[0].tells_it(0, call).unwrap();
+    h.machines[0].set_scripted_call(0, call).unwrap();
     h.run(&Run { time: 1_000_000_000, ..Run::default() }).unwrap();
 }
 
-fn had(h: &History) -> Option<Told> {
-    h.machines[0].scripted(0).unwrap().told()
+fn had(h: &History) -> Option<CallResult> {
+    h.machines[0].scripted(0).unwrap().result()
 }
 
 #[test]
@@ -446,7 +446,7 @@ fn a_copy_of_what_was_recorded_goes_back_and_on_without_the_system() {
     records(&mut h, call("read", &["0", "9", ""]));
     fake.has().events.push_back((9_000_000_000, Event::Bytes(2, b"typed\n".into())));
     h.run(&Run { time: 10_000_000_000, ..Run::default() }).unwrap();
-    assert_eq!(had(&h), Some(Told::Bytes(b"typed\n".into())));
+    assert_eq!(had(&h), Some(CallResult::Bytes(b"typed\n".into())));
     // It is really gone, and nobody is asked for it.
     fake.has().files.clear();
     fake.asked();
@@ -458,15 +458,15 @@ fn a_copy_of_what_was_recorded_goes_back_and_on_without_the_system() {
     // The run that only waited, and the call.
     c.undo().unwrap();
     c.undo().unwrap();
-    assert_eq!(had(&c), Some(Told::Bytes(b"on".into())));
+    assert_eq!(had(&c), Some(CallResult::Bytes(b"on".into())));
     let clock = c.machines[0].now();
     while c.redo().unwrap() {}
     assert!(*c.world() == end && c.machines[0].now() > clock + 8_000_000_000);
-    assert_eq!(had(&c), Some(Told::Bytes(b"typed\n".into())));
+    assert_eq!(had(&c), Some(CallResult::Bytes(b"typed\n".into())));
     assert_eq!(fake.asked(), [""; 0]);
     assert!(h.undo().unwrap_err().0.contains("a copy of this one"));
     // After its end there is nothing outside.
-    c.machines[0].tells_it(0, call("open", &["a", "r"])).unwrap();
+    c.machines[0].set_scripted_call(0, call("open", &["a", "r"])).unwrap();
     assert!(c.run(&Run::default()).unwrap_err().0.contains("the recording ends"));
 }
 
@@ -482,10 +482,10 @@ fn a_recording_is_the_same_from_a_file() {
     let mut read = History::load(&file).unwrap();
     std::fs::remove_file(&file).unwrap();
     assert!(read.is_recorded() && *read == *h);
-    assert_eq!(had(&read), Some(Told::Error("ENOENT".into())));
+    assert_eq!(had(&read), Some(CallResult::Error("ENOENT".into())));
     read.undo().unwrap();
     read.undo().unwrap();
-    assert_eq!(had(&read), Some(Told::Bytes((0..=255).collect())));
+    assert_eq!(had(&read), Some(CallResult::Bytes((0..=255).collect())));
 }
 
 #[test]

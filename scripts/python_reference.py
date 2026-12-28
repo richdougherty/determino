@@ -11,7 +11,8 @@ import determino  # noqa: E402
 
 PAGE = ROOT / "docs" / "reference" / "python.md"
 CLASSES = ["World", "Machine", "Process", "ScriptedProcess", "File", "Thread", "Call", "Object", "Array", "Ended", "Profile", "Steps", "Compiled", "Clearable", "IdleLocal", "Point"]
-FUNCTIONS = ["kept", "begins", "says", "method", "line", "instruction", "place", "creates", "text"]
+POINTS = ["begins", "says", "method", "line", "instruction", "place", "creates", "text"]
+OF_OBJECTS = ["class_name", "address", "fields"]
 
 
 def signature(name, of):
@@ -43,6 +44,14 @@ def members(of):
             yield signature(name, member), member
 
 
+def functions(names):
+    out = []
+    for name in names:
+        of = getattr(determino, name)
+        out += [f"**`{signature(name, of)}`**", "", said(of), ""]
+    return out
+
+
 def page():
     out = ["# Python API", "", "Written from the library's own words by `scripts/python_reference.py`. "
            "`help(determino)` shows the same. Everything here is in the module `determino`.", ""]
@@ -63,11 +72,11 @@ def page():
             out += ["And what any [process](#process) has.", ""]
         if alike:
             out += ["And, of this process, what a [machine](#machine) has: " + ", ".join(f"`{n}`" for n in alike) + ".", ""]
-    out += ["## Points", "", "See [points and steps](points-and-steps.md).", ""]
-    for f in FUNCTIONS:
-        out += [f"**`{signature(f, getattr(determino, f))}`**", "", said(getattr(determino, f)), ""]
+    out += ["## Of an object", "", "What an [object](#object) has beside its fields, which are its attributes.", "", *functions(OF_OBJECTS)]
+    out += ["## Points", "", "See [points and steps](points-and-steps.md).", "", *functions(["kept", *POINTS])]
     out += ["**`ENDS`**", "", "A thread is gone: `world.run(until={thread: determino.ENDS})`.", "",
-            "## Errors", "", f"**`NotReached`**: {said(determino.NotReached)}", "",
+            "## Errors", "", f"**`DeterminoError`**: {said(determino.DeterminoError)}", "",
+            f"**`NotReached`**: {said(determino.NotReached)}", "",
             "**`NotModelled`**: the program wants something that isn't emulated; the message names it.", "",
             "## Names", "", "**`CHOICES`**, for `Machine.compile`: " + ", ".join(f"`{c}`" for c in determino.CHOICES) + ".", "",
             "**`COMPONENTS`**, for `Machine.look`: " + ", ".join(f"`{c}`" for c in determino.COMPONENTS) + "."]

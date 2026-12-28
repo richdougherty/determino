@@ -12,10 +12,10 @@ const BOTH: [&str; 4] = ["0", "ffffffff", "ffffffff00000000", "ffffffffffffffff"
 const ONE: [&str; 2] = ["0", "ffffffffffffffff"];
 
 fn world(memory: &str, main: &str, give: &[&str]) -> World {
-    let classes = Path::new(env!("CARGO_MANIFEST_DIR")).join("guests/classes");
+    let classes = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/guests/classes");
     let mut m = java_machine("m0", Memory::named(memory).unwrap(), &classes, main).unwrap();
-    m.has_32_bits().unwrap();
-    m.arguments(&give.iter().map(|g| g.to_string()).collect::<Vec<_>>());
+    m.set_32_bits().unwrap();
+    m.set_arguments(&give.iter().map(|g| g.to_string()).collect::<Vec<_>>());
     World { machines: vec![started(m).unwrap()], ..World::default() }
 }
 
@@ -38,10 +38,10 @@ fn two_words(memory: &str, how: &str) -> World {
     let mut w = world(memory, "TwoWords", &[how]);
     while w.machines[0].processes[0].threads.len() < 3 {
         if !w.step(Step::Thread(0, 0, 0)).unwrap() {
-            w.must(Step::Drain(0, 0, 0)).unwrap();
+            w.must_step(Step::Drain(0, 0, 0)).unwrap();
         }
     }
-    w.must(Step::Settle(0)).unwrap();
+    w.must_step(Step::Settle(0)).unwrap();
     [1, 2].into_iter().for_each(|t| to_shared(&mut w, t));
     w
 }
@@ -67,7 +67,7 @@ fn prints(memory: &str, how: &str) -> BTreeSet<String> {
         }
         for s in next {
             let mut w = w.clone();
-            w.must(s).unwrap();
+            w.must_step(s).unwrap();
             left.push(w);
         }
     }
@@ -90,7 +90,7 @@ fn a_plain_long_is_seen_as_two_ints_are() {
 
 /// The step, which must be able to come; then the thread goes on to its next access.
 fn does(w: &mut World, s: Step, t: u32) {
-    w.must(s).unwrap();
+    w.must_step(s).unwrap();
     to_shared(w, t);
 }
 
@@ -99,10 +99,10 @@ fn on_x86_either_half_can_reach_memory_first() {
     for high in [false, true] {
         let mut w = two_words("x86", "static");
         if high {
-            w.must(Step::High(0, 0, 1)).unwrap();
+            w.must_step(Step::High(0, 0, 1)).unwrap();
         }
         does(&mut w, Step::Thread(0, 0, 1), 1);
-        w.must(Step::Drain(0, 0, 1)).unwrap();
+        w.must_step(Step::Drain(0, 0, 1)).unwrap();
         // Once it has begun with the one, it is too late to choose the other.
         assert!(!w.step(Step::High(0, 0, 1)).unwrap());
         does(&mut w, Step::Thread(0, 0, 2), 2);
@@ -120,7 +120,7 @@ fn on_arm_a_long_is_put_together_when_its_halves_have_come() {
     does(&mut w, Step::Thread(0, 0, 2), 2);
     does(&mut w, Step::Thread(0, 0, 1), 1);
     does(&mut w, Step::Thread(0, 0, 1), 1);
-    w.must(Step::Late(0, 0, 2, 0, 0)).unwrap();
+    w.must_step(Step::Late(0, 0, 2, 0, 0)).unwrap();
     w.finish().unwrap();
     assert_eq!(w.console(0).trim(), BOTH[1]);
 }
@@ -152,7 +152,7 @@ fn a_volatile_or_an_opaque_long_is_one_piece() {
 
 /// The same is printed on this computer's JDK and on a real one for 32-bit x86, if there is one: what a real JVM said.
 fn gives(main: &str, expected: &str) {
-    let classes = Path::new(env!("CARGO_MANIFEST_DIR")).join("guests/classes");
+    let classes = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/guests/classes");
     let mut machines = vec![java_machine("m0", Memory::plain(), &classes, main).unwrap()];
     match std::env::var("JDK21_32") {
         Ok(home) => {
@@ -161,13 +161,13 @@ fn gives(main: &str, expected: &str) {
         }
         Err(_) => eprintln!("not run: JDK21_32 doesn't say where a JDK for 32-bit x86 is"),
     }
-    machines[0].has_32_bits().unwrap();
+    machines[0].set_32_bits().unwrap();
     for mut m in machines {
         for package in ["misc", "vm"] {
-            m.option(&format!("--add-exports=java.base/jdk.internal.{package}=ALL-UNNAMED")).unwrap();
+            m.add_option(&format!("--add-exports=java.base/jdk.internal.{package}=ALL-UNNAMED")).unwrap();
         }
         // Then hashes have all the bits that they can have.
-        m.seed(1);
+        m.set_seed(1);
         let mut w = World { machines: vec![started(m).unwrap()], ..World::default() };
         w.finish().unwrap();
         assert_eq!(w.console(0), expected, "{main}");
@@ -176,31 +176,31 @@ fn gives(main: &str, expected: &str) {
 
 #[test]
 fn fields_elements_hashes_and_addresses_are_a_32_bit_jvms() {
-    gives("Layout", include_str!("../guests/on32/Layout.expected"));
-    gives("Bits", include_str!("../guests/on32/Bits.expected"));
+    gives("Layout", include_str!("guests/on32/Layout.expected"));
+    gives("Bits", include_str!("guests/on32/Bits.expected"));
 }
 
 #[test]
 fn each_virtual_thread_has_a_thread_of_its_own() {
-    gives("Carried", include_str!("../guests/on32/Carried.expected"));
+    gives("Carried", include_str!("guests/on32/Carried.expected"));
 }
 
 /// Longs, class files' numbers, method handles and copies: all as it is with 64 bits.
 #[test]
 fn programs_that_see_no_width_print_the_same_as_ever() {
-    gives("Library", include_str!("../guests/Library.expected"));
-    gives("Wider", include_str!("../guests/Wider.expected"));
-    gives("Vars", include_str!("../guests/Vars.expected"));
-    gives("Bytes", include_str!("../guests/Bytes.expected"));
-    gives("Elements", include_str!("../guests/Elements.expected"));
-    gives("Walks", include_str!("../guests/Walks.expected"));
+    gives("Library", include_str!("guests/Library.expected"));
+    gives("Wider", include_str!("guests/Wider.expected"));
+    gives("Vars", include_str!("guests/Vars.expected"));
+    gives("Bytes", include_str!("guests/Bytes.expected"));
+    gives("Elements", include_str!("guests/Elements.expected"));
+    gives("Walks", include_str!("guests/Walks.expected"));
 }
 
 #[test]
 fn files_and_sockets_give_what_they_do_with_64_bits_mapped_ones_too() {
-    gives("Mapped", include_str!("../guests/Mapped.expected"));
-    gives("Paths", include_str!("../guests/Paths.expected"));
-    gives("Sockets", include_str!("../guests/Sockets.expected"));
+    gives("Mapped", include_str!("guests/Mapped.expected"));
+    gives("Paths", include_str!("guests/Paths.expected"));
+    gives("Sockets", include_str!("guests/Sockets.expected"));
 }
 
 #[test]
@@ -219,11 +219,11 @@ fn on_arm_strings_have_two_bytes_for_each_character_whatever_is_in_them() {
 #[test]
 fn programs_print_the_same_on_arm_of_32_bits() {
     let programs = [
-        ("Library", include_str!("../guests/Library.expected")),
-        ("Wider", include_str!("../guests/Wider.expected")),
-        ("Bytes", include_str!("../guests/Bytes.expected")),
-        ("Dyn", include_str!("../guests/Dyn.expected")),
-        ("Formats", include_str!("../guests/Formats.expected")),
+        ("Library", include_str!("guests/Library.expected")),
+        ("Wider", include_str!("guests/Wider.expected")),
+        ("Bytes", include_str!("guests/Bytes.expected")),
+        ("Dyn", include_str!("guests/Dyn.expected")),
+        ("Formats", include_str!("guests/Formats.expected")),
     ];
     for memory in ["arm", "armv7"] {
         for (main, expected) in programs {
@@ -241,9 +241,9 @@ fn a_jdk_25_runs_on_arm_of_32_bits() {
         eprintln!("not run: no JDK 25 at {home}");
         return;
     };
-    let classes = Path::new(env!("CARGO_MANIFEST_DIR")).join("guests/classes");
+    let classes = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/guests/classes");
     let programs =
-        [("Library", include_str!("../guests/Library.expected")), ("Wider", include_str!("../guests/Wider.expected"))];
+        [("Library", include_str!("guests/Library.expected")), ("Wider", include_str!("guests/Wider.expected"))];
     for (main, expected) in programs {
         let m = java_machine_on(jdk.clone(), "m0", Memory::named("armv7").unwrap(), &classes, None, main).unwrap();
         let mut w = World { machines: vec![started(m).unwrap()], ..World::default() };

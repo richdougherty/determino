@@ -1,9 +1,9 @@
 //! One field as each thread has it, on each model of memory. The guest: x = 1 by one thread, that another may read.
 
-use determino::change::Given;
+use determino::drive::change::Given;
 use determino::drive::{java_machine, started, Who};
+use determino::drive::{Point, Run, Value};
 use determino::memory::Memory;
-use determino::script::{Point, Run, Value};
 use determino::world::World;
 use std::path::Path;
 
@@ -12,7 +12,7 @@ const B: Who = (0, 0, 2);
 
 /// Both threads have begun, and one stands before its store.
 fn before_the_store(memory: &str) -> World {
-    let classes = Path::new(env!("CARGO_MANIFEST_DIR")).join("guests/classes");
+    let classes = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/guests/classes");
     let mut w = World::default();
     w.add(started(java_machine("m0", Memory::named(memory).unwrap(), &classes, "Buffers").unwrap()).unwrap());
     for (who, field) in [(A, "Buffers.x"), (B, "Buffers.y")] {

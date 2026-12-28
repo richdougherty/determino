@@ -7,7 +7,7 @@ licences=${2:+$(cd "$2" && pwd)}
 cd "$(dirname "$0")"
 rm -rf target/classes
 mkdir -p target/classes
-javac --release 17 -Xlint:all -Werror -d target/classes $(find java -name '*.java')
+javac --release 17 -Xlint:all -Werror -d target/classes $(find src/main/java -name '*.java')
 cp -R "$native" target/classes/native
 if [ -n "$licences" ]; then mkdir target/classes/META-INF && cp -R "$licences" target/classes/META-INF/licences; fi
 jar --create --file target/determino.jar -C target/classes .

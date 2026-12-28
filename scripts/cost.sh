@@ -1,11 +1,13 @@
 #!/bin/sh
 # What a step, a copy and a comparison of a world cost in instructions, counted by Valgrind: the same on a busy machine
 # as on an idle one. And the most memory that the process had. Not time: a cache miss counts no more than an addition.
-# With a path it measures that build of `examples/speed` instead, to compare two.
+# With a path it measures that build of `benches/speed.rs` instead, to compare two.
 set -e
 cd "$(dirname "$0")/.."
-of=${1:-target/release/examples/speed}
-[ -n "$1" ] || cargo build --release --example speed 2>/dev/null
+# Cargo says where the program is: its name has a hash.
+of=${1:-$(cargo bench --bench speed --no-run --message-format=json 2>/dev/null |
+    sed -n '/"name":"speed"/s/.*"executable":"\([^"]*\)".*/\1/p')}
+[ -x "$of" ] || { echo "cost.sh: no build of benches/speed.rs" >&2; exit 1; }
 out=$(mktemp -d)
 trap 'rm -r "$out"' EXIT
 one() {

@@ -14,24 +14,24 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Callable, Iterator, Optional
 
 if TYPE_CHECKING:
-    from . import World
+    from ._world import World
 
-#: So many bytes of them at most. Those that weren't used for the longest go first.
-ROOM = 4_000_000_000
+#: The most disk space for kept worlds. Beyond it, those not used for the longest are deleted.
+MAX_BYTES = 4_000_000_000
 
-# What the function that is running gave to a world from the disk of this computer, and what was in it.
-_reads: Optional[dict[str, str]] = None
+# While `kept` runs a function: the files that it has given to worlds, each with a digest of its contents.
+_inputs: Optional[dict[str, str]] = None
 
 
-def reads(path: Optional[str]) -> None:
-    """A world is about to be given these files: whoever keeps it has to know."""
-    if _reads is not None and path:
+def note_input(path: Optional[str]) -> None:
+    """Records files that a world is about to be given, a path or a class path. If they change, a kept world is out of date."""
+    if _inputs is not None and path:
         for p in [path] if os.path.exists(path) else path.split(os.pathsep):
             if p:
-                _reads.setdefault(os.path.abspath(p), _contents(p))
+                _inputs.setdefault(os.path.abspath(p), _content_digest(p))
 
 
-def jdk_here() -> Optional[str]:
+def default_jdk() -> Optional[str]:
     """The JDK for a world when none is given."""
     java = shutil.which("java")
     return os.environ.get("JAVA_HOME") or (str(Path(java).resolve().parent.parent) if java else None)
@@ -39,8 +39,8 @@ def jdk_here() -> Optional[str]:
 
 def folder() -> Optional[Path]:
     """The folder where kept files are stored: DETERMINO_KEPT, or the system folder for such files. None if DETERMINO_KEPT is "off"."""
-    if said := os.environ.get("DETERMINO_KEPT"):
-        return None if said == "off" else Path(said)
+    if setting := os.environ.get("DETERMINO_KEPT"):
+        return None if setting == "off" else Path(setting)
     if sys.platform == "win32":
         return Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local")) / "determino"
     if sys.platform == "darwin":
@@ -56,7 +56,7 @@ def _digest(*parts: object) -> str:
     return h.hexdigest()
 
 
-def _file(path: Path) -> str:
+def _file_digest(path: Path) -> str:
     h = hashlib.blake2b(digest_size=20)
     with open(path, "rb") as f:
         while part := f.read(1 << 20):
@@ -64,54 +64,60 @@ def _file(path: Path) -> str:
     return h.hexdigest()
 
 
-def _contents(path: str) -> str:
-    """The contents of a file, or of all files in a directory with their names. For a JDK, which it is."""
-    of = Path(path)
-    if (of / "lib" / "modules").is_file():
-        modules = (of / "lib" / "modules").stat()
-        release = of / "release"
+def _content_digest(path: str) -> str:
+    """Of a file, or of all files in a directory with their names. A JDK is large, so its release, and its modules' size and
+    time, stand for it."""
+    at = Path(path)
+    if (at / "lib" / "modules").is_file():
+        modules = (at / "lib" / "modules").stat()
+        release = at / "release"
         return _digest(release.read_bytes() if release.is_file() else b"", modules.st_size, modules.st_mtime_ns)
-    if of.is_dir():
-        return _digest(*((str(f.relative_to(of)), _file(f)) for f in sorted(of.rglob("*")) if f.is_file()))
-    return _file(of) if of.is_file() else "none"
+    if at.is_dir():
+        return _digest(*((str(f.relative_to(at)), _file_digest(f)) for f in sorted(at.rglob("*")) if f.is_file()))
+    return _file_digest(at) if at.is_file() else "none"
 
 
-def _code(of: types.CodeType) -> object:
-    """What a function does, wherever in its file it stands."""
-    kept = [_code(c) if isinstance(c, types.CodeType) else (type(c).__name__, sorted(map(repr, c)) if isinstance(c, frozenset) else repr(c))
-            for c in of.co_consts]
-    return of.co_code, of.co_names, of.co_varnames, of.co_freevars, kept
+def _code_identity(code: types.CodeType) -> object:
+    """What a function does, wherever in its file it stands: line numbers don't count."""
+    def constant(c: object) -> object:
+        if isinstance(c, types.CodeType):
+            return _code_identity(c)
+        # The order of a set differs between processes.
+        return type(c).__name__, sorted(map(repr, c)) if isinstance(c, frozenset) else repr(c)
+
+    return code.co_code, code.co_names, code.co_varnames, code.co_freevars, [constant(c) for c in code.co_consts]
 
 
-_this: Optional[str] = None
+_known_digest: Optional[str] = None
 
 
-def _this_determino() -> str:
-    """Another build may do other steps."""
-    global _this
-    if _this is None:
+def _determino_digest() -> str:
+    """Of the library itself: another build may do other steps."""
+    global _known_digest
+    if _known_digest is None:
         from . import _determino
         here = Path(__file__).parent
-        _this = _digest(_file(Path(str(_determino.__file__))), *(_file(f) for f in sorted(here.glob("*.py"))))
-    return _this
+        _known_digest = _digest(_file_digest(Path(str(_determino.__file__))), *(_file_digest(f) for f in sorted(here.glob("*.py"))))
+    return _known_digest
 
 
 @contextlib.contextmanager
-def _seeing() -> Iterator[dict[str, str]]:
-    global _reads
+def _recording_inputs() -> Iterator[dict[str, str]]:
+    """Yields what `note_input` records meanwhile. An outer recording gets it, too."""
+    global _inputs
     mine: dict[str, str] = {}
-    before = _reads
-    _reads = mine
+    before = _inputs
+    _inputs = mine
     try:
         yield mine
     finally:
-        _reads = before
+        _inputs = before
         if before is not None:
             before.update(mine)
 
 
-def _writes(path: Path, write: Callable[[str], None]) -> None:
-    """Another process that looks for it finds all of it or nothing."""
+def _write_atomically(path: Path, write: Callable[[str], object]) -> None:
+    """Has `write` write a new file and then renames it, so that another process finds all of it or nothing."""
     handle, name = tempfile.mkstemp(dir=path.parent, prefix="new-")
     os.close(handle)
     try:
@@ -122,13 +128,13 @@ def _writes(path: Path, write: Callable[[str], None]) -> None:
         raise
 
 
-def _makes_room(where: Path) -> None:
-    all = sorted(((f.stat().st_mtime, f.stat().st_size, f) for f in where.glob("*.world")), reverse=True)
-    size = 0
-    for _, bytes, f in all:
-        size += bytes
-        if size > ROOM:
-            f.unlink(missing_ok=True)
+def _evict_oldest(where: Path) -> None:
+    newest_first = sorted(((f.stat().st_mtime, f.stat().st_size, f) for f in where.glob("*.world")), reverse=True)
+    total = 0
+    for _, size, file in newest_first:
+        total += size
+        if total > MAX_BYTES:
+            file.unlink(missing_ok=True)
 
 
 def kept(make: Callable[..., World], *of: object) -> World:
@@ -151,30 +157,33 @@ def kept(make: Callable[..., World], *of: object) -> World:
     `world.machines`; what `make` had in variables is gone. The files are stored in a cache folder, or in DETERMINO_KEPT,
     where only you can read them because they hold everything the program had in memory. Setting DETERMINO_KEPT to "off"
     keeps nothing."""
-    from . import World
+    from ._world import World
     where = folder()
     if where is None:
         return make(*of)
     where.mkdir(mode=0o700, parents=True, exist_ok=True)
-    key = _digest(_this_determino(), make.__module__, make.__qualname__, _code(make.__code__), make.__defaults__,
-                  [repr(o) for o in of], jdk_here())
+    key = _digest(_determino_digest(), make.__module__, make.__qualname__, _code_identity(make.__code__), make.__defaults__,
+                  [repr(o) for o in of], default_jdk())
+    # Which files the function reads is known only once it has run. So there are two steps: the key leads to the list of
+    # files, and the key with the contents of these leads to the world.
     list_of_files = where / f"{key}.files"
 
-    def name(files: dict[str, str]) -> Path:
+    def world_file(files: dict[str, str]) -> Path:
         return where / f"{_digest(key, sorted(files.items()))}.world"
 
     with contextlib.suppress(OSError, ValueError):
-        path = name({p: _contents(p) for p in json.loads(list_of_files.read_text(encoding="utf-8"))})
+        paths = json.loads(list_of_files.read_text(encoding="utf-8"))
+        path = world_file({p: _content_digest(p) for p in paths})
         world = World.load(str(path))
         os.utime(path)
-        for p in json.loads(list_of_files.read_text(encoding="utf-8")):
-            reads(p)
+        for p in paths:
+            note_input(p)
         return world
-    with _seeing() as files:
+    with _recording_inputs() as files:
         world = make(*of)
     # One that changed meanwhile isn't kept: nobody knows which of its contents the world has.
-    if all(_contents(p) == contents for p, contents in files.items()):
-        _writes(name(files), world.save)
-        _writes(list_of_files, lambda to: Path(to).write_text(json.dumps(sorted(files)), encoding="utf-8") and None)
-        _makes_room(where)
+    if all(_content_digest(p) == contents for p, contents in files.items()):
+        _write_atomically(world_file(files), world.save)
+        _write_atomically(list_of_files, lambda new: Path(new).write_text(json.dumps(sorted(files)), encoding="utf-8"))
+        _evict_oldest(where)
     return world

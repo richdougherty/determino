@@ -3,7 +3,7 @@
 //!
 //! The kernel's parts here use Linux's numbers among themselves, for errors, options and flags. What Java sees of them is
 //! translated where it comes in or goes out: Java has the numbers of its system from its own class files. What else
-//! differs is asked for where it matters: names in `disk/mod.rs`, room and queues in `net/sockets.rs`, what a selector waits
+//! differs is asked for where it matters: names in `disk/mod.rs`, room and queues in `net/sockets/mod.rs`, what a selector waits
 //! with in `os/kqueue.rs`, time in `os/clock.rs` and `jvm/native/mod.rs`.
 //!
 //! macOS is that of 2025, on Apple's processors. What it does is known from its kernel's source as Apple gives it out

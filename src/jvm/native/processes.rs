@@ -134,7 +134,7 @@ impl Jvm {
                 code.add(&number).add(&[Local(2), Until(self::Until::Poll), Sys(Sys::Awaits), Pop(1), Return]).end()
             }
             "terminateProcess(J)V" => {
-                let kill = Const(crate::os::start::KILL as i64);
+                let kill = Const(crate::os::spawn::KILL as i64);
                 code.add(&number).add(&[kill, Sys(Sys::Signals), Pop(1), Return]).end()
             }
             "getProcessId0(J)I" => code.add(&number).add(&[ReturnValue]).end(),

@@ -1,0 +1,150 @@
+//! The garbage collector, references, and what is allocated.
+
+use crate::support::*;
+use determino::jvm::collect::Collects;
+use determino::memory::Memory;
+use determino::world::{Step, World};
+
+#[test]
+fn what_a_program_allocates_is_counted_exactly() {
+    let mut w = java("Allocates", Memory::plain());
+    assert!(w.run_until(MAIN, "/app/Allocates.class").unwrap());
+    let before = w.allocated(0);
+    w.finish().unwrap();
+    let after = w.allocated(0);
+    let new = |class: &str| {
+        let old = before.get(class).copied().unwrap_or_default();
+        (after[class].0 - old.0, after[class].1 - old.1)
+    };
+    // Sizes as HotSpot's: a header of 12 bytes and 9 of fields, a header of 16 and ten longs.
+    assert_eq!(new("Allocates$Node"), (800, 800 * 24));
+    assert_eq!(new("long[]"), (500, 500 * 96));
+}
+
+#[test]
+fn references_queues_cleaners_and_finalizers_give_a_real_jvms_output() {
+    for (memory, when) in [("plain", Collects::Asked), ("x86", Collects::Always), ("views", Collects::Asked)] {
+        let mut w = from_the_start(CLASSES, "Cleared", Memory::named(memory).unwrap());
+        w.machines[0].set_collects(when);
+        w = start(w);
+        w.finish().unwrap();
+        assert_eq!(w.console(0), include_str!("../guests/Cleared.expected"));
+    }
+}
+
+#[test]
+fn an_object_can_go_between_two_questions_after_it_and_not_while_a_frame_holds_it() {
+    let mut w = java("Twice", Memory::plain());
+    let collect = Step::Collect(0, 0, false);
+    assert!(!w.step(collect).unwrap(), "only a JVM that is set to have such ones");
+    w = java("Twice", Memory::plain());
+    w.machines[0].set_collects(Collects::Always);
+    until(&mut w, MAIN, "Twice.asked = 0");
+    let mut before = w.clone();
+    until(&mut w, MAIN, "Twice.asked = 1");
+    let mut without = w.clone();
+    without.finish().unwrap();
+    assert_eq!(without.console(0), "there\n");
+    let mut held = w.clone();
+    w.must_step(collect).unwrap();
+    w = World::read(&w.written()).unwrap();
+    w.finish().unwrap();
+    assert_eq!(w.console(0), "gone\n");
+    // Before the first question nothing is printed at all.
+    before.must_step(collect).unwrap();
+    before.finish().unwrap();
+    assert_eq!(before.console(0), "");
+    // The second has its answer on the stack.
+    until(&mut held, MAIN, ".referent");
+    held.must_step(step(MAIN)).unwrap();
+    held.must_step(collect).unwrap();
+    held.finish().unwrap();
+    assert_eq!(held.console(0), "there\n");
+}
+
+/// Whoever drives chooses what a collection takes of what nobody can reach, in what order it says so, and whether a local
+/// that is read no more still holds its object.
+#[test]
+fn a_collection_can_leave_what_nobody_reaches_and_go_in_any_order() {
+    let mut w = from_the_start(CLASSES, "Goes", Memory::plain());
+    w.machines[0].set_collects(Collects::Always);
+    w = start(w);
+    let mut early = w.clone();
+    until(&mut w, MAIN, "Goes.asked = 1");
+    let own = |w: &World| -> Vec<_> {
+        let p = &w.machines[0].processes[0];
+        let j = w.jvm(0, 0).unwrap();
+        p.gc_candidates(false).into_iter().filter(|g| j.class_of_object(g.object) == Some("Goes$Node")).collect()
+    };
+    let gives = |steps: &[Step]| {
+        let mut w = w.clone();
+        steps.iter().for_each(|s| w.must_step(s.to_string().parse().unwrap()).unwrap());
+        w.must_step(Step::Collect(0, 0, false)).unwrap();
+        w.finish().unwrap();
+        w.console(0).trim().to_string()
+    };
+    let [above, below, other] = *own(&w) else { panic!("three can go") };
+    // The last that came to the queue is the first out of it.
+    assert_eq!(gives(&[]), "above gone; below gone; other gone; mine there;  other below above");
+    let keep = |n| Step::Keep(0, 0, n);
+    // Who is left can still lead to it, so it is left too; not the other way round.
+    assert_eq!(gives(&[keep(above.object)]), "above there; below there; other gone; mine there;  other");
+    assert_eq!(gives(&[keep(below.object)]), "above gone; below there; other gone; mine there;  other above");
+    let first = |n| Step::First(0, 0, n);
+    let order = [first(other.reference), first(below.reference)];
+    assert_eq!(gives(&order), "above gone; below gone; other gone; mine there;  above below other");
+    let idle = w.machines[0].processes[0].idle(0);
+    let is_mine =
+        |i: &&determino::jvm::collect::DeadLocal| w.jvm(0, 0).unwrap().class_of_object(i.object) == Some("Goes$Node");
+    let mine: Vec<_> = idle.iter().filter(is_mine).collect();
+    let [mine] = *mine else { panic!("main holds one: {idle:?}") };
+    let forget = Step::Forget(0, 0, 0, mine.frame, mine.local);
+    assert_eq!(gives(&[forget]), "above gone; below gone; other gone; mine gone;  mine other below above");
+    // It is for one collection.
+    let mut w = w.clone();
+    w.must_step(keep(above.object)).unwrap();
+    w.must_step(Step::Collect(0, 0, false)).unwrap();
+    assert_eq!(own(&w).len(), 2);
+    w.must_step(forget).unwrap();
+    assert!(!w.step(forget).unwrap(), "it holds nothing now");
+    // While `Named` calls the constructor above, it will still read its `this` and its node, but not its queue.
+    until(&mut early, MAIN, ".referent");
+    let idle = early.machines[0].processes[0].idle(0);
+    let innermost =
+        early.jvm(0, 0).unwrap().method_named("Goes$Named.<init>(LGoes$Node;Ljava/lang/ref/ReferenceQueue;)V");
+    let locals: Vec<_> = idle.iter().filter(|i| Some(i.method) == innermost).map(|i| i.local).collect();
+    assert_eq!(locals, [2]);
+}
+
+/// The JDK keeps much by weak references: what it still needs has to stay.
+#[test]
+fn collections_at_any_moment_change_nothing_that_a_program_prints() {
+    for (main, expected) in [
+        ("Dyn", include_str!("../guests/Dyn.expected")),
+        ("Proxies", include_str!("../guests/Proxies.expected")),
+        ("Carried", include_str!("../guests/Carried.expected")),
+    ] {
+        // From the start: it leaves the JDK much of what it keeps so.
+        let mut w = from_the_start(CLASSES, main, Memory::plain());
+        w.machines[0].set_collects(Collects::Always);
+        let (mut done, mut collections) = (0u32, 0);
+        loop {
+            let threads = w.machines[0].processes.first().map_or(0, |p| p.threads.len() as u32);
+            let mut went = false;
+            for t in 0..threads {
+                while w.step(Step::Thread(0, 0, t)).unwrap() {
+                    (went, done) = (true, done + 1);
+                    if done.is_multiple_of(4_999) {
+                        collections += w.step(Step::Collect(0, 0, true)).unwrap() as u32;
+                    }
+                }
+            }
+            if !went {
+                let Some(s) = w.can().unwrap().first().copied() else { break };
+                w.must_step(s).unwrap();
+            }
+        }
+        assert!(collections > 20, "{collections}");
+        assert_eq!(w.console(0), expected, "{main}");
+    }
+}

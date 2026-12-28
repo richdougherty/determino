@@ -1,19 +1,17 @@
 """The debugger on one screen: what is seen after which keys. The terminal itself is only in the last test."""
 import os
-import pathlib
 import select
 import subprocess
 import sys
 import time
 import unittest
 
-HERE = pathlib.Path(__file__).parent
-sys.path.insert(0, str(HERE.parent))
+from support import GUESTS, environment
 
-from determino.client import Client  # noqa: E402
-from determino.screen import Screen  # noqa: E402
+from determino.client import Client
+from determino.screen import Screen
 
-DEBUGGED = HERE.parent.parent / "guests" / "debugged"
+DEBUGGED = GUESTS / "debugged"
 
 
 class Keys(unittest.TestCase):
@@ -27,8 +25,8 @@ class Keys(unittest.TestCase):
         for k in keys:
             for one in [*k, "enter"] if k.startswith(":") else [k]:
                 self.it.key(one)
-            self.it.waits()
-        drawn = self.it.draws(140, 50)
+            self.it.wait()
+        drawn = self.it.draw(140, 50)
         self.assertEqual({(len(drawn), sum(len(w) for w, _ in line)) for line in drawn}, {(50, 140)})
         return "\n".join("".join(w for w, _ in line) for line in drawn)
 
@@ -86,7 +84,7 @@ class Keys(unittest.TestCase):
     def test_a_program_that_goes_on_is_paused(self):
         self.screen("Waits", args="spins")
         self.it.key("c")
-        self.assertIn("p pause", "".join(w for w, _ in self.it.draws(100, 30)[-1]))
+        self.assertIn("p pause", "".join(w for w, _ in self.it.draw(100, 30)[-1]))
         self.it.key("p")
         self.assertIn("Waits.main:17", self.after())
 
@@ -96,8 +94,7 @@ class Keys(unittest.TestCase):
         terminal, its = pty.openpty()
         program = subprocess.Popen([sys.executable, "-m", "determino", "--screen", "--source", str(DEBUGGED),
                                     str(DEBUGGED / "files"), "shop.Till"], stdin=its, stdout=its, stderr=its,
-                                   env={**os.environ, "TERM": "xterm", "COLUMNS": "120", "LINES": "40",
-                                        "PYTHONPATH": str(HERE.parent)})
+                                   env=environment(TERM="xterm", COLUMNS="120", LINES="40"))
         os.close(its)
         said, until = b"", time.monotonic() + 60
         while b"opened++" not in said and time.monotonic() < until:

@@ -1,0 +1,388 @@
+//! Places in a program: where a thread is to stop.
+
+use crate::drive::Who;
+use crate::guest::{Request, Stop};
+use crate::jvm::link::ABSTRACT;
+use crate::jvm::loaders::{shown, told};
+use crate::jvm::{Ins, Jvm, Method};
+use crate::memory::Swap;
+use crate::os::{Body, Process, Program};
+use crate::world::{Step, World};
+use std::collections::HashMap;
+
+/// A place in a program where a thread is to stop. A class is named with its package or without, with dots or slashes.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum Point {
+    /// Before the first instruction of a method: `Class.method`, or with a descriptor for one of several. Of a method without
+    /// code, an interface's for example, it is each that implements it.
+    Method(String),
+    /// Before the first instruction of a line, in a method or anywhere in a class.
+    Line(String, u16),
+    /// Before the first instruction of a line of a source file, `com/acme/Till.java`, in whatever class it is.
+    Source(String, u16),
+    /// Before the instruction that is so far into a method's bytes, as `javap -c` numbers them.
+    Instruction(String, u16),
+    /// Before a step that has to do with this place: `Class.field`, of whatever object, by the name of its own class or
+    /// of one above that; or `Class[]`, an element of such an array. And only if the step is one of
+    /// that kind, if that isn't empty: load, store, swap, lock, try lock, unlock, wait, notify and so on.
+    Place(String, String),
+    /// Before a step whose description has this text.
+    Text(String),
+    /// Before an object of this class is made, or an array of it with `[]`: there `Step::Fail` lets it fail.
+    New(String),
+    /// Before the very first step of a thread with this name; or of any thread, if it is empty.
+    Begins(String),
+    /// The thread is gone, on this run if the point isn't for certain threads.
+    Ends,
+    /// A thread has just written to its machine's console, and in what that says since the run began is this text. Of the machine
+    /// with this number, or any.
+    Says(Option<u32>, String),
+    /// Where the source goes on for a thread that was so many calls deep at this line: another line of the same call or of
+    /// one that called it; or of one that it calls, too. Where there is no line, it goes on. With no line given it is
+    /// wherever the next instruction is. In classes of these names, with a `*` at an end, it goes on too.
+    Next { deep: usize, line: Option<u16>, goes: StepScope, without: Vec<String> },
+    /// Before this instruction, by its place in the class file's bytes, of a method of this process by its number.
+    Code((u32, u32), u32, u16),
+    /// A class of one of these names has just been defined, by this thread: nothing of it has run. With a `*` at an end.
+    Defines(Vec<String>),
+    /// Before an exception is thrown, by an instruction or by the JVM.
+    Throws,
+    /// Wherever it stands.
+    Any,
+}
+
+/// How far a [`Point::Next`] goes.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum StepScope {
+    Into,
+    Over,
+    /// To the caller, in the middle of its line.
+    Out,
+}
+
+/// `java.*`, `*.Main` or `a.Main`; and `*`.
+pub(crate) fn is_like(name: &str, pattern: &str) -> bool {
+    match (pattern.strip_prefix('*'), pattern.strip_suffix('*')) {
+        (Some(end), _) => name.ends_with(end),
+        (_, Some(start)) => name.starts_with(start),
+        _ => name == pattern,
+    }
+}
+
+/// A process's methods that a point is about, each looked at once: none, or at which instructions.
+pub(super) type Known = HashMap<(u32, u32, u32), Option<Vec<bool>>>;
+
+/// Which of a process's methods no point is in: each looked at once.
+#[derive(Default)]
+pub(super) struct Free(HashMap<(u32, u32), Vec<Option<bool>>>);
+
+impl Free {
+    pub(super) fn is_in_none(
+        &mut self,
+        points: &[(Vec<Who>, Point)],
+        jvm: &Jvm,
+        (m, p, method): (u32, u32, u32),
+    ) -> bool {
+        let all = self.0.entry((m, p)).or_default();
+        if all.len() <= method as usize {
+            all.resize(jvm.methods.len().max(method as usize + 1), None);
+        }
+        *all[method as usize].get_or_insert_with(|| points.iter().all(|(_, point)| point.within(jvm, method).is_none()))
+    }
+}
+
+/// `java.util.Map` for `java.util.Map` and for `Map`; `Map$Entry` for `Map$Entry`, and `Entry` too.
+pub(super) fn is_class(name: &str, wanted: &str) -> bool {
+    let ends = name.len().checked_sub(wanted.len()).filter(|_| name.ends_with(wanted));
+    ends.is_some_and(|n| n == 0 || matches!(name.as_bytes()[n - 1], b'.' | b'$'))
+}
+
+/// `Class.name(descriptor)`, as the JVM has it, in three parts.
+pub(super) fn parted(name: &str) -> (&str, &str, &str) {
+    let (before, descriptor) = name.split_at(name.find('(').unwrap_or(name.len()));
+    let (class, method) = before.rsplit_once('.').unwrap_or(("", before));
+    (class, method, descriptor)
+}
+
+/// Where in a method the line begins, each time that it does: a jump back within it isn't another beginning.
+pub(super) fn begins(jvm: &Jvm, m: &Method, line: u16) -> Option<Vec<bool>> {
+    let on: Vec<bool> = (0..m.code.len()).map(|at| jvm.line(m, at) == Some(line)).collect();
+    let begins = |at: usize| on[at] && (at == 0 || !on[at - 1]);
+    Some((0..on.len()).map(begins).collect()).filter(|b: &Vec<bool>| b.contains(&true))
+}
+
+impl Point {
+    /// What it is, then its words: `["line", "Main.run", "12"]`, `["place", "Main.x", "store"]`.
+    pub fn parse(words: &[&str]) -> Result<Point, String> {
+        let number = |n: &str| n.parse::<u16>().map_err(|_| format!("not a number that a point can have: {n}"));
+        Ok(match *words {
+            ["method", m] => Point::Method(m.into()),
+            ["line", m, n] => Point::Line(m.into(), number(n)?),
+            ["source", file, n] => Point::Source(file.into(), number(n)?),
+            ["throws"] => Point::Throws,
+            ["instruction", m, at] => Point::Instruction(m.into(), number(at)?),
+            ["place", p, kind] => Point::Place(p.into(), kind.into()),
+            ["new", class] => Point::New(class.into()),
+            ["text", t] => Point::Text(t.into()),
+            ["begins", name] => Point::Begins(name.into()),
+            ["ends"] => Point::Ends,
+            ["says", "", t] => Point::Says(None, t.into()),
+            ["says", m, t] => Point::Says(Some(number(m)? as u32), t.into()),
+            ["next" | "into", deep, line] => {
+                let goes = if words[0] == "into" { StepScope::Into } else { StepScope::Over };
+                Point::Next { deep: number(deep)? as usize, line: Some(number(line)?), goes, without: vec![] }
+            }
+            _ => return Err(format!("no point is written {words:?}")),
+        })
+    }
+
+    /// The numbers of the instructions of this method at which it is.
+    pub(super) fn within(&self, jvm: &Jvm, method: u32) -> Option<Vec<bool>> {
+        let m = &jvm.methods[method as usize];
+        let class = told(parted(&m.name).0);
+        let class = class.split(" of loader ").next().unwrap_or(&class);
+        let is = |wanted: &str| is_method(&m.name, wanted);
+        match self {
+            Point::Method(wanted) if is(wanted) || jvm.implements(m, wanted) => {
+                Some((0..m.code.len()).map(|at| at == 0).collect())
+            }
+            Point::Instruction(wanted, at) if is(wanted) => {
+                // Several of ours can come of one: the first.
+                let first = m.bytecode.iter().position(|b| b == at)?;
+                Some((0..m.code.len()).map(|n| n == first).collect())
+            }
+            Point::Throws => {
+                Some(m.code.iter().map(|i| *i == Ins::Throw).collect()).filter(|b: &Vec<bool>| b.contains(&true))
+            }
+            Point::Line(wanted, line) if is(wanted) || is_class(class, &wanted.replace('/', ".")) => {
+                begins(jvm, m, *line)
+            }
+            Point::Source(file, line) if jvm.source(m.class).is_some_and(|s| s == *file) => begins(jvm, m, *line),
+            Point::Code(_, of, at) if *of == method => {
+                let first = m.bytecode.iter().position(|b| b >= at)?;
+                Some((0..m.code.len()).map(|n| n == first).collect())
+            }
+            _ => None,
+        }
+    }
+
+    /// Whether a thread's own steps, and then its loads and stores, can come to it only at an instruction that
+    /// [`Point::within`] marks, or not at all.
+    pub(super) fn is_at_marks(&self) -> (bool, bool) {
+        match self {
+            Point::Next { .. } | Point::New(_) | Point::Any => (false, false),
+            Point::Place(..) | Point::Text(_) => (true, false),
+            _ => (true, true),
+        }
+    }
+
+    /// Whether the thread stands there now.
+    pub(super) fn is_at(&self, world: &World, who: Who, known: &mut Known) -> Result<bool, Stop> {
+        let Some(process) = world.machines.get(who.0 as usize).and_then(|m| m.processes.get(who.1 as usize)) else {
+            return Ok(false);
+        };
+        let gone = world.is_gone(who);
+        if gone || *self == Point::Ends {
+            return Ok(gone && *self == Point::Ends);
+        }
+        if *self == Point::Any {
+            return Ok(true);
+        }
+        if matches!(self, Point::Code(of, ..) if *of != (who.0, who.1)) {
+            return Ok(false);
+        }
+        if let Point::Method(_)
+        | Point::Line(..)
+        | Point::Source(..)
+        | Point::Instruction(..)
+        | Point::Code(..)
+        | Point::Throws = self
+        {
+            let Some((method, at)) = process.stands_in(who.2) else { return Ok(false) };
+            let Program::Jvm(jvm) = &process.program else { return Ok(false) };
+            if jvm.methods[method as usize].code.is_empty() {
+                return Ok(false);
+            }
+            let places = known.entry((who.0, who.1, method)).or_insert_with(|| self.within(jvm, method));
+            return Ok(places.as_ref().is_some_and(|p| p.get(at as usize) == Some(&true)));
+        }
+        if let Point::Begins(name) = self {
+            let new = matches!(&process.threads[who.2 as usize].body, Body::Jvm(t) if !t.has_begun());
+            return Ok(new && (name.is_empty() || world.thread_name(who).as_ref() == Some(name)));
+        }
+        if let Point::New(wanted) = self {
+            let (Some((method, at)), Some(jvm)) = (process.stands_in(who.2), process.jvm()) else { return Ok(false) };
+            let Some(Ins::New(c) | Ins::NewArray(c)) = jvm.methods[method as usize].code.get(at as usize) else {
+                return Ok(false);
+            };
+            let made = told(&jvm.classes[*c as usize].name);
+            return Ok(is_class(made.split(" of loader ").next().unwrap_or(&made), &wanted.replace('/', ".")));
+        }
+        if let Point::Next { deep, line, goes, without } = self {
+            let calls = process.threads.get(who.2 as usize).map(|t| &t.body);
+            let (Some(Body::Jvm(thread)), Some(jvm)) = (calls, process.jvm()) else { return Ok(false) };
+            let n = thread.frames.len();
+            if n > *deep && *goes != StepScope::Into || n >= *deep && *goes == StepScope::Out {
+                return Ok(false);
+            }
+            let Some((method, at)) = process.stands_in(who.2) else { return Ok(false) };
+            let method = &jvm.methods[method as usize];
+            let now = jvm.line(method, at as usize);
+            if !now.is_some_and(|now| *line != Some(now) || n != *deep) {
+                return Ok(false);
+            }
+            let class = shown(parted(&method.name).0);
+            return Ok(!without.iter().any(|w| is_like(&class, w)));
+        }
+        let Some(r) = world.next_request(who)?.filter(|r| *r != Request::Own) else { return Ok(false) };
+        Ok(match self {
+            Point::Place(wanted, kind) => match touched(&r) {
+                Some((word, at)) if kind.is_empty() || word == kind => {
+                    let name = process.place(at);
+                    // A field is that of the class that declares it, too, or of any between.
+                    let field = name.split_once('@').filter(|f| {
+                        f.1.split_once('.').is_some_and(|f| wanted.rsplit_once('.').is_some_and(|w| f.1 == w.1))
+                    });
+                    is_place(&name, wanted)
+                        || field.zip(process.jvm()).is_some_and(|(f, jvm)| {
+                            jvm.above(at).any(|class| is_place(&format!("{class}@{}", f.1), wanted))
+                        })
+                }
+                _ => false,
+            },
+            Point::Text(text) => world.describe(Step::Thread(who.0, who.1, who.2)).contains(text),
+            _ => false,
+        })
+    }
+}
+
+/// `Class.field` or `Class@16.field`, or `Class@16` itself: whether it is this one of whatever object. An address that is
+/// asked for has to be the same.
+pub(super) fn is_place(name: &str, wanted: &str) -> bool {
+    let wanted = wanted.replace('/', ".");
+    // Which loader's it is is asked for only if it's said: `Class of loader 1.field`.
+    if let (Some((class, rest)), false) = (name.split_once(" of loader "), wanted.contains(" of loader ")) {
+        let from = rest.find(|c: char| !c.is_ascii_digit()).unwrap_or(rest.len());
+        return is_place(&format!("{class}{}", &rest[from..]), &wanted);
+    }
+    let cut = |name: &str| match name.split_once('@') {
+        Some((class, rest)) => {
+            let from = rest.find(|c: char| !c.is_ascii_digit()).unwrap_or(rest.len());
+            format!("{class}{}", &rest[from..])
+        }
+        None => name.into(),
+    };
+    // An element of an array is asked for by the array's class.
+    if wanted.ends_with("[]") {
+        return is_class(name.split('@').next().unwrap_or(name), &wanted);
+    }
+    is_class(name, &wanted) || !wanted.contains('@') && is_class(&cut(name), &wanted)
+}
+
+/// What a step does to which address, in the words of [`World::describe`].
+pub(super) fn touched(r: &Request) -> Option<(&'static str, u64)> {
+    Some(match r {
+        Request::Load { at, .. } => ("load", *at),
+        Request::Store { at, .. } => ("store", *at),
+        Request::Swap(Swap { at, .. }) => ("swap", *at),
+        Request::Lock(at) => ("lock", *at),
+        Request::TryLock(at, _) => ("try lock", *at),
+        Request::Unlock(at, _) => ("unlock", *at),
+        Request::Wait { at, .. } => ("wait", *at),
+        Request::Woken { at, .. } => ("woken", *at),
+        Request::Again(at) => ("again", *at),
+        Request::TryAgain { at, .. } => ("try again", *at),
+        Request::Notify { at, .. } => ("notify", *at),
+        _ => return None,
+    })
+}
+
+/// Whether a method is one of this name, as in `Main.run` or `Main.run(I)V`, whichever loader its class has.
+pub(super) fn is_method(method: &str, wanted: &str) -> bool {
+    let (class, name, descriptor) = parted(method);
+    let class = told(class);
+    let (c, n, d) = parted(wanted);
+    let class = class.split(" of loader ").next().unwrap_or(&class);
+    is_class(class, &c.replace('/', ".")) && n == name && (d.is_empty() || d == descriptor)
+}
+
+impl Process {
+    /// The method and instruction that a thread of a JVM is about to do; none if it is between two.
+    pub(super) fn stands_in(&self, t: u32) -> Option<(u32, u32)> {
+        match self.threads.get(t as usize).filter(|t| !t.gone).map(|t| &t.body) {
+            Some(Body::Jvm(b)) if b.has_begun() && b.first.is_none() => b.frames.last().map(|f| (f.method, f.at)),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn jvm(&self) -> Option<&Jvm> {
+        match &self.program {
+            Program::Jvm(j) => Some(j),
+            _ => None,
+        }
+    }
+}
+
+impl World {
+    /// The methods of this name, as in `Main.run` or `Main.run(I)V`: their numbers and whole names. Of one whose class isn't
+    /// there yet, nothing.
+    pub fn methods_named(&self, (m, p): (u32, u32), name: &str) -> Vec<(u32, String)> {
+        let Some(jvm) = self.jvm(m, p) else { return vec![] };
+        let is = |id: &u32| !jvm.compiled.contains_key(id) && is_method(&jvm.methods[*id as usize].name, name);
+        let ids = (0..jvm.methods.len() as u32).filter(|id| jvm.methods[*id as usize].member.is_some());
+        ids.filter(is).map(|id| (id, jvm.methods[id as usize].name.to_string())).collect()
+    }
+
+    /// The first of the points that the thread stands at now.
+    pub fn is_at(&self, who: Who, points: &[Point]) -> Result<Option<usize>, Stop> {
+        for (i, p) in points.iter().enumerate() {
+            if p.is_at(self, who, &mut Known::new())? {
+                return Ok(Some(i));
+            }
+        }
+        Ok(None)
+    }
+
+    /// How many calls deep a thread is, and in the innermost its method and instruction; that is none between two.
+    pub(super) fn position(&self, who: Who) -> (usize, Option<(u32, u32)>) {
+        let Some(process) = self.process_of((who.0, who.1)) else { return (0, None) };
+        let deep = match process.threads.get(who.2 as usize).map(|t| &t.body) {
+            Some(Body::Jvm(t)) => t.frames.len(),
+            _ => 0,
+        };
+        (deep, process.stands_in(who.2))
+    }
+}
+
+impl Jvm {
+    /// Whether a method is what comes of a call of the wanted one, which has no code itself.
+    pub(super) fn implements(&self, m: &Method, wanted: &str) -> bool {
+        let (_, name, descriptor) = parted(&m.name);
+        name == parted(wanted).1
+            && self.methods.iter().any(|w| {
+                let (_, n, d) = parted(&w.name);
+                let is_it = w.flags & ABSTRACT != 0 && n == name && d == descriptor && is_method(&w.name, wanted);
+                is_it && self.is_a(m.class, w.class)
+            })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_class_is_known_with_its_package_or_without() {
+        for wanted in ["java.util.Map$Entry", "Map$Entry", "Entry"] {
+            assert!(is_class("java.util.Map$Entry", wanted), "{wanted}");
+        }
+        assert!(!is_class("java.util.HashMap", "Map"));
+        assert!(is_place("a.Node@24.next", "Node.next") && is_place("a.Node@24.next", "Node@24.next"));
+        for name in ["a.Node of loader 1.next", "a.Node of loader 1@24.next"] {
+            assert!(is_place(name, "Node.next") && !is_place(name, "Node of loader 2.next"));
+        }
+        assert!(is_place("a.Node of loader 1.next", "Node of loader 1.next"));
+        assert!(is_place("a.Node[]@24[3]", "Node[]") && !is_place("a.Node[]@24[3]", "Node"));
+        assert!(!is_place("a.Node@24.next", "Node@32.next") && !is_place("a.Node@24.next", "next.next"));
+    }
+}

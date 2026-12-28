@@ -196,7 +196,7 @@ impl Inflate {
     }
 
     /// Whether it was wanted, and the right one.
-    pub fn dictionary(&mut self, bytes: &[u8]) -> bool {
+    pub fn set_dictionary(&mut self, bytes: &[u8]) -> bool {
         if self.framed && (self.next != Next::Dictionary || adler(1, bytes) != self.sum) {
             return false;
         }

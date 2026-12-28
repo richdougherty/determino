@@ -1,0 +1,562 @@
+//! What is said to each command, by its set and its number in the JDWP specification.
+
+use super::calls::On;
+use super::values::{methods_of, methods_of_lambda, size};
+use super::wire::{In, Out, Refused, ABSENT, NOT_HERE, NO_ARRAY, PAST_ITS_END, WRONG};
+use super::Debugger;
+use crate::jvm::classfile::{ClassFile, Code, Member};
+use crate::jvm::heap::Kind;
+use crate::jvm::loaders::plain;
+use std::collections::BTreeSet;
+
+type Answer = Result<Out, Refused>;
+
+const SYNTHETIC: u16 = 0x1000;
+
+/// A flag of the protocol's: the JVM's own have no such bit.
+fn flags(m: &Member) -> i32 {
+    m.flags as i32 | if m.flags & SYNTHETIC != 0 { 0xf000_0000_u32 as i32 } else { 0 }
+}
+
+fn generic(file: &ClassFile, signature: u16) -> &str {
+    file.text(signature).unwrap_or("")
+}
+
+impl Debugger {
+    pub(super) fn answer(&mut self, what: (u8, u8), data: &mut In) -> Answer {
+        match what.0 {
+            1 => self.of_the_jvm(what.1, data),
+            2 => self.of_a_type(what.1, data),
+            3 => self.of_a_class(what.1, data),
+            5 if what.1 == 1 => {
+                self.class_of(data.long()?)?;
+                self.calls(On::Nothing, false, data)
+            }
+            6 => self.of_a_method(what.1, data),
+            9 => self.of_an_object(what.1, data),
+            10 if what.1 == 1 => {
+                let text = self.text(data.long()?).ok_or(WRONG)?;
+                Ok(out(|o| o.text(&text).end()))
+            }
+            11 => self.of_a_thread(what.1, data),
+            12 => self.of_a_group(what.1, data),
+            13 => self.of_an_array(what.1, data),
+            15 => match what.1 {
+                1 => self.wishes_for(data),
+                2 => {
+                    let (_, id) = (data.byte()?, data.int()?);
+                    self.wishes.retain(|w| w.id != id);
+                    Ok(Out::default())
+                }
+                3 => {
+                    self.wishes.retain(|w| w.kind != super::BREAKPOINT);
+                    Ok(Out::default())
+                }
+                _ => Err(NOT_HERE),
+            },
+            16 => self.of_a_frame(what.1, data),
+            17 if what.1 == 1 => {
+                let id = data.long()?;
+                let Ok(Kind::Mirror(c)) = self.jvm().object(id).map(|o| o.kind.clone()) else { return Err(WRONG) };
+                Ok(out(|o| o.byte(self.class_kind(c)).long(c as i64 + 1).end()))
+            }
+            18 => self.of_a_module(what.1, data),
+            _ => Err(NOT_HERE),
+        }
+    }
+
+    fn of_the_jvm(&mut self, what: u8, data: &mut In) -> Answer {
+        let mut o = Out::default();
+        match what {
+            1 => {
+                let java = self.jvm().version.0 as i32;
+                let [build, _] = &self.jvm().build;
+                o.text(&format!(
+                    "determino {}, an emulated JVM that runs the classes of JDK {build}",
+                    env!("CARGO_PKG_VERSION")
+                ));
+                o.int(java).int(0).text(build).text("determino");
+            }
+            2 => {
+                let wanted = data.text()?;
+                let all: Vec<u32> = self.classes().filter(|c| self.signature(*c) == wanted).collect();
+                o.count(all.len());
+                for c in all {
+                    o.byte(self.class_kind(c)).long(c as i64 + 1).int(self.class_status(c));
+                }
+            }
+            3 | 20 => {
+                let all: Vec<u32> = self.classes().collect();
+                o.count(all.len());
+                for c in all {
+                    o.byte(self.class_kind(c)).long(c as i64 + 1).text(&self.signature(c));
+                    if what == 20 {
+                        let file = self.class(c).file.as_ref();
+                        o.text(file.map_or("", |f| generic(f, f.signature)));
+                    }
+                    o.int(self.class_status(c));
+                }
+            }
+            4 => {
+                let mut all: Vec<i64> = self.jvm_threads().map(|t| self.thread_number(t.0)).collect();
+                all.dedup();
+                o.count(all.len());
+                all.into_iter().for_each(|t| o.long(t).end());
+            }
+            5 => {
+                let mut all: Vec<i64> = self.groups().into_iter().filter(|g| self.named(*g, "parent") == 0).collect();
+                all.dedup();
+                o.count(all.len());
+                all.into_iter().for_each(|g| o.long(g).end());
+            }
+            6 => self.detach(),
+            7 => (0..5).for_each(|_| o.int(8).end()),
+            8 => self.holds_all(),
+            9 => {
+                let all: Vec<u32> = self.held.keys().copied().collect();
+                all.into_iter().for_each(|t| self.lets_go(t));
+                self.goes = true;
+            }
+            10 => (self.left, self.ended) = (true, true),
+            11 => {
+                let text = data.text()?;
+                let made = self.world.makes_text(self.of, &text).map_err(|_| Refused(112))?;
+                o.long(made);
+            }
+            12 => [true, true, true, true, true, true, false].iter().for_each(|b| o.truth(*b).end()),
+            13 => {
+                let path = |p: &str| p.split(':').map(String::from).collect::<Vec<_>>();
+                let ours = path(&self.jvm().class_path);
+                o.text(&self.jvm().directory).count(ours.len());
+                ours.iter().for_each(|p| o.text(p).end());
+                o.count(0);
+            }
+            // Objects stay where they are until a collection: nothing has to be kept or let go.
+            14..=16 => {}
+            17 => {
+                // canGetInstanceInfo is the sixteenth.
+                let can = |n: usize| matches!(n, 1..=6 | 14 | 16);
+                (1..=32).for_each(|n| o.truth(can(n)).end());
+            }
+            19 => return Err(NOT_HERE),
+            21 => {
+                let n = data.count()?;
+                let all: Vec<u32> = (0..n).map(|_| self.class_of(data.long()?)).collect::<Result<_, _>>()?;
+                o.count(n);
+                let count = |c: u32| self.jvm().objects.iter().filter(|x| x.class == c).count();
+                all.into_iter().for_each(|c| o.long(count(c) as i64).end());
+            }
+            _ => return Err(NOT_HERE),
+        }
+        Ok(o)
+    }
+
+    fn of_a_type(&mut self, what: u8, data: &mut In) -> Answer {
+        let c = self.class_of(data.long()?)?;
+        let k = self.class(c);
+        let file = k.file.as_ref();
+        let mut o = Out::default();
+        match what {
+            1 | 13 => {
+                o.text(&self.signature(c));
+                if what == 13 {
+                    o.text(file.map_or("", |f| generic(f, f.signature)));
+                }
+            }
+            2 => o.long(file.filter(|f| f.loader > 0).map_or(0, |f| self.jvm().loaders[f.loader as usize - 1])).end(),
+            3 => o.int(file.and_then(|f| f.inner_flags).unwrap_or(k.flags) as i32).end(),
+            4 | 14 => {
+                let fields = file.map_or(&[][..], |f| &f.fields);
+                o.count(fields.len());
+                for (i, f) in fields.iter().enumerate() {
+                    o.long(Self::field_number(c, i)).text(&f.name).text(&plain(&f.descriptor));
+                    if what == 14 {
+                        o.text(generic(file.expect("it has fields"), f.signature));
+                    }
+                    o.int(flags(f));
+                }
+            }
+            5 | 15 => {
+                if file.is_none() {
+                    let all = methods_of_lambda(self.jvm(), c);
+                    o.count(all.len());
+                    for (m, name, descriptor) in all {
+                        o.long(m as i64 + 1).text(name).text(descriptor);
+                        if what == 15 {
+                            o.text("");
+                        }
+                        o.int(1);
+                    }
+                    return Ok(o);
+                }
+                let all = methods_of(self.jvm(), c);
+                o.count(all.len());
+                for (i, m) in all {
+                    let file = file.expect("it has methods");
+                    let member = &file.methods[i];
+                    o.long(m as i64 + 1).text(&member.name).text(&plain(&member.descriptor));
+                    if what == 15 {
+                        o.text(generic(file, member.signature));
+                    }
+                    o.int(flags(member));
+                }
+            }
+            6 => {
+                let fields: Vec<_> =
+                    (0..data.count()?).map(|_| self.field_of(data.long()?)).collect::<Result<_, _>>()?;
+                o.count(fields.len());
+                for (class, f) in fields {
+                    let at = self.class(class).statics_at;
+                    let v = if at == 0 { 0 } else { self.at(at + f.at as u64, &f.descriptor) };
+                    self.value_told(&f.descriptor, v, &mut o);
+                }
+            }
+            7 => o.text(file.and_then(|f| f.source.as_deref()).ok_or(ABSENT)?).end(),
+            8 => {
+                let name = plain(&k.name) + "$";
+                let is = |c: &u32| plain(&self.class(*c).name).strip_prefix(&name).is_some_and(|n| !n.contains('$'));
+                let all: Vec<u32> = self.classes().filter(is).collect();
+                o.count(all.len());
+                all.into_iter().for_each(|c| o.byte(self.class_kind(c)).long(c as i64 + 1).end());
+            }
+            9 => o.int(self.class_status(c)).end(),
+            10 => {
+                o.count(k.interfaces.len());
+                k.interfaces.iter().for_each(|i| o.long(*i as i64 + 1).end());
+            }
+            11 => {
+                let (m, p) = self.of;
+                let process = &mut self.world.machines[m as usize].processes[p as usize];
+                let crate::os::Program::Jvm(jvm) = &mut process.program else { return Err(WRONG) };
+                o.long(jvm.mirror(c));
+            }
+            12 => return Err(ABSENT),
+            16 => {
+                let most = data.count()?;
+                let all = self.jvm().objects.iter().filter(|x| x.class == c && x.at != 0).map(|x| x.at as i64);
+                let all: Vec<i64> = all.take(if most == 0 { usize::MAX } else { most }).collect();
+                o.count(all.len());
+                all.into_iter().for_each(|x| self.object_told(x, &mut o));
+            }
+            17 => o.int(file.ok_or(ABSENT)?.version as i32).int(0).end(),
+            19 => o.long(if k.mirror == 0 { 0 } else { self.named(k.mirror, "module") }).end(),
+            _ => return Err(NOT_HERE),
+        }
+        Ok(o)
+    }
+
+    fn of_a_class(&mut self, what: u8, data: &mut In) -> Answer {
+        let c = self.class_of(data.long()?)?;
+        match what {
+            1 => {
+                let above = self.class(c).above.filter(|_| self.class_kind(c) != 2);
+                Ok(out(|o| o.long(above.map_or(0, |a| a as i64 + 1)).end()))
+            }
+            2 => {
+                for _ in 0..data.count()? {
+                    let (class, f) = self.field_of(data.long()?)?;
+                    let v = self.given(f.descriptor.as_bytes()[0], data)?;
+                    let at = self.class(class).statics_at;
+                    if at == 0 {
+                        return Err(Refused(22));
+                    }
+                    self.puts(at + f.at as u64, &f.descriptor, v);
+                }
+                Ok(Out::default())
+            }
+            3 => self.calls(On::Nothing, false, data),
+            4 => self.calls(On::New(c), false, data),
+            _ => Err(NOT_HERE),
+        }
+    }
+
+    fn of_a_method(&mut self, what: u8, data: &mut In) -> Answer {
+        self.class_of(data.long()?)?;
+        let id = self.method_of(data.long()?)?;
+        let m = &self.jvm().methods[id as usize];
+        let file = self.class(m.class).file.as_ref();
+        let code = self.jvm().member_of(m).and_then(|m| m.code.as_ref());
+        let mut o = Out::default();
+        match what {
+            1 => {
+                const NATIVE: u16 = 0x100;
+                if m.flags & NATIVE != 0 {
+                    o.long(-1).long(-1).count(0);
+                    return Ok(o);
+                }
+                let Some(code) = code else {
+                    // The JVM made it, and it has no lines.
+                    o.long(0).long(0).count(0);
+                    return Ok(o);
+                };
+                o.long(0).long(code.bytes.len() as i64 - 1).count(code.lines.len());
+                code.lines.iter().for_each(|(at, line)| o.long(*at as i64).int(*line as i32).end());
+            }
+            2 | 5 => {
+                let (code, file) = code.zip(file).filter(|c| !c.0.names.is_empty()).ok_or(ABSENT)?;
+                o.count(m.arguments as usize).count(code.names.len());
+                for [from, n, name, descriptor, slot] in &code.names {
+                    let text = |i: &u16| file.text(*i).unwrap_or("");
+                    o.long(*from as i64).text(text(name)).text(&plain(text(descriptor)));
+                    if what == 5 {
+                        o.text("");
+                    }
+                    o.int(*n as i32).int(*slot as i32);
+                }
+            }
+            3 => {
+                let bytes = code.map_or(&[][..], |c: &Code| &c.bytes);
+                o.count(bytes.len());
+                o.0.extend(bytes);
+            }
+            4 => o.truth(self.class(m.class).now.is_some()).end(),
+            _ => return Err(NOT_HERE),
+        }
+        Ok(o)
+    }
+
+    fn of_an_object(&mut self, what: u8, data: &mut In) -> Answer {
+        let id = data.long()?;
+        let class = self.object_class(id);
+        let mut o = Out::default();
+        match what {
+            1 => {
+                let c = class?;
+                o.byte(self.class_kind(c)).long(c as i64 + 1);
+            }
+            2 => {
+                class?;
+                let n = data.count()?;
+                o.count(n);
+                for _ in 0..n {
+                    let (_, f) = self.field_of(data.long()?)?;
+                    self.value_told(&f.descriptor, self.at(id as u64 + f.at as u64, &f.descriptor), &mut o);
+                }
+            }
+            3 => {
+                class?;
+                for _ in 0..data.count()? {
+                    let (_, f) = self.field_of(data.long()?)?;
+                    let v = self.given(f.descriptor.as_bytes()[0], data)?;
+                    self.puts(id as u64 + f.at as u64, &f.descriptor, v);
+                }
+            }
+            5 => {
+                class?;
+                let monitors = &self.process().monitors;
+                let whose = |t: i64| u32::try_from(t).map_or(t, |t| self.thread_number(t));
+                let (owner, times) = monitors.locks.get(&(id as u64)).map_or((0, 0), |l| (whose(l.0 .0), l.1));
+                let waiting = monitors.waiting.get(&(id as u64)).map_or(&[][..], |w| w);
+                let waiting: Vec<i64> = waiting.iter().map(|w| whose(w.who.0)).collect();
+                o.long(owner).int(times as i32).count(waiting.len());
+                waiting.into_iter().for_each(|t| o.long(t).end());
+            }
+            6 => {
+                class?;
+                return self.calls(On::Object(id), true, data);
+            }
+            7 | 8 => {}
+            9 => o.truth(class.is_err()).end(),
+            _ => return Err(NOT_HERE),
+        }
+        Ok(o)
+    }
+
+    fn of_a_thread(&mut self, what: u8, data: &mut In) -> Answer {
+        let id = data.long()?;
+        let there = self.thread_of(id);
+        let mut o = Out::default();
+        // Of one that has ended there are these still.
+        match what {
+            1 => return Ok(out(|o| o.text(&self.text(self.named(id, "name")).unwrap_or_default()).end())),
+            4 if there.is_err() => return Ok(out(|o| o.int(0).int(0).end())),
+            _ => {}
+        }
+        let t = there?;
+        match what {
+            2 => self.holds(t),
+            3 => self.lets_go(t),
+            4 => {
+                let status = self.process().status_of(self.jvm(), self.thread(t).expect("it is there"));
+                let word = match status {
+                    s if s & 0x400 != 0 => 3,
+                    s if s & 0x40 != 0 => 2,
+                    s if s & 0x300 != 0 => 4,
+                    _ => 1,
+                };
+                o.int(word).int(!self.goes as i32);
+            }
+            5 => o.long(self.group_of(t)).end(),
+            6 => {
+                let (from, count) = (data.count()?, data.int()?);
+                let all = self.frames(t);
+                let count = usize::try_from(count).unwrap_or(all.len().saturating_sub(from));
+                let some = all.get(from..from + count).ok_or(PAST_ITS_END)?;
+                o.count(some.len());
+                for f in some {
+                    o.long(f.frame as i64);
+                    self.place_told(f, &mut o);
+                }
+            }
+            7 => o.count(self.frames(t).len()).end(),
+            8 | 13 => {
+                let thread = self.thread(t).expect("it is there");
+                let ahead = thread.monitor_ahead(self.jvm());
+                let frames = self.frames(t);
+                let all: Vec<_> = thread.locked.iter().rev().filter(|l| l.1 != ahead).collect();
+                o.count(all.len());
+                for (frame, monitor) in all {
+                    self.object_told(*monitor, &mut o);
+                    if what == 13 {
+                        o.int(frames.iter().position(|f| f.frame == *frame as usize).map_or(-1, |n| n as i32));
+                    }
+                }
+            }
+            9 => {
+                let ahead = self.thread(t).expect("it is there").monitor_ahead(self.jvm());
+                self.object_told(ahead, &mut o);
+            }
+            12 => o.int(self.held.get(&t).copied().unwrap_or(0)).end(),
+            15 => o.truth(self.thread(t).is_some_and(|t| t.current != t.object && t.current != 0)).end(),
+            _ => return Err(NOT_HERE),
+        }
+        Ok(o)
+    }
+
+    fn group_of(&self, t: u32) -> i64 {
+        self.thread(t).map_or(0, |t| self.named(self.named(t.object, "holder"), "group"))
+    }
+
+    /// Those that a thread is in, and those that they are in.
+    fn groups(&self) -> BTreeSet<i64> {
+        let mut all = BTreeSet::new();
+        for (t, _) in self.jvm_threads() {
+            let mut g = self.group_of(t);
+            while g != 0 && all.insert(g) {
+                g = self.named(g, "parent");
+            }
+        }
+        all
+    }
+
+    fn of_a_group(&mut self, what: u8, data: &mut In) -> Answer {
+        let id = data.long()?;
+        self.object_class(id)?;
+        let mut o = Out::default();
+        match what {
+            1 => o.text(&self.text(self.named(id, "name")).unwrap_or_default()).end(),
+            2 => o.long(self.named(id, "parent")).end(),
+            3 => {
+                let threads = self.jvm_threads().filter(|t| self.group_of(t.0) == id);
+                let threads: Vec<i64> = threads.map(|t| self.thread_number(t.0)).collect();
+                let within: Vec<i64> = self.groups().into_iter().filter(|g| self.named(*g, "parent") == id).collect();
+                for all in [threads, within] {
+                    o.count(all.len());
+                    all.into_iter().for_each(|x| o.long(x).end());
+                }
+            }
+            _ => return Err(NOT_HERE),
+        }
+        Ok(o)
+    }
+
+    fn of_an_array(&mut self, what: u8, data: &mut In) -> Answer {
+        let id = data.long()?;
+        let c = self.object_class(id)?;
+        let Ok(length) = self.jvm().length(id) else { return Err(NO_ARRAY) };
+        let element = self.class(c).element.clone().ok_or(NO_ARRAY)?;
+        let letter = element.as_bytes()[0];
+        let each = self.class(c).each.size() as u64;
+        let first = self.jvm().bytes_of(id);
+        let mut o = Out::default();
+        if what == 1 {
+            o.int(length as i32);
+            return Ok(o);
+        }
+        let (from, count) = (data.count()?, data.count()?);
+        if (from + count) as i64 > length {
+            return Err(PAST_ITS_END);
+        }
+        let place = |i: usize| first + (from + i) as u64 * each;
+        match what {
+            2 => {
+                let is_object = matches!(letter, b'L' | b'[');
+                o.byte(letter).count(count);
+                for i in 0..count {
+                    let v = self.at(place(i), &element);
+                    if is_object {
+                        self.object_told(v, &mut o);
+                    } else {
+                        Self::bare(letter, v, &mut o);
+                    }
+                }
+            }
+            3 => {
+                for i in 0..count {
+                    let v = self.given(letter, data)?;
+                    self.puts(place(i), &element, v);
+                }
+            }
+            _ => return Err(NOT_HERE),
+        }
+        Ok(o)
+    }
+
+    fn of_a_frame(&mut self, what: u8, data: &mut In) -> Answer {
+        let t = self.thread_of(data.long()?)?;
+        let f = self.frame(t, data.long()?)?;
+        let m = &self.jvm().methods[f.method as usize];
+        let locals = m.locals as usize;
+        let base = self.thread(t).expect("it is there").frames[f.frame].base as usize;
+        let slot = |n: usize| self.thread(t).expect("it is there").slots[base + n];
+        let mut o = Out::default();
+        match what {
+            1 => {
+                let n = data.count()?;
+                o.count(n);
+                for _ in 0..n {
+                    let (local, letter) = (data.count()?, data.byte()?);
+                    if local >= locals {
+                        return Err(Refused(35));
+                    }
+                    let v = slot(local);
+                    match size(letter) {
+                        8 if !matches!(letter, b'J' | b'D') => self.object_told(v, &mut o),
+                        _ => {
+                            o.byte(letter);
+                            Self::bare(letter, v, &mut o);
+                        }
+                    }
+                }
+            }
+            2 => {
+                for _ in 0..data.count()? {
+                    let (local, letter) = (data.count()?, data.byte()?);
+                    let v = self.given(letter, data)?;
+                    self.sets_local(t, f.frame, local, v)?;
+                }
+            }
+            3 => {
+                self.object_told(self.this(t, &f), &mut o);
+            }
+            _ => return Err(NOT_HERE),
+        }
+        Ok(o)
+    }
+
+    fn of_a_module(&mut self, what: u8, data: &mut In) -> Answer {
+        let id = data.long()?;
+        self.object_class(id)?;
+        match what {
+            1 => Ok(out(|o| o.text(&self.text(self.named(id, "name")).unwrap_or_default()).end())),
+            2 => Ok(out(|o| o.long(self.named(id, "loader")).end())),
+            _ => Err(NOT_HERE),
+        }
+    }
+}
+
+fn out(with: impl FnOnce(&mut Out)) -> Out {
+    let mut o = Out::default();
+    with(&mut o);
+    o
+}

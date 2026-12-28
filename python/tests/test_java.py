@@ -7,10 +7,11 @@ import shutil
 import tempfile
 import unittest
 
+from support import CLASSES, GUESTS
+
 import determino
 from determino.java import Command, main
 
-GUESTS = pathlib.Path(__file__).resolve().parent.parent.parent / "guests"
 FILES = str(GUESTS / "debugged" / "files")
 
 
@@ -22,7 +23,7 @@ class Java(unittest.TestCase):
         return status, out.getvalue().replace("\r\n", "\n"), wrong.getvalue()
 
     def test_a_program_prints_and_ends_as_with_java(self):
-        status, out, wrong = self.runs("--seed", "7", "-Xmx64m", "-cp", str(GUESTS / "classes"), "Wider")
+        status, out, wrong = self.runs("--seed", "7", "-Xmx64m", "-cp", CLASSES, "Wider")
         self.assertEqual((status, wrong), (0, ""))
         self.assertEqual(out, (GUESTS / "Wider.expected").read_text(encoding="utf-8"))
         status, out, _ = self.runs("-cp", FILES, "Nowhere")

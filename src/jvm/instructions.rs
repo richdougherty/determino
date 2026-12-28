@@ -1,13 +1,13 @@
 //! What methods are made of here: a class file's bytecodes, linked, and what native methods and compiled code have beside them.
 
-use crate::jvm::ciphers::Cipher;
-use crate::jvm::digests::Digest;
+use crate::jvm::intrinsics::array_loops::Scan;
+use crate::jvm::intrinsics::big_numbers::Number;
+use crate::jvm::intrinsics::checksums::Sum;
+use crate::jvm::intrinsics::ciphers::Cipher;
+use crate::jvm::intrinsics::digests::Digest;
+use crate::jvm::intrinsics::rows::Row;
+use crate::jvm::intrinsics::text_copies::Text;
 use crate::jvm::native::sys::Sys;
-use crate::jvm::numbers::Number;
-use crate::jvm::rows::Row;
-use crate::jvm::scans::Scan;
-use crate::jvm::sums::Sum;
-use crate::jvm::texts::Text;
 use crate::jvm::*;
 use crate::memory::hotspot::Stays;
 use crate::memory::{Order, Swaps};

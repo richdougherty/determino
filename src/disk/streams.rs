@@ -89,7 +89,7 @@ mod tests {
         d.unlink((crate::disk::ROOT, "A:GONE"), false, 0).unwrap();
         let Ok(Place::Node(a)) = d.find("/a") else { panic!("no file") };
         d.sync(a, false);
-        d.power();
+        d.power_fail();
         assert_eq!(d.find("/a:safe").and_then(|s| d.bytes(&s).map(<[u8]>::to_vec)), Ok(b"12".to_vec()));
         assert_eq!(d.stream_names(a), ["::$DATA", ":late:$DATA", ":safe:$DATA"]);
         let Ok(late) = d.find("/a:late") else { panic!("its name was safe with the file's") };

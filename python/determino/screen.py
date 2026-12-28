@@ -34,7 +34,7 @@ class Screen:
         self.breaks: dict[str, set[int]] = {}
         self.fields: list[str] = []
         self.console: list[str] = [""]
-        self.runs, self.is_over, self.is_alone, self.all_memory = True, False, False, False
+        self.is_running, self.is_over, self.is_alone, self.all_memory = True, False, False, False
         self.why = "starting"
         self.typed: Optional[str] = None
         self.threads: list[dict] = []
@@ -45,52 +45,52 @@ class Screen:
         self.path: Optional[str] = None
         self.source: list[str] = []
         self.cursor = 1
-        client.asks("initialize", adapterID="determino")
-        client.asks("launch", stopOnEntry=True, stopAtEnd=True, **launch)
-        client.asks("setExceptionBreakpoints", filters=["uncaught"])
-        client.asks("configurationDone")
-        self.waits()
+        client.request("initialize", adapterID="determino")
+        client.request("launch", stopOnEntry=True, stopAtEnd=True, **launch)
+        client.request("setExceptionBreakpoints", filters=["uncaught"])
+        client.request("configurationDone")
+        self.wait()
 
     # What comes
 
-    def waits(self, seconds: Optional[float] = None) -> None:
+    def wait(self, seconds: Optional[float] = None) -> None:
         """Reads events until the program stops, or for at most the given time."""
-        while self.runs and (found := self.client.event(seconds)):
+        while self.is_running and (found := self.client.event(seconds)):
             name, body = found
             if name == "output":
                 first, *more = body["output"].split("\n")
                 self.console[-1] += first
                 self.console += more
             elif name == "stopped":
-                self.runs = False
+                self.is_running = False
                 self.why = body.get("description") or body["reason"]
                 if body.get("text"):
                     self.why += f": {body['text']}"
                 self.at = body["threadId"]
-                self.looks()
+                self.refresh()
             elif name == "terminated":
-                self.runs, self.is_over = False, True
+                self.is_running, self.is_over = False, True
 
-    def looks(self) -> None:
+    def refresh(self) -> None:
         """Requests everything that is shown."""
-        self.threads = self.client.asks("threads")["threads"]
-        self.frames = self.client.asks("stackTrace", threadId=self.at)["stackFrames"]
+        self.threads = self.client.request("threads")["threads"]
+        self.frames = self.client.request("stackTrace", threadId=self.at)["stackFrames"]
         # The program's own call, if the innermost is one of the JDK's.
         self.call = next((i for i, f in enumerate(self.frames) if "source" in f), 0)
-        self.looks_at_call()
+        self.refresh_call()
 
-    def looks_at_call(self) -> None:
+    def refresh_call(self) -> None:
         self.locals, self.memory = [], []
         if not self.frames:
             return
         f = self.frames[self.call]
-        for scope in self.client.asks("scopes", frameId=f["id"])["scopes"]:
-            all = self.client.asks("variables", variablesReference=scope["variablesReference"])["variables"]
+        for scope in self.client.request("scopes", frameId=f["id"])["scopes"]:
+            found = self.client.request("variables", variablesReference=scope["variablesReference"])["variables"]
             if scope["name"].startswith("Memory"):
-                self.memory = [(v, self.client.asks("variables", variablesReference=v["variablesReference"])["variables"])
-                               for v in all]
+                self.memory = [(v, self.client.request("variables", variablesReference=v["variablesReference"])["variables"])
+                               for v in found]
             else:
-                self.locals += all
+                self.locals += found
         path = f.get("source", {}).get("path")
         if path and path != self.path:
             self.path, self.source = path, pathlib.Path(path).read_text(encoding="utf-8", errors="replace").splitlines()
@@ -99,43 +99,43 @@ class Screen:
 
     # What is done
 
-    def goes(self, command: str, **more: Any) -> None:
+    def resume(self, command: str, **more: Any) -> None:
         alone = {"singleThread": True} if self.is_alone and command in ("continue", "next", "stepIn", "stepOut") else {}
-        self.client.asks(command, threadId=self.at, **alone, **more)
-        self.runs, self.why = True, "running"
+        self.client.request(command, threadId=self.at, **alone, **more)
+        self.is_running, self.why = True, "running"
 
     def key(self, key: str) -> None:
         """Handles a key press, given by its letter or name. While a command is being typed, all keys go to it."""
         if self.typed is not None:
-            return self.types(key)
+            return self.type_key(key)
         steps: dict[str, Callable[[], None]] = {
-            "n": lambda: self.goes("next"), "s": lambda: self.goes("stepIn"), "o": lambda: self.goes("stepOut"),
-            "i": lambda: self.goes("next", granularity="instruction"), "c": lambda: self.goes("continue"),
-            "N": lambda: self.goes("stepBack"), "I": lambda: self.goes("stepBack", granularity="instruction"),
-            "C": lambda: self.goes("reverseContinue"),
+            "n": lambda: self.resume("next"), "s": lambda: self.resume("stepIn"), "o": lambda: self.resume("stepOut"),
+            "i": lambda: self.resume("next", granularity="instruction"), "c": lambda: self.resume("continue"),
+            "N": lambda: self.resume("stepBack"), "I": lambda: self.resume("stepBack", granularity="instruction"),
+            "C": lambda: self.resume("reverseContinue"),
         }
-        looks: dict[str, Callable[[], None]] = {
+        others: dict[str, Callable[[], None]] = {
             "t": self.next_thread, "u": lambda: self.to_call(self.call + 1), "d": lambda: self.to_call(self.call - 1),
-            "b": self.breaks_here, "a": self.alone, "m": self.shows_memory, "?": lambda: self.says(HELP),
-            ":": lambda: self.begins_to_type(), "up": lambda: self.moves(-1), "down": lambda: self.moves(1),
-            "page up": lambda: self.moves(-20), "page down": lambda: self.moves(20),
+            "b": self.toggle_breakpoint, "a": self.toggle_alone, "m": self.toggle_memory, "?": lambda: self.say(HELP),
+            ":": self.start_typing, "up": lambda: self.move_cursor(-1), "down": lambda: self.move_cursor(1),
+            "page up": lambda: self.move_cursor(-20), "page down": lambda: self.move_cursor(20),
         }
         try:
-            if self.runs:
+            if self.is_running:
                 if key == "p":
-                    self.client.asks("pause", threadId=self.at or 1)
+                    self.client.request("pause", threadId=self.at or 1)
             elif key in steps:
                 steps[key]()
-            elif key in looks:
-                looks[key]()
+            elif key in others:
+                others[key]()
         except Refusal as e:
             self.why = str(e)
 
-    def types(self, key: str) -> None:
+    def type_key(self, key: str) -> None:
         if key == "enter":
             words, self.typed = self.typed.strip(), None
             if words:
-                self.commands(words)
+                self.do_command(words)
         elif key == "escape":
             self.typed = None
         elif key == "backspace":
@@ -143,26 +143,26 @@ class Screen:
         elif len(key) == 1:
             self.typed += key
 
-    def begins_to_type(self) -> None:
+    def start_typing(self) -> None:
         self.typed = ""
 
-    def commands(self, words: str) -> None:
-        self.says(f"> {words}")
+    def do_command(self, words: str) -> None:
+        self.say(f"> {words}")
         if m := re.fullmatch(r"break ([\w.$]+\.\w+)", words):
             self.fields = [f for f in self.fields if f != m[1]] if m[1] in self.fields else [*self.fields, m[1]]
-            self.client.asks("setDataBreakpoints", breakpoints=[{"dataId": f, "accessType": "write"} for f in self.fields])
-            return self.says(f"before each write of: {', '.join(self.fields) or 'nothing'}")
+            self.client.request("setDataBreakpoints", breakpoints=[{"dataId": f, "accessType": "write"} for f in self.fields])
+            return self.say(f"before each write of: {', '.join(self.fields) or 'nothing'}")
         frame = {"frameId": self.frames[self.call]["id"]} if self.frames else {}
         try:
-            self.says(self.client.asks("evaluate", expression=words, context="repl", **frame)["result"])
+            self.say(self.client.request("evaluate", expression=words, context="repl", **frame)["result"])
         except Refusal as e:
-            return self.says(str(e))
+            return self.say(str(e))
         # A command that changed something is followed by where the program stands now.
-        self.runs = True
-        self.waits(0.05)
-        self.runs = False
+        self.is_running = True
+        self.wait(0.05)
+        self.is_running = False
 
-    def says(self, words: str) -> None:
+    def say(self, words: str) -> None:
         if self.console[-1]:
             self.console.append("")
         self.console[-1:] = [*words.split("\n"), ""]
@@ -170,40 +170,40 @@ class Screen:
     def next_thread(self) -> None:
         ids = [t["id"] for t in self.threads]
         self.at = ids[(ids.index(self.at) + 1) % len(ids)] if self.at in ids else ids[0]
-        self.looks()
+        self.refresh()
 
     def to_call(self, n: int) -> None:
         if 0 <= n < len(self.frames):
             self.call = n
-            self.looks_at_call()
+            self.refresh_call()
 
-    def moves(self, by: int) -> None:
+    def move_cursor(self, by: int) -> None:
         self.cursor = min(max(self.cursor + by, 1), max(len(self.source), 1))
 
-    def alone(self) -> None:
+    def toggle_alone(self) -> None:
         self.is_alone = not self.is_alone
         self.why = "running current thread only" if self.is_alone else "running all threads"
 
-    def shows_memory(self) -> None:
+    def toggle_memory(self) -> None:
         self.all_memory = not self.all_memory
 
-    def breaks_here(self) -> None:
+    def toggle_breakpoint(self) -> None:
         if self.path is None:
             raise Refusal("no source available here")
         lines = self.breaks.setdefault(self.path, set())
         lines ^= {self.cursor}
-        told = self.client.asks("setBreakpoints", source={"path": self.path}, breakpoints=[{"line": n} for n in sorted(lines)])
+        answer = self.client.request("setBreakpoints", source={"path": self.path}, breakpoints=[{"line": n} for n in sorted(lines)])
         # Where there is no code it is at the next line that has some.
-        self.breaks[self.path] = {b["line"] for b in told["breakpoints"] if b["verified"]}
+        self.breaks[self.path] = {b["line"] for b in answer["breakpoints"] if b["verified"]}
 
     # What is seen
 
-    def draws(self, wide: int, high: int) -> list[Line]:
+    def draw(self, width: int, height: int) -> list[Line]:
         """Draws the whole screen with the given number of lines and characters per line."""
-        below = max(high // 4, 4)
-        above = high - below - 3
-        right = max(wide // 3, 24)
-        left = wide - right - 1
+        below = max(height // 4, 4)
+        above = height - below - 3
+        right = max(width // 3, 24)
+        left = width - right - 1
         name = pathlib.Path(self.path).name if self.path else "no source"
         lines: list[Line] = [[(cut(f" {name}", left), "title"), ("│", "frame"), (cut(f" {self.why}", right), "title")]]
         sides = self.sides()[:above]
@@ -213,16 +213,16 @@ class Screen:
         lines.append([("─" * left + "┴" + "─" * right, "frame")])
         said = self.console if self.console[-1] else self.console[:-1]
         shown = said[-below:]
-        lines += [[(cut(f" {words}", wide), "console")] for words in shown]
-        lines += [[(" " * wide, "")] for _ in range(below - len(shown))]
-        lines.append([(cut(f":{self.typed}_" if self.typed is not None else " p pause" if self.runs else f" {KEYS}", wide), "keys")])
+        lines += [[(cut(f" {words}", width), "console")] for words in shown]
+        lines += [[(" " * width, "")] for _ in range(below - len(shown))]
+        lines.append([(cut(f":{self.typed}_" if self.typed is not None else " p pause" if self.is_running else f" {KEYS}", width), "keys")])
         return lines
 
-    def sources(self, high: int) -> Iterable[tuple[str, str]]:
-        first = min(max(self.cursor - high // 2, 1), max(len(self.source) - high + 1, 1))
+    def sources(self, height: int) -> Iterable[tuple[str, str]]:
+        first = min(max(self.cursor - height // 2, 1), max(len(self.source) - height + 1, 1))
         now = self.frames[self.call]["line"] if self.frames and self.frames[self.call].get("source", {}).get("path") == self.path else 0
         breaks = self.breaks.get(self.path or "", ())
-        for n in range(first, first + high):
+        for n in range(first, first + height):
             if n > len(self.source):
                 yield "", ""
                 continue
@@ -230,8 +230,8 @@ class Screen:
             yield f"{marks}{n:4} {self.source[n - 1].expandtabs(4)}", "now" if n == now else "cursor" if n == self.cursor else ""
 
     def sides(self) -> list[tuple[str, str]]:
-        def named(all: Iterable[dict]) -> list[tuple[str, str]]:
-            return [(f"  {v['name']} = {v['value']}", "") for v in all]
+        def named(variables: Iterable[dict]) -> list[tuple[str, str]]:
+            return [(f"  {v['name']} = {v['value']}", "") for v in variables]
 
         rows = [("Threads", "head")]
         rows += [(f"{'▶' if t['id'] == self.at else ' '} {t['name']}", "now" if t["id"] == self.at else "") for t in self.threads]
@@ -251,13 +251,13 @@ class Screen:
         return rows
 
 
-def cut(words: str, wide: int) -> str:
+def cut(words: str, width: int) -> str:
     """Makes the text the given width, whatever its original length."""
     words = "".join(c if c.isprintable() else " " for c in words)
-    return words[:wide - 1] + "…" if len(words) > wide else words.ljust(wide)
+    return words[:width - 1] + "…" if len(words) > width else words.ljust(width)
 
 
-def runs(**launch: Any) -> int:
+def run(**launch: Any) -> int:
     """Runs in the terminal until `q` is pressed."""
     try:
         import curses
@@ -268,7 +268,7 @@ def runs(**launch: Any) -> int:
              curses.KEY_BACKSPACE: "backspace", curses.KEY_ENTER: "enter"}
     letters = {"\n": "enter", "\r": "enter", "\x1b": "escape", "\x7f": "backspace", "\b": "backspace"}
 
-    def draws(window: Any) -> None:
+    def show(window: Any) -> None:
         curses.curs_set(0)
         curses.use_default_colors()
         for i, colour in enumerate((curses.COLOR_CYAN, curses.COLOR_YELLOW, curses.COLOR_RED, curses.COLOR_GREEN), 1):
@@ -278,19 +278,19 @@ def runs(**launch: Any) -> int:
                  "frame": curses.A_DIM}
         window.timeout(50)
         while not screen.is_over:
-            high, wide = window.getmaxyx()
-            for y, line in enumerate(screen.draws(wide, high) if high > 8 and wide > 40 else []):
+            height, width = window.getmaxyx()
+            for y, line in enumerate(screen.draw(width, height) if height > 8 and width > 40 else []):
                 x = 0
                 for words, look in line:
                     # The last letter of the last line would have the terminal scroll.
-                    window.addnstr(y, x, words, wide - x - (y == high - 1), looks.get(look, 0))
+                    window.addnstr(y, x, words, width - x - (y == height - 1), looks.get(look, 0))
                     x += len(words)
             window.refresh()
             try:
                 key = window.get_wch()
             except curses.error:
                 key = None
-            screen.waits(0.01)
+            screen.wait(0.01)
             if key is not None:
                 name = names.get(key) if isinstance(key, int) else letters.get(key, key)
                 if name == "q" and screen.typed is None:
@@ -299,7 +299,7 @@ def runs(**launch: Any) -> int:
                     screen.key(name)
 
     try:
-        curses.wrapper(draws)
+        curses.wrapper(show)
     finally:
         screen.client.close()
     return 0

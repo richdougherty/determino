@@ -168,7 +168,7 @@ impl Image {
     }
 
     /// Is there a file below this name?
-    pub fn package(&self, name: &str) -> bool {
+    pub fn has_package(&self, name: &str) -> bool {
         let below = format!("{name}/");
         name.is_empty() || self.0.files.range(below.clone()..).next().is_some_and(|c| c.0.starts_with(&below))
     }
@@ -176,7 +176,7 @@ impl Image {
     /// What is in this directory of the JDK's; none if it isn't one. At the top, what a JDK has there: not the
     /// packages, which can be asked for by path all the same.
     pub fn names(&self, directory: &str) -> Option<Vec<String>> {
-        if !self.package(directory) {
+        if !self.has_package(directory) {
             return None;
         }
         let below = if directory.is_empty() { String::new() } else { format!("{directory}/") };

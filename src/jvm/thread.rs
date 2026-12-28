@@ -1,6 +1,6 @@
 //! A thread of a JVM: its frames, what it asks of the machine next, and what the answer does.
 
-use crate::guest::{stop, Answer, By, Bytes, Request, Stop};
+use crate::guest::{stop, Answer, Bytes, MonitorActor, Request, Stop};
 use crate::jvm::agents::About as AgentAbout;
 use crate::jvm::classfile::{text_of, ClassFile, Const};
 use crate::jvm::continuations::Entry;
@@ -16,7 +16,7 @@ use crate::jvm::*;
 use crate::memory::arm::Known;
 use crate::memory::{Order, Swap, Swaps};
 use crate::os::clock::{Clock, Deadline};
-use crate::os::threads::Report;
+use crate::os::thread_info::Report;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
@@ -354,13 +354,13 @@ impl Thread {
             Some(First::Unwind(e)) => {
                 return Ok(match self.handler(jvm, *e) {
                     Ok(None) if f.fences => Request::Fence,
-                    Ok(None) if f.monitor != 0 => Request::Unlock(f.monitor as u64, By::Code),
+                    Ok(None) if f.monitor != 0 => Request::Unlock(f.monitor as u64, MonitorActor::Code),
                     _ => Request::Own,
                 })
             }
         }
         if f.enters {
-            return Ok(Request::TryLock(f.monitor as u64, By::Code));
+            return Ok(Request::TryLock(f.monitor as u64, MonitorActor::Code));
         }
         let ins = self.instruction(jvm);
         if !self.slots.all_there() {
@@ -471,22 +471,22 @@ impl Thread {
             Ins::Last => Request::Last,
             Ins::Collect => Request::Collect,
             Ins::ListLock(true) => Request::Lock(crate::jvm::collect::LIST),
-            Ins::ListLock(false) => Request::Unlock(crate::jvm::collect::LIST, By::Call),
+            Ins::ListLock(false) => Request::Unlock(crate::jvm::collect::LIST, MonitorActor::Call),
             Ins::Holds => Request::Holds(jvm.object(top(0))?.at),
             Ins::Fence => Request::Fence,
             Ins::LoadFence => Request::LoadFence,
             Ins::StoreFence(stays) => Request::StoreFence(stays),
-            Ins::Enter => Request::TryLock(jvm.object(top(0))?.at, By::Code),
+            Ins::Enter => Request::TryLock(jvm.object(top(0))?.at, MonitorActor::Code),
             Ins::EnterBlocked => Request::Lock(top(0) as u64),
-            Ins::Leave => Request::Unlock(jvm.object(top(0))?.at, By::Code),
-            Ins::InitEnter(c) => Request::TryLock(class(c), By::Call),
+            Ins::Leave => Request::Unlock(jvm.object(top(0))?.at, MonitorActor::Code),
+            Ins::InitEnter(c) => Request::TryLock(class(c), MonitorActor::Call),
             Ins::InitBegins(c) if jvm.classes[c as usize].init == Init::No => Request::Remember,
             Ins::LinkBegins => Request::Remember,
             Ins::InitEnds(_) | Ins::InitFails(_) | Ins::Links(_) | Ins::Keeps(..) | Ins::LinkFails => Request::Publish,
-            Ins::InitLeave(c) => Request::Unlock(class(c), By::Call),
+            Ins::InitLeave(c) => Request::Unlock(class(c), MonitorActor::Call),
             Ins::Return | Ins::ReturnValue | Ins::ReturnCut(_) | Ins::ReturnWide => match self.frames.last() {
                 Some(f) if f.fences => Request::Fence,
-                Some(f) if f.monitor != 0 => Request::Unlock(f.monitor as u64, By::Code),
+                Some(f) if f.monitor != 0 => Request::Unlock(f.monitor as u64, MonitorActor::Code),
                 _ => Request::Own,
             },
             Ins::Wait(leaves) => Request::Wait { at: top(0) as u64, leaves },
@@ -752,15 +752,15 @@ impl Thread {
 
     pub fn done(&mut self, jvm: &mut Jvm, t: u32, answer: Answer) -> Result<(), Stop> {
         self.slots.begin(answer.known());
-        let done = self.does(jvm, t, answer);
+        let done = self.step(jvm, t, answer);
         self.slots.end();
         done
     }
 
-    fn does(&mut self, jvm: &mut Jvm, t: u32, answer: Answer) -> Result<(), Stop> {
+    fn step(&mut self, jvm: &mut Jvm, t: u32, answer: Answer) -> Result<(), Stop> {
         let stood = self.frames.last().map(|f| (self.frames.len(), f.at));
         let found = self.found;
-        let mut done = self.act(jvm, t, answer);
+        let mut done = self.execute(jvm, t, answer);
         // The JVM's own methods can always be called, and what it calls them for may itself be at the end of the stack.
         while let Err(trouble) = done {
             let m = match trouble {
@@ -1048,7 +1048,7 @@ impl Thread {
         out
     }
 
-    fn act(&mut self, jvm: &mut Jvm, t: u32, answer: Answer) -> Result<(), Trouble> {
+    fn execute(&mut self, jvm: &mut Jvm, t: u32, answer: Answer) -> Result<(), Trouble> {
         if self.begins {
             self.begins = false;
             self.stack = jvm.stack_of(self.stack);

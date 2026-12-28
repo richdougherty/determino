@@ -9,6 +9,6 @@ zlib's licence is in licenses/zlib.txt.
 
 src/disk/letters.txt is made from the Unicode Character Database 15.1.0. Its licence is in licenses/Unicode.txt.
 
-Some examples in python/examples/java are derived from works under the Apache License 2.0, as each file's header says:
+Some examples in examples/concurrency/java are derived from works under the Apache License 2.0, as each file's header says:
 - examples/dcl/Memoize.java: Guava (Copyright The Guava Authors).
 - examples/queues/MpscArrayQueue.java, examples/queues/MpscLinkedQueue.java, examples/queues/SpscRing.java: JCTools.

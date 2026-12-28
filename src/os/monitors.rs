@@ -4,7 +4,7 @@
 //!
 //! What JVMs do differently there is in [`Rules`].
 
-use crate::guest::{Answer, By, Request, Stop};
+use crate::guest::{Answer, MonitorActor, Request, Stop};
 use crate::memory::Key;
 use crate::os::clock::{Clock, Deadline};
 use crate::os::{stop, Body, Machine, Process, Program, Thread};
@@ -183,7 +183,8 @@ impl Machine {
         let Some(t) = process.monitors.waiting.get(at).and_then(|w| w.first()).and_then(|w| w.thread) else {
             return Ok(None);
         };
-        let wakes = self.stands(p, t)?.is_some_and(|r| matches!(r, Request::Woken { .. }) && self.ready(p, t, &r));
+        let wakes =
+            self.next_request(p, t)?.is_some_and(|r| matches!(r, Request::Woken { .. }) && self.ready(p, t, &r));
         Ok(wakes.then_some(t))
     }
 }
@@ -208,17 +209,25 @@ impl Process {
         let is_free = |a| !m.locks.contains_key(a);
         match r {
             // Who left it has gone on, and its mark in the object still says that it is taken.
-            Request::Lock(a) | Request::TryLock(a, _) if memory.is_left_late(*a) => false,
+            Request::Lock(a) | Request::TryLock(a, _) if memory.has_deferred_unlock(*a) => false,
             // On POWER it may not have heard yet that it is free.
             Request::Lock(a) | Request::Again(a) | Request::TryLock(a, _) | Request::TryAgain { at: a, .. }
                 if is_free(a) && !memory.has_heard(t, *a) =>
             {
                 false
             }
-            Request::TryLock(a, By::Code) => m.is_kept_from(*a, self.owner(t)) || memory.can_enter(t, *a, !is_free(a)),
-            Request::Unlock(a, By::Code) if memory.ways_to_leave(t).is_some() => self.ways_to_let_go(t, *a) > 0,
+            Request::TryLock(a, MonitorActor::Code) => {
+                m.is_kept_from(*a, self.owner(t)) || memory.can_enter(t, *a, !is_free(a))
+            }
+            Request::Unlock(a, MonitorActor::Code) if memory.ways_to_leave(t).is_some() => {
+                self.ways_to_let_go(t, *a) > 0
+            }
             // It lets it go once more, and still has it.
-            Request::Unlock(a, By::Code) if memory.lets_go_unseen() && m.locks.get(a).is_some_and(|l| l.1 > 1) => true,
+            Request::Unlock(a, MonitorActor::Code)
+                if memory.reentrant_unlock_unordered() && m.locks.get(a).is_some_and(|l| l.1 > 1) =>
+            {
+                true
+            }
             // The rest are calls of the system: see [`Machine::ready`].
             _ if !memory.at_rest(t) => false,
             Request::Lock(a) => {
@@ -246,7 +255,7 @@ impl Process {
         let m = &self.monitors;
         m.locks.get(&a).is_some_and(|l| *l == (self.owner(t), 1))
             && self.memory.can_put_off_leaving(t, m.waiting.contains_key(&a))
-            && !self.memory.is_left_late(a)
+            && !self.memory.has_deferred_unlock(a)
             && !m.queues.contains_key(&a)
             && self.wait_for(a).is_empty()
     }
@@ -274,7 +283,7 @@ impl Process {
             }
             Request::Unlock(a, by) => {
                 // The JVM's own are of another kind, whose waiting threads nothing else wakes.
-                let wait = if by == By::Code { self.wait_for(a) } else { vec![] };
+                let wait = if by == MonitorActor::Code { self.wait_for(a) } else { vec![] };
                 match self.monitors.locks.get_mut(&a) {
                     Some((o, 1)) if *o == who => {
                         self.is_to_wake(t, wait);
@@ -337,7 +346,7 @@ impl Process {
                 }
                 let is_apart = self.rules().virtual_apart;
                 let (at_all, memory) = (self.interrupted_at(), &self.memory);
-                let is_interrupted = |w: &Waiter| memory.seen(t, -w.who.0 as u64 + at_all, 1) != 0;
+                let is_interrupted = |w: &Waiter| memory.latest_value(t, -w.who.0 as u64 + at_all, 1) != 0;
                 let which = |w: &[Waiter]| {
                     if !is_apart {
                         return Some(0);
@@ -373,14 +382,14 @@ impl Process {
             }
             Request::Unpark(o) => {
                 self.monitors.permits.insert(o);
-                self.memory.hand(t, Key::Permit(o));
+                self.memory.release_key(t, Key::Permit(o));
                 return Ok(Answer::Done);
             }
             Request::Interrupt(o) => {
                 self.monitors.interrupted.insert(o);
                 self.monitors.permits.insert(o);
-                self.memory.hand(t, Key::Interrupt(o));
-                self.memory.hand(t, Key::Permit(o));
+                self.memory.release_key(t, Key::Interrupt(o));
+                self.memory.release_key(t, Key::Permit(o));
                 return Ok(Answer::Done);
             }
             Request::ClearInterrupt => {

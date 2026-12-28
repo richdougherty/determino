@@ -1,5 +1,17 @@
 # Changes
 
+## 0.31.0, 28 December 2026
+
+- The source has a new structure, and what it does is the same: `src/drive/`, `src/guest/`, `src/net/sockets/` and others are divided into files by subject, and many functions have clearer names. `src/lib.rs` describes the layers, and CONTRIBUTING.md lists the folders.
+- The top level of the repository has fewer folders: `clusters` is now `examples/clusters`, and `guests` is `tests/guests`.
+- The debugger sets a field by the address of its object, as in `set @449696.names = null`, and looks up static fields in the process of the current thread. Before, it refused the first, and always used the first process of a machine.
+- `DeterminoError` is the base class of `NotReached` and `NotModelled` in Python. In Java, `NotReachedException`, `NotModelledException` and `KernelException` extend `DeterminoException`.
+- `determino.class_name(obj)`, `determino.address(obj)` and `determino.fields(obj)` say what an object is and has.
+- The Python library has types for its native module (`_determino.pyi`), and `py.typed` tells type checkers to use the library's types.
+- `determino` exports `Clearable`, `ENDS`, `Hold` and `IdleLocal`, which its signatures use.
+- `java/test.sh JAR NAME...` runs only the tests of these names.
+- Moved: `python/examples` to `examples/concurrency`, `python/findings` to `examples/jdk-faults`, `examples/speed.rs` to `benches/speed.rs` (`cargo bench --bench speed`), and the Java sources to `java/src/main/java`.
+
 ## 0.30.0, 28 December 2026
 
 - Breaking change: many names in the Python and Java libraries are clearer. The table below lists all of them. The names for a method, a parameter or a class are the only change; what they do is the same.

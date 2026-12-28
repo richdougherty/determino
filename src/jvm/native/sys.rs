@@ -1,7 +1,9 @@
 //! The kernel's calls as the JVM's native code makes them: operands off the stack, and an answer that is below zero
 //! if it went wrong, minus Linux's number for the error.
 
-use crate::guest::{stop, Answer, AttributeCall, Bytes, Make, NetCall, Of, PathCall, PortCall, Request, Stop};
+use crate::guest::{
+    stop, Answer, AttributeCall, Bytes, CreateKind, IoTarget, NetCall, PathCall, PortCall, Request, Stop,
+};
 use crate::jvm::slots::Slots;
 use crate::jvm::{Jvm, Kind, Trouble};
 use crate::net::ip::Ip;
@@ -9,7 +11,7 @@ use crate::net::sockets::{events, Address, Kind as SocketKind};
 use crate::os::clock::{Clock, Deadline};
 use crate::os::flags;
 use crate::os::inotify::happens;
-use crate::os::start::{Heeds, Launch};
+use crate::os::spawn::{Launch, SignalAction};
 use crate::os::system::System;
 use crate::os::windows::{self, Layout};
 use serde::{Deserialize, Serialize};
@@ -285,20 +287,20 @@ pub(crate) enum What {
 }
 
 impl What {
-    fn made(self) -> Make {
+    fn made(self) -> CreateKind {
         match self {
-            What::Stream => Make::Socket(SocketKind::Stream),
-            What::Datagram => Make::Socket(SocketKind::Datagram),
-            What::StreamOfSix => Make::SocketOfIpv6(SocketKind::Stream),
-            What::DatagramOfSix => Make::SocketOfIpv6(SocketKind::Datagram),
-            What::Path => Make::Socket(SocketKind::Path),
-            What::Dead => Make::Dead,
-            What::Pipe => Make::Pipe { waits: true },
-            What::Watch => Make::Watch,
-            What::Queue => Make::Queue,
-            What::Counter => Make::Counter,
-            What::Port => Make::Port,
-            What::Changes => Make::Changes,
+            What::Stream => CreateKind::Socket(SocketKind::Stream),
+            What::Datagram => CreateKind::Socket(SocketKind::Datagram),
+            What::StreamOfSix => CreateKind::SocketOfIpv6(SocketKind::Stream),
+            What::DatagramOfSix => CreateKind::SocketOfIpv6(SocketKind::Datagram),
+            What::Path => CreateKind::Socket(SocketKind::Path),
+            What::Dead => CreateKind::Dead,
+            What::Pipe => CreateKind::Pipe { waits: true },
+            What::Watch => CreateKind::Watch,
+            What::Queue => CreateKind::Queue,
+            What::Counter => CreateKind::Counter,
+            What::Port => CreateKind::Port,
+            What::Changes => CreateKind::Changes,
         }
     }
 }
@@ -556,8 +558,8 @@ impl Sys {
             Sys::Streams => Request::Streams(path(0)?),
             Sys::CopyStreams => Request::CopyStreams { fd, to: o[1] as u32 },
             Sys::Whole => Request::Peek(path(0)?),
-            Sys::Attributes { path: false } => Request::Stat(Of::Number(fd)),
-            Sys::Attributes { path: true } => Request::Stat(Of::Path(path(0)?)),
+            Sys::Attributes { path: false } => Request::Stat(IoTarget::Number(fd)),
+            Sys::Attributes { path: true } => Request::Stat(IoTarget::Path(path(0)?)),
             Sys::OpenFor => {
                 let flags = jvm.system.flags(o[1] as u32 as i64) as u32;
                 Request::Open { path: path(0)?, flags, mode: o[2] as u32 }
@@ -595,17 +597,17 @@ impl Sys {
             Sys::Close => Request::Close { fd },
             Sys::Map => {
                 let (from, count) = (o[1] as u64, o[3] as u64);
-                Request::Map { of: Of::Number(fd), from, count, writes: o[5] != 0, private: o[6] != 0 }
+                Request::Map { of: IoTarget::Number(fd), from, count, writes: o[5] != 0, private: o[6] != 0 }
             }
             Sys::MapJdk => {
-                let of = Of::Path(Bytes::Own(b"/jdk/lib/modules".to_vec()));
+                let of = IoTarget::Path(Bytes::Own(b"/jdk/lib/modules".to_vec()));
                 Request::Map { of, from: 0, count: u64::MAX, writes: false, private: false }
             }
             Sys::Unmap => Request::Unmap { at: o[0] as u64, count: o[2] as u64 },
             Sys::SyncMapped => Request::SyncMapped { at: o[0] as u64, count: o[2] as u64 },
-            Sys::Stat { path: false } => Request::Stat(Of::Number(fd)),
-            Sys::Stat { path: true } | Sys::AttributesOf => Request::Stat(Of::Path(path(0)?)),
-            Sys::StatItself => Request::Stat(Of::Itself(path(0)?)),
+            Sys::Stat { path: false } => Request::Stat(IoTarget::Number(fd)),
+            Sys::Stat { path: true } | Sys::AttributesOf => Request::Stat(IoTarget::Path(path(0)?)),
+            Sys::StatItself => Request::Stat(IoTarget::Itself(path(0)?)),
             Sys::LinkTo => return of(PathCall::LinkTo),
             Sys::MakeLink => Request::Path { path: path(1)?, call: PathCall::MakeLink(path(0)?) },
             Sys::List => Request::List(path(0)?),
@@ -645,7 +647,7 @@ impl Sys {
             Sys::Awaits => Request::Awaits { process: o[0], until: until(1) },
             Sys::Signals => Request::Signals { process: o[0], signal: o[1] as i32 },
             Sys::Heeds => {
-                let how = [None, Some(Heeds::Ignores), Some(Heeds::Tells)];
+                let how = [None, Some(SignalAction::Ignores), Some(SignalAction::Tells)];
                 Request::Heeds { signal: o[0] as i32, how: how[(o[1] as usize).min(2)] }
             }
             Sys::Parent => Request::Parent(o[0]),

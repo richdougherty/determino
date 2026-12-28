@@ -42,7 +42,7 @@ pub struct Stat {
 
 /// A file by its path, or, where that is a link, the link itself; or one that is open.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub enum Which<'a> {
+pub enum FileTarget<'a> {
     Path(&'a [u8]),
     Itself(&'a [u8]),
     Open(Number),
@@ -50,7 +50,7 @@ pub enum Which<'a> {
 
 /// What is done to a name.
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
-pub enum Does {
+pub enum DirOp {
     MakeDirectory(u32),
     Remove {
         directory: bool,
@@ -63,7 +63,7 @@ pub enum Does {
 
 /// What a child has as its input, output or errors.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub enum Has {
+pub enum ChildStdio {
     Nothing,
     /// This program's own, by its number.
     Ours(u32),
@@ -82,7 +82,7 @@ pub struct Command {
     pub words: Vec<Vec<u8>>,
     pub environment: Vec<Vec<u8>>,
     pub directory: Vec<u8>,
-    pub has: [Has; 3],
+    pub has: [ChildStdio; 3],
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -113,7 +113,7 @@ impl<'d> Deserialize<'d> for Failed {
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub enum Event {
     /// This was read from the terminal, a connection or a pipe. More is read there once [`Posix::goes_on`] is called.
-    Bytes(Number, #[serde(with = "super::tape::bytes")] Vec<u8>),
+    Bytes(Number, #[serde(with = "super::recording::bytes")] Vec<u8>),
     /// It is at its end, or can't be read any more.
     End(Number, Option<Failed>),
     /// So many bytes are written.
@@ -124,7 +124,7 @@ pub enum Event {
     Connected(Number, Result<(Address, Address), Failed>),
     /// By that listener: the connection, and the same two.
     Accepted(Number, Number, Address, Address),
-    Datagram(Number, Address, #[serde(with = "super::tape::bytes")] Vec<u8>),
+    Datagram(Number, Address, #[serde(with = "super::recording::bytes")] Vec<u8>),
     /// What [`Posix::looks_up`] was asked.
     Known(Number, Vec<u32>),
     Named(Number, Option<String>),
@@ -149,12 +149,12 @@ pub trait Posix: Send {
     fn seek(&mut self, file: Number, to: i64, from: u32) -> Result<u64, Error>;
     fn resize(&mut self, file: Number, size: u64) -> Result<(), Error>;
     fn sync(&mut self, file: Number, contents_only: bool) -> Result<(), Error>;
-    fn stat(&mut self, of: Which) -> Result<Stat, Error>;
-    fn set_mode(&mut self, of: Which, mode: u32) -> Result<(), Error>;
+    fn stat(&mut self, of: FileTarget) -> Result<Stat, Error>;
+    fn set_mode(&mut self, of: FileTarget, mode: u32) -> Result<(), Error>;
     /// When it was changed.
-    fn set_time(&mut self, of: Which, at: i64) -> Result<(), Error>;
+    fn set_time(&mut self, of: FileTarget, at: i64) -> Result<(), Error>;
     fn list(&mut self, path: &[u8]) -> Result<Vec<String>, Error>;
-    fn does(&mut self, path: &[u8], what: &Does) -> Result<(), Error>;
+    fn does(&mut self, path: &[u8], what: &DirOp) -> Result<(), Error>;
     fn link_to(&mut self, path: &[u8]) -> Result<Vec<u8>, Error>;
     /// The path without links. All of it has to be there.
     fn real(&mut self, path: &[u8]) -> Result<Vec<u8>, Error>;

@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import argparse
 import glob
-import io
 import os
 import pathlib
 import re
@@ -15,6 +14,7 @@ import sys
 from typing import Iterator, Optional
 
 from . import Machine, NotModelled, World
+from ._options import add_machine_options, print_any_letter
 
 #: These have what they are about in the next word.
 WITH_A_WORD = ("--add-exports", "--add-opens", "--add-reads", "--add-modules")
@@ -75,6 +75,11 @@ class Command:
         self.arguments = all_words.rest()
 
     @property
+    def main_class(self) -> str:
+        """Empty if a JAR file or a module says which it is."""
+        return "" if self.is_jar or self.is_module else self.main
+
+    @property
     def files(self) -> str:
         """The part of the class path given here."""
         if self.is_jar:
@@ -109,14 +114,14 @@ class Words:
                 yield word[1:]
             else:
                 with open(word[1:], encoding="utf-8") as f:
-                    self.left += [(w, False) for w in reversed(in_a_file(f.read()))]
+                    self.left += [(w, False) for w in reversed(words_in(f.read()))]
 
     def rest(self) -> list[str]:
         """The words for the program, as they appear there."""
         return [w for w, _ in reversed(self.left)]
 
 
-def in_a_file(text: str) -> list[str]:
+def words_in(text: str) -> list[str]:
     """Words separated by blanks or newlines. Quotes keep blanks inside, a backslash inside quotes escapes the next
     character, and # starts a comment."""
     words = []
@@ -127,7 +132,7 @@ def in_a_file(text: str) -> list[str]:
     return words
 
 
-def stands(machine: Machine) -> str:
+def thread_dump(machine: Machine) -> str:
     """Where each thread stands."""
     lines = []
     for t in machine.threads:
@@ -138,95 +143,94 @@ def stands(machine: Machine) -> str:
     return "\n".join(lines)
 
 
-class Asked(Exception):
+class Interrupted(Exception):
     """This program received a signal."""
 
 
 class Signals:
-    """Signals that this program receives. Each interrupts what is running with `Asked` and waits here."""
+    """Signals that this program receives. Each interrupts what is running with `Interrupted` and waits here."""
 
     def __init__(self) -> None:
-        self.left: list[int] = []
+        self.waiting: list[int] = []
         for name in ("SIGINT", "SIGTERM", "SIGHUP", "SIGQUIT"):
             if hasattr(signal, name):
-                signal.signal(getattr(signal, name), self.comes)
+                signal.signal(getattr(signal, name), self.receive)
 
-    def comes(self, number: int, _: object) -> None:
-        self.left.append(number)
-        raise Asked()
+    def receive(self, number: int, _: object) -> None:
+        self.waiting.append(number)
+        raise Interrupted()
 
-    def tell(self, machine: Machine) -> None:
-        while self.left:
-            number = self.left.pop(0)
+    def pass_on(self, machine: Machine) -> None:
+        while self.waiting:
+            number = self.waiting.pop(0)
             if number == getattr(signal, "SIGQUIT", None):
-                print(f"The threads:\n{stands(machine)}", flush=True)
+                print(f"The threads:\n{thread_dump(machine)}", flush=True)
             else:
                 # The JVM is told, and goes on with its shutdown hooks if it has some.
                 machine.world.step(f"signal {machine.number}/0/{number}")
 
 
-def goes_outside(world: World, machine: Machine, turn: int, max_steps: Optional[int]) -> int:
-    """Like `java`, it waits forever if nothing is happening: a signal can still arrive."""
-    signals = Signals()
+class Console:
+    """Prints what an isolated program wrote since the last time."""
+
+    def __init__(self, machine: Machine):
+        self.machine, self.printed = machine, 0
+
+    def show(self) -> None:
+        text = self.machine.console
+        print(text[self.printed:], end="", flush=True)
+        self.printed = len(text)
+
+
+def run(world: World, machine: Machine, turn: int, max_steps: Optional[int], is_real: bool) -> int:
+    """Runs the program until it ends or can't go on, and returns the status to exit with. On this computer the program's
+    output appears without us, and it waits forever if nothing is happening, like `java`: a signal can still arrive."""
+    signals = Signals() if is_real else None
+    console = None if is_real else Console(machine)
+    longest = KEPT_SLICE if is_real and world.history else SLICE
     steps = 0
     while True:
         try:
-            signals.tell(machine)
-            piece = KEPT_SLICE if world.history else SLICE
-            ended = world.run(max_steps=min(piece, (max_steps or piece + steps) - steps), turn=turn)
+            if signals:
+                signals.pass_on(machine)
+            ended = world.run(max_steps=min(longest, max_steps - steps) if max_steps else longest, turn=turn)
             steps += ended.steps
+            if console:
+                console.show()
             status = machine.processes[0].status
             if status is not None:
                 return status
+            if ended.reason == "rests" and not signals:
+                print(f"determino: after {steps} steps, nothing more can happen and the program has not ended\n{thread_dump(machine)}",
+                      file=sys.stderr)
+                return STUCK
             if max_steps and steps >= max_steps:
                 print(f"determino: did not finish after {steps} steps", file=sys.stderr)
                 return STUCK
             if ended.reason == "rests":
                 signal.pause()
-        except Asked:
+        except Interrupted:
             pass
         except NotModelled as e:
+            if console:
+                console.show()
             print(f"determino: not modelled: {e}", file=sys.stderr)
             return NOT_MODELLED
 
 
-def goes(world: World, machine: Machine, turn: int, max_steps: Optional[int]) -> int:
-    told = steps = 0
-    while True:
-        try:
-            ended = world.run(max_steps=min(SLICE, (max_steps or SLICE + steps) - steps), turn=turn)
-        except NotModelled as e:
-            ended, status = None, NOT_MODELLED
-            why = f"determino: not modelled: {e}"
-        console = machine.console
-        print(console[told:], end="", flush=True)
-        told = len(console)
-        if ended is None:
-            break
-        steps += ended.steps
-        status = machine.processes[0].status
-        if status is not None:
-            return status
-        if ended.reason == "rests":
-            status = STUCK
-            why = f"determino: after {steps} steps, nothing more can happen and the program has not ended\n{stands(machine)}"
-            break
-        if max_steps and steps >= max_steps:
-            status, why = STUCK, f"determino: did not finish after {steps} steps"
-            break
-    print(why, file=sys.stderr)
-    return status
+def isolated(world: World, command: Command, a: argparse.Namespace) -> Machine:
+    return world.java(command.files, command.main_class, memory=a.memory, jdk=a.jdk, jvm=a.jvm, seed=a.seed,
+                      options=command.options, arguments=command.arguments, pace=10)
 
 
-def real(world: World, command: Command, a: argparse.Namespace) -> Machine:
-    main = "" if command.is_jar or command.is_module else command.main
+def on_this_computer(world: World, command: Command, a: argparse.Namespace) -> Machine:
     # As `java` has it: no class path that nobody named beside a module.
     if command.modules is not None or command.is_module:
         command.options.insert(0, f"--module-path={command.modules or ''}")
     if command.is_module and not command.has_path:
         command.path = ""
-    return world.real_java(command.main if command.is_jar else command.path, main, memory=a.memory, jdk=a.jdk, jvm=a.jvm, seed=a.seed,
-                           options=command.options, arguments=command.arguments)
+    return world.real_java(command.main if command.is_jar else command.path, command.main_class,
+                           memory=a.memory, jdk=a.jdk, jvm=a.jvm, seed=a.seed, options=command.options, arguments=command.arguments)
 
 
 def main(args: Optional[list[str]] = None) -> int:
@@ -236,10 +240,7 @@ def main(args: Optional[list[str]] = None) -> int:
     p.add_argument("--input", metavar="FILE", help="file to feed as standard input to the console")
     p.add_argument("--file", action="append", default=[], metavar="FILE", help="copy FILE into the isolated disk under the same name")
     p.add_argument("--save", metavar="FILE", help="save the entire run to FILE for `python3 -m determino --load FILE` (even on failure)")
-    p.add_argument("--memory", default="plain", help="memory model controlling allowed load/store reorderings: plain, x86, arm, and others")
-    p.add_argument("--jdk", help="path to a JDK (21 or newer); defaults to JAVA_HOME")
-    p.add_argument("--jvm", default="hotspot", help="JVM implementation rules: hotspot or openj9")
-    p.add_argument("--seed", type=int, help="seed for random numbers, identity hash codes, and similar values")
+    add_machine_options(p)
     p.add_argument("--turn", type=int, default=10_000, help="number of steps a thread runs before switching to the next thread")
     p.add_argument("--max-steps", type=int, help="maximum number of steps to run before stopping")
     words = sys.argv[1:] if args is None else args
@@ -249,16 +250,13 @@ def main(args: Optional[list[str]] = None) -> int:
         ours += 1 if "=" in words[ours] or words[ours] in ("-h", "--help", "--isolated") else 2
     a = p.parse_args(words[:ours])
     is_real = not (a.isolated or a.input or a.file)
-    for out in (sys.stdout, sys.stderr):
-        if isinstance(out, io.TextIOWrapper):
-            out.reconfigure(errors="backslashreplace")
+    print_any_letter()
     try:
         command = Command(words[ours:])
         if a.save and not is_real and any(pathlib.Path(p).resolve() in pathlib.Path(a.save).resolve().parents for p in command.files.split(os.pathsep)):
             raise ValueError(f"--save {a.save}: target path is on the class path and would be read by the next run")
         world = World()
-        machine = real(world, command, a) if is_real else world.java(command.files, "" if command.is_jar or command.is_module else command.main, memory=a.memory, jdk=a.jdk, jvm=a.jvm, seed=a.seed,
-                             options=command.options, arguments=command.arguments, pace=10)
+        machine = (on_this_computer if is_real else isolated)(world, command, a)
         for name in a.file:
             with open(name, "rb") as f:
                 machine.put(name.replace(os.sep, "/"), f.read())
@@ -269,7 +267,7 @@ def main(args: Optional[list[str]] = None) -> int:
         print(f"determino-java: {e}", file=sys.stderr)
         return 2
     world.history = bool(a.save)
-    status = (goes_outside if is_real else goes)(world, machine, a.turn, a.max_steps)
+    status = run(world, machine, a.turn, a.max_steps, is_real)
     if a.save:
         world.save(a.save)
     return status

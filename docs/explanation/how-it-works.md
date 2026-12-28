@@ -31,7 +31,7 @@ Keep two caveats in mind when interpreting results:
 
 ## Validation against real machines
 
-- **Instruction and JDK test suite:** The test programs in [guests/](../../guests) check hundreds of observable JVM details—including every bytecode instruction—against output recorded from real JDKs.
+- **Instruction and JDK test suite:** The test programs in [tests/guests/](../../tests/guests) check hundreds of observable JVM details—including every bytecode instruction—against output recorded from real JDKs.
 - **Doug Lea's JSR 166 tests:** We ran all 4,131 tests of the JSR 166 TCK for `java.util.concurrent` once each in a fixed schedule. On JDK 21, 4,128 matched a real JVM; two of the remaining three failed due to our fixed scheduling order (since changed), and one is a known bug in how determino links a lambda. Under the `arm` memory model, all 4,131 matched a real JVM.
 - **Memory models:** The `arm` memory model was cross-checked against an earlier model (which was itself tested against Arm's official specification) across ~11,000 small litmus programs, matching on all but one [known difference](../reference/emulated/memory.md#not-modelled-or-simpler). The `power` model was checked similarly on a smaller test set. The `x86` model implements standard TSO with per-core store buffers.
 - **OS, disks, and networking:** Linux behaviour is modelled from kernel source code and tests on real machines. macOS APFS behaviour is partially inferred because APFS is closed-source; see [the emulation reference](../reference/emulated/README.md) for specifics.

@@ -1,7 +1,6 @@
 //! A world by hand, a command a line. Plain text in and out, so that a program can hold it as well as a person.
 
-use determino::drive::{java_machine_on, toy_machine, COMPONENTS};
-use determino::jvm::collect::Collects;
+use determino::drive::{java_machine_on, toy_machine, Settings, COMPONENTS};
 use determino::jvm::image::Image;
 use determino::jvm::limits::Fails;
 use determino::memory::Memory;
@@ -139,12 +138,12 @@ impl Hand {
                 return Ok(if all.is_empty() { "nothing: the end".into() } else { all.join("\n") });
             }
             "until" => {
-                let (met, n) = self.world.until_counted(who(need(1)?)?, need(2)?).map_err(|e| e.to_string())?;
+                let (met, n) = self.world.run_until_counted(who(need(1)?)?, need(2)?).map_err(|e| e.to_string())?;
                 self.steps += n;
                 out = if met { String::new() } else { "it waits or is gone before that\n".into() };
             }
             "main" => {
-                let (met, n) = self.world.until_main(who(need(1)?)?, |_, _| {}).map_err(|e| e.to_string())?;
+                let (met, n) = self.world.run_until_main(who(need(1)?)?, |_, _| {}).map_err(|e| e.to_string())?;
                 self.steps += n;
                 out = if met { format!("{n} steps\n") } else { "it doesn't come to a main class\n".into() };
             }
@@ -156,13 +155,13 @@ impl Hand {
                     _ => return Err("stack, heap or start".into()),
                 };
                 let who = who(need(1)?)?;
-                let (met, n) = self.world.until_it_can_fail(who, what).map_err(|e| e.to_string())?;
+                let (met, n) = self.world.run_until_failable(who, what).map_err(|e| e.to_string())?;
                 self.steps += n;
                 let s = Step::Fail(who.0, who.1, who.2);
                 return Ok(if met { self.world.describe(s) } else { "it waits or is gone before that".into() });
             }
             "alone" => {
-                let n = self.world.alone(who(need(1)?)?).map_err(|e| e.to_string())?;
+                let n = self.world.run_thread(who(need(1)?)?).map_err(|e| e.to_string())?;
                 self.steps += n;
                 out = format!("{n} steps\n");
             }
@@ -177,11 +176,11 @@ impl Hand {
                 if m as usize >= self.world.machines.len() {
                     return Err("no such machine".into());
                 }
-                self.world.types(m, &format!("{}\n", word(2).unwrap_or("")));
+                self.world.type_text(m, &format!("{}\n", word(2).unwrap_or("")));
             }
             "finish" => {
                 let most = word(1).map_or(Ok(u64::MAX), |n| n.parse().map_err(|_| "how many steps?"))?;
-                let n = self.world.goes_on(most).map_err(|e| e.to_string())?;
+                let n = self.world.run_plainly(most).map_err(|e| e.to_string())?;
                 self.steps += n;
                 out = format!("{n} steps\n");
             }
@@ -215,36 +214,41 @@ impl Hand {
     }
 }
 
-fn main() -> Result<(), String> {
+/// The world that the arguments tell of. All settings are for all of its machines, wherever they stand.
+fn world_of(args: &[String]) -> Result<World, String> {
     let mut world = World::default();
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    if args == ["quirks"] {
-        print!("{}", determino::quirks::shown());
-        return Ok(());
-    }
-    if args == ["versions"] {
-        print!("{}", determino::jvm::version::shown());
-        return Ok(());
-    }
     let memory = args.iter().find_map(|a| Memory::named(a)).unwrap_or(Memory::plain());
+    let mut settings = Settings::default();
     let mut jdk = None;
-    for a in &args {
+    for a in args {
         let memory = memory.clone();
         let name = format!("m{}", world.machines.len());
-        if a.starts_with(DEBUGGER) || determino::jvm::modules::is_option(a) {
+        if a.starts_with(DEBUGGER) {
+            continue;
+        }
+        if determino::jvm::modules::is_option(a) {
+            settings.options.push(a.clone());
+            continue;
+        }
+        // What it gives may have colons.
+        if let Some(argument) = a.strip_prefix("give:") {
+            settings.arguments.push(argument.into());
             continue;
         }
         match a.split(':').collect::<Vec<_>>()[..] {
             [name] if Memory::named(name).is_some() => {}
-            ["pace" | "seed" | "stack" | "heap" | "processors", _]
-            | ["give", ..]
-            | ["gc", "off" | "on"]
-            | ["bits", "32"]
-            | ["jvm", _]
-            | ["ipv6"]
-            | ["ext4" | "btrfs" | "apfs"]
-            | ["quirk", _]
-            | ["quirk", _, "off"] => {}
+            ["pace", n] => settings.pace = Some(n.parse().map_err(|_| USAGE)?),
+            ["seed", n] => settings.seed = Some(n.parse().map_err(|_| USAGE)?),
+            ["stack", n] => settings.stack = size(n)?.try_into().map_err(|_| USAGE)?,
+            ["heap", n] => settings.heap = size(n)?,
+            ["processors", n] => settings.processors = Some(n.parse::<u32>().map_err(|_| USAGE)?.max(1)),
+            ["gc", on @ ("on" | "off")] => settings.collects = Some(on == "on"),
+            ["bits", "32"] => settings.bits = Some(32),
+            ["jvm", name] => settings.jvm = Some(name.into()),
+            ["ipv6"] => settings.ipv6 = true,
+            ["ext4" | "btrfs" | "apfs"] => settings.disk = Some(a.clone()),
+            ["quirk", name] => settings.quirks.push((name.into(), true)),
+            ["quirk", name, "off"] => settings.quirks.push((name.into(), false)),
             ["lossy"] => world.network.lossy = true,
             ["jdk", home] => jdk = Some(Image::of(Path::new(home))?),
             ["java", files, ref more @ ..] if more.len() < 3 && (!more.is_empty() || files.ends_with(".jar")) => {
@@ -263,70 +267,40 @@ fn main() -> Result<(), String> {
             _ => return Err(format!("not understood: {a}\n{USAGE}")),
         }
     }
-    if let Some(name) = args.iter().find_map(|a| a.strip_prefix("jvm:")) {
-        world.machines.iter_mut().try_for_each(|m| m.has_jvm(name))?;
-    }
-    if let Some(n) = args.iter().find_map(|a| a.strip_prefix("pace:")) {
-        let n = n.parse().map_err(|_| USAGE)?;
-        world.machines.iter_mut().for_each(|m| m.counter.pace = n);
-    }
-    if let Some(n) = args.iter().find_map(|a| a.strip_prefix("seed:")) {
-        let n = n.parse().map_err(|_| USAGE)?;
-        world.machines.iter_mut().for_each(|m| m.seed(n));
-    }
-    for (arg, when) in [("gc:off", Collects::Never), ("gc:on", Collects::Always)] {
-        if args.iter().any(|a| a == arg) {
-            world.machines.iter_mut().for_each(|m| m.collects(when));
-        }
-    }
-    if args.iter().any(|a| a == "ipv6") {
-        world.machines.iter_mut().for_each(|m| m.has_ipv6());
-    }
-    if args.iter().any(|a| a == "bits:32") {
-        world.machines.iter_mut().try_for_each(|m| m.has_32_bits())?;
-    }
-    for q in args.iter().filter_map(|a| a.strip_prefix("quirk:")) {
-        let (name, on) = q.strip_suffix(":off").map_or((q, true), |name| (name, false));
-        world.machines.iter_mut().try_for_each(|m| m.quirk(name, on))?;
-    }
-    let number = |name: &str| match args.iter().find_map(|a| a.strip_prefix(name)) {
-        None => Ok(0),
-        Some(n) => {
-            let (n, unit) = n.strip_suffix('k').map_or((n, 1), |n| (n, 1 << 10));
-            let (n, unit) = n.strip_suffix('m').map_or((n, unit), |n| (n, 1 << 20));
-            n.parse().map(|n: u32| n as u64 * unit).map_err(|_| USAGE)
-        }
-    };
-    let small = |name: &str| number(name).and_then(|n| u32::try_from(n).map_err(|_| USAGE));
-    let (stack, heap) = (small("stack:")?, number("heap:")?);
-    world.machines.iter_mut().for_each(|m| m.limits(stack, heap));
-    if args.iter().any(|a| a == "ext4") {
-        world.machines.iter_mut().for_each(|m| m.disk.with_ext4(4096));
-    }
-    if args.iter().any(|a| a == "btrfs") {
-        world.machines.iter_mut().for_each(|m| m.disk.with_btrfs(4096));
-    }
-    if args.iter().any(|a| a == "apfs") {
-        world.machines.iter_mut().for_each(|m| m.disk.with_apfs(4096));
-    }
-    for a in args.iter().filter(|a| determino::jvm::modules::is_option(a)) {
-        world.machines.iter_mut().try_for_each(|m| m.option(a))?;
-    }
-    let given: Vec<String> = args.iter().filter_map(|a| a.strip_prefix("give:")).map(String::from).collect();
-    world.machines.iter_mut().for_each(|m| m.arguments(&given));
-    if args.iter().any(|a| a.starts_with("processors:")) {
-        let n = small("processors:")?.max(1);
-        world.machines.iter_mut().for_each(|m| m.processors(n));
-    }
     if world.machines.is_empty() {
         return Err(USAGE.into());
     }
+    world.machines.iter_mut().try_for_each(|m| settings.apply(m))?;
+    Ok(world)
+}
+
+/// A number of bytes, as 512k or 64m.
+fn size(text: &str) -> Result<u64, &'static str> {
+    let (n, unit) = match (text.strip_suffix('k'), text.strip_suffix('m')) {
+        (Some(n), _) => (n, 1 << 10),
+        (_, Some(n)) => (n, 1 << 20),
+        _ => (text, 1),
+    };
+    n.parse().map(|n: u32| n as u64 * unit).map_err(|_| USAGE)
+}
+
+fn main() -> Result<(), String> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args == ["quirks"] {
+        print!("{}", determino::quirks::shown());
+        return Ok(());
+    }
+    if args == ["versions"] {
+        print!("{}", determino::jvm::version::shown());
+        return Ok(());
+    }
+    let world = world_of(&args)?;
     if let Some(options) = args.iter().find_map(|a| a.strip_prefix(DEBUGGER)) {
-        let open = determino::debugger::connection::Comes::of(options)?.opens()?;
+        let open = determino::jdwp::connection::TransportConfig::of(options)?.open()?;
         if open.listens {
             println!("Listening for transport dt_socket at address: {}", open.port);
         }
-        std::process::exit(open.runs(world, true)?);
+        std::process::exit(open.serve(world, true)?);
     }
     let mut hand = Hand { world, steps: 0, counted: Default::default(), kept: Default::default(), last: String::new() };
     let prompt = || {

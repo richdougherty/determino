@@ -17,6 +17,6 @@ Run `pip install ./python` in the repository to install it. This requires Rust a
 
 The [tutorial](https://github.com/richdougherty/determino/blob/main/docs/tutorial.md) starts with this program. See [all documentation](https://github.com/richdougherty/determino/tree/main/docs).
 
-- `examples/`: some fifty well-known faults in concurrent code, each with a script that shows it alongside the correct code.
-- `findings/`: faults in the JDK's own classes.
+- [`examples/concurrency`](https://github.com/richdougherty/determino/tree/main/examples/concurrency): some fifty well-known faults in concurrent code, each with a script that shows it alongside the correct code.
+- [`examples/jdk-faults`](https://github.com/richdougherty/determino/tree/main/examples/jdk-faults): faults in the JDK's own classes.
 - `build.sh`: builds the native part next to the sources for work on determino itself.

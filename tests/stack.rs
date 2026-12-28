@@ -8,14 +8,14 @@ use determino::world::{Step, World};
 use std::path::Path;
 
 fn depth_with(memory: &str, shape: &str, on: &str, with: impl Fn(&mut Machine)) -> i64 {
-    let classes = Path::new(env!("CARGO_MANIFEST_DIR")).join("guests/classes");
+    let classes = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/guests/classes");
     let mut m = java_machine("m0", Memory::named(memory).unwrap(), &classes, "Depth").unwrap();
     with(&mut m);
-    m.arguments(&[shape, on].map(String::from));
+    m.set_arguments(&[shape, on].map(String::from));
     let mut w = World::default();
     w.add(started(m).unwrap());
     // Which processor it is matters here, and not what its memory does.
-    w.must(Step::InOrder(0, 0, true)).unwrap();
+    w.must_step(Step::InOrder(0, 0, true)).unwrap();
     w.finish().unwrap();
     let said = w.console(0);
     said.trim().rsplit(' ').next().and_then(|n| n.parse().ok()).unwrap_or_else(|| panic!("{shape} {on}: {said}"))
@@ -48,18 +48,18 @@ fn a_thread_can_ask_for_its_stack_and_an_option_sets_the_usual_one() {
     for (on, real) in [("size=1", 395), ("size=139264", 395), ("size=200000", 1_094)] {
         is_near(on, depth("plain", "none", on), real);
     }
-    let with = |option: &str, on| depth_with("plain", "none", on, |m| m.option(option).unwrap());
+    let with = |option: &str, on| depth_with("plain", "none", on, |m| m.add_option(option).unwrap());
     is_near("the least -Xss", with("-Xss136k", "thread"), 395);
     is_near("the same for main", with("-XX:ThreadStackSize=136", "main"), 394);
-    let classes = Path::new(env!("CARGO_MANIFEST_DIR")).join("guests/classes");
+    let classes = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/guests/classes");
     let mut m = java_machine("m0", Memory::plain(), &classes, "Depth").unwrap();
-    assert!(m.option("-Xss100k").unwrap_err().ends_with("Specify at least 136k"));
+    assert!(m.add_option("-Xss100k").unwrap_err().ends_with("Specify at least 136k"));
 }
 
 /// A limit in calls goes before the bytes.
 #[test]
 fn a_limit_in_calls_is_the_same_for_every_shape() {
-    let with = |shape| depth_with("plain", shape, "main", |m| m.limits(500, 0));
+    let with = |shape| depth_with("plain", shape, "main", |m| m.set_limits(500, 0));
     assert_eq!(with("none"), with("ten"));
 }
 
@@ -69,7 +69,7 @@ fn openj9_has_its_own_depths() {
     let shapes = ["none", "one", "ten", "sync", "block", "operands", "lambda"];
     let real = [43_676, 26_206, 10_079, 32_757, 26_206, 14_559, 18_718];
     for (shape, real) in shapes.iter().zip(real) {
-        let is = depth_with("plain", shape, "thread", |m| m.has_jvm("openj9").unwrap());
+        let is = depth_with("plain", shape, "thread", |m| m.set_jvm("openj9").unwrap());
         is_near(&format!("{shape} on OpenJ9"), is, real);
     }
 }

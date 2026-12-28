@@ -1,0 +1,211 @@
+"""A thread and what a script does with it."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Iterable, Optional, Union
+
+from ._compiled import Compiled, Way
+from ._errors import NotReached
+from ._points import Point, as_point, next_line_point
+from ._values import Call
+
+if TYPE_CHECKING:
+    from ._machine import Machine
+    from ._process import Process
+    from ._world import Ended, World
+
+#: What can stand still in a run: a thread, or "disk", "network", "time".
+Hold = Union["Thread", str]
+
+
+class Thread:
+    """A thread of a machine's process. It acts as a handle for the thread and reflects its current state."""
+
+    def __init__(self, world: World, who: tuple[int, int, int]):
+        self._world = world
+        #: Machine, process, and thread, each counted from 0.
+        self.who: tuple[int, int, int] = (who[0], who[1], who[2])
+
+    @property
+    def machine(self) -> Machine:
+        return self._world._machine(self.who[0])
+
+    @property
+    def process(self) -> Process:
+        machine, process, _ = self.who
+        return self._world._process(machine, process)
+
+    @property
+    def name(self) -> Optional[str]:
+        """The name of the virtual thread that it carries, if any."""
+        return self._world._native.thread_name(self.who)
+
+    @property
+    def is_gone(self) -> bool:
+        return self._world._native.is_gone(self.who)
+
+    @property
+    def can_go(self) -> bool:
+        """Whether the thread can perform its next step now. False if it is waiting or has finished."""
+        return self._world._native.can_go(self.who)
+
+    @property
+    def next_step(self) -> str:
+        """The step the thread is about to perform. Operations that concern only the thread itself are `own` and the next
+        instruction."""
+        step = self._world._native.describe(self._step_id).split(" ", 1)[1]
+        calls = self.calls if step.startswith("own ") else []
+        return f"own {calls[0].instruction}" if calls else step
+
+    @property
+    def calls(self) -> list[Call]:
+        """The thread's active calls, innermost first."""
+        return [Call(self.process, c, self.who, n) for n, c in enumerate(self._world._native.calls(self.who))]
+
+    def is_in(self, method: str) -> bool:
+        """Whether any of the thread's active calls is in this method: `thread.is_in("Main.run")`."""
+        return self._world._native.is_in(self.who, method)
+
+    def is_at(self, *points: Union[Point, str]) -> bool:
+        return self._world._native.is_at(self.who, [as_point(p).words for p in points]) is not None
+
+    def step(self, times: int = 1) -> Thread:
+        for _ in range(times):
+            if not self.can_go:
+                own = self._world._native.waiting(self.who)
+                hint = "; it is waiting for its own stores to reach memory (use `until` or the machine's `settle()`)" if own else ""
+                raise NotReached(f"{self} cannot continue: next step is {self.next_step}{hint}")
+            self._world.step(self._step_id)
+        return self
+
+    def until(self, *points: Union[Point, str], again: bool = False, max_steps: int = 10_000_000) -> Thread:
+        """Runs this thread alone until it stands at one of these points; it may already stand there unless `again` is true.
+        Anything it waits for must already be done, because other threads do not run. Its stores reach memory only when it
+        cannot proceed without them. After `max_steps` steps, it is assumed not to get there."""
+        if again:
+            self.step()
+        ended = self._world.run(until=points, only=[self], max_steps=max_steps)
+        if not ended:
+            raise NotReached(f"{self} did not reach {' or '.join(map(str, points))}: next step is {self.next_step}")
+        return self
+
+    def next_line(self, into: bool = False, *, all: bool = False, hold: Iterable[Hold] = ()) -> Ended:
+        """Runs to the next line of source, stepping over or into calls along the way. Runs this thread alone, or with `all`
+        threads alongside it."""
+        point = next_line_point(self.calls, into)
+        return self._world.run(until={self: point}, only=[] if all else [self], hold=hold)
+
+    def back_a_line(self) -> Thread:
+        """Steps back to the beginning of the previous source line, in the same call or its caller. From within a line, steps back
+        to its beginning. Only with `world.history`."""
+        return self._step_back("line")
+
+    def back_a_step(self) -> Thread:
+        """Steps back to before the thread's last step: a memory access, a lock, or a system operation. Only with `world.history`."""
+        return self._step_back("step")
+
+    def _step_back(self, by: str) -> Thread:
+        self._world._require_history()
+        if not self._world._native.goes_back(self.who, by):
+            raise NotReached(f"{self}: no earlier {by} in history")
+        return self
+
+    def alone(self) -> Thread:
+        """Runs this thread alone until it waits or finishes."""
+        self._world.run(only=[self], hold=["time"])
+        return self
+
+    def put_off(self) -> Thread:
+        """Defers the load or store the thread stands before so it happens after what follows it. Applies to an ARM processor; if
+        the processor cannot reorder it here, NotReached. A compare-and-set after it forces the store out, unless that is put
+        off too."""
+        later = f"later {self._step_id}"
+        if later not in self._world.possible_steps():
+            raise NotReached(f"{self} cannot defer {self.next_step}")
+        self._world.step(later)
+        return self
+
+    def load_older(self, back: int = 1) -> Thread:
+        """Performs a load that returns a value from a given number of writes earlier rather than the newest value; if the processor
+        cannot provide it here, NotReached."""
+        older = f"older {self._step_id}/{back}"
+        if older not in self._world.possible_steps():
+            raise NotReached(f"{self} cannot get an older value of {self.next_step}")
+        self._world.step(older)
+        return self
+
+    def high_first(self) -> Thread:
+        """On a 32-bit processor, loads or stores the high half first of the plain long or double access the thread stands
+        before; the next step accesses the other half. If the thread does not stand before such an access, or stands before
+        one that can be put off (which handles it), NotReached."""
+        high = f"high {self._step_id}"
+        if high not in self._world.possible_steps():
+            raise NotReached(f"{self} is not at two halves; next step is {self.next_step}")
+        self._world.step(high)
+        return self.step()
+
+    def partly(self, count: int) -> Thread:
+        """On Linux, performs the next `count` bytes of the file read or write the thread stands before and pauses in the middle,
+        so others see what has been written so far. If that cannot happen, NotReached: there are no more than `count` bytes, or
+        an extending file would not end on a page boundary."""
+        if not self._world._native.step(f"partly {self._step_id}/{count}"):
+            raise NotReached(f"{self} cannot perform {count} bytes of {self.next_step}")
+        return self
+
+    def compile_loop(self, number: Optional[int] = None, **ways: Way) -> Compiled:
+        """Runs this thread alone until the loop it is in begins again; HotSpot's C2 then compiles the loop and what follows it,
+        and the thread switches to that code. See `Machine.compile` for accepted arguments."""
+        loop = self._world._native.until_a_loop(self.who)
+        if loop is None:
+            raise NotReached(f"{self} left the method, or is waiting, before the loop began again: next step is {self.next_step}")
+        compiled = self.process._compile(*loop, number, ways)
+        self._world.step(f"over {self._step_id}")
+        return compiled
+
+    def until_it_can_fail(self, what: str) -> Thread:
+        """Runs this thread alone until it stands before a call ("stack"), a new object ("heap"), or the start of a thread
+        ("start"); `fail` can then make that operation fail."""
+        if not self._world._native.until_it_can_fail(self.who, what):
+            raise NotReached(f"{self} did not reach such a place: next step is {self.next_step}")
+        return self
+
+    def fail(self) -> None:
+        self._world.step(f"fail {self._step_id}")
+
+    @property
+    def idle_locals(self) -> list[IdleLocal]:
+        """Local variables that hold an object and are no longer read. In compiled code, they do not hold the object."""
+        process = self.process
+        return [IdleLocal(frame, local, method, process.object_at(address))
+                for frame, local, method, address in self._world._native.idle(self.who)]
+
+    def forget(self, idle: IdleLocal) -> None:
+        """Releases the object held by such a local variable, as compiled code does, so garbage collection can collect it."""
+        self._world.step(f"forget {self._step_id}/{idle.frame}/{idle.local}")
+
+    @property
+    def _step_id(self) -> str:
+        """The thread's next step as `World.step` takes it. Others have a word before it: "fail 0/0/1"."""
+        return "/".join(map(str, self.who))
+
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, Thread) and (self.who, self._world) == (other.who, other._world)
+
+    def __hash__(self) -> int:
+        return hash(self.who)
+
+    def __repr__(self) -> str:
+        name = self.name
+        return f"<thread {self._step_id}{f' {name!r}' if name else ''}{', gone' if self.is_gone else ''}>"
+
+
+class IdleLocal:
+    """A local variable that holds an object and is no longer read.
+
+    frame: counted from the outermost, 0."""
+
+    def __init__(self, frame: int, local: int, method: str, held: object):
+        self.frame, self.local, self.method, self.object = frame, local, method, held
+
+    def __repr__(self) -> str:
+        return f"<local {self.local} of {self.method} holds {self.object!r}>"

@@ -3,12 +3,12 @@
 //! What there is no way to is told: a lock on a part of a file is had by everybody, attributes beside a file's contents aren't
 //! there, and a directory can't be watched.
 
-use super::posix::{Does, Number, Posix, Stat, Which};
+use super::posix::{DirOp, FileTarget, Number, Posix, Stat};
 use super::real::bytes_of;
 use crate::disk::{plain, Error, Node, Place};
-use crate::guest::{stop, Answer, AttributeCall, Bytes, Of, PathCall, Request, Stop};
+use crate::guest::{stop, Answer, AttributeCall, Bytes, IoTarget, PathCall, Request, Stop};
 use crate::os::mapped::PAGE;
-use crate::os::{calls, flags, Machine, Thing};
+use crate::os::{flags, net_calls, Machine, Thing};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -88,9 +88,9 @@ impl Files {
         self.moves(machine, os);
         let path = match r {
             Request::Open { path, .. }
-            | Request::Stat(Of::Path(path) | Of::Itself(path))
+            | Request::Stat(IoTarget::Path(path) | IoTarget::Itself(path))
             | Request::List(path)
-            | Request::Map { of: Of::Path(path) | Of::Itself(path), .. }
+            | Request::Map { of: IoTarget::Path(path) | IoTarget::Itself(path), .. }
             | Request::WatchPath { path, .. }
             | Request::Path { path, .. } => path,
             Request::SyncMapped { .. } => {
@@ -103,8 +103,8 @@ impl Files {
         let Some(path) = Files::path(machine, who, path) else { return Ok(None) };
         Ok(Some(match r {
             Request::Open { flags, mode, .. } => self.opens(machine, os, who.0, path, *flags, *mode),
-            Request::Stat(Of::Path(_)) => os.stat(Which::Path(&path)).map(stat),
-            Request::Stat(_) => os.stat(Which::Itself(&path)).map(stat),
+            Request::Stat(IoTarget::Path(_)) => os.stat(FileTarget::Path(&path)).map(stat),
+            Request::Stat(_) => os.stat(FileTarget::Itself(&path)).map(stat),
             Request::List(_) => os.list(&path).map(|n| Answer::Names(n, Vec::new())),
             Request::Map { from, count, writes, private, .. } => {
                 let flags = if *writes && !private { flags::READ_AND_WRITE } else { 0 };
@@ -143,7 +143,7 @@ impl Files {
         r: &Request,
     ) -> Option<Known> {
         let fd = match r {
-            Request::Stat(Of::Number(fd)) | Request::Map { of: Of::Number(fd), .. } => *fd,
+            Request::Stat(IoTarget::Number(fd)) | Request::Map { of: IoTarget::Number(fd), .. } => *fd,
             Request::Read { fd, .. }
             | Request::Scatter { fd, .. }
             | Request::Write { fd, .. }
@@ -162,10 +162,10 @@ impl Files {
         let open = &machine.open[&machine.processes[p as usize].number(fd)?];
         let (Thing::Real(n), flags) = (&open.thing, open.flags) else { return None };
         let (n, writes) = (*n, flags & 3 != 0);
-        let size = |os: &mut dyn Posix| os.stat(Which::Open(n)).map(|m| m.size);
+        let size = |os: &mut dyn Posix| os.stat(FileTarget::Open(n)).map(|m| m.size);
         let done = |done: Result<(), Error>| done.map(|()| Answer::Done);
         Some(match r {
-            Request::Stat(_) => os.stat(Which::Open(n)).map(stat),
+            Request::Stat(_) => os.stat(FileTarget::Open(n)).map(stat),
             Request::Map { writes: shares, private, .. }
                 if flags & 3 == flags::WRITE || *shares && !private && !writes =>
             {
@@ -176,12 +176,12 @@ impl Files {
             Request::Scatter { from, count, .. } => {
                 let places = machine.processes[p as usize].parts(t, *from, *count);
                 let most = places.iter().map(|l| l.1).sum();
-                read(os, n, most, None).map(|b| calls::in_parts(places, b))
+                read(os, n, most, None).map(|b| net_calls::in_parts(places, b))
             }
             Request::Write { bytes, at, .. } => {
                 let bytes = bytes_of(machine, (p, t), bytes);
                 // One that has a copy: where in it they come to be.
-                let copy = if self.copies.is_empty() { None } else { os.stat(Which::Open(n)).ok() };
+                let copy = if self.copies.is_empty() { None } else { os.stat(FileTarget::Open(n)).ok() };
                 let copy = copy.and_then(|m| Some((self.copies.get(&m.file)?.node, m.size)));
                 let from = match at {
                     _ if copy.is_none() => Ok(0),
@@ -201,8 +201,8 @@ impl Files {
             }),
             Request::Seek { to, from, .. } => os.seek(n, *to, *from).map(|n| Answer::Word(n as i64)),
             Request::Resize { size, .. } => done(os.resize(n, *size)),
-            Request::Changed { at, .. } => done(os.set_time(Which::Open(n), *at)),
-            Request::Mode { mode, .. } => done(os.set_mode(Which::Open(n), *mode)),
+            Request::Changed { at, .. } => done(os.set_time(FileTarget::Open(n), *at)),
+            Request::Mode { mode, .. } => done(os.set_mode(FileTarget::Open(n), *mode)),
             // None are there, and none can be made.
             Request::Attribute { call: AttributeCall::Names { most: 0 }, .. } => Ok(Answer::Word(0)),
             Request::Attribute { call: AttributeCall::Names { .. }, .. } => Ok(Answer::Bytes(vec![])),
@@ -225,7 +225,7 @@ impl Files {
         (from, count): (u64, u64),
         private: bool,
     ) -> Known {
-        let about = os.stat(Which::Open(file))?;
+        let about = os.stat(FileTarget::Open(file))?;
         if about.mode & FORMAT != REGULAR {
             return Err("ENODEV");
         }
@@ -290,7 +290,7 @@ impl Files {
             if let Ok(name) = machine.disk.name(&c.path) {
                 _ = machine.disk.unlink(name, false, 0);
             }
-            machine.disk.let_go(c.node);
+            machine.disk.release_inode(c.node);
         }
     }
 }
@@ -298,17 +298,17 @@ impl Files {
 fn about_path(machine: &Machine, os: &mut dyn Posix, who: (u32, u32), path: &[u8], call: &PathCall) -> Known {
     let other = |b: &Bytes| Files::path(machine, who, b).ok_or("EROFS");
     let does = match call {
-        PathCall::MakeDirectory(mode) => Does::MakeDirectory(*mode),
-        PathCall::Remove { directory } => Does::Remove { directory: *directory },
-        PathCall::Rename(to) => Does::Rename(other(to)?),
-        PathCall::Link(to) => Does::Link(other(to)?),
-        PathCall::MakeLink(to) => Does::MakeLink(bytes_of(machine, who, to)),
+        PathCall::MakeDirectory(mode) => DirOp::MakeDirectory(*mode),
+        PathCall::Remove { directory } => DirOp::Remove { directory: *directory },
+        PathCall::Rename(to) => DirOp::Rename(other(to)?),
+        PathCall::Link(to) => DirOp::Link(other(to)?),
+        PathCall::MakeLink(to) => DirOp::MakeLink(bytes_of(machine, who, to)),
         PathCall::LinkTo => return os.link_to(path).map(Answer::Bytes),
         // The JDK then copies it by itself.
         PathCall::Clone(_) => return Err("EOPNOTSUPP"),
-        PathCall::Mode(mode) => return os.set_mode(Which::Path(path), *mode).map(|()| Answer::Done),
+        PathCall::Mode(mode) => return os.set_mode(FileTarget::Path(path), *mode).map(|()| Answer::Done),
         PathCall::Time { itself: true, .. } => return Err("EOPNOTSUPP"),
-        PathCall::Time { at, .. } => return os.set_time(Which::Path(path), *at).map(|()| Answer::Done),
+        PathCall::Time { at, .. } => return os.set_time(FileTarget::Path(path), *at).map(|()| Answer::Done),
         PathCall::May(what) => return os.may(path, *what).map(|()| Answer::Done),
         PathCall::Space => {
             let (free, all) = os.space(path)?;
@@ -331,7 +331,7 @@ fn read(os: &mut dyn Posix, n: Number, max: u64, at: Option<u64>) -> Result<Vec<
     let mut most = max.min(MOST);
     if most > PAGE {
         // Programs ask for much more than there is. Files that the system makes up say that they have nothing.
-        let about = os.stat(Which::Open(n))?;
+        let about = os.stat(FileTarget::Open(n))?;
         most = most.min(about.size.max(1 << 16));
     }
     os.read(n, most as usize, at)

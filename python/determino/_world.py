@@ -1,0 +1,288 @@
+"""The world: machines, the network between them, and how they run."""
+
+from __future__ import annotations
+
+import contextlib
+import os
+from typing import Iterable, Iterator, Mapping, Optional
+
+from . import _kept
+from ._determino import World as _NativeWorld
+from ._machine import Machine, environment_lines
+from ._points import Point, points_by_thread
+from ._process import Process
+from ._profile import Profile
+from ._scripted import ScriptedProcess
+from ._thread import Hold, Thread
+
+
+class Ended:
+    """How a run ended. `thread` is the thread standing at a point, and `point` is that point. Without those, either nothing else
+    can happen except perhaps what was held (`rests`), or the step limit was reached (`limit`)."""
+
+    def __init__(self, reason: str, thread: Optional[Thread], point: Optional[Point], steps: int):
+        self.reason, self.thread, self.point, self.steps = reason, thread, point, steps
+
+    def __bool__(self) -> bool:
+        return self.thread is not None
+
+    def __repr__(self) -> str:
+        where = f"{self.thread} at {self.point}" if self.thread else self.reason
+        return f"<{where} after {self.steps} steps>"
+
+
+class World:
+    """Emulated machines and the network between them. A new world has no machines: `java`, `real_java`, `machine`, and `toy` each
+    add one. Nothing happens in it except by `run` and `step`, and by the methods of its machines and threads that use them."""
+
+    def __init__(self) -> None:
+        self._native = _NativeWorld()
+        self._profile: Optional[Profile] = None
+
+    @contextlib.contextmanager
+    def profile(self, every: int = 1009) -> Iterator[Profile]:
+        """Context manager that profiles steps executed by threads inside the block, however they are run:
+
+            with world.profile() as p:
+                world.run()
+            print(p)
+
+        Samples one of every `every` steps. The run matches one without profiling, and identical runs produce the same profile.
+        Steps run via `World.step` and `Thread.step` are excluded."""
+        before, self._profile = self._profile, Profile(every)
+        try:
+            yield self._profile
+        finally:
+            self._profile = before
+
+    def java(self, files: str, main: str = "", *, class_path: Optional[str] = None, memory: str = "plain",
+             jdk: Optional[str] = None, name: Optional[str] = None, seed: Optional[int] = None, stack: int = 0,
+             heap: int = 0, gc: Optional[bool] = None, disk: Optional[str] = None,
+             pace: Optional[int] = None, options: Iterable[str] = (), arguments: Iterable[str] = (),
+             environment: Mapping[str, str] = {},
+             processors: Optional[int] = None, bits: Optional[int] = None, ipv6: bool = False,
+             quirks: Mapping[str, bool] = {}, jvm: str = "hotspot", start: bool = True) -> Machine:
+        """Creates a machine that runs a Java program.
+
+        files: a directory of class files, a jar, or a class path of several separated by `os.pathsep`.
+        class_path: names within that directory, separated by commas.
+        memory: plain, x86, views, jam, arm, arm-8.0, arm-neoverse, armv7, or power; the last five also accept -interpreted or
+            -mixed.
+        jdk: directory of a JDK (version 21 or later), defaulting to JAVA_HOME. The machine uses the OS targeted by this JDK:
+            Linux, macOS, or Windows 11.
+        jvm: hotspot, or openj9 for OpenJ9's rules under the JDK's classes: monitor and notification order, reference handling,
+            and JVM identity and messages. Requires JDK 21 or 25 for Linux.
+        options: options for the `java` command, such as -Dname=value and module options.
+        arguments: arguments passed to `main`.
+        processors: number of processors reported to the program (default 4).
+        bits: 32 for a 32-bit processor (x86 or ARM depending on `memory`). Forced to 32 with a 32-bit JDK or on armv7;
+            requires a Linux JDK.
+        ipv6: enables IPv6 with ::1 for localhost, as on most real machines.
+        environment: environment variables returned by `System.getenv`, empty by default.
+        quirks: JVM and system faults to enable or disable by name: {"c1-keeps-own-stores": False}. Unspecified quirks match
+            the JDK release. `machine.quirks` lists them.
+        seed: seed for values that vary between machines and runs, such as random numbers, identity hashes, and directory entry
+            order. Without one, a world's second machine gets 1 and so on, so no two use the same seed.
+        pace: nanoseconds elapsed per step. Defaults to 0: time stands still while anything can run, so a program that loops
+            until elapsed time passes never ends.
+        start: when True, starts the JVM up to the main class; when False, leaves the JVM unstarted.
+        stack: maximum call depth per thread; 0 uses the interpreter stack capacity from `-Xss` in `options` or the default size.
+        heap: maximum heap size in bytes; 0 uses `-Xmx` in `options` or one quarter of the machine's 8 GB.
+        gc: whether `collect` can be called.
+        disk: ext4, btrfs, or apfs filesystem rules for what survives a power failure, or None if all writes are durable at once."""
+        if seed is None and self._native.machines:
+            seed = self._native.machines
+        for path in (files, jdk or _kept.default_jdk()):
+            _kept.note_input(path)
+        number = self._native.java(files, main, class_path, memory, jdk, name or self._next_name(), seed, stack, heap, gc,
+                                   disk, pace, list(options), list(arguments), environment_lines(environment), processors, bits,
+                                   ipv6, list(quirks.items()), start, jvm)
+        return Machine(self, number)
+
+    def real_java(self, class_path: str, main: str = "", *, memory: str = "plain", jdk: Optional[str] = None, jvm: str = "hotspot",
+                  seed: Optional[int] = None, gc: Optional[bool] = None, pace: int = 100, options: Iterable[str] = (),
+                  arguments: Iterable[str] = (), processors: Optional[int] = None) -> Machine:
+        """Creates a machine that runs a Java program in the real world, as `java` does, using this computer's files, network,
+        clock, terminal, and environment from the Python process's current directory. File writes and network sends are real,
+        and child processes are real OS processes. The JVM has not begun.
+
+        Threads can still be held, stopped at a point, and inspected, but external side effects cannot be taken back. If
+        `world.history = True` is set before running, external inputs are recorded. A `copy` of the world (or a saved and loaded
+        world) then acts as a recording: it can go backward and forward along what was done without touching the real world. A
+        world can have one such machine alongside machines of the usual kind. Supported on Linux and macOS with a JDK for this
+        computer.
+
+        class_path: as `java` takes it. Without `main`, specifies a jar with its own main class.
+        pace: nanoseconds of processor time counted per step when queried by the program; the wall clock is the real one.
+        processors: defaults to this computer's processor count. Other parameters match `java`."""
+        number = self._native.real_java(class_path, main, memory, jdk, jvm, seed, gc, pace, list(options), list(arguments),
+                                        processors or os.cpu_count() or 1)
+        return Machine(self, number)
+
+    def machine(self, name: Optional[str] = None) -> Machine:
+        """Creates a Linux machine on which nothing runs yet, for scripted processes (`Machine.scripted_process`)."""
+        return Machine(self, self._native.machine(name or self._next_name()))
+
+    def toy(self, program: str, *, memory: str = "plain", name: Optional[str] = None) -> Machine:
+        """A machine that runs a program of the small assembler."""
+        return Machine(self, self._native.toy(name or self._next_name(), memory, program))
+
+    def _next_name(self) -> str:
+        return f"m{self._native.machines}"
+
+    # The modules of threads and processes are below this one, and ask it for what is above them.
+
+    def _machine(self, number: int) -> Machine:
+        return Machine(self, number)
+
+    def _process(self, machine: int, number: int) -> Process:
+        kind = ScriptedProcess if self._native.is_scripted((machine, number)) else Process
+        return kind(self, machine, number)
+
+    @property
+    def machines(self) -> list[Machine]:
+        return [Machine(self, n) for n in range(self._native.machines)]
+
+    @property
+    def threads(self) -> list[Thread]:
+        """Live threads across all machines."""
+        return [Thread(self, who) for who in self._native.threads() if not self._native.is_gone(who)]
+
+    def run(self, until: object = None, *, hold: Iterable[Hold] = (), only: Iterable[Thread] = (),
+            max_steps: int = 100_000_000, seconds: Optional[float] = None, turn: int = 10_000) -> Ended:
+        """Runs in a plain schedule until a thread stands at one of the points, or nothing else can happen.
+
+        until: a point, several points, or a dict mapping threads to their points.
+        hold: what stands still: threads (with their unflushed stores) and any of "disk", "network", or "time". "disk" keeps
+            unsynced writes unsafe instead of flushing pending disk work when idle (Linux gets to it within half a minute).
+            "network" keeps sent socket data in flight until `step("arrive ...")` instead of delivering it at once. "time" stops
+            time from advancing when idle (otherwise time advances for held threads too).
+        only: holds all threads except these.
+        max_steps: maximum number of steps, by default some half a minute of them, to stop a thread spinning for what never arrives.
+        seconds: maximum time to advance when nothing else can happen. If threads only wait beyond that, the run `rests`:
+            `seconds=1` for a program with a thread that checks every minute and does nothing else.
+        turn: maximum steps a thread runs before the next thread gets a turn."""
+        return self._run_to(points_by_thread(until), hold, only, max_steps=max_steps, seconds=seconds, turn=turn)
+
+    def _run_to(self, points: list[tuple[list[tuple[int, int, int]], Point]], hold: Iterable[Hold] = (), only: Iterable[Thread] = (),
+                *, max_steps: int, seconds: Optional[float] = None, turn: int = 10_000) -> Ended:
+        """`run`, with the points as `points_by_thread` gives them."""
+        hold = list(hold)
+        parts = {h for h in hold if isinstance(h, str)}
+        if unknown := parts - {"disk", "network", "time"}:
+            raise ValueError(f"{', '.join(sorted(unknown))}: expected a thread, \"disk\", \"network\", or \"time\"")
+        reason, who, reached, steps = self._native.run(
+            [t.who for t in hold if not isinstance(t, str)], [t.who for t in only],
+            [(threads, p.words) for threads, p in points], turn, max_steps,
+            0.0 if "time" in parts else seconds, "network" not in parts, "disk" not in parts,
+            self._profile._native if self._profile else None)
+        thread = Thread(self, who) if who is not None else None
+        return Ended(reason, thread, points[reached][1] if reached is not None else None, steps)
+
+    @property
+    def history(self) -> bool:
+        """Whether actions from now on are recorded so you can go back over them. Off initially. Script changes made outside
+        steps and runs can be gone back over, but not into.
+
+        With a machine in the real world (`real_java`), external inputs are recorded too. That world cannot go back itself, but
+        a copy of it can while the real one continues. In the copy, `run` and `step` replay what was done to the end, following
+        the original thread order."""
+        return self._native.history
+
+    @history.setter
+    def history(self, on: bool) -> None:
+        self._native.history = on
+
+    def back_to(self, *points: object) -> Optional[Thread]:
+        """Rewinds to the last time before now that a thread stood at one of the points (as `run` takes them), returning that
+        thread: `world.back_to("store Box.ready")` rewinds to before the last write of it. Returns None if none occurred since
+        history began, leaving the world as it was. Takes about as long as what was done since took."""
+        return self._travel_to(points, False)
+
+    def on_to(self, *points: object) -> Optional[Thread]:
+        """Replays forward through rewound history to the next time a thread stands at one of the points, or to the end if None.
+        Performing any other action replaces what was still to come."""
+        return self._travel_to(points, True)
+
+    def _travel_to(self, points: tuple, forward: bool) -> Optional[Thread]:
+        self._require_history()
+        until = points[0] if len(points) == 1 else points
+        found = self._native.goes_to([(threads, p.words) for threads, p in points_by_thread(until)], forward)
+        return Thread(self, found[0]) if found else None
+
+    def undo(self) -> bool:
+        """Rewinds to before the last run, change, or sequence of single steps. Returns False if there is nothing to undo."""
+        self._require_history()
+        return self._native.undo()
+
+    def redo(self) -> bool:
+        """Replays forward past the last undone run, change, or sequence of steps. Returns False if there is nothing to redo."""
+        self._require_history()
+        return self._native.redo()
+
+    def script(self) -> list[str]:
+        """Returns a script of everything done since history began up to now, one line per action: a step in its own form,
+        `run 1200 hold 0/0/2` for a run of that many steps, or `changed` for something else, such as putting a file on a disk."""
+        self._require_history()
+        return self._native.script()
+
+    def follow(self, script: Iterable[str]) -> None:
+        """Executes the lines of a script on a world matching the one it began with. Raises ValueError if a line cannot run here,
+        after applying all lines before it."""
+        self._native.follow(list(script))
+
+    def _require_history(self) -> None:
+        if not self._native.history:
+            raise ValueError("no history recorded: set world.history = True before the steps you want to rewind")
+
+    def possible_steps(self) -> list[str]:
+        """Lists everything that can happen next, in the form `step` accepts."""
+        return self._native.can()
+
+    def step(self, step: str) -> None:
+        if not self._native.step(step):
+            raise ValueError(f"cannot happen now: {self._native.describe(step)}")
+
+    def cut(self, a: Machine, b: Machine) -> None:
+        """Drops all network traffic between two machines in both directions. For one way only, use `step("cut 0/1")` (from
+        machine 0 to 1)."""
+        self.step(f"cut {a.number}/{b.number}")
+        self.step(f"cut {b.number}/{a.number}")
+
+    def mend(self, a: Machine, b: Machine) -> None:
+        self.step(f"mend {a.number}/{b.number}")
+        self.step(f"mend {b.number}/{a.number}")
+
+    def describe(self, step: str) -> str:
+        return self._native.describe(step)
+
+    @property
+    def lossy(self) -> bool:
+        """Whether a network packet can be lost."""
+        return self._native.lossy
+
+    @lossy.setter
+    def lossy(self, lossy: bool) -> None:
+        self._native.lossy = lossy
+
+    def copy(self) -> World:
+        world = World()
+        world._native = self._native.copy()
+        return world
+
+    def same_as(self, other: World) -> bool:
+        """Whether two worlds have identical state."""
+        return self._native == other._native
+
+    def save(self, path: str) -> None:
+        """Saves the world to a file for `World.load` to read back, requiring the same version of determino and the same JDK.
+        With `world.history`, everything available to rewind is saved too, so whoever loads it can go forward or backward from
+        the same place. `determino.kept` manages saving and rebuilding automatically."""
+        self._native.save(path)
+
+    @staticmethod
+    def load(path: str) -> World:
+        _kept.note_input(path)
+        world = World()
+        world._native = _NativeWorld.load(path)
+        return world

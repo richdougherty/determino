@@ -230,7 +230,7 @@ impl Jvm {
         if !self.options.iter().any(|o| o.0 == "jdk.module.path") {
             // As the JDK's code reads it: on Windows with semicolons, and names of its kind.
             let separator = if self.system.is_windows() { ";" } else { ":" };
-            let path: Vec<_> = self.class_path.split(':').map(|p| self.there(p)).collect();
+            let path: Vec<_> = self.class_path.split(':').map(|p| self.absolute(p)).collect();
             let path = path.join(separator);
             self.class_path.clear();
             self.options.push(("jdk.module.path".into(), path.clone()));

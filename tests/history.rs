@@ -1,11 +1,11 @@
 //! Back in time: what is before is found by doing it again, and is the same.
 
-use determino::change::Given;
+use determino::drive::change::Given;
+use determino::drive::history::file::Line;
+use determino::drive::history::History;
 use determino::drive::{java_machine, started, Who};
-use determino::history::History;
+use determino::drive::{Ended, Point, Run, Value};
 use determino::memory::Memory;
-use determino::script::{Ended, Point, Run, Value};
-use determino::session::Line;
 use determino::world::{Step, World};
 use std::path::Path;
 
@@ -13,7 +13,7 @@ const MAIN: Who = (0, 0, 0);
 const A: Who = (0, 0, 1);
 
 fn buffers(memory: &str) -> History {
-    let classes = Path::new(env!("CARGO_MANIFEST_DIR")).join("guests/classes");
+    let classes = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/guests/classes");
     let mut w = World::default();
     w.add(started(java_machine("m0", Memory::named(memory).unwrap(), &classes, "Buffers").unwrap()).unwrap());
     History::new(w)
@@ -43,7 +43,7 @@ fn who_wrote_a_field_is_found_by_going_back() {
     // It stands before its store: that is what comes next.
     let there = h.world().clone();
     let mut on = there.clone();
-    assert!(on.step(Step::Thread(0, 0, 1)).unwrap() && on.waiting(A) == 1);
+    assert!(on.step(Step::Thread(0, 0, 1)).unwrap() && on.pending_store_count(A) == 1);
     // There was only one.
     assert_eq!(h.back_to(&stores("x")).unwrap(), None);
     assert!(*h.world() == there);
@@ -91,7 +91,7 @@ fn what_was_done_by_hand_is_undone_and_done_again() {
     assert!(h.step(Step::Thread(a.0, a.1, a.2)).unwrap());
     let one = h.world().clone();
     assert!(h.step(Step::Thread(b.0, b.1, b.2)).unwrap() && !h.step(Step::Drain(b.0, b.1, b.2)).unwrap());
-    h.types(0, "a line\n");
+    h.type_text(0, "a line\n");
     let after = h.world().clone();
     h.back_by(2).unwrap();
     assert!(*h.world() == one);
@@ -130,9 +130,9 @@ fn a_history_is_the_same_after_a_file() {
     // As far as the change it can be done without the file, too.
     let script: Vec<Line> = lines[..3].iter().map(|l| l.parse().unwrap()).collect();
     let mut other = buffers("x86");
-    other.follow(&script).unwrap();
+    other.run_script(&script).unwrap();
     assert!(again.undo().unwrap() && again.undo().unwrap() && *again.world() == *other.world());
-    let why = other.follow(&["drain 0/0/1".parse().unwrap()]).unwrap_err().0;
+    let why = other.run_script(&["drain 0/0/1".parse().unwrap()]).unwrap_err().0;
     assert_eq!(why, "line 1, drain 0/0/1: this can't happen now");
 }
 

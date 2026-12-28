@@ -14,7 +14,8 @@ import tempfile
 import unittest
 from unittest import mock
 
-ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
+from support import ROOT, environment
+
 PAGES = [ROOT / "README.md", *sorted((ROOT / "docs").rglob("*.md"))]
 BLOCK = re.compile(r"^```(\w+)\n(.*?)^```$", re.M | re.S)
 JAVAC = os.path.join(os.environ.get("JAVA_HOME", "/usr"), "bin", "javac")
@@ -65,7 +66,7 @@ class Samples(unittest.TestCase):
                     pathlib.Path("commands").write_text(body, encoding="utf-8")
                     out = subprocess.run([sys.executable, "-m", "determino", "classes", "Till", "--commands", "commands"],
                                          input="", capture_output=True, text=True, check=True,
-                                         env={**os.environ, "PYTHONPATH": str(ROOT / "python")})
+                                         env=environment())
                     answers = re.findall(r"^> print Till.balance\n(.*)$", out.stdout, re.M)
                     self.assertEqual(["20", "100"], answers, out.stdout)
             names = {}
@@ -93,7 +94,7 @@ class Samples(unittest.TestCase):
         for i, body in enumerate([first, *(imports + b for b in others)]):
             with self.subTest(i), tempfile.TemporaryDirectory() as at:
                 pathlib.Path(at, "TillTest.java").write_text(body, encoding="utf-8")
-                done = subprocess.run([JAVAC, "-cp", JUNIT, "-sourcepath", str(ROOT / "java" / "java"), "-d", at, str(pathlib.Path(at, "TillTest.java"))],
+                done = subprocess.run([JAVAC, "-cp", JUNIT, "-sourcepath", str(ROOT / "java" / "src" / "main" / "java"), "-d", at, str(pathlib.Path(at, "TillTest.java"))],
                                       capture_output=True, text=True)
                 self.assertEqual(done.returncode, 0, done.stderr)
 

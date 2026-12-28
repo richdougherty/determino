@@ -24,10 +24,10 @@ fn image(variable: &str) -> Option<Image> {
 /// Worlds of one machine for each of the JDKs that are here. The JVM has started.
 fn windows(main: &str, arguments: &[&str]) -> Vec<World> {
     let jdks = ["JDK21_WINDOWS", "JDK25_WINDOWS"].into_iter().filter_map(image);
-    let classes = Path::new(env!("CARGO_MANIFEST_DIR")).join("guests/classes");
+    let classes = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/guests/classes");
     let world = |jdk| {
         let mut m = java_machine_on(jdk, "win", Memory::plain(), &classes, None, main).unwrap();
-        m.arguments(&arguments.iter().map(|a| a.to_string()).collect::<Vec<_>>());
+        m.set_arguments(&arguments.iter().map(|a| a.to_string()).collect::<Vec<_>>());
         let mut w = World::default();
         w.add(started(m).unwrap());
         assert_eq!(w.machines[0].system, System::Windows);
@@ -40,7 +40,7 @@ fn windows(main: &str, arguments: &[&str]) -> Vec<World> {
 fn gives(main: &str, arguments: &[&str], changes: &[(&str, &str)]) {
     for mut w in windows(main, arguments) {
         let is_25 = w.jvm(0, 0).unwrap().version.0 == 25;
-        let guests = Path::new(env!("CARGO_MANIFEST_DIR")).join("guests");
+        let guests = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/guests");
         let of_25 = ["onwindows/on25", "onwindows", "on25", ""];
         let files = if is_25 { &of_25[..] } else { &["onwindows", ""] };
         let mut files = files.iter().map(|d| guests.join(d).join(format!("{main}.expected")));
@@ -76,13 +76,13 @@ fn on_windows_nothing_shows_where_an_urgent_byte_was() {
 #[test]
 fn with_ipv6_who_hears_whom_and_what_is_said_if_not_is_as_on_windows() {
     for jdk in ["JDK21_WINDOWS", "JDK25_WINDOWS"].into_iter().filter_map(image) {
-        let classes = Path::new(env!("CARGO_MANIFEST_DIR")).join("guests/classes");
+        let classes = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/guests/classes");
         let mut m = java_machine_on(jdk, "win", Memory::plain(), &classes, None, "BothKinds").unwrap();
-        m.has_ipv6();
+        m.set_ipv6();
         let mut w = World::default();
         w.add(started(m).unwrap());
         w.finish().unwrap();
-        assert_eq!(w.console(0).replace("\r\n", "\n"), include_str!("../guests/onwindows/BothKinds.expected"));
+        assert_eq!(w.console(0).replace("\r\n", "\n"), include_str!("guests/onwindows/BothKinds.expected"));
     }
 }
 
@@ -175,10 +175,10 @@ fn who_hears_from_a_completion_port_has_seen_what_was_read() {
     use determino::memory::{Key, Order};
     let mut m = Memory::views();
     (0..3).for_each(|t| m.begin(0, t));
-    m.arrives(64, &[7], Key::Told(8));
+    m.store_from_outside(64, &[7], Key::Told(8));
     assert_eq!(m.older(2, 64, 1, Order::Plain, 64), 1);
     m.take_last(1, Key::Told(8));
-    assert_eq!((m.older(1, 64, 1, Order::Plain, 64), m.seen(1, 64, 1)), (0, 7));
+    assert_eq!((m.older(1, 64, 1, Order::Plain, 64), m.latest_value(1, 64, 1)), (0, 7));
 }
 
 /// What it says here is what the model gave: only parts of it were seen on a real one.
@@ -193,9 +193,9 @@ fn on_windows_whatever_java_forces_is_safe() {
     for how in ["sync", "rwd", "mapped", "force"] {
         for mut w in windows("Syncs", &[how]) {
             while w.console(0).is_empty() {
-                w.must(MAIN).unwrap();
+                w.must_step(MAIN).unwrap();
             }
-            w.machines[0].disk.power();
+            w.machines[0].disk.power_fail();
             assert!(w.machines[0].disk.find("/tmp/safe").is_ok(), "{how}");
         }
     }
@@ -209,8 +209,9 @@ fn on_windows_a_timed_park_or_wait_can_end_before_its_time_and_a_sleep_cant() {
             let waits = |r: &Request| {
                 matches!(r, Request::Park(Some(_)) | Request::Woken { until: Some(_), .. } | Request::Sleep(_))
             };
-            while !(w.stands((0, 0, 0)).unwrap().is_some_and(|r| waits(&r)) && !w.can().unwrap().contains(&MAIN)) {
-                w.must(MAIN).unwrap();
+            while !(w.next_request((0, 0, 0)).unwrap().is_some_and(|r| waits(&r)) && !w.can().unwrap().contains(&MAIN))
+            {
+                w.must_step(MAIN).unwrap();
             }
             let early = Step::Early(0, 0, 0);
             assert!(!w.step(early).unwrap(), "{how}: too early");
@@ -221,7 +222,7 @@ fn on_windows_a_timed_park_or_wait_can_end_before_its_time_and_a_sleep_cant() {
                 |w: &World| w.can().unwrap().into_iter().filter(|s| matches!(s, Step::Tick(..))).collect::<Vec<_>>();
             assert_eq!(ticks(&w).len(), 1 + is_early as usize, "{how}");
             let soon = *ticks(&w).last().unwrap();
-            w.must(soon).unwrap();
+            w.must_step(soon).unwrap();
             assert_eq!(w.step(early).unwrap(), is_early, "{how}");
             w.finish().unwrap();
             let took: u32 = w.console(0).trim().parse().unwrap();
@@ -274,12 +275,12 @@ fn on_windows_park_until_a_time_that_is_over_leaves_the_permit() {
         let mut other = w.clone();
         w.finish().unwrap();
         assert_eq!(w.console(0), "left\r\n".repeat(3));
-        other.machines[0].quirk("windows-park-until", false).unwrap();
+        other.machines[0].set_quirk("windows-park-until", false).unwrap();
         other.finish().unwrap();
         assert_eq!(other.console(0), "taken\r\n".repeat(3));
     }
     let mut w = World::default();
-    let classes = Path::new(env!("CARGO_MANIFEST_DIR")).join("guests/classes");
+    let classes = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/guests/classes");
     w.add(started(java_machine("linux", Memory::plain(), &classes, "Permits").unwrap()).unwrap());
     w.finish().unwrap();
     assert_eq!(w.console(0), "taken\n".repeat(3));

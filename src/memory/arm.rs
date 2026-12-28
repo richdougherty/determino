@@ -156,7 +156,7 @@ struct Core {
     /// The latest moment in those.
     latest: Moment,
     /// What was put off, in the program's order, and barriers that it is before.
-    put_off: Vec<Later>,
+    put_off: Vec<Deferred>,
     next: u32,
     /// What was read and stored since it began to note that, by when.
     noted: Vec<Vec<(Part, Moment)>>,
@@ -175,7 +175,7 @@ struct Place {
 
 /// Something that was put off, or a barrier that something put off is before.
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
-pub enum Later {
+pub enum Deferred {
     Barrier(Barrier),
     Load(Open),
     Store {
@@ -312,7 +312,7 @@ impl Arm {
         self.core(t).rise(now);
     }
 
-    pub fn put_off(&self, t: u32) -> &[Later] {
+    pub fn put_off(&self, t: u32) -> &[Deferred] {
         self.cores.get(t as usize).map_or(&[], |c| &c.put_off)
     }
 
@@ -320,7 +320,7 @@ impl Arm {
         let c = self.core(t);
         c.rise(c.behind(b));
         if c.put_off.iter().any(|l| l.before(b)) {
-            c.put_off.push(Later::Barrier(b));
+            c.put_off.push(Deferred::Barrier(b));
         }
     }
 
@@ -339,7 +339,7 @@ impl Arm {
             floor = floor.max(c.released);
         }
         let held = c.put_off.iter().any(|l| match l {
-            Later::Barrier(b) => *b != Barrier::Stores,
+            Deferred::Barrier(b) => *b != Barrier::Stores,
             l => l.releases() && how == Loads::Acquires,
         });
         if held {
@@ -366,14 +366,14 @@ impl Arm {
         let history = self.history.get(&part.cell).map_or(&[][..], |h| h);
         // Simple: Arm's model lets a load take the value of an atomic instruction that hasn't loaded yet, on the bet that
         // it will store. Here it waits, or is put off too.
-        if c.put_off[..before].iter().any(|l| matches!(l, Later::Swap { load, .. } if load.part.over(part))) {
+        if c.put_off[..before].iter().any(|l| matches!(l, Deferred::Swap { load, .. } if load.part.over(part))) {
             return vec![];
         }
         // Its own stores that others don't see yet.
         let waits: Vec<_> = (0..before)
             .rev()
             .filter_map(|i| match &c.put_off[i] {
-                Later::Store { number, part: p, value, known, address, loaded, .. } if p.over(part) => {
+                Deferred::Store { number, part: p, value, known, address, loaded, .. } if p.over(part) => {
                     let loaded = loaded.filter(|_| how == Loads::Acquires).unwrap_or(0);
                     Some((*number, *p, *value, known.and(*address).and(Known::at(loaded))))
                 }
@@ -436,7 +436,7 @@ impl Arm {
         let has_history = self.history.contains_key(&part.cell);
         let c = self.core(t);
         for l in &mut c.put_off {
-            if let Later::Load(o) | Later::Swap { load: o, .. } = l {
+            if let Deferred::Load(o) | Deferred::Swap { load: o, .. } = l {
                 if o.part.over(part) {
                     o.passed.push((part, r.from, r.moment));
                 }
@@ -451,7 +451,7 @@ impl Arm {
     /// Whether an atomic instruction that acquires and doesn't release can be done: what comes before it may still be put
     /// off, but for a barrier and a releasing store.
     pub fn can_acquire(&self, t: u32) -> bool {
-        !self.put_off(t).iter().any(|l| matches!(l, Later::Barrier(_)) || l.releases())
+        !self.put_off(t).iter().any(|l| matches!(l, Deferred::Barrier(_)) || l.releases())
     }
 
     /// Of a compare-and-swap what can be done now, where `before` of what was put off are before it, and its load can go
@@ -530,7 +530,7 @@ impl Arm {
         let c = self.core(t);
         let load = c.open(part, address);
         let number = load.number;
-        c.put_off.push(Later::Swap { load, swap, address });
+        c.put_off.push(Deferred::Swap { load, swap, address });
         Known(OPEN | number)
     }
 
@@ -544,7 +544,7 @@ impl Arm {
     fn kept_by(&self, t: u32, part: Part) -> Option<usize> {
         let mut own = 0;
         for (i, l) in self.put_off(t).iter().enumerate() {
-            if let Later::Store { part: p, loaded, .. } = l {
+            if let Deferred::Store { part: p, loaded, .. } = l {
                 if p.cell == part.cell {
                     // Bytes that it took from its own store are free until that is done.
                     if loaded.is_some() && p.mask & part.mask & !own != 0 {
@@ -573,7 +573,7 @@ impl Arm {
                     continue;
                 }
                 let (p, releases) = match l {
-                    Later::Barrier(b) => {
+                    Deferred::Barrier(b) => {
                         for (j, l) in self.put_off(o)[..i].iter().enumerate() {
                             if let (true, Some((p, releases))) = (l.before(*b), l.stores()) {
                                 to_see.push((o, j + 1, p, releases));
@@ -612,14 +612,14 @@ impl Arm {
         }
     }
 
-    pub fn takes(&mut self, t: u32, lock: u64, how: Atomic) {
+    pub fn acquire_lock(&mut self, t: u32, lock: u64, how: Atomic) {
         // It loads what the last store there was, and that is all that it need have seen.
         let from = if how.is_barrier() { self.now } else { self.locks.get(&lock).copied().unwrap_or(0) };
         self.core(t).rise(from);
     }
 
     /// A lock is let go, and all that the thread did before is done.
-    pub fn lets_go(&mut self, t: u32, lock: u64, how: Atomic) {
+    pub fn release_lock(&mut self, t: u32, lock: u64, how: Atomic) {
         self.let_go(t, lock);
         if how.is_barrier() {
             self.sees_all(t);
@@ -641,13 +641,13 @@ impl Arm {
     }
 
     /// The thread goes on, and lets it go later.
-    pub fn puts_off_letting_go(&mut self, t: u32, lock: u64) {
-        self.core(t).put_off.push(Later::LetsGo(lock));
+    pub fn defer_unlock(&mut self, t: u32, lock: u64) {
+        self.core(t).put_off.push(Deferred::LetsGo(lock));
     }
 
     /// Whether some thread still has to let it go, though it has gone on.
-    pub fn is_let_go_late(&self, lock: u64) -> bool {
-        self.cores.iter().any(|c| c.put_off.contains(&Later::LetsGo(lock)))
+    pub fn has_deferred_unlock(&self, lock: u64) -> bool {
+        self.cores.iter().any(|c| c.put_off.contains(&Deferred::LetsGo(lock)))
     }
 
     pub fn threads(&self) -> u32 {
@@ -660,7 +660,7 @@ impl Arm {
 
     /// Whether going on without the load's value can make a difference: not where all that comes after waits for it.
     pub fn can_leave_open(&self, t: u32) -> bool {
-        self.several && !self.put_off(t).iter().any(|l| matches!(l, Later::Barrier(b) if *b != Barrier::Stores))
+        self.several && !self.put_off(t).iter().any(|l| matches!(l, Deferred::Barrier(b) if *b != Barrier::Stores))
     }
 
     /// The thread goes on without the load's value. Its number.
@@ -668,7 +668,7 @@ impl Arm {
         let c = self.core(t);
         let load = c.open(part, address);
         let number = load.number;
-        c.put_off.push(Later::Load(load));
+        c.put_off.push(Deferred::Load(load));
         Known(OPEN | number)
     }
 
@@ -699,7 +699,7 @@ impl Arm {
     ) {
         let c = self.core(t);
         let number = c.number();
-        c.put_off.push(Later::Store { number, part, value, known, address, releases, loaded });
+        c.put_off.push(Deferred::Store { number, part, value, known, address, releases, loaded });
     }
 
     /// A store goes out; `last` is the cell before it, and what comes back is the cell after it.
@@ -743,45 +743,45 @@ impl Arm {
     /// The ways in which what was put off as number `n` can be done now: one for a store, or as many as a load has.
     pub fn late(&self, t: u32, n: usize, last: impl Fn(u64) -> u64) -> usize {
         match self.put_off(t).get(n) {
-            Some(Later::Load(_)) => self.late_reads(t, n, last).len(),
-            Some(Later::Swap { .. }) => self.late_swaps(t, n, last).len(),
-            Some(Later::Store { part, known, releases, .. }) => {
+            Some(Deferred::Load(_)) => self.late_reads(t, n, last).len(),
+            Some(Deferred::Swap { .. }) => self.late_swaps(t, n, last).len(),
+            Some(Deferred::Store { part, known, releases, .. }) => {
                 let before = &self.cores[t as usize].put_off[..n];
                 let held = before.iter().any(|l| l.holds(*part, *releases)) || self.is_kept(t, *part);
                 (known.open().is_none() && !held) as usize
             }
-            Some(Later::LetsGo(_)) => (n == 0) as usize,
+            Some(Deferred::LetsGo(_)) => (n == 0) as usize,
             _ => 0,
         }
     }
 
     fn late_swaps(&self, t: u32, n: usize, last: impl Fn(u64) -> u64) -> Vec<Way> {
-        let Some(Later::Swap { load, swap, .. }) = self.put_off(t).get(n) else { return vec![] };
+        let Some(Deferred::Swap { load, swap, .. }) = self.put_off(t).get(n) else { return vec![] };
         let last_there = last(load.part.cell);
         self.swaps(t, n, load.part, *swap, self.late_reads(t, n, last), last_there)
     }
 
     fn late_reads(&self, t: u32, n: usize, last: impl Fn(u64) -> u64) -> Vec<Read> {
         let c = &self.cores[t as usize];
-        let Some(Later::Load(o) | Later::Swap { load: o, .. }) = c.put_off.get(n) else { return vec![] };
-        if c.put_off[..n].iter().any(|l| matches!(l, Later::Barrier(b) if *b != Barrier::Stores)) {
+        let Some(Deferred::Load(o) | Deferred::Swap { load: o, .. }) = c.put_off.get(n) else { return vec![] };
+        if c.put_off[..n].iter().any(|l| matches!(l, Deferred::Barrier(b) if *b != Barrier::Stores)) {
             return vec![];
         }
         self.ways(t, n, o.part, Loads::Plain, o.floor, o.read, &o.passed, last(o.part.cell))
     }
 
-    /// Does it, and tells what came of it. If that is a number, whoever has the thread says by [`Arm::comes`] what it is to
+    /// Does it, and tells what came of it. If that is a number, whoever has the thread says by [`Arm::resolve_register`] what it is to
     /// him, for stores that wait for it.
     pub fn done(&mut self, t: u32, n: usize, way: usize, last: impl Fn(u64) -> u64) -> Done {
         let (reads, swaps) = (self.late_reads(t, n, &last), self.late_swaps(t, n, &last));
         let mut done = Done::default();
         match self.core(t).put_off.remove(n) {
-            Later::Store { number, part, value, known, address, releases, loaded } => {
+            Deferred::Store { number, part, value, known, address, releases, loaded } => {
                 let known = known.and(address);
                 done.stored = Some(self.goes_out(t, n, number, part, value, known, releases, loaded, &last));
             }
-            Later::Load(o) => done.loaded = Some(self.comes_in(t, n, &o, reads[way], reads[way].value)),
-            Later::Swap { load: o, swap: s, address } => {
+            Deferred::Load(o) => done.loaded = Some(self.comes_in(t, n, &o, reads[way], reads[way].value)),
+            Deferred::Swap { load: o, swap: s, address } => {
                 let way = swaps[way];
                 let (Way::Whole(r) | Way::Loads(r) | Way::Fails(r)) = way;
                 done.loaded = Some(self.comes_in(t, n, &o, r, s.result(way)));
@@ -792,22 +792,22 @@ impl Arm {
                     done.stored = Some(self.goes_out(t, n, number, part, s.new, known, releases, loaded, &last));
                 } else if let Way::Loads(_) = way {
                     let (value, known) = (s.new, s.known);
-                    let store = Later::Store { number, part, value, known, address, releases, loaded };
+                    let store = Deferred::Store { number, part, value, known, address, releases, loaded };
                     self.core(t).put_off.insert(n, store);
                 }
             }
-            Later::LetsGo(lock) => {
+            Deferred::LetsGo(lock) => {
                 self.let_go(t, lock);
                 let moment = self.now;
                 self.core(t).passes(n, moment, true);
                 done.lets_go = Some(lock);
             }
-            Later::Barrier(_) => unreachable!("it goes with what is before it"),
+            Deferred::Barrier(_) => unreachable!("it goes with what is before it"),
         }
         let c = self.core(t);
         let mut i = 0;
         while i < c.put_off.len() {
-            let Later::Barrier(b) = c.put_off[i] else {
+            let Deferred::Barrier(b) = c.put_off[i] else {
                 i += 1;
                 continue;
             };
@@ -840,7 +840,7 @@ impl Arm {
         c.passes(n, moment, true);
         // Loads that had its value before others could see it.
         for l in &mut c.put_off {
-            let (Later::Load(o) | Later::Swap { load: o, .. }) = l else { continue };
+            let (Deferred::Load(o) | Deferred::Swap { load: o, .. }) = l else { continue };
             let from = o.passed.iter_mut().flat_map(|p| &mut p.1);
             from.filter(|f| **f == OPEN | number).for_each(|f| *f = moment);
         }
@@ -854,7 +854,7 @@ impl Arm {
         c.has_read(o.part, r.moment, has_history);
         c.passes(n, r.moment, false);
         for (i, l) in c.put_off.iter_mut().enumerate() {
-            if let Later::Load(l) | Later::Swap { load: l, .. } = l {
+            if let Deferred::Load(l) | Deferred::Swap { load: l, .. } = l {
                 if l.part.over(o.part) && i >= n {
                     l.read = l.read.max(r.moment);
                 } else if l.part.over(o.part) {
@@ -866,10 +866,10 @@ impl Arm {
     }
 
     /// A number that was still to come is known now: stores of it can go out.
-    pub fn comes(&mut self, t: u32, number: u32, result: i64, moment: Known) {
+    pub fn resolve_register(&mut self, t: u32, number: u32, result: i64, moment: Known) {
         for l in &mut self.core(t).put_off {
             match l {
-                Later::Store { value, known, .. } | Later::Swap { swap: Swap { new: value, known, .. }, .. }
+                Deferred::Store { value, known, .. } | Deferred::Swap { swap: Swap { new: value, known, .. }, .. }
                     if known.open() == Some(number) =>
                 {
                     (*value, *known) = (result, moment);
@@ -880,7 +880,7 @@ impl Arm {
     }
 
     /// The kernel puts these bytes there. The thread whose call that was sees nothing older.
-    pub fn is_put(&mut self, part: Part, value: i64, by: Option<u32>) {
+    pub fn kernel_write(&mut self, part: Part, value: i64, by: Option<u32>) {
         if let Some(h) = self.history.get_mut(&part.cell) {
             self.now += 1;
             let last = h.last().expect("it has the first").cell;
@@ -893,7 +893,7 @@ impl Arm {
     }
 
     /// All stores to these bytes that went out are as if they had stored this.
-    pub fn had_always(&mut self, part: Part, value: i64) {
+    pub fn init_bytes(&mut self, part: Part, value: i64) {
         for s in self.history.get_mut(&part.cell).into_iter().flatten() {
             s.cell = part.put(s.cell, value);
         }
@@ -905,12 +905,12 @@ impl Arm {
     }
 
     /// From now on it notes what it reads and stores.
-    pub fn notes(&mut self, t: u32) {
+    pub fn start_tracking(&mut self, t: u32) {
         self.core(t).noted.push(vec![]);
     }
 
     /// What it noted, no thread sees older values of from now on.
-    pub fn tells_all(&mut self, t: u32) {
+    pub fn publish_tracked(&mut self, t: u32) {
         let all = self.core(t).noted.pop().unwrap_or_default();
         for (part, moment) in &all {
             for c in &mut self.cores {
@@ -946,22 +946,22 @@ pub struct Done {
     pub lets_go: Option<u64>,
 }
 
-impl Later {
+impl Deferred {
     /// Whether such a barrier waits for it.
     fn before(&self, b: Barrier) -> bool {
         match self {
-            Later::Barrier(_) => false,
-            Later::Load(_) => b != Barrier::Stores,
-            Later::Store { .. } | Later::LetsGo(_) => b != Barrier::Loads,
-            Later::Swap { .. } => true,
+            Deferred::Barrier(_) => false,
+            Deferred::Load(_) => b != Barrier::Stores,
+            Deferred::Store { .. } | Deferred::LetsGo(_) => b != Barrier::Loads,
+            Deferred::Swap { .. } => true,
         }
     }
 
     fn releases(&self) -> bool {
         match self {
-            Later::Store { releases, .. } => *releases,
-            Later::Swap { swap, .. } => swap.how.releases,
-            Later::LetsGo(_) => true,
+            Deferred::Store { releases, .. } => *releases,
+            Deferred::Swap { swap, .. } => swap.how.releases,
+            Deferred::LetsGo(_) => true,
             _ => false,
         }
     }
@@ -969,8 +969,8 @@ impl Later {
     /// Where it stores, and whether that releases.
     fn stores(&self) -> Option<(Part, bool)> {
         match self {
-            Later::Store { part, .. } => Some((*part, self.releases())),
-            Later::Swap { load, .. } => Some((load.part, self.releases())),
+            Deferred::Store { part, .. } => Some((*part, self.releases())),
+            Deferred::Swap { load, .. } => Some((load.part, self.releases())),
             _ => None,
         }
     }
@@ -978,12 +978,12 @@ impl Later {
     /// Whether a store after it waits for it.
     fn holds(&self, part: Part, releases: bool) -> bool {
         match self {
-            Later::Barrier(_) => true,
-            Later::Load(Open { part: p, .. }) | Later::Swap { load: Open { part: p, .. }, .. } => {
+            Deferred::Barrier(_) => true,
+            Deferred::Load(Open { part: p, .. }) | Deferred::Swap { load: Open { part: p, .. }, .. } => {
                 releases || p.over(part)
             }
-            Later::Store { part: p, .. } => releases || p.over(part),
-            Later::LetsGo(_) => releases,
+            Deferred::Store { part: p, .. } => releases || p.over(part),
+            Deferred::LetsGo(_) => releases,
         }
     }
 }
@@ -1012,7 +1012,9 @@ impl Core {
     fn rise(&mut self, floor: Moment) {
         self.floor = self.floor.max(floor);
         // A load that is open can still take memory from before.
-        if self.floor >= self.latest && !self.put_off.iter().any(|l| matches!(l, Later::Load(_) | Later::Swap { .. })) {
+        if self.floor >= self.latest
+            && !self.put_off.iter().any(|l| matches!(l, Deferred::Load(_) | Deferred::Swap { .. }))
+        {
             self.places.clear();
         }
     }
@@ -1050,9 +1052,9 @@ impl Core {
         let mut behind = false;
         for l in &mut self.put_off[n..] {
             match l {
-                Later::Barrier(Barrier::Full) => behind = true,
-                Later::Barrier(Barrier::Loads) => behind |= !store,
-                Later::Load(o) | Later::Swap { load: o, .. } if behind => o.floor = o.floor.max(moment),
+                Deferred::Barrier(Barrier::Full) => behind = true,
+                Deferred::Barrier(Barrier::Loads) => behind |= !store,
+                Deferred::Load(o) | Deferred::Swap { load: o, .. } if behind => o.floor = o.floor.max(moment),
                 _ => {}
             }
         }
@@ -1145,7 +1147,7 @@ mod tests {
                         o.cells[cell as usize] = after;
                     }
                     if let Some((number, value, known)) = done.loaded {
-                        o.arm.comes(t, number, value, known);
+                        o.arm.resolve_register(t, number, value, known);
                         let open = |g: &&mut (i64, Known)| g.1.open() == Some(number);
                         o.got[t as usize].iter_mut().filter(open).for_each(|g| *g = (value, known));
                     }

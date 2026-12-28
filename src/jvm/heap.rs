@@ -1,5 +1,6 @@
 //! A JVM's objects: how they are made, where their parts are, and what there is at an address.
 
+use crate::drive::views::Typed;
 use crate::guest::{stop, Bytes, Request, Stop};
 use crate::jvm::intrinsics::{Intrinsic, Way};
 use crate::jvm::layout::{Width, OUTSIDE};
@@ -7,7 +8,6 @@ use crate::jvm::link::class_in;
 use crate::jvm::loaders::{shown, told};
 use crate::jvm::*;
 use crate::memory::{Memory, Order};
-use crate::views::Typed;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 

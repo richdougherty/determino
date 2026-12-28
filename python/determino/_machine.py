@@ -1,0 +1,145 @@
+"""A machine: its processes, disk, clock, and console."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Iterable, Mapping, Optional
+
+from . import _kept
+from ._points import Point
+from ._process import Process, _ProcessBase
+from ._scripted import ScriptedProcess
+from ._thread import Thread
+
+if TYPE_CHECKING:
+    from ._world import World
+
+
+def environment_lines(environment: Mapping[str, str]) -> list[str]:
+    return [f"{name}={value}" for name, value in environment.items()]
+
+
+class Machine(_ProcessBase):
+    """One machine in a world. Methods for threads, objects, and code apply to its first process, except `threads`; see
+    `processes` for other processes."""
+
+    def __init__(self, world: World, number: int):
+        self._world, self.number, self._id = world, number, (number, 0)
+
+    @property
+    def world(self) -> World:
+        return self._world
+
+    @property
+    def threads(self) -> list[Thread]:
+        """Live threads across all processes on this machine."""
+        return [t for t in self._world.threads if t.who[0] == self.number]
+
+    @property
+    def processes(self) -> list[Process]:
+        """All processes since boot, including those that have ended."""
+        return [self._world._process(self.number, p) for p in range(self._world._native.processes(self.number))]
+
+    def scripted_process(self, name: str, *, arguments: Iterable[str] = ()) -> ScriptedProcess:
+        """Adds a scripted process, which does what the methods of `ScriptedProcess` tell it.
+
+        name, arguments: command name and arguments visible to others via `ProcessHandle.info()`."""
+        return ScriptedProcess(self._world, self.number, self._world._native.add_scripted(self.number, name, list(arguments)))
+
+    def register_program(self, path: str) -> None:
+        """Registers a scripted program at this path. When a program under test starts it (such as via `ProcessBuilder`), the
+        new process does nothing until driven by the script, and appears at the end of `processes` as a `ScriptedProcess`."""
+        self._world._native.program(self.number, path)
+
+    def java(self, main: str = "", *, files: Optional[str] = None, class_path: Optional[str] = None,
+             arguments: Iterable[str] = (), options: Iterable[str] = (), environment: Optional[Mapping[str, str]] = None,
+             seed: Optional[int] = None, stack: int = 0, heap: int = 0, start: bool = True) -> Process:
+        """Starts another JVM process using the same JDK. It shares the machine's disk, network, clocks, and console.
+
+        files: a directory of more class files or a jar to place on the disk; otherwise it uses what is already there.
+        class_path: defaults to the first process's class path.
+        environment: defaults to the first process's environment.
+
+        Other parameters match `World.java`. On power failure, only the first process starts again."""
+        _kept.note_input(files)
+        number = self._world._native.java_on(self.number, main, files, class_path, list(arguments), list(options),
+                                             None if environment is None else environment_lines(environment), seed, stack, heap, start)
+        return Process(self._world, self.number, number)
+
+    @property
+    def console(self) -> str:
+        """What all processes on this machine wrote to the console."""
+        return self._world._native.console(self.number)
+
+    def says(self, words: str) -> Point:
+        """A point, for a run until this machine writes these words to its console."""
+        return Point("says", self.number, words)
+
+    def type(self, words: str) -> None:
+        """Sends typed input to the console."""
+        self._world._native.types(self.number, words)
+
+    @property
+    def files(self) -> list[str]:
+        """Current file paths on this machine's disk, excluding JDK files."""
+        return self._world._native.files(self.number)
+
+    def file(self, path: str) -> Optional[bytes]:
+        return self._world._native.file(self.number, path)
+
+    def after_power_cuts(self, directory: str, max_states: int = 10_000) -> list[dict[str, Optional[bytes]]]:
+        """Possible directory states if power fails now: one dict of paths and contents for each way pending disk operations may
+        have completed in full or in part. Subdirectories map to None. The first dict represents no further disk writes
+        completing.
+
+        Checks at most the given number of disk states; an error if that is not enough. `world.step` can complete some pending
+        operations beforehand."""
+        found = self._world._native.after_power_cuts(self.number, directory, max_states)
+        if found is None:
+            raise ValueError(f"more than {max_states} disk states are reachable from here")
+        return found
+
+    def put(self, path: str, contents: Optional[bytes]) -> None:
+        """Places a file on disk before anything runs; passing None creates a directory, matching `after_power_cuts`."""
+        self._world._native.put(self.number, path, contents)
+
+    @property
+    def quirks(self) -> dict[str, bool]:
+        """Modelled faults of real JVMs and systems, and whether each is enabled on this machine. `World.java` can toggle them."""
+        return dict(self._world._native.quirks(self.number))
+
+    def tick(self, seconds: float) -> None:
+        """Advances time on this machine alone."""
+        self._world.step(f"tick {self.number}/{round(seconds * 1e9)}")
+
+    def shift_clock(self, seconds: float) -> None:
+        """Shifts the machine's wall clock forward or backward by the given amount."""
+        self._world.step(f"set {self.number}/{round(seconds * 1e9)}")
+
+    def fail_power(self, directory: Optional[str] = None, files: Optional[dict[str, Optional[bytes]]] = None) -> None:
+        """Simulates a power failure and reboot. Starts with what the disk kept if no further writes completed, or with the files
+        from a state returned by `after_power_cuts(directory)`. The clock continues advancing."""
+        self._world.step(f"power {self.number}")
+        if directory is not None:
+            self._world._native.replace(self.number, directory, files or {})
+
+    def limit_disk_space(self, pages: Optional[int]) -> None:
+        """Limits free disk space to the given number of 4096-byte pages. A write with room for part of its bytes writes only
+        those, and the next write fails. Passing None removes the space limit. Linux only."""
+        self._world.step(f"room {self.number}/{-1 if pages is None else pages}")
+
+    def settle(self) -> None:
+        """Flushes all pending stores to memory so all threads see them."""
+        self._world.step(f"settle {self.number}")
+
+    def look(self, component: str) -> str:
+        """Returns the state of a component as human-readable text. `determino.COMPONENTS` lists component names."""
+        return self._world._native.look(component, self.number)
+
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, Machine) and self.number == other.number and self._world is other._world
+
+    def __hash__(self) -> int:
+        return hash(self.number)
+
+    def __repr__(self) -> str:
+        return f"<machine {self.number}>"

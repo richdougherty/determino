@@ -1,12 +1,12 @@
-//! What whoever drives a world by a program needs: `script.rs`, and what a JVM can be given before it starts.
+//! What whoever drives a world by a program needs: `drive/run.rs`, and what a JVM can be given before it starts.
 
 use determino::compiler::graph::About;
 use determino::drive::{java_machine, java_machine_with, started, toy_machine, Who};
+use determino::drive::{Ended, HeapObject, Point, Run, Value};
 use determino::guest::Request;
 use determino::memory::Memory;
 use determino::os::clock::{Clock, Counter};
 use determino::os::Machine;
-use determino::script::{Ended, Point, Run, Thing, Value};
 use determino::world::{Step, World};
 use std::path::Path;
 
@@ -15,7 +15,7 @@ const A: Who = (0, 0, 1);
 const B: Who = (0, 0, 2);
 
 fn java(main: &str, memory: Memory, with: impl Fn(&mut Machine)) -> World {
-    let classes = Path::new(env!("CARGO_MANIFEST_DIR")).join("guests/classes");
+    let classes = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/guests/classes");
     let mut m = java_machine("m0", memory, &classes, main).unwrap();
     with(&mut m);
     let mut w = World::default();
@@ -29,9 +29,9 @@ fn java(main: &str, memory: Memory, with: impl Fn(&mut Machine)) -> World {
 fn a_program_is_given_arguments_properties_options_and_processors() {
     let options = ["-Da.b=1", "-Da.b=x=y", "-Dempty=", "-Dbare", "--add-opens=java.base/java.lang=ALL-UNNAMED"];
     let mut w = java("Given", Memory::plain(), |m| {
-        options.iter().for_each(|o| m.option(o).unwrap());
-        m.arguments(&["one", "two words", "", "ö"].map(String::from));
-        m.processors(2);
+        options.iter().for_each(|o| m.add_option(o).unwrap());
+        m.set_arguments(&["one", "two words", "", "ö"].map(String::from));
+        m.set_processors(2);
     });
     w.finish().unwrap();
     let expected =
@@ -41,9 +41,9 @@ fn a_program_is_given_arguments_properties_options_and_processors() {
 
 #[test]
 fn a_property_that_a_real_jvm_ignores_is_refused() {
-    let classes = Path::new(env!("CARGO_MANIFEST_DIR")).join("guests/classes");
+    let classes = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/guests/classes");
     let mut m = java_machine("m0", Memory::plain(), &classes, "Given").unwrap();
-    assert!(m.option("-Djdk.module.addopens.0=x").is_err() && m.option("-verbose").is_err());
+    assert!(m.add_option("-Djdk.module.addopens.0=x").is_err() && m.add_option("-verbose").is_err());
 }
 
 #[test]
@@ -104,7 +104,7 @@ fn a_run_stops_at_a_line_and_shows_the_calls_there() {
     assert_eq!(ended, Ended::At(MAIN, 0));
     let calls = w.calls(MAIN);
     assert_eq!((&*calls[0].class, &*calls[0].method, calls[0].line), ("Buffers", "main", Some(16)));
-    let Some(Thing::Array(class, given)) = w.thing((0, 0), calls[0].locals[0]) else { panic!("{calls:?}") };
+    let Some(HeapObject::Array(class, given)) = w.heap_object((0, 0), calls[0].locals[0]) else { panic!("{calls:?}") };
     assert_eq!((&*class, given.len()), ("java.lang.String[]", 0));
     assert_eq!(w.thread_name(MAIN).as_deref(), Some("main"));
     // The first thread that begins after that stands at its very beginning.
@@ -164,7 +164,7 @@ fn a_loop_that_a_thread_is_in_is_compiled_in_the_ways_that_were_asked_for() {
     let point = vec![(vec![A], Point::Method("Moves$Waits.a".into()))];
     let (ended, _) = w.run(&Run { points: point, ..Run::default() }).unwrap();
     assert_eq!(ended, Ended::At(A, 0));
-    let (method, at) = w.until_a_loop(A).unwrap().expect("it waits in a loop");
+    let (method, at) = w.run_until_loop(A).unwrap().expect("it waits in a loop");
     assert_eq!(w.methods_named((0, 0), "Moves$Waits.a"), [(method, "Moves$Waits.a()I".to_string())]);
     assert!(w.methods_named((0, 0), "Moves.a").is_empty() && w.methods_named((0, 0), "Moves$Waits.a(I)I").is_empty());
     let jvm = w.jvm(0, 0).unwrap();
@@ -176,19 +176,19 @@ fn a_loop_that_a_thread_is_in_is_compiled_in_the_ways_that_were_asked_for() {
     });
     let number = number.unwrap();
     assert_eq!(asked[0].0, About::Loop);
-    w.must(Step::Compile(0, 0, method, at, number)).unwrap();
+    w.must_step(Step::Compile(0, 0, method, at, number)).unwrap();
     let choices = |w: &World| w.jvm(0, 0).unwrap().compiled_of(method).next().unwrap().1.choices.clone();
     let taken = choices(&w).iter().map(|c| (c.about, c.of)).collect::<Vec<_>>();
     assert_eq!(asked, taken, "each choice is asked about once");
     assert!(choices(&w).iter().all(|c| c.taken == (c.about == About::Loop) as u32));
-    w.must(Step::Over(0, 0, 1)).unwrap();
-    assert!(w.until_a_loop(MAIN).unwrap().is_none(), "main waits, or leaves its method");
+    w.must_step(Step::Over(0, 0, 1)).unwrap();
+    assert!(w.run_until_loop(MAIN).unwrap().is_none(), "main waits, or leaves its method");
 }
 
 /// Two machines that wait again and again: neither's time stands still while the other's goes on.
 #[test]
 fn time_goes_by_on_all_machines_alike() {
-    let classes = Path::new(env!("CARGO_MANIFEST_DIR")).join("guests/classes");
+    let classes = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/guests/classes");
     let mut w = World::default();
     for name in ["m0", "m1"] {
         w.add(started(java_machine(name, Memory::plain(), &classes, "Timed").unwrap()).unwrap());
@@ -225,7 +225,7 @@ fn a_copy_of_an_array_takes_two_steps_for_each_element_and_can_be_seen_half_done
 /// comes later, though other stores of the first may not be: HotSpot tells of a link by a store that releases.
 #[test]
 fn a_call_that_another_thread_has_just_linked_is_whole() {
-    let guests = Path::new(env!("CARGO_MANIFEST_DIR")).join("guests");
+    let guests = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/guests");
     for name in ["x86", "views", "jam", "arm", "arm-interpreted", "power", "power-interpreted"] {
         // With a class path of its own the JDK's code links it.
         let memory = Memory::named(name).unwrap();
@@ -254,7 +254,7 @@ fn a_memory_in_order_has_one_way_and_is_the_processors_again_afterwards() {
     {
         let mut w = java("PutOff", Memory::named(name).unwrap(), |_| ());
         let was = w.can().unwrap();
-        w.must("order 0/0/plain".parse().unwrap()).unwrap();
+        w.must_step("order 0/0/plain".parse().unwrap()).unwrap();
         let at =
             |place: &str| Run { points: vec![(vec![A], Point::Place(place.into(), "store".into()))], ..Run::default() };
         let method = Run { points: vec![(vec![A], Point::Method("PutOff.goes".into()))], ..Run::default() };
@@ -268,7 +268,7 @@ fn a_memory_in_order_has_one_way_and_is_the_processors_again_afterwards() {
             w.run(&Run { most: 101, ..method.clone() }).unwrap();
         }
         assert_eq!(w.run(&method).unwrap().0, Ended::At(A, 0));
-        w.must("order 0/0/own".parse().unwrap()).unwrap();
+        w.must_step("order 0/0/own".parse().unwrap()).unwrap();
         assert_eq!(w.run(&at("PutOff.plain")).unwrap().0, Ended::At(A, 0));
         let puts_off = w.can().unwrap().contains(&Step::Later(0, 0, 1));
         assert_eq!(puts_off, name.starts_with("arm") || name.starts_with("power"), "{name}: {was:?}");
@@ -284,7 +284,7 @@ fn a_store_that_was_put_off_is_done_when_a_compare_and_set_waits_for_it() {
     let to = |name: &str| vec![(vec![A], Point::Place(name.into(), "store".into()))];
     let before = w.run(&Run { points: to("PutOff.plain"), ..Run::default() }).unwrap();
     assert_eq!(before.0, Ended::At(A, 0));
-    w.must(Step::Later(0, 0, 1)).unwrap();
+    w.must_step(Step::Later(0, 0, 1)).unwrap();
     let after = w.run(&Run { points: to("PutOff.after"), only: vec![A], ..Run::default() }).unwrap();
     assert_eq!(after.0, Ended::At(A, 0));
     assert!(after.1 < 10_000, "{after:?}");
@@ -303,16 +303,16 @@ fn a_store_behind_a_compare_and_set_is_seen_before_what_was_put_off_only_in_comp
             ..Run::default()
         };
         assert_eq!(w.run(&Run { only: vec![], ..to("PutOff.plain", "store") }).unwrap().0, Ended::At(A, 0));
-        w.must(Step::Later(0, 0, 1)).unwrap();
-        while !matches!(w.stands(A).unwrap(), Some(Request::Swap(_))) {
+        w.must_step(Step::Later(0, 0, 1)).unwrap();
+        while !matches!(w.next_request(A).unwrap(), Some(Request::Swap(_))) {
             // The interpreter's volatile load before it waits for the store.
             if !w.step(Step::Thread(0, 0, 1)).unwrap() {
-                w.must(Step::Late(0, 0, 1, 0, 0)).unwrap();
+                w.must_step(Step::Late(0, 0, 1, 0, 0)).unwrap();
             }
         }
         let put_off = w.step(Step::Later(0, 0, 1)).unwrap();
         assert_eq!(w.run(&to("PutOff.after", "store")).unwrap().0, Ended::At(A, 0));
-        w.must(Step::Thread(0, 0, 1)).unwrap();
+        w.must_step(Step::Thread(0, 0, 1)).unwrap();
         let sees = |field| match w.static_field((0, 0), field) {
             Some(Value::Whole(n)) => n,
             other => panic!("{other:?}"),
@@ -328,7 +328,7 @@ fn a_store_behind_a_compare_and_set_is_seen_before_what_was_put_off_only_in_comp
 #[test]
 fn a_lambda_made_while_another_of_its_class_is_defined_has_a_class_of_its_own() {
     const C: Who = (0, 0, 3);
-    let guests = Path::new(env!("CARGO_MANIFEST_DIR")).join("guests");
+    let guests = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/guests");
     for path in ["classes", "absent.jar,classes"] {
         let mut at = World::default();
         at.add(started(java_machine_with("m0", Memory::plain(), &guests, path, "Lambdas").unwrap()).unwrap());
@@ -357,7 +357,7 @@ fn a_lambda_made_while_another_of_its_class_is_defined_has_a_class_of_its_own() 
 
 #[test]
 fn a_static_field_is_found_whether_or_not_the_program_has_a_class_path() {
-    let guests = Path::new(env!("CARGO_MANIFEST_DIR")).join("guests");
+    let guests = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/guests");
     for path in ["classes", "absent.jar,classes"] {
         let mut w = World::default();
         let m = java_machine_with("m0", Memory::plain(), &guests, path, "OneName").unwrap();
@@ -376,8 +376,8 @@ fn a_run_brings_a_store_to_one_that_spins_for_it() {
     for memory in ["power", "armv7"] {
         let mut w = World::default();
         w.add(toy_machine("m", Memory::named(memory).unwrap(), program));
-        assert!(w.until(MAIN, "store").unwrap());
-        w.must(Step::Older(0, 0, 0, 1)).unwrap();
+        assert!(w.run_until(MAIN, "store").unwrap());
+        w.must_step(Step::Older(0, 0, 0, 1)).unwrap();
         assert!(w.can().unwrap().iter().any(|s| matches!(s, Step::Reach(..))));
         let (ended, _) = w.run(&Run { turn: 100, most: 10_000, ..Run::default() }).unwrap();
         assert_eq!((ended, w.console(0).as_str()), (Ended::Rests, "seen\n"), "{memory}");
@@ -445,9 +445,9 @@ fn copies_of_all_kinds_and_zlib_give_the_same_whole() {
         assert_eq!((ended, &*w.console(0)), (Ended::Rests, expected), "{main} {whole}");
         n
     };
-    let copies = include_str!("../guests/CopiedWhole.expected");
+    let copies = include_str!("guests/CopiedWhole.expected");
     assert!(steps("CopiedWhole", copies, true) < steps("CopiedWhole", copies, false));
-    let zips = include_str!("../guests/Zips.expected");
+    let zips = include_str!("guests/Zips.expected");
     assert!(steps("Zips", zips, true) < steps("Zips", zips, false));
 }
 
@@ -461,13 +461,13 @@ fn a_thread_that_goes_alone_does_the_same_steps_as_one_by_one() {
         while each.step(Step::Thread(0, 0, 0)).unwrap() {
             n += 1;
         }
-        assert_eq!(at_once.alone(MAIN).unwrap(), n, "{memory}");
+        assert_eq!(at_once.run_thread(MAIN).unwrap(), n, "{memory}");
         assert!(at_once == each, "{memory}");
         // The first thread that can go, for as long as it can.
-        let whole = at_once.goes_on(20_000).unwrap();
+        let whole = at_once.run_plainly(20_000).unwrap();
         let mut n = 0;
         while let Some(s) = each.can().unwrap().first().copied().filter(|_| n < 20_000) {
-            n += each.takes(s).unwrap();
+            n += each.step_everywhere(s).unwrap();
             while matches!(s, Step::Thread(..)) && n < 20_000 && each.step(s).unwrap() {
                 n += 1;
             }

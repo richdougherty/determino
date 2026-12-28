@@ -1,0 +1,134 @@
+"""What somebody types in a debugger to see a value or to set one: a local, a static field or an address, and what it leads to."""
+from __future__ import annotations
+
+import re
+
+from ._thread import Thread
+from ._values import Array, Call, Object
+from ._views import Views
+
+#: `@ADDRESS`, `#SLOT`, `[INDEX]` or a name.
+PART = r"@\d+|#\d+|\[\d+\]|[\w$<>]+"
+#: What can follow the first part.
+STEP = r"\[\d+\]|[\w$<>]+"
+
+
+class Refused(Exception):
+    """What was asked for is not there, or makes no sense."""
+
+
+class Scope:
+    """One call of a thread: the names in an expression are looked up from there."""
+
+    def __init__(self, thread: Thread, index: int = 0):
+        self.thread, self.index = thread, index
+        self.process = thread.process
+
+    @property
+    def call(self) -> Call:
+        calls = self.thread.calls
+        if self.index >= len(calls):
+            raise Refused("the thread has no such call")
+        return calls[self.index]
+
+    def evaluate(self, text: str) -> object:
+        """A value as written in Java, or that of a place."""
+        if text in ("true", "false", "null"):
+            return {"true": True, "false": False, "null": None}[text]
+        if re.fullmatch(r"-?\d+", text):
+            return int(text)
+        if re.fullmatch(r"-?\d+\.\d*(e-?\d+)?", text):
+            return float(text)
+        if re.fullmatch(r'"[^"]*"|\'[^\']\'', text):
+            return text[1:-1]
+        return self.read(text)
+
+    def read(self, place: str) -> object:
+        """The value of a local, a static field or an address, or of what it leads to."""
+        parts = re.findall(PART, place)
+        if not parts:
+            raise Refused("missing expression to print")
+        first, rest = parts[0], parts[1:]
+        found: object
+        if first.startswith("@"):
+            found = self.process.object_at(int(first[1:]))
+        elif first.startswith("#"):
+            slot = self.call.locals[int(first[1:])]
+            found = self.process.object_at(slot) if rest else slot
+        elif self.thread.calls and first in self.call.raw_locals:
+            found = self.call.raw_locals[first]
+            if rest or self.object_in(found) is not None:
+                found = self.call.local(first)
+        elif first == "this" and self.thread.calls:
+            found = self.call.local(0)
+        else:
+            found, rest = self._static_field(place, parts)
+        return follow(found, joined(rest))
+
+    def _static_field(self, place: str, parts: list[str]) -> tuple[object, list[str]]:
+        """The value of the static field that the parts begin with, and the parts after it. The class may have a package."""
+        for n in range(2, len(parts) + 1):
+            try:
+                return self.process.static_field(".".join(parts[:n])), parts[n:]
+            except ValueError:
+                continue
+        raise Refused(f"no local variable or static field named {place}")
+
+    def object_in(self, value: int) -> object:
+        """A class file doesn't say which locals are references. If an object begins at this address, it may be one."""
+        try:
+            return self.process.object_at(value) if value > 0 else None
+        except ValueError:
+            return None
+
+    def assign(self, place: str, value: object) -> None:
+        """Gives a local, a field or an element another value."""
+        *before, last = re.findall(PART, place) or [""]
+        if not before and self.thread.calls and last in self.call.raw_locals:
+            return self.call.change(last, value)
+        try:
+            self.process.views(place)
+        except ValueError:
+            owner = self.read(joined(before)) if before else None
+            if not isinstance(owner, Object):
+                raise Refused(f"{place} is not a local variable, field, or element") from None
+            return self.process.change(owner, last.strip("[]"), value)
+        self.process.change(place, value)
+
+    def views(self, place: str) -> Views:
+        """A field or an element as each thread has it."""
+        try:
+            return self.process.views(place)
+        except ValueError:
+            *before, last = re.findall(PART, place) or [""]
+            try:
+                owner = self.read(joined(before)) if before else None
+            except Refused:
+                owner = None
+            if not isinstance(owner, Object):
+                raise Refused(f"{place} is not a field or element") from None
+            return self.process.views(owner, last.strip("[]"))
+
+
+def joined(parts: list[str]) -> str:
+    return ".".join(parts).replace(".[", "[")
+
+
+def follow(found: object, path: str) -> object:
+    """What `.field[3].other` of a value is."""
+    for part in re.findall(STEP, path):
+        if part.startswith("["):
+            if not isinstance(found, Array):
+                raise Refused(f"{found!r} is not an array")
+            n = int(part[1:-1])
+            if n >= len(found):
+                raise Refused(f"the array has {len(found)} elements, and none [{n}]")
+            found = found[n]
+        elif not isinstance(found, Object):
+            raise Refused(f"{found!r} has no field {part}")
+        else:
+            try:
+                found = found[part]
+            except KeyError:
+                raise Refused(f"{found!r} has no field {part}") from None
+    return found

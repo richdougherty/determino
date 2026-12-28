@@ -16,7 +16,7 @@
 //! room, and the log is never given up for reasons of its own; a commit may come before an `fsync` anyway.
 
 use crate::disk::attributes::Attributes;
-use crate::disk::{File, Node, What};
+use crate::disk::{File, FileKind, Node};
 use crate::shared::Shared;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -71,8 +71,8 @@ struct Commit;
 
 fn names(nodes: &Nodes, d: Node) -> Option<&BTreeMap<String, Node>> {
     match &nodes.get(&d)?.what {
-        What::Directory(names) => Some(names),
-        What::File(_) => None,
+        FileKind::Directory(names) => Some(names),
+        FileKind::File(_) => None,
     }
 }
 
@@ -94,7 +94,7 @@ impl Btrfs {
             committed: BTreeMap::new(),
         };
         for (n, f) in nodes {
-            if let What::File(bytes) = &f.what {
+            if let FileKind::File(bytes) = &f.what {
                 let blocks = bytes.chunks(page).enumerate().map(|(p, b)| (p as u32, b.to_vec().into())).collect();
                 b.contents.insert(*n, Contents { size: bytes.len(), blocks });
             }
@@ -145,7 +145,7 @@ impl Btrfs {
     }
 
     /// The file was made just now, with these contents.
-    pub fn has_with_it(&mut self, n: Node, bytes: &[u8]) {
+    pub fn init_file(&mut self, n: Node, bytes: &[u8]) {
         let blocks = (0..).zip(bytes.chunks(self.page).map(|b| b.to_vec().into())).collect();
         self.contents.insert(n, Contents { size: bytes.len(), blocks });
     }
@@ -172,7 +172,7 @@ impl Btrfs {
             pages.retain(|p| *p < keep);
             // It waits for its new last page, if that was on its way.
             if keep > last && pages.contains(&last) {
-                self.arrives(nodes, n, last);
+                self.flush_page(nodes, n, last);
             }
             self.contents.entry(n).or_default().blocks.retain(|p, _| *p < keep);
         } else if size > was && !was.is_multiple_of(self.page) {
@@ -228,8 +228,8 @@ impl Btrfs {
     // The way to the disk.
 
     /// A page is on the disk; false if it was already.
-    pub fn arrives(&mut self, nodes: &Nodes, n: Node, p: u32) -> bool {
-        let Some(What::File(bytes)) = nodes.get(&n).map(|f| &f.what) else { return false };
+    pub fn flush_page(&mut self, nodes: &Nodes, n: Node, p: u32) -> bool {
+        let Some(FileKind::File(bytes)) = nodes.get(&n).map(|f| &f.what) else { return false };
         let Some(pages) = self.waiting.get_mut(&n).filter(|w| w.contains(&p)) else { return false };
         pages.remove(&p);
         if pages.is_empty() {
@@ -279,7 +279,7 @@ impl Btrfs {
 
     pub fn sync(&mut self, nodes: &Nodes, n: Node) {
         while let Some(p) = self.waiting.get(&n).and_then(|w| w.first().copied()) {
-            self.arrives(nodes, n, p);
+            self.flush_page(nodes, n, p);
         }
         if !self.unsafe_yet.contains(&n) {
             return;
@@ -415,7 +415,7 @@ impl Btrfs {
                 Some(names) => {
                     let names = is_there(names);
                     to_do.extend(names.values());
-                    What::Directory(names)
+                    FileKind::Directory(names)
                 }
                 None => {
                     let c = &s.contents;
@@ -425,7 +425,7 @@ impl Btrfs {
                         let end = (at + b.len()).min(c.size);
                         bytes[at..end].copy_from_slice(&b[..end - at]);
                     }
-                    What::File(bytes.into())
+                    FileKind::File(bytes.into())
                 }
             };
             nodes.insert(
@@ -447,8 +447,8 @@ impl Btrfs {
 /// The names of a file, each with its folder.
 fn names_of(nodes: &Nodes, n: Node) -> Vec<(Node, String)> {
     let folders = nodes.iter().filter_map(|(d, f)| match &f.what {
-        What::Directory(names) => Some((*d, names)),
-        What::File(_) => None,
+        FileKind::Directory(names) => Some((*d, names)),
+        FileKind::File(_) => None,
     });
     folders.flat_map(|(d, names)| names.iter().filter(|x| *x.1 == n).map(move |x| (d, x.0.clone()))).collect()
 }

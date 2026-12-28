@@ -6,9 +6,9 @@
 //! drives, or by a thread that finds the heap full, if that has a limit (`jvm/limits.rs`). Nothing is given back: a cleared
 //! object's room isn't used again.
 //!
-//! What a collection may do in more than one way, whoever drives can choose before it ([`Wishes`]): which objects it
+//! What a collection may do in more than one way, whoever drives can choose before it ([`GcPlan`]): which objects it
 //! leaves though nobody can reach them, as one of a part of the heap does, and which references come first. And a thread
-//! can forget what a local holds that nothing will read any more, as it does in compiled code ([`Idle`]).
+//! can forget what a local holds that nothing will read any more, as it does in compiled code ([`DeadLocal`]).
 
 use crate::jvm::link::{call, STATICALLY, VIRTUAL};
 use crate::jvm::native::files::{label, Code};
@@ -40,7 +40,7 @@ pub(crate) const TIME: u64 = 16;
 
 /// How the next collection is to go.
 #[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
-pub struct Wishes {
+pub struct GcPlan {
     /// Objects that stay, by their numbers, and with each all that it leads to: else who has that could still come by one
     /// that was let go.
     pub kept: BTreeSet<u32>,
@@ -50,14 +50,14 @@ pub struct Wishes {
 
 /// A reference that a collection would clear, or a finalizer that it would have run; and the object. By their numbers.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
-pub struct Goes {
+pub struct GcAction {
     pub object: u32,
     pub reference: u32,
 }
 
 /// A local that holds an object, and that nothing reads any more.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
-pub struct Idle {
+pub struct DeadLocal {
     /// Counted from the outermost, 0.
     pub frame: u32,
     pub method: u32,
@@ -174,7 +174,7 @@ pub(crate) struct Collection {
     /// How many bytes the objects have that stay.
     pub used: u64,
     /// In the order of the list.
-    pub goes: Vec<Goes>,
+    pub goes: Vec<GcAction>,
 }
 
 impl Jvm {
@@ -202,7 +202,7 @@ impl Jvm {
         held: &[i64],
         memory: &Memory,
         soft: bool,
-        wishes: &Wishes,
+        wishes: &GcPlan,
     ) -> Collection {
         let reference = self.class_names.get(REFERENCE).copied();
         let fields = reference.map(|r| {
@@ -256,7 +256,7 @@ impl Jvm {
         let mut all = [cleared, finals].concat();
         all.sort_by_key(|n| {
             let wished = wishes.first.iter().position(|f| f == n).unwrap_or(usize::MAX);
-            (wished, if self.salt == 0 { *n as u64 } else { crate::jvm::mixed(self.salt, *n as u64) })
+            (wished, if self.salt == 0 { *n as u64 } else { crate::random::mixed(self.salt, *n as u64) })
         });
         let mut first = found.load(LIST);
         for n in all.iter().rev() {
@@ -267,7 +267,7 @@ impl Jvm {
             stores.push((LIST, first));
         }
         let object = |n: u32| self.object_number(found.referent(n));
-        let goes = all.iter().filter_map(|n| Some(Goes { object: object(*n)?, reference: *n })).collect();
+        let goes = all.iter().filter_map(|n| Some(GcAction { object: object(*n)?, reference: *n })).collect();
         Collection { stores, used, goes }
     }
 
@@ -359,7 +359,7 @@ impl Jvm {
 
 impl Thread {
     /// The locals that hold an object and that nothing reads any more.
-    pub(crate) fn idle(&self, jvm: &Jvm) -> Vec<Idle> {
+    pub(crate) fn idle(&self, jvm: &Jvm) -> Vec<DeadLocal> {
         let mut out = vec![];
         for (i, f) in self.frames.iter().enumerate() {
             let m = &jvm.methods[f.method as usize];
@@ -375,7 +375,7 @@ impl Thread {
             for l in (0..m.locals as usize).filter(|l| !is_read(*l)) {
                 let at = f.base as usize + l;
                 if let Some(object) = (at < self.slots.len()).then(|| jvm.object_number(self.slots[at])).flatten() {
-                    out.push(Idle { frame: i as u32, method: f.method, local: l as u32, object });
+                    out.push(DeadLocal { frame: i as u32, method: f.method, local: l as u32, object });
                 }
             }
         }

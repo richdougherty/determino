@@ -84,4 +84,4 @@ A machine has IPv6 if it is created with `ipv6=True` in `world.java(...)` (Java 
 - Edge-triggered epoll stops the run by name. The JDK never asks for it.
 - An urgent byte for which a non-blocking socket has no room: macOS has other words for that.
 
-In the code: `src/net/sockets.rs`, `src/os/calls.rs`, `src/net/mod.rs`, `src/jvm/native/net.rs`.
+In the code: `src/net/sockets/mod.rs`, `src/os/net_calls.rs`, `src/net/mod.rs`, `src/jvm/native/net.rs`.

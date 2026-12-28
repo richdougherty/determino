@@ -1,0 +1,311 @@
+"""A process of a machine: its threads, memory, compiled code, and garbage collector."""
+
+from __future__ import annotations
+
+import contextlib
+from typing import TYPE_CHECKING, Any, Iterable, Iterator, Optional, Union
+
+from ._compiled import Compiled, Way
+from ._determino import CHOICES
+from ._errors import NotReached
+from ._points import begins
+from ._thread import Hold, Thread
+from ._values import Array, Object, to_native
+from ._views import View, Views
+
+if TYPE_CHECKING:
+    from ._machine import Machine
+    from ._world import World
+
+
+class Clearable:
+    """A reference that the next garbage collection clears, or a finalizer that it has run, together with the object."""
+
+    def __init__(self, process: _ProcessBase, referent: tuple[int, int], reference: tuple[int, int]):
+        # Each is the number by which the collector's steps name it, and its address.
+        self._object_number, self._reference_number = referent[0], reference[0]
+        self.object, self.reference = process.object_at(referent[1]), process.object_at(reference[1])
+
+    def __repr__(self) -> str:
+        return f"<{self.object!r} of {self.reference!r}>"
+
+
+class _ProcessBase:
+    """What a process and a machine have in common. A machine's methods are those of its first process."""
+
+    _world: World
+    #: Machine and process.
+    _id: tuple[int, int]
+
+    def _owns(self, thread: Thread) -> bool:
+        return thread.who[:2] == self._id
+
+    @property
+    def _step_id(self) -> str:
+        """The process as steps name it, such as "kill 0/1"."""
+        return "/".join(map(str, self._id))
+
+    @property
+    def main(self) -> Thread:
+        return Thread(self._world, (*self._id, 0))
+
+    @property
+    def threads(self) -> list[Thread]:
+        """Threads that have not finished."""
+        return self._own_threads()
+
+    def _own_threads(self) -> list[Thread]:
+        return [t for t in self._world.threads if self._owns(t)]
+
+    def thread(self, name: str) -> Thread:
+        """The live thread with this name. For a thread that has not started yet, see `begin`; if several share a name, select
+        from `threads`, which lists the oldest first."""
+        found = [t for t in self._own_threads() if t.name == name]
+        if len(found) > 1:
+            raise ValueError(f"there are {len(found)} threads named {name!r} on {self}; `threads` contains them, oldest first")
+        if found:
+            return found[0]
+        raise NotReached(f"there is no thread named {name!r} on {self} right now; use `begin` to advance until one starts")
+
+    def begin(self, name: str, hold: Iterable[Hold] = (), *, max_steps: int = 100_000_000) -> Thread:
+        """Returns the thread with this name at its very beginning. If it has not started yet, runs all non-held threads until it
+        begins. For multiple threads, see `begin_all`."""
+        return self.begin_all(name, hold=hold, max_steps=max_steps)[0]
+
+    def begin_all(self, *names: str, hold: Iterable[Hold] = (), max_steps: int = 100_000_000) -> list[Thread]:
+        """Returns the threads with these names, each held at its very beginning until all have begun, in whatever order they
+        start. If `max_steps` steps pass without one starting, none is assumed to start; a program with a large library may need more."""
+        named = [(t.name, t) for t in reversed(self._own_threads()) if t.name in names]
+        found: dict[Optional[str], Thread] = {name: t for name, t in named if t.is_at(begins())}
+        started_earlier = sorted({name for name, _ in named if name} - set(found))
+        while missing := [n for n in names if n not in found]:
+            ended = self._world.run(until=[begins(n) for n in missing], hold=[*hold, *found.values()], max_steps=max_steps)
+            if ended.thread is None:
+                hint = f"; {', '.join(started_earlier)} started earlier: `thread` returns it" if started_earlier else ""
+                others = [name for t in self._own_threads() if (name := t.name) and name not in names]
+                hint += f"; there are {', '.join(others)}" if others else ""
+                raise NotReached(f"no thread {' or '.join(missing)} started on {self}: {ended}{hint}")
+            if self._owns(ended.thread):
+                found[ended.thread.name] = ended.thread
+            else:
+                # A thread of that name in another process: let it past its beginning.
+                ended.thread.step()
+        return [found[n] for n in names]
+
+    @property
+    def status(self) -> Optional[int]:
+        """The exit status of the process, or None if it has not ended."""
+        return self._world._native.status(self._id)
+
+    def static_field(self, name: str) -> Any:
+        """The current value of the static field `Class.field` in memory."""
+        found = self._world._native.static_field(self._id, name)
+        if found is None:
+            raise ValueError(f"no static field {name}, or its class is not loaded yet")
+        return self._from_native(found)
+
+    def static_fields(self, name: str) -> dict[str, Any]:
+        """The static fields declared by a class as currently held in memory. None of them if the class is not loaded yet."""
+        return {field: self._from_native(v) for field, v in self._world._native.statics(self._id, name)}
+
+    def views(self, of: Union[str, Object], part: Union[str, int, None] = None) -> Views:
+        """How each thread currently sees one memory location: the static field `views("Class.field")`, the field
+        `views(object, "name")`, or the element `views(array, 3)`."""
+        if isinstance(of, Object):
+            found = self._world._native.views(self._id, str(part), of._address)
+        else:
+            found = self._world._native.views(self._id, of)
+        if found is None:
+            raise ValueError(f"no value for {of}{'' if part is None else f', {part}'}")
+        name, volatile, in_memory, threads = found
+        return Views(name, volatile, self._from_native(in_memory), [View(self, *t) for t in threads])
+
+    def object_at(self, at: int) -> Any:
+        """What a reference points to: None, a str for a String, an Array, or an Object."""
+        return self._from_native(("reference", at))
+
+    def change(self, of: Union[str, Object], *rest: Any) -> None:
+        """Immediately sets a memory location to another value for all threads: `change("Class.field", 3)`,
+        `change(object, "name", "x")`, or `change(array, 3, None)`. A string creates a new String. No step of the program
+        performs this change, so subsequent behaviour is no longer what the program alone could do."""
+        name, address, value = (of, 0, *rest) if isinstance(of, str) else (str(rest[0]), of._address, rest[1])
+        self._world._native.change(self._id, name, address, *to_native(value))
+
+    def _from_native(self, value: tuple[str, Any]) -> Any:
+        """A value of the native module as Python's own or as an `Object`: the reverse of `to_native`."""
+        kind, v = value
+        if kind != "reference":
+            return v
+        if v == 0:
+            return None
+        found = self._world._native.thing(self._id, v)
+        if found is None:
+            raise ValueError(f"there is no object at {v}")
+        if found[0] == "text":
+            return found[2]
+        return (Array if found[0] == "array" else Object)(Process(self._world, *self._id), v)
+
+    def compile(self, method: str, number: Optional[int] = None, **ways: Way) -> Compiled:
+        """Compiles a method with HotSpot's C2, specified as `Main.run` or `Main.run(I)V` when overloaded. Subsequent calls run
+        that code, whose loads and stores may be fewer and in another order. As on a real JVM, paths the method has never
+        reached are left to the interpreter rather than compiled, so run it once beforehand.
+
+        `ways` controls compilation choices by the names in `determino.CHOICES`: `branch=1` takes way 1 of every such choice,
+        or pass a function that receives the description of each choice and returns which way to take. Other choices take way 0.
+        The result reports all choices made and a compilation number that reproduces the same code."""
+        return self._compile(self._find_method(method), 0, number, ways)
+
+    def compile_quickly(self, method: str) -> None:
+        """Compiles a method with HotSpot's C1 quick compiler; subsequent calls run that code. It preserves the order of loads and
+        stores and leaves no choices. However, a load can return a value the thread itself previously stored to that field,
+        even if an intervening volatile load shows that another thread stored something newer (JDK-8391181)."""
+        self._world.step(f"quick {self._step_id}/{self._find_method(method)}/0")
+
+    def code(self, method: str) -> str:
+        """Human-readable instructions for the method and all compiled versions of it."""
+        return self._world._native.code(self._id, self._find_method(method))
+
+    def compile_variants(self, method: str, *about: str, max_variants: int = 1000) -> list[int]:
+        """Compilation numbers of all distinct code variants C2 can produce when choosing freely in these matters and using
+        defaults in others. `determino.CHOICES` has their names. An error if there are more than `max_variants`."""
+        for a in about:
+            if a not in CHOICES:
+                raise ValueError(f"{a!r} is not one of {', '.join(CHOICES)}")
+        return self._world._native.compiles(self._id, self._find_method(method), 0, list(about), max_variants)
+
+    def discard(self, method: str) -> None:
+        """Discards the method's compiled code; threads running it leave it at their next poll or return."""
+        self._world.step(f"discard {self._step_id}/{self._find_method(method)}")
+
+    @property
+    def intrinsics(self) -> dict[str, str]:
+        """JDK methods that have HotSpot intrinsics modelled here, keyed by HotSpot option name, with how each is done:
+        "element", "word", "whole", or "off"; see `intrinsic`."""
+        return dict(self._world._native.intrinsics(self._id))
+
+    def intrinsic(self, name: str, on: bool = True, steps: str = "element") -> None:
+        """Configures whether subsequent calls to a JDK method run HotSpot's intrinsic or, when off, the JDK's Java code (which
+        does the same work in many more steps). All intrinsics are enabled initially. `name` is a key from `intrinsics`, a
+        method such as `sun.security.provider.SHA2.implCompress0`, or `"all"`. `steps` sets how much of an array is processed
+        in one step for `java.util.zip` checksums, `System.arraycopy`, and zlib: `"element"`, `"word"` (as many bytes as
+        HotSpot's instruction takes and processors do atomically), or `"whole"` (the entire array at once, with no other thread
+        interleaving). With `"all"`, only intrinsics with step sizes change: `intrinsic("all", steps="whole")` suits program
+        startup with many libraries, and `steps="element"` suits code under test. To disable an intrinsic from startup, give
+        the machine HotSpot's option: `options=["-XX:-UseSHA256Intrinsics"]`."""
+        self._world.step(f"intrinsic {self._step_id}/{name}/{steps if on else 'off'}")
+
+    def in_order(self, on: bool = True) -> None:
+        """When enabled, each load and store takes effect immediately for all threads, as on a single processor executing
+        operations sequentially; passing False restores the processor behaviour of `memory=`. Sequential execution is one of the
+        orders every processor allows and the fastest to run: nothing waits and no stale values are visible. Both modes start
+        by flushing all stores to memory, as after `settle`."""
+        self._world.step(f"order {self._step_id}/{'plain' if on else 'own'}")
+
+    @contextlib.contextmanager
+    def quick(self) -> Iterator[None]:
+        """Context manager for parts of a run not under test, such as a server's start:
+
+            with jvm.quick():
+                world.run(until="com.acme.Till.pay")
+
+        Within it, loads and stores execute `in_order`, and each intrinsic that can takes an array whole. Threads still take
+        turns, and everything that happens can happen on a real JVM. What is omitted are orders that another run could take
+        there. Everything is restored afterwards."""
+        before = self.intrinsics
+        was_in_order = self._world._native.in_order(self._id)
+        self.in_order()
+        self.intrinsic("all", steps="whole")
+        try:
+            yield
+        finally:
+            for name, steps in self.intrinsics.items():
+                if steps != before[name]:
+                    self.intrinsic(name, on=before[name] != "off", steps=before[name])
+            self.in_order(was_in_order)
+
+    def _find_method(self, name: str) -> int:
+        found = self._world._native.methods(self._id, name)
+        if len(found) != 1:
+            raise ValueError(f"there are {len(found)} methods matching {name}" + "".join(f"\n  {n}" for _, n in found))
+        return found[0][0]
+
+    def _compile(self, method: int, entry: int, number: Optional[int], ways: dict[str, Way]) -> Compiled:
+        """entry: the bytecode position where the compiled code begins; 0 but for a loop that a thread is in."""
+        for about in ways:
+            if about not in CHOICES:
+                raise ValueError(f"{about!r} is not one of {', '.join(CHOICES)}")
+
+        def choose(about: str, _: int, what: str) -> int:
+            way = ways.get(about, 0)
+            return way(what) if callable(way) else way
+
+        if number is None:
+            number = self._world._native.number_for(self._id, method, entry, choose)
+        elif ways:
+            raise ValueError("a number already sets every choice: leave out the named ones")
+        self._world.step(f"compile {self._step_id}/{method}/{entry}/{number}")
+        made = [c for c in self._world._native.compiled(self._id, method) if c[:2] == (entry, number)]
+        return Compiled(*made[-1])
+
+    def would_clear(self, soft: bool = False) -> list[Clearable]:
+        """What the next `collect` clears, in the order in which it reports them."""
+        return [Clearable(self, *found) for found in self._world._native.would_go(self._id, soft)]
+
+    def collect(self, soft: bool = False, *, keep: Iterable[Clearable] = (), first: Iterable[Clearable] = ()) -> None:
+        """Runs the garbage collector to reclaim unreachable objects on a machine with `gc=True`.
+
+        A JDK thread notifies the program of cleared references, so other threads must be allowed to run (`world.run(...)`, not
+        `thread.until(...)`, which runs one thread alone).
+
+        keep: entries from `would_clear` to retain in this collection, along with everything reachable from them.
+        first: references to report first, in this order."""
+        for clearable in keep:
+            self._world.step(f"keep {self._step_id}/{clearable._object_number}")
+        for clearable in first:
+            self._world.step(f"first {self._step_id}/{clearable._reference_number}")
+        self._world.step(f"collect {self._step_id}{'/soft' if soft else ''}")
+
+
+class Process(_ProcessBase):
+    """A process of a machine. See `Machine.java` to start additional processes."""
+
+    def __init__(self, world: World, machine: int, number: int):
+        self._world, self._id = world, (machine, number)
+
+    @property
+    def machine(self) -> Machine:
+        return self._world._machine(self._id[0])
+
+    @property
+    def number(self) -> int:
+        """Process index on its machine, counted from 0. Programs see it as one higher: `ProcessHandle.pid()`."""
+        return self._id[1]
+
+    @property
+    def output(self) -> str:
+        """What this process wrote to the console (other processes may write there too)."""
+        return self._world._native.output(self._id)
+
+    def kill(self) -> None:
+        """Terminates the process immediately without giving its program a say (`kill -9`). Open files are closed, its locks are
+        released, and data stored in mapped files remains."""
+        self._world.step(f"kill {self._step_id}")
+
+    def terminate(self) -> None:
+        """Requests the process to end (`kill` without a signal, or Ctrl-C at the console). A JVM runs its shutdown hooks in
+        separate threads alongside the others. Not supported on Windows."""
+        self._world.step(f"signal {self._step_id}/15")
+
+    @property
+    def command(self) -> list[str]:
+        """The program command and arguments used to start the process."""
+        return self._world._native.command(self._id)
+
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, Process) and self._id == other._id and self._world is other._world
+
+    def __hash__(self) -> int:
+        return hash(self._id)
+
+    def __repr__(self) -> str:
+        return f"<process {self._step_id}>"

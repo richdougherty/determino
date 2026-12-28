@@ -13,7 +13,7 @@ class _Pipe(io.RawIOBase):
     """What one thread writes another reads."""
 
     def __init__(self) -> None:
-        self._all: queue.Queue[bytes] = queue.Queue()
+        self._written: queue.Queue[bytes] = queue.Queue()
         self._left = b""
 
     def readable(self) -> bool:
@@ -23,11 +23,11 @@ class _Pipe(io.RawIOBase):
         return True
 
     def write(self, data: Any) -> int:
-        self._all.put(bytes(data))
+        self._written.put(bytes(data))
         return len(data)
 
     def readinto(self, into: Any) -> int:
-        self._left = self._left or self._all.get()
+        self._left = self._left or self._written.get()
         n = min(len(into), len(self._left))
         into[:n], self._left = self._left[:n], self._left[n:]
         return n
@@ -43,24 +43,24 @@ class Client:
     def __init__(self) -> None:
         there, here = _Pipe(), _Pipe()
         adapter = Adapter(Wire(io.BufferedReader(there), here))
-        self._runs = threading.Thread(target=adapter.runs, daemon=True)
-        self._runs.start()
+        self._adapter = threading.Thread(target=adapter.run, daemon=True)
+        self._adapter.start()
         self._there, self._wire = there, Wire(io.BufferedReader(here), there)
-        self._comes: queue.Queue[dict] = queue.Queue()
-        threading.Thread(target=self._reads, daemon=True).start()
+        self._messages: queue.Queue[dict] = queue.Queue()
+        threading.Thread(target=self._read, daemon=True).start()
         self._number = 0
         self._events: list[dict] = []
 
-    def _reads(self) -> None:
+    def _read(self) -> None:
         for message in self._wire:
-            self._comes.put(message)
+            self._messages.put(message)
 
-    def asks(self, command: str, **arguments: Any) -> dict:
+    def request(self, command: str, **arguments: Any) -> dict:
         """What the adapter answers. If it refuses, `Refusal`."""
         self._number += 1
-        self._wire.says("request", command=command, arguments=arguments)
+        self._wire.send("request", command=command, arguments=arguments)
         while True:
-            m = self._comes.get()
+            m = self._messages.get()
             if m["type"] == "event":
                 self._events.append(m)
             elif m["request_seq"] == self._number:
@@ -74,7 +74,7 @@ class Client:
             m = self._events.pop(0)
         else:
             try:
-                m = self._comes.get(timeout=wait)
+                m = self._messages.get(timeout=wait)
             except queue.Empty:
                 return None
         return m["event"], m.get("body") or {}
@@ -87,6 +87,6 @@ class Client:
                 return found[1]
 
     def close(self) -> None:
-        if self._runs.is_alive():
-            self._wire.says("request", command="disconnect", arguments={})
+        if self._adapter.is_alive():
+            self._wire.send("request", command="disconnect", arguments={})
         self._there.write(b"")

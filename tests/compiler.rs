@@ -15,7 +15,7 @@ fn step((m, p, t): Who) -> Step {
 }
 
 fn java(main: &str, memory: &str) -> World {
-    let classes = Path::new(env!("CARGO_MANIFEST_DIR")).join("guests/classes");
+    let classes = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/guests/classes");
     let m = java_machine("m0", Memory::named(memory).unwrap(), &classes, main).unwrap();
     World { machines: vec![started(m).unwrap()], ..World::default() }
 }
@@ -27,13 +27,13 @@ fn method(w: &World, name: &str) -> u32 {
 
 fn compile(w: &mut World, name: &str, entry: u32, number: u64) {
     let m = method(w, name);
-    w.must(Step::Compile(0, 0, m, entry, number)).unwrap_or_else(|e| panic!("{name} with {number}: {e}"));
+    w.must_step(Step::Compile(0, 0, m, entry, number)).unwrap_or_else(|e| panic!("{name} with {number}: {e}"));
 }
 
 /// The numbers for all code that it can become, if only these choices are free.
 fn all(w: &World, name: &str, entry: u32, free: &[About]) -> Vec<u64> {
     let free = |c: &Choice| free.contains(&c.about);
-    w.jvm(0, 0).unwrap().compiles(method(w, name), entry, free, 5000).unwrap()
+    w.jvm(0, 0).unwrap().compile_variants(method(w, name), entry, free, 5000).unwrap()
 }
 
 /// The first thread alone until all is over, which it is after so many steps.
@@ -61,7 +61,7 @@ fn full(name: &str) -> String {
 fn second_round(memory: &str) -> (World, Vec<String>) {
     let mut w = java("Compiles", memory);
     while w.console(0).lines().count() < 4 * METHODS.len() + 1 {
-        w.must(step(MAIN)).unwrap();
+        w.must_step(step(MAIN)).unwrap();
     }
     let mut ended = w.clone();
     ends(&mut ended);
@@ -227,7 +227,7 @@ fn a_thread_goes_over_to_compiled_code_with_all_that_it_has() {
             if w.can().unwrap().contains(&over) {
                 could += 1;
                 if could % 6 >= nth {
-                    w.must(over).unwrap();
+                    w.must_step(over).unwrap();
                     went += 1;
                     continue;
                 }
@@ -246,8 +246,8 @@ const B: Who = (0, 0, 2);
 
 /// What it stored reaches memory only when it can't go on without.
 fn until(w: &mut World, t: Who, text: &str) {
-    while !w.until(t, text).unwrap() {
-        w.must(Step::Drain(t.0, t.1, t.2)).unwrap();
+    while !w.run_until(t, text).unwrap() {
+        w.must_step(Step::Drain(t.0, t.1, t.2)).unwrap();
     }
 }
 
@@ -256,7 +256,7 @@ fn two_threads(name: &str, memory: &str) -> World {
     let mut w = java(&format!("Moves${name}"), memory);
     for _ in 0..2 {
         until(&mut w, MAIN, "spawn");
-        w.must(step(MAIN)).unwrap();
+        w.must_step(step(MAIN)).unwrap();
     }
     w
 }
@@ -265,13 +265,13 @@ fn two_threads(name: &str, memory: &str) -> World {
 /// that nothing but the compiler moves anything.
 fn outcomes(mut w: World) -> BTreeSet<String> {
     for t in [A, B] {
-        assert!(w.until(t, " Moves$").unwrap());
+        assert!(w.run_until(t, " Moves$").unwrap());
     }
     let (mut to_do, mut seen, mut out) = (vec![w], BTreeSet::new(), BTreeSet::new());
     while let Some(mut w) = to_do.pop() {
         for t in [A, B] {
             while w.describe(step(t)).contains(" own ") {
-                w.must(step(t)).unwrap();
+                w.must_step(step(t)).unwrap();
             }
         }
         let stands = [A, B].map(|t| w.describe(step(t)));
@@ -340,11 +340,11 @@ fn two_plain_accesses_of_different_fields_come_in_either_order() {
 fn both_read_nothing(name: &str, memory: &str, quirks: &[(&str, bool)]) -> bool {
     let mut w = java(&format!("Moves${name}"), memory);
     for (quirk, on) in quirks {
-        w.machines[0].quirk(quirk, *on).unwrap();
+        w.machines[0].set_quirk(quirk, *on).unwrap();
     }
     for _ in 0..2 {
         until(&mut w, MAIN, "spawn");
-        w.must(step(MAIN)).unwrap();
+        w.must_step(step(MAIN)).unwrap();
     }
     for m in ["a", "b"] {
         compile(&mut w, &format!("Moves${name}.{m}()I"), 0, 0);
@@ -356,7 +356,7 @@ fn both_read_nothing(name: &str, memory: &str, quirks: &[(&str, bool)]) -> bool 
             break;
         }
     }
-    while !w.until(B, ".s = ").unwrap() && w.step(Step::Drain(0, 0, B.2)).unwrap() {}
+    while !w.run_until(B, ".s = ").unwrap() && w.step(Step::Drain(0, 0, B.2)).unwrap() {}
     w.finish().unwrap();
     w.console(0).starts_with("0,0")
 }
@@ -395,15 +395,15 @@ fn c2_leaves_out_a_volatile_load_that_nobody_uses_and_what_comes_after_it_can_be
 fn c2s_atomic_add_doesnt_acquire_on_arm_if_nobody_takes_what_it_gives() {
     let is_too_early = |name: &str, memory: &str, has_quirk: bool| {
         let mut w = java(&format!("Moves${name}"), memory);
-        w.machines[0].quirk("c2-unused-add", has_quirk).unwrap();
+        w.machines[0].set_quirk("c2-unused-add", has_quirk).unwrap();
         for _ in 0..2 {
             until(&mut w, MAIN, "spawn");
-            w.must(step(MAIN)).unwrap();
+            w.must_step(step(MAIN)).unwrap();
         }
         compile(&mut w, &format!("Moves${name}.a()I"), 0, 0);
         until(&mut w, B, ".s = ");
         while !w.describe(step(A)).contains(".y") {
-            w.must(step(A)).unwrap();
+            w.must_step(step(A)).unwrap();
         }
         let is = w.step(Step::Older(0, 0, A.2, 1)).unwrap();
         w.finish().unwrap();
@@ -617,12 +617,12 @@ fn a_new_object_can_be_seen_before_what_its_constructor_stored() {
 /// Both threads are in their methods. Then the first of them alone for a while, then the other to its end.
 fn waits(mut w: World) -> World {
     for t in [A, B] {
-        assert!(w.until(t, " Moves$").unwrap());
+        assert!(w.run_until(t, " Moves$").unwrap());
     }
     for _ in 0..200 {
-        w.must(step(A)).unwrap();
+        w.must_step(step(A)).unwrap();
     }
-    w.alone(B).unwrap();
+    w.run_thread(B).unwrap();
     w
 }
 
@@ -632,7 +632,7 @@ fn comes_out(w: &mut World) -> bool {
         if w.describe(step(A)).contains(".r = ") {
             return true;
         }
-        w.must(step(A)).unwrap();
+        w.must_step(step(A)).unwrap();
     }
     false
 }
@@ -648,7 +648,7 @@ fn a_loop_that_waits_for_a_plain_field_goes_on_for_ever_until_its_code_is_thrown
     let mut w = waits(w);
     assert!(!comes_out(&mut w));
     let m = method(&w, name);
-    w.must(Step::Discard(0, 0, m)).unwrap();
+    w.must_step(Step::Discard(0, 0, m)).unwrap();
     assert!(comes_out(&mut w));
     w.finish().unwrap();
     assert_eq!(w.console(0), "1,1 10\n");
@@ -659,22 +659,22 @@ fn a_loop_that_waits_for_a_plain_field_goes_on_for_ever_until_its_code_is_thrown
 fn a_thread_goes_over_to_the_compiled_code_of_the_loop_that_it_is_in() {
     let name = "Moves$Waits.a()I";
     let mut w = two_threads("Waits", "plain");
-    assert!(w.until(A, " Moves$").unwrap());
+    assert!(w.run_until(A, " Moves$").unwrap());
     for _ in 0..50 {
-        w.must(step(A)).unwrap();
+        w.must_step(step(A)).unwrap();
     }
     assert!(!w.step(Step::Over(0, 0, 1)).unwrap());
     compile(&mut w, name, 0, 0);
     while !w.can().unwrap().contains(&Step::Over(0, 0, 1)) {
-        w.must(step(A)).unwrap();
+        w.must_step(step(A)).unwrap();
     }
     let mut stays = w.clone();
-    w.must(Step::Over(0, 0, 1)).unwrap();
+    w.must_step(Step::Over(0, 0, 1)).unwrap();
     for w in [&mut w, &mut stays] {
         for _ in 0..50 {
-            w.must(step(A)).unwrap();
+            w.must_step(step(A)).unwrap();
         }
-        w.alone(B).unwrap();
+        w.run_thread(B).unwrap();
     }
     assert!(comes_out(&mut stays));
     assert!(!comes_out(&mut w));
@@ -682,7 +682,7 @@ fn a_thread_goes_over_to_the_compiled_code_of_the_loop_that_it_is_in() {
 
 fn compile_quickly(w: &mut World, name: &str, entry: u32) {
     let m = method(w, name);
-    w.must(Step::Quick(0, 0, m, entry)).unwrap_or_else(|e| panic!("{name}: {e}"));
+    w.must_step(Step::Quick(0, 0, m, entry)).unwrap_or_else(|e| panic!("{name}: {e}"));
 }
 
 const QUICK: [&str; 10] = [
@@ -703,7 +703,7 @@ fn what_c1_makes_gives_one_thread_what_the_interpreter_does() {
     for memory in ["plain", "arm", "views"] {
         let mut w = java("Quick", memory);
         while w.console(0).is_empty() {
-            w.must(step(MAIN)).unwrap();
+            w.must_step(step(MAIN)).unwrap();
         }
         let mut usual = w.clone();
         for name in QUICK {
@@ -726,10 +726,10 @@ fn what_c1_makes_gives_one_thread_what_the_interpreter_does() {
 fn c1_forgets_what_was_stored_at_calls_monitors_and_other_ways() {
     let mut w = java("Quick", "plain");
     while w.console(0).is_empty() {
-        w.must(step(MAIN)).unwrap();
+        w.must_step(step(MAIN)).unwrap();
     }
     let count = |w: &World, id: u32, what: &str| {
-        let code = w.jvm(0, 0).unwrap().code_shown(id);
+        let code = w.jvm(0, 0).unwrap().disassemble(id);
         code.iter().filter(|i| i.contains(what) && i.contains("Plain")).count()
     };
     // Those of `kinds` are there twice, and those of `taken` only in the method as it was, for an object whose methods are others.
@@ -755,7 +755,7 @@ fn whole_programs_print_the_same_with_every_method_compiled_by_c1() {
         // Once at the beginning, and again when more has been called for the first time.
         for lines in [0, 3] {
             while w.console(0).lines().count() < lines && w.can().unwrap().contains(&step(MAIN)) {
-                w.must(step(MAIN)).unwrap();
+                w.must_step(step(MAIN)).unwrap();
             }
             let mut made = 0;
             for m in 0..w.jvm(0, 0).unwrap().count_of_methods() {
@@ -778,12 +778,12 @@ fn a_thread_goes_over_to_what_c1_made_of_a_loop() {
     let mut usual = w.clone();
     usual.finish().unwrap();
     while !w.machines[0].processes[0].whereabouts(0).contains("Quick.kinds") {
-        w.must(step(MAIN)).unwrap();
+        w.must_step(step(MAIN)).unwrap();
     }
-    let (method, at) = w.until_a_loop(MAIN).unwrap().unwrap();
+    let (method, at) = w.run_until_loop(MAIN).unwrap().unwrap();
     assert!(at > 0);
-    w.must(Step::Quick(0, 0, method, at)).unwrap();
-    w.must(Step::Over(0, 0, 0)).unwrap();
+    w.must_step(Step::Quick(0, 0, method, at)).unwrap();
+    w.must_step(Step::Over(0, 0, 0)).unwrap();
     w.finish().unwrap();
     assert_eq!(w.console(0), usual.console(0));
 }
@@ -795,15 +795,15 @@ fn c1_gives_a_thread_its_own_old_value_over_a_volatile_load_that_shows_a_newer_o
     const OTHER: Who = (0, 0, 1);
     for (is_quick, has_quirk, seen) in [(false, true, "12"), (true, true, "11"), (true, false, "12")] {
         let mut w = java("Quick", "plain");
-        w.machines[0].quirk("c1-keeps-own-stores", has_quirk).unwrap();
+        w.machines[0].set_quirk("c1-keeps-own-stores", has_quirk).unwrap();
         while w.console(0).lines().count() < 4 {
-            w.must(step(MAIN)).unwrap();
+            w.must_step(step(MAIN)).unwrap();
         }
         if is_quick {
             compile_quickly(&mut w, "Quick.one(LQuick;)I", 0);
         }
-        assert!(w.until(MAIN, ".w = 1").unwrap());
-        w.alone(OTHER).unwrap();
+        assert!(w.run_until(MAIN, ".w = 1").unwrap());
+        w.run_thread(OTHER).unwrap();
         w.finish().unwrap();
         assert_eq!(w.console(0).lines().nth(4), Some(seen));
     }
@@ -818,18 +818,18 @@ fn c1_leaves_out_a_zero_that_should_write_over_another_threads_value() {
     const WRITER: Who = (0, 0, 2);
     for (is_quick, has_quirk, last) in [(false, true, "1 0"), (true, true, "1 2"), (true, false, "1 0")] {
         let mut w = java("Quick", "plain");
-        w.machines[0].quirk("c1-keeps-own-stores", has_quirk).unwrap();
+        w.machines[0].set_quirk("c1-keeps-own-stores", has_quirk).unwrap();
         // It gets as far as where it waits for the first of the two threads.
-        w.alone(MAIN).unwrap();
-        w.alone(OTHER).unwrap();
+        w.run_thread(MAIN).unwrap();
+        w.run_thread(OTHER).unwrap();
         if is_quick {
             compile_quickly(&mut w, "Quick.made()I", 0);
         }
         while !w.machines[0].processes[0].whereabouts(0).contains("Quick.made") {
-            w.must(step(MAIN)).unwrap();
+            w.must_step(step(MAIN)).unwrap();
         }
         until(&mut w, MAIN, ".v ");
-        w.alone(WRITER).unwrap();
+        w.run_thread(WRITER).unwrap();
         w.finish().unwrap();
         assert_eq!(w.console(0).lines().last(), Some(last));
     }

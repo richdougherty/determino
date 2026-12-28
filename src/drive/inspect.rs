@@ -1,0 +1,277 @@
+//! What a program has at a moment, as data: threads, their calls and locals, objects and static fields.
+
+use super::*;
+use crate::drive::Who;
+use crate::guest::Stop;
+use crate::jvm::loaders::{shown, told};
+use crate::jvm::{Element, Field, Jvm, Kind};
+use crate::memory::Memory;
+use crate::os::{Body, Process};
+use crate::world::World;
+
+/// One call that a thread is in.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Call {
+    /// With dots.
+    pub class: String,
+    /// The number of the class's loader, if it is one of the program's own; [`World::look`] at `jvm` tells them apart too.
+    pub loader: Option<u32>,
+    pub method: String,
+    pub descriptor: String,
+    pub line: Option<u16>,
+    /// Where in the class file's bytes; none if the JVM made the method.
+    pub bytecode: Option<u16>,
+    /// The next instruction; of a frame that called, the call.
+    pub instruction: String,
+    pub locals: Vec<i64>,
+    pub operands: Vec<i64>,
+    /// The names that the class file has for locals here, if it has any, and which local each is.
+    pub names: Vec<(String, u16)>,
+    /// These locals' types, as descriptors, and their values by them.
+    pub descriptors: Vec<String>,
+    pub values: Vec<Value>,
+    /// The source file with the directories of its package, `com/acme/Till.java`, if the class file says it.
+    pub source: Option<String>,
+}
+
+/// A thing in a JVM's heap.
+#[derive(Clone, PartialEq, Debug)]
+pub enum HeapObject {
+    Text(String),
+    /// Its class and the values of its elements.
+    Array(String, Vec<Value>),
+    /// Its class and its fields, those of the classes above it first.
+    Object(String, Vec<(String, Value)>),
+    /// A Class object, of the class of this name.
+    Class(String),
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Value {
+    Truth(bool),
+    Char(u16),
+    Whole(i64),
+    Float(f64),
+    /// Where the object is; 0 is null.
+    Reference(i64),
+}
+
+impl World {
+    pub(super) fn process_of(&self, (m, p): (u32, u32)) -> Option<&Process> {
+        self.machines.get(m as usize)?.processes.get(p as usize)
+    }
+
+    /// All threads that there are, those that are gone too.
+    pub fn threads(&self) -> Vec<Who> {
+        let mut all = Vec::new();
+        for (m, machine) in (0..).zip(&self.machines) {
+            for (p, process) in (0..).zip(&machine.processes) {
+                all.extend((0..process.threads.len() as u32).map(|t| (m, p, t)));
+            }
+        }
+        all
+    }
+
+    pub fn is_gone(&self, (m, p, t): Who) -> bool {
+        self.process_of((m, p)).and_then(|p| p.threads.get(t as usize)).is_none_or(|t| t.gone)
+    }
+
+    /// How many of the thread's stores aren't in memory yet.
+    pub fn pending_store_count(&self, (m, p, t): Who) -> usize {
+        self.process_of((m, p)).map_or(0, |p| p.memory.waiting(t).len())
+    }
+
+    /// The thread could do its next step now.
+    pub fn can_go(&self, (m, p, t): Who) -> Result<bool, Stop> {
+        let Some(machine) = self.machines.get(m as usize) else { return Ok(false) };
+        Ok(machine.next_request(p, t)?.is_some_and(|r| machine.ways(p, t, &r) > 0))
+    }
+
+    /// The name of its Thread object: of the virtual thread, if it carries one.
+    pub fn thread_name(&self, (m, p, t): Who) -> Option<String> {
+        let process = self.process_of((m, p))?;
+        let Body::Jvm(thread) = &process.threads.get(t as usize)?.body else { return None };
+        let of = if thread.current != 0 { thread.current } else { thread.object };
+        let jvm = process.jvm()?;
+        match jvm.thing(of, &process.memory)? {
+            HeapObject::Object(_, fields) => match fields.iter().find(|f| f.0 == "name")?.1 {
+                Value::Reference(name) => jvm.java_text(name, &process.memory),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// If a thread is about to throw an exception: which, and whether its program catches it.
+    pub fn pending_exception(&self, (m, p, t): Who) -> Option<(i64, bool)> {
+        let process = self.process_of((m, p))?;
+        let Body::Jvm(thread) = &process.threads.get(t as usize)?.body else { return None };
+        thread.throws(process.jvm()?).map(|(e, caught)| (e, caught.is_some()))
+    }
+
+    /// The calls that a thread of a JVM is in, the innermost first.
+    pub fn calls(&self, (m, p, t): Who) -> Vec<Call> {
+        let process = self.process_of((m, p));
+        let thread = process.and_then(|p| p.threads.get(t as usize)).map(|t| &t.body);
+        let (Some(jvm), Some(Body::Jvm(thread))) = (process.and_then(Process::jvm), thread) else { return vec![] };
+        let (mut all, mut end) = (Vec::new(), thread.slots.len());
+        for (i, f) in thread.frames.iter().rev().enumerate() {
+            let method = &jvm.methods[f.method as usize];
+            let at = f.at as usize - (i > 0 && f.at > 0) as usize;
+            let base = f.base as usize;
+            let operands = (base + method.locals as usize).min(end);
+            let (class, name, descriptor) = parted(&method.name);
+            let bytecode = method.bytecode.get(at).copied();
+            let file = jvm.classes[method.class as usize].file.as_ref();
+            let code = method.member.and_then(|n| file?.methods[n as usize].code.as_ref());
+            let here = |from: u16, n: u16| bytecode.is_some_and(|b| b >= from && b as u32 <= from as u32 + n as u32);
+            let named: Vec<_> = code.into_iter().flat_map(|c| &c.names).filter(|n| here(n[0], n[1])).collect();
+            let text = |i: u16| file.and_then(|f| f.text(i).ok()).unwrap_or_default().to_string();
+            all.push(Call {
+                class: shown(class),
+                loader: class.rsplit_once("//").and_then(|c| c.1.parse().ok()),
+                method: name.into(),
+                descriptor: descriptor.into(),
+                line: jvm.line(method, at),
+                bytecode,
+                instruction: method.code.get(at).map_or(String::new(), |i| jvm.named(*i)),
+                locals: thread.slots[base..operands].to_vec(),
+                operands: thread.slots[operands..end].to_vec(),
+                names: named.iter().map(|n| (text(n[2]), n[4])).collect(),
+                descriptors: named.iter().map(|n| text(n[3])).collect(),
+                values: named.iter().map(|n| typed(&text(n[3]), thread.slots[base + n[4] as usize])).collect(),
+                source: jvm.source(method.class),
+            });
+            end = base;
+        }
+        all
+    }
+
+    /// Whether a thread of a JVM is within a call of this method, of whatever loader's class, named as for
+    /// [`Point::Method`].
+    pub fn is_in(&self, (m, p, t): Who, method: &str) -> bool {
+        let process = self.process_of((m, p));
+        let thread = process.and_then(|p| p.threads.get(t as usize)).map(|t| &t.body);
+        let (Some(jvm), Some(Body::Jvm(thread))) = (process.and_then(Process::jvm), thread) else { return false };
+        thread.frames.iter().any(|f| is_method(&jvm.methods[f.method as usize].name, method))
+    }
+
+    /// What is at a reference, as memory has it: a store that waits in a thread isn't in it yet.
+    pub fn heap_object(&self, of: (u32, u32), reference: i64) -> Option<HeapObject> {
+        let process = self.process_of(of)?;
+        process.jvm()?.thing(reference, &process.memory)
+    }
+
+    /// A static field, `Class.field`, as memory has it. None: there is no such class yet, or no such field.
+    pub fn static_field(&self, of: (u32, u32), name: &str) -> Option<Value> {
+        let (f, at) = self.static_at(of, name)?;
+        Some(value(f, at - f.at as u64, &self.process_of(of)?.memory))
+    }
+
+    /// The static fields that a class declares itself, as memory has them; none if it isn't there yet.
+    pub fn statics(&self, of: (u32, u32), class: &str) -> Vec<(String, Value)> {
+        let Some((process, jvm)) = self.process_of(of).and_then(|p| Some((p, p.jvm()?))) else { return vec![] };
+        let Some(c) = jvm.classes.iter().find(|c| c.statics_at != 0 && shown(&c.name) == class) else { return vec![] };
+        c.statics.iter().map(|f| (f.name.clone(), value(f, c.statics_at, &process.memory))).collect()
+    }
+
+    /// The field, and where it is.
+    pub(crate) fn static_at(&self, of: (u32, u32), name: &str) -> Option<(&Field, u64)> {
+        let jvm = self.process_of(of)?.jvm()?;
+        let name = name.replace('/', ".");
+        let (class, field) = name.rsplit_once('.')?;
+        // Which loader's it is only if that is said.
+        let is_said = class.contains(" of loader ");
+        let found = |c: &&crate::jvm::Class| is_class(&if is_said { told(&c.name) } else { shown(&c.name) }, class);
+        jvm.classes.iter().filter(found).find_map(|c| {
+            let f = c.statics.iter().find(|f| f.name == field)?;
+            (c.statics_at != 0).then(|| (f, c.statics_at + f.at as u64))
+        })
+    }
+}
+
+pub(super) fn value(f: &Field, object: u64, memory: &Memory) -> Value {
+    let e = Element::of(&f.descriptor);
+    read(e, &f.descriptor, e.cut(memory.at(object + f.at as u64, e.size())))
+}
+
+/// What a slot of a thread has, by the descriptor of its type.
+pub(super) fn typed(descriptor: &str, v: i64) -> Value {
+    read(Element::of(descriptor), descriptor, v)
+}
+
+pub(crate) fn read(e: Element, descriptor: &str, v: i64) -> Value {
+    match (e, descriptor) {
+        (Element::Truth, _) => Value::Truth(v != 0),
+        (Element::Char, _) => Value::Char(v as u16),
+        (Element::Reference, _) => Value::Reference(v),
+        (_, "F") => Value::Float(f32::from_bits(v as u32) as f64),
+        (_, "D") => Value::Float(f64::from_bits(v as u64)),
+        _ => Value::Whole(v),
+    }
+}
+
+/// A class as a program is shown it, an array as `int[]`: whatever its loader is.
+pub(super) fn named(class: &str) -> String {
+    let name = told(class);
+    name.split(" of loader ").next().unwrap_or(&name).into()
+}
+
+impl Jvm {
+    /// A class's source file, with the directories of its package.
+    pub(super) fn source(&self, class: u32) -> Option<String> {
+        let class = &self.classes[class as usize];
+        let file = class.file.as_ref()?.source.as_ref()?;
+        let package = class.name.rsplit_once("//").map_or(&*class.name, |n| n.0).rsplit_once('/');
+        Some(package.map_or(file.clone(), |p| format!("{}/{file}", p.0)))
+    }
+
+    pub(crate) fn java_text(&self, reference: i64, memory: &Memory) -> Option<String> {
+        match self.thing(reference, memory)? {
+            HeapObject::Text(t) => Some(t),
+            _ => None,
+        }
+    }
+
+    pub(super) fn thing(&self, reference: i64, memory: &Memory) -> Option<HeapObject> {
+        let o = self.object(reference).ok().filter(|o| o.at == reference as u64)?;
+        let class = &self.classes[o.class as usize];
+        let element = |i: u32| {
+            let at = o.at + self.first(class.each) + i as u64 * class.each.size() as u64;
+            class.each.cut(memory.at(at, class.each.size()))
+        };
+        Some(match &o.kind {
+            Kind::Array(n) => {
+                let of = class.name.trim_start_matches('[');
+                let of = if class.name.starts_with("[[") { "" } else { of };
+                HeapObject::Array(named(&class.name), (0..*n).map(|i| read(class.each, of, element(i))).collect())
+            }
+            Kind::Mirror(c) => HeapObject::Class(named(&self.classes[*c as usize].name)),
+            Kind::Instance | Kind::Lambda(_) => {
+                let fields: Vec<_> = class.fields.iter().map(|f| (f.name.clone(), value(f, o.at, memory))).collect();
+                if *class.name == *"java/lang/String" {
+                    if let Some(text) = self.characters(&fields, memory) {
+                        return Some(HeapObject::Text(text));
+                    }
+                }
+                HeapObject::Object(named(&class.name), fields)
+            }
+            _ => return None,
+        })
+    }
+
+    /// A String's, by its bytes and how they are coded.
+    pub(super) fn characters(&self, fields: &[(String, Value)], memory: &Memory) -> Option<String> {
+        let of = |name: &str| fields.iter().find(|f| f.0 == name).map(|f| f.1);
+        let (Value::Reference(bytes), Value::Whole(coder)) = (of("value")?, of("coder")?) else { return None };
+        let HeapObject::Array(_, bytes) = self.thing(bytes, memory)? else { return None };
+        let bytes: Vec<u8> = bytes.iter().map(|b| if let Value::Whole(b) = b { *b as u8 } else { 0 }).collect();
+        Some(match coder {
+            0 => bytes.iter().map(|b| *b as char).collect(),
+            _ => {
+                let pairs: Vec<u16> = bytes.chunks_exact(2).map(|b| u16::from_le_bytes([b[0], b[1]])).collect();
+                String::from_utf16_lossy(&pairs)
+            }
+        })
+    }
+}

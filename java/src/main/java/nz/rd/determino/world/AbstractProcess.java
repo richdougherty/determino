@@ -1,0 +1,269 @@
+package nz.rd.determino.world;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.OptionalInt;
+import java.util.TreeMap;
+
+/** Common base for a machine's first process and any other process. */
+abstract class AbstractProcess {
+    final World world;
+    /** Machine and process, as in {@code 0/1}. */
+    final String id;
+
+    AbstractProcess(World world, String id) {
+        this.world = world;
+        this.id = id;
+    }
+
+    private boolean owns(EmulatedThread t) {
+        return t.id().startsWith(id + "/");
+    }
+
+    /** Returns this process's threads that are not gone. */
+    List<EmulatedThread> ownThreads() {
+        return world.threads().stream().filter(this::owns).toList();
+    }
+
+    public EmulatedThread main() {
+        return new EmulatedThread(world, id + "/0");
+    }
+
+    /**
+     * Returns the thread with this name among those that have begun and are not gone. For a thread that has not begun
+     * yet, see {@link #begin}.
+     *
+     * @throws IllegalArgumentException if several threads have this name; {@code threads()} returns them, oldest first
+     */
+    public EmulatedThread thread(String name) {
+        List<EmulatedThread> found = ownThreads().stream().filter(t -> t.name().equals(Optional.of(name))).toList();
+        if (found.size() > 1) {
+            throw new IllegalArgumentException("there are " + found.size() + " threads " + name + " on " + this);
+        }
+        return found.stream().findFirst().orElseThrow(
+            () -> new NotReachedException("there is no thread " + name + " now on " + this));
+    }
+
+    /**
+     * Returns the thread with this name at its very beginning. If it has not begun yet, all threads except the held
+     * ones continue until it begins.
+     */
+    public EmulatedThread begin(String name, EmulatedThread... held) {
+        return begin(List.of(name), held).get(0);
+    }
+
+    /**
+     * Returns the threads with these names, each at its very beginning and held there until all have begun, in whatever
+     * order they begin.
+     */
+    public List<EmulatedThread> beginAll(String... names) {
+        return begin(List.of(names));
+    }
+
+    private List<EmulatedThread> begin(List<String> names, EmulatedThread... held) {
+        Map<String, EmulatedThread> found = new HashMap<>();
+        List<String> before = ownThreads().stream().flatMap(t -> t.name().stream()).filter(names::contains).toList();
+        for (EmulatedThread t : ownThreads()) {
+            t.name().filter(names::contains).filter(n -> t.isAt(Point.begins())).ifPresent(n -> found.putIfAbsent(n, t));
+        }
+        while (!found.keySet().containsAll(names)) {
+            World.Run run = world.run().hold(held).hold(found.values().toArray(EmulatedThread[]::new));
+            names.stream().filter(n -> !found.containsKey(n)).forEach(n -> run.until(Point.begins(n)));
+            Ended ended = run.go();
+            if (ended.thread().isPresent() && !owns(ended.at())) {
+                // Another's thread of that name: it goes on.
+                ended.at().step();
+                continue;
+            }
+            if (ended.thread().isEmpty()) {
+                throw new NotReachedException("not all of " + names + " started on " + this + ": " + ended
+                    + (before.isEmpty() ? "" : "; started earlier (`thread` returns them): " + before));
+            }
+            found.put(ended.at().name().get(), ended.at());
+        }
+        return names.stream().map(found::get).toList();
+    }
+
+    /**
+     * HotSpot's C2 compiles a method ({@code Main.run}, or {@code Main.run(I)V} if there are several). Calls from now
+     * on run that compiled code, which may have fewer loads and stores in another order. Paths the method has never
+     * reached are left to the interpreter, so run it once beforehand.
+     *
+     * @param ways how each choice that C2 can make is handled, such as {@code "loop=1"}, or {@code "branch:Main.run=1"}
+     *     for choices with this text; the last matching entry applies, and any unmatched choice uses way 0
+     * @return the compilation number, then one line for each choice: what it was about, the way taken, out of how many,
+     *     and where
+     */
+    public List<String> compile(String method, String... ways) {
+        List<Object> words = new ArrayList<>(List.of(id, method));
+        words.addAll(List.of(ways));
+        return world.ask("compile", words.toArray());
+    }
+
+    /**
+     * HotSpot's quick compiler C1 compiles a method. Calls from now on run that compiled code. It preserves the order
+     * of loads and stores and leaves no choices. However, a load can read what the thread itself previously stored in
+     * that field, even if an intervening volatile load shows that another thread stored a newer value (JDK-8391181).
+     */
+    public void compileQuickly(String method) {
+        world.ask("compile quickly", id, method);
+    }
+
+    /** Discards the method's compiled code. Threads in it leave it at their next poll or return. */
+    public void discard(String method) {
+        if (!world.truth("discard", id, method)) {
+            throw new IllegalStateException("no compiled code for " + method);
+        }
+    }
+
+    /**
+     * Returns the JDK methods for which HotSpot has its own code implemented here, keyed by HotSpot's option names, and
+     * how each is handled: {@code element} or {@code off}.
+     */
+    public Map<String, String> intrinsics() {
+        Map<String, String> all = new TreeMap<>();
+        for (String i : world.ask("intrinsics", id)) {
+            int at = i.indexOf(':');
+            all.put(i.substring(0, at), i.substring(at + 1));
+        }
+        return all;
+    }
+
+    /**
+     * Enables or disables HotSpot's own code for a JDK method from the next call onward. When off, the JDK's Java code
+     * runs instead, doing the same work in many more steps. All are on initially. To disable one from the start, pass
+     * HotSpot's option to the machine: {@code options("-XX:-UseSHA256Intrinsics")}.
+     *
+     * @param name one of {@link #intrinsics}, a method such as {@code sun.security.provider.SHA2.implCompress0}, or
+     *     {@code all}
+     */
+    public void intrinsic(String name, boolean on) {
+        intrinsic(name, on ? "element" : "off");
+    }
+
+    /**
+     * Configures HotSpot's own code for a JDK method, specifying how much of an array is taken in one step:
+     * {@code element}, or for the sums of {@code java.util.zip} also {@code word} (as many bytes as HotSpot's code
+     * takes with one instruction and processors do at once) and {@code whole} (all of it, so no other thread runs in
+     * between). {@code off} uses the JDK's Java code.
+     */
+    public void intrinsic(String name, String steps) {
+        world.step("intrinsic " + id + "/" + name + "/" + steps);
+    }
+
+    /**
+     * When on, each load and store happens immediately and for all threads from now on, as if one processor executed
+     * one operation after another; when off, they behave as the machine's processor does. That is one of the orders
+     * every processor allows, and the quickest to run: nothing waits, and no old value can be seen. Both modes begin
+     * with all stores in memory.
+     */
+    public void inOrder(boolean on) {
+        world.step("order " + id + "/" + (on ? "plain" : "own"));
+    }
+
+    /**
+     * For a part of a run that is not under test, such as a server's start:
+     *
+     * <pre>{@code
+     * try (var quick = machine.quick()) {
+     *     world.run().until(Point.says("ready")).go();
+     * }
+     * }</pre>
+     *
+     * Until closed, loads and stores happen {@link #inOrder}, and every intrinsic that can takes arrays whole. Threads
+     * still take turns, and everything that happens can happen on a real JVM. What is omitted are orders that another run
+     * on a real JVM could take. Afterwards, everything is restored to how it was before.
+     */
+    public Quick quick() {
+        Map<String, String> before = intrinsics();
+        boolean wasInOrder = world.truth("in-order", id);
+        inOrder(true);
+        intrinsic("all", "whole");
+        return () -> {
+            intrinsics().forEach((name, steps) -> {
+                if (!steps.equals(before.get(name))) {
+                    intrinsic(name, before.get(name));
+                }
+            });
+            inOrder(wasInOrder);
+        };
+    }
+
+    /** A part of a run that {@link #quick} began. */
+    public interface Quick extends AutoCloseable {
+        @Override
+        void close();
+    }
+
+    /** Returns a human-readable listing of the method's instructions and all compiled code for it. */
+    public String code(String method) {
+        return world.ask("code", id, method).get(0);
+    }
+
+    /** Returns the status the program ended with, or empty if it has not ended. */
+    public OptionalInt status() {
+        List<String> found = world.ask("status", id);
+        return found.isEmpty() ? OptionalInt.empty() : OptionalInt.of(Integer.parseInt(found.get(0)));
+    }
+
+    /**
+     * Returns the current value of the static field {@code Class.field} in memory, using the types of
+     * {@link EmulatedObject#get}.
+     */
+    public Object staticField(String name) {
+        List<String> found = world.ask("static", id, name);
+        if (found.isEmpty()) {
+            throw new IllegalArgumentException("no static field " + name + ", or its class is not loaded yet");
+        }
+        return value(found.get(0), found.get(1));
+    }
+
+    /** Returns the object referenced by a static field. */
+    public EmulatedObject object(String staticField) {
+        return (EmulatedObject) staticField(staticField);
+    }
+
+    /** What is at an address: null for 0, a String, or an EmulatedObject. */
+    public Object objectAt(long address) {
+        return value("reference", Long.toString(address));
+    }
+
+    /** A value from the library's answer, using the types of {@link EmulatedObject#get}. */
+    Object value(String kind, String text) {
+        switch (kind) {
+            case "truth":
+                return Boolean.valueOf(text);
+            case "char":
+                return text.charAt(0);
+            case "whole":
+                return Long.valueOf(text);
+            case "float":
+                return Double.valueOf(text);
+            default:
+        }
+        long address = Long.parseLong(text);
+        if (address == 0) {
+            return null;
+        }
+        HeapEntry found = heapEntry(address);
+        return found.kind() == HeapEntry.Kind.TEXT
+            ? found.values().get(0)
+            : new EmulatedObject(new EmulatedProcess(world, id), address);
+    }
+
+    HeapEntry heapEntry(long address) {
+        List<String> found = world.ask("thing", id, address);
+        if (found.isEmpty()) {
+            throw new IllegalArgumentException("there is no object at " + address);
+        }
+        return HeapEntry.parse(found);
+    }
+
+    /** Runs the garbage collector to reclaim unreachable objects. Requires {@link Machine.Settings#autoCollect}. */
+    public void collect() {
+        world.step("collect " + id);
+    }
+}

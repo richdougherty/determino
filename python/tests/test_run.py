@@ -1,0 +1,152 @@
+"""Runs and steps: where they stop, what they hold, copies and saved worlds, and what is refused."""
+import tempfile
+import unittest
+
+from support import CLASSES, said, world
+
+import determino
+
+
+class Run(unittest.TestCase):
+    def test_a_program_runs_to_its_end(self):
+        w, jvm = world("Given", arguments=["one", "two words"], options=["-Da.b=1"], processors=3)
+        self.assertEqual(w.run().reason, "rests")
+        self.assertEqual(jvm.status, 0)
+        self.assertEqual(jvm.console.splitlines()[:2], ["[one, two words] String[]", "a.b=1"])
+        self.assertEqual(jvm.threads, [])
+
+    def test_a_program_that_only_looks_round_now_and_then_rests(self):
+        w, jvm = world("Idles")
+        ended = w.run(until=determino.method("Idles$Work.does"))
+        self.assertEqual((ended.thread, ended.thread.calls[0].method), (jvm.main, "does"))
+        self.assertEqual(w.run(seconds=59).reason, "rests")
+        self.assertEqual(jvm.static_field("Idles.rounds"), 0)
+        self.assertEqual(w.run(seconds=121).reason, "rests")
+        self.assertEqual(jvm.static_field("Idles.rounds"), 2)
+        with self.assertRaisesRegex(determino.NotReached, "there are main, looks round"):
+            jvm.begin("worker", max_steps=1_000_000)
+
+    def test_a_run_goes_on_until_a_machine_says_something(self):
+        w, a = world("Echo")
+        b = w.java(CLASSES, "Echo")
+        a.type("one\ntwo\n")
+        b.type("two\n")
+        ended = w.run(until=a.says("said two"))
+        self.assertEqual((ended.thread.who, ended.point, said(a)), ((0, 0, 0), a.says("said two"), "you said one\nyou said two\n"))
+        self.assertEqual(w.run().reason, "rests")
+        self.assertEqual(said(b), "you said two\n")
+        # What was said before doesn't count.
+        self.assertEqual(w.run(until=determino.says("two")).reason, "rests")
+        b.type("two\n")
+        self.assertEqual(w.run(until=determino.says("two")).thread.who, (1, 0, 0))
+
+    def test_a_run_holds_threads_the_disk_the_network_and_time_and_nothing_else(self):
+        w, _ = world("Buffers")
+        with self.assertRaises(ValueError):
+            w.run(hold=["disks"])
+
+    def test_threads_are_taken_as_they_begin_and_run_to_their_end(self):
+        w, jvm = world("Buffers")
+        b, a = jvm.begin_all("Thread-1", "Thread-0")
+        self.assertEqual([a.who, b.who], [(0, 0, 1), (0, 0, 2)])
+        ended = w.run(until={b: determino.ENDS}, hold=[a])
+        self.assertEqual((ended.thread.who, b.is_gone, a.is_gone, a.next_step), (b.who, True, False, "own "))
+        with self.assertRaises(determino.NotReached):
+            jvm.begin_all("Thread-7")
+        with self.assertRaisesRegex(determino.NotReached, "limit after 10 steps"):
+            world("Counter")[1].begin("Thread-0", max_steps=10)
+
+    def test_of_several_threads_of_a_name_none_is_taken(self):
+        w, jvm = world("OneName")
+        w.run()
+        with self.assertRaisesRegex(ValueError, "there are 2 threads named 'worker'"):
+            jvm.thread("worker")
+        self.assertEqual([t.name for t in jvm.threads], ["main", "worker", "worker"])
+
+    def test_a_thread_that_has_not_begun_is_not_there(self):
+        _, jvm = world("Buffers")
+        with self.assertRaises(determino.NotReached):
+            jvm.thread("Thread-0")
+        begun = jvm.begin("Thread-0")
+        self.assertEqual(jvm.thread("Thread-0"), begun)
+        self.assertEqual(jvm.begin("Thread-0"), begun)  # It still stands at its beginning.
+        begun.step()
+        with self.assertRaisesRegex(determino.NotReached, "started earlier"):
+            jvm.begin("Thread-0")
+
+    def test_a_thread_that_waits_for_its_own_stores_says_so(self):
+        w, jvm = world("OneName", memory="x86")
+        with self.assertRaisesRegex(determino.NotReached, "waiting for its own stores"):
+            jvm.main.step(100_000_000)
+
+    def test_a_copy_goes_its_own_way_and_a_saved_world_is_the_same(self):
+        w, jvm = world("Buffers")
+        w.run(until="Buffers:16")
+        other = w.copy()
+        self.assertTrue(w.same_as(other))
+        w.run()
+        self.assertFalse(w.same_as(other))
+        with tempfile.TemporaryDirectory() as directory:
+            other.save(f"{directory}/world")
+            again = determino.World.load(f"{directory}/world")
+        self.assertTrue(again.same_as(other))
+        again.run()
+        self.assertTrue(again.same_as(w))
+
+    def test_a_second_machine_draws_other_random_numbers(self):
+        w = determino.World()
+        first, second, third = [w.java(CLASSES, "Orders", seed=seed) for seed in (None, None, 1)]
+        w.run()
+        self.assertNotEqual(first.console, second.console)
+        self.assertEqual(second.console, third.console)
+        alone, jvm = world("Orders")
+        alone.run()
+        self.assertEqual(jvm.console, first.console)
+
+    def test_each_component_shows_its_state(self):
+        _, jvm = world("Buffers", memory="arm")
+        for component in determino.COMPONENTS:
+            self.assertIsInstance(jvm.look(component), str)
+
+    def test_what_cannot_happen_is_an_error(self):
+        w, jvm = world("Buffers")
+        a = jvm.begin("Thread-0")
+        with self.assertRaises(determino.NotReached):
+            a.until("Buffers.main")
+        with self.assertRaises(determino.NotReached):
+            jvm.begin("nobody")
+        for wrong in ["9/9/9", "nonsense"]:
+            with self.assertRaises(ValueError):
+                w.step(wrong)
+        with self.assertRaises(ValueError):
+            jvm.static_field("Buffers.none")
+        with self.assertRaises(ValueError):
+            w.run(until="load")
+
+    def test_the_librarys_exceptions_have_a_base_class_and_the_one_they_had(self):
+        _, jvm = world("Buffers")
+        with self.assertRaises(determino.DeterminoError):
+            jvm.thread("nobody")
+        with self.assertRaises(determino.DeterminoError) as raised:
+            determino._determino.lines_of(b"not a class file")
+        self.assertEqual(type(raised.exception), determino.NotModelled)
+        self.assertIsInstance(raised.exception, RuntimeError)
+
+    def test_a_script_goes_back_and_on(self):
+        w, jvm = world("Buffers")
+        self.assertRaises(ValueError, w.back_to, "store Buffers.x")
+        w.history = True
+        w.run()
+        end = w.copy()
+        writer = w.back_to("store Buffers.x")
+        self.assertEqual((writer.name, jvm.static_field("Buffers.x")), ("Thread-0", 0))
+        self.assertIsNone(w.back_to("store Buffers.x"))
+        self.assertEqual(w.on_to("store Buffers.rb").name, "Thread-1")
+        self.assertIsNone(w.on_to("store Buffers.rb"))
+        self.assertTrue(w.same_as(end))
+        self.assertTrue(w.undo() and not w.undo() and w.redo())
+        self.assertTrue(w.same_as(end))
+
+
+if __name__ == "__main__":
+    unittest.main()
