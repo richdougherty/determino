@@ -12,11 +12,13 @@
 - [Let things fail](guides/failures.md): memory, stack, threads, and the garbage collector's moment
 - [Try what the compiler may do](guides/compiled-code.md)
 - [Debug by hand](guides/debugger.md)
+- [In VS Code](guides/vs-code.md)
 - [Write tests in Java](guides/java.md)
 
 **To look something up**
 - [Python API](reference/python.md)
 - [Points and steps](reference/points-and-steps.md): the words for where a thread stops, and for what can happen
+- [Java's debugging protocol](reference/debugging-protocol.md): how `jdb` and the IDEs come to a world, and what they find there
 - [What works, and what is still to do](features.md), and the [software that runs](software.md)
 - [What is emulated](reference/emulated/README.md), part by part, and [what isn't](reference/limits.md)
 

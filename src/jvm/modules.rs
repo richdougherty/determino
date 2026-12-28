@@ -148,6 +148,8 @@ pub fn is_option(text: &str) -> bool {
         || VERIFIES.contains(&text)
         || ASSERTS.contains(&text)
         || Intrinsic::of_option(text).is_some()
+        || text.starts_with("-javaagent:")
+        || text == "-XX:+EnableDynamicAgentLoading"
         || OPTIONS.iter().any(|o| text.starts_with(o.0))
 }
 
@@ -171,6 +173,15 @@ impl Jvm {
         }
         if let Some((i, way)) = Intrinsic::of_option(text) {
             self.has_intrinsic(Some(i), way);
+            self.given.push(text.into());
+            return Ok(());
+        }
+        if text == "-XX:+EnableDynamicAgentLoading" {
+            self.given.push(text.into());
+            return Ok(());
+        }
+        if let Some(agent) = text.strip_prefix("-javaagent:") {
+            self.has_agent(agent);
             self.given.push(text.into());
             return Ok(());
         }

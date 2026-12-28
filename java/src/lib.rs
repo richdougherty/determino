@@ -237,7 +237,17 @@ fn run(w: &mut World, words: &[&str]) -> Result<Vec<String>, No> {
     }
     let (hold, only) = (threads(hold)?, threads(only)?);
     let (time, arrives, disk) = (number(time)?, *arrives == "true", *disk == "true");
-    let run = Run { hold, only, points: all, turn: number(turn)?, most: number(most)?, time, arrives, disk };
+    let run = Run {
+        hold,
+        only,
+        points: all,
+        turn: number(turn)?,
+        most: number(most)?,
+        time,
+        arrives,
+        disk,
+        ..Run::default()
+    };
     let (ended, n) = w.run(&run)?;
     let n = n.to_string();
     Ok(match ended {

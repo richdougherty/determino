@@ -899,6 +899,14 @@ impl Power {
         }
     }
 
+    /// The same as if every store to these bytes that went out had stored this.
+    pub fn had_always(&mut self, part: Part, value: i64, last: &impl Fn(u64) -> u64) {
+        self.is_put(part, value, None, last);
+        for c in self.cores.iter_mut().filter_map(|c| c.came.get_mut(&part.cell)).flatten() {
+            c.cell = part.put(c.cell, value);
+        }
+    }
+
     /// A cell as this thread sees it now.
     pub fn seen(&self, t: u32, cell: u64) -> Option<u64> {
         self.cores.get(t as usize)?.came.get(&cell)?.last().map(|c| c.cell)

@@ -1,0 +1,294 @@
+"""What an editor says to determino by the Debug Adapter Protocol, and what it is told."""
+import io
+import json
+import pathlib
+import queue
+import subprocess
+import sys
+import threading
+import unittest
+
+HERE = pathlib.Path(__file__).parent
+sys.path.insert(0, str(HERE.parent))
+
+from determino.dap import Adapter, Wire  # noqa: E402
+
+DEBUGGED = HERE.parent.parent / "guests" / "debugged"
+TILL = str(DEBUGGED / "shop" / "Till.java")
+
+
+class Pipe(io.RawIOBase):
+    """What one thread writes another reads."""
+
+    def __init__(self):
+        self.all, self.left = queue.Queue(), b""
+
+    def write(self, data):
+        self.all.put(bytes(data))
+        return len(data)
+
+    def readable(self):
+        return True
+
+    def readinto(self, into):
+        self.left = self.left or self.all.get()
+        n = min(len(into), len(self.left))
+        into[:n], self.left = self.left[:n], self.left[n:]
+        return n
+
+
+class Editor(unittest.TestCase):
+    def setUp(self):
+        there, here = Pipe(), Pipe()
+        adapter = Adapter(Wire(io.BufferedReader(there), here))
+        self.runs = threading.Thread(target=adapter.runs, daemon=True)
+        self.runs.start()
+        self.wire, self.messages = Wire(io.BufferedReader(here), there), None
+        self.messages = iter(self.wire)
+        self.seq, self.events, self.output = 0, [], ""
+        self.addCleanup(there.write, b"")
+
+    def asks(self, command, **arguments):
+        """The body of the answer. Events that come before it are kept."""
+        self.seq += 1
+        self.wire.says("request", command=command, arguments=arguments)
+        for m in self.messages:
+            if m["type"] == "response":
+                self.assertEqual((m["request_seq"], m["command"]), (self.seq, command))
+                self.assertTrue(m["success"], m)
+                return m.get("body")
+            self.hears(m)
+
+    def refused(self, command, **arguments):
+        with self.assertRaises(AssertionError) as e:
+            self.asks(command, **arguments)
+        return str(e.exception)
+
+    def hears(self, m):
+        self.events.append(m)
+        if m["event"] == "output":
+            # On Windows a line of the program's ends as Windows has it.
+            self.output += m["body"]["output"].replace("\r\n", "\n")
+
+    def until(self, event):
+        while True:
+            for i, m in enumerate(self.events):
+                if m["event"] == event:
+                    del self.events[:i + 1]
+                    return m.get("body", {})
+            self.hears(next(self.messages))
+
+    def begins(self, lines=(), filters=(), **launch):
+        self.asks("initialize", adapterID="determino")
+        self.until("initialized")
+        self.asks("launch", mainClass="shop.Till", classPath=str(DEBUGGED / "files"), sourcePaths=[str(DEBUGGED)], **launch)
+        all = [n if isinstance(n, dict) else {"line": n} for n in lines]
+        told = self.asks("setBreakpoints", source={"path": TILL}, breakpoints=all)["breakpoints"]
+        self.asks("setExceptionBreakpoints", filters=list(filters))
+        self.asks("configurationDone")
+        return told
+
+    def stops(self):
+        """Why, whose, and the frames."""
+        body = self.until("stopped")
+        self.at = body["threadId"]
+        self.frames = self.asks("stackTrace", threadId=self.at)["stackFrames"]
+        return body["reason"], self.frames[0]["name"], self.frames[0]["line"]
+
+    def scope(self, name="Locals", frame=0):
+        scopes = {s["name"]: s for s in self.asks("scopes", frameId=self.frames[frame]["id"])["scopes"]}
+        return self.opened(scopes[name]["variablesReference"])
+
+    def opened(self, reference, **some):
+        return {v["name"]: v for v in self.asks("variables", variablesReference=reference, **some)["variables"]}
+
+    def test_it_stops_at_a_line_and_shows_what_is_there(self):
+        [there, blank, none] = self.begins([15, 16, 99])
+        self.assertEqual((there["verified"], there["line"]), (True, 15))
+        # The next line that has code.
+        self.assertEqual((blank["verified"], blank["line"]), (True, 17))
+        self.assertFalse(none["verified"])
+        self.assertEqual(self.stops(), ("breakpoint", "shop.Till.pay", 15))
+        self.assertEqual(self.frames[0]["source"], {"name": "Till.java", "path": TILL})
+        self.assertEqual([f["name"] for f in self.frames], ["shop.Till.pay", "shop.Till.main"])
+        locals = self.scope()
+        self.assertEqual({n: v["value"] for n, v in locals.items() if n != "this"},
+                         {"who": '"main"', "amount": "0", "before": "0"})
+        this = self.opened(locals["this"]["variablesReference"])
+        self.assertEqual(this["balance"]["value"], "0")
+        self.assertEqual((this["coins"]["value"], this["coins"]["indexedVariables"]), ("int[3]", 3))
+        coins = self.opened(this["coins"]["variablesReference"], start=1, count=2)
+        self.assertEqual([(n, v["value"]) for n, v in coins.items()], [("[1]", "2"), ("[2]", "5")])
+        self.assertEqual(self.scope("Static fields")["opened"]["value"], "1")
+        of = self.frames[0]["id"]
+        for words, value in {"this.coins[2]": "5", "before": "0", "who": '"main"', "shop.Till.opened": "1"}.items():
+            self.assertEqual(self.asks("evaluate", expression=words, frameId=of, context="watch")["result"], value)
+        self.assertIn("nothing", self.refused("evaluate", expression="nothing", frameId=of, context="hover"))
+
+    def test_a_variable_gets_another_value(self):
+        self.begins([15])
+        self.stops()
+        [locals, statics, memory] = [s["variablesReference"] for s in self.asks("scopes", frameId=self.frames[0]["id"])["scopes"]]
+        this = self.opened(locals)["this"]["variablesReference"]
+        coins = self.opened(this)["coins"]["variablesReference"]
+        for of, name, value in [(locals, "amount", "7"), (locals, "before", "amount"), (locals, "who", '"nobody"'), (statics, "opened", "-3"),
+                                (coins, "[2]", "10")]:
+            told = self.asks("setVariable", variablesReference=of, name=name, value=value)["value"]
+            self.assertEqual(told, {"amount": "7"}.get(value, value))
+            self.assertEqual(self.opened(of)[name]["value"], told)
+        self.assertIn("can't be", self.refused("setVariable", variablesReference=locals, name="who", value="12"))
+        self.assertIn("change the field itself", self.refused("setVariable", variablesReference=memory, name="opened", value="1"))
+        # The program goes on with them.
+        self.asks("next", threadId=self.at)
+        self.assertEqual(self.stops()[2], 17)
+        self.assertEqual(self.opened(self.scope()["this"]["variablesReference"])["balance"]["value"], "14")
+
+    def test_steps(self):
+        self.begins([32])
+        self.assertEqual(self.stops(), ("breakpoint", "shop.Till.main", 32))
+        self.asks("stepIn", threadId=self.at)
+        self.assertEqual(self.stops(), ("step", "shop.Till.pay", 14))
+        self.asks("next", threadId=self.at)
+        self.assertEqual(self.stops(), ("step", "shop.Till.pay", 15))
+        self.asks("stepOut", threadId=self.at)
+        self.assertEqual(self.stops()[1], "shop.Till.main")
+        # Its breakpoint counts within a step too.
+        self.asks("next", threadId=self.at)
+        self.asks("setBreakpoints", source={"path": TILL}, breakpoints=[{"line": 14}])
+        self.stops()
+        self.asks("continue", threadId=self.at)
+        self.assertEqual(self.stops(), ("breakpoint", "shop.Till.pay", 14))
+        self.asks("next", threadId=self.at, granularity="instruction")
+        self.assertEqual(self.stops(), ("step", "shop.Till.pay", 14))
+
+    def test_a_breakpoint_with_a_condition_a_count_or_words(self):
+        self.begins([{"line": 14, "condition": "amount >= 2", "hitCondition": "2"},
+                     {"line": 17, "logMessage": "{who} paid {amount}"}])
+        self.assertEqual(self.stops(), ("breakpoint", "shop.Till.pay", 14))
+        # Those with 0 and 1 came by before.
+        self.assertEqual(self.scope()["amount"]["value"], "2")
+        self.asks("setBreakpoints", source={"path": TILL}, breakpoints=[{"line": 17, "logMessage": "{who} paid {amount}"}])
+        self.asks("continue", threadId=self.at)
+        self.until("terminated")
+        self.assertIn('"main" paid 1\n', self.output)
+        self.assertIn('"other" paid 10\n', self.output)
+
+    def test_it_stops_before_a_field_is_written(self):
+        self.begins([14])
+        self.stops()
+        this = self.scope()["this"]["variablesReference"]
+        self.opened(this)
+        told = self.asks("dataBreakpointInfo", variablesReference=this, name="balance")
+        self.assertRegex(told["dataId"], r"shop.Till@\d+.balance")
+        self.assertIsNone(self.asks("dataBreakpointInfo", name="amount")["dataId"])
+        self.asks("setBreakpoints", source={"path": TILL}, breakpoints=[])
+        self.asks("setDataBreakpoints", breakpoints=[{"dataId": told["dataId"], "accessType": "write"}])
+        self.asks("continue", threadId=self.at)
+        self.assertEqual(self.stops(), ("data breakpoint", "shop.Till.pay", 15))
+        self.asks("setDataBreakpoints", breakpoints=[])
+        self.asks("setFunctionBreakpoints", breakpoints=[{"name": "shop.Till.refuses"}])
+        self.asks("continue", threadId=self.at)
+        self.assertEqual(self.stops()[:2], ("function breakpoint", "shop.Till.refuses"))
+
+    def test_exceptions_and_the_end(self):
+        self.begins(filters=["uncaught"])
+        self.assertEqual(self.stops(), ("exception", "shop.Till.main", 40))
+        told = self.asks("exceptionInfo", threadId=self.at)
+        self.assertEqual((told["exceptionId"], told["description"], told["breakMode"]),
+                         ("java.lang.IllegalStateException", "closed", "unhandled"))
+        self.asks("setExceptionBreakpoints", filters=[])
+        self.asks("continue", threadId=self.at)
+        self.assertEqual(self.until("exited")["exitCode"], 1)
+        self.until("terminated")
+        self.assertIn("negative: -1\n113\n", self.output)
+        self.asks("disconnect")
+        self.runs.join(10)
+        self.assertFalse(self.runs.is_alive())
+
+    def test_caught_exceptions_if_they_are_asked_for(self):
+        self.begins(filters=["caught"])
+        while self.stops()[1] != "shop.Till.refuses":
+            self.asks("continue", threadId=self.at)
+        self.assertEqual(self.frames[0]["line"], 22)
+
+    def test_a_thread_goes_on_alone_and_the_console_has_the_debuggers_commands(self):
+        self.begins([36])
+        self.stops()
+        names = [t["name"] for t in self.asks("threads")["threads"]]
+        self.assertIn("other", names)
+        self.asks("next", threadId=self.at, singleThread=True)
+        self.assertEqual(self.stops(), ("step", "shop.Till.main", 37))
+        of = self.frames[0]["id"]
+        said = self.asks("evaluate", expression="threads", frameId=of, context="repl")["result"]
+        self.assertIn("other", said)
+        # A command that changes the world has the editor look again.
+        self.asks("evaluate", expression="line all", frameId=of, context="repl")
+        self.assertEqual(self.stops(), ("step", "shop.Till.main", 38))
+        self.assertIn("gone on", self.refused("scopes", frameId=1000))
+
+    def test_who_waits_for_ever_is_shown(self):
+        self.asks("initialize", adapterID="determino")
+        self.asks("launch", mainClass="Waits", classPath=str(DEBUGGED / "files"), sourcePaths=[str(DEBUGGED)])
+        self.asks("configurationDone")
+        self.assertEqual(self.until("stopped")["description"], "Nothing more can happen")
+        there = {t["name"]: t["id"] for t in self.asks("threads")["threads"]}
+        for name in ("main", "one"):
+            [first, *_] = self.asks("stackTrace", threadId=there[name])["stackFrames"]
+            self.assertEqual((first["name"], first["line"]), ("Waits.takes", 10))
+
+    def test_a_program_that_goes_on_for_ever_can_be_paused(self):
+        self.asks("initialize", adapterID="determino")
+        self.asks("launch", mainClass="Waits", args="spins", classPath=str(DEBUGGED / "files"), sourcePaths=[str(DEBUGGED)])
+        self.asks("configurationDone")
+        self.asks("pause", threadId=1)
+        self.assertEqual(self.stops(), ("pause", "Waits.main", 17))
+        # And a breakpoint can come while it goes on.
+        self.asks("continue", threadId=self.at)
+        self.asks("setBreakpoints", source={"path": str(DEBUGGED / "Waits.java")}, breakpoints=[{"line": 17}])
+        self.assertEqual(self.stops(), ("breakpoint", "Waits.main", 17))
+
+    def test_it_goes_back_from_the_end(self):
+        self.begins(stopAtEnd=True)
+        self.assertEqual(self.until("stopped")["description"], "The program has ended")
+        [main] = self.asks("threads")["threads"]
+        self.asks("setBreakpoints", source={"path": TILL}, breakpoints=[{"line": 15, "condition": "amount < 50"}])
+        self.asks("reverseContinue", threadId=main["id"])
+        self.assertEqual(self.stops(), ("breakpoint", "shop.Till.pay", 15))
+        last = self.scope()["who"]["value"], self.scope()["amount"]["value"]
+        self.assertIn(last, [('"other"', "10"), ('"main"', "2")])
+        self.asks("stepBack", threadId=self.at)
+        self.assertEqual(self.stops(), ("step", "shop.Till.pay", 14))
+        self.asks("setBreakpoints", source={"path": TILL}, breakpoints=[])
+        self.asks("reverseContinue", threadId=self.at)
+        self.assertEqual(self.until("stopped")["description"], "At the beginning")
+        # On again from there, to the same end.
+        self.asks("continue", threadId=main["id"])
+        self.assertEqual(self.until("stopped")["description"], "The program has ended")
+        self.assertIn("negative: -1\n113\n", self.output)
+
+    def test_a_field_opens_to_what_each_thread_has(self):
+        self.begins([17], memory="x86")
+        self.stops()
+        fields = self.scope("Memory, as each thread has it")
+        # The store of `balance` can still be on its way; then it comes first.
+        self.assertEqual(set(fields), {"names", "balance", "coins", "opened"})
+        threads = self.opened(fields["balance"]["variablesReference"])
+        self.assertRegex(threads["main"]["value"], r"^0(; on its way: 0)?$")
+
+    def test_as_a_program(self):
+        body = json.dumps({"seq": 1, "type": "request", "command": "initialize"}).encode()
+        end = json.dumps({"seq": 2, "type": "request", "command": "disconnect"}).encode()
+        said = b"".join(b"Content-Length: %d\r\n\r\n%s" % (len(b), b) for b in (body, end))
+        # The input stays open, as an editor leaves it.
+        with subprocess.Popen([sys.executable, "-m", "determino.dap"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                              cwd=HERE.parent) as adapter:
+            adapter.stdin.write(said)
+            adapter.stdin.flush()
+            told = list(Wire(adapter.stdout, io.BytesIO()))
+            self.assertEqual(adapter.wait(), 0)
+        self.assertEqual([m.get("command") or m["event"] for m in told], ["initialize", "initialized", "disconnect"])
+        self.assertTrue(told[0]["body"]["supportsDataBreakpoints"])
+
+
+if __name__ == "__main__":
+    unittest.main()

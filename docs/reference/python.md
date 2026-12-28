@@ -93,6 +93,30 @@ nothing else can happen, for threads that are held, too).
 run `rests`: `seconds=1` for a program with a thread that looks round every minute and does nothing else.
 - `turn`: so many steps a thread does at most before the next has its turn.
 
+**`history`**
+
+Whether what is done from now on is written down, so that one can go back over it. Off at first. What a script changes
+by other means than steps and runs can be gone back over, but not into.
+
+**`back_to(*points)`**
+
+Back to the last time before now that a thread stood at one of the points, as `run` takes them, and that thread:
+`world.back_to("store Box.ready")` is before the last write of it. None: there was none since the history began, and the
+world is as it was. It takes about as long as what was done since took.
+
+**`on_to(*points)`**
+
+On through what was gone back over, to the next time that a thread stands at one of the points. None: to its end. What is
+done in any other way takes the place of what was still to come.
+
+**`undo()`**
+
+Back to before the last run or change, or before some single steps on end. False: there is nothing.
+
+**`redo()`**
+
+On to after what was gone back over: a run, a change, or some steps. False: there is nothing.
+
 **`can()`**
 
 Each thing that can happen next, as `step` takes it.
@@ -158,9 +182,24 @@ With what the process ended. None: it hasn't.
 
 The static field `Class.field`, as memory has it now.
 
+**`statics(name)`**
+
+The static fields that a class declares, as memory has them now. None of them if the class isn't there yet.
+
+**`views(of, part=None)`**
+
+How each thread has one place in memory: the static field `views("Class.field")`, the field `views(object, "name")`,
+or the element `views(array, 3)`.
+
 **`object(at)`**
 
 What a reference leads to: None, a str for a String, an Array or an Object.
+
+**`change(of, *rest)`**
+
+Gives a place in memory another value at once, for all threads: `change("Class.field", 3)`, `change(object, "name", "x")`,
+`change(array, 3, None)`. A string becomes a new String. No step of the program does it, so what comes after is no longer
+what the program alone could do.
 
 **`compile(method, number=None, **ways)`**
 
@@ -354,7 +393,7 @@ own beside the others. Not on Windows.
 
 The program that it was started as, and the words after it.
 
-And, of this process, what a [machine](#machine) has: `main`, `threads`, `thread(name)`, `begin(name, hold=(), *, most=100000000)`, `begin_all(*names, hold=(), most=100000000)`, `status`, `static(name)`, `object(at)`, `compile(method, number=None, **ways)`, `compile_quickly(method)`, `code(method)`, `compiles(method, *about, most=1000)`, `discard(method)`, `intrinsics`, `intrinsic(name, on=True, steps='element')`, `in_order(on=True)`, `quick()`, `would_clear(soft=False)`, `collect(soft=False, *, keep=(), first=())`.
+And, of this process, what a [machine](#machine) has: `main`, `threads`, `thread(name)`, `begin(name, hold=(), *, most=100000000)`, `begin_all(*names, hold=(), most=100000000)`, `status`, `static(name)`, `statics(name)`, `views(of, part=None)`, `object(at)`, `change(of, *rest)`, `compile(method, number=None, **ways)`, `compile_quickly(method)`, `code(method)`, `compiles(method, *about, most=1000)`, `discard(method)`, `intrinsics`, `intrinsic(name, on=True, steps='element')`, `in_order(on=True)`, `quick()`, `would_clear(soft=False)`, `collect(soft=False, *, keep=(), first=())`.
 
 ## Played
 
@@ -489,6 +528,15 @@ it isn't thought to come there.
 
 To the next line of its source, over the calls on the way or into them. Alone, or `all` go on beside it.
 
+**`back_a_line()`**
+
+Back to where it began the line before, in the same call or in the one that called it. From within a line: to its
+beginning. Only with `world.history`.
+
+**`back_a_step()`**
+
+Back to before its last step: an access to memory, a lock or the system. Only with `world.history`.
+
 **`alone()`**
 
 Until it waits or is gone.
@@ -544,6 +592,14 @@ One call that a thread is in.
 
 The locals by their names, where the class file has them (javac -g). A reference is a number here:
 `thread.process.object(number)` is what is there.
+
+**`values`**
+
+The same with each local as what it is: an object, a string, a number, a truth.
+
+**`change(name, value)`**
+
+Gives a local another value: a number, a truth, a string, an object or None. No step of the program does it.
 
 **`object(local)`**
 

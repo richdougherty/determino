@@ -9,7 +9,7 @@ These were tried with JDK 21.0.13 and 25.0.5 for Linux, alike on both.
 | What a program wants | Stops at |
 |---|---|
 | **To draw** with `java.awt`: `Graphics2D`, fonts, JPEG, scaling an image. Headless, a `BufferedImage` can be made, its pixels set and read, and written as PNG, GIF or BMP | the native method |
-| **A Java agent**, by `-javaagent` or by attaching to a JVM. Mockito 5 does so. It needs none with two files in `mockito-extensions`: `org.mockito.plugins.MockMaker` with the line `mock-maker-subclass`, and `org.mockito.plugins.MemberAccessor` with `member-accessor-reflection`. Final classes and static methods can't be mocked then | the option, or `Perf.attach0` |
+| **Of a Java agent**: `Boot-Class-Path` in its manifest, prefixes of native methods, `getInitiatedClasses`; and a word to another JVM by `sun.tools.attach` but `load` | what it wants |
 | **To start a program** by `ProcessBuilder` or `Runtime.exec` that is on the machine's disk, but is neither `java` nor [played by the script](emulated/jvm.md#processes-and-signals) | the program's name |
 
 ## It ends otherwise than on a real JVM

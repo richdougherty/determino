@@ -753,6 +753,7 @@ impl Machine {
                 _ => true,
             },
             Request::Collect | Request::Room(_) => p.stands_still(),
+            Request::NewVersions => p.all_stop(),
             Request::TakeList(at) => p.memory.at(*at, 4) != 0,
             Request::Sleep(until) => p.monitors.interrupted.contains(&t) || over(&Some(*until)),
             Request::Lingers { socket, until } => {
@@ -766,6 +767,7 @@ impl Machine {
                 others.all(|(n, o)| o.gone || p.daemon(n))
             }
             Request::Receive { port } => self.inbox.contains_key(port),
+            Request::Attached { process, agent } => self.has_started(*process, *agent).is_some(),
             Request::WaitFor { process, .. } => self.has_waited(p_number, *process),
             Request::Awaits { process, until } => {
                 p.monitors.interrupted.contains(&t) || self.has_waited(p_number, *process) || over(until)
@@ -903,6 +905,10 @@ impl Machine {
                 Ok(Answer::Done)
             }
             Request::Room(size) => Ok(Answer::Word(process.looks_for(size) as i64)),
+            Request::NewVersions => {
+                process.changes(t);
+                Ok(Answer::Done)
+            }
             Request::Collect => {
                 process.collect_as_wished(false);
                 Ok(Answer::Done)
@@ -1003,6 +1009,13 @@ impl Machine {
             Request::Launch(l) => {
                 self.served.0 += 1;
                 self.launches(p, t, &l)
+            }
+            Request::Attach { process, agent } => {
+                self.served.0 += 1;
+                Ok(self.attach(process, &agent).map_or(Answer::Error("ESRCH".into()), |n| Answer::Word(n as i64)))
+            }
+            Request::Attached { process, agent } => {
+                Ok(Answer::Word(self.has_started(process, agent).expect("it is ready")))
             }
             Request::WaitFor { process, reaps } => {
                 Ok(self.waited(p, process, reaps).unwrap_or_else(|e| Answer::Error(e.into())))

@@ -14,8 +14,11 @@ use crate::profile::Profile;
 use crate::world::{Step, World};
 use std::collections::HashMap;
 
+/// Whoever is told where a run comes past: the world as it is there, which thread, which point, and after how many steps.
+pub type Tells<'t> = &'t mut dyn FnMut(&World, Who, usize, u64);
+
 /// One call that a thread is in.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Debug)]
 pub struct Call {
     /// With dots.
     pub class: String,
@@ -32,6 +35,11 @@ pub struct Call {
     pub operands: Vec<i64>,
     /// The names that the class file has for locals here, if it has any, and which local each is.
     pub names: Vec<(String, u16)>,
+    /// These locals' types, as descriptors, and their values by them.
+    pub descriptors: Vec<String>,
+    pub values: Vec<Value>,
+    /// The source file with the directories of its package, `com/acme/Till.java`, if the class file says it.
+    pub source: Option<String>,
 }
 
 /// A thing in a JVM's heap.
@@ -64,6 +72,8 @@ pub enum Point {
     Method(String),
     /// Before the first instruction of a line, in a method or anywhere in a class.
     Line(String, u16),
+    /// Before the first instruction of a line of a source file, `com/acme/Till.java`, in whatever class it is.
+    Source(String, u16),
     /// Before the instruction that is so far into a method's bytes, as `javap -c` numbers them.
     Instruction(String, u16),
     /// Before a step that has to do with this place: `Class.field`, of whatever object, by the name of its own class or
@@ -82,8 +92,33 @@ pub enum Point {
     /// with this number, or any.
     Says(Option<u32>, String),
     /// Where the source goes on for a thread that was so many calls deep at this line: another line of the same call or of
-    /// one that called it; or of one that it calls, too. Where there is no line, it goes on.
-    Next { deep: usize, line: u16, into: bool },
+    /// one that called it; or of one that it calls, too. Where there is no line, it goes on. With no line given it is
+    /// wherever the next instruction is. In classes of these names, with a `*` at an end, it goes on too.
+    Next { deep: usize, line: Option<u16>, goes: Goes, without: Vec<String> },
+    /// Before this instruction, by its place in the class file's bytes, of a method of this process by its number.
+    Code((u32, u32), u32, u16),
+    /// A class of one of these names has just been defined, by this thread: nothing of it has run. With a `*` at an end.
+    Defines(Vec<String>),
+    /// Before an exception is thrown, by an instruction or by the JVM.
+    Throws,
+}
+
+/// How far a [`Point::Next`] goes.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Goes {
+    Into,
+    Over,
+    /// To the caller, in the middle of its line.
+    Out,
+}
+
+/// `java.*`, `*.Main` or `a.Main`; and `*`.
+pub(crate) fn is_like(name: &str, pattern: &str) -> bool {
+    match (pattern.strip_prefix('*'), pattern.strip_suffix('*')) {
+        (Some(end), _) => name.ends_with(end),
+        (_, Some(start)) => name.starts_with(start),
+        _ => name == pattern,
+    }
 }
 
 /// How a run ended.
@@ -122,6 +157,8 @@ pub struct Run {
     pub arrives: bool,
     /// The disks do what waits once nothing else can happen. If not, what programs don't sync stays unsafe.
     pub disk: bool,
+    /// These have been told of already, where they stand now: they count again once they have gone on.
+    pub past: Vec<Who>,
 }
 
 impl Default for Run {
@@ -135,6 +172,7 @@ impl Default for Run {
             time: u64::MAX,
             arrives: true,
             disk: true,
+            past: vec![],
         }
     }
 }
@@ -175,6 +213,13 @@ fn parted(name: &str) -> (&str, &str, &str) {
     (class, method, descriptor)
 }
 
+/// Where in a method the line begins, each time that it does: a jump back within it isn't another beginning.
+fn begins(jvm: &Jvm, m: &Method, line: u16) -> Option<Vec<bool>> {
+    let on: Vec<bool> = (0..m.code.len()).map(|at| jvm.line(m, at) == Some(line)).collect();
+    let begins = |at: usize| on[at] && (at == 0 || !on[at - 1]);
+    Some((0..on.len()).map(begins).collect()).filter(|b: &Vec<bool>| b.contains(&true))
+}
+
 impl Point {
     /// What it is, then its words: `["line", "Main.run", "12"]`, `["place", "Main.x", "store"]`.
     pub fn of(words: &[&str]) -> Result<Point, String> {
@@ -182,6 +227,8 @@ impl Point {
         Ok(match *words {
             ["method", m] => Point::Method(m.into()),
             ["line", m, n] => Point::Line(m.into(), number(n)?),
+            ["source", file, n] => Point::Source(file.into(), number(n)?),
+            ["throws"] => Point::Throws,
             ["instruction", m, at] => Point::Instruction(m.into(), number(at)?),
             ["place", p, kind] => Point::Place(p.into(), kind.into()),
             ["new", class] => Point::New(class.into()),
@@ -191,7 +238,8 @@ impl Point {
             ["says", "", t] => Point::Says(None, t.into()),
             ["says", m, t] => Point::Says(Some(number(m)? as u32), t.into()),
             ["next" | "into", deep, line] => {
-                Point::Next { deep: number(deep)? as usize, line: number(line)?, into: words[0] == "into" }
+                let goes = if words[0] == "into" { Goes::Into } else { Goes::Over };
+                Point::Next { deep: number(deep)? as usize, line: Some(number(line)?), goes, without: vec![] }
             }
             _ => return Err(format!("no point is written {words:?}")),
         })
@@ -212,11 +260,16 @@ impl Point {
                 let first = m.bytecode.iter().position(|b| b == at)?;
                 Some((0..m.code.len()).map(|n| n == first).collect())
             }
+            Point::Throws => {
+                Some(m.code.iter().map(|i| *i == Ins::Throw).collect()).filter(|b: &Vec<bool>| b.contains(&true))
+            }
             Point::Line(wanted, line) if is(wanted) || is_class(class, &wanted.replace('/', ".")) => {
-                let on: Vec<bool> = (0..m.code.len()).map(|at| jvm.line(m, at) == Some(*line)).collect();
-                // Where the line begins, each time that it does: a jump back within it isn't another beginning.
-                let begins = |at: usize| on[at] && (at == 0 || !on[at - 1]);
-                Some((0..on.len()).map(begins).collect()).filter(|b: &Vec<bool>| b.contains(&true))
+                begins(jvm, m, *line)
+            }
+            Point::Source(file, line) if jvm.source(m.class).is_some_and(|s| s == *file) => begins(jvm, m, *line),
+            Point::Code(_, of, at) if *of == method => {
+                let first = m.bytecode.iter().position(|b| b >= at)?;
+                Some((0..m.code.len()).map(|n| n == first).collect())
             }
             _ => None,
         }
@@ -241,7 +294,16 @@ impl Point {
         if gone || *self == Point::Ends {
             return Ok(gone && *self == Point::Ends);
         }
-        if let Point::Method(_) | Point::Line(..) | Point::Instruction(..) = self {
+        if matches!(self, Point::Code(of, ..) if *of != (who.0, who.1)) {
+            return Ok(false);
+        }
+        if let Point::Method(_)
+        | Point::Line(..)
+        | Point::Source(..)
+        | Point::Instruction(..)
+        | Point::Code(..)
+        | Point::Throws = self
+        {
             let Some((method, at)) = process.stands_in(who.2) else { return Ok(false) };
             let Program::Jvm(jvm) = &process.program else { return Ok(false) };
             if jvm.methods[method as usize].code.is_empty() {
@@ -262,16 +324,21 @@ impl Point {
             let made = told(&jvm.classes[*c as usize].name);
             return Ok(is_class(made.split(" of loader ").next().unwrap_or(&made), &wanted.replace('/', ".")));
         }
-        if let Point::Next { deep, line, into } = *self {
+        if let Point::Next { deep, line, goes, without } = self {
             let calls = process.threads.get(who.2 as usize).map(|t| &t.body);
             let (Some(Body::Jvm(thread)), Some(jvm)) = (calls, process.jvm()) else { return Ok(false) };
             let n = thread.frames.len();
-            if n > deep && !into {
+            if n > *deep && *goes != Goes::Into || n >= *deep && *goes == Goes::Out {
                 return Ok(false);
             }
             let Some((method, at)) = process.stands_in(who.2) else { return Ok(false) };
-            let now = jvm.line(&jvm.methods[method as usize], at as usize);
-            return Ok(now.is_some_and(|now| now != line || n != deep));
+            let method = &jvm.methods[method as usize];
+            let now = jvm.line(method, at as usize);
+            if !now.is_some_and(|now| *line != Some(now) || n != *deep) {
+                return Ok(false);
+            }
+            let class = shown(parted(&method.name).0);
+            return Ok(!without.iter().any(|w| is_like(&class, w)));
         }
         let Some(r) = world.stands(who)?.filter(|r| *r != Request::Own) else { return Ok(false) };
         Ok(match self {
@@ -408,6 +475,13 @@ impl World {
         }
     }
 
+    /// If a thread is about to throw an exception: which, and whether its program catches it.
+    pub fn throws(&self, (m, p, t): Who) -> Option<(i64, bool)> {
+        let process = self.process_of((m, p))?;
+        let Body::Jvm(thread) = &process.threads.get(t as usize)?.body else { return None };
+        thread.throws(process.jvm()?).map(|(e, caught)| (e, caught.is_some()))
+    }
+
     /// The calls that a thread of a JVM is in, the innermost first.
     pub fn calls(&self, (m, p, t): Who) -> Vec<Call> {
         let process = self.process_of((m, p));
@@ -424,7 +498,7 @@ impl World {
             let file = jvm.classes[method.class as usize].file.as_ref();
             let code = method.member.and_then(|n| file?.methods[n as usize].code.as_ref());
             let here = |from: u16, n: u16| bytecode.is_some_and(|b| b >= from && b as u32 <= from as u32 + n as u32);
-            let named = code.into_iter().flat_map(|c| &c.names).filter(|n| here(n[0], n[1]));
+            let named: Vec<_> = code.into_iter().flat_map(|c| &c.names).filter(|n| here(n[0], n[1])).collect();
             let text = |i: u16| file.and_then(|f| f.text(i).ok()).unwrap_or_default().to_string();
             all.push(Call {
                 class: shown(class),
@@ -436,7 +510,10 @@ impl World {
                 instruction: method.code.get(at).map_or(String::new(), |i| jvm.named(*i)),
                 locals: thread.slots[base..operands].to_vec(),
                 operands: thread.slots[operands..end].to_vec(),
-                names: named.map(|n| (text(n[2]), n[3])).collect(),
+                names: named.iter().map(|n| (text(n[2]), n[4])).collect(),
+                descriptors: named.iter().map(|n| text(n[3])).collect(),
+                values: named.iter().map(|n| typed(&text(n[3]), thread.slots[base + n[4] as usize])).collect(),
+                source: jvm.source(method.class),
             });
             end = base;
         }
@@ -460,18 +537,29 @@ impl World {
 
     /// A static field, `Class.field`, as memory has it. None: there is no such class yet, or no such field.
     pub fn static_field(&self, of: (u32, u32), name: &str) -> Option<Value> {
-        let process = self.process_of(of)?;
-        let jvm = process.jvm()?;
+        let (f, at) = self.static_at(of, name)?;
+        Some(value(f, at - f.at as u64, &self.process_of(of)?.memory))
+    }
+
+    /// The static fields that a class declares itself, as memory has them; none if it isn't there yet.
+    pub fn statics(&self, of: (u32, u32), class: &str) -> Vec<(String, Value)> {
+        let Some((process, jvm)) = self.process_of(of).and_then(|p| Some((p, p.jvm()?))) else { return vec![] };
+        let Some(c) = jvm.classes.iter().find(|c| c.statics_at != 0 && shown(&c.name) == class) else { return vec![] };
+        c.statics.iter().map(|f| (f.name.clone(), value(f, c.statics_at, &process.memory))).collect()
+    }
+
+    /// The field, and where it is.
+    pub(crate) fn static_at(&self, of: (u32, u32), name: &str) -> Option<(&Field, u64)> {
+        let jvm = self.process_of(of)?.jvm()?;
         let name = name.replace('/', ".");
         let (class, field) = name.rsplit_once('.')?;
         // Which loader's it is only if that is said.
         let is_said = class.contains(" of loader ");
         let found = |c: &&crate::jvm::Class| is_class(&if is_said { told(&c.name) } else { shown(&c.name) }, class);
-        let of = |c: &crate::jvm::Class| {
+        jvm.classes.iter().filter(found).find_map(|c| {
             let f = c.statics.iter().find(|f| f.name == field)?;
-            (c.statics_at != 0).then(|| value(f, c.statics_at, &process.memory))
-        };
-        jvm.classes.iter().filter(found).find_map(of)
+            (c.statics_at != 0).then(|| (f, c.statics_at + f.at as u64))
+        })
     }
 
     /// The methods of this name, as in `Main.run` or `Main.run(I)V`: their numbers and whole names. Of one whose class isn't
@@ -516,6 +604,16 @@ impl World {
         Ok(None)
     }
 
+    /// How many calls deep a thread is, and in the innermost its method and instruction; that is none between two.
+    fn position(&self, who: Who) -> (usize, Option<(u32, u32)>) {
+        let Some(process) = self.process_of((who.0, who.1)) else { return (0, None) };
+        let deep = match process.threads.get(who.2 as usize).map(|t| &t.body) {
+            Some(Body::Jvm(t)) => t.frames.len(),
+            _ => 0,
+        };
+        (deep, process.stands_in(who.2))
+    }
+
     /// What was put off and has to be done before the compare-and-set that the thread stands at can do anything but fail.
     /// Without it a loop round that would go on for ever.
     fn keeps_it_back(&self, who: Who) -> Result<Option<Step>, Stop> {
@@ -537,11 +635,43 @@ impl World {
     }
 
     /// The same run, and where its steps went. Only the threads' are counted.
-    pub fn run_with(&mut self, run: &Run, mut profile: Option<&mut Profile>) -> Result<(Ended, u64), Stop> {
+    pub fn run_with(&mut self, run: &Run, profile: Option<&mut Profile>) -> Result<(Ended, u64), Stop> {
+        self.runs(run, profile, None)
+    }
+
+    /// The same run, but its points stop nothing: each time a thread comes to one, it is told of, with the number of steps until
+    /// then. A run with that number as its `most`, and else the same, ends there.
+    pub fn run_past(&mut self, run: &Run, tells: Tells) -> Result<(Ended, u64), Stop> {
+        self.runs(run, None, Some(tells))
+    }
+
+    fn runs(
+        &mut self,
+        run: &Run,
+        mut profile: Option<&mut Profile>,
+        mut tells: Option<Tells>,
+    ) -> Result<(Ended, u64), Stop> {
         let mut known: Vec<Known> = vec![Known::new(); run.points.len()];
+        // Where those stand that have been told of.
+        let mut past: HashMap<Who, _> = run.past.iter().map(|who| (*who, self.position(*who))).collect();
+        let is_told_on = tells.is_some();
+        let mut tell = |world: &World, who: Who, i: usize, n: u64| match &mut tells {
+            Some(f) => {
+                f(world, who, i, n);
+                true
+            }
+            None => false,
+        };
         let mut at = |world: &World, who: Who| -> Result<Option<usize>, Stop> {
+            if past.get(&who).is_some_and(|was| !world.is_gone(who) && world.position(who) == *was) {
+                return Ok(None);
+            }
+            past.remove(&who);
             for (i, (threads, point)) in run.points.iter().enumerate() {
                 if (threads.is_empty() || threads.contains(&who)) && point.is_at(world, who, &mut known[i])? {
+                    if is_told_on {
+                        past.insert(who, world.position(who));
+                    }
                     return Ok(Some(i));
                 }
             }
@@ -549,7 +679,7 @@ impl World {
         };
         // One that is gone already has no turn below.
         for (i, (threads, _)) in run.points.iter().enumerate().filter(|p| p.1 .1 == Point::Ends) {
-            if let Some(who) = threads.iter().find(|t| self.is_gone(**t)) {
+            if let Some(who) = threads.iter().find(|t| !is_told_on && self.is_gone(**t)) {
                 return Ok((Ended::At(*who, i), 0));
             }
         }
@@ -566,6 +696,23 @@ impl World {
                     if m.is_none_or(|m| m == who.0) && (threads.is_empty() || threads.contains(&who)) =>
                 {
                     String::from_utf8_lossy(&console[(*from).min(console.len())..]).contains(text.as_str())
+                }
+                _ => false,
+            })
+        };
+        let defines = run.points.iter().any(|p| matches!(p.1, Point::Defines(_)));
+        let mut there: HashMap<(u32, u32), usize> = HashMap::new();
+        if defines {
+            let all = self.threads().into_iter().map(|w| (w.0, w.1));
+            there.extend(all.filter_map(|of| Some((of, self.process_of(of)?.jvm()?.classes.len()))));
+        }
+        let mut defined = |world: &World, who: Who| -> Option<usize> {
+            let jvm = world.process_of((who.0, who.1))?.jvm().filter(|_| defines)?;
+            let was = there.insert((who.0, who.1), jvm.classes.len()).unwrap_or(0);
+            let new = &jvm.classes[was.min(jvm.classes.len())..];
+            run.points.iter().position(|(threads, point)| match point {
+                Point::Defines(names) if threads.is_empty() || threads.contains(&who) => {
+                    new.iter().any(|c| names.iter().any(|n| is_like(&shown(&c.name), n)))
                 }
                 _ => false,
             })
@@ -588,7 +735,9 @@ impl World {
                 let mut done = 0;
                 while done < run.turn {
                     if let Some(i) = at(self, who)? {
-                        return Ok((Ended::At(who, i), n));
+                        if !tell(self, who, i, n) {
+                            return Ok((Ended::At(who, i), n));
+                        }
                     }
                     if n >= run.most {
                         return Ok((Ended::Long, n));
@@ -607,12 +756,15 @@ impl World {
                         };
                         let looks = profile.as_ref().map_or(u64::MAX, |p| p.most());
                         let most = (run.turn - done).min(run.most - n).min(looks);
-                        let of = Stretch { most, memory, room: ROOM, through: &mut through };
+                        let of = Stretch { most, memory, room: ROOM, defines, through: &mut through };
                         let went = self.machines[who.0 as usize].stretch(who.1, who.2, of)?;
                         if went > 0 {
                             (n, done) = (n + went, done + went);
                             if let Some(p) = &mut profile {
                                 p.passes(went, seen);
+                            }
+                            if let Some(i) = defined(self, who).filter(|i| !tell(self, who, *i, n)) {
+                                return Ok((Ended::At(who, i), n));
                             }
                             continue;
                         }
@@ -641,7 +793,8 @@ impl World {
                     if let Some(p) = &mut profile {
                         p.passes(1, seen.take());
                     }
-                    if let Some(i) = says(self, who) {
+                    let is_past = says(self, who).or_else(|| defined(self, who));
+                    if let Some(i) = is_past.filter(|i| !tell(self, who, *i, n)) {
                         return Ok((Ended::At(who, i), n));
                     }
                     if run.arrives {
@@ -651,7 +804,8 @@ impl World {
                         n += self.step(Step::Drain(who.0, who.1, who.2))? as u64;
                     }
                 }
-                if let (true, Some(i)) = (self.is_gone(who), at(self, who)?) {
+                let ends = if self.is_gone(who) { at(self, who)? } else { None };
+                if let Some(i) = ends.filter(|i| !tell(self, who, *i, n)) {
                     return Ok((Ended::At(who, i), n));
                 }
             }
@@ -698,7 +852,12 @@ fn value(f: &Field, object: u64, memory: &Memory) -> Value {
     read(e, &f.descriptor, e.cut(memory.at(object + f.at as u64, e.size())))
 }
 
-fn read(e: Element, descriptor: &str, v: i64) -> Value {
+/// What a slot of a thread has, by the descriptor of its type.
+fn typed(descriptor: &str, v: i64) -> Value {
+    read(Element::of(descriptor), descriptor, v)
+}
+
+pub(crate) fn read(e: Element, descriptor: &str, v: i64) -> Value {
     match (e, descriptor) {
         (Element::Truth, _) => Value::Truth(v != 0),
         (Element::Char, _) => Value::Char(v as u16),
@@ -710,6 +869,14 @@ fn read(e: Element, descriptor: &str, v: i64) -> Value {
 }
 
 impl Jvm {
+    /// A class's source file, with the directories of its package.
+    fn source(&self, class: u32) -> Option<String> {
+        let class = &self.classes[class as usize];
+        let file = class.file.as_ref()?.source.as_ref()?;
+        let package = class.name.rsplit_once("//").map_or(&*class.name, |n| n.0).rsplit_once('/');
+        Some(package.map_or(file.clone(), |p| format!("{}/{file}", p.0)))
+    }
+
     /// Whether a method is what comes of a call of the wanted one, which has no code itself.
     fn implements(&self, m: &Method, wanted: &str) -> bool {
         let (_, name, descriptor) = parted(&m.name);
@@ -721,7 +888,7 @@ impl Jvm {
             })
     }
 
-    fn java_text(&self, reference: i64, memory: &Memory) -> Option<String> {
+    pub(crate) fn java_text(&self, reference: i64, memory: &Memory) -> Option<String> {
         match self.thing(reference, memory)? {
             Thing::Text(t) => Some(t),
             _ => None,

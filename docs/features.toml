@@ -23,16 +23,27 @@ what = "Java's access modes as a memory model (JAM)"
 in = "0.13"
 [[roadmap]]
 what = "Java agents: `-javaagent`, and classes that change while they run"
+in = "0.14"
 [[roadmap]]
 what = "Java's debugging protocol, and `determino-jdb`"
+in = "0.15"
 [[roadmap]]
-what = "One field as each thread and its processor sees it, and commands to let memory, files, clocks and networks go on"
+what = "One field as each thread sees it, and commands to bring stores to memory"
+in = "0.16"
 [[roadmap]]
-what = "Time travel, and sessions to share"
+what = "Back in time, from a script: by a line, or to the last write of a field"
+in = "0.17"
+[[roadmap]]
+what = "VS Code, by the Debug Adapter Protocol"
+in = "0.18"
+[[roadmap]]
+what = "VS Code's buttons to step back, and memory as each thread has it beside the locals"
+in = "0.19"
 [[roadmap]]
 what = "A debugger on one screen (TUI)"
+in = "0.20"
 [[roadmap]]
-what = "VS Code and IntelliJ"
+what = "Debugging sessions to save and to share"
 [[roadmap]]
 what = "What nobody decides, on purpose: at random with a seed, PCT, or hostile"
 [[roadmap]]
@@ -124,7 +135,7 @@ about = "Each has at least a program whose output is that of a real JVM."
 "Preferences" = "todo"
 "Foreign memory" = "done"
 "Foreign functions, JNI" = "todo: a script could play the library, as it plays a program"
-"Java agents" = "todo"
+"Java agents" = "part: `-javaagent`, attaching and new versions of classes, so Mockito 5 and JaCoCo run; transformers aren't told of the JDK's own classes as they load. [More](reference/emulated/jvm.md#java-agents)"
 "Vector API" = "todo"
 "Flight Recorder" = "todo: as on a JVM built without it"
 "Swing and AWT windows" = "todo"
@@ -179,8 +190,8 @@ about = "What a script, or somebody at the [debugger](guides/debugger.md), can d
 "Keep a world and come back to it, in memory or in a file" = "done"
 "Go back" = "done: by the debugger's `back`, a command at a time"
 "By chance" = "part: a script can draw its choices from a seeded generator of its own; nothing is ready made"
-"One place in memory as each thread sees it" = "part: `look memory` tells of all of it; not yet of one field, for all models alike"
-"Time travel: back by a line, or to the last write of a field" = "todo"
+"One place in memory as each thread sees it" = "done: `views`, for all models alike. [How](guides/debugger.md#one-field-as-each-thread-has-it)"
+"Back in time: by a line, by a step, or to the last write of a field" = "done: [how](guides/debugger.md#back-in-time)"
 "Runs larger than memory" = "todo"
 
 [areas."Searching by itself"]
@@ -197,10 +208,10 @@ about = "A script finds one order. These would look for it. None says that there
 about = "One protocol for all of them is the plan, so that each can do what the others can."
 "A debugger of its own, for a terminal" = "done: [in the manner of jdb and gdb](guides/debugger.md)"
 "What was done by hand, as a script" = "part: its commands can be kept and run again; not yet as Python or Java"
-"Java's wire protocol (JDWP), for debuggers that there are" = "todo"
-"`determino-jdb`: jdb's commands, and determino's beside them" = "todo"
-"Threads, memory and the console on one screen (TUI)" = "todo"
-"VS Code" = "todo"
+"Java's wire protocol (JDWP), for debuggers that there are" = "part: breakpoints, steps, fields, exceptions, calls. [More](reference/debugging-protocol.md)"
+"`determino-jdb`: jdb's commands, and determino's beside them" = "part: jdb's own"
+"Threads, memory and the console on one screen (TUI)" = "done: `--screen`. [How](guides/debugger.md#on-one-screen)"
+"VS Code, and other editors by the Debug Adapter Protocol" = "done: breakpoints with conditions, data and exceptions, steps, back in time, and determino's commands in its console. [How](guides/vs-code.md)"
 "IntelliJ" = "todo"
 "A session saved, to share" = "part: a world can be saved, and opened by the same version"
 "Recording a run in the real world" = "todo"

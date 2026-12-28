@@ -280,7 +280,7 @@ impl<'a> Reader<'a> {
     }
 
     fn local_name(&self, load: usize, local: u16, stored: bool) -> String {
-        let named = self.code.names.iter().find(|[from, n, _, slot]| {
+        let named = self.code.names.iter().find(|[from, n, _, _, slot]| {
             let from = *from as usize;
             *slot == local && (from..from + *n as usize).contains(&load)
         });

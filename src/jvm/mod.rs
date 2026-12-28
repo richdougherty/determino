@@ -5,6 +5,7 @@
 //! The JDK's classes are its real class files; its native methods are short lists of the same instructions
 //! (`jvm/native/mod.rs`). The garbage collector is `jvm/collect.rs`; the heap only grows.
 
+pub(crate) mod agents;
 pub(crate) mod arithmetic;
 pub(crate) mod ciphers;
 pub mod classfile;
@@ -150,6 +151,17 @@ pub struct Jvm {
     pub(crate) options: Vec<(String, String)>,
     /// Its options as they were given.
     pub(crate) given: Vec<String>,
+    /// In the order in which they were given.
+    pub(crate) agents: Vec<agents::Agent>,
+    /// New versions of classes that a thread has read, and that aren't the case yet.
+    pub(crate) changes: BTreeMap<u32, Vec<agents::Change>>,
+    /// If there are agents: of each class the bytes that those are given who are asked again.
+    pub(crate) originals: BTreeMap<u32, Arc<Vec<u8>>>,
+    /// Those of classes that are being defined, by their names, and before that by the array with what became of them.
+    /// Classes of jars that an agent gave to the boot loader.
+    pub(crate) for_boot: BTreeMap<String, Arc<Vec<u8>>>,
+    pub(crate) unread: BTreeMap<String, Arc<Vec<u8>>>,
+    pub(crate) kept_bytes: BTreeMap<i64, Vec<u8>>,
     /// Classes that these are given to define, before those above them are there, by the text of their name.
     pub(crate) read: BTreeMap<u32, Arc<ClassFile>>,
     /// Which class asked for which, by the text of its name, in vain, and why: it isn't looked for again.
@@ -237,6 +249,8 @@ pub(crate) struct Class {
     pub element: Option<Arc<str>>,
     /// What each of them is.
     pub each: Element,
+    /// It is what an agent left of a version of this class: only methods that are under way are of it.
+    pub now: Option<u32>,
 }
 
 impl Class {
@@ -444,6 +458,12 @@ impl Jvm {
             modules: Default::default(),
             options: Vec::new(),
             given: Vec::new(),
+            agents: Vec::new(),
+            changes: BTreeMap::new(),
+            originals: BTreeMap::new(),
+            for_boot: BTreeMap::new(),
+            unread: BTreeMap::new(),
+            kept_bytes: BTreeMap::new(),
             read: BTreeMap::new(),
             unresolved: BTreeMap::new(),
             frozen: BTreeMap::new(),

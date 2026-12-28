@@ -87,7 +87,7 @@ impl Process {
         }
     }
 
-    pub(super) fn platform_threads<'a>(&'a self, j: &'a Jvm) -> Vec<(u32, &'a jvm::Thread)> {
+    pub(crate) fn platform_threads<'a>(&'a self, j: &'a Jvm) -> Vec<(u32, &'a jvm::Thread)> {
         let of = |(n, t): (u32, &'a Thread)| match t {
             Thread { gone: false, body: Body::Jvm(o), .. } => Some((n, o)),
             _ => None,
@@ -137,6 +137,11 @@ impl Process {
         } else {
             0
         }
+    }
+
+    /// What `Thread.getState` goes by, in JVMTI's bits.
+    pub(crate) fn status_of(&self, j: &Jvm, o: &jvm::Thread) -> i64 {
+        self.waits_for(j, o).status
     }
 
     /// As HotSpot has it: who enters a monitor that is nobody's by now is called running.

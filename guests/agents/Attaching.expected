@@ -1,0 +1,34 @@
+no agent yet
+plain words
+WARNING: A Java agent has been loaded dynamically (/app/agent.jar)
+WARNING: If a serviceability tool is in use, please run with -XX:+EnableDynamicAgentLoading to hide this warning
+WARNING: If a serviceability tool is not in use, please run with -Djdk.instrument.traceUsage for more information
+WARNING: Dynamic loading of agents will be disallowed by default in a future release
+agentmain from inside in Attach Listener, loader AppClassLoader
+retransform true, redefine true, prefix false
+other words
+WARNING: A Java agent has been loaded dynamically (/app/agent.jar)
+WARNING: If a serviceability tool is in use, please run with -XX:+EnableDynamicAgentLoading to hide this warning
+WARNING: If a serviceability tool is not in use, please run with -Djdk.instrument.traceUsage for more information
+WARNING: Dynamic loading of agents will be disallowed by default in a future release
+agentmain throw in Attach Listener, loader AppClassLoader
+retransform true, redefine true, prefix false
+Exception in thread "Attach Listener" java.lang.reflect.InvocationTargetException
+	at java.base/jdk.internal.reflect.DirectMethodHandleAccessor.invoke(DirectMethodHandleAccessor.java:118)
+	at java.base/java.lang.reflect.Method.invoke(Method.java:580)
+	at java.instrument/sun.instrument.InstrumentationImpl.loadClassAndStartAgent(InstrumentationImpl.java:560)
+	at java.instrument/sun.instrument.InstrumentationImpl.loadClassAndCallAgentmain(InstrumentationImpl.java:582)
+Caused by: java.lang.IllegalStateException: from agentmain
+	at Teller.begins(Unknown Source)
+	at Teller.agentmain(Unknown Source)
+	at java.base/jdk.internal.reflect.DirectMethodHandleAccessor.invoke(DirectMethodHandleAccessor.java:103)
+	... 3 more
+Agent failed to start!
+Agent JAR loaded but agent failed to initialize 0
+WARNING: A Java agent has been loaded dynamically (/app/agent.jar)
+WARNING: If a serviceability tool is in use, please run with -XX:+EnableDynamicAgentLoading to hide this warning
+WARNING: If a serviceability tool is not in use, please run with -Djdk.instrument.traceUsage for more information
+WARNING: Dynamic loading of agents will be disallowed by default in a future release
+agentmain from outside in Attach Listener, loader AppClassLoader
+retransform true, redefine true, prefix false
+the other ended with 0

@@ -282,6 +282,35 @@ impl Machine {
         Ok(Answer::Word((if is_windows { status } else { status & 0xff }) as i64))
     }
 
+    /// A JVM gets a Java agent, and a thread that starts it.
+    pub(crate) fn attach(&mut self, p: i64, agent: &str) -> Option<u32> {
+        let process = self.processes.get_mut(usize::try_from(p).ok()?).filter(|p| p.ended.is_none())?;
+        let Program::Jvm(j) = &process.program else { return None };
+        let (by, object) = process.platform_threads(j).first().map(|t| (t.0, t.1.object))?;
+        let new = process.spawn(None);
+        let Program::Jvm(j) = &mut process.program else { return None };
+        let (n, begins, old) = j.attaches(agent);
+        j.daemons.insert(new);
+        for t in &mut process.threads {
+            if let Body::Jvm(t) = &mut t.body {
+                t.stands_in(&old);
+            }
+        }
+        if let Body::Jvm(t) = &mut process.threads[new as usize].body {
+            t.begins_in(begins, object);
+        }
+        process.memory.begin(by, new);
+        Some(n)
+    }
+
+    pub(crate) fn has_started(&self, p: i64, agent: u32) -> Option<i64> {
+        let there = usize::try_from(p).ok().and_then(|p| self.processes.get(p)).filter(|p| p.ended.is_none());
+        match there.map(|p| &p.program) {
+            Some(Program::Jvm(j)) => j.agents[agent as usize].started,
+            _ => Some(-1),
+        }
+    }
+
     /// The process gets a signal. False: there is none of that number.
     pub fn signals(&mut self, p: u32, signal: i32) -> bool {
         let is_windows = self.system.is_windows();

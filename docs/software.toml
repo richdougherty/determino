@@ -166,5 +166,5 @@ Small programs with several machines in one world, run once and compared by hand
 "Eclipse's Java compiler" = "runs: 3.40.0"
 "JUnit" = "runs: 5.11.4"
 "TestNG" = "runs: 7.10.2"
-"Mockito 5" = "todo: needs a Java agent, which is planned. It works without one by [two settings](reference/limits.md#the-run-stops)"
-"JaCoCo" = "todo: needs a Java agent, which is planned"
+"Mockito" = "runs: 5.18.0, [as an agent](reference/emulated/jvm.md#java-agents)"
+"JaCoCo" = "runs: 0.8.12, as an agent"

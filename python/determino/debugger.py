@@ -13,6 +13,7 @@ import sys
 from typing import Callable, Optional
 
 import determino
+from determino import jdb
 from determino import Array, NotModelled, NotReached, Object, Thread, World
 
 HELP = """\
@@ -22,6 +23,8 @@ where it stands
   list (l)               the source around the line, if the source is beside the classes or in a --source directory
   locals                 the current call's locals
   print (p) WHAT         a local by its name (javac -g) or as #1, Class.field, @ADDRESS; then .field and [index]
+  set WHAT = VALUE       gives a local, a field or an element another value, which no step of the program does
+  views WHAT             the same place as each thread has it: what its next load may give, and stores that are on their way
   look [WHAT] [TEXT]     a component: {components}; only the lines with TEXT
 
 going on
@@ -35,6 +38,8 @@ going on
   hold N..., free N...   these threads stand still, or no longer
   can                    each thing that can happen next: threads, stores on their way, the disk, packets, time
   do STEP                one of these
+  drain [N...]           what these threads stored or put off, and nobody else sees yet, comes to memory
+  settle                 all of the machine's stores are in memory, and all its threads have seen them
   fail                   what the current thread stands before fails: a call, a new object, a thread's start
   type TEXT              somebody types a line at the console
   empty line             the last command again
@@ -45,6 +50,10 @@ points
   begin [NAME]           all go on until a thread of this name begins
 
 there and back
+  rline (rn) [TIMES]     back to where the current thread began the line before, over calls
+  rstep (rs) [TIMES]     back to before its last step
+  rgo (rc) [POINT...]    back to the last time that a thread stood at one of these or at a breakpoint; `rgo store Class.field`
+                         is who wrote it last
   back [TIMES]           before the last command that changed something
   keep NAME, restore NAME
   save FILE, load FILE   the whole world
@@ -53,9 +62,10 @@ there and back
   quit (q)"""
 
 WORDS = {"t": "threads", "w": "where", "bt": "where", "l": "list", "p": "print", "s": "step", "n": "line", "i": "into",
-         "u": "until", "g": "go", "c": "go", "b": "break", "q": "quit", "h": "help"}
+         "u": "until", "g": "go", "c": "go", "b": "break", "q": "quit", "h": "help",
+         "rn": "rline", "rs": "rstep", "rc": "rgo"}
 # These change the world, so `back` goes back over them.
-CHANGES = {"fail", "step", "line", "into", "until", "go", "profile", "do", "type", "begin", "restore", "load"}
+CHANGES = {"set", "rline", "rstep", "rgo", "drain", "settle", "fail", "step", "line", "into", "until", "go", "profile", "do", "type", "begin", "restore", "load"}
 KEPT = 100
 # Steps of one `go`: a few seconds.
 MOST = 10_000_000
@@ -68,6 +78,7 @@ class Refused(Exception):
 class Debugger:
     def __init__(self, world: World, source: Optional[str] = None, say: Callable[[str], None] = print):
         self.world, self.source, self.say = world, source, say
+        world.history = True
         self.number = 0
         self.who = (0, 0, 0)
         self.call = 0
@@ -258,6 +269,41 @@ class Debugger:
     def do_print(self, words: list[str]) -> None:
         self.say(self.shown(self.value(" ".join(words))))
 
+    def do_set(self, words: list[str]) -> None:
+        what, equals, value = " ".join(words).partition("=")
+        if not equals:
+            raise Refused('set what? As `set Till.balance = 3`, `set name = "x"`')
+        try:
+            self.changes(what.strip(), self.given(value.strip()))
+        except (ValueError, TypeError, OverflowError) as e:
+            raise Refused(str(e)) from None
+        self.do_print([what.strip()])
+
+    def given(self, words: str) -> object:
+        """A value as one writes it in Java, or that of another place."""
+        if words in ("true", "false", "null"):
+            return {"true": True, "false": False, "null": None}[words]
+        if re.fullmatch(r"-?\d+", words):
+            return int(words)
+        if re.fullmatch(r"-?\d+\.\d*(e-?\d+)?", words):
+            return float(words)
+        if re.fullmatch(r'"[^"]*"|\'[^\']\'', words):
+            return words[1:-1]
+        return self.value(words)
+
+    def changes(self, what: str, value: object) -> None:
+        *before, last = re.findall(r"\[\d+\]|[\w$<>]+", what) or [""]
+        if not before and self.thread.calls and last in self.the_call().names:
+            return self.the_call().change(last, value)
+        try:
+            self.machine.views(what)
+        except ValueError:
+            of = self.value(".".join(before).replace(".[", "[")) if before else None
+            if not isinstance(of, Object):
+                raise Refused(f"{what} is no local, no field and no element") from None
+            return self.machine.change(of, last.strip("[]"), value)
+        self.machine.change(what, value)
+
     def value(self, what: str) -> object:
         """A local, a static field or an address, and what it leads to."""
         parts = re.findall(r"@\d+|#\d+|\[\d+\]|[\w$<>]+", what)
@@ -286,7 +332,12 @@ class Debugger:
                 break
             else:
                 raise Refused(f"there is no local and no static field {what}")
-        for part in rest:
+        return self.within(found, "".join(p if p.startswith("[") else f".{p}" for p in rest))
+
+    @staticmethod
+    def within(found: object, path: str) -> object:
+        """`.field[3].other` of it."""
+        for part in re.findall(r"\[\d+\]|[\w$<>]+", path):
             if part.startswith("["):
                 if not isinstance(found, Array):
                     raise Refused(f"{found!r} is no array")
@@ -296,6 +347,29 @@ class Debugger:
             else:
                 found = found[part]
         return found
+
+    def do_views(self, words: list[str]) -> None:
+        what = " ".join(words)
+        *before, last = re.findall(r"@\d+|#\d+|\[\d+\]|[\w$<>]+", what) or [""]
+        try:
+            v = self.machine.views(what)
+        except ValueError:
+            try:
+                of = self.value(".".join(before).replace(".[", "[")) if before else None
+            except Refused:
+                of = None
+            if not isinstance(of, Object):
+                raise Refused(f"{what} is no field and no element") from None
+            v = self.machine.views(of, last.strip("[]"))
+        rows = [("in memory", repr(v.in_memory), "")]
+        for t in v.threads:
+            may = " or ".join(map(repr, t.may_load)) or "nothing yet"
+            own = ", ".join("not known yet" if o is None else repr(o) for o in t.on_its_way)
+            rows.append((str(t.thread.name or t.thread), may, f"on its way: {own}" if own else ""))
+        wide = [max(len(r[i]) for r in rows) for i in (0, 1)]
+        self.say(f"{'volatile ' if v.is_volatile else ''}{v.name}")
+        for a, b, c in rows:
+            self.say(f"  {a:{wide[0]}}  {b:{wide[1]}}  {c}".rstrip())
 
     @staticmethod
     def shown(value: object) -> str:
@@ -381,6 +455,28 @@ class Debugger:
                 if m.status is not None:
                     self.say(f"machine {m.number}: the program ended with {m.status}")
 
+    def do_rgo(self, words: list[str]) -> None:
+        points = [determino._point(p) for p in self.points_of(words)] or self.points
+        if not points:
+            raise Refused("back to what? A point, or a breakpoint")
+        at = self.world.back_to(*points)
+        if at is None:
+            raise Refused("no thread stood there since the beginning")
+        self.who, self.number, self.call = at.who, at.who[0], 0
+        self.shows_place()
+
+    def do_rline(self, words: list[str]) -> None:
+        for _ in range(int(words[0]) if words else 1):
+            self.thread.back_a_line()
+        self.call = 0
+        self.shows_place()
+
+    def do_rstep(self, words: list[str]) -> None:
+        for _ in range(int(words[0]) if words else 1):
+            self.thread.back_a_step()
+        self.call = 0
+        self.shows_place()
+
     def do_begin(self, words: list[str]) -> None:
         self.goes([determino.begins(" ".join(words))])
 
@@ -407,6 +503,19 @@ class Debugger:
     def do_do(self, words: list[str]) -> None:
         self.world.step(" ".join(words))
         self.shows_place()
+
+    def do_drain(self, words: list[str]) -> None:
+        for t in self.threads_of(words):
+            who = "/".join(map(str, t.who))
+            own = re.compile(rf"(drain|late) {who}(/|$)")
+            n = 0
+            while step := next(filter(own.match, self.world.can()), None):
+                self.world.step(step)
+                n += 1
+            self.say(f"{t.name or who}: {n} steps")
+
+    def do_settle(self, _: list[str]) -> None:
+        self.machine.settle()
 
     def do_fail(self, _: list[str]) -> None:
         self.thread.fail()
@@ -439,6 +548,7 @@ class Debugger:
 
     def do_load(self, words: list[str]) -> None:
         self.world = World.load(words[0])
+        self.world.history = True
         self.number, self.who, self.call, self.done = 0, (0, 0, 0), 0, [f"load {shlex.quote(words[0])}"]
         self.told = {m.number: len(m.console) for m in self.world.machines}
         self.shows_place()
@@ -475,11 +585,25 @@ def main(args: list[str]) -> int:
     p.add_argument("--gc", action="store_true", help="the garbage collector can come at any time")
     p.add_argument("--source", help="where the source is, as directories of packages")
     p.add_argument("--commands", help="a file with commands to begin with")
+    p.add_argument("--screen", action="store_true", help="on one screen: source, threads, calls, locals, memory and console")
+    p.add_argument("--jdb", action="store_true", help="the JDK's own jdb instead of this debugger")
+    p.add_argument("--listen", type=int, metavar="PORT",
+                   help="wait there for a debugger that speaks Java's protocol, such as an IDE's")
     a = p.parse_args(args)
     # A program can print letters that the console here doesn't have, as those of Windows often don't.
     for out in (sys.stdout, sys.stderr):
         if isinstance(out, io.TextIOWrapper):
             out.reconfigure(errors="backslashreplace")
+    if a.screen:
+        from determino import screen
+        given = {"jdk": a.jdk, "args": a.arguments, "vmArgs": a.option, "seed": a.seed, "processors": a.processors, "bits": a.bits,
+                 "gc": True if a.gc else None, "quirks": {q.removesuffix(":off"): not q.endswith(":off") for q in a.quirk}}
+        try:
+            return screen.runs(mainClass=a.main, classPath=a.files, sourcePaths=[a.source or "."], memory=a.memory, jvm=a.jvm,
+                               load=a.files if a.load else None, **given)
+        except (ValueError, OSError, screen.Refusal) as e:
+            print(e, file=sys.stderr)
+            return 2
     try:
         if a.load:
             world = World.load(a.files)
@@ -493,6 +617,12 @@ def main(args: list[str]) -> int:
     except (ValueError, OSError) as e:
         print(e, file=sys.stderr)
         return 2
+    if a.jdb or a.listen is not None:
+        try:
+            return jdb.runs(world, a.jdk, a.source) if a.jdb else jdb.listens(world, a.listen)
+        except (ValueError, OSError) as e:
+            print(e, file=sys.stderr)
+            return 2
     d = Debugger(world, a.source)
     if a.commands:
         with open(a.commands, encoding="utf-8") as f:

@@ -91,6 +91,19 @@ the order seen on a real JVM. As there:
 - Package-private and private members of another loader's class cannot be reached; the errors have HotSpot's words.
 - A nest holds only if its host, as the class's loader finds it, is of the same loader and lists the class.
 
+## Java agents
+
+`-javaagent:JAR=OPTIONS`, as an option of the machine's JVM, names a jar on the machine's disk; a path without `/` at its beginning is one of the program's directory. Several run in the order given.
+
+- The first thread calls `premain` when the JVM is up, before it loads the main class. If `premain` throws, the JVM ends with status 134, and without the jar or its manifest's `Premain-Class` with status 1.
+- Transformers are called by the thread that defines a class, before its bytes are read: first those that can't be asked again, then those that can. What one throws is seen by nobody.
+- `redefineClasses` and `retransformClasses` change all classes of a call in one step, for which all threads stand still. A call that is under way goes on in the old version; every later one, also from there, goes to the new. What HotSpot refuses is refused with its message.
+- `getAllLoadedClasses`, `getObjectSize`, and jars for the boot loader and the class path work.
+
+Simpler than on a real JVM: transformers aren't told of the JDK's own classes as they load, new versions aren't verified, and a jar for the boot loader is read whole when it is given. `Boot-Class-Path` in a manifest and prefixes of native methods stop the run.
+
+A JVM **attaches** an agent to another one on its machine, or with `-Djdk.attach.allowAttachSelf=true` to itself, by `com.sun.tools.attach.VirtualMachine`. A thread named "Attach Listener" calls `agentmain`, beside whatever the program's threads do. It says HotSpot's warning first, unless the JVM has `-XX:+EnableDynamicAgentLoading`. Simpler: there is a thread for each agent and no files, signal or socket, and `load` is the only word that a JVM knows. The JVM that gets the agent needs a class path of a jar, or of more than one place.
+
 ## Verification
 
 A program's class is verified (JVMS 4.10.1) before it is initialized or its members are listed by reflection, with the

@@ -9,18 +9,18 @@
 | [Java versions](#java-versions) | 2 |  | 4 |  |  |
 | [Processors and memory models](#processors-and-memory-models) | 6 | 1 | 3 |  |  |
 | [Operating systems](#operating-systems) | 1 | 2 | 1 |  |  |
-| [Libraries and applications](software.md) | 124 |  | 2 |  |  |
+| [Libraries and applications](software.md) | 126 |  |  |  |  |
 | [JVMs](#jvms) | 1 | 1 | 3 |  |  |
 | [The language and its class files](#the-language-and-its-class-files) | 7 | 2 |  | 1 |  |
 | [Threads](#threads) | 7 |  |  |  |  |
 | [Memory and the collector](#memory-and-the-collector) | 4 |  | 1 |  |  |
-| [The JDK's library](#the-jdks-library) | 12 | 3 | 7 |  |  |
+| [The JDK's library](#the-jdks-library) | 12 | 4 | 6 |  |  |
 | [Compilers](#compilers) | 3 | 5 | 3 |  |  |
 | [Files and disks](#files-and-disks) | 2 | 3 | 4 |  |  |
 | [The world around](#the-world-around) | 7 | 2 |  |  | 1 |
-| [Steering a run](#steering-a-run) | 7 | 2 | 2 |  |  |
+| [Steering a run](#steering-a-run) | 9 | 1 | 1 |  |  |
 | [Searching by itself](#searching-by-itself) | 1 |  | 6 |  |  |
-| [Debuggers](#debuggers) | 1 | 2 | 6 |  |  |
+| [Debuggers](#debuggers) | 3 | 4 | 2 |  |  |
 | [Installing and starting it](#installing-and-starting-it) | 5 |  | 7 |  |  |
 
 ## What comes next
@@ -31,12 +31,14 @@ In this order, as planned today.
 - [x] Faster runs, a fast start, and a profiler that counts steps (0.11)
 - [x] Stacks as deep as a real JVM's (0.12)
 - [x] Java's access modes as a memory model (JAM) (0.13)
-- [ ] Java agents: `-javaagent`, and classes that change while they run
-- [ ] Java's debugging protocol, and `determino-jdb`
-- [ ] One field as each thread and its processor sees it, and commands to let memory, files, clocks and networks go on
-- [ ] Time travel, and sessions to share
-- [ ] A debugger on one screen (TUI)
-- [ ] VS Code and IntelliJ
+- [x] Java agents: `-javaagent`, and classes that change while they run (0.14)
+- [x] Java's debugging protocol, and `determino-jdb` (0.15)
+- [x] One field as each thread sees it, and commands to bring stores to memory (0.16)
+- [x] Back in time, from a script: by a line, or to the last write of a field (0.17)
+- [x] VS Code, by the Debug Adapter Protocol (0.18)
+- [x] VS Code's buttons to step back, and memory as each thread has it beside the locals (0.19)
+- [x] A debugger on one screen (TUI) (0.20)
+- [ ] Debugging sessions to save and to share
 - [ ] What nobody decides, on purpose: at random with a seed, PCT, or hostile
 - [ ] Limits of memory like a real JVM's
 - [ ] Packages: PyPI, Maven Central, crates.io
@@ -154,7 +156,7 @@ Each has at least a program whose output is that of a real JVM.
 | ⬜ | Preferences |  |
 | ✅ | Foreign memory |  |
 | ⬜ | Foreign functions, JNI | a script could play the library, as it plays a program |
-| ⬜ | Java agents |  |
+| 🟡 | Java agents | `-javaagent`, attaching and new versions of classes, so Mockito 5 and JaCoCo run; transformers aren't told of the JDK's own classes as they load. [More](reference/emulated/jvm.md#java-agents) |
 | ⬜ | Vector API |  |
 | ⬜ | Flight Recorder | as on a JVM built without it |
 | ⬜ | Swing and AWT windows |  |
@@ -225,8 +227,8 @@ What a script, or somebody at the [debugger](guides/debugger.md), can do. More: 
 | ✅ | Keep a world and come back to it, in memory or in a file |  |
 | ✅ | Go back | by the debugger's `back`, a command at a time |
 | 🟡 | By chance | a script can draw its choices from a seeded generator of its own; nothing is ready made |
-| 🟡 | One place in memory as each thread sees it | `look memory` tells of all of it; not yet of one field, for all models alike |
-| ⬜ | Time travel: back by a line, or to the last write of a field |  |
+| ✅ | One place in memory as each thread sees it | `views`, for all models alike. [How](guides/debugger.md#one-field-as-each-thread-has-it) |
+| ✅ | Back in time: by a line, by a step, or to the last write of a field | [how](guides/debugger.md#back-in-time) |
 | ⬜ | Runs larger than memory |  |
 
 ## Searching by itself
@@ -251,10 +253,10 @@ One protocol for all of them is the plan, so that each can do what the others ca
 |---|---|---|
 | ✅ | A debugger of its own, for a terminal | [in the manner of jdb and gdb](guides/debugger.md) |
 | 🟡 | What was done by hand, as a script | its commands can be kept and run again; not yet as Python or Java |
-| ⬜ | Java's wire protocol (JDWP), for debuggers that there are |  |
-| ⬜ | `determino-jdb`: jdb's commands, and determino's beside them |  |
-| ⬜ | Threads, memory and the console on one screen (TUI) |  |
-| ⬜ | VS Code |  |
+| 🟡 | Java's wire protocol (JDWP), for debuggers that there are | breakpoints, steps, fields, exceptions, calls. [More](reference/debugging-protocol.md) |
+| 🟡 | `determino-jdb`: jdb's commands, and determino's beside them | jdb's own |
+| ✅ | Threads, memory and the console on one screen (TUI) | `--screen`. [How](guides/debugger.md#on-one-screen) |
+| ✅ | VS Code, and other editors by the Debug Adapter Protocol | breakpoints with conditions, data and exceptions, steps, back in time, and determino's commands in its console. [How](guides/vs-code.md) |
 | ⬜ | IntelliJ |  |
 | 🟡 | A session saved, to share | a world can be saved, and opened by the same version |
 | ⬜ | Recording a run in the real world |  |

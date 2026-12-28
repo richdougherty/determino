@@ -221,8 +221,9 @@ impl Jvm {
         code.add(&[Const(-1), ReturnValue]).end()
     }
 
-    /// Where the thread begins that tells Java's code of a signal: its number, and the Thread object of any other thread.
-    pub(super) fn dispatches(&mut self) {
+    /// The beginning of a thread that the JVM itself starts: a daemon of this name, in local 3. Local 1 is the Thread object of any
+    /// other thread.
+    pub(crate) fn own_thread(&mut self, name: &str) -> Code {
         let holder = self.get(THREAD, "holder", "Ljava/lang/Thread$FieldHolder;");
         let group = self.get(HOLDER, "group", "Ljava/lang/ThreadGroup;");
         let parent = self.get(GROUP, "parent", "Ljava/lang/ThreadGroup;");
@@ -239,10 +240,16 @@ impl Jvm {
         code.mark(1).add(&[self.refer(Ref::New(THREAD.into())), Dup(1, 0), SetLocal(3), SetCurrentThread]);
         code.add(&[Local(3), ConstWide(1), self.put(THREAD, "eetop", "J"), Local(3), Local(2)]);
         let named = "<init>(Ljava/lang/ThreadGroup;Ljava/lang/String;)V";
-        code.add(&[self.refer(Ref::Text("Signal Dispatcher".into())), self.refer(call(SPECIAL, THREAD, named))]);
+        code.add(&[self.refer(Ref::Text(name.into())), self.refer(call(SPECIAL, THREAD, named))]);
         code.add(&[Local(3), holder, Const(1), self.put(HOLDER, "daemon", "Z")]);
         code.add(&[Local(3), holder, Const(9), self.put(HOLDER, "priority", "I")]);
         code.add(&self.status(RUNNABLE));
+        code
+    }
+
+    /// Where the thread begins that tells Java's code of a signal: its number, and the Thread object of any other thread.
+    pub(super) fn dispatches(&mut self) {
+        let mut code = self.own_thread("Signal Dispatcher");
         code.add(&[Local(0), self.refer(call(STATICALLY, "jdk/internal/misc/Signal", "dispatch(I)V"))]);
         let end = Call(self.method_names["the JVM's end of a thread"]);
         code.add(&[Local(3), end, Return]);

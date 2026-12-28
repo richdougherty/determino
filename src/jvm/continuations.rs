@@ -17,6 +17,7 @@ use crate::jvm::{
 };
 use crate::memory::Order;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 const CONTINUATION: &str = "jdk/internal/vm/Continuation";
 const CHUNK: &str = "jdk/internal/vm/StackChunk";
@@ -59,6 +60,13 @@ pub(crate) struct Frozen {
 }
 
 impl Frozen {
+    /// See `Thread::stands_in`.
+    pub(crate) fn stands_in(&mut self, old: &BTreeMap<u32, u32>) {
+        for f in &mut self.frames {
+            f.method = old.get(&f.method).copied().unwrap_or(f.method);
+        }
+    }
+
     /// Their locals and operands, and the monitors they have.
     pub(crate) fn values(&self) -> impl Iterator<Item = i64> + '_ {
         self.slots.iter().copied().chain(self.frames.iter().map(|f| f.monitor))

@@ -427,6 +427,13 @@ impl Views {
         }
     }
 
+    /// All stores to these bytes till now are as if they had stored this.
+    fn had_always(&mut self, p: Part, value: i64) {
+        for s in self.history.get_mut(&p.cell).into_iter().flatten() {
+            s.cell = p.put(s.cell, value);
+        }
+    }
+
     /// The cell was this before.
     fn store(&mut self, t: u32, p: Part, was: u64, value: i64, order: Order) {
         if !self.several {
@@ -809,6 +816,22 @@ impl Memory {
     /// The kernel changes a file that is mapped here, for a thread of this process or for another process.
     pub(crate) fn kernel_stores(&mut self, thread: Option<u32>, at: u64, bytes: &[u8]) {
         self.stores_at_once(thread, at, bytes, Space::put_by_kernel);
+    }
+
+    /// Whoever looks at the world from outside puts these there, for all threads at once: no load gives what was there before.
+    pub(crate) fn debugger_stores(&mut self, at: u64, bytes: &[u8]) {
+        for (a, b) in (at..).zip(bytes) {
+            let (part, value) = (Bytes::of(a, 1), *b as i64);
+            match &mut self.backend {
+                Backend::Views(v) => v.had_always(Part::of(a, 1), value),
+                Backend::Arm { arm, .. } => arm.had_always(part, value),
+                Backend::Power { power, .. } => {
+                    power.had_always(part, value, &|cell| number(&self.space, 8 * cell, 8) as u64)
+                }
+                _ => {}
+            }
+            self.space.put(a, &[*b]);
+        }
     }
 
     /// The thread stores all of these in one step, and in memory at once: whoever loads them later sees all.
@@ -1795,6 +1818,22 @@ mod tests {
         // An initialization that was going on ends as it would have.
         m.publish(0, 2);
         assert_eq!(m.older(1, X, 4, Plain, 0), 0);
+    }
+
+    #[test]
+    fn what_a_debugger_stores_is_there_for_all_and_nothing_older() {
+        for name in ["plain", "views", "jam", "arm", "power"] {
+            let mut m = Memory::named(name).unwrap();
+            (1..4).for_each(|t| m.begin(0, t));
+            m.write(0, X, 4, 1, Plain, Known::default(), Known::default(), 0);
+            m.debugger_stores(X, &5u32.to_le_bytes());
+            for t in 0..3 {
+                for way in 0..m.ways_to_load(t, X, 4, Plain, 0, Known::default()) {
+                    let got = m.clone().read(t, X, 4, Plain, 0, false, Known::default(), way).0;
+                    assert_eq!(got, 5, "thread {t}, way {way} on {name}");
+                }
+            }
+        }
     }
 
     #[test]

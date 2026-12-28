@@ -220,6 +220,9 @@ impl Jvm {
             code.extend([self.refer(Ref::Mirror("jdk/internal/vm/Continuation".into())), InitClass]);
         }
         let from = code.len() as u32;
+        if !self.agents.is_empty() {
+            code.extend([Call(self.premains()), Pop(1)]);
+        }
         if self.java_loads {
             // As the launcher does it, which for a jar looks into its manifest.
             let check = "checkAndLoadMain(ZILjava/lang/String;)Ljava/lang/Class;";
@@ -295,5 +298,6 @@ impl Jvm {
             .or_else(|| self.classes_native(class, method))
             .or_else(|| self.system_native(class, method))
             .or_else(|| self.management_native(class, method))
+            .or_else(|| self.agents_native(class, method))
     }
 }

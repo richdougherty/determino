@@ -3,10 +3,13 @@ import os
 import pathlib
 import re
 import shlex
+import socket
+import struct
 import subprocess
 import sys
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from unittest import mock
 
 HERE = pathlib.Path(__file__).parent
@@ -37,6 +40,66 @@ class Talks(unittest.TestCase):
         self.say("step", "begin Thread-1")
         self.say("until load Buffers.x", "step", "free Thread-0")
         self.assertIn("console 0| 0,0", self.say("go"))
+
+    def test_a_field_is_shown_as_each_thread_has_it(self):
+        self.say("begin Thread-0", "until load Buffers.y", "hold", "begin Thread-1")
+        self.assertEqual(self.say("views Buffers.x").splitlines(), [
+            "Buffers.x",
+            "  in memory  0",
+            "  main       0",
+            "  Thread-0   1  on its way: 1",
+            "  Thread-1   0"])
+        self.assertIn("Thread-0: 1 steps", self.say("drain 1"))
+        self.assertIn("  Thread-1   1", self.say("views Buffers.x"))
+        self.assertTrue(self.say("back", "views Buffers.x").endswith("  Thread-1   0"))
+        self.assertTrue(self.say("settle", "views Buffers.x").endswith("  Thread-1   1"))
+        self.assertIn("no field and no element", self.say("views Buffers.none"))
+
+    def test_views_from_a_script(self):
+        w = determino.World()
+        jvm = w.java(str(GUESTS / "classes"), "Buffers", memory="arm")
+        a = jvm.begin("Thread-0")
+        b = jvm.begin("Thread-1", hold=[a])
+        a.until("store Buffers.x").step()
+        x = jvm.views("Buffers.x")
+        self.assertEqual((x.in_memory, x[a].may_load, x["Thread-1"].may_load, x[b].on_its_way), (1, [1], [1, 0], []))
+        arguments = jvm.main.calls[-1].object(0)
+        self.assertRaises(ValueError, jvm.views, arguments, 0)
+
+    def test_it_goes_back_to_who_wrote_a_field_last(self):
+        self.assertIn("ended with 0", self.say("go"))
+        end = self.debugger.world.copy()
+        said = self.say("rgo store Buffers.x")
+        self.assertIn("Thread-0", said)
+        self.assertIn(":8", said)
+        self.assertEqual("0", self.say("print Buffers.x"))
+        self.assertIn("since the beginning", self.say("rc store Buffers.x"))
+        self.assertIn("ended with 0", self.say("go"))
+        self.assertEqual(self.debugger.machine.console, end.machines[0].console)
+
+    def test_it_goes_back_by_lines_and_steps(self):
+        self.say("until Buffers.main:16")
+        self.assertIn("Buffers.main:15", self.say("rline"))
+        self.assertIn("Buffers.main:7", self.say("rn 2"))
+        self.assertIn("no line before this", self.say("rn 9"))
+        self.assertIn("Buffers.main:16", self.say("until Buffers.main:16"))
+        self.assertIn("Thread.start", self.say("rs", "where"))
+
+    def test_a_script_goes_back_and_on(self):
+        w = determino.World()
+        jvm = w.java(str(GUESTS / "classes"), "Buffers")
+        self.assertRaises(ValueError, w.back_to, "store Buffers.x")
+        w.history = True
+        w.run()
+        end = w.copy()
+        writer = w.back_to("store Buffers.x")
+        self.assertEqual((writer.name, jvm.static("Buffers.x")), ("Thread-0", 0))
+        self.assertIsNone(w.back_to("store Buffers.x"))
+        self.assertEqual(w.on_to("store Buffers.rb").name, "Thread-1")
+        self.assertIsNone(w.on_to("store Buffers.rb"))
+        self.assertTrue(w.same_as(end))
+        self.assertTrue(w.undo() and not w.undo() and w.redo())
+        self.assertTrue(w.same_as(end))
 
     def test_back_is_as_it_was(self):
         self.say("break Buffers:16")
@@ -112,6 +175,28 @@ class Talks(unittest.TestCase):
         self.say("go")
         self.assertIn("-- memory: ", self.say("look"))
         self.assertEqual(self.say("look memory Buffers.x").splitlines(), ["Buffers.x = 1"])
+
+    def test_a_debugger_comes_by_javas_own_protocol(self):
+        w = determino.World()
+        w.java(str(GUESTS / "classes"), "Buffers")
+        listener = determino.jdb.Listener(0)
+        with ThreadPoolExecutor() as other, socket.create_connection(("127.0.0.1", listener.port)) as s:
+            runs = other.submit(listener.runs, w._w, False)
+            said = s.makefile("rwb")
+            said.write(b"JDWP-Handshake")
+            said.flush()
+            self.assertEqual(said.read(14), b"JDWP-Handshake")
+
+            def packet():
+                size, number, flags, a, b = struct.unpack(">IIBBB", said.read(11))
+                return number, flags, a, b, said.read(size - 11)
+            # An event that all stand still for: the JVM has begun.
+            self.assertEqual(packet()[1:4] + (90,), (0, 64, 100, 90))
+            for number, (group, command) in enumerate([(1, 7), (1, 9)], 1):
+                said.write(struct.pack(">IIBBB", 11, number, 0, group, command))
+                said.flush()
+                self.assertEqual(packet()[:4], (number, 0x80, 0, 0))
+            self.assertEqual(runs.result(), 0)
 
 
 if __name__ == "__main__":

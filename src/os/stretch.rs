@@ -23,6 +23,8 @@ pub(crate) struct Stretch<'a> {
     pub(crate) memory: bool,
     /// So many stores of the thread may wait at most.
     pub(crate) room: usize,
+    /// It ends when a class was defined.
+    pub(crate) defines: bool,
     /// Asked of each method that the thread comes to: a false one ends it there.
     pub(crate) through: &'a mut dyn FnMut(&Jvm, u32) -> bool,
 }
@@ -46,8 +48,9 @@ impl Machine {
         // On POWER a barrier before a load or a store is a step of its own. Plain ones have none.
         let is_power = memory.power().is_some();
         let in_one = |order| of.memory && (!is_power || order == Order::Plain);
+        let classes = jvm.classes.len();
         let (used, mut n, mut last, mut done) = (jvm.used, 0, None, Ok(()));
-        while n < of.most && body.has_begun() {
+        while n < of.most && body.has_begun() && !(of.defines && jvm.classes.len() > classes) {
             let method = body.frames.last().map(|f| f.method);
             if method != last {
                 if !method.is_some_and(|m| (of.through)(jvm, m)) {

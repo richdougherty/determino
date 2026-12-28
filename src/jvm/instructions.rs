@@ -321,6 +321,8 @@ pub(crate) enum Ins {
     MemberOfSlot(bool),
     /// The class's name or null, loader, class of the nest, an array of bytes, from where and how many, flags: loads a class of them.
     Define,
+    /// About Java agents.
+    Agents(crate::jvm::agents::About),
     /// Leaves the Class object of what was defined.
     Defined,
     /// A new array of these bytes.

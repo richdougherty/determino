@@ -7,6 +7,7 @@ use crate::jvm::link::class_in;
 use crate::jvm::loaders::{shown, told};
 use crate::jvm::*;
 use crate::memory::{Memory, Order};
+use crate::views::Typed;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -47,6 +48,16 @@ impl Jvm {
     pub(crate) fn make_array(&mut self, class: u32, count: u32) -> i64 {
         let size = self.size_of_array(class, count);
         self.make(class, size, Kind::Array(count))
+    }
+
+    /// As `Instrumentation` tells it, or the heap's own count.
+    pub(crate) fn size_of(&self, reference: i64) -> Result<u64, Trouble> {
+        let o = self.object(reference)?;
+        let size = match o.kind {
+            Kind::Array(count) => self.size_of_array(o.class, count),
+            _ => self.classes[o.class as usize].size as u64,
+        };
+        Ok(size.next_multiple_of(8))
     }
 
     fn size_of_array(&self, class: u32, count: u32) -> u64 {
@@ -182,6 +193,41 @@ impl Jvm {
             _ => field(&c.fields, &format!("{name}@{}", o.at)),
         };
         found.or(Some((own, o.at, None)))
+    }
+
+    /// The field or the element that an address is in.
+    pub(crate) fn typed(&self, a: u64) -> Option<Typed> {
+        let (name, at, each) = self.part(a)?;
+        let each = each?;
+        let o = self.object(a as i64).ok()?;
+        let c = &self.classes[o.class as usize];
+        let is_static = o.kind == Kind::Statics;
+        let fields = if is_static { &c.statics } else { &c.fields };
+        let field = match o.kind {
+            Kind::Array(_) | Kind::Bytes(_) | Kind::Raw => None,
+            _ => fields.iter().find(|f| o.at + f.at as u64 == at),
+        };
+        let descriptor = field.map(|f| &*f.descriptor).or(c.element.as_deref()).unwrap_or("").to_string();
+        let is_volatile = field.is_some_and(|f| f.flags & crate::jvm::link::VOLATILE != 0);
+        Some(Typed { name, at, base: if is_static { 0 } else { o.at as i64 }, each, descriptor, is_volatile })
+    }
+
+    /// The String that stands for these words in the program, if it has come to be.
+    pub fn interned_text(&self, words: &str) -> Option<i64> {
+        self.interned.get(words).copied()
+    }
+
+    /// Where a field of an object is, or an element of an array by its number.
+    pub(crate) fn address_in(&self, object: i64, part: &str) -> Option<u64> {
+        let o = self.object(object).ok()?;
+        let c = &self.classes[o.class as usize];
+        match o.kind {
+            Kind::Array(n) => {
+                let i = part.parse::<u64>().ok().filter(|i| *i < n as u64)?;
+                Some(o.at + self.first(c.each) + i * c.each.size() as u64)
+            }
+            _ => c.fields.iter().rev().find(|f| f.name == part).map(|f| o.at + f.at as u64),
+        }
     }
 
     /// A name for an address: a static field, a field, an element, or the object itself.

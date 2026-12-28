@@ -82,6 +82,8 @@ pub enum Request {
     Publish,
     /// The guest's memory is looked through for what can still be reached. All its threads stand still for it.
     Collect,
+    /// Classes get the new versions that the thread has read, all at once. All threads stand still for it.
+    NewVersions,
     /// Room for so many bytes in the guest's heap, for which it looks through its memory likewise. Answers 1 if there is.
     Room(u64),
     // The thread library's.
@@ -367,6 +369,16 @@ pub enum Request {
     CommandLine(i64),
     /// Starts another process: its number.
     Launch(Launch),
+    /// A JVM of the machine gets a Java agent, and a thread that starts it: the agent's number there.
+    Attach {
+        process: i64,
+        agent: String,
+    },
+    /// Until it has started: what came of it, or -1 if its process has ended.
+    Attached {
+        process: i64,
+        agent: u32,
+    },
     /// Until this child has ended: how. `reaps`: nothing is left of it then.
     WaitFor {
         process: i64,
