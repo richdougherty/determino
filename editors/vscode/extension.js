@@ -1,5 +1,6 @@
 // Starts determino's debug adapter. All else is in the adapter, `python -m determino.dap`.
 const vscode = require("vscode");
+const world = require("./world");
 
 const filters = { "Debugging session": ["determino"] };
 
@@ -37,4 +38,5 @@ exports.activate = context => {
     vscode.commands.registerCommand("determino.save", save),
     vscode.commands.registerCommand("determino.open", open),
   );
+  world.register(context);
 };

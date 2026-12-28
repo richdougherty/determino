@@ -1,5 +1,10 @@
 # Changes
 
+## 0.35.0, 28 December 2026
+
+- The VS Code extension has a [World view](docs/guides/vs-code.md#the-world-view): all threads side by side with the memory each one sees, stores that other threads do not see yet, and buttons for what can happen next, such as an older value, a packet, a failed system call, or a power cut. The editor marks the line where each thread stands.
+- `back` in the debug console of an editor goes back. Before, the editor went on with the world as it was.
+
 ## 0.34.0, 28 December 2026
 
 - [Intrinsics](docs/reference/emulated/compiler.md#hotspots-intrinsics) for comparing arrays (`Arrays.equals`, `mismatch`, and `compare`) and for the Montgomery products in `BigInteger.modPow`. Comparing long arrays and an RSA-sized `modPow` take about 30 times fewer steps.

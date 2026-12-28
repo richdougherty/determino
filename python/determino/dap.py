@@ -16,6 +16,7 @@ from typing import Any, BinaryIO, Callable, Iterable, Iterator, Optional
 
 from . import Array, Call, NotModelled, NotReached, Object, Point, Thread, View, Views, World, address, class_name, fields
 from ._expressions import Refused, Scope, follow
+from ._picture import picture
 from ._sources import Sources
 from .debugger import COMMANDS, Debugger, Effect, at_work, full_name
 
@@ -661,7 +662,8 @@ class Adapter:
         """One of determino's own debugger commands."""
         d = self.debugger
         said = d.output_of(words, t, call)
-        if COMMANDS[name].effect in (Effect.WORLD, Effect.HISTORY):
+        # `back` changes nothing in a world: it takes up an earlier one.
+        if COMMANDS[name].effect in (Effect.WORLD, Effect.HISTORY) or d.world is not self.world:
             self.world = d.world
             self.forget()
 
@@ -670,6 +672,30 @@ class Adapter:
                 self.stopped("step", t) if t else self.stopped_for_good()
             self.next_action = shows
         return {"result": said, "variablesReference": 0}
+
+    # The view of the whole world: requests of our own extension
+
+    def on_world_picture(self, asked: dict) -> dict:
+        """All of it at a glance: threads, the memory that they see differently, and what can happen next."""
+        if self.debugger is None:
+            raise Failed("the program has not started yet")
+        def is_ours(c: Call) -> bool:
+            # Without debug information a class doesn't name its source.
+            return bool(self.sources.path(c.source)) if c.source else not (c.class_name or "java.").startswith(("java.", "jdk.", "sun."))
+
+        found = picture(self.world, self.debugger.held, asked.get("pinned", []), self.text, is_ours)
+        for t in found["threads"]:
+            t["path"] = t["source"] and self.sources.path(t["source"])
+        return found
+
+    def on_world_command(self, asked: dict) -> dict:
+        """A command of the debugger's, as if typed at the console: a button of the view was pressed."""
+        t = next((t for t in self.world.threads if "/".join(map(str, t.who)) == asked.get("thread")), None) or self.frame(None)[0]
+        words = asked["words"].strip()
+        name = full_name(words.split()[0]) if words else ""
+        if name not in COMMANDS:
+            raise Failed(f"unknown command {name!r}")
+        return self.do_command(words, name, t, 0)
 
     def on_exception_info(self, asked: dict) -> dict:
         t = self.thread(asked["threadId"])

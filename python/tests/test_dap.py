@@ -3,6 +3,7 @@ import io
 import json
 import pathlib
 import queue
+import re
 import subprocess
 import sys
 import tempfile
@@ -320,6 +321,51 @@ class Editor(unittest.TestCase):
         self.assertEqual(set(fields), {"names", "balance", "coins", "opened"})
         threads = self.opened(fields["balance"]["variablesReference"])
         self.assertRegex(threads["main"]["value"], r"^0(; on its way: 0)?$")
+
+    def test_the_view_of_the_world_shows_and_does_what_can_happen(self):
+        self.asks("initialize", adapterID="determino")
+        self.asks("launch", mainClass="Buffers", classPath=str(GUESTS / "classes"), sourcePaths=[str(GUESTS)], memory="x86",
+                  stopOnEntry=True)
+        self.asks("configurationDone")
+        self.stops()
+        for who, words in (None, "begin Thread-0"), (None, "hold Thread-0"), (None, "begin Thread-1"), ("Thread-1", "until load Buffers.x"), \
+                (None, "free Thread-0"), ("Thread-0", "until load Buffers.y"):
+            of = {t["name"]: t["step"] for t in self.asks("worldPicture")["threads"]}
+            self.asks("worldCommand", words=words, thread=of.get(who))
+        # Both threads have stored theirs and stand before the load of the other's.
+        seen = self.asks("worldPicture", pinned=["Buffers.x", "Buffers.none"])
+        threads = {t["name"]: t for t in seen["threads"]}
+        places = {p["name"]: p for p in seen["places"]}
+        self.assertEqual([p["name"] for p in seen["places"]][:3], ["Buffers.x", "Buffers.none", "Buffers.y"])
+        self.assertIsNone(places["Buffers.none"]["memory"])
+        x, one = places["Buffers.x"], threads["Thread-0"]["step"]
+        self.assertEqual((x["memory"], x["differs"]), ("0", True))
+        self.assertEqual({t["thread"]: (t["loads"], t["stores"]) for t in x["threads"]}[one], (["1"], ["1"]))
+        [drain] = [s for s in seen["steps"] if s["about"].endswith("Buffers.x = 1")]
+        self.assertEqual((drain["part"], drain["step"]), ("memory", f"drain {one}"))
+        self.asks("worldCommand", words=f"do {drain['step']}")
+        now = {p["name"]: p for p in self.asks("worldPicture")["places"]}
+        self.assertEqual((now["Buffers.x"]["memory"], now["Buffers.x"]["differs"]), ("1", False))
+        self.asks("worldCommand", words="back")
+        self.asks("worldCommand", words=f"hold {one}")
+        again = self.asks("worldPicture")
+        self.assertEqual({t["name"]: t["state"] for t in again["threads"]}["Thread-0"], "held")
+        self.assertEqual({p["name"]: p for p in again["places"]}["Buffers.x"]["memory"], "0")
+        self.assertIn("unknown command", self.refused("worldCommand", words="nothing"))
+
+    def test_the_view_shows_where_a_thread_stands_in_the_programs_own_code(self):
+        self.asks("initialize", adapterID="determino")
+        self.asks("launch", mainClass="shop.Kitchen", classPath=str(DEBUGGED / "files"), sourcePaths=[str(DEBUGGED)], memory="arm",
+                  stopOnEntry=True)
+        self.asks("setFunctionBreakpoints", breakpoints=[{"name": "shop.Kitchen.cook"}])
+        self.asks("configurationDone")
+        self.stops()
+        self.asks("continue", threadId=self.at)
+        self.assertEqual(self.stops(), ("function breakpoint", "shop.Kitchen.cook", 14))
+        seen = self.asks("worldPicture")
+        at = {t["name"]: (pathlib.Path(t["path"] or "").name, t["line"]) for t in seen["threads"]}
+        self.assertEqual((at["main"], at["cook"]), (("Kitchen.java", 25), ("Kitchen.java", 14)))
+        self.assertEqual({re.sub("@.*[.]", " ", p["name"]) for p in seen["places"]}, {"shop.Kitchen plates", "shop.Kitchen bell"})
 
     def test_as_a_program(self):
         body = json.dumps({"seq": 1, "type": "request", "command": "initialize"}).encode()
