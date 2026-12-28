@@ -5,7 +5,7 @@
 use crate::guest::{Answer, Request, Stop};
 use crate::jvm::native::files::{label, Code};
 use crate::jvm::slots::Slots;
-use crate::jvm::{Do, Element, If, Ins, Jvm, Narrow, Trouble, Ty};
+use crate::jvm::{Do, Element, If, Ins, Jvm, Narrow, Trouble, Ty, Width};
 use crate::memory::Order;
 use serde::{Deserialize, Serialize};
 use Ins::*;
@@ -24,6 +24,9 @@ pub(crate) enum Scan {
     Negative,
     /// [`NONE`], an array of bytes, from where, another, from where, to where in the first, and [`NONE`]: 1 if they are the same.
     Same,
+    /// 0, an object, from which offset, another, from which offset, how many bytes, 0, and 0: how many bytes there are from
+    /// the first that differs on. Each load is as wide as fits.
+    Differs,
 }
 
 /// Where a loaded byte will be.
@@ -34,6 +37,7 @@ impl Scan {
         match self {
             Scan::Hash | Scan::Find | Scan::Negative => 5,
             Scan::Same => 7,
+            Scan::Differs => 8,
             Scan::Hashed => unreachable!("it stands in no code"),
         }
     }
@@ -66,6 +70,12 @@ impl Scan {
                 } else {
                     byte(3, 4)
                 }
+            }
+            // The last says how many of the two it has loaded.
+            Scan::Differs if o[7] < 2 && o[5] > 0 => {
+                let e = wide(jvm, o);
+                let i = if o[7] == 0 { 1 } else { 3 };
+                Ok(Some((jvm.at_offset(o[i], o[i + 1], e.size() as i64)?, e, [i, i + 1])))
             }
             _ => Ok(None),
         }
@@ -102,9 +112,14 @@ impl Scan {
                 let to = match (self, of[0]) {
                     (Scan::Same, 1) => 0,
                     (Scan::Same, _) => 6,
+                    (Scan::Differs, 1) => 0,
+                    (Scan::Differs, _) => 6,
                     _ => 4,
                 };
                 slots.set(from + to, v);
+                if self == Scan::Differs {
+                    slots.set(from + 7, slots[from + 7] + 1);
+                }
             }
             slots.end();
         }
@@ -117,6 +132,7 @@ impl Scan {
             }
             // It branches: what was loaded has to be there.
             _ if (from..slots.len()).any(|i| slots.known_at(i).open().is_some()) => None,
+            Scan::Differs => differs(jvm, slots, from).map(Some),
             _ => self.tests(slots, from).map(Some),
         };
         let Some(given) = given else { return Ok(false) };
@@ -177,13 +193,80 @@ impl Scan {
             // Not the hash code so far.
             Scan::Hash => 4,
             // It loads the second before it compares.
+            Scan::Differs if slots[slots.len() - 1] == 1 => 7,
             Scan::Same if slots.last() == Some(&NONE) => 6,
             _ => self.operands(),
         }
     }
 }
 
+/// What [`Scan::Differs`] loads next: as many bytes as both offsets are multiples of and as there are still, up to a register.
+fn wide(jvm: &Jvm, o: &[i64]) -> Element {
+    let most = if jvm.width == Width::Bits32 { 4 } else { 8 };
+    let fits = 1 << (o[2] | o[4] | most).trailing_zeros();
+    let left = o[5].ilog2();
+    match fits.min(1 << left) {
+        8 => Element::Wide,
+        4 => Element::Int,
+        2 => Element::Char,
+        _ => Element::Byte,
+    }
+}
+
+/// [`Scan::tests`] for [`Scan::Differs`].
+fn differs(jvm: &Jvm, slots: &mut Slots, from: usize) -> Option<i64> {
+    let o = &slots[from..];
+    let left = o[5];
+    if left == 0 {
+        return Some(0);
+    }
+    if o[7] < 2 {
+        return None;
+    }
+    // The lowest byte is the first, on all processors here.
+    let (differ, size) = (o[0] ^ o[6], wide(jvm, o).size() as i64);
+    if differ != 0 {
+        return Some(left - (differ.trailing_zeros() / 8) as i64);
+    }
+    for (i, by) in [(2, size), (4, size), (5, -size)] {
+        slots.set(from + i, slots[from + i] + by);
+    }
+    slots.set(from + 7, 0);
+    (left == size).then_some(0)
+}
+
 impl Jvm {
+    /// `vectorizedMismatch(a, from, b, from, length, the binary logarithm of an element's size)`: it leaves what is less than
+    /// an int, or of ints and longs less than a long, and says how many elements that is, inverted.
+    pub(crate) fn first_that_differs(&mut self) -> Vec<Ins> {
+        // Behind the parameters: how many bytes there are, and at how many of them it looks.
+        let (size, bytes, end, at) = (7, 8, 9, 10);
+        let shift = |by| [Local(size), Do(Ty::Int, by)];
+        let mut code = Code::new(&[Local(6)]);
+        code.add(&shift(self::Do::Shl)).add(&[SetLocal(bytes), Local(bytes), Const(-8), Local(size), Const(2)]);
+        code.add(&[IfTwo(self::If::Ge, label(0)), Pop(1), Const(-4)]).mark(0);
+        code.add(&[Do(Ty::Int, self::Do::And), SetLocal(end)]);
+        code.add(&[Const(0), Local(0), Local(1), Local(3), Local(4), Local(end), Const(0), Const(0)]);
+        code.add(&[Scan(Scan::Differs), Neg(Ty::Int), Local(end), Do(Ty::Int, self::Do::Add), SetLocal(at)]);
+        code.add(&[Local(at), Local(end), IfTwo(self::If::Eq, label(1))]);
+        code.add(&[Local(at)]).add(&shift(self::Do::Shr)).add(&[ReturnValue]);
+        code.mark(1).add(&[Local(end), Local(bytes), Do(Ty::Int, self::Do::Sub)]).add(&shift(self::Do::Shr));
+        // So many are left, but below 0: with 1 less it is the inverse.
+        code.add(&[Const(1), Do(Ty::Int, self::Do::Sub), ReturnValue]).end()
+    }
+
+    /// `Arrays.equals(a, b)` for arrays of bytes, or of chars.
+    pub(crate) fn same_arrays(&mut self, each: Element) -> Vec<Ins> {
+        let (yes, no, first) = (label(0), label(1), self.first(each) as i64);
+        let mut code = Code::new(&[Local(0), Local(1), IfTwo(self::If::Eq, yes)]);
+        code.add(&[Local(0), If(self::If::Eq, no), Local(1), If(self::If::Eq, no)]);
+        code.add(&[Local(0), Length, Local(1), Length, IfTwo(self::If::Ne, no)]);
+        code.add(&[Const(0), Local(0), Const(first), Local(1), Const(first), Local(0), Length]);
+        code.add(&[Const(each.size().ilog2() as i64), Do(Ty::Int, self::Do::Shl), Const(0), Const(0)]);
+        code.add(&[Scan(Scan::Differs), If(self::If::Ne, no)]);
+        code.mark(0).add(&[Const(1), ReturnValue]).mark(1).add(&[Const(0), ReturnValue]).end()
+    }
+
     /// `vectorizedHashCode(array, from, length, first, type)`.
     pub(crate) fn hash_of_array(&mut self) -> Vec<Ins> {
         let end = [Local(1), Local(2), Do(Ty::Int, self::Do::Add)];

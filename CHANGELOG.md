@@ -1,5 +1,9 @@
 # Changes
 
+## 0.34.0, 28 December 2026
+
+- [Intrinsics](docs/reference/emulated/compiler.md#hotspots-intrinsics) for comparing arrays (`Arrays.equals`, `mismatch`, and `compare`) and for the Montgomery products in `BigInteger.modPow`. Comparing long arrays and an RSA-sized `modPow` take about 30 times fewer steps.
+
 ## 0.33.0, 28 December 2026
 
 - Run a program under [chaos](docs/guides/chaos.md): `world.run(chaos=1)`, `chaos(1)` in Java, `determino-java --chaos 1`, and `chaos 1` in the debugger. Threads take turns in a random order for random lengths, stores and network data arrive late and in pieces, reads and writes transfer only a part, and waits end early or late. All of it is legal, so a correct program still completes. The number is a seed: the same seed on the same world gives the same run.

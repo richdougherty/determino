@@ -150,21 +150,37 @@ fn on_arm_a_sum_goes_on_without_a_load() {
 /// Hash codes, equal strings and what is where in them: HotSpot's code takes a step for each load, and the JDK's many more.
 #[test]
 fn scans_of_arrays_are_a_real_jvms_by_hotspots_code_and_by_the_jdks() {
-    let run = |m: Option<determino::os::Machine>, way: &str| {
+    let (own, java) = by_both("Scans", include_str!("../guests/Scans.expected"));
+    assert!(own * 5 < java * 4, "{own} and {java} steps");
+}
+
+/// Where two arrays differ, and powers of large numbers by Montgomery's way.
+#[test]
+fn comparisons_and_powers_are_a_real_jvms_by_hotspots_code_and_by_the_jdks() {
+    let (own, java) = by_both("Compared", include_str!("../guests/Compared.expected"));
+    assert!(own * 2 < java, "{own} and {java} steps");
+}
+
+/// The steps by HotSpot's code and by the JDK's of a program that says what is expected in either way, on JDK 21 and 25.
+fn by_both(guest: &str, expected: &str) -> (u64, u64) {
+    let run = |m: Option<determino::os::Machine>, kind: &str, way: &str| {
         let mut w = World::default();
         w.add(m?);
         w.must_step(format!("intrinsic 0/0/all/{way}").parse().unwrap()).unwrap();
         let steps = w.finish().unwrap();
-        assert_eq!(w.console(0), include_str!("../guests/Scans.expected"), "{way}");
+        let said = w.console(0);
+        let differ = said.lines().zip(expected.lines()).find(|(is, should)| is != should);
+        assert_eq!(differ, None, "{way}, {kind}");
         Some(steps)
     };
-    let on = |memory| Some(from_the_start(CLASSES, "Scans", memory).machines.remove(0));
-    let (own, java) = (run(on(Memory::plain()), "element").unwrap(), run(on(Memory::plain()), "off").unwrap());
-    assert!(own * 5 < java * 4, "{own} and {java} steps");
-    run(on(Memory::named("arm").unwrap()), "element");
+    let on = |memory| Some(from_the_start(CLASSES, guest, memory).machines.remove(0));
+    let (own, java) =
+        (run(on(Memory::plain()), "JDK 21", "element").unwrap(), run(on(Memory::plain()), "JDK 21", "off").unwrap());
+    run(on(Memory::named("arm").unwrap()), "ARM", "element");
     for way in ["element", "off"] {
-        run(machine_25("Scans"), way);
+        run(machine_25(guest), "JDK 25", way);
     }
+    (own, java)
 }
 
 /// Texts, Base64, large numbers, ciphers or a curve.
