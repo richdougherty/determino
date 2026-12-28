@@ -9,7 +9,8 @@ use crate::jvm::link::{call, class_in, slots, types, INTERFACE, SPECIAL, STATICA
 use crate::jvm::loaders::{hidden_name, seen_by, shown};
 use crate::jvm::native::files::{label, Code};
 use crate::jvm::native::reflect::box_of;
-use crate::jvm::{Do, Element, Handler, If, Ins, Jvm, Ref, Tail, Trouble, Ty};
+use crate::jvm::{Asked, Do, Element, Handler, If, Ins, Jvm, Ref, Tail, Trouble, Ty};
+use serde::{Deserialize, Serialize};
 use Ins::*;
 
 pub(crate) const HANDLE: &str = "java/lang/invoke/MethodHandle";
@@ -47,6 +48,16 @@ const HIDDEN: i64 = 2;
 const STRONG: i64 = 4;
 /// HotSpot heeds the JDK's own annotations in it.
 const HEEDED: i64 = 8;
+
+/// The class of an exception, and its message.
+type Thrown = (String, Option<String>);
+
+/// Why something couldn't be linked, and the cause of that.
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub(crate) struct Unlinked {
+    error: Thrown,
+    cause: Option<Thrown>,
+}
 
 /// What a MemberName is told: the class that has it, its flags, the method (none: -1), and where it is: a field's
 /// offset, or the selector of a method that depends on the object.
@@ -131,7 +142,7 @@ impl Jvm {
         ask.push(self.refer(Ref::Text(short.into())));
         ask.extend(self.method_type(by, descriptor));
         let link = format!("linkMethod({MIRROR}I{MIRROR}{TEXT}{OBJECT}[{OBJECT})L{MEMBER};");
-        self.linking(site, ask, &link)
+        self.linking(site, None, ask, &link)
     }
 
     /// The same for an invokedynamic.
@@ -141,28 +152,105 @@ impl Jvm {
         ask.push(self.refer(Ref::Text(name)));
         ask.extend(self.method_type(class, &descriptor));
         ask.extend(self.static_arguments(class, &file, index)?);
-        let link = format!("linkCallSite({OBJECT}{OBJECT}{OBJECT}{OBJECT}{OBJECT}[{OBJECT})L{MEMBER};");
-        Ok(self.linking(site, ask, &link))
+        let number = if self.version.is_earlier() { "I" } else { "" };
+        let link = format!("linkCallSite({OBJECT}{number}{OBJECT}{OBJECT}{OBJECT}{OBJECT}[{OBJECT})L{MEMBER};");
+        Ok(self.linking(site, Some(Asked::Site(site)), ask, &link))
     }
 
-    fn linking(&mut self, site: u32, ask: Vec<Ins>, link: &str) -> u32 {
+    fn linking(&mut self, site: u32, keeps: Option<Asked>, ask: Vec<Ins>, link: &str) -> u32 {
         let mut code = vec![Const(1), self.refer(Ref::NewArray(format!("[{OBJECT}"))), SetLocal(0)];
         code.extend(ask);
         code.extend([Local(0), self.refer(call(STATICALLY, NATIVES, link))]);
         code.push(self.get(MEMBER, "method", HELD));
         code.extend(self.word(RESOLVED, "vmtarget"));
         code.extend([Local(0), Const(0), GetElement(Element::Reference), Links(site), Return]);
-        self.made_linking(&format!("the linking of the call {site}"), 1, code)
+        self.made_linking(&format!("the linking of the call {site}"), keeps, 1, code)
     }
 
     /// A method that ends by `Links` or `Keeps`, and by `LinkFails` if the JDK's code throws.
-    fn made_linking(&mut self, name: &str, locals: u32, mut code: Vec<Ins>) -> u32 {
+    /// If it `keeps` the error, nobody is asked again, and who comes too late takes what another thread was given.
+    fn made_linking(&mut self, name: &str, keeps: Option<Asked>, locals: u32, mut code: Vec<Ins>) -> u32 {
         code.insert(0, LinkBegins);
         let to = code.len() as u32 - 2;
-        code.extend([LinkFails, Throw]);
-        let m = self.made(name, 0, locals, code);
+        if keeps.is_some() {
+            const THROWABLE: &str = "java/lang/Throwable";
+            let (error, message) = (locals as u16, Call(self.message_kept()));
+            let cause = self.get(THROWABLE, "cause", "Ljava/lang/Throwable;");
+            code.extend([SetLocal(error), Local(error), Local(error), message]);
+            code.extend([Local(error), cause, Local(error), cause, message, LinkFails(keeps)]);
+            let at = code.len() as u32;
+            code.extend([If(self::If::Eq, at + 2), Return, Local(error), Throw]);
+        } else {
+            code.extend([LinkFails(None), Throw]);
+        }
+        let m = self.made(name, 0, locals + keeps.is_some() as u32, code);
         self.methods[m as usize].handlers.push(Handler { from: 1, to, at: to + 2, class: None });
         m
+    }
+
+    /// The method that gives an exception's message as a constant. Null if it has none, or is none.
+    fn message_kept(&mut self) -> u32 {
+        const NAME: &str = "the message of an exception to keep";
+        if let Some(m) = self.method_names.get(NAME) {
+            return *m;
+        }
+        let message = self.get("java/lang/Throwable", "detailMessage", TEXT);
+        let intern = self.refer(call(VIRTUAL, "java/lang/String", &format!("intern(){TEXT}")));
+        let mut code = Code::new(&[Local(0), If(self::If::Eq, label(0)), Local(0), message, SetLocal(0), Local(0)]);
+        code.add(&[If(self::If::Eq, label(0)), Local(0), intern, ReturnValue]);
+        let code = code.mark(0).add(&[Const(0), ReturnValue]).end();
+        self.made(NAME, 1, 1, code)
+    }
+
+    /// The JDK's code threw this instead of linking: the error and its message, and the same of its cause. Whether
+    /// another thread has found an answer meanwhile. Only a `LinkageError` is for good: there may be more room later.
+    /// Simple: one of a class of the program's own isn't kept.
+    pub(crate) fn could_not_link(&mut self, asked: Asked, told: [(i64, i64); 2]) -> Result<bool, Trouble> {
+        let is_there = match asked {
+            Asked::Site(site) => self.linked.contains_key(&site),
+            Asked::Constant(class, index) => self.resolved.contains_key(&((class as u64) << 16 | index as u64)),
+        };
+        if is_there || self.unlinked.iter().any(|u| u.0 == asked) {
+            return Ok(true);
+        }
+        let [error, cause] = told;
+        let words = |(object, message): (i64, i64)| -> Result<Option<Thrown>, Trouble> {
+            if object == 0 {
+                return Ok(None);
+            }
+            let text = if message == 0 { None } else { Some(self.literal(message)?.to_string()) };
+            Ok(Some((self.class_of(object)?.name.to_string(), text)))
+        };
+        let (error_told, cause) =
+            (words(error)?.expect("it was thrown"), if cause == error { None } else { words(cause)? });
+        let thrown = self.object(error.0)?.class;
+        let lasts = self.known("java/lang/LinkageError").is_ok_and(|l| self.is_a(thrown, l));
+        if lasts && !self.is_programs(&error_told.0) {
+            // Of a call HotSpot keeps no cause.
+            let cause = cause.filter(|_| matches!(asked, Asked::Constant(..)));
+            self.unlinked.push((asked, Unlinked { error: error_told, cause }));
+        }
+        Ok(false)
+    }
+
+    /// The method that throws the error with which this couldn't be linked before, a new one.
+    pub(crate) fn throws_again(&mut self, asked: Asked) -> Option<u32> {
+        let Unlinked { error, cause } = self.unlinked.iter().find(|u| u.0 == asked)?.1.clone();
+        let Some(cause) = cause else { return Some(self.thrower(&error.0, error.1)) };
+        let name = format!("throw again {error:?} because of {cause:?}");
+        if let Some(m) = self.method_names.get(name.as_str()) {
+            return Some(*m);
+        }
+        let mut code = vec![];
+        for (class, message) in [&error, &cause] {
+            code.extend([self.refer(Ref::New(class.clone())), Dup(1, 0)]);
+            code.extend(message.as_ref().map(|m| self.refer(Ref::Text(m.clone()))));
+            let init = if message.is_some() { format!("<init>({TEXT})V") } else { "<init>()V".into() };
+            code.push(self.refer(call(SPECIAL, class, &init)));
+        }
+        let because = "initCause(Ljava/lang/Throwable;)Ljava/lang/Throwable;";
+        code.extend([self.refer(call(VIRTUAL, "java/lang/Throwable", because)), Throw]);
+        Some(self.made(&name, 0, 0, code))
     }
 
     /// Who asks, and the bootstrap's handle; its name and descriptor.
@@ -172,7 +260,12 @@ impl Jvm {
         let Some((handle, _)) = file.bootstraps.get(bootstrap as usize) else {
             return stop("a constant without its bootstrap");
         };
-        let ask = vec![Const(self.mirror(class)), self.refer(Ref::Constant { class, index: *handle })];
+        let mut ask = vec![Const(self.mirror(class))];
+        if self.version.is_earlier() {
+            // It is told the constant's number too, and does nothing with it.
+            ask.push(Const(index as i64));
+        }
+        ask.push(self.refer(Ref::Constant { class, index: *handle }));
         Ok((ask, file.text(name)?.into(), file.text(descriptor)?.into()))
     }
 
@@ -249,7 +342,8 @@ impl Jvm {
                 code.extend(ask);
                 code.extend([self.refer(Ref::Text(name)), self.mirror_of(&self.types_seen(class, &descriptor))]);
                 code.extend(self.static_arguments(class, &file, index)?);
-                let link = format!("linkDynamicConstant({OBJECT}{OBJECT}{OBJECT}{OBJECT}{OBJECT}){OBJECT}");
+                let number = if self.version.is_earlier() { "I" } else { "" };
+                let link = format!("linkDynamicConstant({OBJECT}{number}{OBJECT}{OBJECT}{OBJECT}{OBJECT}){OBJECT}");
                 code.push(self.refer(call(STATICALLY, NATIVES, &link)));
                 code.extend(self.unboxed(&descriptor));
                 if matches!(&*descriptor, "J" | "D") {
@@ -259,7 +353,7 @@ impl Jvm {
         }
         code.extend([Keeps(class, index), Return]);
         let name = format!("the constant {index} of {}", self.classes[class as usize].name);
-        Ok(self.made_linking(&name, 0, code))
+        Ok(self.made_linking(&name, Some(Asked::Constant(class, index)), 0, code))
     }
 
     /// Looks up what a MemberName names, as HotSpot does before the JDK's own checks: whether it is there, and whether
@@ -274,7 +368,9 @@ impl Jvm {
     ) -> Result<Member, Trouble> {
         let kind = flags >> KIND & 0xf;
         if flags & IS_FIELD != 0 {
-            let is_static = matches!(kind, GET_STATIC | PUT_STATIC);
+            // HotSpot takes the one that there is, whichever was asked for.
+            let asked = matches!(kind, GET_STATIC | PUT_STATIC);
+            let is_static = self.resolve_field(c, name, of).map_or(asked, |f| f.2);
             let puts = matches!(kind, PUT_FIELD | PUT_STATIC);
             // Whether a final field may be put is for the JDK's code to say, so it is looked for as if to get it.
             let op = if is_static { 0xb2 } else { 0xb4 };

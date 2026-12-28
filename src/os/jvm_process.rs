@@ -237,6 +237,7 @@ impl Process {
         let Collection { stores, used, unloaded, .. } = self.collection(j, soft, wishes);
         if let Program::Jvm(j) = &mut self.program {
             (j.used, j.unloaded) = (used, unloaded);
+            j.let_go_of_agreed();
         }
         for (at, value) in stores {
             self.memory.fill(at, &(value as u32).to_le_bytes());

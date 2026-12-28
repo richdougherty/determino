@@ -1,0 +1,9 @@
+50 0: long enough
+20 600000: long enough
+0 0: long enough
+-1 0: java.lang.IllegalArgumentException: timeout value is negative, interrupted false, in java.base/java.lang.Thread.sleep(Native Method)
+1 -1: java.lang.IllegalArgumentException: nanosecond timeout value out of range, interrupted false, in java.base/java.lang.Thread.sleep(Thread.java:336)
+5 0: java.lang.InterruptedException: sleep interrupted, interrupted false, in java.base/java.lang.Thread.sleep(Native Method)
+9223372036854775807 0: java.lang.InterruptedException: sleep interrupted, interrupted false, in java.base/java.lang.Thread.sleep(Native Method)
+35184372088832 0: java.lang.InterruptedException: sleep interrupted, interrupted false, in java.base/java.lang.Thread.sleep(Native Method)
+ca of 61

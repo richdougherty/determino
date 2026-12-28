@@ -1,5 +1,6 @@
 //! What methods are made of here: a class file's bytecodes, linked, and what native methods and compiled code have beside them.
 
+use crate::jvm::fdlibm::Function;
 use crate::jvm::intrinsics::array_loops::Scan;
 use crate::jvm::intrinsics::big_numbers::Number;
 use crate::jvm::intrinsics::checksums::Sum;
@@ -47,12 +48,23 @@ impl If {
     }
 }
 
+/// What the JDK's code was asked to link, for a class that then has it for good, or the error.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Serialize, Deserialize)]
+pub(crate) enum Asked {
+    /// The call by an `invokedynamic`, by the number of what names it.
+    Site(u32),
+    /// A class's constant.
+    Constant(u32, u16),
+}
+
 /// What a Class object is asked for that its class file says.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub(crate) enum About {
     Interfaces,
     Declared,
     Declaring,
+    /// It names this one as its member, and its loader has the same class by that name. Otherwise it throws.
+    Holds(u32),
     Permitted,
     Enclosing,
     SimpleName,
@@ -249,6 +261,8 @@ pub(crate) enum Ins {
     Neg(Ty),
     Convert(Ty, Ty),
     Narrow(Narrow),
+    /// A function of `StrictMath`, of one double or two.
+    Exact(Function),
     /// The high half of a long as an int, and a long made of two halves. No code has them: see [`Halves`].
     High,
     Join,
@@ -540,7 +554,7 @@ pub(crate) enum Ins {
     /// Before the JDK's code links a call or makes a constant. What it read and stored for that, all threads know once
     /// `Links`, `Keeps` or `LinkFails` ends it: HotSpot tells of a link by a store that releases.
     LinkBegins,
-    LinkFails,
+    LinkFails(Option<Asked>),
     /// Of what is kept of the failure.
     InitFails(u32),
     /// Leaves that.

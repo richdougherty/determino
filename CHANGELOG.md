@@ -1,5 +1,12 @@
 # Changes
 
+## 0.41.0, 28 December 2026
+
+- Programs run on [JDK 17](docs/reference/emulated/jvm.md#jdk-17) for Linux.
+- With `determino-java`, listing the network interfaces is fast on a Mac too: the computer's own name is looked up only once.
+- [Loader constraints](docs/reference/emulated/jvm.md#class-loaders) (JVMS 5.3.4) are checked: if two class loaders have different classes for a name in a shared method or field, the `LinkageError` is that of a real JVM.
+- A lambda or other `invokedynamic` call that could not be linked throws its error again on each later execution, without calling the bootstrap method again. As in HotSpot, only the first error has a cause.
+
 ## 0.39.0, 28 December 2026
 
 - Class loaders are collected with their classes once nothing holds them, as on a real JVM. `getUnloadedClassCount` counts them.

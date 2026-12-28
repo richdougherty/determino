@@ -1,10 +1,11 @@
 #!/bin/sh
-# jdks.sh DIRECTORY: JDKs 21 and 25 for each system that is emulated, unpacked there, and what names them for the tests. Of a JDK for
-# another system than this computer's only the class files are read. And a JDK 21 for Linux on 32-bit x86.
+# jdks.sh DIRECTORY: JDKs 21 and 25 for each system that is emulated, and 17 for Linux, unpacked there, and what names them for the
+# tests. Of a JDK for another system than this computer's only the class files are read. And a JDK 21 for Linux on 32-bit x86.
 set -eu
 mkdir -p "$1"
-for version in 21 25; do
+for version in 17 21 25; do
   for system in linux mac windows; do
+    if [ $version = 17 ] && [ $system != linux ]; then continue; fi
     at=$1/$system-$version
     if [ ! -d "$at" ]; then
       curl -fsSL --retry 5 -o "$at.archive" \

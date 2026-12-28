@@ -1,0 +1,251 @@
+checked
+  asked 1
+  java.lang.BootstrapMethodError: bootstrap method initialization exception
+    at run:43
+    at main:95
+    java.io.IOException: a checked one
+      at metafactory:21
+      at run:43
+      at main:95
+  asked 1
+  java.lang.BootstrapMethodError: bootstrap method initialization exception
+    at run:43
+    at main:95
+  asked 1
+  java.lang.BootstrapMethodError: bootstrap method initialization exception
+    at run:43
+    at main:95
+  asked 2
+  java.lang.BootstrapMethodError: bootstrap method initialization exception
+    at run:50
+    at main:95
+    java.io.IOException: a checked one
+      at metafactory:21
+      at run:50
+      at main:95
+unchecked
+  asked 1
+  java.lang.BootstrapMethodError: bootstrap method initialization exception
+    at run:43
+    at main:95
+    java.lang.IllegalStateException: an unchecked one
+      at metafactory:22
+      at run:43
+      at main:95
+      java.lang.RuntimeException: below
+        at metafactory:22
+        at run:43
+        at main:95
+  asked 1
+  java.lang.BootstrapMethodError: bootstrap method initialization exception
+    at run:43
+    at main:95
+  asked 1
+  java.lang.BootstrapMethodError: bootstrap method initialization exception
+    at run:43
+    at main:95
+  asked 2
+  java.lang.BootstrapMethodError: bootstrap method initialization exception
+    at run:50
+    at main:95
+    java.lang.IllegalStateException: an unchecked one
+      at metafactory:22
+      at run:50
+      at main:95
+      java.lang.RuntimeException: below
+        at metafactory:22
+        at run:50
+        at main:95
+without a message
+  asked 1
+  java.lang.BootstrapMethodError: bootstrap method initialization exception
+    at run:43
+    at main:95
+    java.lang.IllegalStateException
+      at metafactory:23
+      at run:43
+      at main:95
+  asked 1
+  java.lang.BootstrapMethodError: bootstrap method initialization exception
+    at run:43
+    at main:95
+  asked 1
+  java.lang.BootstrapMethodError: bootstrap method initialization exception
+    at run:43
+    at main:95
+  asked 2
+  java.lang.BootstrapMethodError: bootstrap method initialization exception
+    at run:50
+    at main:95
+    java.lang.IllegalStateException
+      at metafactory:23
+      at run:50
+      at main:95
+linkage
+  asked 1
+  java.lang.NoSuchFieldError: one of linking
+    at metafactory:24
+    at run:43
+    at main:95
+  asked 1
+  java.lang.NoSuchFieldError: one of linking
+    at run:43
+    at main:95
+  asked 1
+  java.lang.NoSuchFieldError: one of linking
+    at run:43
+    at main:95
+  asked 2
+  java.lang.NoSuchFieldError: one of linking
+    at metafactory:24
+    at run:50
+    at main:95
+linkage with a cause
+  asked 1
+  java.lang.IncompatibleClassChangeError: with a cause
+    at metafactory:25
+    at run:43
+    at main:95
+    java.lang.RuntimeException: the cause
+      at metafactory:25
+      at run:43
+      at main:95
+  asked 1
+  java.lang.IncompatibleClassChangeError: with a cause
+    at run:43
+    at main:95
+  asked 1
+  java.lang.IncompatibleClassChangeError: with a cause
+    at run:43
+    at main:95
+  asked 2
+  java.lang.IncompatibleClassChangeError: with a cause
+    at metafactory:25
+    at run:50
+    at main:95
+    java.lang.RuntimeException: the cause
+      at metafactory:25
+      at run:50
+      at main:95
+linkage without a message
+  asked 1
+  java.lang.AbstractMethodError
+    at metafactory:26
+    at run:43
+    at main:95
+  asked 1
+  java.lang.AbstractMethodError
+    at run:43
+    at main:95
+  asked 1
+  java.lang.AbstractMethodError
+    at run:43
+    at main:95
+  asked 2
+  java.lang.AbstractMethodError
+    at metafactory:26
+    at run:50
+    at main:95
+bootstrap
+  asked 1
+  java.lang.BootstrapMethodError: its own
+    at metafactory:27
+    at run:43
+    at main:95
+    java.lang.RuntimeException: the cause
+      at metafactory:27
+      at run:43
+      at main:95
+  asked 1
+  java.lang.BootstrapMethodError: its own
+    at run:43
+    at main:95
+  asked 1
+  java.lang.BootstrapMethodError: its own
+    at run:43
+    at main:95
+  asked 2
+  java.lang.BootstrapMethodError: its own
+    at metafactory:27
+    at run:50
+    at main:95
+    java.lang.RuntimeException: the cause
+      at metafactory:27
+      at run:50
+      at main:95
+another error
+  asked 1
+  java.lang.StackOverflowError: no room
+    at metafactory:28
+    at run:43
+    at main:95
+  asked 2
+  java.lang.StackOverflowError: no room
+    at metafactory:28
+    at run:43
+    at main:95
+  asked 3
+  java.lang.StackOverflowError: no room
+    at metafactory:28
+    at run:43
+    at main:95
+  asked 4
+  java.lang.StackOverflowError: no room
+    at metafactory:28
+    at run:50
+    at main:95
+null
+  asked 1
+  java.lang.BootstrapMethodError: CallSite bootstrap method initialization exception
+    at run:43
+    at main:95
+    java.lang.ClassCastException: CallSite bootstrap method failed to produce an instance of CallSite
+      at run:43
+      at main:95
+  asked 1
+  java.lang.BootstrapMethodError: CallSite bootstrap method initialization exception
+    at run:43
+    at main:95
+  asked 1
+  java.lang.BootstrapMethodError: CallSite bootstrap method initialization exception
+    at run:43
+    at main:95
+  asked 2
+  java.lang.BootstrapMethodError: CallSite bootstrap method initialization exception
+    at run:50
+    at main:95
+    java.lang.ClassCastException: CallSite bootstrap method failed to produce an instance of CallSite
+      at run:50
+      at main:95
+other type
+  asked 1
+  java.lang.BootstrapMethodError: CallSite bootstrap method initialization exception
+    at run:43
+    at main:95
+    java.lang.invoke.WrongMethodTypeException: MethodHandle()int should be of type ()Supplier
+      at run:43
+      at main:95
+  asked 1
+  java.lang.BootstrapMethodError: CallSite bootstrap method initialization exception
+    at run:43
+    at main:95
+  asked 1
+  java.lang.BootstrapMethodError: CallSite bootstrap method initialization exception
+    at run:43
+    at main:95
+  asked 2
+  java.lang.BootstrapMethodError: CallSite bootstrap method initialization exception
+    at run:50
+    at main:95
+    java.lang.invoke.WrongMethodTypeException: MethodHandle()int should be of type ()Supplier
+      at run:50
+      at main:95
+then right
+  asked 1
+  java.lang.InternalError: once
+    at metafactory:32
+    at run:43
+    at main:95
+  right
+  right
+  right

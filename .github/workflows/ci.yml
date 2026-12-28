@@ -67,7 +67,7 @@ jobs:
       - run: sh scripts/jdks.sh "$(cygpath -m "$HOME" 2>/dev/null || echo "$HOME")/jdks" >> "$GITHUB_ENV"
       - name: The machine
         run: |
-          export JAVA_HOME=$LINUX_JDK21 JDK25=$LINUX_JDK25
+          export JAVA_HOME=$LINUX_JDK21 JDK25=$LINUX_JDK25 JDK17=$LINUX_JDK17
           cargo test --profile quick --locked $PACKAGES -- --show-output 2>&1 | tee log
           # A test that finds no JDK of its kind says so and passes.
           ! grep 'not run: ' log

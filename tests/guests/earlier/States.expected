@@ -1,0 +1,13 @@
+new: NEW
+waits: WAITING
+notified: BLOCKED
+over: TERMINATED
+waits for a time: TIMED_WAITING
+waits for a time: BLOCKED
+interrupted: RUNNABLE
+wants a monitor: BLOCKED
+wants a method's monitor: BLOCKED
+parks: WAITING
+parks for a time: TIMED_WAITING
+sleeps: TIMED_WAITING
+woken: RUNNABLE

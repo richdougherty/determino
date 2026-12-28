@@ -195,7 +195,8 @@ impl Jvm {
             }
             ("jdk/internal/reflect/ReflectionFactory", "useFieldHandleAccessor()Z") => vec![Const(0), ReturnValue],
             (
-                "jdk/internal/reflect/DirectMethodHandleAccessor$NativeAccessor",
+                "jdk/internal/reflect/DirectMethodHandleAccessor$NativeAccessor"
+                | "jdk/internal/reflect/NativeMethodAccessorImpl",
                 "invoke0(Ljava/lang/reflect/Method;Ljava/lang/Object;[Ljava/lang/Object;)Ljava/lang/Object;",
             ) => {
                 let of = "java/lang/reflect/Method";
@@ -203,7 +204,8 @@ impl Jvm {
                 vec![Local(1), Local(2), Local(0), c, Local(0), slot, Invoker, ReturnValue]
             }
             (
-                "jdk/internal/reflect/DirectConstructorHandleAccessor$NativeAccessor",
+                "jdk/internal/reflect/DirectConstructorHandleAccessor$NativeAccessor"
+                | "jdk/internal/reflect/NativeConstructorAccessorImpl",
                 "newInstance0(Ljava/lang/reflect/Constructor;[Ljava/lang/Object;)Ljava/lang/Object;",
             ) => {
                 let of = "java/lang/reflect/Constructor";

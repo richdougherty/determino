@@ -1,5 +1,6 @@
 //! The code of what any object has, of strings and numbers, and of `Unsafe`.
 
+use crate::jvm::fdlibm::Function;
 use crate::jvm::link::{call, types, SPECIAL, STATICALLY, VIRTUAL};
 use crate::jvm::native::files::{label, Code};
 use crate::jvm::native::*;
@@ -74,7 +75,8 @@ impl Jvm {
             }
             (
                 "java/lang/StackTraceElement",
-                "initStackTraceElements([Ljava/lang/StackTraceElement;Ljava/lang/Object;I)V",
+                "initStackTraceElements([Ljava/lang/StackTraceElement;Ljava/lang/Object;I)V"
+                | "initStackTraceElements([Ljava/lang/StackTraceElement;Ljava/lang/Throwable;)V",
             ) => {
                 vec![Local(0), Local(1), TraceElements, Return]
             }
@@ -90,6 +92,12 @@ impl Jvm {
             ("java/lang/String", "intern()Ljava/lang/String;") => {
                 let (value, coder) = (self.get(class, "value", "[B"), self.get(class, "coder", "B"));
                 vec![Local(0), Local(0), value, Local(0), coder, Intern, ReturnValue]
+            }
+            // Of 17; those after it have Java code for all of them.
+            ("java/lang/StrictMath", name) if self.version.is_earlier() => {
+                let f = Function::named(name)?;
+                let first: &[Ins] = &[LocalWide(0), LocalWide(2)];
+                [&first[..f.takes()], &[Exact(f), ReturnWide]].concat()
             }
             ("java/util/concurrent/atomic/AtomicLong", "VMSupportsCS8()Z") => vec![Const(1), ReturnValue],
             ("jdk/internal/misc/Unsafe", m) => return self.unsafe_method(m),

@@ -6,6 +6,7 @@ mod support;
 mod chaos;
 mod classes;
 mod collector;
+mod earlier;
 mod faults;
 mod files;
 mod intrinsics;

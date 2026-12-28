@@ -6,12 +6,12 @@
 
 | | ✅ done | 🟡 in part | ⬜ not started | ❔ not tried | ➖ out of scope |
 |---|---|---|---|---|---|
-| [Java versions](#java-versions) | 2 |  | 4 |  |  |
+| [Java versions](#java-versions) | 2 | 1 | 3 |  |  |
 | [Processors and memory models](#processors-and-memory-models) | 6 | 1 | 3 |  |  |
 | [Operating systems](#operating-systems) | 1 | 2 | 1 |  |  |
 | [Libraries and applications](software.md) | 126 |  |  |  |  |
 | [JVMs](#jvms) | 1 | 1 | 3 |  |  |
-| [Language and bytecode](#language-and-bytecode) | 8 | 1 |  | 1 |  |
+| [Language and bytecode](#language-and-bytecode) | 9 |  |  | 1 |  |
 | [Threads](#threads) | 7 |  |  |  |  |
 | [Memory and garbage collection](#memory-and-garbage-collection) | 5 |  | 1 |  |  |
 | [JDK standard library](#jdk-standard-library) | 14 | 4 | 4 |  |  |
@@ -54,7 +54,7 @@ In this order, as planned today.
 |---|---|---|
 | ⬜ | 8 | no `lib/modules`; needs a different startup path |
 | ⬜ | 11 | different startup path and additional native methods |
-| ⬜ | 17 | closest to the supported versions |
+| 🟡 | 17 | for Linux, where 112 programs with libraries print the same as on a real one; memory models and compilers as in 21. [More](reference/emulated/jvm.md#jdk-17) |
 | ✅ | 21 |  |
 | ✅ | 25 |  |
 | ⬜ | 26 and later |  |
@@ -109,7 +109,7 @@ JVM implementations whose behaviour is emulated where Java leaves it open or imp
 | ✅ | Records, sealed classes, enums |  |
 | ✅ | Pattern matching in switch and instanceof |  |
 | ✅ | Modules |  |
-| 🟡 | Custom class loaders | loader constraints are not checked |
+| ✅ | Custom class loaders |  |
 | ✅ | Reflection, method handles, VarHandle, proxies |  |
 | ✅ | Helpful NullPointerException messages |  |
 | ❔ | Preview features (`--enable-preview`) |  |

@@ -1,5 +1,5 @@
 # What there is to do in this repository. `make` alone says so.
-# JAVA_HOME is a JDK 21 with its latest update; JDK25, if set, one of 25. Their classes are read and never run.
+# JAVA_HOME is a JDK 21 with its latest update; JDK25 and JDK17, if set, one of 25 and of 17. Their classes are read and never run.
 
 # Builds in a third of the time of `release`, for programs that run some percent slower.
 PROFILE ?= quick

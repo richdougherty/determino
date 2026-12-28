@@ -79,8 +79,8 @@ pub fn java_machine_on(
 /// The machine with this JVM, whose version is the JDK's.
 fn machine_for(jdk: Image, mut memory: Memory, mut jvm: Jvm, mut m: Machine) -> Result<Machine, String> {
     let version = jvm.version;
-    if version < version::FIRST {
-        return Err(format!("JDK {version} is too old: 21 is the first that this can run"));
+    if !version.can_run() {
+        return Err(format!("JDK {version} isn't one that this can run: 17, or 21 and later"));
     }
     let (system, release) = (jdk.system(), jdk.release());
     let says = |name| jdk.says(name).unwrap_or_default();

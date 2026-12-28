@@ -166,3 +166,12 @@ fn a_class_loader_goes_with_its_classes_once_nobody_has_one_of_them() {
         assert_eq!(w.console(0), expected);
     }
 }
+
+/// JVMS 5.3.4: as long as both are there, the one above can't have another class by that name.
+#[test]
+fn a_loader_that_was_collected_has_to_agree_with_nobody() {
+    let w = from_the_start(CLASSES, "AgreesNoMore", Memory::plain());
+    let mut w = start(w);
+    w.finish().unwrap();
+    assert_eq!(w.console(0), include_str!("../guests/AgreesNoMore.expected"));
+}

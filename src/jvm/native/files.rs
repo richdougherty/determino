@@ -286,6 +286,22 @@ impl Jvm {
                     code.add(&[Local(8), Local(7), IfTwo(self::If::Lt, label(2)), Goto(label(0))]);
                     code.mark(1).add(&[Return]).end()
                 }
+                // Of 17: its FileChannel has these itself.
+                ("sun/nio/ch/FileChannelImpl", "initIDs()J") => return self.channel("allocationGranularity0()J"),
+                ("sun/nio/ch/FileChannelImpl", "map0(IJJZ)J") => {
+                    let map = "map0(Ljava/io/FileDescriptor;IJJZ)J";
+                    let code = self.channel(map)?;
+                    let map = self.made(&format!("the JVM's {map}"), 7, 8, code);
+                    let file = self.get(class, "fd", "Ljava/io/FileDescriptor;");
+                    vec![Local(0), file, Local(1), LocalWide(2), LocalWide(4), Local(6), Call(map), ReturnWide]
+                }
+                ("sun/nio/ch/FileChannelImpl", m) if m.starts_with("transferTo0(") => return self.channel(m),
+                ("sun/nio/fs/UnixCopyFile", "transfer(IIJ)V") => {
+                    let mut code = copies(self.throw_unix());
+                    code.pop();
+                    code.extend([Pop(1), Return]);
+                    code
+                }
                 // There are no libraries: what is native is here.
                 ("jdk/internal/loader/BootLoader", "loadLibrary(Ljava/lang/String;)V") => vec![Return],
                 // Whoever asks by `System.loadLibrary` finds the JDK's own as if they were linked into the JVM.
@@ -327,10 +343,13 @@ impl Jvm {
                 ("jdk/internal/jimage/NativeImageBuffer", "getNativeMap(Ljava/lang/String;)Ljava/nio/ByteBuffer;") => {
                     let buffer = "java/nio/DirectByteBuffer";
                     let new = [self.refer(Ref::New(buffer.into())), Dup(1, 0)];
-                    let begin = self.refer(call(SPECIAL, buffer, "<init>(JJ)V"));
+                    let is_earlier = self.version.is_earlier();
+                    let begin =
+                        self.refer(call(SPECIAL, buffer, if is_earlier { "<init>(JI)V" } else { "<init>(JJ)V" }));
+                    let count = if is_earlier { Local(3) } else { LocalWide(3) };
                     let mut code = Code::new(&[Sys(Sys::MapJdk), Dup(1, 0), If(self::If::Ge, label(0)), Const(0)]);
                     code.add(&[ReturnValue]).mark(0).add(&[SetLocalWide(3), SetLocalWide(1)]).add(&new);
-                    code.add(&[LocalWide(1), LocalWide(3), begin, ReturnValue]).end()
+                    code.add(&[LocalWide(1), count, begin, ReturnValue]).end()
                 }
                 ("sun/nio/ch/IOUtil", "writevMax()J") => vec![ConstWide(i32::MAX as i64), ReturnWide],
                 ("sun/nio/ch/IOUtil", "fdVal(Ljava/io/FileDescriptor;)I") => {
@@ -854,6 +873,21 @@ impl Jvm {
                 code.add(&[If(self::If::Lt, label(0))]).add(&self.attributes(2)).add(&[Const(0), ReturnValue]).mark(0);
                 code.add(&self.number_for_java(3)).add(&[ReturnValue]).end()
             }
+            // Of 17, which throws, or says no more than yes or no.
+            "access0(JI)V" => return simple(&[Local(0), Local(2), Sys(Sys::May)]),
+            "exists0(J)Z" => {
+                code.add(&[Local(0), Const(0), Sys(Sys::May), If(self::If::Lt, label(0)), Const(1), ReturnValue]);
+                code.mark(0).add(&[Const(0), ReturnValue]).end()
+            }
+            "stat0(JLsun/nio/fs/UnixFileAttributes;)V" => {
+                code.add(&[Local(0), Sys(Sys::Stat { path: true })]).or(throw, &[]).add(&[Pop(1)]);
+                code.add(&self.attributes(2)).add(&[Return]).end()
+            }
+            // The mode, or 0.
+            "stat1(J)I" => {
+                code.add(&[Local(0), Sys(Sys::Stat { path: true }), If(self::If::Lt, label(0)), ReturnValue]);
+                code.mark(0).add(&[Const(0), ReturnValue]).end()
+            }
             "statvfs0(JLsun/nio/fs/UnixFileStoreAttributes;)V" => {
                 code.add(&[Local(0), Sys(Sys::Space)]).or(throw, &[]).add(&[Pop(1), SetLocal(4), SetLocal(5)]);
                 code.add(&[Const(PAGE), SetLocal(3)]);
@@ -910,6 +944,8 @@ impl Jvm {
         let mut code = Code::new(&fd);
         Some(match method {
             "init0()V" => vec![Return],
+            "canTransferToFromOverlappedMap0()Z" => vec![Const(1), ReturnValue],
+            "maxDirectTransferSize0()I" => vec![Const(0x7fff_f000), ReturnValue],
             "allocationGranularity0()J" => vec![ConstWide(self.system.page(&self.architecture)), ReturnWide],
             "read0(Ljava/io/FileDescriptor;JI)I" | "pread0(Ljava/io/FileDescriptor;JIJ)I" => {
                 let at = method.starts_with('p');

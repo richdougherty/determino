@@ -1,0 +1,86 @@
+a thing
+CallsVirtual: a thing
+CallsVirtual: a thing
+CallsVirtual: java.lang.LinkageError: loader constraint violation: when resolving method 'Agrees$Thing Agrees$Shop.buys(int)' the class loader 'early' @... of the current class, Agrees$CallsVirtual, and the class loader 'app' for the method's defining class, Agrees$Shop, have different Class objects for the type Agrees$Thing used in the signature (Agrees$CallsVirtual is in unnamed module of loader 'early' @..., parent loader 'app'; Agrees$Shop is in unnamed module of loader 'app')
+CallsVirtual: java.lang.LinkageError: loader constraint violation: when resolving method 'Agrees$Thing Agrees$Shop.buys(int)' the class loader 'early' @... of the current class, Agrees$CallsVirtual, and the class loader 'app' for the method's defining class, Agrees$Shop, have different Class objects for the type Agrees$Thing used in the signature (Agrees$CallsVirtual is in unnamed module of loader 'early' @..., parent loader 'app'; Agrees$Shop is in unnamed module of loader 'app')
+CallsWithArray: sold
+CallsWithArray: sold
+CallsWithArray: java.lang.LinkageError: loader constraint violation: when resolving method 'void Agrees$Shop.sells(java.lang.String, Agrees$Thing[][])' the class loader 'early' @... of the current class, Agrees$CallsWithArray, and the class loader 'app' for the method's defining class, Agrees$Shop, have different Class objects for the type [[LAgrees$Thing; used in the signature (Agrees$CallsWithArray is in unnamed module of loader 'early' @..., parent loader 'app'; Agrees$Shop is in unnamed module of loader 'app')
+CallsWithArray: java.lang.LinkageError: loader constraint violation: when resolving method 'void Agrees$Shop.sells(java.lang.String, Agrees$Thing[][])' the class loader 'early' @... of the current class, Agrees$CallsWithArray, and the class loader 'app' for the method's defining class, Agrees$Shop, have different Class objects for the type [[LAgrees$Thing; used in the signature (Agrees$CallsWithArray is in unnamed module of loader 'early' @..., parent loader 'app'; Agrees$Shop is in unnamed module of loader 'app')
+CallsAgreed: n1
+CallsAgreed: n1
+CallsAgreed: n1
+CallsAgreed: n1
+GetsField: a thing
+GetsField: a thing
+GetsField: java.lang.LinkageError: loader constraint violation: when resolving field "thing" of type Agrees$Thing, the class loader 'early' @... of the current class, Agrees$GetsField, and the class loader 'app' for the field's defining class, Agrees$Shop, have different Class objects for type Agrees$Thing (Agrees$GetsField is in unnamed module of loader 'early' @..., parent loader 'app'; Agrees$Shop is in unnamed module of loader 'app')
+GetsField: java.lang.LinkageError: loader constraint violation: when resolving field "thing" of type Agrees$Thing, the class loader 'early' @... of the current class, Agrees$GetsField, and the class loader 'app' for the field's defining class, Agrees$Shop, have different Class objects for type Agrees$Thing (Agrees$GetsField is in unnamed module of loader 'early' @..., parent loader 'app'; Agrees$Shop is in unnamed module of loader 'app')
+GetsArray: 1
+GetsArray: 1
+GetsArray: java.lang.LinkageError: loader constraint violation: when resolving field "things" of type [LAgrees$Thing;, the class loader 'early' @... of the current class, Agrees$GetsArray, and the class loader 'app' for the field's defining class, Agrees$Shop, have different Class objects for type [LAgrees$Thing; (Agrees$GetsArray is in unnamed module of loader 'early' @..., parent loader 'app'; Agrees$Shop is in unnamed module of loader 'app')
+GetsArray: java.lang.LinkageError: loader constraint violation: when resolving field "things" of type [LAgrees$Thing;, the class loader 'early' @... of the current class, Agrees$GetsArray, and the class loader 'app' for the field's defining class, Agrees$Shop, have different Class objects for type [LAgrees$Thing; (Agrees$GetsArray is in unnamed module of loader 'early' @..., parent loader 'app'; Agrees$Shop is in unnamed module of loader 'app')
+CallsInterface: java.lang.NullPointerException: Cannot invoke "Agrees$Sells.first()" because "<local1>" is null
+CallsInterface: java.lang.NullPointerException: Cannot invoke "Agrees$Sells.first()" because "<local1>" is null
+CallsInterface: java.lang.LinkageError: loader constraint violation: when resolving interface method 'Agrees$Thing Agrees$Sells.first()' the class loader 'early' @... of the current class, Agrees$CallsInterface, and the class loader 'app' for the method's defining class, Agrees$Sells, have different Class objects for the type Agrees$Thing used in the signature (Agrees$CallsInterface is in unnamed module of loader 'early' @..., parent loader 'app'; Agrees$Sells is in unnamed module of loader 'app')
+CallsInterface: java.lang.LinkageError: loader constraint violation: when resolving interface method 'Agrees$Thing Agrees$Sells.first()' the class loader 'early' @... of the current class, Agrees$CallsInterface, and the class loader 'app' for the method's defining class, Agrees$Sells, have different Class objects for the type Agrees$Thing used in the signature (Agrees$CallsInterface is in unnamed module of loader 'early' @..., parent loader 'app'; Agrees$Sells is in unnamed module of loader 'app')
+Overrides: Agrees$Below
+Overrides: Agrees$Below
+Overrides: java.lang.LinkageError: loader constraint violation for class Agrees$Below: when selecting overriding method 'Agrees$Thing Agrees$Below.buys(int)' the class loader 'early' @... of the selected method's type Agrees$Below, and the class loader 'app' for its super type Agrees$Shop have different Class objects for the type Agrees$Thing used in the signature (Agrees$Below is in unnamed module of loader 'early' @..., parent loader 'app'; Agrees$Shop is in unnamed module of loader 'app')
+Overrides: java.lang.LinkageError: loader constraint violation for class Agrees$Below: when selecting overriding method 'Agrees$Thing Agrees$Below.buys(int)' the class loader 'early' @... of the selected method's type Agrees$Below, and the class loader 'app' for its super type Agrees$Shop have different Class objects for the type Agrees$Thing used in the signature (Agrees$Below is in unnamed module of loader 'early' @..., parent loader 'app'; Agrees$Shop is in unnamed module of loader 'app')
+Implements: Agrees$Seller
+Implements: Agrees$Seller
+Implements: java.lang.LinkageError: loader constraint violation in interface itable initialization for class Agrees$Seller: when selecting method 'java.lang.Object Agrees$Sells.sell(Agrees$Thing)' the class loader 'app' for super interface Agrees$Sells, and the class loader 'early' @... of the selected method's class, Agrees$Seller have different Class objects for the type Agrees$Thing used in the signature (Agrees$Sells is in unnamed module of loader 'app'; Agrees$Seller is in unnamed module of loader 'early' @..., parent loader 'app')
+Implements: java.lang.LinkageError: loader constraint violation in interface itable initialization for class Agrees$Seller: when selecting method 'java.lang.Object Agrees$Sells.sell(Agrees$Thing)' the class loader 'app' for super interface Agrees$Sells, and the class loader 'early' @... of the selected method's class, Agrees$Seller have different Class objects for the type Agrees$Thing used in the signature (Agrees$Sells is in unnamed module of loader 'app'; Agrees$Seller is in unnamed module of loader 'early' @..., parent loader 'app')
+Later: java.lang.LinkageError: loader constraint violation: loader 'own' @... wants to load class Agrees$Thing. A different class with the same name was previously loaded by 'app'. (Agrees$Thing is in unnamed module of loader 'app')
+Later: java.lang.LinkageError: loader constraint violation: loader 'own' @... wants to load class Agrees$Thing. A different class with the same name was previously loaded by 'app'. (Agrees$Thing is in unnamed module of loader 'app')
+Later: java.lang.LinkageError: loader constraint violation: when resolving method 'Agrees$Thing Agrees$Shop.buys(int)' the class loader 'early' @... of the current class, Agrees$Later, and the class loader 'app' for the method's defining class, Agrees$Shop, have different Class objects for the type Agrees$Thing used in the signature (Agrees$Later is in unnamed module of loader 'early' @..., parent loader 'app'; Agrees$Shop is in unnamed module of loader 'app')
+Later: java.lang.LinkageError: loader constraint violation: when resolving method 'Agrees$Thing Agrees$Shop.buys(int)' the class loader 'early' @... of the current class, Agrees$Later, and the class loader 'app' for the method's defining class, Agrees$Shop, have different Class objects for the type Agrees$Thing used in the signature (Agrees$Later is in unnamed module of loader 'early' @..., parent loader 'app'; Agrees$Shop is in unnamed module of loader 'app')
+true
+Handles: java.lang.IncompatibleClassChangeError: Agrees and Agrees$Thing disagree on InnerClasses attribute
+true
+Handles: java.lang.IncompatibleClassChangeError: Agrees and Agrees$Thing disagree on InnerClasses attribute
+true
+Handles: java.lang.IncompatibleClassChangeError: Agrees and Agrees$Thing disagree on InnerClasses attribute
+true
+Handles: java.lang.IncompatibleClassChangeError: Agrees and Agrees$Thing disagree on InnerClasses attribute
+Reflects: a thing
+Reflects: a thing
+Reflects: a thing
+Reflects: a thing
+Lists: 1
+Lists: 1
+Lists: 1
+Lists: 1
+CallsVirtual: a thing
+CallsVirtual: a thing
+CallsWithArray: sold
+CallsWithArray: sold
+CallsAgreed: n1
+CallsAgreed: n1
+GetsField: a thing
+GetsField: a thing
+GetsArray: 1
+GetsArray: 1
+CallsInterface: java.lang.NullPointerException: Cannot invoke "Agrees$Sells.first()" because "<local1>" is null
+CallsInterface: java.lang.NullPointerException: Cannot invoke "Agrees$Sells.first()" because "<local1>" is null
+Overrides: Agrees$Below
+Overrides: Agrees$Below
+Implements: Agrees$Seller
+Implements: Agrees$Seller
+Later: called; then Thing
+Later: called; then Thing
+true
+Handles: true
+true
+Handles: true
+Reflects: a thing
+Reflects: a thing
+Lists: 1
+Lists: 1
+CallsVirtual: a thing
+CallsVirtual: a thing
+class Agrees$Thing
+Later: java.lang.LinkageError: loader constraint violation: loader 'bound' @... wants to load class Agrees$Thing. A different class with the same name was previously loaded by 'app'. (Agrees$Thing is in unnamed module of loader 'app')
+Later: java.lang.LinkageError: loader constraint violation: loader 'bound' @... wants to load class Agrees$Thing. A different class with the same name was previously loaded by 'app'. (Agrees$Thing is in unnamed module of loader 'app')
+Later: java.lang.LinkageError: loader constraint violation: loader 'given' @... wants to load class Agrees$Thing. A different class with the same name was previously loaded by 'app'. (Agrees$Thing is in unnamed module of loader 'app')
+Later: java.lang.LinkageError: loader constraint violation: loader 'given' @... wants to load class Agrees$Thing. A different class with the same name was previously loaded by 'app'. (Agrees$Thing is in unnamed module of loader 'app')

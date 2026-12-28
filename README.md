@@ -67,7 +67,7 @@ Control scripts can be written in Python or [in Java](docs/guides/java.md).
 <!-- what works: written by scripts/what_works.py -->
 | | ✅ done | 🟡 in part | ⬜ not started |
 |---|---|---|---|
-| [Java versions](docs/features.md#java-versions) | 21, 25 |  | 8, 11, 17, 26 and later |
+| [Java versions](docs/features.md#java-versions) | 21, 25 | 17 | 8, 11, 26 and later |
 | [JVMs](docs/features.md#jvms) | HotSpot (OpenJDK, Temurin, Corretto and others) | OpenJ9 (Semeru) | GraalVM's compiler, Native Image, Android |
 | [Processors and memory models](docs/features.md#processors-and-memory-models) | Sequential, x86-64, ARM64, ARMv7, POWER, Views | Java access modes (JAM) | Java's own memory model, RISC-V, s390x |
 | [Operating systems](docs/features.md#operating-systems) | Linux | macOS, Windows | 32-bit Windows |
@@ -82,7 +82,7 @@ Determino runs on Linux and macOS (x86-64 and ARM) and on Windows (x86-64). You 
 
 - [Rust](https://rustup.rs) 1.88 or later
 - Python 3.9 or later
-- JDK 21 or 25 (tested with 21.0.13 and 25.0.5), pointed to by `JAVA_HOME` (only its class files are read; the host JDK itself is never executed)
+- JDK 21 or 25 (tested with 21.0.13 and 25.0.5), or 17 on Linux, pointed to by `JAVA_HOME` (only its class files are read; the host JDK itself is never executed)
 
 ```sh
 pip install ./python

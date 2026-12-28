@@ -367,7 +367,8 @@ impl Jvm {
         if let Some(m) = self.method_names.get(name) {
             return *m;
         }
-        let fill = format!("initStackTraceElements([L{ELEMENT};Ljava/lang/Object;I)V");
+        let told = if self.version.is_earlier() { "Ljava/lang/Throwable;" } else { "Ljava/lang/Object;I" };
+        let fill = format!("initStackTraceElements([L{ELEMENT};{told})V");
         let fill = self.refer(call(STATICALLY, ELEMENT, &fill));
         let (new, init) = (self.refer(Ref::New(ELEMENT.into())), self.refer(call(SPECIAL, ELEMENT, "<init>()V")));
         let mut code = Code::new(&[self.refer(Ref::New("java/lang/Object".into())), SetLocal(3)]);
@@ -378,7 +379,8 @@ impl Jvm {
         code.add(&[Local(4), self.refer(Ref::NewArray(format!("[L{ELEMENT};"))), SetLocal(5), Local(4), SetLocal(6)]);
         code.mark(0).add(&[Local(6), If(Is::Le, label(1)), Inc(6, -1), Local(5), Local(6), new, Dup(1, 0), init]);
         code.add(&[PutElement(Element::Reference), Goto(label(0))]).mark(1);
-        code.add(&[Local(5), Local(3), Local(4), fill, Local(5), ReturnValue]);
+        code.add(&[Local(5), Local(3)]).add(if self.version.is_earlier() { &[] } else { &[Local(4)] });
+        code.add(&[fill, Local(5), ReturnValue]);
         let code = code.mark(2).add(&[Const(0), ReturnValue]).end();
         self.made(name, 3, 7, code)
     }
@@ -423,6 +425,15 @@ impl Jvm {
                     code.add(&[cut, MethodText(i == 1), self.put(FRAME, field, d)]).mark(i as u32);
                 }
                 code.add(&[Return]).end()
+            }
+            // Of 17, which knows no continuations.
+            (WALKER, "callStackWalk") if method.contains("(JIII") => {
+                let mut code = Code::new(&[Local(0), Const(0), Const(0), Const(0), Local(3)]);
+                code.add(&has(1, WITH_HIDDEN)).add(&[WalkBegins, Local(0), Local(6), Local(5), Local(4)]);
+                code.add(&has(1, ONLY_CLASSES)).add(&[Call(self.tells_frames()), SetLocal(7)]);
+                code.add(&[Local(0), ConstWide(1), Local(3), Local(4), Local(5), Local(7)]);
+                code.add(&[self.refer(call(SPECIAL, WALKER, "doStackWalk(JIIII)Ljava/lang/Object;")), ReturnValue]);
+                code.end()
             }
             (WALKER, "callStackWalk") => {
                 // The mode (a long), how many to leave out, the scope, the continuation, how many, and from which place

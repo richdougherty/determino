@@ -8,7 +8,7 @@ use crate::jvm::intrinsics::{Intrinsic, Way};
 use crate::jvm::layout::OUTSIDE;
 use crate::jvm::limits::Stack;
 use crate::jvm::link::{class_in, descriptor_of, primitive_letter, Found};
-use crate::jvm::loaders::{is_name, plain, seen_by, shown, told, For, MOST_DIMENSIONS};
+use crate::jvm::loaders::{is_name, kind_of, loader_in, plain, seen_by, shown, told, For, MOST_DIMENSIONS};
 use crate::jvm::modules::Told;
 use crate::jvm::native::sys::Left;
 use crate::jvm::slots::Slots;
@@ -166,9 +166,8 @@ pub(super) fn null<T>() -> Result<T, Trouble> {
 }
 
 /// An access past the end of a mapped file.
-fn fault() -> Trouble {
-    let what = "a fault occurred in an unsafe memory access operation";
-    Trouble::Throw("java/lang/InternalError", Some(what.into()))
+fn fault(jvm: &Jvm) -> Trouble {
+    Trouble::Throw("java/lang/InternalError", Some(jvm.version.fault().into()))
 }
 
 impl Thread {
@@ -496,7 +495,9 @@ impl Thread {
             Ins::InitEnter(c) => Request::TryLock(class(c), MonitorActor::Call),
             Ins::InitBegins(c) if jvm.classes[c as usize].init == Init::No => Request::Remember,
             Ins::LinkBegins => Request::Remember,
-            Ins::InitEnds(_) | Ins::InitFails(_) | Ins::Links(_) | Ins::Keeps(..) | Ins::LinkFails => Request::Publish,
+            Ins::InitEnds(_) | Ins::InitFails(_) | Ins::Links(_) | Ins::Keeps(..) | Ins::LinkFails(_) => {
+                Request::Publish
+            }
             Ins::InitLeave(c) => Request::Unlock(class(c), MonitorActor::Call),
             Ins::Return | Ins::ReturnValue | Ins::ReturnCut(_) | Ins::ReturnWide => match self.frames.last() {
                 Some(f) if f.fences => Request::Fence,
@@ -926,6 +927,7 @@ impl Thread {
             Ins::Neg(t) => (slots(t), t.wide()),
             Ins::Convert(from, to) => (slots(from), to.wide()),
             Ins::Narrow(_) => (1, false),
+            Ins::Exact(f) => (2 * f.takes(), true),
             Ins::High => (2, false),
             Ins::Join => (2, true),
             _ => return None,
@@ -1111,7 +1113,7 @@ impl Thread {
             }
             Some(First::Load { classes, stage }) => return self.loaded(jvm, t, classes, stage, answer),
             Some(First::Unwind(e)) => return self.unwind(jvm, e, &answer),
-            Some(First::Halves(_)) if answer == Answer::Error("EFAULT".into()) => return Err(fault()),
+            Some(First::Halves(_)) if answer == Answer::Error("EFAULT".into()) => return Err(fault(jvm)),
             Some(First::Halves(h)) => return self.half_done(h, answer),
         }
         if self.frame().enters {
@@ -1131,7 +1133,7 @@ impl Thread {
         if matches!((ins, &answer), (Ins::GetAt(..) | Ins::PutAt(..) | Ins::SwapAt(..), Answer::Error(e)) if e == "EFAULT")
         {
             self.frame().at += 1;
-            return Err(fault());
+            return Err(fault(jvm));
         }
         // An instruction of the machine's that asked for nothing: its trouble is what has to be thrown.
         if matches!(answer, Answer::Own) && !ins.is_plain() {
@@ -1440,11 +1442,20 @@ impl Thread {
                     jvm.read.remove(&text);
                     // Another thread may have been quicker, or its own loader while it looked for those above.
                     if jvm.class_names.contains_key(file.name.as_str()) {
-                        let m = jvm.duplicate(&file.name);
+                        let m = jvm.duplicate(&file.name, kind_of(file.flags));
                         return self.call(jvm, m);
                     }
                     jvm.may_be_defined(&file)?;
+                    // A hidden class isn't what its loader has under any name.
+                    if !file.hidden {
+                        if let Err(m) = jvm.may_have(file.loader, &file.name, None, kind_of(file.flags)) {
+                            return self.call(jvm, m);
+                        }
+                    }
+                    let (name, loader) = (file.name.clone(), file.loader);
                     jvm.define(file)?;
+                    let c = jvm.class_names[name.as_str()];
+                    let _ = jvm.may_have(loader, &name, Some(c), "");
                 }
                 let domain = self.pop();
                 let c = jvm.class_names[jvm.texts[self.pop() as usize].as_str()];
@@ -1513,7 +1524,12 @@ impl Thread {
                 }
             }
             Ins::InitEnds(c) => jvm.classes[c as usize].init = Init::Done,
-            Ins::LinkBegins | Ins::LinkFails => {}
+            Ins::LinkBegins | Ins::LinkFails(None) => {}
+            Ins::LinkFails(Some(asked)) => {
+                let [message_below, below, message, error] = std::array::from_fn(|_| self.pop());
+                let goes_on = jvm.could_not_link(asked, [(error, message), (below, message_below)])?;
+                self.slots.push(goes_on as i64);
+            }
             Ins::InitFails(c) => {
                 jvm.classes[c as usize].init = Init::Failed;
                 jvm.failures.insert(c, self.pop());
@@ -1660,8 +1676,12 @@ impl Thread {
                 let (m, name) = (self.pop(), jvm.texts[text as usize].clone());
                 let c = if m == 0 { None } else { Some(jvm.mirrored(m)?) };
                 let c = c.filter(|c| plain(&jvm.classes[*c as usize].name) == plain(&name));
-                if let Some(c) = c {
-                    jvm.class_names.entry(name.into()).or_insert(c);
+                if let Some(c) = c.filter(|_| !jvm.class_names.contains_key(name.as_str())) {
+                    let kind = jvm.kind_shown(c);
+                    if let Err(m) = jvm.may_have(loader_in(&name), &name, Some(c), kind) {
+                        return self.call(jvm, m);
+                    }
+                    jvm.class_names.insert(name.into(), c);
                 }
                 self.slots.push(c.is_some() as i64);
             }
@@ -2341,6 +2361,16 @@ impl Thread {
                 let at = jvm.make_array(jvm.array_of_bytes(), bytes.len() as u32);
                 self.slots.push(at);
                 self.first = Some(First::Fill { at: jvm.bytes_of(at) as i64, bytes, text: None });
+            }
+            Ins::Exact(f) => {
+                // The second half of each is 0.
+                let mut next = || {
+                    self.drop(1);
+                    self.pop()
+                };
+                let y = if f.takes() == 2 { next() } else { 0 };
+                let x = next();
+                self.push_of(true, calculate(ins, &[x, 0, y]));
             }
             Ins::High | Ins::Join => unreachable!("no code has it"),
             Ins::Stop(_) => unreachable!("stopped before it"),

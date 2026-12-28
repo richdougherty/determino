@@ -6,7 +6,7 @@ The machine interprets real, unmodified class files from both the program and th
 
 - The machine models HotSpot behaviour for JDK 21 and 25, tested with 21.0.13 and 25.0.5.
 - Set the JDK with `jdk="DIRECTORY"` in `world.java(...)`, or use `JAVA_HOME` by default. One world can hold both versions.
-- JDK 21 is the oldest version that runs. Versions 22 to 24 count as 25 and have not been tested.
+- JDK 17 for Linux runs too, tested with 17.0.21: see [JDK 17](#jdk-17). It is the oldest version that runs, and versions 18 to 20 do not run. Versions 22 to 24 count as 25 and have not been tested.
 - From the JDK, the machine reads `lib/modules`, `lib/tzdb.dat`, and the files under `conf`. It replaces none of the JDK's classes.
 - The JDK's operating system determines the machine's operating system: see [macos.md](macos.md) and [windows.md](windows.md).
 - The machine targets JDK 21 and runs much of JDK 25. The 40 test programs tried on both print what a real JDK 25 does.
@@ -62,7 +62,9 @@ Program-defined class loaders work, including `URLClassLoader` over a directory 
 - A thread calling a loader that is not parallel capable, or defining a class in it, holds the loader's monitor.
 - If two threads define the same class at the same time, the second gets a `LinkageError`.
 - A class that was not found stays not found for the class that named it, and the error has the loader's error as its cause.
+- If linking a lambda or another `invokedynamic` call fails with a `LinkageError` (including `BootstrapMethodError`), every later execution of that call throws the same error without calling the bootstrap method again. As in HotSpot, only the first error has a cause.
 - Package-private and private members of another loader's class cannot be accessed; the errors use HotSpot's wording.
+- Loader constraints (JVMS 5.3.4): if a method or field is used across loaders, or overridden in another loader, both loaders must have the same class for each name in its type. Otherwise a `LinkageError` with HotSpot's message is thrown. A constraint ends when one of its loaders is collected.
 - A nest holds only if its host, as resolved by the class's loader, belongs to the same loader and lists the class.
 
 ## Java agents
@@ -240,6 +242,24 @@ Also new in JDK 25 and implemented: `FileInputStream.isRegularFile0`, `UnixFileD
 
 Not implemented for JDK 25: `ThreadSnapshot.create` and `VectorSupport.getCPUFeatures`. See also [memory.md](memory.md) for barrier differences.
 
+## JDK 17
+
+A JDK 17 for Linux runs as JDK 21 does. 112 programs that use [libraries](../../software.md) such as Spring Boot, Netty, Hibernate, and Mockito print the same as on a real JDK 17. The differences come from the JDK's own classes and the native methods beneath them:
+
+- There are no virtual threads, and a `Thread` object holds its group, priority, and status itself.
+- `StrictMath` is native code. The machine computes it with the same algorithms as the JDK (fdlibm 5.3): 16 methods gave the same bits as a real JDK 17 for thousands of numbers each.
+- Reflection generates a class for a method that is called more than 15 times.
+- Messages differ, for example `error=2, No such file or directory` for a program that cannot be started.
+
+What is known to differ from a real JDK 17:
+
+- The memory models, HotSpot's compilers, and the intrinsics are those of JDK 21. HotSpot 17's sources were not compared.
+- The [quirks](quirks.md) that begin with JDK 21 are off.
+- Classes of lambdas are called `Till$$Lambda/0x...`, without the number that JDK 17 puts after `Lambda$`.
+- `%` of two numbers that are not a number can return other bits.
+- `Thread.suspend`, `resume`, and `stop`, the old socket implementation (`jdk.net.usePlainSocketImpl`), and the incubating foreign-memory API stop the run with a message that names the missing method.
+- JDK 17 for macOS and Windows, and OpenJ9 17, were not tried.
+
 ## References, finalizers and garbage collection
 
 A garbage collection is one step. It finds what is still reachable and clears weak and phantom references to everything else. Reference queues, `Cleaner`, `WeakHashMap`, and finalizers run as the JDK's own code on its own threads. A collection runs only when triggered:
@@ -315,10 +335,9 @@ With `setThreadContentionMonitoringEnabled(true)`, `ThreadInfo` reports how long
 
 - Class files before version 50 are not verified, and an invalid version 50 class file is accepted: HotSpot uses an older verifier for these.
 - A class's methods are verified in class file order. HotSpot orders them by where their names sit in memory, so which of two classes a loader is asked for first can differ.
-- Loader constraints (JVMS 5.3.4) are not checked.
 - When a class is not permitted by a sealed class, the error messages for another package or module are omitted.
 - When the JDK's own loaders do not find a class, the `ClassNotFoundException` causing `NoClassDefFoundError` omits their frames from its stack trace.
-- A call site whose linking failed is linked again on the next call; a real JVM throws the same error without retrying.
+- If a bootstrap method throws a `LinkageError` that is a class of the program's own, the call is linked again next time.
 
 **Modules, reflection and messages**
 

@@ -1,0 +1,3 @@
+java.lang.LinkageError: loader constraint violation: loader 'above' @... wants to load class AgreesNoMore$Other. A different class with the same name was previously loaded by 'below' @.... (AgreesNoMore$Other is in unnamed module of loader 'below' @..., parent loader 'above' @...)
+there: true
+class AgreesNoMore$Other
