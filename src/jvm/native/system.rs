@@ -198,7 +198,7 @@ impl Jvm {
             ("jdk/internal/misc/Signal", "raise0(I)V") => {
                 vec![Sys(Kernel::Me), Local(0), Sys(Kernel::Signals), Pop(1), Return]
             }
-            ("java/lang/Runtime", "availableProcessors()I") => vec![Const(self.processors as i64), ReturnValue],
+            ("java/lang/Runtime", "availableProcessors()I") => vec![Processors, ReturnValue],
             ("java/lang/Runtime", "maxMemory()J") if self.heap == 0 => {
                 vec![ConstWide(self.heap_limit() as i64), ReturnWide]
             }

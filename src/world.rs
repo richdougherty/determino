@@ -179,6 +179,7 @@ impl World {
             }
             Step::Deliver(n) => return Ok(self.delivers(n, false)),
             Step::Twice(n) => return Ok(self.delivers(n, true)),
+            Step::Damage(n) => return Ok(self.damages(n)),
             Step::Arrive(m, s, n) => return Ok(self.arrives(m, s, n)),
             Step::Reset(m, s) => return Ok(self.is_reset(m, s)),
             Step::GiveUp(m, s) => return Ok(self.gives_up(m, s)),
@@ -329,6 +330,10 @@ impl World {
                 let m = self.machines.get_mut(m as usize);
                 return Ok(m.is_some_and(|m| m.clocks.slew(&m.counter, n)));
             }
+            Step::Processors(m, n) => match self.machines.get_mut(m as usize).filter(|_| n > 0) {
+                Some(m) => m.set_processors(n),
+                None => return Ok(false),
+            },
             Step::Refuse(m, n, p) => {
                 return Ok(self.machines.get_mut(m as usize).is_some_and(|m| m.disk.fail_next_write(n, p)))
             }

@@ -26,6 +26,8 @@ pub enum Step {
     Lose(u32),
     /// It arrives, and will once more: machines' networks can do that.
     Twice(u32),
+    /// It arrives damaged: its checksum is wrong. Only a datagram, and to Linux.
+    Damage(u32),
     /// Of what a machine's socket has sent, the next arrives at the other end: so many bytes, or with 0 all that there is
     /// and what stands behind it. Or its request for a connection does, and the answer to that.
     Arrive(u32, u32, u32),
@@ -106,6 +108,8 @@ pub enum Step {
     Slew(u32, i64),
     /// The machine's disk is full but for so many pages of 4096 bytes, or, below 0, has room without end again. On Linux.
     Room(u32, i64),
+    /// From now on the machine lets its programs have so many processors, as when a container's limit is changed.
+    Processors(u32, u32),
     /// The next time that a page of a file is brought to the machine's drive, it can't write it: machine, file, page. On
     /// ext4. The next who syncs the file is told of it, and the kernel doesn't try again.
     Refuse(u32, u32, u32),
@@ -144,6 +148,7 @@ impl std::fmt::Display for Step {
             Step::Deliver(n) => write!(f, "deliver {n}"),
             Step::Lose(n) => write!(f, "lose {n}"),
             Step::Twice(n) => write!(f, "twice {n}"),
+            Step::Damage(n) => write!(f, "damage {n}"),
             Step::Arrive(m, s, n) => write!(f, "arrive {m}/{s}/{n}"),
             Step::Reset(m, s) => write!(f, "reset {m}/{s}"),
             Step::GiveUp(m, s) => write!(f, "give-up {m}/{s}"),
@@ -183,6 +188,7 @@ impl std::fmt::Display for Step {
             Step::Set(m, n) => write!(f, "set {m}/{n}"),
             Step::Slew(m, n) => write!(f, "slew {m}/{n}"),
             Step::Room(m, n) => write!(f, "room {m}/{n}"),
+            Step::Processors(m, n) => write!(f, "processors {m}/{n}"),
             Step::Refuse(m, n, p) => write!(f, "refuse {m}/{n}/{p}"),
             Step::Tear(m, n, p, from, to) => write!(f, "tear {m}/{n}/{p}/{from}/{to}"),
         }
@@ -269,6 +275,8 @@ impl std::str::FromStr for Step {
             ("power", Some(&[m])) => Ok(Step::Power(m)),
             ("lose", Some(&[n])) => Ok(Step::Lose(n)),
             ("twice", Some(&[n])) => Ok(Step::Twice(n)),
+            ("damage", Some(&[n])) => Ok(Step::Damage(n)),
+            ("processors", Some(&[m, n])) => Ok(Step::Processors(m, n)),
             ("arrive", Some(&[m, s, n])) => Ok(Step::Arrive(m, s, n)),
             ("reset", Some(&[m, s])) => Ok(Step::Reset(m, s)),
             ("give-up", Some(&[m, s])) => Ok(Step::GiveUp(m, s)),
@@ -286,7 +294,7 @@ mod tests {
     #[test]
     fn every_step_reads_back_as_it_was_written() {
         let texts =
-            "0/0/1|older 0/0/1/2|drain 0/0/1|later 0/0/1|late 0/0/1/2/0|reach 0/0/7/2|deliver 3|lose 3|twice 3|\
+            "0/0/1|older 0/0/1/2|drain 0/0/1|later 0/0/1|late 0/0/1/2/0|reach 0/0/7/2|deliver 3|lose 3|twice 3|damage 3|processors 0/2|\
             arrive 0/4/0|reset 0/4|give-up 0/4|cut 0/1|mend 0/1|send 0/3|page 0/3/1|commit 0|written 0/3|settle 0|\
             collect 0/0|collect 0/0/soft|keep 0/0/99|first 0/0/99|forget 0/0/1/2/3|fail 0/0/1|fail 0/0/1/EIO|short 0/0/1/9|early 0/0/1|shut 0/0/1|\
             partly 0/0/1/9|overlook 0/0/1|high 0/0/1|compile 0/0/12/0/5|quick 0/0/12/0|discard 0/0/12|over 0/0/1|\

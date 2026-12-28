@@ -56,6 +56,7 @@ Name classes with or without their package, and nested classes as `Outer$Inner`.
 | `shut m/p/t` | on Linux: half of the close of a listener that the thread stands before. A connection made between this step and the close itself ends before it is reset |
 | `give-up m/s` | the kernel stops trying to reach the other end |
 | `deliver n`, `lose n`, `twice n` | datagram `n` arrives, is lost, or arrives and will arrive again |
+| `damage n` \* | datagram `n` arrives with a [wrong checksum](emulated/network.md#damaged-datagrams), on Linux |
 | `cut a/b`, `mend a/b` \* | nothing gets from machine `a` to `b`; `mend` allows traffic again |
 | **Disk** | |
 | `partly m/p/t/n` \* | on Linux: the thread performs the next `n` bytes of the file read or write it stands before, and stays [in the middle of it](emulated/files.md#in-the-middle-of-a-write) |
@@ -70,6 +71,7 @@ Name classes with or without their package, and nested classes as `Outer$Inner`.
 | `tick m/ns` \* | `ns` nanoseconds pass on machine `m` |
 | `set m/ns` \* | the machine's wall clock moves forward or back by `ns` nanoseconds |
 | `slew m/n` \* | the machine's clocks run `n` billionths faster or slower |
+| `processors m/n` \* | the machine's programs see `n` processors from now on |
 | `early m/p/t` | on Windows: a timed wait ends a little before its time |
 | `wake m/p/t` \* | the thread's `park` or `Object.wait` ends for no reason, as Java allows |
 | **Garbage collection** | with `gc=True` |

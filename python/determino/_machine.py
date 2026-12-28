@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ipaddress
 from typing import TYPE_CHECKING, Iterable, Mapping, Optional
 
 from . import _kept
@@ -114,6 +115,15 @@ class Machine(_ProcessBase):
     def shift_clock(self, seconds: float) -> None:
         """Shifts the machine's wall clock forward or backward by the given amount."""
         self._world.step(f"set {self.number}/{round(seconds * 1e9)}")
+
+    @property
+    def address(self) -> str:
+        """The machine's IPv4 address, for example `"10.0.0.1"`."""
+        return str(ipaddress.IPv4Address(self._world._native.address(self.number)))
+
+    def set_processors(self, count: int) -> None:
+        """Changes the number of processors the machine's programs see from now on, like changing a running container's limit."""
+        self._world.step(f"processors {self.number}/{count}")
 
     def fail_power(self, directory: Optional[str] = None, files: Optional[dict[str, Optional[bytes]]] = None) -> None:
         """Simulates a power failure and reboot. Starts with what the disk kept if no further writes completed, or with the files

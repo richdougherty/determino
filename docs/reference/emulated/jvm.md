@@ -44,7 +44,7 @@ Field layouts, identity hashes, addresses, and virtual thread stack traces gave 
 - The files are placed under `/app`.
 - `lib/*` in a class path stands for the jars in that directory, sorted by name. A real JVM takes them in the order the file system returns them.
 - With a jar or a class path of more than one directory, the JDK's own launcher and class loader (`LauncherHelper`, `BuiltinClassLoader`, `URLClassPath`) locate the program's classes. `Class-Path`, `Multi-Release`, sealed packages, and services work as in the JDK. If the class path is a single directory, the JVM reads the class files directly.
-- `arguments=[...]` sets the arguments passed to `main`. `processors=N` sets how many processors are reported to the program (default 4); it does not change how many threads run.
+- `arguments=[...]` sets the arguments passed to `main`. `processors=N` sets how many processors are reported to the program (default 4); it does not change how many threads run. `machine.set_processors(n)` changes the reported number during a run, as a container's new CPU limit does.
 
 ## Class loading and initialization
 

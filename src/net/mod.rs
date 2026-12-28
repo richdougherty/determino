@@ -9,10 +9,11 @@ use crate::guest::{Answer, Bytes, NetCall, Request, Stop};
 use crate::net::ip::Ip;
 use crate::net::sockets::{Address, Kind, State, REPEATS};
 use crate::os::clock::{Clock, Deadline};
+use crate::os::system::System;
 use crate::os::Machine;
 use crate::world::{Step, World};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// By machines.
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -39,6 +40,9 @@ pub struct Network {
     pub travelling: Vec<Packet>,
     /// Links that are cut, from one machine to another: nothing gets through that way.
     pub cut: BTreeSet<(u32, u32)>,
+    /// The addresses of names, as a name server would give them: in this order, and none for one that it doesn't know. A
+    /// machine always finds itself by its own name. Names that aren't here are those of machines.
+    pub names: BTreeMap<String, Vec<u32>>,
     sent: u32,
 }
 
@@ -308,6 +312,36 @@ impl World {
         true
     }
 
+    /// From now on a name has these addresses of IPv4, the first first; or nobody knows it, if there are none.
+    pub fn set_addresses(&mut self, name: &str, addresses: &[String]) -> Result<(), String> {
+        let of = |a: &String| {
+            let four = a.parse::<std::net::Ipv4Addr>();
+            four.map(u32::from).map_err(|_| format!("{a:?} isn't an address, as in \"10.0.0.1\""))
+        };
+        let all = addresses.iter().map(of).collect::<Result<_, _>>()?;
+        self.network.names.insert(name.to_lowercase(), all);
+        Ok(())
+    }
+
+    /// A datagram arrives with a wrong checksum. Linux looks at once if it is a short one, and throws it away. Else it looks
+    /// when somebody reads it, or, of a socket whose reads wait, asks for it: only who doesn't wait is told that there is
+    /// something to read, and then finds nothing. Measured on Linux 6.18; of others nothing is known here.
+    pub(crate) fn damages(&mut self, number: u32) -> bool {
+        const LOOKS_AT_ONCE: usize = 76;
+        let Some(p) = self.network.find(number).cloned() else { return false };
+        let to = &mut self.machines[p.to as usize];
+        let PacketKind::Datagram(from, there, bytes) = p.what else { return false };
+        if self.network.is_cut(p.from, p.to) || to.system != System::Linux || there.ip.is_group() {
+            return false;
+        }
+        self.network.take(number);
+        if bytes.len() + 8 > LOOKS_AT_ONCE {
+            to.gets_damaged(from, there);
+        }
+        self.notice(&[p.to]);
+        true
+    }
+
     /// What a thread asks that is not its machine's alone. None: it is.
     pub(crate) fn asks(&mut self, (m, p, t): (u32, u32, u32), r: &Request) -> Result<Option<Answer>, Stop> {
         let machine = &mut self.machines[m as usize];
@@ -326,6 +360,9 @@ impl World {
                 let name = text(name);
                 let own = |m: &&Machine| m.name.eq_ignore_ascii_case(&name);
                 let itself = self.machines.get(m as usize).filter(own);
+                if let (None, Some(all)) = (itself, self.network.names.get(&name.to_lowercase())) {
+                    return Ok(Some(Answer::Words(all.iter().map(|ip| *ip as i32 as i64).collect())));
+                }
                 let ip = match itself.or_else(|| self.machines.iter().find(own)) {
                     _ if name.eq_ignore_ascii_case("localhost") => Some(127 << 24 | 1),
                     Some(m) => Some(m.sockets.ip),

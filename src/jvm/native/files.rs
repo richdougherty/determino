@@ -71,7 +71,7 @@ impl Code {
 
 /// Is this the file of a library of the JDK's, whose native methods are here, or stop by name?
 pub(crate) fn built_in(file: &str, system: System) -> bool {
-    const ALL: [&str; 20] = [
+    const ALL: [&str; 21] = [
         "attach",
         "awt",
         "extnet",
@@ -90,6 +90,7 @@ pub(crate) fn built_in(file: &str, system: System) -> bool {
         "net",
         "nio",
         "prefs",
+        "rmi",
         "verify",
         "zip",
     ];
@@ -242,6 +243,7 @@ impl Jvm {
             "java/io/UnixFileSystem" => self.file_system(method),
             "sun/nio/fs/UnixNativeDispatcher" => self.dispatcher(method),
             "sun/nio/fs/LinuxWatchService" => self.watch_service(method),
+            "java/util/prefs/FileSystemPreferences" => self.preferences(method),
             "sun/nio/ch/UnixFileDispatcherImpl" | "sun/nio/ch/FileDispatcherImpl" => self.channel(method),
             _ => Some(match (class, method) {
                 // Which file it is, for the JDK's own table of locks.
@@ -705,6 +707,36 @@ impl Jvm {
                 code.mark(0).add(&[ConstWide(0), ReturnWide]).end()
             }
             "getNameMax0(Ljava/lang/String;)J" => vec![ConstWide(255), ReturnWide],
+            _ => return None,
+        })
+    }
+
+    /// Linux keeps preferences in files, and those who read or write them hold a lock on another. Errors are told by number.
+    fn preferences(&mut self, method: &str) -> Option<Vec<Ins>> {
+        let bytes = self.refer(call(VIRTUAL, "java/lang/String", "getBytes()[B"));
+        let mut code = Code::new(&[]);
+        Some(match method {
+            "chmod(Ljava/lang/String;I)I" => {
+                code.add(&[Const(0), Local(0), bytes, Local(1), Sys(Sys::Mode), Do(Ty::Int, self::Do::Sub)]);
+                code.add(&[ReturnValue]).end()
+            }
+            // The number of the open file, or 0, and that of the error.
+            "lockFile0(Ljava/lang/String;IZ)[I" => {
+                let make = (flags::WRITE | flags::MAKE) as i64;
+                code.add(&[Const(0), SetLocal(3), Local(2), If(self::If::Ne, label(0)), Const(make), SetLocal(3)]);
+                code.mark(0).add(&[Local(0), bytes, Local(3), Local(1), Sys(Sys::Open), SetLocal(3), Const(0)]);
+                code.add(&[SetLocal(4), Local(3), If(self::If::Lt, label(1))]);
+                code.add(&[Local(3), Const(0), Const(i64::MAX), Local(2), Const(0), Sys(Sys::LockPart), SetLocal(4)]);
+                code.add(&[Local(4), If(self::If::Ge, label(2)), Local(3), Sys(Sys::Close), Pop(1), Goto(label(3))]);
+                code.mark(1).add(&[Local(3), SetLocal(4)]).mark(3).add(&[Const(0), SetLocal(3)]).mark(2);
+                code.add(&[Const(2), self.refer(Ref::NewArray("[I".into())), SetLocal(5)]);
+                code.add(&[Local(5), Const(0), Local(3), PutElement(Element::Int), Local(5), Const(1), Const(0)]);
+                code.add(&[Local(4), Do(Ty::Int, self::Do::Sub), PutElement(Element::Int), Local(5), ReturnValue]).end()
+            }
+            // Closed, it has no lock any more.
+            "unlockFile0(I)I" => {
+                code.add(&[Const(0), Local(0), Sys(Sys::Close), Do(Ty::Int, self::Do::Sub), ReturnValue]).end()
+            }
             _ => return None,
         })
     }

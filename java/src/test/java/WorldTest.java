@@ -359,6 +359,21 @@ public class WorldTest {
         }
     }
 
+    static void aNameHasTwoAddressesAndTheProcessorsChange() {
+        try (World w = new World()) {
+            Machine db = w.java(GUESTS, "Surprised").name("db").arguments("listens").start();
+            same("10.0.0.1", db.address());
+            Machine client = w.java(GUESTS, "Surprised").arguments("name").start();
+            w.setAddresses("db.example", "10.0.0.99", db.address());
+            Machine jvm = w.java(GUESTS, "Surprised").processors(8).arguments("processors").start();
+            jvm.main().until(Point.method("Surprised.between"));
+            jvm.setProcessors(2);
+            w.run().go();
+            same("8 2", String.join(" ", jvm.console().split("\\s+")));
+            same(true, client.console().contains("db.example/" + db.address() + " answers"));
+        }
+    }
+
     static void filesKeepEachByte() {
         try (World w = new World()) {
             Machine jvm = w.java(GUESTS, "Buffers").start();

@@ -164,7 +164,11 @@ impl Call {
             ("rename", [path, to]) => Call::Rename { path: path.to_string(), to: to.to_string() },
             ("socket", []) => Call::Socket,
             ("connect", [fd, ip, port]) => {
-                let ip = if ip.is_empty() { 0x7f00_0001 } else { number(ip)? };
+                let ip = match ip.parse::<std::net::Ipv4Addr>() {
+                    Ok(ip) => ip.into(),
+                    Err(_) if ip.is_empty() => 0x7f00_0001,
+                    Err(_) => number(ip)?,
+                };
                 Call::Connect { fd: number(fd)?, to: Address { ip: Ip::Four(ip), port: number(port)? } }
             }
             ("bind", [fd, port]) => {

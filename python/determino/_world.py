@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import os
-from typing import Iterable, Iterator, Mapping, Optional
+from typing import Iterable, Iterator, Mapping, Optional, Union
 
 from . import _kept
 from ._determino import World as _NativeWorld
@@ -259,6 +259,12 @@ class World:
     def mend(self, a: Machine, b: Machine) -> None:
         self._native.step(f"mend {a.number}/{b.number}")
         self._native.step(f"mend {b.number}/{a.number}")
+
+    def set_addresses(self, name: str, addresses: Iterable[Union[str, Machine]]) -> None:
+        """Sets what a host name resolves to on every machine from now on: IPv4 addresses such as `"10.0.0.9"`, or machines, in the
+        order a lookup returns them. An empty list makes the name unknown. Without this, a machine's name resolves to its
+        address. A machine always finds itself under its own name, and Java caches lookups for 30 seconds of machine time."""
+        self._native.set_addresses(name, [a if isinstance(a, str) else a.address for a in addresses])
 
     def describe(self, step: str) -> str:
         return self._native.describe(step)

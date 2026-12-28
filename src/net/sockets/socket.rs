@@ -126,6 +126,8 @@ pub struct Socket {
     pub since: i64,
     /// Datagrams that arrived, and who sent them.
     pub datagrams: VecDeque<(Address, Vec<u8>)>,
+    /// Of each that came damaged and that nobody has looked at yet: how many of the good ones are to be read before it.
+    pub damaged: Vec<u32>,
     pub groups: Vec<Membership>,
     /// Of what arrived by a path: how much of each piece is left, and what it costs the sender.
     pub pieces: VecDeque<(usize, usize)>,
@@ -182,6 +184,7 @@ impl Socket {
             came_to: None,
             since: 0,
             datagrams: VecDeque::new(),
+            damaged: vec![],
             groups: Vec::new(),
             pieces: VecDeque::new(),
             path: Vec::new(),

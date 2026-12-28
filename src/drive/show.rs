@@ -58,7 +58,7 @@ impl World {
                 let sent = process.and_then(|p| Some((p, p.memory.power()?.sent().find(|s| s.0 == n)?.1)));
                 sent.map_or("nothing".into(), |(p, s)| format!("{} of thread {} to {t}", p.sent(&s.what), s.by))
             }
-            Step::Deliver(n) | Step::Lose(n) | Step::Twice(n) => {
+            Step::Deliver(n) | Step::Lose(n) | Step::Twice(n) | Step::Damage(n) => {
                 self.network.find(n).map_or("nothing".into(), |p| p.to_string())
             }
             Step::Arrive(m, s, n) => match self.socket(m, s) {
@@ -144,6 +144,7 @@ impl World {
             Step::Power(_) => "the power fails".into(),
             Step::Tick(..) => "cycles go by".into(),
             Step::Set(..) => "nanoseconds onto the wall clock".into(),
+            Step::Processors(..) => "processors from now on".into(),
             Step::Slew(..) => "billionths faster than the counter".into(),
             Step::Room(_, n) if n < 0 => "its disk always has room".into(),
             Step::Refuse(m, n, _) | Step::Tear(m, n, ..) => {

@@ -89,6 +89,11 @@ impl Jvm {
             ("com/sun/management/internal/OperatingSystemImpl", "getOpenFileDescriptorCount0()J") => {
                 vec![OpenNumbers, Const(0), ReturnWide]
             }
+            // For how long, in milliseconds, nobody has looked for objects that can go: RMI asks, and then collects. Simple:
+            // since the JVM began.
+            ("sun/rmi/transport/GC", "maxObjectInspectionAge()J") => {
+                self.native("sun/management/VMManagementImpl.getUptime0()J")?
+            }
             ("sun/management/VMManagementImpl", m) => {
                 let threads = "getThreads()[Ljava/lang/Thread;";
                 let yes = |yes: bool| vec![Const(yes as i64), ReturnValue];

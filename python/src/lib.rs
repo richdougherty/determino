@@ -330,6 +330,10 @@ impl PyWorld {
         self.0.machines.len()
     }
 
+    fn set_addresses(&mut self, name: &str, addresses: Vec<String>) -> PyResult<()> {
+        self.0.set_addresses(name, &addresses).map_err(wrong)
+    }
+
     #[getter]
     fn get_lossy(&self) -> bool {
         self.0.network.lossy
