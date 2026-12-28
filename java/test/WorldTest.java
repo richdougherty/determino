@@ -374,6 +374,13 @@ public class WorldTest {
             same("element", jvm.intrinsics().get("UseSHA512Intrinsics"));
             same("whole", jvm.intrinsics().get("UseCRC32Intrinsics"));
             fails(IllegalArgumentException.class, () -> jvm.intrinsic("UseSHA", false));
+            Map<String, String> before = jvm.intrinsics();
+            jvm.inOrder(true);
+            try (var quick = jvm.quick()) {
+                same("whole", jvm.intrinsics().get("zlib"));
+            }
+            same(before, jvm.intrinsics());
+            w.run();
         }
 
         try (World w = new World()) {

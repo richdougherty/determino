@@ -225,6 +225,19 @@ first, and on `power` everything on its way arrives. `world.can()` does not list
 A JVM that a program starts itself does its whole start within the run, and on `views` that alone keeps about 4 GB. Settle
 now and then while it goes on, as after each `world.run(most=100_000)`, and it is about 300 MB.
 
+## In order for a while
+
+`machine.in_order()` has each load and store happen at once and for all threads, whatever the machine's memory is, until
+`machine.in_order(False)`. In Java: `machine.inOrder(true)`. The steps are `order m/p/plain` and `order m/p/own`; each begins by
+settling.
+
+- Every processor here allows that one order, so what happens can happen on a real machine. What is left out are all the
+  others: no store waits, no old value is seen, nothing is put off.
+- The machine stays what it is: `os.arch`, the JVM's code for the processor and the barriers that its compiler leaves out are the same.
+- It is for a part of a run that isn't under test, and much quicker on `arm`, `views` and above all `power`. A fault in that part
+  that needs another order can't show. `machine.quick()` does it [together with other things](../../guides/tests.md#go-quickly-to-the-part-under-test).
+- It is for the whole process. Two threads with different rules at the same time would be a machine that nobody has.
+
 ## Other effects on memory
 
 - A [collection](jvm.md#references-finalizers-and-garbage-collection) needs all stores in memory, and all threads

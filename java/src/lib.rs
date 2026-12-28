@@ -392,6 +392,10 @@ fn answer(world: i64, what: &str, words: &[&str]) -> Result<Vec<String>, No> {
             let all = w.jvm(p.0, p.1).map(|j| j.intrinsics()).unwrap_or_default();
             all.iter().map(|(name, way)| format!("{name}:{way}")).collect()
         }
+        ("in-order", [p]) => {
+            let p = of_process(w, p)?;
+            truth(w.is_in_order(p.0, p.1))
+        }
         ("code", [p, name]) => {
             let p = of_process(w, p)?;
             let method = method(w, p, name)?;

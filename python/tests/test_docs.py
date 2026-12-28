@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
 PAGES = [ROOT / "README.md", *sorted((ROOT / "docs").rglob("*.md"))]
@@ -43,6 +44,9 @@ class Samples(unittest.TestCase):
             if page.name == "debugger.md":  # Its program is the tutorial's.
                 java(BLOCK.findall((ROOT / "docs" / "tutorial.md").read_text(encoding="utf-8")), pathlib.Path(at))
             java(blocks, pathlib.Path(at))
+            kept = mock.patch.dict(os.environ, {"DETERMINO_KEPT": os.path.join(at, "kept")})
+            kept.start()
+            self.addCleanup(kept.stop)
             before = os.getcwd()
             os.chdir(at)
             self.addCleanup(os.chdir, before)

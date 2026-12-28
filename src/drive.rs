@@ -16,6 +16,7 @@ use crate::memory::{Memory, Order, Swap};
 use crate::net::sockets::{Socket, State};
 use crate::os::clock::{Clock, Deadline};
 use crate::os::ports::Act;
+use crate::os::stretch::Stretch;
 use crate::os::{Body, Machine, Process, Program, Thing};
 use crate::played::{Call, Told};
 use crate::world::{Step, World};
@@ -480,6 +481,11 @@ impl World {
         }
     }
 
+    /// Whether a process's loads and stores happen at once ([`Step::InOrder`]).
+    pub fn is_in_order(&self, m: u32, p: u32) -> bool {
+        self.machines.get(m as usize).and_then(|m| m.processes.get(p as usize)).is_some_and(|p| p.memory.is_in_order())
+    }
+
     /// A method as it is now, by its name as in `Main.run(I)V`: its number, its instructions, and what was compiled of it.
     pub fn code(&self, m: u32, p: u32, name: &str) -> Result<String, Stop> {
         let Some(j) = self.jvm(m, p) else { return stop("no JVM") };
@@ -513,12 +519,20 @@ impl World {
     }
 
     /// One thread alone until it waits or is gone. How many steps.
-    pub fn alone(&mut self, (m, p, t): Who) -> Result<u64, Stop> {
-        let mut n = 0;
+    pub fn alone(&mut self, who: Who) -> Result<u64, Stop> {
+        let (m, p, t) = who;
+        let mut n = self.steps_at_once(who, u64::MAX)?;
         while self.step(Step::Thread(m, p, t))? {
-            n += 1;
+            n += 1 + self.steps_at_once(who, u64::MAX)?;
         }
         Ok(n)
+    }
+
+    /// What a thread does now that needs nothing but itself and memory. How many steps: none, if it is about to do something
+    /// else, which is a step like any other.
+    fn steps_at_once(&mut self, (m, p, t): Who, most: u64) -> Result<u64, Stop> {
+        let Some(machine) = self.machines.get_mut(m as usize) else { return Ok(0) };
+        machine.stretch(p, t, Stretch { most, memory: true, room: usize::MAX, through: &mut |_, _| true })
     }
 
     /// To the end in a plain order: the first thread that can go, for as long as it can; then what the machine does
@@ -536,8 +550,9 @@ impl World {
             n += self.takes(s)?;
             let mut served = None;
             // What goes to a socket is there at once: a thread may ask for it again and again without waiting.
-            while let Step::Thread(..) = s {
+            while let Step::Thread(m, p, t) = s {
                 n += self.carry_after(s, &mut served)?;
+                n += self.steps_at_once((m, p, t), most.saturating_sub(n))?;
                 if n >= most || !self.step(s)? {
                     break;
                 }
@@ -690,6 +705,8 @@ impl World {
             Step::Early(..) => "its wait is over a little early".into(),
             Step::Kill(..) => "somebody kills it".into(),
             Step::Signal(..) => "it gets a signal".into(),
+            Step::InOrder(.., true) => "each load and store happens at once from now on".into(),
+            Step::InOrder(.., false) => "loads and stores are the processor's from now on".into(),
             Step::Intrinsic(.., Way::Java) => "the JDK's Java code runs from its next call on".into(),
             Step::Intrinsic(.., way) => format!("HotSpot's own code runs from its next call on, by {}", way.name()),
             Step::Power(_) => "the power fails".into(),

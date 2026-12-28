@@ -13,6 +13,7 @@ pub mod monitors;
 pub mod ports;
 pub mod reports;
 pub mod start;
+pub(crate) mod stretch;
 pub mod system;
 pub mod threads;
 pub mod windows;
@@ -1843,6 +1844,19 @@ impl Process {
             assert!(!stands, "what threads put off waits for each other");
         }
         self.memory.settle();
+    }
+
+    /// Its memory from now on does each load and store at once, for all threads; or as the processor does.
+    pub fn in_order(&mut self, on: bool) {
+        self.settle();
+        self.memory.in_order(on);
+        if self.memory.is_mixed() {
+            for t in 0..self.threads.len() as u32 {
+                if let Some(runs) = self.runs(t).map(|(j, t)| t.runs(j)) {
+                    self.memory.runs(t, runs);
+                }
+            }
+        }
     }
 
     /// Does what the thread put off as number `n`, in one of the ways there are.

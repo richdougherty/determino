@@ -8,7 +8,9 @@ use crate::jvm::link::ABSTRACT;
 use crate::jvm::loaders::{shown, told};
 use crate::jvm::{Element, Field, Ins, Jvm, Kind, Method};
 use crate::memory::{Memory, Swap};
+use crate::os::stretch::Stretch;
 use crate::os::{Body, Process, Program};
+use crate::profile::Profile;
 use crate::world::{Step, World};
 use std::collections::HashMap;
 
@@ -140,6 +142,20 @@ impl Default for Run {
 /// A process's methods that a point is about, each looked at once: none, or at which instructions.
 type Known = HashMap<(u32, u32, u32), Option<Vec<bool>>>;
 
+/// Which of a process's methods no point is in: each looked at once.
+#[derive(Default)]
+struct Free(HashMap<(u32, u32), Vec<Option<bool>>>);
+
+impl Free {
+    fn is_in_none(&mut self, points: &[(Vec<Who>, Point)], jvm: &Jvm, (m, p, method): (u32, u32, u32)) -> bool {
+        let all = self.0.entry((m, p)).or_default();
+        if all.len() <= method as usize {
+            all.resize(jvm.methods.len().max(method as usize + 1), None);
+        }
+        *all[method as usize].get_or_insert_with(|| points.iter().all(|(_, point)| point.within(jvm, method).is_none()))
+    }
+}
+
 /// `java.util.Map` for `java.util.Map` and for `Map`; `Map$Entry` for `Map$Entry`, and `Entry` too.
 fn is_class(name: &str, wanted: &str) -> bool {
     let ends = name.len().checked_sub(wanted.len()).filter(|_| name.ends_with(wanted));
@@ -207,6 +223,16 @@ impl Point {
     }
 
     /// Whether the thread stands there now.
+    /// Whether a thread's own steps, and then its loads and stores, can come to it only at an instruction that
+    /// [`Point::within`] marks, or not at all.
+    fn is_at_marks(&self) -> (bool, bool) {
+        match self {
+            Point::Next { .. } | Point::New(_) => (false, false),
+            Point::Place(..) | Point::Text(_) => (true, false),
+            _ => (true, true),
+        }
+    }
+
     fn is_at(&self, world: &World, who: Who, known: &mut Known) -> Result<bool, Stop> {
         let Some(process) = world.machines.get(who.0 as usize).and_then(|m| m.processes.get(who.1 as usize)) else {
             return Ok(false);
@@ -507,6 +533,11 @@ impl World {
 
     /// A run, and how many steps it was. A thread that stands at one of its points when it begins stops it at once.
     pub fn run(&mut self, run: &Run) -> Result<(Ended, u64), Stop> {
+        self.run_with(run, None)
+    }
+
+    /// The same run, and where its steps went. Only the threads' are counted.
+    pub fn run_with(&mut self, run: &Run, mut profile: Option<&mut Profile>) -> Result<(Ended, u64), Stop> {
         let mut known: Vec<Known> = vec![Known::new(); run.points.len()];
         let mut at = |world: &World, who: Who| -> Result<Option<usize>, Stop> {
             for (i, (threads, point)) in run.points.iter().enumerate() {
@@ -541,6 +572,9 @@ impl World {
         };
         // On its machine's counter.
         let last: Vec<u64> = self.machines.iter().map(|m| m.counter.after(run.time)).collect();
+        let (own, memory) =
+            run.points.iter().map(|p| p.1.is_at_marks()).fold((true, true), |a, b| (a.0 && b.0, a.1 && b.1));
+        let mut is_in_none = Free::default();
         let goes = |who: &Who| !run.hold.contains(who) && (run.only.is_empty() || run.only.contains(who));
         let mut n = 0;
         loop {
@@ -551,13 +585,39 @@ impl World {
                     continue;
                 }
                 threads += 1;
-                for _ in 0..run.turn {
+                let mut done = 0;
+                while done < run.turn {
                     if let Some(i) = at(self, who)? {
                         return Ok((Ended::At(who, i), n));
                     }
                     if n >= run.most {
                         return Ok((Ended::Long, n));
                     }
+                    let mut seen = match &mut profile {
+                        Some(p) if p.is_due() => p.looks(self, who),
+                        _ => None,
+                    };
+                    // Before the kernel was last asked for something nothing new can arrive.
+                    let is_quiet = !run.arrives || served == Some((who.0, self.machines[who.0 as usize].served.0));
+                    if is_quiet && own {
+                        let mut through = |jvm: &Jvm, method: u32| {
+                            let m = &jvm.methods[method as usize];
+                            run.points.is_empty()
+                                || !m.code.is_empty() && is_in_none.is_in_none(&run.points, jvm, (who.0, who.1, method))
+                        };
+                        let looks = profile.as_ref().map_or(u64::MAX, |p| p.most());
+                        let most = (run.turn - done).min(run.most - n).min(looks);
+                        let of = Stretch { most, memory, room: ROOM, through: &mut through };
+                        let went = self.machines[who.0 as usize].stretch(who.1, who.2, of)?;
+                        if went > 0 {
+                            (n, done) = (n + went, done + went);
+                            if let Some(p) = &mut profile {
+                                p.passes(went, seen);
+                            }
+                            continue;
+                        }
+                    }
+                    done += 1;
                     if let Some(s) = self.keeps_it_back(who)? {
                         n += self.step(s)? as u64;
                         continue;
@@ -578,6 +638,9 @@ impl World {
                         continue;
                     }
                     n += 1;
+                    if let Some(p) = &mut profile {
+                        p.passes(1, seen.take());
+                    }
                     if let Some(i) = says(self, who) {
                         return Ok((Ended::At(who, i), n));
                     }

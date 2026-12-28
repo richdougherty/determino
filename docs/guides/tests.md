@@ -108,7 +108,45 @@ def test_one_taker_gets_the_bread():
 test_one_taker_gets_the_bread()
 ```
 
-`world.save(path)` and `World.load(path)` do the same with a file, which pays for a server that takes long to start.
+A server can take a minute to start. `determino.kept` does it once and keeps the world in a file, for the next run of the tests too:
+
+```python
+def started(main):
+    world = determino.World()
+    world.java("classes", main)
+    return world
+
+world = determino.kept(started, "Queue")
+```
+
+It is made anew when determino, the JDK, the classes, the function or what it is given has changed. Whatever else the function uses, such as a variable from outside, has to be given to it. All that comes after goes on from that one order of the start, so leave out of it what you want to test. The files are in your folder for caches, or in `DETERMINO_KEPT`.
+
+## Go quickly to the part under test
+
+A processor's memory model and exact intrinsics cost steps, also in parts of the run that nobody tests. `quick` leaves them out for a while:
+
+```python
+world = determino.World()
+jvm = world.java("classes", "Queue", memory="arm")
+with jvm.quick():
+    world.run(until="Queue.take")
+world.run()  # from here on with all that an ARM processor does
+```
+
+Within it every load and store happens at once, and work on whole arrays, such as unpacking a jar, takes a few steps. All that happens there can happen on a real JVM, but there are fewer ways for it to go: a fault that needs a store to be late won't show in that part. So end it before the code under test begins. It goes well with `determino.kept`: keep the world as it is at the end of the quick part.
+
+## See where the steps go
+
+A test that is slow does many steps, and a profile says in which methods:
+
+```python
+world = ready().copy()
+with world.profile() as p:
+    world.run()
+print(p)
+```
+
+This prints a table of the methods with the most steps. `p.by("within")` gives the steps of each with all that it called, and `p.save(path)` writes a file for a flame graph. The run is the same as without a profile. Hashing, compression and other work that a real JVM does with a few instructions can take most of the steps: [`machine.intrinsic`](../reference/emulated/compiler.md) does those at once.
 
 ## Run it
 

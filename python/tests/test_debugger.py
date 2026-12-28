@@ -1,6 +1,7 @@
 """The debugger, by its commands and what it says."""
-import pathlib
 import os
+import pathlib
+import re
 import shlex
 import subprocess
 import sys
@@ -98,6 +99,14 @@ class Talks(unittest.TestCase):
             self.assertIn(name, HELP + " help", name)
         for name in WORDS.values():
             self.assertIn(name, HELP + " help")
+
+    def test_a_profile_goes_on_and_says_where_the_steps_went(self):
+        said = self.say("profile")
+        self.assertIn("steps nothing more can happen", said)
+        self.assertRegex(said, r"[\d,]+ steps: .*% own")
+        steps = re.search(r"after (\d+) steps", said)[1]
+        self.say("back")
+        self.assertIn(f"after {steps} steps", self.say("go"))
 
     def test_look_shows_a_component_or_some_lines_of_it(self):
         self.say("go")

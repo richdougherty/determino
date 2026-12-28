@@ -144,6 +144,49 @@ abstract class Runs {
         world.step("intrinsic " + of + "/" + name + "/" + steps);
     }
 
+    /**
+     * From now on each load and store happens at once and for all threads, as if there were one processor that does one thing
+     * after another; or again as the machine's processor does it. That is one of the orders that each processor allows, and the
+     * quickest to run: nothing waits, and nothing old can be seen. Both begin with all stores in memory.
+     */
+    public void inOrder(boolean on) {
+        world.step("order " + of + "/" + (on ? "plain" : "own"));
+    }
+
+    /**
+     * For a part of a run that isn't under test, such as a server's start:
+     *
+     * <pre>{@code
+     * try (var quick = machine.quick()) {
+     *     world.run(until(says("ready")));
+     * }
+     * }</pre>
+     *
+     * Until it is closed loads and stores happen {@link #inOrder}, and each intrinsic that can takes an array whole. Threads
+     * still take turns, and all that happens can happen on a real JVM. What is left out are orders that another run could
+     * have there. Afterwards everything is as it was before.
+     */
+    public Quick quick() {
+        Map<String, String> before = intrinsics();
+        boolean wasInOrder = world.truth("in-order", of);
+        inOrder(true);
+        intrinsic("all", "whole");
+        return () -> {
+            intrinsics().forEach((name, steps) -> {
+                if (!steps.equals(before.get(name))) {
+                    intrinsic(name, before.get(name));
+                }
+            });
+            inOrder(wasInOrder);
+        };
+    }
+
+    /** A part of a run that {@link #quick} began. */
+    public interface Quick extends AutoCloseable {
+        @Override
+        void close();
+    }
+
     /** The method's instructions, and those of all that was compiled of it, for a person. */
     public String code(String method) {
         return world.ask("code", of, method).get(0);

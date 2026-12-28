@@ -11,6 +11,7 @@ use determino::jvm::limits::Fails;
 use determino::memory::Memory;
 use determino::os::Process;
 use determino::played;
+use determino::profile::Profile;
 use determino::script::{Ended, Point, Run, Thing, Value};
 use determino::world::{Step, World};
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
@@ -395,12 +396,15 @@ impl PyWorld {
         time: Option<f64>,
         arrives: bool,
         disk: bool,
+        profile: Option<Bound<PyProfile>>,
     ) -> PyResult<(&'static str, Option<Who>, Option<usize>, u64)> {
         let points = points.into_iter().map(|(who, p)| Ok((who, point(p)?))).collect::<PyResult<_>>()?;
         let time = time.map_or(u64::MAX, |seconds| (seconds * 1e9) as u64);
         let run = Run { hold, only, points, turn, most: most.unwrap_or(u64::MAX), time, arrives, disk };
         let world = &mut self.0;
-        let (ended, n) = py.detach(|| world.run(&run)).map_err(stopped)?;
+        let mut profile = profile.as_ref().map(|p| p.borrow_mut());
+        let profile = profile.as_mut().map(|p| &mut p.0);
+        let (ended, n) = py.detach(|| world.run_with(&run, profile)).map_err(stopped)?;
         Ok(match ended {
             Ended::At(who, i) => ("at", Some(who), Some(i), n),
             Ended::Rests => ("rests", None, None, n),
@@ -462,6 +466,10 @@ impl PyWorld {
 
     fn intrinsics(&self, of: (u32, u32)) -> Vec<(&str, &str)> {
         self.0.jvm(of.0, of.1).map(|j| j.intrinsics()).unwrap_or_default()
+    }
+
+    fn in_order(&self, of: (u32, u32)) -> bool {
+        self.0.is_in_order(of.0, of.1)
     }
 
     /// A method's instructions, and those of all that was compiled of it.
@@ -549,9 +557,26 @@ impl PyWorld {
     }
 }
 
+#[pyclass(name = "Profile", module = "determino._determino")]
+struct PyProfile(Profile);
+
+#[pymethods]
+impl PyProfile {
+    #[new]
+    fn new(every: u64) -> PyProfile {
+        PyProfile(Profile::new(every))
+    }
+
+    /// The thread, the kind, the calls, outermost first, and how many steps.
+    fn steps(&self) -> Vec<(String, &'static str, Vec<String>, u64)> {
+        self.0.steps().into_iter().map(|s| (s.thread, s.kind, s.calls, s.steps)).collect()
+    }
+}
+
 #[pymodule]
 fn _determino(m: &Bound<PyModule>) -> PyResult<()> {
     m.add_class::<PyWorld>()?;
+    m.add_class::<PyProfile>()?;
     m.add("NotModelled", m.py().get_type::<NotModelled>())?;
     m.add("CHOICES", About::NAMED.map(|a| a.0))?;
     m.add("COMPONENTS", determino::drive::COMPONENTS.to_vec())?;

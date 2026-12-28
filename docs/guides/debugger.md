@@ -40,6 +40,7 @@ Its answers, after each command:
 | `print a.next[3]` | a local, a static field, and on from there |
 | `step`, `line`, `into` | one step; a line over calls; a line into them |
 | `break POINT`, `go` | as in any debugger |
+| `profile` | as `go`, and then which methods took the steps |
 | `can`, `do STEP` | each thing that can happen next, and one of them: a store that arrives, a packet, the disk |
 | `look memory` | a part of the machine: `clock`, `threads`, `memory`, `locks`, `jvm`, `gone`, `disk`, `console`, `net` |
 | `back`, `keep NAME`, `restore NAME` | there and back |

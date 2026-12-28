@@ -245,6 +245,36 @@ fn a_call_that_another_thread_has_just_linked_is_whole() {
     }
 }
 
+/// While it is in order there is nothing but the threads' own steps. Afterwards the processor does again all that it can: here
+/// it puts off a store. A step of a mixed memory asks what runs, and that is told again too.
+#[test]
+fn a_memory_in_order_has_one_way_and_is_the_processors_again_afterwards() {
+    for name in ["plain", "x86", "views", "arm", "arm-8.0", "arm-8.0-mixed", "armv7", "power", "power-interpreted"] {
+        let mut w = java("PutOff", Memory::named(name).unwrap(), |_| ());
+        let was = w.can().unwrap();
+        w.must("order 0/0/plain".parse().unwrap()).unwrap();
+        let at =
+            |place: &str| Run { points: vec![(vec![A], Point::Place(place.into(), "store".into()))], ..Run::default() };
+        let method = Run { points: vec![(vec![A], Point::Method("PutOff.goes".into()))], ..Run::default() };
+        // As it goes, others have what it stored: no step but a thread's own is left to do.
+        for _ in 0..300 {
+            let can = w.can().unwrap();
+            let own = can.iter().all(|s| {
+                !matches!(s, Step::Drain(..) | Step::Older(..) | Step::Later(..) | Step::Late(..) | Step::Reach(..))
+            });
+            assert!(own, "{name}: {can:?}");
+            w.run(&Run { most: 101, ..method.clone() }).unwrap();
+        }
+        assert_eq!(w.run(&method).unwrap().0, Ended::At(A, 0));
+        w.must("order 0/0/own".parse().unwrap()).unwrap();
+        assert_eq!(w.run(&at("PutOff.plain")).unwrap().0, Ended::At(A, 0));
+        let puts_off = w.can().unwrap().contains(&Step::Later(0, 0, 1));
+        assert_eq!(puts_off, name.starts_with("arm") || name.starts_with("power"), "{name}: {was:?}");
+        w.run(&Run::default()).unwrap();
+        assert_eq!(w.console(0), "4\n", "{name}");
+    }
+}
+
 /// As the compare-and-set releases, the store can't be put off beyond it. The loop could only fail, for ever.
 #[test]
 fn a_store_that_was_put_off_is_done_when_a_compare_and_set_waits_for_it() {
@@ -417,4 +447,62 @@ fn copies_of_all_kinds_and_zlib_give_the_same_whole() {
     assert!(steps("CopiedWhole", copies, true) < steps("CopiedWhole", copies, false));
     let zips = include_str!("../guests/Zips.expected");
     assert!(steps("Zips", zips, true) < steps("Zips", zips, false));
+}
+
+/// The same for a thread that is let go alone, and for a whole program that goes to its end.
+#[test]
+fn a_thread_that_goes_alone_does_the_same_steps_as_one_by_one() {
+    for memory in ["plain", "x86", "arm-8.0", "power"] {
+        let mut at_once = java("PutOff", Memory::named(memory).unwrap(), |_| ());
+        let mut each = at_once.clone();
+        let mut n = 0;
+        while each.step(Step::Thread(0, 0, 0)).unwrap() {
+            n += 1;
+        }
+        assert_eq!(at_once.alone(MAIN).unwrap(), n, "{memory}");
+        assert!(at_once == each, "{memory}");
+        // The first thread that can go, for as long as it can.
+        let whole = at_once.goes_on(20_000).unwrap();
+        let mut n = 0;
+        while let Some(s) = each.can().unwrap().first().copied().filter(|_| n < 20_000) {
+            n += each.takes(s).unwrap();
+            while matches!(s, Step::Thread(..)) && n < 20_000 && each.step(s).unwrap() {
+                n += 1;
+            }
+        }
+        assert_eq!((n, at_once == each), (whole, true), "{memory}");
+    }
+}
+
+/// Many steps of a thread in one go, and each by itself: the same world after as many steps, and it stops at the same places.
+/// A run of one step goes the plain way: it can't know yet that nothing is on its way to the thread.
+#[test]
+fn a_run_that_does_many_steps_at_once_is_the_same_run() {
+    for memory in ["plain", "x86", "views", "arm", "arm-8.0", "power"] {
+        for (guest, point) in [
+            ("Hello", None),
+            ("PutOff", Some(Point::Method("PutOff.goes".into()))),
+            ("Shapes$StoreAfterSwap", Some(Point::Place("Shapes$Shape.y".into(), "store".into()))),
+            ("Digests", Some(Point::Line("Digests".into(), 20))),
+        ] {
+            let mut at_once = java(guest, Memory::named(memory).unwrap(), |_| ());
+            let mut each = at_once.clone();
+            let points: Vec<_> = point.into_iter().map(|p| (vec![], p)).collect();
+            // One turn of so many steps for the first, and as many turns of one for the second.
+            for most in [1, 10_007, 50_021, 100_003] {
+                let run = Run { points: points.clone(), most, turn: u64::MAX, only: vec![MAIN], ..Run::default() };
+                let one = at_once.run(&run).unwrap();
+                let mut n = 0;
+                let other = loop {
+                    let (ended, k) = each.run(&Run { most: 1, ..run.clone() }).unwrap();
+                    n += k;
+                    if ended != Ended::Long || n == most {
+                        break ended;
+                    }
+                };
+                assert_eq!(one, (other, n), "{guest} on {memory}");
+                assert!(at_once == each, "{guest} on {memory}: {n} steps");
+            }
+        }
+    }
 }
