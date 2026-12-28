@@ -2,10 +2,11 @@
 //! be done is a choice.
 
 use crate::compiler::flow::{Tree, B};
-use crate::compiler::graph::{About, Draw, End, Graph, Node, Op, Slice, N};
+use crate::compiler::graph::{About, Block, Draw, End, Graph, Node, Op, Place, Slice, N};
 use crate::guest::Stop;
-use crate::jvm::link::STATIC;
-use crate::jvm::{holds, Check, Element, If, Ins, Jvm};
+use crate::jvm::link::{types, IS_INTERFACE, STATIC};
+use crate::jvm::loaders::{loader_in, seen_by};
+use crate::jvm::{holds, Check, Do, Element, If, Ins, Jvm, Ty};
 use crate::memory::hotspot::Stays;
 use crate::memory::Order;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -27,11 +28,13 @@ pub(crate) fn element(ins: Ins) -> Option<(Element, Order)> {
             Some((e, o))
         }
         Ins::GetElement(e) | Ins::PutElement(e) => Some((e, Order::Plain)),
+        // Whatever its order is, nothing is to be done about it.
+        Ins::GetAt(e, _) | Ins::PutAt(e, _) => Some((e, Order::Volatile)),
         _ => None,
     }
 }
 
-impl Graph {
+impl Graph<'_> {
     fn place_of(&self, s: Slice) -> usize {
         self.slices.binary_search(&s).expect("all slices are known")
     }
@@ -245,7 +248,11 @@ impl Graph {
                     let known = match (ins, &*of) {
                         // It is so wherever that value is.
                         (Ins::Unless(Check::NotNull, _), [n]) if made(*n) || this(*n) => Some((no, 0)),
+                        (Ins::Unless(Check::NotNull, _), [n]) if self.number(*n).is_some_and(|v| v != 0) => {
+                            Some((no, 0))
+                        }
                         (Ins::Unless(Check::Is(_), _), [n]) if self.nodes[*n].op == Op::Const(0) => Some((no, 0)),
+                        (Ins::Unless(Check::Is(c), _), [n]) if self.is_declared(jvm, *n, c) => Some((no, 0)),
                         (Ins::If(c, _), [a]) => match self.nodes[*a].op {
                             Op::Const(a) if holds(c, a, 0) => Some((yes, yes)),
                             Op::Const(_) => Some((no, no)),
@@ -307,10 +314,53 @@ impl Graph {
         Ok(false)
     }
 
+    /// Whether a value is of this class by what the program says of it: of a parameter, of a field that it was loaded from, or of what
+    /// was made. An interface says nothing, as the verifier doesn't ask.
+    fn is_declared(&self, jvm: &Jvm, n: N, c: u32) -> bool {
+        let of = |class: u32, descriptor: &str| {
+            let name = descriptor.strip_prefix('L').map_or(descriptor, |d| d.trim_end_matches(';'));
+            let of = *jvm.class_names.get(&*seen_by(loader_in(&jvm.classes[class as usize].name), name))?;
+            (jvm.classes[of as usize].flags & IS_INTERFACE == 0).then_some(of)
+        };
+        let node = &self.nodes[n];
+        let known = match node.op {
+            Op::Own(of) => Some(of),
+            Op::Result => match self.blocks[node.block].end {
+                End::Call(Ins::New(of), ..) => Some(of),
+                _ => None,
+            },
+            Op::Param(i) if !self.begins_late => {
+                let m = &jvm.methods[self.parts[0].method as usize];
+                let is_static = m.flags & STATIC != 0;
+                if i == 0 && !is_static {
+                    Some(m.class)
+                } else {
+                    let mut at = !is_static as u32;
+                    let types = types(&m.name[m.name.find('(').unwrap_or(m.name.len())..]).0;
+                    let found = types.into_iter().find(|t| {
+                        let here = at;
+                        at += 1 + matches!(*t, "J" | "D") as u32;
+                        here == i
+                    });
+                    found.filter(|t| t.starts_with(['L', '['])).and_then(|t| of(m.class, t))
+                }
+            }
+            Op::Load(Ins::GetField(..), Slice { place: Place::Field(k, at), .. }) => {
+                let f = jvm.classes[k as usize].fields.iter().find(|f| f.at == at);
+                f.filter(|f| f.descriptor.starts_with(['L', '['])).and_then(|f| of(k, &f.descriptor))
+            }
+            _ => None,
+        };
+        known.is_some_and(|k| jvm.is_a(k, c))
+    }
+
     /// Everything that C2 may leave out or move out of a loop, until there is nothing more.
     pub fn rewrite(&mut self, jvm: &Jvm, draw: &mut Draw) -> Result<(), Stop> {
         let mut refused = BTreeSet::new();
         self.tidy(jvm)?;
+        while self.index_widens(jvm, draw) {
+            self.tidy(jvm)?;
+        }
         while self.load_goes(jvm, draw, &mut refused)?
             || self.store_goes(jvm, draw, &mut refused)
             || self.lock_goes(jvm, draw, &mut refused)
@@ -319,6 +369,63 @@ impl Graph {
             self.tidy(jvm)?;
         }
         Ok(())
+    }
+
+    /// Of several turns of a loop that have become one, C2 tests the last index together with the first. If either is wrong, the
+    /// interpreter goes on from the first, whose turn it is. So nothing is left between the turns, and their accesses can become
+    /// vectors.
+    fn index_widens(&mut self, jvm: &Jvm, draw: &mut Draw) -> bool {
+        let check = |b: B| match &self.blocks[b].end {
+            End::Branch(Ins::Unless(Check::Index, _), of, fails, on) => Some((of.clone(), *fails, *on)),
+            _ => None,
+        };
+        let all: Vec<_> = self.blocks_there().into_iter().filter_map(|b| Some((b, check(b)?))).collect();
+        for (b, (of, fails, on)) in &all {
+            let at = self.blocks[*b].at;
+            let other = all.iter().find(|(o, (other, out, _))| {
+                o != b
+                    && out != fails
+                    && self.blocks[*o].at == at
+                    && self.are_others_of(of, other)
+                    && self.is_only_way(*on, *o)
+                    && !all.iter().any(|(_, (there, to, _))| to == fails && there == other)
+            });
+            let Some((_, (other, ..))) = other.filter(|_| self.whole.contains(fails)) else { continue };
+            if !self.vectors.contains(&at) && draw.pick(About::Vector, 2, || self.named_at(jvm, at)) == 0 {
+                self.whole.remove(fails);
+                continue;
+            }
+            let (b, fails, on, other) = (*b, *fails, *on, other.clone());
+            self.vectors.insert(at);
+            let next = self.blocks.len();
+            let end = End::Branch(Ins::Unless(Check::Index, 0), other, fails, on);
+            self.blocks.push(Block { end, before: vec![b], states: vec![], at });
+            let End::Branch(_, _, _, to) = &mut self.blocks[b].end else { unreachable!("a check") };
+            *to = next;
+            self.blocks[fails].before.push(next);
+            self.blocks[on].before.iter_mut().filter(|p| **p == b).for_each(|p| *p = next);
+            self.nodes
+                .iter_mut()
+                .filter(|n| n.block == on)
+                .flat_map(|n| &mut n.from)
+                .filter(|f| **f == b)
+                .for_each(|f| *f = next);
+            return true;
+        }
+        false
+    }
+
+    /// Whether whoever comes to `from` goes on to this block without a choice but to leave, and nobody comes from elsewhere.
+    fn is_only_way(&self, from: B, to: B) -> bool {
+        let (mut b, mut seen) = (from, BTreeSet::new());
+        while self.blocks[b].before.len() == 1 && b != to && seen.insert(b) {
+            b = match self.blocks[b].end {
+                End::Goto(to) => to,
+                End::Branch(_, _, out, on) if matches!(self.blocks[out].end, End::Leaves(_)) => on,
+                _ => return false,
+            };
+        }
+        b == to && self.blocks[to].before.len() == 1
     }
 
     pub fn named(&self, jvm: &Jvm, n: N) -> String {
@@ -396,6 +503,32 @@ impl Graph {
                 _ => return state,
             };
         }
+    }
+
+    /// Whether two accesses are surely of different elements of one array: the numbers are the same but for a constant.
+    pub fn are_others(&self, one: N, other: N) -> bool {
+        self.are_others_of(&self.nodes[one].of, &self.nodes[other].of)
+    }
+
+    /// Each an array and a number.
+    fn are_others_of(&self, one: &[N], other: &[N]) -> bool {
+        let of = |i: N| {
+            let (mut i, mut more) = (i, 0);
+            loop {
+                match (&self.nodes[i].op, &self.nodes[i].of[..]) {
+                    (Op::Pure(Ins::Do(Ty::Int, Do::Add)), [a, b]) => match (self.number(*a), self.number(*b)) {
+                        (_, Some(b)) => (i, more) = (*a, more + b),
+                        (Some(a), _) => (i, more) = (*b, more + a),
+                        _ => return (i, more),
+                    },
+                    _ => return (i, more),
+                }
+            }
+        };
+        let ((a, more), (b, by)) = (of(one[1]), of(other[1]));
+        let same = a == b || self.number(a).is_some() && self.number(b).is_some();
+        let (more, by) = (more + self.number(a).unwrap_or(0), by + self.number(b).unwrap_or(0));
+        one[0] == other[0] && same && more as i32 != by as i32
     }
 
     fn are_apart(&self, one: &[N], other: &[N]) -> bool {

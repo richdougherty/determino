@@ -89,6 +89,47 @@ print(jvm.static_field("Pair.a"), jvm.static_field("Pair.b"))
 
 `b` is 1 while `a` is still 0, with memory that keeps every store in order.
 
+## Fill an array in any order
+
+A loop over an array can become vector instructions. Another thread can then see the elements arrive in any order, on x86 too. `fill()` stores four ones:
+
+```java
+public class Row {
+    static final int[] ROW = new int[4];
+
+    static void fill() {
+        for (int i = 0; i < 4; i++) {
+            ROW[i] = 1;
+        }
+    }
+
+    public static void main(String[] args) throws InterruptedException {
+        fill();
+        java.util.Arrays.fill(ROW, 0);
+        Thread writer = new Thread(Row::fill, "writer");
+        writer.start();
+        writer.join();
+    }
+}
+```
+
+`vector=1` needs a loop whose iterations are grouped, which the highest value of `loop` does. `next` picks which of the possible stores goes first:
+
+```python
+world = determino.World()
+jvm = world.java("classes", "Row")
+writer = jvm.begin("writer")
+jvm.compile("Row.fill", loop=6, vector=1, next=3)
+writer.until("store int[]").step()
+print(list(jvm.static_field("Row.ROW")))
+```
+
+```text
+[0, 0, 0, 1]
+```
+
+A thread that polls `ROW[3]` and then reads `ROW[0]` can get 0.
+
 ## Requirements and inspection
 
 - Run a method once before you compile it. As on a real JVM, code it has never reached stays in the interpreter.

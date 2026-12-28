@@ -1,5 +1,11 @@
 # Changes
 
+## 0.42.0, 28 December 2026
+
+- [C2](docs/reference/emulated/compiler.md#what-it-does) inlines accesses by `VarHandle`, compare-and-set, and the atomic classes. Plain `get` and `set` are reordered, merged, and moved out of loops as field accesses are, so races in code that uses them can be reproduced.
+- C2 can inline methods that make calls or allocate objects: `machine.compile(method, nested=1)`. An object can then be published before its constructor's stores.
+- C2's vector loops: with [`vector=1`](docs/guides/compiled-code.md#fill-an-array-in-any-order), another thread can see the elements stored by a loop in any order, also on x86.
+
 ## 0.41.0, 28 December 2026
 
 - Programs run on [JDK 17](docs/reference/emulated/jvm.md#jdk-17) for Linux.

@@ -21,7 +21,7 @@ pub(crate) const FINAL: u16 = 0x10;
 pub(crate) const SYNCHRONIZED: u16 = 0x20;
 pub(crate) const VOLATILE: u16 = 0x40;
 pub(crate) const NATIVE: u16 = 0x100;
-const IS_INTERFACE: u16 = 0x200;
+pub(crate) const IS_INTERFACE: u16 = 0x200;
 pub(crate) const ABSTRACT: u16 = 0x400;
 
 /// What an instruction's name turned out to be.

@@ -123,8 +123,7 @@ fn compile(w: &mut World, of: (u32, u32), method: u32, at: u32, ways: &[&str]) -
         let fits = wanted.iter().rev().find(|w| w.0 == Some(c.about) && c.what.contains(w.1));
         fits.map_or(0, |w| w.2)
     };
-    let jvm = w.jvm(of.0, of.1).ok_or("no JVM")?;
-    let number = jvm.number_for(method, at, way)?;
+    let number = w.number_for(of, method, at, way)?;
     w.must_step(Step::Compile(of.0, of.1, method, at, number))?;
     let made = w.jvm(of.0, of.1).into_iter().flat_map(|j| j.compiled_of(method)).filter(|c| c.1.entry == at);
     let made = made.map(|c| c.1).filter(|c| c.number == number).last();

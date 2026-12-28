@@ -16,7 +16,7 @@ Wherever C2 could do one thing or another, there is a choice. A compile takes a 
 In Python:
 
 - `machine.compile("Main.run")` compiles a method; later calls run that code. As on a real JVM, paths the method has never reached are left to the interpreter, so run the method once first.
-- `machine.compile(method, number)` or `machine.compile(method, branch=1)` sets the choices. `determino.CHOICES` names the kinds: `loop`, `poll`, `branch`, `call`, `load`, `store`, `leaves`, `lock`, `object`, `index`, `place`, `next`. A value is a 0-based index, or a function of the text describing what a choice is about.
+- `machine.compile(method, number)` or `machine.compile(method, branch=1)` sets the choices. `determino.CHOICES` names the kinds: `loop`, `poll`, `branch`, `call`, `nested`, `load`, `store`, `leaves`, `lock`, `object`, `index`, `place`, `next`, `vector`. A value is a 0-based index, or a function of the text describing what a choice is about.
 - The result has `number` and `choices`.
 - `machine.compile_variants(method, "load", "store")` gives the choice numbers for all distinct compiled versions produced by varying those kinds. It is an error if there are more than `max_variants`.
 - `machine.code(method)` shows the method's instructions and those of each compile, formatted for reading.
@@ -46,15 +46,22 @@ If a check in compiled code fails (null, index, division by zero, cast, or a bra
 - `fullFence` and the other fences of `VarHandle` are one barrier each, which holds every field.
 - On x86 and 32-bit ARM, the barrier after a volatile store is removed if another full barrier follows with only plain accesses and no branch between them: a full fence, a volatile store, or an entered monitor. As a result, a plain load between the two can move before the first store. Up to JDK 26, a full fence is removed in the same way, against what Java promises: the [quirk](quirks.md) `c2-first-fence`.
 - A volatile load whose value is unused is removed, leaving only its barrier. On 64-bit ARM, that is weaker than Java promises: the quirk `c2-unused-volatile-load`.
-- `getAndAdd` and related methods on `AtomicInteger`, `AtomicLong`, and `Unsafe` are inlined as one atomic addition. If nobody uses the return value, C2 in JDK 25 uses a form that does not acquire on 64-bit ARM with atomic instructions, against what Java promises: the quirk `c2-unused-add`.
+- Accesses by a `VarHandle` in a `static final` field are inlined, in every access mode except those listed [below](#not-modelled-or-simpler). `get` and `set` become ordinary loads and stores of the field or array element: they are reordered, merged, moved out of loops, and removed as described above, also together with accesses in bytecode to the same field.
+- For the compiler, every other access mode (`getOpaque`, `setRelease`, `getAcquire`, `getVolatile`, `compareAndSet`, and so on) is an instruction that no load or store crosses in either direction, not even an opaque one. What the processor can still reorder around it depends on the mode, with the instructions C2 uses on that processor.
+- The same goes for the ordered and compare-and-set methods of `Unsafe`, and so for `AtomicInteger`, `ConcurrentHashMap`, and the other classes in `java.util.concurrent` that use either.
+- A `static final` field of an initialized class is a constant.
+- `getAndAdd`, `getAndSet`, and related methods on `VarHandle`, the atomic classes, and `Unsafe` are inlined as one atomic instruction. If nobody uses the return value of an addition, C2 in JDK 25 uses a form that does not acquire on 64-bit ARM with atomic instructions, against what Java promises: the quirk `c2-unused-add`.
 - Loops stay as written, or have the test moved to the end, the first iteration peeled, two or four iterations unrolled in a row, or groups of two or four iterations combined under one test (in which case only the group's last store to a field is emitted). Counted loops may have no poll.
+- Where iterations are grouped (the two highest values of `loop`: by two, then by four), C2 can turn their accesses to an array into vector instructions with `vector=1`. The index checks of a group are then made before its first access. Accesses to different elements of one array then come in any order (the choice `next`), even on x86, whose vector stores across two cache lines are not one access. A reader that sees the last element of a freshly filled array cannot rely on the others.
 - A lock that the thread already holds is omitted. Two consecutive locked regions on the same object become one.
 - In an object that never leaves its method, locks, volatile fields, and the constructor's fence enforce no ordering.
-- Methods without calls of their own that allocate no objects are inlined. Virtual methods are inlined with a check if only one target method is possible.
+- Methods are inlined if everything they call can be inlined as well and they allocate no objects. Virtual methods are inlined with a check if only one target method is possible.
+- Methods that would still contain calls, or that allocate objects, are inlined if a script asks for it: `machine.compile(method, nested=1)`. HotSpot decides this by how often each call ran and how large the methods are. Inlining matters for races, since a call that stays a call holds all loads and stores in place: inlined, the stores of a constructor can come after the store that publishes the object.
+- Stack traces, `StackWalker`, and thread dumps show inlined methods whenever the thread is in a call.
 
 ## How it was checked
 
-- One thread: 21 small methods give the same results as the interpreter, including exceptions: on `plain` with 60 sets of choices (a run of 3,000 found no difference), and on `arm`, `arm-mixed`, and `views` with 3 sets each.
+- One thread: 25 small methods give the same results as the interpreter, including exceptions: on `plain` with 60 sets of choices (a run of 3,000 found no difference), and on `arm`, `arm-mixed`, and `views` with 3 sets each.
 - Discarding code at many points in a run, and entering via `over` on many iterations, gives the same output.
 - Two threads: for most of the rewrites above, a small program is compiled in all combinations produced by the choices in question, run in all orders of the two threads' loads and stores on `plain` memory, and its set of results is compared with the expected set.
 
@@ -62,12 +69,11 @@ If a check in compiled code fails (null, index, division by zero, cast, or a bra
 
 Our model cannot reproduce some things that real C2 may do:
 
-- vectorized loads and stores of array elements across iterations of a loop;
 - an object that stays in its method but is stored in another such object, merged with another value, or locked across a call: it counts as escaping;
-- inlining of methods that still have calls in them or allocate objects: here each stays a call;
 - compiled exception handlers: here execution continues in the interpreter;
 - counted loops other than an `int` stepping up or down by a constant to a fixed limit: here they keep their polls and their iterations are not grouped;
-- inlining of the other intrinsic methods (compare-and-swap, accesses by `VarHandle` or `Unsafe`): each stays a call, which nothing moves past.
+- inlining of an access by a `VarHandle` that is not a constant (C2 leaves a call there as well), of the bitwise modes and the acquire and release forms of `getAndAdd` and `getAndSet`, of `getAndAdd` for types other than `int` and `long`, and of plain accesses by `Unsafe`: each stays a call, which nothing moves past;
+- inlining of a method that finds its caller, such as `Class.forName`, or of one that a `MethodHandle` calls.
 
 - Adjacent small stores are not merged into one wide store. That gives nothing new to observe (they would be seen together instead of one by one).
 - A method can have more choices than one number holds: those at the end of the list always take the usual option.

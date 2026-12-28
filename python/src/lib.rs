@@ -638,14 +638,12 @@ impl PyWorld {
         free: Vec<String>,
         most: usize,
     ) -> PyResult<Vec<u64>> {
-        let Some(jvm) = self.0.jvm(of.0, of.1) else { return Err(wrong("no JVM")) };
         let free = |c: &Choice| free.iter().any(|f| c.about.to_string() == *f);
-        py.detach(|| jvm.compile_variants(method, at, free, most)).map_err(stopped)
+        py.detach(|| self.0.compile_variants(of, method, at, free, most)).map_err(stopped)
     }
 
     /// The number that takes these ways: `way` is asked at each choice with what it is about, of how many, and at what.
     fn number_for(&self, of: (u32, u32), method: u32, at: u32, way: Bound<PyAny>) -> PyResult<u64> {
-        let Some(jvm) = self.0.jvm(of.0, of.1) else { return Err(wrong("no JVM")) };
         let mut failed = None;
         let ask = |c: &Choice| {
             let way = way.call1((c.about.to_string(), c.of, &c.what)).and_then(|w| w.extract());
@@ -654,7 +652,7 @@ impl PyWorld {
                 0
             })
         };
-        let number = jvm.number_for(method, at, ask).map_err(stopped);
+        let number = self.0.number_for(of, method, at, ask).map_err(stopped);
         failed.map_or(number, Err)
     }
 

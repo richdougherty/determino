@@ -9,6 +9,7 @@ public class Compiles {
         char letter;
         Box next;
         final int fixed;
+        final int[] all = new int[8];
 
         Box(int fixed) {
             this.fixed = fixed;
@@ -29,7 +30,7 @@ public class Compiles {
 
         @Override
         public String toString() {
-            return a + " " + b + " " + c + " " + v + " " + wide + " " + small + " " + yes + " " + (int) letter + " " + fixed;
+            return a + " " + b + " " + c + " " + v + " " + wide + " " + small + " " + yes + " " + (int) letter + " " + fixed + " " + java.util.Arrays.hashCode(all);
         }
     }
 
@@ -264,6 +265,41 @@ public class Compiles {
         return p.b;
     }
 
+    /** Each turn takes what another one stores. */
+    static int shifts(Box p, int x) {
+        int[] all = p.all;
+        for (int i = 0; i < 7; i++) {
+            all[i] = all[i + 1] - all[i] / 2;
+        }
+        return x;
+    }
+
+    static int adds(Box p, int x) {
+        int[] all = p.all;
+        for (int i = 1; i < 8; i++) {
+            all[i] += all[i - 1];
+        }
+        return x;
+    }
+
+    static int skips(Box p, int x) {
+        int[] all = p.all;
+        for (int i = 2; i < 8; i += 2) {
+            all[i - 1] = i;
+            all[i - 2] = all[i] + x;
+        }
+        return x;
+    }
+
+    /** The last turns fail. */
+    static int over(Box p, int x) {
+        int[] all = p.all;
+        for (int i = 0; i < 12; i++) {
+            all[i] = x;
+        }
+        return x;
+    }
+
     interface Method {
         int run(Box p, int x);
     }
@@ -272,6 +308,7 @@ public class Compiles {
         Compiles::loads, Compiles::again, Compiles::stores, Compiles::kinds, Compiles::branches, Compiles::orders,
         Compiles::locks, Compiles::loop, Compiles::behind, Compiles::nested, Compiles::elements, Compiles::fails,
         Compiles::calls, Compiles::follows, Compiles::chooses, Compiles::sums, Compiles::owns, Compiles::kept, Compiles::before, Compiles::within, Compiles::ends,
+        Compiles::shifts, Compiles::adds, Compiles::skips, Compiles::over,
     };
 
     static String one(Method m, int x) {
@@ -280,6 +317,9 @@ public class Compiles {
         p.b = 6;
         p.wide = 9;
         p.next = new Box(2);
+        for (int i = 0; i < 8; i++) {
+            p.all[i] = i * i + x;
+        }
         String result;
         try {
             result = "" + m.run(p, x);

@@ -157,17 +157,29 @@ impl Thread {
         Ok(())
     }
 
-    /// Its frames from there to there, the innermost last: the method, and which instruction it is in.
-    fn told(&self, from: usize, to: usize) -> impl DoubleEndedIterator<Item = (u32, u32)> + '_ {
+    /// Its frames from there to there, the innermost last: the method, and which instruction it is in; and before that which frame.
+    /// Those that compiled code stands for have one. Simple: what monitors it has are the outermost's.
+    fn told<'a>(
+        &'a self,
+        jvm: &'a Jvm,
+        from: usize,
+        to: usize,
+    ) -> impl DoubleEndedIterator<Item = (Option<u32>, (u32, u32))> + 'a {
         // A frame's next instruction comes after its call; but the innermost stands before what it does.
         let stands = if self.first.is_none() { self.frames.len() } else { 0 };
-        let at = move |(i, f): (usize, &Frame)| (f.method, if i + 1 == stands { f.at } else { f.at.saturating_sub(1) });
-        self.frames[from..to].iter().enumerate().map(move |(i, f)| at((i + from, f)))
+        let at = move |(i, f): (usize, &Frame)| match i + 1 == stands {
+            true => vec![(Some(i as u32), (f.method, f.at))],
+            false => {
+                let all = jvm.frames_in(f.method, f.at.saturating_sub(1)).enumerate();
+                all.map(|(n, of)| ((n == 0).then_some(i as u32), of)).collect()
+            }
+        };
+        self.frames[from..to].iter().enumerate().flat_map(move |(i, f)| at((i + from, f)))
     }
 
     /// For another thread that asks: what it is in, from the inside out, without the virtual thread that it carries;
     /// or that one's part, if this is its continuation and it still carries it.
-    pub(crate) fn looked_at(&self, about: i64) -> Vec<i64> {
+    pub(crate) fn looked_at(&self, jvm: &Jvm, about: i64) -> Vec<i64> {
         let (from, to) = match about {
             0 => (0, self.entries.iter().find(|e| e.is_virtual).map_or(self.frames.len(), |e| e.frame as usize + 1)),
             _ => match self.entries.iter().find(|e| e.continuation == about) {
@@ -175,15 +187,15 @@ impl Thread {
                 None => return vec![],
             },
         };
-        self.told(from, to).rev().flat_map(|(m, at)| [m as i64, at as i64]).collect()
+        self.told(jvm, from, to).rev().flat_map(|(_, (m, at))| [m as i64, at as i64]).collect()
     }
 
     /// Those of its own that a dump has, the innermost first: which it is, its method and the instruction. What a virtual
     /// thread does that it carries isn't its own.
     pub(crate) fn frames_told(&self, jvm: &Jvm) -> Vec<(u32, u32, u32)> {
         let to = self.entries.iter().find(|e| e.is_virtual).map_or(self.frames.len(), |e| e.frame as usize + 1);
-        let all = (0..).zip(self.told(0, to)).filter(|(_, (m, _))| jvm.is_told(*m, true));
-        let mut all: Vec<_> = all.map(|(n, (m, at))| (n, m, at)).collect();
+        let all = self.told(jvm, 0, to).filter(|(_, (m, _))| jvm.is_told(*m, true));
+        let mut all: Vec<_> = all.map(|(n, (m, at))| (n.unwrap_or(u32::MAX), m, at)).collect();
         all.reverse();
         all
     }
@@ -243,7 +255,8 @@ impl Thread {
         const WALKERS: [&str; 2] = ["java/lang/StackWalker", "java/lang/StackStreamFactory$AbstractStackWalker"];
         let ends = |e: &&Entry| e.is_virtual || scope != 0 && e.scope == scope;
         let from = self.entries.iter().rev().find(ends).map_or(0, |e| e.frame as usize + 1);
-        let mut left: Vec<_> = self.told(from, self.frames.len()).filter(|f| jvm.is_told(f.0, all)).collect();
+        let left = self.told(jvm, from, self.frames.len()).map(|f| f.1);
+        let mut left: Vec<_> = left.filter(|f| jvm.is_told(f.0, all)).collect();
         let walks = |f: &(u32, u32)| {
             let c = &jvm.classes[jvm.methods[f.0 as usize].class as usize];
             let above = c.above.map_or("", |a| &jvm.classes[a as usize].name);
@@ -290,7 +303,7 @@ impl Jvm {
     /// A continuation's that has yielded. None are left of one that hasn't begun or is done.
     pub(crate) fn walk_of(&self, chunk: i64, all: bool) -> Walk {
         let frames = self.frozen.get(&chunk).map_or(&[][..], |f| &f.frames);
-        let told = frames.iter().map(|f| (f.method, f.at.saturating_sub(1)));
+        let told = frames.iter().flat_map(|f| self.frames_in(f.method, f.at.saturating_sub(1)));
         Walk { left: told.filter(|f| self.is_told(f.0, all)).collect(), all }
     }
 

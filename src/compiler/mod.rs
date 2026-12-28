@@ -6,6 +6,7 @@
 //! `compiler/graph.rs` makes the graph, `compiler/rewrite.rs` leaves out and joins, and here each access gets its place: as late as it can
 //! be, but not in a loop that it can stay out of.
 
+mod access;
 pub(crate) mod flow;
 pub mod graph;
 mod quick;
@@ -17,7 +18,7 @@ use crate::compiler::rewrite::User;
 use crate::guest::{stop, Stop};
 use crate::jvm::{Check, Frame, Ins, Jvm, Method, Switch, Thread, Trouble};
 use crate::memory::hotspot::{FullBarriers, Runs};
-use crate::memory::Order;
+use crate::memory::{Memory, Order};
 use crate::quirks::Quirk;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -60,7 +61,7 @@ pub(crate) enum From {
     Local(u32),
 }
 
-impl Graph {
+impl Graph<'_> {
     pub(crate) fn number(&self, n: N) -> Option<i64> {
         if let Op::Const(v) = self.nodes[n].op {
             Some(v)
@@ -215,7 +216,7 @@ impl Placed {
 }
 
 struct Writer<'a> {
-    g: &'a Graph,
+    g: &'a Graph<'a>,
     placed: Placed,
     code: Vec<Ins>,
     bytecode: Vec<u16>,
@@ -241,9 +242,13 @@ impl Writer<'_> {
     }
 
     fn write(&mut self, jvm: &Jvm, at: (usize, u32), ins: Ins) {
-        let bytecode = &jvm.methods[self.g.parts[at.0].method as usize].bytecode;
-        // Of what was taken in, a trace knows nothing: there is no call in it.
-        self.bytecode.push(if at.0 == 0 { bytecode[at.1 as usize] } else { 0 });
+        // Of what was taken in: where the method itself has the call.
+        let mut at = at;
+        while let (true, Some(caller)) = (at.0 > 0, &self.g.parts[at.0].caller) {
+            at = (self.g.parts[at.0].parent, caller.at - 1);
+        }
+        let bytecode = &jvm.methods[self.g.parts[0].method as usize].bytecode;
+        self.bytecode.push(bytecode[at.1 as usize]);
         self.code.push(ins);
     }
 
@@ -277,11 +282,13 @@ impl Writer<'_> {
         let mut left: Vec<N> = here.iter().copied().filter(|n| acts(n)).collect();
         // What has to be done before each.
         let mut needs: BTreeMap<N, BTreeSet<N>> = BTreeMap::new();
+        // Of those, what its values come from.
+        let mut values: BTreeMap<N, BTreeSet<N>> = BTreeMap::new();
         for &n in &left {
             let (mut all, mut seen, mut to_do) = (BTreeSet::new(), BTreeSet::new(), vec![n]);
             while let Some(m) = to_do.pop() {
                 let node = &g.nodes[m];
-                for of in node.of.iter().chain(&node.states).chain(&node.behind).filter(|x| here.contains(x)) {
+                for of in node.of.iter().chain(&node.behind).filter(|x| here.contains(x)) {
                     if acts(of) {
                         all.insert(*of);
                     } else if matches!(g.nodes[*of].op, Op::Pure(_)) && seen.insert(*of) {
@@ -289,6 +296,8 @@ impl Writer<'_> {
                     }
                 }
             }
+            values.insert(n, all.clone());
+            all.extend(g.nodes[n].states.iter().filter(|x| here.contains(x) && acts(x)));
             needs.entry(n).or_default().extend(all);
         }
         // Behind a lock's exit stays all but loads. The numbers are in the program's order.
@@ -311,6 +320,8 @@ impl Writer<'_> {
                 }
             }
         }
+        self.vectors(&left, &mut needs);
+        values.into_iter().for_each(|(n, all)| needs.get_mut(&n).expect("it acts here").extend(all));
         let mut done = BTreeSet::new();
         while !left.is_empty() {
             let ready: Vec<N> = left.iter().copied().filter(|n| needs[n].is_subset(&done)).collect();
@@ -326,6 +337,70 @@ impl Writer<'_> {
             self.does(jvm, b, n);
             left.retain(|m| *m != n);
             done.insert(n);
+        }
+    }
+
+    /// Where several turns of a loop have become one, C2 makes vectors of their accesses to an array. Then two of them that are of
+    /// different elements hold each other no more; and on x86 the parts of a store across two cache lines come in no fixed order.
+    fn vectors(&self, left: &[N], needs: &mut BTreeMap<N, BTreeSet<N>>) {
+        let g = self.g;
+        let here: BTreeSet<N> = left.iter().copied().collect();
+        let of_array = |n: N| match g.nodes[n].op {
+            Op::Load(Ins::GetElement(_), s) | Op::Store(Ins::PutElement(_), s) => Some(s),
+            _ => None,
+        };
+        // The same instruction, of two turns.
+        let is_pair = |a: N, b: N| {
+            let same = g.vectors.contains(&g.nodes[a].at)
+                && g.nodes[a].at == g.nodes[b].at
+                && of_array(a).is_some()
+                && of_array(a) == of_array(b);
+            same && g.are_others(a, b)
+        };
+        if !left.iter().any(|a| left.iter().any(|b| a < b && is_pair(*a, *b))) {
+            return;
+        }
+        for &n in left {
+            let node = &g.nodes[n];
+            let states = match node.op {
+                Op::Load(..) | Op::Store(..) if of_array(n).is_some() => &node.states[..1],
+                Op::Wide(_) => &node.states[..],
+                _ => continue,
+            };
+            let writes = !matches!(node.op, Op::Load(..));
+            // What stands before it in its place's order, back to the block's beginning or to what is wide.
+            for &(mut state) in states {
+                loop {
+                    let slice = of_array(state).filter(|_| here.contains(&state));
+                    let holds = |m: N| of_array(n).is_none() || !g.are_others(n, m);
+                    let all = needs.get_mut(&n).expect("it acts here");
+                    if writes {
+                        let reads = self.placed.users.get(&state).into_iter().flatten().filter_map(|u| match u {
+                            User::Node(l) if matches!(g.nodes[*l].op, Op::Load(..)) && here.contains(l) => Some(*l),
+                            _ => None,
+                        });
+                        let of_it = |l: &N| of_array(n).is_none() || of_array(*l) == of_array(n);
+                        all.extend(reads.filter(|l| *l != n && of_it(l) && of_array(*l).is_some() && holds(*l)));
+                    }
+                    if slice.is_none() {
+                        break;
+                    }
+                    if holds(state) {
+                        all.insert(state);
+                    } else {
+                        all.remove(&state);
+                    }
+                    state = g.nodes[state].states[0];
+                    if here.contains(&state) && of_array(state).is_none() {
+                        all.insert(state);
+                    }
+                }
+            }
+        }
+        // A load no longer comes before a store of another element.
+        for &n in left.iter().filter(|n| matches!(g.nodes[**n].op, Op::Store(..)) && of_array(**n).is_some()) {
+            let is_other = |m: &N| of_array(*m) == of_array(n) && g.are_others(n, *m) && !g.nodes[n].of.contains(m);
+            needs.get_mut(&n).expect("it acts here").retain(|m| !is_other(m));
         }
     }
 
@@ -364,6 +439,8 @@ impl Writer<'_> {
         self.write(jvm, node.at, ins);
         let wide = match node.op {
             Op::Pure(ins) => Thread::calculates(ins).is_some_and(|c| c.1),
+            // One slot, whatever it is.
+            Op::Load(Ins::GetAt(..), _) => false,
             Op::Load(ins, _) => crate::compiler::rewrite::element(ins).expect("a load").0.wide() > 0,
             _ => return,
         };
@@ -420,7 +497,7 @@ impl Writer<'_> {
                 let result = self.placed.block.keys().copied().find(result);
                 let unused = match *ins {
                     Ins::Call(m) if result.is_none() && jvm.quirks.contains(&Quirk::C2UnusedAdd) => {
-                        graph::atomic_add(jvm, m, true)
+                        graph::exchange_for(jvm, m, true)
                     }
                     _ => None,
                 };
@@ -531,8 +608,8 @@ fn leaves_out_fences(code: &mut [Ins], switches: &[Switch], all: bool) {
 impl Jvm {
     /// Compiles a method, or one of its loops by the instruction that it begins with, with these choices. From now on
     /// whoever calls it runs that code; who is in the loop can go over to it.
-    pub fn compile(&mut self, method: u32, entry: u32, number: u64) -> Result<u32, Stop> {
-        self.compiled_by(method, entry, Draw::new(number))
+    pub fn compile(&mut self, memory: &Memory, method: u32, entry: u32, number: u64) -> Result<u32, Stop> {
+        self.compiled_by(memory, method, entry, Draw::new(number))
     }
 
     /// Whether there is anything to compile, whose instructions are then there.
@@ -559,9 +636,9 @@ impl Jvm {
         id
     }
 
-    fn compiled_by(&mut self, method: u32, entry: u32, draw: Draw) -> Result<u32, Stop> {
+    fn compiled_by(&mut self, memory: &Memory, method: u32, entry: u32, draw: Draw) -> Result<u32, Stop> {
         self.can_compile(method, entry)?;
-        let (mut g, mut draw) = Graph::of(self, method, entry, draw)?;
+        let (mut g, mut draw) = Graph::of(self, memory, method, entry, draw)?;
         g.rewrite(self, &mut draw)?;
         let placed = Placed::of(&g, self, &mut draw)?;
         let order = placed.tree.order.clone();
@@ -610,6 +687,16 @@ impl Jvm {
         Ok(self.is_compiled(new, how))
     }
 
+    /// Whose frames this one is, the outermost first, with the instruction that each is in: of compiled code that is in a call,
+    /// also those of the methods that were taken in.
+    pub(crate) fn frames_in(&self, method: u32, at: u32) -> impl DoubleEndedIterator<Item = (u32, u32)> + '_ {
+        let of = self.compiled.get(&method);
+        let ready = of.and_then(|c| c.thrown.get(&(at + 1)).map(|e| &c.exits[*e as usize].0));
+        let ready = ready.filter(|r| r.len() > 1);
+        let own = ready.is_none().then_some((method, at));
+        ready.into_iter().flatten().map(|f| (f.method, f.at.saturating_sub(1))).chain(own)
+    }
+
     /// Throws a method's compiled code away. False: there is none.
     pub fn discard(&mut self, method: u32) -> bool {
         let there = self.versions.len();
@@ -654,11 +741,17 @@ impl Jvm {
 
     /// The number that takes these ways: `way` is asked at each choice, in their order; what it gives past the last way
     /// counts as the last.
-    pub fn number_for(&self, method: u32, entry: u32, mut way: impl FnMut(&Choice) -> u32) -> Result<u64, Stop> {
+    pub fn number_for(
+        &self,
+        memory: &Memory,
+        method: u32,
+        entry: u32,
+        mut way: impl FnMut(&Choice) -> u32,
+    ) -> Result<u64, Stop> {
         let mut own = self.clone();
         let mut taken: Vec<u32> = vec![];
         loop {
-            let id = own.compiled_by(method, entry, Draw::taking(taken.clone()))?;
+            let id = own.compiled_by(memory, method, entry, Draw::taking(taken.clone()))?;
             let of = &own.compiled[&id];
             // A way that was taken changes which choices come after it, so go up to the first that isn't the first way.
             let asked = taken.len();
@@ -678,6 +771,7 @@ impl Jvm {
     /// it can be, the others at their first. An error if there are more than `most`.
     pub fn compile_variants(
         &self,
+        memory: &Memory,
         method: u32,
         entry: u32,
         free: impl Fn(&Choice) -> bool,
@@ -686,7 +780,7 @@ impl Jvm {
         let mut own = self.clone();
         let (mut seen, mut out, mut taken) = (BTreeSet::new(), vec![], vec![]);
         for _ in 0..most * 50 {
-            let id = own.compiled_by(method, entry, Draw::taking(std::mem::take(&mut taken)))?;
+            let id = own.compiled_by(memory, method, entry, Draw::taking(std::mem::take(&mut taken)))?;
             let of = &own.compiled[&id];
             if seen.insert((own.disassemble(id), format!("{:?}", of.exits))) {
                 out.push(of.number);

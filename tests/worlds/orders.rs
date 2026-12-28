@@ -311,7 +311,7 @@ fn on_arm_a_compiled_volatile_store_comes_before_an_interpreted_volatile_load() 
         for m in which {
             let m = w.jvm(0, 0).unwrap().method_named(&format!("Shapes${name}.{m}")).unwrap();
             // The call is left a call.
-            let all = w.jvm(0, 0).unwrap().compile_variants(m, 0, |c| c.about == About::Call, 9).unwrap();
+            let all = w.compile_variants((0, 0), m, 0, |c| c.about == About::Call, 9).unwrap();
             w.must_step(Step::Compile(0, 0, m, 0, *all.last().unwrap())).unwrap();
         }
         assert_eq!(shape(w, name, &[]), expected, "{which:?}");

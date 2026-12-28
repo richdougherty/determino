@@ -376,7 +376,9 @@ impl Thread {
         // Where a frame's call is: before the next instruction.
         // In a virtual thread, not its carrier's.
         let carriers = self.entries.iter().rev().find(|e| e.is_virtual).map_or(0, |e| e.frame as usize + 1);
-        let all = self.frames[carriers..].iter().rev().map(|f| (f.method, f.at.saturating_sub(1)));
+        let all = self.frames[carriers..].iter().rev();
+        let own: &Jvm = jvm;
+        let all = all.flat_map(|f| own.frames_in(f.method, f.at.saturating_sub(1)).rev());
         let made = |m: &Method| {
             let of = |n| m.name.contains(n) && above.contains(&m.class);
             of(".fillInStackTrace(") || of(".<init>(")

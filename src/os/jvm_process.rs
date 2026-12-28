@@ -1,5 +1,6 @@
 //! What a process is asked only if it is a JVM.
 
+use crate::compiler::graph::Choice;
 use crate::guest::{stop, Stop};
 use crate::jvm::collect::{Collection, Collects, DeadLocal, GcAction, GcPlan, LIST};
 use crate::jvm::intrinsics::{Intrinsic, Way};
@@ -130,7 +131,29 @@ impl Process {
     pub fn compile(&mut self, method: u32, entry: u32, number: u64) -> Result<u32, Stop> {
         match &mut self.program {
             Program::Jvm(j) if !j.flavour.has_hotspots_compilers() => stop("OpenJ9's compiler"),
-            Program::Jvm(j) => j.compile(method, entry, number),
+            Program::Jvm(j) => j.compile(&self.memory, method, entry, number),
+            _ => stop("a compile, and no JVM"),
+        }
+    }
+
+    /// See [`Jvm::compile_variants`].
+    pub fn compile_variants(
+        &self,
+        method: u32,
+        entry: u32,
+        free: impl Fn(&Choice) -> bool,
+        most: usize,
+    ) -> Result<Vec<u64>, Stop> {
+        match &self.program {
+            Program::Jvm(j) => j.compile_variants(&self.memory, method, entry, free, most),
+            _ => stop("a compile, and no JVM"),
+        }
+    }
+
+    /// See [`Jvm::number_for`].
+    pub fn number_for(&self, method: u32, entry: u32, way: impl FnMut(&Choice) -> u32) -> Result<u64, Stop> {
+        match &self.program {
+            Program::Jvm(j) => j.number_for(&self.memory, method, entry, way),
             _ => stop("a compile, and no JVM"),
         }
     }

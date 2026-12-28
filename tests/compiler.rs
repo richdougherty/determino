@@ -5,7 +5,7 @@ use determino::compiler::graph::{About, Choice};
 use determino::drive::{java_machine, started, Who};
 use determino::memory::Memory;
 use determino::world::{Step, World};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 const MAIN: Who = (0, 0, 0);
@@ -33,7 +33,7 @@ fn compile(w: &mut World, name: &str, entry: u32, number: u64) {
 /// The numbers for all code that it can become, if only these choices are free.
 fn all(w: &World, name: &str, entry: u32, free: &[About]) -> Vec<u64> {
     let free = |c: &Choice| free.contains(&c.about);
-    w.jvm(0, 0).unwrap().compile_variants(method(w, name), entry, free, 5000).unwrap()
+    w.compile_variants((0, 0), method(w, name), entry, free, 5000).unwrap()
 }
 
 /// The first thread alone until all is over, which it is after so many steps.
@@ -48,9 +48,10 @@ fn ends(w: &mut World) {
     panic!("it goes on\n{}", w.look("threads", 0).unwrap());
 }
 
-const METHODS: [&str; 21] = [
+const METHODS: [&str; 25] = [
     "loads", "again", "stores", "kinds", "branches", "orders", "locks", "loop", "behind", "nested", "elements",
-    "fails", "calls", "follows", "chooses", "sums", "owns", "kept", "before", "within", "ends",
+    "fails", "calls", "follows", "chooses", "sums", "owns", "kept", "before", "within", "ends", "shifts", "adds",
+    "skips", "over",
 ];
 
 fn full(name: &str) -> String {
@@ -251,9 +252,18 @@ fn until(w: &mut World, t: Who, text: &str) {
     }
 }
 
+/// One of `Moves`, or a class by its whole name.
+fn guest(name: &str) -> String {
+    if name.contains('$') {
+        name.to_string()
+    } else {
+        format!("Moves${name}")
+    }
+}
+
 /// Main has started both threads and does nothing more; neither has begun.
 fn two_threads(name: &str, memory: &str) -> World {
-    let mut w = java(&format!("Moves${name}"), memory);
+    let mut w = java(&guest(name), memory);
     for _ in 0..2 {
         until(&mut w, MAIN, "spawn");
         w.must_step(step(MAIN)).unwrap();
@@ -265,21 +275,26 @@ fn two_threads(name: &str, memory: &str) -> World {
 /// that nothing but the compiler moves anything.
 fn outcomes(mut w: World) -> BTreeSet<String> {
     for t in [A, B] {
-        assert!(w.run_until(t, " Moves$").unwrap());
+        assert!(w.run_until(t, "$").unwrap());
+        // Its lambda's own calls name the class as well.
+        while !w.describe(step(t)).contains(" Moves$") && !w.describe(step(t)).contains(" Handled$") {
+            w.must_step(step(t)).unwrap();
+        }
     }
-    let (mut to_do, mut seen, mut out) = (vec![w], BTreeSet::new(), BTreeSet::new());
-    while let Some(mut w) = to_do.pop() {
+    // Whose fields the two share: the call's one argument. What else is stored is known by the steps that did it.
+    let a = serde_json::to_value(&w.machines[0].processes[0].threads[1]).unwrap();
+    let object = a.pointer("/body/Jvm/slots/values").unwrap().as_array().unwrap().last().unwrap().as_u64().unwrap();
+    let (mut to_do, mut seen, mut out) = (vec![(w, BTreeMap::new())], BTreeSet::new(), BTreeSet::new());
+    while let Some((mut w, stored)) = to_do.pop() {
         for t in [A, B] {
             while w.describe(step(t)).contains(" own ") {
                 w.must_step(step(t)).unwrap();
             }
         }
         let stands = [A, B].map(|t| w.describe(step(t)));
-        let fields = stands[0].split(['@', '.']).nth(1).and_then(|n| n.parse::<u64>().ok());
-        let fields =
-            fields.map(|o| (0..12).map(|i| w.machines[0].processes[0].memory.at(o + 4 * i, 4)).collect::<Vec<_>>());
+        let fields: Vec<_> = (0..12).map(|i| w.machines[0].processes[0].memory.at(object + 4 * i, 4)).collect();
         let threads = serde_json::to_string(&w.machines[0].processes[0].threads[1..]).unwrap();
-        if fields.is_some() && !seen.insert((threads, w.look("locks", 0), fields)) {
+        if !seen.insert((threads, w.look("locks", 0), fields, stored.clone())) {
             continue;
         }
         assert!(seen.len() < 5000, "too many states");
@@ -290,9 +305,12 @@ fn outcomes(mut w: World) -> BTreeSet<String> {
             continue;
         }
         for (t, _) in [A, B].into_iter().zip(ends).filter(|e| !e.1) {
-            let mut next = w.clone();
+            let (mut next, mut stored) = (w.clone(), stored.clone());
+            if let Some((place, value)) = w.describe(step(t)).split_once(" = ") {
+                stored.insert(place.split(' ').next_back().unwrap().to_string(), value.to_string());
+            }
             if next.step(step(t)).unwrap() {
-                to_do.push(next);
+                to_do.push((next, stored));
             }
         }
     }
@@ -304,7 +322,7 @@ fn compiled(name: &str, which: &str, free: &[About]) -> BTreeSet<String> {
     let w = two_threads(name, "plain");
     let mut worlds = vec![w];
     for m in which.chars() {
-        let m = format!("Moves${name}.{m}()I");
+        let m = format!("{}.{m}()I", guest(name));
         let numbers = all(&worlds[0], &m, 0, free);
         let with = |w: &World, n: &u64| {
             let mut w = w.clone();
@@ -425,11 +443,12 @@ fn c2s_atomic_adds_give_what_javas_loops_do() {
     assert_eq!(w.console(0).trim(), format!("4 {}", (1i64 << 40) + 4));
 }
 
-const EVERY: [About; 12] = [
+const EVERY: [About; 14] = [
     About::Loop,
     About::Poll,
     About::Branch,
     About::Call,
+    About::Nested,
     About::Load,
     About::Store,
     About::Leaves,
@@ -438,6 +457,7 @@ const EVERY: [About; 12] = [
     About::Index,
     About::Place,
     About::Next,
+    About::Vector,
 ];
 
 /// A volatile store holds what comes before it and after it, a volatile load what comes after it. By bytecode it holds
@@ -771,6 +791,42 @@ fn whole_programs_print_the_same_with_every_method_compiled_by_c1() {
     }
 }
 
+/// The same by C2, with any choices, so that what is called is often taken in with its own calls. `SEEDS=N` in the environment: N
+/// runs of each.
+#[test]
+fn whole_programs_print_the_same_with_every_method_compiled_by_c2() {
+    let mut last = std::env::var("FIRST").map_or(11, |t| t.parse().unwrap());
+    for main in std::env::var("GUESTS").as_deref().unwrap_or("Library Elements Handles Reflects Walks Vars").split(' ')
+    {
+        let start = java(main, "plain");
+        let mut usual = start.clone();
+        usual.finish().unwrap();
+        for n in 0..std::env::var("SEEDS").map_or(1, |t| t.parse().unwrap()) {
+            let mut w = start.clone();
+            for lines in [0, 3] {
+                while w.console(0).lines().count() < lines && w.can().unwrap().contains(&step(MAIN)) {
+                    w.must_step(step(MAIN)).unwrap();
+                }
+                let mut made = 0;
+                for m in 0..w.jvm(0, 0).unwrap().count_of_methods() {
+                    let jvm = w.jvm(0, 0).unwrap();
+                    if jvm.has_run(m) && jvm.compiled_of(m).next().is_none() {
+                        let number = any(&mut last, [16, 0, 40][n % 3]);
+                        match w.step(Step::Compile(0, 0, m, 0, number)) {
+                            Ok(_) => made += 1,
+                            Err(e) => println!("{main}: {}: {e}", w.jvm(0, 0).unwrap().disassemble(m).len()),
+                        }
+                    }
+                }
+                println!("{main}: {made} compiled");
+                assert!(made > 100, "{main}: {made}");
+            }
+            w.finish().unwrap();
+            assert_eq!(w.console(0), usual.console(0), "{main}, {n}, {last}");
+        }
+    }
+}
+
 /// In the middle of a method: the thread takes its locals with it.
 #[test]
 fn a_thread_goes_over_to_what_c1_made_of_a_loop() {
@@ -832,5 +888,173 @@ fn c1_leaves_out_a_zero_that_should_write_over_another_threads_value() {
         w.run_thread(WRITER).unwrap();
         w.finish().unwrap();
         assert_eq!(w.console(0).lines().last(), Some(last));
+    }
+}
+
+const MODES: [&str; 13] = [
+    "ints(LModes;I)J",
+    "rarer(LModes;I)J",
+    "longs(LModes;I)J",
+    "small(LModes;I)J",
+    "floats(LModes;I)J",
+    "texts(LModes;I)Ljava/lang/String;",
+    "statics(LModes;I)Ljava/lang/String;",
+    "arrays(LModes;I)J",
+    "atomics(LModes;I)J",
+    "exact(LModes;I)I",
+    "nothing(LModes;I)Ljava/lang/String;",
+    "outside(LModes;I)Ljava/lang/String;",
+    "wrong(LModes;I)Ljava/lang/String;",
+];
+
+/// Every access mode of a VarHandle for every kind of variable, also with what throws; and the atomic classes.
+#[test]
+fn accesses_by_a_var_handle_give_in_compiled_code_what_a_real_jvm_prints() {
+    let expected = include_str!("guests/Modes.expected");
+    let mut last = 7;
+    for memory in ["plain", "arm", "arm-8.0", "power"] {
+        let mut w = java("Modes", memory);
+        while w.console(0).lines().count() < MODES.len() {
+            if !w.step(step(MAIN)).unwrap() {
+                w.must_step(Step::Drain(0, 0, 0)).unwrap();
+            }
+        }
+        for bits in [0, 20, 40] {
+            let mut w = w.clone();
+            for m in MODES {
+                compile(&mut w, &format!("Modes.{m}"), 0, any(&mut last, bits));
+            }
+            w.finish().unwrap();
+            assert_eq!(w.console(0), expected, "{memory}");
+        }
+    }
+}
+
+/// So they are no calls: of the JDK's methods for them none is left in the code.
+#[test]
+fn an_access_by_a_constant_var_handle_is_no_call() {
+    let mut w = java("Modes", "plain");
+    while w.console(0).lines().count() < MODES.len() {
+        w.must_step(step(MAIN)).unwrap();
+    }
+    for m in ["ints(LModes;I)J", "longs(LModes;I)J", "small(LModes;I)J", "floats(LModes;I)J", "arrays(LModes;I)J"] {
+        let m = format!("Modes.{m}");
+        compile(&mut w, &m, 0, 0);
+        let code = w.code(0, 0, &m).unwrap();
+        let code = code.split_once("compiled from").unwrap().1;
+        assert!(!code.contains("VarHandle"), "{code}");
+    }
+}
+
+/// Plain ones move as the field's own do; and nothing passes one with an order, or an opaque one, in the compiler.
+#[test]
+fn only_plain_accesses_by_a_var_handle_come_in_either_order() {
+    let in_order = ["0,0 11", "0,1 11", "0,11 11"];
+    let any_order = ["0,0 11", "0,1 11", "0,10 11", "0,11 11"];
+    for (name, which, expected) in [
+        ("Plain", "", &in_order[..]),
+        ("Plain", "a", &any_order),
+        ("Plain", "b", &any_order),
+        ("Opaque", "ab", &in_order),
+        ("Releases", "ab", &in_order),
+        ("ReleasesForNobody", "a", &in_order),
+        ("ReleasesForNobody", "b", &any_order),
+        ("Swaps", "ab", &in_order),
+    ] {
+        gives(&format!("Handled${name}"), which, &EVERY, expected);
+    }
+}
+
+/// One by a handle and one by the field's name are the same to it.
+#[test]
+fn a_load_by_a_var_handle_becomes_one_with_the_fields_own() {
+    let all = ["0,0 11", "0,1 11", "0,10 11", "0,101 11", "0,11 11", "0,111 11"];
+    gives("Handled$ByBoth", "b", &EVERY, &all);
+}
+
+/// A plain load in a loop is made once, an opaque one each time.
+#[test]
+fn a_loop_that_waits_by_a_plain_get_never_ends_and_by_an_opaque_one_does() {
+    for (name, is_stuck) in [("Waits", true), ("WaitsOpaquely", false)] {
+        let name = format!("Handled${name}");
+        let mut w = two_threads(&name, "plain");
+        compile(&mut w, &format!("{name}.a()I"), 0, 0);
+        // The first is in its loop before the other stores.
+        while !w.describe(step(A)).contains(&format!("{name}.a")) {
+            w.must_step(step(A)).unwrap();
+        }
+        for _ in 0..300 {
+            w.must_step(step(A)).unwrap();
+        }
+        while w.step(step(B)).unwrap() {}
+        let ends = (0..3000).any(|_| !w.step(step(A)).unwrap());
+        assert_eq!(ends, !is_stuck, "{name}");
+    }
+}
+
+/// The method that is called still makes an object, so C2 may take it in or not; if it does, what the constructor stores can reach
+/// another thread behind the object.
+#[test]
+fn an_object_is_given_out_before_it_is_filled_if_the_method_that_makes_it_is_taken_in() {
+    let name = "Handled$MakesAndGives";
+    gives(name, "a", &[About::Next], &["0,1 00", "0,2 00"]);
+    gives(name, "a", &[About::Nested, About::Next], &["0,0 00", "0,1 00", "0,2 00"]);
+}
+
+/// Of the methods taken in, a trace and a walk of the stack still tell.
+#[test]
+fn a_trace_tells_of_the_methods_that_were_taken_in() {
+    let name = "Handled$Asks";
+    let mut w = two_threads(name, "plain");
+    let a = format!("{name}.a()I");
+    for takes in [false, true] {
+        let way = |c: &Choice| (takes && c.about == About::Nested && c.what.contains("Handled$")) as u32;
+        let number = w.number_for((0, 0), method(&w, &a), 0, way).unwrap();
+        assert_eq!(number > 0, takes);
+        let mut w = w.clone();
+        compile(&mut w, &a, 0, number);
+        w.finish().unwrap();
+        assert_eq!(w.console(0).trim(), "aa 1");
+    }
+    w.finish().unwrap();
+}
+
+/// Two elements that a loop stores one after the other reach another thread in either order, if C2 stores several at once.
+#[test]
+fn a_vector_loops_stores_can_be_seen_in_either_order() {
+    gives("Fills", "a", &[About::Loop, About::Next], &["0,0 00", "0,1 00", "0,11 00"]);
+    gives("Fills", "a", &[About::Loop, About::Next, About::Vector], &["0,0 00", "0,1 00", "0,10 00", "0,11 00"]);
+}
+
+/// What a turn needs of the one before it is held, and an index past the end throws where it did.
+#[test]
+fn a_vector_loop_gives_one_thread_what_the_interpreter_does() {
+    let (w, expected) = second_round("plain");
+    let mut last = 3;
+    for name in ["shifts", "adds", "skips", "over"] {
+        for n in 0..24 {
+            // There is room for so many in a number.
+            let mut room = 1u64 << 40;
+            let ways = |c: &Choice| match c.about {
+                About::Loop => c.of - 1 - n % 2,
+                About::Next if room > 100 => {
+                    room /= c.of as u64;
+                    any(&mut last, 8) as u32 % c.of
+                }
+                About::Vector => 1,
+                _ => 0,
+            };
+            let number = w.number_for((0, 0), method(&w, &full(name)), 0, ways).unwrap();
+            let mut w = w.clone();
+            compile(&mut w, &full(name), 0, number);
+            let compiled = w.jvm(0, 0).unwrap().compiled_of(method(&w, &full(name))).next().unwrap().1;
+            assert!(
+                compiled.choices.iter().any(|c| c.about == About::Vector && c.taken == 1),
+                "{:?}",
+                compiled.choices
+            );
+            ends(&mut w);
+            same(&w, &expected);
+        }
     }
 }

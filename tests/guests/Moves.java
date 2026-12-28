@@ -154,6 +154,21 @@ public class Moves {
         public static void main(String[] args) throws Exception { new SureToThrow().run(new SureToThrow()); }
     }
 
+    static class Fills extends Move {
+        static final int[] MANY = new int[4];
+        int a() { int[] p = MANY; for (int i = 0; i < 4; i++) { p[i] = 1; } return 0; }
+        int b() { int i = MANY[1], j = MANY[0]; return 10 * i + j; }
+        void run(Shapes.Shape first) throws Exception {
+            super.run(new Fills() {
+                int b() {
+                    super.b();
+                    return MANY[0] = MANY[1] = 0;
+                }
+            });
+        }
+        public static void main(String[] args) throws Exception { new Fills().run(new Fills()); }
+    }
+
     /** Here somebody would, but OTHER can't be null any more. */
     static final class AskedBefore extends Move {
         static final Move OTHER = new Regions();
