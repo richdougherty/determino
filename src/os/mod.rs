@@ -873,7 +873,7 @@ impl Machine {
                 Ok(Answer::Word(found as i64))
             }
             Request::Look { thread, about } => Ok(Answer::Words(match process.jvm_thread(thread) {
-                Some((_, o)) => o.looked_at(about),
+                Some((j, o)) => o.looked_at(j, about),
                 _ => vec![],
             })),
             Request::Report(about) => {

@@ -167,10 +167,9 @@ fn a_loop_that_a_thread_is_in_is_compiled_in_the_ways_that_were_asked_for() {
     let (method, at) = w.run_until_loop(A).unwrap().expect("it waits in a loop");
     assert_eq!(w.methods_named((0, 0), "Moves$Waits.a"), [(method, "Moves$Waits.a()I".to_string())]);
     assert!(w.methods_named((0, 0), "Moves.a").is_empty() && w.methods_named((0, 0), "Moves$Waits.a(I)I").is_empty());
-    let jvm = w.jvm(0, 0).unwrap();
-    assert_eq!(jvm.number_for(method, at, |_| 0).unwrap(), 0);
+    assert_eq!(w.number_for((0, 0), method, at, |_| 0).unwrap(), 0);
     let mut asked = vec![];
-    let number = jvm.number_for(method, at, |c| {
+    let number = w.number_for((0, 0), method, at, |c| {
         asked.push((c.about, c.of));
         (c.about == About::Loop) as u32
     });

@@ -15,7 +15,7 @@
 | [Threads](#threads) | 7 |  |  |  |  |
 | [Memory and garbage collection](#memory-and-garbage-collection) | 5 |  | 1 |  |  |
 | [JDK standard library](#jdk-standard-library) | 14 | 4 | 4 |  |  |
-| [Compilers](#compilers) | 3 | 5 | 3 |  |  |
+| [Compilers](#compilers) | 5 | 4 | 2 |  |  |
 | [Files and disks](#files-and-disks) | 4 | 2 | 3 |  |  |
 | [Network, clocks, and processes](#network-clocks-and-processes) | 8 | 1 |  |  | 1 |
 | [Scripting and execution control](#scripting-and-execution-control) | 10 |  | 1 |  |  |
@@ -178,11 +178,11 @@ On a real JVM, when and how a method is compiled varies across runs. Here the sc
 | 🟡 | HotSpot intrinsics | [digests, sums, ciphers, large numbers, Base64, strings, hash codes, and comparing arrays](reference/emulated/compiler.md#hotspots-intrinsics); other methods run the JDK's Java code |
 | ✅ | C1 | two [small differences](reference/emulated/compiler.md#the-quick-compiler-c1) |
 | ✅ | C2: reordered, merged, and eliminated loads and stores | controlled by numbered choices |
-| 🟡 | C2: inlining small methods | excludes methods that make calls or allocate objects |
+| ✅ | C2: inlining methods | a script chooses whether methods that still make calls or allocate objects are inlined |
 | 🟡 | C2: non-escaping objects | not if stored in another object or merged with another |
 | 🟡 | C2: loops | loops counting an `int` up or down |
-| 🟡 | C2: `VarHandle` and compare-and-swap | treated as calls, so loads and stores do not reorder across them |
-| ⬜ | C2: vector instructions |  |
+| ✅ | C2: `VarHandle`, atomic classes, and compare-and-set | all but a few [rare access modes](reference/emulated/compiler.md#not-modelled-or-simpler) |
+| 🟡 | C2: vector instructions | loads and stores of one array in counted loops; one instruction is modelled as separate accesses in any order |
 | ⬜ | OpenJ9's compiler | methods run interpreted |
 | ⬜ | GraalVM's compiler |  |
 

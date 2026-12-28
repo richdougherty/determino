@@ -8,7 +8,7 @@ pub(crate) mod files;
 pub(crate) mod invoke;
 mod management;
 pub(crate) mod net;
-mod objects;
+pub(crate) mod objects;
 mod older;
 mod openj9;
 pub(crate) mod processes;

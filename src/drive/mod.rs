@@ -18,6 +18,7 @@ pub use run::*;
 pub use setup::*;
 pub use show::COMPONENTS;
 
+use crate::compiler::graph::Choice;
 use crate::disk::Error;
 use crate::guest::scripted::{self, CallResult};
 use crate::guest::{stop, Request, Stop};
@@ -194,6 +195,31 @@ impl World {
     /// Whether a process's loads and stores happen at once ([`Step::InOrder`]).
     pub fn is_in_order(&self, m: u32, p: u32) -> bool {
         self.machines.get(m as usize).and_then(|m| m.processes.get(p as usize)).is_some_and(|p| p.memory.is_in_order())
+    }
+
+    /// The numbers with which C2 makes different code of a method: see [`Jvm::compile_variants`].
+    pub fn compile_variants(
+        &self,
+        of: (u32, u32),
+        method: u32,
+        entry: u32,
+        free: impl Fn(&Choice) -> bool,
+        most: usize,
+    ) -> Result<Vec<u64>, Stop> {
+        let Some(process) = self.process_of(of) else { return stop("no such process") };
+        process.compile_variants(method, entry, free, most)
+    }
+
+    /// The number with which C2 takes these ways: see [`Jvm::number_for`].
+    pub fn number_for(
+        &self,
+        of: (u32, u32),
+        method: u32,
+        entry: u32,
+        way: impl FnMut(&Choice) -> u32,
+    ) -> Result<u64, Stop> {
+        let Some(process) = self.process_of(of) else { return stop("no such process") };
+        process.number_for(method, entry, way)
     }
 
     /// A method as it is now, by its name as in `Main.run(I)V`: its number, its instructions, and what was compiled of it.

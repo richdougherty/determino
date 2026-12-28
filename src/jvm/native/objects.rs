@@ -119,7 +119,7 @@ impl Jvm {
     /// body in the JDK, in terms of a stronger one or of bytes in a word; HotSpot has its own code for them, as here.
     fn unsafe_method(&mut self, m: &str) -> Option<Vec<Ins>> {
         const FIELD: &str = "java/lang/reflect/Field";
-        let (name, descriptor) = m.split_once('(')?;
+        let (name, _) = m.split_once('(')?;
         if let Some(code) = self.memory_method(m) {
             return Some(code);
         }
@@ -157,23 +157,10 @@ impl Jvm {
             }
             _ => {}
         }
+        let access = access(m)?;
         let (arguments, back) = types(&m[name.len()..]);
-        if !descriptor.starts_with("Ljava/lang/Object;J") {
-            return None;
-        }
-        let of_mode = |rest: &str| {
-            let kinds = ["Int", "Long", "Reference", "Byte", "Short", "Char", "Boolean", "Float", "Double"];
-            let mode = kinds.iter().find_map(|k| rest.strip_prefix(k))?;
-            Some(match mode {
-                "Volatile" => Order::Volatile,
-                "Acquire" | "Release" => Order::AcquireRelease,
-                "" | "Opaque" => Order::Plain,
-                _ => return None,
-            })
-        };
         let last = arguments.last()?;
         let wide = |t: &str| matches!(t, "J" | "D");
-        let element = |t: &str| if wide(t) && name.ends_with("Opaque") { Element::Whole } else { Element::of(t) };
         // One that isn't at a multiple of its size, which the processors do in parts if they have to: the JDK has code
         // that goes by the parts that are. Not for those with an order, which no processor promises to do so.
         let parts = |d: &str| match d {
@@ -201,34 +188,77 @@ impl Jvm {
                 code.add(&at_once);
             }
         };
-        if let Some(order) = name.strip_prefix("get").and_then(of_mode).filter(|_| arguments.len() == 2) {
-            let mut at_once = vec![Local(1), Local(2), GetAt(element(back), order)];
-            at_once.extend(if wide(back) { vec![Const(0), ReturnWide] } else { vec![ReturnValue] });
-            let mut code = Code::new(&[]);
-            unless_across(self, &mut code, back, at_once, false, order);
-            return Some(code.end());
+        match access {
+            Access::Get(e, order, _) => {
+                let mut at_once = vec![Local(1), Local(2), GetAt(e, order)];
+                at_once.extend(if wide(back) { vec![Const(0), ReturnWide] } else { vec![ReturnValue] });
+                let mut code = Code::new(&[]);
+                unless_across(self, &mut code, back, at_once, false, order);
+                Some(code.end())
+            }
+            Access::Put(e, order, _) => {
+                let at_once = vec![Local(1), Local(2), Local(4), PutAt(e, order), Return];
+                let mut code = Code::new(&[]);
+                unless_across(self, &mut code, last, at_once, true, order);
+                Some(code.end())
+            }
+            Access::Swap(e, how) => {
+                let new = if wide(last) { 6 } else { 5 };
+                let mut code = vec![Local(1), Local(2), Local(4), Local(new), SwapAt(e, how)];
+                code.extend(if wide(back) { vec![Const(0), ReturnWide] } else { vec![ReturnValue] });
+                Some(code)
+            }
         }
-        if let Some(order) = name.strip_prefix("put").and_then(of_mode).filter(|_| arguments.len() == 3) {
-            let at_once = vec![Local(1), Local(2), Local(4), PutAt(element(last), order), Return];
-            let mut code = Code::new(&[]);
-            unless_across(self, &mut code, last, at_once, true, order);
-            return Some(code.end());
-        }
-        let swaps = ["compareAndSet", "compareAndExchange", "weakCompareAndSet"].iter().any(|p| name.starts_with(p));
-        if swaps && arguments.len() == 4 {
-            let new = if wide(last) { 6 } else { 5 };
-            let order = match () {
-                () if name.ends_with("Acquire") => Swaps::Acquire,
-                () if name.ends_with("Release") => Swaps::Release,
-                () if name.ends_with("Plain") => Swaps::Plain,
-                () => Swaps::Volatile,
-            };
-            let tells = back != "Z" || name.contains("Exchange");
-            let swap = SwapAt(Element::of(last), Swapping { tells, order, weak: name.starts_with("weak") });
-            let mut code = vec![Local(1), Local(2), Local(4), Local(new), swap];
-            code.extend(if wide(back) { vec![Const(0), ReturnWide] } else { vec![ReturnValue] });
-            return Some(code);
-        }
-        None
     }
+}
+
+/// What a method of `Unsafe`'s does with one place, which it is given as an object and an offset.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Access {
+    /// And whether it is opaque, which counts as plain for the processor but not for a compiler.
+    Get(Element, Order, bool),
+    Put(Element, Order, bool),
+    Swap(Element, Swapping),
+}
+
+/// By the method's name and descriptor.
+pub(crate) fn access(m: &str) -> Option<Access> {
+    let (name, descriptor) = m.split_once('(')?;
+    if !descriptor.starts_with("Ljava/lang/Object;J") {
+        return None;
+    }
+    let (arguments, back) = types(&m[name.len()..]);
+    let last = arguments.last()?;
+    let of_mode = |rest: &str| {
+        let kinds = ["Int", "Long", "Reference", "Byte", "Short", "Char", "Boolean", "Float", "Double"];
+        let mode = kinds.iter().find_map(|k| rest.strip_prefix(k))?;
+        Some(match mode {
+            "Volatile" => (Order::Volatile, false),
+            "Acquire" | "Release" => (Order::AcquireRelease, false),
+            "" | "Opaque" => (Order::Plain, mode == "Opaque"),
+            _ => return None,
+        })
+    };
+    let element = |t: &str, opaque: bool| match Element::of(t) {
+        Element::Wide if opaque => Element::Whole,
+        e => e,
+    };
+    if let Some((order, opaque)) = name.strip_prefix("get").and_then(of_mode).filter(|_| arguments.len() == 2) {
+        return Some(Access::Get(element(back, opaque), order, opaque));
+    }
+    if let Some((order, opaque)) = name.strip_prefix("put").and_then(of_mode).filter(|_| arguments.len() == 3) {
+        return Some(Access::Put(element(last, opaque), order, opaque));
+    }
+    let swaps = ["compareAndSet", "compareAndExchange", "weakCompareAndSet"].iter().any(|p| name.starts_with(p));
+    if !swaps || arguments.len() != 4 {
+        return None;
+    }
+    let order = match () {
+        () if name.ends_with("Acquire") => Swaps::Acquire,
+        () if name.ends_with("Release") => Swaps::Release,
+        () if name.ends_with("Plain") => Swaps::Plain,
+        () => Swaps::Volatile,
+    };
+    let tells = back != "Z" || name.contains("Exchange");
+    Some(Access::Swap(Element::of(last), Swapping { tells, order, weak: name.starts_with("weak") }))
 }

@@ -10,7 +10,7 @@ use crate::guest::{stop, Stop};
 use crate::jvm::link::{ABSTRACT, FINAL, NATIVE, STATIC, SYNCHRONIZED};
 use crate::jvm::{Check, Do, Element, If, Init, Ins, Jvm, Narrow, Swapping, Thread, Ty};
 use crate::memory::hotspot::Stays;
-use crate::memory::{Order, Swaps};
+use crate::memory::{Memory, Order, Swaps};
 use crate::quirks::Quirk;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -29,6 +29,8 @@ pub enum About {
     Branch,
     /// Whether the code of the method that is called is taken in, if it can be, or the call is left a call.
     Call,
+    /// The same for a method that has calls left in it, or makes objects; as a rule its call is left a call.
+    Nested,
     /// Whether a load has the value that the thread itself stored, or an equal load gave; and whether that is looked at
     /// apart for each way that meets there.
     Load,
@@ -47,15 +49,18 @@ pub enum About {
     Place,
     /// What is next in a block.
     Next,
+    /// Whether the accesses to an array in several turns of a loop become vectors.
+    Vector,
 }
 
 impl About {
     /// All, with their names.
-    pub const NAMED: [(&'static str, About); 12] = [
+    pub const NAMED: [(&'static str, About); 14] = [
         ("loop", About::Loop),
         ("poll", About::Poll),
         ("branch", About::Branch),
         ("call", About::Call),
+        ("nested", About::Nested),
         ("load", About::Load),
         ("store", About::Store),
         ("leaves", About::Leaves),
@@ -64,6 +69,7 @@ impl About {
         ("index", About::Index),
         ("place", About::Place),
         ("next", About::Next),
+        ("vector", About::Vector),
     ];
 
     pub fn named(name: &str) -> Option<About> {
@@ -141,6 +147,8 @@ pub(crate) enum Place {
     Field(u32, u32),
     /// By the bytecode that loads one.
     Array(u8),
+    /// Between two that are wide, so that nobody asks what it is.
+    Any,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -282,8 +290,8 @@ pub(crate) struct Part {
     /// Whether it catches anything.
     catches: bool,
     /// Where it was called: in which part, and what the caller goes on with.
-    caller: Option<Out>,
-    parent: usize,
+    pub caller: Option<Out>,
+    pub parent: usize,
     monitor: Option<N>,
 }
 
@@ -316,7 +324,9 @@ enum Group {
 }
 
 #[derive(Clone)]
-pub(crate) struct Graph {
+pub(crate) struct Graph<'m> {
+    /// Where the constants are.
+    pub memory: &'m Memory,
     pub nodes: Vec<Node>,
     pub blocks: Vec<Block>,
     /// All that any instruction in it loads or stores.
@@ -334,6 +344,10 @@ pub(crate) struct Graph {
     held: Vec<N>,
     /// The objects whose locks are held that nobody else can know of, so that they aren't taken.
     unseen: Vec<N>,
+    /// Where it goes if an index is wrong and the interpreter gets all that it needs, whatever comes of it there.
+    pub whole: BTreeSet<B>,
+    /// The accesses to arrays that are parts of vectors, by their instructions.
+    pub vectors: BTreeSet<(usize, u32)>,
     /// Each new object, and the object of each access, lock and end of a constructor, in the order in which they were read.
     pub objects: Vec<N>,
     /// Those of them that are to objects that don't leave the method, and which one.
@@ -347,10 +361,16 @@ const MOST: usize = 4000;
 /// How deep it takes calls in, as in C2.
 const DEEPEST: usize = 15;
 
-impl Graph {
+impl<'m> Graph<'m> {
     /// Of a method from this instruction on: 0, or where a loop begins.
-    pub fn of(jvm: &mut Jvm, method: u32, entry: u32, new: Draw) -> Result<(Graph, Draw), Stop> {
-        let (g, mut draw) = Graph::with(jvm, method, entry, &new, BTreeMap::new())?;
+    pub fn of(
+        jvm: &mut Jvm,
+        memory: &'m Memory,
+        method: u32,
+        entry: u32,
+        new: Draw,
+    ) -> Result<(Graph<'m>, Draw), Stop> {
+        let (g, mut draw) = Graph::with(jvm, memory, method, entry, &new, BTreeMap::new())?;
         // Once all is read it is known which new objects stay. Then it is read once more.
         let (mut stay, mut which) = (BTreeMap::new(), 0);
         let mut simple = g.clone();
@@ -364,21 +384,23 @@ impl Graph {
         if which == 0 {
             return Ok((g, draw));
         }
-        Ok((Graph::with(jvm, method, entry, &new, stay)?.0, draw))
+        Ok((Graph::with(jvm, memory, method, entry, &new, stay)?.0, draw))
     }
 
     fn with(
         jvm: &mut Jvm,
+        memory: &'m Memory,
         method: u32,
         entry: u32,
         new: &Draw,
         stay: BTreeMap<usize, u32>,
-    ) -> Result<(Graph, Draw), Stop> {
+    ) -> Result<(Graph<'m>, Draw), Stop> {
         let mut slices = BTreeSet::new();
         // What is wide takes the states of all slices, so they have to be known before.
         loop {
             let mut draw = new.clone();
             let mut g = Graph {
+                memory,
                 nodes: vec![],
                 blocks: vec![],
                 slices: slices.iter().copied().collect(),
@@ -391,6 +413,8 @@ impl Graph {
                 found: slices.clone(),
                 held: vec![],
                 unseen: vec![],
+                whole: BTreeSet::new(),
+                vectors: BTreeSet::new(),
                 objects: vec![],
                 stay: stay.clone(),
                 begins_late: entry > 0,
@@ -406,7 +430,7 @@ impl Graph {
     }
 
     /// Which object the next access is to, if it is one that stays.
-    fn is_own(&mut self, object: N) -> u32 {
+    pub(super) fn is_own(&mut self, object: N) -> u32 {
         self.objects.push(object);
         self.stay.get(&(self.objects.len() - 1)).copied().unwrap_or(0)
     }
@@ -428,6 +452,7 @@ impl Graph {
         let stays = |n: &N| {
             users.get(n).into_iter().flatten().all(|u| match *u {
                 User::Node(u) => match &self.nodes[u].op {
+                    Op::Load(Ins::GetAt(..), _) | Op::Store(Ins::PutAt(..), _) => false,
                     Op::Load(..) | Op::Wide(_) | Op::Free | Op::Pure(_) => true,
                     // Into one of its own fields. What is stored in a field that is static anybody can find.
                     Op::Store(..) => {
@@ -486,6 +511,11 @@ impl Graph {
         Ok(self.parts.len() - 1)
     }
 
+    /// So many operands are below it, in this part's frame.
+    pub(super) fn is_operand(&mut self, b: B, part: usize, depth: usize, n: N) {
+        self.write(b, Var::Stack(part, depth), n);
+    }
+
     fn write(&mut self, b: B, v: Var, n: N) {
         self.defs.insert((b, v), n);
     }
@@ -540,7 +570,7 @@ impl Graph {
         self.slices.clone().into_iter().map(|s| self.read(b, Var::State(s))).collect()
     }
 
-    fn wide(&mut self, b: B, ins: Option<Ins>, of: Vec<N>, at: (usize, u32)) -> N {
+    pub(super) fn wide(&mut self, b: B, ins: Option<Ins>, of: Vec<N>, at: (usize, u32)) -> N {
         let (mut states, start) = (self.states(b), self.node(Op::Start, vec![], 0, (0, 0)));
         for (n, s) in states.iter_mut().zip(&self.slices) {
             *n = if s.own == 0 { *n } else { start };
@@ -551,7 +581,7 @@ impl Graph {
         n
     }
 
-    fn is_wide(&mut self, b: B, n: N) {
+    pub(super) fn is_wide(&mut self, b: B, n: N) {
         for s in self.found.iter().filter(|s| s.own == 0) {
             self.defs.remove(&(b, Var::State(*s)));
         }
@@ -588,7 +618,6 @@ impl Graph {
             };
             Slice { place, fixed: f.flags & FINAL != 0, own }
         };
-        self.found.insert(s);
         Ok(s)
     }
 
@@ -638,7 +667,16 @@ impl Graph {
     }
 
     /// A check that the instruction makes itself: if it fails, the interpreter is sure to throw. It takes `own` operands.
-    fn check_or_throw(&mut self, b: B, c: Check, of: Vec<N>, at: (usize, u32), depth: usize, own: usize) -> B {
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn check_or_throw(
+        &mut self,
+        b: B,
+        c: Check,
+        of: Vec<N>,
+        at: (usize, u32),
+        depth: usize,
+        own: usize,
+    ) -> B {
         let (fails, on) = (self.after(b), self.after(b));
         (self.blocks[b].end, self.blocks[b].at) = (End::Branch(Ins::Unless(c, 0), of, fails, on), at);
         let exit = self.exit_that_throws(fails, at, depth, own);
@@ -818,6 +856,13 @@ impl Graph {
                     push!(n);
                 }
                 Ins::GetStatic(_, order, e) | Ins::GetField(_, order, e) => {
+                    if let Ins::GetStatic(..) = ins {
+                        let s = self.slice(jvm, at, ins, 0)?;
+                        if let Some(v) = self.constant_static(jvm, s, e) {
+                            push_of!(e.wide() > 0, self.constant(v));
+                            continue;
+                        }
+                    }
                     let of = last!(matches!(ins, Ins::GetField(..)) as usize);
                     let guards = self.not_null(&mut b, &of, at, depth);
                     depth -= of.len();
@@ -912,17 +957,27 @@ impl Graph {
                         self.wide(b, Some(fence), vec![], at);
                         continue;
                     }
-                    if let Some(add) = atomic_add(jvm, m, false) {
+                    if let Some(own) = exchange_for(jvm, m, false) {
                         depth -= given;
-                        // No code is left behind it: it is an instruction.
-                        let n = self.node(Op::After, vec![], b, at);
-                        b = self.ends_in_call(b, Ins::Call(add), of, gives(jvm, add)?, false, at, &mut depth);
-                        self.is_wide(b, n);
+                        b = self.exchanges(jvm, b, own, of, at, &mut depth)?;
                         continue;
                     }
-                    let to = self.taken_in(jvm, ins, part)?;
-                    let to = to.filter(|_| draw.pick(About::Call, 2, || named(jvm)) == 0);
-                    let Some(m) = to else {
+                    if &*jvm.methods[m as usize].name == CURRENT_THREAD {
+                        push!(self.node(Op::Pure(Ins::CurrentThread), vec![], b, at));
+                        continue;
+                    }
+                    let before = depth;
+                    depth -= given;
+                    if let Some(on) = self.of_the_jdk(jvm, b, ins, &of, at, before, &mut depth)? {
+                        b = on;
+                        continue;
+                    }
+                    depth = before;
+                    let to = self.taken_in(jvm, ins, part)?.filter(|to| match to.1 {
+                        false => draw.pick(About::Call, 2, || named(jvm)) == 0,
+                        true => draw.pick(About::Nested, 2, || named(jvm)) == 1,
+                    });
+                    let Some((m, _)) = to else {
                         let gives = gives(jvm, m)?;
                         depth -= given;
                         b = self.ends_in_call(b, ins, of, gives, true, at, &mut depth);
@@ -1141,7 +1196,10 @@ impl Graph {
         if is_needed && draw.pick(About::Index, 2, what) == 1 {
             return self.check_or_throw(b, Check::Index, place, at, depth, of.len());
         }
-        self.check(b, Check::Index, place, at, depth)
+        let on = self.check(b, Check::Index, place, at, depth);
+        let End::Branch(_, _, fails, _) = self.blocks[b].end else { unreachable!("a check") };
+        self.whole.insert(fails);
+        on
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1156,25 +1214,51 @@ impl Graph {
         own: u32,
     ) -> Result<N, Stop> {
         let s = self.slice(jvm, at, ins, own)?;
+        Ok(self.load_of(b, ins, s, of, guards, at))
+    }
+
+    pub(super) fn load_of(&mut self, b: B, ins: Ins, s: Slice, of: Vec<N>, guards: Vec<B>, at: (usize, u32)) -> N {
+        self.found.insert(s);
         let state = self.read(b, Var::State(s));
         let n = self.node(Op::Load(ins, s), of, b, at);
         (self.nodes[n].states, self.nodes[n].guards) = (vec![state], guards);
-        Ok(n)
+        n
     }
 
     #[allow(clippy::too_many_arguments)]
     fn store(&mut self, jvm: &Jvm, b: B, ins: Ins, of: Vec<N>, at: (usize, u32), own: u32) -> Result<(), Stop> {
         let s = self.slice(jvm, at, ins, own)?;
+        self.store_of(b, ins, s, of, at);
+        Ok(())
+    }
+
+    pub(super) fn store_of(&mut self, b: B, ins: Ins, s: Slice, of: Vec<N>, at: (usize, u32)) {
+        self.found.insert(s);
         let state = self.read(b, Var::State(s));
         let n = self.node(Op::Store(ins, s), of, b, at);
         self.nodes[n].states = vec![state];
         self.write(b, Var::State(s), n);
-        Ok(())
+    }
+
+    /// An atomic add or exchange of C2's own. No code is left behind it: it is an instruction.
+    pub(super) fn exchanges(
+        &mut self,
+        jvm: &Jvm,
+        b: B,
+        own: u32,
+        of: Vec<N>,
+        at: (usize, u32),
+        depth: &mut usize,
+    ) -> Result<B, Stop> {
+        let n = self.node(Op::After, vec![], b, at);
+        let b = self.ends_in_call(b, Ins::Call(own), of, gives(jvm, own)?, false, at, depth);
+        self.is_wide(b, n);
+        Ok(b)
     }
 
     /// The block ends with what may take long, and throw. After a call the code may have been thrown away.
     #[allow(clippy::too_many_arguments)]
-    fn ends_in_call(
+    pub(super) fn ends_in_call(
         &mut self,
         b: B,
         ins: Ins,
@@ -1211,9 +1295,9 @@ impl Graph {
         self.check_at(next, Check::Kept, vec![], at, at.1 + 1, *depth, &live)
     }
 
-    /// The method that a call comes to, if its code can be taken in. Simple: only one that itself has no calls left and
-    /// makes no objects, so that a trace never needs a frame that isn't there.
-    fn taken_in(&mut self, jvm: &mut Jvm, ins: Ins, part: usize) -> Result<Option<u32>, Stop> {
+    /// The method that a call comes to, if its code can be taken in, and whether that still has calls of its own or
+    /// makes objects.
+    fn taken_in(&mut self, jvm: &mut Jvm, ins: Ins, part: usize) -> Result<Option<(u32, bool)>, Stop> {
         let m = match ins {
             Ins::Call(m) | Ins::CallDirect(m) => m,
             Ins::CallVirtual(s, m) | Ins::CallInterface(s, m, _) => match only_one(jvm, s, m) {
@@ -1228,8 +1312,24 @@ impl Graph {
             p = self.parts[p].parent;
             callers.push(self.parts[p].method);
         }
-        Ok(fits(jvm, m, &mut callers)?.then_some(m))
+        let there = self.parts.iter().map(|p| p.code.len()).sum::<usize>();
+        Ok(match fits(jvm, m, &mut callers)? {
+            Fits::Not => None,
+            Fits::Whole => Some((m, false)),
+            Fits::WithCalls if jvm.methods[m as usize].code.len() + there > MOST => None,
+            Fits::WithCalls => Some((m, true)),
+        })
     }
+}
+
+/// Whether a method's code can be taken in where it is called.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Fits {
+    Not,
+    /// With all that it calls.
+    Whole,
+    /// But calls are left in it, or it makes objects.
+    WithCalls,
 }
 
 /// Methods that C2 knows and makes one barrier of.
@@ -1247,49 +1347,88 @@ fn fence(name: &str) -> Option<Ins> {
     })
 }
 
-/// The names of what [`atomic_add`] gives; and how such a name goes on if nobody takes what the add gives.
-const ADDS: [&str; 2] = ["C2's getAndAddInt(Ljava/lang/Object;JI)I", "C2's getAndAddLong(Ljava/lang/Object;JJ)J"];
+/// The methods of `Unsafe`'s that C2 has one atomic instruction for.
+const EXCHANGES: [&str; 5] = [
+    "getAndAddInt(Ljava/lang/Object;JI)I",
+    "getAndAddLong(Ljava/lang/Object;JJ)J",
+    "getAndSetInt(Ljava/lang/Object;JI)I",
+    "getAndSetLong(Ljava/lang/Object;JJ)J",
+    "getAndSetReference(Ljava/lang/Object;JLjava/lang/Object;)Ljava/lang/Object;",
+];
+/// What stands before the names of ours; and before that if nobody takes what an add gives.
+const OF_C2: &str = "C2's ";
 const UNUSED: &str = "unused ";
 
-/// C2 has instructions of its own in place of the loops that `Unsafe.getAndAddInt` and `getAndAddLong` are in Java. Here
-/// too it is a loop, but one that belongs to the compiled code. Simple: as it ends in a branch, stores behind it wait for
-/// it. Also for one that this gave.
-pub(super) fn atomic_add(jvm: &mut Jvm, m: u32, is_unused: bool) -> Option<u32> {
-    let is_it = |n: &&str| {
-        let name = &*jvm.methods[m as usize].name;
-        name == *n || name.strip_prefix("jdk/internal/misc/Unsafe.") == n.strip_prefix("C2's ")
-    };
-    let name = ADDS.into_iter().find(is_it)?;
-    let (e, ty) = if name == ADDS[0] { (Element::Int, Ty::Int) } else { (Element::of("J"), Ty::Long) };
-    let (name, order) = match is_unused {
-        true => (format!("{UNUSED}{name}"), Swaps::Unused),
-        false => (name.to_string(), Swaps::Volatile),
+/// Which of [`EXCHANGES`] a method is, if it is one: Java's, or one that [`exchange`] made.
+fn exchange_named(jvm: &Jvm, m: u32) -> Option<&'static str> {
+    let name = &*jvm.methods[m as usize].name;
+    let name = name.strip_prefix("jdk/internal/misc/Unsafe.").or(name.strip_prefix(OF_C2))?;
+    EXCHANGES.into_iter().find(|n| *n == name)
+}
+
+/// What C2 has in this method's place, if it is such a one.
+pub(super) fn exchange_for(jvm: &mut Jvm, m: u32, is_unused: bool) -> Option<u32> {
+    exchange_named(jvm, m).and_then(|n| exchange(jvm, n, is_unused))
+}
+
+/// C2 has instructions of its own in place of the loops that these are in Java. Here too it is a loop, but one that belongs to the
+/// compiled code. Simple: as it ends in a branch, stores behind it wait for it.
+pub(super) fn exchange(jvm: &mut Jvm, name: &str, is_unused: bool) -> Option<u32> {
+    let name = *EXCHANGES.iter().find(|n| **n == name)?;
+    let adds = name.starts_with("getAndAdd");
+    let e = Element::of(crate::jvm::link::types(&name[name.find('(')?..]).1);
+    // Only an add has another form then.
+    let (name, order) = match is_unused && adds {
+        true => (format!("{UNUSED}{OF_C2}{name}"), Swaps::Unused),
+        false => (format!("{OF_C2}{name}"), Swaps::Volatile),
     };
     if let Some(m) = jvm.method_named(&name) {
         return Some(m);
     }
     // Unsafe, the object, the place, the number; and what was there.
-    let (arguments, was) = (4 + ty_slots(ty), 7);
+    let (arguments, was, wide) = (5 + e.wide() as u32, 7, e.wide() > 0);
     use Ins::*;
     let mut code = vec![Local(1), Local(2), GetAt(e, Order::Plain), SetLocal(was)];
-    code.extend([Local(1), Local(2), Local(was), Local(was)]);
-    match ty {
-        Ty::Long => code.extend([Const(0), Local(4), Const(0), Do(Ty::Long, self::Do::Add), Pop(1)]),
-        _ => code.extend([Local(4), Do(Ty::Int, self::Do::Add)]),
+    code.extend([Local(1), Local(2), Local(was)]);
+    match (adds, wide) {
+        (true, true) => {
+            code.extend([Local(was), Const(0), Local(4), Const(0), Do(Ty::Long, self::Do::Add), Pop(1)]);
+        }
+        (true, false) => code.extend([Local(was), Local(4), Do(Ty::Int, self::Do::Add)]),
+        _ => code.push(Local(4)),
     }
     code.extend([SwapAt(e, Swapping { tells: false, order, weak: false }), If(self::If::Eq, 0), Local(was)]);
-    code.extend(if ty == Ty::Long { vec![Const(0), ReturnWide] } else { vec![ReturnValue] });
+    code.extend(if wide { vec![Const(0), ReturnWide] } else { vec![ReturnValue] });
     Some(jvm.made(&name, arguments, was as u32 + 1, code))
 }
 
-fn ty_slots(ty: Ty) -> u32 {
-    1 + ty.wide() as u32
+const CURRENT_THREAD: &str = "java/lang/Thread.currentThread()Ljava/lang/Thread;";
+
+/// A call of it is none in C2's code: it has instructions in its place, or, by a `VarHandle`, as a rule.
+fn is_an_instruction(jvm: &Jvm, ins: Ins) -> bool {
+    let (Ins::Call(m) | Ins::CallDirect(m) | Ins::CallVirtual(_, m) | Ins::LinkedOn(m, _)) = ins else { return false };
+    let name = &*jvm.methods[m as usize].name;
+    match ins {
+        Ins::LinkedOn(..) => name.starts_with("java/lang/invoke/VarHandleGuards."),
+        _ => {
+            let is_ordered = crate::compiler::access::is_ordered(name);
+            is_ordered || name == CURRENT_THREAD || fence(name).is_some() || exchange_named(jvm, m).is_some()
+        }
+    }
 }
 
 /// How many slots a method gives back.
-fn gives(jvm: &Jvm, m: u32) -> Result<u8, Stop> {
+pub(super) fn gives(jvm: &Jvm, m: u32) -> Result<u8, Stop> {
     let m = &jvm.methods[m as usize];
     let Some(from) = m.name.find('(') else {
+        // One of our own, that a call site was linked to.
+        if let Some(i) = m.code.iter().find(|i| matches!(i, Ins::Return | Ins::ReturnValue | Ins::ReturnWide)) {
+            return Ok(match i {
+                Ins::Return => 0,
+                Ins::ReturnValue => 1,
+                _ => 2,
+            });
+        }
         return stop(format!("a call of {} isn't compiled: what it gives isn't in its name", m.name));
     };
     Ok(match crate::jvm::link::types(&m.name[from..]).1 {
@@ -1318,39 +1457,61 @@ pub(super) fn only_one(jvm: &Jvm, selector: u32, m: u32) -> Option<u32> {
     found
 }
 
-fn fits(jvm: &mut Jvm, m: u32, callers: &mut Vec<u32>) -> Result<bool, Stop> {
+fn fits(jvm: &mut Jvm, m: u32, callers: &mut Vec<u32>) -> Result<Fits, Stop> {
     let of = &jvm.methods[m as usize];
     let locks = of.flags & SYNCHRONIZED != 0;
     if of.member.is_none() || of.flags & (NATIVE | ABSTRACT) != 0 || callers.contains(&m) || callers.len() > DEEPEST {
-        return Ok(false);
+        return Ok(Fits::Not);
     }
     if locks && of.flags & STATIC != 0 && jvm.classes[of.class as usize].mirror == 0 {
-        return Ok(false);
+        return Ok(Fits::Not);
+    }
+    // Simple: the JVM looks for the frames of these.
+    let looked_for = jvm.member_of(of).is_some_and(|m| m.reserved || m.scoped || m.veiled || m.of_form);
+    if looked_for || of.name.contains(".runWith(") {
+        return Ok(Fits::Not);
     }
     if of.code.is_empty() {
         jvm.translate(m)?;
     }
     if jvm.methods[m as usize].instead.is_some() {
-        return Ok(false);
+        return Ok(Fits::Not);
     }
     callers.push(m);
-    let mut all = true;
+    let mut found = Fits::Whole;
     for i in jvm.methods[m as usize].code.clone() {
-        all = all
-            && match i {
-                Ins::Call(m) | Ins::CallDirect(m) | Ins::CallVirtual(_, m) if atomic_add(jvm, m, false).is_some() => {
-                    true
+        let whole = match i {
+            i if is_an_instruction(jvm, i) => true,
+            Ins::Call(m)
+            | Ins::CallDirect(m)
+            | Ins::CallVirtual(_, m)
+            | Ins::CallInterface(_, m, _)
+            | Ins::Linked(m, _)
+            | Ins::LinkedOn(m, _) => {
+                if gives(jvm, m).is_err() {
+                    found = Fits::Not;
+                    break;
                 }
-                Ins::Call(m) | Ins::CallDirect(m) => fits(jvm, m, callers)?,
-                Ins::New(_) | Ins::NewArray(_) => false,
-                i => is_known(i),
-            };
+                // Once it has a call it doesn't matter how many.
+                let is_plain = matches!(i, Ins::Call(_) | Ins::CallDirect(_));
+                is_plain && found == Fits::Whole && fits(jvm, m, callers)? == Fits::Whole
+            }
+            Ins::New(_) | Ins::NewArray(_) => false,
+            i if is_known(i) => true,
+            _ => {
+                found = Fits::Not;
+                break;
+            }
+        };
+        if !whole {
+            found = Fits::WithCalls;
+        }
         if i == Ins::UnlessFinalized {
             break;
         }
     }
     callers.pop();
-    Ok(all)
+    Ok(found)
 }
 
 /// The same access with this order.

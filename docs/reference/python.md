@@ -846,6 +846,6 @@ A thread is gone: `world.run(until={thread: determino.ENDS})`.
 
 ## Names
 
-**`CHOICES`**, for `Machine.compile`: `loop`, `poll`, `branch`, `call`, `load`, `store`, `leaves`, `lock`, `object`, `index`, `place`, `next`.
+**`CHOICES`**, for `Machine.compile`: `loop`, `poll`, `branch`, `call`, `nested`, `load`, `store`, `leaves`, `lock`, `object`, `index`, `place`, `next`, `vector`.
 
 **`COMPONENTS`**, for `Machine.look`: `clock`, `threads`, `memory`, `locks`, `jvm`, `gone`, `disk`, `console`, `net`.

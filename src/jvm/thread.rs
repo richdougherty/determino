@@ -1656,7 +1656,8 @@ impl Thread {
             }
             Ins::CallerClass => {
                 // Under this method's frame, the one that asks.
-                let all = self.frames.iter().rev().map(|f| &jvm.methods[f.method as usize]);
+                let all = self.frames.iter().rev().flat_map(|f| jvm.frames_in(f.method, f.at.saturating_sub(1)).rev());
+                let all = all.map(|f| &jvm.methods[f.0 as usize]);
                 // Not the JVM's own frames, nor those by which reflection calls.
                 let mut all = all.filter(|m| m.member.is_some()).skip(2).filter(|m| {
                     let of = &jvm.classes[m.class as usize].name;
@@ -1664,12 +1665,14 @@ impl Thread {
                     !of.starts_with("jdk/internal/reflect/Direct") && !m.name.starts_with(INVOKE) && !form
                 });
                 let c = all.next().map(|m| m.class);
+                drop(all);
                 self.slots.push(c.map_or(0, |c| jvm.mirror(c)));
             }
             Ins::ProgramCalls => {
-                let of = |f: &Frame| jvm.methods[f.method as usize].class;
+                let of = |f: (u32, u32)| jvm.methods[f.0 as usize].class;
                 let programs = |c: &u32| jvm.classes[*c as usize].file.as_ref().is_some_and(|f| f.program);
-                let found = self.frames.iter().rev().map(of).find(programs);
+                let all = self.frames.iter().rev().flat_map(|f| jvm.frames_in(f.method, f.at.saturating_sub(1)).rev());
+                let found = all.map(of).find(programs);
                 self.slots.push(found.map_or(0, |c| jvm.mirror(c)));
             }
             Ins::Initiated(text) => {
