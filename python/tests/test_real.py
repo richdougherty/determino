@@ -132,13 +132,78 @@ class Real(unittest.TestCase):
         for name in os.listdir(os.path.join(self.at, "ours")):
             self.assertEqual(pathlib.Path(self.at, "ours", name).read_bytes(), pathlib.Path(self.at, "classes", name).read_bytes())
 
-    def test_threads_can_be_held_and_nothing_can_be_undone(self):
+    def test_a_run_is_saved_and_gone_back_over_with_nothing_of_it_left(self):
+        with tempfile.TemporaryDirectory() as at:
+            shutil.copytree(os.path.join(self.at, "classes"), os.path.join(at, "classes"))
+            file = os.path.join(self.at, "served")
+            command = [sys.executable, "-m", "determino.java", "--save", file, "-cp", os.path.join(at, "classes")]
+            p = subprocess.Popen([*command, "Served"], text=True, stdout=subprocess.PIPE, env=self.environment)
+            port = int(p.stdout.readline())
+            direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+            for path in ("one", "two"):
+                direct.open(f"http://localhost:{port}/{path}", timeout=60).close()
+            p.send_signal(signal.SIGTERM)
+            self.assertEqual((*p.communicate(timeout=60), p.returncode), ("ends\n", None, 143))
+        world = determino.World.load(file)
+        machine = world.machines[0]
+        self.assertEqual((machine.console, machine.status), (f"{port}\nends\n", 143))
+        asked = []
+        while world.back_to("Served.lambda$main$0"):
+            asked.append(machine.console)
+        self.assertEqual(asked, [f"{port}\n"] * 2)
+        # On from there it goes as it went, by runs and by steps.
+        first = world.threads[3]
+        self.assertEqual((first.name, first.calls[0].line), ("HTTP-Dispatcher", 9))
+        self.assertTrue(first.step())
+        self.assertEqual((world.run("Served.lambda$main$0").why, machine.status), ("at", None))
+        self.assertEqual((world.run().why, machine.status), ("rests", 143))
+
+    def test_what_comes_in_a_recording_wakes_the_same_threads(self):
+        """Output of processes comes while other threads have their turn, too."""
+        for main in ("Children", "Disk"):
+            with self.subTest(main), tempfile.TemporaryDirectory() as at:
+                file = os.path.join(self.at, main + ".world")
+                command = [sys.executable, "-m", "determino.java", "--save", file, "-cp", os.path.join(self.at, "classes"), main]
+                ran = subprocess.run(command, cwd=at, env=self.environment, text=True, capture_output=True, timeout=100)
+                self.assertEqual((ran.returncode, ran.stderr), (0, ""))
+                world = determino.World.load(file)
+                # What a process writes to the terminal by itself isn't the program's.
+                self.assertLessEqual(set(world.machines[0].console.splitlines()), set(ran.stdout.splitlines()))
+                self.assertEqual(world.machines[0].status, 0)
+                copy = world.copy()
+                self.assertTrue(copy.undo())
+                self.assertFalse(copy.same_as(world))
+                copy.run()
+                self.assertTrue(copy.same_as(world))
+
+    def test_a_copy_goes_back_while_the_real_one_goes_on(self):
+        code = """
+import determino
+world = determino.World()
+machine = world.real_java("classes", "Echoes", arguments=["0"])
+world.history = True
+world.run("Echoes.main")
+world.run()
+copy = world.copy()
+assert copy.machines[0].status == machine.status == 0
+copy.back_to("Echoes.main:14")
+assert copy.machines[0].console == "" and machine.console.endswith("\\n0\\n")
+try:
+    world.undo()
+except determino.NotModelled as e:
+    print(e)
+"""
+        out = subprocess.run([sys.executable, "-c", code], cwd=self.at, env=self.environment, text=True, capture_output=True, timeout=100)
+        self.assertEqual(out.stderr, "")
+        self.assertIn("a copy of this one can go back", out.stdout)
+
+    def test_threads_can_be_held_and_without_a_history_nothing_is_kept(self):
         world = determino.World()
         machine = world.real_java(os.path.join(self.at, "classes"), "Served")
         main = world.run("Served.main").at
         self.assertEqual(main.name, "main")
-        for what in (world.copy, lambda: world.save("nowhere"), lambda: setattr(world, "history", True)):
-            with self.assertRaisesRegex(ValueError, "real one"):
+        for what in (world.copy, lambda: world.save("nowhere")):
+            with self.assertRaisesRegex(ValueError, "history = True"):
                 what()
         self.assertIsNone(machine.status)
 

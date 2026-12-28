@@ -3,12 +3,13 @@
 use super::posix::*;
 use crate::disk::Error;
 use crate::guest::Answer;
+use crate::history::History;
 use crate::net::ip::Ip;
 use crate::net::sockets::Address;
 use crate::os::{flags, Machine};
 use crate::played::{Call, Told};
 use crate::script::{Ended, Run};
-use crate::world::World;
+use crate::world::{Step, World};
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
@@ -23,8 +24,6 @@ struct State {
     files: BTreeMap<String, Vec<u8>>,
     /// By number: the path, and where it stands.
     open: BTreeMap<Number, (String, usize)>,
-    /// What happens is seen only by who doesn't wait.
-    comes_between: bool,
     /// What was asked of it, but for files and time.
     asked: Vec<String>,
 }
@@ -254,12 +253,17 @@ impl Posix for Fake {
         Err("ESRCH")
     }
 
-    fn next(&mut self, wait: Duration) -> Option<Event> {
+    fn comes(&mut self) -> Option<Event> {
         let mut s = self.has();
-        let until = s.time.saturating_add(wait.as_nanos() as u64);
-        let is_due = s.events.front().is_some_and(|e| e.0 <= until && !(s.comes_between && !wait.is_zero()));
-        s.time = if is_due { s.time.max(s.events[0].0) } else { until };
+        let is_due = s.events.front().is_some_and(|e| e.0 <= s.time);
         is_due.then(|| s.events.pop_front().unwrap().1)
+    }
+
+    fn waits(&mut self, most: Duration) {
+        let mut s = self.has();
+        let until = s.time.saturating_add(most.as_nanos() as u64);
+        let next = s.events.front().map_or(until, |e| e.0).min(until);
+        s.time = s.time.max(next);
     }
 }
 
@@ -337,7 +341,6 @@ fn what_is_typed_comes_line_by_line_until_it_ends() {
 #[test]
 fn what_comes_between_two_waits_wakes_who_waits() {
     let (mut w, fake) = begins();
-    fake.has().comes_between = true;
     w.machines[0].tells_it(0, call("read", &["0", "100", ""])).unwrap();
     // It is typed while nobody looks, half a second later: nothing else comes that could wake it.
     fake.has().events.push_back((500_000_000, Event::Bytes(1, b"one\n".into())));
@@ -371,7 +374,7 @@ fn an_error_of_connecting_is_told_by_its_name() {
     let (mut w, fake) = begins();
     does(&mut w, Call::Socket);
     does(&mut w, Call::Connect { fd: 3, to: FAR });
-    fake.tells(Event::Connected(1, Err("EHOSTUNREACH")));
+    fake.tells(Event::Connected(1, Err(Failed("EHOSTUNREACH"))));
     assert_eq!(goes(&mut w), Some(Told::Error("EHOSTUNREACH".into())));
 }
 
@@ -417,4 +420,85 @@ fn the_process_has_the_number_that_it_has_outside() {
     let me = w.asks_outside((0, 0, 0), &crate::guest::Request::Me).unwrap();
     assert_eq!(me, None);
     assert_eq!(w.machines[0].serve(0, 0, crate::guest::Request::Me, 0).unwrap(), Answer::Word(4321));
+}
+
+fn begins_with_a_history() -> (History, Fake) {
+    let (w, fake) = begins();
+    (History::new(w), fake)
+}
+
+/// As [`does`], with each step written down.
+fn records(h: &mut History, call: Call) {
+    h.machines[0].tells_it(0, call).unwrap();
+    h.run(&Run { time: 1_000_000_000, ..Run::default() }).unwrap();
+}
+
+fn had(h: &History) -> Option<Told> {
+    h.machines[0].played(0).unwrap().told()
+}
+
+#[test]
+fn a_copy_of_what_was_recorded_goes_back_and_on_without_the_system() {
+    let (mut h, fake) = begins_with_a_history();
+    fake.has().files.insert("/there/a".into(), b"one".into());
+    records(&mut h, call("open", &["a", "r"]));
+    records(&mut h, call("read", &["3", "2", ""]));
+    records(&mut h, call("read", &["0", "9", ""]));
+    fake.has().events.push_back((9_000_000_000, Event::Bytes(2, b"typed\n".into())));
+    h.run(&Run { time: 10_000_000_000, ..Run::default() }).unwrap();
+    assert_eq!(had(&h), Some(Told::Bytes(b"typed\n".into())));
+    // It is really gone, and nobody is asked for it.
+    fake.has().files.clear();
+    fake.asked();
+    let mut c = h.clone();
+    assert!(h.is_live() && c.is_recorded() && *h == *c);
+    let end = c.world().clone();
+    c.undo().unwrap();
+    assert_eq!(had(&c), None);
+    // The run that only waited, and the call.
+    c.undo().unwrap();
+    c.undo().unwrap();
+    assert_eq!(had(&c), Some(Told::Bytes(b"on".into())));
+    let clock = c.machines[0].now();
+    while c.redo().unwrap() {}
+    assert!(*c.world() == end && c.machines[0].now() > clock + 8_000_000_000);
+    assert_eq!(had(&c), Some(Told::Bytes(b"typed\n".into())));
+    assert_eq!(fake.asked(), [""; 0]);
+    assert!(h.undo().unwrap_err().0.contains("a copy of this one"));
+    // After its end there is nothing outside.
+    c.machines[0].tells_it(0, call("open", &["a", "r"])).unwrap();
+    assert!(c.run(&Run::default()).unwrap_err().0.contains("the recording ends"));
+}
+
+#[test]
+fn a_recording_is_the_same_from_a_file() {
+    let (mut h, fake) = begins_with_a_history();
+    fake.has().files.insert("/there/a".into(), (0..=255).collect());
+    records(&mut h, call("open", &["a", "r"]));
+    records(&mut h, call("read", &["3", "300", ""]));
+    records(&mut h, call("open", &["none", "r"]));
+    let file = std::env::temp_dir().join(format!("determino-recorded-{}", std::process::id()));
+    h.save(&file).unwrap();
+    let mut read = History::load(&file).unwrap();
+    std::fs::remove_file(&file).unwrap();
+    assert!(read.is_recorded() && *read == *h);
+    assert_eq!(had(&read), Some(Told::Error("ENOENT".into())));
+    read.undo().unwrap();
+    read.undo().unwrap();
+    assert_eq!(had(&read), Some(Told::Bytes((0..=255).collect())));
+}
+
+#[test]
+fn in_a_recording_one_goes_along_what_was_done() {
+    let (mut h, fake) = begins_with_a_history();
+    records(&mut h, call("write", &["1", "a", ""]));
+    records(&mut h, call("write", &["1", "b", ""]));
+    let (mut c, steps) = (h.clone(), h.steps());
+    c.back_by(steps).unwrap();
+    assert_eq!(c.run(&Run { most: 1, ..Run::default() }).unwrap(), (Ended::Long, 1));
+    assert_eq!(c.steps(), 1);
+    assert!(c.step(Step::Drain(0, 0, 0)).unwrap_err().0.contains("goes as it went"));
+    assert_eq!(c.run(&Run::default()).unwrap(), (Ended::Rests, steps - 1));
+    assert_eq!(c.machines[0].console, b"ab");
+    assert_eq!(fake.asked(), ["output a", "output b"]);
 }

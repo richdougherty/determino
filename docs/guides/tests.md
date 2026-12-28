@@ -82,7 +82,7 @@ taker got null
 
 ## Hold the fault and its mend
 
-Run one script against the faulty program and the mended one, and assert both results, as at the [end of the tutorial](../tutorial.md#make-it-a-test). A test that only checks the good one passes just as well when it no longer reaches the place.
+Run one script against the faulty program and the mended one, and assert both results, as at the [end of the tutorial](../tutorial.md#writing-a-regression-test). A test that only checks the good one passes just as well when it no longer reaches the place.
 
 If the script can't reach a point it raises `NotReached` and says where the thread stands. Treat that as a failed test, not as a pass.
 

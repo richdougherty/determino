@@ -1,8 +1,8 @@
 # determino
 
-An emulated machine that runs real Java programs one step at a time, in the order you say.
+A deterministic, emulated JVM for reproducing race conditions and other hard-to-trigger bugs in Java programs.
 
-Some faults show once in a million runs: two threads in an unlucky order, a power cut between two writes, a load that the processor did early. With determino a script takes the program straight there, and the same script gives the same run each time.
+Bugs like thread races, power-loss corruption, and weak-memory reorderings might appear only once in a million runs on a normal JVM. With determino, you write a script that drives threads, memory, and I/O into the exact state you want, and running the script again gives the same execution every time.
 
 ```java
 public class Till {
@@ -31,10 +31,10 @@ import determino
 
 world = determino.World()
 jvm = world.java("classes", "Till")            # classes/ has Till.class, from `javac -g -d classes Till.java`
-ann = jvm.begin("Ann").until("Till.pay:6")    # she has seen that there is enough
-world.run(hold=[ann])                          # Bob pays meanwhile
+ann = jvm.begin("Ann").until("Till.pay:6")    # Ann has passed the balance check, before subtracting
+world.run(hold=[ann])                          # Bob runs and pays while Ann is paused
 print(ann.calls[0].names, jvm.static("Till.balance"))
-world.run()                                    # now she pays too
+world.run()                                    # Ann resumes and pays as well
 print(jvm.console)
 ```
 
@@ -43,25 +43,26 @@ print(jvm.console)
 left: -60
 ```
 
-These are your class files and the JDK's, but no JVM runs them. Threads, memory, disk, clocks and network are all data that the script can look at, copy and go on from.
+Determino reads your compiled `.class` files and the JDK's class files, and interprets them inside a simulated machine; no real JVM runs. Threads, memory, disks, clocks, and the network are all simulated state that your script can inspect, snapshot, and resume from.
 
-## What you can do with it
+## Capabilities
 
 | | |
 |---|---|
-| [Hold a thread at any line](docs/tutorial.md) while the others go on | `ann.until("Till.pay:6")` |
-| [See stores and loads out of order](docs/guides/memory-order.md), as x86, ARM and POWER processors do them | `memory="arm"` |
-| [Cut the power](docs/guides/power-cuts.md) and get each state that ext4, btrfs or APFS could leave | `jvm.after_power_cuts("/data")` |
-| [Run a cluster](docs/guides/several-machines.md), cut its network and set its clocks | `world.cut(a, b)` |
-| Be a [Mac](docs/reference/emulated/macos.md) or a [Windows](docs/reference/emulated/windows.md) computer, whatever yours is, with the files of a JDK for that system | `jdk="jdk-21-windows"` |
-| [Run several processes](docs/guides/several-processes.md) on one machine, and kill one in the middle | `process.kill()` |
-| [Let memory run out](docs/guides/failures.md), or a collection come, at the worst moment | `thread.fail()` |
-| [Compile a method](docs/guides/compiled-code.md) as HotSpot's C2 may, with its loads and stores moved | `jvm.compile("Cache.get")` |
-| [Debug by hand](docs/guides/debugger.md), and go back | `python3 -m determino classes Till` |
+| [Pause any thread at a specific line](docs/tutorial.md) while others continue | `ann.until("Till.pay:6")` |
+| [Simulate out-of-order loads and stores](docs/guides/memory-order.md) under x86, ARM, and POWER memory models | `memory="arm"` |
+| [Simulate power cuts](docs/guides/power-cuts.md) and inspect each state that ext4, btrfs, or APFS could leave on disk | `jvm.after_power_cuts("/data")` |
+| [Run a cluster](docs/guides/several-machines.md), partition the network, and skew clocks | `world.cut(a, b)` |
+| Emulate [macOS](docs/reference/emulated/macos.md) or [Windows](docs/reference/emulated/windows.md) from any host OS, using a JDK for that platform | `jdk="jdk-21-windows"` |
+| [Run multiple processes](docs/guides/several-processes.md) on one machine and kill any of them mid-operation | `process.kill()` |
+| [Trigger OOM errors](docs/guides/failures.md) or GC pauses at arbitrary points | `thread.fail()` |
+| [Simulate JIT compilation](docs/guides/compiled-code.md) and C2-style load/store reordering on a method | `jvm.compile("Cache.get")` |
+| [Run a program as `java` does](docs/guides/java-command.md), with your real files, network and clock, and record it to step back through | `determino-java --save run.json -jar app.jar` |
+| [Step through execution interactively](docs/guides/debugger.md), including stepping backwards | `python3 -m determino classes Till` |
 
-Tests can be written in Python or [in Java](docs/guides/java.md).
+Control scripts can be written in Python or [in Java](docs/guides/java.md).
 
-## What works
+## Current support
 
 <!-- what works: written by scripts/what_works.py -->
 | | ✅ done | 🟡 in part | ⬜ not started |
@@ -73,31 +74,35 @@ Tests can be written in Python or [in Java](docs/guides/java.md).
 | [Libraries and applications](docs/software.md) | 126, among them Spring Boot, Kafka, Netty and Hibernate; tests steer 45 of them into rare moments | |  |
 <!-- end -->
 
-[What works, and what is still to do](docs/features.md) goes through it all, from threads and disks to debuggers, and has the plan for what comes next.
+See [the feature matrix and roadmap](docs/features.md) for full details on JVM features, OS support, and upcoming work.
 
 ## Install
 
-It runs on Linux and macOS, on x86-64 and ARM, and on Windows on x86-64. You need [Rust](https://rustup.rs) 1.88 or later, Python from 3.9 on, and a JDK 21 or 25 with a recent update (21.0.13 and 25.0.5 are tested), named by `JAVA_HOME`. Its class files are read; it never runs.
+Determino runs on Linux and macOS (x86-64 and ARM) and on Windows (x86-64). You need:
+
+- [Rust](https://rustup.rs) 1.88 or later
+- Python 3.9 or later
+- JDK 21 or 25 (tested with 21.0.13 and 25.0.5), pointed to by `JAVA_HOME` (only its class files are read; the host JDK itself is never executed)
 
 ```sh
 pip install ./python
 ```
 
-This builds determino from this checkout, which takes some minutes. Then start with the [tutorial](docs/tutorial.md).
+Building from source takes a few minutes. Once installed, start with the [tutorial](docs/tutorial.md).
 
-## What it doesn't do
+## Limitations
 
-- **It doesn't search.** A script says who goes how far, and you learn about that one run. A run without a fault says nothing about other orders.
-- **Not all is emulated.** What isn't stops the run with `NotModelled` and its name; it is never skipped in silence. Native libraries, drawing with `java.awt` and starting programs other than `java` are the ones you may meet first: [the list](docs/reference/limits.md).
-- **It is slow**, some ten million bytecodes a second.
-- **It is young.** Names will change. For work today, use determino 0.4 on the [`0.4`](https://github.com/richdougherty/determino/tree/0.4) branch: it tests your code inside a real JVM and searches through orders by itself.
+- **No automatic search.** A script defines one specific execution order. A passing run tells you only that this schedule passed and says nothing about other schedules.
+- **Incomplete emulation.** Unimplemented native methods or OS features stop execution with a `NotModelled` error naming what is missing rather than silently skipping it. The ones you may meet first are third-party JNI libraries, `java.awt` rendering, and, in an isolated world, spawning anything but `java`. See [the limits reference](docs/reference/limits.md).
+- **Interpreter speed.** Execution runs at roughly 10 million bytecodes per second.
+- **Unstable API.** Determino 0.7+ is under active development and APIs will change. If you want automated schedule exploration inside a real JVM today, use determino 0.4 on the [`0.4`](https://github.com/richdougherty/determino/tree/0.4) branch.
 
-[How it works, and how far to trust it](docs/explanation/how-it-works.md) says how the machine is held against real JVMs.
+See [How it works, and how far to trust it](docs/explanation/how-it-works.md) for details on accuracy and validation against real JVMs.
 
-## What it has found
+## Bugs found
 
-234 bugs in 49 projects, among them Netty, OpenJDK, Apache Pekko, H2, Quartz, RxJava, Spring Framework and Spring Kafka. 37 of them are fixed, reported or known, and the others still have to be reported. [The list](docs/findings.md) has a line for each. Those that might be relevant to security are only counted there.
+Building and testing determino has turned up 234 bugs in 49 other projects, including Netty, OpenJDK, Apache Pekko, H2, Quartz, RxJava, Spring Framework, and Spring Kafka. 37 are fixed, reported, or previously known, and the rest are waiting to be reported. See [the findings list](docs/findings.md) (issues that might be security-relevant are only counted there).
 
 ## More
 
-[Documentation](docs/README.md) · [What it has found](docs/findings.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Apache License 2.0](LICENSE), with [notices](NOTICE)
+[Documentation](docs/README.md) · [Findings](docs/findings.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Apache License 2.0](LICENSE) ([notices](NOTICE))

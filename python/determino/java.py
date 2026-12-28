@@ -19,6 +19,8 @@ from . import Machine, NotModelled, World
 WITH_A_WORD = ("--add-exports", "--add-opens", "--add-reads", "--add-modules")
 #: So many steps, and then what was printed is shown.
 SLICE = 5_000_000
+#: The same for a run that is kept: to go back into it one of these has to be done again.
+KEPT_SLICE = 1_000_000
 #: The program's status when nothing more can happen, and when it comes to what determino doesn't have.
 STUCK, NOT_MODELLED = 3, 4
 
@@ -169,7 +171,8 @@ def goes_outside(world: World, machine: Machine, turn: int, most: Optional[int])
     while True:
         try:
             signals.tell(machine)
-            ended = world.run(most=min(SLICE, (most or SLICE + steps) - steps), turn=turn)
+            piece = KEPT_SLICE if world.history else SLICE
+            ended = world.run(most=min(piece, (most or piece + steps) - steps), turn=turn)
             steps += ended.steps
             status = machine.processes[0].status
             if status is not None:
@@ -228,7 +231,7 @@ def real(world: World, command: Command, a: argparse.Namespace) -> Machine:
 def main(args: Optional[list[str]] = None) -> int:
     p = argparse.ArgumentParser(prog="determino-java", usage="determino-java [OF DETERMINO...] [OF JAVA...] MAIN | -jar JAR [ARGUMENT...]",
                                 description="Runs a Java program as `java` does: with this computer's files, network, clock and terminal, or in a world of its own.", allow_abbrev=False)
-    p.add_argument("--isolated", action="store_true", help="in a world of its own, where each run is the same; the next three are only for that")
+    p.add_argument("--isolated", action="store_true", help="in a world of its own, where each run is the same; the next two are only for that")
     p.add_argument("--input", metavar="FILE", help="what is typed at its console")
     p.add_argument("--file", action="append", default=[], metavar="FILE", help="put on its disk, by the same name")
     p.add_argument("--save", metavar="FILE", help="the whole run, for `python3 -m determino --load FILE`, also if it fails")
@@ -244,13 +247,13 @@ def main(args: Optional[list[str]] = None) -> int:
     while ours < len(words) and words[ours].split("=")[0] in p._option_string_actions:
         ours += 1 if "=" in words[ours] or words[ours] in ("-h", "--help", "--isolated") else 2
     a = p.parse_args(words[:ours])
-    is_real = not (a.isolated or a.save or a.input or a.file)
+    is_real = not (a.isolated or a.input or a.file)
     for out in (sys.stdout, sys.stderr):
         if isinstance(out, io.TextIOWrapper):
             out.reconfigure(errors="backslashreplace")
     try:
         command = Command(words[ours:])
-        if a.save and any(pathlib.Path(p).resolve() in pathlib.Path(a.save).resolve().parents for p in command.files.split(os.pathsep)):
+        if a.save and not is_real and any(pathlib.Path(p).resolve() in pathlib.Path(a.save).resolve().parents for p in command.files.split(os.pathsep)):
             raise ValueError(f"--save {a.save}: that is on the class path, where the next run would read it")
         world = World()
         machine = real(world, command, a) if is_real else world.java(command.files, "" if command.is_jar or command.is_module else command.main, memory=a.memory, jdk=a.jdk, jvm=a.jvm, seed=a.seed,
@@ -265,9 +268,7 @@ def main(args: Optional[list[str]] = None) -> int:
         print(f"determino-java: {e}", file=sys.stderr)
         return 2
     world.history = bool(a.save)
-    if is_real:
-        return goes_outside(world, machine, a.turn, a.most)
-    status = goes(world, machine, a.turn, a.most)
+    status = (goes_outside if is_real else goes)(world, machine, a.turn, a.most)
     if a.save:
         world.save(a.save)
     return status

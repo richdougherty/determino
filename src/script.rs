@@ -102,6 +102,8 @@ pub enum Point {
     Defines(Vec<String>),
     /// Before an exception is thrown, by an instruction or by the JVM.
     Throws,
+    /// Wherever it stands.
+    Any,
 }
 
 /// How far a [`Point::Next`] goes.
@@ -278,17 +280,17 @@ impl Point {
         }
     }
 
-    /// Whether the thread stands there now.
     /// Whether a thread's own steps, and then its loads and stores, can come to it only at an instruction that
     /// [`Point::within`] marks, or not at all.
     fn is_at_marks(&self) -> (bool, bool) {
         match self {
-            Point::Next { .. } | Point::New(_) => (false, false),
+            Point::Next { .. } | Point::New(_) | Point::Any => (false, false),
             Point::Place(..) | Point::Text(_) => (true, false),
             _ => (true, true),
         }
     }
 
+    /// Whether the thread stands there now.
     fn is_at(&self, world: &World, who: Who, known: &mut Known) -> Result<bool, Stop> {
         let Some(process) = world.machines.get(who.0 as usize).and_then(|m| m.processes.get(who.1 as usize)) else {
             return Ok(false);
@@ -296,6 +298,9 @@ impl Point {
         let gone = world.is_gone(who);
         if gone || *self == Point::Ends {
             return Ok(gone && *self == Point::Ends);
+        }
+        if *self == Point::Any {
+            return Ok(true);
         }
         if matches!(self, Point::Code(of, ..) if *of != (who.0, who.1)) {
             return Ok(false);
@@ -745,7 +750,7 @@ impl World {
                             return Ok((Ended::At(who, i), n));
                         }
                     }
-                    if n >= run.most {
+                    if n >= run.most && !self.is_before_that() {
                         return Ok((Ended::Long, n));
                     }
                     let mut seen = match &mut profile {
@@ -766,6 +771,7 @@ impl World {
                         let went = self.machines[who.0 as usize].stretch(who.1, who.2, of)?;
                         if went > 0 {
                             (n, done) = (n + went, done + went);
+                            self.outside.steps += went;
                             if let Some(p) = &mut profile {
                                 p.passes(went, seen);
                             }

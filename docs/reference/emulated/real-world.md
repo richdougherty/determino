@@ -26,6 +26,15 @@
 
 ## What a script can do
 
-A thread can be held, stopped at a point and looked at, as in any world. `hold=["network"]` keeps back what has come from outside. Nothing can be undone, so `world.history`, `world.copy()` and `world.save()` are refused.
+A thread can be held, stopped at a point and looked at, as in any world. `hold=["network"]` keeps back what has come from outside. Nothing real can be undone.
+
+With `world.history = True` before it runs, what comes from outside is written down:
+
+- `world.copy()` is a recording of it up to now, and `world.save()` keeps one. In a recording nothing touches the real world. One can go back in it, and on along what was done; held threads and other steps than those that were done make no difference there.
+- After the recording's end its threads go on until one asks for something outside. A script that changes something within it (a field, a file) ends it there in the same way, but for questions that are still the same.
+- Everything that the program read is in it. What a process that it started wrote to the terminal by itself isn't.
+- It takes as long to load as the run had steps to do, without the waiting.
+
+Without a history, `world.copy()` and `world.save()` are refused.
 
 There is one real machine in a world at most. Others beside it are of the usual kind, and don't see it.

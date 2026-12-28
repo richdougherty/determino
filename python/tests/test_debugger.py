@@ -194,6 +194,10 @@ class Talks(unittest.TestCase):
         for name in WORDS.values():
             self.assertIn(name, HELP + " help")
 
+    def test_a_machine_without_a_program_has_no_end_to_tell_of(self):
+        self.debugger.world.machine("nobody")
+        self.assertRegex(self.say("go"), r"nothing more can happen\nmachine 0: the program ended with 0\nconsole 0")
+
     def test_a_profile_goes_on_and_says_where_the_steps_went(self):
         said = self.say("profile")
         self.assertIn("steps nothing more can happen", said)

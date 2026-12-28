@@ -12,6 +12,7 @@ import unittest
 HERE = pathlib.Path(__file__).parent
 sys.path.insert(0, str(HERE.parent))
 
+import determino  # noqa: E402
 from determino.dap import Adapter, Wire  # noqa: E402
 
 DEBUGGED = HERE.parent.parent / "guests" / "debugged"
@@ -143,6 +144,18 @@ class Editor(unittest.TestCase):
         self.asks("next", threadId=self.at)
         self.assertEqual(self.stops()[2], 17)
         self.assertEqual(self.opened(self.scope()["this"]["variablesReference"])["balance"]["value"], "14")
+
+    def test_a_session_of_a_program_that_has_ended_opens_at_its_last_step(self):
+        world = determino.World()
+        world.java(str(DEBUGGED / "files"), "shop.Till")
+        world.history = True
+        world.run()
+        with tempfile.TemporaryDirectory() as folder:
+            file = str(pathlib.Path(folder) / "ended.determino")
+            world.save(file)
+            self.begins([14], session=file)
+        self.asks("reverseContinue", threadId=self.until("stopped")["threadId"])
+        self.assertEqual(self.stops(), ("breakpoint", "shop.Till.pay", 14))
 
     def test_a_session_is_saved_and_opened_by_another(self):
         self.begins([15], memory="x86")

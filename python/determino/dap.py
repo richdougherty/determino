@@ -224,6 +224,9 @@ class Adapter:
         session = asked.get("session")
         if session:
             self.world = World.load(session)
+            # Of a program that has ended nothing stands anywhere: to the last thing that one of its threads did.
+            if not self.world.threads and not self.world.back_to(Point("text", "")):
+                raise Failed("no thread is left in this session, and there is nothing to go back over")
         else:
             names = {"memory": "memory", "jdk": "jdk", "arguments": "args", "options": "vmArgs", "environment": "env",
                      "seed": "seed", "processors": "processors", "bits": "bits", "jvm": "jvm", "gc": "gc", "disk": "disk",

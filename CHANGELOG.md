@@ -1,5 +1,12 @@
 # Changes
 
+## 0.28.0, 28 December 2026
+
+- A run in the real world can be recorded and gone back over: `determino-java --save FILE` keeps it with all that came from outside, and `python3 -m determino --load FILE` goes back into it, without touching anything. [How](docs/guides/java-command.md#look-at-a-run-afterwards).
+- In a script, `world.history = True` does the same for `World.real_java`: a copy of the world goes back while the real one goes on.
+- VS Code opens a session that was saved when its program had ended.
+- A history of a long run keeps fewer copies of the world, so that it takes less memory.
+
 ## 0.27.0, 28 December 2026
 
 - `determino-java` runs a program in the real world, as `java` does: with this computer's files, network, clock, terminal, environment and processes. [How](docs/guides/java-command.md), and [what differs from `java`](docs/reference/emulated/real-world.md). On Linux and macOS.
