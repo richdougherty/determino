@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'nonce-NONCE'; script-src 'nonce-NONCE'">
+<style nonce="NONCE">
+  body { font: var(--vscode-font-size) var(--vscode-font-family); color: var(--vscode-foreground); padding: 6px 12px; }
+  body.runs table, body.runs section { opacity: .5; pointer-events: none; }
+  table { border-collapse: collapse; margin: 8px 0; }
+  th, td { text-align: left; vertical-align: top; padding: 4px 12px 4px 6px; border-bottom: 1px solid var(--vscode-panel-border); }
+  th { font-weight: 600; min-width: 9em; }
+  .place, td, .next { font-family: var(--vscode-editor-font-family); }
+  .quiet { color: var(--vscode-descriptionForeground); font-weight: normal; }
+  .next { font-weight: normal; max-width: 26em; overflow-wrap: anywhere; }
+  .other { background: var(--vscode-diffEditor-insertedTextBackground, rgba(200, 160, 0, .25)); }
+  .stores { display: block; border: 1px dashed var(--vscode-charts-orange, #d18616); border-radius: 3px; padding: 0 4px; margin-top: 2px; width: fit-content; }
+  .waits { opacity: .6; }
+  button { font: inherit; color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); border: 0; border-radius: 2px; padding: 1px 7px; margin: 2px 4px 2px 0; cursor: pointer; }
+  button:hover { background: var(--vscode-button-secondaryHoverBackground); }
+  button.link { background: none; color: var(--vscode-textLink-foreground); padding: 0; margin: 0; }
+  h2 { font-size: 1em; margin: 8px 0 2px; }
+</style>
+</head>
+<body>
+<div id="all"></div>
+<script nonce="NONCE">
+  const host = acquireVsCodeApi();
+  const PARTS = { memory: "Memory", network: "Network", disk: "Disk", process: "Processes", other: "Other" };
+
+  // Everything that a program can have put into a name or a value goes in as text, never as HTML.
+  function node(tag, about = {}, ...inside) {
+    const n = Object.assign(document.createElement(tag), about);
+    n.append(...inside.filter(i => i !== null && i !== undefined));
+    return n;
+  }
+  const press = (label, what, title) => node("button", { textContent: label, title: title || "", onclick: () => host.postMessage(what) });
+  const does = (label, words, title, thread) => press(label, { kind: "command", words, thread }, title);
+
+  function headOf(t) {
+    const at = t.at && node(t.path ? "button" : "span", { className: t.path ? "link" : "quiet", textContent: t.at,
+      onclick: t.path ? () => host.postMessage({ kind: "open", path: t.path, line: t.line }) : null });
+    const buttons = node("div", { className: "quiet" });
+    if (t.state === "ready") {
+      buttons.append(does("Step", `do ${t.step}`, "Only this thread, and only this step", t.step));
+      buttons.append(does("Line", "line", "Only this thread, to its next line", t.step));
+    }
+    if (t.state === "held") buttons.append(does("Free", `free ${t.step}`, "It runs again with the others", t.step));
+    else buttons.append(does("Hold", `hold ${t.step}`, "It stands still while the others run", t.step));
+    for (const w of t.ways) buttons.append(does(w.label, `do ${w.step}`, w.about, t.step));
+    for (const e of t.errors) buttons.append(does(`Fail: ${e}`, `fail ${e}`, "The system call fails with this error", t.step));
+    return node("th", { className: t.state === "waits" ? "waits" : "" }, node("div", {}, t.name, node("span", { className: "quiet" }, t.state === "ready" ? "" : ` (${t.state})`)),
+      at && node("div", {}, at), node("div", { className: "next" }, t.next.startsWith("own ") ? "" : `next: ${t.next}`), buttons);
+  }
+
+  function rowOf(p, threads) {
+    const seen = new Map(p.threads.map(t => [t.thread, t]));
+    const name = node("td", { className: "place" }, p.name, p.volatile ? node("span", { className: "quiet" }, " volatile") : null,
+      p.pinned ? press("Unpin", { kind: "pin", name: p.name }) : null);
+    const cells = threads.map(t => {
+      const s = seen.get(t.step);
+      if (!s) return node("td", { className: "quiet" }, "–");
+      const others = s.loads.length !== 1 || s.loads[0] !== p.memory;
+      const cell = node("td", { className: others ? "other" : "", title: "What this thread's next load may return" }, s.loads.join(" or ") || "not known yet");
+      for (const v of s.stores) cell.append(node("span", { className: "stores", title: "Stored by this thread. The other threads do not see it yet" }, `${v === null ? "?" : v} on its way`));
+      return cell;
+    });
+    return node("tr", {}, name, node("td", {}, p.memory === null ? "not there yet" : p.memory), ...cells);
+  }
+
+  function draw(w) {
+    document.body.className = w.runs ? "runs" : "";
+    const all = document.getElementById("all");
+    if (!w.threads) return all.replaceChildren(node("p", { className: "quiet" }, "The world shows here when the program stops."));
+    // Threads of the JVM's own that only wait come last.
+    const threads = [...w.threads].sort((a, b) => (a.state === "waits") - (b.state === "waits"));
+    const bar = node("div", {}, does("Undo", "back", "Back to before the last button or console command"),
+      does("Settle memory", "settle", "All stores reach memory, and all threads see them"),
+      press("Let time pass…", { kind: "ask", words: "tick", title: "Seconds that pass", value: "1" }),
+      does("Cut the power", "power", "The machine starts again with what its disk kept"),
+      press("Show a field…", { kind: "pin" }, "A field or element to show for each thread"));
+    const table = node("table", {}, node("thead", {}, node("tr", {}, node("th", {}, "Field"), node("th", {}, "In memory"), ...threads.map(headOf))),
+      node("tbody", {}, ...w.places.map(p => rowOf(p, threads))));
+    const parts = Object.entries(PARTS).map(([part, title]) => {
+      const steps = w.steps.filter(s => s.part === part);
+      return steps.length ? node("section", {}, node("h2", {}, title),
+        ...steps.map(s => node("div", {}, does(s.label, `do ${s.step}`, s.step), node("span", { className: "place" }, s.about)))) : null;
+    });
+    all.replaceChildren(bar, table, ...parts.filter(Boolean));
+  }
+
+  window.addEventListener("message", e => draw(e.data));
+  draw({});
+  host.postMessage({ kind: "ready" });
+</script>
+</body>
+</html>
