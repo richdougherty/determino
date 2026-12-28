@@ -122,7 +122,15 @@ impl Jvm {
             // The JVM has the JDK's classes from the start: none is defined by a loader.
             ("jdk/internal/loader/BuiltinClassLoader", m) if m.starts_with("findClassInModuleOrNull(") => {
                 let intern = self.refer(call(VIRTUAL, "java/lang/String", "intern()Ljava/lang/String;"));
-                vec![Local(2), intern, ClassForName, ReturnValue]
+                let mut code = Code::new(&[Local(2), intern, ClassForName, SetLocal(3), Local(3)]);
+                if self.has_main_module() {
+                    // Not the JDK's: it is a module of the program's, and the JDK's code reads and defines it.
+                    let define = "defineClass(Ljava/lang/String;Ljdk/internal/loader/BuiltinClassLoader$LoadedModule;)Ljava/lang/Class;";
+                    let define = self.refer(call(SPECIAL, class, define));
+                    code.add(&[If(self::If::Ne, label(0)), Local(0), Local(2), Local(1), define, SetLocal(3)]);
+                    code.mark(0).add(&[Local(3)]);
+                }
+                code.add(&[ReturnValue]).end()
             }
             ("jdk/internal/loader/BuiltinClassLoader", "loadClassOrNull(Ljava/lang/String;Z)Ljava/lang/Class;")
                 if !self.java_loads =>

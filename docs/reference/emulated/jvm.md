@@ -467,7 +467,8 @@ The memory beans tell how much of the heap is used. They have a pool for the hea
 
 **Modules, reflection and messages**
 
-- A program cannot itself be started as a module (`--module-path`, `-m`).
+- A program that is a module is started with `options=["--module=app/app.Main"]`, and the files are then its module path: a directory of
+  modules, or of jars. A class path beside a module path can only be had by a JVM that the program starts.
 - `ModuleReader.list` of a JDK module stops by name.
 - Defining a module over a package that the loader already has unnamed-module classes of is not refused.
 - `StackWalker.getCallerClass` does not refuse a caller that is itself `@CallerSensitive`.

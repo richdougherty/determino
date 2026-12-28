@@ -136,6 +136,11 @@ const OPTIONS: [(&str, &str); 4] = [
     ("--add-modules=", "jdk.module.addmods"),
 ];
 
+/// Where a program's modules are, and which of them has the main class: `--module=NAME/CLASS`.
+const MODULE_PATH: &str = "--module-path=";
+const MAIN_MODULE: &str = "--module=";
+const MAIN_PROPERTY: &str = "jdk.module.main";
+
 /// Whether a program's classes are verified: so it is if nobody says anything. HotSpot wants the last before the others.
 const VERIFIES: [&str; 3] =
     ["-XX:-BytecodeVerificationRemote", "-XX:+BytecodeVerificationRemote", "-XX:+UnlockDiagnosticVMOptions"];
@@ -152,6 +157,7 @@ pub fn is_option(text: &str) -> bool {
         || text.starts_with("-javaagent:")
         || text == "-XX:+EnableDynamicAgentLoading"
         || is_of_memory(text)
+        || [MODULE_PATH, MAIN_MODULE].iter().any(|o| text.starts_with(o))
         || OPTIONS.iter().any(|o| text.starts_with(o.0))
 }
 
@@ -191,6 +197,15 @@ impl Jvm {
             self.given.push(text.into());
             return done;
         }
+        if let Some(path) = text.strip_prefix(MODULE_PATH) {
+            self.options.push(("jdk.module.path".into(), path.into()));
+            self.given.push(text.into());
+            return Ok(());
+        }
+        if let Some(main) = text.strip_prefix(MAIN_MODULE) {
+            self.is_module(main);
+            return Ok(());
+        }
         let kilobytes = text.strip_prefix("-XX:ThreadStackSize=").map(|n| format!("{n}k"));
         if let Some(size) = text.strip_prefix("-Xss").or(kilobytes.as_deref()) {
             self.has_stacks_of(bytes(size).ok_or(format!("Invalid thread stack size: {text}"))?)?;
@@ -208,6 +223,27 @@ impl Jvm {
         self.options.push((format!("{property}.{n}"), text[begins.len()..].into()));
         self.given.push(text.into());
         Ok(())
+    }
+
+    /// Its main class is one of a module, which is found on the class path that it had if no module path was said.
+    pub(crate) fn is_module(&mut self, main: &str) {
+        if !self.options.iter().any(|o| o.0 == "jdk.module.path") {
+            // As the JDK's code reads it: on Windows with semicolons, and names of its kind.
+            let separator = if self.system.is_windows() { ";" } else { ":" };
+            let path: Vec<_> = self.class_path.split(':').map(|p| self.there(p)).collect();
+            let path = path.join(separator);
+            self.class_path.clear();
+            self.options.push(("jdk.module.path".into(), path.clone()));
+            self.given.push(format!("{MODULE_PATH}{path}"));
+        }
+        let module = main.split('/').next().unwrap_or_default();
+        self.options.push((MAIN_PROPERTY.into(), module.into()));
+        self.main = main.into();
+        self.starts_otherwise();
+    }
+
+    pub(crate) fn has_main_module(&self) -> bool {
+        self.options.iter().any(|o| o.0 == MAIN_PROPERTY)
     }
 
     /// The class whose place an array or a class made for a lambda has. None: it is of a primitive.

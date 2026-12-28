@@ -257,6 +257,8 @@ public class WorldTest {
                     same(true, again.sameAs(w));
                 }
             }
+        } finally {
+            Files.delete(file);
         }
     }
 

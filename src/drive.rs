@@ -122,8 +122,21 @@ fn put_files(disk: &mut Disk, files: &Path) -> Result<(), String> {
     if files.is_dir() {
         return put_classes(disk, "/app", files, "");
     }
-    let bytes = std::fs::read(files).map_err(|e| format!("{}: {e}", files.display()))?;
+    let bytes = contents(files)?;
     Ok(disk.put(&format!("/app/{}", jar_of(files)), bytes)?)
+}
+
+/// The disk is in this computer's memory, and a file that isn't the program's would only fill it.
+const MOST_OF_A_FILE: u64 = 1 << 30;
+
+fn contents(file: &Path) -> Result<Vec<u8>, String> {
+    let wrong = |e: std::io::Error| format!("{}: {e}", file.display());
+    let size = std::fs::metadata(file).map_err(wrong)?.len();
+    if size > MOST_OF_A_FILE {
+        let (name, most) = (file.display(), MOST_OF_A_FILE);
+        return Err(format!("{name}: {size} bytes are too many for the machine's disk, whose files have {most} at most; move it off the class path"));
+    }
+    std::fs::read(file).map_err(wrong)
 }
 
 /// The parts of a class path, each in a directory of its own, as two can have the same name. What the machine's class path
@@ -139,7 +152,7 @@ fn put_path(disk: &mut Disk, path: &Path) -> Result<Option<String>, String> {
             put_classes(disk, &format!("/app/{n}"), part, "")?;
             names.push(n.to_string());
         } else {
-            let bytes = std::fs::read(part).map_err(|e| format!("{}: {e}", part.display()))?;
+            let bytes = contents(part)?;
             names.push(format!("{n}/{}", jar_of(part)));
             disk.put(&format!("/app/{n}/{}", jar_of(part)), bytes)?;
         }
@@ -310,8 +323,7 @@ fn put_classes(disk: &mut Disk, root: &str, directory: &Path, below: &str) -> Re
             put_classes(disk, root, &path, &name)?;
         } else if path.exists() {
             // Not a link to nothing, which no program would find either.
-            let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-            disk.put(&format!("{root}{name}"), bytes)?;
+            disk.put(&format!("{root}{name}"), contents(&path)?)?;
         }
     }
     Ok(())
@@ -1104,6 +1116,16 @@ mod tests {
         }
         assert_eq!(single.unwrap(), None);
         assert!(none.unwrap_err().starts_with("nothing of this class path is there"));
+    }
+
+    #[test]
+    fn a_huge_file_beside_the_classes_is_refused_and_not_read() {
+        let directory = std::env::temp_dir().join(format!("determino-huge-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        std::fs::File::create(directory.join("huge")).unwrap().set_len(MOST_OF_A_FILE + 1).unwrap();
+        let done = put_files(&mut Disk::default(), &directory);
+        std::fs::remove_dir_all(&directory).unwrap();
+        assert!(done.unwrap_err().contains("too many for the machine's disk"));
     }
 
     #[test]

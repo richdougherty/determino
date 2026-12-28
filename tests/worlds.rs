@@ -551,6 +551,42 @@ fn annotations_at_run_time_give_a_real_jvms_output() {
     assert_eq!(w.console(0), include_str!("../guests/Notes.expected"));
 }
 
+/// Of two modules one is a directory and the other a jar. The second time it starts another JVM as itself.
+#[test]
+fn a_program_that_is_a_module_gives_a_real_jvms_output() {
+    let at = Path::new(env!("CARGO_MANIFEST_DIR")).join("guests/modular/files");
+    let new = std::env::var("JDK25").unwrap_or("/usr/lib/jvm/java-25-openjdk-amd64".into());
+    let jdks = [Image::of_this_computer().ok(), Image::of(Path::new(&new)).ok()];
+    for jdk in jdks.into_iter().flatten() {
+        let mut said = String::new();
+        for words in [&["a", "b"][..], &["again"]] {
+            let mut m = java_machine_on(jdk.clone(), "m0", Memory::plain(), &at, None, "").unwrap();
+            m.option("--module=app/app.Main").unwrap();
+            m.arguments(&words.iter().map(|w| w.to_string()).collect::<Vec<_>>());
+            let mut w = World::default();
+            w.add(m);
+            w.finish().unwrap();
+            said += &w.console(0);
+        }
+        assert_eq!(said.replace("\r\n", "\n"), include_str!("../guests/modular/real.txt"));
+    }
+}
+
+/// The JDK's own code says so, and the JVM ends.
+#[test]
+fn a_module_that_isnt_there_ends_the_jvm_at_its_start() {
+    let at = Path::new(env!("CARGO_MANIFEST_DIR")).join("guests/modular/files");
+    let mut m = java_machine_on(Image::of_this_computer().unwrap(), "m0", Memory::plain(), &at, None, "").unwrap();
+    m.option("--module=nope/app.Main").unwrap();
+    let mut w = World::default();
+    w.add(m);
+    w.finish().unwrap();
+    let says =
+        "Error occurred during initialization of boot layer\njava.lang.module.FindException: Module nope not found\n";
+    assert_eq!(w.console(0).replace("\r\n", "\n"), says);
+    assert_eq!(w.machines[0].processes[0].ended, Some(1));
+}
+
 #[test]
 fn objects_kept_in_a_stream_give_a_real_jvms_output() {
     let mut w = java("Kept", Memory::plain());

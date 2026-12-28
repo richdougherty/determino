@@ -113,9 +113,14 @@ impl Jvm {
         let (jar, options) = text.split_once('=').map_or((text, None), |(j, o)| (j, Some(o.to_string())));
         let jar = if jar.starts_with('/') { jar.to_string() } else { format!("/app/{jar}") };
         self.class_path += &format!(":{jar}");
-        // The JDK's loader finds the program's classes then, as with any class path, and calls the JVM to define them.
-        self.java_loads = true;
         self.agents.push(Agent { jar, options, ..Agent::default() });
+        self.starts_otherwise();
+    }
+
+    /// The JDK's loader finds the program's classes, as with any class path, and calls the JVM to define them. What it begins with is
+    /// made anew.
+    pub(crate) fn starts_otherwise(&mut self) {
+        self.java_loads = true;
         self.begin();
         if self.width == crate::jvm::Width::Bits32 {
             self.has_32_bits();

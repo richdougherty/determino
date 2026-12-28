@@ -103,7 +103,7 @@ impl Jvm {
         let mut options = Vec::new();
         let mut left = words.iter();
         let mut words = left.by_ref().map(|w| &*w.0);
-        let mut is_jar = false;
+        let (mut is_jar, mut modules, mut is_module) = (false, None, false);
         let main = loop {
             let Some(word) = words.next() else { return Err("not emulated: java without a main class".into()) };
             let mut value = || words.next().ok_or(format!("not emulated: java {word} without what it is about"));
@@ -112,14 +112,28 @@ impl Jvm {
                     is_jar = true;
                     break value()?;
                 }
+                "-m" | "--module" => {
+                    is_module = true;
+                    break value()?;
+                }
                 "-cp" | "-classpath" | "--class-path" => path = value()?.into(),
+                "-p" | "--module-path" => modules = Some(value()?.to_string()),
                 "--add-exports" | "--add-opens" | "--add-reads" | "--add-modules" => {
                     options.push(format!("{word}={}", value()?));
                 }
                 _ if !word.starts_with('-') => break word,
-                _ => match word.strip_prefix("--class-path=") {
-                    Some(p) => path = p.into(),
-                    None => options.push(word.into()),
+                _ => match (
+                    word.strip_prefix("--class-path="),
+                    word.strip_prefix("--module-path="),
+                    word.strip_prefix("--module="),
+                ) {
+                    (Some(p), ..) => path = p.into(),
+                    (_, Some(p), _) => modules = Some(p.to_string()),
+                    (.., Some(m)) => {
+                        is_module = true;
+                        break m;
+                    }
+                    _ => options.push(word.into()),
                 },
             }
         };
@@ -127,17 +141,29 @@ impl Jvm {
         if is_windows {
             path = path.split(';').map(here).collect::<Result<Vec<_>, _>>()?.join(":");
         }
+        if let Some(p) = modules.or(is_module.then(String::new)) {
+            options.insert(0, format!("--module-path={p}"));
+        }
         // Where the disk has it.
         let at =
             if is_windows { crate::os::windows::inside(directory).map_err(String::from)? } else { directory.into() };
         if is_jar && !main.ends_with(".jar") {
             return Err(format!("not emulated: java -jar {main}, whose name doesn't end in .jar"));
         }
-        let path = if path.is_empty() { ".".into() } else { wildcards(&path, &at, disk) };
+        let path = if path.is_empty() && is_module {
+            path
+        } else if path.is_empty() {
+            ".".into()
+        } else {
+            wildcards(&path, &at, disk)
+        };
         let mut new = Jvm::with_path(&main, if is_jar { &main } else { &path }, like.version);
         new.on_the_machine_of(like);
         for o in options {
             new.option(&o).map_err(|e| format!("not emulated, of a JVM that a process starts: {e}"))?;
+        }
+        if is_module {
+            new.is_module(&main);
         }
         new.arguments = left
             .flat_map(|(word, is_wild)| match is_wild {

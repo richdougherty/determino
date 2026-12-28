@@ -566,7 +566,9 @@ impl Jvm {
         let there = |p: &str| self.there(p);
         let mut all = vec![there(if is_windows { "/jdk/bin/java.exe" } else { "/jdk/bin/java" })];
         all.extend(self.given.iter().cloned());
-        if self.main.ends_with(".jar") {
+        if self.has_main_module() {
+            all.extend(["-m".into(), self.main.clone()]);
+        } else if self.main.ends_with(".jar") {
             all.extend(["-jar".into(), there(&self.main)]);
         } else {
             let separator = if is_windows { ";" } else { ":" };
@@ -577,11 +579,12 @@ impl Jvm {
         all
     }
 
-    /// Another main class, while the thread that runs it hasn't come to it. Gives the one it had. None if either is a jar:
-    /// that is the class path, too, so it can't be another for the same start.
+    /// Another main class, while the thread that runs it hasn't come to it. Gives the one it had. None if either is a jar,
+    /// or a module's: that is part of the path, too, so it can't be another for the same start.
     pub(crate) fn runs(&mut self, main: &str) -> Option<String> {
         let jar = |m: &str| m.ends_with(".jar");
-        (!jar(main) && !jar(&self.main)).then(|| std::mem::replace(&mut self.main, main.into()))
+        (!jar(main) && !jar(&self.main) && !self.has_main_module())
+            .then(|| std::mem::replace(&mut self.main, main.into()))
     }
 
     pub fn is_daemon(&self, t: u32) -> bool {

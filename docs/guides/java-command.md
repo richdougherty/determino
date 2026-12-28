@@ -54,4 +54,4 @@ They come first, before those of `java`:
 
 One run is one order of the threads. To go to the order that breaks something, [write a test](tests.md) that says who goes when.
 
-What the program writes to its error output is printed with the rest. Modules on a module path (`-p`, `-m`) and files with options (`@file`) aren't taken yet.
+What the program writes to its error output is printed with the rest. A program that is a module is started with `-p mods -m app/app.Main`; modules beside a class path can't be had yet.

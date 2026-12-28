@@ -1,0 +1,10 @@
+module app [java.base, java.logging, lib] a,b
+hello world from module lib
+class app.Main (in module app) cannot access class lib.hidden.Greeter (in module lib) because module lib does not export lib.hidden to module app
+java.class.path=
+jdk.module.main=app
+jdk.module.main.class=app.Main
+app java.base java.compiler java.datatransfer java.desktop java.logging java.management java.management.rmi java.naming java.prefs java.rmi java.security.jgss java.security.sasl java.smartcardio java.xml java.xml.crypto lib
+false
+file
+another: module app [java.base, java.logging, lib] of,again
