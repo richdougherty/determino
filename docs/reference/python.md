@@ -99,12 +99,13 @@ A machine that runs a program of the small assembler.
 
 Live threads across all machines.
 
-**`run(until=None, *, hold=(), only=(), max_steps=100000000, seconds=None, turn=10000, chaos=None)`**
+**`run(until=None, *, hold=(), only=(), max_steps=100000000, seconds=None, turn=10000, chaos=None, again=False)`**
 
 Runs in a plain schedule until a thread stands at one of the points, or nothing else can happen.
 
 - `until`: a point, several points, or a dict mapping threads to their points.
-- `hold`: what stands still: threads (with their unflushed stores) and any of "disk", "network", or "time". "disk" keeps
+- `hold`: what stands still: threads (with their unflushed stores) and any of "disk", "network", or "time". A thread
+    can be given by its name, or by a pattern such as `"pool-*"` for every live thread whose name matches. "disk" keeps
     unsynced writes unsafe instead of flushing pending disk work when idle (Linux gets to it within half a minute).
     "network" keeps sent socket data in flight until `step("arrive ...")` instead of delivering it at once, and a
     datagram until `step("deliver ...")`. "time" stops time from advancing when idle (otherwise time advances
@@ -117,6 +118,18 @@ Runs in a plain schedule until a thread stands at one of the points, or nothing 
 - `chaos`: a seed for a run that is legal but unusual: threads take turns in a random order for random lengths, stores and
     network data arrive late and in pieces, reads and writes transfer only a part, and waits end early or late. A correct
     program still completes. The same seed on the same world gives the same run.
+- `again`: a thread that stands at one of the points now passes it and stops the run when it reaches a point the next
+    time. Without it, such a thread ends the run at once, after 0 steps.
+
+**`pass_time(seconds, hold=(), *, max_steps=100000000)`**
+
+Lets this much of the world's time go by. Threads run as in `run` whenever a wait of theirs ends within that time;
+then the clocks of all machines advance by what is left of it.
+
+**`where()`**
+
+One line for each live thread: its name, whether it can go or what it waits for, and its innermost two calls
+outside the JDK. Print it after a run to see where everything stands.
 
 **`history`**
 
@@ -691,6 +704,11 @@ Whether any of the thread's active calls is in this method: `thread.is_in("Main.
 
 **`is_at(*points)`**
 
+**`inside(method)`**
+
+Whether one of the thread's active calls is of this method, named as a point names it: `Till.pay`,
+`shop.Till.pay`, or with its line, `Till.pay:15`.
+
 **`step(times=1)`**
 
 **`until(*points, again=False, max_steps=10000000)`**
@@ -819,6 +837,10 @@ with Python's.
 
 How a run ended. `thread` is the thread standing at a point, and `point` is that point. Without those, either nothing else
 can happen except perhaps what was held (`rests`), or the step limit was reached (`limit`).
+
+steps_by_thread: the threads that took steps in the run, each with its count, the busiest first. Steps that are no
+    thread's (time, the disk, the network) are in `steps` only.
+seconds: how far the world's time advanced during the run, on the machine where it advanced furthest.
 
 ## Rest
 

@@ -10,10 +10,10 @@ use crate::guest::{Request, Stop};
 use crate::jvm::loaders::shown;
 use crate::jvm::Jvm;
 use crate::os::fast_path::Stretch;
-use crate::os::Body;
+use crate::os::{Body, Machine};
 use crate::outside::Waited;
 use crate::world::{Step, World};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 /// Whoever is told where a run comes past: the world as it is there, which thread, which point, and after how many steps.
 pub type Tells<'t> = &'t mut dyn FnMut(&World, Who, usize, u64);
@@ -29,6 +29,15 @@ pub enum Ended {
     Long,
     /// Whoever drives was asked and wanted the end ([`World::set_stop_check`]).
     Interrupted,
+}
+
+/// Where the steps of a run went, and how much time went by in it.
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
+pub struct Told {
+    /// The steps done in each thread's turns, for the threads that had any.
+    pub threads: Vec<(Who, u64)>,
+    /// How many nanoseconds each machine's clock went on.
+    pub nanoseconds: Vec<u64>,
 }
 
 /// How many stores of a thread wait at most in a [`Run`]: with one more the first goes to memory. x86 processors have room
@@ -128,7 +137,26 @@ impl World {
 
     /// The same run, and where its steps went. Only the threads' are counted.
     pub fn run_with(&mut self, run: &Run, profile: Option<&mut Profile>) -> Result<(Ended, u64), Stop> {
-        self.runs(run, profile, None)
+        self.run_told(run, profile, &mut Told::default())
+    }
+
+    /// The same run, and which threads its steps were and how much time went by: also when it ends with an error.
+    pub fn run_told(
+        &mut self,
+        run: &Run,
+        profile: Option<&mut Profile>,
+        told: &mut Told,
+    ) -> Result<(Ended, u64), Stop> {
+        let before: Vec<u64> = self.machines.iter().map(|m| m.counter.cycles).collect();
+        let mut runner = Runner::new(self, run, profile, None);
+        let ended = runner.goes(self);
+        told.threads = runner.took.iter().map(|(who, n)| (*who, *n)).collect();
+        let gone = |(m, before): (&Machine, &u64)| {
+            let cycles = (m.counter.cycles.saturating_sub(*before)) as u128;
+            (cycles * 1_000_000_000 / m.counter.hertz.max(1) as u128).min(u64::MAX as u128) as u64
+        };
+        told.nanoseconds = self.machines.iter().zip(&before).map(gone).collect();
+        Ok((ended?, runner.n))
     }
 
     /// The same run, but its points stop nothing: each time a thread comes to one, it is told of, with the number of steps until
@@ -254,6 +282,8 @@ struct Runner<'r, 't, 'p> {
     last: Vec<u64>,
     /// How many steps there were.
     n: u64,
+    /// How many of them in each thread's turns.
+    took: BTreeMap<Who, u64>,
     chaos: Option<Chaos>,
 }
 
@@ -275,6 +305,7 @@ impl<'r, 't, 'p> Runner<'r, 't, 'p> {
             is_in_none: Free::default(),
             last: world.machines.iter().map(|m| m.counter.after(run.time)).collect(),
             n: 0,
+            took: BTreeMap::new(),
             chaos: run.chaos.map(|seed| Chaos::new(seed, world)),
         }
     }
@@ -368,8 +399,24 @@ impl<'r, 't, 'p> Runner<'r, 't, 'p> {
         Ok(())
     }
 
-    /// A thread goes for a turn, or until it can't. Where something is asked of the kernel, `served` says which was the last.
+    /// A thread's turn, counted as its own.
     fn turn(
+        &mut self,
+        world: &mut World,
+        who: Who,
+        turn: u64,
+        served: &mut Option<(u32, u64)>,
+    ) -> Result<Option<Ended>, Stop> {
+        let before = self.n;
+        let ended = self.turn_of(world, who, turn, served);
+        if self.n > before {
+            *self.took.entry(who).or_default() += self.n - before;
+        }
+        ended
+    }
+
+    /// A thread goes for a turn, or until it can't. Where something is asked of the kernel, `served` says which was the last.
+    fn turn_of(
         &mut self,
         world: &mut World,
         who: Who,

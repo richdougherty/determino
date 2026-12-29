@@ -80,6 +80,17 @@ class Thread:
     def is_at(self, *points: Union[Point, str]) -> bool:
         return self._world._native.is_at(self.who, [as_point(p).words for p in points]) is not None
 
+    def inside(self, method: str) -> bool:
+        """Whether one of the thread's active calls is of this method, named as a point names it: `Till.pay`,
+        `shop.Till.pay`, or with its line, `Till.pay:15`."""
+        name, _, line = method.partition(":")
+        of, _, wanted = name.rpartition(".")
+        for c in self.calls:
+            is_class = c.class_name == of or c.class_name.endswith(("." + of, "$" + of))
+            if is_class and c.method == wanted and (not line or str(c.line) == line):
+                return True
+        return False
+
     def step(self, times: int = 1) -> Thread:
         for _ in range(times):
             if not self.can_go:

@@ -1,5 +1,14 @@
 # Changes
 
+## 0.62.0, 30 December 2026
+
+- In Python, a run says [how it ended](docs/guides/tests.md#see-how-a-run-ended) in more detail. `Ended.steps_by_thread` lists the threads that took the run's steps, the busiest first, and `Ended.seconds` is how far the world's time advanced. A run that ends at the step limit prints both, as `<limit after 20000 steps: 99% sweeper; 5970 s of the world's time>`.
+- `World.where()` returns one line for each thread: its name, whether it can go or what it waits for, and its innermost two calls outside the JDK. `Thread.inside("Till.pay")` says whether a thread is inside a call of a method.
+- `hold=` takes the name of a thread, or a pattern such as `"pool-*"`, for the live threads of that name. A name that matches none is an error that lists the names.
+- `World.run(until=..., again=True)` lets a thread that already stands at a point pass it and stops at the next time a thread reaches one.
+- `World.pass_time(seconds)` lets that much of the world's time go by: threads run when their waits end within it, and the clocks then advance by the rest.
+- In Rust, `World::run_told` and `History::run_told` fill a `Told` with the steps of each thread and the nanoseconds that each machine's clock advanced.
+
 ## 0.61.0, 30 December 2026
 
 - An observed run is about as fast as one that is not observed: in a measurement of five million steps of a program that computes, it took a fifth longer, where it took two to three times as long before. Stores and new objects are noted while a thread does many steps in one go.

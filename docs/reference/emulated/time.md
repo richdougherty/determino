@@ -22,6 +22,7 @@ A machine starts at 1 January 2026, one second after being switched on, never at
 |---|---|---|
 | `world.java(..., pace=20)` | | nanoseconds that pass in each step of a thread |
 | `machine.tick(seconds)` | `tick 0/5000000` | advances time on this machine (machine/cycles) |
+| `world.pass_time(seconds)` | | runs the threads whose waits end within that time, then advances every machine's clock by the rest |
 | `machine.shift_clock(seconds)` | `set 0/-3600000000000` | moves the wall clock forward or back by the given nanoseconds |
 | `world.step(...)` | `slew 0/-500000` | adjusts the clock rate, in billionths |
 

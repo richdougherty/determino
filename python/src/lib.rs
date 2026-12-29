@@ -10,7 +10,7 @@ use determino::drive::profile::Profile;
 use determino::drive::{
     empty_machine, java_machine_on, java_machine_outside, started, toy_machine, Java, Settings, Who,
 };
-use determino::drive::{Ended, HeapObject, Point, Run, Value};
+use determino::drive::{Ended, HeapObject, Point, Run, Told, Value};
 use determino::guest::scripted;
 use determino::guest::Stop;
 use determino::jdwp::connection::{Open, TransportConfig};
@@ -676,7 +676,8 @@ impl PyWorld {
         self.0.is_at(who, &points).map_err(stopped)
     }
 
-    /// Why it ended ("at", "rests" or "limit"), which thread and which point, and how many steps it was.
+    /// Why it ended ("at", "rests" or "limit"), which thread and which point, and how many steps it was; then the steps
+    /// by the thread in whose turn they were done, and the seconds that the clock of the machine went on that went furthest.
     #[allow(clippy::too_many_arguments, clippy::type_complexity)]
     fn run(
         &mut self,
@@ -692,23 +693,26 @@ impl PyWorld {
         chaos: Option<u64>,
         past: Vec<Who>,
         profile: Option<Bound<PyProfile>>,
-    ) -> PyResult<(&'static str, Option<Who>, Option<usize>, u64)> {
+    ) -> PyResult<(&'static str, Option<Who>, Option<usize>, u64, Vec<(Who, u64)>, f64)> {
         let points = points.into_iter().map(|(who, p)| Ok((who, point(p)?))).collect::<PyResult<_>>()?;
         let time = time.map_or(u64::MAX, |seconds| (seconds * 1e9) as u64);
         let run = Run { hold, only, points, turn, most: most.unwrap_or(u64::MAX), time, arrives, disk, chaos, past };
         let world = &mut self.0;
         let mut profile = profile.as_ref().map(|p| p.borrow_mut());
         let profile = profile.as_mut().map(|p| &mut p.0);
-        let (ended, n) = py.detach(|| world.run_with(&run, profile)).map_err(stopped)?;
-        Ok(match ended {
-            Ended::At(who, i) => ("at", Some(who), Some(i), n),
-            Ended::Rests => ("rests", None, None, n),
-            Ended::Long => ("limit", None, None, n),
+        let mut told = Told::default();
+        let (ended, n) = py.detach(|| world.run_told(&run, profile, &mut told)).map_err(stopped)?;
+        let seconds = told.nanoseconds.iter().max().map_or(0.0, |n| *n as f64 / 1e9);
+        let (reason, who, point) = match ended {
+            Ended::At(who, i) => ("at", Some(who), Some(i)),
+            Ended::Rests => ("rests", None, None),
+            Ended::Long => ("limit", None, None),
             Ended::Interrupted => match self.1.lock().expect("nobody panics with it").take() {
                 Some(e) => return Err(e),
-                None => ("limit", None, None, n),
+                None => ("limit", None, None),
             },
-        })
+        };
+        Ok((reason, who, point, n, told.threads, seconds))
     }
 
     /// The thread alone until it stands before a call ("stack"), a new object ("heap"), a thread's start ("start") or

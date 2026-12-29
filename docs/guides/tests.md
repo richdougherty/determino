@@ -90,6 +90,18 @@ You can also steer multiple threads with `world.run`:
 
 - `world.run(hold=[...])` lets all threads run except the held ones.
 - `world.run(until=...)` stops when any thread reaches the given point.
+- `world.run(hold=["pool-*", "time"])` holds every live thread whose name matches, and time. A name that matches no live thread is an error that lists the names.
+- `world.run(until=..., again=True)` lets a thread that already stands at the point pass it, and stops when a thread reaches the point the next time. Without `again`, such a run ends at once after 0 steps.
+
+## See how a run ended
+
+`world.run` returns how it ended. Check it: a run that reaches the step limit is not a pass.
+
+- `ended.reason` is `"at"` (a thread reached a point), `"rests"` (nothing else can happen), or `"limit"` (the run did `max_steps` steps).
+- `ended.steps_by_thread` lists the threads that took steps, the busiest first, and `ended.seconds` is how far the world's time advanced.
+- A run that ends at the limit prints both, as `<limit after 20000 steps: 99% sweeper; 5970 s of the world's time>`. That is the sign of a timer thread: while the other threads wait, time advances to the timer's next deadline, it runs, and waits again. Hold `"time"` to make such a run rest.
+- `print(world.where())` prints one line for each thread: its name, whether it can go or what it waits for, and its innermost two calls outside the JDK.
+- `thread.inside("Till.pay")` is true if the thread is inside a call of that method.
 
 ## Test both the fault and its fix
 

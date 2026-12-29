@@ -15,7 +15,7 @@ pub mod file;
 use crate::drive::history::file::Line;
 use crate::drive::profile::Profile;
 use crate::drive::Who;
-use crate::drive::{Ended, Point, Run, Tells};
+use crate::drive::{Ended, Point, Run, Tells, Told};
 use crate::guest::Stop;
 use crate::jvm::Jvm;
 use crate::os::Body;
@@ -249,15 +249,25 @@ impl History {
 
     /// Goes on as [`World::run_with`] does.
     pub fn run_with(&mut self, run: &Run, profile: Option<&mut Profile>) -> Result<(Ended, u64), Stop> {
+        self.run_told(run, profile, &mut Told::default())
+    }
+
+    /// Goes on as [`World::run_told`] does. A run that goes along what was done before tells nothing.
+    pub fn run_told(
+        &mut self,
+        run: &Run,
+        profile: Option<&mut Profile>,
+        tally: &mut Told,
+    ) -> Result<(Ended, u64), Stop> {
         self.has_changed();
         if !self.keeps {
-            return self.now.run_with(run, profile);
+            return self.now.run_told(run, profile, tally);
         }
         if self.is_along() {
             return self.goes_along(run);
         }
         let told = self.now.told();
-        let ended = self.now.run_with(run, profile);
+        let ended = self.now.run_told(run, profile, tally);
         match &ended {
             // Whatever stopped it, no point does the next time. In the real world it may only have waited.
             Ok((_, n)) if *n > 0 || self.now.told() > told => {
