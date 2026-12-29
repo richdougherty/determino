@@ -44,6 +44,8 @@ Each command produces the following effect or output:
 | `print a.next[3]` | Print a local variable or static field, and follow fields or array elements from it |
 | `step`, `line`, `into` | Advance one step; advance one line over calls; advance one line into calls |
 | `break POINT`, `go` | Set a breakpoint and run, as in any debugger |
+| `watch Till.balance`, `catch [CLASS]` | Stop before each write of a field; stop before an exception is thrown. See [breakpoints](#set-breakpoints) |
+| `why` | Say [why nothing more can happen](#see-why-a-run-stops), and what each waiting thread waits on |
 | `profile` | Run like `go`, then show which methods took the steps |
 | `views Till.balance` | Show a field or array element as each thread currently sees it |
 | `gcroot Plugins.last.referent` | Show [what keeps an object](failures.md#find-what-keeps-a-class-loader) from being collected |
@@ -51,11 +53,86 @@ Each command produces the following effect or output:
 | `can`, `do STEP` | List every action that can happen next (an arriving store, a network packet, or a disk operation), and execute one of them |
 | `look memory` | Inspect a machine part: `machines`, `os`, `processors`, `clock`, `threads`, `memory`, `stores`, `locks`, `jvm`, `heap`, `compiler`, `gone`, `disk`, `console`, `net` |
 | `state machines/0/disk 2` | Show the world's own state at a path, two levels deep: every field by the name it has in determino's code |
-| `back`, `keep NAME`, `restore NAME` | Undo the last command, or save and return to a named point |
+| `back`, `keep NAME`, `restore NAME` | Undo the last command, or save and return to a named point. `keep` alone lists the named points with their step counts |
 | `record FILE` | Write the commands that led to the current point into `FILE` |
 | `test FILE` | [Write a Python or JUnit test](#turn-a-session-into-a-test) that repeats the session |
 
 Run `help` to list all commands, and press Enter on an empty line to repeat the last command. Write points [as in a script](../reference/points-and-steps.md#points).
+
+## Set breakpoints
+
+`go` stops at each breakpoint. Three commands set them:
+
+| Command | Stops |
+|---|---|
+| `break Till.pay`, `break Till.pay:6`, `break Till:6` | Before the first instruction of a method or of a line |
+| `break store Till.balance`, `break lock Till`, `break new Till` | Before a step of that kind: a load or store of a field, a lock, a new object. See [points](../reference/points-and-steps.md#points) |
+| `watch Till.balance` | Before each write of the field, in any object: a store or a compare-and-set |
+| `catch`, `catch IllegalStateException` | Before any exception is thrown, or one of this class. `catch off` removes them |
+
+`break` alone lists the breakpoints, and `delete N` removes one.
+
+The debugger checks each class, field, and method name against the loaded classes and the class files on the machine's disk. A name that is not there is an error that lists the names near it:
+
+```console
+> watch Till.balanse
+Till has no field balanse; near matches: balance
+> break Til.pay
+no class Til is loaded or on the class path; near matches: Till
+```
+
+A JDK class that is not loaded yet is accepted, and the debugger says that it did not check its fields and methods.
+
+These are not available:
+
+- A breakpoint on a thread becoming blocked. `break lock Till` stops before each lock of a `Till`, whether or not the thread has to wait.
+- A breakpoint that fires only when a field's value changes. `watch` stops before each write, also one that writes the same value.
+- `catch` with a superclass. It takes the exception's own class.
+
+## See why a run stops
+
+When `go` ends because nothing more can happen, the debugger says why. Here two threads each hold a monitor and wait for the other's:
+
+```console
+> go
+after 2406 steps, nothing more can happen
+deadlock: 0/0/1 "left-first", 0/0/2 "right-first" wait for one another
+  0/0/1 "left-first" BLOCKED on java.lang.Object@449776, held by 0/0/2 "right-first"
+  0/0/2 "right-first" BLOCKED on java.lang.Object@449760, held by 0/0/1 "left-first"
+```
+
+`why` prints the same at any time. The first line is one of these:
+
+| Line | Meaning |
+|---|---|
+| `a thread can go` | The run can continue. After `go` this happens only when a thread is held |
+| `over: no thread is left` | The program has ended |
+| `deadlock: ...` | These threads wait for one another in a circle, for monitors or `java.util.concurrent` locks |
+| `only time is left: ...` | Every thread waits, and a wait ends when time advances. `tick` or `go` without `hold time` continues |
+| `no thread can go; left to do: ...` | Only steps of the machine remain: buffered stores, packets, disk writes. `do STEP` executes one |
+| `threads wait for what nothing here brings` | Threads wait for input, a peer, or a `notify` that no thread can send |
+
+Each following line names a waiting thread, its state as `Thread.State` names it, the monitor or lock it waits on, and the thread that holds it.
+
+In a script, `world.rest()` and `world.waits()` return the same as data:
+
+```python
+import determino
+
+world = determino.World()
+world.java("classes", "Till")
+world.run()
+rest = world.rest()
+print(rest.kind, rest.threads, rest.steps)
+for waits in world.waits():
+    print(waits.thread, waits.state, waits.on, waits.owner)
+```
+
+```text
+over [] []
+```
+
+In Java, `world.rest()` returns a `Rest` record and `world.waits()` a list of `Waits` records with the same parts.
 
 ## Inspect per-thread memory views
 
@@ -180,8 +257,8 @@ Each page has a key. `Tab` and `Shift-Tab` go to the next and the previous page.
 | Key | Page | Shows |
 |---|---|---|
 | `1` | SOURCE | Source code, with THREADS, STACK, VARIABLES and MEMORY beside it. MEMORY lists the fields where a thread's view differs from memory, with each thread's value |
-| `2` | THREADS | All machines; each thread of the current machine, where it is and whether it waits; locks |
-| `3` | STEPS | Every action that can happen next, as `can` lists them. `Enter` executes the one under the cursor |
+| `2` | THREADS | A table of the current machine's threads: id, name, state, what the thread waits on and which thread holds it, the number of buffered stores, and method and line. Below it, the call stack of the thread under the cursor. `Enter` makes that thread the current one. Then locks and machines |
+| `3` | STEPS | Every step that can happen next, with what it does: the steps of threads first, then buffered stores, the network, the disk, and time. `Enter` executes the step under the cursor |
 | `4` | MEMORY | The processor and its memory model; stores that not every thread has yet (a store buffer on `x86`, stores put off or on their way on `arm` and `power`); every value in memory |
 | `5` | HEAP | Objects and bytes by class, and what a collection can let go of |
 | `6` | COMPILER | Which methods are compiled, by which compiler, with which choices, and the compiled code |
@@ -191,19 +268,40 @@ Each page has a key. `Tab` and `Shift-Tab` go to the next and the previous page.
 | `0` | STATE | The world's own state as a tree: every field of every part. `Enter` opens and closes a line |
 | `Tab` | CLASSES, CLOCK, CONSOLE | Loaded classes; the machine's counter and clocks; console output and the log of commands |
 
-Use single keys to navigate:
+The line above the keys is the status line. After each move it shows why the program stopped, the current thread, its method and line, and its next step. After a single step it also shows what that step did:
 
-- `n`: step to the next line (over calls)
-- `s`: step into a call
-- `c`: continue (`go`)
-- `b`: set a breakpoint at the cursor (on SOURCE)
-- `N`, `C`: capital letters go backwards (back one line, or back to the previous breakpoint)
-- `t`: make the next thread the current one
-- `M`: go to the next machine. Every page except SOURCE shows the current machine
-- Arrow keys, `Page Up`, `Page Down`, `Home`, `End`: move the cursor
-- `/`: show only the lines of the page that contain a text. `/` and `Enter` shows all lines again
-- `:`: enter any debugger command from above
-- `?`: list all key bindings
+```text
+ step  |  Ann at Till.pay:6  |  did: load Till.balance  |  next: store Till.balance = 20
+```
+
+When nothing more can happen, the status line [says why](#see-why-a-run-stops), for example which threads are deadlocked. The title line shows how many steps the run has taken.
+
+Step with single keys, as in an IDE:
+
+| Key | Forwards | Key | Backwards |
+|---|---|---|---|
+| `i` | Step: one instruction or memory access | `I` | Back one step |
+| `n` | Next: to the next line, over calls | `N` | Back to the line before |
+| `s` | Step into a call | | |
+| `o` | Step out of the call | | |
+| `c` | Continue to a breakpoint or the end | `C` | Back to the previous breakpoint, or to the beginning |
+| `r` | Run to the line of the cursor (on SOURCE) | `R` | Back to the last time at the line of the cursor |
+| | | `Backspace`, `U` | Undo: back to before the last key or command that moved the program |
+
+There is no key that steps backwards into or out of a call. `p` pauses a running program. `a` switches between running all threads and running the current thread alone.
+
+Other keys:
+
+- `b`: set or remove a breakpoint at the line of the cursor (on SOURCE). `:watch Till.balance`, `:catch`, and `:break POINT` set the [other kinds](#set-breakpoints), and `c` and `C` stop at them too.
+- `t`, `T`: make the next or the previous thread the current one.
+- `u`, `d`: look at the caller of the current call, or back.
+- `K`: keep the current moment under the next free number. `:keep NAME` gives it a name.
+- `k`: list the kept moments with their step counts. `Enter` returns to the one under the cursor, and `k` or `Esc` closes the list.
+- `M`: go to the next machine. Every page except SOURCE shows the current machine.
+- Arrow keys, `Page Up`, `Page Down`, `Home`, `End`: move the cursor.
+- `/`: show only the lines of the page that contain a text. `/` and `Enter` shows all lines again.
+- `:`: enter any debugger command from above. A command typed without a call selected applies to the current thread.
+- `?`: list all key bindings.
 
 The stepping keys work on every page, so you can watch a page change as the program runs.
 

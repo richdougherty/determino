@@ -1,6 +1,6 @@
 """The debugger in one terminal screen, in pages: the source with threads, stack, variables and memory; and a page each for
 all threads, the steps that can happen next, memory, the heap, the compiler, the system, the disk, the network, the
-clock, the classes, the console, and the world's whole state as a tree.
+clock, the classes, the console, and the world's whole state as a tree; and a list of the moments that were kept.
 
 Run with `python3 -m determino -cp classes Main`. `Screen` defines what is shown and what keys do without a terminal;
 it sends requests as any editor does (`determino.client`). `printed` gives the screen after some keys as plain text."""
@@ -19,7 +19,7 @@ PAGES = ("SOURCE", "THREADS", "STEPS", "MEMORY", "HEAP", "COMPILER", "OS", "DISK
          "CONSOLE")
 #: What a page shows of the current machine: headings, and under each a component as `look` gives it.
 LOOKS = {
-    "THREADS": (("MACHINES", "machines"), ("THREADS", "threads"), ("LOCKS", "locks")),
+    "THREADS": (("LOCKS", "locks"), ("MACHINES", "machines")),
     "MEMORY": (("PROCESSORS", "processors"), ("STORES", "stores"), ("MEMORY", "memory")),
     "HEAP": (("HEAP", "heap"), ("COLLECTABLE", "gone")),
     "COMPILER": (("COMPILER", "compiler"),),
@@ -30,12 +30,12 @@ LOOKS = {
     "CLOCK": (("CLOCK", "clock"),),
     "CONSOLE": (("CONSOLE", "console"),),
 }
-KEYS = "n line  s into  o out  c go  N,C back  b break  t thread  u,d call  1-0,tab page  : command  ? keys  q quit"
-PAGE_KEYS = "arrows move  enter choose  / find  1-0,tab page  M machine  n,s,c go  N,C back  : command  ? keys  q quit"
+KEYS = "i step  n next  s into  o out  c continue  r to cursor  N,I,C,R back  bksp undo  b break  t thread  k kept  : command  ? keys  q quit"
+PAGE_KEYS = "arrows move  enter choose  / find  i,n,s,o,c go  N,I,C back  bksp undo  t thread  M machine  k kept  : command  ? keys  q quit"
 HELP = """\
 PAGES          1 SOURCE   the source, and beside it THREADS, STACK, VARIABLES and MEMORY
-               2 THREADS  all machines, each thread of the current machine and what it waits for, and locks
-               3 STEPS    each thing that can happen next: threads, stores on their way, the disk, packets, time
+               2 THREADS  a table of the current machine's threads, the stack of the one under the cursor, locks, machines
+               3 STEPS    each step that can happen next: of the threads, then stores, the network, the disk and time
                4 MEMORY   the processor and its memory model, stores that not every thread has yet, each value in memory
                5 HEAP     objects and bytes by class, and what a collection can let go of
                6 COMPILER which methods are compiled, by which compiler, and the compiled code
@@ -46,17 +46,29 @@ PAGES          1 SOURCE   the source, and beside it THREADS, STACK, VARIABLES an
                M  the next machine: all pages but SOURCE show the current one
 MOVING         arrows, page up and down, home, end
                /  only the lines of the page with the text that follows; `/` and enter: all lines again
-               enter  STEPS: this step happens.  STATE: open or close; right and left do the same
-RUNNING        n  to the next line       s  into calls      o  out of the call     i  one step, an access to memory
-               c  go, until a breakpoint                    p  pause               a  the current thread alone: on or off
-GOING BACK     N  to the line before     I  one step        C  to the last breakpoint before, or the beginning
-SOURCE         t  the next thread        u, d  the call's caller, or back
-               m  MEMORY: all fields, or only those that threads have differently
-               b  a breakpoint at the line marked by the cursor; again: none
-               :break Class.field  before each write of a field
-COMMANDS       :  one of the debugger's own, as `:print x`, `:views Main.x`, `:hold 1`, `:do drain 0/0/1`, `:look disk`,
+               enter  THREADS: this thread becomes the current one.  STEPS: this step happens.  KEPT: back to this moment.
+                      STATE: open or close; right and left do the same
+STEPPING       i  step: one instruction or access to memory           n  next: to the next line, over calls
+               s  step into a call       o  step out of the call      c  continue, until a breakpoint or the end
+               r  run to the line of the cursor (SOURCE)              p  pause
+               a  the current thread alone: on or off
+GOING BACK     I  back one step          N  back to the line before   C  back to the last breakpoint, or the beginning
+               R  back to the last time at the line of the cursor (SOURCE)
+               backspace, U  undo: back to before the last key or command that moved the program
+THREADS        t, T  the next thread, the one before                  u, d  the call's caller, or back
+BREAKPOINTS    b  a breakpoint at the line marked by the cursor; again: none (SOURCE)
+               :watch Class.field  before each write of a field       :catch [CLASS]  before an exception is thrown
+               :break POINT  as `:break Till.pay`, `:break lock Till`; `:break` lists all, `:delete N` takes one away
+KEPT MOMENTS   K  keep this moment under the next free number; `:keep NAME` gives it a name
+               k  the list KEPT: each kept moment and its step count; enter goes back to it, k or escape leaves the list
+SOURCE         m  MEMORY: all fields, or only those that threads have differently
+COMMANDS       :  one of the debugger's own, as `:print x`, `:views Main.x`, `:hold 1`, `:why`, `:do drain 0/0/1`, `:look disk`,
                   `:state machines/0/clocks`, `:save FILE`, `:machine 1`, `:help`; or an expression
                ?  this page, and back            q  the end"""
+#: The headings of the steps on the page STEPS, by what they are steps of.
+STEP_PARTS = {"thread": "THREADS", "memory": "STORES  what threads stored and memory does not have yet",
+              "network": "NETWORK  packets and data on their way", "disk": "DISK  what the disk has still to write",
+              "time": "TIME  to the end of the first wait", "other": "OTHER"}
 
 #: A line of the screen, in pieces, each with how it is to look.
 Line = list[tuple[str, str]]
@@ -72,16 +84,28 @@ class Screen:
     def __init__(self, client: Client, **launch: Any):
         self.client = client
         self.breaks: dict[str, set[int]] = {}
-        self.fields: list[str] = []
+        #: While it runs to the line of the cursor: the file and the breakpoints that it has but for this.
+        self.temporary: Optional[tuple[str, set[int]]] = None
         self.console: list[str] = [""]
         self.is_running, self.is_over, self.is_alone, self.all_memory = True, False, False, False
         self.why = "starting"
+        #: What the last move did, if it was one step.
+        self.did = ""
         #: What is being typed, a command or the text that a page's lines are to have, and which of the two.
         self.typed: Optional[str] = None
         self.finds = False
         #: Of a page: only the lines with this text are shown.
         self.wanted: dict[str, str] = {}
         self.threads: list[dict] = []
+        #: Of each thread by its number what the table of threads shows, and how many steps were done so far.
+        self.info: dict[int, dict] = {}
+        self.steps_done = 0
+        #: On THREADS: the thread of each line, and the one whose stack is shown.
+        self.row_threads: list[Optional[int]] = []
+        self.picked: Optional[int] = None
+        #: On STEPS and KEPT: the step or the name of each line.
+        self.row_steps: list[Optional[dict]] = []
+        self.row_kept: list[Optional[str]] = []
         self.frames: list[dict] = []
         self.at, self.call = 0, 0
         self.locals: list[dict] = []
@@ -121,8 +145,10 @@ class Screen:
                 self.is_running = False
                 self.why = body.get("description") or body["reason"]
                 if body.get("text"):
-                    self.why += f": {body['text']}"
-                self.at = body["threadId"]
+                    # Why nothing more can happen says that too.
+                    self.why = body["text"] if self.why == "Nothing more can happen" else f"{self.why}: {body['text']}"
+                self.at, self.picked = body["threadId"], None
+                self.end_run_to_cursor()
                 self.refresh()
             elif name == "terminated":
                 self.is_running, self.is_over = False, True
@@ -130,6 +156,10 @@ class Screen:
     def refresh(self, follows: bool = True) -> None:
         """Requests everything that is shown. The current machine is the current thread's, if it follows."""
         self.threads = self.client.request("threads")["threads"]
+        found = self.client.request("worldThreads")
+        self.info, self.steps_done = {t["id"]: t for t in found["threads"]}, found["steps"]
+        if self.at in self.info:
+            self.client.request("worldSelect", threadId=self.at)
         self.machines = self.client.request("worldMachines")["machines"]
         mine = next((t for t in self.threads if t["id"] == self.at), None)
         if mine and follows:
@@ -167,17 +197,22 @@ class Screen:
         except Refusal as e:
             self.rows[self.page] = [(str(e), "split")]
         wanted = self.wanted.get(self.page)
-        if wanted and self.page not in ("STATE", "STEPS"):
+        if wanted and self.page not in ("STATE", "STEPS", "THREADS", "KEPT"):
             self.rows[self.page] = [r for r in self.rows[self.page] if wanted in r[0] or r[1] == "head"]
         if self.page == "CONSOLE" and self.page not in self.lines:
             self.lines[self.page] = len(self.rows[self.page]) - 1
+        if self.page == "STEPS":
+            self.on_a_row(self.row_steps)
+        elif self.page == "KEPT":
+            self.on_a_row(self.row_kept)
 
     def page_rows(self) -> list[Row]:
         if self.page == "HELP":
             return [(line, "head" if line[:1].strip() else "") for line in HELP.split("\n")]
         if self.page == "STEPS":
-            self.steps = self.client.request("worldSteps")["steps"]
-            return [(f"{s['step']:<20} {s['about']}", "") for s in self.steps] or [("nothing can happen", "")]
+            return self.steps_rows()
+        if self.page == "KEPT":
+            return self.kept_rows()
         if self.page == "STATE":
             return self.tree_rows()
         parts = LOOKS[self.page]
@@ -190,7 +225,104 @@ class Screen:
         if self.page == "CONSOLE":
             said = self.console if self.console[-1] else self.console[:-1]
             rows += [("LOG", "head"), *((f"  {line}", "") for line in said)]
+        if self.page == "THREADS":
+            rows = self.threads_rows() + rows
         return rows or [("nothing", "")]
+
+    # Threads, steps and kept moments
+
+    def threads_rows(self) -> list[Row]:
+        """A table of the current machine's threads, and below it the stack of the thread under the cursor."""
+        # Anew: a command may have held a thread, or freed it.
+        self.info = {t["id"]: t for t in self.client.request("worldThreads")["threads"]}
+        mine = [t for t in self.info.values() if t["machine"] == self.machine]
+        at = self.lines.get("THREADS", 0)
+        under = self.row_threads[at] if at < len(self.row_threads) else None
+        ids = [t["id"] for t in mine]
+        if self.picked not in ids:
+            # The page is new, or the program went on: the cursor is on the current thread.
+            self.picked = self.at if self.at in ids else next(iter(ids), None)
+            self.lines["THREADS"] = ids.index(self.picked) + 1 if self.picked in ids else 0
+        elif under in ids:
+            self.picked = under
+        table = [("", "ID", "NAME", "STATE", "WAITS ON", "HELD BY", "STORES", "AT")]
+        for t in mine:
+            owner = f"{t['owner']} {t['ownerName'] or ''}".strip() if t["owner"] else ""
+            state = t["state"] + (" (held)" if t["held"] else "")
+            table.append(("▶" if t["id"] == self.at else "", t["who"], t["name"], state, t["on"] or "", owner, str(t["stores"]), t["at"]))
+        widths = [max(len(row[i]) for row in table) for i in range(len(table[0]))]
+        looks = ["head", *("now" if t["id"] == self.at else "" for t in mine)]
+        rows: list[Row] = [("  ".join(f"{words:<{w}}" for words, w in zip(row, widths)).rstrip(), look)
+                           for row, look in zip(table, looks)]
+        if self.picked is None:
+            rows.append(("  no thread is left on this machine", ""))
+        else:
+            picked = self.info[self.picked]
+            rows.append((f"STACK of {picked['who']} {picked['name']}  next: {picked['next']}", "head"))
+            frames = self.client.request("stackTrace", threadId=self.picked)["stackFrames"]
+            rows += [(f"  {f['name']}:{f['line']}", "") for f in frames] or [("  it is in no call", "")]
+        self.row_threads = [None, *ids, *[None] * (len(rows) - len(ids) - 1)]
+        return rows
+
+    def choose_thread(self) -> None:
+        """Enter on a line of the table: that thread becomes the current one."""
+        at = self.lines.get("THREADS", 0)
+        chosen = self.row_threads[at] if at < len(self.row_threads) else None
+        if chosen is not None:
+            self.at, self.did = chosen, ""
+            self.why = "current thread chosen"
+            self.refresh(follows=False)
+
+    def steps_rows(self) -> list[Row]:
+        """The steps that can happen next under a heading for what they are steps of: threads first, then the machines' own."""
+        self.steps = self.client.request("worldSteps")["steps"]
+        rows: list[Row] = []
+        self.row_steps = []
+        width = max((len(s["step"]) for s in self.steps), default=0)
+        names = max((len(s.get("name", "")) for s in self.steps), default=0)
+        for part, heading in STEP_PARTS.items():
+            some = [s for s in self.steps if ("thread" if "thread" in s else s["part"]) == part]
+            if some:
+                rows.append((heading, "head"))
+                self.row_steps.append(None)
+            for s in sorted(some, key=lambda s: s.get("thread", "")):
+                name = f"{s.get('name', ''):<{names}}  " if part == "thread" and names else ""
+                rows.append((f"{s['step']:<{width}}  {name}{s['about']}", ""))
+                self.row_steps.append(s)
+        return rows or [("nothing can happen: `:why` says why", "")]
+
+    def kept_rows(self) -> list[Row]:
+        """The moments that were kept, each with its step count."""
+        kept = self.client.request("worldPlaces")["places"]
+        self.row_kept = [None, *(k["name"] for k in kept)]
+        width = max((len(k["name"]) for k in kept), default=0)
+        rows: list[Row] = [(f"KEPT MOMENTS  now after {self.steps_done} steps", "head")]
+        rows += [(f"{k['name']:<{width}}  after {k['steps']} steps", "") for k in kept]
+        return rows + ([] if kept else [("  none yet: K keeps this moment, and `:keep NAME` gives it a name", "")])
+
+    def choose_kept(self) -> None:
+        at = self.lines.get("KEPT", 0)
+        name = self.row_kept[at] if at < len(self.row_kept) else None
+        if name is not None:
+            self.do_command(f"restore {name}")
+
+    def keep(self) -> None:
+        """This moment is kept under the next number that no kept moment has."""
+        names = {k["name"] for k in self.client.request("worldPlaces")["places"]}
+        name = next(str(n) for n in range(1, len(names) + 2) if str(n) not in names)
+        self.do_command(f"keep {name}")
+        self.why = f"kept as {name}: k lists the kept moments"
+
+    def on_a_row(self, rows: list, wanted: object = None, by: int = 1) -> None:
+        """Puts the cursor of the page on a line that has something to choose: the one with what is wanted, or the nearest
+        from where it is, first in the direction that it moved."""
+        at = min(self.lines.get(self.page, 0), max(len(rows) - 1, 0))
+        if wanted is not None and wanted in rows:
+            at = rows.index(wanted)
+        there = [i for i, r in enumerate(rows) if r is not None]
+        ahead = [i for i in there if (i >= at if by > 0 else i <= at)]
+        if there:
+            self.lines[self.page] = (min(ahead) if by > 0 else max(ahead)) if ahead else min(there, key=lambda i: abs(i - at))
 
     # The tree
 
@@ -256,8 +388,30 @@ class Screen:
 
     def resume(self, command: str, **more: Any) -> None:
         alone = {"singleThread": True} if self.is_alone and command in ("continue", "next", "stepIn", "stepOut") else {}
+        # One step does what the thread stood before.
+        is_one = command == "next" and more.get("granularity") == "instruction"
+        did = self.info.get(self.at, {}).get("next", "") if is_one else ""
         self.client.request(command, threadId=self.at, **alone, **more)
-        self.is_running, self.why = True, "running"
+        self.is_running, self.why, self.did = True, "running", did
+
+    def run_to_cursor(self, back: bool = False) -> None:
+        """Goes on to the line of the cursor, or back to the last time there, by a breakpoint that is there until it stops."""
+        if self.path is None:
+            raise Refusal("no source available here")
+        before = set(self.breaks.get(self.path, ()))
+        wanted = sorted(before | {self.cursor})
+        answer = self.client.request("setBreakpoints", source={"path": self.path}, breakpoints=[{"line": n} for n in wanted])
+        self.temporary = self.path, before
+        if not answer["breakpoints"][wanted.index(self.cursor)]["verified"]:
+            self.end_run_to_cursor()
+            raise Refusal("no code at the line of the cursor or after it")
+        self.resume("reverseContinue" if back else "continue")
+
+    def end_run_to_cursor(self) -> None:
+        if self.temporary:
+            path, lines = self.temporary
+            self.temporary = None
+            self.client.request("setBreakpoints", source={"path": path}, breakpoints=[{"line": n} for n in sorted(lines)])
 
     def key(self, key: str) -> None:
         """Handles a key press, given by its letter or name. While a command is being typed, all keys go to it."""
@@ -270,7 +424,8 @@ class Screen:
             "C": lambda: self.resume("reverseContinue"),
         }
         others: dict[str, Callable[[], None]] = {
-            "t": self.next_thread, "u": lambda: self.to_call(self.call + 1), "d": lambda: self.to_call(self.call - 1),
+            "t": self.next_thread, "T": lambda: self.next_thread(-1), "backspace": self.undo, "U": self.undo,
+            "k": lambda: self.to_page("KEPT"), "K": self.keep, "u": lambda: self.to_call(self.call + 1), "d": lambda: self.to_call(self.call - 1),
             "a": self.toggle_alone, "?": lambda: self.to_page(self.before if self.page == "HELP" else "HELP"),
             ":": self.start_typing, "/": lambda: self.start_typing(True), "up": lambda: self.move_cursor(-1), "down": lambda: self.move_cursor(1),
             "page up": lambda: self.move_cursor(-20), "page down": lambda: self.move_cursor(20),
@@ -281,9 +436,12 @@ class Screen:
         }
         of_pages: dict[tuple[str, str], Callable[[], None]] = {
             ("SOURCE", "b"): self.toggle_breakpoint, ("SOURCE", "m"): self.toggle_memory,
+            ("SOURCE", "r"): self.run_to_cursor, ("SOURCE", "R"): lambda: self.run_to_cursor(True),
+            ("THREADS", "enter"): self.choose_thread, ("KEPT", "enter"): self.choose_kept,
             ("STEPS", "enter"): self.choose_step, ("STATE", "enter"): self.choose_node,
             ("STATE", "right"): lambda: self.choose_node("open"), ("STATE", "left"): lambda: self.choose_node("close"),
-            ("HELP", "escape"): lambda: self.to_page(self.before),
+            ("HELP", "escape"): lambda: self.to_page(self.before), ("KEPT", "escape"): lambda: self.to_page(self.before),
+            ("KEPT", "k"): lambda: self.to_page(self.before),
         }
         try:
             if self.is_running:
@@ -319,19 +477,12 @@ class Screen:
 
     def do_command(self, words: str) -> None:
         self.say(f"> {words}")
-        if m := re.fullmatch(r"break ([\w.$]+\.\w+)", words):
-            self.fields = [f for f in self.fields if f != m[1]] if m[1] in self.fields else [*self.fields, m[1]]
-            self.client.request("setDataBreakpoints", breakpoints=[{"dataId": f, "accessType": "write"} for f in self.fields])
-            return self.say(f"before each write of: {', '.join(self.fields) or 'nothing'}")
         if m := re.fullmatch(r"machine (\d+)", words):
             return self.to_machine(int(m[1]))
         try:
-            if self.frames:
-                answer = self.client.request("evaluate", expression=words, context="repl", frameId=self.frames[self.call]["id"])
-            else:
-                # A thread that is in no call yet has no frame to name it by.
-                who = next((t["who"] for t in self.threads if t["id"] == self.at), None)
-                answer = self.client.request("worldCommand", words=words, thread=who)
+            # Without a call it is about the current thread.
+            frame = {"frameId": self.frames[self.call]["id"]} if self.frames else {}
+            answer = self.client.request("evaluate", expression=words, context="repl", **frame)
         except Refusal as e:
             return self.say(str(e))
         self.say(answer["result"])
@@ -347,10 +498,16 @@ class Screen:
             self.console.append("")
         self.console[-1:] = [*words.split("\n"), ""]
 
-    def next_thread(self) -> None:
+    def next_thread(self, by: int = 1) -> None:
         ids = [t["id"] for t in self.threads]
-        self.at = ids[(ids.index(self.at) + 1) % len(ids)] if self.at in ids else ids[0]
+        self.at = ids[(ids.index(self.at) + by) % len(ids)] if self.at in ids else ids[0]
+        self.why, self.did, self.picked = "current thread chosen", "", None
         self.refresh()
+
+    def undo(self) -> None:
+        """Back to before the last key or command that moved the program."""
+        self.did = ""
+        self.do_command("back")
 
     def to_call(self, n: int) -> None:
         if 0 <= n < len(self.frames):
@@ -358,9 +515,9 @@ class Screen:
             self.refresh_call()
 
     def to_page(self, name: str) -> None:
-        if self.page != "HELP":
+        if self.page in PAGES:
             self.before = self.page
-        self.page = name
+        self.page, self.picked = name, None
         self.load_page()
 
     def next_page(self, by: int) -> None:
@@ -376,9 +533,14 @@ class Screen:
         self.refresh(follows=False)
 
     def choose_step(self) -> None:
+        """Enter on a step: it happens. The cursor stays on the same step if it can happen again, or else where it was."""
         at = self.lines.get("STEPS", 0)
-        if at < len(self.steps):
-            self.do_command(f"do {self.steps[at]['step']}")
+        step = self.row_steps[at] if at < len(self.row_steps) else None
+        if step is not None:
+            self.do_command(f"do {step['step']}")
+            self.did = f"{step['step']} {step['about']}".strip()
+            names = [s and s["step"] for s in self.row_steps]
+            self.on_a_row(names, step["step"])
 
     def move_cursor(self, by: int) -> None:
         if self.page == "SOURCE":
@@ -386,6 +548,11 @@ class Screen:
         else:
             last = max(len(self.rows.get(self.page, ())) - 1, 0)
             self.lines[self.page] = min(max(self.lines.get(self.page, 0) + by, 0), last)
+            if self.page == "STEPS":
+                self.on_a_row(self.row_steps, by=by)
+            elif self.page == "THREADS" and not self.is_running and not self.is_over:
+                # The stack below the table is that of the thread under the cursor.
+                self.load_page()
 
     def toggle_alone(self) -> None:
         self.is_alone = not self.is_alone
@@ -408,13 +575,13 @@ class Screen:
     def draw(self, width: int, height: int) -> list[Line]:
         """Draws the whole screen with the given number of lines and characters per line."""
         below = max(height // 4, 4)
-        above = height - below - 4
+        above = height - below - 5
         right = max(width // 3, 24)
         left = width - right - 1
         lines: list[Line] = [self.tabs(width)]
         if self.page == "SOURCE":
             name = pathlib.Path(self.path).name if self.path else "no source"
-            lines.append([(cut(f" {name}", left), "title"), ("│", "frame"), (cut(f" {self.why}", right), "title")])
+            lines.append([(cut(f" {name}", left), "title"), ("│", "frame"), (cut(f" {self.counted()}", right), "title")])
             sides = self.sides()[:above]
             for i, source in enumerate(self.sources(above)):
                 side = sides[i] if i < len(sides) else ("", "")
@@ -426,7 +593,7 @@ class Screen:
             top = min(self.tops.get(self.page, 0), at, max(len(rows) - above, 0))
             top = self.tops[self.page] = max(top, at - above + 1)
             lines.append([(cut(f" {self.title()}  line {at + 1} of {len(rows)}", left), "title"), ("│", "frame"),
-                          (cut(f" {self.why}", right), "title")])
+                          (cut(f" {self.counted()}", right), "title")])
             for i in range(top, top + above):
                 words, look = rows[i] if i < len(rows) else ("", "")
                 lines.append([(cut(f"{'>' if i == at and rows else ' '}{words}", width), look or ("cursor" if i == at else ""))])
@@ -435,14 +602,30 @@ class Screen:
         shown = said[-below:]
         lines += [[(cut(f" {words}", width), "console")] for words in shown]
         lines += [[(" " * width, "")] for _ in range(below - len(shown))]
+        lines.append([(cut(f" {self.status()}", width), "status")])
         keys = f"{'/' if self.finds else ':'}{self.typed}_" if self.typed is not None else " p pause" if self.is_running else f" {KEYS if self.page == 'SOURCE' else PAGE_KEYS}"
         lines.append([(cut(keys, width), "keys")])
         return lines
+
+    def counted(self) -> str:
+        """How many steps were done so far."""
+        return f"after {self.steps_done} steps"
+
+    def status(self) -> str:
+        """In a line: why the program stands, the current thread and where it is, what the last step did, and its next step."""
+        if self.is_running:
+            return "running"
+        me = self.info.get(self.at)
+        where = f"{me['name'] or me['who']} at {me['at'] or 'its beginning'}" if me else ""
+        parts = [self.why, where, f"did: {self.did}" if self.did else "", f"next: {me['next']}" if me else ""]
+        return "  |  ".join(p for p in parts if p)
 
     def title(self) -> str:
         """Which page, and of which machine."""
         if self.page == "HELP":
             return "KEYS"
+        if self.page == "KEPT":
+            return "KEPT"
         name = next((m["name"] for m in self.machines if m["number"] == self.machine), "")
         wanted = f"  /{self.wanted[self.page]}" if self.wanted.get(self.page) else ""
         return f"{self.page}  machine {self.machine} {name}{f' of {len(self.machines)}' if len(self.machines) > 1 else ''}{wanted}"
@@ -563,7 +746,7 @@ def run(**launch: Any) -> int:
             curses.init_pair(i, colour, -1)
         looks = {"title": curses.A_REVERSE, "head": curses.color_pair(1) | curses.A_BOLD, "now": curses.color_pair(2) | curses.A_BOLD,
                  "cursor": curses.A_UNDERLINE, "split": curses.color_pair(3), "keys": curses.A_REVERSE, "console": curses.color_pair(4),
-                 "frame": curses.A_DIM, "tab": curses.color_pair(2) | curses.A_BOLD}
+                 "frame": curses.A_DIM, "tab": curses.color_pair(2) | curses.A_BOLD, "status": curses.A_BOLD}
         window.timeout(50)
         while not screen.is_over:
             height, width = window.getmaxyx()
@@ -572,7 +755,9 @@ def run(**launch: Any) -> int:
                 x = 0
                 for words, look in line:
                     # The last letter of the last line would have the terminal scroll.
-                    window.addnstr(y, x, words, width - x - (y == height - 1), looks.get(look, 0))
+                    room = width - x - (y == height - 1)
+                    if words and room > 0:
+                        window.addnstr(y, x, words, room, looks.get(look, 0))
                     x += len(words)
             window.refresh()
             try:

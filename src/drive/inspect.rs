@@ -175,6 +175,32 @@ impl World {
         c.statics.iter().map(|f| (f.name.clone(), value(f, c.statics_at, &process.memory))).collect()
     }
 
+    /// The names of the classes that a JVM has loaded, without those of arrays.
+    pub fn class_names(&self, of: (u32, u32)) -> Vec<String> {
+        let Some(jvm) = self.process_of(of).and_then(|p| p.jvm()) else { return vec![] };
+        jvm.classes.iter().filter(|c| c.element.is_none()).map(|c| shown(&c.name)).collect()
+    }
+
+    /// Of each loaded class of this name, with its package or without: its whole name, its fields (those of the classes
+    /// above too, and its static ones), and its methods.
+    pub fn members_named(&self, of: (u32, u32), class: &str) -> Vec<(String, Vec<String>, Vec<String>)> {
+        let Some(jvm) = self.process_of(of).and_then(|p| p.jvm()) else { return vec![] };
+        let class = class.replace('/', ".");
+        let is = |c: &crate::jvm::Class| c.element.is_none() && is_class(&shown(&c.name), &class);
+        let members = |(n, c): (u32, &crate::jvm::Class)| {
+            let fields = c.fields.iter().chain(c.statics.iter()).map(|f| f.name.clone()).collect();
+            let own = jvm.methods.iter().filter(|m| m.class == n && m.member.is_some());
+            (shown(&c.name), fields, own.map(|m| super::point::parted(&m.name).1.to_string()).collect())
+        };
+        (0..).zip(&jvm.classes).filter(|(_, c)| is(c)).map(members).collect()
+    }
+
+    /// The classes of this name in the JDK of a machine, loaded or not.
+    pub fn jdk_classes_named(&self, m: u32, name: &str) -> Vec<String> {
+        let jdk = self.machines.get(m as usize).and_then(|m| m.disk.jdk.as_ref());
+        jdk.map_or(vec![], |jdk| jdk.classes_named(name))
+    }
+
     /// The field, and where it is.
     pub(crate) fn static_at(&self, of: (u32, u32), name: &str) -> Option<(&Field, u64)> {
         let jvm = self.process_of(of)?.jvm()?;

@@ -614,11 +614,6 @@ impl Process {
                 if let Program::Jvm(j) = &self.program {
                     *out += &crate::jvm::continuations::shown(j);
                 }
-                for (fd, n) in self.numbers.iter().enumerate() {
-                    if let Some(n) = n {
-                        *out += &format!("number {fd}: open file {n}\n");
-                    }
-                }
                 if let Some(status) = self.ended {
                     *out += &format!("ended with {status}\n");
                 }

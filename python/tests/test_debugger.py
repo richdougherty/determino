@@ -295,6 +295,78 @@ class Talks(unittest.TestCase):
             main(["--quirk", "c1-keeps-own-stores:off", "--quirk", "macos-sync", "classes", "Main"])
         self.assertEqual(java.call_args.kwargs["quirks"], {"c1-keeps-own-stores": False, "macos-sync": True})
 
+    def embrace(self):
+        w = determino.World()
+        w.java(CLASSES, "Embrace")
+        self.debugger = Debugger(w, None, self.said.append)
+
+    def test_a_run_that_rests_says_why(self):
+        self.embrace()
+        self.assertEqual(self.say("why"), "a thread can go")
+        said = self.say("go").splitlines()
+        self.assertRegex(said[0], r"after \d+ steps, nothing more can happen")
+        self.assertEqual(said[1], 'deadlock: 0/0/1 "left-first", 0/0/2 "right-first" wait for one another')
+        self.assertRegex(said[2], r'  0/0/1 "left-first" BLOCKED on java.lang.Object@\d+, held by 0/0/2 "right-first"')
+        self.assertEqual(self.say("why").splitlines(), said[1:])
+        # A thread that cannot reach another line says the same.
+        self.assertIn("did not reach another line: deadlock: 0/0/1", self.say("thread left-first", "line"))
+        # Of a program that is over, the end is said, and nothing else.
+        self.setUp()
+        self.assertRegex(self.say("go"), r"nothing more can happen\nmachine 0: the program ended with 0\nconsole 0")
+        self.assertEqual(self.say("why"), "over: no thread is left")
+
+    def test_a_name_that_is_not_there_is_refused_with_those_near_it(self):
+        self.assertEqual(self.say("brek Buffers.main"), "unknown command 'brek'; near matches: break, free, back; try help")
+        for wrong, why in {"break Buffers.mian": "Buffers has no method mian; near matches: main",
+                           "break store Buffers.z": "Buffers has no field z; there are: ra, rb, x, y",
+                           "break Bufers.main": "no class Bufers is loaded or on the class path; near matches: Buffers",
+                           "break Bufers:16": "no class Bufers is loaded or on the class path; near matches: Buffers",
+                           "until new Bufers": "no class Bufers is loaded",
+                           "go lock Bufers": "no class Bufers is loaded",
+                           "rgo store Buffers.z": "Buffers has no field z",
+                           "watch Buffers.main": "Buffers has no field main; it is a method",
+                           "break Buffers.x": "Buffers has no method x; it is a field: `watch Buffers.x` stops before each write of it",
+                           "catch Bufers": "no class Bufers is loaded"}.items():
+            self.assertIn(why, self.say(wrong), wrong)
+        self.assertEqual(self.say("break"), "no breakpoints")
+        # A class that comes later, of the program or of the JDK, is known all the same; and one of the JDK is said to be unchecked.
+        self.assertEqual(self.say("break java.util.concurrent.Phaser.register"),
+                         "java.util.concurrent.Phaser is not loaded yet: its fields and methods are not checked\n0 java.util.concurrent.Phaser.register")
+        self.assertEqual(self.say("break Buffers.lambda$main$0", "break Buffers:16", "break new int[]", "break lock Buffers").splitlines()[-3:],
+                         ["1 Buffers.lambda$main$0", "2 Buffers:16", "3 new int[]", "4 lock Buffers"][-3:])
+
+    def test_a_field_is_watched(self):
+        self.assertEqual(self.say("watch Buffers.x"), "0 store Buffers.x\n1 swap Buffers.x")
+        self.assertRegex(self.say("go"), r"Thread-0 at Buffers.lambda\$main\$0:8: store Buffers.x = 1")
+        self.assertIn("nothing more can happen", self.say("go"))
+
+    def test_an_exception_is_caught_by_its_class(self):
+        w = determino.World()
+        w.java(str(GUESTS / "debugged" / "files"), "shop.Till")
+        self.debugger = Debugger(w, None, self.said.append)
+        # It is not loaded yet, which is said.
+        self.assertEqual(self.say("catch IllegalStateException"),
+                         "java.lang.IllegalStateException is not loaded yet: its fields and methods are not checked\ncatch IllegalStateException")
+        said = self.say("go")
+        # The one of another class that comes first is gone past.
+        self.assertIn("main at shop.Till.main:40", said)
+        self.assertIn("about to throw java.lang.IllegalStateException", said)
+        self.assertEqual(self.say("catch off", "catch"), "no breakpoints\ncatch any exception")
+        self.assertIn("about to throw java.lang.IllegalArgumentException", self.say("back", "go"))
+
+    def test_kept_moments_are_listed_with_their_steps(self):
+        self.assertIn("nothing is kept", self.say("keep"))
+        self.say("keep start", "until Buffers.main:16", "keep later")
+        self.assertRegex(self.say("keep"), r"start: after 0 steps\nlater: after \d+ steps")
+        self.assertIn("nothing kept as latr; near matches: later", self.say("restore latr"))
+
+    def test_a_breakpoint_whose_line_first_links_a_class_is_left_at_once(self):
+        w = determino.World()
+        w.java(str(GUESTS / "debugged" / "files"), "shop.Till")
+        self.debugger = Debugger(w, None, self.said.append)
+        self.assertIn("main at shop.Till.main:30: own links new", self.say("break shop.Till:30", "break shop.Till:32", "go"))
+        self.assertIn("main at shop.Till.main:32", self.say("go"))
+
     def test_all_commands_are_told_of(self):
         for name in [n[3:] for n in dir(Debugger) if n.startswith("do_")]:
             self.assertIn(name, HELP + " help", name)

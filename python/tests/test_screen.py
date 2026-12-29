@@ -60,8 +60,26 @@ class Keys(unittest.TestCase):
         self.screen()
         self.assertIn("in memory  0", self.after(":views shop.Till.opened"))
         self.assertIn("no local variable", self.after(":print nothing"))
-        self.assertIn("before each write of: shop.Till.opened", self.after(":break shop.Till.opened"))
-        self.assertRegex(self.after("c"), r"data breakpoint")
+        self.assertIn("shop.Till has no method opened; it is a field: `watch shop.Till.opened`", self.after(":break shop.Till.opened"))
+        self.assertIn("0 store shop.Till.opened", self.after(":watch shop.Till.opened"))
+        self.assertIn(" breakpoint: store shop.Till.opened  |  main at shop.Till.main:29  |  next: store shop.Till.opened = 1", self.after("c"))
+
+    def test_a_wrong_name_is_refused_with_those_near_it(self):
+        self.screen()
+        self.assertIn("unknown command 'wach'; near matches: watch, catch", self.after(":wach shop.Till.opened"))
+        self.assertIn("shop.Till has no field opned; near matches: opened", self.after(":watch shop.Till.opned"))
+        self.assertIn("no class shop.Tull is loaded or on the class path; near matches: shop.Till", self.after(":break shop.Tull.pay"))
+        self.assertIn("unknown command 'prnt'; near matches: print", self.after(":prnt who"))
+        # A class of the JDK that is not loaded yet is taken as it is, and that is said.
+        self.assertIn("java.util.concurrent.Phaser is not loaded yet", self.after(":break Phaser.register"))
+
+    def test_an_exception_is_stopped_before_by_its_class(self):
+        self.screen()
+        self.assertIn("catch IllegalArgumentException", self.after(":catch IllegalArgumentException"))
+        stopped = self.after("c")
+        self.assertIn(" exception: ", stopped)
+        self.assertIn("main at shop.Till.refuses:22", stopped)
+        self.assertIn("no breakpoints", self.after(":catch off"))
 
     def test_a_local_and_a_field_get_other_values(self):
         self.screen()
@@ -94,8 +112,8 @@ class Keys(unittest.TestCase):
     def test_each_page_shows_its_part_of_the_machine(self):
         self.screen()
         shown = {key: self.after(key) for key in "234567890"}
-        for key, words in {"2": ["THREADS  machine 0 m0", "MACHINES", "machine 0 m0: ", "shop/Till.main", "LOCKS"],
-                           "3": ["STEPS  machine 0 m0", ">0/0/0 "], "4": ["PROCESSORS", "memory model plain", "STORES", "java.lang.Thread.MAX_PRIORITY = 10"],
+        for key, words in {"2": ["THREADS  machine 0 m0", "MACHINES", "machine 0 m0: ", "shop.Till.main:29", "LOCKS", "STACK of 0/0/0 main"],
+                           "3": ["STEPS  machine 0 m0", " THREADS", ">0/0/0 "], "4": ["PROCESSORS", "memory model plain", "STORES", "java.lang.Thread.MAX_PRIORITY = 10"],
                            "5": ["bytes used", "java.lang.String"], "6": ["0 methods compiled"],
                            "7": ["pid 1, java shop.Till (HotSpot, JDK ", "fd 1: open file 0, Console"],
                            "8": ["/app/shop/Till.class: "], "9": ["NETWORK  machine 0 m0"], "0": ["+ machines: 1 entry"]}.items():
@@ -119,10 +137,10 @@ class Keys(unittest.TestCase):
         self.assertIn("MEMORY  machine 0 m0  /shop.Till.opened  line 1 of 3", self.after("N"))
         self.assertIn("shop.Till.opened = 1", self.after("n"))
         self.assertIn("java.lang.Thread.MAX_PRIORITY = 10", self.after("/"))
-        self.assertIn("main line 31", self.after("2", "n").replace("([Ljava/lang/String;)V", ""))
-        self.assertIn(">  0/0/0 own shop/Till.pay", self.after("n", "s", *["down"] * 5))
-        self.assertIn("LOCKS", self.after("end"))
-        self.assertIn(">MACHINES", self.after("home"))
+        self.assertRegex(self.after("2", "n"), r">▶ +0/0/0 +main +RUNNABLE +0 +shop.Till.main:31")
+        self.assertRegex(self.after("n", "s"), r"   shop.Till.pay:14 *\n   shop.Till.main:32")
+        self.assertIn(">  network: ", self.after("end"))
+        self.assertRegex(self.after("home"), r">  +ID +NAME +STATE +WAITS ON +HELD BY +STORES +AT")
 
     def test_a_step_is_chosen_with_the_cursor(self):
         self.screen("Buffers", memory="x86", classPath=CLASSES)
@@ -130,15 +148,24 @@ class Keys(unittest.TestCase):
         self.assertIn(waiting, self.after(":begin Thread-0", ":until load Buffers.y", "4"))
         self.assertIn(", 1 stores in its buffer", self.after())
         steps = self.after("3")
-        self.assertRegex(steps, r">0/0/1 +load Buffers.y")
-        self.assertRegex(steps, r"\n drain 0/0/1 +Buffers.x = 1")
+        # The steps of threads, each with its thread's name, and below them those of the machine's parts.
+        self.assertRegex(steps, r" THREADS *\n>0/0/1 +Thread-0 +load Buffers.y")
+        self.assertRegex(steps, r"\n STORES .*\n drain 0/0/1 +Buffers.x = 1")
         self.assertEqual([s["step"] for s in self.it.steps][:2], ["0/0/1", "drain 0/0/1"])
-        steps = self.after("down", "enter")
+        # The cursor goes over the headings.
+        self.assertRegex(self.after("down", "down"), r"\n>drain 0/0/1 +Buffers.x = 1")
+        self.assertRegex(self.after("down", "up", "up", "up", "down", "down"), r"\n>drain 0/0/1 +Buffers.x = 1")
+        steps = self.after("enter")
         self.assertIn("> do drain 0/0/1", steps)
-        self.assertNotIn("drain 0/0/1 ", steps.replace("> do drain 0/0/1 ", ""))
+        self.assertNotIn("drain 0/0/1 ", steps.replace("> do drain 0/0/1 ", "").replace("did: drain 0/0/1 ", ""))
+        self.assertIn("  |  did: drain 0/0/1 Buffers.x = 1  |  ", steps)
+        # The step is gone: the cursor is on the nearest one that is left.
+        self.assertRegex(steps, r"\n>0/0/2 +Thread-1 +own")
+        # A thread has a next step after this one, and the cursor stays on it.
+        self.assertRegex(self.after("enter"), r"\n>0/0/2 +Thread-1 +\S.*\n(.*\n)* > do 0/0/2 *\n")
         self.assertNotIn(waiting, self.after("4"))
         # And back, as after any other command.
-        self.assertIn(waiting, self.after(":back"))
+        self.assertIn(waiting, self.after(":back", ":back"))
 
     def test_the_tree_of_the_state_opens_and_closes(self):
         self.screen()
@@ -183,7 +210,7 @@ class Keys(unittest.TestCase):
         self.assertIn("machine 1 other: ", self.after())
         other = self.after("M")
         self.assertIn("THREADS  machine 1 other of 2", other)
-        self.assertIn("1/0/0 own ", other)
+        self.assertRegex(other, r">▶ +1/0/0 +main +RUNNABLE")
         self.assertIn("memory model x86", self.after("4"))
         # Its thread is the current one, and goes on.
         self.assertIn("▶ 1: main", self.after("1"))
@@ -193,6 +220,73 @@ class Keys(unittest.TestCase):
         self.assertIn("there is no machine 2", self.after(":machine 2"))
         self.assertIn("MEMORY  machine 1 other of 2", self.after("M"))
         self.assertIn("MEMORY  machine 0 till of 2", self.after("M"))
+
+    def test_why_nothing_goes_on_is_said_and_the_table_of_threads_shows_who_waits_for_whom(self):
+        self.screen("Embrace", classPath=CLASSES)
+        ended = self.after("c")
+        self.assertIn(' deadlock: 0/0/1 "left-first", 0/0/2 "right-first" wait for one another  |  left-first at Embrace.lambda$main$1:', ended)
+        table = self.after("2")
+        self.assertRegex(table, r">▶ +0/0/1 +left-first +BLOCKED +java.lang.Object@(\d+) +0/0/2 right-first +0 +Embrace.lambda\$main\$1:\d+")
+        self.assertRegex(table, r"\n +0/0/2 +right-first +BLOCKED +java.lang.Object@\d+ +0/0/1 left-first +0 +Embrace")
+        self.assertRegex(table, r" STACK of 0/0/1 left-first  next: lock java.lang.Object@\d+ *\n   Embrace.lambda\$main\$1:")
+        # The stack is that of the thread under the cursor, and Enter makes that thread the current one.
+        other = self.after("down")
+        self.assertRegex(other, r">  +0/0/2 +right-first")
+        self.assertIn(" STACK of 0/0/2 right-first", other)
+        self.assertRegex(self.after("enter"), r">▶ +0/0/2 +right-first")
+        self.assertIn("  |  right-first at Embrace.lambda$main$0:", self.after())
+        self.assertIn("0/0/1 \"left-first\" BLOCKED on java.lang.Object@", self.after(":why"))
+        # A held thread is marked.
+        self.assertRegex(self.after(":hold left-first"), r"left-first +BLOCKED \(held\)")
+
+    def test_the_line_of_the_cursor_is_run_to_and_gone_back_to(self):
+        self.screen()
+        [self.it.key("down") for _ in range(32 - 29)]
+        at_32 = self.after("r")
+        self.assertRegex(at_32, r"▶  32 ")
+        self.assertNotIn("●", at_32)
+        self.assertEqual(self.it.breaks.get(self.it.path, set()), set())
+        [self.it.key("up") for _ in range(32 - 30)]
+        self.assertRegex(self.after("R"), r"▶  30 ")
+        # A line without code is refused.
+        self.assertIn("no code at the line of the cursor or after it", self.after("end", "r"))
+        [self.it.key("up") for _ in range(42 - 30)]
+        # A breakpoint that was there before is there afterwards.
+        self.after("b")
+        [self.it.key("down") for _ in range(2)]
+        self.assertRegex(self.after("r"), r"▶  32 ")
+        self.assertEqual(self.it.breaks[self.it.path], {30})
+
+    def test_the_last_move_is_undone_whichever_key_made_it(self):
+        self.screen()
+        self.assertRegex(self.after("n", "n"), r"▶  31 ")
+        self.assertRegex(self.after("backspace"), r"▶  30 ")
+        self.assertRegex(self.after("c", "U"), r"▶  30 ")
+        one = self.after("i")
+        self.assertIn("  |  did: own ", one)
+        self.assertRegex(self.after("U", ":step", "U", "U"), r"▶  29 ")
+
+    def test_moments_are_kept_and_gone_back_to(self):
+        self.screen()
+        self.assertIn("none yet: K keeps this moment", self.after("k"))
+        self.assertIn("kept as 1", self.after("escape", "n", "K"))
+        self.after("n", ":keep later")
+        steps = self.it.steps_done
+        kept = self.after("n", "k")
+        self.assertRegex(kept, rf" KEPT MOMENTS  now after \d+ steps *\n>1 +after \d+ steps *\n later +after {steps} steps")
+        self.assertRegex(self.after("down", "enter", "k"), r"▶  31 ")
+        self.assertEqual(self.it.steps_done, steps)
+        self.assertRegex(self.after("k", "up", "enter", "1"), r"▶  30 ")
+
+    def test_the_thread_before_and_the_next_one_are_chosen(self):
+        self.screen("Embrace", classPath=CLASSES)
+        self.after("c")
+        self.assertIn("  |  right-first at ", self.after("t"))
+        self.assertIn("  |  left-first at ", self.after("T"))
+        self.assertIn("  |  main at ", self.after("T"))
+        # What is typed without a call to name is about the current thread.
+        self.assertIn("*0/0/0 main", self.after(":threads"))
+        self.assertIn("*0/0/2 right-first", self.after("T", ":threads"))
 
     def test_keys_are_named_in_a_line_of_text(self):
         self.assertEqual(keys_of("n n 3 down enter :look disk"), ["n", "n", "3", "down", "enter", *":look disk", "enter"])
@@ -207,8 +301,8 @@ class Keys(unittest.TestCase):
         self.assertEqual((p.returncode, p.stderr), (0, ""))
         lines = p.stdout.splitlines()
         self.assertEqual((len(lines), max(map(len, lines))), (30, 100))
-        self.assertIn(" STEPS  machine 0 m0  line 1 of 1", lines[1])
-        self.assertRegex(lines[2], r">0/0/0 +\S")
+        self.assertIn(" STEPS  machine 0 m0  line 2 of 2", lines[1])
+        self.assertRegex(lines[3], r">0/0/0 +main +\S")
         self.assertIn(' "m0"', lines)
         frames = printed("n 2", 100, 30, True, mainClass="shop.Till", classPath=str(DEBUGGED / "files"), sourcePaths=[str(DEBUGGED)])
         self.assertEqual(re.findall(r"^--- .*$", frames, re.M), ["--- start", "--- n", "--- 2"])

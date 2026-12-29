@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import difflib
 import json
 import os
 import pathlib
@@ -16,10 +17,11 @@ from typing import Any, BinaryIO, Callable, Iterable, Iterator, Optional
 
 from . import Array, Call, NotModelled, NotReached, Object, Point, Thread, View, Views, World, address, class_name, fields
 from ._export import Made
+from ._points import typed
 from ._expressions import Refused, Scope, follow
 from ._picture import picture
 from ._sources import Sources
-from .debugger import COMMANDS, Debugger, Effect, at_work, full_name
+from .debugger import COMMANDS, MAX_UNDO, Debugger, Effect, at_work, full_name, leaves, position
 
 #: What a client asks for that has no value.
 NO_VALUE = (NotModelled, Refused, ValueError, KeyError, IndexError, AttributeError, TypeError, OverflowError)
@@ -115,6 +117,8 @@ class Adapter:
         self.shown: list[tuple[Callable[..., list[dict]], Optional[Callable[[str, object], None]]]] = []
         # The call that was looked at last: what is typed as a value is one of it.
         self.looked: tuple[Optional[Thread], int] = None, 0
+        # The thread that the client stopped at or chose last: what is asked without a frame is about it.
+        self.chosen: Optional[tuple[int, int, int]] = None
         self.is_configured = self.is_launched = self.is_over = False
         self.stops_first = self.stops_last = False
         self.main: Optional[str] = None
@@ -271,8 +275,17 @@ class Adapter:
 
     def on_set_data_breakpoints(self, asked: dict) -> dict:
         kinds = {"read": ["load"], "write": ["store", "swap"], "readWrite": [""]}
-        return self.set_breaks("data breakpoint", [(Point("place", b["dataId"], kinds[b.get("accessType", "write")][0]), b)
-                                             for b in asked["breakpoints"]])
+        breaks, told = [], []
+        for b in asked["breakpoints"]:
+            points = [Point("place", b["dataId"], kind) for kind in kinds[b.get("accessType", "write")]]
+            if self.debugger:
+                self.debugger.names.check(self.frame(None)[0].process, points[0])
+            # One breakpoint for the client, whichever kind of write it is.
+            first = self.new_break("data breakpoint", points[0], b)
+            breaks += [first, *(Break(first.id, p, first.reason, b) for p in points[1:])]
+            told.append({"id": first.id, "verified": True})
+        self.breaks["data breakpoint"] = breaks
+        return {"breakpoints": told}
 
     def on_data_breakpoint_info(self, asked: dict) -> dict:
         name = asked["name"]
@@ -297,7 +310,16 @@ class Adapter:
 
     # Going on
 
+    def remember(self, t: Optional[Thread] = None) -> None:
+        """The debugger's `back` returns to this moment, as it does to the one before each of its own commands."""
+        d = self.debugger
+        if t is not None and not t.is_gone:
+            d.who, d.number, d.call = t.who, t.who[0], 0
+        d.undo.append(d.state())
+        del d.undo[:-MAX_UNDO]
+
     def on_continue(self, asked: dict) -> dict:
+        self.remember(self.thread(asked["threadId"]) if asked.get("threadId") else None)
         only = self.only(asked)
         self.next_action = lambda: self.resume(only=only)
         return {"allThreadsContinued": not only}
@@ -313,6 +335,7 @@ class Adapter:
 
     def step(self, asked: dict, to: Callable[[Thread], Point]) -> None:
         t, only = self.thread(asked["threadId"]), self.only(asked)
+        self.remember(t)
         if asked.get("granularity") == "instruction":
             t.step()
             self.next_action = lambda: self.stopped("step", t)
@@ -322,21 +345,26 @@ class Adapter:
 
     def on_step_back(self, asked: dict) -> None:
         t = self.thread(asked["threadId"])
+        self.remember(t)
         t.back_a_step() if asked.get("granularity") == "instruction" else t.back_a_line()
         self.next_action = lambda: self.stopped_earlier("step", t)
 
     def on_reverse_continue(self, _: dict) -> None:
+        self.remember()
         self.next_action = self.reverse
 
     def reverse(self) -> None:
         """To the last time that it came to a breakpoint, or else to the beginning."""
         breaks = [b for some in self.breaks.values() for b in some if not b.log]
-        points = [b.point for b in breaks] + ([Point("throws")] if self.filters else [])
+        own = self.debugger.points
+        points = [b.point for b in breaks] + own + ([Point("throws")] if self.filters or self.debugger.catches else [])
         while t := self.world.back_to(*points) if points else None:
             for b in breaks:
                 # How often it came by isn't counted backwards.
                 if t.is_at(b.point) and (not b.condition or self.holds(b.condition, t)):
                     return self.stopped_earlier(b.reason, t, hitBreakpointIds=[b.id])
+            if own and t.is_at(*own):
+                return self.stopped_earlier("breakpoint", t)
             if self.is_a_throw(t):
                 return self.stopped_earlier("exception", t)
         while self.world.undo():
@@ -351,10 +379,10 @@ class Adapter:
 
     def is_a_throw(self, t: Thread) -> bool:
         """One that the client wants to see."""
-        if not (self.filters and t.is_at(Point("throws")) and t.calls and t.calls[0].class_name):
+        if not ((self.filters or self.debugger.catches) and t.is_at(Point("throws")) and t.calls and t.calls[0].class_name):
             return False
         found = self.world._native.throws(t.who)
-        return bool(found) and ("caught" if found[1] else "uncaught") in self.filters
+        return bool(found) and (("caught" if found[1] else "uncaught") in self.filters or self.debugger.is_caught(t))
 
     def only(self, asked: dict) -> list[Thread]:
         return [self.thread(asked["threadId"])] if asked.get("singleThread") else []
@@ -366,45 +394,49 @@ class Adapter:
     def resume(self, stepping: Optional[Thread] = None, to: Optional[Point] = None, only: Iterable[Thread] = ()) -> None:
         """Until there is something to tell the client, which can ask in between."""
         self.forget()
-        only, first, waits = list(only), True, []
+        only, first = list(only), True
+        # Those that stand at a point and were told of: each with where it stands, and it counts again once it has left.
+        waits: list[tuple[Thread, Optional[tuple]]] = []
         while True:
             # The client can set others while the program goes on.
             breaks = [b for some in self.breaks.values() for b in some]
             points: list[tuple[list, Point]] = [([], b.point) for b in breaks]
-            if self.filters:
+            # Those of the debugger's own commands `break`, `watch` and `catch`.
+            own = list(self.debugger.points)
+            points += [([], p) for p in own]
+            if self.filters or self.debugger.catches:
                 points.append(([], Point("throws")))
             if stepping and to:
                 points.append(([stepping.who], to))
             if first:
                 waits = self.leave_points(points, only)
             first = False
-            waits = [t for t in waits if not t.is_gone and not t.can_go]
+            waits = [(t, at) for t, at in waits if not t.is_gone and position(t) == at]
             # A held thread can still be told to go alone.
             ended = self.world._run_to(points, sorted(self.debugger.held_parts) if only else self.debugger.all_held, only,
-                                       max_steps=SLICE, past=waits)
+                                       max_steps=SLICE, past=[t for t, _ in waits])
             self.report_changes()
             if ended.thread:
-                why = self.reason(ended.thread, points, breaks, stepping)
+                why = self.reason(ended.thread, points, breaks, stepping, own)
                 if why:
                     return self.stopped(why[0], ended.thread, **why[1])
-                ended.thread.step()
+                if not leaves(ended.thread, [p for who, p in points if not who or ended.thread.who in who]):
+                    waits.append((ended.thread, position(ended.thread)))
             elif ended.reason != "limit":
                 return self.stopped_for_good()
             elif self.answer_waiting():
                 return None
 
-    def leave_points(self, points: list, only: list[Thread]) -> list[Thread]:
-        """Whoever was stopped somewhere goes on from there first. Returns those that have to wait there: they have been told
-        of already."""
+    def leave_points(self, points: list, only: list[Thread]) -> list[tuple[Thread, Optional[tuple]]]:
+        """Whoever was stopped somewhere goes on from there first. Returns those that still stand there, each with where:
+        they have been told of already."""
         waits = []
         held = {t.who for t in only}
         for t in self.world.threads:
             mine = [p for who, p in points if not who or t.who in who]
             if (t.who in held if held else t.who not in self.debugger.held) and mine and t.is_at(*mine):
-                if t.can_go:
-                    t.step()
-                else:
-                    waits.append(t)
+                if not leaves(t, mine):
+                    waits.append((t, position(t)))
         return waits
 
     def answer_waiting(self) -> bool:
@@ -420,7 +452,8 @@ class Adapter:
             self.next_action = None
         return False
 
-    def reason(self, t: Thread, points: list, breaks: list[Break], stepping: Optional[Thread]) -> Optional[tuple[str, dict]]:
+    def reason(self, t: Thread, points: list, breaks: list[Break], stepping: Optional[Thread],
+               own: Iterable[Point] = ()) -> Optional[tuple[str, dict]]:
         """Why it stops here; None if it doesn't after all."""
         hit = []
         for b in (b for b in breaks if t.is_at(b.point)):
@@ -434,6 +467,8 @@ class Adapter:
             hit.append(b)
         if hit:
             return hit[0].reason, {"hitBreakpointIds": [b.id for b in hit]}
+        if at := next((p for p in own if t.is_at(p)), None):
+            return "breakpoint", {"text": typed(at)}
         if self.is_a_throw(t):
             return "exception", {"text": self.text(t.process.object_at(self.world._native.throws(t.who)[0]))}
         if stepping and t == stepping and t.is_at(points[-1][1]):
@@ -460,14 +495,18 @@ class Adapter:
 
     def stopped(self, reason: str, t: Thread, **more: Any) -> None:
         self.report_changes()
+        self.chosen = t.who
         self.event("stopped", reason=reason, threadId=self.number(t), allThreadsStopped=True, **more)
 
     def stopped_for_good(self) -> None:
         """Nothing more can happen: the program has ended, or all of it waits forever."""
         waits = [t for t in self.world.threads if t.process.status is None and t.calls]
         if waits and self.world.machines[0].status is None:
-            return self.stopped("pause", waits[0], description="Nothing more can happen",
-                                text="No thread can go on, and there is nothing that they wait for")
+            rest = self.world.rest()
+            # A thread of a deadlock, if it is one.
+            first = next((t for t in waits if t in rest.threads), waits[0])
+            why = str(rest).split("\n")[0] if rest.kind != "goes" else "the threads that can go are held"
+            return self.stopped("pause", first, description="Nothing more can happen", text=why)
         status = self.world.machines[0].status
         if self.stops_last:
             # The first thread is gone, but the client needs one to go back from.
@@ -529,7 +568,10 @@ class Adapter:
 
     def frame(self, number: Optional[int]) -> tuple[Thread, int]:
         if number is None:
-            # At the end there is none left, and some commands need none.
+            # The one that the client stopped at or chose. At the end there is none left, and some commands need none.
+            chosen = Thread(self.world, self.chosen) if self.chosen else None
+            if chosen is not None and not chosen.is_gone:
+                return chosen, 0
             return next(iter(self.world.threads), self.debugger.thread), 0
         if not 0 < number <= len(self.frames):
             raise Failed("the program has advanced since then")
@@ -537,6 +579,7 @@ class Adapter:
 
     def on_scopes(self, asked: dict) -> dict:
         t, i = self.looked = self.frame(asked["frameId"])
+        self.chosen = t.who
         c = t.calls[i]
 
         def local_variables() -> list[dict]:
@@ -658,7 +701,15 @@ class Adapter:
         name = full_name(words.split()[0]) if words else ""
         if asked.get("context") == "repl" and name in COMMANDS and name not in (t.calls[call].raw_locals if t.calls else {}):
             return self.do_command(words, name, t, call)
-        shown = self.variable("", self.value(words, t, call))
+        try:
+            shown = self.variable("", self.value(words, t, call))
+        except Refused as e:
+            # What was typed may have been meant as a command: more so if words follow it.
+            found = difflib.get_close_matches(name, COMMANDS, n=3, cutoff=0.6) if asked.get("context") == "repl" else []
+            if not found:
+                raise
+            unknown = f"unknown command {name!r}; near matches: {', '.join(found)}"
+            raise Refused(f"{unknown}; as an expression: {e}" if " " in words else f"{e}; {unknown}") from None
         return {"result": shown["value"], **{k: v for k, v in shown.items() if k in ("type", "variablesReference", "indexedVariables")}}
 
     def do_command(self, words: str, name: str, t: Thread, call: int) -> dict:
@@ -697,7 +748,8 @@ class Adapter:
         words = asked["words"].strip()
         name = full_name(words.split()[0]) if words else ""
         if name not in COMMANDS:
-            raise Failed(f"unknown command {name!r}")
+            found = difflib.get_close_matches(name, COMMANDS, n=3, cutoff=0.5)
+            raise Failed(f"unknown command {name!r}{'; near matches: ' + ', '.join(found) if found else ''}")
         return self.do_command(words, name, t, 0)
 
     def on_world_look(self, asked: dict) -> dict:
@@ -712,9 +764,46 @@ class Adapter:
         return {"value": self.world.state(asked.get("path", ""), asked.get("depth", 1))}
 
     def on_world_steps(self, _: dict) -> dict:
-        """Each thing that can happen next, and what it does."""
+        """Each thing that can happen next, what it does, and what it is a step of: a thread, or a part of the machines
+        (`memory`, `network`, `disk`, `time` or `other`)."""
+        names = {"/".join(map(str, t.who)): t.name or "" for t in self.world.threads}
+
+        def group(step: str) -> dict:
+            word, _, rest = step.rpartition(" ")
+            who = "/".join(rest.split("/")[:3])
+            if word in THREADS_STEPS and who in names:
+                return {"thread": who, "name": names[who]}
+            return {"part": next((part for part, words in MACHINES_STEPS.items() if word in words), "other")}
+
         steps = self.world.possible_steps()
-        return {"steps": [{"step": s, "about": self.world.describe(s).removeprefix(s).strip()} for s in steps]}
+        return {"steps": [{"step": s, "about": self.world.describe(s).removeprefix(s).strip(), **group(s)} for s in steps]}
+
+    def on_world_threads(self, _: dict) -> dict:
+        """Each thread with what a table of threads shows: its state as Java names it, what it waits on and who holds that,
+        how many of its stores are not in memory yet, where it is, and its next step. And how many steps were done so far."""
+        waits = {w.thread.who: w for w in self.world.waits()}
+        held = self.debugger.held if self.debugger else set()
+
+        def row(t: Thread) -> dict:
+            w = waits.get(t.who)
+            calls = [c for c in t.calls if c.class_name]
+            owner = w.owner if w else None
+            return {"id": self.number(t), "who": "/".join(map(str, t.who)), "machine": t.machine.number, "name": t.name or "",
+                    "state": w.state if w else "RUNNABLE" if t.can_go else "WAITING", "canGo": t.can_go, "held": t.who in held,
+                    "on": w.on if w else None, "owner": "/".join(map(str, owner.who)) if owner else None,
+                    "ownerName": owner.name if owner else None, "stores": t.pending_stores,
+                    "at": f"{calls[0].class_name}.{calls[0].method}:{calls[0].line or 0}" if calls else "", "next": t.next_step}
+
+        return {"threads": [row(t) for t in self.world.threads], "steps": self.debugger.steps() if self.debugger else 0}
+
+    def on_world_select(self, asked: dict) -> None:
+        """The client looks at this thread from now on: what it asks without a frame is about it."""
+        self.chosen = self.thread(asked["threadId"]).who
+
+    def on_world_places(self, _: dict) -> dict:
+        """The moments that `keep NAME` named, and how many steps each is from the beginning."""
+        kept = self.debugger.kept if self.debugger else {}
+        return {"places": [{"name": name, "steps": steps} for name, (_, _, steps) in kept.items()]}
 
     def on_world_machines(self, _: dict) -> dict:
         names = [self.world.state(f"machines/{m.number}/name", 0) for m in self.world.machines]
@@ -735,6 +824,12 @@ class Adapter:
     def forget(self) -> None:
         """What was shown is no longer so."""
         self.frames, self.shown, self.places = [], [], {}
+
+
+#: The words before a step of a thread's own, and those of the machines' steps by the part that does them.
+THREADS_STEPS = ("", "older", "later", "over", "high", "element", "early", "wake", "short", "partly", "shut", "overlook", "forget", "fail")
+MACHINES_STEPS = {"memory": ("drain", "late", "reach"), "network": ("deliver", "lose", "twice", "damage", "arrive", "reset", "give-up"),
+                  "disk": ("send", "page", "commit", "written"), "time": ("tick",)}
 
 
 def is_split(v: Views) -> bool:

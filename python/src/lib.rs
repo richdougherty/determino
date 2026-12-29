@@ -440,6 +440,24 @@ impl PyWorld {
         Ok(self.0.describe(step(s)?))
     }
 
+    /// Why nothing goes on: one word for it, the threads of a deadlock, and the steps that are left.
+    fn rest(&self) -> PyResult<(&'static str, Vec<Who>, Vec<String>)> {
+        let rest = self.0.rest().map_err(stopped)?;
+        let kind = rest.kind();
+        let (threads, steps) = rest.parts();
+        Ok((kind, threads, steps.iter().map(Step::to_string).collect()))
+    }
+
+    fn rest_shown(&self) -> PyResult<String> {
+        self.0.rest_shown().map_err(stopped)
+    }
+
+    /// Of each thread of a JVM: its state as `Thread.State` names it, what it waits for, and the thread that has that.
+    #[allow(clippy::type_complexity)]
+    fn waits(&self) -> Vec<(Who, &'static str, Option<String>, Option<Who>)> {
+        self.0.waits().into_iter().map(|w| (w.who, w.state.name(), w.on, w.owner)).collect()
+    }
+
     fn threads(&self) -> Vec<Who> {
         self.0.threads()
     }
@@ -472,6 +490,21 @@ impl PyWorld {
     /// If a thread is about to throw: which exception, and whether its program catches it.
     fn throws(&self, who: Who) -> Option<(i64, bool)> {
         self.0.pending_exception(who)
+    }
+
+    /// The names of the classes that a JVM has loaded.
+    fn class_names(&self, of: (u32, u32)) -> Vec<String> {
+        self.0.class_names(of)
+    }
+
+    /// The classes of this name in a machine's JDK, loaded or not.
+    fn jdk_classes(&self, m: u32, name: &str) -> Vec<String> {
+        self.0.jdk_classes_named(m, name)
+    }
+
+    /// Of each loaded class of this name: its whole name, its fields and its methods.
+    fn members(&self, of: (u32, u32), class: &str) -> Vec<(String, Vec<String>, Vec<String>)> {
+        self.0.members_named(of, class)
     }
 
     fn is_in(&self, who: Who, method: &str) -> bool {
@@ -806,12 +839,21 @@ fn lines_of(bytes: &[u8]) -> PyResult<(String, Option<String>, BTreeSet<u16>)> {
     Ok((file.name.to_string(), file.source, lines))
 }
 
+/// Of a class file: its name, the name of the class above it, its fields and its methods.
+#[pyfunction]
+fn members_of(bytes: &[u8]) -> PyResult<(String, String, Vec<String>, Vec<String>)> {
+    let file = ClassFile::read(bytes).map_err(stopped)?;
+    let names = |all: &[determino::jvm::classfile::Member]| all.iter().map(|m| m.name.clone()).collect();
+    Ok((file.name.to_string(), file.super_name.to_string(), names(&file.fields), names(&file.methods)))
+}
+
 #[pymodule]
 fn _determino(m: &Bound<PyModule>) -> PyResult<()> {
     m.add_class::<PyWorld>()?;
     m.add_class::<PyProfile>()?;
     m.add_class::<PyListener>()?;
     m.add_function(wrap_pyfunction!(lines_of, m)?)?;
+    m.add_function(wrap_pyfunction!(members_of, m)?)?;
     m.add("CHOICES", About::NAMED.map(|a| a.0))?;
     m.add("COMPONENTS", determino::drive::COMPONENTS.to_vec())?;
     Ok(())

@@ -15,6 +15,30 @@ class Run(unittest.TestCase):
         self.assertEqual(jvm.console.splitlines()[:2], ["[one, two words] String[]", "a.b=1"])
         self.assertEqual(jvm.threads, [])
 
+    def test_a_world_at_rest_says_why(self):
+        w, jvm = world("Embrace")
+        self.assertEqual((w.rest().kind, str(w.rest())), ("goes", "a thread can go"))
+        self.assertEqual(w.run().reason, "rests")
+        rest = w.rest()
+        left, right = jvm.thread("left-first"), jvm.thread("right-first")
+        self.assertEqual((rest.kind, rest.threads, rest.steps, repr(rest)), ("deadlock", [left, right], [], "<rest deadlock>"))
+        self.assertEqual(str(rest).splitlines()[0], 'deadlock: 0/0/1 "left-first", 0/0/2 "right-first" wait for one another')
+        waits = {x.thread: x for x in w.waits()}
+        self.assertEqual((waits[left].state, waits[left].owner, waits[right].owner), ("BLOCKED", right, left))
+        self.assertRegex(waits[left].on, r"java.lang.Object@\d+")
+        self.assertRegex(repr(waits[left]), r"<<thread 0/0/1 'left-first'> BLOCKED on java.lang.Object@\d+, held by <thread 0/0/2 'right-first'>>")
+        self.assertEqual((left.pending_stores, left.can_go), (0, False))
+        # One that is over, and one that only time moves.
+        w, jvm = world("Hello")
+        w.run()
+        self.assertEqual((w.rest().kind, w.waits()), ("over", []))
+        w, jvm = world("Idles")
+        w.run(hold=["time"])
+        rest = w.rest()
+        self.assertEqual(rest.kind, "time")
+        self.assertRegex(rest.steps[0], r"tick 0/\d+")
+        self.assertIn("TIMED_WAITING", {x.state for x in w.waits()})
+
     def test_a_program_that_only_looks_round_now_and_then_rests(self):
         w, jvm = world("Idles")
         ended = w.run(until=determino.method("Idles$Work.does"))

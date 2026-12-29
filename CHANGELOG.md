@@ -1,5 +1,13 @@
 # Changes
 
+## 0.56.0, 29 December 2026
+
+- The debugger says [why a run stops](docs/guides/debugger.md#see-why-a-run-stops): the program is over, threads are deadlocked, only time is left, or threads wait for something that nothing brings. `why` prints it with each waiting thread, what it waits on, and the thread that holds it. `World.rest()` and `World.waits()` in Python and Java return the same as data.
+- The [full-screen view](docs/guides/debugger.md#full-screen-terminal-view) has a status line that shows, after each move, the current thread, its method and line, and its next step. THREADS is a table with each thread's state, what it waits on, and who holds it; `Enter` makes a thread the current one. STEPS lists the steps of threads, then those of stores, the network, the disk, and time.
+- Keys in the full-screen view: `r` runs to the line of the cursor and `R` goes back to it, `Backspace` undoes the last move, `T` goes to the previous thread, `K` keeps the current moment, and `k` lists the kept moments with their step counts.
+- [Breakpoints](docs/guides/debugger.md#set-breakpoints): `watch Class.field` stops before each write of a field, and `catch [CLASS]` before an exception is thrown. A class, field, method, or command name that is not there is an error that lists the names near it.
+- In the Debug Adapter Protocol, `evaluate` without a frame applies to the thread that stopped or was looked at last, `continue` stops at breakpoints set with the `break` command, and a data breakpoint for writes also stops at a compare-and-set.
+
 ## 0.55.0, 29 December 2026
 
 - The [full-screen view](docs/guides/debugger.md#full-screen-terminal-view) shows the whole machine in pages: SOURCE, THREADS, STEPS, MEMORY, HEAP, COMPILER, OS, DISK, NETWORK, CLASSES, CLOCK, CONSOLE, and STATE, a tree of every field of the world. On STEPS, `Enter` executes the step under the cursor. `M` goes to the next machine.

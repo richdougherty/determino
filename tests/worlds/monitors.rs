@@ -1,7 +1,7 @@
 //! Monitors, waits, interrupts, and the states of threads.
 
 use crate::support::*;
-use determino::drive::Who;
+use determino::drive::{Rest, ThreadState, Who};
 use determino::memory::Memory;
 use determino::world::{Step, World};
 use std::collections::BTreeSet;
@@ -354,4 +354,57 @@ fn what_threads_wait_for_and_hold_is_told_as_by_a_real_jvm() {
     w.finish().unwrap();
     assert_eq!(w.console(0), include_str!("../guests/Dumps.expected"));
     on_25("Dumps", include_str!("../guests/Dumps.expected"));
+}
+
+/// A run that rests says why: here two threads that each wait for the monitor that the other has.
+#[test]
+fn a_world_at_rest_says_that_it_is_a_deadlock_and_who_waits_for_whom() {
+    let mut w = java("Embrace", Memory::plain());
+    assert_eq!(w.rest().unwrap(), Rest::Goes);
+    w.finish().unwrap();
+    let Rest::Deadlock(circle) = w.rest().unwrap() else { panic!("{:?}", w.rest()) };
+    assert_eq!(circle.len(), 2);
+    let waits: Vec<_> = w.waits().into_iter().filter(|x| x.state == ThreadState::Blocked).collect();
+    assert_eq!(waits.len(), 2);
+    assert_eq!(waits[0].owner, Some(waits[1].who));
+    assert_eq!(waits[1].owner, Some(waits[0].who));
+    let shown = w.rest_shown().unwrap();
+    assert!(shown.starts_with("deadlock: "), "{shown}");
+    assert!(shown.contains("\"left-first\" BLOCKED on java.lang.Object@"), "{shown}");
+    assert!(shown.contains("held by") && shown.contains("\"right-first\""), "{shown}");
+    // For whoever takes it as words: which it is, its threads, and each thread's state as Java names it.
+    let rest = w.rest().unwrap();
+    assert_eq!((rest.kind(), rest.parts()), ("deadlock", (circle, vec![])));
+    assert_eq!(waits[0].state.name(), "BLOCKED");
+    // One that has ended says so.
+    let mut w = java("Hello", Memory::plain());
+    w.finish().unwrap();
+    assert_eq!(w.rest().unwrap(), Rest::Over);
+    assert_eq!((Rest::Over.kind(), Rest::Over.parts()), ("over", (vec![], vec![])));
+}
+
+/// The threads of a process are shown without its file descriptors, which the system's part has.
+#[test]
+fn the_threads_are_shown_without_the_file_descriptors() {
+    let w = java("Hello", Memory::plain());
+    let threads = w.look("threads", 0).unwrap();
+    assert!(threads.contains("0/0/0") && !threads.contains("open file"), "{threads}");
+    assert!(w.look("os", 0).unwrap().contains("fd 1: open file"));
+}
+
+/// The names that a debugger checks a point against: the loaded classes with their fields and methods, and the JDK's
+/// classes, loaded or not.
+#[test]
+fn the_classes_and_their_members_are_known_by_name() {
+    let w = java("Embrace", Memory::plain());
+    assert!(w.class_names((0, 0)).contains(&"java.lang.Thread".to_string()));
+    let [(name, fields, methods)] = &w.members_named((0, 0), "Thread")[..] else { panic!("one class Thread") };
+    assert_eq!(name, "java.lang.Thread");
+    // An instance's field, a static one, and a method.
+    assert!(fields.contains(&"name".to_string()) && fields.contains(&"MAX_PRIORITY".to_string()), "{fields:?}");
+    assert!(methods.contains(&"start".to_string()), "{methods:?}");
+    assert!(w.members_named((0, 0), "Thred").is_empty());
+    assert_eq!(w.jdk_classes_named(0, "Phaser"), ["java.util.concurrent.Phaser"]);
+    assert_eq!(w.jdk_classes_named(0, "java.util.concurrent.Phaser"), ["java.util.concurrent.Phaser"]);
+    assert!(w.jdk_classes_named(0, "haser").is_empty() && w.jdk_classes_named(9, "Phaser").is_empty());
 }
