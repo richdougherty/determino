@@ -115,7 +115,9 @@ The JDK marks some of its Java methods `@IntrinsicCandidate`: HotSpot may run co
 | `UseVectorizedHashCodeIntrinsic` | `jdk.internal.util.ArraysSupport.vectorizedHashCode` | hash codes of strings and of arrays of numbers |
 | `UseVectorizedMismatchIntrinsic` | `jdk.internal.util.ArraysSupport.vectorizedMismatch` | `Arrays.equals`, `mismatch`, and `compare` of arrays, ranges, and buffers |
 | `SpecialArraysEquals` | `java.util.Arrays.equals(byte[], byte[])`, `equals(char[], char[])` | whether two arrays are the same |
-| `SpecialStringEquals` | `java.lang.StringLatin1.equals` | whether two strings are equal |
+| `SpecialStringEquals`, `_equalsU` | `java.lang.StringLatin1.equals`, `StringUTF16.equals` | whether two strings are equal |
+| `_compareToL`, `_compareToU` | `java.lang.StringLatin1.compareTo`, `StringUTF16.compareTo` | the order of two strings whose characters take the same number of bytes |
+| `_getCharStringU`, `_putCharStringU` | `java.lang.StringUTF16.getChar`, `putChar` | one character of two bytes, in one access |
 | `SpecialStringIndexOf` | `java.lang.StringLatin1.indexOf`, `indexOfChar` | where a string or a character is in another |
 | `_countPositives` | `java.lang.StringCoding.countPositives` | whether bytes are ASCII, for each string made of bytes |
 | `_compressStringC`, `_compressStringB` | `java.lang.StringUTF16.compress` | two bytes for each character to one, if that is enough |
@@ -131,16 +133,36 @@ The JDK marks some of its Java methods `@IntrinsicCandidate`: HotSpot may run co
 | `UseChaCha20Intrinsics`, `UsePoly1305Intrinsics` | `com.sun.crypto.provider.ChaCha20Cipher.implChaCha20Block`, `Poly1305.processMultipleBlocks` | ChaCha20-Poly1305 |
 | `UseIntPolyIntrinsics` | `sun.security.util.math.intpoly.MontgomeryIntegerPolynomialP256.mult`, `IntegerPolynomial.conditionalAssign` | the curve P-256; only on JDK 25, as in HotSpot |
 
+Methods that only calculate take one step each, besides loading their parameters and returning:
+
+| HotSpot's name | Methods |
+|---|---|
+| `_iabs`, `_labs`, `_fabs`, `_dabs`, `_max`, `_min`, `_maxL`, `_minL`, `_maxF`, `_minF`, `_maxD`, `_minD` | `Math.abs`, `max`, `min` |
+| `_addExactI`, `_subtractExactI`, `_multiplyExactI`, `_incrementExactI`, `_decrementExactI`, `_negateExactI`, and the same ending with `L` | `Math.addExact` and the others that throw on overflow |
+| `_multiplyHigh`, `_unsignedMultiplyHigh`, `_fmaD`, `_fmaF`, `_dsqrt`, `_dsqrt_strict` | `Math.multiplyHigh`, `unsignedMultiplyHigh`, `fma`, `sqrt`, `StrictMath.sqrt` |
+| `_floor`, `_ceil`, `_rint`, `_roundD`, `_roundF`, `_dsignum`, `_fsignum`, `_dcopySign`, `_fcopySign` | `Math.floor`, `ceil`, `rint`, `round`, `signum`, `copySign` |
+| `_dsin`, `_dcos`, `_dtan`, `_dtanh`, `_dlog`, `_dlog10` | `Math.sin`, `cos`, `tan`, `tanh` (JDK 25), `log`, `log10` |
+| `_doubleToLongBits`, `_floatToIntBits`, `_doubleIsFinite`, `_doubleIsInfinite`, `_floatIsFinite`, `_floatIsInfinite` | the same methods of `Double` and `Float` |
+| `_bitCount_i`, `_numberOfLeadingZeros_i`, `_numberOfTrailingZeros_i`, `_reverse_i`, `_reverseBytes_i`, `_compress_i`, `_expand_i`, `_compareUnsigned_i`, `_divideUnsigned_i`, `_remainderUnsigned_i`, and the same ending with `_l` | the same methods of `Integer` and `Long` |
+| `_reverseBytes_c`, `_reverseBytes_s` | `Character.reverseBytes`, `Short.reverseBytes` |
+| `_isDigit`, `_isLowerCase`, `_isUpperCase`, `_isWhitespace` | the same methods of `Character`, for the first 256 characters |
+| `_Preconditions_checkIndex`, `_Preconditions_checkLongIndex` | `Objects.checkIndex`, `String.charAt`, and other checks of an index |
+
 A name starting with `_` belongs to a method without an option: it is the name used with `-XX:DisableIntrinsic=`.
+
+The machine also has code of its own for `String.equals`, which HotSpot does not replace as a whole. It makes the loads of the Java code (both coders, both arrays, then the bytes) and nothing else takes a step. Its name in `machine.intrinsic` is `"java.lang.String.equals"`.
 
 - Intrinsics are on from the first call for every thread, whether interpreted or compiled. Nothing counts calls. A real JVM runs the Java code until its compiler compiles the method or its caller (seen on JDK 21 on x86-64 after 0.5 to 1 MB hashed).
 - Each array element loaded or stored by an intrinsic (each byte of the message block, each word of the digest state) is its own step, an ordinary access in the [memory model](memory.md). One step performs the computation between the loads and the stores. As a result, the digest can observe part of a concurrent store by another thread into the block, as on a real JVM. HotSpot loads the block 16 bytes at a time with vector instructions; no manual promises that such a load is one access.
 - One block of SHA-256 takes some 100 steps this way, compared to some 17,000 in Java. A hash code or search takes one step per element instead of 10 to 15 in Java: it accounts for a fifth of all steps in a typical library's startup.
-- String and array intrinsics make the same loads and stores as the Java code, in the same order. The others load all inputs first, a block or a whole number, and then store. `countPositives` returns the exact number, as the Java code does; the JDK also allows a smaller number if a byte is negative.
+- String and array intrinsics make the same loads and stores as the Java code, in the same order. Where two arrays or strings are compared, one step loads up to 8 bytes, as HotSpot's code does. The others load all inputs first, a block or a whole number, and then store. `countPositives` returns the exact number, as the Java code does; the JDK also allows a smaller number if a byte is negative.
 - No garbage collection and no thread dump can occur in the middle of an intrinsic, because HotSpot has no safepoint there. In the Java code, one can occur.
+- When a calculation or a check would throw, the JDK's Java code runs instead and throws, with its own message and stack trace.
+- `Math.sin`, `cos`, `tan`, `tanh`, `log`, and `log10` give the results of `StrictMath`. HotSpot's own versions can differ from it in the last digit.
+- When the machine [compiles](#how-it-works) a method, calls to methods that only calculate, to `getChar` and `putChar`, and to `String.equals` are inlined from the JDK's Java code.
 - Results, exceptions, and messages are the same both ways, compared with real JDKs 21 and 25 at lengths around a block's end.
 - The field `W` of the JDK's digest objects, a work array of the Java code, stays null when the intrinsic runs, as it does with HotSpot's.
-- HotSpot's intrinsics for several blocks of a cipher at once are not implemented: the JDK's Java code loops from block to block. Intrinsics for ML-KEM and ML-DSA are not implemented either.
+- HotSpot's intrinsics for several blocks of a cipher at once are not implemented: the JDK's Java code loops from block to block. Intrinsics for ML-KEM and ML-DSA, for `Math.exp`, `pow`, and `cbrt`, for searches in strings of two bytes per character, for sorting, and for the Vector API are not implemented either.
 - `CRC32` and `Adler32` have no Java code. When switched off, HotSpot uses zlib's C code; here nothing changes when switched off.
 - For 216 bytes or more, `CRC32C` loads bytes in the order of HotSpot's code on x86: three adjacent pieces of 2,048, 592, or 72 bytes each, reading four bytes from each in turn. As a result, it can observe a later store by another thread and miss an earlier one, which the Java code cannot do on x86.
 

@@ -282,14 +282,6 @@ impl Jvm {
         code.mark(0).add(&[Local(2), ReturnValue]).end()
     }
 
-    /// `StringLatin1.equals(a, b)`.
-    pub(crate) fn same_bytes(&mut self) -> Vec<Ins> {
-        let mut code = Code::new(&[Local(0), Length, Local(1), Length, IfTwo(self::If::Ne, label(0))]);
-        code.add(&[Const(NONE), Local(0), Const(0), Local(1), Const(0), Local(0), Length, Const(NONE)]);
-        code.add(&[Scan(Scan::Same), ReturnValue]);
-        code.mark(0).add(&[Const(0), ReturnValue]).end()
-    }
-
     /// `indexOfChar(bytes, char, from, to)`, and `indexOf(bytes, length, others, their length, from)`.
     pub(crate) fn index_of(&mut self, method: &str) -> Vec<Ins> {
         if method.contains("indexOfChar") {

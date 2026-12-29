@@ -262,7 +262,7 @@ impl Taken {
             jvm.translate(m)?;
         }
         let of = jvm.methods[m as usize].clone();
-        if of.instead.is_some() {
+        if of.instead.is_some_and(|i| !i.0.is_seen_through()) {
             return Ok(false);
         }
         let base = self.locals;

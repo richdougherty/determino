@@ -6,7 +6,9 @@ use crate::jvm::intrinsics::big_numbers::Number;
 use crate::jvm::intrinsics::checksums::Sum;
 use crate::jvm::intrinsics::ciphers::Cipher;
 use crate::jvm::intrinsics::digests::Digest;
+use crate::jvm::intrinsics::numbers::Calculation;
 use crate::jvm::intrinsics::rows::Row;
+use crate::jvm::intrinsics::strings::SameText;
 use crate::jvm::intrinsics::text_copies::Text;
 use crate::jvm::native::sys::Sys;
 use crate::jvm::*;
@@ -263,6 +265,8 @@ pub(crate) enum Ins {
     Narrow(Narrow),
     /// A function of `StrictMath`, of one double or two.
     Exact(Function),
+    /// What one of HotSpot's intrinsics calculates; or if asked, whether the JDK's Java code throws for these.
+    Calculate(Calculation, bool),
     /// The high half of a long as an int, and a long made of two halves. No code has them: see [`Halves`].
     High,
     Join,
@@ -328,6 +332,9 @@ pub(crate) enum Ins {
     Row(Row),
     Sum(Sum),
     Scan(Scan),
+    SameText(SameText),
+    /// The method whose place this code has takes over from its beginning, by the JDK's Java code.
+    InJava(u32),
     Text(Text),
     /// Of a stream of zlib's: what is wrong with its data.
     ZipMessage,

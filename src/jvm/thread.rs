@@ -653,6 +653,7 @@ impl Thread {
             Ins::Sum(s) => return s.request(jvm, &self.slots),
             Ins::Row(r) => return r.request(jvm, &self.slots),
             Ins::Scan(s) => return s.request(jvm, &self.slots),
+            Ins::SameText(s) => return s.request(jvm, &self.slots),
             Ins::Text(t) => return t.request(jvm, &self.slots),
             Ins::StoreBytes => Request::Own,
             Ins::Send => {
@@ -741,10 +742,15 @@ impl Thread {
         if jvm.methods[method as usize].code.is_empty() {
             jvm.translate(method)?;
         }
-        let method = match jvm.methods[method as usize].instead {
-            Some((i, own)) if jvm.way_of(i) != Way::Java => own,
-            _ => jvm.versions.get(&(method, 0)).copied().unwrap_or(method),
-        };
+        match jvm.methods[method as usize].instead {
+            Some((i, own)) if jvm.way_of(i) != Way::Java => self.enter(jvm, own),
+            _ => self.enter(jvm, method),
+        }
+    }
+
+    /// The same by the method's own code, whatever may be in its place.
+    fn enter(&mut self, jvm: &mut Jvm, method: u32) -> Result<(), Trouble> {
+        let method = jvm.versions.get(&(method, 0)).copied().unwrap_or(method);
         let below = self.enough_stack(jvm, method)?;
         let m = &jvm.methods[method as usize];
         let base = self.slots.len() - m.arguments as usize;
@@ -826,6 +832,8 @@ impl Thread {
             Ins::Sum(s) => last(s.needs()),
             Ins::Row(r) => r.needs(&self.slots),
             Ins::Scan(s) => last(s.needs(&self.slots)),
+            Ins::SameText(s) => last(s.needs()),
+            Ins::Calculate(..) => last(0),
             Ins::Text(t) => t.needs(),
             Ins::Now(Now::Since) => last(1),
             Ins::Now(_) => last(0),
@@ -1037,6 +1045,7 @@ impl Thread {
             Ins::Convert(from, to) => (slots(from), to.wide()),
             Ins::Narrow(_) => (1, false),
             Ins::Exact(f) => (2 * f.takes(), true),
+            Ins::Calculate(c, asks) => (c.shape().0, c.shape().1 && !asks),
             Ins::High => (2, false),
             Ins::Join => (2, true),
             _ => return None,
@@ -2120,6 +2129,27 @@ impl Thread {
                 if !s.done(jvm, &mut self.slots, answer)? {
                     self.frame().at -= 1;
                 }
+            }
+            Ins::SameText(s) => {
+                if !s.done(jvm, &mut self.slots, answer)? {
+                    self.frame().at -= 1;
+                }
+            }
+            Ins::Calculate(c, asks) => {
+                let (n, wide) = c.shape();
+                let from = self.slots.len() - n;
+                (from..from + n).for_each(|i| {
+                    self.slots.take(i);
+                });
+                let v = c.of(asks, &self.slots[from..]);
+                self.slots.truncate(from);
+                self.push_of(wide && !asks, v);
+            }
+            Ins::InJava(m) => {
+                let base = self.frame().base as usize;
+                self.frames.pop();
+                self.slots.truncate(base + jvm.methods[m as usize].arguments as usize);
+                self.enter(jvm, m)?;
             }
             Ins::ZipMessage => {
                 let s = match jvm.zip_message(self.top(0)) {
