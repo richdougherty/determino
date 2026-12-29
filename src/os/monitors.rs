@@ -245,6 +245,12 @@ impl Process {
         }
     }
 
+    /// OpenJ9 on x86 leaves a monitor that nobody has asked for by a plain store, in the interpreter and in compiled
+    /// code: the stores before it can still wait when the thread goes on.
+    fn leaves_by_a_store(&self) -> bool {
+        matches!(&self.program, Program::Jvm(j) if j.flavour == crate::jvm::flavour::Flavour::OpenJ9)
+    }
+
     pub(super) fn ways_to_let_go(&self, t: u32, a: u64) -> usize {
         let is_held_once = self.monitors.locks.get(&a).is_none_or(|l| l.1 == 1);
         self.memory.ways_to_leave(t).filter(|_| is_held_once).unwrap_or(1)
@@ -254,7 +260,7 @@ impl Process {
     pub(super) fn can_let_go_later(&self, t: u32, a: u64) -> bool {
         let m = &self.monitors;
         m.locks.get(&a).is_some_and(|l| *l == (self.owner(t), 1))
-            && self.memory.can_put_off_leaving(t, m.waiting.contains_key(&a))
+            && self.memory.can_put_off_leaving(t, m.waiting.contains_key(&a), self.leaves_by_a_store())
             && !self.memory.has_deferred_unlock(a)
             && !m.queues.contains_key(&a)
             && self.wait_for(a).is_empty()

@@ -33,6 +33,13 @@ One memory that all threads see at once.
 
 Store buffers work as in the Intel SDM. If the newest waiting store that overlaps a load holds only part of its bytes, the load cannot happen until that store reaches memory (Intel's optimization manual, on store forwarding). The step `drain 0/0/1` (machine/process/thread) lets a thread's oldest waiting store reach memory.
 
+Monitors on `x86`:
+
+- Entering a monitor, and leaving one for good, wait until the thread's stores have reached memory: HotSpot does both with a locked instruction.
+- Leaving a monitor that the thread still holds afterwards (it had entered it twice) does not wait. No JVM uses a locked instruction there, so a store from inside the inner region can still be waiting when the thread loads next.
+- OpenJ9 leaves a monitor that no other thread has asked for with a plain store. The step `later 0/0/1` lets the thread go on at such an exit: the release then waits in the buffer behind the thread's earlier stores, and no other thread gets the monitor until a `drain` step has let it reach memory.
+- Not modelled: HotSpot 21's compiled code also leaves an inflated monitor that nobody waits for with a plain store, and JDK 25 enters a monitor that the thread already holds without a locked instruction. Here both wait for the thread's stores.
+
 ## `views`
 
 A load may see an older value unless something orders it after a newer one. It follows C11 models with views.

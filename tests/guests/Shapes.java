@@ -208,6 +208,20 @@ public class Shapes {
         public static void main(String[] args) throws Exception { new StoreBufferingLocked().run(); }
     }
 
+    /** Each stores in a monitor of its own and loads after it: the store can still wait, if leaving is no barrier. */
+    static final class StoreBufferingAfterMonitors extends Shape {
+        int a() { synchronized (all) { x = 1; } return y; }
+        int b() { synchronized (this) { y = 1; } return x; }
+        public static void main(String[] args) throws Exception { new StoreBufferingAfterMonitors().run(); }
+    }
+
+    /** The same with a monitor that the thread holds again: it lets go once and still has it. */
+    static final class StoreBufferingHeldAgain extends Shape {
+        int a() { synchronized (all) { synchronized (all) { x = 1; } return y; } }
+        int b() { synchronized (this) { synchronized (this) { y = 1; } return x; } }
+        public static void main(String[] args) throws Exception { new StoreBufferingHeldAgain().run(); }
+    }
+
     /** The stores before the monitor can go into it, if entering only acquires. */
     static final class StoresIntoMonitor extends Shape {
         int a() { x = 1; synchronized (all) { y = 1; } return 0; }

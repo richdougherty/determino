@@ -105,6 +105,17 @@ pub struct Waiting {
 }
 
 impl Waiting {
+    /// Not a store: the thread has left this monitor by a plain store and gone on. Nobody else has that until all
+    /// that the thread stored before has left its buffer.
+    pub fn lets_go(lock: u64) -> Waiting {
+        Waiting { at: lock, size: 0, value: 0 }
+    }
+
+    /// The monitor that it lets go, if it is that.
+    pub fn leaves(&self) -> Option<u64> {
+        (self.size == 0).then_some(self.at)
+    }
+
     fn overlaps(&self, at: u64, size: u8) -> bool {
         self.at < at + size as u64 && at < self.at + self.size as u64
     }
@@ -309,6 +320,12 @@ impl Memory {
     }
 
     /// Whether it asks what each thread runs.
+    /// Whether its barriers and instructions are those that HotSpot has for each access: the processors whose code
+    /// differs from JVM to JVM.
+    pub fn has_hotspots_instructions(&self) -> bool {
+        matches!(self.own(), Backend::Arm { .. } | Backend::Power { .. })
+    }
+
     pub fn is_mixed(&self) -> bool {
         matches!(self.own(), Backend::Arm { code, .. } | Backend::Power { code, .. } if code.by_thread.is_some())
     }
@@ -1027,9 +1044,10 @@ impl Memory {
         }
     }
 
-    /// Whether letting a monitor go that the thread has more than once orders nothing. Simple: elsewhere it waits.
+    /// Whether letting a monitor go that the thread has more than once orders nothing: on x86 no JVM has a locked
+    /// instruction for it. Simple: elsewhere it waits.
     pub fn reentrant_unlock_unordered(&self) -> bool {
-        matches!(self.backend, Backend::Arm { .. } | Backend::Power { .. })
+        matches!(self.backend, Backend::Arm { .. } | Backend::Power { .. } | Backend::StoreBuffers(_))
     }
 
     /// Whether the thread has heard that a lock was let go, if it was: on POWER that may still be on its way.
@@ -1109,7 +1127,11 @@ impl Memory {
 
     /// Whether leaving a monitor for the last time can be put off, so that later stores are seen before it. `inflated`: it
     /// may be more than a mark in its object.
-    pub fn can_put_off_leaving(&self, thread: u32, inflated: bool) -> bool {
+    pub fn can_put_off_leaving(&self, thread: u32, inflated: bool, by_store: bool) -> bool {
+        // On x86 it matters only if stores of its own still wait: the monitor is let go behind them.
+        if let Backend::StoreBuffers(_) = &self.backend {
+            return by_store && !inflated && !self.waiting(thread).is_empty();
+        }
         let Backend::Arm { arm, code } = &self.backend else { return false };
         arm.several()
             && !code.of(thread).leave().is_barrier()
@@ -1118,13 +1140,20 @@ impl Memory {
     }
 
     pub fn put_off_leaving(&mut self, thread: u32, lock: u64) {
+        if let Backend::StoreBuffers(b) = &mut self.backend {
+            return b[thread as usize].push(Waiting::lets_go(lock));
+        }
         let Backend::Arm { arm, .. } = &mut self.backend else { unreachable!("it can be put off") };
         arm.defer_unlock(thread, lock);
     }
 
     /// Whether some thread has gone on and is still to leave it.
     pub fn has_deferred_unlock(&self, lock: u64) -> bool {
-        matches!(&self.backend, Backend::Arm { arm, .. } if arm.has_deferred_unlock(lock))
+        match &self.backend {
+            Backend::Arm { arm, .. } => arm.has_deferred_unlock(lock),
+            Backend::StoreBuffers(b) => b.iter().flatten().any(|w| w.leaves() == Some(lock)),
+            _ => false,
+        }
     }
 
     /// Whether this way of an access sends out only the barrier before it.
@@ -1193,11 +1222,13 @@ impl Memory {
     }
 
     /// The machine by itself: the thread's oldest waiting store reaches memory.
-    pub fn drain(&mut self, thread: u32) {
-        if let Backend::StoreBuffers(b) = &mut self.backend {
-            let w = b[thread as usize].remove(0);
+    pub fn drain(&mut self, thread: u32) -> Option<u64> {
+        let Backend::StoreBuffers(b) = &mut self.backend else { return None };
+        let w = b[thread as usize].remove(0);
+        if w.leaves().is_none() {
             self.put(w.at, w.size, w.value);
         }
+        w.leaves()
     }
 
     /// On POWER everything that has gone out reaches everyone.
@@ -1223,7 +1254,7 @@ impl Memory {
             }
             Backend::StoreBuffers(b) => {
                 let all: Vec<_> = b.iter_mut().flat_map(std::mem::take).collect();
-                for w in all {
+                for w in all.into_iter().filter(|w| w.leaves().is_none()) {
                     self.put(w.at, w.size, w.value);
                 }
             }

@@ -44,7 +44,7 @@ Name classes with or without their package, and nested classes as `Outer$Inner`.
 | **Memory** | |
 | `drain m/p/t` | the thread's oldest waiting store reaches memory |
 | `older m/p/t/n` | the thread's load reads a value `n` stores older than the newest |
-| `later m/p/t` | on ARM and POWER: the thread continues without executing this load or store |
+| `later m/p/t` | on ARM and POWER: the thread continues without executing this load or store; on x86 with OpenJ9: without having left this monitor |
 | `late m/p/t/n/way` | the operation put off as number `n` is done now |
 | `high m/p/t` | on [32 bits](emulated/jvm.md#32-bits): for a plain `long` or `double`, the thread loads or stores the high half first |
 | `element m/p/t/n` | in a [vector instruction](emulated/compiler.md#vector-instructions), the thread loads or stores element `n` next instead of the lowest one left |

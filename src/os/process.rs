@@ -109,7 +109,21 @@ impl Process {
             }
             assert!(!stands, "what threads put off waits for each other");
         }
+        for t in 0..self.threads.len() as u32 {
+            while !self.memory.waiting(t).is_empty() {
+                self.drains(t);
+            }
+        }
         self.memory.settle();
+    }
+
+    /// The oldest of what waits in the thread's buffer reaches memory: a store, or that it has left a monitor.
+    pub fn drains(&mut self, t: u32) {
+        if let Some(lock) = self.memory.drain(t) {
+            // Nobody waited when it went on, and nobody could come to since.
+            let told = self.monitors.is_free(lock, self.rules());
+            debug_assert!(told == 0);
+        }
     }
 
     /// Its memory from now on does each load and store at once, for all threads; or as the processor does.

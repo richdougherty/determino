@@ -1,5 +1,11 @@
 # Changes
 
+## 0.45.0, 29 December 2026
+
+- On `x86` memory, a thread that leaves a monitor it still holds afterwards no longer waits for its stores: no JVM has a locked instruction there. A store from the inner region can still be waiting when the thread loads next ([`x86`](docs/reference/emulated/memory.md#x86)).
+- OpenJ9 on `x86` memory leaves a monitor that nobody else has asked for with a plain store, as its interpreter and compiled code do. With the step `later`, the thread goes on and the release waits in its buffer behind its earlier stores; no other thread gets the monitor until it has reached memory. So two threads that each store inside a monitor of their own and load after it can both load the old value.
+- OpenJ9 on `arm` or `power` memory is refused. Until now it ran there with HotSpot's instructions for volatile accesses, monitors and fences, which are not OpenJ9's.
+
 ## 0.44.0, 29 December 2026
 
 - C2's vector instructions are of numbers only: a loop that fills an array of references stores one element after the other, as HotSpot's does.

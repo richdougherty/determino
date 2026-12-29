@@ -25,6 +25,7 @@ The machine uses HotSpot's classes from the JDK you provide and models OpenJ9 be
 ## What is not included
 
 - OpenJ9's compiler is not modelled: the program runs as in the interpreter, and code cannot be compiled manually.
+- `arm` and `power` memory: choosing OpenJ9 there is refused. Those memories hold the instructions HotSpot uses for volatile accesses, monitors and fences, and OpenJ9's differ. On `plain`, `x86`, `views` and `jam` it runs; on `x86`, [leaving a monitor](memory.md#x86) is OpenJ9's.
 - macOS, Windows, and 32-bit platforms.
 - Where OpenJ9 replaces JDK Java classes with its own, a program sees HotSpot's classes. Line numbers in stack traces and messages when a library is not found can differ.
 - Error messages for class file and linking errors (`VerifyError`, `ClassFormatError`, `NoSuchMethodError`, `IllegalAccessError`) are HotSpot's.

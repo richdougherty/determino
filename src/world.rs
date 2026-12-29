@@ -155,7 +155,7 @@ impl World {
             Step::Drain(m, p, t) => {
                 let process = self.machines.get_mut(m as usize).and_then(|m| m.processes.get_mut(p as usize));
                 match process {
-                    Some(p) if !p.memory.waiting(t).is_empty() => p.memory.drain(t),
+                    Some(p) if !p.memory.waiting(t).is_empty() => p.drains(t),
                     _ => return Ok(false),
                 }
             }
