@@ -8,7 +8,7 @@ Start the debugger on `Till`, the program from the [tutorial](../tutorial.md):
 python3 -m determino --line -cp classes Till
 ```
 
-`--line` selects the line debugger that this page describes first. Without it, on a terminal, the same command opens the [full-screen view](#full-screen-terminal-view), where every command here works after `:`.
+`--line` selects the line debugger that this page describes first. Without it, on a terminal, the same command opens the [full-screen view](#full-screen-terminal-view), where every command here works after `:`. A session starts at the first line of `main`.
 
 Run these commands to reach the same point as in the tutorial:
 

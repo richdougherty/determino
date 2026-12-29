@@ -268,6 +268,15 @@ class Talks(unittest.TestCase):
         self.assertEqual((p.returncode, p.stderr), (0, ""))
         self.assertIn(r"[\xe9]", p.stdout)
 
+    def test_the_line_debugger_begins_at_the_first_line_of_main(self):
+        """Not at the JVM's first step, from where `line` would run past the program's lines."""
+        files = str(GUESTS / "debugged" / "files")
+        p = subprocess.run([sys.executable, "-m", "determino", "--line", "-cp", files, "shop.Till"], input="line\nback\n",
+                           capture_output=True, text=True, encoding="utf-8", env=environment())
+        self.assertEqual((p.returncode, p.stderr), (0, ""))
+        at = [line.split(":")[1] for line in p.stdout.splitlines() if line.startswith("main at shop.Till.main:")]
+        self.assertEqual(at, ["29", "30", "29"])
+
     def test_a_field_is_set_by_the_address_of_its_object(self):
         w = determino.World()
         w.java(str(GUESTS / "debugged" / "files"), "shop.Till")
