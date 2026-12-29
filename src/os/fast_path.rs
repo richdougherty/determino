@@ -88,6 +88,7 @@ impl Machine {
                 }
             };
             done = body.done(jvm, t, answer);
+            memory.set_streams(t, body.streams());
             if done.is_err() {
                 break;
             }

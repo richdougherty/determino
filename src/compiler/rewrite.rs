@@ -482,7 +482,7 @@ impl Graph<'_> {
                 let apart = !above && !tree.is_above(other.block, one.block);
                 // One that has been made in a place further up since may be before what it was behind.
                 let is_first = above && !mutual || (mutual || apart && can) && m < n;
-                if !is_first || self.by_statements && self.is_behind(m, n) || !refused.insert((n, m)) {
+                if !is_first || self.is_behind(m, n) || !refused.insert((n, m)) {
                     continue;
                 }
                 let what = || format!("{} by the load at {}", self.named(jvm, n), self.nodes[m].at.1);

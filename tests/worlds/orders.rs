@@ -881,7 +881,33 @@ fn on_x86_c2_of_jdk_21_may_leave_a_monitor_by_a_store_once_threads_have_met_at_i
     }
 }
 
-/// OpenJ9 leaves a monitor that nobody else has asked for by a plain store. So the thread goes on with its earlier
+/// With AVX-512 HotSpot of JDK 25 copies 2.5 MB and more by stores that don't wait in the thread's buffer. Another thread
+/// can see such an element and after it not yet what the copying thread stored before the copy. The processor here has
+/// no AVX-512 to choose, so the machine does that only if the quirk is asked for.
+#[test]
+fn on_x86_a_large_copys_stores_pass_the_threads_earlier_ones_if_asked() {
+    let (x86, main) = (|| Memory::named("x86").unwrap(), "Shapes$StoreBeforeLargeCopy");
+    let mut old = java(main, x86());
+    assert!(old.machines[0].set_quirk("large-copy-streams", true).is_err());
+    for asked in [false, true] {
+        let Some(mut m) = machine_25_on(x86(), main) else { return };
+        if asked {
+            m.set_quirk("large-copy-streams", true).unwrap();
+        }
+        let mut w = World { machines: vec![m], ..World::default() };
+        // Such a copy is one by vector instructions.
+        w.must_step("intrinsic 0/0/java.lang.System.arraycopy/vector".parse().unwrap()).unwrap();
+        let mut w = two_threads_of(w);
+        until(&mut w, A, "[16] = 7");
+        let past = Step::Older(A.0, A.1, A.2, 1);
+        assert_eq!(w.can().unwrap().contains(&past), asked, "asked: {asked}");
+        if asked {
+            w.must_step(past).unwrap();
+            until(&mut w, B, ".s = 70");
+        }
+    }
+}
+
 /// stores still waiting, and nobody else has the monitor before they have all reached memory.
 #[test]
 fn on_x86_openj9_leaves_a_monitor_by_a_store_that_waits_behind_the_threads_others() {

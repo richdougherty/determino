@@ -1,5 +1,10 @@
 # Changes
 
+## 0.53.0, 29 December 2026
+
+- A new quirk, [`large-copy-streams`](docs/reference/emulated/quirks.md): with AVX-512, HotSpot of JDK 25 copies 2.5 MB or more with non-temporal stores, which don't wait behind the thread's earlier stores. It is off unless switched on, as the processor here has no AVX-512 to choose.
+- C2's model no longer makes one load of two where each would then have to come before the other.
+
 ## 0.52.0, 29 December 2026
 
 - On `x86` memory C2's code of JDK 21 can also leave a monitor with a plain store (`later`) when threads met at that monitor before and none is near now: HotSpot may still have it inflated ([memory](docs/reference/emulated/memory.md)).

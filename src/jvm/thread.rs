@@ -100,6 +100,9 @@ pub(crate) struct Vector {
     next: u8,
     /// Of a copy: where the elements are stored then.
     pub(crate) then: Option<(i64, u64, Known)>,
+    /// Of a large copy on x86: its stores are ones that don't wait behind the thread's earlier stores (non-temporal).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    streams: bool,
 }
 
 impl Vector {
@@ -116,6 +119,7 @@ impl Vector {
             left: ((1u64 << count) - 1) as u32,
             next: 0,
             then: None,
+            streams: false,
         }
     }
 
@@ -1161,6 +1165,11 @@ impl Thread {
         may
     }
 
+    /// Whether the store that it stands before is one that doesn't wait behind its earlier stores.
+    pub(crate) fn streams(&self) -> bool {
+        matches!(&self.first, Some(First::Vector(v)) if v.streams && !v.loads)
+    }
+
     fn vector_goes_on(&mut self, mut v: Vector, answer: Answer) -> Result<(), Trouble> {
         if v.loads {
             self.slots.begin(answer.known().and(v.address));
@@ -1174,7 +1183,8 @@ impl Thread {
         if v.left != 0 {
             self.first = Some(First::Vector(v));
         } else if let Some((array, at, address)) = v.then {
-            let stores = Vector { slots: v.slots, ..Vector::new(array, at, address, v.each, v.count, false) };
+            let (slots, streams) = (v.slots, v.streams);
+            let stores = Vector { slots, streams, ..Vector::new(array, at, address, v.each, v.count, false) };
             self.first = Some(First::Vector(stores));
         } else if !v.loads {
             self.slots.leave(v.count as usize * v.slots as usize);
@@ -1200,7 +1210,17 @@ impl Thread {
         let (loads, stores) = (known(&self.slots, &[0, 1]), known(&self.slots, &[2, 3]));
         let then = Some((to, jvm.element(to, to_at + first, each)?, stores));
         let v = Vector::new(from, jvm.element(from, at + first, each)?, loads, each, count as u8, true);
-        self.first = Some(First::Vector(Vector { slots: 1, then, ..v }));
+        // HotSpot of JDK 25 copies upwards so, with AVX-512, from 2.5 MB on: all but the first bytes, until the store's
+        // address is a multiple of 64, and the last 256 or fewer, which come behind a fence of stores.
+        const LARGE: i64 = 2_621_440;
+        let size = each.size() as i64;
+        let streams = by > 0
+            && jvm.version.0 >= 25
+            && n * size >= LARGE
+            && first * size >= 64
+            && (n - last - 1) * size >= 320
+            && jvm.quirks.contains(&crate::quirks::Quirk::LargeCopyStreams);
+        self.first = Some(First::Vector(Vector { slots: 1, then, streams, ..v }));
         self.slots.set(base + 5, last);
         self.slots.fill_up(self.slots.len() + count as usize);
         // Then it comes here again.

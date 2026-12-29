@@ -19,7 +19,7 @@ use crate::memory::power::Power;
 use crate::memory::views::*;
 use crate::os::mapped::Space;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub struct Memory {
@@ -30,6 +30,9 @@ pub struct Memory {
     /// that was stored before, and is told of nothing but the threads that begin and end.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     aside: Option<Box<Backend>>,
+    /// Threads whose next store is one of x86's that doesn't go by the thread's buffer (non-temporal).
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    streams: BTreeSet<u32>,
 }
 
 /// How a load or a store is ordered with the thread's others.
@@ -217,15 +220,25 @@ fn number_of(bytes: &[u8]) -> i64 {
 
 impl Memory {
     pub fn plain() -> Memory {
-        Memory { space: Space::default(), backend: Backend::Plain, aside: None }
+        Memory { space: Space::default(), backend: Backend::Plain, aside: None, streams: BTreeSet::new() }
     }
 
     pub fn x86() -> Memory {
-        Memory { space: Space::default(), backend: Backend::StoreBuffers(Vec::new()), aside: None }
+        Memory {
+            space: Space::default(),
+            backend: Backend::StoreBuffers(Vec::new()),
+            aside: None,
+            streams: BTreeSet::new(),
+        }
     }
 
     pub fn views() -> Memory {
-        Memory { space: Space::default(), backend: Backend::Views(Views::default()), aside: None }
+        Memory {
+            space: Space::default(),
+            backend: Backend::Views(Views::default()),
+            aside: None,
+            streams: BTreeSet::new(),
+        }
     }
 
     pub fn arm(runs: Runs) -> Memory {
@@ -240,6 +253,7 @@ impl Memory {
                 code: Codes { all: Code { runs, jdk: 21, cpu, bare: false, openj9: false }, by_thread: None },
             },
             aside: None,
+            streams: BTreeSet::new(),
         }
     }
 
@@ -351,6 +365,24 @@ impl Memory {
         matches!(self.own(), Backend::Arm { code, .. } | Backend::Power { code, .. } if code.by_thread.is_some())
     }
 
+    /// Whether this thread's next store is one that doesn't wait behind its earlier stores.
+    pub fn set_streams(&mut self, thread: u32, on: bool) {
+        if on {
+            self.streams.insert(thread);
+        } else if !self.streams.is_empty() {
+            self.streams.remove(&thread);
+        }
+    }
+
+    /// Whether a store of the thread's to this place can reach memory now, before those that wait: it is such a store,
+    /// and none of those is to the same 8 bytes. Without one that waits it makes no difference.
+    fn can_stream(&self, thread: u32, a: u64) -> bool {
+        let waiting = self.waiting(thread);
+        self.streams.contains(&thread)
+            && waiting.iter().any(|w| w.leaves().is_none())
+            && waiting.iter().all(|w| w.leaves().is_some() || w.at / 8 != a / 8)
+    }
+
     /// What this thread runs from now on.
     pub fn set_code(&mut self, thread: u32, runs: Runs) {
         if let Backend::Arm { code, .. } | Backend::Power { code, .. } = self.own_mut() {
@@ -377,7 +409,7 @@ impl Memory {
     /// What Java's access modes allow, whatever the processor.
     pub fn jam() -> Memory {
         let views = Views { jam: true, ..Views::default() };
-        Memory { space: Space::default(), backend: Backend::Views(views), aside: None }
+        Memory { space: Space::default(), backend: Backend::Views(views), aside: None, streams: BTreeSet::new() }
     }
 
     pub fn named(name: &str) -> Option<Memory> {
@@ -399,7 +431,12 @@ impl Memory {
                         let code = Codes { all, by_thread: mixed.map(|_| vec![]) };
                         let power = if cpu == Cpu::Narrow { Power::of_armv7() } else { Power::default() };
                         let backend = Backend::Power { power, code };
-                        return Some(Memory { space: Space::default(), backend, aside: None });
+                        return Some(Memory {
+                            space: Space::default(),
+                            backend,
+                            aside: None,
+                            streams: BTreeSet::new(),
+                        });
                     }
                     "arm" => Cpu::Atomics,
                     "arm-8.0" => Cpu::Pairs,
@@ -856,6 +893,8 @@ impl Memory {
                 let made = code.of(thread).store(order);
                 arm.can_store(thread, Bytes::of(a, size), known.and(address), made.before, made.how) as usize
             }
+            // By its buffer, or past it.
+            Backend::StoreBuffers(_) if self.can_stream(thread, a) => 2,
             _ => 1,
         }
     }
@@ -876,6 +915,9 @@ impl Memory {
             let made = code.of(thread).store_on_power(order);
             self.goes_on_power(thread, &OnPower::store(a, size, value, made, address, known), way);
             return;
+        }
+        if way == 1 && self.can_stream(thread, a) {
+            return self.put(a, size, value);
         }
         let last = self.cell(a / 8);
         let Backend::Arm { arm, code } = &mut self.backend else {

@@ -281,7 +281,19 @@ public class Shapes {
         }
     }
 
-    /** The store after a method that gives nothing back, and the one in it. */
+    /** A store ahead of a copy of 2.5 MB, and a thread that looks at the copy first. */
+    static final class StoreBeforeLargeCopy extends Shape {
+        final long[] from = new long[327_680], to = new long[327_680];
+        int a() { x = 1; System.arraycopy(from, 0, to, 0, from.length); return 0; }
+        int b() { return (int) to[16] * 10 + x; }
+        public static void main(String[] args) throws Exception {
+            StoreBeforeLargeCopy it = new StoreBeforeLargeCopy();
+            it.from[16] = 7;
+            it.run();
+        }
+    }
+
+
     static final class StoreAfterReturn extends Shape {
         void sets() { x = 1; }
         int a() { sets(); y = 1; return 0; }
