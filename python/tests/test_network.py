@@ -50,6 +50,25 @@ class Network(unittest.TestCase):
         second_only.run(hold=["network"])
         self.assertEqual(said(second_only.machines[0]), "1, 0 | 1, 1\n")
 
+    def test_a_datagram_stays_on_its_way_while_the_network_is_held(self):
+        for hold, heard, waiting in ([], "got 1 from m1\ngot 2 from m1\n", []), (["network", "time"], "", ["deliver 1", "deliver 2"]):
+            w, a = world("Machines", arguments=["datagram"], name="m0")
+            w.java(CLASSES, "Machines", arguments=["datagram"], name="m1")
+            w.run(hold=hold)
+            self.assertEqual(said(a).removesuffix("SocketTimeoutException: Receive timed out\n"), heard)
+            self.assertEqual([s for s in w.possible_steps() if s.startswith("deliver ")], waiting)
+        # The script delivers one, and the machine hears that one alone.
+        w.step("deliver 2")
+        w.run(hold=hold)
+        self.assertEqual(said(a), "got 2 from m1\n")
+        # A run under chaos neither delivers nor loses what is held.
+        w, a = world("Machines", arguments=["datagram"], name="m0")
+        w.java(CLASSES, "Machines", arguments=["datagram"], name="m1")
+        w.lossy = True
+        w.run(hold=hold, chaos=1)
+        self.assertEqual(said(a), "")
+        self.assertEqual([s for s in w.possible_steps() if s.startswith("deliver ")], waiting)
+
     def test_links_are_cut_and_mended_both_ways(self):
         w, a = world("Echo")
         b = w.java(CLASSES, "Echo")

@@ -50,7 +50,7 @@ Java heap space
 places left: 0
 ```
 
-The thread survives the error, and the place is gone for good.
+The thread survives the error, and the place is lost.
 
 Use `until_it_can_fail(...)` followed by `fail()` to inject a failure:
 
@@ -59,7 +59,7 @@ Use `until_it_can_fail(...)` followed by `fail()` to inject a failure:
 | `until_it_can_fail("heap")` | `OutOfMemoryError` at the next new object |
 | `until_it_can_fail("stack")` | `StackOverflowError` at the next call |
 | `until_it_can_fail("start")` | `OutOfMemoryError: unable to create native thread` at the next `Thread.start` |
-| `until_it_can_fail("system call")` | an error of the system you choose, such as `fail("ENOSPC")`: see [below](#fail-reads-writes-and-other-system-calls) |
+| `until_it_can_fail("system call")` | a system error you choose, such as `fail("ENOSPC")`: see [below](#fail-reads-writes-and-other-system-calls) |
 
 To stop at the creation of one kind of object, use `until("new Node")`.
 
@@ -94,7 +94,7 @@ public class Save {
 }
 ```
 
-Stop the thread in the second `save`, before it writes, and make that write fail:
+Stop the thread in the second `save` call, before it writes, and make that write fail:
 
 ```python
 world = determino.World()
@@ -117,7 +117,7 @@ No space left on device; kept: one
 
 The old state is safe, but `Save.save` leaves a file behind.
 
-`possible_errors` lists what the call commonly fails with on the system of the machine, the most likely first. `fail` accepts these and other errors of the system. A call that fails has no effect, with one exception: `close` closes the file or socket before it reports the error, as Linux does.
+`possible_errors` lists the common errors for the call on the machine's system, most likely first. `fail` accepts these and other system errors. A call that fails has no effect, with one exception: `close` closes the file or socket before it reports the error, as Linux does.
 
 To make a read or write transfer fewer bytes than the program asked for, use `short`. A correct program continues with the rest:
 
@@ -133,11 +133,11 @@ print(main.until(determino.text("write fd")).next_step)
 write fd 3 "wo"
 ```
 
-From Java, the methods of `EmulatedThread` are `fail("ENOSPC")`, `possibleErrors()`, and `transferAtMost(1)`. In the debugger, `fail ENOSPC` fails the call the current thread stands before.
+From Java, the methods on `EmulatedThread` are `fail("ENOSPC")`, `possibleErrors()`, and `transferAtMost(1)`. In the debugger, `fail ENOSPC` fails the call the current thread is stopped before.
 
 ## List the faults that can happen now
 
-`world.faults()` returns every fault that can be done at this moment. Each has the part of the world it belongs to (`network`, `call`, `thread`, `process`, or `machine`), a step for `world.step`, and a description. The thread in `Save` stands before its write again:
+`world.faults()` returns every fault that can be triggered at this moment. Each fault has the part of the world it belongs to (`network`, `call`, `thread`, `process`, or `machine`), a step for `world.step`, and a description. The thread in `Save` is stopped before its write again:
 
 ```python
 world = determino.World()
@@ -162,9 +162,9 @@ No space left on device; kept: one
 
 - Every listed fault was tried on a copy of the world, so `world.step(fault.step)` succeeds.
 - Faults that need a place or an amount are not listed: a full disk (`room`), time and the clocks, and the disk steps `refuse`, `tear`, and `rot`.
-- `world.partition([a, b], [c])` cuts every link between machines of different groups, and `world.heal()` mends every cut link: see [several machines](several-machines.md#cut-the-network).
+- `world.partition([a, b], [c])` cuts every link between machines in different groups, and `world.heal()` mends every cut link: see [several machines](several-machines.md#cut-the-network).
 - In Java, `world.faults()` returns a list of `Fault` records, and `world.partition(List.of(a, b), List.of(c))` and `world.heal()` do the same.
-- In the debugger, [`faults`](debugger.md#inject-faults) prints the list and does one of them. In the full-screen view, `F` opens the list.
+- In the debugger, [`faults`](debugger.md#inject-faults) prints the list and applies one of them. In the full-screen view, `F` opens the list.
 
 ## Flip a bit on the drive
 
@@ -179,13 +179,13 @@ print(jvm.file("/tmp/state"))
 b'nne'
 ```
 
-The state was `one`, and bit 0 of its first byte is flipped. The change survives a power failure. It is available on a disk without file system rules and on `disk="ext4"`: see [files](../reference/emulated/files.md#a-bit-that-flips-on-the-drive). In Java it is `machine.flipBit(path, byte, bit)`, and in the debugger `rot FILE BYTE [BIT]`.
+The state was `one`, and bit 0 of its first byte is flipped. The change survives a power failure. It is available on a disk without file system rules and on `disk="ext4"`: see [files](../reference/emulated/files.md#a-bit-that-flips-on-the-drive). In Java, call `machine.flipBit(path, byte, bit)`, and in the debugger, use `rot FILE BYTE [BIT]`.
 
 For other failures of the outside world, see [power cuts](power-cuts.md), [networks between machines](several-machines.md), and [steps](../reference/points-and-steps.md#steps) such as `room` for a full disk and `refuse` for a page that the drive cannot write.
 
 ## Run garbage collection between steps
 
-With `gc=True`, the garbage collector can run between any two steps in this `Weak` class:
+With `gc=True`, the garbage collector can run between any two steps. Here is a `Weak` class:
 
 ```java
 import java.lang.ref.WeakReference;
@@ -224,7 +224,7 @@ For partial collections, `collect(keep=..., first=...)` runs a partial collectio
 
 ## Find what keeps a class loader
 
-A program that loads plugins, or an application server, drops a class loader to unload its classes. One forgotten reference to any object of those classes keeps the loader and all of them. This program registers each plugin in two lists and clears only one:
+A program that loads plugins, or an application server, drops a class loader to unload its classes. One forgotten reference to any object of those classes keeps the loader and all of those classes. This program registers each plugin in two lists and clears only one:
 
 ```java
 import java.lang.ref.WeakReference;
@@ -283,7 +283,7 @@ public class Plugins {
 }
 ```
 
-`gc_root_path` shows the shortest chain of references from outside the heap to an object, or an empty list if a collection can take it:
+`gc_root_path` shows the shortest chain of references from outside the heap to an object, or an empty list if a collection can reclaim it:
 
 ```python
 import re
@@ -317,4 +317,4 @@ print(jvm.static_field("Plugins.last").referent is None)
 False
 ```
 
-A real JVM collects when it chooses, and `System.gc()` is only a request, so such a test on a real JVM has to retry and wait. Here one `collect()` is enough.
+A real JVM collects when it chooses, and `System.gc()` is only a request, so such a test on a real JVM has to retry and wait. Here, one `collect()` is enough.

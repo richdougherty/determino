@@ -53,7 +53,8 @@ pub struct Run {
     pub most: u64,
     /// So many nanoseconds may go by when nothing else can happen. A wait that is over later isn't begun: the run rests.
     pub time: u64,
-    /// What one socket sends to another arrives at once. If not, only the steps that whoever drives does himself let it.
+    /// What one socket sends to another arrives at once, and a datagram once nothing else can happen. If not, only the
+    /// steps that whoever drives does himself let them.
     pub arrives: bool,
     /// The disks do what waits once nothing else can happen. If not, what programs don't sync stays unsafe.
     pub disk: bool,
@@ -495,7 +496,7 @@ impl<'r, 't, 'p> Runner<'r, 't, 'p> {
         let run = self.run;
         let own = |s: &Step| match *s {
             Step::Drain(..) | Step::Late(..) | Step::Reach(..) => self.waits(s),
-            Step::Deliver(_) => true,
+            Step::Deliver(_) => run.arrives,
             Step::Disk(..) => run.disk,
             Step::Arrive(..) | Step::Reset(..) => run.arrives,
             Step::Tick(m, n) => {

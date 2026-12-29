@@ -60,3 +60,45 @@ def lines(value: object, indent: int = 0) -> Iterator[str]:
         yield f"{'  ' * indent}{key}: {said}".rstrip()
         if not is_plain(v) and not is_short and (first is not None or not is_cut(v)):
             yield from lines(v if first is None else first, indent + 1)
+
+
+#: The usual name of what a field of the world's state holds, where the state's own name is another: by the last parts
+#: of the field's path, where `*` is any key or index. Only names whose meaning is certain are here.
+USUAL = {
+    ("processes", "*", "numbers"): "fd_table",
+    ("processes", "*", "directory"): "cwd",
+    ("processes", "*", "ended"): "exit_status",
+    ("processes", "*", "heeds"): "signal_actions",
+    ("processes", "*", "since"): "start_time",
+    ("processes", "*", "threads", "*", "gone"): "terminated",
+    ("machines", "*", "open"): "open_files",
+    ("open", "*", "at"): "offset",
+    ("open", "*", "users"): "ref_count",
+    ("machines", "*", "typed"): "stdin",
+    ("disk", "nodes"): "inodes",
+    ("nodes", "*", "names"): "link_count",
+    ("nodes", "*", "changed"): "mtime",
+    ("kept", "*", "pages"): "dirty_pages",
+    ("network", "travelling"): "in_flight",
+    ("network", "names"): "dns",
+    ("sockets", "resting"): "time_wait",
+    ("monitors", "waiting"): "wait_set",
+    ("monitors", "queues"): "entry_queue",
+    ("monitors", "permits"): "park_permits",
+    ("Jvm", "interned"): "string_table",
+    ("Jvm", "used"): "heap_used",
+    ("Jvm", "most_used"): "heap_peak",
+    ("Jvm", "heap"): "heap_limit",
+    ("classes", "*", "above"): "superclass",
+    ("classes", "*", "virtuals"): "vtable",
+}
+
+
+def usual_name(path: str) -> Optional[str]:
+    """The usual name of the field at a path such as `machines/0/processes/0/numbers`, if `USUAL` has one."""
+    keys = path.split("/")
+    for parts, name in USUAL.items():
+        last = keys[-len(parts):]
+        if len(last) == len(parts) and all(p in ("*", k) for p, k in zip(parts, last)):
+            return name
+    return None

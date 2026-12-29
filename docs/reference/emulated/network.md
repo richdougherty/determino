@@ -34,7 +34,7 @@ A machine always finds itself under its own name. Java keeps an answer for 30 se
 
 Each end of a connection knows only itself. Sent data stays with the sender until a step lets it arrive. This applies on one machine too: loopback is not instant.
 
-- `world.run()` lets pending arrivals happen immediately after each thread step. With `hold=["network"]`, only script steps do.
+- `world.run()` lets pending arrivals happen immediately after each thread step, and delivers a datagram once nothing else can happen. With `hold=["network"]`, only script steps do either: `step("arrive ...")` for a connection's data and `step("deliver ...")` for a datagram.
 - A connection request and its answer are arrivals too.
 
 | Step | What it does |

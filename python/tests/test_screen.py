@@ -1,4 +1,6 @@
 """The debugger on one screen: what is seen after which keys. The terminal itself is only in the last test."""
+import importlib
+import inspect
 import os
 import re
 import select
@@ -32,6 +34,165 @@ class Keys(unittest.TestCase):
         drawn = self.it.draw(140, 50)
         self.assertEqual({(len(drawn), sum(len(w) for w, _ in line)) for line in drawn}, {(50, 140)})
         return "\n".join("".join(w for w, _ in line) for line in drawn)
+
+    def drawn(self, width, height):
+        """The screen at another size, as text."""
+        return "\n".join("".join(w for w, _ in line) for line in self.it.draw(width, height))
+
+    def test_the_line_of_keys_fits_on_each_page(self):
+        self.screen()
+        for key in ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "tab", "tab", "tab", "k", "D", "F"]:
+            self.it.key(key)
+            for width in (100, 120):
+                last = self.drawn(width, 24).splitlines()[-1]
+                self.assertRegex(last, r"\? keys  q quit *$", (key, width))
+                self.assertNotIn("…", last, (key, width))
+        # The page's own keys come first, and the commonest of the others while there is room.
+        self.assertRegex(self.after("1").splitlines()[-1], r"^ n next  s into  o out  c continue  i step ")
+        self.assertRegex(self.after("5").splitlines()[-1], r"^ enter objects, fields ")
+        self.assertRegex(self.drawn(60, 24).splitlines()[-1], r"^ enter objects, fields .*\? keys  q quit *$")
+
+    def test_the_pages_names_fit_in_a_narrow_terminal(self):
+        self.screen()
+        first = self.drawn(110, 24).splitlines()[0]
+        self.assertNotIn("…", first)
+        self.assertIn(" 0 STATE CLASSES CLOCK CONSOLE ", first)
+        # Narrower still, the pages without a key of their own are behind `tab`.
+        self.assertRegex(self.drawn(100, 24).splitlines()[0], r" 0 STATE tab: more *$")
+        self.after("tab", "tab", "tab", "tab", "tab", "tab", "tab", "tab", "tab", "tab")
+        self.assertRegex(self.drawn(100, 24).splitlines()[0], r" 0 STATE CLASSES tab *$")
+
+    def test_the_keys_fit_one_screen_in_groups(self):
+        self.screen()
+        self.it.key("?")
+        shown = self.drawn(100, 24)
+        self.assertNotIn("…", shown)
+        groups = [line[1:].split()[0] for line in shown.splitlines()[2:] if line[1:2].strip()]
+        self.assertEqual(groups[:6], ["RUN", "STEP", "LOOK", "BREAKPOINTS", "FAULTS", "OTHER"])
+        self.assertIn("q  quit", shown)
+        self.assertIn(" KEYS  line 1 of 20 ", shown)
+
+    def test_a_text_to_find_is_one_key_of_a_printed_session(self):
+        self.assertEqual(keys_of("n /Till enter :print x"), ["n", "/", "T", "i", "l", "l", "enter", ":", *"print x", "enter"])
+        self.assertEqual(keys_of("4 / enter n"), ["4", "/", "enter", "n"])
+
+    def test_a_breakpoint_of_a_command_is_marked_at_its_line(self):
+        self.screen()
+        shown = self.after(":break Till.pay", ":break Till:17")
+        self.assertRegex(shown, r"\n● +14 +long before = balance;")
+        self.assertRegex(shown, r"\n● +17 +names\.add\(who\);")
+        self.assertNotRegex(self.after(":delete 0"), r"● +14 ")
+        self.assertRegex(self.after(), r"● +17 ")
+
+    def test_memory_is_the_programs_own_and_the_jdks_on_a_key(self):
+        self.screen()
+        shown = self.after("n", "n", "n", "s", "n", "n", "4")
+        self.assertLess(len(self.it.rows["MEMORY"]), 40)
+        self.assertRegex(shown, r"\n STATIC FIELDS  of the program's classes *\n   shop\.Till\.opened = 1 ")
+        self.assertRegex(shown, r"\n OBJECTS  that the locals of main and the static fields lead to *\n")
+        self.assertRegex(shown, r"\n   shop\.Till@\d+\.coins = int\[\]@\d+ ")
+        self.assertRegex(shown, r"\n   int\[\]@\d+ = \[1, 2, 5\] ")
+        self.assertNotIn("java.lang.Thread.MAX_PRIORITY", "\n".join(r[0] for r in self.it.rows["MEMORY"]))
+        self.after("J")
+        self.assertGreater(len(self.it.rows["MEMORY"]), 10_000)
+        self.assertIn("  java.lang.Thread.MAX_PRIORITY = 10", [r[0] for r in self.it.rows["MEMORY"]])
+        self.after("J")
+        self.assertLess(len(self.it.rows["MEMORY"]), 40)
+
+    def test_the_objects_of_a_class_and_the_fields_of_one(self):
+        self.screen()
+        self.after("n", "n", "n", "5", "/shop.Till")
+        self.it.lines["HEAP"] = next(i for i, r in enumerate(self.it.rows["HEAP"]) if r[0].endswith(" shop.Till"))
+        shown = self.after("enter")
+        self.assertRegex(shown, r"\n OBJECTS  of shop\.Till: 1 *\n")
+        made = r'>\+ shop\.Till@\d+  made by 0/0/0 "main" at shop\.Till\.main:30, step \d+ *\n'
+        self.assertRegex(shown, made)
+        shown = self.after("enter")
+        self.assertRegex(shown, made.replace(r">\+", ">-") + r" +names = <java\.util\.ArrayList@\d+> *\n +balance = 0 *\n")
+        self.assertRegex(self.after("enter"), made + r" *\n")
+        # Back at the classes, on the line that was left.
+        self.assertRegex(self.after("escape"), r"\n>.* shop\.Till *\n")
+
+    def test_a_thread_that_has_not_begun_says_so_and_steps_to_its_first_line(self):
+        self.screen("Buffers", memory="x86", classPath=CLASSES, sourcePaths=[str(GUESTS)])
+        # The class has line numbers and does not name its file: the file is found by the class's name.
+        self.assertRegex(self.after("n", "n", "n", "n"), r"\n Buffers\.java .*\n(.*\n)* ▶  17 +a\.join\(\);")
+        shown = self.after("t")
+        self.assertIn("  |  Thread-0 not begun yet  |  next: begins", shown)
+        self.assertRegex(self.after("2"), r"0/0/1 +Thread-0 +RUNNABLE +0 +not begun yet")
+        self.assertRegex(self.after("3"), r"0/0/1 +Thread-0 +not begun yet")
+        # A line on, it is in its own code: the JDK's code before that has no source to show.
+        self.assertRegex(self.after("1", "a", "n"), r"\n ▶   8 +x = 1;")
+        self.assertRegex(self.after("n"), r"\n ▶   9 +ra = y;")
+
+    def test_a_step_into_the_jdk_goes_on_to_the_programs_next_line(self):
+        self.screen()
+        self.after(":until shop.Till:17")
+        self.assertRegex(self.after("s"), r"\n ▶  18 ")
+        # One instruction at a time goes into it all the same.
+        self.assertRegex(self.after("N", *["i"] * 12), r"  \|  main at java\.util\.\S+:\d+  \|  ")
+
+    def test_back_to_a_breakpoint_without_one_is_back_to_the_beginning_of_main(self):
+        self.screen()
+        self.assertRegex(self.after("n", "n", "n", "C"), r"\n ▶  29 +opened\+\+;")
+        self.assertIn("▶ shop.Till.main:29", self.after())
+
+    def test_going_back_further_than_the_beginning_says_so(self):
+        self.screen()
+        self.assertIn("nothing to go back over: this is where the session began", self.after("backspace"))
+        # A command that is refused leaves nothing to go back over either.
+        self.assertIn("no link is cut", self.after(":heal"))
+        self.assertIn("nothing to go back over", self.after("backspace"))
+        self.assertRegex(self.after("n", ":heal", "backspace"), r"\n ▶  29 ")
+
+    def test_a_part_with_nothing_in_it_says_none(self):
+        self.screen()
+        self.assertRegex(self.after("9"), r"\n [A-Z ]+\n   none *\n")
+        # And the console has only the room that it needs while nothing has been said.
+        self.assertEqual(self.drawn(100, 24).splitlines()[-5][:3], "───")
+        self.after(":print 1", ":print 2", ":print 3", ":print 4")
+        self.assertEqual(self.drawn(100, 24).splitlines()[-9][:3], "───")
+
+    def test_a_long_run_counts_its_steps_and_is_paused(self):
+        self.screen("Waits", args="spins")
+        self.it.key("c")
+        end = time.monotonic() + 120
+        while self.it.progress <= self.it.steps_before and time.monotonic() < end:
+            self.it.wait(0.1)
+        self.assertRegex(self.it.status(), r"^running: \d+ steps so far$")
+        self.it.key("escape")
+        self.it.wait()
+        self.assertRegex(self.it.status(), r"^paused after \d+ steps  \|  main at Waits\.main:17$")
+        # One move back is before the whole run.
+        self.assertRegex(self.after("backspace"), r"\n ▶  17 ")
+        self.assertLess(self.it.steps_done, 1000)
+
+    def test_the_state_names_a_part_as_an_operating_system_does(self):
+        self.screen()
+        shown = self.after("0", "enter", "down", "enter")
+        self.assertRegex(shown, r"\+ open \(open_files\): \d+ entr")
+
+    def test_each_command_that_is_installed_can_be_called(self):
+        scripts = re.findall(r'^([\w-]+) = "([\w.]+):(\w+)"$', (GUESTS.parent.parent / "python" / "pyproject.toml").read_text(encoding="utf-8"), re.M)
+        self.assertIn(("determino", "determino.debugger", "command"), scripts)
+        for _, module, function in scripts:
+            # It is called without arguments, and reads the command line itself.
+            inspect.signature(getattr(importlib.import_module(module), function)).bind()
+
+    def test_a_text_is_found_on_a_page_whose_lines_are_chosen_from(self):
+        self.screen()
+        # On the source, and on a list, the cursor goes to the next line that has it, and round again.
+        self.after("/pay")
+        self.assertEqual(self.it.cursor, 32)
+        self.after("/pay")
+        self.assertEqual(self.it.cursor, 34)
+        self.after("/pay", "/pay")
+        self.assertEqual(self.it.cursor, 6)
+        self.assertIn("no line here has nothing like it  |", self.after("/nothing like it"))
+        shown = self.after("F", "/power")
+        self.assertRegex(shown, r"\n>  power 0 +the power fails")
+        self.assertRegex(shown, r"\n   kill 0/0 ")
+        self.assertRegex(self.after("escape", "0", "/outside"), r"\n> +outside: ")
 
     def test_it_begins_at_main_and_steps(self):
         self.screen()
@@ -99,7 +260,7 @@ class Keys(unittest.TestCase):
     def test_a_field_that_threads_have_differently_is_shown(self):
         self.screen("Waits", memory="x86", args="spins")
         # Its store waits in the processor's buffer: only for a volatile one it wouldn't.
-        self.assertIn("all fields here the same for all", self.after())
+        self.assertIn("  the same for every thread ", self.after())
         self.assertRegex(self.after("m"), r"ready = 0 *\n(.|\n)*main: 0")
 
     def test_a_program_that_goes_on_is_paused(self):
@@ -113,7 +274,7 @@ class Keys(unittest.TestCase):
         self.screen()
         shown = {key: self.after(key) for key in "234567890"}
         for key, words in {"2": ["THREADS  machine 0 m0", "MACHINES", "machine 0 m0: ", "shop.Till.main:29", "LOCKS", "STACK of 0/0/0 main"],
-                           "3": ["STEPS  machine 0 m0", " THREADS", ">0/0/0 "], "4": ["PROCESSORS", "memory model plain", "STORES", "java.lang.Thread.MAX_PRIORITY = 10"],
+                           "3": ["STEPS  machine 0 m0", " THREADS", ">0/0/0 "], "4": ["PROCESSORS", "memory model plain", "STORES", "STATIC FIELDS", "shop.Till.opened = 0"],
                            "5": ["bytes used", "java.lang.String"], "6": ["0 methods compiled"],
                            "7": ["pid 1, java shop.Till (HotSpot, JDK ", "fd 1: open file 0, Console"],
                            "8": ["/app/shop/Till.class: "], "9": ["NETWORK  machine 0 m0"], "0": ["+ machines: 1 entry"]}.items():
@@ -125,18 +286,21 @@ class Keys(unittest.TestCase):
         self.assertIn("LOG", self.after("tab"))
         self.assertRegex(self.after("tab"), r"▶  29 +opened\+\+;.*")
         self.assertIn("CONSOLE  machine 0 m0", self.after("shift tab"))
-        self.assertIn("0 STATE    the world's own state as a tree", self.after("?"))
+        self.assertIn("1-9, 0  pages SOURCE to STATE", self.after("?"))
         self.assertIn("CONSOLE  machine 0 m0", self.after("?"))
 
     def test_the_program_is_stepped_from_any_page(self):
         self.screen()
         found = self.after("4", "n", "/shop.Till.opened")
-        self.assertIn("MEMORY  machine 0 m0  /shop.Till.opened  line 1 of 4", found)
-        self.assertIn("shop.Till.opened = 1", found)
-        # Back before the store, nothing has been stored there.
-        self.assertIn("MEMORY  machine 0 m0  /shop.Till.opened  line 1 of 3", self.after("N"))
+        self.assertIn("MEMORY  machine 0 m0  /shop.Till.opened  line 1 of 5", found)
+        self.assertIn("*  shop.Till.opened = 1", found)
+        # Back before the store.
+        self.assertIn("*  shop.Till.opened = 0", self.after("N"))
         self.assertIn("shop.Till.opened = 1", self.after("n"))
-        self.assertIn("java.lang.Thread.MAX_PRIORITY = 10", self.after("/"))
+        # The JDK's own values are there when they are asked for.
+        self.assertNotIn("java.lang.Thread.MAX_PRIORITY = 10", self.after("/"))
+        self.assertIn("java.lang.Thread.MAX_PRIORITY = 10", self.after("J", "/MAX_PRIORITY"))
+        self.after("J", "/")
         self.assertRegex(self.after("2", "n"), r">▶ +0/0/0 +main +RUNNABLE +0 +shop.Till.main:31")
         self.assertRegex(self.after("n", "s"), r"   shop.Till.pay:14 *\n   shop.Till.main:32")
         self.assertIn(">  network: ", self.after("end"))
@@ -149,7 +313,7 @@ class Keys(unittest.TestCase):
         self.assertIn(", 1 stores in its buffer", self.after())
         steps = self.after("3")
         # The steps of threads, each with its thread's name, and below them those of the machine's parts.
-        self.assertRegex(steps, r" THREADS *\n>0/0/1 +Thread-0 +load Buffers.y")
+        self.assertRegex(steps, r" THREADS *\n>0/0/1 +Thread-0 +at Buffers\.lambda\$main\$0:9: load Buffers\.y")
         self.assertRegex(steps, r"\n STORES .*\n drain 0/0/1 +Buffers.x = 1")
         self.assertEqual([s["step"] for s in self.it.steps][:2], ["0/0/1", "drain 0/0/1"])
         # The cursor goes over the headings.
@@ -160,7 +324,7 @@ class Keys(unittest.TestCase):
         self.assertNotIn("drain 0/0/1 ", steps.replace("> do drain 0/0/1 ", "").replace("did: drain 0/0/1 ", ""))
         self.assertIn("  |  did: drain 0/0/1 Buffers.x = 1  |  ", steps)
         # The step is gone: the cursor is on the nearest one that is left.
-        self.assertRegex(steps, r"\n>0/0/2 +Thread-1 +own")
+        self.assertRegex(steps, r"\n>0/0/2 +Thread-1 +not begun yet")
         # A thread has a next step after this one, and the cursor stays on it.
         self.assertRegex(self.after("enter"), r"\n>0/0/2 +Thread-1 +\S.*\n(.*\n)* > do 0/0/2 *\n")
         self.assertNotIn(waiting, self.after("4"))
@@ -274,9 +438,10 @@ class Keys(unittest.TestCase):
         steps = self.it.steps_done
         kept = self.after("n", "k")
         self.assertRegex(kept, rf" KEPT MOMENTS  now after \d+ steps *\n>1 +after \d+ steps *\n later +after {steps} steps")
-        self.assertRegex(self.after("down", "enter", "k"), r"▶  31 ")
+        # Back at a kept moment, the list closes and the source shows where that is.
+        self.assertRegex(self.after("down", "enter"), r"▶  31 ")
         self.assertEqual(self.it.steps_done, steps)
-        self.assertRegex(self.after("k", "up", "enter", "1"), r"▶  30 ")
+        self.assertRegex(self.after("k", "up", "enter"), r"▶  30 ")
 
     def test_the_thread_before_and_the_next_one_are_chosen(self):
         self.screen("Embrace", classPath=CLASSES)
@@ -374,7 +539,7 @@ class Keys(unittest.TestCase):
         self.assertRegex(back, r"\n.? +kill 0/0 +\S")
         self.assertIn("did: power 0 the power fails", self.after("end", "enter"))
         self.assertRegex(self.after("backspace", "F"), r"▶  30 ")
-        self.assertIn("F  the list FAULTS", self.after("?", "end"))
+        self.assertIn("F  FAULTS: the faults that can be done now", self.after("?", "end"))
 
     def test_cut_links_and_packets_on_their_way_are_on_the_page_of_the_network(self):
         w = determino.World()

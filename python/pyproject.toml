@@ -11,6 +11,7 @@ requires-python = ">=3.9"
 dynamic = ["version"]
 
 [project.scripts]
+determino = "determino.debugger:command"
 determino-jdb = "determino.jdb:main"
 determino-dap = "determino.dap:main"
 determino-java = "determino.java:main"

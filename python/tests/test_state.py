@@ -40,6 +40,14 @@ class State(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "machines/0/name is a text: nothing is in it"):
             w.state("machines/0/name/first")
 
+    def test_a_part_of_the_state_has_the_name_that_an_operating_system_gives_it(self):
+        from determino._state import usual_name
+        self.assertEqual(usual_name("machines/0/processes/0/numbers"), "fd_table")
+        self.assertEqual(usual_name("machines/0/open"), "open_files")
+        # A name that is not sure is not given.
+        self.assertIsNone(usual_name("machines/0/processes/0/jvm"))
+        self.assertIsNone(usual_name("machines"))
+
     def test_the_state_follows_the_program(self):
         w, m = world("Buffers", memory="x86")
         m.begin("Thread-0").until("load Buffers.y")

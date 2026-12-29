@@ -22,6 +22,7 @@ from determino._expressions import Refused, Scope
 from determino._names import Names, near
 from determino._options import add_machine_options, print_any_letter
 from determino._points import Point, as_point, points_by_thread, typed
+from determino._reached import is_jdk_class
 
 HELP = """\
 where it stands
@@ -48,7 +49,7 @@ going on
                          (the current thread first leaves the point that it stands at)
   profile [POINT...]     as `go`, and then which methods took the steps
   hold N..., free N...   these threads stand still, or no longer. `hold disk`: what programs don't sync stays unsafe; `hold network`:
-                         what a socket sends stays on its way until `do arrive ...`; `hold time`: no time goes by
+                         what a socket sends stays on its way until `do arrive ...` or `do deliver ...`; `hold time`: no time goes by
   chaos SEED, chaos off  from now on `go` runs in a legal but unusual way: threads in a random order for random lengths, stores
                          and network data late and in pieces, short reads and writes, waits that end early or late
   can                    each thing that can happen next: threads, stores on their way, the disk, packets, time
@@ -75,8 +76,9 @@ what comes from outside, on the current machine
   empty line             the last command again
 
 what changed
-  changes [NAME]         what the last command changed: values in memory, new objects, threads, the console; with NAME,
-                         what differs from the moment kept under that name
+  changes [NAME] [all]   what the last command changed: values in memory, new objects, threads, the console; with NAME,
+                         what differs from the moment kept under that name. Without `all`, what the JDK's own code
+                         stored and made in its own classes is counted, not listed
   who WHAT               who stored the value last: the thread, the method and line, and the step. WHAT is a static field,
                          a field of an object or an element, as for `print`
   born WHAT              where the object was made: the thread, the method and line, and the step
@@ -246,8 +248,10 @@ class Debugger:
             self.recorded.append(line)
         if state is not None:
             self.catch_up(self.how if done else None)
-            self.undo.append(state)
-            del self.undo[:-MAX_UNDO]
+            # A command that was refused and changed nothing leaves nothing to go back over.
+            if done or not self.world.same_as(state[0]):
+                self.undo.append(state)
+                del self.undo[:-MAX_UNDO]
             self.show_console()
         return True
 
@@ -435,7 +439,10 @@ class Debugger:
     # What changed, and who changed it
 
     def do_changes(self, words: list[str]) -> None:
-        for row in self.changes(words[0] if words else None)["rows"]:
+        # `all` after a name, or alone if no moment is kept under that word.
+        is_all = words[-1:] == ["all"] and (len(words) == 2 or "all" not in self.kept)
+        words = words[:-1] if is_all else words
+        for row in self.changes(words[0] if words else None, is_all)["rows"]:
             # The tags are in it.
             self.out(row["text"])
 
@@ -447,10 +454,11 @@ class Debugger:
             return self.kept[name][0][0]
         return self.undo[-1][0] if self.undo else None
 
-    def changes(self, name: Optional[str] = None) -> dict:
+    def changes(self, name: Optional[str] = None, all: bool = False) -> dict:
         """What differs from the earlier world, as `rows` for a list: each has its `text` and its `kind`, which is `head`,
         `memory`, `object`, `thread`, `console` or `more`. A row of memory or of an object says where it is: `machine`,
-        `process` and `address`. `back` says that the earlier world is the later of the two: the session went back."""
+        `process` and `address`. `back` says that the earlier world is the later of the two: the session went back.
+        Without `all`, the values and objects that are the JDK's own (`is_the_jdks`) are counted in a row, not listed."""
         before = self.earlier(name)
         if before is None:
             return {"rows": [{"text": "nothing has been done yet", "kind": "more"}], "back": False}
@@ -460,11 +468,14 @@ class Debugger:
         rows: list[dict] = []
 
         def part(heading: str, some: list[dict], rest: int = 0, of: str = "") -> None:
+            shown = [row for row in some if all or not row.pop("jdk", False)]
             if some:
                 rows.append({"text": heading, "kind": "head"})
-                rows.extend(some[:MAX_CHANGES])
-            if some and (more := len(some) - MAX_CHANGES + rest) > 0:
+                rows.extend(shown[:MAX_CHANGES])
+            if shown and (more := len(shown) - MAX_CHANGES + rest) > 0:
                 rows.append({"text": f"  ... and {more} more {of}", "kind": "more"})
+            if hidden := len(some) - len(shown):
+                rows.append({"text": f"  and {hidden} in the JDK's own classes: `changes all` lists them, or J on the screen", "kind": "more"})
 
         memory = [self.cell_row(c, back) for c in found["cells"]]
         part("MEMORY", memory, found["cells_in_all"] - len(memory), "values")
@@ -486,13 +497,15 @@ class Debugger:
         of = tuple(c["of"])
         by = self.world._native.origin(*of, c["at"], False)
         text = self.named(f"  {c['name']} = {value} (was {was}){f'  by {by[4]}' if by else ''}", of)
-        return {"text": text, "kind": "memory", "machine": of[0], "process": of[1], "address": c["at"]}
+        jdk = is_the_jdks(c["name"], by[4] if by else None)
+        return {"text": text, "kind": "memory", "machine": of[0], "process": of[1], "address": c["at"], "jdk": jdk}
 
     def object_row(self, o: dict) -> dict:
         of = tuple(o["of"])
         by = self.world._native.origin(*of, o["at"], True)
         text = self.named(f"  new {o['name']}{f'  by {by[4]}' if by else ''}", of)
-        return {"text": text, "kind": "object", "machine": of[0], "process": of[1], "address": o["at"]}
+        jdk = is_the_jdks(o["name"], by[4] if by else None, made=True)
+        return {"text": text, "kind": "object", "machine": of[0], "process": of[1], "address": o["at"], "jdk": jdk}
 
     @staticmethod
     def thread_row(t: Thread, moved: object, back: bool) -> dict:
@@ -984,6 +997,8 @@ class Debugger:
 
     def do_back(self, words: list[str]) -> None:
         n = int(words[0]) if words else 1
+        if not self.undo:
+            raise Refused("nothing to go back over: this is where the session began")
         if not 0 < n <= len(self.undo):
             raise Refused(f"only {len(self.undo)} available to go back over")
         self.back_to(self.undo[-n])
@@ -1170,6 +1185,23 @@ def leaves(t: Thread, points: list) -> bool:
     return t.is_gone or position(t) != before or not t.is_at(*points)
 
 
+def is_the_jdks(name: str, by: Optional[str], made: bool = False) -> bool:
+    """Whether a value in memory or an object is the JDK's own, which a list of what a program did can leave out.
+    `name` is as `shop.Till@449696.balance` or `byte[]@29112[0]`, and `by` says who stored or made it, as
+    `0/0/1 "Ann" at Till.pay:6, step 1248`, if that was observed. A field of one of the program's classes is the
+    program's. An element of an array, and an object that is made, are the program's if the program's own code stored
+    or made them; if that is not known, an array of numbers and an object of a program's class are."""
+    place = by.rsplit(" at ", 1)[-1] if by and " at " in by else None
+    by_jdk = None if place is None else is_jdk_class(place) or place.startswith("the JVM")
+    is_array = "[]@" in name
+    if name.startswith("memory@") or name.endswith(".class") or not re.match(r"[\w$.]+(\[\])*[@.]", name):
+        # Memory outside the heap, the object that stands for a class, a text, a word of the JVM's own.
+        return True
+    if is_array or made:
+        return is_jdk_class(name) if by_jdk is None else by_jdk and (is_array or is_jdk_class(name))
+    return is_jdk_class(name)
+
+
 def steps_in(script: list[str]) -> int:
     """How many steps the lines of a world's script are: a run is as many as it says, and a change is none."""
     return sum(int(line.split()[1]) if line.startswith("run ") else line != "changed" for line in script)
@@ -1239,6 +1271,11 @@ def serve(port: int, launch: dict) -> int:
     except (ValueError, OSError) as e:
         print(e, file=sys.stderr)
         return 2
+
+
+def command() -> int:
+    """The command `determino`, as it is installed: `main` with the words of the command line."""
+    return main(sys.argv[1:])
 
 
 def main(args: list[str]) -> int:

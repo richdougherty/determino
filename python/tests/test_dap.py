@@ -369,8 +369,95 @@ class Editor(unittest.TestCase):
         self.until("stopped")
         self.assertIn("not a fault that can be done now", self.asks("worldCommand", words="faults lose 1")["result"])
         self.until("stopped")
-        self.asks("worldCommand", words="back 2")
+        # The fault that was refused left nothing to go back over.
+        self.asks("worldCommand", words="back")
         self.assertEqual(self.stops()[1:], ("shop.Till.main", 36))
+
+    def test_a_step_that_is_refused_leaves_nothing_to_go_back_over(self):
+        self.asks("initialize", adapterID="determino")
+        self.until("initialized")
+        self.asks("launch", mainClass="Embrace", classPath=str(DEBUGGED / "files"), stopOnEntry=True)
+        self.asks("configurationDone")
+        at = self.until("stopped")["threadId"]
+        before = self.asks("worldThreads")["steps"]
+        self.asks("continue", threadId=at)
+        # Two threads wait for one another: neither has a step to do.
+        waits = self.until("stopped")["threadId"]
+        for _ in range(2):
+            self.assertIn("cannot continue: next step is lock", self.refused("next", threadId=waits, granularity="instruction"))
+        # One move back is before the run, not before the steps that never were.
+        self.asks("worldCommand", words="back")
+        self.until("stopped")
+        self.assertEqual(self.asks("worldThreads")["steps"], before)
+
+    def test_a_step_into_code_without_source_goes_on_to_the_programs_own(self):
+        self.begins([17])
+        self.assertEqual(self.stops(), ("breakpoint", "shop.Till.pay", 17))
+        self.asks("stepIn", threadId=self.at)
+        self.assertEqual(self.stops(), ("step", "shop.Till.pay", 18))
+        self.asks("stepBack", threadId=self.at)
+        self.stops()
+        # With the JDK's sources it would stop there: by instructions it does.
+        for _ in range(12):
+            self.asks("stepIn", threadId=self.at, granularity="instruction")
+            found = self.stops()
+        self.assertTrue(found[1].startswith("java.util."), found)
+
+    def test_the_programs_own_memory_and_the_objects_of_a_class(self):
+        self.begins([36])
+        self.stops()
+        static, objects = self.asks("worldMemory")["parts"]
+        self.assertEqual((static["heading"], static["text"]), ("STATIC FIELDS  of the program's classes", "shop.Till.opened = 1"))
+        self.assertEqual(objects["heading"], "OBJECTS  that the locals of main and the static fields lead to")
+        self.assertRegex(objects["text"], r"\nshop\.Till@\d+\.names = java\.util\.ArrayList@\d+\nshop\.Till@\d+\.balance = 3\n")
+        self.assertRegex(objects["text"], r"\nint\[\]@\d+ = \[1, 2, 5\]")
+        # The thread that `other` names has only the JVM's bookkeeping in its fields.
+        self.assertNotIn("java.lang.Thread@", objects["text"].replace("= java.lang.Thread@", ""))
+        self.assertLess(objects["text"].count("\n"), 40)
+        self.assertEqual(self.asks("worldMemory", before=True)["parts"], None)
+        self.asks("next", threadId=self.at)
+        self.stops()
+        self.assertIn(".balance = 103\n", self.asks("worldMemory")["parts"][1]["text"])
+        self.assertIn(".balance = 3\n", self.asks("worldMemory", before=True)["parts"][1]["text"])
+        found = self.asks("worldObjects", className="shop.Till")
+        self.assertEqual((len(found["objects"]), found["more"]), (1, False))
+        till = found["objects"][0]
+        self.assertEqual(till["shown"], f"shop.Till@{till['address']}")
+        self.assertRegex(till["made"], r'^0/0/0 "main" at shop\.Till\.main:30, step \d+$')
+        lines = self.asks("worldObject", address=till["address"])["lines"]
+        self.assertRegex("\n".join(lines), r"^<shop\.Till@\d+>\n +names = <java\.util\.ArrayList@\d+>\n +balance = 103\n +coins = <int\[\]@\d+>$")
+        self.assertEqual(self.asks("worldObjects", className="shop.Nobody")["objects"], [])
+        self.assertEqual(len(self.asks("worldObjects", className="int[]")["objects"]) > 3, True)
+
+    def test_the_points_of_the_debuggers_commands_have_their_lines(self):
+        self.begins([36])
+        self.stops()
+        for words in ("break Till.pay", "break shop.Till:17", "watch shop.Till.opened"):
+            self.asks("worldCommand", words=words)
+        self.assertEqual(self.asks("worldBreakpoints")["breakpoints"], [
+            {"number": 0, "text": "Till.pay", "path": TILL, "line": 14}, {"number": 1, "text": "shop.Till:17", "path": TILL, "line": 17},
+            {"number": 2, "text": "store shop.Till.opened"}, {"number": 3, "text": "swap shop.Till.opened"}])
+
+    def test_a_program_that_goes_on_says_how_far_it_is(self):
+        self.asks("initialize", adapterID="determino")
+        self.until("initialized")
+        self.asks("launch", mainClass="Waits", classPath=str(DEBUGGED / "files"), args="spins")
+        self.asks("configurationDone")
+        first, second = self.until("worldProgress")["steps"], self.until("worldProgress")["steps"]
+        self.assertGreater(second, first)
+        self.asks("pause", threadId=self.asks("threads")["threads"][0]["id"])
+        self.assertEqual(self.until("stopped")["reason"], "pause")
+
+    def test_changes_leave_out_the_jdks_own_unless_all_are_asked_for(self):
+        self.begins([36])
+        self.stops()
+        self.asks("next", threadId=self.at)
+        self.stops()
+        rows = self.asks("worldChanges")["rows"]
+        self.assertEqual([r["kind"] for r in rows], ["head", "memory", "more", "head", "thread"])
+        self.assertIn("and 3 in the JDK's own classes", rows[2]["text"])
+        every = self.asks("worldChanges", all=True)["rows"]
+        self.assertEqual([r["kind"] for r in every], ["head", "memory", "memory", "memory", "memory", "head", "thread"])
 
     def test_every_request_is_on_the_page_of_the_protocol(self):
         page = (ROOT / "docs" / "reference" / "debug-protocol.md").read_text(encoding="utf-8")
@@ -379,7 +466,7 @@ class Editor(unittest.TestCase):
         self.assertGreater(len([r for r in requests if r.startswith("world")]), 10)
         self.assertEqual([r for r in requests if f"`{r}`" not in page], [])
         # And the page names no request of the debugger's own that there isn't.
-        self.assertEqual([r for r in set(re.findall(r"`(world[A-Z]\w*)`", page)) if r not in requests], [])
+        self.assertEqual([r for r in set(re.findall(r"`(world[A-Z]\w*)`", page)) if r not in [*requests, "worldProgress"]], [])
 
     def test_a_source_file_of_the_program_is_given_as_text(self):
         self.begins([36])

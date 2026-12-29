@@ -6,8 +6,14 @@ import pathlib
 import zipfile
 from typing import Iterable, Iterator, Optional
 
-from ._determino import lines_of
+from typing import TYPE_CHECKING
+
+from ._determino import first_lines_of, lines_of
 from ._errors import NotModelled
+
+if TYPE_CHECKING:
+    from ._points import Point
+    from ._values import Call
 
 
 class Sources:
@@ -17,14 +23,25 @@ class Sources:
         self.roots = [pathlib.Path(r) for r in roots]
         #: By the source file with the directories of its package.
         self.lines: dict[str, set[int]] = {}
+        #: By the class, as `shop.Till`: its source file as above, and the first line of each of its methods.
+        self.classes: dict[str, tuple[str, dict[str, int]]] = {}
         for contents in self._classes(files):
             try:
                 name, source, lines = lines_of(contents)
+                firsts = first_lines_of(contents)
             except NotModelled:
                 continue
+            # A class file with lines and without the name of its source (javac -g:lines): by the name of its class.
+            source = source or (guessed(name) if lines else None)
             if source:
                 package = name.rpartition("/")[0]
-                self.lines.setdefault(f"{package}/{source}" if package else source, set()).update(lines)
+                file = f"{package}/{source}" if package else source
+                self.lines.setdefault(file, set()).update(lines)
+                # Of methods with one name, the first in the file.
+                methods: dict[str, int] = {}
+                for method, line in firsts:
+                    methods[method] = min(line, methods.get(method, line))
+                self.classes[name.replace("/", ".")] = file, methods
 
     @staticmethod
     def _classes(files: str) -> Iterator[bytes]:
@@ -54,3 +71,34 @@ class Sources:
 
     def path(self, name: str) -> Optional[str]:
         return next((str(r / name) for r in self.roots if (r / name).is_file()), None)
+
+    def path_of(self, call: Call) -> Optional[str]:
+        """The source file of the method that a call is of, if it is in one of the roots. A class that has lines and
+        does not name its source is taken to be in the file that its outermost class names."""
+        name = call.source
+        if not name and call.class_name and call.line:
+            package, _, own = call.class_name.replace(".", "/").rpartition("/")
+            name = f"{package}/{guessed(own)}" if package else guessed(own)
+        return self.path(name) if name else None
+
+
+    def place(self, point: Point) -> Optional[tuple[str, int]]:
+        """The source file and the line that a point is at, if it names a line or a method of one of the program's
+        classes, with its package or without: `Till.pay:15`, `Till:15`, `shop.Till.pay`."""
+        kind, *words = point.words
+        if kind not in ("line", "method"):
+            return None
+        name = words[0].split("(")[0].replace("/", ".")
+        for of, method in ((name, None), name.rpartition(".")[::2]):
+            found = [c for c in self.classes if c == of or c.endswith(("." + of, "$" + of))] if of else []
+            if not found or method is None and kind == "method":
+                continue
+            file, methods = self.classes[min(found, key=len)]
+            line = int(words[1]) if kind == "line" else methods.get(method)
+            return (file, line) if line else None
+        return None
+
+
+def guessed(class_name: str) -> str:
+    """The source file that javac takes a class from, unless the class is not a public one: `Till.java` for `shop/Till$1`."""
+    return class_name.rpartition("/")[2].split("$")[0] + ".java"

@@ -106,8 +106,9 @@ Runs in a plain schedule until a thread stands at one of the points, or nothing 
 - `until`: a point, several points, or a dict mapping threads to their points.
 - `hold`: what stands still: threads (with their unflushed stores) and any of "disk", "network", or "time". "disk" keeps
     unsynced writes unsafe instead of flushing pending disk work when idle (Linux gets to it within half a minute).
-    "network" keeps sent socket data in flight until `step("arrive ...")` instead of delivering it at once. "time" stops
-    time from advancing when idle (otherwise time advances for held threads too).
+    "network" keeps sent socket data in flight until `step("arrive ...")` instead of delivering it at once, and a
+    datagram until `step("deliver ...")`. "time" stops time from advancing when idle (otherwise time advances
+    for held threads too).
 - `only`: holds all threads except these.
 - `max_steps`: maximum number of steps, by default some half a minute of them, to stop a thread spinning for what never arrives.
 - `seconds`: maximum time to advance when nothing else can happen. If threads only wait beyond that, the run `rests`:

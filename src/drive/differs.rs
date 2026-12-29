@@ -4,6 +4,7 @@
 
 use super::inspect::read;
 use super::{Value, Who};
+use crate::jvm::{Kind, Object};
 use crate::os::{Process, Program};
 use crate::world::World;
 use serde::Serialize;
@@ -91,10 +92,12 @@ impl Changes {
         };
         let (were, are) = (objects(old), objects(new));
         if let Program::Jvm(j) = &new.program {
-            self.made_in_all += are - were.min(are);
+            // What a class's static fields are in, and the JVM's own words, are no objects of the program's.
+            let is_one = |o: &&Object| !matches!(o.kind, Kind::Statics | Kind::Raw);
+            let made = || j.objects[were.min(are)..].iter().filter(is_one);
+            self.made_in_all += made().count();
             let room = MOST.saturating_sub(self.made.len());
-            let made = j.objects[were.min(are)..].iter().take(room);
-            self.made.extend(made.map(|o| Made { of, at: o.at, name: new.place(o.at) }));
+            self.made.extend(made().take(room).map(|o| Made { of, at: o.at, name: new.place(o.at) }));
         }
         // Whose word this is: 0 for nobody's, else the object's number and one.
         let owner = |a: u64| match &new.program {

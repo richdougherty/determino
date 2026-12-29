@@ -21,6 +21,7 @@ from . import Array, Call, NotModelled, NotReached, Object, Point, Thread, View,
 from ._export import Made
 from ._points import typed
 from ._expressions import Refused, Scope, follow
+from . import _reached
 from ._picture import picture
 from ._sources import Sources
 from .debugger import COMMANDS, MAX_UNDO, Debugger, Effect, at_work, effect_of, full_name, leaves, name_of, position
@@ -32,6 +33,8 @@ NO_VALUE = (NotModelled, Refused, ValueError, KeyError, IndexError, AttributeErr
 SLICE = 2_000_000
 #: So many elements of an array are shown if the client doesn't ask for others.
 SHOWN = 100
+#: So many objects of a class are listed.
+MOST_OBJECTS = 1000
 
 CAN = {
     "supportsConfigurationDoneRequest": True,
@@ -359,28 +362,51 @@ class Adapter:
         return {"allThreadsContinued": not only}
 
     def on_next(self, asked: dict) -> None:
-        self.step(asked, lambda t: Point("next", len(t.calls), t.calls[0].line or 0))
+        self.step(asked, lambda t: Point("next", len(t.calls), t.calls[0].line or 0), self.is_unseen(self.thread(asked["threadId"])))
 
     def on_step_in(self, asked: dict) -> None:
-        self.step(asked, lambda t: Point("into", len(t.calls), t.calls[0].line or 0))
+        self.step(asked, into, True)
 
     def on_step_out(self, asked: dict) -> None:
         self.step(asked, lambda t: Point("next", len(t.calls) - 1, 0))
 
-    def step(self, asked: dict, to: Callable[[Thread], Point]) -> None:
+    def step(self, asked: dict, to: Callable[[Thread], Point], passes: bool = False) -> None:
+        """One step, or to a point that follows from where the thread stands. With `passes`, it goes on from there
+        while it is in code of the JDK or of the JVM that there is no source for, to the next line of the program's own."""
         t, only = self.thread(asked["threadId"]), self.only(asked)
         self.remember(t)
         if asked.get("granularity") == "instruction":
-            t.step()
+            self.or_forget(t.step)
             self.next_action = lambda: self.stopped("step", t)
-        else:
-            point = to(t)
-            self.next_action = lambda: self.resume(t, point, only)
+            return
+        if not t.calls:
+            # A thread that has not begun is in no line yet: it begins, and goes on to its first line.
+            self.or_forget(t.step)
+            passes = True
+        point = into(t) if passes and t.calls else to(t) if t.calls else None
+        origin = line_of(t) if passes and t.calls else None
+        self.next_action = (lambda: self.resume(t, point, only, passes, origin)) if point else lambda: self.stopped("step", t)
+
+    def is_unseen(self, t: Thread) -> bool:
+        """Whether a thread stands in code that a step passes over: of the JDK or the JVM, with no source to show."""
+        calls = [] if t.is_gone else t.calls
+        if not calls:
+            return False
+        is_jdks = not calls[0].class_name or _reached.is_jdk_class(calls[0].class_name)
+        return is_jdks and not self.sources.path_of(calls[0])
+
+    def or_forget(self, does: Callable[[], object]) -> None:
+        """Does it. If it is refused, nothing has moved, and there is nothing more to go back over than before."""
+        try:
+            does()
+        except Exception:
+            self.debugger.undo.pop()
+            raise
 
     def on_step_back(self, asked: dict) -> None:
         t = self.thread(asked["threadId"])
         self.remember(t)
-        t.back_a_step() if asked.get("granularity") == "instruction" else t.back_a_line()
+        self.or_forget(t.back_a_step if asked.get("granularity") == "instruction" else t.back_a_line)
         self.next_action = lambda: self.stopped_earlier("step", t)
 
     def on_reverse_continue(self, _: dict) -> None:
@@ -403,6 +429,9 @@ class Adapter:
                 return self.stopped_earlier("exception", t)
         while self.world.undo():
             pass
+        if self.stops_first and self.main and not self.is_loaded:
+            # Where the session began: before the program's own first line, not before the JVM's first step.
+            self.world._run_to([([self.world.threads[0].who], Point("method", f"{self.main}.main"))], max_steps=100 * SLICE)
         self.stopped_earlier("entry", self.world.threads[0], description="At the beginning")
 
     def stopped_earlier(self, reason: str, t: Thread, **more: Any) -> None:
@@ -423,10 +452,13 @@ class Adapter:
 
     def on_pause(self, _: dict) -> None:
         if self.world.threads:
-            self.next_action = lambda: self.stopped("pause", self.world.threads[0])
+            self.next_action = lambda: self.stopped("pause", self.world.threads[0], description="Paused")
 
-    def resume(self, stepping: Optional[Thread] = None, to: Optional[Point] = None, only: Iterable[Thread] = ()) -> None:
-        """Until there is something to tell the client, which can ask in between."""
+    def resume(self, stepping: Optional[Thread] = None, to: Optional[Point] = None, only: Iterable[Thread] = (),
+               passes: bool = False, origin: Optional[tuple] = None) -> None:
+        """Until there is something to tell the client, which can ask in between. With `passes`, a step that ends in
+        code of the JDK or of the JVM that there is no source for goes on into the next line, until it is in the
+        program's own; and so does one that has come back to the line that it began in, `origin`."""
         self.forget()
         only, first = list(only), True
         # Those that stand at a point and were told of: each with where it stands, and it counts again once it has left.
@@ -452,14 +484,22 @@ class Adapter:
             self.report_changes()
             if ended.thread:
                 why = self.reason(ended.thread, points, breaks, stepping, own)
-                if why:
+                if why and why[0] == "step" and passes and (self.is_unseen(ended.thread) or line_of(ended.thread) == origin):
+                    to = into(ended.thread)
+                elif why:
                     return self.stopped(why[0], ended.thread, **why[1])
                 if not leaves(ended.thread, [p for who, p in points if not who or ended.thread.who in who]):
                     waits.append((ended.thread, position(ended.thread)))
             elif ended.reason != "limit":
+                if stepping and stepping.is_gone and self.world.rest().kind == "goes":
+                    # The thread that was stepped has ended, and the others stood still for it.
+                    return self.stopped("pause", self.world.threads[0], description="The thread has ended")
                 return self.stopped_for_good()
             elif self.answer_waiting():
                 return None
+            else:
+                # It still goes on: so that a client can say how far it is.
+                self.event("worldProgress", steps=self.debugger.steps())
 
     def leave_points(self, points: list, only: list[Thread]) -> list[tuple[Thread, Optional[tuple]]]:
         """Whoever was stopped somewhere goes on from there first. Returns those that still stand there, each with where:
@@ -591,7 +631,7 @@ class Adapter:
         for i, c in calls[first:first + (asked.get("levels") or len(calls))]:
             self.frames.append((t, i))
             frame = {"id": len(self.frames), "name": f"{c.class_name}.{c.method}", "line": c.line or 0, "column": 0}
-            path = c.source and self.sources.path(c.source)
+            path = self.sources.path_of(c)
             if path:
                 frame["source"] = {"name": pathlib.Path(path).name, "path": path}
             else:
@@ -621,7 +661,10 @@ class Adapter:
             was = self.earlier_call(t, i)
             if c.names_and_slots:
                 before = {name: self.text(v) for name, v in was.values.items()} if was else None
-                return [self.variable(name, v, was=before) for name, v in t.calls[i].values.items()]
+                # In the order of their slots, which is that of the source: arguments first.
+                slots = dict(c.names_and_slots)
+                now = sorted(t.calls[i].values.items(), key=lambda named: slots[named[0]])
+                return [self.variable(name, v, was=before) for name, v in now]
             before = {f"#{n}": self.text(v) for n, v in enumerate(was.locals)} if was else None
             return [self.variable(f"#{n}", v, was=before) for n, v in enumerate(c.locals)]
 
@@ -863,10 +906,11 @@ class Adapter:
     def on_world_changes(self, asked: dict) -> dict:
         """What the last move changed, or with `name` what differs from the moment kept under that name: `rows` for a
         list, as the debugger's `changes` prints them, each with its `text` and `kind`. A row of the kind `memory` or
-        `object` has `machine`, `process` and `address` for `worldOrigin`."""
+        `object` has `machine`, `process` and `address` for `worldOrigin`. Without `all`, what the JDK's own code stored
+        and made in its own classes is counted in a row of the kind `more`, not listed."""
         if self.debugger is None:
             raise Failed("the program has not started yet")
-        return self.debugger.changes(asked.get("name"))
+        return self.debugger.changes(asked.get("name"), bool(asked.get("all")))
 
     def on_world_origin(self, asked: dict) -> dict:
         """Who stored last to the value at an address of a process, or with `made` who made the object there: `thread`
@@ -886,6 +930,55 @@ class Adapter:
             raise Failed("the program has not started yet")
         return {"faults": self.debugger.faults()}
 
+    def on_world_memory(self, asked: dict) -> dict:
+        """What the program itself has in memory on a machine, as `parts`, each with a `heading` and a `text` of
+        lines: the static fields of the classes that are not the JDK's, and the objects that those fields and the
+        locals of a thread lead to, each with its fields. The thread is `threadId`, or the one that was looked at last.
+        With `before`, as it was before the last move, or None for the parts if nothing has moved yet."""
+        world = self.world_asked(asked)
+        if world is None:
+            return {"parts": None}
+        m = asked.get("machine", 0)
+        if not 0 <= m < len(world.machines):
+            raise Failed(f"there is no machine {m}")
+        who = self.thread(asked["threadId"]).who if asked.get("threadId") else self.chosen
+        found = _reached.parts(world.machines[m].processes, Thread(world, who) if who else None)
+        return {"parts": [{**part, "text": self.named(part["text"])} for part in found]}
+
+    def on_world_objects(self, asked: dict) -> dict:
+        """The objects of a class in a process, the oldest first: `className` is as the heap's list of classes has
+        it, `shop.Till` or `int[]`. Each has its `address`, `shown` as `shop.Till@449696` with its tag, and `made`,
+        who made it and where, if that was observed. `more` says that there are more than the thousand given."""
+        if self.debugger is None:
+            raise Failed("the program has not started yet")
+        of, name = (asked.get("machine", 0), asked.get("process", 0)), asked["className"]
+        found = self.world._native.objects(of, name, MOST_OBJECTS + 1)
+
+        def row(at: int) -> dict:
+            made = self.world._native.origin(*of, at, True)
+            return {"address": at, "shown": self.debugger.named(f"{name}@{at}", of), "made": made[4] if made else None}
+
+        return {"objects": [row(at) for at in found[:MOST_OBJECTS]], "more": len(found) > MOST_OBJECTS}
+
+    def on_world_object(self, asked: dict) -> dict:
+        """The object at an `address` of a process as the debugger's `print` writes it, in `lines`: the object, and
+        each of its fields or its first elements."""
+        if self.debugger is None:
+            raise Failed("the program has not started yet")
+        of = (asked.get("machine", 0), asked.get("process", 0))
+        found = self.world._process(*of).object_at(asked["address"])
+        return {"lines": self.debugger.named(Debugger.described(found), of).split("\n")}
+
+    def on_world_breakpoints(self, _: dict) -> dict:
+        """The points that the debugger's own commands `break` and `watch` set, each with its `number` for `delete`
+        and its `text`. One that names a line or a method of a class whose source file is found has `path` and `line`."""
+        rows = []
+        for n, point in enumerate(self.debugger.points if self.debugger else []):
+            found = self.sources.place(point)
+            path = found and self.sources.path(found[0])
+            rows.append({"number": n, "text": typed(point), **({"path": path, "line": found[1]} if path else {})})
+        return {"breakpoints": rows}
+
     def on_world_steps(self, _: dict) -> dict:
         """Each thing that can happen next, what it does, and what it is a step of: a thread, or a part of the machines
         (`memory`, `network`, `disk`, `time` or `other`)."""
@@ -898,8 +991,12 @@ class Adapter:
                 return {"thread": who, "name": names[who]}
             return {"part": next((part for part, words in MACHINES_STEPS.items() if word in words), "other")}
 
+        def about(step: str) -> str:
+            said = self.world.describe(step).removeprefix(step).strip()
+            return NOT_BEGUN if said == "own" else said
+
         steps = self.world.possible_steps()
-        return {"steps": [{"step": s, "about": self.world.describe(s).removeprefix(s).strip(), **group(s)} for s in steps]}
+        return {"steps": [{"step": s, "about": about(s), **group(s)} for s in steps]}
 
     def on_world_threads(self, asked: dict) -> dict:
         """Each thread with what a table of threads shows: its state as Java names it, what it waits on and who holds that,
@@ -920,14 +1017,15 @@ class Adapter:
                     "on": self.named(w.on) if w and w.on else None, "owner": "/".join(map(str, owner.who)) if owner else None,
                     "ownerName": name_of(owner) if owner else None, "stores": t.pending_stores,
                     "at": f"{calls[0].class_name}.{calls[0].method}:{calls[0].line or 0}" if calls else self.end_of(t),
-                    "next": t.next_step}
+                    "next": next_of(t)}
 
         return {"threads": [row(t) for t in world.threads], "steps": self.debugger.steps() if self.debugger else 0}
 
     @staticmethod
     def end_of(t: Thread) -> str:
-        """Where a thread is that is in no method of a class: in the JVM's end, if it left `main` and waits for the others."""
-        return t.calls[0].method if t.ends_jvm and t.calls else ""
+        """Where a thread is that is in no method of a class: in the JVM's end, if it left `main` and waits for the others;
+        or nowhere yet, if it has not begun."""
+        return t.calls[0].method if t.ends_jvm and t.calls else "" if t.calls else NOT_BEGUN
 
     def on_world_select(self, asked: dict) -> None:
         """The client looks at this thread from now on: what it asks without a frame is about it."""
@@ -963,6 +1061,27 @@ class Adapter:
     def forget(self) -> None:
         """What was shown is no longer so."""
         self.frames, self.shown, self.places = [], [], {}
+
+
+#: Where a thread is, and what its next step is, if it was started and has not done a step yet.
+NOT_BEGUN = "not begun yet"
+
+
+def next_of(t: Thread) -> str:
+    """A thread's next step in words; of one that has not begun, that it begins."""
+    found = t.next_step.strip()
+    return "begins" if found == "own" else found
+
+
+def line_of(t: Thread) -> Optional[tuple]:
+    """The line that a thread stands in: how many calls deep, and which line of which method."""
+    calls = [] if t.is_gone else t.calls
+    return (len(calls), calls[0].class_name, calls[0].method, calls[0].descriptor, calls[0].line) if calls else None
+
+
+def into(t: Thread) -> Point:
+    """Where a thread stands once it is in another line, of the method that it is in or of one that it calls."""
+    return Point("into", len(t.calls), t.calls[0].line or 0)
 
 
 #: The words before a step of a thread's own, and those of the machines' steps by the part that does them.
