@@ -122,6 +122,11 @@ MAX_CHANGES = 200
 DESTROYS = "DestroyJavaVM"
 
 
+#: The words that a point written as text can begin with, before a name.
+POINT_WORDS = ("returns", "throws", "new", "begins", "says", "load", "store", "swap", "lock", "try", "unlock", "wait",
+               "woken", "again", "notify")
+
+
 class Debugger:
     def __init__(self, world: World, source: Optional[str] = None, say: Callable[[str], None] = print,
                  made: Optional[_export.Made] = None, observes: bool = True):
@@ -660,12 +665,22 @@ class Debugger:
         found: list[str] = []
         kind = ""
         for word in words:
-            if "." in word or ":" in word or kind:
+            if kind == "from " and found:
+                # `A.b from C.d`: the method, when that one called it.
+                found[-1] += f" from {word}"
+                kind = ""
+            elif kind == "throws " and word in POINT_WORDS:
+                # `throws` alone, of any exception, and then another point.
+                found.append("throws")
+                kind = f"{word} "
+            elif "." in word or ":" in word or kind:
                 found.append(f"{kind}{word}")
                 kind = ""
             else:
                 kind += f"{word} "
-        if kind:
+        if kind == "throws ":
+            found.append("throws")
+        elif kind:
             raise Refused(f"{kind.strip()} what?")
         return found
 

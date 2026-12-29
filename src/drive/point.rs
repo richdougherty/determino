@@ -47,6 +47,13 @@ pub enum Point {
     Defines(Vec<String>),
     /// Before an exception is thrown, by an instruction or by the JVM.
     Throws,
+    /// Before a method returns by an instruction: `Class.method`, as for [`Point::Method`]. What it returns, if anything,
+    /// is the thread's top operand then. A method that an exception leaves doesn't return.
+    Returns(String),
+    /// Before the first instruction of a method, as [`Point::Method`], when the method that called it is the second.
+    CalledFrom(String, String),
+    /// Before an instruction throws an exception of this class or of one below it.
+    ThrowsOf(String),
     /// Wherever it stands.
     Any,
 }
@@ -120,6 +127,9 @@ impl Point {
             ["line", m, n] => Point::Line(m.into(), number(n)?),
             ["source", file, n] => Point::Source(file.into(), number(n)?),
             ["throws"] => Point::Throws,
+            ["throws", class] => Point::ThrowsOf(class.into()),
+            ["returns", m] => Point::Returns(m.into()),
+            ["method", m, "from", caller] => Point::CalledFrom(m.into(), caller.into()),
             ["instruction", m, at] => Point::Instruction(m.into(), number(at)?),
             ["place", p, kind] => Point::Place(p.into(), kind.into()),
             ["new", class] => Point::New(class.into()),
@@ -143,15 +153,20 @@ impl Point {
         let class = class.split(" of loader ").next().unwrap_or(&class);
         let is = |wanted: &str| is_method(&m.name, wanted);
         match self {
-            Point::Method(wanted) if is(wanted) || jvm.implements(m, wanted) => {
+            Point::Method(wanted) | Point::CalledFrom(wanted, _) if is(wanted) || jvm.implements(m, wanted) => {
                 Some((0..m.code.len()).map(|at| at == 0).collect())
+            }
+            Point::Returns(wanted) if is(wanted) || jvm.implements(m, wanted) => {
+                let returns =
+                    |i: &Ins| matches!(i, Ins::Return | Ins::ReturnValue | Ins::ReturnCut(_) | Ins::ReturnWide);
+                Some(m.code.iter().map(returns).collect()).filter(|b: &Vec<bool>| b.contains(&true))
             }
             Point::Instruction(wanted, at) if is(wanted) => {
                 // Several of ours can come of one: the first.
                 let first = m.bytecode.iter().position(|b| b == at)?;
                 Some((0..m.code.len()).map(|n| n == first).collect())
             }
-            Point::Throws => {
+            Point::Throws | Point::ThrowsOf(_) => {
                 Some(m.code.iter().map(|i| *i == Ins::Throw).collect()).filter(|b: &Vec<bool>| b.contains(&true))
             }
             Point::Line(wanted, line) if is(wanted) || is_class(class, &wanted.replace('/', ".")) => {
@@ -163,6 +178,23 @@ impl Point {
                 Some((0..m.code.len()).map(|n| n == first).collect())
             }
             _ => None,
+        }
+    }
+
+    /// What a point asks of a thread that stands at one of its instructions: who called, or what is thrown.
+    fn is_meant(&self, jvm: &Jvm, thread: &crate::jvm::Thread) -> bool {
+        match self {
+            Point::CalledFrom(_, caller) => {
+                let from = thread.frames.iter().rev().nth(1);
+                from.is_some_and(|f| is_method(&jvm.methods[f.method as usize].name, caller))
+            }
+            Point::ThrowsOf(wanted) => {
+                let Some(thrown) = thread.slots.last().copied().filter(|t| *t != 0) else { return false };
+                let own = jvm.class_of(thrown).map(|c| told(&c.name)).unwrap_or_default();
+                let wanted = wanted.replace('/', ".");
+                std::iter::once(own).chain(jvm.above(thrown as u64)).any(|name| is_class(&name, &wanted))
+            }
+            _ => true,
         }
     }
 
@@ -196,6 +228,9 @@ impl Point {
         | Point::Source(..)
         | Point::Instruction(..)
         | Point::Code(..)
+        | Point::Returns(_)
+        | Point::CalledFrom(..)
+        | Point::ThrowsOf(_)
         | Point::Throws = self
         {
             let Some((method, at)) = process.stands_in(who.2) else { return Ok(false) };
@@ -204,7 +239,9 @@ impl Point {
                 return Ok(false);
             }
             let places = known.entry((who.0, who.1, method)).or_insert_with(|| self.within(jvm, method));
-            return Ok(places.as_ref().is_some_and(|p| p.get(at as usize) == Some(&true)));
+            let is_there = places.as_ref().is_some_and(|p| p.get(at as usize) == Some(&true));
+            let Body::Jvm(thread) = &process.threads[who.2 as usize].body else { return Ok(false) };
+            return Ok(is_there && self.is_meant(jvm, thread));
         }
         if let Point::Begins(name) = self {
             let new = matches!(&process.threads[who.2 as usize].body, Body::Jvm(t) if !t.has_begun());

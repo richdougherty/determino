@@ -1,5 +1,11 @@
 # Changes
 
+## 0.63.0, 30 December 2026
+
+- Three more [points](docs/reference/points-and-steps.md#points). `"returns Till.pay"` stops a thread before a method returns, with the value that it returns as the last of `thread.calls[0].operands`. `"ArrayList.add from Till.pay"` is a method only when the second method called it. `"throws IllegalStateException"` is a `throw` of an exception of that class or of a subclass.
+- In Python they are `determino.returns`, `determino.method(name, called_from=...)`, and `determino.throws`. The debugger's `break` and `until` take them, and check the names of their classes and methods.
+- The reference of points says that a method of an interface as a point is the method of everything that implements it, a proxy included.
+
 ## 0.62.0, 30 December 2026
 
 - In Python, a run says [how it ended](docs/guides/tests.md#see-how-a-run-ended) in more detail. `Ended.steps_by_thread` lists the threads that took the run's steps, the busiest first, and `Ended.seconds` is how far the world's time advanced. A run that ends at the step limit prints both, as `<limit after 20000 steps: 99% sweeper; 5970 s of the world's time>`.

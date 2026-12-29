@@ -123,9 +123,13 @@ class Names:
     def check(self, process: Process, point: Point) -> None:
         """Refused if the point names a class, a field or a method that is not there."""
         kind, *words = point.words
-        if kind in ("method", "instruction"):
-            class_name, _, method = words[0].partition("(")[0].rpartition(".")
-            self.check_member(process, class_name, method, "method")
+        if kind in ("method", "instruction", "returns"):
+            # With who called it, both are methods.
+            for name in words[:1] + (words[2:3] if kind == "method" else []):
+                class_name, _, method = name.partition("(")[0].rpartition(".")
+                self.check_member(process, class_name, method, "method")
+        elif kind == "throws" and words:
+            self.check_named(process, words[0])
         elif kind == "line":
             class_name, _, method = words[0].rpartition(".")
             if not self.classes(process, words[0].replace("/", ".")) and class_name and method[:1].islower():

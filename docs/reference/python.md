@@ -968,12 +968,25 @@ The very beginning of a thread with this name, or of any thread.
 
 A machine has just written these words to its console during this run. For one machine, use `machine.says(words)`.
 
-**`method(name)`**
+**`method(name, called_from='')`**
 
 The first instruction of `Class.method`, or `Class.method(I)V` with a descriptor when there are overloads. If it has no
-code, as in an interface, the first instruction of whatever implements it.
+code, as in an interface, the first instruction of whatever implements it: `method("java.sql.Connection.commit")` is the
+`commit` of every driver and of every proxy.
+
+- `called_from`: only when the method that called it is this one, as in `method("Connection.commit", called_from="Pool.close")`.
 
 Classes can be named with or without their package.
+
+**`returns(name)`**
+
+A return from `Class.method`, before the method's call ends. The value that it returns is the last of
+`thread.calls[0].operands`. A call that ends with an exception does not return.
+
+**`throws(name='')`**
+
+A `throw` of an exception of this class or of a subclass, before it is thrown; without a name, of any exception.
+The exception is the last of `thread.calls[0].operands`.
 
 **`line(where, number)`**
 
