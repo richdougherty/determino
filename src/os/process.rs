@@ -244,6 +244,7 @@ impl Process {
                 if self.memory.is_mixed() {
                     self.memory.set_code(thread_number, t.runs(j));
                 }
+                self.memory.set_streams(thread_number, t.streams());
                 done
             }
             (Program::Toy(y), Body::Toy(t)) => t.done(y, answer),

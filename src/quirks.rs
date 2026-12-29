@@ -22,6 +22,7 @@ pub enum Quirk {
     LinuxListenerEnd,
     Openj9RemoveNull,
     Openj9StoreOverFence,
+    LargeCopyStreams,
 }
 
 use Quirk::*;
@@ -40,6 +41,8 @@ enum Of {
     Openj9,
     /// OpenJ9's, of one level of its compiler only. The compiler here has no levels, so a machine has it only if asked.
     Openj9Asked,
+    /// HotSpot's, on processors that the machine here has no choice of: only if asked.
+    JdkAsked,
 }
 
 pub struct About {
@@ -55,7 +58,7 @@ pub struct About {
 
 const ALL_JDKS: (u16, u16) = (21, u16::MAX);
 
-pub const QUIRKS: [About; 12] = [
+pub const QUIRKS: [About; 13] = [
     About {
         quirk: C1KeepsOwnStores,
         name: "c1-keeps-own-stores",
@@ -152,6 +155,14 @@ pub const QUIRKS: [About; 12] = [
         of: Of::Openj9Asked,
         can: ALL_JDKS,
     },
+    About {
+        quirk: LargeCopyStreams,
+        name: "large-copy-streams",
+        what: "on x86 with AVX-512 a copy of 2.5 MB or more stores without waiting behind the thread's earlier stores",
+        ticket: "",
+        of: Of::JdkAsked,
+        can: (25, u16::MAX),
+    },
 ];
 
 impl Quirk {
@@ -179,7 +190,7 @@ impl Quirk {
 
     /// Whether a machine with a JVM that can have it has it without being asked.
     pub(crate) fn is_from_the_start(self) -> bool {
-        !matches!(self.about().of, Of::Openj9Asked)
+        !matches!(self.about().of, Of::Openj9Asked | Of::JdkAsked)
     }
 
     /// Whether a real one has it: this release of HotSpot's JDK, as [25, 0, 5, 1], on this system.
@@ -187,7 +198,8 @@ impl Quirk {
         match self.about().of {
             Of::System(s) => s == on,
             // Not HotSpot's; see `Machine::has_jvm`.
-            Of::Openj9 | Of::Openj9Asked => false,
+            // Or it depends on the processor.
+            Of::Openj9 | Of::Openj9Asked | Of::JdkAsked => false,
             Of::Jdk { system, from, until } => {
                 let version = release.first().copied().unwrap_or(0);
                 let is_mended = until.iter().any(|u| u[0] == version && release >= *u);
@@ -202,7 +214,7 @@ impl Quirk {
         let about = self.about();
         let system = match about.of {
             Of::System(s) => Some(s),
-            Of::Openj9 | Of::Openj9Asked => None,
+            Of::Openj9 | Of::Openj9Asked | Of::JdkAsked => None,
             Of::Jdk { system, .. } => system,
         };
         system.is_none_or(|s| s == on) && (about.can.0..=about.can.1).contains(&version)
