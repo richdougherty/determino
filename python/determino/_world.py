@@ -380,7 +380,7 @@ class World:
     def observe(self, on: bool = True) -> None:
         """Notes from now on, for each step, who stored to which address and which objects it made, so that `origin` and
         `birth` can answer. The notes lie beside the world: an observed world takes the same steps as one that isn't, and
-        compares equal to it. It runs several times slower where a program computes, because its threads go one step at a time."""
+        compares equal to it. It runs a little slower, because each store and each new object is noted."""
         self._native.observe(on)
 
     @property

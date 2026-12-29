@@ -5,7 +5,9 @@
 //! ledgers. A world that isn't observed pays one test for each step, and nothing in a thread's own steps.
 
 use super::Who;
-use crate::guest::Request;
+use crate::guest::{Request, Stop};
+use crate::jvm::Jvm;
+use crate::os::fast_path::Stretch;
 use crate::os::{Body, Process};
 use crate::world::{Step, World};
 use std::collections::BTreeMap;
@@ -150,6 +152,30 @@ impl World {
             _ => 0,
         };
         Some(Seen { who: (m, p, t), place: process.stands_in(t), thread, stores, objects: objects(process) })
+    }
+
+    /// Many steps of one thread in one go, as [`Machine::stretch`] does them, counted and, in an observed world, noted
+    /// as the same steps one by one are.
+    ///
+    /// [`Machine::stretch`]: crate::os::Machine::stretch
+    pub(crate) fn stretch(&mut self, (m, p, t): Who, of: Stretch) -> Result<u64, Stop> {
+        let Some(machine) = self.machines.get_mut(m as usize) else { return Ok(0) };
+        let mut noted = vec![];
+        let Stretch { most, memory, room, defines, through, .. } = of;
+        let notes = self.outside.ledgers.is_some().then_some(&mut noted);
+        let through = &mut |j: &Jvm, method: u32| through(j, method);
+        let went = machine.stretch(p, t, Stretch { most, memory, room, defines, through, notes })?;
+        let before = self.outside.steps;
+        self.outside.steps += went;
+        let objects = self.machines[m as usize].processes.get(p as usize).and_then(|p| p.jvm()).map(|j| &j.objects);
+        let Some(ledgers) = &mut self.outside.ledgers else { return Ok(went) };
+        for n in noted {
+            let origin = Origin { who: (m, p, t), step: before + n.step, place: n.place, thread: n.thread };
+            ledgers.origins.note(n.stored.into_iter().map(|at| (((m, p), at), origin)));
+            let made = objects.map_or(&[][..], |o| &o[n.made.0.min(o.len())..n.made.1.min(o.len())]);
+            ledgers.births.note(made.iter().map(|o| (((m, p), o.at), origin)));
+        }
+        Ok(went)
     }
 
     /// After the step was done.

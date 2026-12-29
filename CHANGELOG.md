@@ -1,5 +1,10 @@
 # Changes
 
+## 0.61.0, 30 December 2026
+
+- An observed run is about as fast as one that is not observed: in a measurement of five million steps of a program that computes, it took a fifth longer, where it took two to three times as long before. Stores and new objects are noted while a thread does many steps in one go.
+- The count of steps (`after N steps` in the debugger) is the same whether a world is observed or not. A run that did many of a thread's steps in one go on the way to `main`, or for one thread alone, did not count them.
+
 ## 0.60.0, 29 December 2026
 
 - The line debugger starts at the first line of `main`, as the full-screen view does. `back` from there goes to the JVM's first step.

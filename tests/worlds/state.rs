@@ -182,3 +182,31 @@ fn an_observed_world_knows_who_stored_a_value_and_where_an_object_was_made() {
     on.observe(false);
     assert_eq!(on.origin((0, 0), balance.at), None);
 }
+
+/// Many steps in one go are noted as the same steps one by one are: who stored a value last, where and at which step, and
+/// where each object was made.
+#[test]
+fn a_run_of_many_steps_at_once_notes_what_the_steps_one_by_one_note() {
+    use determino::drive::{Point, Run};
+    let mut one = java_from("tests/guests/debugged/files", "shop.Till", Memory::plain());
+    one.run(&Run { points: vec![(vec![], Point::Line("shop.Till".into(), 31))], ..Run::default() }).unwrap();
+    let before = one.clone();
+    one.observe(true);
+    let mut many = one.clone();
+    let mut steps = 0;
+    while steps < 200 && one.step(Step::Thread(0, 0, 0)).unwrap() {
+        steps += 1;
+    }
+    many.run(&Run { most: steps, ..Run::default() }).unwrap();
+    assert_eq!(one, many);
+    let changes = one.changes_since(&before);
+    let stored = changes.cells.iter().filter(|c| one.origin((0, 0), c.at).is_some()).count();
+    assert!(stored >= 3 && !changes.made.is_empty(), "{stored} {}", changes.made.len());
+    for c in &changes.cells {
+        assert_eq!(one.origin((0, 0), c.at), many.origin((0, 0), c.at), "{}", c.name);
+    }
+    for m in &changes.made {
+        assert_eq!(one.birth((0, 0), m.at), many.birth((0, 0), m.at), "{}", m.name);
+        assert!(one.birth((0, 0), m.at).is_some(), "{}", m.name);
+    }
+}

@@ -397,7 +397,6 @@ impl<'r, 't, 'p> Runner<'r, 't, 'p> {
                 let went = self.goes_far(world, who, turn - done)?;
                 if went > 0 {
                     (self.n, done) = (self.n + went, done + went);
-                    world.outside.steps += went;
                     if let Some(p) = &mut self.profile {
                         p.passes(went, seen);
                     }
@@ -461,14 +460,11 @@ impl<'r, 't, 'p> Runner<'r, 't, 'p> {
             run.points.is_empty()
                 || !m.code.is_empty() && is_in_none.is_in_none(&run.points, jvm, (who.0, who.1, method))
         };
-        if world.is_observed() {
-            return Ok(0);
-        }
         let looks = self.profile.as_ref().map_or(u64::MAX, |p| p.most());
         let odd = self.chaos.as_ref().map_or(u64::MAX, |c| c.odd.saturating_sub(self.n));
         let most = turn.min(run.most - self.n).min(looks).min(odd);
-        let of = Stretch { most, memory: self.memory, room: ROOM, defines: self.watch.defines, through: &mut through };
-        world.machines[who.0 as usize].stretch(who.1, who.2, of)
+        let (memory, defines) = (self.memory, self.watch.defines);
+        world.stretch(who, Stretch { most, memory, room: ROOM, defines, through: &mut through, notes: None })
     }
 
     /// Whether it is a store or a load that waits, of a thread that takes part.
