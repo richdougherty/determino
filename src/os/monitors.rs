@@ -216,6 +216,11 @@ impl Process {
             {
                 false
             }
+            Request::Lock(a) | Request::TryLock(a, MonitorActor::Code)
+                if m.is_held_by(*a, self.owner(t)) && self.enters_again_without_a_lock(*a) =>
+            {
+                true
+            }
             Request::TryLock(a, MonitorActor::Code) => {
                 m.is_kept_from(*a, self.owner(t)) || memory.can_enter(t, *a, !is_free(a))
             }
@@ -228,6 +233,7 @@ impl Process {
             {
                 true
             }
+
             // The rest are calls of the system: see [`Machine::ready`].
             _ if !memory.at_rest(t) => false,
             Request::Lock(a) => {
@@ -246,9 +252,29 @@ impl Process {
     }
 
     /// OpenJ9 on x86 leaves a monitor that nobody has asked for by a plain store, in the interpreter and in compiled
-    /// code: the stores before it can still wait when the thread goes on.
-    fn leaves_by_a_store(&self) -> bool {
-        matches!(&self.program, Program::Jvm(j) if j.flavour == crate::jvm::flavour::Flavour::OpenJ9)
+    /// code: the stores before it can still wait when the thread goes on. HotSpot leaves one by a locked instruction,
+    /// but for C2's code of JDK 21 where the monitor is `inflated` (a thread waits on it) and nobody stands in line for
+    /// it: a store, and nothing behind it.
+    fn leaves_by_a_store(&self, t: u32, inflated: bool) -> bool {
+        use crate::jvm::flavour::Flavour;
+        let Program::Jvm(j) = &self.program else { return false };
+        match j.flavour {
+            Flavour::OpenJ9 => !inflated,
+            Flavour::HotSpot => {
+                let compiled =
+                    self.jvm_thread(t).is_some_and(|(j, t)| t.runs(j) == crate::memory::hotspot::Runs::Compiled);
+                inflated && j.version.0 < 25 && compiled
+            }
+        }
+    }
+
+    /// Whether the thread enters a monitor that it has already with no locked instruction: HotSpot from JDK 25 looks
+    /// at its own list of what it holds, where JDK 21 tries the object's mark first and fails. Not one that a thread
+    /// waits on: there the try is made in both.
+    fn enters_again_without_a_lock(&self, a: u64) -> bool {
+        let is_hotspot_25 = matches!(&self.program, Program::Jvm(j)
+            if j.flavour == crate::jvm::flavour::Flavour::HotSpot && j.version.0 >= 25);
+        is_hotspot_25 && !self.monitors.waiting.contains_key(&a)
     }
 
     pub(super) fn ways_to_let_go(&self, t: u32, a: u64) -> usize {
@@ -260,7 +286,11 @@ impl Process {
     pub(super) fn can_let_go_later(&self, t: u32, a: u64) -> bool {
         let m = &self.monitors;
         m.locks.get(&a).is_some_and(|l| *l == (self.owner(t), 1))
-            && self.memory.can_put_off_leaving(t, m.waiting.contains_key(&a), self.leaves_by_a_store())
+            && self.memory.can_put_off_leaving(
+                t,
+                m.waiting.contains_key(&a),
+                self.leaves_by_a_store(t, m.waiting.contains_key(&a)),
+            )
             && !self.memory.has_deferred_unlock(a)
             && !m.queues.contains_key(&a)
             && self.wait_for(a).is_empty()
