@@ -96,3 +96,89 @@ fn stores_that_wait_are_a_component_of_their_own() {
         "{processors}"
     );
 }
+
+/// What a run changed is asked for afterwards, of the world before it: nothing is noted on the way.
+#[test]
+fn what_a_run_changed_is_told_by_comparing_with_the_world_before() {
+    use determino::drive::{Moved, Point, Run};
+    let mut w = java_from("tests/guests/debugged/files", "shop.Till", Memory::plain());
+    let at = |line| Run { points: vec![(vec![], Point::Line("shop.Till".into(), line))], ..Run::default() };
+    w.run(&at(31)).unwrap();
+    let before = w.clone();
+    assert_eq!(w.changes_since(&before), Default::default());
+    // To the second payment: the first has added 0 to the balance, and a name to the list.
+    w.run(&at(36)).unwrap();
+    let changes = w.changes_since(&before);
+    let shown = changes.shown();
+    let balance = changes.cells.iter().find(|c| c.name.ends_with(".balance")).unwrap_or_else(|| panic!("{shown}"));
+    assert_eq!((balance.before, balance.after, balance.size), (0, 3, 8), "{shown}");
+    assert!(changes.made.iter().any(|m| m.name.starts_with("java.lang.Thread@")), "{shown}");
+    assert!(changes.made_in_all >= changes.made.len());
+    // No value of an object that is new is among the cells.
+    let new: Vec<_> = changes.made.iter().map(|m| m.name.as_str()).collect();
+    assert!(changes.cells.iter().all(|c| !new.iter().any(|n| c.name.starts_with(n))), "{shown}");
+    let main = changes.threads.iter().find(|t| t.0 == (0, 0, 0)).unwrap();
+    assert!(
+        matches!(&main.1, Moved::Went(from, to) if from == "shop.Till.main:31" && to == "shop.Till.main:36"),
+        "{shown}"
+    );
+    assert!(changes.threads.iter().any(|t| t.1 == Moved::Began), "{shown}");
+    assert!(shown.contains(".balance = 3 (was 0)\n"), "{shown}");
+    // A value is written by its kind: the next payment puts a name into the list's array, where null was.
+    let before = w.clone();
+    w.run(&at(37)).unwrap();
+    let changes = w.changes_since(&before);
+    let name = changes.cells.iter().find(|c| c.before_shown == "null").unwrap_or_else(|| panic!("{}", changes.shown()));
+    assert_eq!((name.before, name.after_shown.as_str()), (0, "\"main\""));
+    assert!(changes.shown().contains("[3] = \"main\" (was null)\n"), "{}", changes.shown());
+}
+
+/// The ledgers are beside the world: with them a run takes the same steps to the same world.
+#[test]
+fn an_observed_run_is_the_same_run() {
+    for (main, memory) in [
+        ("Buffers", Memory::x86()),
+        ("Embrace", Memory::plain()),
+        ("Compiles", Memory::arm(determino::memory::hotspot::Runs::Compiled)),
+    ] {
+        let mut plain = java(main, memory);
+        let mut observed = plain.clone();
+        observed.observe(true);
+        let run = determino::drive::Run { most: 300_000, ..Default::default() };
+        let (ended, steps) = plain.run(&run).unwrap();
+        assert_eq!(observed.run(&run).unwrap(), (ended, steps), "{main}");
+        assert!(plain == observed, "{main}");
+        assert!(observed.is_observed() && !plain.is_observed());
+    }
+}
+
+/// An observed world says who stored a value last and where an object was made; a copy of it goes on from the same
+/// ledgers, and a world that isn't observed says nothing.
+#[test]
+fn an_observed_world_knows_who_stored_a_value_and_where_an_object_was_made() {
+    use determino::drive::{Point, Run};
+    let mut w = java_from("tests/guests/debugged/files", "shop.Till", Memory::plain());
+    let at = |line| Run { points: vec![(vec![], Point::Line("shop.Till".into(), line))], ..Run::default() };
+    w.run(&at(31)).unwrap();
+    let before = w.clone();
+    w.observe(true);
+    w.run(&at(36)).unwrap();
+    let changes = w.changes_since(&before);
+    let balance = changes.cells.iter().find(|c| c.name.ends_with(".balance")).unwrap();
+    let origin = w.origin((0, 0), balance.at).unwrap();
+    let shown = w.origin_shown(origin);
+    assert!(shown.starts_with("0/0/0 \"main\" at shop.Till.pay:15, step "), "{shown}");
+    let thread = changes.made.iter().find(|m| m.name.starts_with("java.lang.Thread@")).unwrap();
+    let born = w.origin_shown(w.birth((0, 0), thread.at).unwrap());
+    assert!(born.contains(" at shop.Till.main:34, step "), "{born}");
+    assert_eq!(before.origin((0, 0), balance.at), None);
+    // A copy has the ledgers as they are, and its own from then on.
+    let mut on = w.clone();
+    on.tag((0, 0), thread.at, "other");
+    on.finish().unwrap();
+    assert!(on.origin((0, 0), balance.at).unwrap().step > origin.step);
+    assert_eq!(w.origin((0, 0), balance.at), Some(origin));
+    assert_eq!((on.tags().len(), w.tags().len()), (1, 0));
+    on.observe(false);
+    assert_eq!(on.origin((0, 0), balance.at), None);
+}

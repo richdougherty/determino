@@ -20,7 +20,7 @@
 | [Network, clocks, and processes](#network-clocks-and-processes) | 8 | 1 |  |  | 1 |
 | [Scripting and execution control](#scripting-and-execution-control) | 10 |  | 1 |  |  |
 | [Automated schedule exploration](#automated-schedule-exploration) | 2 | 1 | 4 |  |  |
-| [Debuggers](#debuggers) | 8 | 2 | 2 |  |  |
+| [Debuggers](#debuggers) | 9 | 2 | 2 |  |  |
 | [Installation and startup](#installation-and-startup) | 7 | 1 | 5 |  |  |
 
 ## What comes next
@@ -263,6 +263,7 @@ A single protocol is planned, so that every debugger supports the same features.
 | 🟡 | `determino-jdb`: jdb and determino commands | jdb commands only |
 | ✅ | Full-screen terminal view (TUI) | a page each for source, threads, steps, memory, heap, compiler, OS, disk, network, and the whole state as a tree; keys to step forwards and backwards, run to the cursor, and undo. [How](guides/debugger.md#full-screen-terminal-view) |
 | ✅ | Saying why a run stops: deadlock, end, time, or a wait that nothing ends | `why`, `World.rest()`, and `World.waits()`. [How](guides/debugger.md#see-why-a-run-stops) |
+| ✅ | Seeing what a move changed, who stored a value, and where an object was made | `changes`, `who`, `born`, and `tag`; changed lines are highlighted in the full-screen view. `World.changes_since()`, `World.origin()`, and `World.birth()`. [How](guides/debugger.md#see-what-changed-and-who-changed-it) |
 | ✅ | Breakpoints on a field's writes and on thrown exceptions | `watch` and `catch`. [How](guides/debugger.md#set-breakpoints) |
 | ⬜ | Breakpoints on a thread blocking, and on a field's value changing |  |
 | ✅ | VS Code and Debug Adapter Protocol editors | conditional, data, and exception breakpoints, stepping, reverse stepping, determino commands in the console, and a view of all threads and the memory each one sees, with buttons for what can happen next. [How](guides/vs-code.md) |

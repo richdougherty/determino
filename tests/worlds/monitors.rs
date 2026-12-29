@@ -368,6 +368,12 @@ fn a_world_at_rest_says_that_it_is_a_deadlock_and_who_waits_for_whom() {
     assert_eq!(waits.len(), 2);
     assert_eq!(waits[0].owner, Some(waits[1].who));
     assert_eq!(waits[1].owner, Some(waits[0].who));
+    // The thread that returned from `main` waits for the two to end. A thread dump of a JVM calls it DestroyJavaVM, and
+    // runnable; before that it was a thread like the others.
+    let main = w.waits().into_iter().find(|x| x.who == (0, 0, 0)).unwrap();
+    assert!(w.ends_jvm(main.who) && !w.ends_jvm(waits[0].who));
+    assert_eq!((main.state, main.on, main.owner), (ThreadState::Runnable, None, None));
+    assert!(!java("Embrace", Memory::plain()).ends_jvm((0, 0, 0)));
     let shown = w.rest_shown().unwrap();
     assert!(shown.starts_with("deadlock: "), "{shown}");
     assert!(shown.contains("\"left-first\" BLOCKED on java.lang.Object@"), "{shown}");

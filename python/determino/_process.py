@@ -120,6 +120,17 @@ class _ProcessBase:
         name, volatile, in_memory, threads = found
         return Views(name, volatile, self._from_native(in_memory), [View(self, *t) for t in threads])
 
+    def address_of(self, of: Union[str, Object], part: Union[str, int, None] = None) -> int:
+        """The address of one memory location, named as `views` names it: the static field `address_of("Class.field")`, the
+        field `address_of(object, "name")`, or the element `address_of(array, 3)`. `World.origin` takes it."""
+        if isinstance(of, Object):
+            found = self._world._native.address_of(self._id, str(part), of._address)
+        else:
+            found = self._world._native.address_of(self._id, of)
+        if found is None:
+            raise ValueError(f"no value for {of}{'' if part is None else f', {part}'}")
+        return found
+
     def object_at(self, at: int) -> Any:
         """What a reference points to: None, a str for a String, an Array, or an Object."""
         return self._from_native(("reference", at))

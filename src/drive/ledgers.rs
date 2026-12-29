@@ -1,0 +1,224 @@
+//! What is noted beside a world while it is observed: who stored each value last, and where each object was made.
+//!
+//! The ledgers are no part of what a world is: two worlds that differ only in them are equal, and a world that is
+//! written down has none. A copy of a world has a copy of them, so going back to an earlier world goes back to its
+//! ledgers. A world that isn't observed pays one test for each step, and nothing in a thread's own steps.
+
+use super::Who;
+use crate::guest::Request;
+use crate::os::{Body, Process};
+use crate::world::{Step, World};
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+/// A step of a thread: who, the how-manieth step of the world, and the method and instruction it stood at.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Origin {
+    pub who: Who,
+    pub step: u64,
+    pub place: Option<(u32, u32)>,
+    /// Its Thread object then, or 0: a thread that ends the JVM or carries virtual threads has others later.
+    pub thread: i64,
+}
+
+/// A place in a process's memory: machine, process, address.
+type Place = ((u32, u32), u64);
+
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
+pub struct Ledgers {
+    /// By the address that was stored to.
+    origins: Layers,
+    /// By the object's address.
+    births: Layers,
+    /// Names that whoever drives gave to objects.
+    tags: BTreeMap<Place, String>,
+}
+
+/// A map that is cheap to copy however much it holds: a world is copied before each move of a debugger. What was noted
+/// longer ago lies in layers that copies share; only the newest entries are copied.
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
+struct Layers {
+    /// The oldest first. A later one's entry stands for an earlier one's of the same place.
+    old: Vec<Arc<BTreeMap<Place, Origin>>>,
+    new: BTreeMap<Place, Origin>,
+}
+
+/// So many new entries become a layer, and so many layers become one.
+const LAYER: usize = 4096;
+const LAYERS: usize = 12;
+
+impl Layers {
+    fn note(&mut self, all: impl Iterator<Item = (Place, Origin)>) {
+        self.new.extend(all);
+        if self.new.len() < LAYER {
+            return;
+        }
+        self.old.push(Arc::new(std::mem::take(&mut self.new)));
+        if self.old.len() > LAYERS {
+            let mut one = BTreeMap::new();
+            self.old.drain(..).for_each(|layer| one.extend(layer.iter().map(|(k, v)| (*k, *v))));
+            self.old.push(Arc::new(one));
+        }
+    }
+
+    /// The entry of the last place from the one to the other.
+    fn last_in(&self, from: Place, to: Place) -> Option<Origin> {
+        let layers = self.old.iter().map(|l| &**l).chain([&self.new]);
+        // Of the same place the newest layer's counts.
+        let found = (0..).zip(layers).filter_map(|(n, l)| l.range(from..=to).next_back().map(|(k, v)| (*k, n, *v)));
+        found.max_by_key(|(k, n, _)| (*k, *n)).map(|f| f.2)
+    }
+}
+
+/// What a step is about to do, as far as the ledgers want it.
+pub(crate) struct Seen {
+    who: Who,
+    place: Option<(u32, u32)>,
+    thread: i64,
+    stores: Vec<(u64, u64, Option<i64>)>,
+    objects: usize,
+}
+
+/// Of a store of many bytes, so many are noted.
+const MOST: u64 = 1 << 16;
+
+impl World {
+    /// From now on each step is noted in the ledgers, or none is and they are dropped. An observed world takes the
+    /// same steps as one that isn't, more slowly: its threads go one step at a time.
+    pub fn observe(&mut self, on: bool) {
+        match on {
+            true if self.outside.ledgers.is_none() => self.outside.ledgers = Some(Box::default()),
+            true => {}
+            false => self.outside.ledgers = None,
+        }
+    }
+
+    pub fn is_observed(&self) -> bool {
+        self.outside.ledgers.is_some()
+    }
+
+    /// The step that last stored to the value at this address, if it was observed.
+    pub fn origin(&self, of: (u32, u32), address: u64) -> Option<Origin> {
+        let from = self.process_of(of).map_or(address, |p| p.value(address).1);
+        let ledgers = self.outside.ledgers.as_ref()?;
+        ledgers.origins.last_in((of, from), (of, address.max(from)))
+    }
+
+    /// The step that made the object at this address, if it was observed.
+    pub fn birth(&self, of: (u32, u32), object: u64) -> Option<Origin> {
+        self.outside.ledgers.as_ref()?.births.last_in((of, object), (of, object))
+    }
+
+    /// A name for an object, which [`World::tags`] lists; an empty one takes it away.
+    pub fn tag(&mut self, of: (u32, u32), object: u64, name: &str) {
+        let ledgers = self.outside.ledgers.get_or_insert_with(Box::default);
+        match name.is_empty() {
+            true => ledgers.tags.remove(&(of, object)),
+            false => ledgers.tags.insert((of, object), name.into()),
+        };
+    }
+
+    /// The names given, by machine, process and address.
+    pub fn tags(&self) -> Vec<((u32, u32), u64, String)> {
+        let tags = self.outside.ledgers.iter().flat_map(|l| &l.tags);
+        tags.map(|((of, at), name)| (*of, *at, name.clone())).collect()
+    }
+
+    /// As `0/0/1 "other" at shop.Till.pay:15, step 350102`.
+    pub fn origin_shown(&self, o: Origin) -> String {
+        let process = self.process_of((o.who.0, o.who.1));
+        let name = process.and_then(|p| p.thread_object_name(o.thread)).or_else(|| self.thread_name(o.who));
+        let name = name.map_or(String::new(), |n| format!(" \"{n}\""));
+        let place = process.zip(o.place).and_then(|(p, at)| p.place_shown(at)).map(|p| format!(" at {p}"));
+        format!("{}/{}/{}{name}{}, step {}", o.who.0, o.who.1, o.who.2, place.unwrap_or_default(), o.step)
+    }
+
+    /// Before a step, if the world is observed: what it will store, and how many objects there are.
+    pub(crate) fn sees(&self, s: Step) -> Option<Seen> {
+        let (Step::Thread(m, p, t) | Step::Older(m, p, t, _)) = s else { return None };
+        let machine = self.machines.get(m as usize)?;
+        let process = machine.processes.get(p as usize)?;
+        let stores = match machine.next_request(p, t).ok()?? {
+            Request::Store { at, size, .. } => vec![(at, size as u64, None)],
+            Request::Swap(s) => vec![(s.at, s.size as u64, Some(s.new))],
+            Request::Fill { at, bytes } | Request::Put { at, bytes } => vec![(at, bytes.len() as u64, None)],
+            _ => vec![],
+        };
+        let thread = match process.threads.get(t as usize).map(|t| &t.body) {
+            Some(Body::Jvm(b)) if b.current != 0 => b.current,
+            Some(Body::Jvm(b)) => b.object,
+            _ => 0,
+        };
+        Some(Seen { who: (m, p, t), place: process.stands_in(t), thread, stores, objects: objects(process) })
+    }
+
+    /// After the step was done.
+    pub(crate) fn notes(&mut self, seen: Seen) {
+        let of = (seen.who.0, seen.who.1);
+        let origin = Origin { who: seen.who, step: self.outside.steps, place: seen.place, thread: seen.thread };
+        let Some(process) = self.machines.get(of.0 as usize).and_then(|m| m.processes.get(of.1 as usize)) else {
+            return;
+        };
+        let mut stored = vec![];
+        for (at, size, swapped) in seen.stores {
+            // A compare-and-swap that found another value has stored nothing.
+            let mask = if size >= 8 { u64::MAX } else { (1 << (8 * size)) - 1 };
+            if swapped.is_some_and(|new| process.memory.at(at, size as u8) as u64 & mask != new as u64 & mask) {
+                continue;
+            }
+            match size {
+                0..=8 => stored.push(at),
+                _ => stored.extend((at / 8 * 8..(at + size.min(MOST)).next_multiple_of(8)).step_by(8)),
+            }
+        }
+        let made: Vec<u64> = match process.jvm() {
+            Some(j) => j.objects[seen.objects.min(j.objects.len())..].iter().map(|o| o.at).collect(),
+            None => vec![],
+        };
+        let Some(ledgers) = &mut self.outside.ledgers else { return };
+        ledgers.origins.note(stored.into_iter().map(|at| ((of, at), origin)));
+        ledgers.births.note(made.into_iter().map(|at| ((of, at), origin)));
+    }
+}
+
+impl Process {
+    /// A method and an instruction of it as a debugger writes them: `shop.Till.pay:15`, or without a line the method.
+    pub(super) fn place_shown(&self, (method, at): (u32, u32)) -> Option<String> {
+        let jvm = self.jvm()?;
+        let m = jvm.methods.get(method as usize)?;
+        let name = m.name.split('(').next().unwrap_or(&m.name).replace('/', ".");
+        Some(jvm.line(m, at as usize).map_or(name.clone(), |l| format!("{name}:{l}")))
+    }
+
+    /// Where a thread stands, in the same words; of one that is in no method of a JVM, what it is about to do.
+    pub(super) fn stands_shown(&self, t: u32) -> String {
+        let place = self.stands_in(t).and_then(|at| self.place_shown(at));
+        place.unwrap_or_else(|| self.whereabouts(t).lines().next().unwrap_or("").trim().to_string())
+    }
+}
+
+fn objects(process: &Process) -> usize {
+    process.jvm().map_or(0, |j| j.objects.len())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// However many entries there are, a copy shares all but the newest, and the newest entry of a place is found.
+    #[test]
+    fn a_ledger_of_many_entries_is_copied_by_its_newest_only() {
+        let origin = |step| Origin { who: (0, 0, 0), step, place: None, thread: 0 };
+        let mut all = Layers::default();
+        for step in 0..200_000u64 {
+            all.note([(((0, 0), 8 * (step % 50_000)), origin(step))].into_iter());
+        }
+        assert!(all.old.len() <= LAYERS && all.new.len() < LAYER);
+        let copy = all.clone();
+        assert!(copy.old.iter().zip(&all.old).all(|(a, b)| Arc::ptr_eq(a, b)));
+        assert_eq!(all.last_in(((0, 0), 16), ((0, 0), 16)).map(|o| o.step), Some(150_002));
+        assert_eq!(all.last_in(((0, 0), 16), ((0, 0), 23)).map(|o| o.step), Some(150_002));
+        assert_eq!(all.last_in(((0, 0), 400_000), ((0, 0), 400_007)), None);
+        assert_eq!(all.last_in(((0, 1), 16), ((0, 1), 16)), None);
+    }
+}

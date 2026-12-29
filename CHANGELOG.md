@@ -1,5 +1,14 @@
 # Changes
 
+## 0.57.0, 29 December 2026
+
+- The debugger shows [what changed and who changed it](docs/guides/debugger.md#see-what-changed-and-who-changed-it). `changes` lists what the last command changed: values in memory, new objects, threads, and console output. `changes NAME` compares with a kept moment. `who EXPRESSION` names the thread, method, line, and step that stored a value last, and `born EXPRESSION` those that made an object. `tag EXPRESSION NAME` gives an object a name that follows its address wherever it is printed.
+- The debugger observes from the start, so that `who` and `born` can answer. `observe off` or `--no-observe` switches that off. An observed run takes the same steps as one that is not observed, and is several times slower where the program computes.
+- In the [full-screen view](docs/guides/debugger.md#full-screen-terminal-view), the lines that the last move changed are highlighted: bold on a terminal, `*` with `--print`. `D` opens the list of changes, where `Enter` shows who stored a value or where an object was made.
+- The thread that has returned from `main` and waits for the others is listed as `DestroyJavaVM` in state `RUNNABLE`, as a JVM lists it. `Thread.ends_jvm` in Python and `EmulatedThread.endsJvm()` in Java say whether a thread is that one.
+- In Python, `World.changes_since` gives each changed value as text by its kind (`before_shown`, `after_shown`) and each place as `Till.pay:6`. `Process.address_of` gives the address of a field or an array element for `World.origin`. In Java, `World.changesSince`, `observe`, `origin`, `birth`, `tag`, and `tags` do the same, with `addressOf` on a process.
+- In the Debug Adapter Protocol, `worldChanges` returns the list of changes and `worldOrigin` who stored a value or made an object. Variables that the last move changed have `changed: true`, and `worldLook`, `worldState`, and `worldThreads` take `before: true` for the world before the last move.
+
 ## 0.56.0, 29 December 2026
 
 - The debugger says [why a run stops](docs/guides/debugger.md#see-why-a-run-stops): the program is over, threads are deadlocked, only time is left, or threads wait for something that nothing brings. `why` prints it with each waiting thread, what it waits on, and the thread that holds it. `World.rest()` and `World.waits()` in Python and Java return the same as data.

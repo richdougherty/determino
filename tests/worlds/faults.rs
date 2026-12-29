@@ -158,3 +158,41 @@ fn a_machine_whose_own_name_has_no_address_lists_its_interfaces() {
     assert_ne!(refused, 0);
     assert_eq!(w.console(0), "eth0 [127.0.0.1]\nlo [0:0:0:0:0:0:0:1%lo, 127.0.0.1]\nnull\n");
 }
+
+/// What can go wrong now is a list of steps, each of which can be done.
+#[test]
+fn the_faults_that_can_be_brought_about_now_are_listed_as_steps() {
+    use determino::drive::Part;
+    let mut w = refused("write");
+    until_call(&mut w, MAIN, |r| matches!(r, Request::Write { .. }));
+    let faults = w.faults().unwrap();
+    let of = |part: Part| faults.iter().filter(|f| f.0 == part).map(|f| f.1.to_string()).collect::<Vec<_>>();
+    let calls = of(Part::Call);
+    assert!(calls.contains(&"fail 0/0/0/EPIPE".to_string()), "{calls:?}");
+    assert!(calls.contains(&"short 0/0/0/1".to_string()), "{calls:?}");
+    assert_eq!(of(Part::Process), ["signal 0/0/15", "kill 0/0"]);
+    assert_eq!(of(Part::Machine), ["power 0"]);
+    assert_eq!(of(Part::Network), [] as [&str; 0]);
+    for (_, s) in faults {
+        assert_eq!(w.clone().step(s), Ok(true), "{s}");
+    }
+}
+
+/// A partition is the cuts between the groups, and healing mends them all.
+#[test]
+fn a_partition_cuts_every_link_between_its_groups_and_healing_mends_them() {
+    let mut w = World::default();
+    for name in ["m0", "m1", "m2"] {
+        w.add(determino::drive::empty_machine(name));
+    }
+    let cuts = w.partition(&[vec![0, 1]]);
+    let told: Vec<_> = cuts.iter().map(|s| s.to_string()).collect();
+    assert_eq!(told, ["cut 0/2", "cut 1/2", "cut 2/0", "cut 2/1"]);
+    cuts.into_iter().for_each(|s| w.must_step(s).unwrap());
+    assert_eq!(w.partition(&[vec![0, 1], vec![2]]), []);
+    assert!(w.faults().unwrap().iter().any(|f| f.1.to_string() == "mend 0/2"));
+    let mends = w.heal();
+    assert_eq!(mends.len(), 4);
+    mends.into_iter().for_each(|s| w.must_step(s).unwrap());
+    assert_eq!(w.heal(), []);
+}

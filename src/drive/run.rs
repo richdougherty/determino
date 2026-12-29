@@ -460,6 +460,9 @@ impl<'r, 't, 'p> Runner<'r, 't, 'p> {
             run.points.is_empty()
                 || !m.code.is_empty() && is_in_none.is_in_none(&run.points, jvm, (who.0, who.1, method))
         };
+        if world.is_observed() {
+            return Ok(0);
+        }
         let looks = self.profile.as_ref().map_or(u64::MAX, |p| p.most());
         let odd = self.chaos.as_ref().map_or(u64::MAX, |c| c.odd.saturating_sub(self.n));
         let most = turn.min(run.most - self.n).min(looks).min(odd);

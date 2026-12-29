@@ -1,7 +1,7 @@
 //! Why a world rests, and what each of its threads waits for.
 
 use super::Who;
-use crate::guest::Stop;
+use crate::guest::{Request, Stop};
 use crate::world::{Step, World};
 
 /// What a thread of a JVM does, in the words of `Thread.State`.
@@ -79,7 +79,14 @@ impl Rest {
 }
 
 impl World {
-    /// What each thread of the JVMs waits for; those that are gone aren't among them.
+    /// Whether the thread has returned from `main` and waits for the other threads to end. Its Thread object has
+    /// ended; a thread dump of a JVM calls the thread `DestroyJavaVM`, and says that it is runnable.
+    pub fn ends_jvm(&self, who: Who) -> bool {
+        matches!(self.next_request(who), Ok(Some(Request::Last)))
+    }
+
+    /// What each thread of the JVMs waits for; those that are gone aren't among them. The thread that
+    /// [`World::ends_jvm`] is runnable.
     pub fn waits(&self) -> Vec<Waits> {
         let mut all = vec![];
         for (m, machine) in (0..).zip(&self.machines) {
@@ -94,8 +101,12 @@ impl World {
                     let on = (what != 0).then(|| process.place(what as u64));
                     all.push(Waits { who: (m, p, t), state, on, owner: owner.map(|o| (m, p, o)) });
                 }
+                let ends = (0..process.threads.len() as u32).map(|t| (m, p, t)).filter(|t| self.ends_jvm(*t));
+                let ends: Vec<Who> = ends.filter(|t| all.iter().all(|w| w.who != *t)).collect();
+                all.extend(ends.iter().map(|t| Waits { who: *t, state: ThreadState::Runnable, on: None, owner: None }));
             }
         }
+        all.sort_by_key(|w| w.who);
         all
     }
 

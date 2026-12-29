@@ -141,6 +141,18 @@ impl DerefMut for History {
 }
 
 impl History {
+    /// The world is observed from now on, or no longer ([`World::observe`]): here and wherever the history can go
+    /// back to, so that what is done again from there is noted too. Nothing of the world itself changes.
+    pub fn observe(&mut self, on: bool) {
+        self.now.observe(on);
+        self.kept.values_mut().for_each(|w| w.observe(on));
+    }
+
+    /// [`World::tag`], which changes nothing of the world itself.
+    pub fn tag(&mut self, of: (u32, u32), object: u64, name: &str) {
+        self.now.tag(of, object, name);
+    }
+
     /// It begins here.
     pub fn new(world: World) -> History {
         let mut h = History::from(world);

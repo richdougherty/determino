@@ -1,0 +1,115 @@
+"""What a run changed, who stored a value, and which faults can be brought about."""
+import pathlib
+import unittest
+
+from support import CLASSES, world
+
+import determino
+
+DEBUGGED = pathlib.Path(__file__).resolve().parents[2] / "tests" / "guests" / "debugged"
+
+
+def till():
+    w = determino.World()
+    m = w.java(str(DEBUGGED / "files"), "shop.Till")
+    main = m.threads[0]
+    main.until("shop.Till:31")
+    return w, m, main
+
+
+class Changes(unittest.TestCase):
+    def test_what_a_run_changed_is_found_by_comparing_with_a_copy(self):
+        w, m, main = till()
+        before = w.copy()
+        self.assertEqual(w.changes_shown(before), "")
+        main.until("shop.Till:36")
+        changes = w.changes_since(before)
+        balance = [c for c in changes["cells"] if c["name"].endswith(".balance")]
+        self.assertEqual([(c["before"], c["after"], c["size"]) for c in balance], [(0, 3, 8)])
+        self.assertTrue(any(o["name"].startswith("java.lang.Thread@") for o in changes["made"]))
+        self.assertEqual(changes["threads"][0][0], [0, 0, 0])
+        self.assertIn(".balance = 3 (was 0)\n", w.changes_shown(before))
+
+    def test_an_observed_world_says_who_stored_a_value_and_where_an_object_was_made(self):
+        w, m, main = till()
+        before, plain = w.copy(), w.copy()
+        self.assertFalse(w.observed)
+        w.observe()
+        main.until("shop.Till:36")
+        plain.machines[0].threads[0].until("shop.Till:36")
+        self.assertTrue(w.observed and w.same_as(plain))
+        changes = w.changes_since(before)
+        balance = next(c for c in changes["cells"] if c["name"].endswith(".balance"))
+        origin = w.origin(m, balance["at"])
+        self.assertEqual(origin["thread"], (0, 0, 0))
+        self.assertRegex(origin["shown"], r'^0/0/0 "main" at shop\.Till\.pay:15, step \d+$')
+        thread = next(o for o in changes["made"] if o["name"].startswith("java.lang.Thread@"))
+        self.assertRegex(w.birth(m, thread["at"])["shown"], r" at shop\.Till\.main:34, step \d+$")
+        self.assertIsNone(plain.origin(plain.machines[0], balance["at"]))
+        w.tag(m, thread["at"], "other")
+        self.assertEqual(w.tags(), [(0, 0, thread["at"], "other")])
+        w.observe(False)
+        self.assertIsNone(w.origin(m, balance["at"]))
+
+
+    def test_a_changed_value_is_written_by_its_kind_and_a_place_has_an_address(self):
+        w, m, main = till()
+        before = w.copy()
+        w.observe()
+        main.until("shop.Till:36")
+        changes = w.changes_since(before)
+        self.assertEqual(changes["threads"][0], [[0, 0, 0], {"Went": ["shop.Till.main:31", "shop.Till.main:36"]}])
+        self.assertIn("thread 0/0/0: shop.Till.main:31 -> shop.Till.main:36\n", w.changes_shown(before))
+        # The address of a field or an element is what `origin` takes.
+        till_ = main.calls[0].local("till")
+        balance = next(c for c in changes["cells"] if c["name"].endswith(".balance"))
+        self.assertEqual(m.address_of(till_, "balance"), balance["at"])
+        self.assertEqual(w.origin(m, m.address_of(till_, "balance"))["step"], w.origin(m, balance["at"])["step"])
+        self.assertIsNone(w.origin(m, m.address_of(till_.coins, 1)))
+        self.assertIsNone(w.origin(m, m.address_of("shop.Till.opened")))
+        with self.assertRaises(ValueError):
+            m.address_of(till_, "nothing")
+        # The next payment puts a name into the list's array: a reference, which was null.
+        before = w.copy()
+        main.until("shop.Till:37")
+        name = next(c for c in w.changes_since(before)["cells"] if c["before_shown"] == "null")
+        self.assertEqual((name["after_shown"], name["before"]), ('"main"', 0))
+        self.assertRegex(name["name"], r"^java\.lang\.Object\[\]@\d+\[3\]$")
+
+    def test_who_stored_is_named_as_it_was_called_then(self):
+        w = determino.World()
+        m = w.java(str(DEBUGGED / "files"), "Embrace")
+        w.observe()
+        main = m.threads[0]
+        main.until("Embrace:22")
+        made = [o for o in w.changes_since(w.copy())["made"]]
+        self.assertEqual(made, [])
+        a = main.calls[0].values["a"]
+        self.assertRegex(w.birth(m, determino.address(a))["shown"], r'^0/0/0 "main" at Embrace\.main:20, step \d+$')
+        # Once it has left `main`, the thread waits for the others to end, and what it did before is still `main`'s.
+        w.run()
+        self.assertTrue(main.ends_jvm)
+        self.assertEqual([(x.thread.who, x.state) for x in w.waits()][0], ((0, 0, 0), "RUNNABLE"))
+        self.assertRegex(w.birth(m, determino.address(a))["shown"], r'^0/0/0 "main" at Embrace\.main:20, step \d+$')
+
+
+class Faults(unittest.TestCase):
+    def test_the_faults_that_can_be_done_now_are_listed(self):
+        w, m = world("Hello")
+        faults = w.faults()
+        self.assertIn(("machine", "power 0", w.describe("power 0")), faults)
+        self.assertIn("kill 0/0", [f[1] for f in faults if f[0] == "process"])
+
+    def test_a_partition_cuts_the_links_between_groups_and_healing_mends_them(self):
+        w, a = world("Hello")
+        b = w.java(CLASSES, "Hello")
+        w.java(CLASSES, "Hello")
+        w.partition([a, b])
+        cut = sorted(f[1] for f in w.faults() if f[1].startswith("mend "))
+        self.assertEqual(cut, ["mend 0/2", "mend 1/2", "mend 2/0", "mend 2/1"])
+        w.heal()
+        self.assertEqual([f[1] for f in w.faults() if f[1].startswith("mend ")], [])
+
+
+if __name__ == "__main__":
+    unittest.main()
