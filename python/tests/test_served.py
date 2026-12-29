@@ -86,7 +86,7 @@ class Served(unittest.TestCase):
         server = determino.Server(world, 7000)
         server.on_data = lambda connection, data: connection.send(b"here\n")
         world.java(support.CLASSES, "AsksLater", arguments=[server.machine.address, "7000"])
-        console = lambda w: w.machines[1].console
+        console = lambda w: w.machines[1].console.replace("\r\n", "\n")       # the line ends of the host's system
         # The copy has a server of its own, without being asked for one: it answers there and only there.
         copy = world.copy()
         copy.run()
