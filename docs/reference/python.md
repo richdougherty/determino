@@ -276,7 +276,7 @@ Discards the method's compiled code; threads running it leave it at their next p
 **`intrinsics`**
 
 JDK methods that have HotSpot intrinsics modelled here, keyed by HotSpot option name, with how each is done:
-"element", "word", "whole", or "off"; see `intrinsic`.
+"element", "word", "whole", "vector", or "off"; see `intrinsic`.
 
 **`intrinsic(name, on=True, steps='element')`**
 
@@ -285,7 +285,8 @@ does the same work in many more steps). All intrinsics are enabled initially. `n
 method such as `sun.security.provider.SHA2.implCompress0`, or `"all"`. `steps` sets how much of an array is processed
 in one step for `java.util.zip` checksums, `System.arraycopy`, and zlib: `"element"`, `"word"` (as many bytes as
 HotSpot's instruction takes and processors do atomically), or `"whole"` (the entire array at once, with no other thread
-interleaving). With `"all"`, only intrinsics with step sizes change: `intrinsic("all", steps="whole")` suits program
+interleaving). `System.arraycopy` also takes `"vector"`: 32 bytes by one vector instruction, whose elements go in any
+order (`Thread.element_first`). With `"all"`, only intrinsics with step sizes change: `intrinsic("all", steps="whole")` suits program
 startup with many libraries, and `steps="element"` suits code under test. To disable an intrinsic from startup, give
 the machine HotSpot's option: `options=["-XX:-UseSHA256Intrinsics"]`.
 
@@ -626,6 +627,12 @@ cannot provide it here, NotReached.
 On a 32-bit processor, loads or stores the high half first of the plain long or double access the thread stands
 before; the next step accesses the other half. If the thread does not stand before such an access, or stands before
 one that can be put off (which handles it), NotReached.
+
+**`element_first(number)`**
+
+Within a vector instruction, loads or stores this element now instead of the lowest one left; 0 is the lowest of the
+vector. If the thread is in no vector instruction or the element is done, NotReached. Vector instructions come from
+`Machine.compile` with `vector=1` and from `Machine.intrinsic` with `steps="vector"`.
 
 **`partly(count)`**
 

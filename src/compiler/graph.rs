@@ -348,6 +348,12 @@ pub(crate) struct Graph<'m> {
     pub whole: BTreeSet<B>,
     /// The accesses to arrays that are parts of vectors, by their instructions.
     pub vectors: BTreeSet<(usize, u32)>,
+    /// And those that were chosen not to be.
+    pub alone: BTreeSet<(usize, u32)>,
+    /// Of each branch the way that it is never thought to go, and of each index whether what throws for a wrong one is
+    /// compiled as well. That is chosen once for all copies of an instruction, as C2 goes by what it knows of the bytecode.
+    nevers: BTreeMap<(usize, u32), usize>,
+    throws: BTreeMap<(usize, u32), bool>,
     /// Each new object, and the object of each access, lock and end of a constructor, in the order in which they were read.
     pub objects: Vec<N>,
     /// Those of them that are to objects that don't leave the method, and which one.
@@ -415,6 +421,9 @@ impl<'m> Graph<'m> {
                 unseen: vec![],
                 whole: BTreeSet::new(),
                 vectors: BTreeSet::new(),
+                alone: BTreeSet::new(),
+                nevers: BTreeMap::new(),
+                throws: BTreeMap::new(),
                 objects: vec![],
                 stay: stay.clone(),
                 begins_late: entry > 0,
@@ -1034,7 +1043,7 @@ impl<'m> Graph<'m> {
                         let to = piece.next[0].0;
                         return Ok(vec![(b, to, depth - n)]);
                     }
-                    let never = draw.pick(About::Branch, 3, || named(jvm));
+                    let never = *self.nevers.entry(at).or_insert_with(|| draw.pick(About::Branch, 3, || named(jvm)));
                     let (yes, no) = (self.after(b), self.after(b));
                     (self.blocks[b].end, self.blocks[b].at) = (End::Branch(ins, of, yes, no), at);
                     let mut out = vec![];
@@ -1193,7 +1202,7 @@ impl<'m> Graph<'m> {
         let place = of[..2].to_vec();
         let live = &self.parts[at.0].live[at.1 as usize];
         let is_needed = !self.parts[at.0].catches && (live.contains(&true) || depth > of.len());
-        if is_needed && draw.pick(About::Index, 2, what) == 1 {
+        if is_needed && *self.throws.entry(at).or_insert_with(|| draw.pick(About::Index, 2, what) == 1) {
             return self.check_or_throw(b, Check::Index, place, at, depth, of.len());
         }
         let on = self.check(b, Check::Index, place, at, depth);
@@ -1666,14 +1675,14 @@ fn turns(
         let mut ways = vec![0, 2];
         ways.extend(leaves_first.then_some(1));
         ways.extend(counted.is_some().then_some([3, 4]).into_iter().flatten());
-        ways.extend(step.is_some().then_some([5, 6]).into_iter().flatten());
+        ways.extend(step.is_some().then_some([5, 6, 7]).into_iter().flatten());
         ways.sort();
         let way = ways[draw.pick(About::Loop, ways.len(), what)];
         if way == 0 {
             continue;
         }
-        if let (5 | 6, Some(step)) = (way, step) {
-            let turns = if way == 5 { 2 } else { 4 };
+        if let (5.., Some(step)) = (way, step) {
+            let turns = [2, 4, 8][way - 5];
             let was = pieces.len();
             let copies: Vec<BTreeMap<usize, usize>> =
                 (0..turns).map(|t| all.iter().copied().zip(was + t * all.len()..).collect()).collect();

@@ -509,6 +509,11 @@ pub(crate) enum Ins {
     /// The next element that `arraycopy` goes to: 1 up or 1 down from where local 5 says, for a load and a store at this place.
     /// Past the last nothing is left to do.
     CopyNext(i16, u32),
+    /// `arraycopy` as the processors' vector instructions do it, as long as they fit, 1 up or 1 down: see [`Vector`]. Then it
+    /// goes on behind, with [`Ins::CopyNext`] for the rest.
+    CopyVector(i16),
+    /// Whether that is how it is done.
+    CopiesByVector,
     SetCurrentThread,
     // About Class objects, for native methods.
     ClassOf,
@@ -536,6 +541,10 @@ pub(crate) enum Ins {
     PutField(u32, Order, Element),
     GetElement(Element),
     PutElement(Element),
+    /// Loads so many elements of an array, from this one on, in no fixed order, or stores them. Only compiled code has them:
+    /// see [`Vector`].
+    GetVector(Element, u8),
+    PutVector(Element, u8),
     /// An object and an offset, or 0 and an address, as Unsafe has it: one slot of value. A field or an element may be
     /// taken in parts, or several at once.
     GetAt(Element, Order),

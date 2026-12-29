@@ -275,6 +275,21 @@ impl Process {
         matches!(self.threads.get(t as usize), Some(Thread { body: Body::Jvm(t), .. }) if t.may_begin_high())
     }
 
+    /// The elements of the thread's vector instruction that could go before the next one.
+    pub fn others_of_vector(&self, t: u32) -> Vec<u32> {
+        match self.threads.get(t as usize) {
+            Some(Thread { body: Body::Jvm(t), .. }) => t.others_of_vector(),
+            _ => vec![],
+        }
+    }
+
+    pub fn takes_of_vector(&mut self, t: u32, n: u32) -> bool {
+        match self.threads.get_mut(t as usize) {
+            Some(Thread { body: Body::Jvm(t), .. }) => t.takes_of_vector(n),
+            _ => false,
+        }
+    }
+
     pub fn begins_high(&mut self, t: u32) -> bool {
         let may = self.may_begin_high(t);
         if let Some(Thread { body: Body::Jvm(t), .. }) = self.threads.get_mut(t as usize).filter(|_| may) {

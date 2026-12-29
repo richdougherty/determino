@@ -79,10 +79,18 @@ pub enum Way {
     Whole,
     /// The JDK's Java code. What has none there is C's in HotSpot, and here the same as [`Way::Element`].
     Java,
+    /// By the processors' vector instructions: 32 bytes are loaded and then stored, and the elements among them in any order.
+    /// The rest as with [`Way::Element`].
+    Vector,
 }
 
-const WAYS: [(&str, Way); 4] =
-    [("element", Way::Element), ("word", Way::Word), ("whole", Way::Whole), ("off", Way::Java)];
+const WAYS: [(&str, Way); 5] = [
+    ("element", Way::Element),
+    ("word", Way::Word),
+    ("whole", Way::Whole),
+    ("vector", Way::Vector),
+    ("off", Way::Java),
+];
 /// Those of all intrinsics.
 const COMMON: [Way; 2] = [Way::Element, Way::Java];
 
@@ -368,7 +376,7 @@ pub const INTRINSICS: [About; 36] = [
         intrinsic: Intrinsic::ArrayCopy,
         name: "_arraycopy",
         methods: &["java/lang/System.arraycopy(Ljava/lang/Object;ILjava/lang/Object;II)V"],
-        more: &[Way::Whole],
+        more: &[Way::Whole, Way::Vector],
         code: None,
     },
     About {

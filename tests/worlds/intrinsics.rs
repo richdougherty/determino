@@ -368,7 +368,7 @@ fn an_intrinsic_is_switched_from_its_next_call_on() {
         ["intrinsic 0/0/UseSHA256Intrinsics/off", "intrinsic 0/0/all/element"]
     );
     assert_eq!("intrinsic 0/0/sun.security.provider.SHA2.implCompress0/off".parse(), Ok(off));
-    assert!("intrinsic 0/0/all/on".parse::<Step>().unwrap_err().contains("element, word, whole, off"));
+    assert!("intrinsic 0/0/all/on".parse::<Step>().unwrap_err().contains("element, word, whole, vector, off"));
     assert!("intrinsic 0/0/UseSHA/off".parse::<Step>().unwrap_err().contains("UseSHA512Intrinsics"));
     let mut w = java("Hashed", Memory::plain());
     until_it_hashes(&mut w);
@@ -380,4 +380,68 @@ fn an_intrinsic_is_switched_from_its_next_call_on() {
     assert_eq!(java.console(0), w.console(0));
     // What is hashed after the first block takes the Java code.
     assert!(in_java > own + 10_000, "{in_java} and {own}");
+}
+
+/// By vector instructions, of 32 bytes each, and the rest one by one.
+#[test]
+fn a_copy_by_vector_instructions_gives_what_a_real_jvm_does() {
+    for (memory, way) in [("plain", "vector"), ("arm", "vector"), ("plain", "element")] {
+        let mut w = java("Copying", Memory::named(memory).unwrap());
+        w.must_step(format!("intrinsic 0/0/java.lang.System.arraycopy/{way}").parse().unwrap()).unwrap();
+        w.finish().unwrap();
+        assert_eq!(w.console(0), include_str!("../guests/Copying.expected"), "{memory}, {way}");
+    }
+}
+
+/// Of the first eight ints any can come first, and the ninth none before them.
+#[test]
+fn a_copys_elements_are_seen_in_any_order_if_a_vector_instruction_stores_them() {
+    let mut w = java("Copying", Memory::plain());
+    w.must_step("intrinsic 0/0/java.lang.System.arraycopy/vector".parse().unwrap()).unwrap();
+    let copier = (0, 0, 1);
+    until(&mut w, MAIN, "spawn");
+    w.must_step(step(MAIN)).unwrap();
+    until(&mut w, copier, "store int[]");
+    let others = |w: &World| {
+        let can = w.can().unwrap().into_iter();
+        can.filter_map(|s| if let Step::Element(0, 0, 1, n) = s { Some(n) } else { None }).collect::<Vec<_>>()
+    };
+    assert_eq!(others(&w), [1, 2, 3, 4, 5, 6, 7]);
+    let mut stored = vec![];
+    for (first, left) in [(7, vec![1, 2, 3, 4, 5, 6]), (0, vec![2, 3, 4, 5, 6]), (3, vec![2, 4, 5, 6])] {
+        w.must_step(Step::Element(0, 0, 1, first)).unwrap();
+        // It is chosen.
+        assert!(first == 0 || others(&w).is_empty());
+        stored.push(w.describe(step(copier)));
+        w.must_step(step(copier)).unwrap();
+        assert_eq!(others(&w), left);
+    }
+    let of = |s: &String| s[s.find('[').unwrap()..].to_string();
+    assert!(stored.iter().map(of).zip([7, 0, 3]).all(|(s, n)| s.ends_with(&format!("[{n}] = 1"))), "{stored:?}");
+    assert!(!w.step(Step::Element(0, 0, 1, 7)).unwrap());
+}
+
+/// There the processor puts elements off, among them those of a vector whose others are done.
+#[test]
+fn on_arm_a_copys_elements_can_be_put_off_and_none_is_lost() {
+    let mut w = java("Copying", Memory::named("arm").unwrap());
+    w.must_step("intrinsic 0/0/java.lang.System.arraycopy/vector".parse().unwrap()).unwrap();
+    let copier = (0, 0, 1);
+    until(&mut w, MAIN, "spawn");
+    w.must_step(step(MAIN)).unwrap();
+    until(&mut w, copier, "load int[]");
+    let (mut later, mut chosen) = (0, 0);
+    for n in 0..60 {
+        if n % 3 == 0 {
+            chosen += w.step(Step::Element(0, 0, 1, n * 7 % 8)).unwrap() as u32;
+        }
+        if w.next_request(copier).unwrap().is_none() || !(n % 2 == 0 && w.step(Step::Later(0, 0, 1)).unwrap()) {
+            w.step(step(copier)).unwrap();
+        } else {
+            later += 1;
+        }
+    }
+    assert!(later > 5 && chosen > 2, "{later} and {chosen}");
+    w.finish().unwrap();
+    assert_eq!(w.console(0), include_str!("../guests/Copying.expected"));
 }

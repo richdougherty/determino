@@ -501,6 +501,15 @@ public class WorldTest {
             same(0, jvm.status().getAsInt());
             fails(NotReachedException.class, () -> a.loadOlder(1));
         }
+
+        try (World w = new World()) {
+            Machine jvm = w.java(GUESTS, "Copying").start();
+            jvm.intrinsic("java.lang.System.arraycopy", "vector");
+            EmulatedThread copier = jvm.begin("copier").until(Point.text("store int[]"));
+            copier.elementFirst(7).elementFirst(0);
+            same("[1, 0, 0, 0, 0, 0, 0, 1, 0, 0]", ((EmulatedObject) jvm.staticField("Copying.TO")).elements().toString());
+            fails(NotReachedException.class, () -> copier.elementFirst(7));
+        }
     }
 
     static void aQuirkIsSwitchedOff() {

@@ -625,9 +625,14 @@ impl Thread {
             Some(First::Unwind(e)) => *e,
             Some(First::Fill { at, .. }) => *at,
             Some(First::Halves(h)) => h.base,
+            Some(First::Vector(v)) => v.array,
             _ => 0,
         };
-        let own = [self.object, self.current, self.scoped, first];
+        let second = match &self.first {
+            Some(First::Vector(v)) => v.then.map_or(0, |t| t.0),
+            _ => 0,
+        };
+        let own = [self.object, self.current, self.scoped, first, second];
         let entries = self.entries.iter().flat_map(|e| [e.continuation, e.scope]);
         let monitors = self.frames.iter().map(|f| f.monitor);
         own.into_iter().chain(entries).chain(monitors)

@@ -180,7 +180,7 @@ class _ProcessBase:
     @property
     def intrinsics(self) -> dict[str, str]:
         """JDK methods that have HotSpot intrinsics modelled here, keyed by HotSpot option name, with how each is done:
-        "element", "word", "whole", or "off"; see `intrinsic`."""
+        "element", "word", "whole", "vector", or "off"; see `intrinsic`."""
         return dict(self._world._native.intrinsics(self._id))
 
     def intrinsic(self, name: str, on: bool = True, steps: str = "element") -> None:
@@ -189,7 +189,8 @@ class _ProcessBase:
         method such as `sun.security.provider.SHA2.implCompress0`, or `"all"`. `steps` sets how much of an array is processed
         in one step for `java.util.zip` checksums, `System.arraycopy`, and zlib: `"element"`, `"word"` (as many bytes as
         HotSpot's instruction takes and processors do atomically), or `"whole"` (the entire array at once, with no other thread
-        interleaving). With `"all"`, only intrinsics with step sizes change: `intrinsic("all", steps="whole")` suits program
+        interleaving). `System.arraycopy` also takes `"vector"`: 32 bytes by one vector instruction, whose elements go in any
+        order (`Thread.element_first`). With `"all"`, only intrinsics with step sizes change: `intrinsic("all", steps="whole")` suits program
         startup with many libraries, and `steps="element"` suits code under test. To disable an intrinsic from startup, give
         the machine HotSpot's option: `options=["-XX:-UseSHA256Intrinsics"]`."""
         self._world.step(f"intrinsic {self._step_id}/{name}/{steps if on else 'off'}")

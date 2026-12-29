@@ -1,5 +1,11 @@
 # Changes
 
+## 0.43.0, 28 December 2026
+
+- [Vector instructions](docs/reference/emulated/compiler.md#vector-instructions): C2's array loops with `vector=1` contain real ones. While a thread is in one, a script picks the element that goes next: `thread.element_first(3)`, Java `elementFirst(3)`, or the step `element`. Loops can also be grouped by eight.
+- `System.arraycopy` can copy with vector instructions, 32 bytes at a time: `machine.intrinsic("java.lang.System.arraycopy", steps="vector")`.
+- A new check of the compiler: generated two-thread programs without data races print, compiled in several ways on `plain` and `x86` memory, only what some order of their statements prints (`tests/raceless.rs`, `scripts/raceless_programs.py`).
+
 ## 0.42.0, 28 December 2026
 
 - [C2](docs/reference/emulated/compiler.md#what-it-does) inlines accesses by `VarHandle`, compare-and-set, and the atomic classes. Plain `get` and `set` are reordered, merged, and moved out of loops as field accesses are, so races in code that uses them can be reproduced.

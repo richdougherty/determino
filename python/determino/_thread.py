@@ -144,6 +144,16 @@ class Thread:
         self._world.step(high)
         return self.step()
 
+    def element_first(self, number: int) -> Thread:
+        """Within a vector instruction, loads or stores this element now instead of the lowest one left; 0 is the lowest of the
+        vector. If the thread is in no vector instruction or the element is done, NotReached. Vector instructions come from
+        `Machine.compile` with `vector=1` and from `Machine.intrinsic` with `steps="vector"`."""
+        try:
+            self._world.step(f"element {self._step_id}/{number}")
+        except ValueError:
+            raise NotReached(f"{self} is not at element {number} of a vector; next step is {self.next_step}") from None
+        return self.step()
+
     def partly(self, count: int) -> Thread:
         """On Linux, performs the next `count` bytes of the file read or write the thread stands before and pauses in the middle,
         so others see what has been written so far. If that cannot happen, NotReached: there are no more than `count` bytes, or

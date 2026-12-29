@@ -59,7 +59,7 @@ impl Code {
 
     pub(crate) fn end(&mut self) -> Vec<Ins> {
         for i in &mut self.ins {
-            if let If(_, to) | IfTwo(_, to) | Goto(to) = i {
+            if let If(_, to) | IfTwo(_, to) | Goto(to) | CopyNext(_, to) = i {
                 if let Some(m) = self.marks.iter().find(|m| m.0 == *to) {
                     *to = m.1;
                 }

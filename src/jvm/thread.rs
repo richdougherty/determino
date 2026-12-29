@@ -5,7 +5,7 @@ use crate::jvm::agents::About as AgentAbout;
 use crate::jvm::classfile::{text_of, ClassFile, Const};
 use crate::jvm::continuations::Entry;
 use crate::jvm::intrinsics::{Intrinsic, Way};
-use crate::jvm::layout::OUTSIDE;
+use crate::jvm::layout::{Width, OUTSIDE};
 use crate::jvm::limits::Stack;
 use crate::jvm::link::{class_in, descriptor_of, primitive_letter, Found};
 use crate::jvm::loaders::{is_name, kind_of, loader_in, plain, seen_by, shown, told, For, MOST_DIMENSIONS};
@@ -76,6 +76,53 @@ pub(crate) enum First {
     Unwind(i64),
     /// A long or a double goes in two halves, on a machine of 32 bits.
     Halves(Halves),
+    /// A vector instruction is under way.
+    Vector(Vector),
+}
+
+/// One instruction that loads or stores several neighbours of an array. No processor's manual promises that others see that
+/// happen at once, nor in which order, only that each element is whole: Intel's has it for some of 16 bytes at a multiple of
+/// that, and not for those that HotSpot takes, which go to any address. So each is an access of its own, and any that is left
+/// can be the next ([`crate::step::Step::Element`]). The operands on top are its elements, the first one lowest: of a load
+/// those that have come.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub(crate) struct Vector {
+    pub(crate) array: i64,
+    at: u64,
+    address: Known,
+    each: Element,
+    /// The slots of each: a long has two, but for a copy, which doesn't look.
+    slots: u8,
+    count: u8,
+    loads: bool,
+    /// A bit for each that is still to come.
+    left: u32,
+    next: u8,
+    /// Of a copy: where the elements are stored then.
+    pub(crate) then: Option<(i64, u64, Known)>,
+}
+
+impl Vector {
+    fn new(array: i64, at: u64, address: Known, each: Element, count: u8, loads: bool) -> Vector {
+        let slots = 1 + each.wide() as u8;
+        Vector {
+            array,
+            at,
+            address,
+            each,
+            slots,
+            count,
+            loads,
+            left: ((1u64 << count) - 1) as u32,
+            next: 0,
+            then: None,
+        }
+    }
+
+    /// How many slots there are above this one's.
+    fn slots_above(&self, n: u8) -> usize {
+        (self.count - n) as usize * self.slots as usize - 1
+    }
 }
 
 /// An access of 8 bytes that is two of 4, at the address and 4 further on: two places like any others for the memory's
@@ -361,6 +408,17 @@ impl Thread {
                 }
                 let n = !h.high as usize;
                 return Ok(Request::Store { at, size, value: self.top(n), order, address, known: self.slots.known(n) });
+            }
+            Some(First::Vector(v)) => {
+                let (at, size, order, address) =
+                    (v.at + v.next as u64 * v.each.size() as u64, v.each.size(), Order::Plain, v.address);
+                if v.loads {
+                    let leads = v.each == Element::Reference;
+                    return Ok(Request::Load { at, size, order, base: v.array, leads, address });
+                }
+                let n = v.slots_above(v.next);
+                let value = v.each.cut(self.top(n));
+                return Ok(Request::Store { at, size, value, order, address, known: self.slots.known(n) });
             }
             Some(First::Unwind(_)) if self.throws_in_compiled(jvm).is_some() => return Ok(Request::Own),
             Some(First::Unwind(e)) => {
@@ -723,6 +781,10 @@ impl Thread {
             Ins::PutElement(e @ (Element::Reference | Element::Any | Element::Byte)) => last(3 + e.wide()),
             Ins::PutElement(e) => 1 + e.wide()..3 + e.wide(),
             Ins::PutAt(..) => 1..3,
+            Ins::GetVector(..) => last(2),
+            // The values can come later but for these, which are looked at.
+            Ins::PutVector(e @ (Element::Reference | Element::Byte), n) => last(n as usize * (1 + e.wide()) + 2),
+            Ins::PutVector(e, n) => n as usize * (1 + e.wide())..n as usize * (1 + e.wide()) + 2,
             Ins::SwapAt(..) => 1..4,
             Ins::Enter | Ins::Leave => last(1),
             Ins::Sum(s) => last(s.needs()),
@@ -1028,6 +1090,75 @@ impl Thread {
         }
     }
 
+    /// Which others than the next element of its vector instruction could be next. Once one is chosen, none is: it is done first.
+    pub(crate) fn others_of_vector(&self) -> Vec<u32> {
+        match &self.first {
+            Some(First::Vector(v)) if v.next as u32 == v.left.trailing_zeros() => {
+                (v.next as u32 + 1..v.count as u32).filter(|n| v.left >> n & 1 == 1).collect()
+            }
+            _ => vec![],
+        }
+    }
+
+    /// False if this one can't be next.
+    pub(crate) fn takes_of_vector(&mut self, n: u32) -> bool {
+        let may = match &self.first {
+            Some(First::Vector(v)) => v.next as u32 == n || self.others_of_vector().contains(&n),
+            _ => false,
+        };
+        if let Some(First::Vector(v)) = self.first.as_mut().filter(|_| may) {
+            v.next = n as u8;
+        }
+        may
+    }
+
+    fn vector_goes_on(&mut self, mut v: Vector, answer: Answer) -> Result<(), Trouble> {
+        if v.loads {
+            self.slots.begin(answer.known().and(v.address));
+            self.slots.promised(v.each);
+            let to = self.slots.len() - 1 - v.slots_above(v.next);
+            self.slots.set(to, v.each.cut(answer.word()?));
+            self.slots.end();
+        }
+        v.left &= !(1 << v.next);
+        v.next = v.left.trailing_zeros() as u8;
+        if v.left != 0 {
+            self.first = Some(First::Vector(v));
+        } else if let Some((array, at, address)) = v.then {
+            let stores = Vector { slots: v.slots, ..Vector::new(array, at, address, v.each, v.count, false) };
+            self.first = Some(First::Vector(stores));
+        } else if !v.loads {
+            self.slots.leave(v.count as usize * v.slots as usize);
+        }
+        Ok(())
+    }
+
+    /// `arraycopy` has so many elements left that one vector instruction takes: all of them are loaded, and then stored. The
+    /// local 5 says which element was the last, or for the first time where to begin.
+    fn copies_by_vector(&mut self, jvm: &Jvm, by: i16) -> Result<(), Trouble> {
+        /// What HotSpot takes at once on most processors, also in a loop of 64 bytes.
+        const BYTES: u32 = 32;
+        let base = self.frame().base as usize;
+        let [from, at, to, to_at, n, i] = [0, 1, 2, 3, 4, 5].map(|l| self.slots[base + l]);
+        let each = jvm.each(from, Element::Any)?;
+        let count = (BYTES / each.size() as u32) as i64;
+        let left = if by > 0 { n - i - 1 } else { i };
+        if left < count {
+            return Ok(());
+        }
+        let (first, last) = if by > 0 { (i + 1, i + count) } else { (i - count, i - count) };
+        let known = |s: &Slots, l: &[usize]| l.iter().fold(Known::default(), |k, l| k.and(s.known_at(base + l)));
+        let (loads, stores) = (known(&self.slots, &[0, 1]), known(&self.slots, &[2, 3]));
+        let then = Some((to, jvm.element(to, to_at + first, each)?, stores));
+        let v = Vector::new(from, jvm.element(from, at + first, each)?, loads, each, count as u8, true);
+        self.first = Some(First::Vector(Vector { slots: 1, then, ..v }));
+        self.slots.set(base + 5, last);
+        self.slots.fill_up(self.slots.len() + count as usize);
+        // Then it comes here again.
+        self.frame().at -= 1;
+        Ok(())
+    }
+
     fn half_done(&mut self, h: Halves, answer: Answer) -> Result<(), Trouble> {
         if h.loads {
             self.slots.begin(answer.known().and(h.address));
@@ -1115,6 +1246,7 @@ impl Thread {
             Some(First::Unwind(e)) => return self.unwind(jvm, e, &answer),
             Some(First::Halves(_)) if answer == Answer::Error("EFAULT".into()) => return Err(fault(jvm)),
             Some(First::Halves(h)) => return self.half_done(h, answer),
+            Some(First::Vector(v)) => return self.vector_goes_on(v, answer),
         }
         if self.frame().enters {
             self.frame().enters = false;
@@ -2167,6 +2299,38 @@ impl Thread {
                 }
             }
             Ins::CopyNext(by, body) => self.copies_on(by, body),
+            Ins::CopyVector(by) => self.copies_by_vector(jvm, by)?,
+            Ins::CopiesByVector => {
+                let from = self.slots[base];
+                let is = jvm.way_of(Intrinsic::ArrayCopy) == Way::Vector
+                    && jvm.each(from, Element::Any)? != Element::Reference;
+                // There a long goes in halves.
+                let is = is && jvm.width != Width::Bits32;
+                self.slots.push(is as i64);
+            }
+            Ins::GetVector(e, count) => {
+                let (array, address) = (self.top(1), self.slots.known(0).and(self.slots.known(1)));
+                let v = Vector::new(array, jvm.element(array, self.top(0), e)?, address, e, count, true);
+                self.slots.leave(2);
+                self.slots.fill_up(self.slots.len() + v.count as usize * v.slots as usize);
+                self.first = Some(First::Vector(v));
+            }
+            Ins::PutVector(e, count) => {
+                let n = count as usize * (1 + e.wide());
+                let (array, address) = (self.top(n + 1), self.slots.known(n).and(self.slots.known(n + 1)));
+                let at = jvm.element(array, self.top(n), e)?;
+                if e == Element::Byte && &*jvm.class_of(array)?.name == "[Z" {
+                    // As of one alone.
+                    let to = self.slots.len();
+                    for i in to - n..to {
+                        let known = self.slots.known_at(i);
+                        self.slots.begin(known);
+                        self.slots.set(i, self.slots[i] & 1);
+                    }
+                    self.slots.end();
+                }
+                self.first = Some(First::Vector(Vector::new(array, at, address, e, count, false)));
+            }
             Ins::GetStatic(_, _, e) => {
                 self.slots.promised(e);
                 self.push_of(e == Element::Wide, e.cut(answer.word()?));

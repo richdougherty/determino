@@ -47,6 +47,7 @@ Name classes with or without their package, and nested classes as `Outer$Inner`.
 | `later m/p/t` | on ARM and POWER: the thread continues without executing this load or store |
 | `late m/p/t/n/way` | the operation put off as number `n` is done now |
 | `high m/p/t` | on [32 bits](emulated/jvm.md#32-bits): for a plain `long` or `double`, the thread loads or stores the high half first |
+| `element m/p/t/n` | in a [vector instruction](emulated/compiler.md#vector-instructions), the thread loads or stores element `n` next instead of the lowest one left |
 | `reach m/p/n/t` | on POWER and `armv7`: store or barrier `n` reaches thread `t` |
 | `settle m` \* | all stores reach memory, and all threads see them |
 | `order m/p/plain` \* | from now on, each load and store of a process happens at once for all its threads. `order m/p/own`: each load and store happens as its processor does them again |

@@ -79,6 +79,9 @@ pub enum Step {
     Overlook(u32, u32, u32),
     /// On a machine of 32 bits: of the two halves of a long that a thread stands before, the high one comes first.
     High(u32, u32, u32),
+    /// Of the elements that a thread's vector instruction still has to load or store, this one is next: machine, process,
+    /// thread, which (0 is the first of the vector).
+    Element(u32, u32, u32, u32),
     /// A JVM's compiler makes code of a method: machine, process, method, the instruction that it begins with (0, or
     /// where a loop begins), and what it chooses. See [`crate::compiler`].
     Compile(u32, u32, u32, u32, u64),
@@ -129,6 +132,7 @@ impl Step {
             | Step::Refused(m, p, t, _)
             | Step::Short(m, p, t, _)
             | Step::High(m, p, t)
+            | Step::Element(m, p, t, _)
             | Step::Overlook(m, p, t)
             | Step::Fail(m, p, t) => Some((m, p, t)),
             _ => None,
@@ -173,6 +177,7 @@ impl std::fmt::Display for Step {
             Step::Partly(m, p, t, n) => write!(f, "partly {m}/{p}/{t}/{n}"),
             Step::Overlook(m, p, t) => write!(f, "overlook {m}/{p}/{t}"),
             Step::High(m, p, t) => write!(f, "high {m}/{p}/{t}"),
+            Step::Element(m, p, t, n) => write!(f, "element {m}/{p}/{t}/{n}"),
             Step::Compile(m, p, method, at, n) => write!(f, "compile {m}/{p}/{method}/{at}/{n}"),
             Step::Quick(m, p, method, at) => write!(f, "quick {m}/{p}/{method}/{at}"),
             Step::Discard(m, p, method) => write!(f, "discard {m}/{p}/{method}"),
@@ -267,6 +272,7 @@ impl std::str::FromStr for Step {
             ("partly", Some(&[m, p, t, n])) => Ok(Step::Partly(m, p, t, n)),
             ("overlook", Some(&[m, p, t])) => Ok(Step::Overlook(m, p, t)),
             ("high", Some(&[m, p, t])) => Ok(Step::High(m, p, t)),
+            ("element", Some(&[m, p, t, n])) => Ok(Step::Element(m, p, t, n)),
             ("quick", Some(&[m, p, method, at])) => Ok(Step::Quick(m, p, method, at)),
             ("discard", Some(&[m, p, method])) => Ok(Step::Discard(m, p, method)),
             ("over", Some(&[m, p, t])) => Ok(Step::Over(m, p, t)),

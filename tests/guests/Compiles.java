@@ -291,6 +291,35 @@ public class Compiles {
         return x;
     }
 
+    static final byte[] BYTES = new byte[9];
+    static final boolean[] FLAGS = new boolean[8];
+    static final char[] LETTERS = new char[8];
+    static final short[] SHORTS = new short[8];
+    static final long[] LONGS = new long[9];
+    static final double[] DOUBLES = new double[8];
+    static final Object[] OBJECTS = new Object[8];
+
+    /** One loop for each kind of array. */
+    static int arrays(Box p, int x) {
+        for (int i = 0; i < 8; i++) { BYTES[i] = (byte) (x * i); }
+        for (int i = 0; i < 8; i++) { FLAGS[i] = p.a > i; }
+        for (int i = 0; i < 8; i++) { LETTERS[i] = (char) (BYTES[i] + 1); }
+        for (int i = 0; i < 8; i++) { SHORTS[i] = (short) (LETTERS[i] - x); }
+        int sum = 0;
+        for (int i = 0; i < 8; i++) { sum += BYTES[i] + SHORTS[i]; }
+        return sum;
+    }
+
+    /** And for the bigger ones. */
+    static int bigger(Box p, int x) {
+        for (int i = 0; i < 8; i++) { LONGS[i] = SHORTS[i] + LONGS[i + 1]; }
+        for (int i = 7; i >= 0; i--) { DOUBLES[i] = LONGS[i] / 2.0; }
+        for (int i = 0; i < 8; i++) { OBJECTS[i] = p; }
+        double all = 0;
+        for (int i = 0; i < 8; i++) { all += DOUBLES[i] + (FLAGS[i] ? 1 : 0) + (OBJECTS[i] == p ? 10 : 0); }
+        return (int) all;
+    }
+
     /** The last turns fail. */
     static int over(Box p, int x) {
         int[] all = p.all;
@@ -308,7 +337,7 @@ public class Compiles {
         Compiles::loads, Compiles::again, Compiles::stores, Compiles::kinds, Compiles::branches, Compiles::orders,
         Compiles::locks, Compiles::loop, Compiles::behind, Compiles::nested, Compiles::elements, Compiles::fails,
         Compiles::calls, Compiles::follows, Compiles::chooses, Compiles::sums, Compiles::owns, Compiles::kept, Compiles::before, Compiles::within, Compiles::ends,
-        Compiles::shifts, Compiles::adds, Compiles::skips, Compiles::over,
+        Compiles::shifts, Compiles::adds, Compiles::skips, Compiles::over, Compiles::arrays, Compiles::bigger,
     };
 
     static String one(Method m, int x) {

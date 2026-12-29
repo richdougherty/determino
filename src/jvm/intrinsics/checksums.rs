@@ -121,7 +121,7 @@ impl Sum {
                         }
                     }
                     // Without Java code it is zlib's that runs then, which loads the same.
-                    (Way::Element | Way::Java, _) => 1,
+                    (Way::Element | Way::Vector | Way::Java, _) => 1,
                 });
                 return Ok(true);
             }
