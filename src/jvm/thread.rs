@@ -766,8 +766,8 @@ impl Thread {
             Ins::Find(r) if matches!(jvm.refs[r as usize], Ref::Cast(_) | Ref::InstanceOf(_)) => last(1),
             Ins::Find(_) | Ins::Fence | Ins::LoadFence | Ins::StoreFence(_) | Ins::CurrentThread => last(0),
             Ins::Return | Ins::ReturnValue | Ins::ReturnWide => last(0),
-            // A division by 0 throws: that is a branch.
-            Ins::Do(t @ (Ty::Int | Ty::Long), Do::Div | Do::Rem) => last(2 * slot(t)),
+            // A division by 0 throws: that is a branch, on what it is divided by. What is divided can come later.
+            Ins::Do(t @ (Ty::Int | Ty::Long), Do::Div | Do::Rem) => last(slot(t)),
             Ins::Do(..) | Ins::Compare(..) | Ins::Neg(_) | Ins::Convert(..) | Ins::Narrow(_) | Ins::Inc(..) => last(0),
             Ins::If(..) | Ins::Switch(_) | Ins::ReturnCut(_) => last(1),
             Ins::Unless(check, _) => last(check.takes()),
@@ -777,7 +777,10 @@ impl Thread {
             Ins::IfTwo(..) | Ins::GetElement(_) | Ins::GetAt(..) => last(2),
             // The object, and not the value.
             Ins::PutField(_, _, e) => 1 + e.wide()..2 + e.wide(),
-            // The type of a reference is looked at, and a boolean is cut.
+            // The type of a reference is looked at, and a boolean is cut: a byte isn't, once its array is seen to be of bytes.
+            Ins::PutElement(Element::Byte) if self.slots.known(2).open().is_none() && !self.is_of_booleans(jvm, 2) => {
+                1..3
+            }
             Ins::PutElement(e @ (Element::Reference | Element::Any | Element::Byte)) => last(3 + e.wide()),
             Ins::PutElement(e) => 1 + e.wide()..3 + e.wide(),
             Ins::PutAt(..) => 1..3,
@@ -803,6 +806,11 @@ impl Thread {
             _ => return self.slots.first_open(),
         };
         needs.into_iter().find_map(|n| self.slots.known(n).open())
+    }
+
+    /// Whether the operand is an array of booleans. Of null it says so: nothing is stored then.
+    fn is_of_booleans(&self, jvm: &Jvm, operand: usize) -> bool {
+        jvm.class_of(self.top(operand)).map_or(true, |c| &*c.name == "[Z")
     }
 
     fn load(&mut self, name: String) {
@@ -1012,6 +1020,12 @@ impl Thread {
             return true;
         }
         let Some((n, wide)) = Thread::calculates(ins) else { return false };
+        // By 0 it throws now, whatever is divided.
+        if let Ins::Do(t @ (Ty::Int | Ty::Long), Do::Div | Do::Rem) = ins {
+            if self.top(t.wide() as usize) == 0 {
+                return false;
+            }
+        }
         let from = self.slots.len() - n;
         let of: Vec<_> = (from..from + n).map(|i| (self.slots[i], self.slots.known_at(i))).collect();
         if of.iter().all(|o| o.1.open().is_none()) {

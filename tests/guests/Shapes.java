@@ -302,6 +302,28 @@ public class Shapes {
         public static void main(String[] args) throws Exception { new LoadBufferingBeside().run(); }
     }
 
+    /** The divisor is there: the quotient waits for the load, the store behind it doesn't. */
+    static final class LoadBufferingDivided extends Shape {
+        int a() { int i = x; int k = (i * 2 + 4) / 2; y = 1; return k; }
+        int b() { int i = y; int k = (i * 2 + 4) / 2; x = 1; return k; }
+        public static void main(String[] args) throws Exception { new LoadBufferingDivided().run(); }
+    }
+
+    /** A byte is stored as it comes, so the store can wait for it; a boolean is cut first. */
+    static final class LoadBufferingIntoBytes extends Shape {
+        final byte[] bytes = new byte[2];
+        int a() { int i = x; bytes[0] = (byte) i; y = 1; return i; }
+        int b() { int i = y; x = 1; return i; }
+        public static void main(String[] args) throws Exception { new LoadBufferingIntoBytes().run(); }
+    }
+
+    /** By 0: that throws, whatever the load gives. */
+    static final class LoadBufferingDividedByNothing extends Shape {
+        int a() { int i = x; int k; try { k = i / all[0]; } catch (ArithmeticException e) { k = 7; } y = 1; return k; }
+        int b() { int i = y; int k; try { k = i / all[0]; } catch (ArithmeticException e) { k = 7; } x = 1; return k; }
+        public static void main(String[] args) throws Exception { new LoadBufferingDividedByNothing().run(); }
+    }
+
     /** Here it is made from it. */
     static final class LoadBufferingMade extends Shape {
         int a() { int i = x; y = i + 1; return i; }

@@ -384,6 +384,39 @@ fn on_arm_a_store_can_be_seen_before_an_earlier_load_is_done_unless_it_is_made_f
     }
 }
 
+/// A division of whole numbers throws if it is by 0, so it has to know its divisor. What is divided can still be on its
+/// way, as with any other calculation: the store behind it goes first.
+#[test]
+fn on_arm_a_store_can_be_seen_before_an_earlier_load_that_is_only_divided() {
+    for runs in [Runs::Compiled, Runs::Interpreter] {
+        shape_gives("LoadBufferingDivided", runs, &["2,2", "2,3", "3,2", "3,3"]);
+        // Nor does a store of it into an array of bytes hold the next store back: both are put off, and the store
+        // behind them goes out.
+        let mut w = two_threads("Shapes$LoadBufferingIntoBytes", Memory::arm(runs));
+        let later = Step::Later(A.0, A.1, A.2);
+        until(&mut w, A, ".x");
+        w.must_step(later).unwrap();
+        for text in ["byte[]", ".y = 1"] {
+            while !w.describe(step(A)).contains(text) {
+                w.must_step(step(A)).unwrap();
+            }
+            w.must_step(if text == ".y = 1" { step(A) } else { later }).unwrap();
+        }
+        assert_eq!(w.can().unwrap().iter().filter(|s| matches!(s, Step::Late(..))).count(), 1);
+        w.finish().unwrap();
+        // By 0 it throws while the load is still on its way.
+        let mut w = two_threads("Shapes$LoadBufferingDividedByNothing", Memory::arm(runs));
+        until(&mut w, A, ".x");
+        w.must_step(Step::Later(A.0, A.1, A.2)).unwrap();
+        while !w.describe(step(A)).contains("throw java/lang/ArithmeticException") {
+            w.must_step(step(A)).unwrap();
+        }
+        assert!(w.can().unwrap().iter().any(|s| matches!(s, Step::Late(..))), "the load is done already");
+        w.finish().unwrap();
+        assert_eq!(w.console(0).trim(), "7,7");
+    }
+}
+
 /// On 21 C2 puts a full barrier at the end of such a constructor, on 25 one for stores, as the interpreter has it.
 #[test]
 fn on_arm_what_comes_after_a_final_fields_constructor_stays_behind_it_only_in_a_jdk_21s_compiled_code() {
