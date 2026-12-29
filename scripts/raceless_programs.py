@@ -7,8 +7,10 @@ processor does with one of them, it prints what some order of the two threads' s
 With `racy` the programs do have races: plain fields outside the lock, and the weaker modes of the VarHandle. Java
 promises little of those, so they are for holding the model against what real JVMs were seen to print.
 
-Each field is used in one way only: `v` and `w` are volatile; `y` and the array `all` are read and written under the
-object's lock; `x` either so, or only through its VarHandle in the volatile mode."""
+Each field is used in one way only: `v` and `w` are volatile; `y` and the arrays `all` and `more` are read and written
+under the object's lock; `x` either so, or only through its VarHandle in the volatile mode. In some programs one thread
+hands `z` and the array `given` over: it stores to them, plainly, and then sets the volatile `flag`; the other touches them
+only where it has seen the flag."""
 import random
 import sys
 
@@ -18,6 +20,8 @@ class Program:
         self.r = r
         self.racy = racy
         self.x_by_handle = r.random() < 0.5
+        # Whether one thread hands plain data to the other by a volatile flag, and which one gives.
+        self.handed = r.choice([0, 1, 2])
         self.locals = 0
 
     def value(self, names):
@@ -110,6 +114,34 @@ class Program:
             f"{self.local(names)} = x;",
         ])
 
+    def hands_over(self, names):
+        """The first thread's part: plain stores to what is handed over, and then the flag, which is never taken back."""
+        r = self.r
+        stores = [f"z = {self.value(names)};" for _ in range(r.randint(1, 2))]
+        if r.random() < 0.5:
+            stores.append(f"given[{r.randint(0, 1)}] = {self.value(names)};")
+        if r.random() < 0.3:
+            stores.append(f"{self.local(names)} = z;")
+        if r.random() < 0.4:
+            stores.insert(r.randrange(len(stores) + 1), self.free(names))
+        return " ".join(stores) + " flag = 1;"
+
+    def takes_over(self, names):
+        """The other's: only once it has seen the flag."""
+        r = self.r
+        inner = []
+        for _ in range(r.randint(1, 3)):
+            inner.append(r.choice([
+                f"{self.local(names)} = z;",
+                f"{self.local(names)} = z;",
+                f"z = {self.value(names)};",
+                f"{self.local(names)} = given[{r.randint(0, 1)}];",
+                f"given[{r.randint(0, 1)}] = {self.value(names)};",
+            ]))
+        if r.random() < 0.3:
+            inner.insert(r.randrange(len(inner) + 1), self.free(names))
+        return f"if (flag == 1) {{ {' '.join(inner)} }}"
+
     def block(self, depth, names, size):
         r = self.r
         out = []
@@ -135,6 +167,13 @@ class Program:
     def method(self, name):
         names = ["l0", "l1", "l2"]
         body = self.block(0, names, self.r.randint(2, 4))
+        if self.handed and not self.racy:
+            # At the top level only: the giver gives once, the taker may look more than once.
+            if (name == "a") == (self.handed == 1):
+                body.insert(self.r.randrange(len(body) + 1), self.hands_over(names))
+            else:
+                for _ in range(self.r.randint(1, 2)):
+                    body.insert(self.r.randrange(len(body) + 1), self.takes_over(names))
         return f"        int {name}() {{ int l0 = 0, l1 = 0, l2 = 0; {' '.join(body)} return l0 + 10 * l1 + 100 * l2; }}"
 
 
@@ -151,6 +190,9 @@ def main():
     print(f"public class {name} {{")
     print("    abstract static class Whole extends Shapes.Shape {")
     print("        final int[] more = new int[8];")
+    print("        final int[] given = new int[2];")
+    print("        int z;")
+    print("        volatile int flag;")
     print()
     print("        int v() { return v; }")
     print()
@@ -166,7 +208,7 @@ def main():
     print()
     print("        @Override")
     print("        String end() {")
-    print('            String all = r + "," + s + " " + x + y + v + w + this.all[0] + this.all[1] + " ";')
+    print('            String all = r + "," + s + " " + x + y + v + w + this.all[0] + this.all[1] + z + given[0] + given[1] + " ";')
     print("            for (int i : more) { all += i; }")
     print('            return all + (box == null ? "" : " " + box.in) + (kept == null ? "" : " " + kept.in);')
     print("        }")

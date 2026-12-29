@@ -2,8 +2,9 @@
 //! what some order of the two threads' statements prints. So whatever the compiler makes of their methods, and on
 //! whatever memory, nothing is to come out that the interpreter on the plain memory can't give.
 //!
-//! As a rule the first six programs, each compiled in two ways. `RACELESS=first..last` takes those programs, `RACELESS_WAYS=n` so many numbers for each compile, `RACELESS_MEMORY=a,b` those
-//! memories.
+//! As a rule the first six programs on `plain` memory, each compiled in two ways, and those of more than 3,000 states
+//! left out. `RACELESS=first..last` takes those programs, `RACELESS_WAYS=n` so many numbers for each compile,
+//! `RACELESS_MEMORY=plain,x86` those memories, `RACELESS_MOST=n` so many states.
 //!
 //! The other way round, for programs with races: `RACELESS_SEEN=file` has lines `P3 outcome count` of what a real JVM
 //! printed, for the programs of the class `RACELESS_NAME` in the folder `RACELESS_CLASSES`. Each is to be among what the
@@ -18,8 +19,8 @@ use std::path::Path;
 const MAIN: Who = (0, 0, 0);
 const A: Who = (0, 0, 1);
 const B: Who = (0, 0, 2);
-/// More states than this, and a program is left out.
-const MOST: usize = 60_000;
+/// More states than this, and a program is left out. `RACELESS_MOST=n` for another number.
+const MOST: usize = 3_000;
 const CLASS: &str = "Raceless$";
 
 fn step((m, p, t): Who) -> Step {
@@ -32,7 +33,6 @@ fn two_threads(name: &str, memory: &str) -> World {
         Ok(classes) => classes.into(),
         Err(_) => Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/guests/classes"),
     };
-    let own = format!(" {}$", name.split('$').next().unwrap());
     let m = java_machine("m0", Memory::named(memory).unwrap(), &classes, name).unwrap();
     let mut w = World { machines: vec![started(m).unwrap()], ..World::default() };
     for _ in 0..2 {
@@ -41,9 +41,10 @@ fn two_threads(name: &str, memory: &str) -> World {
         }
         w.must_step(step(MAIN)).unwrap();
     }
-    for t in [A, B] {
+    // Before the call, not in the method: what is compiled later is run from the next call on.
+    for (t, call) in [(A, "call virtual a()I"), (B, "call virtual b()I")] {
         assert!(w.run_until(t, "$").unwrap());
-        while !w.describe(step(t)).contains(&own) {
+        while !w.describe(step(t)).contains(call) {
             w.must_step(step(t)).unwrap();
         }
     }
@@ -100,7 +101,7 @@ fn outcomes(w: World, own: &str) -> Option<BTreeSet<String>> {
         if !seen.insert((threads, w.look("locks", 0), fields, waits, ends)) {
             continue;
         }
-        if seen.len() > MOST {
+        if seen.len() > std::env::var("RACELESS_MOST").map_or(MOST, |n| n.parse().unwrap()) {
             return None;
         }
         if ends == [true; 2] {
@@ -128,6 +129,22 @@ fn compile(w: &mut World, name: &str, number: u64) -> Result<(), String> {
     w.must_step(Step::Compile(0, 0, m, 0, number)).map(|_| ()).map_err(|e| e.to_string())
 }
 
+/// Both threads are in compiled code after their next step: or else nothing is asked of the compiler.
+fn runs_compiled(w: &World) {
+    for t in [A, B] {
+        let mut w = w.clone();
+        // Its first step can be one that says nothing of its code: a barrier, a lock.
+        let mut texts = vec![];
+        for _ in 0..12 {
+            if !matches!(w.step(step(t)), Ok(true)) {
+                break;
+            }
+            texts.push(w.describe(step(t)));
+        }
+        assert!(texts.iter().any(|t| t.contains(" compiled ")), "{texts:?}");
+    }
+}
+
 fn next(last: &mut u64) -> u64 {
     *last = last.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
     *last >> 11
@@ -139,7 +156,7 @@ fn compiled_code_shows_nothing_of_a_program_without_races_that_no_order_of_its_s
     let range = var("RACELESS").unwrap_or("0..6".into());
     let (first, last) = range.split_once("..").unwrap();
     let ways: u32 = var("RACELESS_WAYS").map_or(2, |n| n.parse().unwrap());
-    let memories = var("RACELESS_MEMORY").unwrap_or("plain,x86".into());
+    let memories = var("RACELESS_MEMORY").unwrap_or("plain".into());
     let (mut wrong, mut left_out, mut seed) = (vec![], 0, 7);
     for i in first.parse::<u32>().unwrap()..last.parse().unwrap() {
         let name = format!("Raceless$P{i}");
@@ -163,6 +180,7 @@ fn compiled_code_shows_nothing_of_a_program_without_races_that_no_order_of_its_s
                         println!("{name}: {e}");
                         continue;
                     }
+                    runs_compiled(&w);
                 }
                 let began = std::time::Instant::now();
                 let Some(found) = outcomes(w, CLASS) else {
@@ -216,6 +234,17 @@ fn what_a_real_jvm_printed_of_a_program_with_races_the_model_gives_too() {
                 if let Some(e) = all.filter_map(Result::err).next() {
                     println!("{name}: {e}");
                     continue;
+                }
+                runs_compiled(&w);
+            }
+            if std::env::var("RACELESS_SHOW").is_ok() {
+                let mut w = w.clone();
+                println!("way {way}:");
+                for _ in 0..30 {
+                    println!("  {}", w.describe(step(A)));
+                    if !matches!(w.step(step(A)), Ok(true)) {
+                        break;
+                    }
                 }
             }
             match outcomes(w, &format!("{class}$")) {

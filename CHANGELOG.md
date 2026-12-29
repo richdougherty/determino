@@ -1,5 +1,10 @@
 # Changes
 
+## 0.44.0, 29 December 2026
+
+- C2's vector instructions are of numbers only: a loop that fills an array of references stores one element after the other, as HotSpot's does.
+- The check with programs without data races now runs compiled code. In 0.43.0 its two threads were already in their methods when these were compiled, so they went on interpreted, and the check said nothing about the compiler. Each run now asserts that both threads reach compiled code; the programs also hand plain data over by a volatile flag.
+
 ## 0.43.0, 28 December 2026
 
 - [Vector instructions](docs/reference/emulated/compiler.md#vector-instructions): C2's array loops with `vector=1` contain real ones. While a thread is in one, a script picks the element that goes next: `thread.element_first(3)`, Java `elementFirst(3)`, or the step `element`. Loops can also be grouped by eight.

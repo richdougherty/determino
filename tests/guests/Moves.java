@@ -88,6 +88,14 @@ public class Moves {
         public static void main(String[] args) throws Exception { new StoreBehindLoop().run(new StoreBehindLoop()); }
     }
 
+    /** A loop that the thread doesn't go into: what it would store isn't stored behind it either. */
+    static final class LoopNotTaken extends Move {
+        int a() { if (x != 0) { int j = 0; do { y = j + 5; j++; } while (j < 3); } return 0; }
+        int b() { return 0; }
+        LoopNotTaken(int x) { this.x = x; }
+        public static void main(String[] args) throws Exception { new LoopNotTaken(0).run(new LoopNotTaken(1)); }
+    }
+
     /** Two regions with the same lock. */
     static final class Regions extends Move {
         int a() {
