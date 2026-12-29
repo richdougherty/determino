@@ -95,6 +95,25 @@ class Scope:
             return self.process.change(owner, last.strip("[]"), value)
         self.process.change(place, value)
 
+    def address(self, place: str) -> int:
+        """Where a static field, a field of an object or an element of an array is in memory."""
+        *before, last = re.findall(PART, place) or [""]
+        if not before and self.thread.calls and last in self.call.raw_locals:
+            raise Refused(f"{place} is a local variable: only its own thread stores to it")
+        try:
+            return self.process.address_of(place)
+        except ValueError:
+            try:
+                owner = self.read(joined(before)) if before else None
+            except Refused:
+                owner = None
+            if not isinstance(owner, Object):
+                raise Refused(f"{place} is not a field or element") from None
+            try:
+                return self.process.address_of(owner, last.strip("[]"))
+            except ValueError:
+                raise Refused(f"{owner!r} has no field or element {last}") from None
+
     def views(self, place: str) -> Views:
         """A field or an element as each thread has it."""
         try:

@@ -221,6 +221,23 @@ abstract class AbstractProcess {
         return value(found.get(0), found.get(1));
     }
 
+    /** Returns the address of the static field {@code Class.field}, for {@link World#origin}. */
+    public long addressOf(String staticField) {
+        return address(world.ask("address", id, staticField), staticField);
+    }
+
+    /** Returns the address of a field of an object by its name, or of an element of an array by its number. */
+    public long addressOf(EmulatedObject of, String part) {
+        return address(world.ask("address", id, part, of.address()), of + ", " + part);
+    }
+
+    private static long address(List<String> found, String what) {
+        if (found.isEmpty()) {
+            throw new IllegalArgumentException("no value for " + what);
+        }
+        return Long.parseLong(found.get(0));
+    }
+
     /** Returns the object referenced by a static field. */
     public EmulatedObject object(String staticField) {
         return (EmulatedObject) staticField(staticField);

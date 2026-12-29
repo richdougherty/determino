@@ -407,6 +407,68 @@ impl PyWorld {
         Ok(PyWorld(self.0.clone(), Raised::default()))
     }
 
+    /// What differs from an earlier copy of this world, as JSON, and the same in lines.
+    fn changes_since(&self, before: &PyWorld) -> (String, String) {
+        let changes = self.0.changes_since(&before.0);
+        (changes.json(), changes.shown())
+    }
+
+    fn observe(&mut self, on: bool) {
+        self.0.observe(on);
+    }
+
+    fn is_observed(&self) -> bool {
+        self.0.is_observed()
+    }
+
+    /// Who stored last to the value at an address of a process, or who made the object there: machine, process,
+    /// thread, the step's number, and all of it in words.
+    fn origin(&self, m: u32, p: u32, address: u64, made: bool) -> Option<(u32, u32, u32, u64, String)> {
+        let o = if made { self.0.birth((m, p), address) } else { self.0.origin((m, p), address) }?;
+        Some((o.who.0, o.who.1, o.who.2, o.step, self.0.origin_shown(o)))
+    }
+
+    /// Where a static field is, or with an object its field or element. None: there is none of this name.
+    #[pyo3(signature = (of, name, object=0))]
+    fn address_of(&self, of: (u32, u32), name: &str, object: i64) -> Option<u64> {
+        if object == 0 {
+            self.0.address_of_static(of, name)
+        } else {
+            self.0.address_in(of, object, name)
+        }
+    }
+
+    /// Whether the thread has returned from `main` and waits for the other threads to end.
+    fn ends_jvm(&self, who: Who) -> bool {
+        self.0.ends_jvm(who)
+    }
+
+    fn tag(&mut self, m: u32, p: u32, object: u64, name: &str) {
+        self.0.tag((m, p), object, name);
+    }
+
+    fn tags(&self) -> Vec<(u32, u32, u64, String)> {
+        self.0.tags().into_iter().map(|(of, at, name)| (of.0, of.1, at, name)).collect()
+    }
+
+    /// The faults that can be brought about now: the part of the world, the step, and what it does.
+    fn faults(&self) -> PyResult<Vec<(String, String, String)>> {
+        let all = self.0.faults().map_err(stopped)?;
+        Ok(all
+            .into_iter()
+            .map(|(part, s)| (format!("{part:?}").to_lowercase(), s.to_string(), self.0.describe(s)))
+            .collect())
+    }
+
+    /// The steps that cut the links between these groups of machines, and those that mend all that are cut.
+    fn partition(&self, groups: Vec<Vec<u32>>) -> Vec<String> {
+        self.0.partition(&groups).iter().map(|s| s.to_string()).collect()
+    }
+
+    fn heal(&self) -> Vec<String> {
+        self.0.heal().iter().map(|s| s.to_string()).collect()
+    }
+
     fn __eq__(&self, other: &PyWorld) -> bool {
         *self.0 == *other.0
     }

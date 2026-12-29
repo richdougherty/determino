@@ -291,7 +291,8 @@ class World:
         return Rest(kind, [Thread(self, who) for who in threads], steps, self._native.rest_shown().rstrip("\n"))
 
     def waits(self) -> list[Waits]:
-        """Lists each live thread of the world's JVMs with its state and what it waits for."""
+        """Lists each live thread of the world's JVMs with its state and what it waits for. A thread that has returned from
+        `main` and waits for the others to end (`Thread.ends_jvm`) is RUNNABLE, as a thread dump of a JVM has it."""
         return [Waits(Thread(self, who), state, on, Thread(self, owner) if owner else None)
                 for who, state, on, owner in self._native.waits()]
 
@@ -343,6 +344,74 @@ class World:
         world = World()
         world._native = self._native.copy()
         return world
+
+    def changes_since(self, before: World) -> dict:
+        """Returns what differs from an earlier copy of this world (`World.copy`), found by comparing the two:
+
+        - `cells`: values in memory that changed, each with `of` (machine, process), `at`, `size`, `name` (as
+          `Till.balance`), `before` and `after` as numbers, and `before_shown` and `after_shown` as text by the kind of
+          the value: `3`, `true`, `null`, `"closed"` or `shop.Till@179784`. At most 1000 are named; `cells_in_all` counts
+          them all.
+        - `made`: objects that are new, each with `of`, `at` and `name` (as `shop.Till@179784`); `made_in_all` counts them.
+        - `threads`: a pair for each thread that began, ended or went on: the thread (machine, process, thread), and
+          `"Began"`, `"Ended"` or `{"Went": [from, to]}` with the two places as `shop.Till.pay:15`.
+        - `console`: a pair for each machine that printed: its number, and the text.
+
+        A store that still waits in a thread's store buffer isn't in memory, and so isn't a change yet."""
+        return json.loads(self._native.changes_since(before._native)[0])
+
+    def changes_shown(self, before: World) -> str:
+        """Returns `changes_since` as lines of text, such as `shop.Till@489832.balance = 3 (was 0)`."""
+        return self._native.changes_since(before._native)[1]
+
+    def observe(self, on: bool = True) -> None:
+        """Notes from now on, for each step, who stored to which address and which objects it made, so that `origin` and
+        `birth` can answer. The notes lie beside the world: an observed world takes the same steps as one that isn't, and
+        compares equal to it. It runs several times slower where a program computes, because its threads go one step at a time."""
+        self._native.observe(on)
+
+    @property
+    def observed(self) -> bool:
+        return self._native.is_observed()
+
+    def origin(self, machine: Machine, address: int, process: int = 0) -> Optional[dict]:
+        """Returns the step that last stored to the value at an address, if the world was observed then: `thread` (machine,
+        process, thread), `step` (the world's step count) and `shown`, such as
+        `0/0/1 "other" at shop.Till.pay:15, step 350102`. `Process.address_of` gives the address of a field or an element,
+        and `changes_since` gives that of each value that changed."""
+        return self._origin(machine, address, process, False)
+
+    def birth(self, machine: Machine, address: int, process: int = 0) -> Optional[dict]:
+        """Returns the step that made the object at an address, as `origin` does."""
+        return self._origin(machine, address, process, True)
+
+    def _origin(self, machine: Machine, address: int, process: int, made: bool) -> Optional[dict]:
+        found = self._native.origin(machine.number, process, address, made)
+        return found and {"thread": found[:3], "step": found[3], "shown": found[4]}
+
+    def tag(self, machine: Machine, address: int, name: str, process: int = 0) -> None:
+        """Gives the object at an address a name; an empty name removes it."""
+        self._native.tag(machine.number, process, address, name)
+
+    def tags(self) -> list[tuple[int, int, int, str]]:
+        """Returns the names given with `tag`: machine, process, address, name."""
+        return self._native.tags()
+
+    def faults(self) -> list[tuple[str, str, str]]:
+        """Returns every fault that can be brought about now, each as (part, step, description). The part is `network`, `call`,
+        `thread`, `process` or `machine`; the step is text for `step`, such as `lose 3`, `fail 0/0/0/EPIPE` or `power 0`.
+        Each was tried on a copy of the world, so each can be done."""
+        return self._native.faults()
+
+    def partition(self, *groups: Iterable[Machine]) -> None:
+        """Cuts every link between machines of different groups, in both directions. A machine in no group is alone."""
+        for step in self._native.partition([[m.number for m in group] for group in groups]):
+            self._native.step(step)
+
+    def heal(self) -> None:
+        """Mends every link that is cut."""
+        for step in self._native.heal():
+            self._native.step(step)
 
     def same_as(self, other: World) -> bool:
         """Whether two worlds have identical state."""

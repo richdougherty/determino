@@ -316,7 +316,7 @@ class Talks(unittest.TestCase):
         self.assertEqual(self.say("why"), "over: no thread is left")
 
     def test_a_name_that_is_not_there_is_refused_with_those_near_it(self):
-        self.assertEqual(self.say("brek Buffers.main"), "unknown command 'brek'; near matches: break, free, back; try help")
+        self.assertEqual(self.say("brek Buffers.main"), "unknown command 'brek'; near matches: break, free, born; try help")
         for wrong, why in {"break Buffers.mian": "Buffers has no method mian; near matches: main",
                            "break store Buffers.z": "Buffers has no field z; there are: ra, rb, x, y",
                            "break Bufers.main": "no class Bufers is loaded or on the class path; near matches: Buffers",
@@ -359,6 +359,115 @@ class Talks(unittest.TestCase):
         self.say("keep start", "until Buffers.main:16", "keep later")
         self.assertRegex(self.say("keep"), r"start: after 0 steps\nlater: after \d+ steps")
         self.assertIn("nothing kept as latr; near matches: later", self.say("restore latr"))
+
+    def till(self, **more):
+        w = determino.World()
+        w.java(str(GUESTS / "debugged" / "files"), "shop.Till")
+        self.debugger = Debugger(w, None, self.said.append, **more)
+
+    def test_changes_says_what_the_last_command_changed_and_who_stored_it(self):
+        self.till()
+        self.assertEqual(self.say("changes"), "nothing has been done yet")
+        self.say("until shop.Till:36", "keep before")
+        said = self.say("line", "changes")
+        stored = r' = 103 \(was 3\)  by 0/0/0 "main" at shop\.Till\.pay:15, step \d+\n'
+        self.assertRegex(said, r"MEMORY\n  shop\.Till@\d+\.balance" + stored)
+        self.assertRegex(said, r'  java\.lang\.Object\[\]@\d+\[3\] = "main" \(was null\)  by ')
+        self.assertTrue(said.endswith("THREADS\n  0/0/0 main: shop.Till.main:36 -> shop.Till.main:37"), said)
+        # A command that changes nothing in the world leaves what the last one changed.
+        self.assertEqual(self.say("print shop.Till.opened", "changes"), "1\n" + said[said.index("MEMORY"):])
+        # All that differs from a kept moment: here the other thread's payment, too.
+        said = self.say("go shop.Till:39", "changes before")
+        self.assertRegex(said, r"balance = 113 \(was 3\)")
+        self.assertRegex(said, r"THREADS\n  0/0/0 main: shop\.Till\.main:36 -> shop\.Till\.main:39\n  0/0/1 other: ended")
+        self.assertRegex(self.say("go shop.Till:40", "changes"), r"CONSOLE\n  0\| 113$")
+        self.assertIn("nothing kept as befor; near matches: before", self.say("changes befor"))
+
+    def test_changes_after_going_back_are_those_of_the_way_back(self):
+        self.till()
+        self.say("until shop.Till:36", "line")
+        said = self.say("rline", "changes")
+        self.assertRegex(said, r'balance = 3 \(was 103\)  by 0/0/0 "main" at shop\.Till\.pay:15, step \d+\n')
+        self.assertRegex(said, r"\[3\] = null \(was \"main\"\)\n")
+        self.assertIn("0/0/0 main: shop.Till.main:37 -> shop.Till.main:36", said)
+        # After `back` the world is as it was after the command before, and `changes` is about that one.
+        self.assertRegex(self.say("back", "changes"), r"balance = 103 \(was 3\)")
+
+    def test_who_stored_a_value_and_where_an_object_was_made(self):
+        self.till()
+        self.say("until shop.Till:36", "line")
+        by = r'stored by 0/0/0 "main" at shop\.Till\.'
+        self.assertRegex(self.say("who till.balance"), r"^till\.balance = 103: " + by + r"pay:15, step \d+$")
+        self.assertRegex(self.say("who till.coins[1]"), r"^till\.coins\[1\] = 2: " + by + r"<init>:11, step \d+$")
+        self.assertRegex(self.say("who shop.Till.opened"), r"^shop\.Till\.opened = 1: " + by + r"main:29, step \d+$")
+        self.assertEqual(self.say("who till"), "till is a local variable: only its own thread stores to it")
+        self.assertEqual(self.say("who till.nothing"), "<shop.Till@%d> has no field or element nothing" % self.address("till"))
+        self.assertRegex(self.say("born till"), r'^<shop\.Till@\d+>: made by 0/0/0 "main" at shop\.Till\.main:30, step \d+$')
+        self.assertRegex(self.say("born till.names"), r"made by .* at shop\.Till\.<init>:9, step \d+$")
+        self.assertRegex(self.say("born args"), r"^<java\.lang\.String\[\]@\d+>: made by 0/0/0 \"main\" at the JVM's call of main, step \d+$")
+        self.assertIn("which has no address here", self.say("born till.balance"))
+        # The notes go back with the world: the payment before this one stored the balance then.
+        before = self.say("who till.balance")
+        self.assertRegex(self.say("rline", "who till.balance"), r"\ntill\.balance = 3: " + by + r"pay:15, step \d+$")
+        self.assertEqual(self.say("back", "who till.balance"), "main at shop.Till.main:37: own Local(2)\n" + before)
+        self.say("keep here", "go")
+        self.assertEqual(self.say("restore here", "who till.balance").split("\n")[-1], before)
+
+    def address(self, what):
+        return determino.address(self.debugger.scope.read(what))
+
+    def test_observing_is_switched_off_and_on(self):
+        self.till()
+        self.assertEqual(self.say("observe"), "observing is on")
+        self.say("until shop.Till:36")
+        self.assertEqual(self.say("observe off", "who till.balance"),
+                         "observing is off\ntill.balance = 3: not observed: `observe on` notes it from then on")
+        self.assertNotIn("  by ", self.say("line", "changes"))
+        # Going back doesn't switch it on again, and what is switched on knows what happens from then on.
+        self.assertIn("not observed", self.say("back", "who till.balance"))
+        self.assertEqual(self.say("observe on", "who till.balance").split("\n")[1], "till.balance = 3: not stored to since observing began")
+        self.assertRegex(self.say("born till"), r"^<shop\.Till@\d+>: made before observing began$")
+        self.assertRegex(self.say("line", "who till.balance"), r"balance = 103: stored by 0/0/0")
+        self.assertEqual(self.say("observe sometimes"), "observe on, or observe off")
+        self.till(observes=False)
+        self.assertEqual(self.say("observe"), "observing is off")
+
+    def test_an_observed_session_takes_the_same_steps(self):
+        worlds = []
+        for observes in (True, False):
+            self.till(observes=observes)
+            self.say("until shop.Till:36", "line all", "go shop.Till:39")
+            worlds.append(self.debugger.world)
+        self.assertTrue(worlds[0].same_as(worlds[1]))
+        self.assertEqual([w.observed for w in worlds], [True, False])
+
+    def test_a_tag_is_shown_with_its_object(self):
+        self.till()
+        self.say("until shop.Till:36")
+        at = self.address("till")
+        self.assertEqual(self.say("tag"), "no tags: `tag WHAT NAME` gives an object a name")
+        self.assertEqual(self.say("tag till first"), f"<shop.Till@{at} (first)>")
+        self.assertEqual(self.say("tag"), f"first: shop.Till@{at}")
+        self.assertEqual(self.say("print till").split("\n")[0], f"<shop.Till@{at} (first)>")
+        self.assertIn(f"#1 till = {at}  or <shop.Till@{at} (first)>", self.say("locals"))
+        self.assertIn(f"  shop.Till@{at} (first).balance = 103 (was 3)", self.say("line", "changes"))
+        self.assertIn(f"<shop.Till@{at} (first)>: made by", self.say("born till"))
+        # It stays when the session goes back, but not to before the object was made.
+        self.assertEqual(self.say("back", "print till").split("\n")[-4], f"<shop.Till@{at} (first)>")
+        self.assertEqual(self.say("rgo shop.Till.main", "tag").split("\n")[-1], f"first: shop.Till@{at} (not there now)")
+        self.assertIn("tag what with which name?", self.say("tag till"))
+        self.assertIn("untag which name? There are first", self.say("untag second"))
+        self.assertEqual(self.say("untag first", "tag"), "no tags: `tag WHAT NAME` gives an object a name")
+
+    def test_the_thread_that_left_main_is_listed_as_a_jvm_lists_it(self):
+        w = determino.World()
+        w.java(str(GUESTS / "debugged" / "files"), "Embrace")
+        self.debugger = Debugger(w, None, self.said.append)
+        self.assertIn("*0/0/0 main at ", self.say("threads"))
+        self.assertIn("deadlock: ", self.say("go"))
+        self.assertIn("0/0/0 DestroyJavaVM (waits) at the JVM's end: last", self.say("threads"))
+        self.assertTrue(w.threads[0].ends_jvm and not w.threads[1].ends_jvm)
+        self.assertEqual([(x.thread.who, x.state, x.on) for x in w.waits()][0], ((0, 0, 0), "RUNNABLE", None))
 
     def test_a_breakpoint_whose_line_first_links_a_class_is_left_at_once(self):
         w = determino.World()

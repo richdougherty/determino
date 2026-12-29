@@ -16,7 +16,7 @@ from typing import Callable, NamedTuple, Optional
 
 import determino
 from determino import jdb
-from determino import Array, NotModelled, NotReached, Object, Thread, World, fields
+from determino import Array, NotModelled, NotReached, Object, Thread, World, address, fields
 from determino import _export, _state
 from determino._expressions import Refused, Scope
 from determino._names import Names, near
@@ -69,6 +69,16 @@ what comes from outside, on the current machine
   collect [soft]         the garbage collector lets go of what nobody can reach; softly reached objects, too
   empty line             the last command again
 
+what changed
+  changes [NAME]         what the last command changed: values in memory, new objects, threads, the console; with NAME,
+                         what differs from the moment kept under that name
+  who WHAT               who stored the value last: the thread, the method and line, and the step. WHAT is a static field,
+                         a field of an object or an element, as for `print`
+  born WHAT              where the object was made: the thread, the method and line, and the step
+  tag WHAT NAME          a name for the object, shown after its address wherever it is printed; `tag` lists the names
+  untag NAME             takes the name away
+  observe on, observe off   whether each step notes who stores a value and who makes an object, for `who` and `born`
+
 points
   Class.method   Class.method:12   Class:12   store Class.field   load Class.field   swap ...   lock Class   new Class
   break (b) [POINT]      `go` stops there too; without a point: all of them. `delete N` takes one away
@@ -97,13 +107,22 @@ PARTS = ("disk", "network", "time")
 MAX_UNDO = 100
 #: Steps of one `go`: a few seconds.
 MAX_STEPS = 10_000_000
+#: So many lines of each part of `changes`.
+MAX_CHANGES = 200
+#: The name of the thread that has returned from `main` and waits for the others to end, in a thread dump of a JVM.
+DESTROYS = "DestroyJavaVM"
 
 
 class Debugger:
     def __init__(self, world: World, source: Optional[str] = None, say: Callable[[str], None] = print,
-                 made: Optional[_export.Made] = None):
-        self.world, self.source, self.say = world, source, say
+                 made: Optional[_export.Made] = None, observes: bool = True):
+        self.world, self.source, self.out = world, source, say
         world.history = True
+        #: Whether the world is observed, here and wherever the session goes back to.
+        self.observes = observes
+        world.observe(observes)
+        #: The names given to objects by machine, process and address, each with what tells that it is still that object.
+        self.tags: dict[tuple[int, int, int], tuple[str, tuple]] = {}
         self.who = at_work(world).who if world.threads else (0, 0, 0)
         self.number = self.who[0]
         self.call = 0
@@ -166,6 +185,10 @@ class Debugger:
             found.append(Thread(self.world, who))
         return found
 
+    def say(self, text: str) -> None:
+        """Prints a line, each object in it with its tag."""
+        self.out(self.named(text))
+
     def state(self) -> tuple:
         return self.world.copy(), self.number, self.who, (set(self.held), set(self.held_parts), self.chaos), dict(self.printed), len(self.recorded)
 
@@ -173,6 +196,7 @@ class Debugger:
         world, self.number, self.who, held, printed, n = state
         # It may be gone back to again.
         self.world, self.printed, self.call = world.copy(), dict(printed), 0
+        self.world.observe(self.observes)
         self.held, self.held_parts, self.chaos = set(held[0]), set(held[1]), held[2]
         del self.recorded[n:]
 
@@ -222,13 +246,13 @@ class Debugger:
     def output_of(self, line: str, thread: Thread, call: int) -> str:
         """Does a command as if this thread and this call had been chosen, and returns what it says."""
         self.who, self.number, self.call = thread.who, thread.who[0], call
-        say = self.say
+        out = self.out
         said: list[str] = []
-        self.say = said.append
+        self.out = said.append
         try:
             self.command(line)
         finally:
-            self.say = say
+            self.out = out
         return "\n".join(said)
 
     def catch_up(self, how: Optional[list[_export.How]] = None) -> None:
@@ -257,7 +281,8 @@ class Debugger:
             new = m.console[self.printed.get(m.number, 0):]
             self.printed[m.number] = len(m.console)
             for line in new.splitlines():
-                self.say(f"console {m.number}| {line}")
+                # As the program printed it: no tag is put into it.
+                self.out(f"console {m.number}| {line}")
 
     def do_help(self, _: list[str]) -> None:
         self.say(HELP.format(components=" ".join(determino.COMPONENTS)))
@@ -267,7 +292,7 @@ class Debugger:
             mark = "*" if t.who == self.who else " "
             how = "held" if t.who in self.held else "" if t.can_go else "waits"
             where = t.calls[0] if t.calls else "about to begin"
-            self.say(f"{mark}{'/'.join(map(str, t.who))} {t.name or ''} {f'({how}) ' if how else ''}"
+            self.say(f"{mark}{'/'.join(map(str, t.who))} {name_of(t)} {f'({how}) ' if how else ''}"
                      f"at {where}: {t.next_step}")
 
     def do_thread(self, words: list[str]) -> None:
@@ -398,6 +423,148 @@ class Debugger:
         if isinstance(value, Object):
             return "\n".join([repr(value), *(f"  {k} = {v!r}" for k, v in fields(value).items())])
         return repr(value)
+
+    # What changed, and who changed it
+
+    def do_changes(self, words: list[str]) -> None:
+        for row in self.changes(words[0] if words else None)["rows"]:
+            # The tags are in it.
+            self.out(row["text"])
+
+    def earlier(self, name: Optional[str] = None) -> Optional[World]:
+        """The world before the last command that changed it, or as it was kept under a name. None: nothing was done yet."""
+        if name is not None:
+            if name not in self.kept:
+                raise Refused(f"nothing kept as {name}{near(name, self.kept)}")
+            return self.kept[name][0][0]
+        return self.undo[-1][0] if self.undo else None
+
+    def changes(self, name: Optional[str] = None) -> dict:
+        """What differs from the earlier world, as `rows` for a list: each has its `text` and its `kind`, which is `head`,
+        `memory`, `object`, `thread`, `console` or `more`. A row of memory or of an object says where it is: `machine`,
+        `process` and `address`. `back` says that the earlier world is the later of the two: the session went back."""
+        before = self.earlier(name)
+        if before is None:
+            return {"rows": [{"text": "nothing has been done yet", "kind": "more"}], "back": False}
+        steps = self.steps() - steps_in(before.script())
+        back = steps < 0
+        found = before.changes_since(self.world) if back else self.world.changes_since(before)
+        rows: list[dict] = []
+
+        def part(heading: str, some: list[dict], rest: int = 0, of: str = "") -> None:
+            if some:
+                rows.append({"text": heading, "kind": "head"})
+                rows.extend(some[:MAX_CHANGES])
+            if some and (more := len(some) - MAX_CHANGES + rest) > 0:
+                rows.append({"text": f"  ... and {more} more {of}", "kind": "more"})
+
+        memory = [self.cell_row(c, back) for c in found["cells"]]
+        part("MEMORY", memory, found["cells_in_all"] - len(memory), "values")
+        made = [] if back else [self.object_row(o) for o in found["made"]]
+        part("OBJECTS", made, found["made_in_all"] - len(made), "objects")
+        if back and found["made_in_all"]:
+            rows += [{"text": "OBJECTS", "kind": "head"}, {"text": f"  {found['made_in_all']} are not made yet", "kind": "more"}]
+        later = before if back else self.world
+        part("THREADS", [self.thread_row(Thread(later, tuple(who)), moved, back) for who, moved in found["threads"]])
+        said = [(m, line) for m, text in ([] if back else found["console"]) for line in text.splitlines()]
+        part("CONSOLE", [{"text": f"  {m}| {line}", "kind": "console"} for m, line in said], of="lines")
+        if not rows:
+            rows.append({"text": "nothing changed", "kind": "more"})
+        return {"rows": rows, "back": back, "steps": abs(steps)}
+
+    def cell_row(self, c: dict, back: bool) -> dict:
+        """A value in memory that changed: what it is, what it was, and who stored it if that was observed."""
+        value, was = (c["before_shown"], c["after_shown"]) if back else (c["after_shown"], c["before_shown"])
+        of = tuple(c["of"])
+        by = self.world._native.origin(*of, c["at"], False)
+        text = self.named(f"  {c['name']} = {value} (was {was}){f'  by {by[4]}' if by else ''}", of)
+        return {"text": text, "kind": "memory", "machine": of[0], "process": of[1], "address": c["at"]}
+
+    def object_row(self, o: dict) -> dict:
+        of = tuple(o["of"])
+        by = self.world._native.origin(*of, o["at"], True)
+        text = self.named(f"  new {o['name']}{f'  by {by[4]}' if by else ''}", of)
+        return {"text": text, "kind": "object", "machine": of[0], "process": of[1], "address": o["at"]}
+
+    @staticmethod
+    def thread_row(t: Thread, moved: object, back: bool) -> dict:
+        if isinstance(moved, dict):
+            a, b = (place or "its beginning" for place in (reversed(moved["Went"]) if back else moved["Went"]))
+            what = f"went on in {b}" if a == b else f"{a} -> {b}"
+        else:
+            what = {("Began", False): "began", ("Ended", False): "ended", ("Began", True): "has not begun yet",
+                    ("Ended", True): "has not ended yet"}[str(moved), back]
+        return {"text": f"  {'/'.join(map(str, t.who))} {name_of(t)}: {what}", "kind": "thread"}
+
+    def origin_said(self, of: tuple[int, int], at: int, made: bool = False) -> str:
+        """Who stored last to the value at an address, or who made the object there; or why that is not known."""
+        found = self.world._native.origin(*of, at, made)
+        if found:
+            return f"{'made' if made else 'stored'} by {found[4]}"
+        if not self.world.observed:
+            return "not observed: `observe on` notes it from then on"
+        return "made before observing began" if made else "not stored to since observing began"
+
+    def do_who(self, words: list[str]) -> None:
+        text = " ".join(words)
+        at = self.scope.address(text)
+        value = self.scope.read(text)
+        self.say(f"{text} = {value!r}: {self.origin_said(self.thread.process._id, at)}")
+
+    def object_named(self, text: str) -> Object:
+        value = self.scope.read(text)
+        if not isinstance(value, Object):
+            raise Refused(f"{text} is {value!r}, which has no address here: only an object or an array has")
+        return value
+
+    def do_born(self, words: list[str]) -> None:
+        found = self.object_named(" ".join(words))
+        self.say(f"{found!r}: {self.origin_said(found._process._id, address(found), True)}")
+
+    def do_observe(self, words: list[str]) -> None:
+        if words in (["on"], ["off"]):
+            self.observes = words == ["on"]
+            self.world.observe(self.observes)
+        elif words:
+            raise Refused("observe on, or observe off")
+        self.say(f"observing is {'on' if self.observes else 'off'}")
+
+    def do_tag(self, words: list[str]) -> None:
+        if len(words) == 1:
+            raise Refused("tag what with which name? As `tag till first`; `tag` alone lists the names")
+        if words:
+            found = self.object_named(" ".join(words[:-1]))
+            of = found._process._id
+            self.tags = {k: v for k, v in self.tags.items() if v[0] != words[-1]}
+            self.tags[(*of, address(found))] = (words[-1], self.identity(of, address(found)))
+            return self.say(repr(found))
+        for (m, p, at), (name, identity) in self.tags.items():
+            still = self.identity((m, p), at) == identity
+            self.out(f"{name}: {identity[0]}@{at}{'' if still else ' (not there now)'}")
+        if not self.tags:
+            self.say("no tags: `tag WHAT NAME` gives an object a name")
+
+    def do_untag(self, words: list[str]) -> None:
+        if len(words) != 1 or words[0] not in {name for name, _ in self.tags.values()}:
+            raise Refused(f"untag which name? There {'are ' + ', '.join(name for name, _ in self.tags.values()) if self.tags else 'are none'}")
+        self.tags = {k: v for k, v in self.tags.items() if v[0] != words[0]}
+
+    def identity(self, of: tuple[int, int], at: int) -> tuple:
+        """What tells an object from another that is at the same address at another time: its class, and the step that made
+        it if that was observed."""
+        found = self.world._native.thing(of, at)
+        made = self.world._native.origin(*of, at, True)
+        return (found[1] if found else None, made[3] if made else None)
+
+    def named(self, text: str, of: Optional[tuple[int, int]] = None) -> str:
+        """The text with the tag of each object in it after the object's address: `shop.Till@449696 (first)`. The addresses
+        are those of the current thread's process, or of the one given."""
+        if not self.tags:
+            return text
+        of = of or self.who[:2]
+        names = {at: name for (m, p, at), (name, identity) in self.tags.items()
+                 if (m, p) == of and self.identity(of, at) == identity}
+        return re.sub(r"@(\d+)\b", lambda m: f"{m[0]} ({names[int(m[1])]})" if int(m[1]) in names else m[0], text) if names else text
 
     def do_look(self, words: list[str]) -> None:
         for what in words[:1] or determino.COMPONENTS:
@@ -761,6 +928,7 @@ class Debugger:
     def do_load(self, words: list[str]) -> None:
         self.world = World.load(words[0])
         self.world.history = True
+        self.world.observe(self.observes)
         self.who, self.call, self.recorded = at_work(self.world).who, 0, [f"load {shlex.quote(words[0])}"]
         self.number = self.who[0]
         self.printed = {m.number: len(m.console) for m in self.world.machines}
@@ -821,6 +989,13 @@ COMMANDS = {
     "why": Command(Debugger.do_why),
     "look": Command(Debugger.do_look),
     "state": Command(Debugger.do_state),
+    # what changed
+    "changes": Command(Debugger.do_changes),
+    "who": Command(Debugger.do_who),
+    "born": Command(Debugger.do_born),
+    "tag": Command(Debugger.do_tag, Effect.SESSION),
+    "untag": Command(Debugger.do_untag, Effect.SESSION),
+    "observe": Command(Debugger.do_observe, Effect.SESSION),
     # going on
     "step": Command(Debugger.do_step, Effect.WORLD, short=("s",)),
     "line": Command(Debugger.do_line, Effect.WORLD, short=("n",)),
@@ -874,6 +1049,12 @@ QUIT = ("quit", "q")
 def full_name(word: str) -> str:
     """Of a command that may be a short form."""
     return FULL_NAMES.get(word, word)
+
+
+def name_of(t: Thread) -> str:
+    """A thread's name as a list of threads shows it. The thread that returned from `main` and waits for the others to end
+    has the name that a thread dump of a JVM gives it: its own Thread object has ended."""
+    return DESTROYS if t.ends_jvm else t.name or ""
 
 
 def position(t: Thread) -> Optional[tuple]:
@@ -946,6 +1127,8 @@ def main(args: list[str]) -> int:
                    help="enable or disable a JVM or system quirk (see docs for the list)")
     p.add_argument("--gc", action="store_true", help="allow garbage collection to run at any point")
     p.add_argument("--source", help="root directories of Java source packages")
+    p.add_argument("--no-observe", action="store_true",
+                   help="do not note who stores each value and where each object is made, which `who` and `born` tell")
     p.add_argument("--screen", action="store_true", help="the screen, which is also what a terminal gets without this option")
     p.add_argument("--line", action="store_true", help="the line debugger: commands at a prompt, or from standard input")
     p.add_argument("--commands", help="file of initial commands for the line debugger")
@@ -972,7 +1155,8 @@ def main(args: list[str]) -> int:
     if a.screen or a.print or not is_line and sys.stdin.isatty() and sys.stdout.isatty():
         from determino import screen
         given = {"jdk": a.jdk, "args": a.arguments, "vmArgs": a.option, "seed": a.seed, "processors": a.processors, "bits": a.bits,
-                 "gc": True if a.gc else None, "quirks": quirks, "classPathWithin": a.class_path, "ipv6": a.ipv6 or None}
+                 "gc": True if a.gc else None, "quirks": quirks, "classPathWithin": a.class_path, "ipv6": a.ipv6 or None,
+                 "observe": not a.no_observe}
         launch = dict(mainClass=a.main, classPath=a.files or ".", sourcePaths=[a.source or "."], memory=a.memory, jvm=a.jvm,
                       session=a.load, **given)
         try:
@@ -1008,7 +1192,7 @@ def main(args: list[str]) -> int:
         except (ValueError, OSError) as e:
             print(e, file=sys.stderr)
             return 2
-    d = Debugger(world, a.source, made=made)
+    d = Debugger(world, a.source, made=made, observes=not a.no_observe)
     if a.commands:
         with open(a.commands, encoding="utf-8") as f:
             for line in f:

@@ -41,6 +41,12 @@ class Thread:
         return self._world._native.thread_name(self.who)
 
     @property
+    def ends_jvm(self) -> bool:
+        """Whether the thread has returned from `main` and waits for the other threads to end. Its Thread object has ended; a
+        thread dump of a JVM lists the thread as `DestroyJavaVM`, and `World.waits` gives it as RUNNABLE."""
+        return self._world._native.ends_jvm(self.who)
+
+    @property
     def is_gone(self) -> bool:
         return self._world._native.is_gone(self.who)
 

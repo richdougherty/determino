@@ -46,6 +46,7 @@ Each command produces the following effect or output:
 | `break POINT`, `go` | Set a breakpoint and run, as in any debugger |
 | `watch Till.balance`, `catch [CLASS]` | Stop before each write of a field; stop before an exception is thrown. See [breakpoints](#set-breakpoints) |
 | `why` | Say [why nothing more can happen](#see-why-a-run-stops), and what each waiting thread waits on |
+| `changes`, `who Till.balance` | Show [what the last command changed](#see-what-changed-and-who-changed-it), and which thread stored a value |
 | `profile` | Run like `go`, then show which methods took the steps |
 | `views Till.balance` | Show a field or array element as each thread currently sees it |
 | `gcroot Plugins.last.referent` | Show [what keeps an object](failures.md#find-what-keeps-a-class-loader) from being collected |
@@ -133,6 +134,69 @@ over [] []
 ```
 
 In Java, `world.rest()` returns a `Rest` record and `world.waits()` a list of `Waits` records with the same parts.
+
+The thread that has returned from `main` waits for the other threads to end. It is listed as `DestroyJavaVM` in state `RUNNABLE`, as in a thread dump of a JVM.
+
+## See what changed and who changed it
+
+`changes` lists what the last command changed: values in memory, new objects, threads, and console output. Here `Ann` takes the line that stores the balance:
+
+```console
+> begin Ann
+> until Till.pay:6
+> line
+Ann at Till.pay:8: own Return
+> changes
+MEMORY
+  Till.balance = 20 (was 100)  by 0/0/1 "Ann" at Till.pay:6, step 1248
+THREADS
+  0/0/1 Ann: Till.pay:6 -> Till.pay:8
+> who Till.balance
+Till.balance = 20: stored by 0/0/1 "Ann" at Till.pay:6, step 1248
+```
+
+Each changed value is followed by the thread that stored it last, the method and line of the store, and the step count of the run at that store.
+
+| Command | Purpose |
+|---|---|
+| `changes` | List what the last command changed. After a command that goes back, the list shows what is as it was before |
+| `changes NAME` | List what differs from the moment kept with `keep NAME` |
+| `who till.balance` | Name the thread, method, line, and step that stored the value last. It takes a static field, a field of an object, or an array element, written as for `print` |
+| `born till` | Name the thread, method, line, and step that made the object |
+| `tag till first` | Give the object a name. The name follows the address wherever the object is printed: `shop.Till@449696 (first)`. `tag` alone lists the names |
+| `untag first` | Remove the name |
+| `observe off`, `observe on` | Switch observing off and on. `observe` alone says which it is |
+
+`changes` compares the world with a copy from before the command, so it needs no preparation. A store that still waits in a thread's store buffer is not in memory, and is not listed until it arrives.
+
+`who` and `born` use notes that the debugger takes at each step while it observes. The debugger observes from the start unless it is started with `--no-observe`. The notes are kept beside the world: an observed run takes the same steps as one that is not observed. A program that computes runs several times slower while it is observed. `who` answers `not stored to since observing began` for a value that was stored before, and `born` answers `made before observing began`.
+
+When a command goes back (`back`, `rgo`, `rline`, `restore`), the notes go back with the world.
+
+In a script, `world.changes_since(copy)` returns the changes as data, and `world.origin` and `world.birth` return who stored a value and who made an object, once `world.observe()` is called:
+
+```python
+import determino
+
+world = determino.World()
+jvm = world.java("classes", "Till")
+world.observe()
+ann = jvm.begin("Ann")
+ann.until("Till.pay:6")
+before = world.copy()
+ann.until("Till.pay:8")
+for cell in world.changes_since(before)["cells"]:
+    print(cell["name"], "=", cell["after_shown"], "was", cell["before_shown"])
+stored = world.origin(jvm, jvm.address_of("Till.balance"))
+print(stored["shown"].split(", step")[0])
+```
+
+```text
+Till.balance = 20 was 100
+0/0/1 "Ann" at Till.pay:6
+```
+
+In Java, `world.changesSince(copy)`, `world.observe()`, `world.origin(jvm, address)`, and `world.birth(jvm, address)` do the same. `jvm.addressOf("Till.balance")` gives the address of a static field, and `jvm.addressOf(object, "balance")` that of a field of an object.
 
 ## Inspect per-thread memory views
 
@@ -251,6 +315,7 @@ python3 -m determino --source src --memory x86 -cp classes Till
 - `-cp` (or `-classpath`) takes directories of classes and JAR files, separated by `:` (`;` on Windows). Everything after the main class is passed to the program as its arguments.
 - `--load FILE` opens a saved session instead of a program.
 - `--line` selects the line debugger. It also runs when input or output is not a terminal, and with `--commands FILE`.
+- `--no-observe` starts without [observing](#see-what-changed-and-who-changed-it). `:observe on` switches it on later.
 
 Each page has a key. `Tab` and `Shift-Tab` go to the next and the previous page.
 
@@ -276,6 +341,10 @@ The line above the keys is the status line. After each move it shows why the pro
 
 When nothing more can happen, the status line [says why](#see-why-a-run-stops), for example which threads are deadlocked. The title line shows how many steps the run has taken.
 
+After each move, the lines that differ from the stop before are highlighted: in bold on a terminal, and with `*` at the start of the line with `--print`. This applies to VARIABLES and MEMORY beside the source, and to the pages THREADS, MEMORY, HEAP, OS, DISK, NETWORK, CLOCK, and STATE. On STATE, a line is highlighted when its own text differs.
+
+`D` opens CHANGES, the list of [what the last move changed](#see-what-changed-and-who-changed-it), under the headings MEMORY, OBJECTS, THREADS, and CONSOLE. `Enter` on a value shows who stored it, and on an object where it was made. `D` or `Esc` closes the list.
+
 Step with single keys, as in an IDE:
 
 | Key | Forwards | Key | Backwards |
@@ -297,6 +366,7 @@ Other keys:
 - `u`, `d`: look at the caller of the current call, or back.
 - `K`: keep the current moment under the next free number. `:keep NAME` gives it a name.
 - `k`: list the kept moments with their step counts. `Enter` returns to the one under the cursor, and `k` or `Esc` closes the list.
+- `D`: list what the last move changed. `:who`, `:born`, and `:tag` work as in the line debugger.
 - `M`: go to the next machine. Every page except SOURCE shows the current machine.
 - Arrow keys, `Page Up`, `Page Down`, `Home`, `End`: move the cursor.
 - `/`: show only the lines of the page that contain a text. `/` and `Enter` shows all lines again.

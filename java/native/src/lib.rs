@@ -298,6 +298,12 @@ fn answer(world: i64, what: &str, words: &[&str]) -> Result<Vec<String>, Failure
             let copy = locked(&mine).clone();
             return Ok(keep(copy));
         }
+        // What differs from an earlier copy: as JSON, and in lines.
+        ("changes", [before]) => {
+            let before = locked(&*found(number(before)?)?).clone();
+            let changes = locked(&mine).changes_since(&before);
+            return Ok(vec![changes.json(), changes.shown()]);
+        }
         _ => (),
     }
     let w = &mut *locked(&mine);
@@ -358,6 +364,35 @@ fn answer(world: i64, what: &str, words: &[&str]) -> Result<Vec<String>, Failure
             [kind, threads].into_iter().chain(steps.iter().map(Step::to_string)).collect()
         }
         ("rest shown", _) => vec![w.rest_shown()?],
+        ("observe", [on]) => {
+            w.observe(*on == "true");
+            vec![]
+        }
+        ("observed", _) => truth(w.is_observed()),
+        // Who stored last to an address, or made the object there: the thread, the step, and both in words.
+        ("origin" | "birth", [p, at]) => {
+            let (p, at) = (of_process(w, p)?, number(at)?);
+            let found = if what == "birth" { w.birth(p, at) } else { w.origin(p, at) };
+            found.map(|o| vec![thread_id(o.who), o.step.to_string(), w.origin_shown(o)]).unwrap_or_default()
+        }
+        ("tag", [p, at, name]) => {
+            w.tag(of_process(w, p)?, number(at)?, name);
+            vec![]
+        }
+        ("tags", _) => {
+            let words =
+                |(of, at, name): ((u32, u32), u64, String)| [format!("{}/{}", of.0, of.1), at.to_string(), name];
+            w.tags().into_iter().flat_map(words).collect()
+        }
+        ("ends jvm", [t]) => truth(w.ends_jvm(who(t)?)),
+        // Where a static field is, or a field or an element of an object.
+        ("address", [p, name]) => {
+            w.address_of_static(of_process(w, p)?, name).map(|a| a.to_string()).into_iter().collect()
+        }
+        ("address", [p, name, object]) => {
+            let found = w.address_in(of_process(w, p)?, number(object)?, name);
+            found.map(|a| a.to_string()).into_iter().collect()
+        }
         // Of each: the thread, its state, what it waits for, and who has that.
         ("waits", _) => {
             let words = |x: determino::drive::Waits| {

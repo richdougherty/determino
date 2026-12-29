@@ -38,6 +38,8 @@ pub struct Outside {
     /// How many steps the world has done.
     pub(crate) steps: u64,
     real: Option<Box<Mutex<Real>>>,
+    /// What is noted of each step while the world is observed. See [`crate::drive::Ledgers`].
+    pub(crate) ledgers: Option<Box<crate::drive::Ledgers>>,
 }
 
 fn has(real: &Mutex<Real>) -> MutexGuard<'_, Real> {
@@ -47,7 +49,7 @@ fn has(real: &Mutex<Real>) -> MutexGuard<'_, Real> {
 impl Clone for Outside {
     fn clone(&self) -> Outside {
         let real = self.real.as_ref().and_then(|r| has(r).again());
-        Outside { steps: self.steps, real: real.map(|r| Box::new(Mutex::new(r))) }
+        Outside { steps: self.steps, real: real.map(|r| Box::new(Mutex::new(r))), ledgers: self.ledgers.clone() }
     }
 }
 
@@ -64,7 +66,7 @@ impl Serialize for Outside {
 impl<'d> Deserialize<'d> for Outside {
     fn deserialize<D: Deserializer<'d>>(d: D) -> Result<Outside, D::Error> {
         let Written(steps, real) = Written::deserialize(d)?;
-        Ok(Outside { steps, real: real.map(|r| Box::new(Mutex::new(r))) })
+        Ok(Outside { steps, real: real.map(|r| Box::new(Mutex::new(r))), ledgers: None })
     }
 }
 

@@ -21,7 +21,7 @@ from ._points import typed
 from ._expressions import Refused, Scope, follow
 from ._picture import picture
 from ._sources import Sources
-from .debugger import COMMANDS, MAX_UNDO, Debugger, Effect, at_work, full_name, leaves, position
+from .debugger import COMMANDS, MAX_UNDO, Debugger, Effect, at_work, full_name, leaves, name_of, position
 
 #: What a client asks for that has no value.
 NO_VALUE = (NotModelled, Refused, ValueError, KeyError, IndexError, AttributeError, TypeError, OverflowError)
@@ -201,7 +201,7 @@ class Adapter:
                     given[words] = given[words].split()
             self.world.java(files, asked.get("mainClass", ""), **given)
             made = Made(files, asked.get("mainClass", ""), given)
-        self.debugger = Debugger(self.world, None, self.print, made)
+        self.debugger = Debugger(self.world, None, self.print, made, observes=asked.get("observe") is not False)
         self.main = asked.get("mainClass")
         self.stops_first, self.stops_last = bool(asked.get("stopOnEntry")), bool(asked.get("stopAtEnd"))
         self.number(self.world.threads[0])
@@ -546,7 +546,7 @@ class Adapter:
     def on_threads(self, _: dict) -> dict:
         many = len(self.world.machines) > 1
         there = self.world.threads or [self.thread(1)]
-        return {"threads": [{"id": self.number(t), "name": (f"{t.machine.number}: " if many else "") + (t.name or repr(t)),
+        return {"threads": [{"id": self.number(t), "name": (f"{t.machine.number}: " if many else "") + (name_of(t) or repr(t)),
                              "machine": t.machine.number, "who": "/".join(map(str, t.who))} for t in there]}
 
     def on_stack_trace(self, asked: dict) -> dict:
@@ -584,12 +584,17 @@ class Adapter:
 
         def local_variables() -> list[dict]:
             # As they are now: one may have been given another value.
+            was = self.earlier_call(t, i)
             if c.names_and_slots:
-                return [self.variable(name, v) for name, v in t.calls[i].values.items()]
-            return [self.variable(f"#{n}", v) for n, v in enumerate(c.locals)]
+                before = {name: self.text(v) for name, v in was.values.items()} if was else None
+                return [self.variable(name, v, was=before) for name, v in t.calls[i].values.items()]
+            before = {f"#{n}": self.text(v) for n, v in enumerate(was.locals)} if was else None
+            return [self.variable(f"#{n}", v, was=before) for n, v in enumerate(c.locals)]
 
         def static_fields() -> list[dict]:
-            return [self.variable(name, v, f"{c.class_name}.{name}") for name, v in t.process.static_fields(c.class_name).items()]
+            before = self.earlier_statics(t, c.class_name)
+            return [self.variable(name, v, f"{c.class_name}.{name}", before)
+                    for name, v in t.process.static_fields(c.class_name).items()]
 
         def set_static(name: str, v: object) -> None:
             t.process.change(f"{c.class_name}.{name}", v)
@@ -605,7 +610,11 @@ class Adapter:
         """The fields of the object that a call is of, and its class's static ones: each opens to the threads."""
         this = c.values.get("this")
         found = [(name, t.process.views(this, name)) for name in fields(this)] if isinstance(this, Object) else []
+        own = len(found)
         found += [(name, t.process.views(f"{c.class_name}.{name}")) for name in t.process.static_fields(c.class_name)]
+        # What each was before the last move, as far as it was there.
+        before = [self.earlier_fields(t, this)] * own + [self.earlier_statics(t, c.class_name)] * (len(found) - own)
+        differs = {id(v) for (name, v), was in zip(found, before) if was is not None and was.get(name, self.text(v.in_memory)) != self.text(v.in_memory)}
 
         def threads(v: Views) -> Callable[[], list[dict]]:
             return lambda: [self.plain(o.thread.name or repr(o.thread), self.seen(o)) for o in v.threads]
@@ -613,11 +622,48 @@ class Adapter:
         # Those first that not all threads have alike.
         found.sort(key=lambda f: not is_split(f[1]))
         return [{**self.plain(name, self.text(v.in_memory) + (" in memory, but not for all" if is_split(v) else "")),
-                 "variablesReference": self.new_list(threads(v))} for name, v in found]
+                 "variablesReference": self.new_list(threads(v)), "changed": id(v) in differs} for name, v in found]
 
-    @staticmethod
-    def plain(name: str, value: str) -> dict:
-        return {"name": name, "value": value, "variablesReference": 0, "place": None}
+    def earlier_thread(self, t: Thread) -> Optional[Thread]:
+        """The thread in the world before the last move, if it was there."""
+        before = self.debugger.earlier() if self.debugger else None
+        was = Thread(before, t.who) if before else None
+        return None if was is None or was.is_gone else was
+
+    def earlier_call(self, t: Thread, i: int) -> Optional[Call]:
+        """The call that a thread is in as it was before the last move: one of the same method, as deep in the stack."""
+        was, now = self.earlier_thread(t), t.calls
+        calls = was.calls if was else []
+        at = len(calls) - (len(now) - i)
+        if not 0 <= at < len(calls):
+            return None
+        same = all(getattr(calls[at], k) == getattr(now[i], k) for k in ("class_name", "method", "descriptor"))
+        return calls[at] if same else None
+
+    def earlier_statics(self, t: Thread, name: str) -> Optional[dict[str, str]]:
+        """A class's static fields as text, as they were before the last move."""
+        was = self.earlier_thread(t)
+        return {k: self.text(v) for k, v in was.process.static_fields(name).items()} if was else None
+
+    def earlier_fields(self, t: Thread, o: object) -> Optional[dict[str, str]]:
+        """An object's fields as text, as they were before the last move; None if it was not there."""
+        was = self.earlier_thread(t)
+        if was is None or not isinstance(o, Object):
+            return None
+        try:
+            then = was.process.object_at(address(o))
+        except ValueError:
+            return None
+        if not isinstance(then, Object) or class_name(then) != class_name(o):
+            return None
+        return {k: self.text(v) for k, v in fields(then).items()}
+
+    def plain(self, name: str, value: str) -> dict:
+        return {"name": name, "value": self.named(value), "variablesReference": 0, "place": None}
+
+    def named(self, text: str) -> str:
+        """The text with the tags that the debugger's `tag` gave to the objects in it."""
+        return self.debugger.named(text, self.chosen[:2] if self.chosen else None) if self.debugger else text
 
     def seen(self, v: View) -> str:
         may = " or ".join(map(self.text, v.may_load)) or "nothing until its own stores are known"
@@ -629,8 +675,12 @@ class Adapter:
         self.shown.append((contents, change))
         return len(self.shown)
 
-    def variable(self, name: str, v: object, place: Optional[str] = None) -> dict:
-        shown = {"name": name, "value": self.text(v), "evaluateName": name, "variablesReference": 0, "place": place}
+    def variable(self, name: str, v: object, place: Optional[str] = None, was: Optional[dict[str, str]] = None) -> dict:
+        """`was` has the values as text that the variables of this list had before the last move: one that differs is
+        `changed`."""
+        shown = {"name": name, "value": self.named(self.text(v)), "evaluateName": name, "variablesReference": 0, "place": place}
+        if was is not None and was.get(name) != self.text(v):
+            shown["changed"] = True
         if isinstance(v, Array):
             shown["variablesReference"], shown["indexedVariables"] = self.new_list(self.elements(v), self.part(v)), len(v)
             shown["type"] = class_name(v)
@@ -699,7 +749,9 @@ class Adapter:
         t, call = self.frame(asked.get("frameId"))
         words = asked["expression"].strip()
         name = full_name(words.split()[0]) if words else ""
-        if asked.get("context") == "repl" and name in COMMANDS and name not in (t.calls[call].raw_locals if t.calls else {}):
+        # A word that is a command and a local, such as `who`, is the local if it is alone.
+        is_local = " " not in words and name in (t.calls[call].raw_locals if t.calls else {})
+        if asked.get("context") == "repl" and name in COMMANDS and not is_local:
             return self.do_command(words, name, t, call)
         try:
             shown = self.variable("", self.value(words, t, call))
@@ -755,13 +807,42 @@ class Adapter:
     def on_world_look(self, asked: dict) -> dict:
         """Components of a machine as text, each as the debugger's `look` gives it."""
         m = asked.get("machine", 0)
-        if not 0 <= m < len(self.world.machines):
+        world = self.world_asked(asked)
+        if world is None:
+            return {"texts": None}
+        if not 0 <= m < len(world.machines):
             raise Failed(f"there is no machine {m}")
-        return {"texts": [self.world.machines[m].look(c) for c in asked["components"]]}
+        return {"texts": [world.machines[m].look(c) for c in asked["components"]]}
+
+    def world_asked(self, asked: dict) -> Optional[World]:
+        """The world, or with `before` the world as it was before the last move: None if nothing has moved yet. A client
+        asks for both to show what changed."""
+        if not asked.get("before"):
+            return self.world
+        return self.debugger.earlier() if self.debugger else None
 
     def on_world_state(self, asked: dict) -> dict:
         """The world's own state at a path, so many levels deep."""
-        return {"value": self.world.state(asked.get("path", ""), asked.get("depth", 1))}
+        world = self.world_asked(asked)
+        return {"value": world and world.state(asked.get("path", ""), asked.get("depth", 1))}
+
+    def on_world_changes(self, asked: dict) -> dict:
+        """What the last move changed, or with `name` what differs from the moment kept under that name: `rows` for a
+        list, as the debugger's `changes` prints them, each with its `text` and `kind`. A row of the kind `memory` or
+        `object` has `machine`, `process` and `address` for `worldOrigin`."""
+        if self.debugger is None:
+            raise Failed("the program has not started yet")
+        return self.debugger.changes(asked.get("name"))
+
+    def on_world_origin(self, asked: dict) -> dict:
+        """Who stored last to the value at an address of a process, or with `made` who made the object there: `thread`
+        and `step` if it was observed, and `shown` in words, which says why if it is not known."""
+        if self.debugger is None:
+            raise Failed("the program has not started yet")
+        of, at, made = (asked.get("machine", 0), asked.get("process", 0)), asked["address"], bool(asked.get("made"))
+        found = self.world._native.origin(*of, at, made)
+        known = {"thread": "/".join(map(str, found[:3])), "step": found[3]} if found else {}
+        return {"shown": self.debugger.origin_said(of, at, made), "observed": self.world.observed, **known}
 
     def on_world_steps(self, _: dict) -> dict:
         """Each thing that can happen next, what it does, and what it is a step of: a thread, or a part of the machines
@@ -778,23 +859,33 @@ class Adapter:
         steps = self.world.possible_steps()
         return {"steps": [{"step": s, "about": self.world.describe(s).removeprefix(s).strip(), **group(s)} for s in steps]}
 
-    def on_world_threads(self, _: dict) -> dict:
+    def on_world_threads(self, asked: dict) -> dict:
         """Each thread with what a table of threads shows: its state as Java names it, what it waits on and who holds that,
-        how many of its stores are not in memory yet, where it is, and its next step. And how many steps were done so far."""
-        waits = {w.thread.who: w for w in self.world.waits()}
+        how many of its stores are not in memory yet, where it is, and its next step. And how many steps were done so far.
+        With `before`, the threads as they were before the last move, or None for them if nothing has moved yet."""
+        world = self.world_asked(asked)
+        if world is None:
+            return {"threads": None}
+        waits = {w.thread.who: w for w in world.waits()}
         held = self.debugger.held if self.debugger else set()
 
         def row(t: Thread) -> dict:
             w = waits.get(t.who)
             calls = [c for c in t.calls if c.class_name]
             owner = w.owner if w else None
-            return {"id": self.number(t), "who": "/".join(map(str, t.who)), "machine": t.machine.number, "name": t.name or "",
+            return {"id": self.number(t), "who": "/".join(map(str, t.who)), "machine": t.machine.number, "name": name_of(t),
                     "state": w.state if w else "RUNNABLE" if t.can_go else "WAITING", "canGo": t.can_go, "held": t.who in held,
-                    "on": w.on if w else None, "owner": "/".join(map(str, owner.who)) if owner else None,
-                    "ownerName": owner.name if owner else None, "stores": t.pending_stores,
-                    "at": f"{calls[0].class_name}.{calls[0].method}:{calls[0].line or 0}" if calls else "", "next": t.next_step}
+                    "on": self.named(w.on) if w and w.on else None, "owner": "/".join(map(str, owner.who)) if owner else None,
+                    "ownerName": name_of(owner) if owner else None, "stores": t.pending_stores,
+                    "at": f"{calls[0].class_name}.{calls[0].method}:{calls[0].line or 0}" if calls else self.end_of(t),
+                    "next": t.next_step}
 
-        return {"threads": [row(t) for t in self.world.threads], "steps": self.debugger.steps() if self.debugger else 0}
+        return {"threads": [row(t) for t in world.threads], "steps": self.debugger.steps() if self.debugger else 0}
+
+    @staticmethod
+    def end_of(t: Thread) -> str:
+        """Where a thread is that is in no method of a class: in the JVM's end, if it left `main` and waits for the others."""
+        return t.calls[0].method if t.ends_jvm and t.calls else ""
 
     def on_world_select(self, asked: dict) -> None:
         """The client looks at this thread from now on: what it asks without a frame is about it."""

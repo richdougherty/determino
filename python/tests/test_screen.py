@@ -227,7 +227,7 @@ class Keys(unittest.TestCase):
         self.assertIn(' deadlock: 0/0/1 "left-first", 0/0/2 "right-first" wait for one another  |  left-first at Embrace.lambda$main$1:', ended)
         table = self.after("2")
         self.assertRegex(table, r">▶ +0/0/1 +left-first +BLOCKED +java.lang.Object@(\d+) +0/0/2 right-first +0 +Embrace.lambda\$main\$1:\d+")
-        self.assertRegex(table, r"\n +0/0/2 +right-first +BLOCKED +java.lang.Object@\d+ +0/0/1 left-first +0 +Embrace")
+        self.assertRegex(table, r"\n\*? +0/0/2 +right-first +BLOCKED +java.lang.Object@\d+ +0/0/1 left-first +0 +Embrace")
         self.assertRegex(table, r" STACK of 0/0/1 left-first  next: lock java.lang.Object@\d+ *\n   Embrace.lambda\$main\$1:")
         # The stack is that of the thread under the cursor, and Enter makes that thread the current one.
         other = self.after("down")
@@ -283,10 +283,80 @@ class Keys(unittest.TestCase):
         self.after("c")
         self.assertIn("  |  right-first at ", self.after("t"))
         self.assertIn("  |  left-first at ", self.after("T"))
-        self.assertIn("  |  main at ", self.after("T"))
+        # The thread that left `main` waits for the two to end.
+        self.assertIn("  |  DestroyJavaVM at the JVM's end  |  next: last", self.after("T"))
         # What is typed without a call to name is about the current thread.
-        self.assertIn("*0/0/0 main", self.after(":threads"))
+        self.assertIn("*0/0/0 DestroyJavaVM", self.after(":threads"))
         self.assertIn("*0/0/2 right-first", self.after("T", ":threads"))
+
+    def test_lines_that_the_last_move_changed_are_marked(self):
+        self.screen()
+        self.assertNotIn("│*", self.after())
+        self.assertIn("│* opened = 1", self.after("n"))
+        self.assertNotIn("│* opened = 1", self.after("n"))
+        # In the loop again: only `i` is another than at the stop before.
+        shown = self.after("n", "n", "n")
+        self.assertIn("│* i = 1", shown)
+        self.assertIn("│  args = ", shown)
+        # In the call the store to the balance is the last move, and MEMORY beside the source marks the field.
+        shown = self.after("s", "n", "n", "m")
+        self.assertIn("│* balance = 1", shown)
+        self.assertIn("│  amount = 1", shown)
+        self.assertRegex(self.after("4", "/Till@"), r"\n\*  shop\.Till@\d+\.balance = 1 ")
+        self.assertRegex(self.after("0"), r"\n\*  outside: \[\d+")
+        # Undone, the move before is the last one: it stored nothing.
+        self.assertNotIn("│* balance", self.after("1", "backspace"))
+        # A thread that is new is marked in the table, and the classes that have new objects on HEAP.
+        shown = self.after(":until shop.Till:36", "2")
+        self.assertRegex(shown, r"\n\*   0/0/1 +other +RUNNABLE")
+        shown = self.after("5")
+        self.assertRegex(shown, r"\n\*  process 0/0: \d+ bytes used")
+        self.assertRegex(shown, r"\n\*  +\d+ +\d+ +java\.lang\.String *\n")
+        self.assertRegex(shown, r"\n   +\d+ +\d+ +char\[\] *\n")
+
+    def test_the_list_of_changes_and_who_made_them(self):
+        self.screen()
+        self.assertIn("nothing has been done yet", self.after("D"))
+        shown = self.after("D", "n", "n", "n", "n", "n", "s", "n", "n", "D")
+        self.assertRegex(shown, r"\n CHANGES  of the last move, \d+ steps  line 1 of 4 ")
+        stored = r'shop\.Till@\d+\.balance = 1 \(was 0\)'
+        self.assertRegex(shown, r'\n>MEMORY *\n   ' + stored + r'  by 0/0/0 "main" at shop\.Till\.pay:15, step \d+ *\n THREADS *\n')
+        self.assertRegex(shown, r"\n   0/0/0 main: shop\.Till\.pay:15 -> shop\.Till\.pay:17 *\n")
+        # Enter on a value says who stored it, and the same command says so of any field.
+        self.assertRegex(self.after("down", "enter"), r'\n ' + stored + r': stored by 0/0/0 "main" at shop\.Till\.pay:15, step \d+ *\n')
+        self.assertRegex(self.after(":who this.balance"), r'\n this\.balance = 1: stored by 0/0/0 "main" at shop\.Till\.pay:15, step ')
+        self.assertRegex(self.after(":born this"), r'\n <shop\.Till@\d+>: made by 0/0/0 "main" at shop\.Till\.main:30, step ')
+        # A tag is shown with the object wherever its address is.
+        shown = self.after(":tag this first", "D", "1")
+        self.assertRegex(shown, r"│  this = shop\.Till@\d+ \(first\) ")
+        self.assertRegex(self.after("D"), r"\n[> ]  shop\.Till@\d+ \(first\)\.balance = 1 \(was 0\)")
+        # Back a line, the list says what is as it was: and escape leaves it.
+        self.assertRegex(self.after("N"), r", \d+ steps back  line .*\n(.*\n)*[> ] +shop\.Till@\d+ \(first\)\.balance = 0 \(was 1\)")
+        self.assertRegex(self.after("escape"), r"▶  15 ")
+
+    def test_new_objects_are_listed_with_where_they_were_made(self):
+        self.screen()
+        self.assertRegex(self.after(":until shop.Till:35", "D"), r"\n[> ]OBJECTS *\n")
+        at = next(i for i, r in enumerate(self.it.row_changes) if r["kind"] == "object" and "java.lang.Thread@" in r["text"])
+        self.it.lines["CHANGES"] = at
+        shown = self.after("enter")
+        made = r'new java\.lang\.Thread@\d+XX0/0/0 "main" at shop\.Till\.main:34, step \d+'
+        self.assertRegex(shown, r"\n>  " + made.replace("XX", "  by "))
+        self.assertRegex(shown, r"\n " + made.replace("XX", ": made by "))
+
+    def test_without_observing_nobody_is_named(self):
+        self.screen(observe=False)
+        self.assertIn("this.balance = 0: not observed: `observe on` notes it from then on", self.after("n", "n", "n", "s", ":who this.balance"))
+        self.assertRegex(self.after(":until shop.Till:36", "n", "D"), r"balance = 103 \(was 3\) *\n")
+        # Switched on, it notes what is done from then on, also when that is done again.
+        self.assertRegex(self.after("escape", ":observe on", "N", "n", "D"), r'balance = 103 \(was 3\)  by 0/0/0 "main" at shop\.Till\.pay:15, step ')
+
+    def test_the_thread_that_left_main_is_shown_as_a_jvm_shows_it(self):
+        self.screen("Embrace")
+        shown = self.after("c", "2")
+        self.assertRegex(shown, r"0/0/0 +DestroyJavaVM +RUNNABLE +0 +the JVM's end *\n")
+        self.assertRegex(shown, r"0/0/1 +one +BLOCKED +java\.lang\.Object@\d+ +0/0/2 two +0 +Embrace\.takes:13")
+        self.assertRegex(self.after("1"), r"│[▶ ] DestroyJavaVM")
 
     def test_keys_are_named_in_a_line_of_text(self):
         self.assertEqual(keys_of("n n 3 down enter :look disk"), ["n", "n", "3", "down", "enter", *":look disk", "enter"])
@@ -304,6 +374,20 @@ class Keys(unittest.TestCase):
         self.assertIn(" STEPS  machine 0 m0  line 2 of 2", lines[1])
         self.assertRegex(lines[3], r">0/0/0 +main +\S")
         self.assertIn(' "m0"', lines)
+        # A line that the last move changed has a mark before it.
+        p = subprocess.run([sys.executable, "-m", "determino", "--print", "--size", "100x30", "--keys", "n n n n n", *given],
+                           capture_output=True, text=True, encoding="utf-8", env=environment())
+        self.assertEqual((p.returncode, p.stderr), (0, ""))
+        self.assertIn("│* i = 1", p.stdout)
+        # Observing is on, unless the command line says otherwise: to the screen, and to the line debugger.
+        for more, said in (([], "observing is on"), (["--no-observe"], "observing is off")):
+            p = subprocess.run([sys.executable, "-m", "determino", "--print", "--size", "100x30", "--keys", ":observe", *more, *given],
+                               capture_output=True, text=True, encoding="utf-8", env=environment())
+            self.assertEqual((p.returncode, p.stderr), (0, ""))
+            self.assertIn(f"\n {said}\n", p.stdout)
+            p = subprocess.run([sys.executable, "-m", "determino", "--line", *more, *given], input="observe\n",
+                               capture_output=True, text=True, encoding="utf-8", env=environment())
+            self.assertIn(said, p.stdout)
         frames = printed("n 2", 100, 30, True, mainClass="shop.Till", classPath=str(DEBUGGED / "files"), sourcePaths=[str(DEBUGGED)])
         self.assertEqual(re.findall(r"^--- .*$", frames, re.M), ["--- start", "--- n", "--- 2"])
         self.assertEqual(len(frames.splitlines()), 3 * 31)

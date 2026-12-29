@@ -35,6 +35,15 @@ public final class EmulatedThread {
         return world.ask("name", number).stream().findFirst();
     }
 
+    /**
+     * Whether the thread has returned from {@code main} and waits for the other threads to end. Its Thread object has
+     * ended; a thread dump of a JVM lists the thread as {@code DestroyJavaVM}, and {@link World#waits} gives it as
+     * RUNNABLE.
+     */
+    public boolean endsJvm() {
+        return world.truth("ends jvm", number);
+    }
+
     public boolean isGone() {
         return world.truth("gone", number);
     }

@@ -1,0 +1,190 @@
+//! What differs between a world and an earlier one: for showing what a run changed.
+//!
+//! Nothing is noted while a world runs. Whoever wants to know keeps the earlier world and asks afterwards.
+
+use super::inspect::read;
+use super::{Value, Who};
+use crate::os::{Process, Program};
+use crate::world::World;
+use serde::Serialize;
+
+/// A value in a process's memory that isn't what it was.
+#[derive(Clone, PartialEq, Eq, Debug, Serialize)]
+pub struct Cell {
+    /// Machine and process.
+    pub of: (u32, u32),
+    pub at: u64,
+    pub size: u8,
+    /// As `Till.balance` or `int[4]@179784[2]`.
+    pub name: String,
+    pub before: i64,
+    pub after: i64,
+    /// The two as a debugger writes them: `3`, `true`, `'x'`, `null`, `"closed"` or `shop.Till@179784`.
+    pub before_shown: String,
+    pub after_shown: String,
+}
+
+/// An object that wasn't there before.
+#[derive(Clone, PartialEq, Eq, Debug, Serialize)]
+pub struct Made {
+    pub of: (u32, u32),
+    pub at: u64,
+    /// As `shop.Till@179784`.
+    pub name: String,
+}
+
+/// What became of a thread.
+#[derive(Clone, PartialEq, Eq, Debug, Serialize)]
+pub enum Moved {
+    Began,
+    Ended,
+    /// It went on: where it stood, and where it stands, each as `shop.Till.pay:15`. The two are the same if it is
+    /// still in that line.
+    Went(String, String),
+}
+
+#[derive(Clone, PartialEq, Eq, Debug, Default, Serialize)]
+pub struct Changes {
+    /// At the most [`MOST`], by address.
+    pub cells: Vec<Cell>,
+    /// How many values differ in all.
+    pub cells_in_all: usize,
+    /// At the most [`MOST`], the oldest first.
+    pub made: Vec<Made>,
+    pub made_in_all: usize,
+    pub threads: Vec<(Who, Moved)>,
+    /// What each machine's console has more.
+    pub console: Vec<(u32, String)>,
+}
+
+/// So many cells and objects are named.
+pub const MOST: usize = 1000;
+
+impl World {
+    /// What is different here from an earlier state of the same world: values in memory that changed, objects that were
+    /// made, threads that began, ended or went on, and what was printed. A value of an object that is new isn't among
+    /// the cells. Stores that wait in a thread's buffer aren't in memory yet, and so aren't here.
+    pub fn changes_since(&self, before: &World) -> Changes {
+        let mut all = Changes::default();
+        for (m, machine) in (0..).zip(&self.machines) {
+            let was = before.machines.get(m as usize);
+            for (p, process) in (0..).zip(&machine.processes) {
+                match was.and_then(|w| w.processes.get(p as usize)) {
+                    Some(old) => all.of_process((m, p), old, process),
+                    None => all.threads.extend((0..process.threads.len() as u32).map(|t| ((m, p, t), Moved::Began))),
+                }
+            }
+            let from = was.map_or(0, |w| w.console.len()).min(machine.console.len());
+            if from < machine.console.len() {
+                all.console.push((m, String::from_utf8_lossy(&machine.console[from..]).into_owned()));
+            }
+        }
+        all
+    }
+}
+
+impl Changes {
+    fn of_process(&mut self, of: (u32, u32), old: &Process, new: &Process) {
+        let objects = |p: &Process| match &p.program {
+            Program::Jvm(j) => j.objects.len(),
+            _ => 0,
+        };
+        let (were, are) = (objects(old), objects(new));
+        if let Program::Jvm(j) = &new.program {
+            self.made_in_all += are - were.min(are);
+            let room = MOST.saturating_sub(self.made.len());
+            let made = j.objects[were.min(are)..].iter().take(room);
+            self.made.extend(made.map(|o| Made { of, at: o.at, name: new.place(o.at) }));
+        }
+        // Whose word this is: 0 for nobody's, else the object's number and one.
+        let owner = |a: u64| match &new.program {
+            Program::Jvm(j) => j.owners.get(a as usize / 8).copied().unwrap_or(0) as usize,
+            _ => 0,
+        };
+        let (a, b) = (&old.memory.space.own, &new.memory.space.own);
+        let mut at = 0;
+        let end = a.len().min(b.len());
+        while at < end {
+            // Far the most of it is the same.
+            let far = (at + 4096).min(end);
+            if a[at..far] == b[at..far] {
+                at = far;
+                continue;
+            }
+            if a[at] == b[at] || owner(at as u64) > were {
+                at += 1;
+                continue;
+            }
+            let (name, from, size, after) = new.value(at as u64);
+            self.cells_in_all += 1;
+            if self.cells.len() < MOST {
+                let before = old.value(from).3;
+                let (before_shown, after_shown) = (shown(old, from, before), shown(new, from, after));
+                self.cells.push(Cell { of, at: from, size, name, before, after, before_shown, after_shown });
+            }
+            at = (from + size.max(1) as u64).max(at as u64 + 1) as usize;
+        }
+        for t in 0..new.threads.len() as u32 {
+            let who = (of.0, of.1, t);
+            let all = |p: &Process| p.whereabouts(t).lines().next().unwrap_or("").trim().to_string();
+            let moved = match (old.threads.get(t as usize), &new.threads[t as usize]) {
+                (None, _) => Moved::Began,
+                (Some(was), is) if !was.gone && is.gone => Moved::Ended,
+                (Some(was), is) if was.gone || is.gone => continue,
+                _ if all(old) == all(new) => continue,
+                _ => Moved::Went(old.stands_shown(t), new.stands_shown(t)),
+            };
+            self.threads.push((who, moved));
+        }
+    }
+
+    /// All of it as JSON, for whoever reads it from another language.
+    pub fn json(&self) -> String {
+        serde_json::to_string(self).expect("it is plain data")
+    }
+
+    /// A line for each, in the words of a debugger.
+    pub fn shown(&self) -> String {
+        let mut out = String::new();
+        for c in &self.cells {
+            out += &format!("{} = {} (was {})\n", c.name, c.after_shown, c.before_shown);
+        }
+        if self.cells_in_all > self.cells.len() {
+            out += &format!("and {} more values\n", self.cells_in_all - self.cells.len());
+        }
+        for m in &self.made {
+            out += &format!("new {}\n", m.name);
+        }
+        if self.made_in_all > self.made.len() {
+            out += &format!("and {} more objects\n", self.made_in_all - self.made.len());
+        }
+        for ((m, p, t), moved) in &self.threads {
+            out += &match moved {
+                Moved::Began => format!("thread {m}/{p}/{t} began\n"),
+                Moved::Ended => format!("thread {m}/{p}/{t} ended\n"),
+                Moved::Went(from, to) if from == to => format!("thread {m}/{p}/{t} went on in {to}\n"),
+                Moved::Went(from, to) => format!("thread {m}/{p}/{t}: {from} -> {to}\n"),
+            };
+        }
+        for (m, text) in &self.console {
+            out += &format!("console {m}: {text:?}\n");
+        }
+        out
+    }
+}
+
+/// A value of a process's memory as a debugger writes it, by the kind of the field or the element that it is in.
+fn shown(process: &Process, at: u64, v: i64) -> String {
+    let Some(place) = process.jvm().and_then(|j| j.typed(at)) else { return v.to_string() };
+    match read(place.each, &place.descriptor, v) {
+        Value::Truth(b) => b.to_string(),
+        Value::Char(c) => format!("{:?}", char::from_u32(c as u32).unwrap_or(char::REPLACEMENT_CHARACTER)),
+        Value::Whole(n) => n.to_string(),
+        Value::Float(f) => f.to_string(),
+        Value::Reference(0) => "null".into(),
+        Value::Reference(r) => match process.jvm().and_then(|j| j.java_text(r, &process.memory)) {
+            Some(text) => format!("{:?}", text.chars().take(60).collect::<String>()),
+            None => process.place(r as u64),
+        },
+    }
+}

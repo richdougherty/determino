@@ -166,7 +166,8 @@ able to go.
 
 **`waits()`**
 
-Lists each live thread of the world's JVMs with its state and what it waits for.
+Lists each live thread of the world's JVMs with its state and what it waits for. A thread that has returned from
+`main` and waits for the others to end (`Thread.ends_jvm`) is RUNNABLE, as a thread dump of a JVM has it.
 
 **`step(step)`**
 
@@ -201,6 +202,66 @@ keys at the place where it went wrong. `Machine.look` gives the same parts as te
 Whether a network packet can be lost.
 
 **`copy()`**
+
+**`changes_since(before)`**
+
+Returns what differs from an earlier copy of this world (`World.copy`), found by comparing the two:
+
+- `cells`: values in memory that changed, each with `of` (machine, process), `at`, `size`, `name` (as
+  `Till.balance`), `before` and `after` as numbers, and `before_shown` and `after_shown` as text by the kind of
+  the value: `3`, `true`, `null`, `"closed"` or `shop.Till@179784`. At most 1000 are named; `cells_in_all` counts
+  them all.
+- `made`: objects that are new, each with `of`, `at` and `name` (as `shop.Till@179784`); `made_in_all` counts them.
+- `threads`: a pair for each thread that began, ended or went on: the thread (machine, process, thread), and
+  `"Began"`, `"Ended"` or `{"Went": [from, to]}` with the two places as `shop.Till.pay:15`.
+- `console`: a pair for each machine that printed: its number, and the text.
+
+A store that still waits in a thread's store buffer isn't in memory, and so isn't a change yet.
+
+**`changes_shown(before)`**
+
+Returns `changes_since` as lines of text, such as `shop.Till@489832.balance = 3 (was 0)`.
+
+**`observe(on=True)`**
+
+Notes from now on, for each step, who stored to which address and which objects it made, so that `origin` and
+`birth` can answer. The notes lie beside the world: an observed world takes the same steps as one that isn't, and
+compares equal to it. It runs several times slower where a program computes, because its threads go one step at a time.
+
+**`observed`**
+
+**`origin(machine, address, process=0)`**
+
+Returns the step that last stored to the value at an address, if the world was observed then: `thread` (machine,
+process, thread), `step` (the world's step count) and `shown`, such as
+`0/0/1 "other" at shop.Till.pay:15, step 350102`. `Process.address_of` gives the address of a field or an element,
+and `changes_since` gives that of each value that changed.
+
+**`birth(machine, address, process=0)`**
+
+Returns the step that made the object at an address, as `origin` does.
+
+**`tag(machine, address, name, process=0)`**
+
+Gives the object at an address a name; an empty name removes it.
+
+**`tags()`**
+
+Returns the names given with `tag`: machine, process, address, name.
+
+**`faults()`**
+
+Returns every fault that can be brought about now, each as (part, step, description). The part is `network`, `call`,
+`thread`, `process` or `machine`; the step is text for `step`, such as `lose 3`, `fail 0/0/0/EPIPE` or `power 0`.
+Each was tried on a copy of the world, so each can be done.
+
+**`partition(*groups)`**
+
+Cuts every link between machines of different groups, in both directions. A machine in no group is alone.
+
+**`heal()`**
+
+Mends every link that is cut.
 
 **`same_as(other)`**
 
@@ -256,6 +317,11 @@ The static fields declared by a class as currently held in memory. None of them 
 
 How each thread currently sees one memory location: the static field `views("Class.field")`, the field
 `views(object, "name")`, or the element `views(array, 3)`.
+
+**`address_of(of, part=None)`**
+
+The address of one memory location, named as `views` names it: the static field `address_of("Class.field")`, the
+field `address_of(object, "name")`, or the element `address_of(array, 3)`. `World.origin` takes it.
 
 **`object_at(at)`**
 
@@ -480,7 +546,7 @@ separate threads alongside the others. Not supported on Windows.
 
 The program command and arguments used to start the process.
 
-And, of this process, what a [machine](#machine) has: `main`, `threads`, `thread(name)`, `begin(name, hold=(), *, max_steps=100000000)`, `begin_all(*names, hold=(), max_steps=100000000)`, `status`, `static_field(name)`, `static_fields(name)`, `views(of, part=None)`, `object_at(at)`, `change(of, *rest)`, `compile(method, number=None, **ways)`, `compile_quickly(method)`, `code(method)`, `compile_variants(method, *about, max_variants=1000)`, `discard(method)`, `intrinsics`, `intrinsic(name, on=True, steps='element')`, `in_order(on=True)`, `quick()`, `gc_root_path(of)`, `would_clear(soft=False)`, `collect(soft=False, *, keep=(), first=())`.
+And, of this process, what a [machine](#machine) has: `main`, `threads`, `thread(name)`, `begin(name, hold=(), *, max_steps=100000000)`, `begin_all(*names, hold=(), max_steps=100000000)`, `status`, `static_field(name)`, `static_fields(name)`, `views(of, part=None)`, `address_of(of, part=None)`, `object_at(at)`, `change(of, *rest)`, `compile(method, number=None, **ways)`, `compile_quickly(method)`, `code(method)`, `compile_variants(method, *about, max_variants=1000)`, `discard(method)`, `intrinsics`, `intrinsic(name, on=True, steps='element')`, `in_order(on=True)`, `quick()`, `gc_root_path(of)`, `would_clear(soft=False)`, `collect(soft=False, *, keep=(), first=())`.
 
 ## ScriptedProcess
 
@@ -586,6 +652,11 @@ A thread of a machine's process. It acts as a handle for the thread and reflects
 **`name`**
 
 The name of the virtual thread that it carries, if any.
+
+**`ends_jvm`**
+
+Whether the thread has returned from `main` and waits for the other threads to end. Its Thread object has ended; a
+thread dump of a JVM lists the thread as `DestroyJavaVM`, and `World.waits` gives it as RUNNABLE.
 
 **`is_gone`**
 

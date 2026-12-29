@@ -3,8 +3,11 @@
 
 pub mod change;
 mod chaos;
+mod differs;
+mod faults;
 pub mod history;
 mod inspect;
+mod ledgers;
 mod point;
 pub mod profile;
 mod rests;
@@ -14,7 +17,10 @@ mod show;
 pub mod state;
 pub mod views;
 
+pub use differs::*;
+pub use faults::Part;
 pub use inspect::*;
+pub use ledgers::{Ledgers, Origin};
 pub use point::*;
 pub use rests::*;
 pub use run::*;
@@ -174,7 +180,7 @@ impl World {
             // What starts it is looked at after each step: from there it goes on to the main class.
             let through = &mut |j: &Jvm, method: u32| !j.is_what_starts(method);
             let of = Stretch { most: u64::MAX, memory: true, room: usize::MAX, defines: false, through };
-            let went = self.machines[m as usize].stretch(p, t, of)?;
+            let went = if self.is_observed() { 0 } else { self.machines[m as usize].stretch(p, t, of)? };
             if went > 0 {
                 n += went;
                 continue;
@@ -270,6 +276,10 @@ impl World {
     /// What a thread does now that needs nothing but itself and memory. How many steps: none, if it is about to do something
     /// else, which is a step like any other.
     fn steps_at_once(&mut self, (m, p, t): Who, most: u64) -> Result<u64, Stop> {
+        // An observed world notes each step.
+        if self.is_observed() {
+            return Ok(0);
+        }
         let Some(machine) = self.machines.get_mut(m as usize) else { return Ok(0) };
         machine.stretch(
             p,

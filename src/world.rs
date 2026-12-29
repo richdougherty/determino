@@ -102,10 +102,14 @@ impl World {
     /// Does the step: true. Or nothing at all, if it can't happen now: false.
     /// After a [`Stop`] the thread still stands before what isn't modelled.
     pub fn step(&mut self, s: Step) -> Result<bool, Stop> {
+        let seen = if self.outside.ledgers.is_some() { self.sees(s) } else { None };
         let done = self.try_step(s);
         self.outside.steps += matches!(done, Ok(true)) as u64;
         // Whatever of a mapped file it stored is in the file with the same step.
         self.machines.iter_mut().for_each(|m| m.write_mapped_stores());
+        if let (Some(seen), Ok(true)) = (seen, &done) {
+            self.notes(seen);
+        }
         done
     }
 

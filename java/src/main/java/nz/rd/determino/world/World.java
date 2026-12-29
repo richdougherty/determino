@@ -94,7 +94,11 @@ public final class World implements AutoCloseable {
         return new Rest(Rest.Kind.valueOf(words.get(0).toUpperCase(Locale.ROOT)), threads, List.copyOf(words.subList(2, words.size())), shown);
     }
 
-    /** Each live thread of the world's JVMs with its state and what it waits for. */
+    /**
+     * Each live thread of the world's JVMs with its state and what it waits for. A thread that has returned from
+     * {@code main} and waits for the others to end ({@link EmulatedThread#endsJvm}) is RUNNABLE, as a thread dump of a JVM
+     * has it.
+     */
     public List<Waits> waits() {
         List<String> words = ask("waits");
         List<Waits> all = new ArrayList<>();
@@ -163,6 +167,90 @@ public final class World implements AutoCloseable {
     /** An independent copy of this world in its current state. */
     public World copy() {
         return new World(ask("copy"));
+    }
+
+    /**
+     * Returns what differs from an earlier copy of this world ({@link #copy}), found by comparing the two, as JSON:
+     * <ul>
+     *   <li>{@code cells}: values in memory that changed, each with {@code of} (machine, process), {@code at},
+     *       {@code size}, {@code name} (as {@code Till.balance}), {@code before} and {@code after} as numbers, and
+     *       {@code before_shown} and {@code after_shown} as text by the kind of the value: {@code 3}, {@code true},
+     *       {@code null}, {@code "closed"} or {@code shop.Till@179784}. At most 1000 are named; {@code cells_in_all}
+     *       counts them all.
+     *   <li>{@code made}: objects that are new, each with {@code of}, {@code at} and {@code name}; {@code made_in_all}
+     *       counts them.
+     *   <li>{@code threads}: a pair for each thread that began, ended or went on: the thread, and {@code "Began"},
+     *       {@code "Ended"} or {@code {"Went": [from, to]}} with the two places as {@code shop.Till.pay:15}.
+     *   <li>{@code console}: a pair for each machine that printed: its number, and the text.
+     * </ul>
+     * A store that still waits in a thread's store buffer isn't in memory, and so isn't a change yet.
+     */
+    public String changesSince(World before) {
+        return changes(before).get(0);
+    }
+
+    /** Returns {@link #changesSince} as lines of text, such as {@code shop.Till@489832.balance = 3 (was 0)}. */
+    public String changesShown(World before) {
+        return changes(before).get(1);
+    }
+
+    private List<String> changes(World before) {
+        try {
+            return ask("changes", before.number);
+        } finally {
+            java.lang.ref.Reference.reachabilityFence(before);
+        }
+    }
+
+    /**
+     * Notes from now on, for each step, who stored to which address and which objects it made, so that {@link #origin}
+     * and {@link #birth} can answer; or with {@code false} stops, and forgets what was noted. The notes lie beside the
+     * world: an observed world takes the same steps as one that isn't, and is the same as it for {@link #sameAs}. It runs
+     * about a third slower, because its threads go one step at a time.
+     */
+    public void observe(boolean on) {
+        ask("observe", on);
+    }
+
+    public boolean observed() {
+        return truth("observed");
+    }
+
+    /**
+     * Returns the step that last stored to the value at an address of the machine's first process, if the world was
+     * observed then. {@link AbstractProcess#addressOf} gives the address of a field or an element, and
+     * {@link #changesSince} gives that of each value that changed.
+     */
+    public Optional<Origin> origin(Machine machine, long address) {
+        return origin("origin", machine, address);
+    }
+
+    /** Returns the step that made the object at an address, as {@link #origin} does. */
+    public Optional<Origin> birth(Machine machine, long address) {
+        return origin("birth", machine, address);
+    }
+
+    private Optional<Origin> origin(String what, Machine machine, long address) {
+        List<String> found = ask(what, machine.number() + "/0", address);
+        if (found.isEmpty()) {
+            return Optional.empty();
+        }
+        return Optional.of(new Origin(new EmulatedThread(this, found.get(0)), Long.parseLong(found.get(1)), found.get(2)));
+    }
+
+    /** Gives the object at an address of the machine's first process a name; an empty name removes it. */
+    public void tag(Machine machine, long address, String name) {
+        ask("tag", machine.number() + "/0", address, name);
+    }
+
+    /** Returns the names given with {@link #tag}, each as {@code machine/process address name}. */
+    public List<String> tags() {
+        List<String> words = ask("tags");
+        List<String> all = new ArrayList<>();
+        for (int i = 0; i + 2 < words.size(); i += 3) {
+            all.add(words.get(i) + " " + words.get(i + 1) + " " + words.get(i + 2));
+        }
+        return all;
     }
 
     /**

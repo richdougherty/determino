@@ -91,15 +91,7 @@ impl World {
     pub fn thread_name(&self, (m, p, t): Who) -> Option<String> {
         let process = self.process_of((m, p))?;
         let Body::Jvm(thread) = &process.threads.get(t as usize)?.body else { return None };
-        let of = if thread.current != 0 { thread.current } else { thread.object };
-        let jvm = process.jvm()?;
-        match jvm.thing(of, &process.memory)? {
-            HeapObject::Object(_, fields) => match fields.iter().find(|f| f.0 == "name")?.1 {
-                Value::Reference(name) => jvm.java_text(name, &process.memory),
-                _ => None,
-            },
-            _ => None,
-        }
+        process.thread_object_name(if thread.current != 0 { thread.current } else { thread.object })
     }
 
     /// If a thread is about to throw an exception: which, and whether its program catches it.
@@ -213,6 +205,20 @@ impl World {
             let f = c.statics.iter().find(|f| f.name == field)?;
             (c.statics_at != 0).then(|| (f, c.statics_at + f.at as u64))
         })
+    }
+}
+
+impl Process {
+    /// The name that a Thread object has.
+    pub(super) fn thread_object_name(&self, object: i64) -> Option<String> {
+        let jvm = self.jvm()?;
+        match jvm.thing(object, &self.memory)? {
+            HeapObject::Object(_, fields) => match fields.iter().find(|f| f.0 == "name")?.1 {
+                Value::Reference(name) => jvm.java_text(name, &self.memory),
+                _ => None,
+            },
+            _ => None,
+        }
     }
 }
 

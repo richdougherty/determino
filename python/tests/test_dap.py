@@ -309,9 +309,77 @@ class Editor(unittest.TestCase):
         self.assertRegex(left["at"], r"Embrace.lambda\$main\$1:\d+")
         self.assertRegex(left["next"], r"lock java.lang.Object@\d+")
         self.assertGreater(found["steps"], 1000)
+        # The thread that left `main` waits for the two to end: as a thread dump of a JVM lists it.
+        last = found["threads"][0]
+        self.assertEqual((last["who"], last["name"], last["state"], last["on"], last["at"], last["canGo"]),
+                         ("0/0/0", "DestroyJavaVM", "RUNNABLE", None, "the JVM's end", False))
+        self.assertEqual(self.asks("threads")["threads"][0]["name"], "DestroyJavaVM")
+        self.assertEqual(self.asks("worldThreads", before=True)["threads"][0]["name"], "main")
         self.assertEqual(self.asks("worldSteps")["steps"], [])
         self.asks("worldCommand", words="keep here")
         self.assertEqual(self.asks("worldPlaces")["places"], [{"name": "here", "steps": found["steps"]}])
+
+    def test_what_the_last_move_changed_and_who_stored_it(self):
+        self.begins([36])
+        self.stops()
+        self.assertEqual(self.asks("worldChanges")["rows"], [{"text": "nothing has been done yet", "kind": "more"}])
+        self.assertIsNone(self.asks("worldLook", components=["heap"], before=True)["texts"])
+        self.assertIsNone(self.asks("worldThreads", before=True)["threads"])
+        self.assertIsNone(self.asks("worldState", path="outside", before=True)["value"])
+        self.asks("next", threadId=self.at)
+        self.assertEqual(self.stops()[2], 37)
+        found = self.asks("worldChanges")
+        self.assertEqual((found["back"], found["steps"] > 10), (False, True))
+        kinds = [r["kind"] for r in found["rows"]]
+        self.assertEqual((kinds[:2], kinds[-2:]), (["head", "memory"], ["head", "thread"]))
+        balance = found["rows"][1]
+        self.assertRegex(balance["text"], r'^  shop\.Till@\d+\.balance = 103 \(was 3\)  by 0/0/0 "main" at shop\.Till\.pay:15, step \d+$')
+        where = {k: balance[k] for k in ("machine", "process", "address")}
+        origin = self.asks("worldOrigin", **where)
+        self.assertEqual((origin["thread"], origin["observed"]), ("0/0/0", True))
+        self.assertRegex(origin["shown"], rf'^stored by 0/0/0 "main" at shop\.Till\.pay:15, step {origin["step"]}$')
+        self.assertEqual(self.asks("worldOrigin", made=True, **where)["shown"], "made before observing began")
+        # The world before the move can be looked at as the world itself.
+        before = self.asks("worldLook", components=["heap"], before=True)["texts"][0]
+        self.assertEqual(before, self.asks("worldLook", components=["heap"])["texts"][0])
+        memory = [self.asks("worldLook", components=["memory"], before=is_before)["texts"][0] for is_before in (True, False)]
+        self.assertEqual([re.findall(r"shop\.Till@\d+\.balance = (\d+)", text) for text in memory], [["3"], ["103"]])
+        self.assertLess(self.asks("worldState", path="outside", before=True)["value"][0], self.asks("worldThreads")["steps"])
+        self.assertEqual(len(self.asks("worldThreads", before=True)["threads"]), 2)
+        # Against a moment that was kept, and without observing.
+        self.asks("worldCommand", words="keep here")
+        self.assertEqual(self.asks("worldChanges", name="here")["rows"], [{"text": "nothing changed", "kind": "more"}])
+        self.assertIn("nothing kept as her; near matches: here", self.refused("worldChanges", name="her"))
+        self.asks("worldCommand", words="observe off")
+        self.assertEqual(self.asks("worldOrigin", **where), {"shown": "not observed: `observe on` notes it from then on", "observed": False})
+
+    def test_variables_that_the_last_move_changed_are_marked_and_a_tag_is_shown(self):
+        self.begins([15])
+        self.stops()
+        self.assertEqual([v.get("changed") for v in self.scope().values()], [None] * 4)
+        self.asks("next", threadId=self.at)
+        self.stops()
+        self.assertEqual({name for name, v in self.scope("Memory, as each thread has it").items() if v["changed"]}, set())
+        self.asks("continue", threadId=self.at)
+        self.stops()
+        self.assertEqual({name: v.get("changed") for name, v in self.scope().items()},
+                         {"this": None, "who": None, "amount": True, "before": None})
+        self.asks("next", threadId=self.at)
+        self.stops()
+        self.assertEqual({name for name, v in self.scope("Memory, as each thread has it").items() if v["changed"]}, {"balance"})
+        self.assertEqual([name for name, v in self.scope("Static fields").items() if v.get("changed")], [])
+        said = self.asks("evaluate", expression="tag this first", context="repl", frameId=self.frames[0]["id"])["result"]
+        self.assertRegex(said, r"^<shop\.Till@\d+ \(first\)>$")
+        self.assertRegex(self.scope()["this"]["value"], r"^shop\.Till@\d+ \(first\)$")
+        # `who` alone is the local of that name, and with words after it the command.
+        self.assertEqual(self.asks("evaluate", expression="who", context="repl", frameId=self.frames[0]["id"])["result"], '"main"')
+        said = self.asks("evaluate", expression="who this.balance", context="repl", frameId=self.frames[0]["id"])["result"]
+        self.assertRegex(said, r'^this\.balance = 1: stored by 0/0/0 "main" at shop\.Till\.pay:15, step \d+$')
+
+    def test_a_launch_can_leave_observing_off(self):
+        self.begins([36], observe=False)
+        self.stops()
+        self.assertEqual(self.asks("worldCommand", words="observe")["result"], "observing is off")
 
     def test_a_write_by_compare_and_set_stops_at_a_data_breakpoint_and_a_wrong_field_is_refused(self):
         self.begins()

@@ -15,6 +15,7 @@ import nz.rd.determino.world.KernelException;
 import nz.rd.determino.world.Machine;
 import nz.rd.determino.world.NotModelledException;
 import nz.rd.determino.world.NotReachedException;
+import nz.rd.determino.world.Origin;
 import nz.rd.determino.world.ScriptedProcess;
 import nz.rd.determino.world.ScriptedProcess.Act;
 import nz.rd.determino.world.ScriptedProcess.OpenFile;
@@ -71,6 +72,35 @@ public class WorldTest {
             w.run().go();
             same(Rest.Kind.OVER, w.rest().kind());
             same(List.of(), w.waits());
+        }
+    }
+
+    static void whatARunChangedAndWhoStoredIt() {
+        try (World w = new World()) {
+            Machine jvm = w.java(GUESTS + "/../debugged/files", "shop.Till").start();
+            EmulatedThread main = jvm.threads().get(0).until(Point.line("shop.Till", 31));
+            World before = w.copy();
+            same("", w.changesShown(before));
+            same(false, w.observed());
+            w.observe(true);
+            main.until(Point.line("shop.Till", 36));
+            same(true, w.sameAs(before) == false && w.observed());
+            same(true, w.changesShown(before).contains(".balance = 3 (was 0)\n"));
+            same(true, w.changesSince(before).contains("\"after_shown\":\"3\""));
+            EmulatedObject till = (EmulatedObject) jvm.objectAt(main.calls().get(0).locals()[1]);
+            Origin stored = w.origin(jvm, jvm.addressOf(till, "balance")).orElseThrow();
+            same("0/0/0", stored.thread().id());
+            same(true, stored.toString().startsWith("0/0/0 \"main\" at shop.Till.pay:15, step " + stored.step()));
+            same(true, w.origin(jvm, jvm.addressOf("shop.Till.opened")).isEmpty());
+            same(true, w.birth(jvm, till.address()).isEmpty());
+            EmulatedObject other = (EmulatedObject) jvm.objectAt(main.calls().get(0).locals()[2]);
+            same(true, w.birth(jvm, other.address()).orElseThrow().shown().contains(" at shop.Till.main:34, step "));
+            w.tag(jvm, till.address(), "first");
+            same(List.of("0/0 " + till.address() + " first"), w.tags());
+            w.observe(false);
+            same(Optional.empty(), w.origin(jvm, jvm.addressOf(till, "balance")));
+            // The thread that returned from main waits for the other to end, and is not said to wait for anything.
+            same(false, main.endsJvm());
         }
     }
 

@@ -1,6 +1,7 @@
 """The debugger in one terminal screen, in pages: the source with threads, stack, variables and memory; and a page each for
 all threads, the steps that can happen next, memory, the heap, the compiler, the system, the disk, the network, the
-clock, the classes, the console, and the world's whole state as a tree; and a list of the moments that were kept.
+clock, the classes, the console, and the world's whole state as a tree; a list of the moments that were kept; and a list
+of what the last move changed. A line that is not as it was before the last move has a `*` before it.
 
 Run with `python3 -m determino -cp classes Main`. `Screen` defines what is shown and what keys do without a terminal;
 it sends requests as any editor does (`determino.client`). `printed` gives the screen after some keys as plain text."""
@@ -30,8 +31,10 @@ LOOKS = {
     "CLOCK": (("CLOCK", "clock"),),
     "CONSOLE": (("CONSOLE", "console"),),
 }
-KEYS = "i step  n next  s into  o out  c continue  r to cursor  N,I,C,R back  bksp undo  b break  t thread  k kept  : command  ? keys  q quit"
-PAGE_KEYS = "arrows move  enter choose  / find  i,n,s,o,c go  N,I,C back  bksp undo  t thread  M machine  k kept  : command  ? keys  q quit"
+#: The pages where a line that is not as it was before the last move is marked.
+MARKED = ("THREADS", "MEMORY", "HEAP", "OS", "DISK", "NETWORK", "CLOCK")
+KEYS = "i step  n next  s into  o out  c continue  r to cursor  N,I,C,R back  bksp undo  b break  t thread  D changes  k kept  : command  ? keys  q quit"
+PAGE_KEYS = "arrows move  enter choose  / find  i,n,s,o,c go  N,I,C back  bksp undo  t thread  M machine  D changes  : command  ? keys  q quit"
 HELP = """\
 PAGES          1 SOURCE   the source, and beside it THREADS, STACK, VARIABLES and MEMORY
                2 THREADS  a table of the current machine's threads, the stack of the one under the cursor, locks, machines
@@ -61,6 +64,12 @@ BREAKPOINTS    b  a breakpoint at the line marked by the cursor; again: none (SO
                :break POINT  as `:break Till.pay`, `:break lock Till`; `:break` lists all, `:delete N` takes one away
 KEPT MOMENTS   K  keep this moment under the next free number; `:keep NAME` gives it a name
                k  the list KEPT: each kept moment and its step count; enter goes back to it, k or escape leaves the list
+CHANGES        *  before a line that is not as it was before the last move: VARIABLES and MEMORY beside the source, and
+                  on the pages THREADS, MEMORY, HEAP, OS, DISK, NETWORK, CLOCK and STATE
+               D  the list CHANGES: what the last move changed in memory, the new objects, the threads, the console.
+                  enter on a value says who stored it, and on an object where it was made; D or escape leaves the list
+               :who WHAT  who stored a value last        :born WHAT  where an object was made
+               :tag WHAT NAME  a name for an object, shown after its address        :observe off  stops noting who stores
 SOURCE         m  MEMORY: all fields, or only those that threads have differently
 COMMANDS       :  one of the debugger's own, as `:print x`, `:views Main.x`, `:hold 1`, `:why`, `:do drain 0/0/1`, `:look disk`,
                   `:state machines/0/clocks`, `:save FILE`, `:machine 1`, `:help`; or an expression
@@ -76,6 +85,8 @@ Line = list[tuple[str, str]]
 Row = tuple[str, str]
 #: So many elements of a long list in the tree, and as many more each time more are asked for.
 MOST = 100
+#: How a line looks that is not as it was before the last move; a row's look ends with it.
+CHANGED = "changed"
 
 
 class Screen:
@@ -103,9 +114,11 @@ class Screen:
         #: On THREADS: the thread of each line, and the one whose stack is shown.
         self.row_threads: list[Optional[int]] = []
         self.picked: Optional[int] = None
-        #: On STEPS and KEPT: the step or the name of each line.
+        #: On STEPS, KEPT and CHANGES: the step, the name or the change of each line.
         self.row_steps: list[Optional[dict]] = []
         self.row_kept: list[Optional[str]] = []
+        self.row_changes: list[dict] = []
+        self.changes_title = ""
         self.frames: list[dict] = []
         self.at, self.call = 0, 0
         self.locals: list[dict] = []
@@ -197,7 +210,7 @@ class Screen:
         except Refusal as e:
             self.rows[self.page] = [(str(e), "split")]
         wanted = self.wanted.get(self.page)
-        if wanted and self.page not in ("STATE", "STEPS", "THREADS", "KEPT"):
+        if wanted and self.page not in ("STATE", "STEPS", "THREADS", "KEPT", "CHANGES"):
             self.rows[self.page] = [r for r in self.rows[self.page] if wanted in r[0] or r[1] == "head"]
         if self.page == "CONSOLE" and self.page not in self.lines:
             self.lines[self.page] = len(self.rows[self.page]) - 1
@@ -213,15 +226,22 @@ class Screen:
             return self.steps_rows()
         if self.page == "KEPT":
             return self.kept_rows()
+        if self.page == "CHANGES":
+            return self.changes_rows()
         if self.page == "STATE":
             return self.tree_rows()
         parts = LOOKS[self.page]
-        texts = self.client.request("worldLook", machine=self.machine, components=[c for _, c in parts])["texts"]
+        asked = {"machine": self.machine, "components": [c for _, c in parts]}
+        texts = self.client.request("worldLook", **asked)["texts"]
+        # The same before the last move: a line that was not there then is marked.
+        before = self.client.request("worldLook", before=True, **asked)["texts"] if self.page in MARKED else None
         rows: list[Row] = []
-        for (heading, _), text in zip(parts, texts):
+        for (heading, _), text, was in zip(parts, texts, before or [None] * len(parts)):
             if len(parts) > 1 or self.page == "CONSOLE":
                 rows.append((heading, "head"))
-            rows += [(f"  {line}" if len(parts) > 1 else line, "") for line in text.splitlines()]
+            known = None if was is None else set(was.splitlines())
+            rows += [marked((f"  {line}" if len(parts) > 1 else line, ""), known is not None and line not in known)
+                     for line in text.splitlines()]
         if self.page == "CONSOLE":
             said = self.console if self.console[-1] else self.console[:-1]
             rows += [("LOG", "head"), *((f"  {line}", "") for line in said)]
@@ -245,15 +265,21 @@ class Screen:
             self.lines["THREADS"] = ids.index(self.picked) + 1 if self.picked in ids else 0
         elif under in ids:
             self.picked = under
-        table = [("", "ID", "NAME", "STATE", "WAITS ON", "HELD BY", "STORES", "AT")]
-        for t in mine:
+        def cells(t: dict) -> tuple[str, ...]:
             owner = f"{t['owner']} {t['ownerName'] or ''}".strip() if t["owner"] else ""
             state = t["state"] + (" (held)" if t["held"] else "")
-            table.append(("▶" if t["id"] == self.at else "", t["who"], t["name"], state, t["on"] or "", owner, str(t["stores"]), t["at"]))
+            return t["who"], t["name"], state, t["on"] or "", owner, str(t["stores"]), t["at"]
+
+        table = [("", "ID", "NAME", "STATE", "WAITS ON", "HELD BY", "STORES", "AT")]
+        table += [("▶" if t["id"] == self.at else "", *cells(t)) for t in mine]
         widths = [max(len(row[i]) for row in table) for i in range(len(table[0]))]
+        # As they were before the last move: a thread whose line was another then, or that was not there, is marked.
+        before = self.client.request("worldThreads", before=True)["threads"]
+        was = None if before is None else {t["id"]: cells(t) for t in before}
         looks = ["head", *("now" if t["id"] == self.at else "" for t in mine)]
-        rows: list[Row] = [("  ".join(f"{words:<{w}}" for words, w in zip(row, widths)).rstrip(), look)
-                           for row, look in zip(table, looks)]
+        differs = [False, *(was is not None and was.get(t["id"]) != cells(t) for t in mine)]
+        rows: list[Row] = [marked(("  ".join(f"{words:<{w}}" for words, w in zip(row, widths)).rstrip(), look), is_changed)
+                           for row, look, is_changed in zip(table, looks, differs)]
         if self.picked is None:
             rows.append(("  no thread is left on this machine", ""))
         else:
@@ -300,6 +326,23 @@ class Screen:
         rows += [(f"{k['name']:<{width}}  after {k['steps']} steps", "") for k in kept]
         return rows + ([] if kept else [("  none yet: K keeps this moment, and `:keep NAME` gives it a name", "")])
 
+    def changes_rows(self) -> list[Row]:
+        """What the last move changed: values in memory, new objects, threads and the console, each under its heading."""
+        found = self.client.request("worldChanges")
+        self.row_changes = found["rows"]
+        steps = f"{found['steps']} steps{' back' if found['back'] else ''}" if "steps" in found else ""
+        self.changes_title = f"CHANGES  of the last move{f', {steps}' if steps else ''}"
+        return [(r["text"], "head" if r["kind"] == "head" else "") for r in self.row_changes]
+
+    def choose_change(self) -> None:
+        """Enter on a value says who stored it last, and on a new object who made it."""
+        at = self.lines.get("CHANGES", 0)
+        row = self.row_changes[at] if at < len(self.row_changes) else {}
+        if row.get("kind") in ("memory", "object"):
+            where = {k: row[k] for k in ("machine", "process", "address")}
+            found = self.client.request("worldOrigin", made=row["kind"] == "object", **where)
+            self.say(f"{row['text'].split('  by ')[0].strip()}: {found['shown']}")
+
     def choose_kept(self) -> None:
         at = self.lines.get("KEPT", 0)
         name = self.row_kept[at] if at < len(self.row_kept) else None
@@ -335,9 +378,19 @@ class Screen:
         rows: list[Row] = []
         self.nodes = []
 
+        def said_of(v: object) -> str:
+            text = v.get(_state.FIRST) if _state.is_cut(v) else None
+            return f"{json.dumps(text[:60], ensure_ascii=False)}... ({v[_state.MORE]})" if isinstance(text, str) else _state.brief(v)
+
         def add(path: str, depth: int) -> None:
             value = self.state(path)
             found, total = _state.parts(value), _state.count(value)
+            # What each part said before the last move; None if the path was not there, or nothing has moved yet.
+            try:
+                before = self.client.request("worldState", path=path, depth=1, before=True)["value"]
+            except Refusal:
+                before = None
+            was = None if before is None else {key: said_of(v) for key, v in _state.parts(before)}
             limit = min(self.limits.get(path, MOST), total or 0)
             while len(found) < limit:
                 more = _state.parts(self.state(f"{path}/{len(found)}..{limit}"))
@@ -348,9 +401,9 @@ class Screen:
                 child = f"{path}/{key}" if path else key
                 text = v.get(_state.FIRST) if _state.is_cut(v) else None
                 is_leaf = _state.is_plain(v) and not _state.is_cut(v) or isinstance(text, str)
-                said = f"{json.dumps(text[:60], ensure_ascii=False)}... ({v[_state.MORE]})" if isinstance(text, str) else _state.brief(v)
+                said = said_of(v)
                 mark = " " if is_leaf else "-" if child in self.open else "+"
-                rows.append((f"{'  ' * depth}{mark} {key}: {said}".rstrip(), ""))
+                rows.append(marked((f"{'  ' * depth}{mark} {key}: {said}".rstrip(), ""), was is not None and was.get(key) != said))
                 self.nodes.append(("leaf" if is_leaf else "close" if child in self.open else "open", child))
                 if not is_leaf and child in self.open:
                     add(child, depth + 1)
@@ -425,7 +478,7 @@ class Screen:
         }
         others: dict[str, Callable[[], None]] = {
             "t": self.next_thread, "T": lambda: self.next_thread(-1), "backspace": self.undo, "U": self.undo,
-            "k": lambda: self.to_page("KEPT"), "K": self.keep, "u": lambda: self.to_call(self.call + 1), "d": lambda: self.to_call(self.call - 1),
+            "k": lambda: self.to_page("KEPT"), "K": self.keep, "D": lambda: self.to_page("CHANGES"), "u": lambda: self.to_call(self.call + 1), "d": lambda: self.to_call(self.call - 1),
             "a": self.toggle_alone, "?": lambda: self.to_page(self.before if self.page == "HELP" else "HELP"),
             ":": self.start_typing, "/": lambda: self.start_typing(True), "up": lambda: self.move_cursor(-1), "down": lambda: self.move_cursor(1),
             "page up": lambda: self.move_cursor(-20), "page down": lambda: self.move_cursor(20),
@@ -442,6 +495,8 @@ class Screen:
             ("STATE", "right"): lambda: self.choose_node("open"), ("STATE", "left"): lambda: self.choose_node("close"),
             ("HELP", "escape"): lambda: self.to_page(self.before), ("KEPT", "escape"): lambda: self.to_page(self.before),
             ("KEPT", "k"): lambda: self.to_page(self.before),
+            ("CHANGES", "enter"): self.choose_change, ("CHANGES", "escape"): lambda: self.to_page(self.before),
+            ("CHANGES", "D"): lambda: self.to_page(self.before),
         }
         try:
             if self.is_running:
@@ -491,6 +546,10 @@ class Screen:
         self.wait(10 if answer.get("changed") else 0.01)
         self.is_running = False
         if not answer.get("changed"):
+            # It may have given a tag, or a value: what is shown is asked for again, and the cursor stays.
+            cursor = self.cursor
+            self.refresh_call()
+            self.cursor = cursor
             self.load_page()
 
     def say(self, words: str) -> None:
@@ -596,7 +655,9 @@ class Screen:
                           (cut(f" {self.counted()}", right), "title")])
             for i in range(top, top + above):
                 words, look = rows[i] if i < len(rows) else ("", "")
-                lines.append([(cut(f"{'>' if i == at and rows else ' '}{words}", width), look or ("cursor" if i == at else ""))])
+                is_changed, look = look.endswith(CHANGED), look.removesuffix(CHANGED).strip()
+                first = ">" if i == at and rows else "*" if is_changed else " "
+                lines.append([(cut(f"{first}{words}", width), look or ("cursor" if i == at else CHANGED if is_changed else ""))])
             lines.append([("─" * width, "frame")])
         said = self.console if self.console[-1] else self.console[:-1]
         shown = said[-below:]
@@ -626,6 +687,8 @@ class Screen:
             return "KEYS"
         if self.page == "KEPT":
             return "KEPT"
+        if self.page == "CHANGES":
+            return self.changes_title
         name = next((m["name"] for m in self.machines if m["number"] == self.machine), "")
         wanted = f"  /{self.wanted[self.page]}" if self.wanted.get(self.page) else ""
         return f"{self.page}  machine {self.machine} {name}{f' of {len(self.machines)}' if len(self.machines) > 1 else ''}{wanted}"
@@ -654,7 +717,11 @@ class Screen:
 
     def sides(self) -> list[tuple[str, str]]:
         def named(variables: Iterable[dict]) -> list[tuple[str, str]]:
-            return [(f"  {v['name']} = {v['value']}", "") for v in variables]
+            return [beside(f"  {v['name']} = {v['value']}", "", v) for v in variables]
+
+        def beside(words: str, look: str, v: dict) -> tuple[str, str]:
+            """A line for a variable: one that is not as it was before the last move has a `*` before it."""
+            return (f"*{words[1:]}", look or CHANGED) if v.get("changed") else (words, look)
 
         rows = [("THREADS", "head")]
         rows += [(f"{'▶' if t['id'] == self.at else ' '} {t['name']}", "now" if t["id"] == self.at else "") for t in self.threads]
@@ -667,11 +734,16 @@ class Screen:
         for v, threads in self.memory:
             is_split = any(t["value"] != v["value"] for t in threads)
             if is_split or self.all_memory:
-                rows += [(f"  {v['name']} = {v['value']}", "split" if is_split else "")]
+                rows += [beside(f"  {v['name']} = {v['value']}", "split" if is_split else "", v)]
                 rows += [(f"    {t['name']}: {t['value']}", "split" if t["value"] != v["value"] else "") for t in threads]
         if self.memory and rows[-1][1] == "head":
             rows.append(("  all fields here the same for all", ""))
         return rows
+
+
+def marked(row: Row, is_changed: bool) -> Row:
+    """The row, which is drawn with a `*` before it if it is not as it was before the last move."""
+    return (row[0], f"{row[1]} {CHANGED}".strip()) if is_changed else row
 
 
 def cut(words: str, width: int) -> str:
@@ -746,7 +818,7 @@ def run(**launch: Any) -> int:
             curses.init_pair(i, colour, -1)
         looks = {"title": curses.A_REVERSE, "head": curses.color_pair(1) | curses.A_BOLD, "now": curses.color_pair(2) | curses.A_BOLD,
                  "cursor": curses.A_UNDERLINE, "split": curses.color_pair(3), "keys": curses.A_REVERSE, "console": curses.color_pair(4),
-                 "frame": curses.A_DIM, "tab": curses.color_pair(2) | curses.A_BOLD, "status": curses.A_BOLD}
+                 "frame": curses.A_DIM, "tab": curses.color_pair(2) | curses.A_BOLD, "status": curses.A_BOLD, CHANGED: curses.A_BOLD}
         window.timeout(50)
         while not screen.is_over:
             height, width = window.getmaxyx()
