@@ -503,8 +503,8 @@ impl PyWorld {
     }
 
     /// Of each loaded class of this name: its whole name, its fields and its methods.
-    fn members(&self, of: (u32, u32), class: &str) -> Vec<(String, Vec<String>, Vec<String>)> {
-        self.0.members_named(of, class)
+    fn members(&self, of: (u32, u32), name: &str) -> Vec<(String, Vec<String>, Vec<String>)> {
+        self.0.members_named(of, name)
     }
 
     fn is_in(&self, who: Who, method: &str) -> bool {
