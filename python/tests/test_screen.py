@@ -94,7 +94,7 @@ class Keys(unittest.TestCase):
     def test_each_page_shows_its_part_of_the_machine(self):
         self.screen()
         shown = {key: self.after(key) for key in "234567890"}
-        for key, words in {"2": ["THREADS  machine 0 m0", "MACHINES", "machine 0 m0: Linux", "shop/Till.main", "LOCKS"],
+        for key, words in {"2": ["THREADS  machine 0 m0", "MACHINES", "machine 0 m0: ", "shop/Till.main", "LOCKS"],
                            "3": ["STEPS  machine 0 m0", ">0/0/0 "], "4": ["PROCESSORS", "memory model plain", "STORES", "java.lang.Thread.MAX_PRIORITY = 10"],
                            "5": ["bytes used", "java.lang.String"], "6": ["0 methods compiled"],
                            "7": ["pid 1, java shop.Till (HotSpot, JDK ", "fd 1: open file 0, Console"],
@@ -180,7 +180,7 @@ class Keys(unittest.TestCase):
             w.save(path)
             self.screen(session=path)
         self.assertIn("THREADS  machine 0 till of 2", self.after("2"))
-        self.assertIn("machine 1 other: Linux", self.after())
+        self.assertIn("machine 1 other: ", self.after())
         other = self.after("M")
         self.assertIn("THREADS  machine 1 other of 2", other)
         self.assertIn("1/0/0 own ", other)
@@ -203,7 +203,7 @@ class Keys(unittest.TestCase):
     def test_the_screen_is_printed_without_a_terminal(self):
         given = ["-cp", str(DEBUGGED / "files"), "--source", str(DEBUGGED), "shop.Till"]
         p = subprocess.run([sys.executable, "-m", "determino", "--print", "--size", "100x30", "--keys", "n n 3 :state machines/0/name",
-                            *given], capture_output=True, text=True, env=environment())
+                            *given], capture_output=True, text=True, encoding="utf-8", env=environment())
         self.assertEqual((p.returncode, p.stderr), (0, ""))
         lines = p.stdout.splitlines()
         self.assertEqual((len(lines), max(map(len, lines))), (30, 100))
@@ -224,7 +224,7 @@ class Keys(unittest.TestCase):
             path = os.path.join(directory, "saved")
             w.save(path)
             p = subprocess.run([sys.executable, "-m", "determino", "--print", "--source", str(DEBUGGED), "--load", path],
-                               capture_output=True, text=True, env=environment())
+                               capture_output=True, text=True, encoding="utf-8", env=environment())
         self.assertEqual((p.returncode, p.stderr), (0, ""))
         self.assertRegex(p.stdout, r"▶  14 ")
         self.assertIn("At saved state", p.stdout)

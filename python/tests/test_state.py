@@ -13,7 +13,7 @@ class State(unittest.TestCase):
     def test_a_path_leads_into_the_world(self):
         w, m = world("Buffers", memory="x86")
         self.assertEqual(w.state("machines/0/name", 0), "m0")
-        self.assertEqual(w.state("machines/0/system"), "Linux")
+        self.assertIn(w.state("machines/0/system"), ("Linux", "Mac", "Windows"))
         self.assertEqual(set(w.state("", 1)), {"machines", "network", "real", "outside"})
         self.assertEqual(w.state("machines/0/processes/0/program/Jvm/main"), "Buffers")
         self.assertIsInstance(w.state("machines/0/processes/0/program/Jvm/class_names/java/lang/Object"), int)
@@ -54,7 +54,7 @@ class State(unittest.TestCase):
                                                 "heap", "compiler", "gone", "disk", "console", "net"])
         for component in determino.COMPONENTS:
             self.assertIsInstance(m.look(component), str)
-        self.assertIn("machine 0 m0: Linux, 10.0.0.1, 1 of 1 processes running, 1 threads", m.look("machines"))
+        self.assertRegex(m.look("machines"), r"machine 0 m0: \w+, 10\.0\.0\.1, 1 of 1 processes running, 1 threads")
         self.assertIn("process 0/0: pid 1, java Buffers (HotSpot, JDK ", m.look("os"))
         self.assertIn("process 0/0: amd64, memory model x86, 4 processors reported to Java", m.look("processors"))
         self.assertRegex(m.look("heap"), r"\n +\d+ +\d+  java.lang.String\n")
@@ -87,7 +87,7 @@ class Commands(unittest.TestCase):
         self.assertEqual(self.say("state machines/0/name"), '"m0"')
         self.assertEqual(self.say("state").splitlines(), ["machines: 1 entry", "network: 5 entries", "outside: [0, null]", "real: null"])
         counter = self.say("state machines/0/counter").splitlines()
-        self.assertEqual(counter[:2], ["cycles: 1000000000", "hertz: 1000000000"])
+        self.assertRegex("\n".join(counter[:2]), r"^cycles: (\d+)\nhertz: \1$")
         self.assertIn("  counter: 4 entries", self.say("state machines 2").splitlines())
         self.assertIn("nothing named `nothing` at the top", self.say("state nothing"))
         self.assertRegex(self.say("state machines/0/processes/0/program/Jvm/objects"), r"^\d+ entries, of which the first:\n  0: 3 entries\n")

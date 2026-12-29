@@ -860,6 +860,9 @@ def main(args: list[str]) -> int:
         try:
             if a.print:
                 width, height = map(int, a.size.split("x"))
+                # The screen's lines and arrows are no part of what a Windows console writes by itself.
+                if hasattr(sys.stdout, "reconfigure"):
+                    sys.stdout.reconfigure(encoding="utf-8")
                 print(screen.printed(a.keys, width, height, a.frames, **launch))
                 return 0
             return screen.run(**launch)
