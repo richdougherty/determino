@@ -1,0 +1,78 @@
+"""Points by what a call does: its return, who called it, and what is thrown."""
+import pathlib
+import unittest
+
+import support  # noqa: F401, the path to the package
+
+import determino
+from determino import method, returns, throws
+from determino._points import as_point, typed
+
+DEBUGGED = pathlib.Path(__file__).resolve().parents[2] / "tests" / "guests" / "debugged"
+
+
+def till():
+    w = determino.World()
+    jvm = w.java(str(DEBUGGED / "files"), "shop.Till")
+    return w, jvm.threads[0]
+
+
+class Points(unittest.TestCase):
+    def test_a_thread_stops_before_a_method_returns_with_the_value_on_top(self):
+        _, main = till()
+        main.until(returns("ArrayList.add(Ljava/lang/Object;)Z"))
+        add, pay = main.calls[0], main.calls[1]
+        self.assertEqual((add.class_name, add.method, add.operands[-1]), ("java.util.ArrayList", "add", 1))
+        self.assertEqual((pay.method, pay.line), ("pay", 17))
+        # A method without a value returns too, at its last line.
+        main.until("returns Till.pay")
+        self.assertEqual((main.calls[0].method, main.calls[0].line), ("pay", 18))
+
+    def test_a_method_is_a_point_only_when_the_named_method_called_it(self):
+        _, main = till()
+        # ArrayList.add(Object) calls a private add of three arguments: by name alone, both are the point.
+        main.until(method("ArrayList.add", called_from="Till.pay"))
+        self.assertEqual([(c.method, c.descriptor) for c in main.calls[:2]],
+                         [("add", "(Ljava/lang/Object;)Z"), ("pay", "(Ljava/lang/String;I)V")])
+        main.until("ArrayList.add", again=True)
+        self.assertEqual([c.method for c in main.calls[:3]], ["add", "add", "pay"])
+        # The next that pay calls itself is in the next turn of the loop.
+        main.until("ArrayList.add from shop.Till.pay", again=True)
+        self.assertEqual([c.method for c in main.calls[:2]], ["add", "pay"])
+        self.assertEqual(main.calls[1].values["amount"], 1)
+
+    def test_a_thread_stops_before_it_throws_an_exception_of_a_class_or_of_one_below_it(self):
+        w, _ = till()
+        self.assertFalse(w.copy().run(until=throws("java.io.IOException")))
+        # The first is caught in `refuses`; by a class above it, it is found as well.
+        for name in ("IllegalArgumentException", "java.lang.RuntimeException", "Throwable"):
+            thread = w.copy().run(until=throws(name)).thread
+            self.assertEqual((thread.calls[0].method, thread.calls[0].line), ("refuses", 22), name)
+        thread = w.run(until="throws IllegalStateException").thread
+        self.assertEqual((thread.calls[0].method, thread.calls[0].line), ("main", 40))
+
+    def test_the_debugger_takes_them_as_breakpoints_and_checks_their_names(self):
+        from determino.debugger import Debugger
+        w, _ = till()
+        said = []
+        d = Debugger(w, None, said.append)
+        for line in ("break returns Till.pai", "break ArrayList.add from Till.pai", "break throws IllegalArgumentExceptio"):
+            said.clear()
+            d.command(line)
+            self.assertRegex(" ".join(said), r"near matches: pay|no class IllegalArgumentExceptio ", line)
+        self.assertEqual(d.points_in("ArrayList.add from Till.pay throws returns Till.pay".split()),
+                         ["ArrayList.add from Till.pay", "throws", "returns Till.pay"])
+        d.command("break ArrayList.add from Till.pay")
+        d.command("go")
+        self.assertEqual([c.method for c in d.thread.calls[:2]], ["add", "pay"])
+
+    def test_the_points_are_written_and_read_as_text(self):
+        for text in ("returns Till.pay", "throws", "throws java.io.IOException", "ArrayList.add from Till.pay"):
+            self.assertEqual(typed(as_point(text)), text)
+        self.assertEqual(as_point("ArrayList.add from Till.pay"), method("ArrayList.add", called_from="Till.pay"))
+        # Words of a console are no caller.
+        self.assertEqual(as_point("says paid from the till").words[0], "says")
+
+
+if __name__ == "__main__":
+    unittest.main()

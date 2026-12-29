@@ -22,6 +22,9 @@ taker.until("Queue.take:9")
 - An instruction: `"Queue.take@16"`
 - A step on a field: `"store Queue.items"` (a field name survives source changes better than a line number does)
 - Object creation: `"new Node"`
+- A return from a method: `"returns Queue.take"`, with the value that it returns as `thread.calls[0].operands[-1]`
+- A method when a certain method calls it: `"ArrayDeque.poll from Queue.take"`
+- A `throw` of an exception: `"throws IllegalStateException"`
 
 Here is the `Queue` program:
 

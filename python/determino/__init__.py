@@ -21,7 +21,7 @@ from ._determino import CHOICES, COMPONENTS
 from ._errors import DeterminoError, NotModelled, NotReached
 from ._kept import kept
 from ._machine import Machine
-from ._points import ENDS, Point, begins, creates, instruction, line, method, place, says, text
+from ._points import ENDS, Point, begins, creates, instruction, line, method, place, returns, says, text, throws
 from ._process import Clearable, Process
 from ._profile import Profile, Steps
 from ._scripted import File, ScriptedProcess
@@ -34,7 +34,7 @@ __all__ = [
     "Array", "CHOICES", "COMPONENTS", "Call", "Clearable", "Compiled", "DeterminoError", "ENDS", "Ended", "Fault", "File", "Hold", "IdleLocal", "Machine",
     "NotModelled", "NotReached", "Object", "Point", "Process", "Profile", "Rest", "ScriptedProcess", "Steps", "Thread", "View", "Views",
     "Waits", "Way", "World",
-    "address", "begins", "class_name", "creates", "fields", "instruction", "kept", "line", "method", "place", "says", "text",
+    "address", "begins", "class_name", "creates", "fields", "instruction", "kept", "line", "method", "place", "returns", "says", "text", "throws",
 ]
 
 # The private modules only divide the source: users see one module.

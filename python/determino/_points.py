@@ -25,12 +25,27 @@ class Point:
         return hash(tuple(self.words))
 
 
-def method(name: str) -> Point:
+def method(name: str, called_from: str = "") -> Point:
     """The first instruction of `Class.method`, or `Class.method(I)V` with a descriptor when there are overloads. If it has no
-    code, as in an interface, the first instruction of whatever implements it.
+    code, as in an interface, the first instruction of whatever implements it: `method("java.sql.Connection.commit")` is the
+    `commit` of every driver and of every proxy.
+
+    called_from: only when the method that called it is this one, as in `method("Connection.commit", called_from="Pool.close")`.
 
     Classes can be named with or without their package."""
-    return Point("method", name)
+    return Point("method", name, "from", called_from) if called_from else Point("method", name)
+
+
+def returns(name: str) -> Point:
+    """A return from `Class.method`, before the method's call ends. The value that it returns is the last of
+    `thread.calls[0].operands`. A call that ends with an exception does not return."""
+    return Point("returns", name)
+
+
+def throws(name: str = "") -> Point:
+    """A `throw` of an exception of this class or of a subclass, before it is thrown; without a name, of any exception.
+    The exception is the last of `thread.calls[0].operands`."""
+    return Point("throws", name) if name else Point("throws")
 
 
 def line(where: str, number: int) -> Point:
@@ -85,7 +100,8 @@ _KINDS = ("load", "store", "swap", "lock", "try lock", "unlock", "wait", "woken"
 
 def as_point(p: Union[Point, str]) -> Point:
     """`Class.method`, `Class.method:12`, `Class:12`, `Class.method@16`, a step: `store Class.field`, `new Class`,
-    `begins NAME`, `ends` or `says WORDS`."""
+    `begins NAME`, `ends` or `says WORDS`; `returns Class.method`, `throws` or `throws Class`, `Class.method from
+    Class.caller`."""
     if isinstance(p, Point):
         return p
     if p == "ends":
@@ -100,6 +116,13 @@ def as_point(p: Union[Point, str]) -> Point:
         return instruction(m[1], int(m[2]))
     if p.startswith("new "):
         return creates(p[4:])
+    if p.startswith("returns "):
+        return returns(p[8:].strip())
+    if p == "throws" or p.startswith("throws "):
+        return throws(p[7:].strip())
+    if " from " in p and all("." in part and " " not in part.strip() for part in p.split(" from ")) and p.count(" from ") == 1:
+        called, caller = p.split(" from ")
+        return method(called.strip(), called_from=caller.strip())
     for kind in sorted(_KINDS, key=len, reverse=True):
         if p.startswith(kind + " "):
             return place(p[len(kind) + 1:], kind)
