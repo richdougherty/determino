@@ -6,6 +6,7 @@ Small programs that ask a real JVM, processor or operating system what it does, 
 |---|---|---|---|
 | `probes/` | what a Java program sees: outcomes of racing threads, waits, file names, sockets | `java Run.java`, or `java Run.java Outcomes` | the machines and JDKs in `run.txt` |
 | `code/` | which machine code the JVM's compilers make of short methods | `tools/listings.sh hotspot $JAVA_HOME x86-64 out` | the JDKs and processors in `listings.txt`, other processors under qemu |
+| `racy/` | which results generated racing two-thread programs print on a real JVM, to hold against determino's model | `racy/run.sh 21 300000` | not run there; `racy/seen/` has what was printed |
 | `linux/` | what Linux does with files, a power failure, pipes and TCP, and which thread it runs | `linux/run.sh` (root, about 6 minutes) | Linux on x86-64 and ARM |
 
 A push to this branch runs the folder it changes, and of `probes/` only the programs that it changes, if any. Each job uploads what was printed, together with what the machine and the JVM are, also after a failure.
