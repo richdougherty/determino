@@ -308,4 +308,25 @@ public class Shapes {
         int b() { int i = y; x = 1; return i; }
         public static void main(String[] args) throws Exception { new LoadBufferingMade().run(); }
     }
+
+    /** The swap finds the 1 and stores nothing; what was stored before the 1 has to be there for the load after it. */
+    static final class SwapFailsThenLoad extends Shape {
+        int a() { y = 1; X.setVolatile(this, 1); return 0; }
+        int b() { boolean took = X.compareAndSet(this, 0, 2); int j = y; return took ? 10 + j : j; }
+        public static void main(String[] args) throws Exception { new SwapFailsThenLoad().run(new SwapFailsThenLoad()); }
+    }
+
+    /** Each loads in the monitor what the other stores in it: one of them is there first, and doesn't see the other's. */
+    static final class LoadBufferingLocked extends Shape {
+        int a() { synchronized (all) { int i = y; x = 1; return i; } }
+        int b() { synchronized (all) { int i = x; y = 1; return i; } }
+        public static void main(String[] args) throws Exception { new LoadBufferingLocked().run(); }
+    }
+
+    /** Who takes the monitor after the first has left it sees what that one stored in it. */
+    static final class StoreBufferingBesideMonitor extends Shape {
+        int a() { synchronized (all) { x = 1; } return y; }
+        int b() { y = 1; synchronized (all) { return x; } }
+        public static void main(String[] args) throws Exception { new StoreBufferingBesideMonitor().run(); }
+    }
 }

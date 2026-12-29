@@ -362,6 +362,11 @@ pub(crate) struct Graph<'m> {
     pub begins_late: bool,
 }
 
+/// How many of its choices are about objects that stay.
+fn which_asked(draw: &Draw) -> usize {
+    draw.choices.iter().filter(|c| c.about == About::Object).count()
+}
+
 /// The most instructions that a compile takes.
 const MOST: usize = 4000;
 /// How deep it takes calls in, as in C2.
@@ -390,7 +395,13 @@ impl<'m> Graph<'m> {
         if which == 0 {
             return Ok((g, draw));
         }
-        Ok((Graph::with(jvm, memory, method, entry, &new, stay)?.0, draw))
+        let (again, drawn) = Graph::with(jvm, memory, method, entry, &new, stay)?;
+        // The draw that goes on is the first reading's: both have to have asked the same.
+        let same = drawn.choices.iter().zip(&draw.choices).all(|(a, b)| (a.about, a.of) == (b.about, b.of));
+        if !same || drawn.choices.len() + which_asked(&draw) != draw.choices.len() {
+            return stop("a compile whose second reading asks other choices than its first");
+        }
+        Ok((again, draw))
     }
 
     fn with(

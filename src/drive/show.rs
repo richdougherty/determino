@@ -395,6 +395,7 @@ impl Process {
                 format!("swap {} {} for {new}", self.place(load.part.at()), swap.old)
             }
             Deferred::LetsGo(lock) => format!("unlock {}", self.place(*lock)),
+            Deferred::Frees(lock) => format!("unlock {} by a plain store", self.place(*lock)),
             Deferred::Store { part, value, known, releases, loaded, .. } => {
                 let value = if known.open().is_some() { "what isn't loaded yet".into() } else { value.to_string() };
                 let releases = if *releases { " Releases" } else { "" };

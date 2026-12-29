@@ -1,5 +1,10 @@
 # Changes
 
+## 0.46.0, 29 December 2026
+
+- OpenJ9 on `arm` and `power` memory has its own instructions for volatile accesses, fences, compare-and-swap and monitors, as its compiler emits them (`arm`, `power`) and as its interpreter has them (`arm-interpreted`, `power-interpreted`) ([OpenJ9](docs/reference/emulated/openj9.md#on-arm-and-power-memory)). Only `armv7` is refused.
+- A compile stops by name if its two readings of a method ask different choices, instead of recording choices that the code was not made with.
+
 ## 0.45.0, 29 December 2026
 
 - On `x86` memory, a thread that leaves a monitor it still holds afterwards no longer waits for its stores: no JVM has a locked instruction there. A store from the inner region can still be waiting when the thread loads next ([`x86`](docs/reference/emulated/memory.md#x86)).
