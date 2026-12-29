@@ -36,7 +36,8 @@ fn a_sound_program_ends_as_ever_in_an_odd_run() {
 #[test]
 fn a_hasty_program_ends_otherwise_in_some_odd_runs() {
     let mut lines = BTreeSet::new();
-    for seed in 0..12 {
+    // Which seeds show which depends on the JDK's own code, so there are enough of them for any.
+    for seed in 0..40 {
         lines.extend(said("Hasty", Memory::x86(), seed).0.lines().map(String::from));
     }
     let others = |start: &str, usual: &str| lines.iter().any(|l| l.starts_with(start) && !l.ends_with(usual));
