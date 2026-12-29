@@ -513,6 +513,13 @@ fn a_store_goes_behind_its_loop() {
     assert!(found.contains("0,20 22"), "{found:?}");
 }
 
+/// The loop's store goes behind the loop only where the thread has been in it.
+#[test]
+fn a_store_behind_its_loop_isnt_made_if_the_loop_wasnt_gone_into() {
+    gives("LoopNotTaken", "", &[], &["0,0 00"]);
+    gives("LoopNotTaken", "a", &[About::Loop, About::Poll, About::Leaves, About::Branch], &["0,0 00"]);
+}
+
 /// Neither lets the load go behind the store: they are of one field, and C2 doesn't look whose.
 #[test]
 fn accesses_to_one_field_of_two_objects_stay_in_order() {
@@ -1075,4 +1082,22 @@ fn a_vector_loop_gives_one_thread_what_the_interpreter_does() {
     }
     println!("{chose:?}");
     assert!(["shifts", "over", "arrays", "bigger"].iter().all(|n| chose[n] > 0), "{chose:?}");
+}
+
+/// C2 packs loads and stores of numbers only, so an array of references is filled one element after the other.
+#[test]
+fn a_vector_loop_stores_references_one_by_one() {
+    let (w, _) = second_round("plain");
+    let ways = |c: &Choice| match c.about {
+        About::Loop => c.of - 1,
+        About::Vector => 1,
+        _ => 0,
+    };
+    let number = w.number_for((0, 0), method(&w, &full("bigger")), 0, ways).unwrap();
+    let mut w = w.clone();
+    compile(&mut w, &full("bigger"), 0, number);
+    let jvm = w.jvm(0, 0).unwrap();
+    let code = jvm.disassemble(jvm.compiled_of(method(&w, &full("bigger"))).next().unwrap().0).join("\n");
+    assert!(code.contains("PutVector(Wide"), "{code}");
+    assert!(!code.contains("Vector(Reference") && !code.contains("Vector(Any"), "{code}");
 }

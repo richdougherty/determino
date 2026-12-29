@@ -16,7 +16,7 @@ use crate::compiler::flow::{Tree, B};
 use crate::compiler::graph::{About, Choice, Draw, End, Exit, Graph, Op, Slice, N};
 use crate::compiler::rewrite::User;
 use crate::guest::{stop, Stop};
-use crate::jvm::{Check, Frame, Ins, Jvm, Method, Switch, Thread, Trouble};
+use crate::jvm::{Check, Element, Frame, Ins, Jvm, Method, Switch, Thread, Trouble};
 use crate::memory::hotspot::{FullBarriers, Runs};
 use crate::memory::{Memory, Order};
 use crate::quirks::Quirk;
@@ -399,8 +399,11 @@ impl Writer<'_> {
                 Op::Load(ins, _) | Op::Store(ins, _) => ins,
                 _ => unreachable!("an access"),
             });
-            let bytes = v.len() * size.expect("an access").0.size() as usize;
-            let fits = v.len().is_power_of_two() && (8..=64).contains(&bytes) && v.len() > 1;
+            let each = size.expect("an access").0;
+            let bytes = v.len() * each.size() as usize;
+            // C2 packs only numbers: a reference has barriers of its own to go through.
+            let is_number = !matches!(each, Element::Reference | Element::Any);
+            let fits = is_number && v.len().is_power_of_two() && (8..=64).contains(&bytes) && v.len() > 1;
             if fits && places.windows(2).all(|p| p[0].0 + 1 == p[1].0) {
                 v = places.into_iter().map(|p| p.1).collect();
                 vectors.push(v);

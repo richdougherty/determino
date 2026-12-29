@@ -64,8 +64,8 @@ If a check in compiled code fails (null, index, division by zero, cast, or a bra
 - One thread: 25 small methods give the same results as the interpreter, including exceptions: on `plain` with 60 sets of choices (a run of 3,000 found no difference), and on `arm`, `arm-mixed`, and `views` with 3 sets each.
 - Discarding code at many points in a run, and entering via `over` on many iterations, gives the same output.
 - Two threads: for most of the rewrites above, a small program is compiled in all combinations produced by the choices in question, run in all orders of the two threads' loads and stores on `plain` memory, and its set of results is compared with the expected set.
-- Programs without data races: 40 generated two-thread programs (volatile fields, a lock, a `VarHandle` in the volatile mode, loops over arrays, small methods) are run interpreted and compiled with several sets of choices, in all orders of the two threads' steps, on `plain` and `x86` memory. None prints anything that the interpreter on `plain` memory cannot: `tests/raceless.rs`.
-- Programs with data races: for 80 generated programs, every result that a real JDK 21 printed on x86-64 in 500,000 runs each is among the model's results on `x86` memory.
+- Programs without data races: generated two-thread programs (volatile fields, a lock, a `VarHandle` in the volatile mode, plain data handed over by a volatile flag, loops over arrays, small methods) are run interpreted and compiled with several sets of choices, in all orders of the two threads' steps. None prints anything that the interpreter on `plain` memory cannot: `tests/raceless.rs`. Programs with too many states are left out.
+- Programs with data races: for 60 generated programs, every result that real JVMs printed on x86-64 (JDK 17, 21 and 25, also with only C1 or only C2, and OpenJ9 21; 300,000 to 3,000,000 runs each) is among the model's results on `x86` memory.
 
 ## Not modelled, or simpler
 
