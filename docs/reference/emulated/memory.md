@@ -33,6 +33,8 @@ One memory that all threads see at once.
 
 Store buffers work as in the Intel SDM. If the newest waiting store that overlaps a load holds only part of its bytes, the load cannot happen until that store reaches memory (Intel's optimization manual, on store forwarding). The step `drain 0/0/1` (machine/process/thread) lets a thread's oldest waiting store reach memory.
 
+HotSpot's interpreter calls a native method through a wrapper that has a full barrier on the way back: the thread's stores have reached memory before it goes on. That holds on every memory. It also holds for the JDK's native methods that the compilers have in place with no call (`Object.getClass`, the methods of `Unsafe`), where the program's own interpreted method calls one: the interpreter has a barrier there and compiled code has none. Where the JDK's code is between, as with a `VarHandle` or the atomic classes, there is no barrier in either: that code can be compiled while the program's is not. `Thread.currentThread`, the checksums of `CRC32` and the bit conversions of `Float` and `Double` have no barrier.
+
 Monitors on `x86`:
 
 - Entering a monitor, and leaving one for good, wait until the thread's stores have reached memory: HotSpot does both with a locked instruction.
@@ -101,7 +103,7 @@ An ARM processor, running the instructions that HotSpot of JDK 21 or 25 uses for
 
 - A volatile store followed by a plain load of another place can be reordered in compiled code, not in the interpreter.
 - After the constructor of an object with a `final` field, JDK 21's compiled code has a barrier for everything. The interpreter and JDK 25 have a barrier for stores only, so a later load can run early.
-- The interpreter has a barrier for stores at every `return` of a `void` method, so a store after the call is not seen before a store inside the method. Compiled code has none there.
+- The interpreter has a barrier for stores at every `return` of a `void` method and behind every object or array that it makes, so a store after one of these is not seen before a store ahead of it. Compiled code has none there.
 - On JDK 25, entering a monitor lets an earlier plain store move into the monitor; on JDK 21 it does not. This was read in HotSpot's sources; it has not been seen in compiled code.
 - A store after a monitor can be seen before what was stored inside it, except in JDK 21's interpreter, which leaves a monitor using an atomic instruction that acts as a barrier.
 - Leaving a monitor that a thread waits on (`wait()`) has a full barrier behind it, except in JDK 21's compiled code.
@@ -127,6 +129,8 @@ On `power`, a store reaches each thread independently. Two threads can disagree 
 | `lwsync` | what its thread had before it reaches every other thread before what comes after; does not keep a load behind a store |
 | `sync` | the thread waits until all threads have seen what it had |
 | `isync`, after a load or a compare-and-swap | later loads are no older than that access |
+
+The interpreter has an `lwsync` at every `return` of a `void` method and behind every object or array that it makes. Compiled code has none there.
 
 | Java | Compiled | Interpreted, if different |
 |---|---|---|
@@ -175,6 +179,8 @@ For how to get a 32-bit machine and what else differs, see [the JVM on 32 bits](
 ### Barriers on 32-bit ARM
 
 Where the 64-bit port uses acquiring loads and releasing stores, HotSpot's 32-bit ARM port uses plain accesses and a full barrier, `dmb`.
+
+The interpreter has a barrier for stores behind every object or array that it makes, and none at a `return`.
 
 | Java | 32-bit ARM |
 |---|---|

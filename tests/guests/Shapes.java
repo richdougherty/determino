@@ -244,6 +244,27 @@ public class Shapes {
         public static void main(String[] args) throws Exception { new StoreAfterReturn().run(); }
     }
 
+    /** A native method of the JDK's between the store and the load: the interpreter calls it, C2 has it in place. */
+    static final class StoreBufferingOverNative extends Shape {
+        int a() { x = 1; Class<?> c = getClass(); return c == null ? 9 : y; }
+        int b() { y = 1; Class<?> c = getClass(); return c == null ? 9 : x; }
+        public static void main(String[] args) throws Exception {
+            // Each has run once before the threads come to it, so that compiled code finds all of it linked.
+            StoreBufferingOverNative s = new StoreBufferingOverNative();
+            s.x = s.a() + s.b();
+            s.y = 0;
+            s.x = 0;
+            s.run();
+        }
+    }
+
+    /** The store after an array is made, and the one before. */
+    static final class StoreAfterNew extends Shape {
+        int a() { x = 1; int[] made = new int[1]; y = 1; return made.length - 1; }
+        int b() { int i = y; VarHandle.loadLoadFence(); int j = x; return 10 * i + j; }
+        public static void main(String[] args) throws Exception { new StoreAfterNew().run(); }
+    }
+
     /** The same after a compare-and-swap: as the JDK's own queues have it, a place is taken and then filled. */
     static final class StoreAfterSwap extends Shape {
         int a() { X.compareAndSet(this, 0, 1); y = 1; return 0; }

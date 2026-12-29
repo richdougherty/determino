@@ -217,6 +217,17 @@ fn fault(jvm: &Jvm) -> Trouble {
     Trouble::Throw("java/lang/InternalError", Some(jvm.version.fault().into()))
 }
 
+/// The native methods that HotSpot's interpreter has code of its own for, with no wrapper and so no barrier.
+const INTERPRETERS_OWN: [&str; 7] = [
+    "java/lang/Thread.currentThread(",
+    "java/lang/ref/Reference.get0(",
+    "java/util/zip/CRC32.update",
+    "java/util/zip/CRC32C.update",
+    "java/lang/Float.",
+    "java/lang/Double.",
+    "java/lang/Thread.onSpinWait(",
+];
+
 impl Thread {
     /// The first one runs main; another runs the Thread object that it is given.
     pub(crate) fn new(argument: Option<i64>, stack: u64) -> Thread {
@@ -566,6 +577,9 @@ impl Thread {
                 }
                 _ => Request::Own,
             },
+            Ins::New(_) | Ins::NewArray(_) if self.fences_returns(jvm) => {
+                Request::StoreFence(crate::memory::hotspot::Stays::Made)
+            }
             Ins::Wait(leaves) => Request::Wait { at: top(0) as u64, leaves },
             Ins::Again => Request::Again(top(0) as u64),
             Ins::TryAgain(leaves) => Request::TryAgain { at: top(0) as u64, leaves },
@@ -741,7 +755,18 @@ impl Thread {
                 Stop(format!("the static synchronized method {}: its class has no Class object", m.name)).into()
             );
         }
-        let fences = m.fences;
+        // HotSpot's interpreter calls a native method through the wrapper though a compiler would have it in place, but
+        // for the few that it has code of its own for. Only where the program's own method calls it: the JDK's code
+        // between may be compiled when the program's isn't yet, so there both can be, and the one with no barrier stays.
+        let called_by_the_program = self.frames.last().is_some_and(|f| {
+            let by = &jvm.methods[f.method as usize];
+            by.member.is_some() && !jvm.is_jdks(by.class) && !jvm.compiled.contains_key(&f.method)
+        });
+        let fences = m.fences
+            || m.flags & crate::jvm::link::NATIVE != 0
+                && jvm.flavour == crate::jvm::flavour::Flavour::HotSpot
+                && !INTERPRETERS_OWN.iter().any(|own| m.name.starts_with(own))
+                && called_by_the_program;
         self.slots.fill_up(base + m.locals as usize);
         self.frames.push(Frame {
             method,

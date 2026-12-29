@@ -375,7 +375,14 @@ fn gives(name: &str, which: &str, free: &[About], expected: &[&str]) {
 
 /// The same on a machine whose JVM is OpenJ9, with all its choices free.
 fn openj9_gives(name: &str, which: &str, expected: &[&str]) {
-    let w = two_threads_of("openj9", name, "plain");
+    openj9_gives_with(name, which, &[], expected);
+}
+
+fn openj9_gives_with(name: &str, which: &str, quirks: &[(&str, bool)], expected: &[&str]) {
+    let mut w = two_threads_of("openj9", name, "plain");
+    for (quirk, on) in quirks {
+        w.machines[0].set_quirk(quirk, *on).unwrap();
+    }
     let found = compiled_in(w, name, which, &EVERY);
     let found: Vec<&str> = found.iter().map(|s| s.as_str()).collect();
     assert_eq!(found, expected, "{name}, {which} compiled by OpenJ9");
@@ -388,6 +395,27 @@ fn openj9_moves_only_loads_and_only_down() {
     openj9_gives("TwoAndTwo", "a", &["0,0 11", "0,1 11", "0,11 11"]);
     openj9_gives("TwoAndTwo", "b", &["0,0 11", "0,1 11", "0,10 11", "0,11 11"]);
     openj9_gives("StorePassesLoad", "ab", &["0,0 11", "0,1 11", "1,0 11", "1,1 11"]);
+}
+
+/// With both fences in their places one of the two threads has to see what the other stored. OpenJ9's hot level leaves the
+/// first store out all the same; the machine does so only if the quirk is asked for.
+#[test]
+fn openj9_leaves_out_a_store_that_is_written_over_behind_a_fence() {
+    let right = ["0,1 21", "0,2 21", "1,0 21", "1,1 21", "1,2 21"];
+    openj9_gives("WritesOverBehindFence", "a", &right);
+    let with = [("openj9-store-over-fence", true)];
+    openj9_gives_with(
+        "WritesOverBehindFence",
+        "a",
+        &with,
+        &["0,0 21", "0,1 21", "0,2 21", "1,0 21", "1,1 21", "1,2 21"],
+    );
+    gives("WritesOverBehindFence", "a", &EVERY, &right);
+    // HotSpot's hasn't it, and a machine on OpenJ9 hasn't it from the start.
+    let w = two_threads_of("openj9", "WritesOverBehindFence", "plain");
+    assert!(w.machines[0].all_quirks().contains(&("openj9-store-over-fence", false)));
+    let mut w = java(&guest("WritesOverBehindFence"), "plain");
+    assert!(w.machines[0].set_quirk("openj9-store-over-fence", true).is_err());
 }
 
 /// C2 lets a plain load go behind a volatile one that comes after it.

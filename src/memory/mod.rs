@@ -320,12 +320,13 @@ impl Memory {
         }
     }
 
-    /// Whether HotSpot's interpreter has a barrier of stores where it leaves a method that gives nothing back: the one
-    /// for AArch64 does, at every `return`. The thread asks for it only then, so that elsewhere a return stays its own step.
+    /// Whether HotSpot's interpreter may have a barrier of stores where it leaves a method that gives nothing back or
+    /// has made an object: the ones for ARM and POWER do. The thread asks for it only then, so that elsewhere these stay
+    /// steps of their own.
     pub fn interpreter_fences_returns(&self) -> bool {
         match self.own() {
-            Backend::Arm { code, .. } => {
-                code.all.cpu != Cpu::Narrow && (code.by_thread.is_some() || code.all.runs == Runs::Interpreter)
+            Backend::Arm { code, .. } | Backend::Power { code, .. } => {
+                !code.all.openj9 && (code.by_thread.is_some() || code.all.runs == Runs::Interpreter)
             }
             _ => false,
         }
