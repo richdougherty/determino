@@ -1,5 +1,9 @@
 # Changes
 
+## 0.48.0, 29 December 2026
+
+- On `arm` and `power` memory a thread's later stores can go out while a load is still on its way whose value is only divided, or only stored into an array of bytes. Until now a division of whole numbers waited for both of its numbers, and such a store for its value, so some orders that the processors allow were not found. A division by 0 still throws at once, whatever is divided.
+
 ## 0.47.0, 29 December 2026
 
 - A method can be compiled on OpenJ9: its code keeps the program's order, and on a `-mixed` memory its thread then has the instructions of OpenJ9's compiler ([OpenJ9](docs/reference/emulated/openj9.md)). Its optimisations are not modelled.
