@@ -1,0 +1,179 @@
+# Play a server from the script
+
+Test a client against a server that your script plays: answer each request from Python, hold an answer back, split it, or replay what a real server said.
+
+The program under test connects to a port on another machine of the world. No program runs there. A [scripted process](started-programs.md) accepts the connections and reads what arrives, and your handlers decide what goes back and when. The server's state is ordinary Python state in your script, and every byte that crossed each connection is on record.
+
+## Answer requests
+
+`AsksLater` connects, sleeps five seconds, sends `ask`, and waits at most one second for a line:
+
+```java
+import java.io.*;
+import java.net.*;
+
+public class AsksLater {
+    public static void main(String[] args) throws Exception {
+        try (Socket socket = new Socket(args[0], Integer.parseInt(args[1]))) {
+            socket.setSoTimeout(1000);
+            Thread.sleep(5000);
+            socket.getOutputStream().write("ask\n".getBytes());
+            try {
+                System.out.println("answer: " + new BufferedReader(new InputStreamReader(socket.getInputStream())).readLine());
+            } catch (SocketTimeoutException e) {
+                System.out.println("no answer within a second");
+            }
+        }
+    }
+}
+```
+
+Create a `determino.Server` on a port, set `on_data`, and pass the server's address to the program:
+
+```python
+import determino
+
+world = determino.World()
+server = determino.Server(world, 7000)
+server.on_data = lambda connection, data: connection.send(b"here\n")
+program = world.java("classes", "AsksLater", arguments=[server.machine.address, "7000"])
+world.run()
+print(program.console)
+print(server.transcript())
+```
+
+```text
+answer: here
+
+0 <- b'ask\n'
+0 -> b'here\n'
+```
+
+The handlers are `on_connect(connection)`, `on_data(connection, data)`, and `on_close(connection)`. `connection.unread` collects what arrived, for a handler that waits for a whole message. `server.connections` lists the connections in the order they were accepted, and `connection.log` has what each one carried.
+
+## Hold an answer back
+
+Set `connection.holding = True` and `send` keeps answers in `connection.held` until you call `connection.release()`. This lets one script test both orders of a race between an answer and a timeout.
+
+```python
+world = determino.World()
+server = determino.Server(world, 7000)
+server.on_connect = lambda connection: setattr(connection, "holding", True)
+server.on_data = lambda connection, data: connection.send(b"here\n")
+program = world.java("classes", "AsksLater", arguments=[server.machine.address, "7000"])
+
+world.pass_time(5)                      # the program sleeps, then asks
+print(server.connections[0].held)
+for line in world.where().splitlines()[:2]:
+    print(line)
+```
+
+```text
+[b'here\n']
+server: scripted, waits
+main: runnable; in AsksLater.main:11
+```
+
+The request has arrived, the answer is held, and `main` is in its read. Copy the world and take each branch:
+
+```python
+late = world.copy()
+late.run()                              # nobody releases the answer: the second passes
+print(late.machines[1].console)
+
+server.connections[0].release()
+world.run()                             # the answer arrives first
+print(program.console)
+```
+
+```text
+no answer within a second
+
+answer: here
+```
+
+`connection.release(1)` sends only the first held answer, so a script can also deliver answers one at a time or put a step of the program between two of them.
+
+## Copies and the debugger
+
+A copy of the world gets a server of its own, with the same connections, logs, held answers, and a copy of the attributes that your handlers keep on the server. `server.on(copy)` returns it:
+
+```python
+print(server.on(late).transcript())
+```
+
+```text
+0 <- b'ask\n'
+```
+
+Keep handler state on the server object (`server.seen = []`) rather than in variables that a lambda closes over, so that each copy has its own.
+
+`determino.debug(world)` opens the [line debugger](debugger.md) on a world that a script built, with the played server attached. `back` and `restore` work, because the debugger goes back by copies. A world with a played server cannot rewind in itself (`world.undo()`, `world.back_to(...)`): the script's state would not rewind with it. Keep a copy instead.
+
+## Replay a recorded server
+
+`python3 -m determino.record LISTEN_PORT SERVER_PORT FILE` is a proxy between a real client and a real server on your computer. It writes what each side said, in order, to `FILE`:
+
+```sh
+python3 -m determino.record 3399 3306 session.json      # then run the real client against port 3399
+```
+
+A recording is a list of connections, each a list of `["c" or "s", hex]` chunks. This one is written by hand to keep the sample complete: the client asks, and the server answers with one line.
+
+```python
+import json
+
+with open("session.json", "w") as f:
+    json.dump([[["c", b"ask\n".hex()], ["s", b"a recorded answer\n".hex()]]], f)
+```
+
+`determino.Replayed` plays the server's side of a recording in a world:
+
+```python
+world = determino.World()
+recorded = determino.Replayed(world, 7000, "session.json", determino.lines)
+program = world.java("classes", "AsksLater", arguments=[recorded.machine.address, "7000"])
+world.run()
+print(program.console)
+```
+
+```text
+answer: a recorded answer
+```
+
+The client's requests are counted, not compared, because they differ between runs (process ids, names, times). What the server said after the client's n-th message is said after the n-th again. A function tells where one message of the protocol ends: `determino.mysql_packets` (the default) for the MySQL protocol, `determino.lines` for protocols of lines, or your own.
+
+To hold answers back from some point on, set `keep_back_from` to a turn number. `turn_asking` finds the turn by what the recorded client sent:
+
+```python
+world = determino.World()
+recorded = determino.Replayed(world, 7000, "session.json", determino.lines)
+recorded.keep_back_from = recorded.turn_asking("ask")
+program = world.java("classes", "AsksLater", arguments=[recorded.machine.address, "7000"])
+world.pass_time(5)
+print(recorded.connections[0].held)
+recorded.connections[0].release(1)      # let one message of the answer go
+world.run()
+print(program.console)
+```
+
+```text
+[b'a recorded answer\n']
+answer: a recorded answer
+```
+
+A replayed server knows only the recorded conversation. If the program takes a path that the real client did not take, the server says nothing more, and the run rests with the program waiting: `world.where()` shows where.
+
+## How the server gets its turns
+
+The server's process waits, as a real server does in `epoll_wait`, until its listener or one of its connections has something to read. It wakes by a step of its own (`world.possible_steps()` lists it), and a run then calls the server's handlers before it does anything else. Time moves only when nothing else can happen, so an answer that is due arrives before a timeout that would give up on it.
+
+Hold the server like any thread to delay everything it does: `world.run(hold=[server.process.main])`.
+
+You can build other played parts on the same two calls. `process.wait_on(watcher)` makes a scripted process wait for the files that a watcher watches, and `world.attach(process, act)` has every run call `act` when the process wakes. See [`ScriptedProcess`](../reference/python.md#scriptedprocess) and [`World.attach`](../reference/python.md#world).
+
+## See also
+
+- [Script the programs that yours starts](started-programs.md): scripted processes
+- [Run several machines](several-machines.md): partitions and clocks between the program and the server
+- [Write tests](tests.md): points, holds, and how a run ended

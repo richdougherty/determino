@@ -333,3 +333,49 @@ fn a_signal_ends_a_jvm_that_has_just_begun() {
     assert_eq!(w.machines[0].processes[0].ended, Some(143));
     assert!(!w.step(Step::Signal(0, 0, 15)).unwrap());
 }
+
+/// A server as a script plays it: between its calls it waits for what its watch has to tell, is woken by a step of
+/// its own, and the run ends there, before any time goes by.
+#[test]
+fn a_scripted_process_that_waits_is_woken_by_its_own_step_and_the_run_ends_there() {
+    use determino::drive::{empty_machine, Ended};
+    use determino::net::ip::Ip;
+    use determino::net::sockets::Address;
+    let mut w = World::default();
+    let (server, client) = (w.add(empty_machine("server")), w.add(empty_machine("client")));
+    let s = w.machines[server as usize].add_scripted("server", vec![]);
+    let c = w.machines[client as usize].add_scripted("client", vec![]);
+    let does = |w: &mut World, m: u32, p: u32, call: Call| w.scripted_call(m, p, call).unwrap();
+    let listener = number(does(&mut w, server, s, Call::Socket));
+    let to = Address { ip: Ip::Four(0), port: 7000 };
+    does(&mut w, server, s, Call::Bind { fd: listener, to });
+    does(&mut w, server, s, Call::Listen { fd: listener, backlog: 50 });
+    let watcher = number(does(&mut w, server, s, Call::Watcher));
+    does(&mut w, server, s, Call::Watch { watcher, fd: listener, on: true });
+    w.scripted_waits(server, s, Some(watcher)).unwrap();
+    // With nothing to hear of, it falls asleep in its wait, and the world rests.
+    assert_eq!(w.run(&Run::default()).unwrap().0, Ended::Rests);
+    assert_eq!(w.scripted_woken(server, s), None);
+    // Asked to accept when nobody has come, it does nothing, and the world is as it was: it sleeps on.
+    let asleep = w.clone();
+    assert_eq!(does(&mut w, server, s, Call::Accept { fd: listener }), None);
+    assert!(w == asleep);
+    // A client connects, by a call that it is left standing in.
+    let socket = number(does(&mut w, client, c, Call::Socket));
+    let to = Address { ip: Ip::Four(w.machines[server as usize].sockets.ip), port: 7000 };
+    w.machines[client as usize].set_scripted_call(c, Call::Connect { fd: socket, to }).unwrap();
+    let before = w.machines[server as usize].counter.cycles;
+    assert_eq!(w.run(&Run::default()).unwrap().0, Ended::Scripted((server, s, 0)));
+    assert_eq!(w.machines[server as usize].counter.cycles, before, "no time has gone by");
+    // What woke it is told once, and then it waits again: for the same, which nobody has accepted.
+    assert_eq!(w.scripted_woken(server, s).map(|all| all.iter().map(|(fd, _)| *fd).collect()), Some(vec![listener]));
+    assert_eq!(w.scripted_woken(server, s), None);
+    assert_eq!(w.run(&Run::default()).unwrap().0, Ended::Scripted((server, s, 0)));
+    w.scripted_woken(server, s);
+    // A call that it is told to do while it sleeps in its wait takes it out of the wait.
+    assert!(matches!(does(&mut w, server, s, Call::Accept { fd: listener }), Some(CallResult::Open(_))));
+    assert_eq!(w.run(&Run::default()).unwrap().0, Ended::Rests);
+    // Told to wait no more, it stands before nothing.
+    w.scripted_waits(server, s, None).unwrap();
+    assert!(w.machines[server as usize].scripted(s).unwrap().next().is_none());
+}

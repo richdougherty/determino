@@ -490,7 +490,7 @@ class Adapter:
                     return self.stopped(why[0], ended.thread, **why[1])
                 if not leaves(ended.thread, [p for who, p in points if not who or ended.thread.who in who]):
                     waits.append((ended.thread, position(ended.thread)))
-            elif ended.reason != "limit":
+            elif ended.reason not in ("limit", "scripted"):
                 if stepping and stepping.is_gone and self.world.rest().kind == "goes":
                     # The thread that was stepped has ended, and the others stood still for it.
                     return self.stopped("pause", self.world.threads[0], description="The thread has ended")

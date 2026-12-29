@@ -1,5 +1,14 @@
 # Changes
 
+## 0.64.0, 30 December 2026
+
+- [`determino.Server`](docs/guides/played-server.md) is a server that the script plays. The program under test connects to it, and Python handlers (`on_connect`, `on_data`, `on_close`) decide what goes back and when. `connection.holding` keeps answers back until `connection.release()`, and `server.transcript()` prints what each connection carried.
+- `determino.Replayed` plays the server's side of a conversation that `python3 -m determino.record` recorded between a real client and a real server.
+- A scripted process can wait for its files: `process.watcher()`, `watcher.watch(file)`, and `process.wait_on(watcher)`. It wakes by a step of its own when a watched file has something to read, before any time passes. `World.attach(process, act)` has every run call `act` at that moment. A run with nothing attached ends there, and `Ended.reason` is `"scripted"`.
+- A copy of a world gets its own copy of each played server. `determino.debug(world)` opens the line debugger on a world that a script built, and `back` works with a played server attached.
+- An `accept` or `read` of a scripted process that would have to wait leaves the world untouched and costs no copy of it.
+- In Rust, `World::scripted_waits` and `World::scripted_woken` are the wait, and a run that wakes such a process ends as `Ended::Scripted`.
+
 ## 0.63.0, 30 December 2026
 
 - Three more [points](docs/reference/points-and-steps.md#points). `"returns Till.pay"` stops a thread before a method returns, with the value that it returns as the last of `thread.calls[0].operands`. `"ArrayList.add from Till.pay"` is a method only when the second method called it. `"throws IllegalStateException"` is a `throw` of an exception of that class or of a subclass.

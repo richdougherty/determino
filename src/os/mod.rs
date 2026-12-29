@@ -568,20 +568,38 @@ impl Machine {
         }
     }
 
+    pub fn scripted_mut(&mut self, p: u32) -> Option<&mut scripted::Thread> {
+        match &mut self.processes.get_mut(p as usize)?.threads.first_mut()?.body {
+            Body::Scripted(t) => Some(t),
+            _ => None,
+        }
+    }
+
+    /// A scripted process that sleeps in its wait between two calls sleeps there no more, as if it had not come to it
+    /// yet: it is told to do something else first, or to wait for another.
+    pub fn leaves_wait(&mut self, p: u32) {
+        if self.scripted(p).is_none_or(|t| t.is_in_call()) {
+            return;
+        }
+        if let Some(c) = self.processes[p as usize].calls.remove(&0) {
+            self.closed(c.open);
+            self.notice();
+        }
+    }
+
     /// It stands before this call now, and what came of the last is forgotten.
     pub fn set_scripted_call(&mut self, p: u32, call: scripted::Call) -> Result<(), String> {
         let call = match call {
             scripted::Call::Rename { path, to } if self.system.is_windows() => scripted::Call::Move { path, to },
             call => call,
         };
+        self.leaves_wait(p);
         let process =
             self.processes.get_mut(p as usize).filter(|p| p.ended.is_none()).ok_or("the process has ended")?;
         match &mut process.threads[0].body {
-            Body::Scripted(t) if t.next().is_some() => {
-                Err(format!("it is still in the last call:\n{}", t.format_state()))
-            }
+            Body::Scripted(t) if t.is_in_call() => Err(format!("it is still in the last call:\n{}", t.format_state())),
             Body::Scripted(t) => {
-                *t = scripted::Thread { call: Some(call), answer: None };
+                (t.call, t.answer) = (Some(call), None);
                 Ok(())
             }
             _ => Err("it has a program of its own".into()),

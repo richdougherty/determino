@@ -6,7 +6,7 @@ import contextlib
 import fnmatch
 import json
 import os
-from typing import Iterable, Iterator, Mapping, NamedTuple, Optional, Union
+from typing import Callable, Iterable, Iterator, Mapping, NamedTuple, Optional, Union
 
 from . import _kept
 from ._determino import World as _NativeWorld
@@ -20,7 +20,9 @@ from ._thread import Hold, Thread
 
 class Ended:
     """How a run ended. `thread` is the thread standing at a point, and `point` is that point. Without those, either nothing else
-    can happen except perhaps what was held (`rests`), or the step limit was reached (`limit`).
+    can happen except perhaps what was held (`rests`), or the step limit was reached (`limit`). A run also ends
+    (`scripted`, with the process as `woken`) when a scripted process is woken from its wait and nothing is attached
+    to it (`World.attach`).
 
     steps_by_thread: the threads that took steps in the run, each with its count, the busiest first. Steps that are no
         thread's (time, the disk, the network) are in `steps` only.
@@ -31,6 +33,7 @@ class Ended:
         self.reason, self.thread, self.point, self.steps = reason, thread, point, steps
         self.steps_by_thread = sorted(steps_by_thread, key=lambda t: -t[1])
         self.seconds = seconds
+        self.woken: Optional[Process] = None
 
     def __bool__(self) -> bool:
         return self.thread is not None
@@ -103,6 +106,8 @@ class World:
     def __init__(self) -> None:
         self._native = _NativeWorld()
         self._profile: Optional[Profile] = None
+        self._attached: dict[tuple[int, int], Callable[[], object]] = {}
+        self._follows: dict[tuple[int, int], Callable[[World], object]] = {}
 
     @contextlib.contextmanager
     def profile(self, every: int = 1009) -> Iterator[Profile]:
@@ -245,14 +250,49 @@ class World:
         count until it has left it."""
         hold = self._held(hold)
         parts = {h for h in hold if isinstance(h, str)}
-        reason, who, reached, steps, by_thread, gone = self._native.run(
-            [t.who for t in hold if not isinstance(t, str)], [t.who for t in only],
-            [(threads, p.words) for threads, p in points], turn, max_steps,
-            0.0 if "time" in parts else seconds, "network" not in parts, "disk" not in parts, chaos,
-            [t.who for t in past], self._profile._native if self._profile else None)
-        thread = Thread(self, who) if who is not None else None
-        return Ended(reason, thread, points[reached][1] if reached is not None else None, steps,
-                     [(Thread(self, t), n) for t, n in by_thread], gone)
+        held, alone, past = [t.who for t in hold if not isinstance(t, str)], [t.who for t in only], [t.who for t in past]
+        steps, gone, tally = 0, 0.0, {}
+        # What single steps woke.
+        for act in list(self._attached.values()):
+            act()
+        while True:
+            left = 0.0 if "time" in parts else None if seconds is None else max(seconds - gone, 0.0)
+            reason, who, reached, more, by_thread, went = self._native.run(
+                held, alone, [(threads, p.words) for threads, p in points], turn, max(max_steps - steps, 0), left,
+                "network" not in parts, "disk" not in parts, chaos, past, self._profile._native if self._profile else None)
+            steps, gone = steps + more, gone + went
+            for t, n in by_thread:
+                tally[t] = tally.get(t, 0) + n
+            # A process that the script plays was woken: its part is played now, and the run goes on.
+            act = self._attached.get(who[:2]) if reason == "scripted" else None
+            if act is None:
+                break
+            act()
+            if steps >= max_steps:
+                reason, who = "limit", None
+                break
+        thread = Thread(self, who) if who is not None and reason == "at" else None
+        ended = Ended(reason, thread, points[reached][1] if reached is not None else None, steps,
+                      [(Thread(self, t), n) for t, n in tally.items()], gone)
+        if reason == "scripted":
+            ended.woken = Thread(self, who).process
+        return ended
+
+    def attach(self, process: Process, act: Callable[[], object], follow: Optional[Callable[[World], object]] = None) -> None:
+        """The script plays this scripted process: every run calls `act` when the process has been woken from its wait
+        (`ScriptedProcess.wait_on`), and then goes on. The process wakes by a step of its own, as soon as what it waits
+        for is there and before any time goes by, so an answer that is due comes before a timer that would give up on
+        it. `act` has to take what woke the process (accept the connection, read the bytes), or the process is woken
+        for the same again at once. `determino.Server` is built on this.
+
+        follow: called with each copy of the world (`World.copy`), to attach to the copy's process whatever plays it there,
+            with a copy of the script's own state. Without it, a copy has the process as it is and nothing attached.
+
+        A world with something attached does not go back in itself (`undo`, `back_to`), since the script's state would
+        not go back with it: keep a copy and go on from that."""
+        self._attached[process._id] = act
+        if follow is not None:
+            self._follows[process._id] = follow
 
     def _held(self, hold: Iterable[Hold]) -> list[Hold]:
         """What to hold, with each name or pattern of threads replaced by the live threads it names."""
@@ -293,7 +333,11 @@ class World:
             own = [c for c in t.calls if c.class_name]
             calls = [c for c in own if not c.class_name.startswith(("java.", "jdk.", "sun."))][:2] or own[:1]
             at = " < ".join(f"{c.class_name}.{c.method}" + (f":{c.line}" if c.line is not None else "") for c in calls)
-            lines.append(f"{t.name or t._step_id}: {state}" + (f"; in {at}" if at else ""))
+            name = t.name or t._step_id
+            if self._native.is_scripted(t.who[:2]):
+                # A process that a script drives has no program to be anywhere in.
+                name, state = (t.process.command or [name])[0], "scripted" + ("" if t.can_go else ", waits")
+            lines.append(f"{name}: {state}" + (f"; in {at}" if at else ""))
         return "\n".join(lines)
 
     @property
@@ -322,6 +366,7 @@ class World:
         return self._travel_to(points, True)
 
     def _travel_to(self, points: tuple, forward: bool) -> Optional[Thread]:
+        self._require_no_script()
         self._require_history()
         until = points[0] if len(points) == 1 else points
         found = self._native.goes_to([(threads, p.words) for threads, p in points_by_thread(until)], forward)
@@ -329,11 +374,13 @@ class World:
 
     def undo(self) -> bool:
         """Rewinds to before the last run, change, or sequence of single steps. Returns False if there is nothing to undo."""
+        self._require_no_script()
         self._require_history()
         return self._native.undo()
 
     def redo(self) -> bool:
         """Replays forward past the last undone run, change, or sequence of steps. Returns False if there is nothing to redo."""
+        self._require_no_script()
         self._require_history()
         return self._native.redo()
 
@@ -347,6 +394,11 @@ class World:
         """Executes the lines of a script on a world matching the one it began with. Raises ValueError if a line cannot run here,
         after applying all lines before it."""
         self._native.follow(list(script))
+
+    def _require_no_script(self) -> None:
+        if self._attached:
+            raise ValueError("a world with a process that a script plays does not go back in itself: keep a copy "
+                             "(World.copy) and go on from that")
 
     def _require_history(self) -> None:
         if not self._native.history:
@@ -416,6 +468,9 @@ class World:
     def copy(self) -> World:
         world = World()
         world._native = self._native.copy()
+        # A script that plays a process of this world plays the copy's as well, if it said how (`attach`).
+        for follow in list(self._follows.values()):
+            follow(world)
         return world
 
     def changes_since(self, before: World) -> dict:

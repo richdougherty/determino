@@ -16,6 +16,8 @@ any single step named by `world.possible_steps()`. Identical calls give the same
 
 from types import FunctionType
 
+from typing import Optional
+
 from ._compiled import Compiled, Way
 from ._determino import CHOICES, COMPONENTS
 from ._errors import DeterminoError, NotModelled, NotReached
@@ -24,17 +26,32 @@ from ._machine import Machine
 from ._points import ENDS, Point, begins, creates, instruction, line, method, place, returns, says, text, throws
 from ._process import Clearable, Process
 from ._profile import Profile, Steps
+from ._served import Connection, Server
+from ._replayed import Replayed, lines, mysql_packets
 from ._scripted import File, ScriptedProcess
 from ._thread import Hold, IdleLocal, Thread
 from ._values import Array, Call, Object, address, class_name, fields
 from ._views import View, Views
 from ._world import Ended, Fault, Rest, Waits, World
 
+
+
+def debug(world: World, source: Optional[str] = None) -> None:
+    """Opens the line debugger on a world that a script has built, at the moment where the script stands: with its
+    machines, held threads, faults, and the servers that the script plays (`Server`). The commands are those of
+    `python3 -m determino --line`. Returns when the session ends with `quit` or the end of the input.
+
+    source: the directory of the program's source files, to list lines."""
+    from .debugger import Debugger, interact
+    interact(Debugger(world, source))
+
+
 __all__ = [
-    "Array", "CHOICES", "COMPONENTS", "Call", "Clearable", "Compiled", "DeterminoError", "ENDS", "Ended", "Fault", "File", "Hold", "IdleLocal", "Machine",
-    "NotModelled", "NotReached", "Object", "Point", "Process", "Profile", "Rest", "ScriptedProcess", "Steps", "Thread", "View", "Views",
-    "Waits", "Way", "World",
-    "address", "begins", "class_name", "creates", "fields", "instruction", "kept", "line", "method", "place", "returns", "says", "text", "throws",
+    "Array", "CHOICES", "COMPONENTS", "Call", "Clearable", "Compiled", "Connection", "DeterminoError", "ENDS", "Ended", "Fault", "File", "Hold",
+    "IdleLocal", "Machine", "NotModelled", "NotReached", "Object", "Point", "Process", "Profile", "Replayed", "Rest", "ScriptedProcess", "Server",
+    "Steps", "Thread", "View", "Views", "Waits", "Way", "World",
+    "address", "begins", "class_name", "creates", "debug", "fields", "instruction", "kept", "line", "lines", "method", "mysql_packets", "place",
+    "returns", "says", "text", "throws",
 ]
 
 # The private modules only divide the source: users see one module.

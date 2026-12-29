@@ -10,6 +10,7 @@
 - [Cut the power](guides/power-cuts.md)
 - [Run several machines](guides/several-machines.md), with a network that fails and clocks that differ
 - [Run several processes](guides/several-processes.md) on one machine, kill one, or script one yourself
+- [Play a server from the script](guides/played-server.md): answer, delay, or replay what a client's server says
 - [Script the programs that yours starts](guides/started-programs.md) with `ProcessBuilder`, or ask a JVM to end
 - [Run a program under chaos](guides/chaos.md): legal but unusual thread order, delays, and short reads and writes
 - [Trigger failures and garbage collection](guides/failures.md) at a step you choose

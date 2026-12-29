@@ -315,6 +315,18 @@ impl PyWorld {
         self.0.machines[of.0 as usize].set_scripted_call(of.1, call).map_err(wrong)
     }
 
+    /// Between its calls it waits for what this watch of its has to tell, or no more.
+    fn waits_on(&mut self, of: (u32, u32), watch: Option<u32>) -> PyResult<()> {
+        self.of(of)?;
+        self.0.scripted_waits(of.0, of.1, watch).map_err(wrong)
+    }
+
+    /// What woke it from its wait, number and events of each, taken. None: nothing has.
+    fn woken(&mut self, of: (u32, u32)) -> PyResult<Option<Vec<(u32, u32)>>> {
+        self.of(of)?;
+        Ok(self.0.scripted_woken(of.0, of.1))
+    }
+
     /// What came of its last call. None: it is still in it, or has done none.
     fn answer(&self, of: (u32, u32)) -> PyResult<Option<CallResult>> {
         self.of(of)?;
@@ -707,6 +719,7 @@ impl PyWorld {
             Ended::At(who, i) => ("at", Some(who), Some(i)),
             Ended::Rests => ("rests", None, None),
             Ended::Long => ("limit", None, None),
+            Ended::Scripted(who) => ("scripted", Some(who), None),
             Ended::Interrupted => match self.1.lock().expect("nobody panics with it").take() {
                 Some(e) => return Err(e),
                 None => ("limit", None, None),

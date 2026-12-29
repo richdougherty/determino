@@ -747,6 +747,8 @@ class Debugger:
                 self.say(f"about to throw {determino.class_name(thrown)}")
         elif ended.reason == "limit":
             self.say(f"still running after {ended.steps} steps; run `go` again to continue, or `threads` to inspect threads")
+        elif ended.reason == "scripted":
+            self.say(f"after {ended.steps} steps, {ended.woken} was woken from its wait, and no script is attached to it")
         else:
             held = f"; held: {', '.join(map(str, self.all_held))}" if self.all_held else ""
             self.say(f"after {ended.steps} steps, nothing more can happen{held}")
@@ -1391,6 +1393,11 @@ def main(args: list[str]) -> int:
                     print(f"> {line.strip()}")
                     if not d.command(line):
                         return 0
+    return interact(d)
+
+
+def interact(d: Debugger) -> int:
+    """Reads commands for a debugger from standard input until `quit` or the end of the input."""
     prompt = "> " if sys.stdin.isatty() else ""
     if prompt:
         try:

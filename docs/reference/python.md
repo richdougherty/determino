@@ -7,6 +7,9 @@ Written from the library's own words by `scripts/python_reference.py`. `help(det
 [Process](#process) ·
 [ScriptedProcess](#scriptedprocess) ·
 [File](#file) ·
+[Server](#server) ·
+[Connection](#connection) ·
+[Replayed](#replayed) ·
 [Thread](#thread) ·
 [Call](#call) ·
 [Object](#object) ·
@@ -120,6 +123,20 @@ Runs in a plain schedule until a thread stands at one of the points, or nothing 
     program still completes. The same seed on the same world gives the same run.
 - `again`: a thread that stands at one of the points now passes it and stops the run when it reaches a point the next
     time. Without it, such a thread ends the run at once, after 0 steps.
+
+**`attach(process, act, follow=None)`**
+
+The script plays this scripted process: every run calls `act` when the process has been woken from its wait
+(`ScriptedProcess.wait_on`), and then goes on. The process wakes by a step of its own, as soon as what it waits
+for is there and before any time goes by, so an answer that is due comes before a timer that would give up on
+it. `act` has to take what woke the process (accept the connection, read the bytes), or the process is woken
+for the same again at once. `determino.Server` is built on this.
+
+- `follow`: called with each copy of the world (`World.copy`), to attach to the copy's process whatever plays it there,
+    with a copy of the script's own state. Without it, a copy has the process as it is and nothing attached.
+
+A world with something attached does not go back in itself (`undo`, `back_to`), since the script's state would
+not go back with it: keep a copy and go on from that.
 
 **`pass_time(seconds, hold=(), *, max_steps=100000000)`**
 
@@ -610,6 +627,21 @@ this is mostly used with `now=False`.
 
 Listens for incoming connections on this port; `accept` returns them.
 
+**`watcher()`**
+
+Something that tells which of the files it watches have something to read: a connection to accept on a
+listener, bytes on a connection, or the other end's close. `watcher.watch(file)` adds a file.
+
+**`wait_on(watcher)`**
+
+Between its calls, the process waits from now on for what this watcher has to tell; with None, no more.
+When a file that the watcher watches has something, the process wakes as a step of its own in a run, before
+any time goes by, and the run calls what `World.attach` gave for the process.
+
+**`woken()`**
+
+The files that woke the process from its wait, once: the process then waits again. None if nothing woke it.
+
 **`print(words)`**
 
 Writes to the console.
@@ -652,6 +684,12 @@ returns False.
 
 **`unlock(start=0, count=9223372036854775807, *, now=True)`**
 
+**`watch(file)`**
+
+This file, a watcher (`ScriptedProcess.watcher`), tells from now on when `file` has something to read.
+
+**`unwatch(file)`**
+
 **`accept(*, now=True)`**
 
 Accepts the next incoming connection on a listening port.
@@ -661,6 +699,75 @@ Accepts the next incoming connection on a listening port.
 Closes the write half of the connection; data sent by the other end can still be read.
 
 **`close(*, now=True)`**
+
+## Server
+
+A server that the script plays, listening on `port` of a machine of its own (or of `machine`).
+
+Set the handlers to say what it does: `on_connect(connection)`, `on_data(connection, data)` and
+`on_close(connection)`. A handler answers with `connection.send(...)`, at once or later; `connection.holding = True`
+keeps answers back until `connection.release()`. `machine.address` is what the program connects to.
+
+**`on(world)`**
+
+The server of a copy of its world (`World.copy`): the copy's own from the moment of the copy, with the same
+connections, what they have said so far, and the handlers' state (a shallow copy of each attribute, a copy of
+each list and dict). The original stays with its world.
+
+**`serve()`**
+
+Accepts what waits to be accepted, reads what has arrived, and tells the handlers. Whether there was anything.
+
+**`transcript()`**
+
+What went over each connection, for a person to read.
+
+## Connection
+
+One connection that a `Server` has accepted. `server.connections` lists them in the order they were accepted.
+
+**`send(data)`**
+
+Sends now, or keeps it back while `holding` is true.
+
+**`release(count=None)`**
+
+Sends the first `count` answers that were kept back (all of them without a count).
+
+**`close()`**
+
+Closes the server's end. The program reads the end of the stream.
+
+## Replayed
+
+A `Server` that says again what a real server said, from a recording made with `python3 -m determino.record`
+(a file's name, or its content). `messages` tells where one message of the protocol ends: `mysql_packets` or `lines`.
+`connection` chooses which of the recorded connections is played.
+
+`turns`: for each, how many messages the client sends first and the messages the server answers with. A
+recording that begins with the server speaking has a first turn of no client messages.
+
+`keep_back_from`: from this turn on the answers are not sent but kept, message by message, in the connection's
+`held`, for the script to let go with `connection.release(count)`.
+
+**`on(world)`**
+
+The server of a copy of its world (`World.copy`): the copy's own from the moment of the copy, with the same
+connections, what they have said so far, and the handlers' state (a shallow copy of each attribute, a copy of
+each list and dict). The original stays with its world.
+
+**`serve()`**
+
+Accepts what waits to be accepted, reads what has arrived, and tells the handlers. Whether there was anything.
+
+**`transcript()`**
+
+What went over each connection, for a person to read.
+
+**`turn_asking(words)`**
+
+The number of the first turn before which the recorded client sent these words (bytes or a string), for
+`keep_back_from`: `database.keep_back_from = database.turn_asking("SELECT 1")`.
 
 ## Thread
 
@@ -836,7 +943,9 @@ with Python's.
 ## Ended
 
 How a run ended. `thread` is the thread standing at a point, and `point` is that point. Without those, either nothing else
-can happen except perhaps what was held (`rests`), or the step limit was reached (`limit`).
+can happen except perhaps what was held (`rests`), or the step limit was reached (`limit`). A run also ends
+(`scripted`, with the process as `woken`) when a scripted process is woken from its wait and nothing is attached
+to it (`World.attach`).
 
 steps_by_thread: the threads that took steps in the run, each with its count, the busiest first. Steps that are no
     thread's (time, the disk, the network) are in `steps` only.
@@ -1008,6 +1117,24 @@ The allocation of an object of this class, or of an array such as `creates("Node
 **`text(words)`**
 
 A step whose description, as returned by `Thread.next_step`, contains these words.
+
+## Other functions
+
+**`debug(world, source=None)`**
+
+Opens the line debugger on a world that a script has built, at the moment where the script stands: with its
+machines, held threads, faults, and the servers that the script plays (`Server`). The commands are those of
+`python3 -m determino --line`. Returns when the session ends with `quit` or the end of the input.
+
+- `source`: the directory of the program's source files, to list lines.
+
+**`lines(data)`**
+
+The complete lines at the start of `data`, each with its line end, and the rest.
+
+**`mysql_packets(data)`**
+
+The MySQL or MariaDB packets at the start of `data` (3 bytes of length, 1 of sequence, the payload), and the rest.
 
 **`ENDS`**
 
