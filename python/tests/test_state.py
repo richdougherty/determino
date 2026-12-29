@@ -51,7 +51,7 @@ class State(unittest.TestCase):
     def test_each_component_is_text(self):
         w, m = world("Buffers", memory="x86")
         self.assertEqual(determino.COMPONENTS, ["machines", "os", "processors", "clock", "threads", "memory", "stores", "locks", "jvm",
-                                                "heap", "compiler", "gone", "disk", "console", "net"])
+                                                "heap", "compiler", "gone", "disk", "writes", "console", "net", "links"])
         for component in determino.COMPONENTS:
             self.assertIsInstance(m.look(component), str)
         self.assertRegex(m.look("machines"), r"machine 0 m0: \w+, 10\.0\.0\.1, 1 of 1 processes running, 1 threads")

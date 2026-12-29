@@ -72,6 +72,7 @@ The five-second connection timeout passes immediately. When all threads wait, th
 Other network controls:
 
 - `world.mend(a, b)` removes the cut between `a` and `b`.
+- `world.partition([a, b], [c])` cuts every link between machines of different groups, and `world.heal()` removes every cut. A machine in no group is alone.
 - `before.step("cut 0/1")` cuts one direction only, from machine 0 to machine 1.
 - `world.lossy = True` allows a datagram to be lost, duplicated, or delayed.
 

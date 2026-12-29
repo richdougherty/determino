@@ -469,6 +469,11 @@ impl PyWorld {
         self.0.heal().iter().map(|s| s.to_string()).collect()
     }
 
+    /// The number of the file at a path of a machine's disk, which steps of the disk take.
+    fn file_number(&self, m: u32, path: &str) -> Option<u32> {
+        self.0.file_number(m, path)
+    }
+
     fn __eq__(&self, other: &PyWorld) -> bool {
         *self.0 == *other.0
     }

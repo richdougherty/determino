@@ -143,6 +143,17 @@ class Machine(_ProcessBase):
         None removes the space limit."""
         self._world.step(f"room {self.number}/{-1 if pages is None else pages}")
 
+    def flip_bit(self, path: str, byte: int, bit: int = 0) -> None:
+        """Flips one bit (0 to 7) of a byte of a file on the machine's drive, as when stored data decays. No program wrote
+        it: every later read returns the changed byte, and it survives a power failure. Works on a disk without a
+        file system's rules, and on ext4 for a byte whose page is not waiting to be written; raises `ValueError` otherwise."""
+        number = self._world._native.file_number(self.number, path)
+        if number is None:
+            raise ValueError(f"{path} is not a file on the disk of machine {self.number}")
+        if not self._world._native.step(f"rot {self.number}/{number}/{byte}/{bit}"):
+            raise ValueError(f"bit {bit} of byte {byte} of {path} cannot be flipped: the bit is not 0 to 7, the byte is past the "
+                             "end of the file, its page waits to be written, or the disk is btrfs or APFS")
+
     def settle(self) -> None:
         """Flushes all pending stores to memory so all threads see them."""
         self._world.step(f"settle {self.number}")

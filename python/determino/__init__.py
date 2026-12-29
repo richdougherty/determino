@@ -28,10 +28,10 @@ from ._scripted import File, ScriptedProcess
 from ._thread import Hold, IdleLocal, Thread
 from ._values import Array, Call, Object, address, class_name, fields
 from ._views import View, Views
-from ._world import Ended, Rest, Waits, World
+from ._world import Ended, Fault, Rest, Waits, World
 
 __all__ = [
-    "Array", "CHOICES", "COMPONENTS", "Call", "Clearable", "Compiled", "DeterminoError", "ENDS", "Ended", "File", "Hold", "IdleLocal", "Machine",
+    "Array", "CHOICES", "COMPONENTS", "Call", "Clearable", "Compiled", "DeterminoError", "ENDS", "Ended", "Fault", "File", "Hold", "IdleLocal", "Machine",
     "NotModelled", "NotReached", "Object", "Point", "Process", "Profile", "Rest", "ScriptedProcess", "Steps", "Thread", "View", "Views",
     "Waits", "Way", "World",
     "address", "begins", "class_name", "creates", "fields", "instruction", "kept", "line", "method", "place", "says", "text",

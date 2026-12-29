@@ -10,6 +10,7 @@ import nz.rd.determino.world.DeterminoException;
 import nz.rd.determino.world.EmulatedObject;
 import nz.rd.determino.world.EmulatedProcess;
 import nz.rd.determino.world.EmulatedThread;
+import nz.rd.determino.world.Fault;
 import nz.rd.determino.world.Ended;
 import nz.rd.determino.world.KernelException;
 import nz.rd.determino.world.Machine;
@@ -465,6 +466,28 @@ public class WorldTest {
             jvm.put("/app/all", all);
             same(Optional.of(true), jvm.file("/app/all").map(b -> java.util.Arrays.equals(b, all)));
             same(Optional.empty(), jvm.file("/none"));
+        }
+    }
+
+    static void faultsAreListedAndAPartitionIsHealed() {
+        try (World w = new World()) {
+            Machine a = w.java(GUESTS, "Hello").start();
+            Machine b = w.java(GUESTS, "Hello").start();
+            Machine c = w.java(GUESTS, "Hello").start();
+            List<Fault> faults = w.faults();
+            same(true, faults.contains(new Fault("machine", "power 0", w.describe("power 0"))));
+            same(true, faults.stream().anyMatch(f -> f.part().equals("process") && f.step().equals("kill 0/0")));
+            w.partition(List.of(a, b));
+            same(List.of("mend 0/2", "mend 1/2", "mend 2/0", "mend 2/1"),
+                    w.faults().stream().map(Fault::step).filter(s -> s.startsWith("mend ")).sorted().toList());
+            w.heal();
+            same(0L, w.faults().stream().filter(f -> f.step().startsWith("mend ")).count());
+            // A bit of a file flips on the drive, and the step is one of the world's script.
+            a.put("/data", new byte[] {1, 2, 3});
+            a.flipBit("/data", 1, 0);
+            same(Optional.of((byte) 3), a.file("/data").map(d -> d[1]));
+            fails(IllegalStateException.class, () -> a.flipBit("/data", 3, 0));
+            fails(IllegalStateException.class, () -> a.flipBit("/nothing", 0, 0));
         }
     }
 

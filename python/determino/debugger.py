@@ -66,6 +66,11 @@ what comes from outside, on the current machine
   room PAGES             its disk is full but for so many pages of 4096 bytes; `room all`: no longer
   cut N, mend N          nothing gets from this machine to machine N any more, nor back; or it does again
   kill [N], term [N]     process N ends at once; or is asked to, as by Ctrl-C. Without N: the current thread's
+  faults [N | STEP]      the faults that can be done now, under NETWORK, CALL, THREAD, PROCESS and MACHINE, each with its
+                         number and its step; with a number of that list or a step of it, that one is done
+  partition 0,1 2        every link between machines of different groups is cut; a machine in no group is alone
+  heal                   every link that is cut is mended
+  rot FILE BYTE [BIT]    one bit of a byte of a file is another on the drive, though nobody wrote it; BIT is 0 to 7
   collect [soft]         the garbage collector lets go of what nobody can reach; softly reached objects, too
   empty line             the last command again
 
@@ -103,6 +108,8 @@ there and back
 
 #: What `hold` takes besides threads.
 PARTS = ("disk", "network", "time")
+#: The parts of a world that `faults` lists faults under, in its order.
+FAULT_PARTS = ("network", "call", "thread", "process", "machine")
 #: So many commands can be gone back over.
 MAX_UNDO = 100
 #: Steps of one `go`: a few seconds.
@@ -220,7 +227,8 @@ class Debugger:
             found = difflib.get_close_matches(words[0], [*COMMANDS, *QUIT], n=3, cutoff=0.5)
             self.say(f"unknown command {words[0]!r}{'; near matches: ' + ', '.join(found) if found else ''}; try help")
             return True
-        changes_world = command.effect in (Effect.WORLD, Effect.HISTORY)
+        effect = effect_of(command, words[1:])
+        changes_world = effect in (Effect.WORLD, Effect.HISTORY)
         state = self.state() if changes_world else None
         if changes_world:
             self.catch_up()
@@ -234,7 +242,7 @@ class Debugger:
             self.say(f"{kind}{e}")
             # These two went on until then.
             done = isinstance(e, (NotModelled, NotReached))
-        if done and command.effect in (Effect.WORLD, Effect.SESSION):
+        if done and effect in (Effect.WORLD, Effect.SESSION):
             self.recorded.append(line)
         if state is not None:
             self.catch_up(self.how if done else None)
@@ -890,6 +898,85 @@ class Debugger:
         p.terminate()
         self.says_on((self.number, p.number), "terminate")
 
+    def faults(self) -> list[dict]:
+        """The faults that can be done now, in the order of the list that `faults` prints: each with its `number` there,
+        from 1, the `part` of the world that it is one of, its `step`, and `about`, which says what the step does."""
+        return [{"number": n, "part": f.part, "step": f.step, "about": f.description.removeprefix(f.step).strip()}
+                for n, f in enumerate(self.world.faults(), 1)]
+
+    def do_faults(self, words: list[str]) -> None:
+        found = self.faults()
+        if words:
+            return self.bring_about(" ".join(words), found)
+        width = max((len(f["step"]) for f in found), default=0)
+        for part in FAULT_PARTS:
+            some = [f for f in found if f["part"] == part]
+            if some:
+                self.say(part.upper())
+            for f in some:
+                self.say(f"  {f['number']:>{len(str(len(found)))}}  {f['step']:<{width}}  {f['about']}".rstrip())
+        if not found:
+            self.say("no fault can be done now")
+
+    def bring_about(self, wanted: str, found: list[dict]) -> None:
+        """Does one fault of the list: the one with this number, or with this step."""
+        if wanted.isdigit():
+            if not 0 < int(wanted) <= len(found):
+                raise Refused(f"there is no fault {wanted}: `faults` lists {len(found)}")
+            fault = found[int(wanted) - 1]
+        else:
+            # An unknown step is refused here, with what is wrong with it.
+            about = self.world.describe(wanted)
+            fault = next((f for f in found if f["step"] == wanted), None)
+            if fault is None:
+                raise Refused(f"not a fault that can be done now: {about}; `faults` lists them, and `do STEP` does any step")
+        self.world.step(fault["step"])
+        self.say(f"did: {fault['step']} {fault['about']}".rstrip())
+        self.look_at_one_left()
+
+    def look_at_one_left(self) -> None:
+        """If the current thread is gone, one that is left becomes the current one: of its machine, if there is one."""
+        if self.thread.is_gone:
+            left = sorted(self.world.threads, key=lambda t: t.who[0] != self.number)
+            if left:
+                self.who, self.number, self.call = left[0].who, left[0].who[0], 0
+
+    def do_partition(self, words: list[str]) -> None:
+        count = len(self.world.machines)
+        if not words:
+            raise Refused("partition which machines? Groups of numbers, as `partition 0,1 2`")
+        for word in words:
+            if not re.fullmatch(r"\d+(,\d+)*", word):
+                raise Refused(f"{word} is not a group of machines: numbers with commas between them, as `0,1`")
+        groups = [[int(n) for n in word.split(",")] for word in words]
+        named = [n for group in groups for n in group]
+        if absent := [n for n in named if n >= count]:
+            raise Refused(f"there is no machine {absent[0]}: the machines are 0 to {count - 1}")
+        if twice := [n for n in named if named.count(n) > 1]:
+            raise Refused(f"machine {twice[0]} is in two groups")
+        steps = self.world._native.partition(groups)
+        if not steps:
+            raise Refused("there is only one machine" if count == 1 else "no link to cut: these groups are apart already")
+        for step in steps:
+            self.world.step(step)
+        self.say(f"cut {len(steps)} links: {', '.join(s.removeprefix('cut ') for s in steps)}")
+
+    def do_heal(self, _: list[str]) -> None:
+        steps = self.world._native.heal()
+        if not steps:
+            raise Refused("no link is cut")
+        for step in steps:
+            self.world.step(step)
+        self.say(f"mended {len(steps)} links: {', '.join(s.removeprefix('mend ') for s in steps)}")
+
+    def do_rot(self, words: list[str]) -> None:
+        if len(words) not in (2, 3) or not all(w.isdigit() for w in words[1:]):
+            raise Refused("rot which byte? A file, a byte and perhaps a bit, as `rot /tmp/state 0 7`")
+        at, bit = int(words[1]), int(words[2]) if words[2:] else 0
+        self.machine.flip_bit(words[0], at, bit)
+        self.says_on(self.number, "flip_bit", words[0], at, bit)
+        self.say(f"bit {bit} of byte {at} of {words[0]} is flipped")
+
     def do_collect(self, words: list[str]) -> None:
         p = self.process_named([])
         p.collect(soft=words == ["soft"])
@@ -969,6 +1056,13 @@ class Command(NamedTuple):
     run: Callable[[Debugger, list[str]], None]
     effect: Effect = Effect.NONE
     short: tuple[str, ...] = ()
+    #: Without words after it, it only shows something: then its effect is none.
+    shows_alone: bool = False
+
+
+def effect_of(command: Command, words: list[str]) -> Effect:
+    """What a command changes when these words follow it."""
+    return Effect.NONE if command.shows_alone and not words else command.effect
 
 
 #: The commands by their full names, in the order of `HELP`.
@@ -1021,6 +1115,10 @@ COMMANDS = {
     "mend": Command(Debugger.do_mend, Effect.WORLD),
     "kill": Command(Debugger.do_kill, Effect.WORLD),
     "term": Command(Debugger.do_term, Effect.WORLD),
+    "faults": Command(Debugger.do_faults, Effect.WORLD, shows_alone=True),
+    "partition": Command(Debugger.do_partition, Effect.WORLD),
+    "heal": Command(Debugger.do_heal, Effect.WORLD),
+    "rot": Command(Debugger.do_rot, Effect.WORLD),
     "collect": Command(Debugger.do_collect, Effect.WORLD),
     # points
     "break": Command(Debugger.do_break, Effect.SESSION, short=("b",)),
@@ -1105,10 +1203,49 @@ def java_way(p: argparse.ArgumentParser, args: list[str]) -> tuple[list[str], Op
     return args[:n], ("".join(args[n:n + 1]), args[n + 1:])
 
 
+def show(a: argparse.Namespace, address: Optional[tuple[str, int]] = None, **launch: object) -> int:
+    """The screen: on the terminal, or with --print as text. With an address, of the debugger that listens there."""
+    from determino import screen
+    try:
+        if a.print:
+            width, height = map(int, a.size.split("x"))
+            # The screen's lines and arrows are no part of what a Windows console writes by itself.
+            if hasattr(sys.stdout, "reconfigure"):
+                sys.stdout.reconfigure(encoding="utf-8")
+            print(screen.printed(a.keys, width, height, a.frames, address, **launch))
+            return 0
+        return screen.run(address, **launch)
+    except (ValueError, OSError, screen.Refusal) as e:
+        print(e, file=sys.stderr)
+        return 2
+
+
+def attach(a: argparse.Namespace) -> int:
+    """The screen for a debugger in another process, which has the program."""
+    host, _, port = a.attach.rpartition(":")
+    if not port.isdigit():
+        print(f"--attach takes a port, or a host and a port as in localhost:4711, not {a.attach!r}", file=sys.stderr)
+        return 2
+    return show(a, (host or "127.0.0.1", int(port)))
+
+
+def serve(port: int, launch: dict) -> int:
+    """No screen: the program waits at a port for screens and editors, one after the other, until Ctrl-C."""
+    from determino import dap
+    try:
+        return dap.serve(port, launch, lambda words: print(words, flush=True))
+    except KeyboardInterrupt:
+        return 0
+    except (ValueError, OSError) as e:
+        print(e, file=sys.stderr)
+        return 2
+
+
 def main(args: list[str]) -> int:
     p = argparse.ArgumentParser(
         prog="determino", allow_abbrev=False,
-        usage="determino [OPTION...] -cp CLASSPATH MAIN [ARGUMENT...]\n       determino [OPTION...] --load FILE",
+        usage="determino [OPTION...] -cp CLASSPATH MAIN [ARGUMENT...]\n       determino [OPTION...] --load FILE\n"
+              "       determino --attach PORT",
         description="A debugger for a Java program and the machine it is on. On a terminal it is one screen with a page for "
                     "each part of the machine; with --line, or without a terminal, it reads commands line by line.")
     p.add_argument("files", nargs="?", help="without -cp: directory of classes or JAR file")
@@ -1139,6 +1276,10 @@ def main(args: list[str]) -> int:
     p.add_argument("--jdb", action="store_true", help="use the JDK's jdb instead of the built-in debugger")
     p.add_argument("--listen", type=int, metavar="PORT",
                    help="listen on this port for a JDWP debugger (such as an IDE)")
+    p.add_argument("--serve", type=int, metavar="PORT",
+                   help="no screen here: listen on this port of this computer for one started with --attach, or for an "
+                        "editor that speaks the Debug Adapter Protocol; 0 selects a free port")
+    p.add_argument("--attach", metavar="[HOST:]PORT", help="the screen for a debugger that was started with --serve")
     ours, java = java_way(p, args)
     a = p.parse_args(ours)
     if java is not None:
@@ -1147,30 +1288,24 @@ def main(args: list[str]) -> int:
         a.files = a.path
     if a.load is True:
         a.load = a.files
+    if a.attach:
+        if a.load or a.files or a.serve is not None:
+            p.error("--attach takes the program of the debugger that it attaches to: name none here")
+        return attach(a)
     if not (a.load or a.files):
         p.error("a class path (-cp) or a saved world (--load) is required")
     print_any_letter()
     quirks = {q.removesuffix(":off"): not q.endswith(":off") for q in a.quirk}
     is_line = a.line or a.commands or a.jdb or a.listen is not None
-    if a.screen or a.print or not is_line and sys.stdin.isatty() and sys.stdout.isatty():
-        from determino import screen
+    if a.serve is not None or a.screen or a.print or not is_line and sys.stdin.isatty() and sys.stdout.isatty():
         given = {"jdk": a.jdk, "args": a.arguments, "vmArgs": a.option, "seed": a.seed, "processors": a.processors, "bits": a.bits,
                  "gc": True if a.gc else None, "quirks": quirks, "classPathWithin": a.class_path, "ipv6": a.ipv6 or None,
                  "observe": not a.no_observe}
         launch = dict(mainClass=a.main, classPath=a.files or ".", sourcePaths=[a.source or "."], memory=a.memory, jvm=a.jvm,
                       session=a.load, **given)
-        try:
-            if a.print:
-                width, height = map(int, a.size.split("x"))
-                # The screen's lines and arrows are no part of what a Windows console writes by itself.
-                if hasattr(sys.stdout, "reconfigure"):
-                    sys.stdout.reconfigure(encoding="utf-8")
-                print(screen.printed(a.keys, width, height, a.frames, **launch))
-                return 0
-            return screen.run(**launch)
-        except (ValueError, OSError, screen.Refusal) as e:
-            print(e, file=sys.stderr)
-            return 2
+        if a.serve is not None:
+            return serve(a.serve, launch)
+        return show(a, **launch)
     try:
         if a.load:
             world = World.load(a.load)

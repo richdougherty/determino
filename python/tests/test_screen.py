@@ -358,6 +358,52 @@ class Keys(unittest.TestCase):
         self.assertRegex(shown, r"0/0/1 +one +BLOCKED +java\.lang\.Object@\d+ +0/0/2 two +0 +Embrace\.takes:13")
         self.assertRegex(self.after("1"), r"│[▶ ] DestroyJavaVM")
 
+    def test_a_fault_is_chosen_from_the_list_and_undone(self):
+        self.screen()
+        faults = self.after("n", "F")
+        self.assertIn(" FAULTS  that can be done now  line 2 of ", faults)
+        # A machine with Windows has no signal.
+        self.assertRegex(faults, r"PROCESS  .*\n(. +signal 0/0/15 +\S.*\n)?. +kill 0/0 +\S.*\n MACHINE  .*\n +power 0 +the power fails")
+        self.it.lines["FAULTS"] = [f and f["step"] for f in self.it.row_faults].index("kill 0/0")
+        killed = self.after("enter")
+        # The status line says what was done, and the list is of what can be done now.
+        self.assertRegex(killed, r"\|  did: kill 0/0 somebody kills it")
+        self.assertRegex(killed, r" FAULTS .* line 2 of 2 .*\n MACHINE  .*\n> +power 0 ")
+        self.assertEqual(self.it.threads[0]["name"], "main")
+        back = self.after("backspace")
+        self.assertRegex(back, r"\n.? +kill 0/0 +\S")
+        self.assertIn("did: power 0 the power fails", self.after("end", "enter"))
+        self.assertRegex(self.after("backspace", "F"), r"▶  30 ")
+        self.assertIn("F  the list FAULTS", self.after("?", "end"))
+
+    def test_cut_links_and_packets_on_their_way_are_on_the_page_of_the_network(self):
+        w = determino.World()
+        for name in ("m0", "m1"):
+            w.java(CLASSES, "Machines", arguments=["datagram"], name=name)
+        w.lossy = True
+        w.partition([w.machines[0]], [w.machines[1]])
+        w.run(hold=["time"])
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "two")
+            w.save(path)
+            self.screen(session=path)
+        network = self.after("9")
+        self.assertRegex(network, r".LINKS AND PACKETS *\n +link 0 m0 to 1 m1: cut *\n +link 1 m1 to 0 m0: cut *\n +packet 1, machine 1 to 0: .*held by the cut link")
+        self.assertRegex(network, r"\n SOCKETS *\n +socket \d+: ")
+        self.assertNotIn("travelling: ", network)
+        # A link that is mended is marked as changed, and so is the packet that it no longer holds.
+        mended = self.after(":heal")
+        self.assertIn("mended 2 links: 0/1, 1/0", mended)
+        self.assertRegex(mended, r"\n\*  link 0 m0 to 1 m1: open *\n\*  link 1 m1 to 0 m0: open *\n\*  packet 1, machine 1 to 0: [^,]*\n")
+        faults = self.after("F")
+        self.assertRegex(faults, r"NETWORK  .*\n> +lose 1 +from ")
+        self.assertRegex(self.after("enter"), r"\|  did: lose 1 from ")
+        lost = self.after("9")
+        self.assertEqual(("packet 1," in lost, "packet 2," in lost), (False, True))
+        self.assertIn("cut 2 links: 0/1, 1/0", self.after(":partition 0 1"))
+        self.assertRegex(self.after(), r"\n\*  link 0 m0 to 1 m1: cut")
+        self.assertRegex(self.after("8"), r".NOT SAFE YET *\n +every write is safe at once")
+
     def test_keys_are_named_in_a_line_of_text(self):
         self.assertEqual(keys_of("n n 3 down enter :look disk"), ["n", "n", "3", "down", "enter", *":look disk", "enter"])
         self.assertEqual(keys_of(":state machines/0 2 enter 8 pgdn shift-tab"),
@@ -392,6 +438,40 @@ class Keys(unittest.TestCase):
         self.assertEqual(re.findall(r"^--- .*$", frames, re.M), ["--- start", "--- n", "--- 2"])
         self.assertEqual(len(frames.splitlines()), 3 * 31)
         self.assertRegex(frames.split("--- ")[2], r"▶  30 ")
+
+    def test_the_screen_attaches_to_a_debugger_in_another_process(self):
+        given = ["-cp", str(DEBUGGED / "files"), "--source", str(DEBUGGED), "shop.Till"]
+        attach = [sys.executable, "-m", "determino", "--print", "--size", "100x30", "--attach"]
+        with subprocess.Popen([sys.executable, "-m", "determino", "--serve", "0", *given], stdout=subprocess.PIPE, text=True,
+                              encoding="utf-8", env=environment()) as served:
+            self.addCleanup(served.kill)
+            port = int(re.fullmatch(r"Listening at (\d+)\n", served.stdout.readline())[1])
+            client = Client(("127.0.0.1", port))
+            self.addCleanup(client.close)
+            self.it = Screen(client, True)
+            self.assertRegex(self.after(), r"▶  29 +opened\+\+;")
+            self.assertRegex(self.after("n"), r"▶  30 ")
+            self.assertRegex(self.after("F"), r" FAULTS .*\n PROCESS ")
+            self.assertRegex(self.after("2"), r">▶ +0/0/0 +main +RUNNABLE")
+            client.close()
+            # The next screen finds the program where the first left it, and goes on from there.
+            p = subprocess.run([*attach, f"localhost:{port}", "--keys", "n"], capture_output=True, text=True, encoding="utf-8",
+                               env=environment())
+            self.assertEqual((p.returncode, p.stderr), (0, ""))
+            self.assertRegex(p.stdout, r"▶  31 ")
+            again = Client(("127.0.0.1", port))
+            self.addCleanup(again.close)
+            self.it = Screen(again, True)
+            self.assertRegex(self.after(), r"▶  31 ")
+            self.assertIn(" Attached  |  main at shop.Till.main:31", self.after())
+            # Who leaves so ends the program, and the debugger with it.
+            again.close(ends=True)
+            self.assertEqual(served.wait(30), 0)
+        p = subprocess.run([*attach, str(port)], capture_output=True, text=True, encoding="utf-8", env=environment())
+        self.assertEqual((p.returncode, p.stdout), (2, ""))
+        p = subprocess.run([*attach, "nowhere"], capture_output=True, text=True, encoding="utf-8", env=environment())
+        self.assertEqual((p.returncode, p.stdout), (2, ""))
+        self.assertIn("--attach takes a port", p.stderr)
 
     def test_a_saved_world_is_opened(self):
         w = determino.World()

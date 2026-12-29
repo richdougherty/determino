@@ -16,11 +16,11 @@
 | [Memory and garbage collection](#memory-and-garbage-collection) | 5 |  | 1 |  |  |
 | [JDK standard library](#jdk-standard-library) | 14 | 4 | 4 |  |  |
 | [Compilers](#compilers) | 5 | 5 | 1 |  |  |
-| [Files and disks](#files-and-disks) | 4 | 2 | 3 |  |  |
+| [Files and disks](#files-and-disks) | 5 | 2 | 3 |  |  |
 | [Network, clocks, and processes](#network-clocks-and-processes) | 8 | 1 |  |  | 1 |
 | [Scripting and execution control](#scripting-and-execution-control) | 10 |  | 1 |  |  |
 | [Automated schedule exploration](#automated-schedule-exploration) | 2 | 1 | 4 |  |  |
-| [Debuggers](#debuggers) | 9 | 2 | 2 |  |  |
+| [Debuggers](#debuggers) | 11 | 2 | 4 |  |  |
 | [Installation and startup](#installation-and-startup) | 7 | 1 | 5 |  |  |
 
 ## What comes next
@@ -195,6 +195,7 @@ See [files](reference/emulated/files.md) and [power cuts](guides/power-cuts.md).
 | ✅ | Power cuts: ext4 |  |
 | ✅ | Power cuts: btrfs |  |
 | 🟡 | Power cuts: APFS | no half-written pages |
+| ✅ | A bit that flips on the drive | on a disk without file system rules and on ext4. [How](reference/emulated/files.md#a-bit-that-flips-on-the-drive) |
 | ⬜ | Power cuts: NTFS | Windows currently uses Linux power-cut rules |
 | ⬜ | XFS, ZFS |  |
 | ✅ | Full disk |  |
@@ -266,6 +267,10 @@ A single protocol is planned, so that every debugger supports the same features.
 | ✅ | Seeing what a move changed, who stored a value, and where an object was made | `changes`, `who`, `born`, and `tag`; changed lines are highlighted in the full-screen view. `World.changes_since()`, `World.origin()`, and `World.birth()`. [How](guides/debugger.md#see-what-changed-and-who-changed-it) |
 | ✅ | Breakpoints on a field's writes and on thrown exceptions | `watch` and `catch`. [How](guides/debugger.md#set-breakpoints) |
 | ⬜ | Breakpoints on a thread blocking, and on a field's value changing |  |
+| ✅ | Listing and doing faults: network, system calls, threads, processes, machines | `faults`, `partition`, `heal`, and the FAULTS list of the full-screen view. `World.faults()`. [How](guides/debugger.md#inject-faults) |
+| ✅ | A documented protocol, and a view in another process than the debugger | `--serve` and `--attach`. [The requests](reference/debug-protocol.md) |
+| ⬜ | The pages of the full-screen view and its FAULTS list in the VS Code extension | the extension has the World view and the debug console |
+| ⬜ | Faults that take time: latency and bandwidth of a link, slow name lookups, slow disk I/O |  |
 | ✅ | VS Code and Debug Adapter Protocol editors | conditional, data, and exception breakpoints, stepping, reverse stepping, determino commands in the console, and a view of all threads and the memory each one sees, with buttons for what can happen next. [How](guides/vs-code.md) |
 | ⬜ | IntelliJ |  |
 | ✅ | Saving and sharing sessions | includes full history for stepping back on the same determino version. [How](guides/debugger.md#save-and-replay-a-session) |

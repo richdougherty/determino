@@ -14,6 +14,7 @@ Written from the library's own words by `scripts/python_reference.py`. `help(det
 [Ended](#ended) ·
 [Rest](#rest) ·
 [Waits](#waits) ·
+[Fault](#fault) ·
 [Profile](#profile) ·
 [Steps](#steps) ·
 [Compiled](#compiled) ·
@@ -251,9 +252,9 @@ Returns the names given with `tag`: machine, process, address, name.
 
 **`faults()`**
 
-Returns every fault that can be brought about now, each as (part, step, description). The part is `network`, `call`,
-`thread`, `process` or `machine`; the step is text for `step`, such as `lose 3`, `fail 0/0/0/EPIPE` or `power 0`.
-Each was tried on a copy of the world, so each can be done.
+Returns every fault that can be brought about now, ordered by part: network, call, thread, process, machine.
+Each was tried on a copy of the world, so `step(fault.step)` succeeds. Faults that need a place or an amount are
+not listed: `room`, `refuse`, `tear`, `rot`, and the clock's steps.
 
 **`partition(*groups)`**
 
@@ -509,6 +510,12 @@ from a state returned by `after_power_cuts(directory)`. The clock continues adva
 Limits free disk space to the given number of 4096-byte pages. On Linux, a write with room for part of its bytes
 writes only those, and the next write fails; on macOS and Windows, a write that does not fit writes nothing. Passing
 None removes the space limit.
+
+**`flip_bit(path, byte, bit=0)`**
+
+Flips one bit (0 to 7) of a byte of a file on the machine's drive, as when stored data decays. No program wrote
+it: every later read returns the changed byte, and it survives a power failure. Works on a disk without a
+file system's rules, and on ext4 for a byte whose page is not waiting to be written; raises `ValueError` otherwise.
 
 **`settle()`**
 
@@ -833,6 +840,14 @@ state: RUNNABLE, BLOCKED, WAITING or TIMED_WAITING, as `java.lang.Thread.State` 
 on: the monitor or lock that it waits for, such as `java.lang.Object@4711`, if any.
 owner: the thread that has that monitor or lock, if one has.
 
+## Fault
+
+A fault that can be brought about now: one entry of `World.faults`.
+
+part: the part of the world it belongs to: "network", "call", "thread", "process" or "machine".
+step: the step as text for `World.step`, such as `lose 3`, `fail 0/0/0/EPIPE` or `power 0`.
+description: the step and what it does, as `World.describe` returns it.
+
 ## Profile
 
 Profile of where a program's steps went, created by `World.profile`. Printed, it shows a table of the methods with the
@@ -974,4 +989,4 @@ A thread is gone: `world.run(until={thread: determino.ENDS})`.
 
 **`CHOICES`**, for `Machine.compile`: `loop`, `poll`, `branch`, `call`, `nested`, `load`, `store`, `leaves`, `lock`, `object`, `index`, `place`, `next`, `vector`.
 
-**`COMPONENTS`**, for `Machine.look`: `machines`, `os`, `processors`, `clock`, `threads`, `memory`, `stores`, `locks`, `jvm`, `heap`, `compiler`, `gone`, `disk`, `console`, `net`.
+**`COMPONENTS`**, for `Machine.look`: `machines`, `os`, `processors`, `clock`, `threads`, `memory`, `stores`, `locks`, `jvm`, `heap`, `compiler`, `gone`, `disk`, `writes`, `console`, `net`, `links`.

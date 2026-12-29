@@ -1,5 +1,16 @@
 # Changes
 
+## 0.58.0, 29 December 2026
+
+- The debugger lists and does [faults](docs/guides/debugger.md#inject-faults). `faults` lists every fault that can be done now under NETWORK, CALL, THREAD, PROCESS, and MACHINE, and `faults N` or `faults STEP` does one. `partition 0,1 2` cuts every link between groups of machines, and `heal` mends every cut link. `back` undoes each of them.
+- In the [full-screen view](docs/guides/debugger.md#full-screen-terminal-view), `F` opens FAULTS, where `Enter` does the fault under the cursor and the status line shows what was done. NETWORK shows each link between two machines as open or cut, and each datagram on its way with whether a cut link holds it. DISK shows what is written and not safe yet, each with the step that makes it safe.
+- A new step, [`rot m/file/byte/bit`](docs/reference/emulated/files.md#a-bit-that-flips-on-the-drive), flips one bit of a file on the drive without a write. It is `Machine.flip_bit` in Python, `Machine.flipBit` in Java, and `rot FILE BYTE [BIT]` in the debugger. It works on a disk without file system rules and on ext4.
+- `look` has two more components: `links`, the links between machines and the datagrams on them, and `writes`, what is written to the disk and not safe yet.
+- [The debugger's protocol](docs/reference/debug-protocol.md) is a reference page: the standard requests of the Debug Adapter Protocol that the debugger answers, and each request of its own with its arguments and result. `worldFaults` returns the list of faults. `attach` and `source` are answered.
+- The debugger and the full-screen view [run in two processes](docs/guides/debugger.md#run-the-view-apart-from-the-debugger): `python3 -m determino --serve PORT -cp classes Main` has the program, and `python3 -m determino --attach PORT` is the view. A view that leaves keeps the program for the next one.
+- In Python, `World.faults()` returns `Fault` tuples with `part`, `step`, and `description`. In Java, `World.faults()`, `partition`, and `heal` do the same as in Python.
+- `World.faults()` lists `signal` only for a machine that has signals: a machine with Windows has none.
+
 ## 0.57.0, 29 December 2026
 
 - The debugger shows [what changed and who changed it](docs/guides/debugger.md#see-what-changed-and-who-changed-it). `changes` lists what the last command changed: values in memory, new objects, threads, and console output. `changes NAME` compares with a kept moment. `who EXPRESSION` names the thread, method, line, and step that stored a value last, and `born EXPRESSION` those that made an object. `tag EXPRESSION NAME` gives an object a name that follows its address wherever it is printed.

@@ -68,6 +68,7 @@ These disks use 4096-byte pages.
 - `machine.fail_power()` keeps the state where the disk did nothing further.
 - `machine.after_power_cuts(directory, max_states=10_000)` returns every outcome a power failure could leave in `directory` right now, regardless of which disk steps came before it, as one dict of paths and contents per outcome. It raises an error if the disk has more than `max_states` states. `machine.put(path, contents)` places such files on another machine.
 - `machine.look("disk")` shows files, open files, and what is not yet safe.
+- `machine.look("writes")` lists what is written and not yet safe: each thing the disk still has to do, with its step.
 
 The disk models are tested in all interleavings of their steps with a few calls per scenario (about nine scenarios, with small pages), against the outcomes given by ext4's source code and documentation.
 
@@ -165,6 +166,16 @@ On `disk="ext4"`, the step `refuse 0/12/3` makes the drive fail to write page 3 
 - Everyone who had the file open at the time is told once. Anyone who opens it later is told only if nobody was before.
 - Programs continue reading what they wrote. After a power failure, an overwritten page has its old contents; a new page is all zeros, and the file keeps its new size.
 - A refused new page stays lost: if it is written again, the next `force` succeeds, but the disk still returns zeros for it. On real Linux, that ended when the page left memory or the file was truncated before it; here only truncation or a restart ends it.
+
+## A bit that flips on the drive
+
+Stored data can change without a write: a drive returns a bit other than the one it was given. The step `rot 0/12/5/7` flips bit 7 of byte 5 of file 12 on the drive of machine 0. In Python it is `machine.flip_bit("/data/state", 5, 7)`, in Java `machine.flipBit("/data/state", 5, 7)`, and in the debugger `rot /data/state 5 7`.
+
+- Every later read returns the changed byte, and the byte stays changed after a power failure. The kernel reports no error.
+- The step applies to a byte whose page is on the drive as programs read it: on a disk without file system rules, any byte of a file; on `disk="ext4"`, a byte whose page is not waiting to be written.
+- It is not available on `disk="btrfs"` and `disk="apfs"`. btrfs keeps a checksum of each block and reports a read error for a block that does not match, which is not modelled.
+- Simplified: a real kernel can still hold the page in memory and return the old byte until it reads the page from the drive again. Here every read after the step returns the new byte.
+- A class that the JVM has loaded is not affected by a change to its class file.
 
 ## The order of a directory's names
 

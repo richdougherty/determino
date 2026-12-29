@@ -16,8 +16,9 @@ use crate::os::Machine;
 use crate::os::{Body, Process, Program};
 use crate::world::{Step, World};
 
-/// The parts of a machine that [`World::look`] shows, the network, and all machines at a glance.
-pub const COMPONENTS: [&str; 15] = [
+/// The parts of a machine that [`World::look`] shows, the network, and all machines at a glance. `writes` is what was
+/// written to the disk and isn't safe yet, and `links` the ways between the machines and the packets on them.
+pub const COMPONENTS: [&str; 17] = [
     "machines",
     "os",
     "processors",
@@ -31,8 +32,10 @@ pub const COMPONENTS: [&str; 15] = [
     "compiler",
     "gone",
     "disk",
+    "writes",
     "console",
     "net",
+    "links",
 ];
 
 impl World {
@@ -99,8 +102,8 @@ impl World {
                 Some(o) => format!("{} hears nothing from {}", o.local, o.other()),
                 None => "no such socket".into(),
             },
-            Step::Cut(..) => "nothing gets through that way".into(),
-            Step::Mend(..) => "it does again".into(),
+            Step::Cut(from, to) => format!("nothing gets from machine {from} to machine {to}"),
+            Step::Mend(from, to) => format!("what machine {from} sends gets to machine {to} again"),
             Step::Disk(m, BackgroundOp::Send(n) | BackgroundOp::Page(n, _)) => {
                 let all = self.machines.get(m as usize).map(|m| m.disk.path_of(n)).unwrap_or_default();
                 all.unwrap_or("a file without a name".into())
@@ -169,6 +172,13 @@ impl World {
                 let named = self.machines.get(m as usize).and_then(|m| m.disk.path_of(n));
                 let does = if let Step::Tear(..) = step { "has written a part" } else { "will not write that page" };
                 format!("the drive {does} of {}", named.unwrap_or("a file without a name".into()))
+            }
+            Step::Rot(m, n, ..) => {
+                let named = self.machines.get(m as usize).and_then(|m| m.disk.path_of(n));
+                format!(
+                    "that bit of that byte of {} is another on the drive",
+                    named.unwrap_or("a file without a name".into())
+                )
             }
             Step::Room(..) => "pages are free on its disk".into(),
         };
@@ -247,6 +257,8 @@ impl World {
             "console" => out = self.console(m),
             "clock" => out = self.clock_shown(m, machine),
             "net" => out = self.net_shown(m, machine),
+            "links" => out = self.links_shown(),
+            "writes" => out = self.writes_shown(m, machine),
             "machines" => out = self.machines_shown(),
             "os" => out = self.os_shown(m, machine),
             "processors" => out = self.processors_shown(m, machine),
@@ -281,6 +293,47 @@ impl World {
         }
         let (travelling, cut) = (self.network.travelling.len(), self.network.cut.len());
         out + &format!("network: {travelling} packets travelling, {cut} ways cut\n")
+    }
+
+    /// The network between the machines: each way from one machine to another, open or cut, and each packet that is on
+    /// its way, with whether a cut holds it.
+    fn links_shown(&self) -> String {
+        let name = |m: u32| self.machines.get(m as usize).map_or("", |m| &m.name);
+        let all = 0..self.machines.len() as u32;
+        let mut out = String::new();
+        for (a, b) in all.clone().flat_map(|a| all.clone().map(move |b| (a, b))).filter(|(a, b)| a != b) {
+            let how = if self.network.is_cut(a, b) { "cut" } else { "open" };
+            out += &format!("link {a} {} to {b} {}: {how}\n", name(a), name(b));
+        }
+        for p in &self.network.travelling {
+            let held = if self.network.is_cut(p.from, p.to) { ", held by the cut link" } else { "" };
+            out += &format!("packet {}, machine {} to {}: {p}{held}\n", p.number, p.from, p.to);
+        }
+        out
+    }
+
+    /// What was written to a machine's disk and isn't safe yet: each thing that the disk still has to do, with the step
+    /// that does it.
+    fn writes_shown(&self, m: u32, machine: &Machine) -> String {
+        let disk = &machine.disk;
+        if disk.ext4.is_none() && disk.btrfs.is_none() && disk.apfs.is_none() {
+            return "every write is safe at once: this disk has no file system's rules\n".into();
+        }
+        let path = |n| disk.path_of(n).unwrap_or("a file without a name".into());
+        let mut out = String::new();
+        for op in disk.pending_actions() {
+            let what = match op {
+                BackgroundOp::Send(n) => format!("{}: pages that have no place on the disk yet", path(n)),
+                BackgroundOp::Page(n, p) => format!("{}: page {p} is on its way to the disk", path(n)),
+                BackgroundOp::Commit => "changes of names, sizes and modes wait to be committed".into(),
+                BackgroundOp::Written(_) => "the drive has something in its own memory only".into(),
+            };
+            out += &format!("{what}  (step {})\n", Step::Disk(m, op));
+        }
+        if out.is_empty() {
+            out = "all that was written is safe\n".into();
+        }
+        out
     }
 
     /// The system's tables: processes, their file descriptors and signals, and the open files that those lead to.

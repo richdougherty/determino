@@ -159,6 +159,39 @@ public final class World implements AutoCloseable {
         ask("addresses", all);
     }
 
+    /**
+     * Returns every fault that can be brought about now. Each was tried on a copy of the world, so {@link #step} with its
+     * {@link Fault#step} succeeds. Faults that need a place or an amount, such as {@code room}, {@code refuse},
+     * {@code tear}, {@code rot} and the clock's steps, are not listed.
+     */
+    public List<Fault> faults() {
+        List<String> words = ask("faults");
+        List<Fault> all = new ArrayList<>();
+        for (int i = 0; i + 2 < words.size(); i += 3) {
+            all.add(new Fault(words.get(i), words.get(i + 1), words.get(i + 2)));
+        }
+        return all;
+    }
+
+    /**
+     * Cuts every link between machines of different groups, in both directions. A machine in no group is alone.
+     */
+    @SafeVarargs
+    public final void partition(List<Machine>... groups) {
+        Object[] words = new Object[groups.length];
+        for (int i = 0; i < groups.length; i++) {
+            words[i] = groups[i].stream().map(m -> String.valueOf(m.number())).collect(Collectors.joining(","));
+        }
+        List<String> steps = ask("partition", words);
+        steps.forEach(this::step);
+    }
+
+    /** Mends every link that is cut. */
+    public void heal() {
+        List<String> steps = ask("heal");
+        steps.forEach(this::step);
+    }
+
     /** Sets whether a packet can be lost. */
     public void lossy(boolean lossy) {
         ask("lossy", lossy);

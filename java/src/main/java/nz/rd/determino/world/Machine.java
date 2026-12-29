@@ -387,6 +387,21 @@ public final class Machine extends AbstractProcess {
         world.step("room " + number + "/" + pages);
     }
 
+    /**
+     * Flips one bit (0 to 7) of a byte of a file on the machine's drive, as when stored data decays. No program wrote it:
+     * every later read returns the changed byte, and it survives a power failure. Works on a disk where every write is
+     * durable at once, and on ext4 for a byte whose page is not waiting to be written.
+     *
+     * @throws IllegalStateException if the byte cannot be changed
+     */
+    public void flipBit(String path, long at, int bit) {
+        List<String> file = world.ask("file-number", number, path);
+        if (file.isEmpty()) {
+            throw new IllegalStateException(path + " is not a file on the disk of machine " + number);
+        }
+        world.step("rot " + number + "/" + file.get(0) + "/" + at + "/" + bit);
+    }
+
     /** Simulates a power failure and restarts the machine with what its disk kept. */
     public void failPower() {
         world.step("power " + number);

@@ -51,6 +51,8 @@ You can also pass `args`, `vmArgs`, `env`, `jdk`, `jvm`, `seed`, `processors`, a
 
 Calling a method is not supported yet.
 
+The extension does not have the pages of the [full-screen view](debugger.md#full-screen-terminal-view) or its FAULTS list yet. The commands behind them, such as `faults`, `partition`, and `look links`, work in the debug console.
+
 ## Step back in time
 
 - **Step Back** goes back one line.
@@ -100,4 +102,4 @@ To make the thread in the picture read an old value: set breakpoints on the firs
 
 ## Other editors
 
-`python3 -m determino.dap` speaks the [Debug Adapter Protocol](https://microsoft.github.io/debug-adapter-protocol/) on standard input and output, or on a port with `--port 4711`. Neovim, Emacs, Helix, and other editors can start it with the same configuration fields listed above.
+`python3 -m determino.dap` speaks the [Debug Adapter Protocol](https://microsoft.github.io/debug-adapter-protocol/) on standard input and output, or on a port with `--port 4711`. Neovim, Emacs, Helix, and other editors can start it with the same configuration fields listed above. [The debugger's protocol](../reference/debug-protocol.md) lists every request.

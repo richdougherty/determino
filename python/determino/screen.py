@@ -1,10 +1,12 @@
 """The debugger in one terminal screen, in pages: the source with threads, stack, variables and memory; and a page each for
 all threads, the steps that can happen next, memory, the heap, the compiler, the system, the disk, the network, the
-clock, the classes, the console, and the world's whole state as a tree; a list of the moments that were kept; and a list
-of what the last move changed. A line that is not as it was before the last move has a `*` before it.
+clock, the classes, the console, and the world's whole state as a tree; a list of the moments that were kept; a list
+of what the last move changed; and a list of the faults that can be done. A line that is not as it was before the last
+move has a `*` before it.
 
 Run with `python3 -m determino -cp classes Main`. `Screen` defines what is shown and what keys do without a terminal;
-it sends requests as any editor does (`determino.client`). `printed` gives the screen after some keys as plain text."""
+it sends requests as any editor does (`determino.client`), to a debugger in this process or, with `--attach`, in
+another. `printed` gives the screen after some keys as plain text."""
 from __future__ import annotations
 
 import json
@@ -25,16 +27,18 @@ LOOKS = {
     "HEAP": (("HEAP", "heap"), ("COLLECTABLE", "gone")),
     "COMPILER": (("COMPILER", "compiler"),),
     "OS": (("OS", "os"),),
-    "DISK": (("DISK", "disk"),),
-    "NETWORK": (("NETWORK", "net"),),
+    "DISK": (("NOT SAFE YET", "writes"), ("FILES", "disk")),
+    "NETWORK": (("LINKS AND PACKETS", "links"), ("SOCKETS", "net")),
     "CLASSES": (("CLASSES", "jvm"),),
     "CLOCK": (("CLOCK", "clock"),),
     "CONSOLE": (("CONSOLE", "console"),),
 }
+#: Lines of a component that begin so are left out: another component of its page has what they say.
+ELSEWHERE = {"net": ("cut from ", "travelling: ")}
 #: The pages where a line that is not as it was before the last move is marked.
 MARKED = ("THREADS", "MEMORY", "HEAP", "OS", "DISK", "NETWORK", "CLOCK")
-KEYS = "i step  n next  s into  o out  c continue  r to cursor  N,I,C,R back  bksp undo  b break  t thread  D changes  k kept  : command  ? keys  q quit"
-PAGE_KEYS = "arrows move  enter choose  / find  i,n,s,o,c go  N,I,C back  bksp undo  t thread  M machine  D changes  : command  ? keys  q quit"
+KEYS = "i step  n next  s into  o out  c continue  r to cursor  N,I,C,R back  bksp undo  b break  t thread  D changes  F faults  k kept  : command  ? keys  q quit"
+PAGE_KEYS = "arrows move  enter choose  / find  i,n,s,o,c go  N,I,C back  bksp undo  t thread  M machine  D changes  F faults  : command  ? keys  q quit"
 HELP = """\
 PAGES          1 SOURCE   the source, and beside it THREADS, STACK, VARIABLES and MEMORY
                2 THREADS  a table of the current machine's threads, the stack of the one under the cursor, locks, machines
@@ -43,14 +47,15 @@ PAGES          1 SOURCE   the source, and beside it THREADS, STACK, VARIABLES an
                5 HEAP     objects and bytes by class, and what a collection can let go of
                6 COMPILER which methods are compiled, by which compiler, and the compiled code
                7 OS       processes, file descriptors, signals, open files
-               8 DISK     files, what isn't safe yet, file locks        9 NETWORK  sockets, pipes, packets on their way
+               8 DISK     what is written and not safe yet, files, file locks
+               9 NETWORK  links between machines, open or cut, packets on their way, sockets, pipes
                0 STATE    the world's own state as a tree, every field by its name
                tab, shift-tab: the next page and the one before, also CLASSES, CLOCK and CONSOLE
                M  the next machine: all pages but SOURCE show the current one
 MOVING         arrows, page up and down, home, end
                /  only the lines of the page with the text that follows; `/` and enter: all lines again
                enter  THREADS: this thread becomes the current one.  STEPS: this step happens.  KEPT: back to this moment.
-                      STATE: open or close; right and left do the same
+                      FAULTS: this fault happens.  STATE: open or close; right and left do the same
 STEPPING       i  step: one instruction or access to memory           n  next: to the next line, over calls
                s  step into a call       o  step out of the call      c  continue, until a breakpoint or the end
                r  run to the line of the cursor (SOURCE)              p  pause
@@ -69,6 +74,10 @@ CHANGES        *  before a line that is not as it was before the last move: VARI
                D  the list CHANGES: what the last move changed in memory, the new objects, the threads, the console.
                   enter on a value says who stored it, and on an object where it was made; D or escape leaves the list
                :who WHAT  who stored a value last        :born WHAT  where an object was made
+FAULTS         F  the list FAULTS: each fault that can be done now, under NETWORK, CALL, THREAD, PROCESS and MACHINE.
+                  enter does the fault under the cursor, and backspace undoes it; F or escape leaves the list
+               :partition 0,1 2  cuts the links between groups of machines        :heal  mends every link that is cut
+               :rot FILE BYTE [BIT]  flips a bit of a file on the drive           NETWORK shows cut links and packets
                :tag WHAT NAME  a name for an object, shown after its address        :observe off  stops noting who stores
 SOURCE         m  MEMORY: all fields, or only those that threads have differently
 COMMANDS       :  one of the debugger's own, as `:print x`, `:views Main.x`, `:hold 1`, `:why`, `:do drain 0/0/1`, `:look disk`,
@@ -78,6 +87,11 @@ COMMANDS       :  one of the debugger's own, as `:print x`, `:views Main.x`, `:h
 STEP_PARTS = {"thread": "THREADS", "memory": "STORES  what threads stored and memory does not have yet",
               "network": "NETWORK  packets and data on their way", "disk": "DISK  what the disk has still to write",
               "time": "TIME  to the end of the first wait", "other": "OTHER"}
+
+#: The headings of the faults on the list FAULTS, by the part of the world that each is one of.
+FAULT_PARTS = {"network": "NETWORK  packets, connections and links", "call": "CALL  a system call that fails, or does less",
+               "thread": "THREAD  a wait that ends, a call or an object that fails", "process": "PROCESS  a signal, or the end",
+               "machine": "MACHINE  the power"}
 
 #: A line of the screen, in pieces, each with how it is to look.
 Line = list[tuple[str, str]]
@@ -92,7 +106,8 @@ CHANGED = "changed"
 class Screen:
     """Manages what is shown and what keys do."""
 
-    def __init__(self, client: Client, **launch: Any):
+    def __init__(self, client: Client, attaches: bool = False, **launch: Any):
+        """With `attaches`, the program is the one that the client's debugger was started with, as it was left."""
         self.client = client
         self.breaks: dict[str, set[int]] = {}
         #: While it runs to the line of the cursor: the file and the breakpoints that it has but for this.
@@ -118,6 +133,7 @@ class Screen:
         self.row_steps: list[Optional[dict]] = []
         self.row_kept: list[Optional[str]] = []
         self.row_changes: list[dict] = []
+        self.row_faults: list[Optional[dict]] = []
         self.changes_title = ""
         self.frames: list[dict] = []
         self.at, self.call = 0, 0
@@ -139,7 +155,7 @@ class Screen:
         self.limits: dict[str, int] = {}
         self.nodes: list[tuple[str, str]] = []
         client.request("initialize", adapterID="determino")
-        client.request("launch", stopOnEntry=True, stopAtEnd=True, **launch)
+        client.request("attach" if attaches else "launch", stopOnEntry=True, stopAtEnd=True, **launch)
         client.request("setExceptionBreakpoints", filters=["uncaught"])
         client.request("configurationDone")
         self.wait()
@@ -197,9 +213,16 @@ class Screen:
                 self.locals += found
         path = f.get("source", {}).get("path")
         if path and path != self.path:
-            self.path, self.source = path, pathlib.Path(path).read_text(encoding="utf-8", errors="replace").splitlines()
+            self.path, self.source = path, self.text_of_source(path).splitlines()
         if path:
             self.cursor = f["line"]
+
+    def text_of_source(self, path: str) -> str:
+        """A source file's text: read here, or asked for if the debugger is where the file is and the screen is not."""
+        try:
+            return pathlib.Path(path).read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return self.client.request("source", source={"path": path}, sourceReference=0)["content"]
 
     def load_page(self) -> None:
         """Requests what the current page shows, if the program stands still."""
@@ -210,7 +233,7 @@ class Screen:
         except Refusal as e:
             self.rows[self.page] = [(str(e), "split")]
         wanted = self.wanted.get(self.page)
-        if wanted and self.page not in ("STATE", "STEPS", "THREADS", "KEPT", "CHANGES"):
+        if wanted and self.page not in ("STATE", "STEPS", "THREADS", "KEPT", "CHANGES", "FAULTS"):
             self.rows[self.page] = [r for r in self.rows[self.page] if wanted in r[0] or r[1] == "head"]
         if self.page == "CONSOLE" and self.page not in self.lines:
             self.lines[self.page] = len(self.rows[self.page]) - 1
@@ -218,6 +241,8 @@ class Screen:
             self.on_a_row(self.row_steps)
         elif self.page == "KEPT":
             self.on_a_row(self.row_kept)
+        elif self.page == "FAULTS":
+            self.on_a_row(self.row_faults)
 
     def page_rows(self) -> list[Row]:
         if self.page == "HELP":
@@ -228,6 +253,8 @@ class Screen:
             return self.kept_rows()
         if self.page == "CHANGES":
             return self.changes_rows()
+        if self.page == "FAULTS":
+            return self.faults_rows()
         if self.page == "STATE":
             return self.tree_rows()
         parts = LOOKS[self.page]
@@ -236,12 +263,12 @@ class Screen:
         # The same before the last move: a line that was not there then is marked.
         before = self.client.request("worldLook", before=True, **asked)["texts"] if self.page in MARKED else None
         rows: list[Row] = []
-        for (heading, _), text, was in zip(parts, texts, before or [None] * len(parts)):
+        for (heading, component), text, was in zip(parts, texts, before or [None] * len(parts)):
             if len(parts) > 1 or self.page == "CONSOLE":
                 rows.append((heading, "head"))
             known = None if was is None else set(was.splitlines())
             rows += [marked((f"  {line}" if len(parts) > 1 else line, ""), known is not None and line not in known)
-                     for line in text.splitlines()]
+                     for line in text.splitlines() if not line.startswith(ELSEWHERE.get(component, ()))]
         if self.page == "CONSOLE":
             said = self.console if self.console[-1] else self.console[:-1]
             rows += [("LOG", "head"), *((f"  {line}", "") for line in said)]
@@ -342,6 +369,30 @@ class Screen:
             where = {k: row[k] for k in ("machine", "process", "address")}
             found = self.client.request("worldOrigin", made=row["kind"] == "object", **where)
             self.say(f"{row['text'].split('  by ')[0].strip()}: {found['shown']}")
+
+    def faults_rows(self) -> list[Row]:
+        """The faults that can be done now, under a heading for the part of the world that each is one of."""
+        faults = self.client.request("worldFaults")["faults"]
+        rows: list[Row] = []
+        self.row_faults = []
+        width = max((len(f["step"]) for f in faults), default=0)
+        for part, heading in FAULT_PARTS.items():
+            some = [f for f in faults if f["part"] == part]
+            if some:
+                rows.append((heading, "head"))
+                self.row_faults.append(None)
+            rows += [(f"  {f['step']:<{width}}  {f['about']}".rstrip(), "") for f in some]
+            self.row_faults += some
+        return rows or [("no fault can be done now", "")]
+
+    def choose_fault(self) -> None:
+        """Enter on a fault: it happens. The cursor stays on the same fault if it can happen again, or else where it was."""
+        at = self.lines.get("FAULTS", 0)
+        fault = self.row_faults[at] if at < len(self.row_faults) else None
+        if fault is not None:
+            self.do_command(f"faults {fault['step']}")
+            self.did = f"{fault['step']} {fault['about']}".strip()
+            self.on_a_row([f and f["step"] for f in self.row_faults], fault["step"])
 
     def choose_kept(self) -> None:
         at = self.lines.get("KEPT", 0)
@@ -478,7 +529,8 @@ class Screen:
         }
         others: dict[str, Callable[[], None]] = {
             "t": self.next_thread, "T": lambda: self.next_thread(-1), "backspace": self.undo, "U": self.undo,
-            "k": lambda: self.to_page("KEPT"), "K": self.keep, "D": lambda: self.to_page("CHANGES"), "u": lambda: self.to_call(self.call + 1), "d": lambda: self.to_call(self.call - 1),
+            "k": lambda: self.to_page("KEPT"), "K": self.keep, "D": lambda: self.to_page("CHANGES"),
+            "F": lambda: self.to_page("FAULTS"), "u": lambda: self.to_call(self.call + 1), "d": lambda: self.to_call(self.call - 1),
             "a": self.toggle_alone, "?": lambda: self.to_page(self.before if self.page == "HELP" else "HELP"),
             ":": self.start_typing, "/": lambda: self.start_typing(True), "up": lambda: self.move_cursor(-1), "down": lambda: self.move_cursor(1),
             "page up": lambda: self.move_cursor(-20), "page down": lambda: self.move_cursor(20),
@@ -497,6 +549,8 @@ class Screen:
             ("KEPT", "k"): lambda: self.to_page(self.before),
             ("CHANGES", "enter"): self.choose_change, ("CHANGES", "escape"): lambda: self.to_page(self.before),
             ("CHANGES", "D"): lambda: self.to_page(self.before),
+            ("FAULTS", "enter"): self.choose_fault, ("FAULTS", "escape"): lambda: self.to_page(self.before),
+            ("FAULTS", "F"): lambda: self.to_page(self.before),
         }
         try:
             if self.is_running:
@@ -609,6 +663,8 @@ class Screen:
             self.lines[self.page] = min(max(self.lines.get(self.page, 0) + by, 0), last)
             if self.page == "STEPS":
                 self.on_a_row(self.row_steps, by=by)
+            elif self.page == "FAULTS":
+                self.on_a_row(self.row_faults, by=by)
             elif self.page == "THREADS" and not self.is_running and not self.is_over:
                 # The stack below the table is that of the thread under the cursor.
                 self.load_page()
@@ -689,6 +745,8 @@ class Screen:
             return "KEPT"
         if self.page == "CHANGES":
             return self.changes_title
+        if self.page == "FAULTS":
+            return "FAULTS  that can be done now"
         name = next((m["name"] for m in self.machines if m["number"] == self.machine), "")
         wanted = f"  /{self.wanted[self.page]}" if self.wanted.get(self.page) else ""
         return f"{self.page}  machine {self.machine} {name}{f' of {len(self.machines)}' if len(self.machines) > 1 else ''}{wanted}"
@@ -780,10 +838,12 @@ def text_of(drawn: list[Line]) -> str:
     return "\n".join("".join(words for words, _ in line).rstrip() for line in drawn)
 
 
-def printed(keys: str, width: int = 120, height: int = 40, frames: bool = False, **launch: Any) -> str:
+def printed(keys: str, width: int = 120, height: int = 40, frames: bool = False,
+            address: Optional[tuple[str, int]] = None, **launch: Any) -> str:
     """The screen as plain text after these keys (see `keys_of`), without a terminal. With `frames`, the screen at the
-    beginning and after each key, a line with the key before each. A program that still goes on after 20 seconds is paused."""
-    screen = Screen(Client(), **launch)
+    beginning and after each key, a line with the key before each. A program that still goes on after 20 seconds is paused.
+    With an address, the screen of the debugger that listens there, which has the program."""
+    screen = Screen(Client(address), address is not None, **launch)
     try:
         shown = [f"--- start\n{text_of(screen.draw(width, height))}"] if frames else []
         for key in keys_of(keys):
@@ -799,13 +859,13 @@ def printed(keys: str, width: int = 120, height: int = 40, frames: bool = False,
         screen.client.close()
 
 
-def run(**launch: Any) -> int:
-    """Runs in the terminal until `q` is pressed."""
+def run(address: Optional[tuple[str, int]] = None, **launch: Any) -> int:
+    """Runs in the terminal until `q` is pressed. With an address, with the debugger that listens there."""
     try:
         import curses
     except ImportError:
         raise ValueError("Python's curses module is required for the TUI; on Windows, install it with `pip install windows-curses`") from None
-    screen = Screen(Client(), **launch)
+    screen = Screen(Client(address), address is not None, **launch)
     names = {curses.KEY_UP: "up", curses.KEY_DOWN: "down", curses.KEY_PPAGE: "page up", curses.KEY_NPAGE: "page down",
              curses.KEY_BACKSPACE: "backspace", curses.KEY_ENTER: "enter", curses.KEY_LEFT: "left", curses.KEY_RIGHT: "right",
              curses.KEY_HOME: "home", curses.KEY_END: "end", curses.KEY_BTAB: "shift tab"}
