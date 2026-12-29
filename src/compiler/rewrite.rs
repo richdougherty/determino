@@ -10,6 +10,7 @@ use crate::jvm::loaders::{loader_in, seen_by};
 use crate::jvm::{holds, Check, Do, Element, If, Ins, Jvm, Ty};
 use crate::memory::hotspot::Stays;
 use crate::memory::Order;
+use crate::quirks::Quirk;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// Who takes a value or a state.
@@ -717,6 +718,7 @@ impl Graph<'_> {
     fn store_goes(&mut self, jvm: &Jvm, draw: &mut Draw, refused: &mut BTreeSet<(N, N)>) -> bool {
         let users = self.users();
         let there: BTreeSet<B> = self.blocks_there().into_iter().collect();
+        let over_fences = self.by_statements && jvm.quirks.contains(&Quirk::Openj9StoreOverFence);
         for n in 0..self.nodes.len() {
             let node = &self.nodes[n];
             let Op::Store(ins, slice) = node.op else { continue };
@@ -742,15 +744,22 @@ impl Graph<'_> {
             // that writes over it: what holds a store there is a load of the place, a call, a lock, a check, the making of
             // an object, an access that isn't plain or a branch, and each of them ends this walk as well.
             let made = !self.by_statements && self.is_of_its_objects_making(n, &users);
-            while let Some([User::Node(next)]) = users.get(&last).map(Vec::as_slice) {
-                let Op::Store(..) = self.nodes[*next].op else { break };
+            while let Some([User::Node(next)]) = self.finds(&users, last, slice).as_deref() {
                 if self.by_statements && !self.follows_straight(node.block, self.nodes[*next].block, &there) {
                     break;
                 }
-                // What belongs to the making of a new object stays, unless the other does too: C2 has those stores in
-                // the object's initialization before it sees any later one.
-                let may = !made || self.is_of_its_objects_making(*next, &users);
-                written_over |= may && same(&self.nodes[*next].of);
+                match self.nodes[*next].op {
+                    Op::Store(..) => {
+                        // What belongs to the making of a new object stays, unless the other does too: C2 has those
+                        // stores in the object's initialization before it sees any later one.
+                        let may = !made || self.is_of_its_objects_making(*next, &users);
+                        written_over |= may && same(&self.nodes[*next].of);
+                    }
+                    // With the quirk a fence of `VarHandle` doesn't end the walk; all else that isn't a store does.
+                    Op::Wide(Some(Ins::Fence | Ins::LoadFence | Ins::StoreFence(Stays::All | Stays::Stores)))
+                        if over_fences => {}
+                    _ => break,
+                }
                 last = *next;
             }
             let why = if nothing_new || loaded { "changes nothing" } else { "is written over" };
@@ -765,6 +774,21 @@ impl Graph<'_> {
             }
         }
         false
+    }
+
+    /// Who takes this state of a slice. That of something wide is each slice's.
+    fn finds(&self, users: &BTreeMap<N, Vec<User>>, state: N, s: Slice) -> Option<Vec<User>> {
+        let all = users.get(&state)?;
+        if !matches!(self.nodes[state].op, Op::Wide(_)) {
+            return Some(all.clone());
+        }
+        let i = self.place_of(s);
+        let is_it = |u: &User| match *u {
+            User::Node(n) if matches!(self.nodes[n].op, Op::Wide(_)) => self.nodes[n].states[i] == state,
+            User::Node(n) | User::Joins(n, _) => self.slice_of(n) == Some(s),
+            User::End(b) => self.blocks[b].states.get(i).is_none_or(|n| *n == state),
+        };
+        Some(all.iter().copied().filter(is_it).collect())
     }
 
     /// Whether the one block comes to the other with no branch on the way and no other way in.

@@ -114,7 +114,8 @@ impl Draw {
         if of < 2 {
             return 0;
         }
-        let given = self.given.get(self.choices.len()).copied();
+        // What is given is one of the ways there are: who gives them has them from an earlier reading of the same method.
+        let given = self.given.get(self.choices.len()).map(|g| (*g).min(of as u32 - 1));
         let taken = given.unwrap_or((self.rest % of as u64) as u32);
         self.rest /= of as u64;
         self.choices.push(Choice { about, what: what(), taken, of: of as u32 });

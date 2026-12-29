@@ -48,7 +48,7 @@ impl OpenJ9 {
     pub fn store_fence(self, stays: Stays) -> &'static [Barrier] {
         match stays {
             // Not read of its interpreter, and not asked for.
-            Stays::Return => &[],
+            Stays::Return | Stays::Made => &[],
             Stays::All | Stays::Stores if self.is_compiled() => &[Barrier::Full],
             _ => STORES,
         }

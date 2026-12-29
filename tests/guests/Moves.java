@@ -306,6 +306,13 @@ public class Moves {
         public static void main(String[] args) throws Exception { new LoadsVolatileBehindAnother().run(new LoadsVolatileBehindAnother()); }
     }
 
+    /** The first store is written over, behind a full fence. */
+    static final class WritesOverBehindFence extends Move {
+        int a() { x = 1; VarHandle.fullFence(); int i = y; x = 2; return i; }
+        int b() { y = 1; VarHandle.fullFence(); return x; }
+        public static void main(String[] args) throws Exception { new WritesOverBehindFence().run(new WritesOverBehindFence()); }
+    }
+
     /** What stands between two volatile stores is a plain load. Java leaves it open when that is made. */
     static final class LoadBetweenVolatiles extends Move {
         int a() { v = 1; int i = y; w = 1; return i; }

@@ -15,8 +15,9 @@ Real JVMs and systems have faults that can make a program fail. The emulated mac
 | `macos-sync` | Only `FileChannel.force` makes a file safe. A power failure can lose added data after `FileDescriptor.sync`, a write to a file opened `"rwd"` or `"rws"`, or a mapped file's `force`. See [the disk](files.md#apfs). | none known | JDK 21 and 25 on macOS |
 | `linux-listener-end` | A client that connects while the listener closes can read a plain end before the reset. Only the step `shut` does this. | none known | Linux |
 | `openj9-remove-null` | `ReferenceQueue.remove()` can return `null`: it waits only once, and each reference wakes all waiting threads. | none known | [OpenJ9](openj9.md) |
+| `openj9-store-over-fence` | OpenJ9's compiler omits a plain store that a later store to the same place writes over, though a `VarHandle` fence stands between the two. No other thread ever sees the first store. This holds for all five fences. | none known | [OpenJ9](openj9.md#its-compiler), in methods compiled at its hot level. Off unless you switch it on: the compiler here has no levels. |
 
-A machine has the quirks of its system and its exact JDK release, such as 25.0.5.1. To choose otherwise:
+A machine has the quirks of its system and its exact JDK release, such as 25.0.5.1, except those that the table says are off unless switched on. To choose otherwise:
 
 ```java
 public class Main {

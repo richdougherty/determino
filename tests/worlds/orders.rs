@@ -393,6 +393,42 @@ fn on_arm_the_interpreter_keeps_a_store_in_a_void_method_before_the_stores_behin
     shape_gives("StoreAfterReturn", Runs::Interpreter, &["0,0", "0,1", "0,11"]);
 }
 
+/// HotSpot's interpreter calls a native method of the JDK's through its wrapper, which has a full barrier on the way
+/// back, where C2 has the method's work in place with none.
+#[test]
+fn the_interpreter_has_a_full_barrier_behind_a_native_method_that_c2_has_in_place() {
+    let name = "StoreBufferingOverNative";
+    for compiled in [false, true] {
+        let mut w = two_threads(&format!("Shapes${name}"), Memory::x86());
+        if compiled {
+            let m = w.jvm(0, 0).unwrap().method_named(&format!("Shapes${name}.a()I")).unwrap();
+            let all = w.compile_variants((0, 0), m, 0, |_| false, 9).unwrap();
+            w.must_step(Step::Compile(0, 0, m, 0, all[0])).unwrap();
+        }
+        // A has stored and has called `getClass()`: at its load the store is still its own only if it was compiled.
+        until(&mut w, A, " load Shapes$StoreBufferingOverNative");
+        let memory = w.look("memory", 0).unwrap();
+        assert_eq!(memory.contains("thread 1's buffer: Shapes"), compiled, "compiled: {compiled}\n{memory}");
+    }
+}
+
+/// HotSpot's interpreters for AArch64, POWER and ARM of 32 bits have a barrier of stores behind every object or array
+/// that they make; those for AArch64 and POWER at every `return` of a method that gives nothing back, too.
+#[test]
+fn the_interpreters_barriers_of_stores_are_each_ports_own() {
+    let kept = ["0,0", "0,1", "0,11"];
+    for (memory, made, returns) in [
+        ("arm", &ALL_BY_ONE[..], &ALL_BY_ONE[..]),
+        ("arm-interpreted", &kept, &kept),
+        ("armv7-interpreted", &kept, &ALL_BY_ONE),
+        ("power", &ALL_BY_ONE, &ALL_BY_ONE),
+        ("power-interpreted", &kept, &kept),
+    ] {
+        shape_gives_on(memory, 21, "StoreAfterNew", made);
+        shape_gives_on(memory, 21, "StoreAfterReturn", returns);
+    }
+}
+
 /// A division of whole numbers throws if it is by 0, so it has to know its divisor. What is divided can still be on its
 /// way, as with any other calculation: the store behind it goes first.
 #[test]

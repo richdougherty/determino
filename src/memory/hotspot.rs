@@ -78,9 +78,12 @@ pub enum Stays {
     Stores,
     /// At the end of a constructor with a final field.
     Final,
-    /// Where the interpreter leaves a method that gives nothing back. HotSpot's for AArch64 has a barrier of stores at
-    /// every such `return`, as it doesn't look whether the method is such a constructor.
+    /// Where the interpreter leaves a method that gives nothing back. HotSpot's for AArch64 and for POWER have a barrier of
+    /// stores at every such `return`, as they don't look whether the method is such a constructor. The one for ARM of 32
+    /// bits has none there.
     Return,
+    /// Where the interpreter has made an object or an array: HotSpot's has a barrier of stores behind it on all three.
+    Made,
 }
 
 const FULL: &[Barrier] = &[Barrier::Full];
@@ -143,7 +146,8 @@ impl Code {
         }
         match stays {
             Stays::Return if self.runs == Runs::Interpreter && !self.is_narrow() => &[Barrier::Stores],
-            Stays::Return => &[],
+            Stays::Made if self.runs == Runs::Interpreter => &[Barrier::Stores],
+            Stays::Return | Stays::Made => &[],
             Stays::All => self.release_barrier(),
             Stays::Stores => &[Barrier::Stores],
             Stays::Final if self.is_narrow() && self.runs == Runs::Interpreter && self.bare => &[],
@@ -317,7 +321,9 @@ impl Code {
             return openj9.fence_on_power(stays);
         }
         match stays {
-            Some(Stays::Return) => None,
+            Some(Stays::Return) if self.is_narrow() => None,
+            Some(Stays::Return | Stays::Made) if self.runs == Runs::Interpreter => Some(Barrier::Light),
+            Some(Stays::Return | Stays::Made) => None,
             None if self.is_narrow() => Some(Barrier::Full),
             Some(stays) if self.is_narrow() => self.store_fence(stays).first().copied(),
             _ if self.runs == Runs::Interpreter && stays != Some(Stays::Final) => Some(Barrier::Full),

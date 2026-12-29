@@ -310,7 +310,8 @@ impl Machine {
                 return Err(format!("{name} is here only for Linux on 64 bits"));
             }
             j.becomes(flavour);
-            j.quirks = QUIRKS.iter().map(|q| q.quirk).filter(|q| !q.is_the_systems() && q.is_of(flavour)).collect();
+            let has = |q: &Quirk| !q.is_the_systems() && q.is_of(flavour) && q.is_from_the_start();
+            j.quirks = QUIRKS.iter().map(|q| q.quirk).filter(has).collect();
         }
         let memories = self.processes.iter_mut().map(|p| &mut p.memory).chain(self.starts.iter_mut().map(|s| &mut s.0));
         memories.for_each(|m| m.set_openj9(flavour == Flavour::OpenJ9));

@@ -1,5 +1,10 @@
 # Changes
 
+## 0.50.0, 29 December 2026
+
+- HotSpot's interpreter has its own barriers ([memory](docs/reference/emulated/memory.md)). A full barrier behind a native method that the program's own interpreted code calls, also one that the compilers have in place (`Object.getClass`, `Unsafe`'s). On `arm`, `power` and 32-bit ARM memory a barrier for stores behind every object or array that it makes, and on `power` at every `return` of a `void` method, as on `arm`.
+- A new quirk, [`openj9-store-over-fence`](docs/reference/emulated/quirks.md): OpenJ9's compiler, at its hot level, leaves out a store that is written over behind a `VarHandle` fence. It is off unless switched on, as the compiler here has no levels.
+
 ## 0.49.0, 29 December 2026
 
 - On `arm` memory HotSpot's interpreter has its barrier for stores at every `return` of a `void` method: a store behind the call is not seen before a store in the method ([memory](docs/reference/emulated/memory.md)).

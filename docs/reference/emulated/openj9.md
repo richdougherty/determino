@@ -39,6 +39,8 @@ Loads and stores:
 
 A call, a monitor's entry or exit, a fence and any access that is not plain stop all of these. A store is also not left out past a check that can throw, a new object or a branch.
 
+At its hot level OpenJ9's compiler also leaves out a store that is written over behind a `VarHandle` fence. The compiler here has no levels, so this is the [`openj9-store-over-fence`](quirks.md) quirk, which is off unless you switch it on.
+
 Loops:
 
 - A load that is the same in every turn can be made once, ahead of the loop.
