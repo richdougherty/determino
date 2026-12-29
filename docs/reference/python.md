@@ -12,6 +12,8 @@ Written from the library's own words by `scripts/python_reference.py`. `help(det
 [Object](#object) ·
 [Array](#array) ·
 [Ended](#ended) ·
+[Rest](#rest) ·
+[Waits](#waits) ·
 [Profile](#profile) ·
 [Steps](#steps) ·
 [Compiled](#compiled) ·
@@ -155,6 +157,16 @@ after applying all lines before it.
 **`possible_steps()`**
 
 Lists everything that can happen next, in the form `step` accepts.
+
+**`rest()`**
+
+Says why nothing goes on, or that something does: after a run that ended with `rests`, whether the program is
+over, deadlocked, waits for time, or waits for something that nothing brings. Threads that a run held count as
+able to go.
+
+**`waits()`**
+
+Lists each live thread of the world's JVMs with its state and what it waits for.
 
 **`step(step)`**
 
@@ -581,6 +593,10 @@ The name of the virtual thread that it carries, if any.
 
 Whether the thread can perform its next step now. False if it is waiting or has finished.
 
+**`pending_stores`**
+
+How many of the thread's stores are not in memory yet.
+
 **`next_step`**
 
 The step the thread is about to perform. Operations that concern only the thread itself are `own` and the next
@@ -724,6 +740,27 @@ with Python's.
 
 How a run ended. `thread` is the thread standing at a point, and `point` is that point. Without those, either nothing else
 can happen except perhaps what was held (`rests`), or the step limit was reached (`limit`).
+
+## Rest
+
+Why nothing goes on in a world, or that something does.
+
+kind: "goes" if a thread can do its next step; "over" if no thread is left; "deadlock" if `threads` wait for one another
+    in a circle; "time" if only time is left, and the ticks in `steps` end the first wait of each machine; "held" if no
+    thread can go but the machines have the `steps` left (stores that wait, packets on their way, disk writes); "waits"
+    if threads wait for what nothing in the world brings, such as input, a peer or a `notify`.
+threads: the threads of a deadlock.
+steps: the steps that are left, in the form `World.step` accepts.
+
+`str(rest)` says the same in words, with a line for each thread that waits and for whom.
+
+## Waits
+
+A thread of a JVM and what it waits for.
+
+state: RUNNABLE, BLOCKED, WAITING or TIMED_WAITING, as `java.lang.Thread.State` names them.
+on: the monitor or lock that it waits for, such as `java.lang.Object@4711`, if any.
+owner: the thread that has that monitor or lock, if one has.
 
 ## Profile
 

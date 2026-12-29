@@ -211,6 +211,26 @@ impl Process {
         told
     }
 
+    /// For whoever looks at a world: of each platform thread its number, JVMTI's bits of what it does, the object that
+    /// it waits for or 0, and the number of the thread that has that object, if one has.
+    pub(crate) fn threads_waits(&self) -> Vec<(u32, i64, i64, Option<u32>)> {
+        let Program::Jvm(j) = &self.program else { return vec![] };
+        let all = self.platform_threads(j);
+        let number = |object: i64| all.iter().find(|t| object != 0 && t.1.object == object).map(|t| t.0);
+        let waits = |(n, o): &(u32, &jvm::Thread)| {
+            let w = self.waits_for(j, o);
+            (*n, w.status, w.what, number(w.whose))
+        };
+        all.iter().map(waits).collect()
+    }
+
+    /// The numbers of the threads that wait for one another in a circle, for monitors or for locks.
+    pub(crate) fn circle(&self) -> Vec<u32> {
+        let Program::Jvm(j) = &self.program else { return vec![] };
+        let found = self.circles(j, true);
+        self.platform_threads(j).into_iter().filter(|t| found.contains(&t.1.object)).map(|t| t.0).collect()
+    }
+
     /// The Thread objects of those who wait in a circle, and as HotSpot has it also of who waits for one of them and was
     /// looked at first; but nobody who was notified and still wants the monitor back.
     fn circles(&self, j: &Jvm, locks: bool) -> Vec<i64> {

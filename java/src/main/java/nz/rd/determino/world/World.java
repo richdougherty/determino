@@ -4,6 +4,7 @@ import java.lang.ref.Cleaner;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -78,6 +79,32 @@ public final class World implements AutoCloseable {
     /** Each step that can happen next, in the format accepted by {@link #step}. */
     public List<String> possibleSteps() {
         return ask("can");
+    }
+
+    /**
+     * Says why nothing goes on, or that something does: after a run that ended with {@link Ended.Reason#RESTS}, whether the
+     * program is over, deadlocked, waits for time, or waits for something that nothing brings. Threads that a run held count
+     * as able to go.
+     */
+    public Rest rest() {
+        List<String> words = ask("rest");
+        List<EmulatedThread> threads =
+                Stream.of(words.get(1).split(" ")).filter(t -> !t.isEmpty()).map(t -> new EmulatedThread(this, t)).toList();
+        String shown = ask("rest shown").get(0).stripTrailing();
+        return new Rest(Rest.Kind.valueOf(words.get(0).toUpperCase(Locale.ROOT)), threads, List.copyOf(words.subList(2, words.size())), shown);
+    }
+
+    /** Each live thread of the world's JVMs with its state and what it waits for. */
+    public List<Waits> waits() {
+        List<String> words = ask("waits");
+        List<Waits> all = new ArrayList<>();
+        for (int i = 0; i + 3 < words.size(); i += 4) {
+            Optional<String> on = Optional.of(words.get(i + 2)).filter(o -> !o.isEmpty());
+            Optional<EmulatedThread> owner =
+                    Optional.of(words.get(i + 3)).filter(o -> !o.isEmpty()).map(o -> new EmulatedThread(this, o));
+            all.add(new Waits(new EmulatedThread(this, words.get(i)), Thread.State.valueOf(words.get(i + 1)), on, owner));
+        }
+        return all;
     }
 
     public void step(String step) {
@@ -276,7 +303,7 @@ public final class World implements AutoCloseable {
                 words.addAll(s.point.words());
             }
             List<String> ended = ask("run", words.toArray());
-            Ended.Reason reason = Ended.Reason.valueOf(ended.get(0).toUpperCase(java.util.Locale.ROOT));
+            Ended.Reason reason = Ended.Reason.valueOf(ended.get(0).toUpperCase(Locale.ROOT));
             long steps = Long.parseLong(ended.get(1));
             if (reason != Ended.Reason.AT) {
                 return new Ended(reason, Optional.empty(), Optional.empty(), steps);

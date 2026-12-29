@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import argparse
 import collections
+import difflib
 import enum
 import os
 import re
@@ -18,8 +19,9 @@ from determino import jdb
 from determino import Array, NotModelled, NotReached, Object, Thread, World, fields
 from determino import _export, _state
 from determino._expressions import Refused, Scope
+from determino._names import Names, near
 from determino._options import add_machine_options, print_any_letter
-from determino._points import Point, as_point, points_by_thread
+from determino._points import Point, as_point, points_by_thread, typed
 
 HELP = """\
 where it stands
@@ -31,6 +33,8 @@ where it stands
   set WHAT = VALUE       gives a local, a field or an element another value, which no step of the program does
   views WHAT             the same place as each thread has it: what its next load may give, and stores that are on their way
   gcroot WHAT            what keeps this object from being collected: a line for each holder, from a static field or a local on
+  why                    why nothing goes on: the program is over, threads are deadlocked, only time is left, or threads
+                         wait for something that nothing brings; and each thread that waits, on what, and who holds it
   look [WHAT] [TEXT]     a component: {components}; only the lines with TEXT
   state [PATH] [DEPTH]   the world's own state, every field by its name: `state machines/0/disk 2`; keys and indexes
                          with `/` between them, and so many levels deep
@@ -68,6 +72,8 @@ what comes from outside, on the current machine
 points
   Class.method   Class.method:12   Class:12   store Class.field   load Class.field   swap ...   lock Class   new Class
   break (b) [POINT]      `go` stops there too; without a point: all of them. `delete N` takes one away
+  watch Class.field      a breakpoint before each write of a field, of any object
+  catch [CLASS]          `go` stops before an exception of this class is thrown, or of any; `catch off`: no longer
   begin [NAME]           all go on until a thread of this name begins
 
 there and back
@@ -76,7 +82,7 @@ there and back
   rgo (rc) [POINT...]    back to the last time that a thread stood at one of these or at a breakpoint; `rgo store Class.field`
                          is who wrote it last
   back [TIMES]           before the last command that changed something
-  keep NAME, restore NAME
+  keep NAME, restore NAME   a name for this moment, and back to it; `keep` alone lists the names and their step counts
   save FILE, load FILE   the whole session: the world, and what there is to go back over
   script                 what was done, step by step and run by run, as `follow` in a script takes it
   record FILE            the commands that led here, for --commands
@@ -107,6 +113,9 @@ class Debugger:
         self.chaos: Optional[int] = None
         self.undo: list[tuple] = []
         self.kept: dict[str, tuple] = {}
+        #: The classes of exceptions that `go` stops before; an empty name is any class.
+        self.catches: list[str] = []
+        self.names = Names()
         self.recorded: list[str] = []
         self.printed = {m.number: len(m.console) for m in world.machines}
         self.last = ""
@@ -184,7 +193,8 @@ class Debugger:
             return False
         command = COMMANDS.get(full_name(words[0]))
         if command is None:
-            self.say(f"unknown command {words[0]!r}; try help")
+            found = difflib.get_close_matches(words[0], [*COMMANDS, *QUIT], n=3, cutoff=0.5)
+            self.say(f"unknown command {words[0]!r}{'; near matches: ' + ', '.join(found) if found else ''}; try help")
             return True
         changes_world = command.effect in (Effect.WORLD, Effect.HISTORY)
         state = self.state() if changes_world else None
@@ -402,6 +412,19 @@ class Debugger:
             if len(lines) > 200:
                 self.say(f"... and {len(lines) - 200} more; specify what to look for")
 
+    def do_why(self, _: list[str]) -> None:
+        self.say(str(self.world.rest()))
+
+    def rest_said(self) -> str:
+        """Why nothing goes on, in a line and one for each thread that waits; nothing if the program is over or a thread
+        can go, which only a held one can after a run."""
+        rest = self.world.rest()
+        return "" if rest.kind in ("goes", "over") else str(rest)
+
+    def steps(self) -> int:
+        """How many steps were done from the beginning to this moment."""
+        return steps_in(self.world.script())
+
     def do_state(self, words: list[str]) -> None:
         path, depth = (words[0] if words else ""), int(words[1]) if words[1:] else 1
         shown = list(_state.lines(self.world.state(path, depth)))
@@ -420,7 +443,8 @@ class Debugger:
         t = self.thread
         ended = t.next_line(into, all=words == ["all"], hold=self.all_held if words else [])
         if not ended and not t.is_gone:
-            self.say(f"did not reach another line: {ended.reason}; `can` shows what can happen, and `line all` allows it")
+            why = self.rest_said().split("\n")[0] if ended.reason == "rests" else ""
+            self.say(f"did not reach another line: {why or ended.reason}; `can` shows what can happen, and `line all` allows it")
         self.call = 0
         c = None if t.is_gone or not t.calls else t.calls[0]
         to = None if c is None or c.bytecode is None or not ended else Point("instruction", f"{c.class_name}.{c.method}", c.bytecode)
@@ -436,7 +460,7 @@ class Debugger:
         self.do_line(words, True)
 
     def do_until(self, words: list[str]) -> None:
-        points = self.points_in(words)
+        points = self.checked(self.points_in(words))
         self.thread.until(*points)
         self.how = [_export.Until(self.who, tuple(map(as_point, points)))]
         self.call = 0
@@ -457,8 +481,23 @@ class Debugger:
             raise Refused(f"{kind.strip()} what?")
         return found
 
+    def checked(self, points: list[str]) -> list[str]:
+        """The same points. Refused if one names a class, a field or a method that is not there."""
+        process = self.thread.process
+        try:
+            for p in points:
+                self.names.check(process, as_point(p))
+        finally:
+            self.say_notes()
+        return points
+
+    def say_notes(self) -> None:
+        for note in self.names.notes:
+            self.say(note)
+        self.names.notes.clear()
+
     def do_go(self, words: list[str]) -> None:
-        self.run([*self.points_in(words), *self.points])
+        self.run([*self.checked(self.points_in(words)), *self.points])
 
     def do_chaos(self, words: list[str]) -> None:
         if len(words) != 1 or words[0] != "off" and not words[0].isdigit():
@@ -474,32 +513,56 @@ class Debugger:
         t = self.thread
         waits = []
         how: list[_export.How] = []
-        if points and t.who not in self.held and not t.is_gone and t.is_at(*points):
+        throws = [Point("throws")] if self.catches else []
+        if (points or throws) and t.who not in self.held and not t.is_gone and t.is_at(*points, *throws):
             # It was stopped here before.
-            if t.can_go:
-                t.step()
-                how.append(_export.Steps(t.who, 1))
-            else:
+            can_go = t.can_go
+            if not leaves(t, [*points, *throws]):
                 waits.append(t)
-        ended = self.world._run_to(points_by_thread(points), self.all_held, max_steps=MAX_STEPS, chaos=self.chaos, past=waits)
-        if not waits and ended.reason != "limit":
+            if can_go:
+                how.append(_export.Steps(t.who, 1))
+        steps, is_plain = 0, not throws
+        while True:
+            ended = self.world._run_to(points_by_thread([*points, *throws]), self.all_held, max_steps=MAX_STEPS - steps,
+                                       chaos=self.chaos, past=waits)
+            steps += ended.steps
+            if not (ended.thread and ended.point in throws) or self.is_caught(ended.thread):
+                break
+            # An exception of another class: on, past it.
+            ended.thread.step()
+            steps, is_plain = steps + 1, False
+        ended.steps = steps
+        if not waits and ended.reason != "limit" and is_plain:
             found = ended.thread.who if ended.thread else None
             self.how = [*how, _export.Go(tuple(map(as_point, points)), tuple(self.held_now), self.chaos, found)]
         if ended.thread:
             self.who, self.number, self.call = ended.thread.who, ended.thread.who[0], 0
             self.say(f"after {ended.steps} steps")
             self.show_place()
+            if ended.point in throws:
+                thrown = ended.thread.process.object_at(self.world._native.throws(ended.thread.who)[0])
+                self.say(f"about to throw {determino.class_name(thrown)}")
         elif ended.reason == "limit":
             self.say(f"still running after {ended.steps} steps; run `go` again to continue, or `threads` to inspect threads")
         else:
             held = f"; held: {', '.join(map(str, self.all_held))}" if self.all_held else ""
             self.say(f"after {ended.steps} steps, nothing more can happen{held}")
+            if why := self.rest_said():
+                self.say(why)
             for m in self.world.machines:
                 if m.processes and m.status is not None:
                     self.say(f"machine {m.number}: the program ended with {m.status}")
 
+    def is_caught(self, t: Thread) -> bool:
+        """Whether the exception that the thread is about to throw is of a class that `catch` named."""
+        found = self.world._native.throws(t.who)
+        if not found:
+            return False
+        name = determino.class_name(t.process.object_at(found[0]))
+        return any(not c or name == c or name.endswith(("." + c, "$" + c)) for c in self.catches)
+
     def do_rgo(self, words: list[str]) -> None:
-        points = [as_point(p) for p in self.points_in(words)] or self.points
+        points = [as_point(p) for p in self.checked(self.points_in(words))] or self.points
         if not points:
             raise Refused("missing target: specify a point or a breakpoint")
         at = self.world.back_to(*points)
@@ -524,10 +587,37 @@ class Debugger:
         self.run([determino.begins(" ".join(words))])
 
     def do_break(self, words: list[str]) -> None:
-        for p in self.points_in(words):
+        for p in self.checked(self.points_in(words)):
             self.points.append(as_point(p))
+        self.show_points()
+
+    def show_points(self) -> None:
         for i, p in enumerate(self.points):
-            self.say(f"{i} {p}")
+            self.say(f"{i} {typed(p)}")
+        for c in self.catches:
+            self.say(f"catch {c or 'any exception'}")
+        if not (self.points or self.catches):
+            self.say("no breakpoints")
+
+    def do_watch(self, words: list[str]) -> None:
+        if len(words) != 1 or "." not in words[0]:
+            raise Refused("watch what? A field, as `watch Till.balance`")
+        self.checked([f"store {words[0]}"])
+        self.points += [p for kind in ("store", "swap") if (p := as_point(f"{kind} {words[0]}")) not in self.points]
+        self.show_points()
+
+    def do_catch(self, words: list[str]) -> None:
+        if words == ["off"]:
+            self.catches = []
+        elif words[:1] and not words[1:]:
+            self.names.check_named(self.thread.process, words[0])
+            self.say_notes()
+            self.catches = [c for c in self.catches if c != words[0]] + [words[0]]
+        elif not words:
+            self.catches = [""]
+        else:
+            raise Refused("catch what? One class of exception, nothing for any, or `off`")
+        self.show_points()
 
     def do_delete(self, words: list[str]) -> None:
         del self.points[int(words[0])]
@@ -647,12 +737,17 @@ class Debugger:
         self.show_place()
 
     def do_keep(self, words: list[str]) -> None:
-        self.kept[words[0]] = (self.state(), list(self.recorded))
+        if words:
+            self.kept[words[0]] = (self.state(), list(self.recorded), self.steps())
+        for name, (_, _, steps) in self.kept.items() if not words else ():
+            self.say(f"{name}: after {steps} steps")
+        if not (words or self.kept):
+            self.say("nothing is kept: `keep NAME` gives this moment a name")
 
     def do_restore(self, words: list[str]) -> None:
         if words[0] not in self.kept:
-            raise Refused(f"nothing saved as {words[0]}")
-        state, done = self.kept[words[0]]
+            raise Refused(f"nothing kept as {words[0]}{near(words[0], self.kept)}")
+        state, done, _ = self.kept[words[0]]
         self.back_to(state)
         self.recorded = list(done)
         self.show_place()
@@ -723,6 +818,7 @@ COMMANDS = {
     "set": Command(Debugger.do_set, Effect.WORLD),
     "views": Command(Debugger.do_views),
     "gcroot": Command(Debugger.do_gcroot),
+    "why": Command(Debugger.do_why),
     "look": Command(Debugger.do_look),
     "state": Command(Debugger.do_state),
     # going on
@@ -753,6 +849,8 @@ COMMANDS = {
     "collect": Command(Debugger.do_collect, Effect.WORLD),
     # points
     "break": Command(Debugger.do_break, Effect.SESSION, short=("b",)),
+    "watch": Command(Debugger.do_watch, Effect.SESSION),
+    "catch": Command(Debugger.do_catch, Effect.SESSION),
     "delete": Command(Debugger.do_delete, Effect.SESSION),
     "begin": Command(Debugger.do_begin, Effect.WORLD),
     # there and back
@@ -776,6 +874,26 @@ QUIT = ("quit", "q")
 def full_name(word: str) -> str:
     """Of a command that may be a short form."""
     return FULL_NAMES.get(word, word)
+
+
+def position(t: Thread) -> Optional[tuple]:
+    """Where a thread stands: how many calls deep, and before which instruction of which method."""
+    calls = [] if t.is_gone else t.calls
+    return (len(calls), calls[0].class_name, calls[0].method, calls[0].descriptor, calls[0].bytecode) if calls else None
+
+
+def leaves(t: Thread, points: list) -> bool:
+    """The thread does one step from a point that it stands at. False: it still stands there, because it cannot go or because
+    the step only prepared its instruction, such as linking a class. A run then takes it as `past`."""
+    before = position(t)
+    if t.can_go:
+        t.step()
+    return t.is_gone or position(t) != before or not t.is_at(*points)
+
+
+def steps_in(script: list[str]) -> int:
+    """How many steps the lines of a world's script are: a run is as many as it says, and a change is none."""
+    return sum(int(line.split()[1]) if line.startswith("run ") else line != "changed" for line in script)
 
 
 def at_work(world: World) -> Thread:

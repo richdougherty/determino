@@ -191,6 +191,15 @@ impl Image {
         Some(names)
     }
 
+    /// The JDK's classes of this name, with its package or without: `java.util.Map` for `Map` and for `java.util.Map`.
+    pub fn classes_named(&self, name: &str) -> Vec<String> {
+        let end = format!("{}.class", name.replace('.', "/"));
+        let is = |path: &&String| {
+            path.strip_suffix(&end).is_some_and(|before| before.is_empty() || before.ends_with(['/', '$']))
+        };
+        self.0.files.keys().filter(is).map(|p| p[..p.len() - ".class".len()].replace('/', ".")).collect()
+    }
+
     /// The names of all files that begin so.
     #[cfg(test)]
     pub(crate) fn below<'a>(&'a self, begins: &'a str) -> impl Iterator<Item = &'a str> {

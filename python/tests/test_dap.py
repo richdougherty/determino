@@ -10,7 +10,7 @@ import tempfile
 import threading
 import unittest
 
-from support import GUESTS, environment
+from support import CLASSES, GUESTS, environment
 
 import determino
 from determino.dap import Adapter, Wire
@@ -272,6 +272,68 @@ class Editor(unittest.TestCase):
         self.asks("evaluate", expression="line all", frameId=of, context="repl")
         self.assertEqual(self.stops(), ("step", "shop.Till.main", 38))
         self.assertIn("has advanced", self.refused("scopes", frameId=1000))
+
+    def test_what_is_asked_without_a_frame_is_about_the_thread_that_stopped_or_was_chosen(self):
+        self.begins([36])
+        self.stops()
+        self.asks("setFunctionBreakpoints", breakpoints=[{"name": "shop.Till.pay"}])
+        self.asks("continue", threadId=self.at)
+        while self.stops()[1] != "shop.Till.pay" or self.asks("evaluate", expression="who", context="repl")["result"] != '"other"':
+            self.asks("continue", threadId=self.at)
+        # No frame is named: the thread that stopped, which isn't the first one.
+        self.assertIn("*0/0/1 other", self.asks("evaluate", expression="threads", context="repl")["result"])
+        there = {t["name"]: t["id"] for t in self.asks("threads")["threads"]}
+        self.asks("worldSelect", threadId=there["main"])
+        self.assertIn("*0/0/0 main", self.asks("evaluate", expression="threads", context="repl")["result"])
+        self.assertIn("*0/0/0 main", self.asks("worldCommand", words="threads")["result"])
+        # A frame that is looked at chooses its thread.
+        self.scope()
+        self.assertEqual(self.asks("evaluate", expression="who", context="repl")["result"], '"other"')
+
+    def test_the_table_of_threads_and_the_steps_by_what_they_are_of(self):
+        self.asks("initialize", adapterID="determino")
+        self.asks("launch", mainClass="Embrace", classPath=str(CLASSES), stopOnEntry=True)
+        self.asks("configurationDone")
+        self.until("stopped")
+        [step] = self.asks("worldSteps")["steps"]
+        self.assertEqual((step["step"], step["thread"], step["name"]), ("0/0/0", "0/0/0", "main"))
+        self.asks("continue", threadId=1)
+        ended = self.until("stopped")
+        self.assertEqual(ended["text"], 'deadlock: 0/0/1 "left-first", 0/0/2 "right-first" wait for one another')
+        found = self.asks("worldThreads")
+        left, right = [t for t in found["threads"] if t["name"].endswith("-first")]
+        self.assertEqual(ended["threadId"], left["id"])
+        self.assertEqual((left["state"], left["owner"], left["ownerName"], left["canGo"], left["stores"], left["held"]),
+                         ("BLOCKED", right["who"], "right-first", False, 0, False))
+        self.assertRegex(left["on"], r"java.lang.Object@\d+")
+        self.assertRegex(left["at"], r"Embrace.lambda\$main\$1:\d+")
+        self.assertRegex(left["next"], r"lock java.lang.Object@\d+")
+        self.assertGreater(found["steps"], 1000)
+        self.assertEqual(self.asks("worldSteps")["steps"], [])
+        self.asks("worldCommand", words="keep here")
+        self.assertEqual(self.asks("worldPlaces")["places"], [{"name": "here", "steps": found["steps"]}])
+
+    def test_a_write_by_compare_and_set_stops_at_a_data_breakpoint_and_a_wrong_field_is_refused(self):
+        self.begins()
+        self.assertIn("shop.Till has no field opned; near matches: opened",
+                      self.refused("setDataBreakpoints", breakpoints=[{"dataId": "shop.Till.opned", "accessType": "write"}]))
+        [one] = self.asks("setDataBreakpoints", breakpoints=[{"dataId": "shop.Till.opened", "accessType": "write"}])["breakpoints"]
+        self.assertTrue(one["verified"])
+
+    def test_the_debuggers_own_points_stop_a_continue_and_back_goes_before_the_last_step(self):
+        self.begins(stopOnEntry=True)
+        self.stops()
+        of = self.frames[0]["id"]
+        self.asks("evaluate", expression="break shop.Till.pay", frameId=of, context="repl")
+        self.asks("continue", threadId=self.at)
+        stopped = self.until("stopped")
+        self.assertEqual((stopped["reason"], stopped["text"]), ("breakpoint", "shop.Till.pay"))
+        self.asks("next", threadId=self.at)
+        self.assertEqual(self.stops(), ("step", "shop.Till.pay", 15))
+        self.asks("evaluate", expression="back", frameId=self.frames[0]["id"], context="repl")
+        self.assertEqual(self.stops(), ("step", "shop.Till.pay", 14))
+        self.asks("evaluate", expression="back", frameId=self.frames[0]["id"], context="repl")
+        self.assertEqual(self.stops(), ("step", "shop.Till.main", 29))
 
     def test_who_waits_for_ever_is_shown(self):
         self.asks("initialize", adapterID="determino")

@@ -32,6 +32,43 @@ class Ended:
         return f"<{where} after {self.steps} steps>"
 
 
+class Rest:
+    """Why nothing goes on in a world, or that something does.
+
+    kind: "goes" if a thread can do its next step; "over" if no thread is left; "deadlock" if `threads` wait for one another
+        in a circle; "time" if only time is left, and the ticks in `steps` end the first wait of each machine; "held" if no
+        thread can go but the machines have the `steps` left (stores that wait, packets on their way, disk writes); "waits"
+        if threads wait for what nothing in the world brings, such as input, a peer or a `notify`.
+    threads: the threads of a deadlock.
+    steps: the steps that are left, in the form `World.step` accepts.
+
+    `str(rest)` says the same in words, with a line for each thread that waits and for whom."""
+
+    def __init__(self, kind: str, threads: list[Thread], steps: list[str], shown: str):
+        self.kind, self.threads, self.steps, self._shown = kind, threads, steps, shown
+
+    def __str__(self) -> str:
+        return self._shown
+
+    def __repr__(self) -> str:
+        return f"<rest {self.kind}>"
+
+
+class Waits:
+    """A thread of a JVM and what it waits for.
+
+    state: RUNNABLE, BLOCKED, WAITING or TIMED_WAITING, as `java.lang.Thread.State` names them.
+    on: the monitor or lock that it waits for, such as `java.lang.Object@4711`, if any.
+    owner: the thread that has that monitor or lock, if one has."""
+
+    def __init__(self, thread: Thread, state: str, on: Optional[str], owner: Optional[Thread]):
+        self.thread, self.state, self.on, self.owner = thread, state, on, owner
+
+    def __repr__(self) -> str:
+        on = f" on {self.on}" if self.on else ""
+        return f"<{self.thread} {self.state}{on}{f', held by {self.owner}' if self.owner else ''}>"
+
+
 class World:
     """Emulated machines and the network between them. A new world has no machines: `java`, `real_java`, `machine`, and `toy` each
     add one. Nothing happens in it except by `run` and `step`, and by the methods of its machines and threads that use them."""
@@ -245,6 +282,18 @@ class World:
     def possible_steps(self) -> list[str]:
         """Lists everything that can happen next, in the form `step` accepts."""
         return self._native.can()
+
+    def rest(self) -> Rest:
+        """Says why nothing goes on, or that something does: after a run that ended with `rests`, whether the program is
+        over, deadlocked, waits for time, or waits for something that nothing brings. Threads that a run held count as
+        able to go."""
+        kind, threads, steps = self._native.rest()
+        return Rest(kind, [Thread(self, who) for who in threads], steps, self._native.rest_shown().rstrip("\n"))
+
+    def waits(self) -> list[Waits]:
+        """Lists each live thread of the world's JVMs with its state and what it waits for."""
+        return [Waits(Thread(self, who), state, on, Thread(self, owner) if owner else None)
+                for who, state, on, owner in self._native.waits()]
 
     def step(self, step: str) -> None:
         if not self._native.step(step):

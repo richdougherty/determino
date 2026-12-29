@@ -1,0 +1,180 @@
+//! Why a world rests, and what each of its threads waits for.
+
+use super::Who;
+use crate::guest::Stop;
+use crate::world::{Step, World};
+
+/// What a thread of a JVM does, in the words of `Thread.State`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ThreadState {
+    Runnable,
+    /// Before a monitor that another thread has.
+    Blocked,
+    Waiting,
+    TimedWaiting,
+}
+
+impl ThreadState {
+    /// As `Thread.State` writes it: `TIMED_WAITING`.
+    pub fn name(self) -> &'static str {
+        match self {
+            ThreadState::Runnable => "RUNNABLE",
+            ThreadState::Blocked => "BLOCKED",
+            ThreadState::Waiting => "WAITING",
+            ThreadState::TimedWaiting => "TIMED_WAITING",
+        }
+    }
+}
+
+/// A thread, and what it waits for.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Waits {
+    pub who: Who,
+    pub state: ThreadState,
+    /// The monitor or the lock, as `java.lang.Object@4711`.
+    pub on: Option<String>,
+    /// The thread that has it.
+    pub owner: Option<Who>,
+}
+
+/// Why nothing goes on in a world, or that something does.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum Rest {
+    /// A thread can do its next step.
+    Goes,
+    /// No thread is left.
+    Over,
+    /// These wait for one another in a circle. Nothing here ends that.
+    Deadlock(Vec<Who>),
+    /// Only time is left: these ticks bring the first wait of each machine to its end.
+    Time(Vec<Step>),
+    /// No thread can go, and time brings nothing, but these steps of the machines are left: stores that wait, packets
+    /// on their way, what a disk has still to write.
+    Held(Vec<Step>),
+    /// Threads wait for what nothing here brings: input, a peer, a `notify`.
+    Waits,
+}
+
+impl Rest {
+    /// One word for which it is: `goes`, `over`, `deadlock`, `time`, `held` or `waits`.
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Rest::Goes => "goes",
+            Rest::Over => "over",
+            Rest::Deadlock(_) => "deadlock",
+            Rest::Time(_) => "time",
+            Rest::Held(_) => "held",
+            Rest::Waits => "waits",
+        }
+    }
+
+    /// The threads of a deadlock, and the steps that are left where only time or the machines' own steps are.
+    pub fn parts(self) -> (Vec<Who>, Vec<Step>) {
+        match self {
+            Rest::Deadlock(threads) => (threads, vec![]),
+            Rest::Time(steps) | Rest::Held(steps) => (vec![], steps),
+            _ => (vec![], vec![]),
+        }
+    }
+}
+
+impl World {
+    /// What each thread of the JVMs waits for; those that are gone aren't among them.
+    pub fn waits(&self) -> Vec<Waits> {
+        let mut all = vec![];
+        for (m, machine) in (0..).zip(&self.machines) {
+            for (p, process) in (0..).zip(&machine.processes) {
+                for (t, status, what, owner) in process.threads_waits() {
+                    let state = match status {
+                        s if s & 0x400 != 0 => ThreadState::Blocked,
+                        s if s & 0x20 != 0 => ThreadState::TimedWaiting,
+                        s if s & 0x10 != 0 => ThreadState::Waiting,
+                        _ => ThreadState::Runnable,
+                    };
+                    let on = (what != 0).then(|| process.place(what as u64));
+                    all.push(Waits { who: (m, p, t), state, on, owner: owner.map(|o| (m, p, o)) });
+                }
+            }
+        }
+        all
+    }
+
+    /// The threads that wait for one another in a circle, for monitors or for the locks of `java.util.concurrent`.
+    pub fn deadlocked(&self) -> Vec<Who> {
+        let mut all = vec![];
+        for (m, machine) in (0..).zip(&self.machines) {
+            for (p, process) in (0..).zip(&machine.processes) {
+                all.extend(process.circle().into_iter().map(|t| (m, p, t)));
+            }
+        }
+        all
+    }
+
+    /// Why nothing goes on, by what [`World::can`] has left.
+    pub fn rest(&self) -> Result<Rest, Stop> {
+        let can = self.can()?;
+        let is_a_machines = |s: &Step| {
+            use Step::*;
+            matches!(
+                s,
+                Drain(..)
+                    | Late(..)
+                    | Reach(..)
+                    | Deliver(_)
+                    | Arrive(..)
+                    | Reset(..)
+                    | GiveUp(..)
+                    | Disk(..)
+                    | Tick(..)
+            )
+        };
+        if can.iter().any(|s| !is_a_machines(s)) {
+            return Ok(Rest::Goes);
+        }
+        let circle = self.deadlocked();
+        if !circle.is_empty() {
+            return Ok(Rest::Deadlock(circle));
+        }
+        if self.threads().into_iter().all(|t| self.is_gone(t)) {
+            return Ok(Rest::Over);
+        }
+        let (ticks, others): (Vec<Step>, Vec<Step>) = can.into_iter().partition(|s| matches!(s, Step::Tick(..)));
+        Ok(match (others.is_empty(), ticks.is_empty()) {
+            (false, _) => Rest::Held(others),
+            (true, false) => Rest::Time(ticks),
+            (true, true) => Rest::Waits,
+        })
+    }
+
+    /// [`World::rest`] in words, with each thread that waits and for whom.
+    pub fn rest_shown(&self) -> Result<String, Stop> {
+        let name = |who: Who| {
+            let named = self.thread_name(who).map_or(String::new(), |n| format!(" \"{n}\""));
+            format!("{}/{}/{}{named}", who.0, who.1, who.2)
+        };
+        let mut out = match self.rest()? {
+            Rest::Goes => "a thread can go\n".to_string(),
+            Rest::Over => "over: no thread is left\n".to_string(),
+            Rest::Deadlock(all) => {
+                let names: Vec<_> = all.into_iter().map(name).collect();
+                format!("deadlock: {} wait for one another\n", names.join(", "))
+            }
+            Rest::Time(ticks) => {
+                let ticks: Vec<_> = ticks.iter().map(|t| t.to_string()).collect();
+                format!("only time is left: {}\n", ticks.join(", "))
+            }
+            Rest::Held(steps) => {
+                let steps: Vec<_> = steps.iter().map(|s| s.to_string()).collect();
+                format!("no thread can go; left to do: {}\n", steps.join(", "))
+            }
+            Rest::Waits => "threads wait for what nothing here brings\n".to_string(),
+        };
+        for w in self.waits().into_iter().filter(|w| w.state != ThreadState::Runnable) {
+            let state = w.state.name();
+            let on = w.on.map_or(String::new(), |on| format!(" on {on}"));
+            let owner = w.owner.map_or(String::new(), |o| format!(", held by {}", name(o)));
+            out += &format!("  {} {state}{on}{owner}\n", name(w.who));
+        }
+        Ok(out)
+    }
+}

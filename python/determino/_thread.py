@@ -50,6 +50,11 @@ class Thread:
         return self._world._native.can_go(self.who)
 
     @property
+    def pending_stores(self) -> int:
+        """How many of the thread's stores are not in memory yet."""
+        return self._world._native.waiting(self.who)
+
+    @property
     def next_step(self) -> str:
         """The step the thread is about to perform. Operations that concern only the thread itself are `own` and the next
         instruction."""

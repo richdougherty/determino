@@ -108,6 +108,18 @@ def as_point(p: Union[Point, str]) -> Point:
     return method(p)
 
 
+def typed(p: Point) -> str:
+    """A point as `as_point` reads it, where it can be written so: `store Till.balance`, `Till.pay:6`, `new Node`."""
+    kind, *words = p.words
+    if kind == "place":
+        return f"{words[1]} {words[0]}".strip()
+    if kind in ("line", "source"):
+        return f"{words[0]}:{words[1]}"
+    if kind == "instruction":
+        return f"{words[0]}@{words[1]}"
+    return " ".join(w for w in ([] if kind == "method" else [kind]) + words if w)
+
+
 def as_points(until: Any) -> list[Point]:
     """None, a point, or several."""
     if until is None:

@@ -19,6 +19,8 @@ import nz.rd.determino.world.ScriptedProcess;
 import nz.rd.determino.world.ScriptedProcess.Act;
 import nz.rd.determino.world.ScriptedProcess.OpenFile;
 import nz.rd.determino.world.Point;
+import nz.rd.determino.world.Rest;
+import nz.rd.determino.world.Waits;
 import nz.rd.determino.world.World;
 
 /** With no test library, so that nothing has to be fetched. The programs are those of tests/guests. */
@@ -48,6 +50,28 @@ public class WorldTest {
             return;
         }
         throw new AssertionError("it didn't fail with " + with);
+    }
+
+    static void aWorldAtRestSaysWhy() {
+        try (World w = new World()) {
+            w.java(GUESTS, "Embrace").start();
+            same(Rest.Kind.GOES, w.rest().kind());
+            same(Ended.Reason.RESTS, w.run().go().reason());
+            Rest rest = w.rest();
+            same(Rest.Kind.DEADLOCK, rest.kind());
+            same(List.of("0/0/1", "0/0/2"), rest.threads().stream().map(EmulatedThread::id).toList());
+            same(true, rest.toString().startsWith("deadlock: 0/0/1 \"left-first\", 0/0/2 \"right-first\""));
+            Waits left = w.waits().stream().filter(x -> x.thread().id().equals("0/0/1")).findFirst().orElseThrow();
+            same(Thread.State.BLOCKED, left.state());
+            same(true, left.on().orElseThrow().startsWith("java.lang.Object@"));
+            same("0/0/2", left.owner().orElseThrow().id());
+        }
+        try (World w = new World()) {
+            w.java(GUESTS, "Hello").start();
+            w.run().go();
+            same(Rest.Kind.OVER, w.rest().kind());
+            same(List.of(), w.waits());
+        }
     }
 
     static void aProgramRunsToItsEnd() {

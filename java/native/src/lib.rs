@@ -350,6 +350,22 @@ fn answer(world: i64, what: &str, words: &[&str]) -> Result<Vec<String>, Failure
         ("state", [path, depth]) => {
             vec![w.state(path, number(depth)?).map_err(Failure::Wrong)?.to_string()]
         }
+        ("rest", _) => {
+            let rest = w.rest()?;
+            let kind = rest.kind().to_string();
+            let (threads, steps) = rest.parts();
+            let threads = threads.into_iter().map(thread_id).collect::<Vec<_>>().join(" ");
+            [kind, threads].into_iter().chain(steps.iter().map(Step::to_string)).collect()
+        }
+        ("rest shown", _) => vec![w.rest_shown()?],
+        // Of each: the thread, its state, what it waits for, and who has that.
+        ("waits", _) => {
+            let words = |x: determino::drive::Waits| {
+                let owner = x.owner.map_or(String::new(), thread_id);
+                [thread_id(x.who), x.state.name().into(), x.on.unwrap_or_default(), owner]
+            };
+            w.waits().into_iter().flat_map(words).collect()
+        }
         ("threads", _) => w.threads().into_iter().filter(|t| !w.is_gone(*t)).map(thread_id).collect(),
         ("gone", [t]) => truth(w.is_gone(who(t)?)),
         ("can go", [t]) => truth(w.can_go(who(t)?)?),

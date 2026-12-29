@@ -7,6 +7,7 @@ pub mod history;
 mod inspect;
 mod point;
 pub mod profile;
+mod rests;
 mod run;
 mod setup;
 mod show;
@@ -15,6 +16,7 @@ pub mod views;
 
 pub use inspect::*;
 pub use point::*;
+pub use rests::*;
 pub use run::*;
 pub use setup::*;
 pub use show::COMPONENTS;
