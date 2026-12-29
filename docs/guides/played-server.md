@@ -107,17 +107,17 @@ program = world.java("classes", "AsksLater", arguments=[server.machine.address, 
 world.observe()
 world.run()
 for entry in world.traffic():
-    print(entry)
+    print("wrote" if entry.sent else "read ", entry.data, "by", entry.shown.split(",")[0])
 ```
 
 ```text
-10.0.0.2:32768 -> 10.0.0.1:7000 b'ask\n'  1/0/0 "main" at AsksLater.main:9, step 314207
-10.0.0.1:7000 <- 10.0.0.2:32768 b'ask\n'  0/0/0, step 321427
-10.0.0.1:7000 -> 10.0.0.2:32768 b'here\n'  0/0/0, step 321428
-10.0.0.2:32768 <- 10.0.0.1:7000 b'here\n'  1/0/0 "main" at AsksLater.main:11, step 325268
+wrote b'ask\n' by 1/0/0 "main" at AsksLater.main:9
+read  b'ask\n' by 0/0/0
+wrote b'here\n' by 0/0/0
+read  b'here\n' by 1/0/0 "main" at AsksLater.main:11
 ```
 
-Each entry is one side's view: `->` for bytes the thread wrote, `<-` for bytes it read. A message appears once where it was written and once where it was read, so a write with no matching read is a message that is still on its way or was never read. `0/0/0` is the played server's process, and `1/0/0` the program's `main`, named with the line of the program that called the read or write.
+Each entry is one side's view of one read or write: `0/0/0` is the played server, and `1/0/0` the program's `main`, named with the line of the program that called the read or write. A message appears once where it was written and once where it was read, so a write with no matching read is a message that is still on its way or was never read. `print(entry)` shows the whole entry with both addresses and the step: `10.0.0.2:32768 -> 10.0.0.1:7000 b'ask\n'  1/0/0 "main" at AsksLater.main:9, step 314207`.
 
 A run can also stop at the socket itself. `"write socket 7000"` and `"read socket"` are [points](../reference/points-and-steps.md): the run ends before the thread writes or reads.
 
