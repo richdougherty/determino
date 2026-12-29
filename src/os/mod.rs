@@ -340,6 +340,7 @@ impl Machine {
                 j.has_32_bits();
                 j.architecture = memory.architecture(j.width).into();
                 j.full_barriers = memory.full_barriers();
+                j.returns_behind_stores = memory.interpreter_fences_returns();
             }
         }
         Ok(())

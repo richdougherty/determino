@@ -351,6 +351,9 @@ impl Views {
 
 impl Views {
     pub(super) fn store_fence(&mut self, t: u32, stays: Stays) {
+        if stays == Stays::Return {
+            return;
+        }
         let jam = self.jam;
         let s = self.thread(t);
         if jam && stays == Stays::Final {

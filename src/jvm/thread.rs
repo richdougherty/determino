@@ -560,6 +560,10 @@ impl Thread {
             Ins::Return | Ins::ReturnValue | Ins::ReturnCut(_) | Ins::ReturnWide => match self.frames.last() {
                 Some(f) if f.fences => Request::Fence,
                 Some(f) if f.monitor != 0 => Request::Unlock(f.monitor as u64, MonitorActor::Code),
+                // HotSpot's interpreter for AArch64: a barrier of stores, and then it leaves.
+                Some(_) if ins == Ins::Return && self.fences_returns(jvm) => {
+                    Request::StoreFence(crate::memory::hotspot::Stays::Return)
+                }
                 _ => Request::Own,
             },
             Ins::Wait(leaves) => Request::Wait { at: top(0) as u64, leaves },
@@ -811,6 +815,12 @@ impl Thread {
     /// Whether the operand is an array of booleans. Of null it says so: nothing is stored then.
     fn is_of_booleans(&self, jvm: &Jvm, operand: usize) -> bool {
         jvm.class_of(self.top(operand)).map_or(true, |c| &*c.name == "[Z")
+    }
+
+    fn fences_returns(&self, jvm: &Jvm) -> bool {
+        jvm.returns_behind_stores
+            && jvm.flavour == crate::jvm::flavour::Flavour::HotSpot
+            && self.runs(jvm) == crate::memory::hotspot::Runs::Interpreter
     }
 
     fn load(&mut self, name: String) {

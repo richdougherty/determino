@@ -1,5 +1,12 @@
 # Changes
 
+## 0.49.0, 29 December 2026
+
+- On `arm` memory HotSpot's interpreter has its barrier for stores at every `return` of a `void` method: a store behind the call is not seen before a store in the method ([memory](docs/reference/emulated/memory.md)).
+- On `arm` and `power` memory a full barrier stands behind leaving a monitor that a thread waits on, as in HotSpot but for C2's code of JDK 21.
+- OpenJ9's compiler is modelled ([OpenJ9](docs/reference/emulated/openj9.md#its-compiler)). A compiled method's stores keep their order. A load is made where its value is first needed and can take the value of an earlier load or store of the same place. Two loads of one volatile field with only plain accesses between them can be one. A call, a monitor, a fence or an access that is not plain stops each of these. `machine.compile` takes the same kinds of choices as with HotSpot.
+- On OpenJ9, loops, monitors, new objects and calls taken in follow OpenJ9's compiler: no turn of a loop is made ahead of it, a loop's store is never moved ahead of the loop, and calls are taken in up to 30 deep.
+
 ## 0.48.0, 29 December 2026
 
 - On `arm` and `power` memory a thread's later stores can go out while a load is still on its way whose value is only divided, or only stored into an array of bytes. Until now a division of whole numbers waited for both of its numbers, and such a store for its value, so some orders that the processors allow were not found. A division by 0 still throws at once, whatever is divided.

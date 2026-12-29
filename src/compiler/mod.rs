@@ -162,8 +162,14 @@ impl Placed {
                 let last = if stays { node.block } else { last.unwrap_or(node.block) };
                 let passed = self.after(g, &writes, node.states[0]);
                 let (mut b, mut can) = (last, vec![]);
+                // By statements a load only goes down, but for out of a loop, and a store stays.
+                let is_there = |b: B| match self.tree.is_above(node.block, b) {
+                    _ if !g.by_statements => true,
+                    true => is_load || b == node.block,
+                    false => is_load && self.tree.turns[b] < self.tree.turns[node.block],
+                };
                 loop {
-                    if self.no_deeper(b, node.block) && !passed.contains(&b) {
+                    if self.no_deeper(b, node.block) && !passed.contains(&b) && is_there(b) {
                         can.push(b);
                     }
                     if b == first {
@@ -336,6 +342,11 @@ impl Writer<'_> {
                 }
             }
         }
+        // By statements the stores stay in their order, no load goes up past one, and none past a lock's exit.
+        for &n in left.iter().filter(|_| g.by_statements) {
+            let stay = |m: &&N| **m < n && matches!(g.nodes[**m].op, Op::Store(..) | Op::Free);
+            needs.get_mut(&n).expect("it acts here").extend(left.iter().filter(stay));
+        }
         let mut others = needs.clone();
         self.without_other_elements(&left, &mut others);
         for (n, all) in values {
@@ -355,7 +366,11 @@ impl Writer<'_> {
         left.sort_by_key(|v| v.iter().min().copied());
         let mut done = BTreeSet::new();
         while !left.is_empty() {
-            let ready: Vec<&Vec<N>> = left.iter().filter(|v| is_ready(v, &needs, &done)).collect();
+            let mut ready: Vec<&Vec<N>> = left.iter().filter(|v| is_ready(v, &needs, &done)).collect();
+            if g.by_statements {
+                // First of all what needs no more loads: these come where they are asked for.
+                ready.sort_by_key(|v| matches!(g.nodes[v[0]].op, Op::Load(..)));
+            }
             // What has no instruction is nothing to choose, nor are fences: nothing that isn't done can pass them.
             // When its own object is made nobody can see.
             let wide = ready.iter().position(|v| matches!(g.nodes[v[0]].op, Op::Wide(_) | Op::Own(_)));
@@ -522,7 +537,10 @@ impl Writer<'_> {
         let (ins, of) = match node.op {
             Op::Wide(Some(Ins::Leave)) => return,
             // A volatile load that nobody takes the value of is gone, and its barrier isn't.
-            Op::Wide(None) if self.g.loads.get(&n).is_some_and(|l| !self.placed.block.contains_key(l)) => {
+            Op::Wide(None)
+                if !self.g.by_statements
+                    && self.g.loads.get(&n).is_some_and(|l| !self.placed.block.contains_key(l)) =>
+            {
                 (if jvm.full_barriers == FullBarriers::BeforeLoads { Ins::Fence } else { Ins::LoadFence }, &node.of[..])
             }
             Op::Free => (Ins::Leave, &node.of[..1]),
@@ -760,7 +778,7 @@ impl Jvm {
             place(&mut s.other);
             s.cases.iter_mut().for_each(|c| place(&mut c.1));
         }
-        if self.full_barriers == FullBarriers::Last {
+        if self.full_barriers == FullBarriers::Last && !g.by_statements {
             leaves_out_fences(&mut code, &self.switches, self.quirks.contains(&Quirk::C2FirstFence));
         }
         if count > u16::MAX as u32 {

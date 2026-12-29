@@ -78,6 +78,9 @@ pub enum Stays {
     Stores,
     /// At the end of a constructor with a final field.
     Final,
+    /// Where the interpreter leaves a method that gives nothing back. HotSpot's for AArch64 has a barrier of stores at
+    /// every such `return`, as it doesn't look whether the method is such a constructor.
+    Return,
 }
 
 const FULL: &[Barrier] = &[Barrier::Full];
@@ -139,6 +142,8 @@ impl Code {
             return openj9.store_fence(stays);
         }
         match stays {
+            Stays::Return if self.runs == Runs::Interpreter && !self.is_narrow() => &[Barrier::Stores],
+            Stays::Return => &[],
             Stays::All => self.release_barrier(),
             Stays::Stores => &[Barrier::Stores],
             Stays::Final if self.is_narrow() && self.runs == Runs::Interpreter && self.bare => &[],
@@ -215,6 +220,12 @@ impl Code {
     pub fn leaves_inflated_by_a_store(self) -> bool {
         // Of OpenJ9 that wasn't read: there it isn't put off.
         !self.openj9 && self.jdk < 25 && self.runs == Runs::Compiled && !self.is_narrow()
+    }
+
+    /// Whether a full barrier stands behind the store that lets an inflated one go: in the JVM's own code for it, which
+    /// all come to but C2's code of JDK 21, and in C2's of JDK 25. OpenJ9's wasn't read: none.
+    pub fn fences_an_inflated_exit(self) -> bool {
+        !self.openj9 && !self.leaves_inflated_by_a_store()
     }
 
     /// Entering one that the thread has already: JDK 21's code finds that out by a compare-and-swap that fails, and
@@ -306,6 +317,7 @@ impl Code {
             return openj9.fence_on_power(stays);
         }
         match stays {
+            Some(Stays::Return) => None,
             None if self.is_narrow() => Some(Barrier::Full),
             Some(stays) if self.is_narrow() => self.store_fence(stays).first().copied(),
             _ if self.runs == Runs::Interpreter && stays != Some(Stays::Final) => Some(Barrier::Full),

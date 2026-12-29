@@ -292,6 +292,20 @@ public class Moves {
         public static void main(String[] args) throws Exception { new FenceThenBranch().run(new FenceThenBranch()); }
     }
 
+    /** The third load may be the first one, though both are volatile. */
+    static final class LoadsVolatileAgain extends Move {
+        int a() { v = 1; x = 1; return 0; }
+        int b() { int i = v, j = x, k = v; return 100 * i + 10 * j + k; }
+        public static void main(String[] args) throws Exception { new LoadsVolatileAgain().run(new LoadsVolatileAgain()); }
+    }
+
+    /** With a load of another volatile between, or a fence, it may not. */
+    static final class LoadsVolatileBehindAnother extends Move {
+        int a() { v = 1; w = 1; return 0; }
+        int b() { int i = v, j = w, k = v; return 100 * i + 10 * j + k; }
+        public static void main(String[] args) throws Exception { new LoadsVolatileBehindAnother().run(new LoadsVolatileBehindAnother()); }
+    }
+
     /** What stands between two volatile stores is a plain load. Java leaves it open when that is made. */
     static final class LoadBetweenVolatiles extends Move {
         int a() { v = 1; int i = y; w = 1; return i; }
@@ -339,5 +353,12 @@ public class Moves {
         int a() { Shapes.Box t = new Shapes.Box(1); if (x == 0) { box = t; } t.in = 2; return 0; }
         int b() { Shapes.Box o = box; return o == null ? 9 : o.in; }
         public static void main(String[] args) throws Exception { new NewThenHandedOver().run(new NewThenHandedOver()); }
+    }
+
+    /** The same with no branch between the two stores. */
+    static final class NewThenWrittenOver extends Move {
+        int a() { Shapes.Box t = new Shapes.Box(1); box = t; t.in = 2; return 0; }
+        int b() { Shapes.Box o = box; return o == null ? 9 : o.in; }
+        public static void main(String[] args) throws Exception { new NewThenWrittenOver().run(new NewThenWrittenOver()); }
     }
 }

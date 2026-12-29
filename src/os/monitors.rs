@@ -421,7 +421,9 @@ impl Process {
 
     /// The mutex is free. Answers the virtual thread that is to be told so, or 0.
     pub(super) fn lets_go(&mut self, t: u32, a: u64, way: usize) -> i64 {
-        self.memory.leave(t, a, way);
+        // Who waits on it has made it more than a mark in its object.
+        let inflated = self.monitors.waiting.contains_key(&a);
+        self.memory.leave(t, a, way, inflated);
         self.monitors.is_free(a, self.rules())
     }
 

@@ -186,7 +186,7 @@ fn by_handle(jvm: &Jvm, memory: &Memory, handle: i64, described: i64) -> Option<
 
 impl Graph<'_> {
     /// The value of a static field that is final and has got its value. Not of the three that `System` itself
-    /// changes.
+    /// changes. OpenJ9's compiler has the same rule: the class has to be initialized, and it isn't `System`.
     pub(super) fn constant_static(&self, jvm: &Jvm, s: Slice, e: Element) -> Option<i64> {
         let Place::Static(at) = s.place else { return None };
         let class = jvm

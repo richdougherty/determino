@@ -320,6 +320,17 @@ impl Memory {
         }
     }
 
+    /// Whether HotSpot's interpreter has a barrier of stores where it leaves a method that gives nothing back: the one
+    /// for AArch64 does, at every `return`. The thread asks for it only then, so that elsewhere a return stays its own step.
+    pub fn interpreter_fences_returns(&self) -> bool {
+        match self.own() {
+            Backend::Arm { code, .. } => {
+                code.all.cpu != Cpu::Narrow && (code.by_thread.is_some() || code.all.runs == Runs::Interpreter)
+            }
+            _ => false,
+        }
+    }
+
     /// Whether OpenJ9's instructions for the processor are here, where they differ from JVM to JVM: not for one of 32
     /// bits.
     pub fn has_openj9s_instructions(&self) -> bool {
@@ -1112,7 +1123,9 @@ impl Memory {
         }
     }
 
-    pub fn leave(&mut self, thread: u32, lock: u64, way: usize) {
+    /// `inflated`: a thread waits on it, so it is more than a mark in its object, and HotSpot leaves it in the JVM, or by
+    /// C2's code of JDK 25: with a full barrier behind the store that lets it go.
+    pub fn leave(&mut self, thread: u32, lock: u64, way: usize, inflated: bool) {
         match &mut self.backend {
             Backend::Power { power, code } => {
                 let last = |cell| number(&self.space, 8 * cell, 8) as u64;
@@ -1122,7 +1135,7 @@ impl Memory {
                     }
                 }
                 let mut n = power.lets_go(thread, lock, &last);
-                if code.of(thread).has_barriers_at_monitors() {
+                if code.of(thread).has_barriers_at_monitors() || inflated && code.of(thread).fences_an_inflated_exit() {
                     n = power.barrier(thread, Barrier::Full, &last);
                 }
                 if let (Some(n), 0) = (n, way) {
@@ -1139,7 +1152,7 @@ impl Memory {
                     return arm.free_lock(thread, lock);
                 }
                 arm.release_lock(thread, lock, code.of(thread).leave());
-                if code.of(thread).has_barriers_at_monitors() {
+                if code.of(thread).has_barriers_at_monitors() || inflated && code.of(thread).fences_an_inflated_exit() {
                     arm.barrier(thread, Barrier::Full);
                 }
             }

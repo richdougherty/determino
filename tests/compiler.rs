@@ -15,8 +15,13 @@ fn step((m, p, t): Who) -> Step {
 }
 
 fn java(main: &str, memory: &str) -> World {
+    java_by("hotspot", main, memory)
+}
+
+fn java_by(jvm: &str, main: &str, memory: &str) -> World {
     let classes = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/guests/classes");
-    let m = java_machine("m0", Memory::named(memory).unwrap(), &classes, main).unwrap();
+    let mut m = java_machine("m0", Memory::named(memory).unwrap(), &classes, main).unwrap();
+    m.set_jvm(jvm).unwrap();
     World { machines: vec![started(m).unwrap()], ..World::default() }
 }
 
@@ -60,7 +65,11 @@ fn full(name: &str) -> String {
 
 /// Before the second round, with the output that the interpreter gives of it.
 fn second_round(memory: &str) -> (World, Vec<String>) {
-    let mut w = java("Compiles", memory);
+    second_round_by("hotspot", memory)
+}
+
+fn second_round_by(jvm: &str, memory: &str) -> (World, Vec<String>) {
+    let mut w = java_by(jvm, "Compiles", memory);
     while w.console(0).lines().count() < 4 * METHODS.len() + 1 {
         w.must_step(step(MAIN)).unwrap();
     }
@@ -99,7 +108,16 @@ fn same(w: &World, expected: &[String]) {
 /// that all names are found.
 #[test]
 fn compiled_code_gives_one_thread_what_the_interpreter_does() {
-    let (w, expected) = second_round("plain");
+    compiled_code_gives_one_thread_the_same("hotspot");
+}
+
+#[test]
+fn code_that_openj9_compiles_gives_one_thread_what_the_interpreter_does() {
+    compiled_code_gives_one_thread_the_same("openj9");
+}
+
+fn compiled_code_gives_one_thread_the_same(jvm: &str) {
+    let (w, expected) = second_round_by(jvm, "plain");
     let mut last = 1;
     let times = std::env::var("TIMES").map_or(60, |t| t.parse().unwrap());
     for n in 0..times {
@@ -263,7 +281,11 @@ fn guest(name: &str) -> String {
 
 /// Main has started both threads and does nothing more; neither has begun.
 fn two_threads(name: &str, memory: &str) -> World {
-    let mut w = java(&guest(name), memory);
+    two_threads_of("hotspot", name, memory)
+}
+
+fn two_threads_of(jvm: &str, name: &str, memory: &str) -> World {
+    let mut w = java_by(jvm, &guest(name), memory);
     for _ in 0..2 {
         until(&mut w, MAIN, "spawn");
         w.must_step(step(MAIN)).unwrap();
@@ -326,7 +348,10 @@ fn outcomes(mut w: World) -> BTreeSet<String> {
 
 /// The outcomes with these methods compiled, in all the ways that the free choices give.
 fn compiled(name: &str, which: &str, free: &[About]) -> BTreeSet<String> {
-    let w = two_threads(name, "plain");
+    compiled_in(two_threads(name, "plain"), name, which, free)
+}
+
+fn compiled_in(w: World, name: &str, which: &str, free: &[About]) -> BTreeSet<String> {
     let mut worlds = vec![w];
     for m in which.chars() {
         let m = format!("{}.{m}()I", guest(name));
@@ -346,6 +371,79 @@ fn gives(name: &str, which: &str, free: &[About], expected: &[&str]) {
     let found = compiled(name, which, free);
     let found: Vec<&str> = found.iter().map(|s| s.as_str()).collect();
     assert_eq!(found, expected, "{name}, {which} compiled");
+}
+
+/// The same on a machine whose JVM is OpenJ9, with all its choices free.
+fn openj9_gives(name: &str, which: &str, expected: &[&str]) {
+    let w = two_threads_of("openj9", name, "plain");
+    let found = compiled_in(w, name, which, &EVERY);
+    let found: Vec<&str> = found.iter().map(|s| s.as_str()).collect();
+    assert_eq!(found, expected, "{name}, {which} compiled by OpenJ9");
+}
+
+/// It has no graph whose loads and stores float: a load goes down to where its value is first used, and nothing else moves.
+#[test]
+fn openj9_moves_only_loads_and_only_down() {
+    openj9_gives("LoadPassesStore", "ab", &["0,1 11", "1,0 11", "1,1 11"]);
+    openj9_gives("TwoAndTwo", "a", &["0,0 11", "0,1 11", "0,11 11"]);
+    openj9_gives("TwoAndTwo", "b", &["0,0 11", "0,1 11", "0,10 11", "0,11 11"]);
+    openj9_gives("StorePassesLoad", "ab", &["0,0 11", "0,1 11", "1,0 11", "1,1 11"]);
+}
+
+/// C2 lets a plain load go behind a volatile one that comes after it.
+#[test]
+fn openj9_holds_a_plain_load_before_a_volatile_one() {
+    let in_order = ["0,0 10", "0,1 10", "0,11 10"];
+    openj9_gives("Volatile", "ab", &in_order);
+    openj9_gives("LoadThenVolatile", "b", &in_order);
+}
+
+/// `0,10`: the third load is the first one, and misses what came in between. Java allows it, and C2 doesn't do it.
+#[test]
+fn openj9_makes_one_of_two_loads_of_a_volatile_if_nothing_but_plain_ones_is_between() {
+    let in_order = ["0,0 10", "0,1 10", "0,101 10", "0,11 10", "0,111 10"];
+    openj9_gives("LoadsVolatileAgain", "", &in_order);
+    openj9_gives("LoadsVolatileAgain", "b", &["0,0 10", "0,1 10", "0,10 10", "0,101 10", "0,11 10", "0,111 10"]);
+    let behind = ["0,0 00", "0,1 00", "0,101 00", "0,11 00", "0,111 00"];
+    openj9_gives("LoadsVolatileBehindAnother", "b", &behind);
+}
+
+/// A store goes if the next store to its field follows with no branch between them. The store of a new object's
+/// constructor is no other than the rest here: `0,0` is the field as it was before the constructor. C2 keeps that one.
+#[test]
+fn openj9_leaves_out_a_store_that_is_written_over_with_no_branch_between() {
+    openj9_gives("WritesOver", "a", &["0,0 21", "0,1 21", "0,10 21", "0,11 21", "0,12 21", "0,2 21"]);
+    let zero = |name: &str| {
+        let found = compiled_in(two_threads_of("openj9", name, "plain"), name, "a", &EVERY);
+        assert!(
+            found.iter().any(|o| o.starts_with("0,1 ")) && found.iter().any(|o| o.starts_with("0,2 ")),
+            "{found:?}"
+        );
+        found.iter().any(|o| o.starts_with("0,0 "))
+    };
+    assert!(zero("NewThenWrittenOver"));
+    assert!(!zero("NewThenHandedOver"));
+}
+
+/// `0,10` and `0,20`: the loop's stores to `x` are one, behind the loop, while those to `y` are made in their turns.
+#[test]
+fn openj9_makes_a_loops_stores_to_a_field_behind_the_loop() {
+    let free = [About::Loop, About::Poll, About::Leaves];
+    let found = compiled_in(two_threads_of("openj9", "StoreBehindLoop", "plain"), "StoreBehindLoop", "a", &free);
+    let expected = ["0,0 22", "0,1 22", "0,10 22", "0,11 22", "0,12 22", "0,2 22", "0,20 22", "0,22 22"];
+    assert_eq!(found.iter().map(|s| s.as_str()).collect::<Vec<_>>(), expected);
+}
+
+/// C2 makes a field's own access of a plain one by a `VarHandle`, which then moves. In OpenJ9's code here it stays a call.
+#[test]
+fn openj9_leaves_an_access_by_a_var_handle_a_call() {
+    let in_order = ["0,0 11", "0,1 11", "0,11 11"];
+    openj9_gives("Handled$Plain", "a", &in_order);
+    openj9_gives("Handled$Plain", "b", &in_order);
+    let mut w = two_threads_of("openj9", "Handled$Plain", "plain");
+    compile(&mut w, "Handled$Plain.b()I", 0, 0);
+    let code = w.code(0, 0, "Handled$Plain.b()I").unwrap();
+    assert!(code.split_once("compiled from").unwrap().1.contains("LinkedOn"), "{code}");
 }
 
 /// Loads and stores of two fields without anything wide between them come in any order; and nothing else moves.
@@ -1109,4 +1207,8 @@ fn the_store_of_a_new_objects_constructor_stays_though_a_later_one_writes_over_i
     let found = compiled("NewThenHandedOver", "a", &EVERY);
     assert!(found.iter().all(|o| !o.starts_with("0,0 ")), "{found:?}");
     assert!(found.iter().any(|o| o.starts_with("0,1 ")) && found.iter().any(|o| o.starts_with("0,2 ")), "{found:?}");
+    // With no branch between, the hand-over is in the constructor's block, and there the two stores have no order: as
+    // C2 has it where the constructor stores what it loaded. For a constant, as here, the model gives more than C2.
+    let found = compiled("NewThenWrittenOver", "a", &EVERY);
+    assert!(found.iter().any(|o| o.starts_with("0,0 ")), "{found:?}");
 }

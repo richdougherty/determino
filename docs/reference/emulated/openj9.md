@@ -22,6 +22,40 @@ The machine uses HotSpot's classes from the JDK you provide and models OpenJ9 be
 | Thread IDs | `main` is 2; the next is 24. | `main` is 1. |
 | `java.vm.name` and others | Eclipse OpenJ9 VM | |
 
+## Its compiler
+
+A script compiles a method as it does [with HotSpot](compiler.md#choices): `machine.compile("Main.run")`, with the same kinds of choices. OpenJ9 has one compiler, so `compile_quickly` is refused.
+
+OpenJ9's compiler has a method as a list of statements. An access is made where the program has it unless one of the rules below moves it or leaves it out. Each is a choice of the compile.
+
+Loads and stores:
+
+- Stores keep their order.
+- A load is made where its value is first needed. It can come after later plain loads, and after later plain stores to other fields.
+- A load can take the value of an earlier load or store of the same place.
+- Two loads of one volatile field can be one if only plain loads and stores are between them. The second then has the value of the first.
+- A volatile load whose value nobody takes is not made.
+- A store is left out if the next store to the same place follows it in straight code, or if it changes nothing. A store of a new object's constructor is no exception.
+
+A call, a monitor's entry or exit, a fence and any access that is not plain stop all of these. A store is also not left out past a check that can throw, a new object or a branch.
+
+Loops:
+
+- A load that is the same in every turn can be made once, ahead of the loop.
+- The stores of a loop to one field can be one store behind the loop. None goes ahead of the loop.
+- A loop can test once ahead of its first turn and then at the end of each turn.
+- Two or three turns can become one, each with its test. Groups of 2, 4 or 8 turns can have one test, with a loop for the turns left over.
+- A counted loop can be without a poll.
+
+Calls, objects and monitors:
+
+- A call's method can be taken in, up to 30 calls deep. A virtual call's method is taken in if the classes linked so far have one method for it.
+- A new object that never leaves its method has no monitor taken, and accesses to its fields are plain.
+- Two regions of one monitor can be one if only plain loads and stores are between them. A region inside another of the same monitor can go.
+- A static final field of an initialized class is a constant, except those of `System`.
+
+Compiled code is never left for the interpreter at a branch. A null reference or a wrong index throws in the compiled code. On a `-mixed` memory a compiled method has the compiler's instructions for the processor.
+
 ## On `arm` and `power` memory
 
 On these memories the code for a volatile access, a fence, a compare-and-swap or a monitor differs from JVM to JVM. A machine on OpenJ9 gets OpenJ9's instructions, never HotSpot's. `arm` and `power` have what OpenJ9's compiler emits. `arm-interpreted` and `power-interpreted` have what its interpreter does. A method runs with the interpreter's instructions until it is compiled, on the `-mixed` memories (`arm-mixed`, `power-mixed`), where each thread has the instructions of what runs its method. The JDK version makes no difference.
@@ -72,7 +106,10 @@ Not built:
 - How a monitor that a thread waits on is left. Leaving it is never put off.
 - s390x.
 
-- OpenJ9's compiler keeps a method's instructions as they are and in their order: its optimisations are not modelled. A method can be compiled (number 0 only); it then has the compiler's instructions for the processor on a `-mixed` memory, and nothing else changes. Calls of a `VarHandle`, of `Unsafe` and of the atomic classes from a compiled method count as that method's code. A compile from within a loop is refused, and so is C1, which OpenJ9 does not have.
+- The levels of OpenJ9's compiler. There is one compile, and each rule [above](#its-compiler) is a choice in it, whatever the level.
+- One turn of a loop made ahead of the loop.
+- What OpenJ9's compiler makes of a `VarHandle`, of `Unsafe` and of the atomic classes. Their calls stay calls in a compiled method, unless a method of the atomic classes is inlined, and count as that method's code.
+- Vector instructions in OpenJ9's compiled code.
 - `armv7` memory: choosing OpenJ9 there is refused. Its instructions for a 32-bit processor were not read.
 - macOS, Windows, and 32-bit platforms.
 - Where OpenJ9 replaces JDK Java classes with its own, a program sees HotSpot's classes. Line numbers in stack traces and messages when a library is not found can differ.

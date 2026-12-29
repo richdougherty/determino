@@ -236,6 +236,14 @@ public class Shapes {
         public static void main(String[] args) throws Exception { new StoreAfterMonitor().run(); }
     }
 
+    /** The store after a method that gives nothing back, and the one in it. */
+    static final class StoreAfterReturn extends Shape {
+        void sets() { x = 1; }
+        int a() { sets(); y = 1; return 0; }
+        int b() { int i = y; VarHandle.loadLoadFence(); int j = x; return 10 * i + j; }
+        public static void main(String[] args) throws Exception { new StoreAfterReturn().run(); }
+    }
+
     /** The same after a compare-and-swap: as the JDK's own queues have it, a place is taken and then filled. */
     static final class StoreAfterSwap extends Shape {
         int a() { X.compareAndSet(this, 0, 1); y = 1; return 0; }
@@ -307,6 +315,13 @@ public class Shapes {
         int a() { int i = x; int k = (i * 2 + 4) / 2; y = 1; return k; }
         int b() { int i = y; int k = (i * 2 + 4) / 2; x = 1; return k; }
         public static void main(String[] args) throws Exception { new LoadBufferingDivided().run(); }
+    }
+
+    /** What was loaded goes into an array, and the store behind that needs none of it. */
+    static final class LoadBufferingIntoArray extends Shape {
+        int a() { int i = x; all[0] = i; y = 1; return i; }
+        int b() { int i = y; all[1] = i; x = 1; return i; }
+        public static void main(String[] args) throws Exception { new LoadBufferingIntoArray().run(); }
     }
 
     /** A byte is stored as it comes, so the store can wait for it; a boolean is cut first. */

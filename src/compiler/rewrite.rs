@@ -359,10 +359,12 @@ impl Graph<'_> {
     pub fn rewrite(&mut self, jvm: &Jvm, draw: &mut Draw) -> Result<(), Stop> {
         let mut refused = BTreeSet::new();
         self.tidy(jvm)?;
-        while self.index_widens(jvm, draw) {
+        // The vectors are C2's.
+        while !self.by_statements && self.index_widens(jvm, draw) {
             self.tidy(jvm)?;
         }
-        while self.load_goes(jvm, draw, &mut refused)?
+        while self.volatile_load_goes(jvm, draw, &mut refused)
+            || self.load_goes(jvm, draw, &mut refused)?
             || self.store_goes(jvm, draw, &mut refused)
             || self.lock_goes(jvm, draw, &mut refused)
             || self.store_leaves(jvm, draw, &mut refused)?
@@ -477,7 +479,9 @@ impl Graph<'_> {
                 // On two ways that don't come by each other it is one all the same, made ahead of both.
                 let can = one.guards.iter().all(|g| tree.is_above(*g, other.block));
                 let apart = !above && !tree.is_above(other.block, one.block);
-                if !(above && !mutual || (mutual || apart && can) && m < n) || !refused.insert((n, m)) {
+                // One that has been made in a place further up since may be before what it was behind.
+                let is_first = above && !mutual || (mutual || apart && can) && m < n;
+                if !is_first || self.by_statements && self.is_behind(m, n) || !refused.insert((n, m)) {
                     continue;
                 }
                 let what = || format!("{} by the load at {}", self.named(jvm, n), self.nodes[m].at.1);
@@ -498,13 +502,59 @@ impl Graph<'_> {
         Ok(false)
     }
 
+    /// OpenJ9 makes one of two loads of a volatile, with nothing between them but plain loads and stores. Java allows that.
+    fn volatile_load_goes(&mut self, jvm: &Jvm, draw: &mut Draw, refused: &mut BTreeSet<(N, N)>) -> bool {
+        if !self.by_statements {
+            return false;
+        }
+        for (barrier, n) in self.loads.clone() {
+            // What is wide before it, and after the one before that.
+            let before = self.nodes[n].states[0];
+            let states = self.slices.iter().zip(&self.nodes[before].states).filter(|s| s.0.own == 0);
+            let last: BTreeSet<N> = states.map(|s| self.before_plain_stores(*s.1)).collect();
+            let Some(m) = last.first().and_then(|l| self.loads.get(l)).copied().filter(|_| last.len() == 1) else {
+                continue;
+            };
+            let (one, other) = (&self.nodes[m], &self.nodes[n]);
+            if one.op != other.op || one.of != other.of || !refused.insert((n, m)) {
+                continue;
+            }
+            let what = || format!("{} by the load at {}", self.named(jvm, n), self.nodes[m].at.1);
+            if draw.pick(About::Load, 2, what) == 0 {
+                self.loads.remove(&barrier);
+                self.goes_away(barrier);
+                self.goes_away(before);
+                self.replace(&BTreeMap::from([(n, m)]));
+                return true;
+            }
+        }
+        false
+    }
+
+    fn before_plain_stores(&self, mut state: N) -> N {
+        while let Op::Store(ins, _) = self.nodes[state].op {
+            if element(ins).is_none_or(|e| e.1 != Order::Plain) {
+                break;
+            }
+            state = self.nodes[state].states[0];
+        }
+        state
+    }
+
+    /// Whether the one load has to come after the other, by what was chosen for them.
+    fn is_behind(&self, one: N, other: N) -> bool {
+        self.nodes[one].behind.iter().any(|b| *b == other || self.is_behind(*b, other))
+    }
+
     /// The last state before this one that a load of the slice, from this place, may have to do with.
     fn seen_through(&self, mut state: N, s: Slice, of: &[N]) -> N {
         loop {
             let node = &self.nodes[state];
             state = match node.op {
                 // Past a constructor's end and a lock's exit.
-                Op::Wide(Some(Ins::StoreFence(Stays::Final) | Ins::Leave)) => node.states[self.place_of(s)],
+                Op::Wide(Some(Ins::StoreFence(Stays::Final) | Ins::Leave)) if !self.by_statements => {
+                    node.states[self.place_of(s)]
+                }
                 // Two elements with other numbers are never one, of whatever arrays.
                 Op::Store(Ins::PutElement(_), _) if self.are_apart(of, &node.of) => node.states[0],
                 _ => return state,
@@ -626,7 +676,12 @@ impl Graph<'_> {
         for (b, (of, was, stored, equal)) in from.into_iter().zip(ways) {
             let value = match (stored, equal) {
                 (Some(v), _) => self.cut(e, v, node.at),
-                (_, Some(m)) => m,
+                (_, Some(m)) => {
+                    if self.by_statements {
+                        self.nodes[m].block = tree.common(self.nodes[m].block, b);
+                    }
+                    m
+                }
                 _ => {
                     let own = self.nodes.len();
                     self.nodes.push(Node { of, states: vec![was], block: b, ..node.clone() });
@@ -683,9 +738,15 @@ impl Graph<'_> {
             // By the next, or by one behind others that nothing else finds the states of.
             let mut written_over = false;
             let mut last = n;
-            let made = self.is_of_its_objects_making(n, &users);
+            // By statements a store of a new object's making goes like any other, if nothing is between it and the one
+            // that writes over it: what holds a store there is a load of the place, a call, a lock, a check, the making of
+            // an object, an access that isn't plain or a branch, and each of them ends this walk as well.
+            let made = !self.by_statements && self.is_of_its_objects_making(n, &users);
             while let Some([User::Node(next)]) = users.get(&last).map(Vec::as_slice) {
                 let Op::Store(..) = self.nodes[*next].op else { break };
+                if self.by_statements && !self.follows_straight(node.block, self.nodes[*next].block, &there) {
+                    break;
+                }
                 // What belongs to the making of a new object stays, unless the other does too: C2 has those stores in
                 // the object's initialization before it sees any later one.
                 let may = !made || self.is_of_its_objects_making(*next, &users);
@@ -706,7 +767,25 @@ impl Graph<'_> {
         false
     }
 
-    /// Two regions of one lock become one, or one within another goes. Of objects that others can have.
+    /// Whether the one block comes to the other with no branch on the way and no other way in.
+    fn follows_straight(&self, from: B, to: B, there: &BTreeSet<B>) -> bool {
+        let mut b = from;
+        for _ in 0..self.blocks.len() {
+            if b == to {
+                return true;
+            }
+            let End::Goto(next) = self.blocks[b].end else { return false };
+            let ways_in = there.iter().filter(|p| self.blocks[**p].end.next().contains(&next)).count();
+            if ways_in != 1 {
+                return false;
+            }
+            b = next;
+        }
+        false
+    }
+
+    /// Two regions of one lock become one, or one within another goes. Of objects that others can have. OpenJ9's compiler
+    /// has both too, and for two regions to become one it wants no call and no access that isn't plain between them.
     fn lock_goes(&mut self, jvm: &Jvm, draw: &mut Draw, refused: &mut BTreeSet<(N, N)>) -> bool {
         let alive = self.alive();
         let is = |g: &Graph, n: N, ins| alive.contains(&n) && g.nodes[n].op == Op::Wide(Some(ins));
@@ -821,8 +900,9 @@ impl Graph<'_> {
                 if !behind || !refused.insert((s, p)) {
                     continue;
                 }
+                // By statements never ahead of the loop: a field that a loop keeps to itself is written at the ways out.
                 let mut to = vec![None];
-                if self.is_fixed(store.of[places], all) {
+                if !self.by_statements && self.is_fixed(store.of[places], all) {
                     to.push(Some(tree.above(*first)));
                 }
                 if let [(_, out)] = *ways_out {
