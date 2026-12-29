@@ -15,6 +15,7 @@
 - [Trigger failures and garbage collection](guides/failures.md) at a step you choose
 - [Test what the compiler may do](guides/compiled-code.md)
 - [Debug interactively](guides/debugger.md)
+- [A tour of the debugger](guides/debugger-tour.md): one session on the full screen, key by key, with each screen
 - [Debug in VS Code](guides/vs-code.md)
 - [Write tests in Java](guides/java.md)
 

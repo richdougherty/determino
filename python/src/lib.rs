@@ -564,6 +564,11 @@ impl PyWorld {
         self.0.class_names(of)
     }
 
+    /// Where the objects of a class are, the oldest first and at the most so many.
+    fn objects(&self, of: (u32, u32), class_name: &str, most: usize) -> Vec<u64> {
+        self.0.objects_of(of, class_name, most)
+    }
+
     /// The classes of this name in a machine's JDK, loaded or not.
     fn jdk_classes(&self, m: u32, name: &str) -> Vec<String> {
         self.0.jdk_classes_named(m, name)
@@ -906,6 +911,17 @@ fn lines_of(bytes: &[u8]) -> PyResult<(String, Option<String>, BTreeSet<u16>)> {
     Ok((file.name.to_string(), file.source, lines))
 }
 
+/// Of a class file: each method that has code and lines, by its name, with the line of its first instruction.
+#[pyfunction]
+fn first_lines_of(bytes: &[u8]) -> PyResult<Vec<(String, u16)>> {
+    let file = ClassFile::read(bytes).map_err(stopped)?;
+    let first = |m: &determino::jvm::classfile::Member| {
+        let line = m.code.as_ref()?.lines.iter().min_by_key(|l| l.0)?.1;
+        Some((m.name.clone(), line))
+    };
+    Ok(file.methods.iter().filter_map(first).collect())
+}
+
 /// Of a class file: its name, the name of the class above it, its fields and its methods.
 #[pyfunction]
 fn members_of(bytes: &[u8]) -> PyResult<(String, String, Vec<String>, Vec<String>)> {
@@ -921,6 +937,7 @@ fn _determino(m: &Bound<PyModule>) -> PyResult<()> {
     m.add_class::<PyListener>()?;
     m.add_function(wrap_pyfunction!(lines_of, m)?)?;
     m.add_function(wrap_pyfunction!(members_of, m)?)?;
+    m.add_function(wrap_pyfunction!(first_lines_of, m)?)?;
     m.add("CHOICES", About::NAMED.map(|a| a.0))?;
     m.add("COMPONENTS", determino::drive::COMPONENTS.to_vec())?;
     Ok(())

@@ -1,60 +1,79 @@
 # Changes
 
+## 0.59.0, 29 December 2026
+
+- [A tour of the debugger](docs/guides/debugger-tour.md) walks through one full-screen session key by key, showing each screen as the debugger prints it: stepping, the pages, what changed and who stored a value, going back, a breakpoint and a watch, a kept moment, a fault, and a deadlock. `scripts/debugger_tour.py` generates the screens from the keys named on the page, and `--check` reports whether the page is up to date.
+- In the [full-screen view](docs/guides/debugger.md#full-screen-terminal-view), the bottom line lists the keys for the current page and fits the terminal width. Pressing `?` shows all keys on one page under the groups RUN, STEP BACK, LOOK, BREAKPOINTS, FAULTS, and OTHER. The page names fit in a 100-column terminal.
+- MEMORY shows the static fields of the program's classes and the objects reachable from the current thread's locals and the static fields. Pressing `J` includes every value in memory, including the JDK's. The page contains tens of lines instead of tens of thousands, and opens immediately.
+- On HEAP, pressing `Enter` on a class lists its objects, showing each object's address, where it was created, and its tag. Pressing `Enter` on an object opens its fields.
+- CHANGES and the `changes` command omit values and objects of the JDK's own classes and show their count on one line. Pressing `J` on the screen or running `changes all` lists them. JVM bookkeeping objects are not listed as new objects.
+- In SOURCE, `●` in the margin also marks breakpoints set with `:break Till.pay` or `:break Till:15`.
+- While a program runs, the status line counts its steps. Pressing `p`, `Esc`, or `Ctrl-C` pauses the run, and the status line reads `paused after N steps`.
+- The status line shows a thread's next step only if other threads can see it: a load, a store, a lock. A started thread that has not run reads `not begun yet`, and `n` steps it to its first line.
+- `s` steps over a call to a JDK method that has no source file. `C` with no breakpoint returns to the start of `main`. Pressing `Enter` on a kept moment returns to it and closes the list.
+- A refused command or step leaves nothing to undo: `back` and `Backspace` still undo the previous move. At the start of a session, they report that there is nothing to go back over.
+- `hold network` holds datagrams as well. `World.run(hold=["network"])` leaves a datagram in transit until `step("deliver N")`, just as it leaves a connection's data until `step("arrive ...")`.
+- STATE shows the name that an operating system or JVM gives a part in brackets, such as `numbers (fd_table)` and `open (open_files)`.
+- A class compiled with line numbers but without a source file name is shown using the file named after its outermost class, if that file exists under `--source`.
+- `--keys` accepts search text in the same way as a command: `--keys "5 /Till enter"`.
+- `pip` installs the debugger as the `determino` command: `determino -cp classes Main`.
+- In the [debugger's protocol](docs/reference/debug-protocol.md), `worldMemory` returns the program's own memory, `worldObjects` returns the objects of a class, `worldObject` returns the fields of one object, and `worldBreakpoints` returns the points set by debugger commands. `worldChanges` accepts `all`. The `worldProgress` event reports how many steps a long run has taken.
+
 ## 0.58.0, 29 December 2026
 
-- The debugger lists and does [faults](docs/guides/debugger.md#inject-faults). `faults` lists every fault that can be done now under NETWORK, CALL, THREAD, PROCESS, and MACHINE, and `faults N` or `faults STEP` does one. `partition 0,1 2` cuts every link between groups of machines, and `heal` mends every cut link. `back` undoes each of them.
-- In the [full-screen view](docs/guides/debugger.md#full-screen-terminal-view), `F` opens FAULTS, where `Enter` does the fault under the cursor and the status line shows what was done. NETWORK shows each link between two machines as open or cut, and each datagram on its way with whether a cut link holds it. DISK shows what is written and not safe yet, each with the step that makes it safe.
-- A new step, [`rot m/file/byte/bit`](docs/reference/emulated/files.md#a-bit-that-flips-on-the-drive), flips one bit of a file on the drive without a write. It is `Machine.flip_bit` in Python, `Machine.flipBit` in Java, and `rot FILE BYTE [BIT]` in the debugger. It works on a disk without file system rules and on ext4.
-- `look` has two more components: `links`, the links between machines and the datagrams on them, and `writes`, what is written to the disk and not safe yet.
-- [The debugger's protocol](docs/reference/debug-protocol.md) is a reference page: the standard requests of the Debug Adapter Protocol that the debugger answers, and each request of its own with its arguments and result. `worldFaults` returns the list of faults. `attach` and `source` are answered.
-- The debugger and the full-screen view [run in two processes](docs/guides/debugger.md#run-the-view-apart-from-the-debugger): `python3 -m determino --serve PORT -cp classes Main` has the program, and `python3 -m determino --attach PORT` is the view. A view that leaves keeps the program for the next one.
-- In Python, `World.faults()` returns `Fault` tuples with `part`, `step`, and `description`. In Java, `World.faults()`, `partition`, and `heal` do the same as in Python.
-- `World.faults()` lists `signal` only for a machine that has signals: a machine with Windows has none.
+- The debugger lists and injects [faults](docs/guides/debugger.md#inject-faults). `faults` lists every fault available now under NETWORK, CALL, THREAD, PROCESS, and MACHINE, and `faults N` or `faults STEP` injects one. `partition 0,1 2` cuts every link between the specified groups of machines, and `heal` restores every cut link. `back` undoes each of these commands.
+- In the [full-screen view](docs/guides/debugger.md#full-screen-terminal-view), `F` opens FAULTS, where `Enter` injects the fault under the cursor and the status line shows what happened. NETWORK shows each link between two machines as open or cut, and each datagram in transit along with whether a cut link is holding it. DISK shows written data that is not safe yet, each with the step that makes it safe.
+- The [`rot m/file/byte/bit`](docs/reference/emulated/files.md#a-bit-that-flips-on-the-drive) step flips one bit of a file on the drive without a write. It is exposed as `Machine.flip_bit` in Python, `Machine.flipBit` in Java, and `rot FILE BYTE [BIT]` in the debugger. It works both on a disk without file system rules and on ext4.
+- `look` includes `links` (the links between machines and the datagrams on them) and `writes` (what is written to the disk and not safe yet).
+- [The debugger's protocol](docs/reference/debug-protocol.md) reference page documents the standard Debug Adapter Protocol requests that the debugger handles, along with each custom request, its arguments, and its result. `worldFaults` returns the list of faults. The debugger handles `attach` and `source`.
+- The debugger and the full-screen view [run in two processes](docs/guides/debugger.md#run-the-view-apart-from-the-debugger): `python3 -m determino --serve PORT -cp classes Main` runs the program, and `python3 -m determino --attach PORT` runs the view. Disconnecting the view leaves the program running for the next view to attach.
+- In Python, `World.faults()` returns `Fault` tuples containing `part`, `step`, and `description`. In Java, `World.faults()`, `partition`, and `heal` match the Python API.
+- `World.faults()` lists `signal` only for machines that support signals; Windows machines have none.
 
 ## 0.57.0, 29 December 2026
 
-- The debugger shows [what changed and who changed it](docs/guides/debugger.md#see-what-changed-and-who-changed-it). `changes` lists what the last command changed: values in memory, new objects, threads, and console output. `changes NAME` compares with a kept moment. `who EXPRESSION` names the thread, method, line, and step that stored a value last, and `born EXPRESSION` those that made an object. `tag EXPRESSION NAME` gives an object a name that follows its address wherever it is printed.
-- The debugger observes from the start, so that `who` and `born` can answer. `observe off` or `--no-observe` switches that off. An observed run takes the same steps as one that is not observed, and is several times slower where the program computes.
-- In the [full-screen view](docs/guides/debugger.md#full-screen-terminal-view), the lines that the last move changed are highlighted: bold on a terminal, `*` with `--print`. `D` opens the list of changes, where `Enter` shows who stored a value or where an object was made.
-- The thread that has returned from `main` and waits for the others is listed as `DestroyJavaVM` in state `RUNNABLE`, as a JVM lists it. `Thread.ends_jvm` in Python and `EmulatedThread.endsJvm()` in Java say whether a thread is that one.
-- In Python, `World.changes_since` gives each changed value as text by its kind (`before_shown`, `after_shown`) and each place as `Till.pay:6`. `Process.address_of` gives the address of a field or an array element for `World.origin`. In Java, `World.changesSince`, `observe`, `origin`, `birth`, `tag`, and `tags` do the same, with `addressOf` on a process.
-- In the Debug Adapter Protocol, `worldChanges` returns the list of changes and `worldOrigin` who stored a value or made an object. Variables that the last move changed have `changed: true`, and `worldLook`, `worldState`, and `worldThreads` take `before: true` for the world before the last move.
+- The debugger shows [what changed and who changed it](docs/guides/debugger.md#see-what-changed-and-who-changed-it). `changes` lists what the last command changed: memory values, new objects, threads, and console output. `changes NAME` compares the current state with a kept moment. `who EXPRESSION` reports the thread, method, line, and step that last stored a value, and `born EXPRESSION` reports those that created an object. `tag EXPRESSION NAME` assigns an object a name that follows its address wherever it is printed.
+- The debugger enables observation from the start so that `who` and `born` can answer. `observe off` or `--no-observe` disables this. An observed run takes the same steps as an unobserved run, and is several times slower during computation.
+- In the [full-screen view](docs/guides/debugger.md#full-screen-terminal-view), lines changed by the last move are highlighted: bold on a terminal, or marked with `*` when using `--print`. Pressing `D` opens the list of changes, where `Enter` shows who stored a value or where an object was created.
+- The thread that has returned from `main` and is waiting for the other threads is listed as `DestroyJavaVM` in state `RUNNABLE`, matching a JVM. `Thread.ends_jvm` in Python and `EmulatedThread.endsJvm()` in Java report whether a thread is that thread.
+- In Python, `World.changes_since` formats each changed value as text according to its kind (`before_shown`, `after_shown`) and each location as `Till.pay:6`. `Process.address_of` returns the address of a field or array element for `World.origin`. In Java, `World.changesSince`, `observe`, `origin`, `birth`, `tag`, and `tags` provide the same functionality, with `addressOf` on a process.
+- In the Debug Adapter Protocol, `worldChanges` returns the list of changes, and `worldOrigin` returns who stored a value or created an object. Variables changed by the last move have `changed: true`, and `worldLook`, `worldState`, and `worldThreads` accept `before: true` to inspect the world before the last move.
 
 ## 0.56.0, 29 December 2026
 
-- The debugger says [why a run stops](docs/guides/debugger.md#see-why-a-run-stops): the program is over, threads are deadlocked, only time is left, or threads wait for something that nothing brings. `why` prints it with each waiting thread, what it waits on, and the thread that holds it. `World.rest()` and `World.waits()` in Python and Java return the same as data.
-- The [full-screen view](docs/guides/debugger.md#full-screen-terminal-view) has a status line that shows, after each move, the current thread, its method and line, and its next step. THREADS is a table with each thread's state, what it waits on, and who holds it; `Enter` makes a thread the current one. STEPS lists the steps of threads, then those of stores, the network, the disk, and time.
-- Keys in the full-screen view: `r` runs to the line of the cursor and `R` goes back to it, `Backspace` undoes the last move, `T` goes to the previous thread, `K` keeps the current moment, and `k` lists the kept moments with their step counts.
-- [Breakpoints](docs/guides/debugger.md#set-breakpoints): `watch Class.field` stops before each write of a field, and `catch [CLASS]` before an exception is thrown. A class, field, method, or command name that is not there is an error that lists the names near it.
-- In the Debug Adapter Protocol, `evaluate` without a frame applies to the thread that stopped or was looked at last, `continue` stops at breakpoints set with the `break` command, and a data breakpoint for writes also stops at a compare-and-set.
+- The debugger reports [why a run stops](docs/guides/debugger.md#see-why-a-run-stops): the program has finished, threads are deadlocked, only time remains, or threads are waiting for something nothing will provide. `why` prints this reason along with each waiting thread, what it waits on, and the thread holding it. `World.rest()` and `World.waits()` in Python and Java return the same information as data.
+- The [full-screen view](docs/guides/debugger.md#full-screen-terminal-view) includes a status line showing, after each move, the current thread, its method and line, and its next step. THREADS is a table showing each thread's state, what it waits on, and who holds it; pressing `Enter` selects a thread as the current thread. STEPS lists thread steps first, followed by stores, the network, the disk, and time.
+- Keys in the full-screen view: `r` runs to the cursor line, `R` goes back to it, `Backspace` undoes the last move, `T` switches to the previous thread, `K` keeps the current moment, and `k` lists kept moments with their step counts.
+- [Breakpoints](docs/guides/debugger.md#set-breakpoints): `watch Class.field` stops before each write to a field, and `catch [CLASS]` stops before an exception is thrown. An unknown class, field, method, or command name returns an error listing similar names.
+- In the Debug Adapter Protocol, `evaluate` without a frame applies to the thread that stopped or was inspected last, `continue` stops at breakpoints set with the `break` command, and a write data breakpoint also stops on a compare-and-set.
 
 ## 0.55.0, 29 December 2026
 
-- The [full-screen view](docs/guides/debugger.md#full-screen-terminal-view) shows the whole machine in pages: SOURCE, THREADS, STEPS, MEMORY, HEAP, COMPILER, OS, DISK, NETWORK, CLASSES, CLOCK, CONSOLE, and STATE, a tree of every field of the world. On STEPS, `Enter` executes the step under the cursor. `M` goes to the next machine.
-- `python3 -m determino -cp classes Main arguments` names the program as `java` does and opens that view on a terminal; `--load FILE` opens a saved session in it. `--line` selects the line debugger. `--print --keys "n n 3"` prints the screen as text without a terminal.
-- `World::state(path, depth)` in Rust, `World.state` in Python and Java, and the debugger's `state` command give the world's own state at a path, cut at a depth, with large parts counted instead of written. `look` has six more components: `machines`, `os`, `processors`, `stores`, `heap`, `compiler`.
+- The [full-screen view](docs/guides/debugger.md#full-screen-terminal-view) displays the entire machine across pages: SOURCE, THREADS, STEPS, MEMORY, HEAP, COMPILER, OS, DISK, NETWORK, CLASSES, CLOCK, CONSOLE, and STATE (a tree of every field in the world). On STEPS, pressing `Enter` executes the step under the cursor. Pressing `M` switches to the next machine.
+- `python3 -m determino -cp classes Main arguments` specifies the program in the same format as `java` and opens the full-screen view in a terminal. `--load FILE` opens a saved session in that view, `--line` selects the line debugger, and `--print --keys "n n 3"` prints the screen as text without a terminal.
+- `World::state(path, depth)` in Rust, `World.state` in Python and Java, and the debugger's `state` command return the world's state at a given path, truncated at a depth, with large parts counted rather than printed in full. `look` includes `machines`, `os`, `processors`, `stores`, `heap`, and `compiler`.
 
 ## 0.54.0, 29 December 2026
 
-- [Memory](docs/reference/emulated/memory.md) lists what HotSpot does that the machine does more simply: the interpreter's barrier for `final` fields on 32-bit ARM, the order of a large copy's own stores, and when a monitor is inflated.
+- [Memory](docs/reference/emulated/memory.md) lists HotSpot behaviours that the machine does more simply: the interpreter's barrier for `final` fields on 32-bit ARM, the order of stores within a large copy, and when a monitor is inflated.
 
 ## 0.53.0, 29 December 2026
 
-- A new quirk, [`large-copy-streams`](docs/reference/emulated/quirks.md): with AVX-512, HotSpot of JDK 25 copies 2.5 MB or more with non-temporal stores, which don't wait behind the thread's earlier stores. It is off unless switched on, as the processor here has no AVX-512 to choose.
-- C2's model no longer makes one load of two where each would then have to come before the other.
+- The [`large-copy-streams`](docs/reference/emulated/quirks.md) quirk models JDK 25 HotSpot with AVX-512, which copies 2.5 MB or more using non-temporal stores that do not wait behind the thread's earlier stores. It is off unless switched on, as the processor here has no AVX-512 to choose.
+- C2's model does not combine two loads into one where each would then have to come before the other.
 
 ## 0.52.0, 29 December 2026
 
-- On `x86` memory C2's code of JDK 21 can also leave a monitor with a plain store (`later`) when threads met at that monitor before and none is near now: HotSpot may still have it inflated ([memory](docs/reference/emulated/memory.md)).
+- On `x86` memory, JDK 21 C2 code can also exit a monitor with a plain store (`later`) when threads met at that monitor earlier and none is near now, because HotSpot may still have it inflated ([memory](docs/reference/emulated/memory.md)).
 
 ## 0.51.0, 29 December 2026
 
-- Two things HotSpot's monitors do on `x86` memory ([memory](docs/reference/emulated/memory.md)). C2's code of JDK 21 leaves a monitor that a thread waits on with a plain store, so the thread can go on with its stores still waiting (`later`). JDK 25 enters a monitor that the thread already holds with no locked instruction, so its stores can still be waiting there; JDK 21 waits for them.
+- HotSpot's monitors have two behaviours on `x86` memory ([memory](docs/reference/emulated/memory.md)). JDK 21 C2 code exits a monitor that a thread waits on using a plain store, so the thread can continue with its stores still waiting (`later`). JDK 25 enters a monitor that the thread already holds without a locked instruction, so its stores can still be waiting there; JDK 21 waits for them.
 
 ## 0.50.0, 29 December 2026
 
-- HotSpot's interpreter has its own barriers ([memory](docs/reference/emulated/memory.md)). A full barrier behind a native method that the program's own interpreted code calls, also one that the compilers have in place (`Object.getClass`, `Unsafe`'s). On `arm`, `power` and 32-bit ARM memory a barrier for stores behind every object or array that it makes, and on `power` at every `return` of a `void` method, as on `arm`.
-- A new quirk, [`openj9-store-over-fence`](docs/reference/emulated/quirks.md): OpenJ9's compiler, at its hot level, leaves out a store that is written over behind a `VarHandle` fence. It is off unless switched on, as the compiler here has no levels.
+- HotSpot's interpreter has its own barriers ([memory](docs/reference/emulated/memory.md)). There is a full barrier behind a native method called by the program's own interpreted code, including one that the compilers have in place (`Object.getClass`, `Unsafe`'s). On `arm`, `power`, and 32-bit ARM memory, there is a store barrier behind every object or array it creates, and on `power` at every `return` of a `void` method, as on `arm`.
+- The [`openj9-store-over-fence`](docs/reference/emulated/quirks.md) quirk models OpenJ9's compiler at its hot level, which omits a store that is overwritten behind a `VarHandle` fence. It is off unless switched on, as the compiler here has no levels.
 
 ## 0.49.0, 29 December 2026
 

@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import pathlib
 import re
+import time
 from typing import Any, Callable, Iterable, Optional
 
 from . import _state
@@ -23,7 +24,7 @@ PAGES = ("SOURCE", "THREADS", "STEPS", "MEMORY", "HEAP", "COMPILER", "OS", "DISK
 #: What a page shows of the current machine: headings, and under each a component as `look` gives it.
 LOOKS = {
     "THREADS": (("LOCKS", "locks"), ("MACHINES", "machines")),
-    "MEMORY": (("PROCESSORS", "processors"), ("STORES", "stores"), ("MEMORY", "memory")),
+    "MEMORY": (("PROCESSORS", "processors"), ("STORES  that not every thread has yet", "stores")),
     "HEAP": (("HEAP", "heap"), ("COLLECTABLE", "gone")),
     "COMPILER": (("COMPILER", "compiler"),),
     "OS": (("OS", "os"),),
@@ -35,54 +36,52 @@ LOOKS = {
 }
 #: Lines of a component that begin so are left out: another component of its page has what they say.
 ELSEWHERE = {"net": ("cut from ", "travelling: ")}
+#: What MEMORY shows besides, when the JDK's own is asked for.
+ALL_MEMORY = ("ALL VALUES IN MEMORY", "memory")
+#: A line of the heap's list of classes: objects, bytes and the class.
+HEAP_CLASS = re.compile(r"\s*(\d+)\s+(\d+)\s+(\S.*)")
 #: The pages where a line that is not as it was before the last move is marked.
 MARKED = ("THREADS", "MEMORY", "HEAP", "OS", "DISK", "NETWORK", "CLOCK")
-KEYS = "i step  n next  s into  o out  c continue  r to cursor  N,I,C,R back  bksp undo  b break  t thread  D changes  F faults  k kept  : command  ? keys  q quit"
-PAGE_KEYS = "arrows move  enter choose  / find  i,n,s,o,c go  N,I,C back  bksp undo  t thread  M machine  D changes  F faults  : command  ? keys  q quit"
+#: The keys that the last line names on each page, the commonest first: as many as fit, and then `? keys  q quit`.
+GO_KEYS = "n,s,o,c,i go  N,I,C back  bksp undo  t thread  M machine  / find  : command"
+PAGE_KEYS = {
+    "SOURCE": "n next  s into  o out  c continue  i step  r to cursor  b break  N,I,C back  bksp undo  t thread  D changes  F faults  : command",
+    "THREADS": f"enter make current  {GO_KEYS}",
+    "STEPS": f"enter do the step  {GO_KEYS}",
+    "MEMORY": f"J the JDK's too  {GO_KEYS}",
+    "HEAP": f"enter objects, fields  esc back  {GO_KEYS}",
+    "STATE": f"enter open, close  {GO_KEYS}",
+    "KEPT": "enter go back to it  K keep this moment  k, esc close",
+    "CHANGES": f"enter who did it  J the JDK's too  D, esc close  {GO_KEYS}",
+    "FAULTS": f"enter do the fault  F, esc close  {GO_KEYS}",
+    "HELP": "?, esc close",
+}
+#: The last words of that line, which are always there.
+LAST_KEYS = "? keys  q quit"
 HELP = """\
-PAGES          1 SOURCE   the source, and beside it THREADS, STACK, VARIABLES and MEMORY
-               2 THREADS  a table of the current machine's threads, the stack of the one under the cursor, locks, machines
-               3 STEPS    each step that can happen next: of the threads, then stores, the network, the disk and time
-               4 MEMORY   the processor and its memory model, stores that not every thread has yet, each value in memory
-               5 HEAP     objects and bytes by class, and what a collection can let go of
-               6 COMPILER which methods are compiled, by which compiler, and the compiled code
-               7 OS       processes, file descriptors, signals, open files
-               8 DISK     what is written and not safe yet, files, file locks
-               9 NETWORK  links between machines, open or cut, packets on their way, sockets, pipes
-               0 STATE    the world's own state as a tree, every field by its name
-               tab, shift-tab: the next page and the one before, also CLASSES, CLOCK and CONSOLE
-               M  the next machine: all pages but SOURCE show the current one
-MOVING         arrows, page up and down, home, end
-               /  only the lines of the page with the text that follows; `/` and enter: all lines again
-               enter  THREADS: this thread becomes the current one.  STEPS: this step happens.  KEPT: back to this moment.
-                      FAULTS: this fault happens.  STATE: open or close; right and left do the same
-STEPPING       i  step: one instruction or access to memory           n  next: to the next line, over calls
-               s  step into a call       o  step out of the call      c  continue, until a breakpoint or the end
-               r  run to the line of the cursor (SOURCE)              p  pause
-               a  the current thread alone: on or off
-GOING BACK     I  back one step          N  back to the line before   C  back to the last breakpoint, or the beginning
-               R  back to the last time at the line of the cursor (SOURCE)
-               backspace, U  undo: back to before the last key or command that moved the program
-THREADS        t, T  the next thread, the one before                  u, d  the call's caller, or back
-BREAKPOINTS    b  a breakpoint at the line marked by the cursor; again: none (SOURCE)
-               :watch Class.field  before each write of a field       :catch [CLASS]  before an exception is thrown
-               :break POINT  as `:break Till.pay`, `:break lock Till`; `:break` lists all, `:delete N` takes one away
-KEPT MOMENTS   K  keep this moment under the next free number; `:keep NAME` gives it a name
-               k  the list KEPT: each kept moment and its step count; enter goes back to it, k or escape leaves the list
-CHANGES        *  before a line that is not as it was before the last move: VARIABLES and MEMORY beside the source, and
-                  on the pages THREADS, MEMORY, HEAP, OS, DISK, NETWORK, CLOCK and STATE
-               D  the list CHANGES: what the last move changed in memory, the new objects, the threads, the console.
-                  enter on a value says who stored it, and on an object where it was made; D or escape leaves the list
-               :who WHAT  who stored a value last        :born WHAT  where an object was made
-FAULTS         F  the list FAULTS: each fault that can be done now, under NETWORK, CALL, THREAD, PROCESS and MACHINE.
-                  enter does the fault under the cursor, and backspace undoes it; F or escape leaves the list
-               :partition 0,1 2  cuts the links between groups of machines        :heal  mends every link that is cut
-               :rot FILE BYTE [BIT]  flips a bit of a file on the drive           NETWORK shows cut links and packets
-               :tag WHAT NAME  a name for an object, shown after its address        :observe off  stops noting who stores
-SOURCE         m  MEMORY: all fields, or only those that threads have differently
-COMMANDS       :  one of the debugger's own, as `:print x`, `:views Main.x`, `:hold 1`, `:why`, `:do drain 0/0/1`, `:look disk`,
-                  `:state machines/0/clocks`, `:save FILE`, `:machine 1`, `:help`; or an expression
-               ?  this page, and back            q  the end"""
+RUN          n  next line, over calls     s  step into a call     o  step out of the call
+             i  one instruction or memory access     c  continue to a breakpoint or the end
+             r  run to the cursor's line (SOURCE)    p, esc  pause    a  this thread alone: on, off
+STEP BACK    N  back a line     I  back one step     C  back to the last breakpoint, or the start
+             R  back to the cursor's line (SOURCE)   backspace, U  undo the last move or command
+             K  keep this moment     k  KEPT: the kept moments; enter goes back to one
+LOOK         1-9, 0  pages SOURCE to STATE   tab, shift-tab  next, previous page   M  next machine
+             t, T  next, previous thread     u, d  the caller, and back     *  marks a changed line
+             arrows, pgup, pgdn, home, end  move the cursor
+             /TEXT  only lines with TEXT; on SOURCE or a list, to the next one     / enter: all
+             enter  THREADS: make current   STEPS: do the step   STATE: open, close
+                    HEAP: a class's objects, then an object's fields; esc goes back
+             D  CHANGES: what the last move changed; enter: who stored a value or made an object
+             J  the JDK's classes too: on, off (MEMORY, CHANGES)    m  all fields beside the source
+BREAKPOINTS  b  at the cursor's line: set, remove (SOURCE)    :break Till.pay    :break Till:15
+             :watch Class.field  before a write    :catch [CLASS]  before a throw    :delete N
+FAULTS       F  FAULTS: the faults that can be done now; enter does one, backspace undoes it
+             :partition 0,1 2   :heal   :rot FILE BYTE [BIT]   :tick SECONDS   :power   :kill
+OTHER        :  a command, as :print x  :who Till.balance  :tag x NAME  :why  :save FILE  :help
+             ?  this page, and back               q  quit"""
+#: The pages whose lines the cursor chooses from: there `/` goes to the next line with a text, and all lines stay.
+JUMPS = ("SOURCE", "STATE", "STEPS", "THREADS", "KEPT", "CHANGES", "FAULTS", "HELP")
+
 #: The headings of the steps on the page STEPS, by what they are steps of.
 STEP_PARTS = {"thread": "THREADS", "memory": "STORES  what threads stored and memory does not have yet",
               "network": "NETWORK  packets and data on their way", "disk": "DISK  what the disk has still to write",
@@ -114,6 +113,19 @@ class Screen:
         self.temporary: Optional[tuple[str, set[int]]] = None
         self.console: list[str] = [""]
         self.is_running, self.is_over, self.is_alone, self.all_memory = True, False, False, False
+        #: Whether MEMORY and CHANGES show the JDK's own classes too.
+        self.shows_jdk = False
+        #: While it runs: how many steps were done when it began, and how many by now.
+        self.steps_before, self.progress = 0, 0
+        #: The breakpoints of the debugger's own commands, by source file: the lines that they are at.
+        self.points: dict[str, set[int]] = {}
+        #: On HEAP: the class whose objects are listed, by machine, process and name; the objects that are open; the
+        #: histogram's lines, and the line that the cursor was on there.
+        self.heap_of: Optional[tuple[int, int, str]] = None
+        self.heap_open: set[int] = set()
+        self.heap_lines: list[str] = []
+        self.heap_line = 0
+        self.heap_wanted = ""
         self.why = "starting"
         #: What the last move did, if it was one step.
         self.did = ""
@@ -164,12 +176,18 @@ class Screen:
 
     def wait(self, seconds: Optional[float] = None) -> None:
         """Reads events until the program stops, or for at most the given time."""
-        while self.is_running and (found := self.client.event(seconds)):
+        end = None if seconds is None else time.monotonic() + seconds
+        while self.is_running:
+            found = self.client.event(None if end is None else max(end - time.monotonic(), 0))
+            if not found:
+                break
             name, body = found
             if name == "output":
                 first, *more = body["output"].split("\n")
                 self.console[-1] += first
                 self.console += more
+            elif name == "worldProgress":
+                self.progress = body["steps"]
             elif name == "stopped":
                 self.is_running = False
                 self.why = body.get("description") or body["reason"]
@@ -179,6 +197,8 @@ class Screen:
                 self.at, self.picked = body["threadId"], None
                 self.end_run_to_cursor()
                 self.refresh()
+                if self.why == "Paused":
+                    self.why = f"paused after {self.steps_done - self.steps_before} steps"
             elif name == "terminated":
                 self.is_running, self.is_over = False, True
 
@@ -201,6 +221,10 @@ class Screen:
 
     def refresh_call(self) -> None:
         self.locals, self.memory = [], []
+        self.points = {}
+        for b in self.client.request("worldBreakpoints")["breakpoints"]:
+            if "path" in b:
+                self.points.setdefault(b["path"], set()).add(b["line"])
         if not self.frames:
             return
         f = self.frames[self.call]
@@ -233,8 +257,8 @@ class Screen:
         except Refusal as e:
             self.rows[self.page] = [(str(e), "split")]
         wanted = self.wanted.get(self.page)
-        if wanted and self.page not in ("STATE", "STEPS", "THREADS", "KEPT", "CHANGES", "FAULTS"):
-            self.rows[self.page] = [r for r in self.rows[self.page] if wanted in r[0] or r[1] == "head"]
+        if wanted and self.page not in JUMPS:
+            self.rows[self.page] = [r for r in self.rows[self.page] if wanted in r[0] or r[1].startswith("head")]
         if self.page == "CONSOLE" and self.page not in self.lines:
             self.lines[self.page] = len(self.rows[self.page]) - 1
         if self.page == "STEPS":
@@ -257,24 +281,94 @@ class Screen:
             return self.faults_rows()
         if self.page == "STATE":
             return self.tree_rows()
-        parts = LOOKS[self.page]
+        if self.page == "HEAP" and self.heap_of:
+            return self.objects_rows()
+        parts = LOOKS[self.page] + ((ALL_MEMORY,) if self.page == "MEMORY" and self.shows_jdk else ())
         asked = {"machine": self.machine, "components": [c for _, c in parts]}
         texts = self.client.request("worldLook", **asked)["texts"]
         # The same before the last move: a line that was not there then is marked.
         before = self.client.request("worldLook", before=True, **asked)["texts"] if self.page in MARKED else None
+        found = [(heading, component, text, was) for (heading, component), text, was in zip(parts, texts, before or [None] * len(parts))]
+        if self.page == "MEMORY":
+            found[2:2] = self.own_memory()
         rows: list[Row] = []
-        for (heading, component), text, was in zip(parts, texts, before or [None] * len(parts)):
-            if len(parts) > 1 or self.page == "CONSOLE":
+        for heading, component, text, was in found:
+            if len(found) > 1 or self.page == "CONSOLE":
                 rows.append((heading, "head"))
             known = None if was is None else set(was.splitlines())
-            rows += [marked((f"  {line}" if len(parts) > 1 else line, ""), known is not None and line not in known)
-                     for line in text.splitlines() if not line.startswith(ELSEWHERE.get(component, ()))]
+            lines = [line for line in text.splitlines() if not line.startswith(ELSEWHERE.get(component, ()))]
+            rows += [marked((f"  {line}" if len(found) > 1 else line, ""), known is not None and line not in known) for line in lines]
+            if len(found) > 1 and self.page != "CONSOLE" and not [line for line in lines if not line.startswith("process ")]:
+                rows.append(("  none", ""))
+        if self.page == "HEAP":
+            self.heap_lines = [words for words, _ in rows]
         if self.page == "CONSOLE":
             said = self.console if self.console[-1] else self.console[:-1]
             rows += [("LOG", "head"), *((f"  {line}", "") for line in said)]
         if self.page == "THREADS":
             rows = self.threads_rows() + rows
         return rows or [("nothing", "")]
+
+    def own_memory(self) -> list[tuple[str, str, str, Optional[str]]]:
+        """The parts of MEMORY that are the program's own, each with its heading, no component, its text, and its text
+        before the last move if something has moved: the static fields of its classes, and the objects that those and
+        the current thread's locals lead to."""
+        asked = {"machine": self.machine, **({"threadId": self.at} if self.at in self.info else {})}
+        now = self.client.request("worldMemory", **asked)["parts"]
+        before = self.client.request("worldMemory", before=True, **asked)["parts"]
+        return [(part["heading"], "", part["text"], was and was["text"]) for part, was in zip(now, before or [None] * len(now))]
+
+    # The heap: classes, their objects, and the fields of those
+
+    def class_under_cursor(self) -> Optional[tuple[int, int, str]]:
+        """The class of the line of the heap's list that the cursor is on, with the machine and the process whose it is."""
+        rows = self.rows.get("HEAP", [])
+        at = self.lines.get("HEAP", 0)
+        found = HEAP_CLASS.fullmatch(rows[at][0]) if at < len(rows) else None
+        if not found or found[3] in ("class", "total") or rows[at][0] not in self.heap_lines:
+            return None
+        # The process is named in a line above its classes.
+        above = self.heap_lines[:self.heap_lines.index(rows[at][0])]
+        process = next((m for line in reversed(above) if (m := re.match(r"\s*process (\d+)/(\d+):", line))), None)
+        return (int(process[1]), int(process[2]), found[3]) if process else None
+
+    def objects_rows(self) -> list[Row]:
+        """The objects of the chosen class, each with who made it if that is known; and below an open one its fields."""
+        machine, process, name = self.heap_of
+        where = {"machine": machine, "process": process}
+        found = self.client.request("worldObjects", className=name, **where)
+        count = f"the first {len(found['objects'])}" if found["more"] else str(len(found["objects"]))
+        rows: list[Row] = [(f"OBJECTS  of {name}: {count}", "head")]
+        for o in found["objects"]:
+            is_open = o["address"] in self.heap_open
+            rows.append((f"{'-' if is_open else '+'} {o['shown']}{'  made by ' + o['made'] if o['made'] else ''}", ""))
+            if is_open:
+                lines = self.client.request("worldObject", address=o["address"], **where)["lines"]
+                rows += [(f"    {line.strip()}", "") for line in lines[1:]] or [("    it has no fields", "")]
+        return rows
+
+    def choose_on_heap(self) -> None:
+        """Enter on a class lists its objects; on an object, it opens or closes its fields."""
+        if self.heap_of is None:
+            self.heap_of = self.class_under_cursor()
+            if self.heap_of:
+                # The text that the classes were to have is not one for their objects.
+                self.heap_line, self.heap_open, self.heap_wanted = self.lines.get("HEAP", 0), set(), self.wanted.pop("HEAP", "")
+                self.lines["HEAP"] = 1
+        else:
+            rows = self.rows.get("HEAP", [])
+            at = self.lines.get("HEAP", 0)
+            found = re.match(r"[+-] \S+?@(\d+)", rows[at][0]) if at < len(rows) else None
+            if found:
+                self.heap_open ^= {int(found[1])}
+        self.load_page()
+
+    def leave_objects(self) -> None:
+        """Back from the objects of a class to the list of classes."""
+        if self.heap_of:
+            self.heap_of = None
+            self.lines["HEAP"], self.wanted["HEAP"] = self.heap_line, self.heap_wanted
+            self.load_page()
 
     # Threads, steps and kept moments
 
@@ -340,9 +434,14 @@ class Screen:
                 self.row_steps.append(None)
             for s in sorted(some, key=lambda s: s.get("thread", "")):
                 name = f"{s.get('name', ''):<{names}}  " if part == "thread" and names else ""
-                rows.append((f"{s['step']:<{width}}  {name}{s['about']}", ""))
+                rows.append((f"{s['step']:<{width}}  {name}{self.about_step(s)}", ""))
                 self.row_steps.append(s)
         return rows or [("nothing can happen: `:why` says why", "")]
+
+    def about_step(self, s: dict) -> str:
+        """What a step does. Of a thread's next step: where the thread is, and the step as the status line names it."""
+        me = next((t for t in self.info.values() if t["who"] == s["step"]), None)
+        return f"at {me['at']}: {me['next']}" if me and me["at"] and me["next"] != "begins" else s["about"]
 
     def kept_rows(self) -> list[Row]:
         """The moments that were kept, each with its step count."""
@@ -355,9 +454,9 @@ class Screen:
 
     def changes_rows(self) -> list[Row]:
         """What the last move changed: values in memory, new objects, threads and the console, each under its heading."""
-        found = self.client.request("worldChanges")
+        found = self.client.request("worldChanges", all=self.shows_jdk)
         self.row_changes = found["rows"]
-        steps = f"{found['steps']} steps{' back' if found['back'] else ''}" if "steps" in found else ""
+        steps = f"{found['steps']} step{'' if found['steps'] == 1 else 's'}{' back' if found['back'] else ''}" if "steps" in found else ""
         self.changes_title = f"CHANGES  of the last move{f', {steps}' if steps else ''}"
         return [(r["text"], "head" if r["kind"] == "head" else "") for r in self.row_changes]
 
@@ -399,6 +498,8 @@ class Screen:
         name = self.row_kept[at] if at < len(self.row_kept) else None
         if name is not None:
             self.do_command(f"restore {name}")
+            # Back there, the list has done its work: the page that was left shows the moment.
+            self.to_page(self.before)
 
     def keep(self) -> None:
         """This moment is kept under the next number that no kept moment has."""
@@ -454,7 +555,9 @@ class Screen:
                 is_leaf = _state.is_plain(v) and not _state.is_cut(v) or isinstance(text, str)
                 said = said_of(v)
                 mark = " " if is_leaf else "-" if child in self.open else "+"
-                rows.append(marked((f"{'  ' * depth}{mark} {key}: {said}".rstrip(), ""), was is not None and was.get(key) != said))
+                usual = _state.usual_name(child)
+                name = f"{key} ({usual})" if usual else key
+                rows.append(marked((f"{'  ' * depth}{mark} {name}: {said}".rstrip(), ""), was is not None and was.get(key) != said))
                 self.nodes.append(("leaf" if is_leaf else "close" if child in self.open else "open", child))
                 if not is_leaf and child in self.open:
                     add(child, depth + 1)
@@ -497,6 +600,7 @@ class Screen:
         did = self.info.get(self.at, {}).get("next", "") if is_one else ""
         self.client.request(command, threadId=self.at, **alone, **more)
         self.is_running, self.why, self.did = True, "running", did
+        self.steps_before = self.progress = self.steps_done
 
     def run_to_cursor(self, back: bool = False) -> None:
         """Goes on to the line of the cursor, or back to the last time there, by a breakpoint that is there until it stops."""
@@ -532,6 +636,7 @@ class Screen:
             "k": lambda: self.to_page("KEPT"), "K": self.keep, "D": lambda: self.to_page("CHANGES"),
             "F": lambda: self.to_page("FAULTS"), "u": lambda: self.to_call(self.call + 1), "d": lambda: self.to_call(self.call - 1),
             "a": self.toggle_alone, "?": lambda: self.to_page(self.before if self.page == "HELP" else "HELP"),
+            "J": self.toggle_jdk,
             ":": self.start_typing, "/": lambda: self.start_typing(True), "up": lambda: self.move_cursor(-1), "down": lambda: self.move_cursor(1),
             "page up": lambda: self.move_cursor(-20), "page down": lambda: self.move_cursor(20),
             "home": lambda: self.move_cursor(-10 ** 9), "end": lambda: self.move_cursor(10 ** 9),
@@ -544,6 +649,7 @@ class Screen:
             ("SOURCE", "r"): self.run_to_cursor, ("SOURCE", "R"): lambda: self.run_to_cursor(True),
             ("THREADS", "enter"): self.choose_thread, ("KEPT", "enter"): self.choose_kept,
             ("STEPS", "enter"): self.choose_step, ("STATE", "enter"): self.choose_node,
+            ("HEAP", "enter"): self.choose_on_heap, ("HEAP", "escape"): self.leave_objects, ("HEAP", "left"): self.leave_objects,
             ("STATE", "right"): lambda: self.choose_node("open"), ("STATE", "left"): lambda: self.choose_node("close"),
             ("HELP", "escape"): lambda: self.to_page(self.before), ("KEPT", "escape"): lambda: self.to_page(self.before),
             ("KEPT", "k"): lambda: self.to_page(self.before),
@@ -554,7 +660,7 @@ class Screen:
         }
         try:
             if self.is_running:
-                if key == "p":
+                if key in ("p", "escape"):
                     self.client.request("pause", threadId=self.at or 1)
             elif (self.page, key) in of_pages:
                 of_pages[self.page, key]()
@@ -568,7 +674,9 @@ class Screen:
     def type_key(self, key: str) -> None:
         if key == "enter":
             words, self.typed = self.typed.strip(), None
-            if self.finds:
+            if self.finds and self.page in JUMPS:
+                self.find_next(words)
+            elif self.finds:
                 self.wanted[self.page] = words
                 self.lines.pop(self.page, None)
                 self.load_page()
@@ -580,6 +688,17 @@ class Screen:
             self.typed = self.typed[:-1]
         elif len(key) == 1:
             self.typed += key
+
+    def find_next(self, words: str) -> None:
+        """On a page whose lines the cursor chooses from, the cursor goes to the next line that has a text, from the
+        top again after the last one."""
+        lines = self.source if self.page == "SOURCE" else [text for text, _ in self.rows.get(self.page, [])]
+        at = self.cursor - 1 if self.page == "SOURCE" else self.lines.get(self.page, 0)
+        found = next((i for i in [*range(at + 1, len(lines)), *range(at + 1)] if words and words in lines[i]), None)
+        if found is None:
+            self.why = f"no line here has {words}" if words else self.why
+        else:
+            self.move_cursor(found - at)
 
     def start_typing(self, finds: bool = False) -> None:
         self.typed, self.finds = "", finds
@@ -676,6 +795,12 @@ class Screen:
     def toggle_memory(self) -> None:
         self.all_memory = not self.all_memory
 
+    def toggle_jdk(self) -> None:
+        """MEMORY and CHANGES show the JDK's own classes too, or no longer."""
+        self.shows_jdk = not self.shows_jdk
+        self.why = "showing the JDK's own classes too" if self.shows_jdk else "showing the program's own classes"
+        self.load_page()
+
     def toggle_breakpoint(self) -> None:
         if self.path is None:
             raise Refusal("no source available here")
@@ -689,8 +814,10 @@ class Screen:
 
     def draw(self, width: int, height: int) -> list[Line]:
         """Draws the whole screen with the given number of lines and characters per line."""
-        below = max(height // 4, 4)
-        above = height - below - 5
+        said = self.console if self.console[-1] else self.console[:-1]
+        # The console below has a quarter of the screen once it has that much to show; the page of keys has all of it.
+        below = 0 if self.page == "HELP" else min(max(height // 4, 4), max(len(said), 2))
+        above = height - below - (5 if below else 4)
         right = max(width // 3, 24)
         left = width - right - 1
         lines: list[Line] = [self.tabs(width)]
@@ -714,27 +841,42 @@ class Screen:
                 is_changed, look = look.endswith(CHANGED), look.removesuffix(CHANGED).strip()
                 first = ">" if i == at and rows else "*" if is_changed else " "
                 lines.append([(cut(f"{first}{words}", width), look or ("cursor" if i == at else CHANGED if is_changed else ""))])
-            lines.append([("─" * width, "frame")])
-        said = self.console if self.console[-1] else self.console[:-1]
-        shown = said[-below:]
+            lines += [[("─" * width, "frame")]] if below else []
+        shown = said[-below:] if below else []
         lines += [[(cut(f" {words}", width), "console")] for words in shown]
         lines += [[(" " * width, "")] for _ in range(below - len(shown))]
         lines.append([(cut(f" {self.status()}", width), "status")])
-        keys = f"{'/' if self.finds else ':'}{self.typed}_" if self.typed is not None else " p pause" if self.is_running else f" {KEYS if self.page == 'SOURCE' else PAGE_KEYS}"
-        lines.append([(cut(keys, width), "keys")])
+        lines.append([(cut(self.keys_line(width), width), "keys")])
         return lines
+
+    def keys_line(self, width: int) -> str:
+        """The last line: what is being typed; or the keys of the page, as many of them as fit, and where the others are."""
+        if self.typed is not None:
+            return f"{'/' if self.finds else ':'}{self.typed}_"
+        if self.is_running:
+            return " p pause"
+        keys = PAGE_KEYS.get(self.page, GO_KEYS).split("  ")
+        last = "?, esc close  q quit" if self.page == "HELP" else LAST_KEYS
+        while keys and len("  ".join([*keys, last])) + 1 > width:
+            keys.pop()
+        return " " + "  ".join([*keys, last] if self.page != "HELP" else [last])
 
     def counted(self) -> str:
         """How many steps were done so far."""
         return f"after {self.steps_done} steps"
 
     def status(self) -> str:
-        """In a line: why the program stands, the current thread and where it is, what the last step did, and its next step."""
+        """In a line: why the program stands, the current thread and where it is, what the last step did, and its next
+        step if other threads can see it: a load, a store, a lock."""
         if self.is_running:
-            return "running"
+            return f"running: {self.progress - self.steps_before} steps so far" if self.progress > self.steps_before else "running"
         me = self.info.get(self.at)
-        where = f"{me['name'] or me['who']} at {me['at'] or 'its beginning'}" if me else ""
-        parts = [self.why, where, f"did: {self.did}" if self.did else "", f"next: {me['next']}" if me else ""]
+        # A thread that has not begun is nowhere yet, and says so.
+        is_begun = bool(me) and me["next"] != "begins"
+        where = f"{me['name'] or me['who']} {'at ' + (me['at'] or 'its beginning') if is_begun else me['at']}" if me else ""
+        # A step of the thread's own code, which no other thread sees, is named on the page STEPS: here it says little.
+        is_seen = bool(me) and me["next"] != "own" and not me["next"].startswith("own ")
+        parts = [self.why, where, f"did: {self.did}" if self.did else "", f"next: {me['next']}" if is_seen else ""]
         return "  |  ".join(p for p in parts if p)
 
     def title(self) -> str:
@@ -752,12 +894,22 @@ class Screen:
         return f"{self.page}  machine {self.machine} {name}{f' of {len(self.machines)}' if len(self.machines) > 1 else ''}{wanted}"
 
     def tabs(self, width: int) -> Line:
-        """The names of the pages, the current one marked."""
+        """The names of the pages, the current one marked. Where they don't all fit, they stand closer; and then those
+        that have no key are left out, but for the current one."""
+        def named(apart: str, names: Iterable[str]) -> list[tuple[str, str]]:
+            return [(f"{apart}{(PAGES.index(n) + 1) % 10} {n}{apart}" if PAGES.index(n) < 10 else f"{apart}{n}{apart}", n) for n in names]
+
+        found = named(" ", PAGES)
+        if sum(len(words) for words, _ in found) > width:
+            found = named("", PAGES)
+        if sum(len(words) + 1 for words, _ in found) > width:
+            found = named("", [n for i, n in enumerate(PAGES) if i < 10 or n == self.page])
+            found.append(("tab: more" if sum(len(words) + 1 for words, _ in found) + 10 <= width else "tab", ""))
+        apart = "" if found[0][0].startswith(" ") else " "
         line: Line = []
         left = width
-        for i, name in enumerate(PAGES):
-            words = f" {(i + 1) % 10} {name} " if i < 10 else f" {name} "
-            words = words[:left]
+        for words, name in found:
+            words = f"{apart}{words}"[:left]
             line.append((words, "tab" if name == self.page else "title"))
             left -= len(words)
         return [*line, (" " * left, "title")]
@@ -765,7 +917,7 @@ class Screen:
     def sources(self, height: int) -> Iterable[tuple[str, str]]:
         first = min(max(self.cursor - height // 2, 1), max(len(self.source) - height + 1, 1))
         now = self.frames[self.call]["line"] if self.frames and self.frames[self.call].get("source", {}).get("path") == self.path else 0
-        breaks = self.breaks.get(self.path or "", ())
+        breaks = self.breaks.get(self.path or "", set()) | self.points.get(self.path or "", set())
         for n in range(first, first + height):
             if n > len(self.source):
                 yield "", ""
@@ -795,7 +947,7 @@ class Screen:
                 rows += [beside(f"  {v['name']} = {v['value']}", "split" if is_split else "", v)]
                 rows += [(f"    {t['name']}: {t['value']}", "split" if t["value"] != v["value"] else "") for t in threads]
         if self.memory and rows[-1][1] == "head":
-            rows.append(("  all fields here the same for all", ""))
+            rows.append(("  the same for every thread", ""))
         return rows
 
 
@@ -817,7 +969,8 @@ NAMES = {"pgup": "page up", "pgdn": "page down", "page-up": "page up", "page-dow
 
 def keys_of(words: str) -> list[str]:
     """The keys that a text names: letters and names of keys with spaces between them, as in `n n 3 down enter`. A
-    word that begins with a colon is a command up to the next `enter`, or to the end: `:look disk enter 8`."""
+    word that begins with a colon is a command up to the next `enter`, or to the end: `:look disk enter 8`. So is a
+    word that begins with a slash, the text that a page's lines are to have: `/Till enter`."""
     keys: list[str] = []
     command: Optional[list[str]] = None
     for word in words.split():
@@ -826,7 +979,7 @@ def keys_of(words: str) -> list[str]:
         elif command is not None:
             keys += [*" ".join(command), "enter"]
             command = None
-        elif word.startswith(":") and len(word) > 1:
+        elif word.startswith((":", "/")) and len(word) > 1:
             command = [word]
         else:
             keys.append(NAMES.get(word, word))
@@ -896,6 +1049,9 @@ def run(address: Optional[tuple[str, int]] = None, **launch: Any) -> int:
                 key = window.get_wch()
             except curses.error:
                 key = None
+            except KeyboardInterrupt:
+                # Ctrl-C pauses a program that runs, and is nothing else here: `q` is the end.
+                key = "p"
             screen.wait(0.01)
             if key is not None:
                 name = names.get(key) if isinstance(key, int) else letters.get(key, key)

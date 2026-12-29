@@ -372,7 +372,10 @@ class Talks(unittest.TestCase):
         said = self.say("line", "changes")
         stored = r' = 103 \(was 3\)  by 0/0/0 "main" at shop\.Till\.pay:15, step \d+\n'
         self.assertRegex(said, r"MEMORY\n  shop\.Till@\d+\.balance" + stored)
-        self.assertRegex(said, r'  java\.lang\.Object\[\]@\d+\[3\] = "main" \(was null\)  by ')
+        # What the JDK's own classes stored is counted, and listed when all is asked for.
+        self.assertNotIn("java.lang.Object[]", said)
+        self.assertIn("\n  and 3 in the JDK's own classes: `changes all` lists them, or J on the screen\n", said)
+        self.assertRegex(self.say("changes all"), r'  java\.lang\.Object\[\]@\d+\[3\] = "main" \(was null\)  by ')
         self.assertTrue(said.endswith("THREADS\n  0/0/0 main: shop.Till.main:36 -> shop.Till.main:37"), said)
         # A command that changes nothing in the world leaves what the last one changed.
         self.assertEqual(self.say("print shop.Till.opened", "changes"), "1\n" + said[said.index("MEMORY"):])
@@ -383,12 +386,32 @@ class Talks(unittest.TestCase):
         self.assertRegex(self.say("go shop.Till:40", "changes"), r"CONSOLE\n  0\| 113$")
         self.assertIn("nothing kept as befor; near matches: before", self.say("changes befor"))
 
+    def test_what_is_the_jdks_own_in_a_list_of_changes(self):
+        from determino.debugger import is_the_jdks
+        main, jdk = '0/0/0 "main" at shop.Till.pay:15, step 9', '0/0/0 "main" at java.util.ArrayList.grow:237, step 9'
+        for name, by, made, expected in (("shop.Till@449696.balance", jdk, False, False), ("java.util.ArrayList@449952.size", main, False, True),
+                                         ("int[]@449976[0]", main, False, False), ("java.lang.Object[]@450000[3]", jdk, False, True),
+                                         ("int[]@449976[0]", None, False, False), ("java.lang.Object[]@450000[3]", None, False, True),
+                                         ("shop.Till@449696", main, True, False), ("java.util.ArrayList@449952", main, True, False),
+                                         ("java.lang.Object[]@450000", jdk, True, True), ("java.util.List.class", main, True, True),
+                                         ("memory@4096", main, False, True)):
+            self.assertEqual(is_the_jdks(name, by, made), expected, (name, by))
+
+    def test_a_refused_command_leaves_nothing_to_go_back_over(self):
+        self.assertEqual(self.say("back"), "nothing to go back over: this is where the session began")
+        self.say("line")
+        self.assertIn("no link is cut", self.say("heal"))
+        self.assertIn("nowhere what?", self.say("until nowhere"))
+        self.assertEqual(len(self.debugger.undo), 1)
+        self.say("back")
+        self.assertEqual(self.say("back"), "nothing to go back over: this is where the session began")
+
     def test_changes_after_going_back_are_those_of_the_way_back(self):
         self.till()
         self.say("until shop.Till:36", "line")
         said = self.say("rline", "changes")
         self.assertRegex(said, r'balance = 3 \(was 103\)  by 0/0/0 "main" at shop\.Till\.pay:15, step \d+\n')
-        self.assertRegex(said, r"\[3\] = null \(was \"main\"\)\n")
+        self.assertRegex(self.say("changes all"), r"\[3\] = null \(was \"main\"\)\n")
         self.assertIn("0/0/0 main: shop.Till.main:37 -> shop.Till.main:36", said)
         # After `back` the world is as it was after the command before, and `changes` is about that one.
         self.assertRegex(self.say("back", "changes"), r"balance = 103 \(was 3\)")
@@ -540,7 +563,8 @@ class Talks(unittest.TestCase):
         self.assertEqual(say("partition 0 1 2"), "cut 2 links: 0/2, 2/0")
         self.assertEqual(say("heal"), "mended 6 links: 0/1, 0/2, 1/0, 1/2, 2/0, 2/1")
         self.assertEqual(say("heal"), "no link is cut")
-        say("back", "back")
+        # The second `heal` was refused and left nothing to go back over: one `back` is before the first.
+        say("back")
         self.assertEqual(d.machine.look("links").count(": cut\n"), 6)
         for wrong, why in (("partition", "partition which machines?"), ("partition 0,3", "there is no machine 3: the machines are 0 to 2"),
                            ("partition 0,1 1", "machine 1 is in two groups"), ("partition a", "a is not a group of machines")):

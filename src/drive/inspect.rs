@@ -173,6 +173,15 @@ impl World {
         jvm.classes.iter().filter(|c| c.element.is_none()).map(|c| shown(&c.name)).collect()
     }
 
+    /// Where the objects of a class are, the oldest first and at the most so many: of this class itself, by its name
+    /// as the heap's list of classes has it (`shop.Till`, `int[]`), and not of the classes below it.
+    pub fn objects_of(&self, of: (u32, u32), class: &str, most: usize) -> Vec<u64> {
+        let Some(jvm) = self.process_of(of).and_then(|p| p.jvm()) else { return vec![] };
+        let is =
+            |o: &&crate::jvm::Object| o.kind != Kind::Statics && told(&jvm.classes[o.class as usize].name) == class;
+        jvm.objects.iter().filter(is).take(most).map(|o| o.at).collect()
+    }
+
     /// Of each loaded class of this name, with its package or without: its whole name, its fields (those of the classes
     /// above too, and its static ones), and its methods.
     pub fn members_named(&self, of: (u32, u32), class: &str) -> Vec<(String, Vec<String>, Vec<String>)> {

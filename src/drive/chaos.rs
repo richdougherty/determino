@@ -141,8 +141,7 @@ impl Chaos {
                 Step::Drain(m, p, t) | Step::Late(m, p, t, ..) | Step::Reach(m, p, _, t) if takes_part(&(m, p, t)) => {
                     all.push(s)
                 }
-                Step::Deliver(_) | Step::Lose(_) => all.push(s),
-                Step::Reset(..) if run.arrives => all.push(s),
+                Step::Deliver(_) | Step::Lose(_) | Step::Reset(..) if run.arrives => all.push(s),
                 // In pieces: one letter, some, or all that there is.
                 Step::Arrive(m, s, 0) if run.arrives => {
                     let sent = world.machines[m as usize].sockets.sockets[&s].way.bytes.len();
