@@ -333,4 +333,11 @@ public class Moves {
         String end() { return r + " " + count; }
         public static void main(String[] args) throws Exception { new AddsLongs().run(new AddsLongs()); }
     }
+
+    /** A new object is handed over between the store of its constructor and a later one to the same field. */
+    static final class NewThenHandedOver extends Move {
+        int a() { Shapes.Box t = new Shapes.Box(1); if (x == 0) { box = t; } t.in = 2; return 0; }
+        int b() { Shapes.Box o = box; return o == null ? 9 : o.in; }
+        public static void main(String[] args) throws Exception { new NewThenHandedOver().run(new NewThenHandedOver()); }
+    }
 }

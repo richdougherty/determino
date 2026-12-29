@@ -24,7 +24,7 @@ The machine uses HotSpot's classes from the JDK you provide and models OpenJ9 be
 
 ## On `arm` and `power` memory
 
-On these memories the code for a volatile access, a fence, a compare-and-swap or a monitor differs from JVM to JVM. A machine on OpenJ9 gets OpenJ9's instructions, never HotSpot's. `arm` and `power` have what OpenJ9's compiler emits. `arm-interpreted` and `power-interpreted` have what its interpreter does. The program itself still runs as in the interpreter. The JDK version makes no difference.
+On these memories the code for a volatile access, a fence, a compare-and-swap or a monitor differs from JVM to JVM. A machine on OpenJ9 gets OpenJ9's instructions, never HotSpot's. `arm` and `power` have what OpenJ9's compiler emits. `arm-interpreted` and `power-interpreted` have what its interpreter does. A method runs with the interpreter's instructions until it is compiled, on the `-mixed` memories (`arm-mixed`, `power-mixed`), where each thread has the instructions of what runs its method. The JDK version makes no difference.
 
 The compiler's rows were read in OpenJ9 0.63.1's sources and seen in the code it emits. The interpreter's rows were read in the sources only.
 
@@ -72,6 +72,7 @@ Not built:
 - How a monitor that a thread waits on is left. Leaving it is never put off.
 - s390x.
 
+- OpenJ9's compiler keeps a method's instructions as they are and in their order: its optimisations are not modelled. A method can be compiled (number 0 only); it then has the compiler's instructions for the processor on a `-mixed` memory, and nothing else changes. Calls of a `VarHandle`, of `Unsafe` and of the atomic classes from a compiled method count as that method's code. A compile from within a loop is refused, and so is C1, which OpenJ9 does not have.
 - `armv7` memory: choosing OpenJ9 there is refused. Its instructions for a 32-bit processor were not read.
 - macOS, Windows, and 32-bit platforms.
 - Where OpenJ9 replaces JDK Java classes with its own, a program sees HotSpot's classes. Line numbers in stack traces and messages when a library is not found can differ.

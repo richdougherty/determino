@@ -9,6 +9,7 @@
 mod access;
 pub(crate) mod flow;
 pub mod graph;
+mod j9;
 mod quick;
 pub(crate) mod rewrite;
 
@@ -156,7 +157,9 @@ impl Placed {
             Op::Load(..) | Op::Store(..) => {
                 let is_load = matches!(node.op, Op::Load(..));
                 let first = if is_load { self.first(g, n) } else { node.block };
-                let last = last.unwrap_or(node.block);
+                // A store of a new object's making is in its initialization, and stays where the object is made.
+                let stays = !is_load && g.is_of_its_objects_making(n, &self.users);
+                let last = if stays { node.block } else { last.unwrap_or(node.block) };
                 let passed = self.after(g, &writes, node.states[0]);
                 let (mut b, mut can) = (last, vec![]);
                 loop {
@@ -916,9 +919,14 @@ impl Thread {
     /// What runs the method that it is in. A native one counts as its caller's: those that load or store are made a part of
     /// that.
     pub(crate) fn runs(&self, jvm: &Jvm) -> Runs {
+        // OpenJ9's compiler has the JDK's own ways to a field or an element (a `VarHandle`, `Unsafe`, the atomic
+        // classes) as instructions in the method that calls them. Here they stay calls, and count as their caller's.
+        let within = crate::compiler::j9::WITHIN;
+        let is_openj9 = jvm.flavour == crate::jvm::flavour::Flavour::OpenJ9;
         let is_own = |f: &&Frame| {
             let m = &jvm.methods[f.method as usize];
-            m.member.is_some() && !m.bytecode.is_empty()
+            let is_within = is_openj9 && within.iter().any(|w| m.name.starts_with(w));
+            m.member.is_some() && !m.bytecode.is_empty() && !is_within
         };
         match self.frames.iter().rev().find(is_own) {
             // C1 puts its barriers where the interpreter has them.

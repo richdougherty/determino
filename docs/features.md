@@ -15,7 +15,7 @@
 | [Threads](#threads) | 7 |  |  |  |  |
 | [Memory and garbage collection](#memory-and-garbage-collection) | 5 |  | 1 |  |  |
 | [JDK standard library](#jdk-standard-library) | 14 | 4 | 4 |  |  |
-| [Compilers](#compilers) | 5 | 4 | 2 |  |  |
+| [Compilers](#compilers) | 5 | 5 | 1 |  |  |
 | [Files and disks](#files-and-disks) | 4 | 2 | 3 |  |  |
 | [Network, clocks, and processes](#network-clocks-and-processes) | 8 | 1 |  |  | 1 |
 | [Scripting and execution control](#scripting-and-execution-control) | 10 |  | 1 |  |  |
@@ -183,7 +183,7 @@ On a real JVM, when and how a method is compiled varies across runs. Here the sc
 | 🟡 | C2: loops | loops counting an `int` up or down |
 | ✅ | C2: `VarHandle`, atomic classes, and compare-and-set | all but a few [rare access modes](reference/emulated/compiler.md#not-modelled-or-simpler) |
 | 🟡 | C2: vector instructions | loads and stores of one array in counted loops; the elements of an instruction can go in any order |
-| ⬜ | OpenJ9's compiler | methods run interpreted |
+| 🟡 | OpenJ9's compiler | its instructions for ARM and POWER; a compiled method keeps the program's order |
 | ⬜ | GraalVM's compiler |  |
 
 ## Files and disks

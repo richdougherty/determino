@@ -907,3 +907,19 @@ fn on_power_openj9s_compiled_compare_and_swap_that_fails_keeps_no_later_load_beh
     let hotspots = two_threads(name, Memory::named("power").unwrap());
     assert_eq!(on_power_load_after_a_swap_that_fails_takes_what_was_there_before(hotspots), None);
 }
+
+/// On a mixed memory a thread has the instructions of what runs its method. With OpenJ9 a method that was compiled
+/// has the compiler's: its compare-and-swap that fails orders nothing on a processor without atomic instructions,
+/// where the interpreter's has barriers around it.
+#[test]
+fn on_a_mixed_memory_a_method_that_openj9_compiled_has_its_compilers_instructions() {
+    let name = "Shapes$SwapFailsThenLoad";
+    let interpreted = openj9_on("arm-8.0-mixed", name);
+    assert_eq!(load_after_a_swap_that_fails_takes_what_was_there_before(interpreted.clone()), None);
+    let mut compiled = interpreted;
+    let b = compiled.jvm(0, 0).unwrap().method_named("Shapes$SwapFailsThenLoad.b()I").unwrap();
+    // It has one way: no other number, no loop, and no C1.
+    assert!(compiled.step(Step::Compile(0, 0, b, 0, 1)).is_err());
+    compiled.must_step(Step::Compile(0, 0, b, 0, 0)).unwrap();
+    assert_eq!(load_after_a_swap_that_fails_takes_what_was_there_before(compiled).as_deref(), Some("0,0"));
+}
