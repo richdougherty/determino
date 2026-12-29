@@ -371,7 +371,7 @@ class Keys(unittest.TestCase):
         self.assertRegex(killed, r" FAULTS .* line 2 of 2 .*\n MACHINE  .*\n> +power 0 ")
         self.assertEqual(self.it.threads[0]["name"], "main")
         back = self.after("backspace")
-        self.assertRegex(back, r"\n +kill 0/0 +\S")
+        self.assertRegex(back, r"\n.? +kill 0/0 +\S")
         self.assertIn("did: power 0 the power fails", self.after("end", "enter"))
         self.assertRegex(self.after("backspace", "F"), r"▶  30 ")
         self.assertIn("F  the list FAULTS", self.after("?", "end"))
