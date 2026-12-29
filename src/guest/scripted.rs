@@ -3,7 +3,7 @@
 
 use crate::guest::{Answer, Bytes, CreateKind, IoTarget, NetCall, PathCall, Request};
 use crate::net::ip::Ip;
-use crate::net::sockets::{Address, Kind};
+use crate::net::sockets::{events, Address, Kind};
 use crate::os::flags;
 use serde::{Deserialize, Serialize};
 
@@ -20,6 +20,11 @@ pub struct Thread {
     /// The last that it was told to do, and what came of it. None: it is still in it.
     pub call: Option<Call>,
     pub answer: Option<Answer>,
+    /// Between two calls it waits for what this of its numbers, a watch, has to tell: as a server does that sleeps until
+    /// one of its connections has something. None: between two calls it stands before nothing.
+    pub waits: Option<u32>,
+    /// What the watch told it, number and events of each. It waits again once whoever drives has taken this.
+    pub woken: Option<Vec<(u32, u32)>>,
 }
 
 /// What such a process can be told to do. Numbers and flags are the kernel's: see [`Request`].
@@ -91,6 +96,14 @@ pub enum Call {
         to: String,
     },
     Socket,
+    /// Something that tells which of the numbers it watches have something to read: see [`Thread::waits`].
+    Watcher,
+    /// From now on the watcher tells of that number, or no more.
+    Watch {
+        watcher: u32,
+        fd: u32,
+        on: bool,
+    },
     Connect {
         fd: u32,
         to: Address,
@@ -163,6 +176,9 @@ impl Call {
             ("remove directory", [path]) => Call::Remove { path: path.to_string(), directory: true },
             ("rename", [path, to]) => Call::Rename { path: path.to_string(), to: to.to_string() },
             ("socket", []) => Call::Socket,
+            ("watcher", []) => Call::Watcher,
+            ("watch", [watcher, fd]) => Call::Watch { watcher: number(watcher)?, fd: number(fd)?, on: true },
+            ("unwatch", [watcher, fd]) => Call::Watch { watcher: number(watcher)?, fd: number(fd)?, on: false },
             ("connect", [fd, ip, port]) => {
                 let ip = match ip.parse::<std::net::Ipv4Addr>() {
                     Ok(ip) => ip.into(),
@@ -182,7 +198,7 @@ impl Call {
         })
     }
 
-    fn request(&self) -> Request {
+    pub(crate) fn request(&self) -> Request {
         let text = |t: &str| Bytes::Own(t.as_bytes().to_vec());
         let net = |fd: &u32, call: NetCall| Request::Net { fd: *fd, call };
         let path = |path: &str, call: PathCall| Request::Path { path: text(path), call };
@@ -205,6 +221,10 @@ impl Call {
             Call::Move { path: p, to } => path(p, PathCall::Move { to: text(to), replaces: true }),
             Call::Rename { path: p, to } => path(p, PathCall::Rename(text(to))),
             Call::Socket => Request::Make(CreateKind::Socket(Kind::Stream)),
+            Call::Watcher => Request::Make(CreateKind::Watch),
+            Call::Watch { watcher, fd, on } => {
+                Request::Watch { fd: *watcher, what: if *on { 1 } else { 2 }, of: *fd, events: events::IN }
+            }
             Call::Connect { fd, to } => net(fd, NetCall::Connect(Some(*to))),
             Call::Bind { fd, to } => net(fd, NetCall::Bind(*to)),
             Call::Listen { fd, backlog } => net(fd, NetCall::Listen(*backlog)),
@@ -253,7 +273,32 @@ impl CallResult {
 impl Thread {
     /// None: it stands before nothing, until it is told to do something.
     pub fn next(&self) -> Option<Request> {
-        self.call.as_ref().filter(|_| self.answer.is_none()).map(Call::request)
+        if let Some(call) = self.call.as_ref().filter(|_| self.answer.is_none()) {
+            return Some(call.request());
+        }
+        let watch = self.waits.filter(|_| self.woken.is_none())?;
+        Some(Request::Watched { fd: watch, most: 64, until: None })
+    }
+
+    /// It was told to do something and that isn't done.
+    pub fn is_in_call(&self) -> bool {
+        self.call.is_some() && self.answer.is_none()
+    }
+
+    /// The kernel's answer to what it stood before: to its call, or else to its wait.
+    pub(crate) fn done(&mut self, answer: Answer) {
+        if self.is_in_call() {
+            self.answer = Some(answer);
+            return;
+        }
+        self.woken = Some(match answer {
+            Answer::Words(w) => w.chunks_exact(2).map(|c| (c[0] as u32, c[1] as u32)).collect(),
+            // The watch is no more: it doesn't wait for it again.
+            _ => {
+                self.waits = None;
+                vec![]
+            }
+        });
     }
 
     /// What came of the last call. None: it was told nothing yet, or is still in it.
@@ -264,7 +309,7 @@ impl Thread {
             (Call::Lock { waits: false, .. }, Answer::Error(e)) if e == "EAGAIN" => CallResult::Truth(false),
             (_, Answer::Error(e)) => CallResult::Error(e.clone()),
             (Call::Lock { .. }, a) => CallResult::Truth(*a == Answer::Word(1)),
-            (Call::Open { .. } | Call::Socket, Answer::Word(n)) => CallResult::Open(*n as u32),
+            (Call::Open { .. } | Call::Socket | Call::Watcher, Answer::Word(n)) => CallResult::Open(*n as u32),
             (Call::Accept { .. }, Answer::Words(w)) => CallResult::Open(w[0] as u32),
             (Call::Connect { fd, .. }, _) => CallResult::Open(*fd),
             (Call::Size { .. }, Answer::Words(w)) => CallResult::Number(w[3]),
@@ -276,10 +321,15 @@ impl Thread {
     }
 
     pub fn format_state(&self) -> String {
-        match (&self.call, &self.answer) {
+        let call = match (&self.call, &self.answer) {
             (None, _) => "  has done nothing yet\n".into(),
             (Some(c), None) => format!("  is in {c:?}\n"),
             (Some(c), Some(a)) => format!("  did {c:?}: {a:?}\n"),
+        };
+        match (self.waits, &self.woken) {
+            (None, None) => call,
+            (Some(watch), None) => format!("{call}  waits for what {watch} watches\n"),
+            (_, Some(woken)) => format!("{call}  was woken for {woken:?}\n"),
         }
     }
 }

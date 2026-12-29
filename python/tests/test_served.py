@@ -1,0 +1,284 @@
+"""A server that the script plays (`determino.Server`), and what it is built on: a scripted process that waits, and
+`World.attach`, which gives it its turns."""
+import time
+import unittest
+
+import support  # noqa: F401
+
+import determino
+
+
+def connected(world, server, name="client"):
+    """A scripted client's connection to the server, and the server's end of it."""
+    client = world.machine(name).scripted_process(name)
+    client.connect(server.port, server.machine, now=False)
+    world.run(hold=["time"])
+    return client.answer(), server.connections[-1]
+
+
+class Served(unittest.TestCase):
+    def test_every_run_gives_the_server_its_turn_when_the_rest_can_go_no_further(self):
+        world = determino.World()
+        server = determino.Server(world, 6379)
+        server.on_data = lambda connection, data: connection.send(b"+" + data.upper())
+        mine, theirs = connected(world, server)
+        mine.write(b"ping")
+        world.run(hold=["time"])
+        self.assertEqual(mine.read(), b"+PING")
+        self.assertEqual(theirs.log, [("in", b"ping"), ("out", b"+PING")])
+        self.assertEqual(server.transcript(), "0 <- b'ping'\n0 -> b'+PING'")
+
+    def test_answers_are_kept_back_and_let_go_in_parts(self):
+        world = determino.World()
+        server = determino.Server(world, 6379)
+        server.on_data = lambda connection, data: connection.send(data)
+        mine, theirs = connected(world, server)
+        theirs.holding = True
+        mine.write(b"a")
+        world.run(hold=["time"])
+        mine.write(b"b")
+        world.run(hold=["time"])
+        with self.assertRaises(determino.NotReached):
+            mine.read()
+        theirs.release(1)
+        world.run(hold=["time"])
+        self.assertEqual(mine.read(), b"a")
+        theirs.release()
+        world.run(hold=["time"])
+        self.assertEqual(mine.read(), b"b")
+
+    def test_each_side_hears_of_the_others_close(self):
+        world = determino.World()
+        server = determino.Server(world, 6379)
+        closed = []
+        server.on_close = closed.append
+        mine, theirs = connected(world, server)
+        mine.close()
+        world.run(hold=["time"])
+        self.assertEqual((closed, theirs.open), ([theirs], False))
+        mine, theirs = connected(world, server, "second")
+        theirs.close()
+        world.run(hold=["time"])
+        self.assertEqual(mine.read(), b"")
+
+    def test_a_copy_of_the_world_gets_its_own_server_with_the_same_connections(self):
+        world = determino.World()
+        server = determino.Server(world, 6379)
+        server.seen = []
+        server.on_data = lambda connection, data: connection.server.seen.append(data)
+        mine, theirs = connected(world, server)
+        mine.write(b"one")
+        world.run(hold=["time"])
+        copy = world.copy()
+        other = server.on(copy)
+        other.connections[0].send(b"only in the copy")
+        copy.run(hold=["time"])
+        world.run(hold=["time"])
+        with self.assertRaises(determino.NotReached):
+            mine.read()
+        self.assertEqual((server.seen, other.seen), ([b"one"], [b"one"]))
+        self.assertEqual(len(theirs.log), 1)
+        self.assertEqual(other.connections[0].log, [("in", b"one"), ("out", b"only in the copy")])
+
+    def test_a_copy_and_the_debugger_that_goes_back_have_the_server_played_on(self):
+        from determino.debugger import Debugger
+        world = determino.World()
+        server = determino.Server(world, 7000)
+        server.on_data = lambda connection, data: connection.send(b"here\n")
+        world.java(support.CLASSES, "AsksLater", arguments=[server.machine.address, "7000"])
+        console = lambda w: w.machines[1].console.replace("\r\n", "\n")       # the line ends of the host's system
+        # The copy has a server of its own, without being asked for one: it answers there and only there.
+        copy = world.copy()
+        copy.run()
+        self.assertEqual((console(copy), console(world)), ("answer: here\n", ""))
+        self.assertEqual((len(server.on(copy).connections), len(server.connections)), (1, 0))
+        # The debugger goes back by copies it kept, and the server of each plays on.
+        lines = []
+        d = Debugger(world, None, lines.append)
+        d.command("go")
+        self.assertEqual(console(d.world), "answer: here\n")
+        d.command("back")
+        self.assertEqual(console(d.world), "")
+        d.command("go")
+        self.assertEqual(console(d.world), "answer: here\n")
+        # In itself such a world does not go back: the script's own state would stay where it is.
+        with self.assertRaisesRegex(ValueError, "does not go back in itself"):
+            d.world.undo()
+
+    def test_a_process_that_waits_is_woken_by_a_step_of_its_own_and_the_run_calls_what_is_attached(self):
+        world = determino.World()
+        machine = world.machine("server")
+        process = machine.scripted_process("server")
+        listener = process.listen(7000)
+        watcher = process.watcher()
+        watcher.watch(listener)
+        process.wait_on(watcher)
+        client = world.machine("client").scripted_process("client")
+        client.connect(7000, machine, now=False)
+        # With nothing attached, the run ends there and says which process was woken.
+        ended = world.run()
+        self.assertEqual((ended.reason, ended.thread, bool(ended)), ("scripted", None, False))
+        self.assertEqual(ended.woken._id, process._id)
+        self.assertEqual(process.woken(), [listener])
+        self.assertIsNone(process.woken())
+        listener.accept()
+        # With something attached, the run calls it and goes on until the world rests.
+        woken = []
+
+        def serve():
+            # What woke it has to be taken, or it is woken for the same again at once.
+            files = process.woken()
+            woken.append(files)
+            for file in files or []:
+                file.accept()
+
+        world.attach(process, serve)
+        client.file(client.answer().number).close()
+        client.connect(7000, machine, now=False)
+        self.assertEqual(world.run().reason, "rests")
+        self.assertEqual([w for w in woken if w is not None], [[listener]])
+        # No longer waiting, it is not woken.
+        process.wait_on(None)
+        client.file(client.answer().number).close()
+        client.connect(7000, machine, now=False)
+        del woken[:]
+        self.assertEqual(world.run().reason, "rests")
+        self.assertEqual([w for w in woken if w is not None], [])
+
+    def test_an_answer_that_is_due_comes_before_a_timer_that_began_after_time_moved(self):
+        # The program sleeps five seconds, asks, and waits a second for the answer. In one run with time moving, the
+        # server has its turn when the program waits for the answer, before that second goes by.
+        world = determino.World()
+        server = determino.Server(world, 7000)
+        server.on_data = lambda connection, data: connection.send(b"here\n")
+        program = world.java(support.CLASSES, "AsksLater", arguments=[server.machine.address, "7000"])
+        world.run()
+        self.assertEqual(support.said(program), "answer: here\n")
+
+    def test_a_timer_that_never_stops_ends_the_run_as_a_limit_and_soon(self):
+        # A program with a timer that never stops never rests. Beside a played server such a run costs what it costs
+        # without one: nothing is called from Python for a tick, and the run ends at its step limit.
+        world = determino.World()
+        determino.Server(world, 7000)
+        world.java(support.CLASSES, "Ticks")
+        began = time.monotonic()
+        ended = world.run()
+        self.assertEqual(ended.reason, "limit")
+        self.assertLess(time.monotonic() - began, 30)
+
+    def test_asking_when_nothing_has_arrived_costs_no_copy_of_the_world_and_keeps_the_last_answer(self):
+        # A read or accept that would wait is refused without a copy of the world to take the try back. A copy takes
+        # 0.6 ms for each megabyte that the programs have touched, and a server asks at every turn. Here, beside 64
+        # megabytes, 300 askings with a copy each took some 20 seconds.
+        world = determino.World()
+        server = determino.Server(world, 7000)
+        jvm = world.java(support.CLASSES, "Ticks", arguments=["64"])
+        world.run(until=jvm.says("filled"), hold=["time"])
+        mine, theirs = connected(world, server)
+        mine.write(b"one")
+        world.run(hold=["time"])
+        self.assertEqual(theirs.log, [("in", b"one")])
+        began = time.monotonic()
+        for _ in range(300):
+            self.assertFalse(server.serve())
+        self.assertLess(time.monotonic() - began, 2.0)
+        with self.assertRaises(determino.NotReached):
+            theirs.file.read()
+        self.assertEqual(server.process.answer(), b"one")       # what its last finished call gave
+        mine.write(b"two")
+        world.run(hold=["time"])
+        self.assertEqual(theirs.log, [("in", b"one"), ("in", b"two")])
+
+    def test_a_write_with_room_for_only_part_of_it_does_not_happen_and_leaves_the_world_as_it_was(self):
+        # A write waits until all of it is in, so it is not known beforehand whether it would wait, as it is for a
+        # read or an accept: it is tried on a copy of the world still. Without the copy the part that had room
+        # was written, the process slept in the call, and nothing it was told after that was done.
+        world = determino.World()
+        server = determino.Server(world, 7000)
+        mine, theirs = connected(world, server)
+        as_it_was = world.copy()
+        with self.assertRaises(determino.NotReached):
+            theirs.file.write(b"x" * (8 << 20))
+        self.assertTrue(world.same_as(as_it_was))
+        self.assertEqual(theirs.file.write(b"abc"), 3)
+        world.run(hold=["time"])       # the way there
+        self.assertEqual(mine.read(10), b"abc")
+
+
+class Replay(unittest.TestCase):
+    """A recording: the server greets; the client logs in; the client asks; the server answers with three lines."""
+    RECORDING = [[["s", b"hello\n".hex()], ["c", b"login pid=4711\n".hex()], ["s", b"welcome\n".hex()],
+                  ["c", b"list\n".hex()], ["s", b"one\ntwo\n".hex()], ["s", b"three\n".hex()]]]
+
+    def test_the_server_says_what_it_said_after_as_many_requests_whatever_they_say(self):
+        world = determino.World()
+        server = determino.Replayed(world, 7000, self.RECORDING, determino.lines)
+        self.assertEqual(server.turns, [(0, [b"hello\n"]), (1, [b"welcome\n"]), (1, [b"one\n", b"two\n", b"three\n"])])
+        self.assertEqual((server.turn_asking("login"), server.turn_asking(b"list")), (1, 2))
+        mine, theirs = connected(world, server)
+        self.assertEqual(mine.read(), b"hello\n")
+        mine.write(b"login pid")           # half a request: no answer yet
+        world.run(hold=["time"])
+        with self.assertRaises(determino.NotReached):
+            mine.read()
+        mine.write(b"=9\nlist\n")          # the rest, and the next request with it
+        world.run(hold=["time"])
+        self.assertEqual(mine.read(), b"welcome\none\ntwo\nthree\n")
+
+    def test_the_script_lets_the_answers_of_later_turns_go_one_by_one(self):
+        world = determino.World()
+        server = determino.Replayed(world, 7000, self.RECORDING, determino.lines)
+        server.keep_back_from = 2
+        mine, theirs = connected(world, server)
+        mine.write(b"login\nlist\n")
+        world.run(hold=["time"])
+        self.assertEqual(mine.read(), b"hello\nwelcome\n")
+        theirs.release(2)
+        world.run(hold=["time"])
+        self.assertEqual(mine.read(), b"one\ntwo\n")
+        theirs.release()
+        world.run(hold=["time"])
+        self.assertEqual(mine.read(), b"three\n")
+
+    def test_a_recording_has_what_a_real_client_and_server_said_in_order(self):
+        import json, os, socket, tempfile, threading, time
+        from determino._replayed import record
+        real = socket.create_server(("127.0.0.1", 0))
+
+        def serve():
+            peer = real.accept()[0]
+            peer.sendall(b"hello\n")
+            while data := peer.recv(100):
+                peer.sendall(data.upper())
+            peer.close()
+
+        threading.Thread(target=serve, daemon=True).start()
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            port = probe.getsockname()[1]
+        path = os.path.join(tempfile.mkdtemp(), "recording.json")
+        threading.Thread(target=record, args=[port, real.getsockname()[1], path], daemon=True).start()
+        for _ in range(100):
+            try:
+                client = socket.create_connection(("127.0.0.1", port))
+                break
+            except ConnectionRefusedError:
+                time.sleep(0.02)
+        self.assertEqual(client.recv(100), b"hello\n")
+        client.sendall(b"list\n")
+        self.assertEqual(client.recv(100), b"LIST\n")
+        client.close()
+        for _ in range(100):
+            if os.path.exists(path):
+                break
+            time.sleep(0.02)
+        with open(path) as f:
+            self.assertEqual(json.load(f), [[["s", b"hello\n".hex()], ["c", b"list\n".hex()], ["s", b"LIST\n".hex()]]])
+
+    def test_mysql_packets_end_where_their_length_says(self):
+        one, two = b"\x03\x00\x00\x00abc", b"\x01\x00\x00\x01x"
+        self.assertEqual(determino.mysql_packets(one + two + b"\x05\x00\x00\x02ab"), ([one, two], b"\x05\x00\x00\x02ab"))
+
+
+if __name__ == "__main__":
+    unittest.main()

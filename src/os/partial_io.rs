@@ -117,7 +117,7 @@ impl Machine {
 
     /// Does the thread wait because another is in the middle of a read or a write? One for the position of an open file
     /// that both go by; one who would change a file for the end of the write; and one who wants it safe for its page.
-    pub(super) fn is_held_up(&self, p: u32, t: u32, r: &Request) -> bool {
+    pub(crate) fn is_held_up(&self, p: u32, t: u32, r: &Request) -> bool {
         let others = || self.halves().filter(|(who, _)| *who != (p, t)).map(|(_, h)| h);
         if others().next().is_none() {
             return false;

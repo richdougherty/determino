@@ -233,8 +233,8 @@ fn run(w: &mut World, words: &[&str]) -> Result<Vec<String>, Failure> {
     Ok(match ended {
         Ended::At(who, i) => vec!["at".into(), n, thread_id(who), i.to_string()],
         Ended::Rests => vec!["rests".into(), n],
-        // Nothing interrupts one from Java.
-        Ended::Long | Ended::Interrupted => vec!["limit".into(), n],
+        // Nothing interrupts one from Java, and no process waits there for a script.
+        Ended::Long | Ended::Interrupted | Ended::Scripted(_) => vec!["limit".into(), n],
     })
 }
 

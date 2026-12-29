@@ -249,7 +249,7 @@ impl Process {
             }
             (Program::Toy(y), Body::Toy(t)) => t.done(y, answer),
             (Program::Scripted(_), Body::Scripted(t)) => {
-                t.answer = Some(answer);
+                t.done(answer);
                 Ok(())
             }
             _ => unreachable!("a thread is of its process's program"),

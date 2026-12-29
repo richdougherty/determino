@@ -10,7 +10,7 @@ sys.path.insert(0, str(ROOT / "python"))
 import determino  # noqa: E402
 
 PAGE = ROOT / "docs" / "reference" / "python.md"
-CLASSES = ["World", "Machine", "Process", "ScriptedProcess", "File", "Thread", "Call", "Object", "Array", "Ended", "Rest", "Waits", "Fault", "Profile", "Steps", "Compiled", "Clearable", "IdleLocal", "Point"]
+CLASSES = ["World", "Machine", "Process", "ScriptedProcess", "File", "Server", "Connection", "Replayed", "Thread", "Call", "Object", "Array", "Ended", "Rest", "Waits", "Fault", "Profile", "Steps", "Compiled", "Clearable", "IdleLocal", "Point"]
 POINTS = ["begins", "says", "method", "returns", "throws", "line", "instruction", "place", "creates", "text"]
 OF_OBJECTS = ["class_name", "address", "fields"]
 
@@ -74,6 +74,7 @@ def page():
             out += ["And, of this process, what a [machine](#machine) has: " + ", ".join(f"`{n}`" for n in alike) + ".", ""]
     out += ["## Of an object", "", "What an [object](#object) has beside its fields, which are its attributes.", "", *functions(OF_OBJECTS)]
     out += ["## Points", "", "See [points and steps](points-and-steps.md).", "", *functions(["kept", *POINTS])]
+    out += ["## Other functions", "", *functions(["debug", "lines", "mysql_packets"])]
     out += ["**`ENDS`**", "", "A thread is gone: `world.run(until={thread: determino.ENDS})`.", "",
             "## Errors", "", f"**`DeterminoError`**: {said(determino.DeterminoError)}", "",
             f"**`NotReached`**: {said(determino.NotReached)}", "",

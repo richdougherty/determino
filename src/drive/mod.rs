@@ -145,23 +145,70 @@ impl World {
             }
             _ => false,
         };
-        self.machines.get_mut(m as usize).ok_or("no such machine")?;
-        let before = waits(self, &call).then(|| self.clone());
+        let machine = self.machines.get(m as usize).ok_or("no such machine")?;
+        // An accept or a read is one request of the kernel, done in one step or not begun, and the kernel says which
+        // beforehand, as it does to wake who sleeps in one. So nothing has to be kept to take it back, and the world
+        // is untouched if there is nothing for it. A write is not such a call: it waits until all of it is in.
+        let one_request = match call {
+            scripted::Call::Accept { fd } | scripted::Call::Read { fd, .. } => Some(fd),
+            _ => None,
+        };
+        let might_wait = waits(self, &call);
+        // With a number that is no open file of its, the call is done at once, with an error.
+        let ready = one_request.is_none_or(|fd| {
+            let (open, request) = (machine.processes.get(p as usize).and_then(|p| p.number(fd)), call.request());
+            open.is_none_or(|open| !machine.is_held_up(p, 0, &request) && machine.goes(open, &request))
+        });
+        if might_wait && !ready {
+            let process = machine.processes.get(p as usize).filter(|p| p.ended.is_none());
+            let thread = machine.scripted(p).filter(|_| process.is_some()).ok_or("the process has ended")?;
+            if thread.is_in_call() {
+                return Err(format!("it is still in the last call:\n{}", thread.format_state()));
+            }
+            return Ok(None);
+        }
+        let last = machine.scripted(p).cloned();
+        let before = (might_wait && one_request.is_none()).then(|| self.clone());
         self.machines[m as usize].set_scripted_call(p, call)?;
+        let back = |w: &mut World| {
+            if let (Some(t), Some(last)) = (w.machines[m as usize].scripted_mut(p), last) {
+                *t = last;
+            }
+        };
         let wrong = |e: Stop| e.to_string();
-        while self.step(Step::Thread(m, p, 0)).map_err(wrong)? {}
+        // Only its call: what it waits for between two calls is for a run to bring.
+        let is_in_call = |w: &World| w.machines[m as usize].scripted(p).is_some_and(|t| t.is_in_call());
+        while is_in_call(self) && self.step(Step::Thread(m, p, 0)).map_err(wrong)? {}
         let machine = &mut self.machines[m as usize];
         let ended = machine.processes[p as usize].ended.is_some();
         let told = machine.scripted(p).and_then(|t| t.result()).or(ended.then_some(CallResult::Nothing));
         if told.is_none() {
-            if let Some(before) = before {
-                *self = before;
-            } else if let Body::Scripted(t) = &mut machine.processes[p as usize].threads[0].body {
+            if might_wait && one_request.is_some() {
+                return Err("a call that the kernel said could go did not finish".into());
+            }
+            match before {
+                Some(before) => *self = before,
                 // It hasn't begun.
-                t.call = None;
+                None => back(self),
             }
         }
         Ok(told)
+    }
+
+    /// Between its calls a scripted process waits from now on for what this watch of its has to tell, or no more. When
+    /// the watch has something, the process's step in a run takes it, and the run ends there ([`Ended::Scripted`]): so
+    /// whoever plays the process hears of it before anything else happens, and before any time goes by.
+    pub fn scripted_waits(&mut self, m: u32, p: u32, watch: Option<u32>) -> Result<(), String> {
+        let machine = self.machines.get_mut(m as usize).ok_or("no such machine")?;
+        machine.leaves_wait(p);
+        machine.scripted_mut(p).ok_or("no scripted process")?.waits = watch;
+        Ok(())
+    }
+
+    /// What woke a scripted process from its wait, number and events of each, and that is taken: it waits again. None:
+    /// nothing has.
+    pub fn scripted_woken(&mut self, m: u32, p: u32) -> Option<Vec<(u32, u32)>> {
+        self.machines.get_mut(m as usize)?.scripted_mut(p)?.woken.take()
     }
 
     /// Lets a JVM's first thread go on alone until its next step is the main class's, telling of each request before it is

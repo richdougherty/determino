@@ -70,6 +70,22 @@ class ScriptedProcess(Process):
             raise
         return socket
 
+    def watcher(self) -> File:
+        """Something that tells which of the files it watches have something to read: a connection to accept on a
+        listener, bytes on a connection, or the other end's close. `watcher.watch(file)` adds a file."""
+        return self._call(True, "watcher")
+
+    def wait_on(self, watcher: Optional[File]) -> None:
+        """Between its calls, the process waits from now on for what this watcher has to tell; with None, no more.
+        When a file that the watcher watches has something, the process wakes as a step of its own in a run, before
+        any time goes by, and the run calls what `World.attach` gave for the process."""
+        self._world._native.waits_on(self._id, watcher.number if watcher else None)
+
+    def woken(self) -> Optional[List[File]]:
+        """The files that woke the process from its wait, once: the process then waits again. None if nothing woke it."""
+        woken = self._world._native.woken(self._id)
+        return None if woken is None else [File(self, number) for number, _ in woken]
+
     def print(self, words: str) -> None:
         """Writes to the console."""
         self.file(1).write(words)
@@ -155,6 +171,13 @@ class File:
 
     def unlock(self, start: int = 0, count: int = (1 << 63) - 1, *, now: bool = True) -> None:
         self._call(now, "unlock", start, count)
+
+    def watch(self, file: File) -> None:
+        """This file, a watcher (`ScriptedProcess.watcher`), tells from now on when `file` has something to read."""
+        self._call(True, "watch", file.number)
+
+    def unwatch(self, file: File) -> None:
+        self._call(True, "unwatch", file.number)
 
     def accept(self, *, now: bool = True) -> File:
         """Accepts the next incoming connection on a listening port."""

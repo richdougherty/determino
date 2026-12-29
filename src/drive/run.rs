@@ -29,6 +29,8 @@ pub enum Ended {
     Long,
     /// Whoever drives was asked and wanted the end ([`World::set_stop_check`]).
     Interrupted,
+    /// A scripted process was woken from its wait ([`World::scripted_waits`]): whoever plays it says what it does now.
+    Scripted(Who),
 }
 
 /// Where the steps of a run went, and how much time went by in it.
@@ -411,6 +413,10 @@ impl<'r, 't, 'p> Runner<'r, 't, 'p> {
         let ended = self.turn_of(world, who, turn, served);
         if self.n > before {
             *self.took.entry(who).or_default() += self.n - before;
+            let woken = world.machines[who.0 as usize].scripted(who.1).is_some_and(|t| t.woken.is_some());
+            if woken && matches!(ended, Ok(None)) {
+                return Ok(Some(Ended::Scripted(who)));
+            }
         }
         ended
     }
