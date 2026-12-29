@@ -190,7 +190,7 @@ class Adapter:
         else:
             names = {"memory": "memory", "jdk": "jdk", "arguments": "args", "options": "vmArgs", "environment": "env",
                      "seed": "seed", "processors": "processors", "bits": "bits", "jvm": "jvm", "gc": "gc", "disk": "disk",
-                     "quirks": "quirks"}
+                     "quirks": "quirks", "class_path": "classPathWithin", "ipv6": "ipv6"}
             given = {ours: asked[theirs] for ours, theirs in names.items() if asked.get(theirs) is not None}
             for words in ("arguments", "options"):
                 if isinstance(given.get(words), str):
@@ -507,8 +507,8 @@ class Adapter:
     def on_threads(self, _: dict) -> dict:
         many = len(self.world.machines) > 1
         there = self.world.threads or [self.thread(1)]
-        return {"threads": [{"id": self.number(t), "name": (f"{t.machine.number}: " if many else "") + (t.name or repr(t))}
-                            for t in there]}
+        return {"threads": [{"id": self.number(t), "name": (f"{t.machine.number}: " if many else "") + (t.name or repr(t)),
+                             "machine": t.machine.number, "who": "/".join(map(str, t.who))} for t in there]}
 
     def on_stack_trace(self, asked: dict) -> dict:
         t = self.thread(asked["threadId"])
@@ -674,7 +674,7 @@ class Adapter:
                 t = d.thread if not d.thread.is_gone else next(iter(self.world.threads), None)
                 self.stopped("step", t) if t else self.stopped_for_good()
             self.next_action = shows
-        return {"result": said, "variablesReference": 0}
+        return {"result": said, "variablesReference": 0, "changed": self.next_action is not None}
 
     # The view of the whole world: requests of our own extension
 
@@ -699,6 +699,26 @@ class Adapter:
         if name not in COMMANDS:
             raise Failed(f"unknown command {name!r}")
         return self.do_command(words, name, t, 0)
+
+    def on_world_look(self, asked: dict) -> dict:
+        """Components of a machine as text, each as the debugger's `look` gives it."""
+        m = asked.get("machine", 0)
+        if not 0 <= m < len(self.world.machines):
+            raise Failed(f"there is no machine {m}")
+        return {"texts": [self.world.machines[m].look(c) for c in asked["components"]]}
+
+    def on_world_state(self, asked: dict) -> dict:
+        """The world's own state at a path, so many levels deep."""
+        return {"value": self.world.state(asked.get("path", ""), asked.get("depth", 1))}
+
+    def on_world_steps(self, _: dict) -> dict:
+        """Each thing that can happen next, and what it does."""
+        steps = self.world.possible_steps()
+        return {"steps": [{"step": s, "about": self.world.describe(s).removeprefix(s).strip()} for s in steps]}
+
+    def on_world_machines(self, _: dict) -> dict:
+        names = [self.world.state(f"machines/{m.number}/name", 0) for m in self.world.machines]
+        return {"machines": [{"number": m.number, "name": name} for m, name in zip(self.world.machines, names)]}
 
     def on_exception_info(self, asked: dict) -> dict:
         t = self.thread(asked["threadId"])

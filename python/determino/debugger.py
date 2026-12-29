@@ -7,6 +7,7 @@ from __future__ import annotations
 import argparse
 import collections
 import enum
+import os
 import re
 import shlex
 import sys
@@ -15,7 +16,7 @@ from typing import Callable, NamedTuple, Optional
 import determino
 from determino import jdb
 from determino import Array, NotModelled, NotReached, Object, Thread, World, fields
-from determino import _export
+from determino import _export, _state
 from determino._expressions import Refused, Scope
 from determino._options import add_machine_options, print_any_letter
 from determino._points import Point, as_point, points_by_thread
@@ -31,6 +32,8 @@ where it stands
   views WHAT             the same place as each thread has it: what its next load may give, and stores that are on their way
   gcroot WHAT            what keeps this object from being collected: a line for each holder, from a static field or a local on
   look [WHAT] [TEXT]     a component: {components}; only the lines with TEXT
+  state [PATH] [DEPTH]   the world's own state, every field by its name: `state machines/0/disk 2`; keys and indexes
+                         with `/` between them, and so many levels deep
 
 going on
   step (s) [TIMES]       the current thread's next steps, each a single access to memory, a lock or the system
@@ -399,6 +402,14 @@ class Debugger:
             if len(lines) > 200:
                 self.say(f"... and {len(lines) - 200} more; specify what to look for")
 
+    def do_state(self, words: list[str]) -> None:
+        path, depth = (words[0] if words else ""), int(words[1]) if words[1:] else 1
+        shown = list(_state.lines(self.world.state(path, depth)))
+        for line in shown[:400]:
+            self.say(line)
+        if len(shown) > 400:
+            self.say(f"... and {len(shown) - 400} more lines; specify a path further in")
+
     def do_step(self, words: list[str]) -> None:
         n = int(words[0]) if words else 1
         self.thread.step(n)
@@ -713,6 +724,7 @@ COMMANDS = {
     "views": Command(Debugger.do_views),
     "gcroot": Command(Debugger.do_gcroot),
     "look": Command(Debugger.do_look),
+    "state": Command(Debugger.do_state),
     # going on
     "step": Command(Debugger.do_step, Effect.WORLD, short=("s",)),
     "line": Command(Debugger.do_line, Effect.WORLD, short=("n",)),
@@ -783,12 +795,29 @@ def words_of(line: str) -> list[str]:
     return list(s)
 
 
+def java_way(p: argparse.ArgumentParser, args: list[str]) -> tuple[list[str], Optional[tuple[str, list[str]]]]:
+    """With -cp, the words are as those of `java`: all after the main class is the program's, whatever it begins with."""
+    if not any(w.split("=")[0] in ("-cp", "-classpath") for w in args):
+        return args, None
+    n = 0
+    while n < len(args) and args[n].startswith("-"):
+        action = p._option_string_actions.get(args[n].split("=")[0])
+        n += 1 if "=" in args[n] or action is None or action.nargs in (0, "?") else 2
+    return args[:n], ("".join(args[n:n + 1]), args[n + 1:])
+
+
 def main(args: list[str]) -> int:
-    p = argparse.ArgumentParser(prog="determino", description="A debugger for a Java program and the machine it is on.")
-    p.add_argument("files", help="directory of classes, JAR file, or saved world (with --load)")
+    p = argparse.ArgumentParser(
+        prog="determino", allow_abbrev=False,
+        usage="determino [OPTION...] -cp CLASSPATH MAIN [ARGUMENT...]\n       determino [OPTION...] --load FILE",
+        description="A debugger for a Java program and the machine it is on. On a terminal it is one screen with a page for "
+                    "each part of the machine; with --line, or without a terminal, it reads commands line by line.")
+    p.add_argument("files", nargs="?", help="without -cp: directory of classes or JAR file")
     p.add_argument("main", nargs="?", default="", help="main class name")
-    p.add_argument("arguments", nargs="*", help="arguments passed to main")
-    p.add_argument("--load", action="store_true")
+    p.add_argument("arguments", nargs="*", help="arguments passed to main; after -cp MAIN, all that follows")
+    p.add_argument("-cp", "-classpath", dest="path", metavar="CLASSPATH",
+                   help=f"directories of classes and JAR files, separated by `{os.pathsep}`, as for `java`")
+    p.add_argument("--load", nargs="?", const=True, metavar="FILE", help="a world saved with `save FILE` or --save")
     p.add_argument("--class-path", help="comma-separated entries within the directory")
     add_machine_options(p)
     p.add_argument("--option", action="append", default=[], help="JVM option, e.g. --option=-Dname=value")
@@ -799,28 +828,48 @@ def main(args: list[str]) -> int:
                    help="enable or disable a JVM or system quirk (see docs for the list)")
     p.add_argument("--gc", action="store_true", help="allow garbage collection to run at any point")
     p.add_argument("--source", help="root directories of Java source packages")
-    p.add_argument("--commands", help="file of initial debugger commands to run at startup")
-    p.add_argument("--screen", action="store_true", help="split-screen TUI showing source, threads, calls, locals, memory, and console")
+    p.add_argument("--screen", action="store_true", help="the screen, which is also what a terminal gets without this option")
+    p.add_argument("--line", action="store_true", help="the line debugger: commands at a prompt, or from standard input")
+    p.add_argument("--commands", help="file of initial commands for the line debugger")
+    p.add_argument("--print", action="store_true", help="print the screen as text after --keys, without a terminal")
+    p.add_argument("--keys", default="", help="keys for --print, as in \"n n 3 down enter :look disk\"")
+    p.add_argument("--size", default="120x40", metavar="WIDTHxHEIGHT", help="size of the screen for --print (default 120x40)")
+    p.add_argument("--frames", action="store_true", help="with --print: the screen after each key, not only the last")
     p.add_argument("--jdb", action="store_true", help="use the JDK's jdb instead of the built-in debugger")
     p.add_argument("--listen", type=int, metavar="PORT",
                    help="listen on this port for a JDWP debugger (such as an IDE)")
-    a = p.parse_args(args)
+    ours, java = java_way(p, args)
+    a = p.parse_args(ours)
+    if java is not None:
+        a.main, a.arguments = java
+    if a.path is not None:
+        a.files = a.path
+    if a.load is True:
+        a.load = a.files
+    if not (a.load or a.files):
+        p.error("a class path (-cp) or a saved world (--load) is required")
     print_any_letter()
     quirks = {q.removesuffix(":off"): not q.endswith(":off") for q in a.quirk}
-    if a.screen:
+    is_line = a.line or a.commands or a.jdb or a.listen is not None
+    if a.screen or a.print or not is_line and sys.stdin.isatty() and sys.stdout.isatty():
         from determino import screen
         given = {"jdk": a.jdk, "args": a.arguments, "vmArgs": a.option, "seed": a.seed, "processors": a.processors, "bits": a.bits,
-                 "gc": True if a.gc else None, "quirks": quirks}
+                 "gc": True if a.gc else None, "quirks": quirks, "classPathWithin": a.class_path, "ipv6": a.ipv6 or None}
+        launch = dict(mainClass=a.main, classPath=a.files or ".", sourcePaths=[a.source or "."], memory=a.memory, jvm=a.jvm,
+                      session=a.load, **given)
         try:
-            return screen.run(mainClass=a.main, classPath=a.files, sourcePaths=[a.source or "."], memory=a.memory, jvm=a.jvm,
-                               session=a.files if a.load else None, **given)
+            if a.print:
+                width, height = map(int, a.size.split("x"))
+                print(screen.printed(a.keys, width, height, a.frames, **launch))
+                return 0
+            return screen.run(**launch)
         except (ValueError, OSError, screen.Refusal) as e:
             print(e, file=sys.stderr)
             return 2
     try:
         if a.load:
-            world = World.load(a.files)
-            made = _export.Made(a.files, is_saved=True)
+            world = World.load(a.load)
+            made = _export.Made(a.load, is_saved=True)
         else:
             world = World()
             options = {"class_path": a.class_path, "memory": a.memory, "jdk": a.jdk, "options": a.option, "arguments": a.arguments,

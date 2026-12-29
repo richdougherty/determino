@@ -107,6 +107,16 @@ public final class World implements AutoCloseable {
     }
 
     /**
+     * Returns the world's own state at a path, as JSON: every field of every part, by its name in determino's code. The
+     * path's parts are keys and indexes separated by {@code /}, as in {@code machines/0/processes/0/threads}; the empty path
+     * is the world itself. What lies deeper than {@code depth} levels is {@code {"...": "12 entries"}}, and of more than 100
+     * elements the first come. A path that leads nowhere throws IllegalArgumentException, which names the keys there.
+     */
+    public String state(String path, int depth) {
+        return ask("state", path, depth).get(0);
+    }
+
+    /**
      * Sets what a host name resolves to on every machine from now on: addresses such as {@code "10.0.0.9"} or
      * {@code "fd00::9"}, in the order a lookup returns them. No addresses make the name unknown. Without this, a machine's
      * name resolves to its addresses. A machine always finds itself under its own name, and Java caches lookups for 30 seconds of machine time.

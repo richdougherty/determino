@@ -324,6 +324,10 @@ public class WorldTest {
             same("Thread-0", thread.get("name"));
             same(5L, thread.object("holder").get("priority"));
             same(true, jvm.look("memory").contains("java.lang.Thread@"));
+            same(true, jvm.look("heap").contains("  java.lang.Thread\n"));
+            same("\"m0\"", w.state("machines/0/name", 0));
+            same(true, w.state("", 1).contains("\"machines\":{\"...\":\"1 entry\"}"));
+            fails(IllegalArgumentException.class, () -> w.state("nothing", 1));
             fails(IllegalArgumentException.class, () -> thread.get("nothing"));
         }
     }

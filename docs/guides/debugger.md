@@ -5,8 +5,10 @@ Use determino's interactive debugger, similar to `jdb` and `gdb`, to inspect bot
 Start the debugger on `Till`, the program from the [tutorial](../tutorial.md):
 
 ```sh
-python3 -m determino classes Till
+python3 -m determino --line -cp classes Till
 ```
+
+`--line` selects the line debugger that this page describes first. Without it, on a terminal, the same command opens the [full-screen view](#full-screen-terminal-view), where every command here works after `:`.
 
 Run these commands to reach the same point as in the tutorial:
 
@@ -47,7 +49,8 @@ Each command produces the following effect or output:
 | `gcroot Plugins.last.referent` | Show [what keeps an object](failures.md#find-what-keeps-a-class-loader) from being collected |
 | `set Till.balance = 3` | Set a local variable, field, or array element for all threads at once |
 | `can`, `do STEP` | List every action that can happen next (an arriving store, a network packet, or a disk operation), and execute one of them |
-| `look memory` | Inspect a machine part: `clock`, `threads`, `memory`, `locks`, `jvm`, `gone`, `disk`, `console`, `net` |
+| `look memory` | Inspect a machine part: `machines`, `os`, `processors`, `clock`, `threads`, `memory`, `stores`, `locks`, `jvm`, `heap`, `compiler`, `gone`, `disk`, `console`, `net` |
+| `state machines/0/disk 2` | Show the world's own state at a path, two levels deep: every field by the name it has in determino's code |
 | `back`, `keep NAME`, `restore NAME` | Undo the last command, or save and return to a named point |
 | `record FILE` | Write the commands that led to the current point into `FILE` |
 | `test FILE` | [Write a Python or JUnit test](#turn-a-session-into-a-test) that repeats the session |
@@ -162,25 +165,59 @@ If you see `changed`, it marks an action that is not a step, such as `set`. A se
 
 ## Full-screen terminal view
 
-To view source code, threads, the current thread's call stack and locals, and console output at once, run:
+On a terminal, `determino` shows the whole machine in one screen, a page for each part. Name the program as for `java`:
 
 ```sh
-python3 -m determino --screen --source src --memory x86 classes Till
+python3 -m determino --source src --memory x86 -cp classes Till
 ```
+
+- `-cp` (or `-classpath`) takes directories of classes and JAR files, separated by `:` (`;` on Windows). Everything after the main class is passed to the program as its arguments.
+- `--load FILE` opens a saved session instead of a program.
+- `--line` selects the line debugger. It also runs when input or output is not a terminal, and with `--commands FILE`.
+
+Each page has a key. `Tab` and `Shift-Tab` go to the next and the previous page.
+
+| Key | Page | Shows |
+|---|---|---|
+| `1` | SOURCE | Source code, with THREADS, STACK, VARIABLES and MEMORY beside it. MEMORY lists the fields where a thread's view differs from memory, with each thread's value |
+| `2` | THREADS | All machines; each thread of the current machine, where it is and whether it waits; locks |
+| `3` | STEPS | Every action that can happen next, as `can` lists them. `Enter` executes the one under the cursor |
+| `4` | MEMORY | The processor and its memory model; stores that not every thread has yet (a store buffer on `x86`, stores put off or on their way on `arm` and `power`); every value in memory |
+| `5` | HEAP | Objects and bytes by class, and what a collection can let go of |
+| `6` | COMPILER | Which methods are compiled, by which compiler, with which choices, and the compiled code |
+| `7` | OS | Processes, their file descriptors and signals, open files |
+| `8` | DISK | Files, what is not safe yet, file locks |
+| `9` | NETWORK | Sockets, pipes, and packets on their way |
+| `0` | STATE | The world's own state as a tree: every field of every part. `Enter` opens and closes a line |
+| `Tab` | CLASSES, CLOCK, CONSOLE | Loaded classes; the machine's counter and clocks; console output and the log of commands |
 
 Use single keys to navigate:
 
 - `n`: step to the next line (over calls)
 - `s`: step into a call
 - `c`: continue (`go`)
-- `b`: set a breakpoint at the cursor
+- `b`: set a breakpoint at the cursor (on SOURCE)
 - `N`, `C`: capital letters go backwards (back one line, or back to the previous breakpoint)
+- `t`: make the next thread the current one
+- `M`: go to the next machine. Every page except SOURCE shows the current machine
+- Arrow keys, `Page Up`, `Page Down`, `Home`, `End`: move the cursor
+- `/`: show only the lines of the page that contain a text. `/` and `Enter` shows all lines again
 - `:`: enter any debugger command from above
 - `?`: list all key bindings
 
-Fields where any thread's view differs from memory are displayed separately with each thread's value.
+The stepping keys work on every page, so you can watch a page change as the program runs.
 
 On Windows, install `windows-curses` first (`pip install windows-curses`).
+
+### Print the screen without a terminal
+
+`--print` prints the screen as plain text after the keys in `--keys`, and exits:
+
+```sh
+python3 -m determino --print --keys "n n 3 down enter :look disk" --size 120x40 -cp classes Till
+```
+
+Keys are separated by spaces: single letters, and `up`, `down`, `left`, `right`, `pgup`, `pgdn`, `home`, `end`, `enter`, `tab`, `shift-tab`, `esc`. A word that begins with `:` starts a command, which runs to the next `enter` or to the end. `--frames` prints the screen after each key. A program that is still running 20 seconds after a key is paused.
 
 ## Debug with jdb or an IDE
 

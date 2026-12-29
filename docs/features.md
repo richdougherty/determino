@@ -261,7 +261,7 @@ A single protocol is planned, so that every debugger supports the same features.
 | ✅ | Exporting interactive sessions as tests | [in Python or Java](guides/debugger.md#turn-a-session-into-a-test), with `test FILE` |
 | 🟡 | Java Debug Wire Protocol (JDWP) | breakpoints, stepping, fields, exceptions, and calls. [More](reference/debugging-protocol.md) |
 | 🟡 | `determino-jdb`: jdb and determino commands | jdb commands only |
-| ✅ | Full-screen terminal view (TUI) | `--screen` shows threads, memory, and console. [How](guides/debugger.md#full-screen-terminal-view) |
+| ✅ | Full-screen terminal view (TUI) | a page each for source, threads, steps, memory, heap, compiler, OS, disk, network, and the whole state as a tree. [How](guides/debugger.md#full-screen-terminal-view) |
 | ✅ | VS Code and Debug Adapter Protocol editors | conditional, data, and exception breakpoints, stepping, reverse stepping, determino commands in the console, and a view of all threads and the memory each one sees, with buttons for what can happen next. [How](guides/vs-code.md) |
 | ⬜ | IntelliJ |  |
 | ✅ | Saving and sharing sessions | includes full history for stepping back on the same determino version. [How](guides/debugger.md#save-and-replay-a-session) |

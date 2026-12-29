@@ -1,15 +1,18 @@
 """The debugger on one screen: what is seen after which keys. The terminal itself is only in the last test."""
 import os
+import re
 import select
 import subprocess
 import sys
+import tempfile
 import time
 import unittest
 
-from support import GUESTS, environment
+from support import CLASSES, GUESTS, environment
 
+import determino
 from determino.client import Client
-from determino.screen import Screen
+from determino.screen import Screen, keys_of, printed
 
 DEBUGGED = GUESTS / "debugged"
 
@@ -18,12 +21,12 @@ class Keys(unittest.TestCase):
     def screen(self, main="shop.Till", **launch):
         client = Client()
         self.addCleanup(client.close)
-        self.it = Screen(client, mainClass=main, classPath=str(DEBUGGED / "files"), sourcePaths=[str(DEBUGGED)], **launch)
+        self.it = Screen(client, **{"mainClass": main, "classPath": str(DEBUGGED / "files"), "sourcePaths": [str(DEBUGGED)], **launch})
 
     def after(self, *keys):
-        """Keys, or whole commands that begin with a colon."""
+        """Keys, or whole commands that begin with a colon, or a text to find that begins with a slash."""
         for k in keys:
-            for one in [*k, "enter"] if k.startswith(":") else [k]:
+            for one in [*k, "enter"] if k.startswith((":", "/")) else [k]:
                 self.it.key(one)
             self.it.wait()
         drawn = self.it.draw(140, 50)
@@ -87,6 +90,144 @@ class Keys(unittest.TestCase):
         self.assertIn("p pause", "".join(w for w, _ in self.it.draw(100, 30)[-1]))
         self.it.key("p")
         self.assertIn("Waits.main:17", self.after())
+
+    def test_each_page_shows_its_part_of_the_machine(self):
+        self.screen()
+        shown = {key: self.after(key) for key in "234567890"}
+        for key, words in {"2": ["THREADS  machine 0 m0", "MACHINES", "machine 0 m0: Linux", "shop/Till.main", "LOCKS"],
+                           "3": ["STEPS  machine 0 m0", ">0/0/0 "], "4": ["PROCESSORS", "memory model plain", "STORES", "java.lang.Thread.MAX_PRIORITY = 10"],
+                           "5": ["bytes used", "java.lang.String"], "6": ["0 methods compiled"],
+                           "7": ["pid 1, java shop.Till (HotSpot, JDK ", "fd 1: open file 0, Console"],
+                           "8": ["/app/shop/Till.class: "], "9": ["NETWORK  machine 0 m0"], "0": ["+ machines: 1 entry"]}.items():
+            for expected in words:
+                self.assertIn(expected, shown[key], key)
+        self.assertIn("COLLECTABLE", self.after("5", "end"))
+        self.assertIn("java.lang.Object: initialized", self.after("0", "tab"))
+        self.assertIn(" hertz", self.after("tab"))
+        self.assertIn("LOG", self.after("tab"))
+        self.assertRegex(self.after("tab"), r"▶  29 +opened\+\+;.*")
+        self.assertIn("CONSOLE  machine 0 m0", self.after("shift tab"))
+        self.assertIn("0 STATE    the world's own state as a tree", self.after("?"))
+        self.assertIn("CONSOLE  machine 0 m0", self.after("?"))
+
+    def test_the_program_is_stepped_from_any_page(self):
+        self.screen()
+        found = self.after("4", "n", "/shop.Till.opened")
+        self.assertIn("MEMORY  machine 0 m0  /shop.Till.opened  line 1 of 4", found)
+        self.assertIn("shop.Till.opened = 1", found)
+        # Back before the store, nothing has been stored there.
+        self.assertIn("MEMORY  machine 0 m0  /shop.Till.opened  line 1 of 3", self.after("N"))
+        self.assertIn("shop.Till.opened = 1", self.after("n"))
+        self.assertIn("java.lang.Thread.MAX_PRIORITY = 10", self.after("/"))
+        self.assertIn("main line 31", self.after("2", "n").replace("([Ljava/lang/String;)V", ""))
+        self.assertIn(">  0/0/0 own shop/Till.pay", self.after("n", "s", *["down"] * 5))
+        self.assertIn("LOCKS", self.after("end"))
+        self.assertIn(">MACHINES", self.after("home"))
+
+    def test_a_step_is_chosen_with_the_cursor(self):
+        self.screen("Buffers", memory="x86", classPath=CLASSES)
+        waiting = "waits in thread 1's buffer: Buffers.x = 1"
+        self.assertIn(waiting, self.after(":begin Thread-0", ":until load Buffers.y", "4"))
+        self.assertIn(", 1 stores in its buffer", self.after())
+        steps = self.after("3")
+        self.assertRegex(steps, r">0/0/1 +load Buffers.y")
+        self.assertRegex(steps, r"\n drain 0/0/1 +Buffers.x = 1")
+        self.assertEqual([s["step"] for s in self.it.steps][:2], ["0/0/1", "drain 0/0/1"])
+        steps = self.after("down", "enter")
+        self.assertIn("> do drain 0/0/1", steps)
+        self.assertNotIn("drain 0/0/1 ", steps.replace("> do drain 0/0/1 ", ""))
+        self.assertNotIn(waiting, self.after("4"))
+        # And back, as after any other command.
+        self.assertIn(waiting, self.after(":back"))
+
+    def test_the_tree_of_the_state_opens_and_closes(self):
+        self.screen()
+        self.assertIn(">+ machines: 1 entry", self.after("0"))
+        self.assertRegex(self.after("enter"), r">- machines: 1 entry *\n   \+ 0: \d+ entries")
+        opened = self.after("down", "right")
+        self.assertRegex(opened, r">  - 0: \d+ entries")
+        self.assertIn('       name: "m0"', opened)
+        self.assertRegex(opened, r"     \+ counter: 4 entries")
+        # A line of what is open: left goes to the line that it is in, and then closes that.
+        self.assertRegex(self.after("down", "down", "left"), r">  - 0: \d+ entries")
+        self.assertNotIn("name:", self.after("left"))
+        self.assertIn(">+ machines: 1 entry", self.after("left", "left"))
+        # A line that has nothing in it says its value below.
+        self.assertIn(" null", self.after("end", "enter").split("─" * 140)[1])
+
+    def test_of_a_long_list_the_tree_shows_a_hundred_and_then_more(self):
+        self.screen()
+        jvm = "machines/0/processes/0/program/Jvm"
+        self.it.open |= {jvm[:n] for n in range(len(jvm) + 1) if jvm[n:n + 1] in ("/", "")} | {f"{jvm}/objects"}
+        self.after("0")
+        at = self.it.nodes.index(("more", f"{jvm}/objects"))
+        before = len(self.it.nodes)
+        self.assertEqual(self.it.nodes[at - 1], ("open", f"{jvm}/objects/99"))
+        self.assertRegex(self.it.rows["STATE"][at][0], r"\.\.\. \d+ more: enter shows the next 100")
+        self.it.lines["STATE"] = at
+        self.after("enter")
+        self.assertEqual(len(self.it.nodes), before + 100)
+        self.assertEqual(self.it.nodes[at + 99], ("open", f"{jvm}/objects/199"))
+        self.it.lines["STATE"] = at + 99
+        self.assertRegex(self.after("enter", "down"), r" ( +)- 199:.*\n>\1    at: \d+")
+
+    def test_another_machine_is_looked_at(self):
+        w = determino.World()
+        w.java(str(DEBUGGED / "files"), "shop.Till", name="till")
+        w.java(CLASSES, "Buffers", name="other", memory="x86")
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "two")
+            w.save(path)
+            self.screen(session=path)
+        self.assertIn("THREADS  machine 0 till of 2", self.after("2"))
+        self.assertIn("machine 1 other: Linux", self.after())
+        other = self.after("M")
+        self.assertIn("THREADS  machine 1 other of 2", other)
+        self.assertIn("1/0/0 own ", other)
+        self.assertIn("memory model x86", self.after("4"))
+        # Its thread is the current one, and goes on.
+        self.assertIn("▶ 1: main", self.after("1"))
+        self.after("s")
+        self.assertIn("MEMORY  machine 1 other of 2", self.after("4"))
+        self.assertIn("memory model plain", self.after(":machine 0"))
+        self.assertIn("there is no machine 2", self.after(":machine 2"))
+        self.assertIn("MEMORY  machine 1 other of 2", self.after("M"))
+        self.assertIn("MEMORY  machine 0 till of 2", self.after("M"))
+
+    def test_keys_are_named_in_a_line_of_text(self):
+        self.assertEqual(keys_of("n n 3 down enter :look disk"), ["n", "n", "3", "down", "enter", *":look disk", "enter"])
+        self.assertEqual(keys_of(":state machines/0 2 enter 8 pgdn shift-tab"),
+                         [*":state machines/0 2", "enter", "8", "page down", "shift tab"])
+        self.assertEqual(keys_of(": enter"), [":", "enter"])
+
+    def test_the_screen_is_printed_without_a_terminal(self):
+        given = ["-cp", str(DEBUGGED / "files"), "--source", str(DEBUGGED), "shop.Till"]
+        p = subprocess.run([sys.executable, "-m", "determino", "--print", "--size", "100x30", "--keys", "n n 3 :state machines/0/name",
+                            *given], capture_output=True, text=True, env=environment())
+        self.assertEqual((p.returncode, p.stderr), (0, ""))
+        lines = p.stdout.splitlines()
+        self.assertEqual((len(lines), max(map(len, lines))), (30, 100))
+        self.assertIn(" STEPS  machine 0 m0  line 1 of 1", lines[1])
+        self.assertRegex(lines[2], r">0/0/0 +\S")
+        self.assertIn(' "m0"', lines)
+        frames = printed("n 2", 100, 30, True, mainClass="shop.Till", classPath=str(DEBUGGED / "files"), sourcePaths=[str(DEBUGGED)])
+        self.assertEqual(re.findall(r"^--- .*$", frames, re.M), ["--- start", "--- n", "--- 2"])
+        self.assertEqual(len(frames.splitlines()), 3 * 31)
+        self.assertRegex(frames.split("--- ")[2], r"▶  30 ")
+
+    def test_a_saved_world_is_opened(self):
+        w = determino.World()
+        w.history = True
+        m = w.java(str(DEBUGGED / "files"), "shop.Till")
+        m.threads[0].until("shop.Till.pay")
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "saved")
+            w.save(path)
+            p = subprocess.run([sys.executable, "-m", "determino", "--print", "--source", str(DEBUGGED), "--load", path],
+                               capture_output=True, text=True, env=environment())
+        self.assertEqual((p.returncode, p.stderr), (0, ""))
+        self.assertRegex(p.stdout, r"▶  14 ")
+        self.assertIn("At saved state", p.stdout)
 
     @unittest.skipIf(sys.platform == "win32", "Windows has no such terminals")
     def test_on_a_terminal(self):

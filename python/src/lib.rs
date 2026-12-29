@@ -684,6 +684,11 @@ impl PyWorld {
         self.0.look(component, m).ok_or_else(|| wrong(format!("no {component} on machine {m}")))
     }
 
+    /// What is at a path of the world's own state, so many levels deep, as JSON.
+    fn state(&self, path: &str, depth: usize) -> PyResult<String> {
+        self.0.state(path, depth).map(|v| v.to_string()).map_err(wrong)
+    }
+
     fn console(&self, m: u32) -> PyResult<String> {
         self.has(m)?;
         Ok(self.0.console(m))

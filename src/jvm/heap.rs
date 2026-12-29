@@ -265,6 +265,11 @@ impl Jvm {
     }
 
     /// Of each class: how many objects were made, and their bytes in the heap. What was collected counts too.
+    /// The bytes of its objects now, the most that it was, and the limit (0: none was set).
+    pub fn heap_use(&self) -> (u64, u64, u64) {
+        (self.used, self.most_used, self.heap)
+    }
+
     pub fn allocated(&self) -> BTreeMap<String, (u64, u64)> {
         let mut all = vec![(0, 0); self.classes.len()];
         let is = |o: &&Object| o.kind != Kind::Statics;

@@ -845,6 +845,27 @@ impl Jvm {
         self.compiled.iter().filter(move |c| c.1.of == method).map(|c| (*c.0, c.1))
     }
 
+    /// All that was compiled, by its number as a method: with the compiler's name, and whether it is the code that
+    /// runs when its method is called or its loop is reached.
+    pub fn all_compiled(&self) -> impl Iterator<Item = (u32, &Compiled, &'static str, bool)> {
+        self.compiled.iter().map(|(id, c)| {
+            let by = match (self.flavour, c.is_quick) {
+                (crate::jvm::flavour::Flavour::OpenJ9, _) => "the JIT",
+                (_, true) => "C1",
+                (_, false) => "C2",
+            };
+            (*id, c, by, self.versions.get(&(c.of, c.entry)) == Some(id))
+        })
+    }
+
+    /// How many methods have compiled code that isn't thrown away, and how many have been called at all.
+    pub fn compiled_count(&self) -> (usize, usize) {
+        let compiled: BTreeSet<u32> = self.compiled.values().filter(|c| !c.gone).map(|c| c.of).collect();
+        let is_called =
+            |(id, m): &(u32, &Method)| !m.code.is_empty() && m.member.is_some() && !self.compiled.contains_key(id);
+        (compiled.len(), (0..).zip(self.methods.iter()).filter(is_called).count())
+    }
+
     /// Its instructions, one in a line.
     pub fn disassemble(&self, method: u32) -> Vec<String> {
         let shown = |i: &Ins| match *i {

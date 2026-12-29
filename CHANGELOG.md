@@ -1,5 +1,11 @@
 # Changes
 
+## 0.55.0, 29 December 2026
+
+- The [full-screen view](docs/guides/debugger.md#full-screen-terminal-view) shows the whole machine in pages: SOURCE, THREADS, STEPS, MEMORY, HEAP, COMPILER, OS, DISK, NETWORK, CLASSES, CLOCK, CONSOLE, and STATE, a tree of every field of the world. On STEPS, `Enter` executes the step under the cursor. `M` goes to the next machine.
+- `python3 -m determino -cp classes Main arguments` names the program as `java` does and opens that view on a terminal; `--load FILE` opens a saved session in it. `--line` selects the line debugger. `--print --keys "n n 3"` prints the screen as text without a terminal.
+- `World::state(path, depth)` in Rust, `World.state` in Python and Java, and the debugger's `state` command give the world's own state at a path, cut at a depth, with large parts counted instead of written. `look` has six more components: `machines`, `os`, `processors`, `stores`, `heap`, `compiler`.
+
 ## 0.54.0, 29 December 2026
 
 - [Memory](docs/reference/emulated/memory.md) lists what HotSpot does that the machine does more simply: the interpreter's barrier for `final` fields on 32-bit ARM, the order of a large copy's own stores, and when a monitor is inflated.

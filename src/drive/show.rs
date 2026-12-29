@@ -16,8 +16,24 @@ use crate::os::Machine;
 use crate::os::{Body, Process, Program};
 use crate::world::{Step, World};
 
-/// The parts of a machine that [`World::look`] shows, and the network.
-pub const COMPONENTS: [&str; 9] = ["clock", "threads", "memory", "locks", "jvm", "gone", "disk", "console", "net"];
+/// The parts of a machine that [`World::look`] shows, the network, and all machines at a glance.
+pub const COMPONENTS: [&str; 15] = [
+    "machines",
+    "os",
+    "processors",
+    "clock",
+    "threads",
+    "memory",
+    "stores",
+    "locks",
+    "jvm",
+    "heap",
+    "compiler",
+    "gone",
+    "disk",
+    "console",
+    "net",
+];
 
 impl World {
     /// A local that a thread can let go of, by the method's name and what it holds.
@@ -231,6 +247,11 @@ impl World {
             "console" => out = self.console(m),
             "clock" => out = self.clock_shown(m, machine),
             "net" => out = self.net_shown(m, machine),
+            "machines" => out = self.machines_shown(),
+            "os" => out = self.os_shown(m, machine),
+            "processors" => out = self.processors_shown(m, machine),
+            "heap" => out = self.heap_shown(m, machine),
+            "compiler" => out = self.compiler_shown(m, machine),
             _ => {
                 for (p, process) in (0..).zip(&machine.processes) {
                     out += &format!("process {m}/{p}\n");
@@ -241,6 +262,139 @@ impl World {
             }
         }
         Some(out)
+    }
+
+    /// Every machine in a line, and what is between them.
+    fn machines_shown(&self) -> String {
+        let mut out = String::new();
+        for (m, machine) in (0..).zip(&self.machines) {
+            let threads: usize = machine.processes.iter().map(|p| p.threads.iter().filter(|t| !t.gone).count()).sum();
+            let running = machine.processes.iter().filter(|p| p.ended.is_none()).count();
+            let real = if self.real == Some(m) { ", this computer's files, network and clock" } else { "" };
+            out += &format!(
+                "machine {m} {}: {:?}, {}, {running} of {} processes running, {threads} threads{real}\n",
+                machine.name,
+                machine.system,
+                std::net::Ipv4Addr::from(machine.sockets.ip),
+                machine.processes.len()
+            );
+        }
+        let (travelling, cut) = (self.network.travelling.len(), self.network.cut.len());
+        out + &format!("network: {travelling} packets travelling, {cut} ways cut\n")
+    }
+
+    /// The system's tables: processes, their file descriptors and signals, and the open files that those lead to.
+    fn os_shown(&self, m: u32, machine: &Machine) -> String {
+        let mut out = format!("system {:?}\n", machine.system);
+        for (p, process) in (0..).zip(&machine.processes) {
+            let program = match &process.program {
+                Program::Jvm(j) => format!("java {} ({:?}, JDK {})", j.main, j.flavour, j.version.0),
+                Program::Toy(_) => "a toy program".into(),
+                Program::Scripted(_) => "a scripted program".into(),
+            };
+            let state = process.ended.map_or("running".into(), |status| format!("ended with {status}"));
+            let parent = process.parent.map_or(String::new(), |n| format!(", parent {}", machine.number_of(n)));
+            out += &format!("process {m}/{p}: pid {}{parent}, {program}, {state}\n", machine.number_of(p));
+            out += &format!("  directory {}\n", process.directory);
+            for (fd, n) in process.numbers.iter().enumerate() {
+                if let Some(n) = n {
+                    let what = machine.open.get(n).map_or("nothing".into(), |o| format!("{:?}", o.thing));
+                    out += &format!("  fd {fd}: open file {n}, {what}\n");
+                }
+            }
+            for (signal, action) in &process.heeds {
+                out += &format!("  signal {signal}: {action:?}\n").to_lowercase();
+            }
+            for (t, call) in &process.calls {
+                let signalled = if call.signalled { ", signalled" } else { "" };
+                out += &format!("  thread {t} sleeps in a call on open file {}{signalled}\n", call.open);
+            }
+        }
+        for (n, o) in &machine.open {
+            out += &format!(
+                "open file {n}: {:?}, offset {}, flags {:#o}, {} descriptors\n",
+                o.thing, o.at, o.flags, o.users
+            );
+        }
+        if !machine.typed.is_empty() || machine.typed_ends {
+            let ends = if machine.typed_ends { ", and no more will be" } else { "" };
+            out += &format!("console: {} bytes typed and not read{ends}\n", machine.typed.len());
+        }
+        out
+    }
+
+    /// The processor: which it is, how its memory orders loads and stores, and what each thread has used of it.
+    fn processors_shown(&self, m: u32, machine: &Machine) -> String {
+        let c = &machine.counter;
+        let mut out = format!("counter: {} cycles at {} hertz, {} a step\n", c.cycles, c.hertz, c.pace);
+        for (p, process) in (0..).zip(&machine.processes) {
+            let memory = &process.memory;
+            let (architecture, reports) = match &process.program {
+                Program::Jvm(j) => (j.architecture.clone(), format!(", {} processors reported to Java", j.processors)),
+                _ => (memory.architecture(crate::jvm::layout::Width::Bits64).into(), String::new()),
+            };
+            let order = if memory.is_in_order() { ", each load and store at once for now" } else { "" };
+            out += &format!("process {m}/{p}: {architecture}, memory model {}{order}{reports}\n", memory.model());
+            for (t, thread) in (0..).zip(&process.threads) {
+                let state = if thread.gone { ", gone" } else { "" };
+                let (buffered, put_off) = (memory.waiting(t).len(), memory.put_off(t).len());
+                out += &format!(
+                    "  thread {t}: {} cycles, {buffered} stores in its buffer, {put_off} put off{state}\n",
+                    thread.cycles
+                );
+            }
+        }
+        out
+    }
+
+    /// The heap of each JVM: how full it is, and its objects by class, the classes with the most bytes first.
+    fn heap_shown(&self, m: u32, machine: &Machine) -> String {
+        let mut out = String::new();
+        for (p, process) in (0..).zip(&machine.processes) {
+            let Program::Jvm(j) = &process.program else { continue };
+            let (used, most, limit) = j.heap_use();
+            let limit = if limit == 0 { "no limit set".into() } else { format!("limit {limit}") };
+            out += &format!("process {m}/{p}: {used} bytes used, {most} at the most, {limit}\n");
+            let mut classes: Vec<_> = j.allocated().into_iter().collect();
+            classes.sort_by_key(|(name, (_, bytes))| (std::cmp::Reverse(*bytes), name.clone()));
+            let (objects, bytes) = classes.iter().fold((0, 0), |n, c| (n.0 + c.1 .0, n.1 + c.1 .1));
+            out += &format!("{:>9} {:>11}  class\n", "objects", "bytes");
+            for (name, (objects, bytes)) in &classes {
+                out += &format!("{objects:>9} {bytes:>11}  {name}\n");
+            }
+            out += &format!("{objects:>9} {bytes:>11}  total\n");
+        }
+        out
+    }
+
+    /// What each JVM's compilers made: of which method, by which compiler, what was chosen, and the code itself.
+    fn compiler_shown(&self, m: u32, machine: &Machine) -> String {
+        let mut out = String::new();
+        for (p, process) in (0..).zip(&machine.processes) {
+            let Program::Jvm(j) = &process.program else { continue };
+            let (compiled, called) = j.compiled_count();
+            out += &format!(
+                "process {m}/{p}: {compiled} methods compiled, {} interpreted that were called\n",
+                called - compiled.min(called)
+            );
+            for (id, c, by, runs) in j.all_compiled() {
+                let name = j.name_of(c.of).unwrap_or_default();
+                let from = if c.entry == 0 { String::new() } else { format!(" from instruction {}", c.entry) };
+                let state = match (c.gone, runs) {
+                    (true, _) => ", discarded",
+                    (_, true) => "",
+                    _ => ", not the one that runs",
+                };
+                out += &format!("{name}{from}: compiled by {by} with {}, as method {id}{state}\n", c.number);
+                for choice in &c.choices {
+                    out += &format!("  {} {} of {}: {}\n", choice.about, choice.taken, choice.of, choice.what);
+                }
+                for (i, line) in j.disassemble(id).iter().enumerate() {
+                    out += &format!("  {i:5} {line}\n");
+                }
+            }
+        }
+        out
     }
 
     fn disk_shown(&self, _m: u32, machine: &Machine) -> String {
@@ -417,6 +571,26 @@ impl Process {
         }
     }
 
+    /// Stores that not everyone has yet: on their way, put off, or waiting in a thread's buffer.
+    fn stores_shown(&self, out: &mut String) {
+        for (n, s) in self.memory.power().into_iter().flat_map(|p| p.sent()) {
+            let missing: Vec<_> = s.missing.iter().map(|t| t.to_string()).collect();
+            let missing = if missing.is_empty() { "nobody".into() } else { missing.join(", ") };
+            *out += &format!("{n} is on its way: {} of thread {}; missing: {missing}\n", self.sent(&s.what), s.by);
+        }
+        for t in 0..self.threads.len() as u32 {
+            for l in self.memory.put_off(t) {
+                *out += &format!("thread {t} put off: {}\n", self.later(l));
+            }
+            for w in self.memory.waiting(t) {
+                *out += &match w.leaves() {
+                    Some(lock) => format!("waits in thread {t}'s buffer: lets go of {}\n", self.place(lock)),
+                    None => format!("waits in thread {t}'s buffer: {} = {}\n", self.place(w.at), w.value),
+                };
+            }
+        }
+    }
+
     fn look(
         &self,
         component: &str,
@@ -456,24 +630,9 @@ impl Process {
                     *out += &format!("{name} = {value}\n");
                     from = at + size as u64;
                 }
-                for (n, s) in self.memory.power().into_iter().flat_map(|p| p.sent()) {
-                    let missing: Vec<_> = s.missing.iter().map(|t| t.to_string()).collect();
-                    let missing = if missing.is_empty() { "nobody".into() } else { missing.join(", ") };
-                    *out +=
-                        &format!("{n} is on its way: {} of thread {}; missing: {missing}\n", self.sent(&s.what), s.by);
-                }
-                for t in 0..self.threads.len() as u32 {
-                    for l in self.memory.put_off(t) {
-                        *out += &format!("thread {t} put off: {}\n", self.later(l));
-                    }
-                    for w in self.memory.waiting(t) {
-                        *out += &match w.leaves() {
-                            Some(lock) => format!("waits in thread {t}'s buffer: lets go of {}\n", self.place(lock)),
-                            None => format!("waits in thread {t}'s buffer: {} = {}\n", self.place(w.at), w.value),
-                        };
-                    }
-                }
+                self.stores_shown(out);
             }
+            "stores" => self.stores_shown(out),
             "locks" => {
                 let name = |who: &crate::os::monitors::Owner| match who.0 {
                     t if t < 0 => self.place(-t as u64),
