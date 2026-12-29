@@ -406,6 +406,19 @@ impl Memory {
         }
     }
 
+    /// Which model it is, by the name that [`Memory::named`] has for it, without what follows a hyphen there.
+    pub fn model(&self) -> &'static str {
+        match self.own() {
+            Backend::Plain => "plain",
+            Backend::StoreBuffers(_) => "x86",
+            Backend::Views(v) if v.jam => "jam",
+            Backend::Views(_) => "views",
+            Backend::Arm { .. } => "arm",
+            Backend::Power { .. } if self.is_of_32_bits() => "armv7",
+            Backend::Power { .. } => "power",
+        }
+    }
+
     /// What Java's access modes allow, whatever the processor.
     pub fn jam() -> Memory {
         let views = Views { jam: true, ..Views::default() };

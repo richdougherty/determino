@@ -10,6 +10,7 @@ pub mod profile;
 mod run;
 mod setup;
 mod show;
+pub mod state;
 pub mod views;
 
 pub use inspect::*;

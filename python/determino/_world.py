@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import json
 import os
 from typing import Iterable, Iterator, Mapping, Optional, Union
 
@@ -268,6 +269,17 @@ class World:
 
     def describe(self, step: str) -> str:
         return self._native.describe(step)
+
+    def state(self, path: str = "", depth: int = 2) -> object:
+        """Returns the world's own state at a path, as dicts, lists, numbers and strings: every field of every part, by its name
+        in determino's code. The path's parts are keys and indexes separated by `/`, as in `machines/0/processes/0/threads`,
+        and the empty path is the world itself.
+
+        What lies deeper than `depth` levels is `{"...": "12 entries"}` or `{"...": "4096 bytes"}`, so a heap or a file's
+        contents never come whole. Of more than 100 elements the first come, as `{"...": "5000 entries", "first": [...]}`,
+        and a last part such as `200..300` gives those elements. A path that leads nowhere raises ValueError, which names the
+        keys at the place where it went wrong. `Machine.look` gives the same parts as text for reading."""
+        return json.loads(self._native.state(path, depth))
 
     @property
     def lossy(self) -> bool:
