@@ -117,3 +117,19 @@ fn programs_print_on_openj9_what_they_print_on_a_real_one() {
         assert_eq!(printed(new("tests/guests/classes", main, &[])), expected, "{main}");
     }
 }
+
+/// The ARM and POWER memories have HotSpot's instructions. Nobody gets those under OpenJ9's name.
+#[test]
+fn openj9_is_refused_on_a_memory_that_has_hotspots_instructions() {
+    for memory in ["arm", "arm-interpreted", "power"] {
+        let jdk = Image::of_this_computer().unwrap();
+        let folder = Path::new("tests/guests/openj9/classes");
+        let mut m = java_machine_on(jdk, "j9", Memory::named(memory).unwrap(), folder, None, "Tells").unwrap();
+        let said = m.set_jvm("openj9").unwrap_err();
+        assert!(said.contains("isn't modelled on arm or power memory"), "{memory}: {said}");
+    }
+    let jdk = Image::of_this_computer().unwrap();
+    let folder = Path::new("tests/guests/openj9/classes");
+    let mut m = java_machine_on(jdk, "j9", Memory::named("x86").unwrap(), folder, None, "Tells").unwrap();
+    m.set_jvm("openj9").unwrap();
+}

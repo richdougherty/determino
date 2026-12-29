@@ -300,6 +300,12 @@ impl Machine {
         if self.processes.iter().any(|p| p.threads.iter().any(has_begun)) {
             return Err("a JVM that has begun stays what it is".into());
         }
+        // Whoever chooses a JVM gets that JVM's code, and never another's under its name.
+        if flavour == Flavour::OpenJ9 && self.processes.iter().any(|p| p.memory.has_hotspots_instructions()) {
+            return Err(format!(
+                "{name} isn't modelled on arm or power memory: its instructions there aren't HotSpot's"
+            ));
+        }
         for j in self.jvms().filter(|j| j.flavour != flavour) {
             if system != System::Linux || j.width != Width::Bits64 {
                 return Err(format!("{name} is here only for Linux on 64 bits"));

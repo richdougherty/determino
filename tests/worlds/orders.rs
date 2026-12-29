@@ -629,3 +629,67 @@ fn on_arm_the_wall_clock_is_read_from_a_second_that_was_loaded_late() {
     w.finish().unwrap();
     assert_eq!(w.console(0), "0\n");
 }
+
+/// Whether both threads of this program of `Shapes` can load before the store of either has left its buffer, and it then
+/// prints 0,0. `later`: they go on from leaving a monitor where that can be done later.
+fn both_load_before_their_stores(mut w: World, later: bool) -> bool {
+    for (t, field) in [(A, ".y"), (B, ".x")] {
+        until(&mut w, t, " Shapes$");
+        loop {
+            let stands = w.describe(step(t));
+            if stands.contains(" load ") && stands.ends_with(field) {
+                break;
+            }
+            let put_off = Step::Later(t.0, t.1, t.2);
+            let leaves_later = later && stands.contains(" unlock ") && w.can().unwrap().contains(&put_off);
+            if !w.step(if leaves_later { put_off } else { step(t) }).unwrap() {
+                return false;
+            }
+        }
+        assert!(!w.machines[0].processes[0].memory.at_rest(t.2), "its store has left the buffer");
+        w.must_step(step(t)).unwrap();
+    }
+    w.finish().unwrap();
+    w.console(0).trim() == "0,0"
+}
+
+fn on_openj9(main: &str) -> World {
+    let classes = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(CLASSES);
+    let jdk = determino::jvm::image::Image::of_this_computer().unwrap();
+    let mut m =
+        determino::drive::java_machine_on(jdk, "m0", Memory::named("x86").unwrap(), &classes, None, main).unwrap();
+    m.set_jvm("openj9").unwrap();
+    two_threads_of(World { machines: vec![determino::drive::started(m).unwrap()], ..World::default() })
+}
+
+/// No JVM has a locked instruction on x86 where a thread lets go of a monitor that it still holds after: its stores can
+/// wait on. Where it lets go for good, HotSpot's code has one.
+#[test]
+fn on_x86_a_store_still_waits_after_its_thread_let_go_of_a_monitor_that_it_holds_again() {
+    let x86 = || Memory::named("x86").unwrap();
+    assert!(both_load_before_their_stores(two_threads("Shapes$StoreBufferingHeldAgain", x86()), false));
+    assert!(!both_load_before_their_stores(two_threads("Shapes$StoreBufferingAfterMonitors", x86()), true));
+}
+
+/// OpenJ9 leaves a monitor that nobody else has asked for by a plain store. So the thread goes on with its earlier
+/// stores still waiting, and nobody else has the monitor before they have all reached memory.
+#[test]
+fn on_x86_openj9_leaves_a_monitor_by_a_store_that_waits_behind_the_threads_others() {
+    assert!(both_load_before_their_stores(on_openj9("Shapes$StoreBufferingAfterMonitors"), true));
+    assert!(!both_load_before_their_stores(on_openj9("Shapes$StoreBufferingAfterMonitors"), false));
+    // The monitor is the other thread's only when the store before it has reached memory.
+    let mut w = on_openj9("Shapes$StoreBufferingLocked");
+    until(&mut w, A, " unlock ");
+    w.must_step(Step::Later(0, 0, A.2)).unwrap();
+    until(&mut w, B, " Shapes$");
+    let memory = w.look("memory", 0).unwrap();
+    assert!(memory.contains("lets go of"), "{memory}");
+    assert!(!w.run_until(B, " load ").unwrap(), "{}", w.describe(step(B)));
+    assert!(w.describe(step(B)).contains("lock"), "{}", w.describe(step(B)));
+    w.must_step(Step::Drain(0, 0, A.2)).unwrap();
+    assert!(w.describe(Step::Drain(0, 0, A.2)).contains("lets go of"), "{}", w.describe(Step::Drain(0, 0, A.2)));
+    w.must_step(Step::Drain(0, 0, A.2)).unwrap();
+    assert!(w.run_until(B, " load ").unwrap());
+    w.finish().unwrap();
+    assert_eq!(w.console(0).trim(), "0,1");
+}

@@ -41,6 +41,7 @@ impl World {
             },
             Step::Drain(m, p, t) if !self.has_thread((m, p, t)) => "not there".into(),
             Step::Drain(m, p, t) => match self.process((m, p, t)).memory.waiting(t).first() {
+                Some(w) if w.leaves().is_some() => format!("lets go of {}", self.process((m, p, t)).place(w.at)),
                 Some(w) => format!("{} = {}", self.process((m, p, t)).place(w.at), w.value),
                 None => "nothing".into(),
             },
@@ -465,7 +466,10 @@ impl Process {
                         *out += &format!("thread {t} put off: {}\n", self.later(l));
                     }
                     for w in self.memory.waiting(t) {
-                        *out += &format!("waits in thread {t}'s buffer: {} = {}\n", self.place(w.at), w.value);
+                        *out += &match w.leaves() {
+                            Some(lock) => format!("waits in thread {t}'s buffer: lets go of {}\n", self.place(lock)),
+                            None => format!("waits in thread {t}'s buffer: {} = {}\n", self.place(w.at), w.value),
+                        };
                     }
                 }
             }

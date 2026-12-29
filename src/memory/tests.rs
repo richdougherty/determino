@@ -78,7 +78,7 @@ fn settling_store_buffers_is_draining_them_all() {
     m.store(0, X, 4, 2, Plain);
     m.store(1, Y, 4, 3, Plain);
     let mut drained = m.clone();
-    [0, 0, 1].into_iter().for_each(|t| drained.drain(t));
+    [0, 0, 1].into_iter().for_each(|t| _ = drained.drain(t));
     m.settle();
     assert_eq!(m, drained);
 }
