@@ -350,6 +350,9 @@ impl World {
                 let machine = self.machines.get_mut(m as usize).filter(|m| m.disk_may(&BackgroundOp::Page(n, p)));
                 return Ok(machine.is_some_and(|m| m.disk.tear(n, p, from, to)));
             }
+            Step::Rot(m, n, at, bit) => {
+                return Ok(self.machines.get_mut(m as usize).is_some_and(|m| m.disk.rot(n, at as usize, bit)))
+            }
             Step::Room(m, pages) => match self.machines.get_mut(m as usize) {
                 Some(m) => m.disk.has_room(u64::try_from(pages).ok()),
                 _ => return Ok(false),

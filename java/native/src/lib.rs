@@ -541,6 +541,22 @@ fn answer(world: i64, what: &str, words: &[&str]) -> Result<Vec<String>, Failure
                 })
                 .collect()
         }
+        ("faults", _) => {
+            let all = w.faults()?;
+            let words = |(part, s): &(_, Step)| [format!("{part:?}").to_lowercase(), s.to_string(), w.describe(*s)];
+            all.iter().flat_map(words).collect()
+        }
+        ("partition", groups) => {
+            let group =
+                |g: &&str| g.split(',').filter(|m| !m.is_empty()).map(number::<u32>).collect::<Result<Vec<_>, _>>();
+            let groups = groups.iter().map(group).collect::<Result<Vec<_>, _>>()?;
+            w.partition(&groups).iter().map(Step::to_string).collect()
+        }
+        ("heal", _) => w.heal().iter().map(Step::to_string).collect(),
+        ("file-number", [m, path]) => {
+            let m = of_machine(w, m)?;
+            w.file_number(m, path).map(|n| n.to_string()).into_iter().collect()
+        }
         ("put", [m, path, text]) => {
             let m = of_machine(w, m)?;
             let bytes = text.chars().map(|c| c as u8).collect();

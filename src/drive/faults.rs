@@ -21,7 +21,8 @@ impl World {
     /// can't have what it asks for; a process that is ended; a machine that loses its power.
     ///
     /// Each was tried on a copy, so each can be done. Time and the clocks aren't among them: see [`Step::Tick`],
-    /// [`Step::Set`].
+    /// [`Step::Set`]. Nor are those of the disk that need a place to be chosen: [`Step::Refuse`], [`Step::Tear`],
+    /// [`Step::Rot`], [`Step::Room`].
     pub fn faults(&self) -> Result<Vec<(Part, Step)>, Stop> {
         use Step::*;
         let mut all = vec![];
@@ -46,7 +47,9 @@ impl World {
                     tried.extend([Fail(m, p, t), Wake(m, p, t), Overlook(m, p, t)].map(|s| (Part::Thread, s)));
                 }
                 if process.threads.iter().any(|t| !t.gone) {
-                    all.extend([Signal(m, p, 15), Kill(m, p)].map(|s| (Part::Process, s)));
+                    // Windows has no signals to send.
+                    let signal = (!machine.system.is_windows()).then_some(Signal(m, p, 15));
+                    all.extend(signal.into_iter().chain([Kill(m, p)]).map(|s| (Part::Process, s)));
                 }
             }
             all.push((Part::Machine, Power(m)));
@@ -64,6 +67,14 @@ impl World {
         let pairs = all.clone().flat_map(|a| all.clone().map(move |b| (a, b)));
         let apart = pairs.filter(|(a, b)| a != b && group(*a) != group(*b));
         apart.filter(|pair| !self.network.cut.contains(pair)).map(|(a, b)| Step::Cut(a, b)).collect()
+    }
+
+    /// The number of the file that a path of a machine's disk leads to, as [`Step::Rot`] and [`Step::Refuse`] take it.
+    pub fn file_number(&self, m: u32, path: &str) -> Option<u32> {
+        match self.machines.get(m as usize)?.disk.find(path) {
+            Ok(crate::disk::Place::Node(n)) => Some(n),
+            _ => None,
+        }
     }
 
     /// The steps that mend every link that is cut.

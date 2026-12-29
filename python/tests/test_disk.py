@@ -20,6 +20,42 @@ class Disk(unittest.TestCase):
         with self.assertRaises(ValueError):
             w.step("room 1/1")  # There is no such machine.
 
+    def test_a_bit_flips_on_the_drive_and_stays_so_after_a_power_cut(self):
+        for disk in (None, "ext4"):
+            w, jvm = world("Hello", disk=disk)
+            w.history = True
+            jvm.put("/data", b"abc")
+            jvm.flip_bit("/data", 1)
+            self.assertEqual(jvm.file("/data"), b"acc")
+            jvm.flip_bit("/data", 2, bit=7)
+            self.assertEqual(w.script()[-1][:4], "rot ")
+            jvm.fail_power()
+            self.assertEqual(jvm.file("/data"), b"ac\xe3")
+            for wrong in (("/data", 3), ("/data", 0, 8), ("/", 0), ("/nothing", 0)):
+                with self.assertRaises(ValueError):
+                    jvm.flip_bit(*wrong)
+        w, jvm = world("Hello", disk="btrfs")
+        jvm.put("/data", b"abc")
+        with self.assertRaisesRegex(ValueError, "cannot be flipped"):
+            jvm.flip_bit("/data", 1)
+
+    def test_what_is_written_and_not_safe_yet_is_listed_with_its_steps(self):
+        w, jvm = world("Careless", disk="ext4")
+        jvm.put("/data/state", b"old")
+        self.assertEqual(jvm.look("writes"), "all that was written is safe\n")
+        w.run(hold=["disk"])
+        waits = jvm.look("writes").splitlines()
+        self.assertRegex(waits[0], r"^/data/state: page 0 is on its way to the disk  \(step page 0/\d+/0\)$")
+        self.assertEqual(waits[-1], "changes of names, sizes and modes wait to be committed  (step commit 0)")
+        # A page that waits isn't on the drive yet as programs read it.
+        with self.assertRaisesRegex(ValueError, "cannot be flipped"):
+            jvm.flip_bit("/data/state", 0)
+        w.step(waits[0].split("(step ")[1].rstrip(")"))
+        self.assertEqual(len(jvm.look("writes").splitlines()), len(waits) - 1)
+        jvm.flip_bit("/data/state", 0)
+        w, jvm = world("Hello")
+        self.assertEqual(jvm.look("writes"), "every write is safe at once: this disk has no file system's rules\n")
+
     def test_a_thread_stays_in_the_middle_of_a_write(self):
         w, jvm = world("Midway", arguments=["over"])
         writer, reader = jvm.begin_all("Thread-0", "Thread-1")

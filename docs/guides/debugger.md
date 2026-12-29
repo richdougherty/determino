@@ -52,7 +52,7 @@ Each command produces the following effect or output:
 | `gcroot Plugins.last.referent` | Show [what keeps an object](failures.md#find-what-keeps-a-class-loader) from being collected |
 | `set Till.balance = 3` | Set a local variable, field, or array element for all threads at once |
 | `can`, `do STEP` | List every action that can happen next (an arriving store, a network packet, or a disk operation), and execute one of them |
-| `look memory` | Inspect a machine part: `machines`, `os`, `processors`, `clock`, `threads`, `memory`, `stores`, `locks`, `jvm`, `heap`, `compiler`, `gone`, `disk`, `console`, `net` |
+| `look memory` | Inspect a machine part: `machines`, `os`, `processors`, `clock`, `threads`, `memory`, `stores`, `locks`, `jvm`, `heap`, `compiler`, `gone`, `disk`, `writes`, `console`, `net`, `links` |
 | `state machines/0/disk 2` | Show the world's own state at a path, two levels deep: every field by the name it has in determino's code |
 | `back`, `keep NAME`, `restore NAME` | Undo the last command, or save and return to a named point. `keep` alone lists the named points with their step counts |
 | `record FILE` | Write the commands that led to the current point into `FILE` |
@@ -278,9 +278,61 @@ You also control external inputs to the current machine:
 | `power`, `kill`, `term` | Cut power and restart the machine; end the current thread's process immediately (`kill`), or ask it to terminate (`term`) |
 | `room 2` | Restrict free disk space to two pages |
 | `cut 1`, `mend 1` | Drop all traffic to and from machine 1; restore connectivity |
+| `partition 0,1 2`, `heal` | Cut every link between groups of machines; mend every cut link |
+| `rot /tmp/state 0 7` | Flip bit 7 of byte 0 of a file [on the drive](../reference/emulated/files.md#a-bit-that-flips-on-the-drive) |
 | `collect`, `fail` | Run the garbage collector now (when `gc=True`); cause what the current thread is about to do to fail |
+| `faults`, `faults 3`, `faults kill 0/0` | List the [faults that can be done now](#inject-faults); do one by its number or its step |
 
 You can undo any of these commands with `back`. They also work in the [VS Code](vs-code.md) debug console and after `:` in the full-screen view below.
+
+## Inject faults
+
+`faults` lists every fault that can be done at this moment, grouped by the part of the world it belongs to. Each line has a number, the [step](../reference/points-and-steps.md#steps), and what the step does. Here `Ann` stands in `Till.pay`:
+
+```console
+> begin Ann
+> until Till.pay:6
+> faults
+THREAD
+  1  wake 0/0/0     its wait is over for no reason
+PROCESS
+  2  signal 0/0/15  it gets a signal
+  3  kill 0/0       somebody kills it
+MACHINE
+  4  power 0        the power fails
+> faults kill 0/0
+did: kill 0/0 somebody kills it
+> why
+over: no thread is left
+> back
+```
+
+`faults 3` does the same by the number. The list changes as the program runs: a thread that stands before a system call adds the errors that the call can fail with, and a datagram on its way adds `lose` and `twice`.
+
+| Group | Faults |
+|---|---|
+| NETWORK | A datagram is lost, arrives twice, or arrives damaged; a connection is reset or given up; a link between two machines is cut or mended |
+| CALL | The system call that a thread stands before fails with one of its usual errors, or transfers fewer bytes |
+| THREAD | A wait ends early or for no reason; a call, a new object, or a thread start fails |
+| PROCESS | A process gets `SIGTERM`, or is killed |
+| MACHINE | The power fails, and the machine starts again |
+
+- Every listed fault can be done. `faults` with a step that is not listed is an error that describes the step, and `faults` with an unknown step is an error that says so.
+- Faults that need a place or an amount are not listed: `room`, `rot`, `tick`, `clock`, and the steps `refuse` and `tear`. Use their own commands, or `do STEP`.
+- A fault is a step, so `script` shows it, `save` keeps it, and `back` undoes it.
+
+`partition` takes groups of machine numbers. It cuts every link between machines of different groups, in both directions, and a machine in no group is alone. `heal` mends every cut link:
+
+```console
+> partition 0,1 2
+cut 4 links: 0/2, 1/2, 2/0, 2/1
+> heal
+mended 4 links: 0/2, 1/2, 2/0, 2/1
+```
+
+`look links` shows each link as open or cut, and each datagram on its way with whether a cut link holds it. `look writes` shows what is written to the disk and not safe yet.
+
+In a script, `world.faults()` returns the same list, and `world.partition([a, b], [c])` and `world.heal()` do the same: see [failures](failures.md#list-the-faults-that-can-happen-now).
 
 ## Save and replay a session
 
@@ -316,6 +368,7 @@ python3 -m determino --source src --memory x86 -cp classes Till
 - `--load FILE` opens a saved session instead of a program.
 - `--line` selects the line debugger. It also runs when input or output is not a terminal, and with `--commands FILE`.
 - `--no-observe` starts without [observing](#see-what-changed-and-who-changed-it). `:observe on` switches it on later.
+- `--serve PORT` and `--attach PORT` run the debugger and the view in [two processes](#run-the-view-apart-from-the-debugger).
 
 Each page has a key. `Tab` and `Shift-Tab` go to the next and the previous page.
 
@@ -328,8 +381,8 @@ Each page has a key. `Tab` and `Shift-Tab` go to the next and the previous page.
 | `5` | HEAP | Objects and bytes by class, and what a collection can let go of |
 | `6` | COMPILER | Which methods are compiled, by which compiler, with which choices, and the compiled code |
 | `7` | OS | Processes, their file descriptors and signals, open files |
-| `8` | DISK | Files, what is not safe yet, file locks |
-| `9` | NETWORK | Sockets, pipes, and packets on their way |
+| `8` | DISK | What is written and not safe yet, each with the step that makes it safe; files; file locks |
+| `9` | NETWORK | Each link between two machines, open or cut; datagrams on their way, and whether a cut link holds them; sockets and pipes |
 | `0` | STATE | The world's own state as a tree: every field of every part. `Enter` opens and closes a line |
 | `Tab` | CLASSES, CLOCK, CONSOLE | Loaded classes; the machine's counter and clocks; console output and the log of commands |
 
@@ -344,6 +397,27 @@ When nothing more can happen, the status line [says why](#see-why-a-run-stops), 
 After each move, the lines that differ from the stop before are highlighted: in bold on a terminal, and with `*` at the start of the line with `--print`. This applies to VARIABLES and MEMORY beside the source, and to the pages THREADS, MEMORY, HEAP, OS, DISK, NETWORK, CLOCK, and STATE. On STATE, a line is highlighted when its own text differs.
 
 `D` opens CHANGES, the list of [what the last move changed](#see-what-changed-and-who-changed-it), under the headings MEMORY, OBJECTS, THREADS, and CONSOLE. `Enter` on a value shows who stored it, and on an object where it was made. `D` or `Esc` closes the list.
+
+`F` opens FAULTS, the list of [faults that can be done now](#inject-faults), under the headings NETWORK, CALL, THREAD, PROCESS, and MACHINE. `Enter` does the fault under the cursor. The status line shows what was done, and the list shows what can be done after it. `Backspace` undoes the fault. `F` or `Esc` closes the list.
+
+```text
+ FAULTS  that can be done now  line 2 of 13
+ NETWORK  packets, connections and links
+>  lose 1         from 10.0.0.2:7000 to 10.0.0.1:7000 "\u{1}"
+   lose 2         from 10.0.0.2:7000 to 10.0.0.1:7000 "\u{2}"
+   mend 0/1       what machine 0 sends gets to machine 1 again
+   cut 1/0        nothing gets from machine 1 to machine 0
+ THREAD  a wait that ends, a call or an object that fails
+   wake 0/0/1     its wait is over for no reason
+ PROCESS  a signal, or the end
+   signal 0/0/15  it gets a signal
+   kill 0/0       somebody kills it
+ MACHINE  the power
+   power 0        the power fails
+   power 1        the power fails
+```
+
+After a fault, NETWORK and DISK show its effect. A cut link reads `link 0 m0 to 1 m1: cut`, and a datagram that it holds reads `held by the cut link`. A lost datagram is gone from the page. Lines that the fault changed are highlighted.
 
 Step with single keys, as in an IDE:
 
@@ -367,6 +441,7 @@ Other keys:
 - `K`: keep the current moment under the next free number. `:keep NAME` gives it a name.
 - `k`: list the kept moments with their step counts. `Enter` returns to the one under the cursor, and `k` or `Esc` closes the list.
 - `D`: list what the last move changed. `:who`, `:born`, and `:tag` work as in the line debugger.
+- `F`: list the faults that can be done now. `Enter` does the one under the cursor. `:partition 0,1 2`, `:heal`, and `:rot FILE BYTE` work as in the line debugger.
 - `M`: go to the next machine. Every page except SOURCE shows the current machine.
 - Arrow keys, `Page Up`, `Page Down`, `Home`, `End`: move the cursor.
 - `/`: show only the lines of the page that contain a text. `/` and `Enter` shows all lines again.
@@ -386,6 +461,31 @@ python3 -m determino --print --keys "n n 3 down enter :look disk" --size 120x40 
 ```
 
 Keys are separated by spaces: single letters, and `up`, `down`, `left`, `right`, `pgup`, `pgdn`, `home`, `end`, `enter`, `tab`, `shift-tab`, `esc`. A word that begins with `:` starts a command, which runs to the next `enter` or to the end. `--frames` prints the screen after each key. A program that is still running 20 seconds after a key is paused.
+
+### Run the view apart from the debugger
+
+The view is a client of the debugger, and the two can run in separate processes. Start the debugger with `--serve` and a port. It has the program and shows nothing:
+
+```sh
+python3 -m determino --serve 4711 --source src -cp classes Till
+```
+
+```console
+Listening at 4711
+```
+
+Attach the view from another terminal:
+
+```sh
+python3 -m determino --attach 4711
+```
+
+- `q` leaves the view, and the debugger keeps the program. Attach again to continue from the same step, with the same kept moments and the same history to go back over. Breakpoints set with `b` belong to the view and are gone.
+- Ctrl-C in the debugger's terminal ends it.
+- Port 0 selects a free port. The port is on this computer and cannot be reached from other computers.
+- `--attach` works with `--print` and `--keys`.
+
+The two processes speak the Debug Adapter Protocol with requests of determino's own. [The debugger's protocol](../reference/debug-protocol.md) lists them, for anyone who writes another view.
 
 ## Debug with jdb or an IDE
 

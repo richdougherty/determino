@@ -119,6 +119,10 @@ pub enum Step {
     /// The drive has written a page of a file from one byte to another, and not the rest yet: machine, file, page, from,
     /// to. On ext4, in whole sectors of 512 bytes, of a page that was on the disk before.
     Tear(u32, u32, u32, u32, u32),
+    /// One bit of a byte of a file is another on the machine's drive, though nobody wrote it: machine, file, byte, bit
+    /// (0 to 7). Whoever reads the byte from now on gets it so, and it outlasts the power. Only of a page that doesn't
+    /// wait to be written, on ext4 or a disk that is sure. See [`crate::disk::Disk::rot`].
+    Rot(u32, u32, u32, u32),
 }
 
 impl Step {
@@ -196,6 +200,7 @@ impl std::fmt::Display for Step {
             Step::Processors(m, n) => write!(f, "processors {m}/{n}"),
             Step::Refuse(m, n, p) => write!(f, "refuse {m}/{n}/{p}"),
             Step::Tear(m, n, p, from, to) => write!(f, "tear {m}/{n}/{p}/{from}/{to}"),
+            Step::Rot(m, n, at, bit) => write!(f, "rot {m}/{n}/{at}/{bit}"),
         }
     }
 }
@@ -259,6 +264,7 @@ impl std::str::FromStr for Step {
             ("written", Some(&[m, n])) => Ok(Step::Disk(m, BackgroundOp::Written(n))),
             ("refuse", Some(&[m, n, p])) => Ok(Step::Refuse(m, n, p)),
             ("tear", Some(&[m, n, p, from, to])) => Ok(Step::Tear(m, n, p, from, to)),
+            ("rot", Some(&[m, n, at, bit])) => Ok(Step::Rot(m, n, at, bit)),
             ("settle", Some(&[m])) => Ok(Step::Settle(m)),
             ("collect", Some(&[m, p])) => Ok(Step::Collect(m, p, false)),
             ("keep", Some(&[m, p, n])) => Ok(Step::Keep(m, p, n)),
@@ -305,7 +311,7 @@ mod tests {
             collect 0/0|collect 0/0/soft|keep 0/0/99|first 0/0/99|forget 0/0/1/2/3|fail 0/0/1|fail 0/0/1/EIO|short 0/0/1/9|early 0/0/1|shut 0/0/1|\
             partly 0/0/1/9|overlook 0/0/1|high 0/0/1|compile 0/0/12/0/5|quick 0/0/12/0|discard 0/0/12|over 0/0/1|\
             order 0/0/plain|order 0/0/own|intrinsic 0/0/all/off|power 0|kill 0/1|signal 0/1/15|tick 0/100|set 0/-5|\
-            slew 0/-5|room 0/-1|refuse 0/3/1|tear 0/3/1/0/512";
+            slew 0/-5|room 0/-1|refuse 0/3/1|tear 0/3/1/0/512|rot 0/3/9/7";
         for text in texts.split('|') {
             let step: Step = text.parse().unwrap();
             assert_eq!(step.to_string(), text);

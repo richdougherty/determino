@@ -22,6 +22,7 @@
 - [Python API](reference/python.md)
 - [Points and steps](reference/points-and-steps.md): terms for where a thread stops and what can happen
 - [Java's debugging protocol](reference/debugging-protocol.md): how `jdb` and IDEs connect to a world, and what they find there
+- [The debugger's protocol](reference/debug-protocol.md): the requests that the full-screen view and editors send, for writing another view
 - [What works, and what is still to do](features.md), and the [software that runs](software.md)
 - [What is emulated](reference/emulated/README.md), part by part, and [what isn't](reference/limits.md)
 

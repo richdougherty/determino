@@ -230,6 +230,40 @@ impl Disk {
         true
     }
 
+    /// One bit of a byte of a file is another on the drive, though nobody wrote it, as on a drive whose contents decay.
+    /// The kernel doesn't notice: whoever reads the byte gets it so, and so it is after a failure of the power. Simple:
+    /// no page is still in the kernel's memory as it was. Only of a page that the drive has as memory has it, on ext4
+    /// or a disk that is sure: btrfs keeps a sum of each page and would tell, which isn't modelled, and neither is APFS.
+    pub fn rot(&mut self, n: Node, at: usize, bit: u32) -> bool {
+        if bit > 7 || self.btrfs.is_some() || self.apfs.is_some() || !self.on_drive(n, at) {
+            return false;
+        }
+        let Some(File { what: FileKind::File(b), .. }) = self.nodes.get_mut(&n) else { return false };
+        b[at] ^= 1 << bit;
+        let Some(e) = &mut self.ext4 else { return true };
+        let (p, within) = ((at / e.page) as u32, at % e.page);
+        let there = match e.arrived.values_mut().rev().find(|a| (a.0, a.1) == (n, p)) {
+            Some(a) => Some(&mut a.2),
+            None => e.blocks.entry(n).or_default().get_mut(&p),
+        };
+        if let Some(byte) = there.and_then(|bytes| bytes.get_mut(within)) {
+            *byte ^= 1 << bit;
+        }
+        true
+    }
+
+    /// Whether this byte of a file's contents is on the drive as programs read it: the file isn't a link, and on ext4
+    /// the byte's page has a place and doesn't wait to be written.
+    fn on_drive(&self, n: Node, at: usize) -> bool {
+        let is_there = |f: &File| matches!(&f.what, FileKind::File(b) if at < b.len()) && !f.is_link();
+        if !self.nodes.get(&n).is_some_and(is_there) {
+            return false;
+        }
+        let Some(e) = &self.ext4 else { return true };
+        let p = (at / e.page) as u32;
+        e.kept.get(&n).is_some_and(|k| k.placed.contains(&p) && !k.pages.contains_key(&p) && !k.lost.contains(&p))
+    }
+
     /// The next time that this page of a file is brought to the drive, it can't write it. Only on ext4.
     pub fn fail_next_write(&mut self, n: Node, page: u32) -> bool {
         self.ext4.is_some() && self.nodes.contains_key(&n) && self.refuses.insert((n, page))

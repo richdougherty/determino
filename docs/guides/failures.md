@@ -135,6 +135,52 @@ write fd 3 "wo"
 
 From Java, the methods of `EmulatedThread` are `fail("ENOSPC")`, `possibleErrors()`, and `transferAtMost(1)`. In the debugger, `fail ENOSPC` fails the call the current thread stands before.
 
+## List the faults that can happen now
+
+`world.faults()` returns every fault that can be done at this moment. Each has the part of the world it belongs to (`network`, `call`, `thread`, `process`, or `machine`), a step for `world.step`, and a description. The thread in `Save` stands before its write again:
+
+```python
+world = determino.World()
+jvm = world.java("classes", "Save")
+jvm.main.until("Save.main:17").until(determino.text("write fd"))
+for fault in world.faults():
+    if fault.part in ("call", "machine"):
+        print(fault.part, fault.step)
+world.step("fail 0/0/0/ENOSPC")
+world.run()
+print(jvm.console, end="")
+```
+
+```text
+call fail 0/0/0/ENOSPC
+call fail 0/0/0/EIO
+call fail 0/0/0/EFBIG
+call short 0/0/0/1
+machine power 0
+No space left on device; kept: one
+```
+
+- Every listed fault was tried on a copy of the world, so `world.step(fault.step)` succeeds.
+- Faults that need a place or an amount are not listed: a full disk (`room`), time and the clocks, and the disk steps `refuse`, `tear`, and `rot`.
+- `world.partition([a, b], [c])` cuts every link between machines of different groups, and `world.heal()` mends every cut link: see [several machines](several-machines.md#cut-the-network).
+- In Java, `world.faults()` returns a list of `Fault` records, and `world.partition(List.of(a, b), List.of(c))` and `world.heal()` do the same.
+- In the debugger, [`faults`](debugger.md#inject-faults) prints the list and does one of them. In the full-screen view, `F` opens the list.
+
+## Flip a bit on the drive
+
+`flip_bit` changes one bit of a file on the machine's drive. No program wrote it, the kernel reports no error, and the next read returns the changed byte:
+
+```python
+jvm.flip_bit("/tmp/state", 0)
+print(jvm.file("/tmp/state"))
+```
+
+```text
+b'nne'
+```
+
+The state was `one`, and bit 0 of its first byte is flipped. The change survives a power failure. It is available on a disk without file system rules and on `disk="ext4"`: see [files](../reference/emulated/files.md#a-bit-that-flips-on-the-drive). In Java it is `machine.flipBit(path, byte, bit)`, and in the debugger `rot FILE BYTE [BIT]`.
+
 For other failures of the outside world, see [power cuts](power-cuts.md), [networks between machines](several-machines.md), and [steps](../reference/points-and-steps.md#steps) such as `room` for a full disk and `refuse` for a page that the drive cannot write.
 
 ## Run garbage collection between steps

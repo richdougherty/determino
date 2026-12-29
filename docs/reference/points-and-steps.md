@@ -65,6 +65,7 @@ Name classes with or without their package, and nested classes as `Outer$Inner`.
 | `room m/n` \* | the disk is full except for `n` pages of 4096 bytes; -1 restores free space |
 | `refuse m/n/p` \* | on ext4: the drive refuses to write page `p` of file `n` the next time it receives it |
 | `tear m/n/p/from/to` \* | on ext4: the drive writes page `p` of file `n` from byte `from` to byte `to`, and [not the rest yet](emulated/files.md#a-page-that-is-half-written) |
+| `rot m/n/byte/bit` \* | one bit (0 to 7) of a byte of file `n` [flips on the drive](emulated/files.md#a-bit-that-flips-on-the-drive), though no program wrote it. Not on btrfs and APFS |
 | `kill m/p` \* | process `p` ends, and its program has no say in it: what it had open is closed, and its locks are released |
 | `signal m/p/n` \* | the process receives signal `n`: 15 is `SIGTERM`, for which a JVM runs its shutdown hooks. Not on Windows |
 | `power m` \* | the power fails, and the machine starts again |

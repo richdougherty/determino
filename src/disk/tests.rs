@@ -160,6 +160,33 @@ fn a_page_that_the_drive_was_writing_is_old_and_new_by_sectors_after_a_failure()
 }
 
 #[test]
+fn a_bit_that_rots_on_the_drive_is_read_so_and_outlasts_the_power() {
+    let old: [(&str, &[u8]); 1] = [("/a", &[1, 2, 3, 4, 5])];
+    let bytes = |d: &Disk| d.bytes(&d.find("/a").unwrap()).unwrap().to_vec();
+    let mut sure = disk(&old);
+    sure.ext4 = None;
+    for mut d in [disk(&old), sure] {
+        let a = at(&d, "/a").unwrap();
+        assert!(!d.rot(a, 5, 0) && !d.rot(a, 0, 8) && !d.rot(ROOT, 0, 0) && !d.rot(99, 0, 0));
+        assert!(d.rot(a, 4, 7) && d.rot(a, 1, 0));
+        assert_eq!(bytes(&d), [1, 3, 3, 4, 0x85]);
+        d.power_fail();
+        assert_eq!(bytes(&d), [1, 3, 3, 4, 0x85]);
+        // Twice is as it was.
+        assert!(d.rot(a, 4, 7));
+        assert_eq!(bytes(&d), [1, 3, 3, 4, 5]);
+    }
+    // A page that waits to be written isn't on the drive as programs read it.
+    let mut d = disk(&old);
+    let a = at(&d, "/a").unwrap();
+    d.write(a, 0, &[9], 0);
+    assert!(!d.rot(a, 0, 0) && d.rot(a, 4, 0));
+    for mut other in [on_btrfs(&old), on_apfs(&old)] {
+        assert!(!other.rot(a, 0, 0));
+    }
+}
+
+#[test]
 fn an_attribute_after_a_failure_is_as_safe_as_a_mode_and_goes_along_with_a_copy() {
     let old: [(&str, &[u8]); 1] = [("/a", &[1])];
     for mut d in [disk(&old), on_btrfs(&old), on_apfs(&old)] {

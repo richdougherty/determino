@@ -5,7 +5,7 @@ from __future__ import annotations
 import contextlib
 import json
 import os
-from typing import Iterable, Iterator, Mapping, Optional, Union
+from typing import Iterable, Iterator, Mapping, NamedTuple, Optional, Union
 
 from . import _kept
 from ._determino import World as _NativeWorld
@@ -67,6 +67,18 @@ class Waits:
     def __repr__(self) -> str:
         on = f" on {self.on}" if self.on else ""
         return f"<{self.thread} {self.state}{on}{f', held by {self.owner}' if self.owner else ''}>"
+
+
+class Fault(NamedTuple):
+    """A fault that can be brought about now: one entry of `World.faults`.
+
+    part: the part of the world it belongs to: "network", "call", "thread", "process" or "machine".
+    step: the step as text for `World.step`, such as `lose 3`, `fail 0/0/0/EPIPE` or `power 0`.
+    description: the step and what it does, as `World.describe` returns it."""
+
+    part: str
+    step: str
+    description: str
 
 
 class World:
@@ -397,11 +409,11 @@ class World:
         """Returns the names given with `tag`: machine, process, address, name."""
         return self._native.tags()
 
-    def faults(self) -> list[tuple[str, str, str]]:
-        """Returns every fault that can be brought about now, each as (part, step, description). The part is `network`, `call`,
-        `thread`, `process` or `machine`; the step is text for `step`, such as `lose 3`, `fail 0/0/0/EPIPE` or `power 0`.
-        Each was tried on a copy of the world, so each can be done."""
-        return self._native.faults()
+    def faults(self) -> list[Fault]:
+        """Returns every fault that can be brought about now, ordered by part: network, call, thread, process, machine.
+        Each was tried on a copy of the world, so `step(fault.step)` succeeds. Faults that need a place or an amount are
+        not listed: `room`, `refuse`, `tear`, `rot`, and the clock's steps."""
+        return [Fault(*f) for f in self._native.faults()]
 
     def partition(self, *groups: Iterable[Machine]) -> None:
         """Cuts every link between machines of different groups, in both directions. A machine in no group is alone."""

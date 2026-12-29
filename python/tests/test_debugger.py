@@ -495,6 +495,81 @@ class Talks(unittest.TestCase):
         self.say("back")
         self.assertIn(f"after {steps} steps", self.say("go"))
 
+    def test_faults_are_listed_by_part_and_one_is_done_by_its_number_or_its_step(self):
+        listed = self.say("faults")
+        # A machine with Windows has no signal.
+        self.assertRegex(listed, r"^PROCESS\n( +\d+ +signal 0/0/15 +\S.*\n)? +\d+ +kill 0/0 +\S.*\nMACHINE\n +\d+ +power 0 +the power fails$")
+        count = len(listed.splitlines()) - 2
+        # The list alone changes nothing: there is nothing to go back over, and `record` doesn't write it.
+        self.assertEqual((self.debugger.undo, self.debugger.recorded), ([], []))
+        number = re.search(r"(\d+) +kill 0/0", listed)[1]
+        self.assertEqual(self.say(f"faults {number}"), "did: kill 0/0 somebody kills it")
+        self.assertEqual(self.debugger.world.threads, [])
+        self.assertNotIn("kill", self.say("faults"))
+        self.say("back")
+        self.assertEqual(len(self.debugger.world.threads), 1)
+        self.assertIn("did: power 0 the power fails", self.say("faults power 0"))
+        self.assertEqual(self.debugger.world.script()[-1], "power 0")
+        # What can't be done is refused, and why.
+        self.assertEqual(self.say("faults 99"), f"there is no fault 99: `faults` lists {count}")
+        self.assertIn('no step is written "wander 1"', self.say("faults wander 1"))
+        self.assertIn("not a fault that can be done now: room 0/2", self.say("faults room 0/2"))
+        self.assertIn("not a fault that can be done now: lose 7", self.say("faults lose 7"))
+
+    def machines(self, count):
+        """A debugger for so many machines that send one another datagrams, and what it says to commands."""
+        w, said = determino.World(), []
+        for n in range(count):
+            w.java(CLASSES, "Machines", arguments=["datagram"], name=f"m{n}")
+        w.lossy = True
+        d = Debugger(w, None, said.append)
+
+        def say(*commands):
+            said.clear()
+            for c in commands:
+                d.command(c)
+            return "\n".join(said)
+        return d, say
+
+    def test_a_partition_cuts_the_links_between_groups_and_heal_mends_them(self):
+        d, say = self.machines(3)
+        self.assertEqual(say("partition 0,2 1"), "cut 4 links: 0/1, 1/0, 1/2, 2/1")
+        self.assertIn("link 1 m1 to 0 m0: cut\n", d.machine.look("links"))
+        self.assertIn("link 0 m0 to 2 m2: open\n", d.machine.look("links"))
+        self.assertEqual(say("partition 0,2"), "no link to cut: these groups are apart already")
+        self.assertEqual(say("partition 0 1 2"), "cut 2 links: 0/2, 2/0")
+        self.assertEqual(say("heal"), "mended 6 links: 0/1, 0/2, 1/0, 1/2, 2/0, 2/1")
+        self.assertEqual(say("heal"), "no link is cut")
+        say("back", "back")
+        self.assertEqual(d.machine.look("links").count(": cut\n"), 6)
+        for wrong, why in (("partition", "partition which machines?"), ("partition 0,3", "there is no machine 3: the machines are 0 to 2"),
+                           ("partition 0,1 1", "machine 1 is in two groups"), ("partition a", "a is not a group of machines")):
+            self.assertIn(why, say(wrong))
+
+    def test_a_packet_that_a_cut_link_holds_is_seen_and_lost(self):
+        d, say = self.machines(2)
+        # Without time, or machine 0 would wait for its second and then give up.
+        say("partition 0 1", "hold time", "go")
+        self.assertRegex(d.machine.look("links"), r'packet 1, machine 1 to 0: .* "\\u\{1\}", held by the cut link\n')
+        self.assertIn("NETWORK\n", say("heal", "faults"))
+        self.assertRegex(say("faults lose 1"), r"^did: lose 1 from \S+ to \S+ ")
+        links = d.machine.look("links")
+        self.assertEqual(("packet 1," in links, "packet 2," in links), (False, True))
+        say("go")
+        self.assertEqual(d.world.machines[0].console.splitlines()[0], "got 2 from m1")
+
+    def test_a_bit_of_a_file_is_flipped_on_the_drive(self):
+        first = self.debugger.machine.file("/app/Buffers.class")[0]
+        self.assertEqual(self.say("rot /app/Buffers.class 0 7"), "bit 7 of byte 0 of /app/Buffers.class is flipped")
+        self.assertEqual(self.debugger.machine.file("/app/Buffers.class")[0], first ^ 0x80)
+        self.assertEqual(self.debugger.world.script()[-1].split("/")[2:], ["0", "7"])
+        self.say("back")
+        self.assertEqual(self.debugger.machine.file("/app/Buffers.class")[0], first)
+        self.assertIn("/app/Nothing.class is not a file on the disk of machine 0", self.say("rot /app/Nothing.class 0"))
+        self.assertIn("cannot be flipped", self.say("rot /app/Buffers.class 0 8"))
+        self.assertIn("cannot be flipped", self.say("rot /app/Buffers.class 99999999"))
+        self.assertIn("rot which byte?", self.say("rot /app/Buffers.class"))
+
     def test_look_shows_a_component_or_some_lines_of_it(self):
         self.say("go")
         self.assertIn("-- memory: ", self.say("look"))

@@ -1,6 +1,8 @@
 """The Debug Adapter Protocol for a world: an editor such as VS Code debugs a Java program in it, and all there is besides.
 
-`python3 -m determino.dap` speaks it at its input and output, or with one client on `--port N`."""
+`python3 -m determino.dap` speaks it at its input and output, or with one client on `--port N`. `serve` keeps one program
+for clients that come one after the other, which is `python3 -m determino --serve PORT`. The requests are listed in
+`docs/reference/debug-protocol.md`."""
 from __future__ import annotations
 
 import argparse
@@ -21,7 +23,7 @@ from ._points import typed
 from ._expressions import Refused, Scope, follow
 from ._picture import picture
 from ._sources import Sources
-from .debugger import COMMANDS, MAX_UNDO, Debugger, Effect, at_work, full_name, leaves, name_of, position
+from .debugger import COMMANDS, MAX_UNDO, Debugger, Effect, at_work, effect_of, full_name, leaves, name_of, position
 
 #: What a client asks for that has no value.
 NO_VALUE = (NotModelled, Refused, ValueError, KeyError, IndexError, AttributeError, TypeError, OverflowError)
@@ -98,17 +100,26 @@ class Failed(Exception):
 class Adapter:
     """One client, and the program that it debugs."""
 
-    def __init__(self, wire: Wire):
-        self.wire = wire
-        self.asked: queue.Queue[Optional[dict]] = queue.Queue()
-        self.later: list[dict] = []
+    def __init__(self, wire: Optional[Wire], program: Optional[dict] = None):
+        """`program` is what `launch` takes: with it, a client that sends `attach` gets this program."""
+        self.program = program
         self.world = World()
         self.debugger: Optional[Debugger] = None
         self.sources = Sources("", [])
-        self.breaks: dict[str, list[Break]] = {}
-        self.filters: set[str] = set()
         self.ids = 0
         self.threads: list[tuple[int, int, int]] = []
+        self.main: Optional[str] = None
+        #: The client wants the program ended, not only to leave it.
+        self.is_ended = False
+        self.meet(wire)
+
+    def meet(self, wire: Optional[Wire]) -> None:
+        """A client comes: what the one before it set and was told is forgotten, and the program is as it was left."""
+        self.wire = wire
+        self.asked: queue.Queue[Optional[dict]] = queue.Queue()
+        self.later: list[dict] = []
+        self.breaks: dict[str, list[Break]] = {}
+        self.filters: set[str] = set()
         self.known: set[int] = set()
         self.printed: dict[int, int] = {}
         # What the client has numbers for, until the program goes on.
@@ -121,17 +132,19 @@ class Adapter:
         self.chosen: Optional[tuple[int, int, int]] = None
         self.is_configured = self.is_launched = self.is_over = False
         self.stops_first = self.stops_last = False
-        self.main: Optional[str] = None
-        self.is_loaded = False
+        self.is_loaded = self.is_resumed = False
         self.next_action: Optional[Callable[[], None]] = None
 
     # The conversation
 
     def run(self) -> None:
+        # Its own names for the two: the next client has others, and this one's end is not the next one's.
+        wire, asked = self.wire, self.asked
+
         def read() -> None:
-            for message in self.wire:
-                self.asked.put(message)
-            self.asked.put(None)
+            for message in wire:
+                asked.put(message)
+            asked.put(None)
 
         threading.Thread(target=read, daemon=True).start()
         while not self.is_over:
@@ -210,6 +223,17 @@ class Adapter:
         # Breakpoints that came before are put to the class files now.
         self.start_if_ready()
 
+    def on_attach(self, asked: dict) -> None:
+        """The client takes the program that this debugger was started with: from its beginning, or where the client
+        before left it."""
+        if self.debugger is None:
+            if self.program is None:
+                raise Failed("this debugger was started without a program: send launch")
+            return self.on_launch({**self.program, **asked})
+        self.stops_first, self.stops_last = True, bool(asked.get("stopAtEnd"))
+        self.is_launched = self.is_resumed = True
+        self.start_if_ready()
+
     def on_configuration_done(self, _: dict) -> None:
         self.is_configured = True
         self.start_if_ready()
@@ -221,7 +245,9 @@ class Adapter:
             for b in breaks:
                 if b.reason == "breakpoint":
                     self.event("breakpoint", reason="changed", breakpoint=self.placed(b))
-        if self.is_loaded:
+        if self.is_resumed:
+            self.next_action = self.stop_where_left
+        elif self.is_loaded:
             self.next_action = self.stop_where_saved
         elif self.stops_first:
             self.next_action = self.stop_at_main
@@ -232,6 +258,12 @@ class Adapter:
         """Where the session was saved, with a thread that is in the program's own code, if one is."""
         self.stopped("entry", at_work(self.world), description="At saved state")
 
+    def stop_where_left(self) -> None:
+        """Where the client before left the program, with the thread that it looked at."""
+        t = self.debugger.thread
+        t = t if not t.is_gone else next(iter(self.world.threads), None)
+        self.stopped("entry", t, description="Attached") if t else self.stopped_for_good()
+
     def stop_at_main(self) -> None:
         """To where the program itself begins, if that is known."""
         main = self.world.threads[0]
@@ -239,10 +271,12 @@ class Adapter:
             self.world._run_to([([main.who], Point("method", f"{self.main}.main"))], max_steps=100 * SLICE)
         self.stopped("entry", main)
 
-    def on_disconnect(self, _: dict) -> None:
+    def on_disconnect(self, asked: dict) -> None:
         self.is_over = True
+        self.is_ended = self.is_ended or bool(asked.get("terminateDebuggee"))
 
     def on_terminate(self, _: dict) -> None:
+        self.is_ended = True
         self.next_action = lambda: self.event("terminated")
 
     # Where it is to stop
@@ -769,7 +803,7 @@ class Adapter:
         d = self.debugger
         said = d.output_of(words, t, call)
         # `back` changes nothing in a world: it takes up an earlier one.
-        if COMMANDS[name].effect in (Effect.WORLD, Effect.HISTORY) or d.world is not self.world:
+        if effect_of(COMMANDS[name], words.split()[1:]) in (Effect.WORLD, Effect.HISTORY) or d.world is not self.world:
             self.world = d.world
             self.forget()
 
@@ -844,6 +878,14 @@ class Adapter:
         known = {"thread": "/".join(map(str, found[:3])), "step": found[3]} if found else {}
         return {"shown": self.debugger.origin_said(of, at, made), "observed": self.world.observed, **known}
 
+    def on_world_faults(self, _: dict) -> dict:
+        """The faults that can be done now: each with its `number` in the debugger's list `faults`, the `part` of the
+        world that it is one of (`network`, `call`, `thread`, `process` or `machine`), its `step`, and `about`, what
+        the step does. `worldCommand` with the words `faults STEP` does one."""
+        if self.debugger is None:
+            raise Failed("the program has not started yet")
+        return {"faults": self.debugger.faults()}
+
     def on_world_steps(self, _: dict) -> dict:
         """Each thing that can happen next, what it does, and what it is a step of: a thread, or a part of the machines
         (`memory`, `network`, `disk`, `time` or `other`)."""
@@ -909,8 +951,14 @@ class Adapter:
         return {"exceptionId": class_name(e), "description": str(fields(e).get("detailMessage") or ""),
                 "breakMode": "always" if found[1] else "unhandled"}
 
-    def on_source(self, _: dict) -> None:
-        raise Failed("no source code available")
+    def on_source(self, asked: dict) -> dict:
+        """The text of one of the program's source files, for a client that can't read the file itself."""
+        path = (asked.get("source") or {}).get("path") or ""
+        name = self.sources.named(path)
+        found = name and self.sources.path(name)
+        if not found:
+            raise Failed("no source code available")
+        return {"content": pathlib.Path(found).read_text(encoding="utf-8", errors="replace"), "mimeType": "text/x-java"}
 
     def forget(self) -> None:
         """What was shown is no longer so."""
@@ -935,6 +983,25 @@ def is_count(wanted: str, count: int) -> bool:
         return True
     n = int(m[2])
     return {"==": count == n, ">": count > n, "<=": count <= n, "<": count < n, "%": n and count % n == 0}.get(m[1], count >= n)
+
+
+def serve(port: int, program: dict, said: Callable[[str], None] = print) -> int:
+    """Keeps one program for clients that come to this port one after the other and send `attach`. Who leaves with
+    `disconnect` leaves the program as it is for the next; `terminate`, or `disconnect` with `terminateDebuggee`, ends
+    it. The port is this computer's own: no other computer reaches it."""
+    adapter = Adapter(None, program)
+    with socket.create_server(("127.0.0.1", port)) as s:
+        said(f"Listening at {s.getsockname()[1]}")
+        while not adapter.is_ended:
+            client, _ = s.accept()
+            with client, client.makefile("rb") as reader, client.makefile("wb") as writer:
+                adapter.meet(Wire(reader, writer))
+                try:
+                    adapter.run()
+                except (OSError, ValueError):
+                    # The client went away in the middle of an answer.
+                    pass
+    return 0
 
 
 def main(args: Optional[list[str]] = None) -> int:

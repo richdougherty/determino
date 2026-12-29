@@ -10,7 +10,7 @@ import tempfile
 import threading
 import unittest
 
-from support import CLASSES, GUESTS, environment
+from support import CLASSES, GUESTS, ROOT, environment
 
 import determino
 from determino.dap import Adapter, Wire
@@ -352,6 +352,40 @@ class Editor(unittest.TestCase):
         self.assertIn("nothing kept as her; near matches: here", self.refused("worldChanges", name="her"))
         self.asks("worldCommand", words="observe off")
         self.assertEqual(self.asks("worldOrigin", **where), {"shown": "not observed: `observe on` notes it from then on", "observed": False})
+
+    def test_the_faults_that_can_be_done_are_listed_and_one_is_done_by_a_command(self):
+        self.begins([36])
+        self.stops()
+        faults = self.asks("worldFaults")["faults"]
+        # A machine with Windows has no signal.
+        found = [(f["part"], f["step"]) for f in faults if not f["step"].startswith("signal ")]
+        self.assertEqual(found, [("process", "kill 0/0"), ("machine", "power 0")])
+        self.assertEqual([f["number"] for f in faults], list(range(1, len(faults) + 1)))
+        self.assertEqual(faults[-1]["about"], "the power fails")
+        # The list alone moves nothing.
+        self.assertEqual(self.asks("worldCommand", words="faults")["changed"], False)
+        done = self.asks("worldCommand", words="faults power 0")
+        self.assertEqual((done["result"], done["changed"]), ("did: power 0 the power fails", True))
+        self.until("stopped")
+        self.assertIn("not a fault that can be done now", self.asks("worldCommand", words="faults lose 1")["result"])
+        self.until("stopped")
+        self.asks("worldCommand", words="back 2")
+        self.assertEqual(self.stops()[1:], ("shop.Till.main", 36))
+
+    def test_every_request_is_on_the_page_of_the_protocol(self):
+        page = (ROOT / "docs" / "reference" / "debug-protocol.md").read_text(encoding="utf-8")
+        handlers = [name for name in vars(Adapter) if name.startswith("on_")]
+        requests = [re.sub("_([a-z])", lambda m: m[1].upper(), name[3:]) for name in handlers]
+        self.assertGreater(len([r for r in requests if r.startswith("world")]), 10)
+        self.assertEqual([r for r in requests if f"`{r}`" not in page], [])
+        # And the page names no request of the debugger's own that there isn't.
+        self.assertEqual([r for r in set(re.findall(r"`(world[A-Z]\w*)`", page)) if r not in requests], [])
+
+    def test_a_source_file_of_the_program_is_given_as_text(self):
+        self.begins([36])
+        self.stops()
+        self.assertIn("class Till", self.asks("source", source={"path": TILL})["content"])
+        self.assertIn("no source code available", self.refused("source", source={"path": __file__}))
 
     def test_variables_that_the_last_move_changed_are_marked_and_a_tag_is_shown(self):
         self.begins([15])
