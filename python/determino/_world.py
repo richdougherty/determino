@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import fnmatch
 import json
 import os
 from typing import Iterable, Iterator, Mapping, NamedTuple, Optional, Union
@@ -19,17 +20,31 @@ from ._thread import Hold, Thread
 
 class Ended:
     """How a run ended. `thread` is the thread standing at a point, and `point` is that point. Without those, either nothing else
-    can happen except perhaps what was held (`rests`), or the step limit was reached (`limit`)."""
+    can happen except perhaps what was held (`rests`), or the step limit was reached (`limit`).
 
-    def __init__(self, reason: str, thread: Optional[Thread], point: Optional[Point], steps: int):
+    steps_by_thread: the threads that took steps in the run, each with its count, the busiest first. Steps that are no
+        thread's (time, the disk, the network) are in `steps` only.
+    seconds: how far the world's time advanced during the run, on the machine where it advanced furthest."""
+
+    def __init__(self, reason: str, thread: Optional[Thread], point: Optional[Point], steps: int,
+                 steps_by_thread: Iterable[tuple[Thread, int]] = (), seconds: float = 0.0):
         self.reason, self.thread, self.point, self.steps = reason, thread, point, steps
+        self.steps_by_thread = sorted(steps_by_thread, key=lambda t: -t[1])
+        self.seconds = seconds
 
     def __bool__(self) -> bool:
         return self.thread is not None
 
     def __repr__(self) -> str:
         where = f"{self.thread} at {self.point}" if self.thread else self.reason
-        return f"<{where} after {self.steps} steps>"
+        return f"<{where} after {self.steps} steps{self._spent() if self.reason == 'limit' else ''}>"
+
+    def _spent(self) -> str:
+        """Where a run that reached its limit spent its steps, and how far time advanced: what a script needs to see that a
+        timer thread kept the run alive."""
+        most = [f"{100 * n // max(self.steps, 1)}% {t.name or t._step_id}" for t, n in self.steps_by_thread[:3]]
+        time = f"; {self.seconds:.6g} s of the world's time" if self.seconds >= 0.001 else ""
+        return (": " + ", ".join(most) if most else "") + time
 
 
 class Rest:
@@ -200,11 +215,12 @@ class World:
 
     def run(self, until: object = None, *, hold: Iterable[Hold] = (), only: Iterable[Thread] = (),
             max_steps: int = 100_000_000, seconds: Optional[float] = None, turn: int = 10_000,
-            chaos: Optional[int] = None) -> Ended:
+            chaos: Optional[int] = None, again: bool = False) -> Ended:
         """Runs in a plain schedule until a thread stands at one of the points, or nothing else can happen.
 
         until: a point, several points, or a dict mapping threads to their points.
-        hold: what stands still: threads (with their unflushed stores) and any of "disk", "network", or "time". "disk" keeps
+        hold: what stands still: threads (with their unflushed stores) and any of "disk", "network", or "time". A thread
+            can be given by its name, or by a pattern such as `"pool-*"` for every live thread whose name matches. "disk" keeps
             unsynced writes unsafe instead of flushing pending disk work when idle (Linux gets to it within half a minute).
             "network" keeps sent socket data in flight until `step("arrive ...")` instead of delivering it at once, and a
             datagram until `step("deliver ...")`. "time" stops time from advancing when idle (otherwise time advances
@@ -216,25 +232,69 @@ class World:
         turn: maximum steps a thread runs before the next thread gets a turn.
         chaos: a seed for a run that is legal but unusual: threads take turns in a random order for random lengths, stores and
             network data arrive late and in pieces, reads and writes transfer only a part, and waits end early or late. A correct
-            program still completes. The same seed on the same world gives the same run."""
-        return self._run_to(points_by_thread(until), hold, only, max_steps=max_steps, seconds=seconds, turn=turn, chaos=chaos)
+            program still completes. The same seed on the same world gives the same run.
+        again: a thread that stands at one of the points now passes it and stops the run when it reaches a point the next
+            time. Without it, such a thread ends the run at once, after 0 steps."""
+        return self._run_to(points_by_thread(until), hold, only, max_steps=max_steps, seconds=seconds, turn=turn, chaos=chaos,
+                            past=self.threads if again else ())
 
     def _run_to(self, points: list[tuple[list[tuple[int, int, int]], Point]], hold: Iterable[Hold] = (), only: Iterable[Thread] = (),
                 *, max_steps: int, seconds: Optional[float] = None, turn: int = 10_000, chaos: Optional[int] = None,
                 past: Iterable[Thread] = ()) -> Ended:
         """`run`, with the points as `points_by_thread` gives them. The point where a thread of `past` stands now doesn't
         count until it has left it."""
-        hold = list(hold)
+        hold = self._held(hold)
         parts = {h for h in hold if isinstance(h, str)}
-        if unknown := parts - {"disk", "network", "time"}:
-            raise ValueError(f"{', '.join(sorted(unknown))}: expected a thread, \"disk\", \"network\", or \"time\"")
-        reason, who, reached, steps = self._native.run(
+        reason, who, reached, steps, by_thread, gone = self._native.run(
             [t.who for t in hold if not isinstance(t, str)], [t.who for t in only],
             [(threads, p.words) for threads, p in points], turn, max_steps,
             0.0 if "time" in parts else seconds, "network" not in parts, "disk" not in parts, chaos,
             [t.who for t in past], self._profile._native if self._profile else None)
         thread = Thread(self, who) if who is not None else None
-        return Ended(reason, thread, points[reached][1] if reached is not None else None, steps)
+        return Ended(reason, thread, points[reached][1] if reached is not None else None, steps,
+                     [(Thread(self, t), n) for t, n in by_thread], gone)
+
+    def _held(self, hold: Iterable[Hold]) -> list[Hold]:
+        """What to hold, with each name or pattern of threads replaced by the live threads it names."""
+        held: list[Hold] = []
+        threads: Optional[list[Thread]] = None
+        for h in hold:
+            if not isinstance(h, str) or h in ("disk", "network", "time"):
+                held.append(h)
+                continue
+            threads = self.threads if threads is None else threads
+            named = [t for t in threads if fnmatch.fnmatchcase(t.name or "", h)]
+            if not named:
+                names = ", ".join(sorted({t.name for t in threads if t.name}))
+                raise ValueError(f"{h}: expected a thread, \"disk\", \"network\", \"time\", or the name of a live thread ({names})")
+            held.extend(named)
+        return held
+
+    def pass_time(self, seconds: float, hold: Iterable[Hold] = (), *, max_steps: int = 100_000_000) -> Ended:
+        """Lets this much of the world's time go by. Threads run as in `run` whenever a wait of theirs ends within that time;
+        then the clocks of all machines advance by what is left of it."""
+        ended = self.run(hold=hold, seconds=seconds, max_steps=max_steps)
+        if ended.reason == "rests" and seconds - ended.seconds > 0:
+            for m in self.machines:
+                m.tick(seconds - ended.seconds)
+            ended.seconds = seconds
+        return ended
+
+    def where(self) -> str:
+        """One line for each live thread: its name, whether it can go or what it waits for, and its innermost two calls
+        outside the JDK. Print it after a run to see where everything stands."""
+        waits = {w.thread.who: w for w in self.waits()}
+        lines = []
+        for t in self.threads:
+            w = waits.get(t.who)
+            state = "can go" if t.can_go else (w.state.lower().replace("_", " ") if w else "waits")
+            if w and w.on:
+                state += f" for {w.on}" + (f", held by {w.owner.name or w.owner._step_id}" if w.owner else "")
+            own = [c for c in t.calls if c.class_name]
+            calls = [c for c in own if not c.class_name.startswith(("java.", "jdk.", "sun."))][:2] or own[:1]
+            at = " < ".join(f"{c.class_name}.{c.method}" + (f":{c.line}" if c.line is not None else "") for c in calls)
+            lines.append(f"{t.name or t._step_id}: {state}" + (f"; in {at}" if at else ""))
+        return "\n".join(lines)
 
     @property
     def history(self) -> bool:
