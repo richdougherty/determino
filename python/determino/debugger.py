@@ -1365,6 +1365,9 @@ def main(args: list[str]) -> int:
             print(e, file=sys.stderr)
             return 2
     d = Debugger(world, a.source, made=made, observes=not a.no_observe)
+    if not a.load:
+        # As on the full screen: a session begins at the program's first line, not at the JVM's first step.
+        d.command(f"until {a.main}.main")
     if a.commands:
         with open(a.commands, encoding="utf-8") as f:
             for line in f:

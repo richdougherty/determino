@@ -85,7 +85,8 @@ class Thread:
             if not self.can_go:
                 own = self._world._native.waiting(self.who)
                 hint = "; it is waiting for its own stores to reach memory (use `until` or the machine's `settle()`)" if own else ""
-                raise NotReached(f"{self} cannot continue: next step is {self.next_step}{hint}")
+                name = self.name
+                raise NotReached(f"thread {self._step_id}{f' {name!r}' if name else ''} cannot continue: next step is {self.next_step}{hint}")
             self._world.step(self._step_id)
         return self
 

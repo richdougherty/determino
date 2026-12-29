@@ -1,5 +1,10 @@
 # Changes
 
+## 0.60.0, 29 December 2026
+
+- The line debugger starts at the first line of `main`, as the full-screen view does. `back` from there goes to the JVM's first step.
+- A step that is refused names its thread as `thread 0/0/1 'one' cannot continue`.
+
 ## 0.59.0, 29 December 2026
 
 - [A tour of the debugger](docs/guides/debugger-tour.md) walks through one full-screen session key by key, showing each screen as the debugger prints it: stepping, the pages, what changed and who stored a value, going back, a breakpoint and a watch, a kept moment, a fault, and a deadlock. `scripts/debugger_tour.py` generates the screens from the keys named on the page, and `--check` reports whether the page is up to date.

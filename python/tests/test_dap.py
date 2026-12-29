@@ -384,7 +384,8 @@ class Editor(unittest.TestCase):
         # Two threads wait for one another: neither has a step to do.
         waits = self.until("stopped")["threadId"]
         for _ in range(2):
-            self.assertIn("cannot continue: next step is lock", self.refused("next", threadId=waits, granularity="instruction"))
+            refused = self.refused("next", threadId=waits, granularity="instruction")
+            self.assertRegex(refused, r"\bthread 0/0/\d+ .{1,2}\w+.{1,2} cannot continue: next step is lock")
         # One move back is before the run, not before the steps that never were.
         self.asks("worldCommand", words="back")
         self.until("stopped")
