@@ -846,6 +846,41 @@ fn on_x86_c2_of_jdk_21_leaves_a_monitor_that_a_thread_waits_on_by_a_store() {
     }
 }
 
+/// The same for a monitor that two threads met at before: HotSpot may still have it inflated when one of them takes it
+/// again with nobody near.
+#[test]
+fn on_x86_c2_of_jdk_21_may_leave_a_monitor_by_a_store_once_threads_have_met_at_it() {
+    let name = "Shapes$StoreBufferingAfterContended";
+    // The thread goes on to where its next step has this text, by `later` where it can leave a monitor so.
+    fn goes_to(w: &mut World, t: Who, text: &str) -> bool {
+        loop {
+            let (stands, can) = (w.describe(step(t)), w.can().unwrap());
+            if stands.contains(text) {
+                return true;
+            }
+            let next = [Step::Later(t.0, t.1, t.2), step(t), Step::Drain(t.0, t.1, t.2)];
+            let Some(next) = next.into_iter().find(|s| can.contains(s)) else { return false };
+            w.must_step(next).unwrap();
+        }
+    }
+    for compiled in [false, true] {
+        let mut w = two_threads(name, Memory::named("x86").unwrap());
+        if compiled {
+            let m = w.jvm(0, 0).unwrap().method_named(&format!("{name}.a()I")).unwrap();
+            let all = w.compile_variants((0, 0), m, 0, |_| false, 9).unwrap();
+            w.must_step(Step::Compile(0, 0, m, 0, all[0])).unwrap();
+        }
+        // The first is in the monitor, the second comes to stand before it, and gets it when the first has left.
+        assert!(goes_to(&mut w, A, ".x = 2"));
+        assert!(!goes_to(&mut w, B, ".y = 1"));
+        assert!(goes_to(&mut w, A, " try lock "));
+        assert!(goes_to(&mut w, B, ".y = 1"));
+        // The first again, with nobody near: its store still waits at its load only if it left by a store.
+        assert!(goes_to(&mut w, A, " load Shapes$StoreBufferingAfterContended"));
+        assert_eq!(!w.machines[0].processes[0].memory.at_rest(A.2), compiled, "compiled: {compiled}");
+    }
+}
+
 /// OpenJ9 leaves a monitor that nobody else has asked for by a plain store. So the thread goes on with its earlier
 /// stores still waiting, and nobody else has the monitor before they have all reached memory.
 #[test]

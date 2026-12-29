@@ -271,6 +271,16 @@ public class Shapes {
         }
     }
 
+    /** The two meet at the monitor first; the first then takes it again with nobody near, and loads behind it. */
+    static final class StoreBufferingAfterContended extends Shape {
+        int a() { synchronized (all) { x = 2; } synchronized (all) { x = 1; } return y; }
+        int b() { synchronized (all) { } y = 1; return x; }
+        public static void main(String[] args) throws Exception {
+            StoreBufferingAfterContended it = new StoreBufferingAfterContended();
+            it.run(it);
+        }
+    }
+
     /** The store after a method that gives nothing back, and the one in it. */
     static final class StoreAfterReturn extends Shape {
         void sets() { x = 1; }

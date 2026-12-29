@@ -1,5 +1,9 @@
 # Changes
 
+## 0.52.0, 29 December 2026
+
+- On `x86` memory C2's code of JDK 21 can also leave a monitor with a plain store (`later`) when threads met at that monitor before and none is near now: HotSpot may still have it inflated ([memory](docs/reference/emulated/memory.md)).
+
 ## 0.51.0, 29 December 2026
 
 - Two things HotSpot's monitors do on `x86` memory ([memory](docs/reference/emulated/memory.md)). C2's code of JDK 21 leaves a monitor that a thread waits on with a plain store, so the thread can go on with its stores still waiting (`later`). JDK 25 enters a monitor that the thread already holds with no locked instruction, so its stores can still be waiting there; JDK 21 waits for them.

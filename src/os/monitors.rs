@@ -65,6 +65,10 @@ pub struct Monitors {
     pub woken: BTreeMap<Owner, u32>,
     /// Who waits for each mutex, where the JVM is one that keeps account of that.
     pub queues: BTreeMap<u64, Queue>,
+    /// Mutexes that were let go while another thread stood before them. That thread may have tried by then, and HotSpot
+    /// then keeps the monitor as more than a mark in its object for a while (inflated), or it may not.
+    #[serde(default)]
+    pub contended: BTreeSet<u64>,
     /// By thread: who waited for the mutex that it has just let go, one of whom it is still to wake.
     pub wakes: BTreeMap<u32, Vec<u32>>,
     /// Threads that wait to be notified, and were woken though they weren't.
@@ -255,7 +259,8 @@ impl Process {
     /// code: the stores before it can still wait when the thread goes on. HotSpot leaves one by a locked instruction,
     /// but for C2's code of JDK 21 where the monitor is `inflated` (a thread waits on it) and nobody stands in line for
     /// it: a store, and nothing behind it.
-    fn leaves_by_a_store(&self, t: u32, inflated: bool) -> bool {
+    /// `maybe`: it may be inflated since threads met at it before; then this is one of the two ways that it can go.
+    fn leaves_by_a_store(&self, t: u32, inflated: bool, maybe: bool) -> bool {
         use crate::jvm::flavour::Flavour;
         let Program::Jvm(j) = &self.program else { return false };
         match j.flavour {
@@ -263,7 +268,7 @@ impl Process {
             Flavour::HotSpot => {
                 let compiled =
                     self.jvm_thread(t).is_some_and(|(j, t)| t.runs(j) == crate::memory::hotspot::Runs::Compiled);
-                inflated && j.version.0 < 25 && compiled
+                (inflated || maybe) && j.version.0 < 25 && compiled
             }
         }
     }
@@ -289,7 +294,7 @@ impl Process {
             && self.memory.can_put_off_leaving(
                 t,
                 m.waiting.contains_key(&a),
-                self.leaves_by_a_store(t, m.waiting.contains_key(&a)),
+                self.leaves_by_a_store(t, m.waiting.contains_key(&a), m.contended.contains(&a)),
             )
             && !self.memory.has_deferred_unlock(a)
             && !m.queues.contains_key(&a)
@@ -453,6 +458,9 @@ impl Process {
     pub(super) fn lets_go(&mut self, t: u32, a: u64, way: usize) -> i64 {
         // Who waits on it has made it more than a mark in its object.
         let inflated = self.monitors.waiting.contains_key(&a);
+        if !self.wait_for(a).is_empty() {
+            self.monitors.contended.insert(a);
+        }
         self.memory.leave(t, a, way, inflated);
         self.monitors.is_free(a, self.rules())
     }
