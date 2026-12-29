@@ -27,11 +27,26 @@ pub(crate) struct Stretch<'a> {
     pub(crate) defines: bool,
     /// Asked of each method that the thread comes to: a false one ends it there.
     pub(crate) through: &'a mut dyn FnMut(&Jvm, u32) -> bool,
+    /// Where its stores and the objects it makes are written down, for whoever observes.
+    pub(crate) notes: Option<&'a mut Vec<Noted>>,
+}
+
+/// A step of a stretch that stored a value or made objects.
+pub(crate) struct Noted {
+    /// The how manieth step of the stretch it was, from 1.
+    pub(crate) step: u64,
+    /// Method and place in it before the step, as far as the thread stood in one.
+    pub(crate) place: Option<(u32, u32)>,
+    /// The thread's Thread object then.
+    pub(crate) thread: i64,
+    pub(crate) stored: Option<u64>,
+    /// The objects it made: from which one on in the JVM's list, and up to which.
+    pub(crate) made: (usize, usize),
 }
 
 impl Machine {
     /// How many steps it was: none, where the thread stands before something else.
-    pub(crate) fn stretch(&mut self, p: u32, t: u32, of: Stretch) -> Result<u64, Stop> {
+    pub(crate) fn stretch(&mut self, p: u32, t: u32, mut of: Stretch) -> Result<u64, Stop> {
         // Another thread's call of the kernel that is half done can hold this one up.
         if self.halves().next().is_some() {
             return Ok(0);
@@ -58,8 +73,18 @@ impl Machine {
                 }
                 last = method;
             }
+            let objects = jvm.objects.len();
             n += body.moves(jvm, of.most - n);
+            let place = match body.frames.last() {
+                Some(f) if body.first.is_none() => Some((f.method, f.at)),
+                _ => None,
+            };
+            let mut noted = Noted { step: n, place, thread: 0, stored: None, made: (objects, jvm.objects.len()) };
+            noted.thread = if body.current != 0 { body.current } else { body.object };
             if n == of.most {
+                if let Some(all) = of.notes.as_mut().filter(|_| noted.made.0 < noted.made.1) {
+                    all.push(noted);
+                }
                 break;
             }
             let answer = if body.is_at_a_plain_one(jvm) {
@@ -82,6 +107,7 @@ impl Machine {
                             && memory.ways_to_store(t, at, size, order, address, known) > 0 =>
                     {
                         memory.write(t, at, size, value, order, address, known, 0);
+                        noted.stored = Some(at);
                         Answer::Done
                     }
                     _ => break,
@@ -93,6 +119,10 @@ impl Machine {
                 break;
             }
             n += 1;
+            (noted.step, noted.made.1) = (n, jvm.objects.len());
+            if let Some(all) = of.notes.as_mut().filter(|_| noted.stored.is_some() || noted.made.0 < noted.made.1) {
+                all.push(noted);
+            }
             // What it stored into a mapped file is in the file with the same step.
             if memory.space.is_touched() {
                 break;

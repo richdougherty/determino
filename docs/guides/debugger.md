@@ -170,7 +170,7 @@ Each changed value is followed by the thread that stored it last, the method and
 
 `changes` compares the world with a copy from before the command, so it needs no preparation. A store that still waits in a thread's store buffer is not in memory, and is not listed until it arrives.
 
-`who` and `born` use notes that the debugger takes at each step while it observes. The debugger observes from the start unless it is started with `--no-observe`. Determino keeps the notes beside the world: an observed run takes the same steps as one that is not observed. A program that computes runs several times slower while it is observed. `who` answers `not stored to since observing began` for a value that was stored before, and `born` answers `made before observing began`.
+`who` and `born` use notes that the debugger takes at each step while it observes. The debugger observes from the start unless it is started with `--no-observe`. Determino keeps the notes beside the world: an observed run takes the same steps as one that is not observed. A program runs a little slower while it is observed. `who` answers `not stored to since observing began` for a value that was stored before, and `born` answers `made before observing began`.
 
 When a command goes back (`back`, `rgo`, `rline`, `restore`), the notes go back with the world.
 
