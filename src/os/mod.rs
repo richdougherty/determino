@@ -300,11 +300,10 @@ impl Machine {
         if self.processes.iter().any(|p| p.threads.iter().any(has_begun)) {
             return Err("a JVM that has begun stays what it is".into());
         }
-        // Whoever chooses a JVM gets that JVM's code, and never another's under its name.
-        if flavour == Flavour::OpenJ9 && self.processes.iter().any(|p| p.memory.has_hotspots_instructions()) {
-            return Err(format!(
-                "{name} isn't modelled on arm or power memory: its instructions there aren't HotSpot's"
-            ));
+        // Whoever chooses a JVM gets that JVM's code for the processor, and never another's under its name.
+        let memories = || self.processes.iter().map(|p| &p.memory).chain(self.starts.iter().map(|s| &s.0));
+        if flavour == Flavour::OpenJ9 && !memories().all(Memory::has_openj9s_instructions) {
+            return Err(format!("{name} isn't modelled for a processor of 32 bits, as armv7 memory is: its instructions there aren't here"));
         }
         for j in self.jvms().filter(|j| j.flavour != flavour) {
             if system != System::Linux || j.width != Width::Bits64 {
@@ -313,6 +312,8 @@ impl Machine {
             j.becomes(flavour);
             j.quirks = QUIRKS.iter().map(|q| q.quirk).filter(|q| !q.is_the_systems() && q.is_of(flavour)).collect();
         }
+        let memories = self.processes.iter_mut().map(|p| &mut p.memory).chain(self.starts.iter_mut().map(|s| &mut s.0));
+        memories.for_each(|m| m.set_openj9(flavour == Flavour::OpenJ9));
         Ok(())
     }
 

@@ -198,6 +198,8 @@ pub enum Deferred {
     },
     /// A releasing store to something that isn't in this memory: a lock is let go, by its number.
     LetsGo(u64),
+    /// The same by a plain store, which waits for no load before it.
+    Frees(u64),
 }
 
 /// How an atomic instruction, or a loop of a load-exclusive and a store-exclusive, holds back what is around it.
@@ -640,14 +642,29 @@ impl Arm {
         (c.released, c.stored) = (now, now);
     }
 
+    /// A lock is let go by a plain store, and that was the last thing to go out: nothing is released by it.
+    pub fn free_lock(&mut self, t: u32, lock: u64) {
+        if self.several {
+            self.locks.insert(lock, self.now);
+        }
+        let now = self.now;
+        self.core(t).stored = now;
+    }
+
     /// The thread goes on, and lets it go later.
     pub fn defer_unlock(&mut self, t: u32, lock: u64) {
         self.core(t).put_off.push(Deferred::LetsGo(lock));
     }
 
+    /// The same where that is a plain store.
+    pub fn defer_freeing(&mut self, t: u32, lock: u64) {
+        self.core(t).put_off.push(Deferred::Frees(lock));
+    }
+
     /// Whether some thread still has to let it go, though it has gone on.
     pub fn has_deferred_unlock(&self, lock: u64) -> bool {
-        self.cores.iter().any(|c| c.put_off.contains(&Deferred::LetsGo(lock)))
+        let lets_go = |l: &Deferred| matches!(l, Deferred::LetsGo(a) | Deferred::Frees(a) if *a == lock);
+        self.cores.iter().any(|c| c.put_off.iter().any(lets_go))
     }
 
     pub fn threads(&self) -> u32 {
@@ -751,6 +768,12 @@ impl Arm {
                 (known.open().is_none() && !held) as usize
             }
             Some(Deferred::LetsGo(_)) => (n == 0) as usize,
+            // Loads before it may still be open. A store or a barrier before it leaves a barrier there that it waits
+            // behind, as whoever puts it off has one of stores right before it.
+            Some(Deferred::Frees(_)) => {
+                let before = &self.cores[t as usize].put_off[..n];
+                before.iter().all(|l| matches!(l, Deferred::Load(_))) as usize
+            }
             _ => 0,
         }
     }
@@ -798,6 +821,12 @@ impl Arm {
             }
             Deferred::LetsGo(lock) => {
                 self.let_go(t, lock);
+                let moment = self.now;
+                self.core(t).passes(n, moment, true);
+                done.lets_go = Some(lock);
+            }
+            Deferred::Frees(lock) => {
+                self.free_lock(t, lock);
                 let moment = self.now;
                 self.core(t).passes(n, moment, true);
                 done.lets_go = Some(lock);
@@ -952,7 +981,7 @@ impl Deferred {
         match self {
             Deferred::Barrier(_) => false,
             Deferred::Load(_) => b != Barrier::Stores,
-            Deferred::Store { .. } | Deferred::LetsGo(_) => b != Barrier::Loads,
+            Deferred::Store { .. } | Deferred::LetsGo(_) | Deferred::Frees(_) => b != Barrier::Loads,
             Deferred::Swap { .. } => true,
         }
     }
@@ -983,7 +1012,7 @@ impl Deferred {
                 releases || p.over(part)
             }
             Deferred::Store { part: p, .. } => releases || p.over(part),
-            Deferred::LetsGo(_) => releases,
+            Deferred::LetsGo(_) | Deferred::Frees(_) => releases,
         }
     }
 }

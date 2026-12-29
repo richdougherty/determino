@@ -1,8 +1,11 @@
 //! What HotSpot makes of Java's accesses for a 64-bit ARM processor: which load or store, and which barriers next to it.
 //! What those do is the processor's: `memory/arm.rs`, and for POWER, at the end, `memory/power.rs`. The facts are from HotSpot's sources
 //! and from code that JDK 21 and 25 made.
+//!
+//! Where the JVM is OpenJ9, each question here is answered by `memory/openj9.rs` instead.
 
 use crate::memory::arm::{Atomic, Barrier, Loads};
+use crate::memory::openj9::OpenJ9;
 use crate::memory::{Order, Swaps};
 use serde::{Deserialize, Serialize};
 
@@ -54,6 +57,9 @@ pub struct Code {
     pub cpu: Cpu,
     /// [`crate::quirks::Quirk::Arm32FinalFields`].
     pub bare: bool,
+    /// The JVM is OpenJ9, whose instructions are in `memory/openj9.rs`. If not, HotSpot.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub openj9: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -81,7 +87,15 @@ impl Code {
         self.cpu == Cpu::Narrow
     }
 
+    /// OpenJ9's table, if that is the JVM.
+    fn openj9(self) -> Option<OpenJ9> {
+        self.openj9.then_some(OpenJ9 { runs: self.runs, pairs: self.has_pairs() })
+    }
+
     pub fn load(self, order: Order) -> Made<Loads> {
+        if let Some(openj9) = self.openj9() {
+            return openj9.load(order);
+        }
         match (self.runs, order) {
             (_, Order::Plain) => Made { before: &[], how: Loads::Plain, after: None },
             _ if self.is_narrow() => Made { before: &[], how: Loads::Plain, after: Some(Barrier::Full) },
@@ -95,6 +109,9 @@ impl Code {
 
     /// `how`: whether the store itself releases.
     pub fn store(self, order: Order) -> Made<bool> {
+        if let Some(openj9) = self.openj9() {
+            return openj9.store(order);
+        }
         match (self.runs, order) {
             (_, Order::Plain) => Made { before: &[], how: false, after: None },
             (Runs::Compiled, Order::AcquireRelease) if self.is_narrow() => {
@@ -118,6 +135,9 @@ impl Code {
     }
 
     pub fn store_fence(self, stays: Stays) -> &'static [Barrier] {
+        if let Some(openj9) = self.openj9() {
+            return openj9.store_fence(stays);
+        }
         match stays {
             Stays::All => self.release_barrier(),
             Stays::Stores => &[Barrier::Stores],
@@ -137,6 +157,9 @@ impl Code {
 
     /// `weak`: Java lets it fail for no reason. Only a pair of exclusives does, which isn't tried again then.
     pub fn swap(self, order: Swaps, weak: bool) -> Made<Atomic> {
+        if let Some(openj9) = self.openj9() {
+            return openj9.swap();
+        }
         if self.is_narrow() {
             // All are the strong volatile one, in compiled code too: C2 has no instruction for others there.
             return Made { before: FULL, how: self.atomic(false, false), after: Some(Barrier::Full) };
@@ -161,36 +184,58 @@ impl Code {
     /// the last time, inflated or not. The one of stores before entering makes no difference beside that behind it, as
     /// nobody sees that a monitor is taken but who then waits for it.
     pub fn has_barriers_at_monitors(self) -> bool {
-        self.is_narrow()
+        !self.openj9 && self.is_narrow()
     }
 
     /// Entering one that the thread has already is such a barrier too: JDK 25 has no quick way for that on 32-bit ARM, and
     /// goes into the JVM after a compare-and-swap that failed.
     pub fn entering_again_has_a_barrier(self) -> bool {
-        self.is_narrow() && self.jdk >= 25
+        !self.openj9 && self.is_narrow() && self.jdk >= 25
     }
 
     /// Entering a monitor that nobody has. JDK 21 has one that acquires and releases, JDK 25 one that acquires: read
     /// in the sources, not seen in code.
     pub fn enter(self) -> Atomic {
+        if let Some(openj9) = self.openj9() {
+            return openj9.enter();
+        }
         self.atomic(true, self.jdk < 25 && !self.is_narrow())
     }
 
     /// Leaving one for good, where it isn't inflated: a compare-and-swap that finds what it expects.
     pub fn leave(self) -> Atomic {
+        if let Some(openj9) = self.openj9() {
+            return openj9.leave();
+        }
         self.atomic(self.jdk < 25 && self.runs == Runs::Interpreter && !self.is_narrow(), true)
     }
 
     /// The same for one that is inflated, as when a thread waits on it: only C2's code of JDK 21 leaves it by a mere store
     /// that releases. All others go into the JVM or have a full barrier behind it.
     pub fn leaves_inflated_by_a_store(self) -> bool {
-        self.jdk < 25 && self.runs == Runs::Compiled && !self.is_narrow()
+        // Of OpenJ9 that wasn't read: there it isn't put off.
+        !self.openj9 && self.jdk < 25 && self.runs == Runs::Compiled && !self.is_narrow()
     }
 
     /// Entering one that the thread has already: JDK 21's code finds that out by a compare-and-swap that fails, and
     /// acquires. Otherwise nothing is ordered, nor on leaving it but for the last time.
     pub fn entering_again_acquires(self) -> bool {
-        self.jdk < 25 && !self.is_narrow()
+        match self.openj9() {
+            Some(openj9) => openj9.entering_again_acquires(),
+            None => self.jdk < 25 && !self.is_narrow(),
+        }
+    }
+
+    /// Whether a compare-and-swap that stored nothing has left before the barrier behind it: only OpenJ9's compiled
+    /// code does.
+    pub fn leaves_a_failed_swap_bare(self) -> bool {
+        self.openj9().is_some_and(OpenJ9::leaves_a_failed_swap_bare)
+    }
+
+    /// Whether a monitor is left for good by a plain store behind a barrier of stores, which releases nothing: only by
+    /// OpenJ9's interpreter, and it matters on ARM alone.
+    pub fn leaves_by_a_plain_store(self) -> bool {
+        self.openj9().is_some_and(OpenJ9::leaves_by_a_plain_store)
     }
 }
 
@@ -207,6 +252,9 @@ pub struct OnPower {
 
 impl Code {
     pub fn load_on_power(self, order: Order) -> OnPower {
+        if let Some(openj9) = self.openj9() {
+            return openj9.load_on_power();
+        }
         match (self.runs, order) {
             (_, Order::Plain) => OnPower::default(),
             _ if self.is_narrow() => OnPower { after: true, ..OnPower::default() },
@@ -220,6 +268,9 @@ impl Code {
 
     /// Nothing comes after a volatile one: the `sync` is before the load.
     pub fn store_on_power(self, order: Order) -> OnPower {
+        if let Some(openj9) = self.openj9() {
+            return openj9.store_on_power(order);
+        }
         if self.is_narrow() {
             let made = self.store(order);
             return OnPower { before: made.before.first().copied(), stands: false, after: made.after.is_some() };
@@ -229,10 +280,14 @@ impl Code {
 
     /// Whether a weak compare-and-swap isn't tried again when its store fails for no reason.
     pub fn has_weak_swaps_on_power(self) -> bool {
-        self.runs == Runs::Compiled && !self.is_narrow()
+        // OpenJ9's code tries each again.
+        !self.openj9 && self.runs == Runs::Compiled && !self.is_narrow()
     }
 
     pub fn swap_on_power(self, order: Swaps) -> OnPower {
+        if let Some(openj9) = self.openj9() {
+            return openj9.swap_on_power();
+        }
         if self.is_narrow() {
             return OnPower { before: Some(Barrier::Full), stands: false, after: true };
         }
@@ -247,6 +302,9 @@ impl Code {
 
     /// What a fence is that isn't the full one: of loads, or of stores.
     pub fn fence_on_power(self, stays: Option<Stays>) -> Option<Barrier> {
+        if let Some(openj9) = self.openj9() {
+            return openj9.fence_on_power(stays);
+        }
         match stays {
             None if self.is_narrow() => Some(Barrier::Full),
             Some(stays) if self.is_narrow() => self.store_fence(stays).first().copied(),
@@ -257,7 +315,7 @@ impl Code {
 
     /// The one of loads on ARM.
     pub fn load_fence(self) -> Barrier {
-        if self.is_narrow() {
+        if !self.openj9 && self.is_narrow() {
             Barrier::Full
         } else {
             Barrier::Loads
@@ -266,6 +324,11 @@ impl Code {
 
     /// Whether there is an `lwsync` before a monitor is taken.
     pub fn enters_behind_a_barrier_on_power(self) -> bool {
-        self.jdk < 25 && !self.is_narrow()
+        !self.openj9 && self.jdk < 25 && !self.is_narrow()
+    }
+
+    /// Whether there is a `sync` before one: see [`OpenJ9::enters_behind_a_sync_on_power`].
+    pub fn enters_behind_a_sync_on_power(self) -> bool {
+        self.openj9().is_some_and(OpenJ9::enters_behind_a_sync_on_power)
     }
 }

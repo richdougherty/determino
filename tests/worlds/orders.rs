@@ -654,12 +654,67 @@ fn both_load_before_their_stores(mut w: World, later: bool) -> bool {
 }
 
 fn on_openj9(main: &str) -> World {
+    openj9_on("x86", main)
+}
+
+/// Two threads of a machine whose JVM is OpenJ9, on the memory of this name.
+fn openj9_on(memory: &str, main: &str) -> World {
     let classes = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(CLASSES);
     let jdk = determino::jvm::image::Image::of_this_computer().unwrap();
     let mut m =
-        determino::drive::java_machine_on(jdk, "m0", Memory::named("x86").unwrap(), &classes, None, main).unwrap();
+        determino::drive::java_machine_on(jdk, "m0", Memory::named(memory).unwrap(), &classes, None, main).unwrap();
     m.set_jvm("openj9").unwrap();
     two_threads_of(World { machines: vec![determino::drive::started(m).unwrap()], ..World::default() })
+}
+
+/// OpenJ9 has a full barrier behind each volatile store, in compiled code as in the interpreter: no later load passes
+/// it, a plain one neither. HotSpot's compiled store is one that releases, and a plain load passes that.
+#[test]
+fn on_arm_openj9s_volatile_store_keeps_every_later_load_behind_it() {
+    let expected: BTreeSet<_> = ["0,1", "1,0", "1,1"].map(String::from).into();
+    for memory in ["arm", "arm-interpreted"] {
+        for name in ["StoreBufferingVolatile", "StoreBufferingPlainLoads"] {
+            let w = openj9_on(memory, &format!("Shapes${name}"));
+            assert_eq!(shape(w, name, &[]), expected, "{name} on {memory}");
+        }
+    }
+    shape_gives("StoreBufferingPlainLoads", Runs::Compiled, &ALL_FOUR);
+}
+
+/// `LoadBufferingVolatile`, where the second thread goes on without its load of the plain field and stores to the
+/// volatile one; then the first loads that and stores to the plain field, and the load that was left open takes it.
+/// What that prints, if the volatile store can go out before the load is done.
+fn volatile_store_goes_out_before_an_earlier_plain_load(mut w: World) -> Option<String> {
+    until(&mut w, B, " Shapes$");
+    assert!(w.describe(step(B)).ends_with(".y"), "{}", w.describe(step(B)));
+    w.must_step(Step::Later(B.0, B.1, B.2)).unwrap();
+    assert!(w.run_until(B, ".v = 1 Volatile").unwrap());
+    if !w.step(step(B)).unwrap() {
+        return None;
+    }
+    for field in [".v Volatile", ".y = 1"] {
+        until(&mut w, A, " Shapes$");
+        assert!(w.describe(step(A)).ends_with(field), "{}", w.describe(step(A)));
+        w.must_step(step(A)).unwrap();
+    }
+    // The newest that is there.
+    w.must_step(Step::Late(B.0, B.1, B.2, 0, 0)).unwrap();
+    w.finish().unwrap();
+    Some(w.console(0).trim().into())
+}
+
+/// OpenJ9's volatile store is a plain one between barriers, and the one before it is of stores alone: nothing keeps an
+/// earlier plain load before the store. So each thread can see the store that the other made after its load. Java's
+/// rules don't allow that, and HotSpot's store that releases doesn't either.
+#[test]
+fn on_arm_openj9s_volatile_store_can_be_seen_before_an_earlier_plain_load_is_done() {
+    let name = "Shapes$LoadBufferingVolatile";
+    for memory in ["arm", "arm-interpreted"] {
+        let printed = volatile_store_goes_out_before_an_earlier_plain_load(openj9_on(memory, name));
+        assert_eq!(printed.as_deref(), Some("1,1"), "{memory}");
+        let hotspots = two_threads(name, Memory::named(memory).unwrap());
+        assert_eq!(volatile_store_goes_out_before_an_earlier_plain_load(hotspots), None, "{memory}");
+    }
 }
 
 /// No JVM has a locked instruction on x86 where a thread lets go of a monitor that it still holds after: its stores can
@@ -692,4 +747,163 @@ fn on_x86_openj9_leaves_a_monitor_by_a_store_that_waits_behind_the_threads_other
     assert!(w.run_until(B, " load ").unwrap());
     w.finish().unwrap();
     assert_eq!(w.console(0).trim(), "0,1");
+}
+
+/// `SwapFailsThenLoad`, where the first thread has stored to both fields and the second's compare-and-swap finds the
+/// 1, so that it stores nothing: what the program prints if the load after that takes what was there before the first
+/// thread's stores. None if it can't.
+fn load_after_a_swap_that_fails_takes_what_was_there_before(mut w: World) -> Option<String> {
+    w.run_thread(A).unwrap();
+    until(&mut w, B, " swap ");
+    w.must_step(step(B)).unwrap();
+    until(&mut w, B, " Shapes$");
+    assert!(w.describe(step(B)).ends_with(".y"), "{}", w.describe(step(B)));
+    if older(&w, B) == 0 {
+        return None;
+    }
+    w.must_step(Step::Older(B.0, B.1, B.2, 1)).unwrap();
+    w.finish().unwrap();
+    Some(w.console(0).trim().into())
+}
+
+/// For a processor without atomic instructions OpenJ9's compiled code has a pair of exclusives whose load is a plain
+/// one, and it leaves the loop before the store and the barrier behind it when it finds another value than it wants.
+/// So a compare-and-swap that fails orders nothing: it sees the first thread's second store, and the load after it
+/// doesn't see the first. Java's rules have a failed one as a volatile load, and so have `casal`, the interpreter's
+/// barriers around the pair, and HotSpot's pair, whose load acquires.
+#[test]
+fn on_arm_without_atomics_openj9s_compare_and_swap_that_fails_keeps_no_later_load_behind_it() {
+    let name = "Shapes$SwapFailsThenLoad";
+    let printed = load_after_a_swap_that_fails_takes_what_was_there_before(openj9_on("arm-8.0", name));
+    assert_eq!(printed.as_deref(), Some("0,0"));
+    for memory in ["arm", "arm-interpreted", "arm-8.0-interpreted"] {
+        let printed = load_after_a_swap_that_fails_takes_what_was_there_before(openj9_on(memory, name));
+        assert_eq!(printed, None, "{memory}");
+    }
+    let hotspots = two_threads(name, Memory::named("arm-8.0").unwrap());
+    assert_eq!(load_after_a_swap_that_fails_takes_what_was_there_before(hotspots), None);
+}
+
+/// OpenJ9's interpreter leaves a monitor by a plain store behind a barrier of stores. Put off, that lets the thread's
+/// next load go first; and the thread's earlier stores are out before the monitor is another's.
+#[test]
+fn on_arm_openj9s_interpreter_leaves_a_monitor_by_a_store_that_waits_for_the_threads_earlier_stores() {
+    let mut w = openj9_on("arm-interpreted", "Shapes$StoreBufferingBesideMonitor");
+    let later = Step::Later(A.0, A.1, A.2);
+    until(&mut w, A, ".x = 1");
+    w.must_step(later).unwrap();
+    until(&mut w, A, " unlock ");
+    w.must_step(later).unwrap();
+    let memory = w.look("memory", 0).unwrap();
+    let put_off: Vec<_> = memory.lines().filter_map(|l| l.strip_prefix("thread 1 put off: ")).collect();
+    assert!(
+        matches!(put_off[..], [store, "stores before stores", unlock]
+            if store.ends_with(".x = 1") && unlock.starts_with("unlock ") && unlock.ends_with(" by a plain store")),
+        "{put_off:?}"
+    );
+    // Its load doesn't wait for the monitor to be let go.
+    assert!(w.run_until(A, ".y").unwrap());
+    w.must_step(step(A)).unwrap();
+    until(&mut w, B, ".y = 1");
+    w.must_step(step(B)).unwrap();
+    // The other can't have the monitor, and letting it go waits behind the barrier, which waits for the store.
+    assert!(!w.run_until(B, ".x").unwrap());
+    assert!(w.describe(step(B)).contains("lock"), "{}", w.describe(step(B)));
+    let late: Vec<_> = w.can().unwrap().into_iter().filter(|s| matches!(s, Step::Late(..))).collect();
+    assert_eq!(late, [Step::Late(A.0, A.1, A.2, 0, 0)]);
+    w.must_step(late[0]).unwrap();
+    assert!(!w.can().unwrap().contains(&step(B)));
+    w.must_step(late[0]).unwrap();
+    assert!(w.run_until(B, ".x").unwrap());
+    w.finish().unwrap();
+    assert_eq!(w.console(0).trim(), "0,1");
+}
+
+/// `MessagePassingVolatile`, where the first thread has stored to the plain field and then to the volatile one, and
+/// the second has loaded the volatile one: what the program prints if its load of the plain field then takes what was
+/// there before. None if it can't.
+fn load_after_a_volatile_load_takes_what_was_there_before(mut w: World) -> Option<String> {
+    w.run_thread(A).unwrap();
+    for field in [".v Volatile", ".x"] {
+        until(&mut w, B, " Shapes$");
+        assert!(w.describe(step(B)).ends_with(field), "{}", w.describe(step(B)));
+        if field == ".x" {
+            if older(&w, B) == 0 {
+                return None;
+            }
+            w.must_step(Step::Older(B.0, B.1, B.2, 1)).unwrap();
+        } else {
+            w.must_step(step(B)).unwrap();
+        }
+    }
+    w.finish().unwrap();
+    Some(w.console(0).trim().into())
+}
+
+/// On POWER OpenJ9 has an `isync` behind a volatile load with no branch between, and by the processor's model that
+/// orders nothing: a thread sees the volatile store and then not the plain one before it. Java's rules don't allow
+/// that, and HotSpot's load doesn't either, which has a branch before its `isync`. Whether a real POWER processor can
+/// do it isn't known: its manual reads as if not.
+#[test]
+fn on_power_openj9s_volatile_load_keeps_no_later_load_behind_it() {
+    let name = "Shapes$MessagePassingVolatile";
+    for memory in ["power", "power-interpreted"] {
+        let printed = load_after_a_volatile_load_takes_what_was_there_before(openj9_on(memory, name));
+        assert_eq!(printed.as_deref(), Some("0,10"), "{memory}");
+        let hotspots = two_threads(name, Memory::named(memory).unwrap());
+        assert_eq!(load_after_a_volatile_load_takes_what_was_there_before(hotspots), None, "{memory}");
+    }
+}
+
+/// OpenJ9 has a `sync` behind each volatile store on POWER, where HotSpot has it before each volatile load: no later
+/// load passes the store, a plain one neither.
+#[test]
+fn on_power_openj9s_volatile_store_keeps_every_later_load_behind_it() {
+    let expected: BTreeSet<_> = ["0,1", "1,0", "1,1"].map(String::from).into();
+    for memory in ["power", "power-interpreted"] {
+        for name in ["StoreBufferingVolatile", "StoreBufferingPlainLoads"] {
+            let w = openj9_on(memory, &format!("Shapes${name}"));
+            assert_eq!(shape(w, name, &[]), expected, "{name} on {memory}");
+        }
+    }
+    shape_gives_on("power", 21, "StoreBufferingPlainLoads", &ALL_FOUR);
+}
+
+/// `SwapFailsThenLoad` on POWER. The second thread's `lwsync` before its compare-and-swap goes out when the first
+/// thread's store to the plain field is still with that thread alone. Then the first stores to both, and the
+/// compare-and-swap finds the 1. What the program prints if the load after it takes what was there before the first
+/// thread's stores; None if it can't.
+fn on_power_load_after_a_swap_that_fails_takes_what_was_there_before(mut w: World) -> Option<String> {
+    until(&mut w, B, " swap ");
+    until(&mut w, A, ".y = 1");
+    // To its own thread alone.
+    w.must_step(Step::Older(A.0, A.1, A.2, 1)).unwrap();
+    // The last way is that only the barrier goes out.
+    let mut ways = w.can().unwrap().into_iter().filter(|s| matches!(*s, Step::Older(_, _, t, _) if t == B.2));
+    w.must_step(ways.next_back().expect("a barrier is before it")).unwrap();
+    assert!(w.describe(step(B)).contains(" swap "), "{}", w.describe(step(B)));
+    w.run_thread(A).unwrap();
+    w.must_step(step(B)).unwrap();
+    until(&mut w, B, " Shapes$");
+    assert!(w.describe(step(B)).ends_with(".y"), "{}", w.describe(step(B)));
+    if older(&w, B) == 0 {
+        return None;
+    }
+    w.must_step(Step::Older(B.0, B.1, B.2, 1)).unwrap();
+    w.finish().unwrap();
+    Some(w.console(0).trim().into())
+}
+
+/// OpenJ9's compiled code for POWER leaves the loop of a compare-and-swap on a mismatch, before the store and the
+/// `sync` behind it; the `lwsync` before it keeps no later load behind what the compare-and-swap saw. The interpreter
+/// has the `sync` always, and HotSpot a `sync` before it and an `isync` behind a branch after it.
+#[test]
+fn on_power_openj9s_compiled_compare_and_swap_that_fails_keeps_no_later_load_behind_it() {
+    let name = "Shapes$SwapFailsThenLoad";
+    let printed = on_power_load_after_a_swap_that_fails_takes_what_was_there_before(openj9_on("power", name));
+    assert_eq!(printed.as_deref(), Some("0,0"));
+    let interpreters = openj9_on("power-interpreted", name);
+    assert_eq!(on_power_load_after_a_swap_that_fails_takes_what_was_there_before(interpreters), None);
+    let hotspots = two_threads(name, Memory::named("power").unwrap());
+    assert_eq!(on_power_load_after_a_swap_that_fails_takes_what_was_there_before(hotspots), None);
 }

@@ -4,6 +4,7 @@
 pub mod arm;
 pub mod hotspot;
 mod on_power;
+pub mod openj9;
 pub mod power;
 #[cfg(test)]
 mod tests;
@@ -236,7 +237,7 @@ impl Memory {
             space: Space::default(),
             backend: Backend::Arm {
                 arm: Arm::default(),
-                code: Codes { all: Code { runs, jdk: 21, cpu, bare: false }, by_thread: None },
+                code: Codes { all: Code { runs, jdk: 21, cpu, bare: false, openj9: false }, by_thread: None },
             },
             aside: None,
         }
@@ -319,13 +320,21 @@ impl Memory {
         }
     }
 
-    /// Whether it asks what each thread runs.
-    /// Whether its barriers and instructions are those that HotSpot has for each access: the processors whose code
-    /// differs from JVM to JVM.
-    pub fn has_hotspots_instructions(&self) -> bool {
-        matches!(self.own(), Backend::Arm { .. } | Backend::Power { .. })
+    /// Whether OpenJ9's instructions for the processor are here, where they differ from JVM to JVM: not for one of 32
+    /// bits.
+    pub fn has_openj9s_instructions(&self) -> bool {
+        !matches!(self.own(), Backend::Arm { code, .. } | Backend::Power { code, .. } if code.all.cpu == Cpu::Narrow)
     }
 
+    /// The JVM that makes the code for the processor is OpenJ9, or HotSpot again.
+    pub fn set_openj9(&mut self, openj9: bool) {
+        debug_assert!(!openj9 || self.has_openj9s_instructions());
+        if let Backend::Arm { code, .. } | Backend::Power { code, .. } = self.own_mut() {
+            code.all.openj9 = openj9;
+        }
+    }
+
+    /// Whether it asks what each thread runs.
     pub fn is_mixed(&self) -> bool {
         matches!(self.own(), Backend::Arm { code, .. } | Backend::Power { code, .. } if code.by_thread.is_some())
     }
@@ -374,7 +383,7 @@ impl Memory {
                 let cpu = match cpu {
                     "power" | "armv7" => {
                         let cpu = if cpu == "armv7" { Cpu::Narrow } else { Cpu::default() };
-                        let all = Code { runs, jdk: 21, cpu, bare: false };
+                        let all = Code { runs, jdk: 21, cpu, bare: false, openj9: false };
                         let code = Codes { all, by_thread: mixed.map(|_| vec![]) };
                         let power = if cpu == Cpu::Narrow { Power::of_armv7() } else { Power::default() };
                         let backend = Backend::Power { power, code };
@@ -986,9 +995,11 @@ impl Memory {
         let last = self.cell(s.at / 8);
         let Backend::Arm { arm, code } = &mut self.backend else { unreachable!("asked before") };
         let (part, made) = (Bytes::of(s.at, s.size), code.of(thread).swap(s.order, s.weak));
+        // One that stores nothing may have left before the barrier behind it.
+        let bare = matches!(way, Way::Fails(_)) && code.of(thread).leaves_a_failed_swap_bare();
         made.before.iter().for_each(|b| arm.barrier(thread, *b));
         let (result, known, after) = arm.swap(thread, part, s.address, s.with(made.how), way, last);
-        made.after.into_iter().for_each(|b| arm.barrier(thread, b));
+        made.after.into_iter().filter(|_| !bare).for_each(|b| arm.barrier(thread, b));
         if let Some(after) = after {
             self.put(8 * part.cell, 8, after as i64);
         }
@@ -1034,7 +1045,9 @@ impl Memory {
             // Nothing is ordered by that.
             Backend::Power { .. } if again => true,
             Backend::Power { power, code } => {
-                power.can_take(thread, lock, code.of(thread).enters_behind_a_barrier_on_power())
+                let code = code.of(thread);
+                let behind = code.enters_behind_a_barrier_on_power() || code.enters_behind_a_sync_on_power();
+                power.can_take(thread, lock, behind)
             }
             Backend::Arm { arm, code } if again => {
                 !code.of(thread).entering_again_acquires() || arm.can_acquire(thread)
@@ -1059,6 +1072,11 @@ impl Memory {
         match &mut self.backend {
             Backend::Power { power, code } => {
                 let last = |cell| number(&self.space, 8 * cell, 8) as u64;
+                if code.of(thread).enters_behind_a_sync_on_power() {
+                    if let Some(n) = power.barrier(thread, Barrier::Full, &last) {
+                        power.brings_to_all(n, &last);
+                    }
+                }
                 power.takes(thread, lock, code.of(thread).enters_behind_a_barrier_on_power(), &last);
                 if code.of(thread).has_barriers_at_monitors() {
                     // To all at once: that it is taken already can be seen only by who then waits for it.
@@ -1116,6 +1134,10 @@ impl Memory {
                 if code.of(thread).has_barriers_at_monitors() {
                     arm.barrier(thread, Barrier::Full);
                 }
+                if code.of(thread).leaves_by_a_plain_store() {
+                    arm.barrier(thread, Barrier::Stores);
+                    return arm.free_lock(thread, lock);
+                }
                 arm.release_lock(thread, lock, code.of(thread).leave());
                 if code.of(thread).has_barriers_at_monitors() {
                     arm.barrier(thread, Barrier::Full);
@@ -1143,7 +1165,11 @@ impl Memory {
         if let Backend::StoreBuffers(b) = &mut self.backend {
             return b[thread as usize].push(Waiting::lets_go(lock));
         }
-        let Backend::Arm { arm, .. } = &mut self.backend else { unreachable!("it can be put off") };
+        let Backend::Arm { arm, code } = &mut self.backend else { unreachable!("it can be put off") };
+        if code.of(thread).leaves_by_a_plain_store() {
+            arm.barrier(thread, Barrier::Stores);
+            return arm.defer_freeing(thread, lock);
+        }
         arm.defer_unlock(thread, lock);
     }
 

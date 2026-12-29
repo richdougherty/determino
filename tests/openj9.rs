@@ -118,18 +118,21 @@ fn programs_print_on_openj9_what_they_print_on_a_real_one() {
     }
 }
 
-/// The ARM and POWER memories have HotSpot's instructions. Nobody gets those under OpenJ9's name.
+/// For a 64-bit ARM processor, with atomic instructions and without, and for POWER OpenJ9 has instructions of its own,
+/// in compiled code and in the interpreter. For a processor of 32 bits its instructions aren't here, and it is
+/// refused: nobody gets HotSpot's under OpenJ9's name.
 #[test]
-fn openj9_is_refused_on_a_memory_that_has_hotspots_instructions() {
-    for memory in ["arm", "arm-interpreted", "power"] {
+fn openj9_is_taken_on_arm_and_power_memory_and_refused_on_armv7() {
+    let on = |memory: &str| {
         let jdk = Image::of_this_computer().unwrap();
         let folder = Path::new("tests/guests/openj9/classes");
-        let mut m = java_machine_on(jdk, "j9", Memory::named(memory).unwrap(), folder, None, "Tells").unwrap();
-        let said = m.set_jvm("openj9").unwrap_err();
-        assert!(said.contains("isn't modelled on arm or power memory"), "{memory}: {said}");
+        java_machine_on(jdk, "j9", Memory::named(memory).unwrap(), folder, None, "Tells").unwrap()
+    };
+    for memory in ["arm", "arm-interpreted", "arm-8.0", "power", "power-interpreted", "x86"] {
+        on(memory).set_jvm("openj9").unwrap_or_else(|said| panic!("{memory}: {said}"));
     }
-    let jdk = Image::of_this_computer().unwrap();
-    let folder = Path::new("tests/guests/openj9/classes");
-    let mut m = java_machine_on(jdk, "j9", Memory::named("x86").unwrap(), folder, None, "Tells").unwrap();
-    m.set_jvm("openj9").unwrap();
+    for memory in ["armv7", "armv7-interpreted"] {
+        let said = on(memory).set_jvm("openj9").unwrap_err();
+        assert!(said.contains("isn't modelled for a processor of 32 bits"), "{memory}: {said}");
+    }
 }

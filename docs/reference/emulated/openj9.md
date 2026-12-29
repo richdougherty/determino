@@ -22,10 +22,57 @@ The machine uses HotSpot's classes from the JDK you provide and models OpenJ9 be
 | Thread IDs | `main` is 2; the next is 24. | `main` is 1. |
 | `java.vm.name` and others | Eclipse OpenJ9 VM | |
 
-## What is not included
+## On `arm` and `power` memory
 
-- OpenJ9's compiler is not modelled: the program runs as in the interpreter, and code cannot be compiled manually.
-- `arm` and `power` memory: choosing OpenJ9 there is refused. Those memories hold the instructions HotSpot uses for volatile accesses, monitors and fences, and OpenJ9's differ. On `plain`, `x86`, `views` and `jam` it runs; on `x86`, [leaving a monitor](memory.md#x86) is OpenJ9's.
+On these memories the code for a volatile access, a fence, a compare-and-swap or a monitor differs from JVM to JVM. A machine on OpenJ9 gets OpenJ9's instructions, never HotSpot's. `arm` and `power` have what OpenJ9's compiler emits. `arm-interpreted` and `power-interpreted` have what its interpreter does. The program itself still runs as in the interpreter. The JDK version makes no difference.
+
+The compiler's rows were read in OpenJ9 0.63.1's sources and seen in the code it emits. The interpreter's rows were read in the sources only.
+
+On `arm` (64-bit):
+
+| Access | Compiled code | Interpreter |
+|---|---|---|
+| Volatile or acquire load | `ldr`, `dmb ishld` | Same. |
+| Volatile store | `dmb ishst`, `str`, `dmb ish` | Same. |
+| Release store, `lazySet` | `dmb ishst`, `str` | As a volatile store. |
+| `fullFence` | `dmb ish` | Same. |
+| `acquireFence`, `loadLoadFence` | `dmb ishld` | Same. |
+| `releaseFence`, `storeStoreFence` | `dmb ish` | `dmb ishst` |
+| End of a constructor with a final field | `dmb ishst` | Same (assumed). |
+| Compare-and-swap, every mode | `casal` | `dmb ishst`, `casal`, `dmb ish` |
+| Compare-and-swap on `arm-8.0` | `ldxr`, `stlxr` in a loop, then `dmb ish`. A mismatch leaves the loop before the store and the barrier. | `dmb ishst`, the loop, `dmb ish`, always. |
+| Monitor enter | A full barrier. | Same. |
+| Monitor exit | `stlr` | `dmb ishst`, `str` |
+
+On `power` (POWER8 and later):
+
+| Access | Compiled code | Interpreter |
+|---|---|---|
+| Volatile or acquire load | Load, `isync`. No branch stands between them, so the `isync` orders nothing in the processor's model. | Same. |
+| Volatile store | `lwsync`, store, `sync` | Same. |
+| Release store, `lazySet` | `lwsync`, store | As a volatile store. |
+| `fullFence` | `sync` | Same. |
+| `acquireFence`, `loadLoadFence` | `isync`, which orders nothing. | Same. |
+| `releaseFence`, `storeStoreFence` | `lwsync` | Same. |
+| End of a constructor with a final field | `lwsync` | Same (assumed). |
+| Compare-and-swap, every mode | `lwsync`, `lwarx`, `stwcx.` in a loop, then `sync`. A mismatch leaves the loop before the store and the `sync`. | `lwsync`, the loop, `sync`, always. |
+| Monitor enter | `lwarx`, `stwcx.`, a branch, `isync` | `sync` before it and `isync` after it (assumed). |
+| Monitor exit | `lwsync`, store | Same. |
+
+Some of these rows are weaker than HotSpot's, and the model then has results that it does not have with HotSpot. They follow from the rows and from the processors' published models; no real processor was run for them.
+
+- On `arm`, a volatile store can be seen before an earlier plain load in its thread is done: `dmb ishst` orders stores only.
+- On `arm-8.0`, a compare-and-swap that fails in compiled code orders nothing.
+- On `power`, a volatile load does not keep later loads behind it, nor does a compare-and-swap that fails in compiled code.
+
+Not built:
+
+- The interpreter treats an opaque access as a volatile one. Here an opaque access is a plain one.
+- The barrier after `new`.
+- How a monitor that a thread waits on is left. Leaving it is never put off.
+- s390x.
+
+- `armv7` memory: choosing OpenJ9 there is refused. Its instructions for a 32-bit processor were not read.
 - macOS, Windows, and 32-bit platforms.
 - Where OpenJ9 replaces JDK Java classes with its own, a program sees HotSpot's classes. Line numbers in stack traces and messages when a library is not found can differ.
 - Error messages for class file and linking errors (`VerifyError`, `ClassFormatError`, `NoSuchMethodError`, `IllegalAccessError`) are HotSpot's.

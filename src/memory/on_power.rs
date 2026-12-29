@@ -14,6 +14,8 @@ pub(super) struct OnPower {
     pub(super) address: Known,
     pub(super) made: hotspot::OnPower,
     pub(super) what: Access,
+    /// A compare-and-swap that stores nothing has left before the `sync` behind it.
+    pub(super) bare: bool,
 }
 
 pub(super) enum Access {
@@ -40,7 +42,7 @@ pub(super) enum Goes {
 
 impl OnPower {
     pub(super) fn load(at: u64, size: u8, made: hotspot::OnPower) -> OnPower {
-        OnPower { at, part: Bytes::of(at, size), address: Known::default(), made, what: Access::Load }
+        OnPower { at, part: Bytes::of(at, size), address: Known::default(), made, what: Access::Load, bare: false }
     }
 
     pub(super) fn store(
@@ -51,13 +53,14 @@ impl OnPower {
         address: Known,
         known: Known,
     ) -> OnPower {
-        OnPower { at, part: Bytes::of(at, size), address, made, what: Access::Store { value, known } }
+        OnPower { at, part: Bytes::of(at, size), address, made, what: Access::Store { value, known }, bare: false }
     }
 
     pub(super) fn swap(s: &Swap, code: Code) -> OnPower {
         let weak = s.weak && code.has_weak_swaps_on_power();
         let (part, what) = (Bytes::of(s.at, s.size), Access::Swap(Swap { weak, ..*s }));
-        OnPower { at: s.at, part, address: s.address, made: code.swap_on_power(s.order), what }
+        let bare = code.leaves_a_failed_swap_bare();
+        OnPower { at: s.at, part, address: s.address, made: code.swap_on_power(s.order), what, bare }
     }
 
     pub(super) fn of(r: &Request, code: Code) -> Option<OnPower> {
@@ -201,7 +204,8 @@ impl Memory {
         if let Some(n) = sent {
             power.brings_to_all(n, &last);
         }
-        if on.made.after {
+        let fails = matches!(goes, Goes::Swap { way: power::Way::Fails(_), .. });
+        if on.made.after && !(on.bare && fails) {
             if let (Some(n), true) = (power.barrier(thread, Barrier::Full, &last), at_once) {
                 power.brings_to_all(n, &last);
             }
