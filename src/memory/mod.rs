@@ -1166,7 +1166,7 @@ impl Memory {
     pub fn can_put_off_leaving(&self, thread: u32, inflated: bool, by_store: bool) -> bool {
         // On x86 it matters only if stores of its own still wait: the monitor is let go behind them.
         if let Backend::StoreBuffers(_) = &self.backend {
-            return by_store && !inflated && !self.waiting(thread).is_empty();
+            return by_store && !self.waiting(thread).is_empty();
         }
         let Backend::Arm { arm, code } = &self.backend else { return false };
         arm.several()

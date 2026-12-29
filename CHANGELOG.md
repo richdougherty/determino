@@ -1,5 +1,9 @@
 # Changes
 
+## 0.51.0, 29 December 2026
+
+- Two things HotSpot's monitors do on `x86` memory ([memory](docs/reference/emulated/memory.md)). C2's code of JDK 21 leaves a monitor that a thread waits on with a plain store, so the thread can go on with its stores still waiting (`later`). JDK 25 enters a monitor that the thread already holds with no locked instruction, so its stores can still be waiting there; JDK 21 waits for them.
+
 ## 0.50.0, 29 December 2026
 
 - HotSpot's interpreter has its own barriers ([memory](docs/reference/emulated/memory.md)). A full barrier behind a native method that the program's own interpreted code calls, also one that the compilers have in place (`Object.getClass`, `Unsafe`'s). On `arm`, `power` and 32-bit ARM memory a barrier for stores behind every object or array that it makes, and on `power` at every `return` of a `void` method, as on `arm`.

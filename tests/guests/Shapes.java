@@ -236,6 +236,41 @@ public class Shapes {
         public static void main(String[] args) throws Exception { new StoreAfterMonitor().run(); }
     }
 
+    /** The store is made in a monitor that the thread then enters again, and loads in. */
+    static final class StoreBufferingEntersAgain extends Shape {
+        int a() { synchronized (all) { x = 1; synchronized (all) { return y; } } }
+        int b() { synchronized (this) { y = 1; synchronized (this) { return x; } } }
+        public static void main(String[] args) throws Exception { new StoreBufferingEntersAgain().run(); }
+    }
+
+    /** A third thread waits on the monitor that the first leaves before it loads. */
+    static final class StoreBufferingAfterWaitedOn extends Shape {
+        int a() { synchronized (all) { x = 1; } return y; }
+        int b() { y = 1; return x; }
+        public static void main(String[] args) throws Exception {
+            StoreBufferingAfterWaitedOn it = new StoreBufferingAfterWaitedOn();
+            // Each has run once, so that compiled code finds all of it linked.
+            it.a();
+            it.b();
+            it.x = 0;
+            it.y = 0;
+            Thread a = new Thread(() -> { it.r = it.a(); });
+            Thread b = new Thread(() -> { it.s = it.b(); });
+            Thread waits = new Thread(() -> {
+                synchronized (it.all) {
+                    try { it.all.wait(); } catch (InterruptedException e) { }
+                }
+            });
+            waits.setDaemon(true);
+            a.start();
+            b.start();
+            waits.start();
+            a.join();
+            b.join();
+            System.out.println(it.end());
+        }
+    }
+
     /** The store after a method that gives nothing back, and the one in it. */
     static final class StoreAfterReturn extends Shape {
         void sets() { x = 1; }

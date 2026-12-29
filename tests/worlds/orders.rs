@@ -806,6 +806,46 @@ fn on_x86_a_store_still_waits_after_its_thread_let_go_of_a_monitor_that_it_holds
     assert!(!both_load_before_their_stores(two_threads("Shapes$StoreBufferingAfterMonitors", x86()), true));
 }
 
+/// HotSpot of JDK 21 enters a monitor that the thread has already by a locked instruction that fails, so its stores have
+/// reached memory then; JDK 25 looks at the thread's own list of what it holds, and they can still wait.
+#[test]
+fn on_x86_only_a_jdk_25_enters_a_monitor_again_with_its_stores_still_waiting() {
+    let (x86, main) = (|| Memory::named("x86").unwrap(), "Shapes$StoreBufferingEntersAgain");
+    assert!(!both_load_before_their_stores(two_threads(main, x86()), false));
+    if let Some(m) = machine_25_on(x86(), main) {
+        let w = two_threads_of(World { machines: vec![m], ..World::default() });
+        assert!(both_load_before_their_stores(w, false));
+    }
+}
+
+/// C2's code of JDK 21 leaves a monitor that a thread waits on, and that nobody stands in line for, by a store with
+/// nothing behind it: the thread goes on with its stores still waiting. The interpreter leaves it in the JVM.
+#[test]
+fn on_x86_c2_of_jdk_21_leaves_a_monitor_that_a_thread_waits_on_by_a_store() {
+    let name = "Shapes$StoreBufferingAfterWaitedOn";
+    for compiled in [false, true] {
+        let mut w = two_threads(name, Memory::named("x86").unwrap());
+        until(&mut w, MAIN, "spawn");
+        w.must_step(step(MAIN)).unwrap();
+        // The third thread comes to wait, and what it stored on the way reaches memory.
+        let (third, drains) = ((0, 0, 3), Step::Drain(0, 0, 3));
+        loop {
+            let can = w.can().unwrap();
+            let next = if can.contains(&drains) { drains } else { step(third) };
+            if !can.contains(&next) {
+                break;
+            }
+            w.must_step(next).unwrap();
+        }
+        if compiled {
+            let m = w.jvm(0, 0).unwrap().method_named(&format!("{name}.a()I")).unwrap();
+            let all = w.compile_variants((0, 0), m, 0, |_| false, 9).unwrap();
+            w.must_step(Step::Compile(0, 0, m, 0, all[0])).unwrap();
+        }
+        assert_eq!(both_load_before_their_stores(w, true), compiled, "compiled: {compiled}");
+    }
+}
+
 /// OpenJ9 leaves a monitor that nobody else has asked for by a plain store. So the thread goes on with its earlier
 /// stores still waiting, and nobody else has the monitor before they have all reached memory.
 #[test]

@@ -40,7 +40,9 @@ Monitors on `x86`:
 - Entering a monitor, and leaving one for good, wait until the thread's stores have reached memory: HotSpot does both with a locked instruction.
 - Leaving a monitor that the thread still holds afterwards (it had entered it twice) does not wait. No JVM uses a locked instruction there, so a store from inside the inner region can still be waiting when the thread loads next.
 - OpenJ9 leaves a monitor that no other thread has asked for with a plain store. The step `later 0/0/1` lets the thread go on at such an exit: the release then waits in the buffer behind the thread's earlier stores, and no other thread gets the monitor until a `drain` step has let it reach memory.
-- Not modelled: HotSpot 21's compiled code also leaves an inflated monitor that nobody waits for with a plain store, and JDK 25 enters a monitor that the thread already holds without a locked instruction. Here both wait for the thread's stores.
+- HotSpot 21's compiled code (C2) leaves a monitor that a thread waits on (`wait()`), and that no thread stands in line for, with a plain store. The step `later 0/0/1` lets the thread go on there, as for OpenJ9: the release waits in the buffer behind the thread's earlier stores. The interpreter and JDK 25 use a locked instruction or a barrier.
+- Entering a monitor that the thread already holds waits for the thread's stores on JDK 21, which tries a locked instruction first. JDK 25 looks in the thread's own list of held monitors, so its stores can still be waiting. For a monitor that a thread waits on, both wait.
+- Not modelled: a monitor that became inflated because threads contended for it earlier, with nobody waiting on it now. It is treated as one that was never inflated.
 
 ## `views`
 
