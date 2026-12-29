@@ -130,7 +130,7 @@ impl Process {
     /// A method of the JVM's is compiled: see [`Jvm::compile`].
     pub fn compile(&mut self, method: u32, entry: u32, number: u64) -> Result<u32, Stop> {
         match &mut self.program {
-            Program::Jvm(j) if !j.flavour.has_hotspots_compilers() => stop("OpenJ9's compiler"),
+            Program::Jvm(j) if !j.flavour.has_hotspots_compilers() => j.compile_straight(method, entry, number),
             Program::Jvm(j) => j.compile(&self.memory, method, entry, number),
             _ => stop("a compile, and no JVM"),
         }
@@ -145,6 +145,8 @@ impl Process {
         most: usize,
     ) -> Result<Vec<u64>, Stop> {
         match &self.program {
+            // OpenJ9's has one way here.
+            Program::Jvm(j) if !j.flavour.has_hotspots_compilers() => Ok(vec![0]),
             Program::Jvm(j) => j.compile_variants(&self.memory, method, entry, free, most),
             _ => stop("a compile, and no JVM"),
         }
@@ -153,6 +155,7 @@ impl Process {
     /// See [`Jvm::number_for`].
     pub fn number_for(&self, method: u32, entry: u32, way: impl FnMut(&Choice) -> u32) -> Result<u64, Stop> {
         match &self.program {
+            Program::Jvm(j) if !j.flavour.has_hotspots_compilers() => Ok(0),
             Program::Jvm(j) => j.number_for(&self.memory, method, entry, way),
             _ => stop("a compile, and no JVM"),
         }
@@ -161,7 +164,9 @@ impl Process {
     /// The same by C1.
     pub fn compile_quickly(&mut self, method: u32, entry: u32) -> Result<u32, Stop> {
         match &mut self.program {
-            Program::Jvm(j) if !j.flavour.has_hotspots_compilers() => stop("OpenJ9's compiler"),
+            Program::Jvm(j) if !j.flavour.has_hotspots_compilers() => {
+                stop("C1 is HotSpot's: OpenJ9 has no such compiler")
+            }
             Program::Jvm(j) => j.compile_quickly(method, entry),
             _ => stop("a compile, and no JVM"),
         }

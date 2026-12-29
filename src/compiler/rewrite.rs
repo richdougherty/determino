@@ -643,6 +643,21 @@ impl Graph<'_> {
         true
     }
 
+    /// Whether a store is to a field of an object that the method has just made, with nothing but such stores done
+    /// with the object before it: C2 takes those into the object's initialization as it reads them. Simple: a call
+    /// that got the object between counts for nothing here, so that some stores after one stay that C2 could leave out.
+    pub(super) fn is_of_its_objects_making(&self, n: N, users: &BTreeMap<N, Vec<User>>) -> bool {
+        let Some(&object) = self.nodes[n].of.first() else { return false };
+        let is_new = self.nodes[object].op == Op::Result
+            && matches!(self.blocks[self.nodes[object].block].end, End::Call(Ins::New(_), ..));
+        let stores_to_it = |m: N| {
+            let of = &self.nodes[m].of;
+            matches!(self.nodes[m].op, Op::Store(..)) && of[0] == object && !of[1..].contains(&object)
+        };
+        let used = users.get(&object).map_or(&[][..], |u| u);
+        is_new && used.iter().all(|u| !matches!(u, User::Node(m) | User::Joins(m, _) if *m < n && !stores_to_it(*m)))
+    }
+
     /// A store that is written over before anything can read it, or that changes nothing.
     fn store_goes(&mut self, jvm: &Jvm, draw: &mut Draw, refused: &mut BTreeSet<(N, N)>) -> bool {
         let users = self.users();
@@ -668,9 +683,13 @@ impl Graph<'_> {
             // By the next, or by one behind others that nothing else finds the states of.
             let mut written_over = false;
             let mut last = n;
+            let made = self.is_of_its_objects_making(n, &users);
             while let Some([User::Node(next)]) = users.get(&last).map(Vec::as_slice) {
                 let Op::Store(..) = self.nodes[*next].op else { break };
-                written_over |= same(&self.nodes[*next].of);
+                // What belongs to the making of a new object stays, unless the other does too: C2 has those stores in
+                // the object's initialization before it sees any later one.
+                let may = !made || self.is_of_its_objects_making(*next, &users);
+                written_over |= may && same(&self.nodes[*next].of);
                 last = *next;
             }
             let why = if nothing_new || loaded { "changes nothing" } else { "is written over" };

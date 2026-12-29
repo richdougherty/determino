@@ -1101,3 +1101,12 @@ fn a_vector_loop_stores_references_one_by_one() {
     assert!(code.contains("PutVector(Wide"), "{code}");
     assert!(!code.contains("Vector(Reference") && !code.contains("Vector(Any"), "{code}");
 }
+
+/// C2 takes the store of a new object's constructor into the object's initialization, so it is done before the object
+/// is handed over, whatever is stored to the field later: nobody finds the field as it was before the constructor.
+#[test]
+fn the_store_of_a_new_objects_constructor_stays_though_a_later_one_writes_over_it() {
+    let found = compiled("NewThenHandedOver", "a", &EVERY);
+    assert!(found.iter().all(|o| !o.starts_with("0,0 ")), "{found:?}");
+    assert!(found.iter().any(|o| o.starts_with("0,1 ")) && found.iter().any(|o| o.starts_with("0,2 ")), "{found:?}");
+}

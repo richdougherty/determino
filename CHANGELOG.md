@@ -1,5 +1,10 @@
 # Changes
 
+## 0.47.0, 29 December 2026
+
+- A method can be compiled on OpenJ9: its code keeps the program's order, and on a `-mixed` memory its thread then has the instructions of OpenJ9's compiler ([OpenJ9](docs/reference/emulated/openj9.md)). Its optimisations are not modelled.
+- C2 keeps the store of a new object's constructor where the object is made. Until now a later store to the same field could replace it, or it could be placed after the object was handed to another thread, which then found the field as it was before the constructor. HotSpot's C2 does neither.
+
 ## 0.46.0, 29 December 2026
 
 - OpenJ9 on `arm` and `power` memory has its own instructions for volatile accesses, fences, compare-and-swap and monitors, as its compiler emits them (`arm`, `power`) and as its interpreter has them (`arm-interpreted`, `power-interpreted`) ([OpenJ9](docs/reference/emulated/openj9.md#on-arm-and-power-memory)). Only `armv7` is refused.
