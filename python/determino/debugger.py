@@ -82,6 +82,8 @@ what changed
   who WHAT               who stored the value last: the thread, the method and line, and the step. WHAT is a static field,
                          a field of an object or an element, as for `print`
   born WHAT              where the object was made: the thread, the method and line, and the step
+  traffic [PORT [COUNT]] what threads read from TCP connections and wrote to them, each with the thread and where it
+                         stood: of all connections or of those of a port, the last 20 or COUNT
   tag WHAT NAME          a name for the object, shown after its address wherever it is printed; `tag` lists the names
   untag NAME             takes the name away
   observe on, observe off   whether each step notes who stores a value and who makes an object, for `who` and `born`
@@ -124,7 +126,7 @@ DESTROYS = "DestroyJavaVM"
 
 #: The words that a point written as text can begin with, before a name.
 POINT_WORDS = ("returns", "throws", "new", "begins", "says", "load", "store", "swap", "lock", "try", "unlock", "wait",
-               "woken", "again", "notify")
+               "woken", "again", "notify", "read", "write")
 
 
 class Debugger:
@@ -537,6 +539,17 @@ class Debugger:
         value = self.scope.read(text)
         self.say(f"{text} = {value!r}: {self.origin_said(self.thread.process._id, at)}")
 
+    def do_traffic(self, words: list[str]) -> None:
+        if words and not all(w.isdigit() for w in words[:2]):
+            raise Refused("traffic [PORT [COUNT]]: the reads and writes of connections, of a port, the last so many")
+        port, count = (int(words[0]) if words else None), (int(words[1]) if words[1:] else 20)
+        found = self.world.traffic(port)
+        if not found:
+            self.say("no bytes read from or written to a connection" + (f" of port {port}" if port else "")
+                     + ("" if self.world.observed else "; the world is not observed: `observe on`"))
+        for t in found[-count:]:
+            self.say(str(t))
+
     def object_named(self, text: str) -> Object:
         value = self.scope.read(text)
         if not isinstance(value, Object):
@@ -673,6 +686,12 @@ class Debugger:
                 # `throws` alone, of any exception, and then another point.
                 found.append("throws")
                 kind = f"{word} "
+            elif kind in ("read ", "write ") and word == "socket":
+                found.append(f"{kind}socket")
+                kind = ""
+            elif not kind and word.isdigit() and found[-1:] in (["read socket"], ["write socket"]):
+                # Of the connections of this port.
+                found[-1] += f" {word}"
             elif "." in word or ":" in word or kind:
                 found.append(f"{kind}{word}")
                 kind = ""
@@ -1119,6 +1138,7 @@ COMMANDS = {
     "changes": Command(Debugger.do_changes),
     "who": Command(Debugger.do_who),
     "born": Command(Debugger.do_born),
+    "traffic": Command(Debugger.do_traffic),
     "tag": Command(Debugger.do_tag, Effect.SESSION),
     "untag": Command(Debugger.do_untag, Effect.SESSION),
     "observe": Command(Debugger.do_observe, Effect.SESSION),

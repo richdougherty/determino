@@ -99,6 +99,29 @@ class Fault(NamedTuple):
     description: str
 
 
+class Traffic(NamedTuple):
+    """Bytes that a thread read from a connection or wrote to it in one step: one entry of `World.traffic`.
+
+    thread: the thread, as (machine, process, thread).
+    step: the world's step count at that step.
+    shown: the thread and where it stood, such as `0/0/1 "worker" at shop.Client.ask:31, step 350102`.
+    sent: whether the thread wrote the bytes; otherwise it read them.
+    local: the address and port of the thread's end of the connection.
+    remote: the address and port of the other end.
+    data: the bytes."""
+
+    thread: tuple[int, int, int]
+    step: int
+    shown: str
+    sent: bool
+    local: str
+    remote: str
+    data: bytes
+
+    def __str__(self) -> str:
+        return f"{self.local} {'->' if self.sent else '<-'} {self.remote} {self.data!r}  {self.shown}"
+
+
 class World:
     """Emulated machines and the network between them. A new world has no machines: `java`, `real_java`, `machine`, and `toy` each
     add one. Nothing happens in it except by `run` and `step`, and by the methods of its machines and threads that use them."""
@@ -508,6 +531,14 @@ class World:
         `0/0/1 "other" at shop.Till.pay:15, step 350102`. `Process.address_of` gives the address of a field or an element,
         and `changes_since` gives that of each value that changed."""
         return self._origin(machine, address, process, False)
+
+    def traffic(self, port: Optional[int] = None) -> list[Traffic]:
+        """Returns what threads read from TCP connections and wrote to them while the world was observed (`observe`), in
+        the order of the steps. Each entry is one read or write of one thread: `print(*world.traffic(), sep="\\n")`.
+
+        port: only connections with this port at either end."""
+        all = [Traffic(*t) for t in self._native.traffic()]
+        return [t for t in all if port is None or str(port) in (t.local.rpartition(":")[2], t.remote.rpartition(":")[2])]
 
     def birth(self, machine: Machine, address: int, process: int = 0) -> Optional[dict]:
         """Returns the step that made the object at an address, as `origin` does."""

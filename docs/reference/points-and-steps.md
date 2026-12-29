@@ -19,6 +19,7 @@ A **point** is a place where a thread stops before doing what is there. A **step
 | `"java.sql.Connection.commit"` | the first instruction of whatever implements a method of an interface: every driver's `commit`, and a proxy's |
 | `"ArrayList.add from Till.pay"`, by `determino.method(..., called_from=...)` | the first instruction of a method, only when the second method called it |
 | `"returns Till.pay"` | a return from a method. The value that it returns is the last of `thread.calls[0].operands` |
+| `"read socket"`, `"write socket 7000"` | before a thread reads from a TCP connection or writes to one: any connection, or one that has this port at either end. In Python also `reads_socket(7000)` and `writes_socket()` |
 | `"throws"`, `"throws IllegalStateException"` | a `throw` of any exception, or of one of that class or of a subclass. The exception is the last of `thread.calls[0].operands` |
 
 Other kinds of step at a place: `swap` (compare-and-set and other atomic updates), `try lock`, `woken`, `again`, `try again`. `determino.place("Till.balance")` without a kind matches any of them.

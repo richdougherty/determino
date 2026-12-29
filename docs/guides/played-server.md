@@ -94,6 +94,46 @@ answer: here
 
 `connection.release(1)` sends only the first held answer, so a script can also deliver answers one at a time or put a step of the program between two of them.
 
+## See what went over a connection
+
+`world.observe()` makes the world note each read and write of a TCP connection: which thread, at which line of the program, which bytes. `world.traffic()` returns the entries in the order of the steps, and `world.traffic(7000)` only those of connections with that port at either end.
+
+```python
+world = determino.World()
+server = determino.Server(world, 7000)
+server.on_data = lambda connection, data: connection.send(b"here\n")
+program = world.java("classes", "AsksLater", arguments=[server.machine.address, "7000"])
+
+world.observe()
+world.run()
+for entry in world.traffic():
+    print(entry)
+```
+
+```text
+10.0.0.2:32768 -> 10.0.0.1:7000 b'ask\n'  1/0/0 "main" at AsksLater.main:9, step 314207
+10.0.0.1:7000 <- 10.0.0.2:32768 b'ask\n'  0/0/0, step 321427
+10.0.0.1:7000 -> 10.0.0.2:32768 b'here\n'  0/0/0, step 321428
+10.0.0.2:32768 <- 10.0.0.1:7000 b'here\n'  1/0/0 "main" at AsksLater.main:11, step 325268
+```
+
+Each entry is one side's view: `->` for bytes the thread wrote, `<-` for bytes it read. A message appears once where it was written and once where it was read, so a write with no matching read is a message that is still on its way or was never read. `0/0/0` is the played server's process, and `1/0/0` the program's `main`, named with the line of the program that called the read or write.
+
+A run can also stop at the socket itself. `"write socket 7000"` and `"read socket"` are [points](../reference/points-and-steps.md): the run ends before the thread writes or reads.
+
+```python
+world = determino.World()
+server = determino.Server(world, 7000)
+program = world.java("classes", "AsksLater", arguments=[server.machine.address, "7000"])
+
+main = world.run(until="write socket 7000").thread
+print(main.calls[-2])
+```
+
+```text
+AsksLater.main:9
+```
+
 ## Copies and the debugger
 
 A copy of the world gets a server of its own, with the same connections, logs, held answers, and a copy of the attributes that your handlers keep on the server. `server.on(copy)` returns it:

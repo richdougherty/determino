@@ -96,6 +96,32 @@ You can also steer multiple threads with `world.run`:
 - `world.run(hold=["pool-*", "time"])` holds every live thread whose name matches, and time. A name that matches no live thread is an error that lists the names.
 - `world.run(until=..., again=True)` lets a thread that already stands at the point pass it, and stops when a thread reaches the point the next time. Without `again`, such a run ends at once after 0 steps.
 
+### Find where two threads meet
+
+To choose where to hold a thread, ask what each thread would touch. `thread.touches(point)` runs the thread alone in a copy of the world until the point and returns the values it loads and stores and the monitors it uses. `shared` compares two such results and lists the places where the order of the two threads can matter: values that at least one of them stores to, and monitors that both use.
+
+```python
+world = determino.World()
+jvm = world.java("classes", "Queue")
+taker, late, putter = jvm.begin_all("taker", "late", "putter")
+
+takes = late.touches("returns Queue.take")
+puts = putter.touches("returns Queue.put")
+print(takes, puts)
+for shared in takes.shared(puts):
+    print(shared)
+```
+
+```text
+<late: 12 places in 144 steps, point not reached> <putter: 9 places in 105 steps>
+java.util.ArrayDeque@449896: monitor 2 from Queue.take:7 | monitor 3 from Queue.put:16
+java.util.ArrayDeque@449896.tail: loads 1 from java.util.ArrayDeque.isEmpty:657 | loads 2, stores 1 from java.util.ArrayDeque.addLast:304
+```
+
+Alone, `late` finds the queue empty and waits, so it does not reach its return: the result covers its stretch up to the wait. Each line names a place, then what the first thread did there and where it first did so, then the same for the second. The two threads meet at the queue's monitor and at its `tail`, which `late` reads to see whether the queue is empty and `putter` stores. The world itself has not moved: all three threads still stand at their starts. Objects that a thread makes on its stretch are left out, because no other thread had them at the start.
+
+`touches` reports one path of each thread, the one it takes alone from this moment. A thread that would take another branch after the other's store touches other places there.
+
 ## See how a run ended
 
 `world.run` returns how it ended. Check it: a run that reaches the step limit is not a pass.

@@ -6,7 +6,8 @@ use crate::jvm::link::ABSTRACT;
 use crate::jvm::loaders::{shown, told};
 use crate::jvm::{Ins, Jvm, Method};
 use crate::memory::Swap;
-use crate::os::{Body, Process, Program};
+use crate::net::sockets::Socket;
+use crate::os::{Body, Process, Program, Thing};
 use crate::world::{Step, World};
 use std::collections::HashMap;
 
@@ -54,6 +55,8 @@ pub enum Point {
     CalledFrom(String, String),
     /// Before an instruction throws an exception of this class or of one below it.
     ThrowsOf(String),
+    /// Before a thread reads from a connection, or writes to one: one with this port at either end, or any.
+    Socket { writes: bool, port: Option<u16> },
     /// Wherever it stands.
     Any,
 }
@@ -129,6 +132,10 @@ impl Point {
             ["throws"] => Point::Throws,
             ["throws", class] => Point::ThrowsOf(class.into()),
             ["returns", m] => Point::Returns(m.into()),
+            ["socket", way @ ("read" | "write"), port] => {
+                let port = if port.is_empty() { None } else { Some(number(port)?) };
+                Point::Socket { writes: way == "write", port }
+            }
             ["method", m, "from", caller] => Point::CalledFrom(m.into(), caller.into()),
             ["instruction", m, at] => Point::Instruction(m.into(), number(at)?),
             ["place", p, kind] => Point::Place(p.into(), kind.into()),
@@ -288,6 +295,20 @@ impl Point {
                 _ => false,
             },
             Point::Text(text) => world.describe(Step::Thread(who.0, who.1, who.2)).contains(text),
+            Point::Socket { writes, port } => {
+                let fd = match (&r, writes) {
+                    (Request::Read { fd, .. } | Request::Scatter { fd, .. }, false) => *fd,
+                    (Request::Write { fd, .. }, true) => *fd,
+                    _ => return Ok(false),
+                };
+                let machine = &world.machines[who.0 as usize];
+                let socket = match process.number(fd).and_then(|n| machine.open.get(&n)).map(|o| &o.thing) {
+                    Some(Thing::Socket(s)) => machine.sockets.sockets.get(s),
+                    _ => None,
+                };
+                let is_of = |s: &Socket, port: u16| s.local.port == port || s.remote.is_some_and(|r| r.port == port);
+                socket.is_some_and(|s| port.is_none_or(|port| is_of(s, port)))
+            }
             _ => false,
         })
     }

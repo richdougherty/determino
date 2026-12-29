@@ -67,6 +67,7 @@ Run `help` to list all commands, and press Enter on an empty line to repeat the 
 | Command | Stops |
 |---|---|
 | `break Till.pay`, `break Till.pay:6`, `break Till:6` | Before the first instruction of a method or of a line |
+| `break write socket`, `break read socket 7000` | Before a thread writes to a TCP connection or reads from one: any connection, or one with this port at either end |
 | `break returns Till.pay`, `break ArrayList.add from Till.pay` | Before a method returns, and before the first instruction of a method when the second method called it |
 | `break store Till.balance`, `break lock Till`, `break new Till` | Before a step of that kind: a load or store of a field, a lock, a new object. See [points](../reference/points-and-steps.md#points) |
 | `watch Till.balance` | Before each write of the field, in any object: a store or a compare-and-set |
@@ -165,6 +166,7 @@ Each changed value is followed by the thread that stored it last, the method and
 | `changes all`, `changes NAME all` | Include the values and objects of the JDK's own classes. Without `all` they are counted in one line |
 | `who till.balance` | Name the thread, method, line, and step that stored the value last. It takes a static field, a field of an object, or an array element, written as for `print` |
 | `born till` | Name the thread, method, line, and step that made the object |
+| `traffic`, `traffic 7000`, `traffic 7000 5` | List what threads read from TCP connections and wrote to them, each with the thread and the line of the program: all connections or those of a port, the last 20 or the given count |
 | `tag till first` | Give the object a name. The name follows the address wherever the object is printed: `shop.Till@449696 (first)`. `tag` alone lists the names |
 | `untag first` | Remove the name |
 | `observe off`, `observe on` | Switch observing off and on. `observe` alone says which it is |

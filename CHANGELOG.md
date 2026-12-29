@@ -1,5 +1,11 @@
 # Changes
 
+## 0.65.0, 30 December 2026
+
+- An observed world notes what each thread read from a TCP connection and wrote to it: `world.traffic()` returns the thread, the line of the program, the two addresses and the bytes, in the order of the steps, and `world.traffic(7000)` those of one port. In the debugger, `traffic` lists them. See [what went over a connection](docs/guides/played-server.md#see-what-went-over-a-connection).
+- New points stop a run before a thread reads from a TCP connection or writes to one: `"read socket"`, `"write socket 7000"`, `reads_socket()` and `writes_socket(7000)`, and `break write socket 7000` in the debugger.
+- `thread.touches(point)` returns what a thread would load, store and lock if it ran alone to a point, without moving the world. `shared` compares two such results and lists the places where the order of two threads can matter. See [find where two threads meet](docs/guides/tests.md#find-where-two-threads-meet).
+
 ## 0.64.0, 30 December 2026
 
 - [`determino.Server`](docs/guides/played-server.md) is a server that the script plays. The program under test connects to it, and Python handlers (`on_connect`, `on_data`, `on_close`) decide what goes back and when. `connection.holding` keeps answers back until `connection.release()`, and `server.transcript()` prints what each connection carried.
