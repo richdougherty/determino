@@ -18,6 +18,10 @@ Written from the library's own words by `scripts/python_reference.py`. `help(det
 [Rest](#rest) ·
 [Waits](#waits) ·
 [Fault](#fault) ·
+[Traffic](#traffic) ·
+[Touched](#touched) ·
+[Touch](#touch) ·
+[Shared](#shared) ·
 [Profile](#profile) ·
 [Steps](#steps) ·
 [Compiled](#compiled) ·
@@ -268,6 +272,13 @@ Returns the step that last stored to the value at an address, if the world was o
 process, thread), `step` (the world's step count) and `shown`, such as
 `0/0/1 "other" at shop.Till.pay:15, step 350102`. `Process.address_of` gives the address of a field or an element,
 and `changes_since` gives that of each value that changed.
+
+**`traffic(port=None)`**
+
+Returns what threads read from TCP connections and wrote to them while the world was observed (`observe`), in
+the order of the steps. Each entry is one read or write of one thread: `print(*world.traffic(), sep="\n")`.
+
+- `port`: only connections with this port at either end.
 
 **`birth(machine, address, process=0)`**
 
@@ -824,6 +835,15 @@ Runs this thread alone until it stands at one of these points; it may already st
 Anything it waits for must already be done, because other threads do not run. Its stores reach memory only when it
 cannot proceed without them. After `max_steps` steps, it is assumed not to get there.
 
+**`touches(*until, max_steps=100000)`**
+
+Returns what this thread would touch if it ran alone from here until it stands at one of these points: each value
+it would load or store, and each object whose monitor it would use. The world stays as it is; the thread runs in a
+copy. `Touched.shared` compares two such results and lists where the two threads can affect each other, which
+are the places to hold one of them at.
+
+- `max_steps`: the thread stops after this many steps if it has not reached a point; `Touched.reached` tells.
+
 **`next_line(into=False, *, all=False, hold=())`**
 
 Runs to the next line of source, stepping over or into calls along the way. Runs this thread alone, or with `all`
@@ -980,6 +1000,50 @@ part: the part of the world it belongs to: "network", "call", "thread", "process
 step: the step as text for `World.step`, such as `lose 3`, `fail 0/0/0/EPIPE` or `power 0`.
 description: the step and what it does, as `World.describe` returns it.
 
+## Traffic
+
+Bytes that a thread read from a connection or wrote to it in one step: one entry of `World.traffic`.
+
+thread: the thread, as (machine, process, thread).
+step: the world's step count at that step.
+shown: the thread and where it stood, such as `0/0/1 "worker" at shop.Client.ask:31, step 350102`.
+sent: whether the thread wrote the bytes; otherwise it read them.
+local: the address and port of the thread's end of the connection.
+remote: the address and port of the other end.
+data: the bytes.
+
+## Touched
+
+What a thread touched on a stretch of its run: the result of `Thread.touches`.
+
+thread: the thread's name.
+reached: whether the thread reached one of the points; otherwise it stopped at `max_steps` or could not go on alone.
+steps: the number of steps of the stretch.
+places: a `Touch` for each value and each monitor, ordered by address. Objects that the thread made on the stretch are
+left out, because no other thread had them at the start.
+
+**`shared(other)`**
+
+Returns the places that this stretch and another both touch, where the order of the two threads can matter:
+values that at least one of them stores to, and monitors that both use. Both stretches have to start from the
+same moment of the same world, so that an address means the same object in both.
+
+## Touch
+
+One value, or one object's monitor, that a thread touched: an entry of `Touched.places`.
+
+address: where the value or the object is in the process's memory.
+name: the place as `World.describe` names it, such as `Till@4096.balance` or `Till.open`.
+loads: how often the thread loaded the value. A compare-and-set counts as a load and a store.
+stores: how often the thread stored to it.
+monitor: how often the thread used the object's monitor: locked, unlocked, waited, or notified.
+first: the method and line of the first touch, such as `shop.Till.pay:15`.
+
+## Shared
+
+A place that two threads both touch, where at least one stores or both use the monitor: an entry of
+`Touched.shared`. `first` and `second` are each thread's `Touch` of it.
+
 ## Profile
 
 Profile of where a program's steps went, created by `World.profile`. Printed, it shows a table of the methods with the
@@ -1097,6 +1161,16 @@ A return from `Class.method`, before the method's call ends. The value that it r
 A `throw` of an exception of this class or of a subclass, before it is thrown; without a name, of any exception.
 The exception is the last of `thread.calls[0].operands`.
 
+**`reads_socket(port=None)`**
+
+A read from a TCP connection, before the thread reads; with a port, only from a connection that has this port at
+either end.
+
+**`writes_socket(port=None)`**
+
+A write to a TCP connection, before the thread writes; with a port, only to a connection that has this port at
+either end.
+
 **`line(where, number)`**
 
 The first instruction of a source line, in `Class` or `Class.method`.
@@ -1120,13 +1194,14 @@ A step whose description, as returned by `Thread.next_step`, contains these word
 
 ## Other functions
 
-**`debug(world, source=None)`**
+**`debug(world, source=None, *, line=False)`**
 
-Opens the line debugger on a world that a script has built, at the moment where the script stands: with its
-machines, held threads, faults, and the servers that the script plays (`Server`). The commands are those of
-`python3 -m determino --line`. Returns when the session ends with `quit` or the end of the input.
+Opens the debugger on a world that a script has built, at the moment where the script stands: with its machines,
+held threads, faults, and the servers that the script plays (`Server`). It opens the full-screen view, as
+`python3 -m determino` does, or the line debugger where there is no terminal. Returns when the session ends.
 
-- `source`: the directory of the program's source files, to list lines.
+- `source`: the directory of the program's source files, to show lines.
+- `line`: opens the line debugger (`python3 -m determino --line`) even in a terminal.
 
 **`lines(data)`**
 

@@ -23,35 +23,42 @@ from ._determino import CHOICES, COMPONENTS
 from ._errors import DeterminoError, NotModelled, NotReached
 from ._kept import kept
 from ._machine import Machine
-from ._points import ENDS, Point, begins, creates, instruction, line, method, place, returns, says, text, throws
+from ._points import (ENDS, Point, begins, creates, instruction, line, method, place, reads_socket, returns, says, text, throws,
+                      writes_socket)
 from ._process import Clearable, Process
 from ._profile import Profile, Steps
 from ._served import Connection, Server
 from ._replayed import Replayed, lines, mysql_packets
 from ._scripted import File, ScriptedProcess
-from ._thread import Hold, IdleLocal, Thread
+from ._thread import Hold, IdleLocal, Shared, Thread, Touch, Touched
 from ._values import Array, Call, Object, address, class_name, fields
 from ._views import View, Views
-from ._world import Ended, Fault, Rest, Waits, World
+from ._world import Ended, Fault, Rest, Traffic, Waits, World
 
 
 
-def debug(world: World, source: Optional[str] = None) -> None:
-    """Opens the line debugger on a world that a script has built, at the moment where the script stands: with its
-    machines, held threads, faults, and the servers that the script plays (`Server`). The commands are those of
-    `python3 -m determino --line`. Returns when the session ends with `quit` or the end of the input.
+def debug(world: World, source: Optional[str] = None, *, line: bool = False) -> None:
+    """Opens the debugger on a world that a script has built, at the moment where the script stands: with its machines,
+    held threads, faults, and the servers that the script plays (`Server`). It opens the full-screen view, as
+    `python3 -m determino` does, or the line debugger where there is no terminal. Returns when the session ends.
 
-    source: the directory of the program's source files, to list lines."""
-    from .debugger import Debugger, interact
-    interact(Debugger(world, source))
+    source: the directory of the program's source files, to show lines.
+    line: opens the line debugger (`python3 -m determino --line`) even in a terminal."""
+    import sys
+    if line or not (sys.stdin.isatty() and sys.stdout.isatty()):
+        from .debugger import Debugger, interact
+        interact(Debugger(world, source))
+    else:
+        from .screen import run
+        run(world=world, **({"sourcePaths": [source]} if source else {}))
 
 
 __all__ = [
     "Array", "CHOICES", "COMPONENTS", "Call", "Clearable", "Compiled", "Connection", "DeterminoError", "ENDS", "Ended", "Fault", "File", "Hold",
     "IdleLocal", "Machine", "NotModelled", "NotReached", "Object", "Point", "Process", "Profile", "Replayed", "Rest", "ScriptedProcess", "Server",
-    "Steps", "Thread", "View", "Views", "Waits", "Way", "World",
+    "Shared", "Steps", "Thread", "Touch", "Touched", "Traffic", "View", "Views", "Waits", "Way", "World",
     "address", "begins", "class_name", "creates", "debug", "fields", "instruction", "kept", "line", "lines", "method", "mysql_packets", "place",
-    "returns", "says", "text", "throws",
+    "reads_socket", "returns", "says", "text", "throws", "writes_socket",
 ]
 
 # The private modules only divide the source: users see one module.

@@ -1,10 +1,10 @@
 # Write tests in Java
 
-Use the Java library to write tests for Java programs on the emulated machine. It has most features of the Python library; going back in time, `views`, profiles and `kept` are in Python only. Your test runs on your own JVM (version 17 or later), while the program under test runs from its class files on the emulated machine.
+Use the Java library to write tests for Java programs on the emulated machine. It has most features of the Python library. Going back in time, `views`, profiles, `kept` and the played server (`Server`, `attach`, `Replayed`) are in Python only. Your test runs on your own JVM (version 17 or later). The program under test runs from its class files on the emulated machine.
 
 ## Write a test
 
-You can load the program under test from a directory of class files, such as `target/classes`, and control its threads inside a `World`:
+Load the program under test from a directory of class files, such as `target/classes`, and control its threads inside a `World`:
 
 ```java
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -94,5 +94,18 @@ The table below maps Python calls to their Java equivalents:
 | `p = jvm.scripted_process("backup")`, `f = p.open("/tmp/x", "w")` | `p = jvm.scriptedProcess("backup")`, `f = p.act(Act.open("/tmp/x", "w"))` |
 | `f.lock(now=False)`, later `p.answer()` | `p.leave(lock)` with `lock = Act.lock(f, 0, 1, false)`, later `p.answer(lock)` |
 | `world.copy()` | `world.copy()`; close each |
+| `world.run(hold=["pool-*"])` | `world.run().hold("pool-*").go()`; a name that matches no live thread throws `IllegalArgumentException`, which lists the names |
+| `world.run(until=p, again=True)` | `world.run().until(p).again().go()` |
+| `ended.steps_by_thread`, `ended.seconds`, `repr(ended)` | `ended.stepsByThread()`, `ended.time()` or `ended.seconds()`, `ended.toString()` |
+| `world.pass_time(20)`, `world.pass_time(20, hold=[a])` | `world.passTime(Duration.ofSeconds(20))`, `world.run().hold(a).passTime(Duration.ofSeconds(20))` |
+| `world.where()`, `thread.inside("Till.pay:15")` | `world.where()`, `thread.inside("Till.pay:15")` |
+| `thread.until("returns Till.pay")` | `thread.until(Point.returns("Till.pay"))` |
+| `thread.until("ArrayList.add from Till.pay")` | `thread.until(Point.method("ArrayList.add", "Till.pay"))` |
+| `world.run(until="throws")`, `"throws IllegalStateException"` | `world.run().until(Point.throwsException()).go()`, `Point.throwsException("IllegalStateException")` |
+| `world.run(until="read socket")`, `"write socket 7000"` | `world.run().until(Point.readsSocket()).go()`, `Point.writesSocket(7000)` |
+| `world.observe()`, `world.traffic()`, `world.traffic(7000)` | `world.observe(true)`, `world.traffic()`, `world.traffic(7000)`: a list of `Traffic` records |
+| `a.touches("returns Till.pay").shared(b.touches("returns Till.pay"))` | `a.touches(Point.returns("Till.pay")).shared(b.touches(Point.returns("Till.pay")))`: a list of `Shared` records |
+
+A run that reaches its step limit says where its steps went. `ended.toString()` is then a line such as `limit after 20000 steps: 99% sweeper; 5970 s of the world's time`. Here, a thread named `sweeper` took nearly all the steps while the world's time advanced by 5970 seconds, so a timer kept the run alive. `world.where()` returns one line for each live thread with its state and its innermost calls outside the JDK.
 
 See the Javadoc for the rest of the API. It also includes `afterPowerCuts`, a list of what a power cut could leave.

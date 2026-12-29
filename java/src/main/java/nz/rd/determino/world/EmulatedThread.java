@@ -8,6 +8,8 @@ import java.util.Optional;
 public final class EmulatedThread {
     /** After this many steps alone, a thread is assumed not to reach where it is to stop. */
     private static final long MOST = 10_000_000;
+    /** After this many steps, a thread that is asked what it touches stops if nothing else is said. */
+    private static final long TOUCHING = 100_000;
 
     private final World world;
     private final String number;
@@ -68,6 +70,28 @@ public final class EmulatedThread {
         return world.truth("in", number, method);
     }
 
+    /**
+     * Whether one of the thread's current calls is of this method, named as a point names it: {@code Till.pay},
+     * {@code shop.Till.pay}, or with its line, {@code Till.pay:15}.
+     */
+    public boolean inside(String method) {
+        int colon = method.indexOf(':');
+        String name = colon < 0 ? method : method.substring(0, colon);
+        String line = colon < 0 ? "" : method.substring(colon + 1);
+        int dot = name.lastIndexOf('.');
+        String of = dot < 0 ? "" : name.substring(0, dot);
+        String wanted = name.substring(dot + 1);
+        for (Call c : calls()) {
+            String in = c.className();
+            boolean isClass = in.equals(of) || in.endsWith("." + of) || in.endsWith("$" + of);
+            boolean isLine = line.isEmpty() || (c.line().isPresent() && Integer.toString(c.line().getAsInt()).equals(line));
+            if (isClass && c.method().equals(wanted) && isLine) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public boolean isAt(Point point) {
         Object[] words = new Object[point.words().size() + 1];
         words[0] = number;
@@ -93,6 +117,38 @@ public final class EmulatedThread {
             throw new NotReachedException(this + " did not reach " + List.of(points) + ": next step is " + nextStep());
         }
         return this;
+    }
+
+    /**
+     * Returns what this thread would touch if it ran alone from here until it stands at one of these points: each value
+     * it would load or store, and each object whose monitor it would use. The world stays as it is; the thread runs in a
+     * copy. {@link Touched#shared} compares two such results and lists where the two threads can affect each other,
+     * which are the places to hold one of them at. The thread stops after 100,000 steps if it has not reached a point;
+     * {@link Touched#reached} tells.
+     */
+    public Touched touches(Point... until) {
+        return touches(TOUCHING, until);
+    }
+
+    /** As {@link #touches(Point...)}, with the thread stopping after {@code maxSteps} steps. */
+    public Touched touches(long maxSteps, Point... until) {
+        List<Object> words = new ArrayList<>(List.of(number, maxSteps));
+        for (Point p : until) {
+            words.addAll(List.of("", p.words().size()));
+            words.addAll(p.words());
+        }
+        List<String> found = world.ask("touches", words.toArray());
+        List<Touch> places = new ArrayList<>();
+        for (int i = 2; i + 5 < found.size(); i += 6) {
+            places.add(new Touch(
+                    Long.parseLong(found.get(i)),
+                    found.get(i + 1),
+                    Long.parseLong(found.get(i + 2)),
+                    Long.parseLong(found.get(i + 3)),
+                    Long.parseLong(found.get(i + 4)),
+                    found.get(i + 5)));
+        }
+        return new Touched(name().orElse(number), !found.get(0).isEmpty(), Long.parseLong(found.get(1)), places);
     }
 
     /** Runs the thread alone until it waits or is gone. */

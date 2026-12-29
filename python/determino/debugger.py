@@ -42,7 +42,7 @@ where it stands
 
 going on
   step (s) [TIMES]       the current thread's next steps, each a single access to memory, a lock or the system
-  line (n) [all]         to its next line of source, over calls. With `all`, all threads go on, not only this one
+  line (n, next) [all]   to its next line of source, over calls. With `all`, all threads go on, not only this one
   into (i) [all]         the same, but into calls
   until (u) POINT...     the current thread alone, until it stands at one of these
   go (g) [POINT...]      all that aren't held, until a point or a breakpoint, or until nothing can happen
@@ -82,6 +82,12 @@ what changed
   who WHAT               who stored the value last: the thread, the method and line, and the step. WHAT is a static field,
                          a field of an object or an element, as for `print`
   born WHAT              where the object was made: the thread, the method and line, and the step
+  touches POINT...       what the current thread would load, store and lock if it went on alone from here to a point;
+                         nothing moves
+  shared THREAD POINT... where the current thread and that one meet, each on its way to a point: the values that one of
+                         them stores and the other uses, and the monitors that both take. They are the places to hold one at
+  traffic [PORT [COUNT]] what threads read from TCP connections and wrote to them, each with the thread and where it
+                         stood: of all connections or of those of a port, the last 20 or COUNT
   tag WHAT NAME          a name for the object, shown after its address wherever it is printed; `tag` lists the names
   untag NAME             takes the name away
   observe on, observe off   whether each step notes who stores a value and who makes an object, for `who` and `born`
@@ -123,8 +129,11 @@ DESTROYS = "DestroyJavaVM"
 
 
 #: The words that a point written as text can begin with, before a name.
+#: So many places `touches` lists.
+TOUCHES = 40
+
 POINT_WORDS = ("returns", "throws", "new", "begins", "says", "load", "store", "swap", "lock", "try", "unlock", "wait",
-               "woken", "again", "notify")
+               "woken", "again", "notify", "read", "write")
 
 
 class Debugger:
@@ -301,13 +310,27 @@ class Debugger:
                 # As the program printed it: no tag is put into it.
                 self.out(f"console {m.number}| {line}")
 
-    def do_help(self, _: list[str]) -> None:
-        self.say(HELP.format(components=" ".join(determino.COMPONENTS)))
+    def do_help(self, words: list[str]) -> None:
+        text = HELP.format(components=" ".join(determino.COMPONENTS))
+        if not words:
+            return self.say(text)
+        # Of one command: its line and the lines that go on from it.
+        name, found, within = full_name(words[0]), [], False
+        for line in text.splitlines():
+            first = re.match(r"  (\w+)", line)
+            within = first[1] == name if first else within and line.startswith("   ")
+            if within:
+                found.append(line)
+        self.say("\n".join(found) if found else f"no command {words[0]!r}; `help` lists them all")
 
     def do_threads(self, _: list[str]) -> None:
         for t in self.world.threads:
             mark = "*" if t.who == self.who else " "
             how = "held" if t.who in self.held else "" if t.can_go else "waits"
+            if self.world._native.is_scripted(t.who[:2]):
+                # It has no program to stand anywhere in.
+                self.say(f"{mark}{'/'.join(map(str, t.who))} {name_of(t)}")
+                continue
             where = t.calls[0] if t.calls else "about to begin"
             self.say(f"{mark}{'/'.join(map(str, t.who))} {name_of(t)} {f'({how}) ' if how else ''}"
                      f"at {where}: {t.next_step}")
@@ -537,6 +560,42 @@ class Debugger:
         value = self.scope.read(text)
         self.say(f"{text} = {value!r}: {self.origin_said(self.thread.process._id, at)}")
 
+    def do_traffic(self, words: list[str]) -> None:
+        if words and not all(w.isdigit() for w in words[:2]):
+            raise Refused("traffic [PORT [COUNT]]: the reads and writes of connections, of a port, the last so many")
+        port, count = (int(words[0]) if words else None), (int(words[1]) if words[1:] else 20)
+        found = self.world.traffic(port)
+        if not found:
+            self.say("no bytes read from or written to a connection" + (f" of port {port}" if port else "")
+                     + ("" if self.world.observed else "; the world is not observed: `observe on`"))
+        for t in found[-count:]:
+            self.say(str(t))
+
+    def do_touches(self, words: list[str]) -> None:
+        points = self.checked(self.points_in(words))
+        if not points:
+            raise Refused("touches POINT...: what the current thread would load, store and lock from here to a point")
+        found = self.thread.touches(*points)
+        self.say(f"{found.steps} steps" + ("" if found.reached else ", and the point was not reached"))
+        for t in found.places[:TOUCHES]:
+            self.say(f"{t.name}: {t}")
+        if len(found.places) > TOUCHES:
+            self.say(f"... and {len(found.places) - TOUCHES} more places")
+
+    def do_shared(self, words: list[str]) -> None:
+        if len(words) < 2:
+            raise Refused("shared THREAD POINT...: where the current thread and that one meet, each on its way to a point")
+        other, points = self.threads_named(words[:1])[0], self.checked(self.points_in(words[1:]))
+        mine, theirs = self.thread.touches(*points), other.touches(*points)
+        for found, t in ((mine, self.thread), (theirs, other)):
+            if not found.reached:
+                self.say(f"{name_of(t) or t._step_id} did not reach the point alone: its {found.steps} steps until then count")
+        shared = mine.shared(theirs)
+        for s in shared:
+            self.say(str(s))
+        if not shared:
+            self.say("nothing that one of them stores and the other loads or stores, and no monitor that both use")
+
     def object_named(self, text: str) -> Object:
         value = self.scope.read(text)
         if not isinstance(value, Object):
@@ -612,7 +671,11 @@ class Debugger:
         """Why nothing goes on, in a line and one for each thread that waits; nothing if the program is over or a thread
         can go, which only a held one can after a run."""
         rest = self.world.rest()
-        return "" if rest.kind in ("goes", "over") else str(rest)
+        played = self.world._native.is_scripted
+        if rest.kind in ("goes", "over") or all(played(t.who[:2]) for t in self.world.threads):
+            # A process that the script plays waits for as long as the script lets it: the programs are over.
+            return ""
+        return str(rest)
 
     def steps(self) -> int:
         """How many steps were done from the beginning to this moment."""
@@ -673,6 +736,12 @@ class Debugger:
                 # `throws` alone, of any exception, and then another point.
                 found.append("throws")
                 kind = f"{word} "
+            elif kind in ("read ", "write ") and word == "socket":
+                found.append(f"{kind}socket")
+                kind = ""
+            elif not kind and word.isdigit() and found[-1:] in (["read socket"], ["write socket"]):
+                # Of the connections of this port.
+                found[-1] += f" {word}"
             elif "." in word or ":" in word or kind:
                 found.append(f"{kind}{word}")
                 kind = ""
@@ -1119,12 +1188,15 @@ COMMANDS = {
     "changes": Command(Debugger.do_changes),
     "who": Command(Debugger.do_who),
     "born": Command(Debugger.do_born),
+    "traffic": Command(Debugger.do_traffic),
+    "touches": Command(Debugger.do_touches),
+    "shared": Command(Debugger.do_shared),
     "tag": Command(Debugger.do_tag, Effect.SESSION),
     "untag": Command(Debugger.do_untag, Effect.SESSION),
     "observe": Command(Debugger.do_observe, Effect.SESSION),
     # going on
     "step": Command(Debugger.do_step, Effect.WORLD, short=("s",)),
-    "line": Command(Debugger.do_line, Effect.WORLD, short=("n",)),
+    "line": Command(Debugger.do_line, Effect.WORLD, short=("n", "next")),
     "into": Command(Debugger.do_into, Effect.WORLD, short=("i",)),
     "until": Command(Debugger.do_until, Effect.WORLD, short=("u",)),
     "go": Command(Debugger.do_go, Effect.WORLD, short=("g", "c")),
@@ -1184,6 +1256,9 @@ def full_name(word: str) -> str:
 def name_of(t: Thread) -> str:
     """A thread's name as a list of threads shows it. The thread that returned from `main` and waits for the others to end
     has the name that a thread dump of a JVM gives it: its own Thread object has ended."""
+    if t._world._native.is_scripted(t.who[:2]):
+        # A process that a script plays has no thread of a program: it goes by the name the script gave it.
+        return f"{(t.process.command or ['process'])[0]} (played by the script)"
     return DESTROYS if t.ends_jvm else t.name or ""
 
 
@@ -1230,8 +1305,10 @@ def at_work(world: World) -> Thread:
         return call.line is not None and not call.class_name.startswith(("java.", "jdk.", "sun."))
 
     there = [t for t in world.threads if not t.is_gone and t.calls]
+    # Else a thread of a program, before one of a process that a script plays.
+    first = next((t for t in world.threads if not world._native.is_scripted(t.who[:2])), world.threads[0])
     return next((t for t in there if own(t.calls[0])), None) or next(
-        (t for t in there if any(own(c) for c in t.calls)), world.threads[0])
+        (t for t in there if any(own(c) for c in t.calls)), first)
 
 
 def words_of(line: str) -> list[str]:

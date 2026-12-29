@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Iterable, Optional, Union
+from typing import TYPE_CHECKING, Iterable, NamedTuple, Optional, Union
 
 from ._compiled import Compiled, Way
 from ._errors import NotReached
@@ -16,6 +16,67 @@ if TYPE_CHECKING:
 
 #: What can stand still in a run: a thread, or "disk", "network", "time".
 Hold = Union["Thread", str]
+
+
+class Touch(NamedTuple):
+    """One value, or one object's monitor, that a thread touched: an entry of `Touched.places`.
+
+    address: where the value or the object is in the process's memory.
+    name: the place as `World.describe` names it, such as `Till@4096.balance` or `Till.open`.
+    loads: how often the thread loaded the value. A compare-and-set counts as a load and a store.
+    stores: how often the thread stored to it.
+    monitor: how often the thread used the object's monitor: locked, unlocked, waited, or notified.
+    first: the method and line of the first touch, such as `shop.Till.pay:15`."""
+
+    address: int
+    name: str
+    loads: int
+    stores: int
+    monitor: int
+    first: str
+
+    def __str__(self) -> str:
+        did = [f"{what} {n}" for n, what in ((self.loads, "loads"), (self.stores, "stores"), (self.monitor, "monitor"))
+               if n]
+        return f"{', '.join(did)} from {self.first}" if self.first else ", ".join(did)
+
+
+class Shared(NamedTuple):
+    """A place that two threads both touch, where at least one stores or both use the monitor: an entry of
+    `Touched.shared`. `first` and `second` are each thread's `Touch` of it."""
+
+    name: str
+    first: Touch
+    second: Touch
+
+    def __str__(self) -> str:
+        return f"{self.name}: {self.first} | {self.second}"
+
+
+class Touched:
+    """What a thread touched on a stretch of its run: the result of `Thread.touches`.
+
+    thread: the thread's name.
+    reached: whether the thread reached one of the points; otherwise it stopped at `max_steps` or could not go on alone.
+    steps: the number of steps of the stretch.
+    places: a `Touch` for each value and each monitor, ordered by address. Objects that the thread made on the stretch are
+    left out, because no other thread had them at the start."""
+
+    def __init__(self, thread: str, reached: bool, steps: int, places: list[Touch]):
+        self.thread, self.reached, self.steps, self.places = thread, reached, steps, places
+
+    def shared(self, other: Touched) -> list[Shared]:
+        """Returns the places that this stretch and another both touch, where the order of the two threads can matter:
+        values that at least one of them stores to, and monitors that both use. Both stretches have to start from the
+        same moment of the same world, so that an address means the same object in both."""
+        theirs = {t.address: t for t in other.places}
+        both = [(mine, theirs[mine.address]) for mine in self.places if mine.address in theirs]
+        return [Shared(a.name, a, b) for a, b in both
+                if ((a.loads or a.stores) and (b.loads or b.stores) and (a.stores or b.stores)) or (a.monitor and b.monitor)]
+
+    def __repr__(self) -> str:
+        how = "" if self.reached else ", point not reached"
+        return f"<{self.thread}: {len(self.places)} places in {self.steps} steps{how}>"
 
 
 class Thread:
@@ -111,6 +172,16 @@ class Thread:
         if not ended:
             raise NotReached(f"{self} did not reach {' or '.join(map(str, points))}: next step is {self.next_step}")
         return self
+
+    def touches(self, *until: Union[Point, str], max_steps: int = 100_000) -> Touched:
+        """Returns what this thread would touch if it ran alone from here until it stands at one of these points: each value
+        it would load or store, and each object whose monitor it would use. The world stays as it is; the thread runs in a
+        copy. `Touched.shared` compares two such results and lists where the two threads can affect each other, which
+        are the places to hold one of them at.
+
+        max_steps: the thread stops after this many steps if it has not reached a point; `Touched.reached` tells."""
+        reached, steps, all = self._world._native.touches(self.who, [as_point(p).words for p in until], max_steps)
+        return Touched(self.name or self._step_id, reached is not None, steps, [Touch(*t) for t in all])
 
     def next_line(self, into: bool = False, *, all: bool = False, hold: Iterable[Hold] = ()) -> Ended:
         """Runs to the next line of source, stepping over or into calls along the way. Runs this thread alone, or with `all`

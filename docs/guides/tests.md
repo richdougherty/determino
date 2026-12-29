@@ -22,7 +22,7 @@ taker.until("Queue.take:9")
 - An instruction: `"Queue.take@16"`
 - A step on a field: `"store Queue.items"` (a field name survives source changes better than a line number does)
 - Object creation: `"new Node"`
-- A return from a method: `"returns Queue.take"`, with the value that it returns as `thread.calls[0].operands[-1]`
+- A return from a method: `"returns Queue.take"`, with the returned value as `thread.calls[0].operands[-1]`
 - A method when a certain method calls it: `"ArrayDeque.poll from Queue.take"`
 - A `throw` of an exception: `"throws IllegalStateException"`
 
@@ -94,21 +94,47 @@ You can also steer multiple threads with `world.run`:
 - `world.run(hold=[...])` lets all threads run except the held ones.
 - `world.run(until=...)` stops when any thread reaches the given point.
 - `world.run(hold=["pool-*", "time"])` holds every live thread whose name matches, and time. A name that matches no live thread is an error that lists the names.
-- `world.run(until=..., again=True)` lets a thread that already stands at the point pass it, and stops when a thread reaches the point the next time. Without `again`, such a run ends at once after 0 steps.
+- `world.run(until=..., again=True)` lets a thread already at the point pass it, and stops the next time a thread reaches the point. Without `again`, such a run ends immediately after 0 steps.
+
+### Find where two threads meet
+
+To choose where to hold a thread, check what each thread would touch. `thread.touches(point)` runs the thread alone in a copy of the world until the point and returns the values it loads and stores and the monitors it uses. `shared` compares two such results and lists the places where the thread order can matter: values that at least one of them stores to, and monitors that both use.
+
+```python
+world = determino.World()
+jvm = world.java("classes", "Queue")
+taker, late, putter = jvm.begin_all("taker", "late", "putter")
+
+takes = late.touches("returns Queue.take")
+puts = putter.touches("returns Queue.put")
+print(takes.reached, puts.reached)
+for shared in takes.shared(puts):
+    print(shared.first, "|", shared.second)
+```
+
+```text
+False True
+monitor 2 from Queue.take:7 | monitor 3 from Queue.put:16
+loads 1 from java.util.ArrayDeque.isEmpty:657 | loads 2, stores 1 from java.util.ArrayDeque.addLast:304
+```
+
+Alone, `late` finds the queue empty and waits, so it does not reach its return: the result covers its stretch up to the wait. Each line is one place: what the first thread did there and where it first did so, then the same for the second. `shared.name` names the place, such as `java.util.ArrayDeque@449896.tail`. The two threads meet at the queue's monitor and at its `tail`, which `late` reads to check whether the queue is empty and `putter` stores. The world itself has not moved: all three threads still stand at their starts. Objects that a thread creates on its stretch are left out, because no other thread had them at the start.
+
+`touches` reports one path for each thread, the one it takes alone from this moment. A thread that would take another branch after the other's store touches other places there.
 
 ## See how a run ended
 
-`world.run` returns how it ended. Check it: a run that reaches the step limit is not a pass.
+`world.run` returns how the run ended. Check it: a run that reaches the step limit is not a pass.
 
 - `ended.reason` is `"at"` (a thread reached a point), `"rests"` (nothing else can happen), or `"limit"` (the run did `max_steps` steps).
-- `ended.steps_by_thread` lists the threads that took steps, the busiest first, and `ended.seconds` is how far the world's time advanced.
-- A run that ends at the limit prints both, as `<limit after 20000 steps: 99% sweeper; 5970 s of the world's time>`. That is the sign of a timer thread: while the other threads wait, time advances to the timer's next deadline, it runs, and waits again. Hold `"time"` to make such a run rest.
+- `ended.steps_by_thread` lists the threads that took steps, busiest first, and `ended.seconds` is how far the world's time advanced.
+- A run that ends at the limit prints both, as `<limit after 20000 steps: 99% sweeper; 5970 s of the world's time>`. That is the sign of a timer thread: while the other threads wait, time advances to the timer's next deadline, the timer runs, and it waits again. Hold `"time"` to make such a run rest.
 - `print(world.where())` prints one line for each thread: its name, whether it can go or what it waits for, and its innermost two calls outside the JDK.
-- `thread.inside("Till.pay")` is true if the thread is inside a call of that method.
+- `thread.inside("Till.pay")` is true if the thread is inside a call to that method.
 
 ## Test both the fault and its fix
 
-Run the same script against the faulty program and the fixed program, and assert both results, as at the [end of the tutorial](../tutorial.md#writing-a-regression-test). A test that only checks the fixed program still passes if it stops reaching the target point.
+Run the same script against the faulty program and the fixed program, and assert both results, as at the [end of the tutorial](../tutorial.md#writing-a-regression-test). A test that checks only the fixed program still passes if it stops reaching the target point.
 
 If the script cannot reach a point, it raises `NotReached` and reports where the thread is. Treat that as a failed test, not as a pass.
 
@@ -134,6 +160,8 @@ def test_one_taker_gets_the_bread():
 test_one_taker_gets_the_bread()
 ```
 
+A copy shares its memory with the original, page by page, until one of them stores to a page. Copying a world takes about a millisecond even when its programs use tens of megabytes, and the copies kept by the debugger take only the space of the pages that differ.
+
 A server can take a minute to start. `determino.kept` starts it once and keeps the world in a file for subsequent test runs:
 
 ```python
@@ -154,7 +182,7 @@ Keep these rules in mind when you use `determino.kept`:
 
 ## Go quickly to the code under test
 
-A processor's memory model and exact intrinsics cost steps, even in parts of the run nobody tests. `quick` leaves them out temporarily:
+A processor's memory model and exact intrinsics cost steps, even in parts of the run nobody tests. `quick` omits them temporarily:
 
 ```python
 world = determino.World()
@@ -189,7 +217,7 @@ Hashing, compression, and other work that a real JVM does in a few instructions 
 
 ## Run your tests
 
-Tests are ordinary functions, so `pytest` or `unittest` runs them:
+Tests are ordinary functions, so run them with `pytest` or `unittest`:
 
 - Compile the classes first, and pass `-g` for local variable names.
 - In CI, give the runner the same version of determino and a known JDK version, because line numbers and steps inside the JDK itself differ between updates.

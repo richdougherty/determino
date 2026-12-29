@@ -1,8 +1,8 @@
 # Play a server from the script
 
-Test a client against a server that your script plays: answer each request from Python, hold an answer back, split it, or replay what a real server said.
+Test a client against a server that your script plays. Answer each request from Python, hold an answer back, split an answer, or replay what a real server sent.
 
-The program under test connects to a port on another machine of the world. No program runs there. A [scripted process](started-programs.md) accepts the connections and reads what arrives, and your handlers decide what goes back and when. The server's state is ordinary Python state in your script, and every byte that crossed each connection is on record.
+The program under test connects to a port on another machine in the world. No program runs there. A [scripted process](started-programs.md) accepts the connections and reads what arrives. Your handlers decide what goes back and when. The server's state is ordinary Python state in your script, and every byte that crossed each connection is recorded.
 
 ## Answer requests
 
@@ -49,11 +49,11 @@ answer: here
 0 -> b'here\n'
 ```
 
-The handlers are `on_connect(connection)`, `on_data(connection, data)`, and `on_close(connection)`. `connection.unread` collects what arrived, for a handler that waits for a whole message. `server.connections` lists the connections in the order they were accepted, and `connection.log` has what each one carried.
+The handlers are `on_connect(connection)`, `on_data(connection, data)`, and `on_close(connection)`. `connection.unread` collects what arrived, for a handler that waits for a whole message. `server.connections` lists the connections in the order they were accepted. `connection.log` has what each connection carried.
 
 ## Hold an answer back
 
-Set `connection.holding = True` and `send` keeps answers in `connection.held` until you call `connection.release()`. This lets one script test both orders of a race between an answer and a timeout.
+When you set `connection.holding = True`, `send` keeps answers in `connection.held` until you call `connection.release()`. This lets one script test both orders of a race between an answer and a timeout.
 
 ```python
 world = determino.World()
@@ -92,11 +92,51 @@ no answer within a second
 answer: here
 ```
 
-`connection.release(1)` sends only the first held answer, so a script can also deliver answers one at a time or put a step of the program between two of them.
+`connection.release(1)` sends only the first held answer. This lets a script deliver answers one at a time, or put a step of the program between two of them.
+
+## See what went over a connection
+
+`world.observe()` makes the world record each TCP read and write: which thread, at which line of the program, and which bytes. `world.traffic()` returns the entries in step order. `world.traffic(7000)` returns only entries for connections with that port at either end.
+
+```python
+world = determino.World()
+server = determino.Server(world, 7000)
+server.on_data = lambda connection, data: connection.send(b"here\n")
+program = world.java("classes", "AsksLater", arguments=[server.machine.address, "7000"])
+
+world.observe()
+world.run()
+for entry in world.traffic():
+    print("wrote" if entry.sent else "read ", entry.data, "by", entry.shown.split(",")[0])
+```
+
+```text
+wrote b'ask\n' by 1/0/0 "main" at AsksLater.main:9
+read  b'ask\n' by 0/0/0 "server"
+wrote b'here\n' by 0/0/0 "server"
+read  b'here\n' by 1/0/0 "main" at AsksLater.main:11
+```
+
+Each entry is one side's view of one read or write: `0/0/0` is the played server, and `1/0/0` the program's `main`, named with the line of the program that called the read or write. A message appears once where it was written and once where it was read, so a write with no matching read is a message that is still on its way or was never read. `print(entry)` shows the whole entry with both addresses and the step: `10.0.0.2:32768 -> 10.0.0.1:7000 b'ask\n'  1/0/0 "main" at AsksLater.main:9, step 314207`.
+
+A run can also stop at the socket itself. `"write socket 7000"` and `"read socket"` are [points](../reference/points-and-steps.md): the run ends before the thread writes or reads.
+
+```python
+world = determino.World()
+server = determino.Server(world, 7000)
+program = world.java("classes", "AsksLater", arguments=[server.machine.address, "7000"])
+
+main = world.run(until="write socket 7000").thread
+print(main.calls[-2])
+```
+
+```text
+AsksLater.main:9
+```
 
 ## Copies and the debugger
 
-A copy of the world gets a server of its own, with the same connections, logs, held answers, and a copy of the attributes that your handlers keep on the server. `server.on(copy)` returns it:
+A copy of the world gets its own server, with the same connections, logs, held answers, and copies of the attributes that your handlers keep on the server. `server.on(copy)` returns it:
 
 ```python
 print(server.on(late).transcript())
@@ -106,19 +146,19 @@ print(server.on(late).transcript())
 0 <- b'ask\n'
 ```
 
-Keep handler state on the server object (`server.seen = []`) rather than in variables that a lambda closes over, so that each copy has its own.
+Keep handler state on the server object (`server.seen = []`) rather than in variables that a lambda closes over, so each copy has its own state.
 
-`determino.debug(world)` opens the [line debugger](debugger.md) on a world that a script built, with the played server attached. `back` and `restore` work, because the debugger goes back by copies. A world with a played server cannot rewind in itself (`world.undo()`, `world.back_to(...)`): the script's state would not rewind with it. Keep a copy instead.
+`determino.debug(world)` opens the [debugger](debugger.md) on a world that a script built, with the played server attached. It opens the full-screen view in a terminal, and the line debugger when there is no terminal or with `line=True`. The thread list names the server as `server (played by the script)`, and the debugger starts on a thread of the program. `back` and `restore` work because the debugger goes back by copies. A world with a played server cannot rewind in itself (`world.undo()`, `world.back_to(...)`), because the script's state would not rewind with it. Keep a copy instead.
 
 ## Replay a recorded server
 
-`python3 -m determino.record LISTEN_PORT SERVER_PORT FILE` is a proxy between a real client and a real server on your computer. It writes what each side said, in order, to `FILE`:
+`python3 -m determino.record LISTEN_PORT SERVER_PORT FILE` runs a proxy between a real client and a real server on your computer. It writes what each side sent, in order, to `FILE`:
 
 ```sh
 python3 -m determino.record 3399 3306 session.json      # then run the real client against port 3399
 ```
 
-A recording is a list of connections, each a list of `["c" or "s", hex]` chunks. This one is written by hand to keep the sample complete: the client asks, and the server answers with one line.
+A recording is a list of connections. Each connection is a list of `["c" or "s", hex]` chunks. This one is written by hand to keep the sample complete: the client asks, and the server answers with one line.
 
 ```python
 import json
@@ -141,7 +181,7 @@ print(program.console)
 answer: a recorded answer
 ```
 
-The client's requests are counted, not compared, because they differ between runs (process ids, names, times). What the server said after the client's n-th message is said after the n-th again. A function tells where one message of the protocol ends: `determino.mysql_packets` (the default) for the MySQL protocol, `determino.lines` for protocols of lines, or your own.
+The server counts the client's requests rather than comparing them, because requests differ between runs (process ids, names, times). What the server sent after the client's n-th message is sent after the n-th again. A function defines where one message of the protocol ends: `determino.mysql_packets` (the default) for the MySQL protocol, `determino.lines` for protocols of lines, or your own.
 
 To hold answers back from some point on, set `keep_back_from` to a turn number. `turn_asking` finds the turn by what the recorded client sent:
 
@@ -162,15 +202,15 @@ print(program.console)
 answer: a recorded answer
 ```
 
-A replayed server knows only the recorded conversation. If the program takes a path that the real client did not take, the server says nothing more, and the run rests with the program waiting: `world.where()` shows where.
+A replayed server knows only the recorded conversation. If the program takes a path that the real client did not take, the server sends nothing more. The run stops with the program waiting, and `world.where()` shows where.
 
 ## How the server gets its turns
 
-The server's process waits, as a real server does in `epoll_wait`, until its listener or one of its connections has something to read. It wakes by a step of its own (`world.possible_steps()` lists it), and a run then calls the server's handlers before it does anything else. Time moves only when nothing else can happen, so an answer that is due arrives before a timeout that would give up on it.
+The server's scripted process waits, as a real server does in `epoll_wait`, until its listener or one of its connections has something to read. It wakes by a step of its own (listed by `world.possible_steps()`), and a run then calls the server's handlers before doing anything else. Time moves only when nothing else can happen, so an answer that is due arrives before a timeout that would give up on it.
 
 Hold the server like any thread to delay everything it does: `world.run(hold=[server.process.main])`.
 
-You can build other played parts on the same two calls. `process.wait_on(watcher)` makes a scripted process wait for the files that a watcher watches, and `world.attach(process, act)` has every run call `act` when the process wakes. See [`ScriptedProcess`](../reference/python.md#scriptedprocess) and [`World.attach`](../reference/python.md#world).
+You can build other played parts on the same two calls. `process.wait_on(watcher)` makes a scripted process wait for the files that a watcher watches. `world.attach(process, act)` makes every run call `act` when the process wakes. See [`ScriptedProcess`](../reference/python.md#scriptedprocess) and [`World.attach`](../reference/python.md#world).
 
 ## See also
 

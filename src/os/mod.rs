@@ -15,6 +15,7 @@ pub mod mapped;
 pub mod monitors;
 pub(crate) mod net_calls;
 mod open;
+pub mod pages;
 pub mod partial_io;
 mod process;
 pub mod spawn;

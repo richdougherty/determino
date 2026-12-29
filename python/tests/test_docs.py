@@ -41,6 +41,11 @@ def java(blocks, directory):
         subprocess.run([JAVAC, "-g", "-cp", path, "-d", str(directory / "classes"), *files], check=True)
 
 
+def without_jdk_lines(text):
+    """The text without the line numbers of the JDK's own classes, which differ between builds of a JDK."""
+    return re.sub(r"\b((?:java|jdk|sun)\.[\w.$<>]+):\d+", r"\1", text).strip()
+
+
 class Samples(unittest.TestCase):
     def run_page(self, page):
         blocks = BLOCK.findall(page.read_text(encoding="utf-8"))
@@ -91,7 +96,8 @@ class Samples(unittest.TestCase):
                 with contextlib.redirect_stdout(out):
                     exec(compile(body, f"{page.name}, sample {i}", "exec"), names)
                 if i + 1 < len(blocks) and blocks[i + 1][0] == "text":
-                    self.assertEqual(blocks[i + 1][1].strip(), out.getvalue().replace("\r\n", "\n").strip(), f"{page}, sample {i}")
+                    printed = out.getvalue().replace("\r\n", "\n")
+                    self.assertEqual(without_jdk_lines(blocks[i + 1][1]), without_jdk_lines(printed), f"{page}, sample {i}")
             os.chdir(before)
 
     @unittest.skipIf(sys.version_info < (3, 11), "tomllib came with Python 3.11")

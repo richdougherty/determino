@@ -42,7 +42,7 @@ Each command produces this effect or output:
 |---|---|
 | `threads`, `where`, `list` | List all threads; show the current thread's call stack; show source code |
 | `print a.next[3]` | Print a local variable or static field, and follow fields or array elements from it |
-| `step`, `line`, `into` | Advance one step; advance one line over calls; advance one line into calls |
+| `step`, `line` or `next`, `into` | Advance one step; advance one line over calls; advance one line into calls |
 | `break POINT`, `go` | Set a breakpoint and run, as in any debugger |
 | `watch Till.balance`, `catch [CLASS]` | Stop before each write of a field; stop before an exception is thrown. See [breakpoints](#set-breakpoints) |
 | `why` | Say [why nothing more can happen](#see-why-a-run-stops), and what each waiting thread waits on |
@@ -58,7 +58,7 @@ Each command produces this effect or output:
 | `record FILE` | Write the commands that led to the current point into `FILE` |
 | `test FILE` | [Write a Python or JUnit test](#turn-a-session-into-a-test) that repeats the session |
 
-Run `help` to list all commands, and press Enter on an empty line to repeat the last command. Write points [as in a script](../reference/points-and-steps.md#points).
+Run `help` to list all commands or `help traffic` for one, and press Enter on an empty line to repeat the last command. Write points [as in a script](../reference/points-and-steps.md#points).
 
 ## Set breakpoints
 
@@ -67,6 +67,7 @@ Run `help` to list all commands, and press Enter on an empty line to repeat the 
 | Command | Stops |
 |---|---|
 | `break Till.pay`, `break Till.pay:6`, `break Till:6` | Before the first instruction of a method or of a line |
+| `break write socket`, `break read socket 7000` | Before a thread writes to a TCP connection or reads from one: any connection, or one with this port at either end |
 | `break returns Till.pay`, `break ArrayList.add from Till.pay` | Before a method returns, and before the first instruction of a method when the second method called it |
 | `break store Till.balance`, `break lock Till`, `break new Till` | Before a step of that kind: a load or store of a field, a lock, a new object. See [points](../reference/points-and-steps.md#points) |
 | `watch Till.balance` | Before each write of the field, in any object: a store or a compare-and-set |
@@ -165,6 +166,9 @@ Each changed value is followed by the thread that stored it last, the method and
 | `changes all`, `changes NAME all` | Include the values and objects of the JDK's own classes. Without `all` they are counted in one line |
 | `who till.balance` | Name the thread, method, line, and step that stored the value last. It takes a static field, a field of an object, or an array element, written as for `print` |
 | `born till` | Name the thread, method, line, and step that made the object |
+| `touches returns Till.pay` | List what the current thread would load, store, and lock if it ran alone from here to the point. Nothing moves |
+| `shared Bob returns Till.pay` | List where the current thread and `Bob` meet, each on its way to the point: the values that one stores and the other uses, and the monitors both take. These are the places to hold one of them at. See [find where two threads meet](tests.md#find-where-two-threads-meet) |
+| `traffic`, `traffic 7000`, `traffic 7000 5` | List what threads read from TCP connections and wrote to them, each with the thread and the line of the program: all connections or those of a port, the last 20 or the given count |
 | `tag till first` | Give the object a name. The name follows the address wherever the object is printed: `shop.Till@449696 (first)`. `tag` alone lists the names |
 | `untag first` | Remove the name |
 | `observe off`, `observe on` | Switch observing off and on. `observe` alone says which it is |

@@ -5,6 +5,7 @@
 use super::inspect::read;
 use super::{Value, Who};
 use crate::jvm::{Kind, Object};
+use crate::os::pages::SIZE as PAGE;
 use crate::os::{Process, Program};
 use crate::world::World;
 use serde::Serialize;
@@ -109,12 +110,12 @@ impl Changes {
         let end = a.len().min(b.len());
         while at < end {
             // Far the most of it is the same.
-            let far = (at + 4096).min(end);
-            if a[at..far] == b[at..far] {
+            let far = ((at / PAGE + 1) * PAGE).min(end);
+            if a.is_same(b, at, far) {
                 at = far;
                 continue;
             }
-            if a[at] == b[at] || owner(at as u64) > were {
+            if a.byte(at) == b.byte(at) || owner(at as u64) > were {
                 at += 1;
                 continue;
             }

@@ -1,38 +1,55 @@
 # Changes
 
+## 0.67.0, 30 December 2026
+
+- `determino.debug(world)` opens the full-screen view on a world that a script built, or the line debugger when `line=True` or no terminal is present. The debugger starts on a thread of the program and lists a played server as `server (played by the script)`. A run that ends with the program over and only the played server waiting says so, instead of "threads wait".
+- In the debugger, `touches POINT` shows what a thread would touch, and `shared THREAD POINT` shows where two threads meet. `help COMMAND` shows help for one command, and `next` is an alias for `line`.
+- The Java binding has the same features as the Python binding for runs, points and observation: `Ended` with `stepsByThread()`, `time()` and a readable `toString()` for a run that hits its step limit; `World.where()`; `EmulatedThread.inside`; `World.passTime`; `Run.hold("pool-*")` by name or pattern; `Run.again()`; the points `Point.returns`, `Point.method(name, calledFrom)`, `Point.throwsException`, `Point.readsSocket` and `Point.writesSocket`; `World.traffic()` and `traffic(port)`; and `EmulatedThread.touches` with `Touched.shared`. See [write tests in Java](docs/guides/java.md#from-python-to-java). The played server is in Python only.
+- In `world.traffic()` and the debugger's `traffic`, entries for a played server carry its name.
+
+## 0.66.0, 30 December 2026
+
+- A copy of a world shares program memory with the original, page by page, until either one stores to a page. `world.copy()` on a world with 64 MB in use takes 0.7 ms instead of 51 ms, and the moments that the debugger keeps for going back take space only for the pages that differ. Runs are about 4% slower. See [start once, copy often](docs/guides/tests.md#start-once-copy-often).
+
+## 0.65.0, 30 December 2026
+
+- An observed world records what each thread reads from and writes to a TCP connection. `world.traffic()` returns the thread, program line, two addresses and bytes in step order, and `world.traffic(7000)` returns the entries for one port. In the debugger, `traffic` lists them. See [what went over a connection](docs/guides/played-server.md#see-what-went-over-a-connection).
+- Points stop a run before a thread reads from or writes to a TCP connection: `"read socket"`, `"write socket 7000"`, `reads_socket()`, `writes_socket(7000)`, and `break write socket 7000` in the debugger.
+- `thread.touches(point)` returns what a thread would load, store and lock if it ran alone to a point, without advancing the world. `shared` compares two such results and lists the places where thread order can matter. See [find where two threads meet](docs/guides/tests.md#find-where-two-threads-meet).
+
 ## 0.64.0, 30 December 2026
 
-- [`determino.Server`](docs/guides/played-server.md) is a server that the script plays. The program under test connects to it, and Python handlers (`on_connect`, `on_data`, `on_close`) decide what goes back and when. `connection.holding` keeps answers back until `connection.release()`, and `server.transcript()` prints what each connection carried.
+- [`determino.Server`](docs/guides/played-server.md) is a server that the script plays. The program under test connects to it, and Python handlers (`on_connect`, `on_data`, `on_close`) decide what goes back and when. `connection.holding` holds answers back until `connection.release()`, and `server.transcript()` prints what each connection carried.
 - `determino.Replayed` plays the server's side of a conversation that `python3 -m determino.record` recorded between a real client and a real server.
-- A scripted process can wait for its files: `process.watcher()`, `watcher.watch(file)`, and `process.wait_on(watcher)`. It wakes by a step of its own when a watched file has something to read, before any time passes. `World.attach(process, act)` has every run call `act` at that moment. A run with nothing attached ends there, and `Ended.reason` is `"scripted"`.
+- A scripted process can wait for its files with `process.watcher()`, `watcher.watch(file)`, and `process.wait_on(watcher)`. It wakes in a step of its own when a watched file has data to read, before any time passes. `World.attach(process, act)` makes every run call `act` at that moment. If nothing is attached, the run ends there and `Ended.reason` is `"scripted"`.
 - A copy of a world gets its own copy of each played server. `determino.debug(world)` opens the line debugger on a world that a script built, and `back` works with a played server attached.
 - An `accept` or `read` of a scripted process that would have to wait leaves the world untouched and costs no copy of it.
-- In Rust, `World::scripted_waits` and `World::scripted_woken` are the wait, and a run that wakes such a process ends as `Ended::Scripted`.
+- In Rust, `World::scripted_waits` and `World::scripted_woken` are the wait, and a run that wakes a scripted process ends as `Ended::Scripted`.
 
 ## 0.63.0, 30 December 2026
 
-- Three more [points](docs/reference/points-and-steps.md#points). `"returns Till.pay"` stops a thread before a method returns, with the value that it returns as the last of `thread.calls[0].operands`. `"ArrayList.add from Till.pay"` is a method only when the second method called it. `"throws IllegalStateException"` is a `throw` of an exception of that class or of a subclass.
-- In Python they are `determino.returns`, `determino.method(name, called_from=...)`, and `determino.throws`. The debugger's `break` and `until` take them, and check the names of their classes and methods.
-- The reference of points says that a method of an interface as a point is the method of everything that implements it, a proxy included.
+- Three [points](docs/reference/points-and-steps.md#points): `"returns Till.pay"` stops a thread before a method returns, with the return value as the last item in `thread.calls[0].operands`. `"ArrayList.add from Till.pay"` matches the method only when the second method called it. `"throws IllegalStateException"` matches a `throw` of an exception of that class or a subclass.
+- In Python, these are `determino.returns`, `determino.method(name, called_from=...)`, and `determino.throws`. The debugger's `break` and `until` accept them and check the names of their classes and methods.
+- The points reference states that an interface method as a point matches that method on everything that implements it, including a proxy.
 
 ## 0.62.0, 30 December 2026
 
-- In Python, a run says [how it ended](docs/guides/tests.md#see-how-a-run-ended) in more detail. `Ended.steps_by_thread` lists the threads that took the run's steps, the busiest first, and `Ended.seconds` is how far the world's time advanced. A run that ends at the step limit prints both, as `<limit after 20000 steps: 99% sweeper; 5970 s of the world's time>`.
-- `World.where()` returns one line for each thread: its name, whether it can go or what it waits for, and its innermost two calls outside the JDK. `Thread.inside("Till.pay")` says whether a thread is inside a call of a method.
-- `hold=` takes the name of a thread, or a pattern such as `"pool-*"`, for the live threads of that name. A name that matches none is an error that lists the names.
-- `World.run(until=..., again=True)` lets a thread that already stands at a point pass it and stops at the next time a thread reaches one.
+- In Python, a run reports details on [how it ended](docs/guides/tests.md#see-how-a-run-ended). `Ended.steps_by_thread` lists the threads that took the run's steps, busiest first, and `Ended.seconds` gives how far the world's time advanced. A run that ends at the step limit prints both, as `<limit after 20000 steps: 99% sweeper; 5970 s of the world's time>`.
+- `World.where()` returns one line per thread: its name, whether it can run or what it waits for, and its two innermost calls outside the JDK. `Thread.inside("Till.pay")` reports whether a thread is inside a call of a method.
+- `hold=` takes a thread name or a pattern such as `"pool-*"` for the live threads of that name. A name that matches none is an error that lists the names.
+- `World.run(until=..., again=True)` lets a thread already at a point pass it, and stops the next time a thread reaches a point.
 - `World.pass_time(seconds)` lets that much of the world's time go by: threads run when their waits end within it, and the clocks then advance by the rest.
 - In Rust, `World::run_told` and `History::run_told` fill a `Told` with the steps of each thread and the nanoseconds that each machine's clock advanced.
 
 ## 0.61.0, 30 December 2026
 
-- An observed run is about as fast as one that is not observed: in a measurement of five million steps of a program that computes, it took a fifth longer, where it took two to three times as long before. Stores and new objects are noted while a thread does many steps in one go.
-- The count of steps (`after N steps` in the debugger) is the same whether a world is observed or not. A run that did many of a thread's steps in one go on the way to `main`, or for one thread alone, did not count them.
+- An observed run is nearly as fast as an unobserved one: in a measurement of five million steps of a program that computes, it took a fifth longer, compared to two to three times as long previously. Stores and new objects are recorded while a thread runs multiple steps at once.
+- The step count (`after N steps` in the debugger) is the same whether a world is observed or not. Previously, a run that executed multiple steps of a thread at once on the way to `main`, or for one thread alone, did not count them.
 
 ## 0.60.0, 29 December 2026
 
-- The line debugger starts at the first line of `main`, as the full-screen view does. `back` from there goes to the JVM's first step.
-- A step that is refused names its thread as `thread 0/0/1 'one' cannot continue`.
+- The line debugger starts at the first line of `main`, matching the full-screen view. Running `back` from there goes to the JVM's first step.
+- A refused step names its thread as `thread 0/0/1 'one' cannot continue`.
 
 ## 0.59.0, 29 December 2026
 

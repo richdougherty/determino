@@ -1,5 +1,14 @@
 package nz.rd.determino.world;
 
+import java.math.BigDecimal;
+import java.math.MathContext;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 
 /**
@@ -9,12 +18,64 @@ import java.util.Optional;
  *     allowed
  * @param thread the thread that stands at a point
  * @param point which point
+ * @param steps the number of steps of the run
+ * @param stepsByThread the threads that took steps in the run, each with its count, the busiest first. Steps that are
+ *     no thread's (time, the disk, the network) are in {@code steps} only.
+ * @param time how far the world's time advanced during the run, on the machine where it advanced furthest
  */
-public record Ended(Reason reason, Optional<EmulatedThread> thread, Optional<Point> point, long steps) {
+public record Ended(
+        Reason reason,
+        Optional<EmulatedThread> thread,
+        Optional<Point> point,
+        long steps,
+        Map<EmulatedThread, Long> stepsByThread,
+        Duration time) {
     public enum Reason { AT, RESTS, LIMIT }
+
+    public Ended {
+        List<Map.Entry<EmulatedThread, Long>> busiest = new ArrayList<>(stepsByThread.entrySet());
+        busiest.sort((a, b) -> Long.compare(b.getValue(), a.getValue()));
+        Map<EmulatedThread, Long> ordered = new LinkedHashMap<>();
+        busiest.forEach(e -> ordered.put(e.getKey(), e.getValue()));
+        stepsByThread = Collections.unmodifiableMap(ordered);
+    }
 
     /** The thread that stands at a point. */
     public EmulatedThread at() {
         return thread.orElseThrow(() -> new NotReachedException("no thread came to a point: " + this));
+    }
+
+    /** {@link #time} in seconds. */
+    public double seconds() {
+        return time.toNanos() / 1e9;
+    }
+
+    /**
+     * The same in words: {@code thread 0/0/1 worker at method(Till.pay) after 120 steps}, or
+     * {@code rests after 4100 steps}. A run that reached its step limit says where its steps went and how far time
+     * advanced, which shows that a timer thread kept the run alive:
+     * {@code limit after 20000 steps: 99% sweeper; 5970 s of the world's time}.
+     */
+    @Override
+    public String toString() {
+        String where = thread.isPresent() ? thread.get() + " at " + point.map(Point::toString).orElse("a point")
+                : reason.name().toLowerCase(Locale.ROOT);
+        return where + " after " + steps + " steps" + (reason == Reason.LIMIT ? spent() : "");
+    }
+
+    /** Where a run that reached its limit spent its steps, and how far time advanced. */
+    private String spent() {
+        List<String> most = new ArrayList<>();
+        for (Map.Entry<EmulatedThread, Long> e : stepsByThread.entrySet()) {
+            if (most.size() < 3) {
+                most.add(100 * e.getValue() / Math.max(steps, 1) + "% " + e.getKey().name().orElse(e.getKey().id()));
+            }
+        }
+        String went = "";
+        if (seconds() >= 0.001) {
+            BigDecimal rounded = new BigDecimal(seconds()).round(new MathContext(6)).stripTrailingZeros();
+            went = "; " + rounded.toPlainString() + " s of the world's time";
+        }
+        return (most.isEmpty() ? "" : ": " + String.join(", ", most)) + went;
     }
 }
