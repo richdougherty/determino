@@ -1,5 +1,9 @@
 # Changes
 
+## 0.54.0, 29 December 2026
+
+- [Memory](docs/reference/emulated/memory.md) lists what HotSpot does that the machine does more simply: the interpreter's barrier for `final` fields on 32-bit ARM, the order of a large copy's own stores, and when a monitor is inflated.
+
 ## 0.53.0, 29 December 2026
 
 - A new quirk, [`large-copy-streams`](docs/reference/emulated/quirks.md): with AVX-512, HotSpot of JDK 25 copies 2.5 MB or more with non-temporal stores, which don't wait behind the thread's earlier stores. It is off unless switched on, as the processor here has no AVX-512 to choose.

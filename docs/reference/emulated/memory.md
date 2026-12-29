@@ -245,6 +245,12 @@ Our `arm` model cannot reproduce some things a processor or HotSpot may do:
 - a load that reads the new value of its own thread's compare-and-swap before that compare-and-swap has loaded the old value;
 - a system call going ahead while the thread has something put off.
 
+HotSpot does some things that the machine here does more simply, on any memory:
+
+- On 32-bit ARM, the interpreter of JDK 21 has its barrier of stores behind each store to a `final` field. Here the barrier stands at the constructor's end, so a store to another field behind the last `final` one is kept before later stores too.
+- With the quirk [`large-copy-streams`](quirks.md), the copy's own stores reach memory in the order in which they were made. A processor may send them out of order until the fence at the copy's end.
+- A monitor is inflated here while a thread waits on it, and may be after threads met at it. HotSpot also inflates a monitor for its identity hash code, and deflates one that has been quiet for a while; neither is modelled.
+
 Our `power` model cannot reproduce:
 
 - a compare-and-swap that is put off: it is done whole;
