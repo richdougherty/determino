@@ -3,7 +3,7 @@
 
 use determino::compiler::graph::{About, Choice};
 use determino::drive::{empty_machine, java_machine_on, started, toy_machine, Java, Settings, Who, COMPONENTS};
-use determino::drive::{Ended, HeapObject, Point, Run, Value};
+use determino::drive::{Ended, HeapObject, Point, Run, Told, Value};
 use determino::guest::scripted::{Call, CallResult};
 use determino::guest::Stop;
 use determino::jvm::image::Image;
@@ -204,16 +204,10 @@ fn java_on(w: &mut World, m: u32, words: &[&str]) -> Result<Vec<String>, Failure
 }
 
 fn run(w: &mut World, words: &[&str]) -> Result<Vec<String>, Failure> {
-    let [hold, only, turn, most, time, arrives, disk, chaos, points @ ..] = words else {
+    let [hold, only, turn, most, time, arrives, disk, chaos, past, points @ ..] = words else {
         return Err("how to run".into());
     };
-    // Of each point: its threads, how many words it has, and these.
-    let (mut all, mut rest) = (Vec::new(), points);
-    while let [of, n, more @ ..] = rest {
-        let n = number::<usize>(n)?.min(more.len());
-        all.push((threads(of)?, Point::parse(&more[..n])?));
-        rest = &more[n..];
-    }
+    let all = points_of(points)?;
     let (hold, only) = (threads(hold)?, threads(only)?);
     let (time, arrives, disk) = (number(time)?, *arrives == "true", *disk == "true");
     let run = Run {
@@ -226,16 +220,46 @@ fn run(w: &mut World, words: &[&str]) -> Result<Vec<String>, Failure> {
         arrives,
         disk,
         chaos: if chaos.is_empty() { None } else { Some(number(chaos)?) },
-        ..Run::default()
+        past: threads(past)?,
     };
-    let (ended, n) = w.run(&run)?;
-    let n = n.to_string();
-    Ok(match ended {
-        Ended::At(who, i) => vec!["at".into(), n, thread_id(who), i.to_string()],
-        Ended::Rests => vec!["rests".into(), n],
+    let mut told = Told::default();
+    let (ended, n) = w.run_told(&run, None, &mut told)?;
+    let (reason, who, point) = match ended {
+        Ended::At(who, i) => ("at", thread_id(who), i.to_string()),
+        Ended::Rests => ("rests", String::new(), String::new()),
         // Nothing interrupts one from Java, and no process waits there for a script.
-        Ended::Long | Ended::Interrupted | Ended::Scripted(_) => vec!["limit".into(), n],
-    })
+        Ended::Long | Ended::Interrupted | Ended::Scripted(_) => ("limit", String::new(), String::new()),
+    };
+    // The time is that of the machine whose clock went furthest; then each thread that had steps, and how many.
+    let nanoseconds = told.nanoseconds.iter().max().copied().unwrap_or(0);
+    let by_thread = told.threads.into_iter().flat_map(|(who, n)| [thread_id(who), n.to_string()]);
+    Ok([reason.into(), n.to_string(), nanoseconds.to_string(), who, point].into_iter().chain(by_thread).collect())
+}
+
+/// Of each point: its threads, how many words it has, and these.
+fn points_of(words: &[&str]) -> Result<Vec<(Vec<Who>, Point)>, Failure> {
+    let (mut all, mut rest) = (Vec::new(), words);
+    while let [of, n, more @ ..] = rest {
+        let n = number::<usize>(n)?.min(more.len());
+        all.push((threads(of)?, Point::parse(&more[..n])?));
+        rest = &more[n..];
+    }
+    Ok(all)
+}
+
+/// What the thread would touch if it went on alone from here to one of the points, in a copy of the world: which point
+/// it reached, the steps, and of each value or monitor the address, the name, how often it was loaded, stored and used
+/// as a monitor, and where first.
+fn touches(w: &World, who: Who, most: u64, points: &[&str]) -> Result<Vec<String>, Failure> {
+    let points: Vec<Point> = points_of(points)?.into_iter().map(|p| p.1).collect();
+    let mut world = w.clone();
+    let (reached, n, all) = world.run_touching(who, &points, most)?;
+    let shown = |t: determino::drive::Touch| {
+        let first = world.touch_shown((who.0, who.1), &t).unwrap_or_default();
+        [t.at.to_string(), t.name, t.loads.to_string(), t.stores.to_string(), t.monitor.to_string(), first]
+    };
+    let reached = reached.map_or(String::new(), |i| i.to_string());
+    Ok([reached, n.to_string()].into_iter().chain(all.into_iter().flat_map(shown)).collect())
 }
 
 fn thing(t: HeapObject) -> Vec<String> {
@@ -413,6 +437,19 @@ fn answer(world: i64, what: &str, words: &[&str]) -> Result<Vec<String>, Failure
         ("in", [t, method]) => truth(w.is_in(who(t)?, method)),
         ("at", [t, words @ ..]) => truth(w.is_at(who(t)?, &[Point::parse(words)?])?.is_some()),
         ("run", _) => run(w, words)?,
+        ("touches", [t, most, points @ ..]) => touches(w, who(t)?, number(most)?, points)?,
+        // Of each read or write of a connection: the thread, the step, both in words, whether it wrote, the socket's
+        // own address and the other end's, and the bytes.
+        ("traffic", _) => {
+            let words = |t: &determino::drive::Traffic| {
+                let remote = t.remote.map(|r| r.to_string()).unwrap_or_default();
+                let sent = t.sent.to_string();
+                let shown = w.origin_shown(t.origin);
+                let (who, step) = (thread_id(t.origin.who), t.origin.step.to_string());
+                [who, step, shown, sent, t.local.to_string(), remote, as_text(&t.bytes)]
+            };
+            w.traffic().into_iter().flat_map(words).collect()
+        }
         ("can fail", [t, what]) => truth(w.run_until_failable(who(t)?, what.parse()?)?.0),
         ("possible errors", [t]) => w.possible_errors(who(t)?)?.into_iter().map(String::from).collect(),
         ("compile", [p, name, ways @ ..]) => {

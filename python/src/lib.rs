@@ -440,6 +440,19 @@ impl PyWorld {
         Some((o.who.0, o.who.1, o.who.2, o.step, self.0.origin_shown(o)))
     }
 
+    /// What threads read from connections and wrote to them while the world was observed, the oldest first: the
+    /// thread, the step's number, where the thread stood in words, whether it wrote, the socket's own address and the
+    /// other end's, and the bytes.
+    #[allow(clippy::type_complexity)]
+    fn traffic(&self, py: Python<'_>) -> Vec<(Who, u64, String, bool, String, String, Py<PyBytes>)> {
+        let shown = |t: &determino::drive::Traffic| {
+            let remote = t.remote.map(|r| r.to_string()).unwrap_or_default();
+            let bytes = PyBytes::new(py, &t.bytes).unbind();
+            (t.origin.who, t.origin.step, self.0.origin_shown(t.origin), t.sent, t.local.to_string(), remote, bytes)
+        };
+        self.0.traffic().into_iter().map(shown).collect()
+    }
+
     /// Where a static field is, or with an object its field or element. None: there is none of this name.
     #[pyo3(signature = (of, name, object=0))]
     fn address_of(&self, of: (u32, u32), name: &str, object: i64) -> Option<u64> {
@@ -743,6 +756,27 @@ impl PyWorld {
     /// The methods of this name: their numbers and whole names.
     fn methods(&self, of: (u32, u32), name: &str) -> Vec<(u32, String)> {
         self.0.methods_named(of, name)
+    }
+
+    /// What the thread would touch if it went on alone from here to one of the points, in a copy of the world: which
+    /// point it reached, the steps, and of each value or monitor the address, the name, how often it was loaded,
+    /// stored and used as a monitor, and where first.
+    #[allow(clippy::type_complexity)]
+    fn touches(
+        &self,
+        py: Python,
+        who: Who,
+        points: Vec<Vec<String>>,
+        most: u64,
+    ) -> PyResult<(Option<usize>, u64, Vec<(u64, String, u64, u64, u64, String)>)> {
+        let points = points.into_iter().map(point).collect::<PyResult<Vec<_>>>()?;
+        let mut world = self.0.clone();
+        let (reached, n, all) = py.detach(|| world.run_touching(who, &points, most)).map_err(stopped)?;
+        let shown = |t: determino::drive::Touch| {
+            let first = world.touch_shown((who.0, who.1), &t).unwrap_or_default();
+            (t.at, t.name, t.loads, t.stores, t.monitor, first)
+        };
+        Ok((reached, n, all.into_iter().map(shown).collect()))
     }
 
     /// The thread alone until it stands where a loop of its method begins again: the method and the place.

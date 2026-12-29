@@ -7,8 +7,9 @@
 use super::Who;
 use crate::guest::{Request, Stop};
 use crate::jvm::Jvm;
+use crate::net::sockets::{Address, Kind};
 use crate::os::fast_path::Stretch;
-use crate::os::{Body, Process};
+use crate::os::{Body, Process, Thing};
 use crate::world::{Step, World};
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -34,7 +35,39 @@ pub struct Ledgers {
     births: Layers,
     /// Names that whoever drives gave to objects.
     tags: BTreeMap<Place, String>,
+    /// What threads read from and wrote to connections, in the order of the steps: whole parts that copies share,
+    /// and the newest.
+    traffic: (Vec<Arc<Vec<Traffic>>>, Vec<Traffic>),
+    /// The number that the kernel answered the last request with, if it was one: how many bytes a write took.
+    pub(crate) answered: Option<i64>,
 }
+
+/// Bytes that a thread read from a connection or wrote to it, in one step.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Traffic {
+    pub origin: Origin,
+    /// The socket's own address, and the other end's.
+    pub local: Address,
+    pub remote: Option<Address>,
+    /// Written, or else read.
+    pub sent: bool,
+    pub bytes: Vec<u8>,
+}
+
+/// A read or a write of a connection that a step is about to do.
+struct Io {
+    open: u32,
+    sent: bool,
+    /// What it wants to write, or what has arrived and it may read.
+    bytes: Vec<u8>,
+    /// How much of the write an earlier step of the same call did.
+    done: usize,
+    /// Where the thread stands in the innermost method that isn't the JDK's own: the program's read or write.
+    place: Option<(u32, u32)>,
+}
+
+/// So many entries of traffic become a part that copies share.
+const PART: usize = 256;
 
 /// A map that is cheap to copy however much it holds: a world is copied before each move of a debugger. What was noted
 /// longer ago lies in layers that copies share; only the newest entries are copied.
@@ -79,6 +112,7 @@ pub(crate) struct Seen {
     thread: i64,
     stores: Vec<(u64, u64, Option<i64>)>,
     objects: usize,
+    io: Option<Io>,
 }
 
 /// Of a store of many bytes, so many are noted.
@@ -130,6 +164,10 @@ impl World {
     pub fn origin_shown(&self, o: Origin) -> String {
         let process = self.process_of((o.who.0, o.who.1));
         let name = process.and_then(|p| p.thread_object_name(o.thread)).or_else(|| self.thread_name(o.who));
+        // A process that a script plays goes by the name that the script gave it.
+        let machine = self.machines.get(o.who.0 as usize);
+        let played = || machine.filter(|m| m.scripted(o.who.1).is_some())?.command(o.who.1).into_iter().next();
+        let name = name.or_else(played);
         let name = name.map_or(String::new(), |n| format!(" \"{n}\""));
         let place = process.zip(o.place).and_then(|(p, at)| p.place_shown(at)).map(|p| format!(" at {p}"));
         format!("{}/{}/{}{name}{}, step {}", o.who.0, o.who.1, o.who.2, place.unwrap_or_default(), o.step)
@@ -151,7 +189,74 @@ impl World {
             Some(Body::Jvm(b)) => b.object,
             _ => 0,
         };
-        Some(Seen { who: (m, p, t), place: process.stands_in(t), thread, stores, objects: objects(process) })
+        let io = self.sees_io((m, p, t));
+        Some(Seen { who: (m, p, t), place: process.stands_in(t), thread, stores, objects: objects(process), io })
+    }
+
+    /// The read or write of a connection that the thread's next step is, if it is one.
+    fn sees_io(&self, (m, p, t): Who) -> Option<Io> {
+        let machine = self.machines.get(m as usize)?;
+        let process = machine.processes.get(p as usize)?;
+        let (fd, written) = match machine.next_request(p, t).ok()?? {
+            Request::Read { fd, .. } | Request::Scatter { fd, .. } => (fd, None),
+            Request::Write { fd, bytes, .. } => (fd, Some(bytes)),
+            _ => return None,
+        };
+        let open = process.number(fd)?;
+        let Thing::Socket(s) = &machine.open.get(&open)?.thing else { return None };
+        let socket = machine.sockets.sockets.get(s).filter(|s| s.kind == Kind::Stream)?;
+        let done = process.calls.get(&t).map_or(0, |c| c.done as usize);
+        let place = match (process.threads.get(t as usize).map(|t| &t.body), process.jvm()) {
+            (Some(Body::Jvm(b)), Some(jvm)) => {
+                let own = |method: u32| {
+                    let name = &jvm.methods[method as usize].name;
+                    !["java/", "jdk/", "sun/"].iter().any(|of| name.starts_with(of))
+                };
+                // A method that has called another stands after its call.
+                let last = b.frames.len().saturating_sub(1);
+                let all = b.frames.iter().enumerate().rev();
+                all.map(|(n, f)| (f.method, if n == last { f.at } else { f.at.saturating_sub(1) })).find(|f| own(f.0))
+            }
+            _ => None,
+        };
+        Some(match written {
+            Some(bytes) => Io { open, sent: true, bytes: process.bytes(t, &bytes), done, place },
+            None => Io { open, sent: false, bytes: socket.arrived.iter().copied().collect(), done: 0, place },
+        })
+    }
+
+    /// What a read or a write of a connection did, noted after it.
+    fn notes_io(&mut self, io: Io, origin: Origin) {
+        let (m, p, t) = origin.who;
+        let machine = &self.machines[m as usize];
+        let Some(Thing::Socket(s)) = machine.open.get(&io.open).map(|o| &o.thing) else { return };
+        let Some(socket) = machine.sockets.sockets.get(s) else { return };
+        let answered = self.outside.ledgers.as_ref().and_then(|l| l.answered);
+        let bytes = if io.sent {
+            // A write that sleeps with a part of it in has done that part; one that is through says how much in all.
+            let asleep = machine.processes.get(p as usize).and_then(|p| p.calls.get(&t)).map(|c| c.done as usize);
+            let through = asleep.or(answered.filter(|n| *n > 0).map(|n| n as usize)).unwrap_or(io.done);
+            io.bytes.get(io.done..through.min(io.bytes.len())).unwrap_or_default().to_vec()
+        } else {
+            io.bytes[..io.bytes.len().saturating_sub(socket.arrived.len())].to_vec()
+        };
+        if bytes.is_empty() {
+            return;
+        }
+        let (local, remote) = (socket.local, socket.remote);
+        let origin = Origin { place: io.place.or(origin.place), ..origin };
+        let Some(ledgers) = &mut self.outside.ledgers else { return };
+        ledgers.traffic.1.push(Traffic { origin, local, remote, sent: io.sent, bytes });
+        if ledgers.traffic.1.len() >= PART {
+            let part = std::mem::take(&mut ledgers.traffic.1);
+            ledgers.traffic.0.push(Arc::new(part));
+        }
+    }
+
+    /// What threads read from connections and wrote to them while the world was observed, the oldest first.
+    pub fn traffic(&self) -> Vec<&Traffic> {
+        let Some(ledgers) = &self.outside.ledgers else { return vec![] };
+        ledgers.traffic.0.iter().flat_map(|part| part.iter()).chain(&ledgers.traffic.1).collect()
     }
 
     /// Many steps of one thread in one go, as [`Machine::stretch`] does them, counted and, in an observed world, noted
@@ -182,6 +287,9 @@ impl World {
     pub(crate) fn notes(&mut self, seen: Seen) {
         let of = (seen.who.0, seen.who.1);
         let origin = Origin { who: seen.who, step: self.outside.steps, place: seen.place, thread: seen.thread };
+        if let Some(io) = seen.io {
+            self.notes_io(io, origin);
+        }
         let Some(process) = self.machines.get(of.0 as usize).and_then(|m| m.processes.get(of.1 as usize)) else {
             return;
         };

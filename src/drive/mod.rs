@@ -15,17 +15,19 @@ mod run;
 mod setup;
 mod show;
 pub mod state;
+mod touches;
 pub mod views;
 
 pub use differs::*;
 pub use faults::Part;
 pub use inspect::*;
-pub use ledgers::{Ledgers, Origin};
+pub use ledgers::{Ledgers, Origin, Traffic};
 pub use point::*;
 pub use rests::*;
 pub use run::*;
 pub use setup::*;
 pub use show::COMPONENTS;
+pub use touches::Touch;
 
 use crate::compiler::graph::Choice;
 use crate::disk::Error;

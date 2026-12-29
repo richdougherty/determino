@@ -13,10 +13,13 @@ import json
 import pathlib
 import re
 import time
-from typing import Any, Callable, Iterable, Optional
+from typing import TYPE_CHECKING, Any, Callable, Iterable, Optional
 
 from . import _state
 from .client import Client, Refusal
+
+if TYPE_CHECKING:
+    from ._world import World
 
 #: The pages in their order. The first ten have the keys 1 to 9 and 0.
 PAGES = ("SOURCE", "THREADS", "STEPS", "MEMORY", "HEAP", "COMPILER", "OS", "DISK", "NETWORK", "STATE", "CLASSES", "CLOCK",
@@ -992,11 +995,12 @@ def text_of(drawn: list[Line]) -> str:
 
 
 def printed(keys: str, width: int = 120, height: int = 40, frames: bool = False,
-            address: Optional[tuple[str, int]] = None, **launch: Any) -> str:
+            address: Optional[tuple[str, int]] = None, world: Optional[World] = None, **launch: Any) -> str:
     """The screen as plain text after these keys (see `keys_of`), without a terminal. With `frames`, the screen at the
     beginning and after each key, a line with the key before each. A program that still goes on after 20 seconds is paused.
-    With an address, the screen of the debugger that listens there, which has the program."""
-    screen = Screen(Client(address), address is not None, **launch)
+    With an address, the screen of the debugger that listens there, which has the program. With a world, the screen of
+    that world as a script built it."""
+    screen = Screen(Client(address, world), address is not None, **launch)
     try:
         shown = [f"--- start\n{text_of(screen.draw(width, height))}"] if frames else []
         for key in keys_of(keys):
@@ -1012,13 +1016,14 @@ def printed(keys: str, width: int = 120, height: int = 40, frames: bool = False,
         screen.client.close()
 
 
-def run(address: Optional[tuple[str, int]] = None, **launch: Any) -> int:
-    """Runs in the terminal until `q` is pressed. With an address, with the debugger that listens there."""
+def run(address: Optional[tuple[str, int]] = None, world: Optional[World] = None, **launch: Any) -> int:
+    """Runs in the terminal until `q` is pressed. With an address, with the debugger that listens there. With a world, on
+    that world as a script built it."""
     try:
         import curses
     except ImportError:
         raise ValueError("Python's curses module is required for the TUI; on Windows, install it with `pip install windows-curses`") from None
-    screen = Screen(Client(address), address is not None, **launch)
+    screen = Screen(Client(address, world), address is not None, **launch)
     names = {curses.KEY_UP: "up", curses.KEY_DOWN: "down", curses.KEY_PPAGE: "page up", curses.KEY_NPAGE: "page down",
              curses.KEY_BACKSPACE: "backspace", curses.KEY_ENTER: "enter", curses.KEY_LEFT: "left", curses.KEY_RIGHT: "right",
              curses.KEY_HOME: "home", curses.KEY_END: "end", curses.KEY_BTAB: "shift tab"}

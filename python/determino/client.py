@@ -5,9 +5,12 @@ import io
 import queue
 import socket
 import threading
-from typing import Any, Optional
+from typing import TYPE_CHECKING, Any, Optional
 
 from .dap import Adapter, Wire
+
+if TYPE_CHECKING:
+    from ._world import World
 
 
 class _Pipe(io.RawIOBase):
@@ -42,12 +45,13 @@ class Client:
     """A session with an adapter: one that runs in this process, or with an address (host, port), one that listens there
     in another process (`python3 -m determino --serve PORT`). Events are kept until requested."""
 
-    def __init__(self, address: Optional[tuple[str, int]] = None) -> None:
+    def __init__(self, address: Optional[tuple[str, int]] = None, world: Optional[World] = None) -> None:
+        """world: a world that a script built, for the adapter in this process to debug in place of one that it launches."""
         self._adapter: Optional[threading.Thread] = None
         self._socket: Optional[socket.socket] = None
         if address is None:
             there, here = _Pipe(), _Pipe()
-            adapter = Adapter(Wire(io.BufferedReader(there), here))
+            adapter = Adapter(Wire(io.BufferedReader(there), here), world=world)
             self._adapter = threading.Thread(target=adapter.run, daemon=True)
             self._adapter.start()
             self._there, self._wire = there, Wire(io.BufferedReader(here), there)

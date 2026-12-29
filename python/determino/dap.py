@@ -103,9 +103,11 @@ class Failed(Exception):
 class Adapter:
     """One client, and the program that it debugs."""
 
-    def __init__(self, wire: Optional[Wire], program: Optional[dict] = None):
-        """`program` is what `launch` takes: with it, a client that sends `attach` gets this program."""
+    def __init__(self, wire: Optional[Wire], program: Optional[dict] = None, world: Optional[World] = None):
+        """`program` is what `launch` takes: with it, a client that sends `attach` gets this program. `world` is a world
+        that a script built: `launch` then takes it as it is, and starts nothing."""
         self.program = program
+        self.given = world
         self.world = World()
         self.debugger: Optional[Debugger] = None
         self.sources = Sources("", [])
@@ -201,7 +203,9 @@ class Adapter:
         roots = asked.get("sourcePaths") or [asked["cwd"] if "cwd" in asked else "."]
         self.sources = Sources(files, [*roots, *files.split(os.pathsep)])
         session = asked.get("session")
-        if session:
+        if self.given is not None:
+            self.world, made = self.given, Made(files)
+        elif session:
             self.world = World.load(session)
             made = Made(session, is_saved=True)
             # Of a program that has ended nothing stands anywhere: to the last thing that one of its threads did.
@@ -221,7 +225,7 @@ class Adapter:
         self.main = asked.get("mainClass")
         self.stops_first, self.stops_last = bool(asked.get("stopOnEntry")), bool(asked.get("stopAtEnd"))
         self.number(self.world.threads[0])
-        self.is_loaded = bool(session)
+        self.is_loaded = bool(session) or self.given is not None
         self.is_launched = True
         # Breakpoints that came before are put to the class files now.
         self.start_if_ready()
@@ -259,7 +263,8 @@ class Adapter:
 
     def stop_where_saved(self) -> None:
         """Where the session was saved, with a thread that is in the program's own code, if one is."""
-        self.stopped("entry", at_work(self.world), description="At saved state")
+        where = "At saved state" if self.given is None else "Where the script stands"
+        self.stopped("entry", at_work(self.world), description=where)
 
     def stop_where_left(self) -> None:
         """Where the client before left the program, with the thread that it looked at."""

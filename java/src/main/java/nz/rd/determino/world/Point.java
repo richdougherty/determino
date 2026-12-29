@@ -17,6 +17,55 @@ public record Point(List<String> words) {
         return new Point(List.of("method", name));
     }
 
+    /**
+     * The first instruction of {@code Class.method}, but only when the method that called it is {@code calledFrom}, as in
+     * {@code method("Connection.commit", "Pool.close")}.
+     */
+    public static Point method(String name, String calledFrom) {
+        return new Point(List.of("method", name, "from", calledFrom));
+    }
+
+    /**
+     * A return from {@code Class.method}, before the method's call ends. The value that it returns is the last of the
+     * innermost call's {@link Call#operands}. A call that ends with an exception does not return.
+     */
+    public static Point returns(String name) {
+        return new Point(List.of("returns", name));
+    }
+
+    /**
+     * A {@code throw} of any exception, before it is thrown. The exception is the last of the innermost call's
+     * {@link Call#operands}.
+     */
+    public static Point throwsException() {
+        return new Point(List.of("throws"));
+    }
+
+    /** A {@code throw} of an exception of this class or of a subclass, before it is thrown. */
+    public static Point throwsException(String className) {
+        return new Point(List.of("throws", className));
+    }
+
+    /** A read from a TCP connection, before the thread reads. */
+    public static Point readsSocket() {
+        return new Point(List.of("socket", "read", ""));
+    }
+
+    /** A read from a TCP connection that has this port at either end, before the thread reads. */
+    public static Point readsSocket(int port) {
+        return new Point(List.of("socket", "read", Integer.toString(port)));
+    }
+
+    /** A write to a TCP connection, before the thread writes. */
+    public static Point writesSocket() {
+        return new Point(List.of("socket", "write", ""));
+    }
+
+    /** A write to a TCP connection that has this port at either end, before the thread writes. */
+    public static Point writesSocket(int port) {
+        return new Point(List.of("socket", "write", Integer.toString(port)));
+    }
+
     /** The first instruction of a source line, in {@code Class} or {@code Class.method}. */
     public static Point line(String where, int line) {
         return new Point(List.of("line", where, Integer.toString(line)));

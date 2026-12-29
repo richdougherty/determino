@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from typing import TYPE_CHECKING, Any, Union
+from typing import TYPE_CHECKING, Any, Optional, Union
 
 if TYPE_CHECKING:
     from ._values import Call
@@ -40,6 +40,18 @@ def returns(name: str) -> Point:
     """A return from `Class.method`, before the method's call ends. The value that it returns is the last of
     `thread.calls[0].operands`. A call that ends with an exception does not return."""
     return Point("returns", name)
+
+
+def reads_socket(port: Optional[int] = None) -> Point:
+    """A read from a TCP connection, before the thread reads; with a port, only from a connection that has this port at
+    either end."""
+    return Point("socket", "read", "" if port is None else port)
+
+
+def writes_socket(port: Optional[int] = None) -> Point:
+    """A write to a TCP connection, before the thread writes; with a port, only to a connection that has this port at
+    either end."""
+    return Point("socket", "write", "" if port is None else port)
 
 
 def throws(name: str = "") -> Point:
@@ -101,7 +113,7 @@ _KINDS = ("load", "store", "swap", "lock", "try lock", "unlock", "wait", "woken"
 def as_point(p: Union[Point, str]) -> Point:
     """`Class.method`, `Class.method:12`, `Class:12`, `Class.method@16`, a step: `store Class.field`, `new Class`,
     `begins NAME`, `ends` or `says WORDS`; `returns Class.method`, `throws` or `throws Class`, `Class.method from
-    Class.caller`."""
+    Class.caller`; `read socket` or `write socket`, and a port after it for the connections of that port."""
     if isinstance(p, Point):
         return p
     if p == "ends":
@@ -116,6 +128,8 @@ def as_point(p: Union[Point, str]) -> Point:
         return instruction(m[1], int(m[2]))
     if p.startswith("new "):
         return creates(p[4:])
+    if m := re.fullmatch(r"(read|write) socket(?: :?(\d+))?", p):
+        return Point("socket", m[1], m[2] or "")
     if p.startswith("returns "):
         return returns(p[8:].strip())
     if p == "throws" or p.startswith("throws "):
@@ -140,6 +154,8 @@ def typed(p: Point) -> str:
         return f"{words[0]}:{words[1]}"
     if kind == "instruction":
         return f"{words[0]}@{words[1]}"
+    if kind == "socket":
+        return f"{words[0]} socket {words[1]}".strip()
     return " ".join(w for w in ([] if kind == "method" else [kind]) + words if w)
 
 

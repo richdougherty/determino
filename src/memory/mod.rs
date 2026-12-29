@@ -165,7 +165,7 @@ fn number(space: &Space, a: u64, size: u8) -> i64 {
         4 => there.first_chunk().map(|b| u32::from_le_bytes(*b) as i64),
         _ => there.first_chunk().map(|b| i64::from_le_bytes(*b)),
     }
-    .unwrap_or_else(|| (0..size as usize).filter_map(|i| Some((*there.get(i)? as i64) << (8 * i))).sum())
+    .unwrap_or_else(|| (0..size as u64).filter_map(|i| Some((*space.from(a + i).first()? as i64) << (8 * i))).sum())
 }
 
 /// A barrier that Java's code asks for by itself.
@@ -1371,7 +1371,6 @@ impl Memory {
 
     /// The first byte from there on that isn't zero.
     pub fn written(&self, from: u64) -> Option<u64> {
-        let rest = self.space.own.get(from as usize..)?;
-        rest.iter().position(|b| *b != 0).map(|n| from + n as u64)
+        self.space.own.written(from as usize).map(|at| at as u64)
     }
 }

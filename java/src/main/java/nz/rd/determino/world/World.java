@@ -2,10 +2,15 @@ package nz.rd.determino.world;
 
 import java.lang.ref.Cleaner;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
+import java.util.TreeSet;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -109,6 +114,76 @@ public final class World implements AutoCloseable {
             all.add(new Waits(new EmulatedThread(this, words.get(i)), Thread.State.valueOf(words.get(i + 1)), on, owner));
         }
         return all;
+    }
+
+    /**
+     * One line for each live thread: its name, whether it can go or what it waits for, and its innermost two calls outside
+     * the JDK. Print it after a run to see where everything stands.
+     */
+    public String where() {
+        Map<EmulatedThread, Waits> waits = new LinkedHashMap<>();
+        waits().forEach(w -> waits.put(w.thread(), w));
+        List<String> lines = new ArrayList<>();
+        for (EmulatedThread t : threads()) {
+            Waits w = waits.get(t);
+            boolean canGo = t.canGo();
+            String state = canGo ? "can go" : w == null ? "waits" : w.state().name().toLowerCase(Locale.ROOT).replace('_', ' ');
+            if (w != null && w.on().isPresent()) {
+                state += " for " + w.on().get() + w.owner().map(o -> ", held by " + o.name().orElse(o.id())).orElse("");
+            }
+            List<Call> own = t.calls().stream().filter(c -> !c.className().isEmpty()).toList();
+            List<Call> calls = own.stream().filter(c -> !isOfTheJdk(c.className())).limit(2).toList();
+            String at = (calls.isEmpty() ? own.stream().limit(1).toList() : calls).stream()
+                    .map(c -> c.className() + "." + c.method() + (c.line().isPresent() ? ":" + c.line().getAsInt() : ""))
+                    .collect(Collectors.joining(" < "));
+            String name = t.name().orElse(t.id());
+            EmulatedProcess process = t.process();
+            if (process instanceof ScriptedProcess) {
+                // A process that a test plays has no program to be anywhere in.
+                name = process.command().stream().findFirst().orElse(name);
+                state = "scripted" + (canGo ? "" : ", waits");
+            }
+            lines.add(name + ": " + state + (at.isEmpty() ? "" : "; in " + at));
+        }
+        return String.join("\n", lines);
+    }
+
+    private static boolean isOfTheJdk(String className) {
+        return className.startsWith("java.") || className.startsWith("jdk.") || className.startsWith("sun.");
+    }
+
+    /**
+     * Lets this much of the world's time go by. Threads run as in {@link #run} whenever a wait of theirs ends within that
+     * time; then the clocks of all machines advance by what is left of it. To hold threads meanwhile, use
+     * {@link Run#passTime}.
+     */
+    public Ended passTime(Duration time) {
+        return run().passTime(time);
+    }
+
+    /**
+     * Returns what threads read from TCP connections and wrote to them while the world was observed ({@link #observe}),
+     * in the order of the steps. Each entry is one read or write of one thread.
+     */
+    public List<Traffic> traffic() {
+        List<String> words = ask("traffic");
+        List<Traffic> all = new ArrayList<>();
+        for (int i = 0; i + 6 < words.size(); i += 7) {
+            all.add(new Traffic(
+                    new EmulatedThread(this, words.get(i)),
+                    Long.parseLong(words.get(i + 1)),
+                    words.get(i + 2),
+                    Boolean.parseBoolean(words.get(i + 3)),
+                    words.get(i + 4),
+                    words.get(i + 5),
+                    words.get(i + 6).getBytes(java.nio.charset.StandardCharsets.ISO_8859_1)));
+        }
+        return all;
+    }
+
+    /** Returns {@link #traffic()} of the connections with this port at either end. */
+    public List<Traffic> traffic(int port) {
+        return traffic().stream().filter(t -> t.hasPort(port)).toList();
     }
 
     public void step(String step) {
@@ -332,6 +407,7 @@ public final class World implements AutoCloseable {
         private boolean arrives = true;
         private boolean disk = true;
         private String chaos = "";
+        private boolean again;
 
         private Run() {}
 
@@ -350,6 +426,38 @@ public final class World implements AutoCloseable {
         /** Holds these threads so they do not advance, along with their stores that are not in memory yet. */
         public Run hold(EmulatedThread... threads) {
             hold = (hold + " " + numbers(threads)).strip();
+            return this;
+        }
+
+        /**
+         * Holds each live thread whose name is one of these, or matches one as a pattern: {@code *} for any characters,
+         * {@code ?} for one, and {@code [abc]} for one of several, as in {@code hold("pool-*")}.
+         *
+         * @throws IllegalArgumentException if a name or pattern matches no live thread; the message lists the names
+         */
+        public Run hold(String... names) {
+            List<EmulatedThread> live = threads();
+            for (String name : names) {
+                Pattern pattern = glob(name);
+                EmulatedThread[] named =
+                        live.stream().filter(t -> pattern.matcher(t.name().orElse("")).matches()).toArray(EmulatedThread[]::new);
+                if (named.length == 0) {
+                    TreeSet<String> all = new TreeSet<>();
+                    live.forEach(t -> t.name().ifPresent(all::add));
+                    throw new IllegalArgumentException(
+                            name + ": expected the name of a live thread (" + String.join(", ", all) + ")");
+                }
+                hold(named);
+            }
+            return this;
+        }
+
+        /**
+         * A thread that stands at one of the points now passes it, and stops the run when it reaches a point the next
+         * time. Without this, such a thread ends the run at once, after 0 steps.
+         */
+        public Run again() {
+            again = true;
             return this;
         }
 
@@ -418,7 +526,8 @@ public final class World implements AutoCloseable {
         }
 
         public Ended go() {
-            List<Object> words = new ArrayList<>(List.of(hold, only, turn, maxSteps, time, arrives, disk, chaos));
+            String past = again ? numbers(threads().toArray(EmulatedThread[]::new)) : "";
+            List<Object> words = new ArrayList<>(List.of(hold, only, turn, maxSteps, time, arrives, disk, chaos, past));
             for (Stop s : stops) {
                 words.addAll(List.of(s.threads, s.point.words().size()));
                 words.addAll(s.point.words());
@@ -426,11 +535,55 @@ public final class World implements AutoCloseable {
             List<String> ended = ask("run", words.toArray());
             Ended.Reason reason = Ended.Reason.valueOf(ended.get(0).toUpperCase(Locale.ROOT));
             long steps = Long.parseLong(ended.get(1));
-            if (reason != Ended.Reason.AT) {
-                return new Ended(reason, Optional.empty(), Optional.empty(), steps);
+            Duration went = Duration.ofNanos(Long.parseLong(ended.get(2)));
+            Map<EmulatedThread, Long> byThread = new LinkedHashMap<>();
+            for (int i = 5; i + 1 < ended.size(); i += 2) {
+                byThread.put(new EmulatedThread(World.this, ended.get(i)), Long.parseLong(ended.get(i + 1)));
             }
-            Point point = stops.get(Integer.parseInt(ended.get(3))).point;
-            return new Ended(reason, Optional.of(new EmulatedThread(World.this, ended.get(2))), Optional.of(point), steps);
+            if (reason != Ended.Reason.AT) {
+                return new Ended(reason, Optional.empty(), Optional.empty(), steps, byThread, went);
+            }
+            Point point = stops.get(Integer.parseInt(ended.get(4))).point;
+            EmulatedThread thread = new EmulatedThread(World.this, ended.get(3));
+            return new Ended(reason, Optional.of(thread), Optional.of(point), steps, byThread, went);
+        }
+
+        /**
+         * Lets this much of the world's time go by, and no more ({@link #maxTime}). Threads run as in {@link #go}
+         * whenever a wait of theirs ends within that time; then the clocks of all machines advance by what is left of
+         * it.
+         */
+        public Ended passTime(Duration time) {
+            Ended ended = maxTime(time).go();
+            Duration left = time.minus(ended.time());
+            if (ended.reason() != Ended.Reason.RESTS || left.isNegative() || left.isZero()) {
+                return ended;
+            }
+            machines().forEach(m -> m.tick(left));
+            return new Ended(ended.reason(), ended.thread(), ended.point(), ended.steps(), ended.stepsByThread(), time);
+        }
+
+        /** A pattern of thread names as a shell has them, with {@code *}, {@code ?} and {@code [abc]}. */
+        private static Pattern glob(String name) {
+            StringBuilder regex = new StringBuilder();
+            for (int i = 0; i < name.length(); i++) {
+                char c = name.charAt(i);
+                int closes = c == '[' ? name.indexOf(']', i + 2) : -1;
+                if (c == '*') {
+                    regex.append(".*");
+                } else if (c == '?') {
+                    regex.append('.');
+                } else if (closes > 0) {
+                    String of = name.substring(i + 1, closes);
+                    boolean not = of.startsWith("!");
+                    String among = (not ? of.substring(1) : of).replaceAll("[\\\\\\[&^]", "\\\\$0");
+                    regex.append(not ? "[^" : "[").append(among).append(']');
+                    i = closes;
+                } else {
+                    regex.append(Pattern.quote(String.valueOf(c)));
+                }
+            }
+            return Pattern.compile(regex.toString(), Pattern.DOTALL);
         }
 
         private static String numbers(EmulatedThread... threads) {

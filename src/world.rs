@@ -127,6 +127,9 @@ impl World {
         // The guest knows nothing of this one.
         let wakes = r == Request::Wakes;
         let answer = self.answer_to((m, p, t), r, way)?;
+        if let Some(ledgers) = &mut self.outside.ledgers {
+            ledgers.answered = if let Answer::Word(n) = answer { Some(n) } else { None };
+        }
         let machine = &mut self.machines[m as usize];
         if !wakes && !matches!(answer, Answer::Asleep) {
             machine.processes[p as usize].complete_request(t, answer)?;

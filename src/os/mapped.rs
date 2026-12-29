@@ -11,6 +11,7 @@
 
 use crate::disk::{Node, Place};
 use crate::jvm::image::Image;
+use crate::os::pages::Pages;
 use crate::shared::Shared;
 use serde::{Deserialize, Serialize};
 
@@ -27,7 +28,7 @@ pub const PAGE: u64 = 4096;
 
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub struct Space {
-    pub(crate) own: Vec<u8>,
+    pub(crate) own: Pages,
     /// Where files begin.
     from: u64,
     /// Where each file begins, and last where the next will.
@@ -76,7 +77,7 @@ fn in_pages(mut bytes: Vec<u8>) -> Vec<u8> {
 
 impl Default for Space {
     fn default() -> Space {
-        Space { own: vec![], from: FILES, starts: vec![FILES], files: vec![], touched: vec![] }
+        Space { own: Pages::default(), from: FILES, starts: vec![FILES], files: vec![], touched: vec![] }
     }
 }
 
@@ -92,10 +93,11 @@ impl Space {
         (n < self.files.len()).then(|| (n, at - self.starts[n]))
     }
 
-    /// The bytes from there on, of that file or of the process's own; none where nothing was ever stored.
+    /// Bytes from there on, of that file or of the process's own: at least one, unless nothing was ever stored there.
+    /// How many more come with it is as they happen to be kept.
     #[inline]
     pub fn from(&self, at: u64) -> &[u8] {
-        match self.own.get(at as usize..) {
+        match self.own.from(at as usize) {
             Some(b) => b,
             None => self.of_file(at),
         }
@@ -113,11 +115,7 @@ impl Space {
         if at >= self.from {
             return self.put_in_file(at, bytes);
         }
-        let (from, to) = (at as usize, at as usize + bytes.len());
-        if to > self.own.len() {
-            self.own.resize(to, 0);
-        }
-        self.own[from..to].copy_from_slice(bytes);
+        self.own.put(at as usize, bytes);
     }
 
     #[cold]
