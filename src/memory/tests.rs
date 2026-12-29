@@ -703,7 +703,7 @@ fn on_32_bit_arm_only_jdk_25_has_a_barrier_at_entering_a_monitor_again() {
     };
     for jdk in [21, 25] {
         assert_eq!(there(jdk, &|m| m.enter(1, 200)), 1);
-        assert_eq!(there(jdk, &|m| m.leave(1, 100, 0)), 1);
+        assert_eq!(there(jdk, &|m| m.leave(1, 100, 0, false)), 1);
         assert_eq!(there(jdk, &|m| m.enters_again(1)), (jdk == 25) as i64);
     }
 }
@@ -817,5 +817,25 @@ fn on_power_openj9s_interpreter_enters_a_monitor_behind_a_sync_and_its_compiled_
         assert!(m.can_enter(1, 100, false));
         m.enter(1, 100);
         assert_eq!(m.latest_value(2, X, 4), there, "{memory}");
+    }
+}
+
+/// HotSpot leaves a monitor that a thread waits on in the JVM's own code, with a full barrier behind the store that lets
+/// it go; C2's code of JDK 25 has one too, and C2's of JDK 21 none. Behind it no load takes what was there before.
+#[test]
+fn on_arm_a_full_barrier_stands_behind_leaving_an_inflated_monitor_but_in_c2s_code_of_jdk_21() {
+    let ways = |name: &str, jdk, inflated| {
+        let mut m = Memory::named(name).unwrap();
+        m.for_jdk(jdk);
+        (1..3).for_each(|t| m.begin(0, t));
+        m.enter(1, 100);
+        m.write(2, Y, 4, 1, Plain, Known::default(), Known::default(), 0);
+        m.leave(1, 100, 0, inflated);
+        m.ways_to_load(1, Y, 4, Plain, 0, Known::default())
+    };
+    for (name, jdk, fenced) in [("arm", 21, false), ("arm", 25, true), ("arm-interpreted", 25, true)] {
+        let (thin, inflated) = (ways(name, jdk, false), ways(name, jdk, true));
+        assert!(thin > 1, "{name} {jdk}");
+        assert_eq!(inflated == 1, fenced, "{name} {jdk}");
     }
 }

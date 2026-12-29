@@ -256,7 +256,8 @@ fn shape(mut w: World, name: &str, enough: &[&str]) -> BTreeSet<String> {
             continue;
         }
         // What the JDK's own code loads and stores acts in the program's order here, but for the swap that it is asked for.
-        let its = [0, 1].map(|t| [" Shapes$", " swap ", " unlock "].iter().any(|s| stands[t].contains(s)));
+        // An element of an array is the program's too: the JDK's own code comes to none between a shape's accesses.
+        let its = [0, 1].map(|t| [" Shapes$", " swap ", " unlock ", "[]@"].iter().any(|s| stands[t].contains(s)));
         // What comes to a thread that reads no more makes a difference only once somebody waits until all have it.
         let reads = |t: u32| t > 0 && (!ends[t as usize - 1] || !p.memory.put_off(t).is_empty());
         let every = w.can().unwrap();
@@ -384,13 +385,23 @@ fn on_arm_a_store_can_be_seen_before_an_earlier_load_is_done_unless_it_is_made_f
     }
 }
 
+/// HotSpot's interpreter for AArch64 has a barrier of stores at every `return` of a method that gives nothing back,
+/// so a store behind the call isn't seen before one in the method. Compiled code has none there.
+#[test]
+fn on_arm_the_interpreter_keeps_a_store_in_a_void_method_before_the_stores_behind_its_return() {
+    shape_gives("StoreAfterReturn", Runs::Compiled, &ALL_BY_ONE);
+    shape_gives("StoreAfterReturn", Runs::Interpreter, &["0,0", "0,1", "0,11"]);
+}
+
 /// A division of whole numbers throws if it is by 0, so it has to know its divisor. What is divided can still be on its
 /// way, as with any other calculation: the store behind it goes first.
 #[test]
 fn on_arm_a_store_can_be_seen_before_an_earlier_load_that_is_only_divided() {
     for runs in [Runs::Compiled, Runs::Interpreter] {
         shape_gives("LoadBufferingDivided", runs, &["2,2", "2,3", "3,2", "3,3"]);
-        // Nor does a store of it into an array of bytes hold the next store back: both are put off, and the store
+        // Nor does a store of it into an array: the search has every order of the elements' accesses too.
+        shape_gives("LoadBufferingIntoArray", runs, &ALL_FOUR);
+        // And into an array of bytes, step by step: both are put off, and the store
         // behind them goes out.
         let mut w = two_threads("Shapes$LoadBufferingIntoBytes", Memory::arm(runs));
         let later = Step::Later(A.0, A.1, A.2);
@@ -951,8 +962,8 @@ fn on_a_mixed_memory_a_method_that_openj9_compiled_has_its_compilers_instruction
     assert_eq!(load_after_a_swap_that_fails_takes_what_was_there_before(interpreted.clone()), None);
     let mut compiled = interpreted;
     let b = compiled.jvm(0, 0).unwrap().method_named("Shapes$SwapFailsThenLoad.b()I").unwrap();
-    // It has one way: no other number, no loop, and no C1.
-    assert!(compiled.step(Step::Compile(0, 0, b, 0, 1)).is_err());
+    // It has one compiler, and no C1.
+    assert!(compiled.step(Step::Quick(0, 0, b, 0)).is_err());
     compiled.must_step(Step::Compile(0, 0, b, 0, 0)).unwrap();
     assert_eq!(load_after_a_swap_that_fails_takes_what_was_there_before(compiled).as_deref(), Some("0,0"));
 }

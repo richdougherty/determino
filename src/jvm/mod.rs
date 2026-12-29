@@ -84,6 +84,9 @@ pub struct Jvm {
     pub(crate) build: [String; 2],
     /// What C2 makes of full barriers for it.
     pub(crate) full_barriers: FullBarriers,
+    /// See [`crate::memory::Memory::interpreter_fences_returns`].
+    #[serde(default)]
+    pub(crate) returns_behind_stores: bool,
     pub width: Width,
     /// Whose class files it runs.
     pub system: System,
@@ -433,6 +436,7 @@ impl Jvm {
             ipv6: false,
             build: Default::default(),
             full_barriers: FullBarriers::default(),
+            returns_behind_stores: false,
             width: Width::default(),
             system: System::Linux,
             salt: 0,
@@ -530,6 +534,7 @@ impl Jvm {
         self.ipv6 = other.ipv6;
         self.build = other.build.clone();
         self.full_barriers = other.full_barriers;
+        self.returns_behind_stores = other.returns_behind_stores;
     }
 
     /// It is this one from its beginning. Before anything else is said of it but its main class, its path and its JDK.

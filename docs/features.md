@@ -94,7 +94,7 @@ JVM implementations whose behaviour is emulated where Java leaves it open or imp
 | | | |
 |---|---|---|
 | ✅ | HotSpot (OpenJDK, Temurin, Corretto and others) |  |
-| 🟡 | OpenJ9 (Semeru) | monitors, references, and messages on Linux; not its compiler. See [OpenJ9](reference/emulated/openj9.md) |
+| 🟡 | OpenJ9 (Semeru) | monitors, references, messages on Linux, and its compiler in part. See [OpenJ9](reference/emulated/openj9.md) |
 | ⬜ | GraalVM's compiler |  |
 | ⬜ | Native Image |  |
 | ⬜ | Android |  |
@@ -183,7 +183,7 @@ On a real JVM, when and how a method is compiled varies across runs. Here the sc
 | 🟡 | C2: loops | loops counting an `int` up or down |
 | ✅ | C2: `VarHandle`, atomic classes, and compare-and-set | all but a few [rare access modes](reference/emulated/compiler.md#not-modelled-or-simpler) |
 | 🟡 | C2: vector instructions | loads and stores of one array in counted loops; the elements of an instruction can go in any order |
-| 🟡 | OpenJ9's compiler | its instructions for ARM and POWER; a compiled method keeps the program's order |
+| 🟡 | OpenJ9's compiler | where it makes loads and stores, loops, monitors and calls taken in; its instructions for ARM and POWER; not its levels. See [OpenJ9](reference/emulated/openj9.md#its-compiler) |
 | ⬜ | GraalVM's compiler |  |
 
 ## Files and disks

@@ -148,8 +148,14 @@ impl Flavour {
         self == HotSpot
     }
 
-    /// Whether the compile of a method by HotSpot's compilers can be asked for.
-    pub(crate) fn has_hotspots_compilers(self) -> bool {
+    /// Its compiler has a method as a list of statements, and not as a graph in which loads and stores float: stores stay in
+    /// their order, and a load is made where its value is first asked for, if nothing holds it before that.
+    pub(crate) fn compiles_statements(self) -> bool {
+        self == OpenJ9
+    }
+
+    /// A quick compiler runs first, that differs from the other in what others can see.
+    pub(crate) fn has_a_quick_compiler(self) -> bool {
         self == HotSpot
     }
 

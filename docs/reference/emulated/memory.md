@@ -101,8 +101,10 @@ An ARM processor, running the instructions that HotSpot of JDK 21 or 25 uses for
 
 - A volatile store followed by a plain load of another place can be reordered in compiled code, not in the interpreter.
 - After the constructor of an object with a `final` field, JDK 21's compiled code has a barrier for everything. The interpreter and JDK 25 have a barrier for stores only, so a later load can run early.
+- The interpreter has a barrier for stores at every `return` of a `void` method, so a store after the call is not seen before a store inside the method. Compiled code has none there.
 - On JDK 25, entering a monitor lets an earlier plain store move into the monitor; on JDK 21 it does not. This was read in HotSpot's sources; it has not been seen in compiled code.
 - A store after a monitor can be seen before what was stored inside it, except in JDK 21's interpreter, which leaves a monitor using an atomic instruction that acts as a barrier.
+- Leaving a monitor that a thread waits on (`wait()`) has a full barrier behind it, except in JDK 21's compiled code.
 - `compareAndSet` is a barrier on `arm`. In compiled code on `arm-8.0`, it is not: a store before it and a store after it can be seen in reverse order, and so can its own store and a later load.
 - Compiled code uses weaker instructions for the plain, acquire, and release forms of `weakCompareAndSet`; all three still release. The interpreter uses one form for all modes, with a barrier behind it, and on `arm-8.0` one before it too. A weak compare-and-swap fails for no reason only in compiled code on `arm-8.0`.
 

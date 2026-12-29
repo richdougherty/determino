@@ -360,6 +360,8 @@ pub(crate) struct Graph<'m> {
     stay: BTreeMap<usize, u32>,
     /// Not with the method, but where one of its loops does.
     pub begins_late: bool,
+    /// See [`crate::jvm::flavour::Flavour::compiles_statements`].
+    pub by_statements: bool,
 }
 
 /// How many of its choices are about objects that stay.
@@ -367,10 +369,18 @@ fn which_asked(draw: &Draw) -> usize {
     draw.choices.iter().filter(|c| c.about == About::Object).count()
 }
 
-/// The most instructions that a compile takes.
+/// The most instructions that a compile takes: the model's own bound, of neither JVM.
 const MOST: usize = 4000;
-/// How deep it takes calls in, as in C2.
-const DEEPEST: usize = 15;
+
+/// How deep it takes calls in. C2 goes 15 deep. OpenJ9's inliner follows the calls of a method it may take in 30 deep,
+/// when it estimates the size.
+fn deepest(jvm: &Jvm) -> usize {
+    if jvm.flavour.compiles_statements() {
+        30
+    } else {
+        15
+    }
+}
 
 impl<'m> Graph<'m> {
     /// Of a method from this instruction on: 0, or where a loop begins.
@@ -383,6 +393,8 @@ impl<'m> Graph<'m> {
     ) -> Result<(Graph<'m>, Draw), Stop> {
         let (g, mut draw) = Graph::with(jvm, memory, method, entry, &new, BTreeMap::new())?;
         // Once all is read it is known which new objects stay. Then it is read once more.
+        // OpenJ9's compiler looks for such objects too: one that stays has its fields as locals or is on the stack, and
+        // its monitor isn't taken.
         let (mut stay, mut which) = (BTreeMap::new(), 0);
         let mut simple = g.clone();
         simple.tidy(jvm)?;
@@ -438,6 +450,7 @@ impl<'m> Graph<'m> {
                 objects: vec![],
                 stay: stay.clone(),
                 begins_late: entry > 0,
+                by_statements: jvm.flavour.compiles_statements(),
             };
             let start = g.block();
             g.part(jvm, method, None, 0, None)?;
@@ -726,7 +739,7 @@ impl<'m> Graph<'m> {
         let name = jvm.methods[self.parts[part].method as usize].name.clone();
         let code = self.parts[part].code.clone();
         let mut pieces = pieces(jvm, &code, entry);
-        let turns = turns(&mut pieces, &code, draw, &name)?;
+        let turns = turns(&mut pieces, &code, draw, &name, self.by_statements)?;
         let next: Vec<Vec<usize>> = pieces.iter().map(|p| p.next.iter().map(|n| n.1).collect()).collect();
         let tree = Tree::of(&next)?;
         let mut left = vec![0; pieces.len()];
@@ -888,9 +901,12 @@ impl<'m> Graph<'m> {
                     depth -= of.len();
                     let own = of.first().map_or(0, |o| self.is_own(*o));
                     let order = if own == 0 { order } else { Order::Plain };
+                    if order == Order::Volatile && self.by_statements {
+                        self.wide(b, None, vec![], at);
+                    }
                     let n = self.load(jvm, b, with(ins, order), of, guards, at, own)?;
                     if order == Order::Volatile {
-                        let may_go = jvm.quirks.contains(&Quirk::C2UnusedVolatileLoad);
+                        let may_go = self.by_statements || jvm.quirks.contains(&Quirk::C2UnusedVolatileLoad);
                         let barrier = self.wide(b, None, if may_go { vec![] } else { vec![n] }, at);
                         self.loads.insert(barrier, n);
                     }
@@ -977,7 +993,9 @@ impl<'m> Graph<'m> {
                         self.wide(b, Some(fence), vec![], at);
                         continue;
                     }
-                    if let Some(own) = exchange_for(jvm, m, false) {
+                    // What C2 has in place of the JDK's own ways to a field or an element. By statements they stay calls.
+                    let own = if self.by_statements { None } else { exchange_for(jvm, m, false) };
+                    if let Some(own) = own {
                         depth -= given;
                         b = self.exchanges(jvm, b, own, of, at, &mut depth)?;
                         continue;
@@ -988,7 +1006,11 @@ impl<'m> Graph<'m> {
                     }
                     let before = depth;
                     depth -= given;
-                    if let Some(on) = self.of_the_jdk(jvm, b, ins, &of, at, before, &mut depth)? {
+                    let on = match self.by_statements {
+                        true => None,
+                        false => self.of_the_jdk(jvm, b, ins, &of, at, before, &mut depth)?,
+                    };
+                    if let Some(on) = on {
                         b = on;
                         continue;
                     }
@@ -1054,7 +1076,10 @@ impl<'m> Graph<'m> {
                         let to = piece.next[0].0;
                         return Ok(vec![(b, to, depth - n)]);
                     }
-                    let never = *self.nevers.entry(at).or_insert_with(|| draw.pick(About::Branch, 3, || named(jvm)));
+                    let never = match self.by_statements {
+                        true => 0,
+                        false => *self.nevers.entry(at).or_insert_with(|| draw.pick(About::Branch, 3, || named(jvm))),
+                    };
                     let (yes, no) = (self.after(b), self.after(b));
                     (self.blocks[b].end, self.blocks[b].at) = (End::Branch(ins, of, yes, no), at);
                     let mut out = vec![];
@@ -1213,7 +1238,8 @@ impl<'m> Graph<'m> {
         let place = of[..2].to_vec();
         let live = &self.parts[at.0].live[at.1 as usize];
         let is_needed = !self.parts[at.0].catches && (live.contains(&true) || depth > of.len());
-        if is_needed && *self.throws.entry(at).or_insert_with(|| draw.pick(About::Index, 2, what) == 1) {
+        let throws = |g: &mut Graph| *g.throws.entry(at).or_insert_with(|| draw.pick(About::Index, 2, what) == 1);
+        if self.by_statements || is_needed && throws(self) {
             return self.check_or_throw(b, Check::Index, place, at, depth, of.len());
         }
         let on = self.check(b, Check::Index, place, at, depth);
@@ -1429,6 +1455,8 @@ fn is_an_instruction(jvm: &Jvm, ins: Ins) -> bool {
     let (Ins::Call(m) | Ins::CallDirect(m) | Ins::CallVirtual(_, m) | Ins::LinkedOn(m, _)) = ins else { return false };
     let name = &*jvm.methods[m as usize].name;
     match ins {
+        // Those that are instructions by statements too.
+        _ if jvm.flavour.compiles_statements() => name == CURRENT_THREAD || fence(name).is_some(),
         Ins::LinkedOn(..) => name.starts_with("java/lang/invoke/VarHandleGuards."),
         _ => {
             let is_ordered = crate::compiler::access::is_ordered(name);
@@ -1460,7 +1488,8 @@ pub(super) fn gives(jvm: &Jvm, m: u32) -> Result<u8, Stop> {
 }
 
 /// The one method that all classes linked so far have for a selector. One that was only loaded, to verify another, has
-/// no objects yet: HotSpot's compilers don't count it either.
+/// no objects yet: HotSpot's compilers don't count it either. OpenJ9's inliner asks its table of classes for the one
+/// method as well; simple: with the same classes counted.
 pub(super) fn only_one(jvm: &Jvm, selector: u32, m: u32) -> Option<u32> {
     let above = jvm.methods[m as usize].class;
     let mut found = None;
@@ -1480,7 +1509,11 @@ pub(super) fn only_one(jvm: &Jvm, selector: u32, m: u32) -> Option<u32> {
 fn fits(jvm: &mut Jvm, m: u32, callers: &mut Vec<u32>) -> Result<Fits, Stop> {
     let of = &jvm.methods[m as usize];
     let locks = of.flags & SYNCHRONIZED != 0;
-    if of.member.is_none() || of.flags & (NATIVE | ABSTRACT) != 0 || callers.contains(&m) || callers.len() > DEEPEST {
+    if of.member.is_none()
+        || of.flags & (NATIVE | ABSTRACT) != 0
+        || callers.contains(&m)
+        || callers.len() > deepest(jvm)
+    {
         return Ok(Fits::Not);
     }
     if locks && of.flags & STATIC != 0 && jvm.classes[of.class as usize].mirror == 0 {
@@ -1666,6 +1699,7 @@ fn turns(
     code: &[Ins],
     draw: &mut Draw,
     name: &str,
+    by_statements: bool,
 ) -> Result<BTreeMap<(u32, u32), bool>, Stop> {
     let next: Vec<Vec<usize>> = pieces.iter().map(|p| p.next.iter().map(|n| n.1).collect()).collect();
     let mut loops = Tree::of(&next)?.loops;
@@ -1677,13 +1711,19 @@ fn turns(
         let now: Vec<Vec<usize>> = pieces.iter().map(|p| p.next.iter().map(|n| n.1).collect()).collect();
         let what = || format!("{name}:{from} the loop");
         let counted = is_counted(pieces, &Tree::of(&now)?, code, first, &all);
+        // OpenJ9 too has no poll in a loop that it takes to end soon.
         let poll = counted.is_none() || draw.pick(About::Poll, 2, what) == 0;
         for p in all.iter().filter(|p| pieces[**p].next.iter().any(|n| n.1 == first)) {
             polls.insert((pieces[*p].to - 1, from), poll);
         }
         let leaves_first = all.len() > 1 && pieces[first].next.iter().any(|n| !all.contains(&n.1));
         let step = counted.filter(|c| c.ahead);
-        let mut ways = vec![0, 2];
+        // 1: the test is made once ahead of the loop, which then has it at its end. OpenJ9 gives its loops that shape too.
+        // 2: one turn is made ahead of the loop. OpenJ9's unroller doesn't do that, so by statements it isn't a way.
+        // 3, 4: two or three turns in one, each with its test. 5 to 7: groups of 2, 4 or 8 turns with one test, and a
+        // loop for the turns left over. OpenJ9's unroller has both kinds, with up to 8 turns in one.
+        let mut ways = vec![0];
+        ways.extend((!by_statements).then_some(2));
         ways.extend(leaves_first.then_some(1));
         ways.extend(counted.is_some().then_some([3, 4]).into_iter().flatten());
         ways.extend(step.is_some().then_some([5, 6, 7]).into_iter().flatten());
