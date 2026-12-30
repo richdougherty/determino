@@ -1,5 +1,7 @@
 //! The world for Python, as thin as can be: numbers, texts and tuples. What is pleasant to use is in `determino/`.
 
+use std::borrow::Cow;
+
 use determino::compiler::graph::{About, Choice};
 use determino::compiler::Compiled;
 use determino::disk::Contents;
@@ -60,6 +62,19 @@ type ToldSite = (String, Vec<String>);
 type ToldBlock = (u64, u64, bool, ToldSite, Option<ToldSite>);
 /// What is wrong, what the thread did, address and size, the thread, and the block.
 type ToldError = (&'static str, String, u64, u64, ToldSite, Option<ToldBlock>);
+
+/// The views of a place: its name, where it is, whether it is volatile, what is in memory, and each thread's.
+type ToldViews = (String, u64, bool, PyValue, Vec<(Who, Vec<PyValue>, Vec<Option<PyValue>>)>);
+
+fn told_views(py: Python, v: determino::drive::views::Views) -> PyResult<ToldViews> {
+    let mut threads = vec![];
+    for t in v.threads {
+        let may = t.may_load.into_iter().map(|v| to_python(py, v)).collect::<PyResult<_>>()?;
+        let own = t.on_its_way.into_iter().map(|v| v.map(|v| to_python(py, v)).transpose()).collect::<PyResult<_>>()?;
+        threads.push((t.who, may, own));
+    }
+    Ok((v.name, v.address, v.is_volatile, to_python(py, v.in_memory)?, threads))
+}
 
 fn told_block(b: BlockShown) -> ToldBlock {
     (b.at, b.size, b.mapped, (b.allocated.thread, b.allocated.calls), b.freed.map(|f| (f.thread, f.calls)))
@@ -325,6 +340,16 @@ impl PyWorld {
         Ok(self.0.machines[of.0 as usize].command(of.1))
     }
 
+    /// The directory that it is in, and its environment variables, `NAME=value` each.
+    fn directory(&self, of: (u32, u32)) -> PyResult<String> {
+        Ok(self.of(of)?.directory.clone())
+    }
+
+    fn environment(&self, of: (u32, u32)) -> PyResult<Vec<String>> {
+        self.of(of)?;
+        Ok(self.0.machines[of.0 as usize].environment(of.1))
+    }
+
     fn is_scripted(&self, of: (u32, u32)) -> bool {
         self.0.machines.get(of.0 as usize).is_some_and(|m| m.scripted(of.1).is_some())
     }
@@ -556,6 +581,7 @@ impl PyWorld {
         (bool, bool),
         (Vec<Who>, Vec<Who>),
         (bool, bool),
+        (Option<(u32, u32)>, usize, u32),
     )> {
         let shown = |s: determino::drive::SocketState| {
             let kind = if s.datagram { "udp" } else { "tcp" };
@@ -569,9 +595,43 @@ impl PyWorld {
                 (s.ended, s.shut),
                 (s.readers, s.writers),
                 s.watched,
+                (s.peer, s.accept_queue, s.backlog),
             )
         };
         self.0.socket_states().into_iter().map(shown).collect()
+    }
+
+    /// What was sent and hasn't arrived: both addresses, the protocol, flags, the bytes, when it can arrive, and the machine and
+    /// the number of the socket that it is from.
+    #[allow(clippy::type_complexity)]
+    fn in_flight(
+        &self,
+        py: Python<'_>,
+    ) -> Vec<(String, String, &'static str, Vec<&'static str>, Py<PyBytes>, Option<i64>, u32, Option<u32>)> {
+        let shown = |i: determino::drive::InFlight| {
+            let bytes = PyBytes::new(py, &i.bytes).unbind();
+            (i.from.to_string(), i.to.to_string(), i.protocol, i.flags, bytes, i.due, i.machine, i.socket)
+        };
+        self.0.in_flight().into_iter().map(shown).collect()
+    }
+
+    /// The files of a machine at and under a path: its path, inode, kind, mode, links, size and time; the pages that aren't on
+    /// the disk, with whether each is on its way; whether it is durable, its durable size, and whether it was removed.
+    #[allow(clippy::type_complexity)]
+    fn list_files(
+        &self,
+        m: u32,
+        under: &str,
+    ) -> PyResult<Vec<((String, u32, &'static str, u32, u32, usize, i64), Vec<(u32, bool)>, (bool, Option<usize>, bool))>>
+    {
+        let files = self.0.list_files(m, under).ok_or_else(|| wrong(format!("no machine {m}")))?;
+        let shown = |f: determino::drive::FileState| {
+            let pages =
+                f.dirty_pages.iter().map(|(p, is)| (*p, *is == determino::disk::PageState::Writeback)).collect();
+            let of = (f.path, f.inode, f.kind, f.mode, f.links, f.size, f.modified);
+            (of, pages, (f.is_durable, f.durable_size, f.is_unlinked))
+        };
+        Ok(files.into_iter().map(shown).collect())
     }
 
     /// From now on the data races of each run are noted, or no longer.
@@ -840,24 +900,24 @@ impl PyWorld {
     /// Of a static field, or of an object's field or element: its name, whether it is volatile, what is in memory, and of each
     /// thread what it may load and what is on its way.
     #[pyo3(signature = (of, name, object=0))]
-    #[allow(clippy::type_complexity)]
-    fn views(
-        &self,
-        py: Python,
-        of: (u32, u32),
-        name: &str,
-        object: i64,
-    ) -> PyResult<Option<(String, bool, PyValue, Vec<(Who, Vec<PyValue>, Vec<Option<PyValue>>)>)>> {
+    fn views(&self, py: Python, of: (u32, u32), name: &str, object: i64) -> PyResult<Option<ToldViews>> {
         let at = if object == 0 { self.0.address_of_static(of, name) } else { self.0.address_in(of, object, name) };
-        let Some(v) = at.and_then(|at| self.0.views(of, at)) else { return Ok(None) };
-        let mut threads = vec![];
-        for t in v.threads {
-            let may = t.may_load.into_iter().map(|v| to_python(py, v)).collect::<PyResult<_>>()?;
-            let own =
-                t.on_its_way.into_iter().map(|v| v.map(|v| to_python(py, v)).transpose()).collect::<PyResult<_>>()?;
-            threads.push((t.who, may, own));
-        }
-        Ok(Some((v.name, v.is_volatile, to_python(py, v.in_memory)?, threads)))
+        at.and_then(|at| self.0.views(of, at)).map(|v| told_views(py, v)).transpose()
+    }
+
+    /// The same of all that the threads of a process may see differently now.
+    fn pending_views(&self, py: Python, of: (u32, u32)) -> PyResult<Vec<ToldViews>> {
+        self.0.pending_views(of).into_iter().map(|v| told_views(py, v)).collect()
+    }
+
+    /// The bytes from an address of a process on, and its architecture and memory model.
+    fn read_memory(&self, of: (u32, u32), address: u64, count: usize) -> PyResult<Cow<'_, [u8]>> {
+        Ok(Cow::Owned(self.of(of)?.memory.bytes(address, count)))
+    }
+
+    fn architecture(&self, of: (u32, u32)) -> PyResult<(String, &'static str)> {
+        let process = self.of(of)?;
+        Ok((process.architecture(), process.memory.model()))
     }
 
     /// The fields and elements that refer to an object, by their names.

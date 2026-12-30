@@ -1,7 +1,9 @@
 """A world's own state (`World.state`) as lines of text, for the debugger and the screen."""
 from __future__ import annotations
 
+import functools
 import json
+import pathlib
 from typing import Iterator, Optional
 
 #: The key of what stands for something that isn't given whole, and of its first elements.
@@ -102,3 +104,18 @@ def usual_name(path: str) -> Optional[str]:
         if len(last) == len(parts) and all(p in ("*", k) for p, k in zip(parts, last)):
             return name
     return None
+
+
+@functools.lru_cache
+def _structs() -> dict[str, dict[str, str]]:
+    return json.loads(pathlib.Path(__file__).with_name("state_fields.json").read_text(encoding="utf-8"))
+
+
+@functools.lru_cache(maxsize=1000)
+def descriptions(keys: frozenset[str]) -> dict[str, str]:
+    """What the fields of a part of the state hold, by what `state_fields.json` says of the struct that has these fields. The
+    state doesn't name its structs, so it is the one with nearly the same fields; without one there are no descriptions."""
+    def likeness(of: dict[str, str]) -> float:
+        return len(keys & of.keys()) / len(keys | of.keys())
+    best = max(_structs().values(), key=likeness)
+    return {field: text for field, text in best.items() if field in keys and text} if len(keys) > 1 and likeness(best) >= 0.8 else {}

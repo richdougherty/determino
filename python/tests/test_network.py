@@ -73,13 +73,13 @@ class Network(unittest.TestCase):
         w, a = world("Echo")
         b = w.java(CLASSES, "Echo")
         before, one_way = w.copy(), w.copy()
-        w.cut(a, b)
+        w.disconnect(a, b)
         one_way.step("cut 0/1")
-        self.assertFalse(w.same_as(before) or w.same_as(one_way))
+        self.assertFalse(w.state_equals(before) or w.state_equals(one_way))
         one_way.step("cut 1/0")
-        self.assertTrue(w.same_as(one_way))
-        w.mend(a, b)
-        self.assertTrue(w.same_as(before))
+        self.assertTrue(w.state_equals(one_way))
+        w.reconnect(a, b)
+        self.assertTrue(w.state_equals(before))
 
     def test_a_machine_has_ipv6_if_it_is_told_to(self):
         said_first = {}

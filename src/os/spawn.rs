@@ -88,7 +88,11 @@ impl Machine {
             new.salt = salt;
             self.with_process(memory, Program::Jvm(Box::new(new)))
         } else if self.programs.contains(&path) {
-            self.add_scripted(&program, arguments.into_iter().map(|a| a.0).collect()) as usize
+            let new = self.add_scripted(&program, arguments.into_iter().map(|a| a.0).collect()) as usize;
+            if let Program::Scripted(s) = &mut self.processes[new].program {
+                s.environment = environment;
+            }
+            new
         } else if by_line && !path.to_lowercase().ends_with(".bat") && !path.to_lowercase().ends_with(".cmd") && {
             let bytes = self.disk.find(&path).and_then(|p| self.disk.bytes(&p).map(|b| b.starts_with(b"MZ")));
             bytes == Ok(false)

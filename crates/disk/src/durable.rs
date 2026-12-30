@@ -7,6 +7,14 @@ use crate::btrfs::Btrfs;
 use determino_base::shared::Shared;
 use std::collections::{BTreeMap, HashSet, VecDeque};
 
+/// Of a page of the page cache that isn't on the disk as it is there.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum PageState {
+    Dirty,
+    /// On its way: a block of the disk is chosen.
+    Writeback,
+}
+
 impl Disk {
     /// From here on as ext4 does; what there is now is safe.
     pub fn with_ext4(&mut self, page: usize) {
@@ -95,6 +103,21 @@ impl Disk {
             out.push(BackgroundOp::Commit);
         }
         out
+    }
+
+    /// The pages of each file that aren't on the disk as they are in memory.
+    pub fn dirty_pages(&self) -> BTreeMap<Node, Vec<(u32, PageState)>> {
+        let mut all: BTreeMap<Node, Vec<(u32, PageState)>> = BTreeMap::new();
+        if let Some(e) = &self.ext4 {
+            for (n, k) in e.kept.iter().filter(|(_, k)| !k.pages.is_empty()) {
+                let state = |p: &Page| if *p == Page::Delayed { PageState::Dirty } else { PageState::Writeback };
+                all.insert(*n, k.pages.iter().map(|(p, is)| (*p, state(is))).collect());
+            }
+        }
+        let btrfs = self.btrfs.iter().flat_map(|b| b.pages());
+        let apfs = self.apfs.iter().flat_map(|a| a.pages());
+        btrfs.chain(apfs).for_each(|(n, p)| all.entry(n).or_default().push((p, PageState::Dirty)));
+        all
     }
 
     /// Bytes in a page.

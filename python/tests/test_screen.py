@@ -334,7 +334,7 @@ class Keys(unittest.TestCase):
     def test_the_tree_of_the_state_opens_and_closes(self):
         self.screen()
         self.assertIn(">+ machines: 1 entry", self.after("0"))
-        self.assertRegex(self.after("enter"), r">- machines: 1 entry *\n   \+ 0: \d+ entries")
+        self.assertRegex(self.after("enter"), r">- machines: 1 entry .*\n   \+ 0: \d+ entries")
         opened = self.after("down", "right")
         self.assertRegex(opened, r">  - 0: \d+ entries")
         self.assertIn('       name: "m0"', opened)

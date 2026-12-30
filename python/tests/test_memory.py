@@ -31,12 +31,12 @@ class Memory(unittest.TestCase):
                 continue
             a = jvm.begin("Thread-0").until("store TwoWords.all")
             if memory == "x86":
-                a.high_first()
-                jvm.settle()
+                a.access_high_first()
+                jvm.flush_stores()
             else:
                 # The low half can be put off there, and that is how the high one comes first.
-                a.put_off().step()
-            jvm.begin("Thread-1", hold=[a]).alone()
+                a.defer().step()
+            jvm.begin("Thread-1", hold=[a]).run_alone()
             w.run()
             self.assertEqual(said(jvm), "ffffffff00000000\n", memory)
         with self.assertRaises(ValueError):
@@ -45,10 +45,10 @@ class Memory(unittest.TestCase):
     def test_a_script_says_what_a_collection_takes_and_in_which_order(self):
         w, jvm = world("Goes", gc=True)
         jvm.main.until(determino.text("Goes.asked = 1"))
-        found = {g.object.name: g for g in jvm.would_clear() if determino.class_name(g.object) == "Goes$Node"}
+        found = {g.object.name: g for g in jvm.clearable_references() if determino.class_name(g.object) == "Goes$Node"}
         self.assertEqual(list(found), ["above", "below", "other"])
-        [mine] = [i for i in jvm.main.idle_locals if getattr(i.object, "name", None) == "mine"]
-        jvm.main.forget(mine)
+        [mine] = [i for i in jvm.main.dead_locals if getattr(i.object, "name", None) == "mine"]
+        jvm.main.clear_local(mine)
         jvm.collect(keep=[found["above"]], first=[found["other"]])
         w.run()
         self.assertEqual(said(jvm), "above there; below there; other gone; mine gone;  mine other\n")
@@ -96,9 +96,27 @@ class Memory(unittest.TestCase):
         b = jvm.begin("Thread-1", hold=[a])
         a.until("store Buffers.x").step()
         x = jvm.views("Buffers.x")
-        self.assertEqual((x.in_memory, x[a].may_load, x["Thread-1"].may_load, x[b].on_its_way), (1, [1], [1, 0], []))
+        self.assertEqual((x.in_memory, x[a].may_load, x["Thread-1"].may_load, x[b].pending_stores), (1, [1], [1, 0], []))
+        self.assertEqual(x.address, jvm.address_of("Buffers.x"))
+        self.assertEqual((jvm.architecture, jvm.memory_model), ("aarch64", "arm"))
         arguments = jvm.main.calls[-1].local(0)
         self.assertRaises(ValueError, jvm.views, arguments, 0)
+
+    def test_pending_views_have_what_the_threads_may_see_differently(self):
+        for memory in ("plain", "x86", "views", "arm", "power", "armv7", "x86-32"):
+            with self.subTest(memory=memory):
+                w, jvm = world("Buffers", memory=memory.removesuffix("-32"), bits=32 if "-32" in memory else None)
+                a = jvm.begin("Thread-0")
+                b = jvm.begin("Thread-1", hold=[a])
+                a.until("store Buffers.x").step()
+                mine = [v for v in jvm.pending_views() if v.name.startswith("Buffers.")]
+                self.assertEqual([v.name for v in mine], [] if memory == "plain" else ["Buffers.x"])
+                x = jvm.views("Buffers.x")
+                for v in mine:
+                    self.assertEqual((repr(v), v.address), (repr(x), x.address))
+                    self.assertTrue(v[a].pending_stores or 0 in v[b].may_load)
+                self.assertEqual(jvm.read_memory(x.address, 4), x.in_memory.to_bytes(4, "little"))
+                self.assertEqual(jvm.read_memory(2**63, 2), b"\0\0")
 
 
 if __name__ == "__main__":

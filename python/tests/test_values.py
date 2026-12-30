@@ -28,8 +28,8 @@ class Values(unittest.TestCase):
         w.run()
         worker = jvm.threads[-1]
         self.assertEqual(jvm.static_field("OneName.started"), 1)
-        self.assertTrue(worker.inside("LockSupport.park") and worker.inside("Thread.run"))
-        self.assertFalse(worker.inside("OneName.main"))
+        self.assertTrue(worker.on_stack("LockSupport.park") and worker.on_stack("Thread.run"))
+        self.assertFalse(worker.on_stack("OneName.main"))
         begun = determino.World()
         main = begun.java(os.pathsep.join(["no-such.jar", CLASSES]), "OneName").main
         main.until("OneName.main")
@@ -46,7 +46,7 @@ class Values(unittest.TestCase):
         self.assertEqual(determino.fields(main.evaluate("next", call=1))["own"], 11)
         self.assertEqual(main.evaluate("adds(2)", call=1), 9)
         self.assertEqual(determino.class_name(main.evaluate("new StringBuilder(name)", call=1)), "java.lang.StringBuilder")
-        self.assertTrue(w.same_as(before))
+        self.assertTrue(w.state_equals(before))
         for wrong, why in [("nobody + 1", "nobody"), ("fails(3)", "IllegalStateException"), ("list.", "")]:
             with self.assertRaisesRegex(ValueError, why):
                 main.evaluate(wrong, call=1)

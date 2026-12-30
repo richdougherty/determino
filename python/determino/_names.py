@@ -64,10 +64,10 @@ class Names:
         machine = process.machine
         for path in machine.files:
             if path.endswith(".class"):
-                yield machine.file(path) or b""
+                yield machine.read_file(path) or b""
             elif path.endswith(".jar"):
                 try:
-                    with zipfile.ZipFile(io.BytesIO(machine.file(path) or b"")) as z:
+                    with zipfile.ZipFile(io.BytesIO(machine.read_file(path) or b"")) as z:
                         yield from (z.read(n) for n in z.namelist() if n.endswith(".class"))
                 except zipfile.BadZipFile:
                     continue

@@ -38,7 +38,7 @@ class Stuck(unittest.TestCase):
         self.assertGreater(client.send_pending, 0)
         self.assertEqual((server.local, server.recv_buffer_free, server.has_reader), (client.remote, 0, False))
         self.assertIn("bytes in receive buffer, no reader or selector; receive buffer full", str(world.sockets()))
-        self.assertIn(f"has {server.recv_buffered} bytes in receive buffer with no reader or selector", str(world.rest()))
+        self.assertIn(f"has {server.recv_buffered} bytes in receive buffer with no reader or selector", str(world.stop_reason()))
         flow, = world.network_summary().flows
         self.assertEqual((flow.read, flow.unread, flow.in_flight, flow.dropped), (0, server.recv_buffered, client.send_pending, 0))
         self.assertEqual(flow.written, server.recv_buffered + client.send_pending)
@@ -94,7 +94,7 @@ class Refused(unittest.TestCase):
     def test_a_write_that_a_script_cuts_short_is_in_the_traffic(self):
         world, _ = support.world("Stuck", arguments=["closed"])
         world.observe()
-        world.run(until=determino.writes_socket(7000)).thread.short(300)
+        world.run(until=determino.writes_socket(7000)).thread.short_io(300)
         self.assertEqual([len(t.data) for t in world.traffic()], [300])
 
 

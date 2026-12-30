@@ -41,10 +41,10 @@ import determino
 
 world = determino.World()
 server = world.java("classes", "Talk", name="server", arguments=["server"])
-world.run(until=server.says("listening"))
+world.run(until=server.outputs("listening"))
 client = world.java("classes", "Talk", name="client", arguments=["client"])
 before = world.copy()
-world.run(until=client.says("hello"))
+world.run(until=client.outputs("hello"))
 print(client.console)
 ```
 
@@ -54,12 +54,12 @@ hello
 
 ## Cut the network
 
-Use `cut` on `before` to disconnect `server` and `client`. The client times out and prints `"no answer"`:
+Use `disconnect` on `before` to disconnect `server` and `client`. The client times out and prints `"no answer"`:
 
 ```python
 server, client = before.machines
-before.cut(server, client)
-before.run(until=client.says("no answer"))
+before.disconnect(server, client)
+before.run(until=client.outputs("no answer"))
 print(client.console)
 ```
 
@@ -71,7 +71,7 @@ The five-second connection timeout passes immediately. When all threads wait, th
 
 Other network controls:
 
-- `world.mend(a, b)` removes the cut between `a` and `b`.
+- `world.reconnect(a, b)` removes the cut between `a` and `b`.
 - `world.partition([a, b], [c])` cuts every link between machines of different groups, and `world.heal()` removes every cut. A machine in no group is alone.
 - `before.step("cut 0/1")` cuts one direction only, from machine 0 to machine 1.
 - `world.lossy = True` allows a datagram to be lost, duplicated, or delayed.
@@ -83,10 +83,10 @@ Other network controls:
 ```python
 world = determino.World()
 server = world.java("classes", "Talk", name="server", arguments=["server"])
-world.run(until=server.says("listening"))
+world.run(until=server.outputs("listening"))
 client = world.java("classes", "Talk", name="client", arguments=["client"])
 world.set_latency(server, client, 3)
-world.run(until=client.says("no answer"))
+world.run(until=client.outputs("no answer"))
 print(client.console)
 ```
 
@@ -105,7 +105,7 @@ Call `world.run(hold=["network"])` to hold sent data in transit. `world.possible
 Advance or shift a machine's clock:
 
 ```python
-server.tick(3)          # three seconds go by, on this machine alone
+server.advance_time(3)          # three seconds go by, on this machine alone
 server.shift_clock(-60)  # somebody puts its wall clock back by a minute
 ```
 

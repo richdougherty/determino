@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING, Any, Iterable, Mapping, NamedTuple, Optional, Union
 
+from ._renamed import Renamed
 from ._compiled import Compiled, Way
 from ._errors import NotReached
 from ._points import Point, as_point, next_line_point
@@ -91,7 +92,7 @@ class Accesses:
         return f"<{self.thread}: {len(self.places)} places in {self.steps} steps{how}>"
 
 
-class Thread:
+class Thread(Renamed):
     """A thread of a machine's process. It acts as a handle for the thread and reflects its current state."""
 
     def __init__(self, world: World, who: tuple[int, int, int]):
@@ -116,7 +117,7 @@ class Thread:
     @property
     def ends_jvm(self) -> bool:
         """Whether the thread has returned from `main` and waits for the other threads to end. Its Thread object has ended; a
-        thread dump of a JVM lists the thread as `DestroyJavaVM`, and `World.waits` gives it as RUNNABLE."""
+        thread dump of a JVM lists the thread as `DestroyJavaVM`, and `World.thread_states` gives it as RUNNABLE."""
         return self._world._native.ends_jvm(self.who)
 
     @property
@@ -157,13 +158,13 @@ class Thread:
         copy = self._world.copy()
         given = [(name, *to_native(value)) for name, value in (variables or {}).items()]
         found = copy._native.evaluate(self.who, call, expression, given)
-        world = self._world if copy.same_as(self._world) else copy
+        world = self._world if copy.state_equals(self._world) else copy
         return type(self)(world, self.who).process._from_native(found)
 
     def is_at(self, *points: Union[Point, str]) -> bool:
         return self._world._native.is_at(self.who, [as_point(p).words for p in points]) is not None
 
-    def inside(self, method: str) -> bool:
+    def on_stack(self, method: str) -> bool:
         """Whether one of the thread's active calls is of this method, named as a point names it: `Till.pay`,
         `shop.Till.pay`, or with its line, `Till.pay:15`."""
         name, _, line = method.partition(":")
@@ -178,7 +179,7 @@ class Thread:
         for _ in range(times):
             if not self.can_go:
                 own = self._world._native.waiting(self.who)
-                hint = "; it is waiting for its own stores to reach memory (use `until` or the machine's `settle()`)" if own else ""
+                hint = "; it is waiting for its own stores to reach memory (use `until` or the machine's `flush_stores()`)" if own else ""
                 name = self.name
                 raise NotReached(f"thread {self._step_id}{f' {name!r}' if name else ''} cannot continue: next step is {self.next_step}{hint}")
             self._world.step(self._step_id)
@@ -259,12 +260,12 @@ class Thread:
             raise NotReached(f"{self}: its caller is not in history" if by == "call" else f"{self}: no earlier {by} in history")
         return self
 
-    def alone(self) -> Thread:
+    def run_alone(self) -> Thread:
         """Runs this thread alone until it waits or finishes."""
         self._world.run(only=[self], hold=["time"])
         return self
 
-    def put_off(self) -> Thread:
+    def defer(self) -> Thread:
         """Defers the load or store the thread stands before so it happens after what follows it. Applies to an ARM processor; if
         the processor cannot reorder it here, NotReached. A compare-and-set after it forces the store out, unless that is put
         off too."""
@@ -283,7 +284,7 @@ class Thread:
         self._world.step(older)
         return self
 
-    def high_first(self) -> Thread:
+    def access_high_first(self) -> Thread:
         """On a 32-bit processor, loads or stores the high half first of the plain long or double access the thread stands
         before; the next step accesses the other half. If the thread does not stand before such an access, or stands before
         one that can be put off (which handles it), NotReached."""
@@ -293,7 +294,7 @@ class Thread:
         self._world.step(high)
         return self.step()
 
-    def element_first(self, number: int) -> Thread:
+    def access_element_first(self, number: int) -> Thread:
         """Within a vector instruction, loads or stores this element now instead of the lowest one left; 0 is the lowest of the
         vector. If the thread is in no vector instruction or the element is done, NotReached. Vector instructions come from
         `Machine.compile` with `vector=1` and from `Machine.intrinsic` with `steps="vector"`."""
@@ -303,7 +304,7 @@ class Thread:
             raise NotReached(f"{self} is not at element {number} of a vector; next step is {self.next_step}") from None
         return self.step()
 
-    def partly(self, count: int) -> Thread:
+    def partial_io(self, count: int) -> Thread:
         """On Linux, performs the next `count` bytes of the file read or write the thread stands before and pauses in the middle,
         so others see what has been written so far. If that cannot happen, NotReached: there are no more than `count` bytes, or
         an extending file would not end on a page boundary."""
@@ -348,7 +349,7 @@ class Thread:
         Empty if the thread is not at a system call that can fail."""
         return self._world._native.possible_errors(self.who)
 
-    def short(self, count: int) -> None:
+    def short_io(self, count: int) -> None:
         """Performs the read or write the thread stands before, but transfers at most `count` bytes, as systems may do. If it
         transfers no more than that anyway, NotReached."""
         if not self._world._native.step(f"short {self._step_id}/{count}"):
@@ -363,21 +364,21 @@ class Thread:
         if not self._world._native.step(f"delay {self._step_id}/{round(seconds * 1e9)}"):
             raise NotReached(f"{self} is not at a system call: next step is {self.next_step}")
 
-    def wake(self) -> None:
+    def spurious_wakeup(self) -> None:
         """Ends the park or `Object.wait` this thread is in for no reason, as Java allows. The thread's own step comes next."""
         if not self._world._native.step(f"wake {self._step_id}"):
             raise NotReached(f"{self} is not waiting: next step is {self.next_step}")
 
     @property
-    def idle_locals(self) -> list[IdleLocal]:
+    def dead_locals(self) -> list[DeadLocal]:
         """Local variables that hold an object and are no longer read. In compiled code, they do not hold the object."""
         process = self.process
-        return [IdleLocal(frame, local, method, process.object_at(address))
+        return [DeadLocal(frame, local, method, process.object_at(address))
                 for frame, local, method, address in self._world._native.idle(self.who)]
 
-    def forget(self, idle: IdleLocal) -> None:
+    def clear_local(self, local: DeadLocal) -> None:
         """Releases the object held by such a local variable, as compiled code does, so garbage collection can collect it."""
-        self._world.step(f"forget {self._step_id}/{idle.frame}/{idle.local}")
+        self._world.step(f"forget {self._step_id}/{local.frame}/{local.local}")
 
     @property
     def _step_id(self) -> str:
@@ -395,7 +396,7 @@ class Thread:
         return f"<thread {self._step_id}{f' {name!r}' if name else ''}{', gone' if self.is_gone else ''}>"
 
 
-class IdleLocal:
+class DeadLocal:
     """A local variable that holds an object and is no longer read.
 
     frame: counted from the outermost, 0."""

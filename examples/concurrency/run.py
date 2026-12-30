@@ -43,10 +43,10 @@ def result(case, variant):
     """What this variant of the program gives when the case's script steers it."""
     world = waits_for_a_name(case.memory).copy()
     jvm = world.machines[0]
-    jvm.type(f"{case.program} {case.start} {variant}\n")
+    jvm.send_input(f"{case.program} {case.start} {variant}\n")
     jvm.main.until("Method.invoke")
     if case.threads:
-        jvm.main.alone()
+        jvm.main.run_alone()
     try:
         case.steer(jvm)
     except determino.NotReached:

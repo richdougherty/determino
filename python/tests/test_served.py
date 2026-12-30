@@ -210,7 +210,7 @@ class Served(unittest.TestCase):
         world = determino.World()
         server = determino.Server(world, 7000)
         jvm = world.java(support.CLASSES, "Ticks", arguments=["64"])
-        world.run(until=jvm.says("filled"), hold=["time"])
+        world.run(until=jvm.outputs("filled"), hold=["time"])
         mine, theirs = connected(world, server)
         mine.write(b"one")
         world.run(hold=["time"])
@@ -236,7 +236,7 @@ class Served(unittest.TestCase):
         as_it_was = world.copy()
         with self.assertRaises(determino.NotReached):
             theirs.file.write(b"x" * (8 << 20))
-        self.assertTrue(world.same_as(as_it_was))
+        self.assertTrue(world.state_equals(as_it_was))
         self.assertEqual(theirs.file.write(b"abc"), 3)
         world.run(hold=["time"])       # the way there
         self.assertEqual(mine.read(10), b"abc")

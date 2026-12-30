@@ -21,11 +21,12 @@ from typing import Optional
 from ._compiled import Compiled, Way
 from ._determino import CHOICES, COMPONENTS
 from ._errors import DeterminoError, NativeMemoryError, NotModelled, NotReached
+from ._files import FileState
 from ._kept import kept
 from ._machine import Machine
 from ._native_memory import NativeAccessError, NativeBlock, NativeSite
-from ._network import Datagram, Flow, NetworkSummary, Sockets, SocketState
-from ._points import (ENDS, Point, allocates_memory, begins, blocks, changes_file, creates, frees_memory, instruction, line, method, place, reads_socket, returns, says, text,
+from ._network import Datagram, Flow, InFlight, NetworkSummary, Sockets, SocketState
+from ._points import (ENDS, Point, allocates_memory, begins, blocks, changes_file, creates, frees_memory, instruction, line, method, place, reads_socket, returns, outputs, text,
                       throws, uses_memory, writes_socket)
 from ._process import Clearable, Process
 from ._profile import Profile, Steps
@@ -34,7 +35,7 @@ from ._failed import FailedSyscall, FailedSyscalls, FileSyscall, PowerCut, Power
 from ._served import Connection, DatagramPeer, Server
 from ._replayed import Replayed, lines, mysql_packets
 from ._scripted import File, ScriptedProcess
-from ._thread import Hold, IdleLocal, Conflict, Thread, AccessSummary, Accesses
+from ._thread import Hold, DeadLocal, Conflict, Thread, AccessSummary, Accesses
 from ._usage import ClockState, HeapUsage, MonitorState
 from ._values import Array, Call, Object, address, class_name, fields
 from ._views import View, Views
@@ -73,6 +74,7 @@ __all__ = [
     "Connection",
     "Datagram",
     "DatagramPeer",
+    "DeadLocal",
     "DeterminoError",
     "DroppedReplies",
     "DroppedReply",
@@ -82,11 +84,12 @@ __all__ = [
     "FailedSyscalls",
     "Fault",
     "File",
+    "FileState",
     "FileSyscall",
     "Flow",
     "HeapUsage",
     "Hold",
-    "IdleLocal",
+    "InFlight",
     "LostUpdate",
     "Machine",
     "MonitorState",
@@ -138,7 +141,7 @@ __all__ = [
     "place",
     "reads_socket",
     "returns",
-    "says",
+    "outputs",
     "text",
     "throws",
     "uses_memory",

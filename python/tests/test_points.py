@@ -55,11 +55,11 @@ class Points(unittest.TestCase):
         w, _ = world("Embrace")
         ended = w.run(until="blocks java.lang.Object")
         self.assertEqual(ended.reason, "reached")
-        self.assertEqual([t.state for t in w.waits() if t.thread == ended.thread], ["BLOCKED"])
+        self.assertEqual([t.state for t in w.thread_states() if t.thread == ended.thread], ["BLOCKED"])
         # The other is the second to block; the first still does, and is passed.
         second = w.run(until="blocks Object", next_hit=True)
         self.assertEqual({ended.thread.name, second.thread.name}, {"left-first", "right-first"})
-        self.assertEqual(w.rest().kind, "deadlock")
+        self.assertEqual(w.stop_reason().kind, "deadlock")
         self.assertFalse(w.run(until="blocks", next_hit=True))
         # Any wait: in `await`, then for the monitors. `main` has returned, and blocks on nothing that the program says.
         w, _ = world("Embrace")
@@ -104,7 +104,7 @@ class Points(unittest.TestCase):
             self.assertEqual(typed(as_point(text)), text)
         self.assertEqual(as_point("ArrayList.add from Till.pay"), method("ArrayList.add", called_from="Till.pay"))
         # Words of a console are no caller.
-        self.assertEqual(as_point("says paid from the till").words[0], "says")
+        self.assertEqual(as_point("outputs paid from the till"), as_point("says paid from the till"))
         for text, hint in (("read socket 7000", "expected `reads socket`"), ("enter Till.pay", "use the method name alone, \"Till.pay\""),
                            ("Till", "is not a method, a line or a step"), ("a word or two", "is not a method")):
             with self.assertRaisesRegex(ValueError, hint):

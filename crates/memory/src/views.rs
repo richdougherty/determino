@@ -134,6 +134,11 @@ pub(super) fn join(to: &mut View, from: &View) {
 }
 
 impl Views {
+    /// The cells with a history, and which of its bytes each store was to. The first of a cell is what was there before.
+    pub(super) fn stores(&self) -> impl Iterator<Item = (u64, u8)> + '_ {
+        self.history.iter().flat_map(|(cell, all)| all.iter().skip(1).map(move |s| (*cell, s.mask)))
+    }
+
     pub(super) fn thread(&mut self, t: u32) -> &mut Seen {
         if self.threads.len() <= t as usize {
             self.threads.resize(t as usize + 1, Seen::default());

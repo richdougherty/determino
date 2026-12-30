@@ -11,6 +11,7 @@ from ._points import Point
 from ._process import Process, _ProcessBase
 from ._scripted import ScriptedProcess
 from ._thread import Thread
+from ._files import FileState
 from ._usage import ClockState
 
 if TYPE_CHECKING:
@@ -81,11 +82,11 @@ class Machine(_ProcessBase):
         """What all processes on this machine wrote to the console."""
         return self._world._native.console(self.number)
 
-    def says(self, words: str) -> Point:
+    def outputs(self, words: str) -> Point:
         """A point, for a run until this machine writes these words to its console."""
         return Point("says", self.number, words)
 
-    def type(self, words: str) -> None:
+    def send_input(self, words: str) -> None:
         """Sends typed input to the console."""
         self._world._native.types(self.number, words)
 
@@ -94,8 +95,16 @@ class Machine(_ProcessBase):
         """Current file paths on this machine's disk, excluding JDK files."""
         return self._world._native.files(self.number)
 
-    def file(self, path: str) -> Optional[bytes]:
+    def read_file(self, path: str) -> Optional[bytes]:
         return self._world._native.file(self.number, path)
+
+    def list_files(self, directory: str = "/") -> list[FileState]:
+        """Lists the files at and under a directory, sorted by path, with the state of each in the page cache and on the disk
+        (`FileState`). `print(*machine.list_files("/data"), sep="\\n")` shows what a power failure would lose. The JDK's own files
+        are not included."""
+        found = self._world._native.list_files(self.number, directory)
+        return [FileState(*of[:6], of[6] / 1e9, {page: "writeback" if sent else "dirty" for page, sent in pages}, *durable)
+                for of, pages, durable in found]
 
     def after_power_cuts(self, directory: str, max_states: int = 10_000, *, representative: bool = False) -> list[dict[str, Optional[bytes]]]:
         """Possible directory states if power fails now: one dict of paths and contents for each way pending disk operations may
@@ -114,7 +123,7 @@ class Machine(_ProcessBase):
             raise ValueError(f"more than {max_states} disk states are reachable from here: `representative=True` returns a subset of them")
         return found
 
-    def put(self, path: str, contents: Optional[bytes]) -> None:
+    def write_file(self, path: str, contents: Optional[bytes]) -> None:
         """Places a file on disk before anything runs; passing None creates a directory, matching `after_power_cuts`."""
         self._world._native.put(self.number, path, contents)
 
@@ -123,7 +132,7 @@ class Machine(_ProcessBase):
         """Modelled faults of real JVMs and systems, and whether each is enabled on this machine. `World.java` can toggle them."""
         return dict(self._world._native.quirks(self.number))
 
-    def tick(self, seconds: float) -> None:
+    def advance_time(self, seconds: float) -> None:
         """Advances time on this machine alone."""
         self._world._native.tick(self.number, round(seconds * 1e9))
 
@@ -240,7 +249,7 @@ class Machine(_ProcessBase):
             raise ValueError(f"cannot flip bit {bit} of byte {byte} of {path}: the bit must be 0 to 7, the byte within the file, and its page "
                              "on disk; btrfs and APFS detect flipped bits")
 
-    def settle(self) -> None:
+    def flush_stores(self) -> None:
         """Flushes all pending stores to memory so all threads see them."""
         self._world.step(f"settle {self.number}")
 

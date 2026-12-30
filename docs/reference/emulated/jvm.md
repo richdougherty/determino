@@ -17,7 +17,7 @@ Create a 32-bit machine with `bits=32` in `world.java(...)` (Java `.bits(32)`, t
 
 - A plain `long` or `double` access (field, static field, array element, plain `VarHandle`, or `Unsafe` access) is loaded and stored in two 4-byte halves. Another thread can run between them and see half of a new value (JLS 17.7 allows this). Volatile, opaque, and acquire/release accesses occur in one piece.
 - HotSpot performs these accesses in one instruction in some places; the model always uses two halves. Performing the two halves consecutively is one possible schedule.
-- The low half goes first. The step [`high`](../points-and-steps.md#steps) (Python `thread.high_first()`, Java `highFirst()`) runs the high half first; you can choose it only before the first half. Where the access can be deferred, as on `arm` and `armv7`, `high` is not offered: deferring the low half (`later`) achieves this.
+- The low half goes first. The step [`high`](../points-and-steps.md#steps) (Python `thread.access_high_first()`, Java `highFirst()`) runs the high half first; you can choose it only before the first half. Where the access can be deferred, as on `arm` and `armv7`, `high` is not offered: deferring the low half (`later`) achieves this.
 - References and compressed class pointers are 4 bytes. An object header is 8 bytes instead of 12, and an array header is 12 bytes (16 before 8-byte elements).
 - Identity hashes have 25 bits instead of 31. `Unsafe.addressSize()` returns 4, and `sun.arch.data.model` is 32.
 - Each virtual thread has its own platform thread, because HotSpot has no continuations on these ports. Their stack traces show `ThreadBuilders$BoundVirtualThread`.
@@ -289,8 +289,8 @@ It also runs when the heap is full.
 - Soft references remain unless `machine.collect(soft=True)` is used.
 - A program's class loader is collected with all its classes once no object, class, thread, or static field elsewhere leads to one of them. Hidden classes that are not strong are collected on their own. The test program `LoaderLeaks` tries 37 ways of holding a loader or letting it go, and prints what HotSpot 21 and 25 print; on OpenJ9, where an exception does not hold the classes in its stack trace, it prints what Semeru 21 prints.
 - `machine.gc_root_path(object)` lists [what keeps an object](../../guides/failures.md#find-what-keeps-a-class-loader).
-- A frame retains what is in its slots until the method ends or the slot is overwritten, matching HotSpot's interpreter. Compiled code drops references after their last use. `thread.forget(...)`, given one of `thread.idle_locals`, does that for a local that nothing reads anymore, regardless of how the method runs.
-- A collection clears everything unreachable. `machine.collect(keep=[...])`, taking entries from `machine.would_clear()`, keeps those objects and everything reachable from them, as a partial heap collection would.
+- A frame retains what is in its slots until the method ends or the slot is overwritten, matching HotSpot's interpreter. Compiled code drops references after their last use. `thread.clear_local(...)`, given one of `thread.dead_locals`, does that for a local that nothing reads anymore, regardless of how the method runs.
+- A collection clears everything unreachable. `machine.collect(keep=[...])`, taking entries from `machine.clearable_references()`, keeps those objects and everything reachable from them, as a partial heap collection would.
 - The order in which cleared references are handed over is not fixed by Java. By default it is the order in which they were created, or another order when `seed=N` is set. `machine.collect(first=[...])` puts selected references ahead.
 - `machine.look("gone")` shows what the next collection would take and what each thread can forget.
 - An unreferenced open file is closed on collection only when `gc=True`.

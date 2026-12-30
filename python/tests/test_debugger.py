@@ -38,7 +38,7 @@ class Exports(unittest.TestCase):
         names = {}
         exec(compile(text.replace("def test_SessionTest():\n", "def test_SessionTest():\n    global world\n"), "a test", "exec"), names)
         names["test_SessionTest"]()
-        self.assertTrue(names["world"].same_as(d.world), text)
+        self.assertTrue(names["world"].state_equals(d.world), text)
         return text.split("def test_SessionTest():\n")[1].replace(_export.quoted(CLASSES), chr(34) + "classes" + chr(34))
 
     def test_threads_that_are_steered_and_a_value_that_is_asked_for(self):
@@ -93,8 +93,8 @@ class Exports(unittest.TestCase):
                           "disk-latency 0.25", "type a \"b\" \\ é",
                           "settle", "set Hasty.plain = 3", "chaos 5", "hold disk", "delete 0", "go")
         for line in ('world.run(until="Hasty.main")',
-                     "jvm.tick(1.5)", "jvm.shift_clock(-3.0)", "jvm.limit_disk_space(7)", "jvm.limit_disk_space(None)", "jvm.limit_open_files(9)",
-                     "jvm.limit_open_files(None)", "jvm.set_disk_latency(0.25)", "jvm.settle()",
+                     "jvm.advance_time(1.5)", "jvm.shift_clock(-3.0)", "jvm.limit_disk_space(7)", "jvm.limit_disk_space(None)", "jvm.limit_open_files(9)",
+                     "jvm.limit_open_files(None)", "jvm.set_disk_latency(0.25)", "jvm.flush_stores()",
                      'jvm.check_native_memory(on_error="report", reuse_addresses=True)',
                      'jvm.change("Hasty.plain", 3)', 'world.run(hold=["disk"], chaos=5)'):
             self.assertIn(f"    {line}\n", text)
@@ -224,7 +224,7 @@ class Talks(unittest.TestCase):
         self.say("replay-stepi")
         self.assertIn("store Buffers.y", self.say("replay-continue store Buffers.y"))
         self.assertIn("no thread reaches that point before the end of recorded history", self.say("replay-continue Buffers.main:16"))
-        self.assertTrue(self.debugger.world.same_as(end))
+        self.assertTrue(self.debugger.world.state_equals(end))
 
     def test_it_goes_back_to_who_wrote_a_field_last(self):
         self.assertIn("exited with 0", self.say("go"))
@@ -270,7 +270,7 @@ class Talks(unittest.TestCase):
         there = self.debugger.world.copy()
         self.assertIn("exited with 0", self.say("go"))
         self.assertIn("Buffers.main:16", self.say("back"))
-        self.assertTrue(self.debugger.world.same_as(there))
+        self.assertTrue(self.debugger.world.state_equals(there))
         self.assertIn("console 0| 0,1", self.say("go"))
         self.assertIn("only 2 commands to undo", self.say("back 5"))
 
@@ -302,7 +302,7 @@ class Talks(unittest.TestCase):
         self.assertEqual(len(commands), 4)
         self.setUp()
         self.say(*commands)
-        self.assertTrue(self.debugger.world.same_as(there))
+        self.assertTrue(self.debugger.world.state_equals(there))
 
     def test_a_path_keeps_its_backslashes(self):
         for path in [r"C:\new\files", r"C:\my files\one", "it's", "a#b"]:
@@ -544,7 +544,7 @@ class Talks(unittest.TestCase):
             self.till(observes=observes)
             self.say("until shop.Till:36", "line all", "go shop.Till:39")
             worlds.append(self.debugger.world)
-        self.assertTrue(worlds[0].same_as(worlds[1]))
+        self.assertTrue(worlds[0].state_equals(worlds[1]))
 
     def test_the_world_is_not_observed_and_the_run_is_done_again_when_somebody_asks(self):
         self.till()
@@ -561,7 +561,7 @@ class Talks(unittest.TestCase):
         w.observe()
         while w.redo():
             pass
-        self.assertTrue(w.observed and w.same_as(self.debugger.world))
+        self.assertTrue(w.observed and w.state_equals(self.debugger.world))
         self.assertTrue(said.endswith(w._native.origin(0, 0, at, False)[4]))
 
     def test_a_tag_is_shown_with_its_object(self):
@@ -590,7 +590,7 @@ class Talks(unittest.TestCase):
         self.assertIn("deadlock: ", self.say("go"))
         self.assertIn("0/0/0 DestroyJavaVM (waits) at the JVM's end: last", self.say("threads"))
         self.assertTrue(w.threads[0].ends_jvm and not w.threads[1].ends_jvm)
-        self.assertEqual([(x.thread.who, x.state, x.on) for x in w.waits()][0], ((0, 0, 0), "RUNNABLE", None))
+        self.assertEqual([(x.thread.who, x.state, x.on) for x in w.thread_states()][0], ((0, 0, 0), "RUNNABLE", None))
 
     def test_a_breakpoint_whose_line_first_links_a_class_is_left_at_once(self):
         w = determino.World()
@@ -705,12 +705,12 @@ class Talks(unittest.TestCase):
         self.assertEqual(d.world.machines[0].console.splitlines()[0], "got 2 from m1")
 
     def test_a_bit_of_a_file_is_flipped_on_the_drive(self):
-        first = self.debugger.machine.file("/app/Buffers.class")[0]
+        first = self.debugger.machine.read_file("/app/Buffers.class")[0]
         self.assertEqual(self.say("rot /app/Buffers.class 0 7"), "flipped bit 7 of byte 0 of /app/Buffers.class")
-        self.assertEqual(self.debugger.machine.file("/app/Buffers.class")[0], first ^ 0x80)
+        self.assertEqual(self.debugger.machine.read_file("/app/Buffers.class")[0], first ^ 0x80)
         self.assertEqual(self.debugger.world.script()[-1].split("/")[2:], ["0", "7"])
         self.say("back")
-        self.assertEqual(self.debugger.machine.file("/app/Buffers.class")[0], first)
+        self.assertEqual(self.debugger.machine.read_file("/app/Buffers.class")[0], first)
         self.assertIn("/app/Nothing.class is not a file on the disk of machine 0", self.say("rot /app/Nothing.class 0"))
         self.assertIn("cannot flip bit", self.say("rot /app/Buffers.class 0 8"))
         self.assertIn("cannot flip bit", self.say("rot /app/Buffers.class 99999999"))

@@ -89,7 +89,7 @@ class Jvm(unittest.TestCase):
 class Memory(unittest.TestCase):
     def test_compiled_code_keeps_the_lock_of_an_object_that_a_static_field_holds(self):
         w, jvm = world("Published")
-        w.run(until=jvm.says("compile it"))
+        w.run(until=jvm.outputs("compile it"))
         jvm.compile("Published.both")
         a, b = jvm.begin_all("Thread-0", "Thread-1")
         a.until("store Published.x").step()
@@ -151,11 +151,11 @@ class Files(unittest.TestCase):
         self.assertEqual(errno.errorcode[e.exception.errno], error)
 
     def test_put_replaces_all_of_a_file_and_not_a_directory(self):
-        self.machine.put("/tmp/a", b"0123456789")
-        self.machine.put("/tmp/a", b"AB")
-        self.assertEqual(self.machine.file("/tmp/a"), b"AB")
+        self.machine.write_file("/tmp/a", b"0123456789")
+        self.machine.write_file("/tmp/a", b"AB")
+        self.assertEqual(self.machine.read_file("/tmp/a"), b"AB")
         with self.assertRaises(ValueError):
-            self.machine.put("/tmp", b"hello")
+            self.machine.write_file("/tmp", b"hello")
 
     def test_a_power_cut_gives_back_the_room_of_the_files_it_takes(self):
         self.machine.limit_disk_space(20)
@@ -166,7 +166,7 @@ class Files(unittest.TestCase):
 
     def test_a_whole_disk_can_be_replaced(self):
         self.machine.fail_power("/", {"/tmp/x": b"1"})
-        self.assertEqual(self.machine.file("/tmp/x"), b"1")
+        self.assertEqual(self.machine.read_file("/tmp/x"), b"1")
 
     def test_a_path_that_ends_in_a_dot_names_no_directory_to_remove(self):
         self.one.make_directory("/tmp/d")
@@ -206,11 +206,11 @@ class Net(unittest.TestCase):
         w.run()
         client = caller.answer()
         listener.accept()
-        a.tick(2000)
-        w.cut(a, b)
+        a.advance_time(2000)
+        w.disconnect(a, b)
         client.write(b"hi")
         self.assertFalse([s for s in w.possible_steps() if s.startswith("give-up")])
-        a.tick(2000)
+        a.advance_time(2000)
         self.assertTrue([s for s in w.possible_steps() if s.startswith("give-up")])
 
     def test_what_a_script_sends_over_a_link_with_latency_takes_that_time(self):
@@ -232,6 +232,30 @@ class Net(unittest.TestCase):
         self.assertEqual((server.read(), round(a.monotonic_time - start, 6)), (b"hi", 0.8))
         with self.assertRaises(ValueError):
             w.set_latency(a, a, 1)
+
+    def test_what_is_in_flight_and_what_waits_to_be_accepted(self):
+        w = determino.World()
+        a, b = w.toy("exit\n"), w.toy("exit\n")
+        listener = b.scripted_process("b").listen(80)
+        caller = a.scripted_process("a")
+        caller.connect(80, b, now=False)
+        w.step("0/1/0")
+        [syn] = w.in_flight()
+        self.assertEqual((syn.protocol, syn.flags, syn.data, syn.arrives), ("tcp", ["SYN"], b"", None))
+        w.run()
+        client = caller.answer()
+        waits = next(s for s in w.sockets() if s.state == "listening")
+        self.assertEqual(waits.accept_queue, 1)
+        self.assertIn(f"accept queue 1 of {waits.backlog}", str(waits))
+        listener.accept()
+        w.set_latency(a, b, 0.25)
+        client.write(b"hello")
+        [sent] = w.in_flight()
+        self.assertEqual((sent.flags, sent.data, sent.machine), ([], b"hello", 0))
+        self.assertAlmostEqual(sent.arrives, a.monotonic_time + 0.25, places=3)
+        self.assertRegex(str(sent), r"^tcp \S+ -> \S+:80: 5 bytes, arrives at \d+\.\d+ s$")
+        ends = {(s.machine, s.number): s.peer for s in w.sockets() if s.state == "connected"}
+        self.assertTrue(ends and all(ends[peer] == end for end, peer in ends.items()))
 
     def test_a_link_of_some_bandwidth_sends_one_after_the_other(self):
         w = determino.World()
@@ -270,9 +294,9 @@ class Net(unittest.TestCase):
         w = determino.World()
         a, b = w.toy("exit\n"), w.toy("exit\n")
         w.step("cut 0/1")
-        w.cut(a, b)
+        w.disconnect(a, b)
         w.step("mend 0/1")
-        w.mend(a, b)
+        w.reconnect(a, b)
         # Both ways are open: there is nothing to mend.
         for way in "0/1", "1/0":
             with self.assertRaises(ValueError):
@@ -298,8 +322,8 @@ class Calls(unittest.TestCase):
     def test_a_write_does_only_a_part(self):
         jvm = self.at_its_write("channel")
         with self.assertRaises(determino.NotReached):
-            jvm.main.short(10)
-        jvm.main.short(3)
+            jvm.main.short_io(10)
+        jvm.main.short_io(3)
         self.assertEqual(jvm.main.possible_errors, [])
         jvm._world.run()
         self.assertEqual(jvm.console, "channel: 3 of 10\nagain: 10 of 10\n")

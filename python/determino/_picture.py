@@ -81,8 +81,8 @@ def places(world: World, threads: list[Thread], steps: list[dict], pinned: list[
                 found[name] = {"name": name, "pinned": True, "memory": None, "volatile": False, "differs": False, "threads": []}
             return
         rows = [{"thread": "/".join(map(str, o.thread.who)), "loads": [text(x) for x in o.may_load],
-                 "stores": [None if x is None else text(x) for x in o.on_its_way]} for o in v.threads]
-        differs = any(o.on_its_way or o.may_load != [v.in_memory] for o in v.threads)
+                 "stores": [None if x is None else text(x) for x in o.pending_stores]} for o in v.threads]
+        differs = any(o.pending_stores or o.may_load != [v.in_memory] for o in v.threads)
         found[name] = {"name": name, "pinned": is_pinned, "memory": text(v.in_memory), "volatile": v.is_volatile, "differs": differs,
                        "threads": rows}
 

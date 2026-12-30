@@ -28,11 +28,14 @@ class SocketState:
     output_shut_down: whether this end has shut down its output.
     blocked_readers: threads blocked in a read.
     blocked_writers: threads blocked in a write.
+    peer: the machine and number of the socket at the other end, or `None`.
+    accept_queue: for a listener, how many connections wait to be accepted.
+    backlog: for a listener, the limit of that queue.
     selected_for_read: whether a selector is registered for reads.
     selected_for_write: whether a selector is registered for writes.
     has_reader: whether a thread is blocked in a read or a selector is registered for reads. Selectors do not count on Windows."""
 
-    def __init__(self, world: World, of, kind, state, local, remote, bytes, over, blocked, watched):
+    def __init__(self, world: World, of, kind, state, local, remote, bytes, over, blocked, watched, more):
         from ._thread import Thread
         self.machine, self.number, self.process = of
         self.kind, self.state, self.local, self.remote = kind, "reset" if state == "over" else state, local, remote
@@ -42,11 +45,13 @@ class SocketState:
         self.blocked_writers: list[Thread] = [Thread(world, who) for who in blocked[1]]
         self.selected_for_read, self.selected_for_write = watched
         self.has_reader: bool = bool(self.blocked_readers) or self.selected_for_read
+        self.peer: Optional[tuple[int, int]] = more[0]
+        self.accept_queue, self.backlog = more[1:]
         self._scripted = self.process is not None and world._native.is_scripted((self.machine, self.process))
 
     def __str__(self) -> str:
         if self.kind == "tcp" and self.state == "listening":
-            return f"{self.local} listening"
+            return f"{self.local} listening" + (f"; accept queue {self.accept_queue} of {self.backlog}" if self.accept_queue else "")
         said = []
         if self.recv_buffered or self.recv_datagrams:
             much = f"{self.recv_datagrams} datagrams ({self.recv_buffered} bytes)" if self.kind == "udp" else f"{self.recv_buffered} bytes"
@@ -88,6 +93,34 @@ class Sockets(list):
                 left.remove(other)
                 lines.append(str(other))
         return "\n".join(lines) or "no sockets"
+
+
+class InFlight(NamedTuple):
+    """Data that one socket has sent and that has not arrived: one entry of `World.in_flight`.
+
+    sender: the address and port that sent it.
+    receiver: the address and port that it was sent to.
+    protocol: "tcp", "udp", or "icmp".
+    flags: for TCP "SYN", "ACK", "FIN", and "RST"; for ICMP "port unreachable".
+    data: the bytes, for TCP all that this end has sent and the other end has not received.
+    arrives: the earliest time it can arrive, on the monotonic clock of the sender's machine in seconds, or `None` if the link has no
+        latency and no bandwidth limit.
+    machine: the number of the sender's machine.
+    socket: the number of the sender's TCP socket there, as in `SocketState.number`."""
+
+    sender: str
+    receiver: str
+    protocol: str
+    flags: list[str]
+    data: bytes
+    arrives: Optional[float]
+    machine: int
+    socket: Optional[int]
+
+    def __str__(self) -> str:
+        said = [*self.flags] + ([f"{len(self.data)} bytes"] if self.data or self.protocol == "udp" else [])
+        when = "" if self.arrives is None else f", arrives at {self.arrives:.6f} s"
+        return f"{self.protocol} {self.sender} -> {self.receiver}: {', '.join(said)}{when}"
 
 
 class Flow(NamedTuple):

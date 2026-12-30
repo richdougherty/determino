@@ -119,13 +119,13 @@ The old state is safe, but `Save.save` leaves a file behind.
 
 `possible_errors` lists the common errors for the call on the machine's system, most likely first. `fail` accepts these and other system errors. A call that fails has no effect, with one exception: `close` closes the file or socket before it reports the error, as Linux does.
 
-To make a read or write transfer fewer bytes than the program asked for, use `short`. A correct program continues with the rest:
+To make a read or write transfer fewer bytes than the program asked for, use `short_io`. A correct program continues with the rest:
 
 ```python
 world = determino.World()
 jvm = world.java("classes", "Save")
 main = jvm.main.until("Save.main:17").until(determino.text("write fd"))
-main.short(1)
+main.short_io(1)
 print(main.until(determino.text("write fd")).next_step)
 ```
 
@@ -164,7 +164,7 @@ The `outcome` function runs the copy of the world it receives and returns what m
 def outcome(world):
     world.run()
     jvm, = world.machines
-    return "saved" in jvm.console, len(jvm.file("/tmp/report") or b"")
+    return "saved" in jvm.console, len(jvm.read_file("/tmp/report") or b"")
 
 world = determino.World()
 jvm = world.java("classes", "Report")
@@ -281,7 +281,7 @@ print([d.data for d in summary.never_sent], [d.data for d in summary.resent])
 
 ## Find out which side of a connection is stuck
 
-`print(world.sockets())` shows the buffers of each socket and the threads and selectors that use it. A line with `in receive buffer, no reader or selector` means that the program has unread data and nothing will read it. If both ends of a connection are `blocked in read`, each waits for the other to send. `print(world.rest())` includes connections with data in a buffer or in flight.
+`print(*world.in_flight(), sep="\n")` lists what was sent and has not arrived. `print(world.sockets())` shows the buffers of each socket and the threads and selectors that use it. A line with `in receive buffer, no reader or selector` means that the program has unread data and nothing will read it. If both ends of a connection are `blocked in read`, each waits for the other to send. `print(world.stop_reason())` includes connections with data in a buffer or in flight.
 
 ## Limit the number of open files
 
@@ -409,7 +409,7 @@ order 2 is lost: the journal is busy
 
 ```python
 jvm.flip_bit("/tmp/state", 0)
-print(jvm.file("/tmp/state"))
+print(jvm.read_file("/tmp/state"))
 ```
 
 ```text
@@ -438,15 +438,15 @@ public class Weak {
 }
 ```
 
-`value` is still in scope at the `if`, but nothing reads it again. Compiled code does not keep its object, so a collection between the two `get` calls can reclaim it. In this script, `main` forgets its `idle_locals` before `collect()` runs:
+`value` is still in scope at the `if`, but nothing reads it again. Compiled code does not keep its object, so a collection between the two `get` calls can reclaim it. In this script, `main` forgets its `dead_locals` before `collect()` runs:
 
 ```python
 world = determino.World()
 jvm = world.java("classes", "Weak", gc=True)
 main = jvm.main.until("Weak.main:8")
-for local in main.idle_locals:              # locals that hold an object and are never read again
-    main.forget(local)
-print(len(jvm.would_clear()))           # what the next collection would clear
+for local in main.dead_locals:              # locals that hold an object and are never read again
+    main.clear_local(local)
+print(len(jvm.clearable_references()))           # what the next collection would clear
 jvm.collect()
 world.run()
 print(jvm.console)

@@ -128,7 +128,7 @@ deadlock: 0/0/1 "left", 0/0/2 "right" are waiting for each other
 
 The circle can include monitors and locks too. The emulated `ThreadMXBean` answers as a real one does and doesn't report these.
 
-In a script, `world.rest()` and `world.waits()` return the same as data:
+In a script, `world.stop_reason()` and `world.thread_states()` return the same as data:
 
 ```python
 import determino
@@ -136,9 +136,9 @@ import determino
 world = determino.World()
 world.java("classes", "Till")
 world.run()
-rest = world.rest()
+rest = world.stop_reason()
 print(rest.kind, rest.threads, rest.steps)
-for waits in world.waits():
+for waits in world.thread_states():
     print(waits.thread, waits.state, waits.on, waits.owner)
 ```
 
@@ -148,7 +148,7 @@ over [] []
 
 `world.monitors()` lists each monitor with its owner, the threads blocked entering it, and the threads waiting on it.
 
-In Java, `world.rest()` returns a `Rest` record and `world.waits()` a list of `Waits` records with the same parts.
+In Java, `world.stop_reason()` returns a `Rest` record and `world.thread_states()` a list of `Waits` records with the same parts.
 
 The thread that has returned from `main` waits for the other threads to end. It is listed as `DestroyJavaVM` in state `RUNNABLE`, as in a thread dump of a JVM.
 
@@ -434,7 +434,7 @@ run 1247
 run 127 hold 0/0/1
 ```
 
-Each line is either a single step or a run of steps listing the threads that were held. In Python, `world.script()` returns these lines, and `world.follow(lines)` replays them on a world that starts in the same state.
+Each line is either a single step or a run of steps listing the threads that were held. In Python, `world.script()` returns these lines, and `world.replay(lines)` replays them on a world that starts in the same state.
 
 If you see `changed`, it marks an action that is not a step, such as `set`. A session containing `changed` can only be replayed by loading the saved session file.
 

@@ -20,6 +20,11 @@ pub struct SocketState {
     pub state: State,
     pub local: Address,
     pub remote: Option<Address>,
+    /// The other end, by machine and number.
+    pub peer: Option<(u32, u32)>,
+    /// Of a listener: how many connections wait to be accepted, and how many may.
+    pub accept_queue: usize,
+    pub backlog: u32,
     /// Bytes that have arrived and that the program hasn't read.
     pub unread: usize,
     /// How many datagrams these are in, if it is a socket for them.
@@ -56,7 +61,73 @@ pub struct Undelivered {
     pub arrived: bool,
 }
 
+/// What was sent and hasn't arrived: a datagram, or what one end of a connection has sent.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct InFlight {
+    pub from: Address,
+    pub to: Address,
+    /// `tcp`, `udp` or `icmp`.
+    pub protocol: &'static str,
+    /// `SYN`, `ACK`, `FIN` and `RST` of a connection, `port unreachable` of ICMP.
+    pub flags: Vec<&'static str>,
+    pub bytes: Vec<u8>,
+    /// When the first of it can arrive, on the monotonic clock of the machine that sent it. None: at once.
+    pub due: Option<i64>,
+    /// Whose it is, and the number of the socket there: that of the steps `arrive` and `reset`. None: a datagram.
+    pub machine: u32,
+    pub socket: Option<u32>,
+}
+
+impl std::fmt::Display for InFlight {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        let mut what: Vec<String> = self.flags.iter().map(|f| f.to_string()).collect();
+        if !self.bytes.is_empty() || self.protocol == "udp" {
+            what.push(format!("{} bytes", self.bytes.len()));
+        }
+        write!(f, "{} {} -> {}: {}", self.protocol, self.from, self.to, what.join(", "))?;
+        self.due.map_or(Ok(()), |due| write!(f, ", arrives at {:.6} s", due as f64 / 1e9))
+    }
+}
+
 impl World {
+    /// What is on its way between sockets: of each connection what an end has sent, then datagrams in the order in which they
+    /// were sent.
+    pub fn in_flight(&self) -> Vec<InFlight> {
+        let mut all = vec![];
+        for (m, machine) in (0..).zip(&self.machines) {
+            for (&n, s) in machine.sockets.sockets.iter().filter(|(_, s)| s.kind == Kind::Stream) {
+                let flags = [
+                    (s.state == State::Connecting, "SYN"),
+                    (s.way.greeting, "ACK"),
+                    (s.way.end, "FIN"),
+                    (s.way.reset, "RST"),
+                ];
+                let flags: Vec<_> = flags.into_iter().filter(|f| f.0).map(|f| f.1).collect();
+                let Some(to) = s.remote.filter(|_| !flags.is_empty() || !s.way.bytes.is_empty()) else { continue };
+                all.push(InFlight {
+                    from: s.local,
+                    to,
+                    protocol: "tcp",
+                    flags,
+                    bytes: s.way.bytes.iter().copied().collect(),
+                    due: s.way.due.first().or(s.way.reset_due),
+                    machine: m,
+                    socket: Some(n),
+                });
+            }
+        }
+        for p in &self.network.travelling {
+            let (from, to, protocol, flags, bytes) = match &p.what {
+                PacketKind::Datagram(from, to, b) => (*from, *to, "udp", vec![], b.clone()),
+                // It goes back to who sent the datagram.
+                PacketKind::Unreachable(to, from) => (*from, *to, "icmp", vec!["port unreachable"], vec![]),
+                PacketKind::ToPort(..) => continue,
+            };
+            all.push(InFlight { from, to, protocol, flags, bytes, due: p.due, machine: p.from, socket: None });
+        }
+        all
+    }
+
     /// The sockets of all machines, by machine and number.
     pub fn socket_states(&self) -> Vec<SocketState> {
         let mut all = vec![];
@@ -96,6 +167,9 @@ impl World {
                     state: s.state,
                     local: s.local,
                     remote: s.remote,
+                    peer: s.peer,
+                    accept_queue: s.ready.len(),
+                    backlog: s.backlog,
                     unread: s.arrived.len() + s.datagrams.iter().map(|d| d.1.len()).sum::<usize>(),
                     unread_datagrams: s.datagrams.len(),
                     unsent: s.way.bytes.len(),

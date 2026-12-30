@@ -259,6 +259,14 @@ impl Process {
         }
     }
 
+    /// As `os.arch` names it.
+    pub fn architecture(&self) -> String {
+        match &self.program {
+            Program::Jvm(j) => j.architecture.clone(),
+            _ => self.memory.architecture(crate::jvm::layout::Width::Bits64).into(),
+        }
+    }
+
     /// An address, by the name the program has for it.
     pub fn place(&self, a: u64) -> String {
         match &self.program {

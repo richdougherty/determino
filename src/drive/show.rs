@@ -336,6 +336,9 @@ impl World {
             let rate = rate.map_or(String::new(), |b| format!(", bandwidth {} bytes/s", b.bytes_per_second));
             out += &format!("link {a} {} to {b} {}: {how}{takes}{rate}\n", name(a), name(b));
         }
+        for i in self.in_flight().iter().filter(|i| i.protocol == "tcp") {
+            out += &format!("in flight: {i}\n");
+        }
         for p in &self.network.travelling {
             let held = if self.network.is_cut(p.from, p.to) { ", held by the cut link" } else { "" };
             out += &format!("packet {}, machine {} to {}: {p}{held}\n", p.number, p.from, p.to);
@@ -419,12 +422,9 @@ impl World {
         let mut out = format!("cycle counter: {} cycles at {} Hz, {} per step\n", c.cycles, c.hertz, c.pace);
         for (p, process) in (0..).zip(&machine.processes) {
             let memory = &process.memory;
-            let (architecture, reports) = match &process.program {
-                Program::Jvm(j) => {
-                    (j.architecture.clone(), format!(", {} available processors reported to JVM", j.processors))
-                }
-                _ => (memory.architecture(crate::jvm::layout::Width::Bits64).into(), String::new()),
-            };
+            let architecture = process.architecture();
+            let reports = process.jvm().map(|j| format!(", {} available processors reported to JVM", j.processors));
+            let reports = reports.unwrap_or_default();
             let order = if memory.is_in_order() { ", sequential consistency for now" } else { "" };
             out += &format!("process {m}/{p}: {architecture}, memory model {}{order}{reports}\n", memory.model());
             for (t, thread) in (0..).zip(&process.threads) {
@@ -489,15 +489,13 @@ impl World {
         out
     }
 
-    fn disk_shown(&self, _m: u32, machine: &Machine) -> String {
+    fn disk_shown(&self, m: u32, machine: &Machine) -> String {
         let mut out = String::new();
-        for (path, n, f) in machine.disk.all() {
-            let what = match &f.what {
-                FileKind::File(b) if f.is_link() => format!("a link to {}", String::from_utf8_lossy(b)),
-                FileKind::File(b) => format!("{} bytes, file {n}", b.len()),
-                FileKind::Directory(_) => "a directory".into(),
-            };
-            out += &format!("{path}: {what}\n");
+        for f in self.list_files(m, "/").unwrap_or_default() {
+            let to = machine.disk.nodes.get(&f.inode).filter(|_| f.kind == "symlink" && !f.is_unlinked);
+            let to =
+                to.and_then(|n| if let FileKind::File(b) = &n.what { Some(String::from_utf8_lossy(b)) } else { None });
+            out += &format!("{f}{}\n", to.map_or(String::new(), |to| format!(", -> {to}")));
         }
         if let Some(e) = &machine.disk.ext4 {
             let (changes, pages) = e.waiting();

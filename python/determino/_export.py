@@ -275,7 +275,7 @@ class Python(Writer):
                 f"world.machines[{h.what[0]}].processes[{h.what[1]}]"
             arguments = ", ".join(f"world.machines[{a.number}]" if isinstance(a, OtherMachine) else python_value(a) for a in h.arguments)
             arguments += "".join(f", {n}={python_value(a)}" for n, a in h.named) if arguments else ", ".join(f"{n}={python_value(a)}" for n, a in h.named)
-            self.body.append(f"{what}.{h.method}({arguments})" if h.method not in ("cut", "mend", "set_latency", "set_bandwidth") else
+            self.body.append(f"{what}.{h.method}({arguments})" if h.method not in ("disconnect", "reconnect", "set_latency", "set_bandwidth") else
                              f"world.{h.method}({what}, {arguments})")
 
     def run(self, go: Go, most: Optional[int] = None, only: Iterable[Who] = ()) -> None:
@@ -365,8 +365,8 @@ class Java(Writer):
             self.body.append(f"{self.says_who(h.who)}.until({java_point(h.to)});")
         elif isinstance(h, Go):
             self.run(h)
-        elif h.method == "type" and h.what == 0:
-            self.body.append(f"jvm.type({java_value(h.arguments[0])});")
+        elif h.method == "send_input" and h.what == 0:
+            self.body.append(f"jvm.sendInput({java_value(h.arguments[0])});")
         elif h.method == "fail":
             assert isinstance(h.what, tuple) and len(h.what) == 3
             self.body.append(f"{self.says_who(h.what)}.fail({', '.join(map(java_value, h.arguments))});")
@@ -499,7 +499,7 @@ def python_point(p: Point) -> str:
     if kind == "new":
         return python_value(f"new {words[0]}")
     if kind == "says" and not words[0]:
-        return f"determino.says({python_value(words[1])})"
+        return f"determino.outputs({python_value(words[1])})"
     if kind == "ends":
         return "determino.ENDS"
     if kind in ("method", "place", "text", "begins"):
@@ -515,7 +515,7 @@ def java_point(p: Point) -> str:
         return f"Point.{words[1]}({quoted(words[0])})"
     if kind == "says" and words[0]:
         raise NotWritable()
-    names = {"method": "method", "place": "place", "new": "creates", "text": "text", "begins": "begins", "says": "says", "ends": "ends"}
+    names = {"method": "method", "place": "place", "new": "creates", "text": "text", "begins": "begins", "says": "outputs", "ends": "ends"}
     if kind not in names:
         raise NotWritable()
     return f"Point.{names[kind]}({', '.join(quoted(w) for w in words if w)})"

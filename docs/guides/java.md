@@ -106,7 +106,7 @@ The table below maps Python calls to their Java equivalents:
 | `world.run(until=p, next_hit=True)` | `world.run().until(p).nextHit().go()` |
 | `ended.steps_by_thread`, `ended.seconds`, `repr(ended)` | `ended.stepsByThread()`, `ended.time()` or `ended.seconds()`, `ended.toString()` |
 | `world.advance_time(20)`, `world.advance_time(20, hold=[a])` | `world.advanceTime(Duration.ofSeconds(20))`, `world.run().hold(a).advanceTime(Duration.ofSeconds(20))` |
-| `world.where()`, `thread.inside("Till.pay:15")` | `world.where()`, `thread.inside("Till.pay:15")` |
+| `world.where()`, `thread.on_stack("Till.pay:15")` | `world.where()`, `thread.on_stack("Till.pay:15")` |
 | `thread.until("returns Till.pay")` | `thread.until(Point.returns("Till.pay"))` |
 | `thread.until("ArrayList.add from Till.pay")` | `thread.until(Point.method("ArrayList.add", "Till.pay"))` |
 | `world.run(until="throws")`, `"throws IllegalStateException"` | `world.run().until(Point.throwsException()).go()`, `Point.throwsException("IllegalStateException")` |

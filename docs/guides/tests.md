@@ -77,8 +77,8 @@ world = determino.World()
 jvm = world.java("classes", "Queue")
 taker, late, putter = jvm.begin_all("taker", "late", "putter")
 
-taker.alone()                                      # goes until it waits
-putter.alone()                                     # puts the bread and wakes the taker
+taker.run_alone()                                      # goes until it waits
+putter.run_alone()                                     # puts the bread and wakes the taker
 late.until("Queue.take:11")                        # comes just then, and has the lock first
 world.run()
 print(jvm.console)
@@ -231,7 +231,7 @@ A run with race detection takes the same steps as a run without it, but about th
 - A run that ends at the limit prints both, as `<limit after 20000 steps: 99% sweeper; 5970 s of the world's time>`. That is the sign of a timer thread: while the other threads wait, time advances to the timer's next deadline, the timer runs, and it waits again. Hold `"time"` to make such a run rest.
 - `ended.diagnostics` lists possible reasons why a run reached none of its points, and printing `ended` includes them. For example, a misspelled method gives `<idle after 5210 steps; Till has no method pai: did you mean pay?>`, and a thread that is waiting for a lock of a held thread gives `bob waits for Till@4711, held by ann, which is not runnable`. Only names in loaded classes are checked, so an entry about a class that the program loads later is not an error.
 - `print(world.where())` prints one line for each thread: its name, whether it can go or what it waits for, and its innermost two calls outside the JDK.
-- `thread.inside("Till.pay")` is true if the thread is inside a call to that method.
+- `thread.on_stack("Till.pay")` is true if the thread is inside a call to that method.
 
 ## Test both the fault and its fix
 
@@ -283,19 +283,19 @@ Keep these rules in mind when you use `determino.kept`:
 
 ## Go quickly to the code under test
 
-A processor's memory model and exact intrinsics cost steps, even in parts of the run nobody tests. `quick` omits them temporarily:
+A processor's memory model and exact intrinsics cost steps, even in parts of the run nobody tests. `fast_forward` omits them temporarily:
 
 ```python
 world = determino.World()
 jvm = world.java("classes", "Queue", memory="arm")
-with jvm.quick():
+with jvm.fast_forward():
     world.run(until="Queue.take")
 world.run()  # from here on with all that an ARM processor does
 ```
 
-Inside a `quick` block, every load and store takes effect immediately, and whole-array operations, such as unpacking a jar, take only a few steps. Everything that happens there can happen on a real JVM, but fewer outcomes are possible: a fault that needs a delayed store will not appear in that part.
+Inside a `fast_forward` block, every load and store takes effect immediately, and whole-array operations, such as unpacking a jar, take only a few steps. Everything that happens there can happen on a real JVM, but fewer outcomes are possible: a fault that needs a delayed store will not appear in that part.
 
-End the `quick` block before the code under test begins. It pairs well with `determino.kept`: save the world as it is at the end of the `quick` part.
+End the `fast_forward` block before the code under test begins. It pairs well with `determino.kept`: save the world as it is at the end of the `fast_forward` part.
 
 ## Profile slow tests
 

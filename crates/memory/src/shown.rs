@@ -1,7 +1,9 @@
 //! What a thread has of an address, to be shown: nothing changes by it.
 
+use std::collections::BTreeSet;
+
 use crate::arm::{Deferred, Known, Part};
-use crate::{Memory, Order};
+use crate::{Backend, Memory, Order};
 
 impl Memory {
     /// Each value that the next load of a thread may give now, that of its first way first.
@@ -14,6 +16,38 @@ impl Memory {
             }
         }
         all
+    }
+
+    /// The addresses of the stores that are waiting or put off, or that some thread may still load an older value than.
+    pub fn pending_places(&self) -> BTreeSet<u64> {
+        // The first byte that a store of a cell was to.
+        let of = |cell: u64, mask: u8| cell * 8 + u64::from(mask.trailing_zeros());
+        let put_off = |all: &[Deferred]| -> Vec<u64> {
+            let at = |d: &Deferred| match d {
+                Deferred::Store { part, .. } => Some(part.at()),
+                Deferred::Swap { load, .. } => Some(load.part.at()),
+                Deferred::Barrier(_) | Deferred::Load(_) | Deferred::LetsGo(_) | Deferred::Frees(_) => None,
+            };
+            all.iter().filter_map(at).collect()
+        };
+        match &self.backend {
+            Backend::Plain => BTreeSet::new(),
+            Backend::StoreBuffers(all) => all.iter().flatten().filter(|w| w.leaves().is_none()).map(|w| w.at).collect(),
+            Backend::Views(v) => v.stores().map(|(cell, mask)| of(cell, mask)).collect(),
+            Backend::Arm { arm, .. } => {
+                let later = (0..arm.threads()).flat_map(|t| put_off(self.put_off(t)));
+                arm.stores().map(|(cell, mask)| of(cell, mask)).chain(later).collect()
+            }
+            Backend::Power { power, .. } => {
+                let later = (0..power.threads()).flat_map(|t| put_off(self.put_off(t)));
+                power.stores().map(|(cell, mask)| of(cell, mask)).chain(later).collect()
+            }
+        }
+    }
+
+    /// The bytes from an address on, as they are in memory. Those that nobody has stored to are zero.
+    pub fn bytes(&self, from: u64, count: usize) -> Vec<u8> {
+        (0..count as u64).map(|i| from.checked_add(i).map_or(0, |a| self.at(a, 1) as u8)).collect()
     }
 
     /// What a thread has stored there, or will, and nobody else sees yet.

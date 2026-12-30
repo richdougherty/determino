@@ -55,7 +55,7 @@ def ready(test):
     jvm = world.java(".", "org.junit.platform.console.ConsoleLauncher",
                      class_path="classes,junit-platform-console-standalone.jar",
                      arguments=["execute", "--select-method", test, "--disable-banner", "--disable-ansi-colors"])
-    with jvm.quick():
+    with jvm.fast_forward():
         world.run(until=test.replace("#", "."), max_steps=1_000_000_000)
     return world
 
@@ -64,7 +64,7 @@ world = determino.kept(ready, "CounterTest#twoThreadsCount")
 
 Note two details about this setup:
 
-- **Faster restarts:** Starting JUnit takes about ten seconds here. `quick` and `kept` are [for that](tests.md#go-quickly-to-the-code-under-test): on the second run, the world is read from a file.
+- **Faster restarts:** Starting JUnit takes about ten seconds here. `fast_forward` and `kept` are [for that](tests.md#go-quickly-to-the-code-under-test): on the second run, the world is read from a file.
 - **Class path format:** Names on the class path are relative to the first argument and separated by commas, so `"classes,lib/*.jar"` has to be written out.
 
 ## Trigger the failure
@@ -75,7 +75,7 @@ Note two details about this setup:
 jvm, = world.machines
 first = jvm.begin("first").until("store Counter.count")
 second = jvm.begin("second", hold=[first])
-second.alone()
+second.run_alone()
 world.run()
 
 print(next(line for line in jvm.console.splitlines() if "expected" in line and "=>" in line).strip())

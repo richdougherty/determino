@@ -7,6 +7,7 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.TreeMap;
 import java.util.stream.IntStream;
 
@@ -303,12 +304,12 @@ public final class Machine extends AbstractProcess {
     }
 
     /** Returns a point for running until this machine writes this text to its console. */
-    public Point says(String text) {
+    public Point outputs(String text) {
         return new Point(List.of("says", Integer.toString(number), text));
     }
 
     /** Sends this text as typed input at the console. */
-    public void type(String text) {
+    public void sendInput(String text) {
         world.ask("type", number, text);
     }
 
@@ -327,7 +328,32 @@ public final class Machine extends AbstractProcess {
         return world.ask("files", number);
     }
 
-    public Optional<byte[]> file(String path) {
+    /**
+     * Returns each file, directory, and link at and under a directory, excluding JDK files, sorted by path: as programs
+     * see it, and what a power failure now would leave of it.
+     */
+    public List<FileState> listFiles(String directory) {
+        List<String> found = world.ask("list files", number, directory);
+        List<FileState> all = new ArrayList<>();
+        for (int i = 0; i < found.size(); i += 11) {
+            String kept = found.get(i + 8);
+            all.add(new FileState(
+                    found.get(i),
+                    Long.parseLong(found.get(i + 1)),
+                    found.get(i + 2),
+                    Integer.parseInt(found.get(i + 3)),
+                    Integer.parseInt(found.get(i + 4)),
+                    Long.parseLong(found.get(i + 5)),
+                    Integer.parseInt(found.get(i + 6)),
+                    Boolean.parseBoolean(found.get(i + 7)),
+                    kept.isEmpty() ? OptionalLong.empty() : OptionalLong.of(Long.parseLong(kept)),
+                    Boolean.parseBoolean(found.get(i + 9)),
+                    found.get(i + 10)));
+        }
+        return List.copyOf(all);
+    }
+
+    public Optional<byte[]> readFile(String path) {
         return world.ask("file", number, path).stream().findFirst().map(t -> t.getBytes(StandardCharsets.ISO_8859_1));
     }
 
@@ -363,12 +389,12 @@ public final class Machine extends AbstractProcess {
     }
 
     /** Places a file on the disk before anything runs. */
-    public void put(String path, byte[] contents) {
+    public void writeFile(String path, byte[] contents) {
         world.ask("put", number, path, new String(contents, StandardCharsets.ISO_8859_1));
     }
 
     /** Advances time on this machine alone by the given duration. */
-    public void tick(Duration time) {
+    public void advanceTime(Duration time) {
         world.ask("tick", number, Math.max(0, time.toNanos()));
     }
 

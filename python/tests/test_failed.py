@@ -14,7 +14,7 @@ def saved(world):
     """What the program says, and whether the report is whole."""
     world.run()
     jvm, = world.machines
-    return "saved" in jvm.console, len(jvm.file("/data/report") or b"") == 6000
+    return "saved" in jvm.console, len(jvm.read_file("/data/report") or b"") == 6000
 
 
 def is_linux():
@@ -66,7 +66,7 @@ class FailedSyscalls(unittest.TestCase):
         def changing(world):
             count.append(1)
             if len(count) > 1:
-                world.machines[0].put("/data/report", b"old")
+                world.machines[0].write_file("/data/report", b"old")
             return saved(world)
         count = []
         w, jvm = world("Reports")
@@ -87,7 +87,7 @@ class FailedSyscalls(unittest.TestCase):
         end = failed.copy()
         failed.undo()
         failed.redo()
-        self.assertTrue(failed.same_as(end))
+        self.assertTrue(failed.state_equals(end))
 
     def test_a_run_stops_before_a_change_of_a_file(self):
         w, jvm = world("Reports")
@@ -111,7 +111,7 @@ class PowerCuts(unittest.TestCase):
             return jvm.console[before:].splitlines()[:1]
         for main, broken in ("Careful", False), ("Careless", True):
             w, jvm = world(main, disk="ext4")
-            jvm.put("/data/state", b"old")
+            jvm.write_file("/data/state", b"old")
             found = jvm.each_power_cut("/data", reads)
             self.assertEqual(found.baseline, ["read new"])
             outcomes = {str(r.outcome) for r in found.runs}
@@ -122,7 +122,7 @@ class PowerCuts(unittest.TestCase):
             self.assertEqual(len(found.runs), 9 if broken else 6)
             self.assertIsNone(found.runs[-1].call)
             # The world itself did not move.
-            self.assertEqual((jvm.console, jvm.file("/data/state")), ("", b"old"))
+            self.assertEqual((jvm.console, jvm.read_file("/data/state")), ("", b"old"))
 
 
 if __name__ == "__main__":

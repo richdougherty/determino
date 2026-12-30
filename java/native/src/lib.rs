@@ -651,6 +651,14 @@ fn answer(world: i64, what: &str, words: &[&str]) -> Result<Vec<String>, Failure
             let (m, p) = of_process(w, p)?;
             w.machines[m as usize].command(p)
         }
+        ("environment", [p]) => {
+            let (m, p) = of_process(w, p)?;
+            w.machines[m as usize].environment(p)
+        }
+        ("directory", [p]) => {
+            let (m, p) = of_process(w, p)?;
+            vec![w.machines[m as usize].processes[p as usize].directory.clone()]
+        }
         ("is scripted", [p]) => {
             let (m, p) = of_process(w, p)?;
             truth(w.machines[m as usize].scripted(p).is_some())
@@ -672,6 +680,54 @@ fn answer(world: i64, what: &str, words: &[&str]) -> Result<Vec<String>, Failure
         ("java on", [m, words @ ..]) => {
             let m = of_machine(w, m)?;
             java_on(w, m, words)?
+        }
+        ("list files", [m, under]) => {
+            let words = |f: determino::drive::FileState| {
+                let shown = f.to_string();
+                let numbers =
+                    [f.inode.to_string(), f.kind.into(), f.mode.to_string(), f.links.to_string(), f.size.to_string()];
+                let kept = f.durable_size.map_or(String::new(), |n| n.to_string());
+                let rest =
+                    [f.dirty_pages.len().to_string(), f.is_durable.to_string(), kept, f.is_unlinked.to_string(), shown];
+                [f.path].into_iter().chain(numbers).chain(rest)
+            };
+            w.list_files(of_machine(w, m)?, under).unwrap_or_default().into_iter().flat_map(words).collect()
+        }
+        ("in flight", _) => {
+            let words = |i: determino::drive::InFlight| {
+                let (protocol, flags) = (i.protocol.to_string(), i.flags.join(","));
+                [protocol, i.from.to_string(), i.to.to_string(), flags, as_text(&i.bytes), i.to_string()]
+            };
+            w.in_flight().into_iter().flat_map(words).collect()
+        }
+        ("sockets", _) => {
+            let words = |s: determino::drive::SocketState| {
+                let threads = |all: Vec<Who>| all.into_iter().map(thread_id).collect::<Vec<_>>().join(",");
+                [
+                    s.machine.to_string(),
+                    s.number.to_string(),
+                    format!("{:?}", s.state).to_lowercase(),
+                    s.datagram.to_string(),
+                    s.local.to_string(),
+                    s.remote.map_or(String::new(), |r| r.to_string()),
+                    s.unread.to_string(),
+                    s.unsent.to_string(),
+                    s.accept_queue.to_string(),
+                    s.backlog.to_string(),
+                    threads(s.readers),
+                    threads(s.writers),
+                ]
+            };
+            w.socket_states().into_iter().flat_map(words).collect()
+        }
+        ("read memory", [p, address, count]) => {
+            let (m, p) = of_process(w, p)?;
+            vec![as_text(&w.machines[m as usize].processes[p as usize].memory.bytes(number(address)?, number(count)?))]
+        }
+        ("architecture", [p]) => {
+            let (m, p) = of_process(w, p)?;
+            let process = &w.machines[m as usize].processes[p as usize];
+            vec![process.architecture(), process.memory.model().into()]
         }
         ("files", [m]) => w.machines[of_machine(w, m)? as usize].disk.all().into_iter().map(|f| f.0).collect(),
         ("file", [m, path]) => {

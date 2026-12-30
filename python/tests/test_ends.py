@@ -49,7 +49,7 @@ class Ends(unittest.TestCase):
         self.assertIn("other: can go", w.where())
         self.assertRegex(w.where(), r"(?m)^main: waiting")
         self.assertTrue(any(line.endswith(" hold-named oth*") for line in w.script()), w.script())
-        before.follow(w.script())
+        before.replay(w.script())
         self.assertEqual(before.where(), w.where())
         w.run(hold=["[xyz]*"])
         self.assertEqual(w.threads, [])
@@ -62,7 +62,7 @@ class Ends(unittest.TestCase):
         jvm = w.java(str(DEBUGGED / "files"), "shop.Till")
         main = jvm.threads[0]
         other = jvm.begin("other")
-        self.assertTrue(main.inside("Till.main") and main.inside("shop.Till.main") and not main.inside("Till.pay"))
+        self.assertTrue(main.on_stack("Till.main") and main.on_stack("shop.Till.main") and not main.on_stack("Till.pay"))
         # Held by a pattern, the other thread stays where it began while main ends.
         w.run(hold=["oth*"])
         self.assertEqual([t.name for t in w.threads if t.can_go], ["other"])
@@ -72,7 +72,7 @@ class Ends(unittest.TestCase):
             w.run(hold=["nobody"])
         # It stands at the entry of its method: a run to that point ends at once, and with `again` at the next call of it.
         w.run(until="Till.pay", only=[other])
-        self.assertTrue(other.inside("Till.pay:14"), w.where())
+        self.assertTrue(other.on_stack("Till.pay:14"), w.where())
         self.assertEqual(w.run(until={other: "Till.pay"}).steps, 0)
         self.assertEqual(w.run(until={other: "Till.pay"}, next_hit=True).reason, "idle")
 

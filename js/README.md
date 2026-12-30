@@ -29,10 +29,14 @@ console.log(machine.console);                 // left: -60
 | `machine.views("Till.balance")` | what memory has, and what each thread may load |
 | `world.monitors()`, `machine.heapUsage`, `machine.clock` | who owns, enters and waits on each monitor; heap usage by class; cycles and clocks |
 | `thread.evaluate(expression, {call, variables})` | `{type, value}` of a Java expression, such as `list.get(0).name`, in one of the thread's active calls. The methods it calls run in a copy of the world |
+| `machine.pendingViews()` | the same of every field and element that threads may see differently at this moment |
+| `machine.readMemory(address, size)`, `.architecture`, `.memoryModel` | bytes as they are in memory; the kind of processor and its memory model |
 | `machine.viewsAt(address)`, `machine.referencesTo(object)` | the same of what is at an address; the addresses that have a reference to an object |
 | `world.history = true`, `.undo()`, `.redo()`, `.reverseContinue(point)`, `.replayContinue(point)`, `.reverseSteps(n)`, `.replaySteps(n)` | steps back and forward through execution |
 | `world.races()`, `.lostUpdates()` | list the data races of the run, and the updates that another thread's write can undo |
 | `world.traffic()` | lists what threads read from connections and wrote to them |
+| `world.sockets()`, `world.inFlight()` | each socket with its buffers, accept queue, and blocked threads; what was sent and has not arrived |
+| `machine.listFiles(directory)` | each file with its links, dirty pages, and what a power failure would leave of it |
 | `world.hits(points)` | lists each time from now to the end of the history that a thread stands at one of the points |
 | `world.server(port, { onData })` | a server that the script plays |
 | `world.copy()`, `.save()`, `World.load(bytes)` | copies, saves, and loads the world state; a copy costs next to nothing |

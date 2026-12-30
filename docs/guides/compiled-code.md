@@ -113,14 +113,14 @@ public class Row {
 }
 ```
 
-`vector=1` needs a loop whose iterations are grouped: `loop=6` groups them by four. The four stores are then one instruction, and `element_first` picks the element that goes first:
+`vector=1` needs a loop whose iterations are grouped: `loop=6` groups them by four. The four stores are then one instruction, and `access_element_first` picks the element that goes first:
 
 ```python
 world = determino.World()
 jvm = world.java("classes", "Row")
 writer = jvm.begin("writer")
 jvm.compile("Row.fill", loop=6, vector=1)
-writer.until("store int[]").element_first(3)
+writer.until("store int[]").access_element_first(3)
 print(list(jvm.static_field("Row.ROW")))
 ```
 
@@ -130,7 +130,7 @@ print(list(jvm.static_field("Row.ROW")))
 
 A thread that polls `ROW[3]` and then reads `ROW[0]` can get 0.
 
-HotSpot also copies arrays with vector instructions. `jvm.intrinsic("java.lang.System.arraycopy", steps="vector")` turns this on for `System.arraycopy`, and `element_first` works there too. See [vector instructions](../reference/emulated/compiler.md#vector-instructions).
+HotSpot also copies arrays with vector instructions. `jvm.intrinsic("java.lang.System.arraycopy", steps="vector")` turns this on for `System.arraycopy`, and `access_element_first` works there too. See [vector instructions](../reference/emulated/compiler.md#vector-instructions).
 
 ## Requirements and inspection
 

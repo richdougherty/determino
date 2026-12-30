@@ -2,6 +2,7 @@
 
 mod values;
 
+use determino::disk::PageState;
 use determino::drive::history::file::Line;
 use determino::drive::history::History;
 use determino::drive::{
@@ -11,6 +12,7 @@ use determino::guest::scripted;
 use determino::jvm::classfile::ClassFile;
 use determino::jvm::image::{Image, Jdk as _};
 use determino::memory::Memory;
+use determino::net::sockets::State;
 use determino::os::Process;
 use determino::world::{Step, World as Machines};
 use js_sys::Uint8Array;
@@ -397,20 +399,25 @@ impl World {
     /// The same of the field or the element that is at an address.
     #[wasm_bindgen(js_name = viewsAt)]
     pub fn views_at(&self, m: u32, p: u32, at: f64) -> JsValue {
-        let Some(v) = self.0.views((m, p), at as u64) else { return JsValue::NULL };
-        let threads = v.threads.into_iter().map(|t| {
-            values::object([
-                ("id", id(t.who)),
-                ("mayLoad", list(t.may_load.into_iter().map(value))),
-                ("stores", list(t.on_its_way.into_iter().map(|v| v.map_or(JsValue::NULL, value)))),
-            ])
-        });
-        values::object([
-            ("name", v.name.into()),
-            ("isVolatile", v.is_volatile.into()),
-            ("inMemory", value(v.in_memory)),
-            ("threads", list(threads)),
-        ])
+        self.0.views((m, p), at as u64).map_or(JsValue::NULL, views)
+    }
+
+    /// The same of all that the threads of a process may see differently now.
+    #[wasm_bindgen(js_name = pendingViews)]
+    pub fn pending_views(&self, m: u32, p: u32) -> JsValue {
+        list(self.0.pending_views((m, p)).into_iter().map(views))
+    }
+
+    /// The bytes from an address of a process on.
+    #[wasm_bindgen(js_name = readMemory)]
+    pub fn read_memory(&self, m: u32, p: u32, address: f64, count: u32) -> Result<Vec<u8>> {
+        Ok(self.of(m, p)?.memory.bytes(address as u64, count as usize))
+    }
+
+    /// The architecture and the memory model of a process.
+    pub fn architecture(&self, m: u32, p: u32) -> Result<Vec<String>> {
+        let process = self.of(m, p)?;
+        Ok(vec![process.architecture(), process.memory.model().into()])
     }
 
     /// Puts a value into a static field, or into an object's field or element.
@@ -652,6 +659,81 @@ impl World {
         })))
     }
 
+    /// The sockets of all machines, with what is in their buffers and who uses them.
+    pub fn sockets(&self) -> JsValue {
+        list(self.0.socket_states().into_iter().map(|s| {
+            object([
+                ("machine", s.machine.into()),
+                ("number", s.number.into()),
+                ("process", s.process.into()),
+                ("kind", if s.datagram { "udp" } else { "tcp" }.into()),
+                (
+                    "state",
+                    if s.state == State::Over { "reset".into() } else { format!("{:?}", s.state).to_lowercase() }
+                        .into(),
+                ),
+                ("local", s.local.to_string().into()),
+                ("remote", s.remote.map_or(JsValue::NULL, |r| r.to_string().into())),
+                ("peer", s.peer.map_or(JsValue::NULL, |(m, n)| list([JsValue::from(m), n.into()]))),
+                ("acceptQueue", (s.accept_queue as f64).into()),
+                ("backlog", s.backlog.into()),
+                ("recvBuffered", (s.unread as f64).into()),
+                ("recvDatagrams", (s.unread_datagrams as f64).into()),
+                ("recvBufferFree", (s.room as f64).into()),
+                ("sendPending", (s.unsent as f64).into()),
+                ("finReceived", s.ended.into()),
+                ("outputShutDown", s.shut.into()),
+                ("blockedReaders", list(s.readers.into_iter().map(id))),
+                ("blockedWriters", list(s.writers.into_iter().map(id))),
+                ("selectedForRead", s.watched.0.into()),
+                ("selectedForWrite", s.watched.1.into()),
+            ])
+        }))
+    }
+
+    /// What was sent and hasn't arrived. `arrives`: in nanoseconds of the sender's monotonic clock.
+    #[wasm_bindgen(js_name = inFlight)]
+    pub fn in_flight(&self) -> JsValue {
+        list(self.0.in_flight().into_iter().map(|i| {
+            object([
+                ("sender", i.from.to_string().into()),
+                ("receiver", i.to.to_string().into()),
+                ("protocol", i.protocol.into()),
+                ("flags", list(i.flags.into_iter().map(JsValue::from))),
+                ("data", Uint8Array::from(&i.bytes[..]).into()),
+                ("arrives", i.due.map_or(JsValue::NULL, |d| (d as f64).into())),
+                ("machine", i.machine.into()),
+                ("socket", i.socket.map_or(JsValue::NULL, JsValue::from)),
+            ])
+        }))
+    }
+
+    /// The files of a machine at and under a directory. `modified`: in milliseconds since 1970.
+    #[wasm_bindgen(js_name = listFiles)]
+    pub fn list_files(&self, m: u32, directory: &str) -> Result<JsValue> {
+        self.has(m)?;
+        let files = self.0.list_files(m, directory).unwrap_or_default();
+        Ok(list(files.into_iter().map(|f| {
+            let pages = f.dirty_pages.into_iter().map(|(page, is)| {
+                let state = if is == PageState::Writeback { "writeback" } else { "dirty" };
+                object([("page", page.into()), ("state", state.into())])
+            });
+            object([
+                ("path", f.path.into()),
+                ("inode", f.inode.into()),
+                ("type", f.kind.into()),
+                ("mode", f.mode.into()),
+                ("links", f.links.into()),
+                ("size", (f.size as f64).into()),
+                ("modified", (f.modified as f64 / 1e6).into()),
+                ("dirtyPages", list(pages)),
+                ("isDurable", f.is_durable.into()),
+                ("durableSize", f.durable_size.map_or(JsValue::NULL, |n| (n as f64).into())),
+                ("isUnlinked", f.is_unlinked.into()),
+            ])
+        })))
+    }
+
     /// Notes from now on what `conflicts` tells, for a world without a history.
     #[wasm_bindgen(js_name = detectRaces)]
     pub fn detect_races(&mut self, on: bool) {
@@ -792,4 +874,22 @@ fn named(all: Vec<(String, Value)>) -> JsValue {
         js_sys::Reflect::set(&v, &"name".into(), &name.into()).expect("a plain object");
         v
     }))
+}
+
+/// How the threads see a place: `{name, address, isVolatile, inMemory, threads}`.
+fn views(v: determino::drive::views::Views) -> JsValue {
+    let threads = v.threads.into_iter().map(|t| {
+        values::object([
+            ("id", id(t.who)),
+            ("mayLoad", list(t.may_load.into_iter().map(value))),
+            ("stores", list(t.on_its_way.into_iter().map(|v| v.map_or(JsValue::NULL, value)))),
+        ])
+    });
+    values::object([
+        ("name", v.name.into()),
+        ("address", whole(v.address as i64)),
+        ("isVolatile", v.is_volatile.into()),
+        ("inMemory", value(v.in_memory)),
+        ("threads", list(threads)),
+    ])
 }

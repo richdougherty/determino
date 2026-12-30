@@ -263,10 +263,10 @@ def main(args: Optional[list[str]] = None) -> int:
         machine = (on_this_computer if is_real else isolated)(world, command, a)
         for name in a.file:
             with open(name, "rb") as f:
-                machine.put(name.replace(os.sep, "/"), f.read())
+                machine.write_file(name.replace(os.sep, "/"), f.read())
         if a.input:
             with open(a.input, encoding="utf-8") as typed:
-                machine.type(typed.read())
+                machine.send_input(typed.read())
     except (ValueError, OSError) as e:
         print(f"determino-java: {e}", file=sys.stderr)
         return 2

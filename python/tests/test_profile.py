@@ -13,7 +13,7 @@ class Profiles(unittest.TestCase):
         plain = other.run()
         with w.profile(every=1) as p:
             ended = w.run()
-        self.assertTrue(w.same_as(other))
+        self.assertTrue(w.state_equals(other))
         self.assertEqual((ended.reason, ended.steps), (plain.reason, plain.steps))
         # What isn't a thread's own step isn't in it: a store that reaches memory, say.
         self.assertLess(0.9 * ended.steps, p.steps)
