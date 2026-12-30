@@ -2,7 +2,7 @@
 
 use crate::support::*;
 use determino::compiler::graph::About;
-use determino::drive::{toy_machine, Who};
+use determino::drive::{toy_machine, Point, Run, Who};
 use determino::memory::hotspot::Runs;
 use determino::memory::Memory;
 use determino::world::{Step, World};
@@ -773,12 +773,16 @@ fn on_openj9(main: &str) -> World {
 
 /// Two threads of a machine whose JVM is OpenJ9, on the memory of this name.
 fn openj9_on(memory: &str, main: &str) -> World {
+    two_threads_of(started_on_openj9(memory, main))
+}
+
+fn started_on_openj9(memory: &str, main: &str) -> World {
     let classes = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(CLASSES);
     let jdk = determino::jvm::image::Image::of_this_computer().unwrap();
     let mut m =
         determino::drive::java_machine_on(jdk, "m0", Memory::named(memory).unwrap(), &classes, None, main).unwrap();
     m.set_jvm("openj9").unwrap();
-    two_threads_of(World { machines: vec![determino::drive::started(m).unwrap()], ..World::default() })
+    World { machines: vec![determino::drive::started(m).unwrap()], ..World::default() }
 }
 
 /// OpenJ9 has a full barrier behind each volatile store, in compiled code as in the interpreter: no later load passes
@@ -849,6 +853,139 @@ fn on_x86_only_a_jdk_25_enters_a_monitor_again_with_its_stores_still_waiting() {
     if let Some(m) = machine_25_on(x86(), main) {
         let w = two_threads_of(World { machines: vec![m], ..World::default() });
         assert!(both_load_before_their_stores(w, false));
+    }
+}
+
+/// `a` and `b` of this class are compiled, from the second time that they run.
+fn with_both_compiled(mut w: World, name: &str) -> World {
+    for method in ["a", "b"] {
+        let m = w.jvm(0, 0).unwrap().method_named(&format!("{name}.{method}()I")).unwrap();
+        let all = w.compile_variants((0, 0), m, 0, |_| false, 9).unwrap();
+        w.must_step(Step::Compile(0, 0, m, 0, all[0])).unwrap();
+    }
+    w
+}
+
+/// OpenJ9's compiled code for x86 enters a monitor that the thread has already, and leaves it, by plain loads and stores.
+/// Its interpreter tries a compare-and-swap first. Seen with Semeru 21 and 25: both loads give 0.
+#[test]
+fn on_x86_openj9s_compiled_code_enters_a_monitor_again_with_its_stores_still_waiting() {
+    let name = "Shapes$StoreBufferingEntersAgain";
+    assert!(!both_load_before_their_stores(on_openj9(name), false));
+    assert!(both_load_before_their_stores(with_both_compiled(on_openj9(name), name), false));
+}
+
+/// The compare-and-swap that OpenJ9's interpreter tries first is a full barrier on POWER too, though it fails.
+#[test]
+fn on_power_openj9s_interpreter_has_a_barrier_where_a_thread_enters_a_monitor_again() {
+    let name = "StoreBufferingEntersAgain";
+    for (memory, is_barrier) in [("power-interpreted", true), ("power", false)] {
+        let mut w = openj9_on(memory, &format!("Shapes${name}"));
+        until(&mut w, A, ".x = 1");
+        w.must_step(Step::Older(A.0, A.1, A.2, 1)).unwrap();
+        until(&mut w, A, ".y");
+        assert_eq!(w.machines[0].processes[0].memory.at_rest(A.2), is_barrier, "{memory}: all have its store");
+    }
+}
+
+/// OpenJ9's compiler makes one region of two if the monitor is that of synchronized methods which it takes in. The second
+/// has no locked instruction then, and the store from the first can still wait when the thread loads. Seen with Semeru 21 on
+/// x86-64, methods held at hot: 0,0 for each that is joined here, and for none of the others.
+#[test]
+fn openj9_joins_the_regions_of_synchronized_methods_on_x86() {
+    let joined = ["Methods", "OverBranch", "InAnArm", "FromAnArm", "OverFence", "Known"];
+    let apart = ["OverVolatile", "Blocks", "MethodAndBlock", "KnownOverBranch", "Classes"];
+    for (class, is_joined) in joined.map(|c| (c, true)).into_iter().chain(apart.map(|c| (c, false))) {
+        let name = format!("Shapes$Joined{class}");
+        let mut w = on_openj9(&name);
+        for method in ["a", "b"] {
+            let m = w.jvm(0, 0).unwrap().method_named(&format!("{name}.{method}(LShapes$Joined$Guard;)I")).unwrap();
+            // The first way of each choice: all is taken in, and joined where it can be.
+            w.must_step(Step::Compile(0, 0, m, 0, 0)).unwrap();
+        }
+        assert_eq!(both_load_before_their_stores(w, false), is_joined, "{class}");
+    }
+}
+
+/// OpenJ9 on x86 keeps the monitor of a `StringBuffer` and of a `Random` for the first thread that takes it. Compiled
+/// code then enters and leaves it with no locked instruction. Seen with Semeru 21 and 25, and with no other class.
+#[test]
+fn on_x86_openj9_keeps_the_monitor_of_a_buffer_or_a_random_for_its_thread_with_no_barrier() {
+    for (class, is_kept) in [("BesideBuffer", true), ("BesideRandom", true), ("BesideObject", false)] {
+        let name = format!("Shapes${class}");
+        let compiled = with_both_compiled(on_openj9(&name), "Shapes$BesideMonitor");
+        assert_eq!(both_load_before_their_stores(compiled, false), is_kept, "{class}");
+        assert!(!both_load_before_their_stores(on_openj9(&name), false), "{class}, interpreted");
+        let x86 = Memory::named("x86").unwrap();
+        let hotspots = with_both_compiled(two_threads(&name, x86), "Shapes$BesideMonitor");
+        assert!(!both_load_before_their_stores(hotspots, false), "{class}, HotSpot");
+    }
+}
+
+/// On POWER OpenJ9 keeps any object's monitor for a thread that comes back to it twice. Leaving it then has no barrier, and
+/// a store behind it can be seen before one that was made in it. An array's is never kept.
+#[test]
+fn on_power_openj9_keeps_a_monitor_for_a_thread_that_comes_back_to_it() {
+    let (object, array) = ("StoreAfterObjectsMonitor", "StoreAfterArraysMonitor");
+    let on = |name: &str, memory: &str| openj9_on(memory, &format!("Shapes${name}"));
+    assert_eq!(shape(on(object, "power"), object, &[]), ALL_BY_ONE.map(String::from).into());
+    assert!(shape(on(object, "power-interpreted"), object, &["0,10"]).contains("0,10"));
+    for memory in ["power", "power-interpreted"] {
+        let results = shape(on(array, memory), array, &[]);
+        assert_eq!(results, ["0,0", "0,1", "0,11"].map(String::from).into(), "{memory}");
+    }
+}
+
+/// Another thread that wants it has the first one halted: whichever comes first, the second sees all that it did.
+#[test]
+fn openj9_takes_a_monitor_that_is_kept_for_a_thread_away_with_all_that_it_did() {
+    let results = shape(openj9_on("power", "Shapes$OwnBufferShared"), "OwnBufferShared", &[]);
+    assert_eq!(results, ["0,1", "1,0"].map(String::from).into());
+    let kept = |w: &World| w.look("locks", 0).unwrap().contains("reserved for thread 1");
+    let stands = |w: &World| w.describe(step(B));
+    for (memory, name) in
+        [("power", "OwnMonitorShared"), ("power-interpreted", "OwnMonitorShared"), ("x86", "OwnBufferShared")]
+    {
+        for held in [false, true] {
+            let mut w = openj9_on(memory, &format!("Shapes${name}"));
+            // The first thread's store is still on its way to the second. `held`: the first still has the monitor.
+            until(&mut w, A, ".x = 1");
+            let to_itself = Step::Older(A.0, A.1, A.2, 1);
+            w.must_step(if memory == "x86" { step(A) } else { to_itself }).unwrap();
+            until(&mut w, A, if held { ".y" } else { ".r = " });
+            assert!(kept(&w), "{memory}: {}", w.look("locks", 0).unwrap());
+            until(&mut w, B, " try lock ");
+            assert!(!w.can().unwrap().contains(&step(B)), "{memory}: the first isn't halted yet");
+            while !w.can().unwrap().contains(&step(B)) {
+                let next = w.can().unwrap().into_iter().find(|s| *s != step(A)).unwrap();
+                w.must_step(next).unwrap();
+            }
+            w.must_step(step(B)).unwrap();
+            assert!(!kept(&w), "{memory}");
+            assert_eq!(!w.run_until(B, ".y = 1").unwrap(), held, "{memory}: {}", stands(&w));
+            if held {
+                until(&mut w, A, ".r = ");
+                until(&mut w, B, ".y = 1");
+            }
+            until(&mut w, B, " load ");
+            assert!(stands(&w).ends_with(".x"), "{}", stands(&w));
+            assert_eq!(older(&w, B), 0, "{memory}: it sees nothing older than the first's store");
+            w.run_cooperative(u64::MAX).unwrap();
+            assert_eq!(w.console(0).trim(), "0,1", "{memory}");
+        }
+    }
+}
+
+/// When ten objects of a class are kept for a thread and none was taken away, its next ones begin so.
+#[test]
+fn on_power_openj9_keeps_later_objects_of_a_class_from_the_first_time_on() {
+    for (memory, kept) in [("power", 11), ("x86", 0)] {
+        let mut w = started_on_openj9(memory, "Shapes$ManyOwnMonitors");
+        let points = vec![(vec![], Point::Method("java.io.PrintStream.println".into()))];
+        w.run(&Run { points, ..Run::default() }).unwrap();
+        let locks = w.look("locks", 0).unwrap();
+        let own = locks.lines().filter(|l| l.contains("ManyOwnMonitors") && l.contains("reserved for thread 0"));
+        assert_eq!(own.count(), kept, "{memory}: {locks}");
     }
 }
 

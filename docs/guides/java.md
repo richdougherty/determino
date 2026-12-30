@@ -115,6 +115,8 @@ The table below maps Python calls to their Java equivalents:
 | `world.observe()`, `world.traffic()`, `world.traffic(7000)` | `world.observe(true)`, `world.traffic()`, `world.traffic(7000)`: a list of `Traffic` records |
 | `world.detect_races()`, `world.races()` | `world.detectRaces(true)`, `world.races()`: a list of `Race` records |
 | `world.lost_updates()` | `world.lostUpdates()`: a list of `LostUpdate` records |
+| `world.history = True`, `world.reverse_continue("store Main.done")` | `world.recordHistory(true)`, `world.reverseContinue(Point.store("Main.done"))`: an `Optional` with the thread |
+| `thread.next_line()`, `thread.next_line(into=True)`, `thread.step_out()` | `thread.nextLine()`, `thread.stepInto()`, `thread.stepOut()` |
 | `world.run_to(p, hold=[a])` | `world.run().hold(a).until(p).go()`, then check `ended.thread()` |
 | `a.accesses("returns Till.pay").conflicts_with(b.accesses("returns Till.pay"))` | `a.accesses(Point.returns("Till.pay")).conflictsWith(b.accesses(Point.returns("Till.pay")))`: a list of `Conflict` records |
 

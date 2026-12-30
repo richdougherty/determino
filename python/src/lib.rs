@@ -398,6 +398,12 @@ impl PyWorld {
         py.detach(|| if on { h.on_to(&points) } else { h.back_to(&points) }).map_err(stopped)
     }
 
+    /// Back by so many steps, or on through what was gone back over.
+    fn goes_by(&mut self, py: Python, steps: u64, on: bool) -> PyResult<()> {
+        let h = &mut self.0;
+        py.detach(|| if on { h.on_by(steps) } else { h.back_by(steps) }).map_err(stopped)
+    }
+
     /// Back by one: "line" or "step" of a thread.
     fn goes_back(&mut self, py: Python, who: Who, by: &str) -> PyResult<bool> {
         let h = &mut self.0;

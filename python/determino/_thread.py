@@ -235,6 +235,24 @@ class Thread:
         with `world.history`."""
         return self._step_back("call")
 
+    def replay_next_line(self, into: bool = False) -> Thread:
+        """Replays forward through rewound history to this thread's next source line, stepping over or into calls. All threads act
+        as they did. If the thread comes to no further line, raises `NotReached`, and the world is at the end of its history."""
+        return self._replay_to(next_line_point(self.calls, into) if self.calls else Point("text", ""), "line")
+
+    def replay_step(self) -> Thread:
+        """Replays forward through rewound history to before this thread's next step, as `replay_next_line`."""
+        return self._replay_to(Point("text", ""), "step")
+
+    def replay_step_out(self) -> Thread:
+        """Replays forward through rewound history until the current call has returned, as `replay_next_line`."""
+        return self._replay_to(Point("next", len(self.calls) - 1, 0), "return")
+
+    def _replay_to(self, point: Point, what: str) -> Thread:
+        if not self._world.replay_continue({self: point}):
+            raise NotReached(f"{self}: no later {what} in history")
+        return self
+
     def _step_back(self, by: str) -> Thread:
         self._world._require_history()
         if not self._world._native.goes_back(self.who, by):

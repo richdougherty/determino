@@ -43,12 +43,14 @@ class Jvm(unittest.TestCase):
 
     @unittest.skipUnless(sys.platform == "linux", "peak memory is counted in other units elsewhere")
     def test_a_long_empty_file_takes_no_memory(self):
-        import resource
-        script = "import sys; sys.path.insert(0, 'tests'); from test_corners import corner; corner('far')"
-        before = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss
-        subprocess.run([sys.executable, "-c", script], check=True, cwd=pathlib.Path(__file__).parent.parent)
-        most = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss
-        self.assertLess(most, max(before, 1 << 20))
+        # Its own peak: that of all children has any earlier one's in it, such as a compiler's that built this.
+        script = (
+            "import resource, sys; sys.path.insert(0, 'tests'); from test_corners import corner; corner('far');"
+            "print(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)"
+        )
+        at = pathlib.Path(__file__).parent.parent
+        said = subprocess.run([sys.executable, "-c", script], check=True, cwd=at, capture_output=True, text=True)
+        self.assertLess(int(said.stdout.split()[-1]), 1 << 20)
 
     def test_a_constant_that_names_itself_is_a_format_error(self):
         self.assertEqual(corner("names itself"), "ClassFormatError\n")

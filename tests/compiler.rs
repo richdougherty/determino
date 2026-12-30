@@ -54,10 +54,10 @@ fn ends(w: &mut World) {
     panic!("it goes on\n{}", w.look("threads", 0).unwrap());
 }
 
-const METHODS: [&str; 29] = [
+const METHODS: [&str; 30] = [
     "loads", "again", "stores", "kinds", "branches", "orders", "locks", "loop", "behind", "nested", "elements",
     "fails", "calls", "follows", "chooses", "sums", "owns", "kept", "before", "within", "ends", "shifts", "adds",
-    "skips", "over", "arrays", "bigger", "onwards", "captures",
+    "skips", "over", "arrays", "bigger", "onwards", "captures", "joins",
 ];
 
 fn full(name: &str) -> String {
@@ -137,6 +137,21 @@ fn in_all_ways(name: &str) {
     for n in numbers {
         let mut w = w.clone();
         compile(&mut w, &full(name), 0, n);
+        ends(&mut w);
+        same(&w, &expected);
+    }
+}
+
+/// Regions of one monitor are joined over ways out: by an arm, a return and an exception. The thread doesn't hold it behind
+/// any of them, and `Compiles` prints that too.
+#[test]
+fn openj9_lets_go_of_a_monitor_on_each_way_out_of_joined_regions() {
+    let (w, expected) = second_round_by("openj9", "plain");
+    let numbers = all(&w, &full("joins"), 0, &[About::Lock]);
+    assert!(numbers.len() > 8, "{}", numbers.len());
+    for n in numbers {
+        let mut w = w.clone();
+        compile(&mut w, &full("joins"), 0, n);
         ends(&mut w);
         same(&w, &expected);
     }

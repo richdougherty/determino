@@ -351,6 +351,32 @@ public class Compiles {
     }
 
     /** Lambdas that keep values of one word and of two. One of them is made for each turn, and one may be made for nothing. */
+    /** Regions of one monitor with ways out between them: by an arm, a return, an exception. */
+    static int joins(Box p, int x) {
+        int n = p.counts();
+        p.a = x;
+        n = 3 * n + p.counts();
+        if (x == 0) {
+            p.b = n;
+            n += p.counts();
+        } else if (x == 1) {
+            return n + p.fixed;
+        }
+        p.b += p.all[x];
+        n = 3 * n + p.counts();
+        p.wide = 12 / (x - 3);
+        if (x == 2) {
+            n = 3 * n + p.counts();
+        } else {
+            p.c++;
+            n = 5 * n + p.counts();
+        }
+        synchronized (p) {
+            n += p.counts();
+        }
+        return n;
+    }
+
     static int captures(Box p, int x) {
         long wide = p.wide + x;
         java.util.function.IntUnaryOperator last = i -> i;
@@ -371,7 +397,7 @@ public class Compiles {
         Compiles::locks, Compiles::loop, Compiles::behind, Compiles::nested, Compiles::elements, Compiles::fails,
         Compiles::calls, Compiles::follows, Compiles::chooses, Compiles::sums, Compiles::owns, Compiles::kept, Compiles::before, Compiles::within, Compiles::ends,
         Compiles::shifts, Compiles::adds, Compiles::skips, Compiles::over, Compiles::arrays, Compiles::bigger,
-        Compiles::onwards, Compiles::captures,
+        Compiles::onwards, Compiles::captures, Compiles::joins,
     };
 
     static String one(Method m, int x) {
@@ -389,7 +415,7 @@ public class Compiles {
         } catch (RuntimeException e) {
             result = e.getClass().getSimpleName() + " " + e.getStackTrace()[0].getLineNumber();
         }
-        return result + ": " + p + " " + total;
+        return result + ": " + p + " " + total + (Thread.holdsLock(p) ? " held" : "");
     }
 
     static void round() {

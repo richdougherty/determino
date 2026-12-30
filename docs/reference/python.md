@@ -184,10 +184,18 @@ Rewinds to the last time before now that a thread stood at one of the points (as
 thread: `world.reverse_continue("store Box.ready")` rewinds to before the last write of it. Returns None if none occurred since
 history began, leaving the world as it was. Takes about as long as what was done since took.
 
-**`on_to(*points)`**
+**`replay_continue(*points)`**
 
 Replays forward through rewound history to the next time a thread stands at one of the points, or to the end if None.
 Performing any other action replaces what was still to come.
+
+**`reverse_steps(steps)`**
+
+Rewinds by this many steps of all threads together, or to the beginning of history.
+
+**`replay_steps(steps)`**
+
+Replays this many steps forward through rewound history, or to its end.
 
 **`undo()`**
 
@@ -1105,6 +1113,19 @@ Steps back to before the thread's last step: a memory access, a lock, or a syste
 
 Steps back to where the current call was made: the thread stands before the call, in the method that made it. Only
 with `world.history`.
+
+**`replay_next_line(into=False)`**
+
+Replays forward through rewound history to this thread's next source line, stepping over or into calls. All threads act
+as they did. If the thread comes to no further line, raises `NotReached`, and the world is at the end of its history.
+
+**`replay_step()`**
+
+Replays forward through rewound history to before this thread's next step, as `replay_next_line`.
+
+**`replay_step_out()`**
+
+Replays forward through rewound history until the current call has returned, as `replay_next_line`.
 
 **`alone()`**
 

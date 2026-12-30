@@ -5,8 +5,7 @@ mod values;
 use determino::drive::history::file::Line;
 use determino::drive::history::History;
 use determino::drive::{
-    empty_machine, java_machine_of, started, Access, Ended, HeapObject, Java, Point, Run, Settings, StepScope, Told,
-    Value, Who,
+    empty_machine, java_machine_of, started, Access, Ended, HeapObject, Java, Point, Run, Settings, Told, Value, Who,
 };
 use determino::guest::scripted;
 use determino::jvm::classfile::ClassFile;
@@ -442,16 +441,10 @@ impl World {
     #[wasm_bindgen(js_name = nextLine)]
     pub fn next_line(&mut self, thread: &str, how: &str, without: Vec<String>) -> Result<bool> {
         let t = who(thread)?;
-        let calls = self.0.calls(t);
-        let Some(line) = calls.first().map(|c| c.line) else { return Ok(false) };
-        let (deep, line, goes) = match how {
-            "over" => (calls.len(), line, StepScope::Over),
-            "into" => (calls.len(), line, StepScope::Into),
-            "out" => (calls.len(), line, StepScope::Out),
-            _ => return Err(wrong(format!("{how}: a line goes over, into or out"))),
+        let Some(next) = self.0.next_line(t, how.parse().map_err(|e: String| wrong(e))?, without) else {
+            return Ok(false);
         };
-        let points = vec![(vec![t], Point::Next { deep, line, goes, without })];
-        let run = Run { points, only: vec![t], time: 0, most: 100_000_000, ..Run::default() };
+        let run = Run { points: vec![(vec![t], next)], only: vec![t], time: 0, most: 100_000_000, ..Run::default() };
         Ok(matches!(self.0.run(&run).map_err(stopped)?.0, Ended::At(..)))
     }
 
@@ -664,8 +657,8 @@ impl World {
     }
 
     /// Back by so many steps, or to where the history began.
-    #[wasm_bindgen(js_name = backBy)]
-    pub fn back_by(&mut self, steps: f64) -> Result<()> {
+    #[wasm_bindgen(js_name = reverseSteps)]
+    pub fn reverse_steps(&mut self, steps: f64) -> Result<()> {
         self.0.back_by(steps as u64).map_err(stopped)
     }
 
@@ -697,9 +690,27 @@ impl World {
         Ok(self.0.back_to(&points).map_err(stopped)?.map_or(JsValue::NULL, |(who, _)| id(who)))
     }
 
+    /// On through what was gone back over, with all that other threads did there, to this thread's next line, as `nextLine`. False:
+    /// it doesn't come to one, and the world is at the end of its history.
+    #[wasm_bindgen(js_name = replayNextLine)]
+    pub fn replay_next_line(&mut self, thread: &str, how: &str, without: Vec<String>) -> Result<bool> {
+        self.0.line_on(who(thread)?, how.parse().map_err(|e: String| wrong(e))?, without).map_err(stopped)
+    }
+
+    /// The same, to where this thread stands before its next step.
+    #[wasm_bindgen(js_name = replayStep)]
+    pub fn replay_step(&mut self, thread: &str) -> Result<bool> {
+        self.0.step_on(who(thread)?).map_err(stopped)
+    }
+
+    #[wasm_bindgen(js_name = replaySteps)]
+    pub fn replay_steps(&mut self, steps: f64) -> Result<()> {
+        self.0.on_by(steps as u64).map_err(stopped)
+    }
+
     /// On through what was gone back over, to the next time or to its end.
-    #[wasm_bindgen(js_name = onTo)]
-    pub fn on_to(&mut self, points: Vec<String>) -> Result<JsValue> {
+    #[wasm_bindgen(js_name = replayContinue)]
+    pub fn replay_continue(&mut self, points: Vec<String>) -> Result<JsValue> {
         let points = points.iter().map(|p| Ok((vec![], point(p)?))).collect::<Result<Vec<_>>>()?;
         Ok(self.0.on_to(&points).map_err(stopped)?.map_or(JsValue::NULL, |(who, _)| id(who)))
     }

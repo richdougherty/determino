@@ -15,7 +15,7 @@ pub mod file;
 use crate::drive::history::file::Line;
 use crate::drive::profile::Profile;
 use crate::drive::Who;
-use crate::drive::{Ended, Point, Run, Tells, Told};
+use crate::drive::{Ended, Point, Run, StepScope, Tells, Told};
 use crate::guest::Stop;
 use crate::jvm::Jvm;
 use crate::os::Body;
@@ -615,7 +615,7 @@ impl History {
             to -= self.done[i].steps;
             i += 1;
         }
-        self.goes_to((i, to))
+        self.goes_to((i, if i < self.done.len() { to } else { 0 }))
     }
 
     /// Back to where a thread began the line before, in the call that it is in or in one of its callers: over the calls in between.
@@ -639,6 +639,25 @@ impl History {
         let Some((caller, at)) = caller.zip(at) else { return Ok(false) };
         let points = [(vec![who], Point::Code((who.0, who.1), caller, at))];
         Ok(self.back_where(&points, |world, who| depth(world, who) + 1 == methods.len())?.is_some())
+    }
+
+    /// On through what was gone back over, with all that other threads did there, to this thread's next line, as
+    /// [`World::next_line`] has it. False: it doesn't come to one, and the world is at the end of its history.
+    pub fn line_on(&mut self, who: Who, goes: StepScope, without: Vec<String>) -> Result<bool, Stop> {
+        match self.now.next_line(who, goes, without) {
+            Some(next) => Ok(self.on_to(&[(vec![who], next)])?.is_some()),
+            None => self.step_on(who),
+        }
+    }
+
+    /// The same, to where this thread stands before its next step.
+    pub fn step_on(&mut self, who: Who) -> Result<bool, Stop> {
+        Ok(self.on_to(&[(vec![who], Point::Text(String::new()))])?.is_some())
+    }
+
+    /// On by so many steps, or to the end of what was gone back over.
+    pub fn on_by(&mut self, steps: u64) -> Result<(), Stop> {
+        self.goes_by_steps(self.steps().saturating_add(steps))
     }
 
     /// How many calls a thread is in, and where the lines of their methods begin.

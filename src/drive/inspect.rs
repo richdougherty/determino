@@ -109,6 +109,13 @@ impl World {
     }
 
     /// The calls that a thread of a JVM is in, the innermost first.
+    /// Where the source goes on for a thread: over what its line calls, into that, or out of its call. In classes of these names, with
+    /// a `*` at an end, it goes on too. None: the thread is in no method.
+    pub fn next_line(&self, who: Who, goes: StepScope, without: Vec<String>) -> Option<Point> {
+        let calls = self.calls(who);
+        Some(Point::Next { deep: calls.len(), line: calls.first()?.line, goes, without })
+    }
+
     pub fn calls(&self, (m, p, t): Who) -> Vec<Call> {
         let process = self.process_of((m, p));
         let thread = process.and_then(|p| p.threads.get(t as usize)).map(|t| &t.body);

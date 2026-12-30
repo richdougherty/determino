@@ -202,6 +202,10 @@ impl Code {
         !self.openj9 && self.is_narrow() && self.jdk >= 25
     }
 
+    pub fn entering_again_has_a_barrier_on_power(self) -> bool {
+        self.openj9().is_some_and(OpenJ9::entering_again_has_a_barrier_on_power)
+    }
+
     /// Entering a monitor that nobody has. JDK 21 has one that acquires and releases, JDK 25 one that acquires: read
     /// in the sources, not seen in code.
     pub fn enter(self) -> Atomic {

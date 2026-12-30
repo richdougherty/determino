@@ -38,10 +38,11 @@ HotSpot's interpreter calls a native method through a wrapper that has a full ba
 Monitors on `x86`:
 
 - Entering a monitor, and leaving one for good, wait until the thread's stores have reached memory: HotSpot does both with a locked instruction.
-- Leaving a monitor that the thread still holds afterwards (it had entered it twice) does not wait. No JVM uses a locked instruction there, so a store from inside the inner region can still be waiting when the thread loads next.
+- Leaving a monitor that the thread still holds afterwards (it had entered it twice) does not wait. No JVM uses a locked instruction there, except the interpreter of OpenJ9 on JDK 24 and later, so a store from inside the inner region can still be waiting when the thread loads next.
 - OpenJ9 leaves a monitor that no other thread has asked for with a plain store. The step `later 0/0/1` lets the thread go on at such an exit: the release then waits in the buffer behind the thread's earlier stores, and no other thread gets the monitor until a `drain` step has let it reach memory.
 - HotSpot 21's compiled code (C2) leaves a monitor that a thread waits on (`wait()`), and that no thread stands in line for, with a plain store. The step `later 0/0/1` lets the thread go on there, as for OpenJ9: the release waits in the buffer behind the thread's earlier stores. The interpreter and JDK 25 use a locked instruction or a barrier.
-- Entering a monitor that the thread already holds waits for the thread's stores on JDK 21, which tries a locked instruction first. JDK 25 looks in the thread's own list of held monitors, so its stores can still be waiting. For a monitor that a thread waits on, both wait.
+- Entering a monitor that the thread already holds waits for the thread's stores on JDK 21, which tries a locked instruction first. JDK 25 looks in the thread's own list of held monitors, so its stores can still be waiting. For a monitor that a thread waits on, both wait. OpenJ9's interpreter waits, and its compiled code does not.
+- OpenJ9 reserves the monitor of a `StringBuffer` or a `Random` for the first thread that enters it. That thread's compiled code then enters and leaves it without waiting for its stores. See [OpenJ9](openj9.md#monitors-reserved-for-one-thread).
 - The same holds for a monitor that was let go while another thread stood before it: HotSpot may keep such a monitor inflated for a while, so JDK 21's compiled code can leave it with a plain store later, when no thread is near. Whether it is still inflated then is not modelled: `later` is one of the two ways.
 
 ## `views`

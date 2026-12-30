@@ -240,7 +240,185 @@ public class Shapes {
     static final class StoreBufferingEntersAgain extends Shape {
         int a() { synchronized (all) { x = 1; synchronized (all) { return y; } } }
         int b() { synchronized (this) { y = 1; synchronized (this) { return x; } } }
-        public static void main(String[] args) throws Exception { new StoreBufferingEntersAgain().run(); }
+        public static void main(String[] args) throws Exception { new StoreBufferingEntersAgain().run(new StoreBufferingEntersAgain()); }
+    }
+
+    /** Between its store and its load each thread enters and leaves a monitor that only it takes. */
+    abstract static class BesideMonitor extends Shape {
+        final Object mine = lock(), others = lock();
+
+        abstract Object lock();
+
+        int a() { synchronized (mine) { } x = 1; synchronized (mine) { } return y; }
+        int b() { synchronized (others) { } y = 1; synchronized (others) { } return x; }
+    }
+
+    static final class BesideObject extends BesideMonitor {
+        Object lock() { return new Object(); }
+        public static void main(String[] args) throws Exception { new BesideObject().run(new BesideObject()); }
+    }
+
+    static final class BesideBuffer extends BesideMonitor {
+        Object lock() { return new StringBuffer(); }
+        public static void main(String[] args) throws Exception { new BesideBuffer().run(new BesideBuffer()); }
+    }
+
+    static final class BesideRandom extends BesideMonitor {
+        Object lock() { return new java.util.Random(1); }
+        public static void main(String[] args) throws Exception { new BesideRandom().run(new BesideRandom()); }
+    }
+
+    /** Each thread stores in one region of a monitor that only it takes, and loads in the next: with nothing between them, or
+     * with what the class says. Most regions are synchronized methods. */
+    abstract static class Joined extends Shape {
+        static final Guard ONE_X = new Guard(), ONE_Y = new Guard();
+        final Guard mine = new Guard(), others = new Guard();
+
+        int a() { return a(mine); }
+        int b() { return b(others); }
+        abstract int a(Guard g);
+        abstract int b(Guard g);
+
+        static final class Guard {
+            synchronized void setsX(Shape s) { s.x = 1; }
+            synchronized void setsY(Shape s) { s.y = 1; }
+            synchronized int loadsX(Shape s) { return s.x; }
+            synchronized int loadsY(Shape s) { return s.y; }
+            synchronized void nothing() { }
+            static synchronized void ofClass() { }
+        }
+    }
+
+    static final class JoinedMethods extends Joined {
+        int a(Guard g) { g.setsX(this); return g.loadsY(this); }
+        int b(Guard g) { g.setsY(this); return g.loadsX(this); }
+        public static void main(String[] args) throws Exception { new JoinedMethods().run(new JoinedMethods()); }
+    }
+
+    static final class JoinedOverBranch extends Joined {
+        int a(Guard g) { g.setsX(this); if (all[0] == 5) { all[1] = 1; } else { all[1] = 2; } return g.loadsY(this); }
+        int b(Guard g) { g.setsY(this); if (all[0] == 5) { all[1] = 1; } else { all[1] = 2; } return g.loadsX(this); }
+        public static void main(String[] args) throws Exception { new JoinedOverBranch().run(new JoinedOverBranch()); }
+    }
+
+    static final class JoinedInAnArm extends Joined {
+        int a(Guard g) { g.setsX(this); if (all[0] == 5) { v = 1; return 7; } return g.loadsY(this); }
+        int b(Guard g) { g.setsY(this); if (all[0] == 5) { v = 1; return 7; } return g.loadsX(this); }
+        public static void main(String[] args) throws Exception { new JoinedInAnArm().run(new JoinedInAnArm()); }
+    }
+
+    static final class JoinedFromAnArm extends Joined {
+        int a(Guard g) { if (all[0] == 5) { x = 1; } else { g.setsX(this); } return g.loadsY(this); }
+        int b(Guard g) { if (all[0] == 5) { y = 1; } else { g.setsY(this); } return g.loadsX(this); }
+        public static void main(String[] args) throws Exception { new JoinedFromAnArm().run(new JoinedFromAnArm()); }
+    }
+
+    /** The barrier is before the store. */
+    static final class JoinedOverFence extends Joined {
+        int a(Guard g) { g.nothing(); VarHandle.fullFence(); x = 1; return g.loadsY(this); }
+        int b(Guard g) { g.nothing(); VarHandle.fullFence(); y = 1; return g.loadsX(this); }
+        public static void main(String[] args) throws Exception { new JoinedOverFence().run(new JoinedOverFence()); }
+    }
+
+    static final class JoinedOverVolatile extends Joined {
+        int a(Guard g) { g.setsX(this); all[1] = v; return g.loadsY(this); }
+        int b(Guard g) { g.setsY(this); all[1] = v; return g.loadsX(this); }
+        public static void main(String[] args) throws Exception { new JoinedOverVolatile().run(new JoinedOverVolatile()); }
+    }
+
+    static final class JoinedBlocks extends Joined {
+        int a(Guard g) { synchronized (g) { x = 1; } synchronized (g) { return y; } }
+        int b(Guard g) { synchronized (g) { y = 1; } synchronized (g) { return x; } }
+        public static void main(String[] args) throws Exception { new JoinedBlocks().run(new JoinedBlocks()); }
+    }
+
+    static final class JoinedMethodAndBlock extends Joined {
+        int a(Guard g) { g.setsX(this); synchronized (g) { return y; } }
+        int b(Guard g) { g.setsY(this); synchronized (g) { return x; } }
+        public static void main(String[] args) throws Exception { new JoinedMethodAndBlock().run(new JoinedMethodAndBlock()); }
+    }
+
+    /** The monitors are those of two classes. */
+    static final class JoinedClasses extends Joined {
+        static final class Another {
+            static synchronized void ofClass() { }
+        }
+        int a(Guard g) { Guard.ofClass(); x = 1; Guard.ofClass(); return y; }
+        int b(Guard g) { Another.ofClass(); y = 1; Another.ofClass(); return x; }
+        public static void main(String[] args) throws Exception { new JoinedClasses().run(new JoinedClasses()); }
+    }
+
+    static final class JoinedKnown extends Joined {
+        int a(Guard g) { ONE_X.setsX(this); return ONE_X.loadsY(this); }
+        int b(Guard g) { ONE_Y.setsY(this); return ONE_Y.loadsX(this); }
+        public static void main(String[] args) throws Exception { new JoinedKnown().run(new JoinedKnown()); }
+    }
+
+    static final class JoinedKnownOverBranch extends Joined {
+        int a(Guard g) { ONE_X.setsX(this); if (all[0] == 5) { all[1] = 1; } else { all[1] = 2; } return ONE_X.loadsY(this); }
+        int b(Guard g) { ONE_Y.setsY(this); if (all[0] == 5) { all[1] = 1; } else { all[1] = 2; } return ONE_Y.loadsX(this); }
+        public static void main(String[] args) throws Exception { new JoinedKnownOverBranch().run(new JoinedKnownOverBranch()); }
+    }
+
+    /** The first thread has come back to a monitor three times when it stores in it, and then stores behind it. */
+    static final class StoreAfterObjectsMonitor extends Shape {
+        final Object mine = new Object();
+
+        int a() {
+            synchronized (mine) { }
+            synchronized (mine) { }
+            synchronized (mine) { }
+            synchronized (mine) { x = 1; }
+            y = 1;
+            return 0;
+        }
+
+        int b() { int i = y; VarHandle.fullFence(); int j = x; return 10 * i + j; }
+        public static void main(String[] args) throws Exception { new StoreAfterObjectsMonitor().run(); }
+    }
+
+    /** An array's, that nobody has taken before. */
+    static final class StoreAfterArraysMonitor extends Shape {
+        int a() { synchronized (all) { x = 1; } y = 1; return 0; }
+        int b() { int i = y; VarHandle.fullFence(); int j = x; return 10 * i + j; }
+        public static void main(String[] args) throws Exception { new StoreAfterArraysMonitor().run(); }
+    }
+
+    /** The first thread's own monitor, until the second takes it. */
+    static final class OwnMonitorShared extends Shape {
+        final Object mine = new Object();
+
+        int a() {
+            synchronized (mine) { }
+            synchronized (mine) { }
+            synchronized (mine) { }
+            synchronized (mine) { x = 1; return y; }
+        }
+
+        int b() { synchronized (mine) { y = 1; return x; } }
+        public static void main(String[] args) throws Exception { new OwnMonitorShared().run(); }
+    }
+
+    /** The same with one that begins as somebody's own. */
+    static final class OwnBufferShared extends Shape {
+        final StringBuffer mine = new StringBuffer();
+
+        int a() { synchronized (mine) { x = 1; return y; } }
+        int b() { synchronized (mine) { y = 1; return x; } }
+        public static void main(String[] args) throws Exception { new OwnBufferShared().run(); }
+    }
+
+    /** One thread enters the monitors of ten objects three times each, and that of one more once. */
+    static final class ManyOwnMonitors {
+        public static void main(String[] args) {
+            for (int i = 0; i <= 10; i++) {
+                ManyOwnMonitors it = new ManyOwnMonitors();
+                for (int n = i < 10 ? 3 : 1; n > 0; n--) {
+                    synchronized (it) { }
+                }
+            }
+            System.out.println("done");
+        }
     }
 
     /** A third thread waits on the monitor that the first leaves before it loads. */

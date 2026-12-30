@@ -113,6 +113,8 @@ there and back
   rstep (rs) [TIMES]     back to before its last step
   rgo (rc) [POINT...]    back to the last time that a thread stood at one of these or at a breakpoint; `rgo store Class.field`
                          is who wrote it last
+  replay-continue [POINT...], replay-next [TIMES], replay-step [TIMES], replay-finish
+                         forward again through what was gone back over, where all threads do what they did
   back [TIMES]           before the last command that changed something
   keep NAME, restore NAME   a name for this moment, and back to it; `keep` alone lists the names and their step counts
   save FILE, load FILE   the whole session: the world, and what there is to go back over
@@ -894,6 +896,32 @@ class Debugger:
         self.call = 0
         self.show_place()
 
+    def do_replay_continue(self, words: list[str]) -> None:
+        points = [as_point(p) for p in self.checked(self.points_in(words))] or self.points
+        at = self.world.replay_continue(*points) if points else None
+        if at is not None:
+            self.who, self.number, self.call = at.who, at.who[0], 0
+        elif points:
+            self.say("no thread comes there again: this is the end of what was gone back over")
+        else:
+            self.world.replay_steps(sys.maxsize)
+        self.show_place()
+
+    def replay(self, forward: Callable[[Thread], object], words: list[str]) -> None:
+        for _ in range(int(words[0]) if words else 1):
+            forward(self.thread)
+        self.call = 0
+        self.show_place()
+
+    def do_replay_next(self, words: list[str]) -> None:
+        self.replay(Thread.replay_next_line, words)
+
+    def do_replay_step(self, words: list[str]) -> None:
+        self.replay(Thread.replay_step, words)
+
+    def do_replay_finish(self, words: list[str]) -> None:
+        self.replay(Thread.replay_step_out, words)
+
     def do_begin(self, words: list[str]) -> None:
         self.run([determino.begins(" ".join(words))])
 
@@ -1301,10 +1329,14 @@ COMMANDS = {
     "delete": Command(Debugger.do_delete, Effect.SESSION),
     "begin": Command(Debugger.do_begin, Effect.WORLD),
     # there and back
-    "rline": Command(Debugger.do_rline, Effect.WORLD, short=("rn",)),
-    "rout": Command(Debugger.do_rout, Effect.WORLD, short=("ro",)),
-    "rstep": Command(Debugger.do_rstep, Effect.WORLD, short=("rs",)),
-    "rgo": Command(Debugger.do_rgo, Effect.WORLD, short=("rc",)),
+    "rline": Command(Debugger.do_rline, Effect.WORLD, short=("rn", "reverse-next")),
+    "rout": Command(Debugger.do_rout, Effect.WORLD, short=("ro", "reverse-finish")),
+    "rstep": Command(Debugger.do_rstep, Effect.WORLD, short=("rs", "reverse-step")),
+    "rgo": Command(Debugger.do_rgo, Effect.WORLD, short=("rc", "reverse-continue")),
+    "replay-continue": Command(Debugger.do_replay_continue, Effect.WORLD),
+    "replay-next": Command(Debugger.do_replay_next, Effect.WORLD),
+    "replay-step": Command(Debugger.do_replay_step, Effect.WORLD),
+    "replay-finish": Command(Debugger.do_replay_finish, Effect.WORLD),
     "back": Command(Debugger.do_back),
     "keep": Command(Debugger.do_keep),
     "restore": Command(Debugger.do_restore, Effect.HISTORY),

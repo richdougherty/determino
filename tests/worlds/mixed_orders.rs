@@ -176,3 +176,20 @@ fn a_jdk_25s_monitors_give_a_real_jvms_output_in_mixed_orders_on_an_arm_without_
 fn who_watches_a_directory_is_told_the_same_in_mixed_orders() {
     mixed("Watches", include_str!("../guests/Watches.expected"), "plain", 1..3);
 }
+
+/// Monitors that OpenJ9 keeps for a thread and takes away again: what the programs give is the same as with no orders.
+#[test]
+fn openj9s_monitors_change_nothing_that_the_library_gives_in_mixed_orders_on_x86() {
+    let on = |main: &str, memory: &str| {
+        let mut w = from_the_start(CLASSES, main, Memory::named(memory).unwrap());
+        w.machines[0].set_jvm("openj9").unwrap();
+        start(w)
+    };
+    for main in ["Library", "Wider", "Timed", "Carried"] {
+        let mut plain = on(main, "plain");
+        plain.run_cooperative(u64::MAX).unwrap();
+        let mut w = on(main, "x86");
+        until(&mut w, MAIN, "spawn");
+        mixed_on(w, &plain.console(0), "x86", 1..3, None);
+    }
+}

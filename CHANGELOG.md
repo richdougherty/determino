@@ -1,5 +1,14 @@
 # Changes
 
+## 0.87.0, 31 December 2026
+
+- Java can [go back in time](docs/guides/debugger.md#step-backwards-in-time): after `world.recordHistory(true)`, use `undo`, `redo`, `reverseContinue`, and `reverseSteps` of `World`, and `reverseNextLine`, `reverseStep`, and `reverseStepOut` of `EmulatedThread`. New in Java too: `thread.nextLine()`, `stepInto()`, and `stepOut()`.
+- After going back, a thread can go forward again through the recorded run, where all other threads do what they did: `thread.replay_next_line()`, `replay_step()`, and `replay_step_out()`, and `replay-continue`, `replay-next`, `replay-step`, and `replay-finish` in the debugger. Any other action starts a different run.
+- **Renamed:** `world.on_to(...)` is `world.replay_continue(...)`, and in JavaScript `onTo` is `replayContinue` and `backBy` is `reverseSteps`. Python has `world.reverse_steps(n)` and `world.replay_steps(n)` as well.
+- OpenJ9 [reserves a monitor for one thread](docs/reference/emulated/openj9.md#monitors-reserved-for-one-thread), as a real one does: on `x86` the monitors of `StringBuffer` and `Random`, on `power` those of all objects except arrays. The thread then enters and leaves the monitor without a barrier until another thread wants it. `machine.look("locks")` lists the reserved monitors.
+- With OpenJ9 on `x86`, compiled code enters a monitor that the thread already holds without waiting for its stores. On `power`, the interpreter has a full barrier there.
+- OpenJ9's compiler [joins regions of one monitor](docs/reference/emulated/openj9.md#joined-regions) where a real one does: those of synchronized methods, also across branches and checks. It leaves `synchronized` blocks apart.
+
 ## 0.86.0, 31 December 2026
 
 - `thread.evaluate("list.size() > 3")` in Python, Java, and JavaScript returns the value of a [Java expression](docs/guides/debugger.md#evaluate-a-java-expression) in one of a thread's active calls. The methods it calls run in a copy of the world, so the world itself does not change. The debugger's `print` command and an editor's watches, hovers, and breakpoint conditions accept such expressions too.

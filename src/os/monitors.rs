@@ -5,7 +5,9 @@
 //! What JVMs do differently there is in [`MonitorRules`].
 
 use crate::guest::{Answer, MonitorActor, MonitorRules, Request, Stop};
-use crate::memory::Key;
+use crate::memory::hotspot::Runs;
+use crate::memory::{Fences, Key};
+use crate::os::reservations::{self, Reservations, Word};
 use crate::os::{stop, Body, Machine, Process, Program, Thread};
 use determino_base::clock::{Clock, Deadline};
 use serde::{Deserialize, Serialize};
@@ -50,6 +52,9 @@ pub struct Monitors {
     /// then keeps the monitor as more than a mark in its object for a while (inflated), or it may not.
     #[serde(default)]
     pub contended: BTreeSet<u64>,
+    /// Which are kept for one thread, where the JVM does that.
+    #[serde(default)]
+    pub reservations: Reservations,
     /// By thread: who waited for the mutex that it has just let go, one of whom it is still to wake.
     pub wakes: BTreeMap<u32, Vec<u32>>,
     /// Threads that wait to be notified, and were woken though they weren't.
@@ -154,6 +159,19 @@ impl Monitors {
     }
 }
 
+/// By what a thread enters a monitor.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Enters {
+    /// Nobody has it: by the few instructions that the interpreter or the compiler has for that.
+    Free,
+    /// By a compare-and-swap in the JVM, as its lock word isn't that of an ordinary one.
+    InTheJvm,
+    /// It is the thread's already, or kept for it.
+    Again,
+    /// The same with no locked instruction where others would have one: see [`Process::enters_again_without_a_lock`].
+    AgainWithoutALock,
+}
+
 impl Machine {
     /// HotSpot 21 notifies in two steps: it takes the thread out of the wait set, and then writes down that it was
     /// notified. A thread that wakes by itself, by an interrupt or as its time is over, looks at both without the monitor.
@@ -201,20 +219,39 @@ impl Process {
             {
                 false
             }
+            // Who has it reserved is halted first, and all that it did is done then.
             Request::Lock(a) | Request::TryLock(a, MonitorActor::Code)
-                if m.is_held_by(*a, self.owner(t)) && self.enters_again_without_a_lock(*a) =>
+                if self.is_reserved_for_another(t, *a).is_some_and(|o| !memory.at_rest(o)) =>
+            {
+                false
+            }
+            Request::Lock(a) | Request::TryLock(a, MonitorActor::Code)
+                if self.enters_by(t, *a) == Enters::AgainWithoutALock =>
             {
                 true
             }
             Request::TryLock(a, MonitorActor::Code) => {
-                m.is_kept_from(*a, self.owner(t)) || memory.can_enter(t, *a, !is_free(a))
+                m.is_kept_from(*a, self.owner(t))
+                    || match self.enters_by(t, *a) {
+                        Enters::Free => memory.can_enter(t, *a, false),
+                        Enters::InTheJvm => memory.can_enter_in_the_jvm(t, *a),
+                        Enters::Again | Enters::AgainWithoutALock => memory.can_enter(t, *a, true),
+                    }
+            }
+            // It is still kept for the thread, and no other has to hear of it.
+            Request::Unlock(a, MonitorActor::Code)
+                if self.lock_word(*a) == (Word::Reserved { by: Some(t) }) && !self.leaves_a_kept_one_by_a_swap(t) =>
+            {
+                true
             }
             Request::Unlock(a, MonitorActor::Code) if memory.ways_to_leave(t).is_some() => {
                 self.ways_to_let_go(t, *a) > 0
             }
             // It lets it go once more, and still has it.
             Request::Unlock(a, MonitorActor::Code)
-                if memory.reentrant_unlock_unordered() && m.locks.get(a).is_some_and(|l| l.1 > 1) =>
+                if memory.reentrant_unlock_unordered()
+                    && !(memory.has_store_buffers() && self.leaves_a_kept_one_by_a_swap(t))
+                    && m.locks.get(a).is_some_and(|l| l.1 > 1) =>
             {
                 true
             }
@@ -256,22 +293,63 @@ impl Process {
 
     /// Whether the thread enters a monitor that it has already with no locked instruction: HotSpot from JDK 25 looks
     /// at its own list of what it holds, where JDK 21 tries the object's mark first and fails. Not one that a thread
-    /// waits on: there the try is made in both.
-    fn enters_again_without_a_lock(&self, a: u64) -> bool {
-        let is_hotspot_25 = matches!(&self.program, Program::Jvm(j)
-            if j.flavour == crate::jvm::flavour::Flavour::HotSpot && j.version.0 >= 25);
-        is_hotspot_25 && !self.monitors.waiting.contains_key(&a)
+    /// waits on: there the try is made in both. OpenJ9's compiled code for x86 looks at the lock word, and its interpreter
+    /// tries first.
+    fn enters_again_without_a_lock(&self, t: u32, a: u64) -> bool {
+        use crate::jvm::flavour::Flavour;
+        let Program::Jvm(j) = &self.program else { return false };
+        !self.monitors.waiting.contains_key(&a)
+            && match j.flavour {
+                Flavour::HotSpot => j.version.0 >= 25,
+                Flavour::OpenJ9 => self.memory.has_store_buffers() && self.runs(t) == Runs::Compiled,
+            }
+    }
+
+    /// What runs the thread's method, as far as the memory's instructions hang on it.
+    fn runs(&self, t: u32) -> Runs {
+        let own = || self.jvm_thread(t).map_or(Runs::Interpreter, |(j, t)| t.runs(j));
+        self.memory.runs(t).unwrap_or_else(own)
+    }
+
+    /// Whether the thread lets a monitor go that stays its own, or is kept for it, by a compare-and-swap: OpenJ9's
+    /// interpreter from JDK 24 on, on x86 and POWER. Otherwise a plain store does it, with no barrier.
+    fn leaves_a_kept_one_by_a_swap(&self, t: u32) -> bool {
+        let is_openj9_24 = matches!(&self.program, Program::Jvm(j)
+            if j.version.0 >= 24 && reservations::has(j, &self.memory).is_some());
+        is_openj9_24 && self.runs(t) == Runs::Interpreter
+    }
+
+    fn enters_by(&self, t: u32, a: u64) -> Enters {
+        let is_its_own = self.monitors.is_held_by(a, self.owner(t));
+        match self.lock_word(a) {
+            Word::Flat if !is_its_own => Enters::Free,
+            Word::Flat => self.enters_again(t, a),
+            Word::Reserved { by: Some(by) } if by == t => self.enters_again(t, a),
+            // A virtual thread took it on another carrier: see [`Process::is_moved`].
+            Word::Reserved { by: Some(_) } if is_its_own => self.enters_again(t, a),
+            _ => Enters::InTheJvm,
+        }
+    }
+
+    fn enters_again(&self, t: u32, a: u64) -> Enters {
+        if self.enters_again_without_a_lock(t, a) {
+            Enters::AgainWithoutALock
+        } else {
+            Enters::Again
+        }
     }
 
     pub(super) fn ways_to_let_go(&self, t: u32, a: u64) -> usize {
         let is_held_once = self.monitors.locks.get(&a).is_none_or(|l| l.1 == 1);
-        self.memory.ways_to_leave(t).filter(|_| is_held_once).unwrap_or(1)
+        let stays_its_own = !is_held_once || self.lock_word(a) == Word::Reserved { by: Some(t) };
+        self.memory.ways_to_leave(t).filter(|_| !stays_its_own).unwrap_or(1)
     }
 
     /// Whether compiled code can go on and leave the monitor later: nobody waits for that.
     pub(super) fn can_let_go_later(&self, t: u32, a: u64) -> bool {
         let m = &self.monitors;
         m.locks.get(&a).is_some_and(|l| *l == (self.owner(t), 1))
+            && self.lock_word(a) == Word::Flat
             && self.memory.can_put_off_leaving(
                 t,
                 m.waiting.contains_key(&a),
@@ -296,10 +374,12 @@ impl Process {
                 self.takes(t, a, 1);
                 return Ok(Answer::Done);
             }
-            Request::TryLock(a, _) => {
+            Request::TryLock(a, by) => {
                 let is_there = !self.monitors.is_kept_from(a, who);
                 if is_there {
                     self.takes(t, a, 1);
+                } else if by == MonitorActor::Code {
+                    self.is_cancelled(a);
                 }
                 is_there as i64
             }
@@ -313,6 +393,9 @@ impl Process {
                     }
                     Some((o, n)) if *o == who => {
                         *n -= 1;
+                        if by == MonitorActor::Code && self.leaves_a_kept_one_by_a_swap(t) {
+                            self.memory.fence_of(t, Fences::Full, 0);
+                        }
                         0
                     }
                     _ => return stop("unlocking what the thread doesn't hold"),
@@ -328,6 +411,7 @@ impl Process {
                 let Some((_, times)) = self.monitors.locks.get(&a).copied().filter(|l| l.0 == who) else {
                     return stop("waiting on what the thread doesn't hold");
                 };
+                self.is_inflated(a);
                 self.is_to_wake(t, self.wait_for(a));
                 let thread = (!leaves).then_some(t);
                 self.monitors.waiting.entry(a).or_default().push(Waiter { who, times, thread, looks: false });
@@ -424,13 +508,14 @@ impl Process {
     }
 
     fn takes(&mut self, t: u32, a: u64, times: u32) {
-        let who = self.owner(t);
-        let l = self.monitors.locks.entry(a).or_insert((who, 0));
-        l.1 += times;
-        if l.1 == times {
-            self.memory.enter(t, a);
-        } else {
-            self.memory.enters_again(t);
+        self.is_moved(t, a);
+        let (who, by) = (self.owner(t), self.enters_by(t, a));
+        self.notes_an_enter(t, a);
+        self.monitors.locks.entry(a).or_insert((who, 0)).1 += times;
+        match by {
+            Enters::Free => self.memory.enter(t, a),
+            Enters::InTheJvm => self.memory.enter_in_the_jvm(t, a),
+            Enters::Again | Enters::AgainWithoutALock => self.memory.enters_again(t),
         }
         self.monitors.has_come(a, who);
     }
@@ -442,7 +527,14 @@ impl Process {
         if !self.wait_for(a).is_empty() {
             self.monitors.contended.insert(a);
         }
-        self.memory.leave(t, a, way, inflated);
+        self.is_moved(t, a);
+        match self.lock_word(a) {
+            Word::Reserved { .. } if self.leaves_a_kept_one_by_a_swap(t) => self.memory.fence_of(t, Fences::Full, 0),
+            // Nobody else hears of it: see [`crate::memory::Memory::hands_over`].
+            Word::Reserved { .. } => {}
+            // By a compare-and-swap in the JVM, as one that is inflated.
+            word => self.memory.leave(t, a, way, inflated || word != Word::Flat),
+        }
         self.monitors.is_free(a, self.rules())
     }
 

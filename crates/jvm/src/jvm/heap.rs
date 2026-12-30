@@ -62,6 +62,23 @@ impl Jvm {
         self.make(class, size, Kind::Array(count))
     }
 
+    /// Where the next object will be.
+    pub fn next_address(&self) -> u64 {
+        8 * self.owners.len() as u64
+    }
+
+    /// The class of the object there, if OpenJ9 has a word for its monitor in it: all but arrays have one.
+    pub fn class_with_a_lock_word(&self, at: u64) -> Option<u32> {
+        let o = self.object(at as i64).ok().filter(|o| o.at == at)?;
+        matches!(o.kind, Kind::Instance | Kind::Lambda(_) | Kind::Mirror(_)).then_some(o.class)
+    }
+
+    /// Whether it is the JDK's class of one of these names.
+    pub fn is_one_of_the_boot_loaders(&self, class: u32, names: &[&str]) -> bool {
+        let c = &self.classes[class as usize];
+        names.contains(&&*c.name) && c.file.as_ref().is_some_and(|f| f.loader == 0)
+    }
+
     /// As `Instrumentation` tells it, or the heap's own count.
     pub(crate) fn size_of(&self, reference: i64) -> Result<u64, Trouble> {
         let o = self.object(reference)?;

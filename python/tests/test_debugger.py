@@ -215,6 +215,16 @@ class Talks(unittest.TestCase):
         self.assertTrue(self.say("settle", "views Buffers.x").endswith("  Thread-1   1"))
         self.assertIn("not a field or element", self.say("views Buffers.none"))
 
+    def test_forward_again_through_what_was_gone_back_over(self):
+        self.say("until Buffers.main:16", "go")
+        end = self.debugger.world.copy()
+        self.assertIn("16", self.say("reverse-continue Buffers.main:16"))
+        self.assertIn("17", self.say("replay-next"))
+        self.say("replay-step")
+        self.assertIn("store Buffers.y", self.say("replay-continue store Buffers.y"))
+        self.assertIn("no thread comes there again", self.say("replay-continue Buffers.main:16"))
+        self.assertTrue(self.debugger.world.same_as(end))
+
     def test_it_goes_back_to_who_wrote_a_field_last(self):
         self.assertIn("ended with 0", self.say("go"))
         end = self.debugger.world.copy()

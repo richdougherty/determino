@@ -117,6 +117,76 @@ public final class EmulatedThread {
         return this;
     }
 
+    /** Runs the thread alone to the next line of source, over the methods that it calls. */
+    public EmulatedThread nextLine() {
+        return line("next line", "over");
+    }
+
+    /** Runs the thread alone to the next line of source, or to the first line of a method that it calls. */
+    public EmulatedThread stepInto() {
+        return line("next line", "into");
+    }
+
+    /** Runs the thread alone until its current call has returned to its caller. */
+    public EmulatedThread stepOut() {
+        return line("next line", "out");
+    }
+
+    private EmulatedThread line(String what, String goes) {
+        if (!world.truth(what, number, goes)) {
+            throw new NotReachedException(this + (what.startsWith("replay") ? ": no later line in the history"
+                    : " did not come to another line: next step is " + (isGone() ? "none" : nextStep())));
+        }
+        return this;
+    }
+
+    /**
+     * Steps back to the beginning of the previous source line, in the same call or its caller. From within a line, steps
+     * back to its beginning. Requires {@link World#recordHistory}, as do all methods that go back or replay.
+     */
+    public EmulatedThread reverseNextLine() {
+        return travel("reverse line", "no earlier line in the history");
+    }
+
+    /** Steps back to before the thread's last step: a memory access, a lock, or a system operation. */
+    public EmulatedThread reverseStep() {
+        return travel("reverse step", "no earlier step in the history");
+    }
+
+    /** Steps back to where the current call was made: the thread stands before the call, in the method that made it. */
+    public EmulatedThread reverseStepOut() {
+        return travel("reverse out", "its caller is not in the history");
+    }
+
+    /**
+     * Replays forward through rewound history to this thread's next source line, over the methods that it calls. All threads
+     * act as they did. If the thread comes to no further line, throws {@link NotReachedException}, and the world is at the
+     * end of its history.
+     */
+    public EmulatedThread replayNextLine() {
+        world.requireHistory();
+        return line("replay line", "over");
+    }
+
+    /** Replays forward until the current call has returned, as {@link #replayNextLine}. */
+    public EmulatedThread replayStepOut() {
+        world.requireHistory();
+        return line("replay line", "out");
+    }
+
+    /** Replays forward to before this thread's next step, as {@link #replayNextLine}. */
+    public EmulatedThread replayStep() {
+        return travel("replay step", "no later step in the history");
+    }
+
+    private EmulatedThread travel(String how, String why) {
+        world.requireHistory();
+        if (!world.truth(how, number)) {
+            throw new NotReachedException(this + ": " + why);
+        }
+        return this;
+    }
+
     /**
      * Returns what this thread would touch if it ran alone from here until it stands at one of these points: each value
      * it would load or store, and each object whose monitor it would use. The world stays as it is; the thread runs in a

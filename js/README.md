@@ -29,7 +29,7 @@ console.log(machine.console);                 // left: -60
 | `machine.views("Till.balance")` | what memory has, and what each thread may load |
 | `thread.evaluate(expression, {call, variables})` | `{type, value}` of a Java expression, such as `list.get(0).name`, in one of the thread's active calls. The methods it calls run in a copy of the world |
 | `machine.viewsAt(address)`, `machine.referencesTo(object)` | the same of what is at an address; the addresses that have a reference to an object |
-| `world.history = true`, `.undo()`, `.redo()`, `.reverseContinue(point)`, `.backBy(steps)` | steps back and forward through execution |
+| `world.history = true`, `.undo()`, `.redo()`, `.reverseContinue(point)`, `.replayContinue(point)`, `.reverseSteps(n)`, `.replaySteps(n)` | steps back and forward through execution |
 | `world.races()`, `.lostUpdates()` | list the data races of the run, and the updates that another thread's write can undo |
 | `world.traffic()` | lists what threads read from connections and wrote to them |
 | `world.hits(points)` | lists each time from now to the end of the history that a thread stands at one of the points |

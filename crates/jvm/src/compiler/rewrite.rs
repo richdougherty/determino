@@ -93,7 +93,7 @@ impl Graph<'_> {
     }
 
     /// What is wide goes: whoever took a state from it takes the one that it took.
-    fn goes_away(&mut self, w: N) {
+    pub(super) fn goes_away(&mut self, w: N) {
         let states = std::mem::take(&mut self.nodes[w].states);
         for n in 0..self.nodes.len() {
             if let Some(s) = self.slice_of(n) {
@@ -261,7 +261,7 @@ impl Graph<'_> {
                 continue;
             }
             while let End::Goto(to) = self.blocks[b].end {
-                if to == b || to == 0 || *self.blocks[to].before != [b] {
+                if to == b || to == 0 || *self.blocks[to].before != [b] || self.apart.contains(&b) {
                     break;
                 }
                 let last = self.blocks[to].clone();
@@ -272,6 +272,9 @@ impl Graph<'_> {
                 self.blocks[to].end = End::None;
                 self.blocks[to].before.clear();
                 into.insert(to, b);
+                if self.apart.remove(&to) {
+                    self.apart.insert(b);
+                }
             }
         }
         for n in &mut self.nodes {
@@ -415,6 +418,7 @@ impl Graph<'_> {
                 || self.load_goes(jvm, draw, &mut refused)?
                 || self.store_goes(jvm, draw, &mut refused)
                 || self.lock_goes(jvm, draw, &mut refused)
+                || self.by_statements && self.regions_join(jvm, draw, &mut refused)
                 || self.store_leaves(jvm, draw, &mut refused)?;
             if !goes {
                 return Ok(());
@@ -864,8 +868,8 @@ impl Graph<'_> {
         false
     }
 
-    /// Two regions of one lock become one, or one within another goes. Of objects that others can have. OpenJ9's compiler
-    /// has both too, and for two regions to become one it wants no call and no access that isn't plain between them.
+    /// Two regions of one lock become one, or one within another goes. Of objects that others can have. For OpenJ9's
+    /// compiler only the second is here, and [`Graph::regions_join`] has the first.
     fn lock_goes(&mut self, jvm: &Jvm, draw: &mut Draw, refused: &mut BTreeSet<(N, N)>) -> bool {
         let alive = self.alive();
         let is = |g: &Graph, n: N, ins| alive.contains(&n) && g.nodes[n].op == Op::Wide(Some(ins));
@@ -878,7 +882,11 @@ impl Graph<'_> {
             let has = held.iter().any(|h| is(self, *h, Ins::Enter) && self.nodes[*h].of[0] == on);
             let is_call = |b: B| matches!(&self.blocks[b].end, End::Call(.., e) if e.locks.contains(&n));
             let calls = || self.blocks_there().into_iter().any(is_call);
-            if has && !calls() && !goes.is_empty() && refused.insert((n, n)) {
+            // Regions that were joined can have an exit in common.
+            let is_one_of_two =
+                self.by_statements && self.locks.iter().any(|o| *o.0 != n && o.1 .0.iter().any(|l| goes.contains(l)));
+            let may = !self.by_statements || self.took_in_a_monitor() && !self.is_a_class(jvm, on) && !is_one_of_two;
+            if has && may && !calls() && !goes.is_empty() && refused.insert((n, n)) {
                 let what = || format!("{} within another", self.named(jvm, n));
                 if draw.pick(About::Lock, 2, what) == 0 {
                     for b in &mut self.blocks {
@@ -889,6 +897,9 @@ impl Graph<'_> {
                     goes.iter().chain([&n]).for_each(|w| self.goes_away(*w));
                     return true;
                 }
+            }
+            if self.by_statements {
+                continue;
             }
             // The region before it on the same object, with nothing but plain loads and stores between.
             let mut last = None;
