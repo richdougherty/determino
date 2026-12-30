@@ -576,23 +576,28 @@ impl Machine {
             return Ok(None);
         }
         let (bytes, now) = (process.bytes(t, bytes), self.now());
-        // Family, port and address, the last two with their first byte first.
-        let six = self.system.family_of_ipv6();
-        let to = match to.map(|to| self.processes[p as usize].bytes(t, to)).as_deref() {
-            // On macOS the first of the family's two is how long it is.
-            Some([2, 0, a, b, ip @ ..] | [_, 2, a, b, ip @ ..]) if ip.len() >= 4 => {
-                let ip = Ip::of_bytes(&ip[..4]).expect("four bytes");
-                Some(Address { ip, port: u16::from_be_bytes([*a, *b]) })
-            }
-            Some([f, g, a, b, _, _, _, _, ip @ ..]) if ip.len() >= 16 && (*f == six || *g == six) => {
-                let ip = Ip::of_bytes(&ip[..16]).expect("sixteen bytes");
-                Some(Address { ip, port: u16::from_be_bytes([*a, *b]) })
-            }
-            Some(_) => return Err("EINVAL"),
+        let to = match to.map(|to| self.processes[p as usize].bytes(t, to)) {
+            Some(to) => Some(self.address_in(&to).ok_or("EINVAL")?),
             None => None,
         };
         let (from, to) = self.sockets.send(s, to, bytes.len(), now)?;
         Ok(Some((s, from, to, bytes)))
+    }
+
+    /// The address that a program wrote down for the kernel: family, port and address, the last two with their first byte
+    /// first.
+    pub(crate) fn address_in(&self, words: &[u8]) -> Option<Address> {
+        let six = self.system.family_of_ipv6();
+        match words {
+            // On macOS the first of the family's two is how long it is.
+            [2, 0, a, b, ip @ ..] | [_, 2, a, b, ip @ ..] if ip.len() >= 4 => {
+                Some(Address { ip: Ip::of_bytes(&ip[..4])?, port: u16::from_be_bytes([*a, *b]) })
+            }
+            [f, g, a, b, _, _, _, _, ip @ ..] if ip.len() >= 16 && (*f == six || *g == six) => {
+                Some(Address { ip: Ip::of_bytes(&ip[..16])?, port: u16::from_be_bytes([*a, *b]) })
+            }
+            _ => None,
+        }
     }
 
     /// What a way to this end holds that can arrive, or none of it. `n`: so many bytes at the most, or all.

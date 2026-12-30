@@ -119,7 +119,7 @@ impl World {
         code.extend([Goto(to), Goto(to + 1)]);
         let mut bytecode = vec![0; to as usize];
         bytecode.extend([RETURNED, THREW]);
-        let made = jvm.made("the debugger's call", n, n, code);
+        let made = jvm.made("debugger call", n, n, code);
         jvm.methods[made as usize].bytecode = bytecode;
         jvm.methods[made as usize].handlers.push(Handler { from: 0, to, at: to + 1, class: None });
         let found = thread.asked(jvm, made, &arguments).ok_or(NotStopped)?;
@@ -153,7 +153,7 @@ impl World {
         }
         let why = match ended {
             Err(stop) => Some(stop.0),
-            Ok((Ended::Long, _)) => Some(format!("it takes more than {ALONE} steps")),
+            Ok((Ended::Long, _)) => Some(format!("exceeded {ALONE} steps")),
             Ok(_) => self.waits().into_iter().find(|w| w.who == who).map(|w| {
                 let on = w.on.map_or(String::new(), |on| format!(" on {on}"));
                 let owner = w.owner.and_then(|o| self.thread_name(o)).map_or(String::new(), |o| format!(", owner {o}"));

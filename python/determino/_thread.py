@@ -217,7 +217,7 @@ class Thread:
         calls = self.calls
         # The first is called by a method that the JVM makes up, which is of no class.
         if len(calls) < 2 or not calls[1].class_name:
-            raise NotReached(f"{self} is in its first call, which returns to nothing: run it to its end")
+            raise NotReached(f"{self} is in its root frame and cannot return; run it to completion")
         point = Point("next", len(calls) - 1, 0)
         return self._world.run(until={self: point}, only=[] if all else [self], hold=hold)
 
@@ -279,7 +279,7 @@ class Thread:
         cannot provide it here, NotReached."""
         older = f"older {self._step_id}/{back}"
         if older not in self._world.possible_steps():
-            raise NotReached(f"{self} cannot get an older value of {self.next_step}")
+            raise NotReached(f"{self} cannot read a stale value at {self.next_step}")
         self._world.step(older)
         return self
 
@@ -289,7 +289,7 @@ class Thread:
         one that can be put off (which handles it), NotReached."""
         high = f"high {self._step_id}"
         if high not in self._world.possible_steps():
-            raise NotReached(f"{self} is not at two halves; next step is {self.next_step}")
+            raise NotReached(f"{self} is not at a split 64-bit access; next step is {self.next_step}")
         self._world.step(high)
         return self.step()
 
@@ -316,7 +316,7 @@ class Thread:
         and the thread switches to that code. See `Machine.compile` for accepted arguments."""
         loop = self._world._native.until_a_loop(self.who)
         if loop is None:
-            raise NotReached(f"{self} left the method, or is waiting, before the loop began again: next step is {self.next_step}")
+            raise NotReached(f"{self} exited the method or blocked before the next loop iteration; next step is {self.next_step}")
         compiled = self.process._compile(*loop, number, ways)
         self._world.step(f"over {self._step_id}")
         return compiled
@@ -325,7 +325,7 @@ class Thread:
         """Runs this thread alone until it stands before a call ("stack"), a new object ("heap"), the start of a thread
         ("start"), or a "system call"; `fail` can then make that operation fail."""
         if not self._world._native.until_it_can_fail(self.who, what):
-            raise NotReached(f"{self} did not reach such a place: next step is {self.next_step}")
+            raise NotReached(f"{self} did not reach target; next step is {self.next_step}")
         return self
 
     def fail(self, error: str = "") -> None:
@@ -359,7 +359,7 @@ class Thread:
         takes effect when that time elapses; until then, the thread stays blocked in it. 0 ends the delay. If the thread is
         not paused before a failable system call, raises `NotReached`."""
         if seconds < 0:
-            raise ValueError("a delay can't be negative")
+            raise ValueError("delay cannot be negative")
         if not self._world._native.step(f"delay {self._step_id}/{round(seconds * 1e9)}"):
             raise NotReached(f"{self} is not at a system call: next step is {self.next_step}")
 

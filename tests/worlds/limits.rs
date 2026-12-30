@@ -78,7 +78,7 @@ fn a_limit_on_open_files_below_what_is_open_closes_nothing() {
     let said = w.console(0);
     assert!(said.contains("Selector: opened\n"), "{said}");
     assert!(said.contains("room for 0\n  FileInputStream: java.io.FileNotFound"), "{said}");
-    assert!(w.look("os", 0).unwrap().contains("at most 2 descriptors in each process"));
+    assert!(w.look("os", 0).unwrap().contains("at most 2 file descriptors per process"));
     w.must_step(Step::Power(0)).unwrap();
     assert_eq!(w.machines[0].most_open, 2);
     w.must_step("open-files 0/-1".parse().unwrap()).unwrap();
@@ -199,7 +199,7 @@ fn on_x86_a_look_for_room_waits_for_all_stores() {
         }
     }
     w.must_step(Step::Fail(0, 0, 0)).unwrap();
-    assert_eq!(w.describe(step(MAIN)), "0/0/0 room, in vain");
+    assert_eq!(w.describe(step(MAIN)), "0/0/0 allocation that must fail");
     while w.can().unwrap().contains(&drain) {
         assert!(!w.step(step(MAIN)).unwrap());
         w.must_step(drain).unwrap();
@@ -218,7 +218,7 @@ fn what_cant_fail_isnt_let_fail_and_nothing_changes() {
     until(&mut w, MAIN, "write fd 1");
     let before = w.clone();
     assert_eq!("fail 0/0/0".parse(), Ok(Step::Fail(0, 0, 0)));
-    assert_eq!(w.describe(Step::Fail(0, 0, 0)), "fail 0/0/0 it needs an error's name, as in fail 0/0/1/EIO");
+    assert_eq!(w.describe(Step::Fail(0, 0, 0)), "fail 0/0/0 requires an error name, e.g. fail 0/0/1/EIO");
     assert!(!w.step(Step::Fail(0, 0, 0)).unwrap());
     assert!(!w.step(Step::Fail(0, 0, 9)).unwrap());
     assert!(w == before);

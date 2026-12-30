@@ -118,11 +118,11 @@ This example starts `Till` from the [tutorial](../tutorial.md), lists available 
 <- {"type": "event", "event": "stopped", "body": {"reason": "entry", "threadId": 1, "allThreadsStopped": true}}
 -> {"seq": 4, "type": "request", "command": "worldFaults", "arguments": {}}
 <- {"type": "response", "success": true, "command": "worldFaults", "body": {"faults": [
-     {"number": 1, "part": "process", "step": "signal 0/0/15", "about": "it gets a signal"},
-     {"number": 2, "part": "process", "step": "kill 0/0", "about": "somebody kills it"},
-     {"number": 3, "part": "machine", "step": "power 0", "about": "the power fails"}]}}
+     {"number": 1, "part": "process", "step": "signal 0/0/15", "about": "the process receives the signal"},
+     {"number": 2, "part": "process", "step": "kill 0/0", "about": "the process is killed (SIGKILL)"},
+     {"number": 3, "part": "machine", "step": "power 0", "about": "power failure"}]}}
 -> {"seq": 5, "type": "request", "command": "worldCommand", "arguments": {"words": "faults power 0"}}
-<- {"type": "response", "success": true, "command": "worldCommand", "body": {"result": "did: power 0 the power fails", "variablesReference": 0, "changed": true}}
+<- {"type": "response", "success": true, "command": "worldCommand", "body": {"result": "did: power 0 power failure", "variablesReference": 0, "changed": true}}
 <- {"type": "event", "event": "stopped", "body": {"reason": "step", "threadId": 1, "allThreadsStopped": true}}
 -> {"seq": 6, "type": "request", "command": "disconnect", "arguments": {}}
 <- {"type": "response", "success": true, "command": "disconnect"}

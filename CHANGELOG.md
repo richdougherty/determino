@@ -1,5 +1,13 @@
 # Changes
 
+## 0.88.0, 31 December 2026
+
+- `world.sockets()` in Python lists each socket with its receive buffer, the bytes in its send buffer or in flight, and the threads and selectors that read or write it: see [which side of a connection is stuck](docs/guides/failures.md#find-out-which-side-of-a-connection-is-stuck). `world.rest()` includes connections that still hold data.
+- `world.network_summary()` in Python compares data sent with data received while the world was observed: bytes dropped on close or reset, and datagrams that failed, were resent, or went undelivered.
+- `thread.fail("EAGAIN")` [fails a send on a non-blocking socket](docs/guides/failures.md#fail-a-send-when-the-send-buffer-is-full) as if the send buffer were full. `possible_errors` and `faults()` include it.
+- `world.traffic()` includes writes that a script cuts short with `short`.
+- **Changed:** error messages, step descriptions, and the printed state use standard terms, such as `spurious wakeup`, `in flight`, `store buffer`, `not runnable`, and `exited with 0`. Scripts and tests that match these texts can need a change; names of steps and methods are the same.
+
 ## 0.87.0, 31 December 2026
 
 - Java can [go back in time](docs/guides/debugger.md#step-backwards-in-time): after `world.recordHistory(true)`, use `undo`, `redo`, `reverseContinue`, and `reverseSteps` of `World`, and `reverseNextLine`, `reverseStep`, and `reverseStepOut` of `EmulatedThread`. New in Java too: `thread.nextLine()`, `stepInto()`, and `stepOut()`.

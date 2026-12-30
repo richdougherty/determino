@@ -69,7 +69,7 @@ class Points(unittest.TestCase):
         w, _ = world("Embrace")
         self.assertEqual(w.run(until="blocks CountDownLatch").thread.name, "left-first")
         # Nobody blocks on a class that isn't there, and the run says so.
-        self.assertIn("no class Objekt is loaded", str(world("Embrace")[0].run(until="blocks Objekt").diagnostics))
+        self.assertIn("class Objekt is not loaded", str(world("Embrace")[0].run(until="blocks Objekt").diagnostics))
 
     def test_the_debugger_takes_them_as_breakpoints_and_checks_their_names(self):
         from determino.debugger import Debugger
@@ -79,7 +79,7 @@ class Points(unittest.TestCase):
         for line in ("break returns Till.pai", "break ArrayList.add from Till.pai", "break throws IllegalArgumentExceptio"):
             said.clear()
             d.command(line)
-            self.assertRegex(" ".join(said), r"near matches: pay|no class IllegalArgumentExceptio ", line)
+            self.assertRegex(" ".join(said), r"near matches: pay|class IllegalArgumentExceptio is not loaded", line)
         self.assertEqual(d.points_in("ArrayList.add from Till.pay throws returns Till.pay".split()),
                          ["ArrayList.add from Till.pay", "throws", "returns Till.pay"])
         d.command("break ArrayList.add from Till.pay")
@@ -105,7 +105,7 @@ class Points(unittest.TestCase):
         self.assertEqual(as_point("ArrayList.add from Till.pay"), method("ArrayList.add", called_from="Till.pay"))
         # Words of a console are no caller.
         self.assertEqual(as_point("says paid from the till").words[0], "says")
-        for text, hint in (("read socket 7000", "expected `reads socket`"), ("enter Till.pay", "a method's name alone, \"Till.pay\""),
+        for text, hint in (("read socket 7000", "expected `reads socket`"), ("enter Till.pay", "use the method name alone, \"Till.pay\""),
                            ("Till", "is not a method, a line or a step"), ("a word or two", "is not a method")):
             with self.assertRaisesRegex(ValueError, hint):
                 as_point(text)

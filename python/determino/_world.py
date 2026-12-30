@@ -13,6 +13,7 @@ from ._determino import World as _NativeWorld
 from ._errors import NotReached
 from ._failed import FailedSyscalls, FileSyscall, FileWatch, each_failed_syscall
 from ._machine import Machine, environment_lines, strings
+from ._network import NetworkSummary, Sockets, SocketState, summary
 from ._points import Point, points_by_thread
 from ._process import Process
 from ._profile import Profile
@@ -392,7 +393,7 @@ class World:
         follow: called with each copy of the world (`World.copy`), to attach to the copy's process whatever plays it there,
             with a copy of the script's own state. Without it, a copy has the process as it is and nothing attached.
 
-        A world with something attached does not go back in itself (`undo`, `reverse_continue`), since the script's state would
+        A world with something attached cannot rewind (`undo`, `reverse_continue`), since the script's state would
         not go back with it: keep a copy and go on from that."""
         self._attached[process._id] = act
         if follow is not None:
@@ -415,7 +416,7 @@ class World:
         threads: Optional[list[Thread]] = None
         for h in several(hold):
             if isinstance(h, Point):
-                raise ValueError(f"{h}: a run holds threads, not points: name the thread, or give a pattern of names")
+                raise ValueError(f"{h}: expected a thread name or pattern, not a point")
             if not isinstance(h, str) or h in ("disk", "network", "time") or is_pattern(h):
                 held.append(h)
                 continue
@@ -495,7 +496,7 @@ class World:
         self._require_no_script()
         self._require_history()
         if steps < 0:
-            raise ValueError("a number of steps is not negative")
+            raise ValueError("step count cannot be negative")
         self._native.goes_by(steps, forward)
 
     def _travel_to(self, points: tuple, forward: bool) -> Optional[Thread]:
@@ -530,8 +531,7 @@ class World:
 
     def _require_no_script(self) -> None:
         if self._attached:
-            raise ValueError("a world with a process that a script plays does not go back in itself: keep a copy "
-                             "(World.copy) and go on from that")
+            raise ValueError("a world with a scripted process cannot rewind: copy the world (World.copy) and continue from the copy")
 
     def _require_history(self) -> None:
         if not self._native.history:
@@ -556,7 +556,8 @@ class World:
 
     def step(self, step: str) -> None:
         if not self._native.step(step):
-            raise ValueError(f"cannot happen now: {self._native.describe(step)}")
+            about = self._native.describe(step)
+            raise ValueError(f"cannot happen now: {about if len(about) <= 200 else about[:200] + '...'}")
 
     def cut(self, a: Machine, b: Machine) -> None:
         """Drops all network traffic between two machines in both directions. For one way only, use `step("cut 0/1")` (from
@@ -574,7 +575,7 @@ class World:
         already in transit keeps the latency it was sent with. For one direction only, use `step("latency 0/1/50000000")`: 50 milliseconds
         from machine 0 to 1."""
         if seconds < 0:
-            raise ValueError("a latency can't be negative")
+            raise ValueError("latency cannot be negative")
         for one, other in ((a, b), (b, a)):
             self.step(f"latency {one.number}/{other.number}/{round(seconds * 1e9)}")
 
@@ -663,6 +664,18 @@ class World:
     def _traffic(native, port: Optional[int]) -> list[Traffic]:
         all = [Traffic(*t) for t in native.traffic()]
         return [t for t in all if port is None or str(port) in (t.local.rpartition(":")[2], t.remote.rpartition(":")[2])]
+
+    def sockets(self) -> Sockets:
+        """Lists the sockets of all machines with their buffers and the threads and selectors that use them (`SocketState`).
+        `print(world.sockets())` shows which side of a connection is stuck: a receive buffer that no thread or selector reads,
+        a write that waits for a full receive buffer, or two ends that are both blocked in a read."""
+        return Sockets(SocketState(self, *s) for s in self._native.sockets())
+
+    def network_summary(self) -> NetworkSummary:
+        """Returns what became of all data that was sent while the world was observed (`observe`): for each connection the
+        bytes written, read, buffered, in flight, and dropped, and the datagrams that failed, were resent, or were not
+        delivered. Observe the world from the start. Connections with the same addresses and ports count as one."""
+        return summary(self)
 
     def detect_races(self, on: bool = True) -> None:
         """Looks for data races from now on; `races` returns them. Like the notes of `observe`, what it keeps lies beside the

@@ -139,7 +139,7 @@ class Editor(unittest.TestCase):
             told = self.asks("setVariable", variablesReference=of, name=name, value=value)["value"]
             self.assertEqual(told, {"amount": "7"}.get(value, value))
             self.assertEqual(self.opened(of)[name]["value"], told)
-        self.assertIn("can't be", self.refused("setVariable", variablesReference=local, name="who", value="12"))
+        self.assertIn("cannot be", self.refused("setVariable", variablesReference=local, name="who", value="12"))
         self.assertIn("modify the field itself", self.refused("setVariable", variablesReference=memory, name="opened", value="1"))
         # The program goes on with them.
         self.asks("next", threadId=self.at)
@@ -300,7 +300,7 @@ class Editor(unittest.TestCase):
         self.assertEqual((step["step"], step["thread"], step["name"]), ("0/0/0", "0/0/0", "main"))
         self.asks("continue", threadId=1)
         ended = self.until("stopped")
-        self.assertEqual(ended["text"], 'deadlock: 0/0/1 "left-first", 0/0/2 "right-first" wait for one another')
+        self.assertEqual(ended["text"], 'deadlock: 0/0/1 "left-first", 0/0/2 "right-first" are waiting for each other')
         found = self.asks("worldThreads")
         left, right = [t for t in found["threads"] if t["name"].endswith("-first")]
         self.assertEqual(ended["threadId"], left["id"])
@@ -350,7 +350,7 @@ class Editor(unittest.TestCase):
         # Against a moment that was kept, and without observing.
         self.asks("worldCommand", words="keep here")
         self.assertEqual(self.asks("worldChanges", name="here")["rows"], [{"text": "nothing changed", "kind": "more"}])
-        self.assertIn("nothing kept as her; near matches: here", self.refused("worldChanges", name="her"))
+        self.assertIn("no snapshot named her; near matches: here", self.refused("worldChanges", name="her"))
         self.asks("worldCommand", words="observe off")
         self.assertEqual(self.asks("worldOrigin", **where), {"shown": "not observed: `observe on` notes it from then on", "observed": False})
 
@@ -362,15 +362,15 @@ class Editor(unittest.TestCase):
         found = [(f["part"], f["step"]) for f in faults if not f["step"].startswith("signal ")]
         self.assertEqual(found, [("process", "kill 0/0"), ("machine", "power 0")])
         self.assertEqual([f["number"] for f in faults], list(range(1, len(faults) + 1)))
-        self.assertEqual(faults[-1]["about"], "the power fails")
+        self.assertEqual(faults[-1]["about"], "power failure")
         # The list alone moves nothing.
         self.assertEqual(self.asks("worldCommand", words="faults")["changed"], False)
         done = self.asks("worldCommand", words="faults power 0")
-        self.assertEqual((done["result"], done["changed"]), ("did: power 0 the power fails", True))
+        self.assertEqual((done["result"], done["changed"]), ("did: power 0 power failure", True))
         self.until("stopped")
-        self.assertIn("not a fault that can be done now", self.asks("worldCommand", words="faults lose 1")["result"])
+        self.assertIn("cannot inject fault now", self.asks("worldCommand", words="faults lose 1")["result"])
         self.until("stopped")
-        # The fault that was refused left nothing to go back over.
+        # The fault that was refused left already at the start of the session.
         self.asks("worldCommand", words="back")
         self.assertEqual(self.stops()[1:], ("shop.Till.main", 36))
 

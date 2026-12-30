@@ -78,8 +78,8 @@ fn numbers_are_as_in_java() {
             ("1 / 0.0", "double inf"),
             ("true ^ false", "boolean true"),
             ("1 < 2 ? 'y' : 'n'", "char y"),
-            ("!1", "! doesn't go with a int"),
-            ("1 + true", "+ doesn't go with a int and a boolean"),
+            ("!1", "! cannot be applied to int"),
+            ("1 + true", "+ cannot be applied to int and boolean"),
         ],
     );
 }
@@ -116,7 +116,7 @@ fn names_are_locals_and_fields() {
             ("(Special) this", "java.lang.ClassCastException: class Evaluates cannot be cast to class Special"),
             ("missing", "cannot find symbol: missing"),
             ("no.such.Thing", "cannot find symbol: no.such.Thing"),
-            ("n.x", "int is no object"),
+            ("n.x", "int is not an object"),
             ("next.missing", "Evaluates$Special has no field missing"),
             ("Evaluates.count", "Evaluates has no static field count"),
             ("n = 3", "=: assignments aren't supported"),
@@ -154,11 +154,11 @@ fn methods_are_chosen_as_java_does() {
             ("Math.max(n, 9L)", "long 9"),
             ("nothing()", "void"),
             ("fails(n)", "java.lang.IllegalStateException: no 5"),
-            ("adds()", "no Evaluates.adds takes ()"),
-            ("adds(1L)", "no Evaluates.adds takes (long)"),
+            ("adds()", "no overload of Evaluates.adds takes ()"),
+            ("adds(1L)", "no overload of Evaluates.adds takes (long)"),
             ("missing(1)", "cannot find method missing"),
             ("Evaluates.who()", "Evaluates.who isn't static"),
-            ("n.who()", "a int has no methods"),
+            ("n.who()", "int has no methods"),
             ("none.length()", "java.lang.NullPointerException: length() of null"),
         ],
     );
@@ -207,7 +207,7 @@ fn a_call_that_needs_another_thread_is_told_of() {
     assert_eq!(found, "int 1");
     w = before.clone();
     let found = told(&mut w, MAIN, 0, "Evaluates.locks()");
-    assert!(found.starts_with("Evaluates.locks doesn't return with the other threads stopped: BLOCKED"), "{found}");
+    assert!(found.starts_with("Evaluates.locks did not return while other threads were suspended: BLOCKED"), "{found}");
     assert!(found.ends_with(", owner holds"), "{found}");
     assert!(w == before, "{found}");
 }

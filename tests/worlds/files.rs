@@ -96,7 +96,7 @@ fn a_read_of_the_console_waits_until_something_is_typed_and_exit_ends_all_thread
     w.type_text(0, "two\nbye\n");
     w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), "you said one\nyou said two\n");
-    assert!(w.look("threads", 0).unwrap().contains("ended with 3"), "{}", w.look("threads", 0).unwrap());
+    assert!(w.look("threads", 0).unwrap().contains("exited with 3"), "{}", w.look("threads", 0).unwrap());
 }
 
 /// What the program reads when it starts again after a power failure, with how the console stood when it failed. The
@@ -584,7 +584,7 @@ fn a_page_that_is_written_in_place_can_be_half_old_and_half_new_after_a_power_cu
     assert!(w.run_until(MAIN, "sync fd").unwrap());
     let Ok(determino::disk::Place::Node(file)) = w.machines[0].disk.find("/header") else { panic!() };
     let tears = |from, to| format!("tear 0/{file}/0/{from}/{to}").parse::<Step>().unwrap();
-    assert!(w.describe(tears(0, 512)).ends_with("the drive has written a part of /header"));
+    assert!(w.describe(tears(0, 512)).ends_with("the drive has written part of the page of /header"));
     assert!(!w.step(tears(0, 100)).unwrap(), "no whole sector");
     for (from, to, found) in [(0, 512, "found 2 and 1"), (512, 4096, "found 1 and 2")] {
         let mut w = w.clone();

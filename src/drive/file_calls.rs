@@ -33,7 +33,7 @@ impl FromStr for SyscallFault {
         let known = crate::disk::system::error_named(word);
         known
             .map(SyscallFault::Error)
-            .ok_or_else(|| format!("there is no error {word:?}, as in \"EIO\", and it isn't \"disk_full\""))
+            .ok_or_else(|| format!("unknown error {word:?}; expected an errno such as \"EIO\" or \"disk_full\""))
     }
 }
 

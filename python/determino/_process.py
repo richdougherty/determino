@@ -65,7 +65,7 @@ class _ProcessBase:
             raise ValueError(f"there are {len(found)} threads named {name!r} on {self}; `threads` contains them, oldest first")
         if found:
             return found[0]
-        raise NotReached(f"there is no thread named {name!r} on {self} right now; use `begin` to advance until one starts")
+        raise NotReached(f"no thread named {name!r} on {self}; use `begin` to advance until one starts")
 
     def begin(self, name: str, hold: Union[Hold, Iterable[Hold]] = (), *, max_steps: int = 100_000_000) -> Thread:
         """Returns the thread with this name at its very beginning. If it has not started yet, runs all non-held threads until it
@@ -157,7 +157,7 @@ class _ProcessBase:
             return None
         found = self._world._native.thing(self._id, v)
         if found is None:
-            raise ValueError(f"there is no object at {v}")
+            raise ValueError(f"no object at {v}")
         if found[0] == "text":
             return found[2]
         return (Array if found[0] == "array" else Object)(Process(self._world, *self._id), v)
@@ -264,7 +264,7 @@ class _ProcessBase:
         if number is None:
             number = self._world._native.number_for(self._id, method, entry, choose)
         elif ways:
-            raise ValueError("a number already sets every choice: leave out the named ones")
+            raise ValueError("a number already sets all choices: omit the named arguments")
         self._world.step(f"compile {self._step_id}/{method}/{entry}/{number}")
         made = [c for c in self._world._native.compiled(self._id, method) if c[:2] == (entry, number)]
         return Compiled(*made[-1])

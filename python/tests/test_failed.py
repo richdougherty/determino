@@ -59,7 +59,7 @@ class FailedSyscalls(unittest.TestCase):
         w, jvm = world("Reports")
         found = w.each_failed_syscall(says, only=lambda call: call.call == "write")
         self.assertEqual([(r.call.number, r.outcome) for r in found.runs], [(3, "AssertionError: False is not true")])
-        with self.assertRaisesRegex(ValueError, "there is no error"):
+        with self.assertRaisesRegex(ValueError, "unknown error"):
             w.each_failed_syscall(says, "ENOSPACE")
 
     def test_an_outcome_that_depends_on_more_than_its_world_is_refused(self):

@@ -20,6 +20,7 @@ mod rests;
 mod run;
 mod setup;
 mod show;
+mod sockets;
 pub mod state;
 mod touches;
 pub mod views;
@@ -38,6 +39,7 @@ pub use rests::*;
 pub use run::*;
 pub use setup::*;
 pub use show::COMPONENTS;
+pub use sockets::{SocketState, Undelivered};
 pub use touches::Touch;
 
 use crate::compiler::graph::Choice;
@@ -108,7 +110,7 @@ impl World {
             return Ok(());
         }
         // It changed nothing, so this is what it was.
-        stop(format!("a step that can't happen here: {}", self.describe(s)))
+        stop(format!("step cannot occur here: {}", self.describe(s)))
     }
 
     /// Lets one thread go on alone until it stands before a step whose description has this text. False: it waits, or
@@ -140,7 +142,7 @@ impl World {
         let machine = self.machines.get_mut(m as usize).ok_or("no such machine")?;
         let p = machine.java(java)?;
         if starts && !self.run_until_main((m, p, 0), |_, _| {}).map_err(|e| e.to_string())?.0 {
-            return Err(format!("its JVM doesn't come to its main class: {}", self.console(m)));
+            return Err(format!("JVM did not reach main class: {}", self.console(m)));
         }
         Ok(p)
     }
@@ -173,9 +175,9 @@ impl World {
         });
         if might_wait && !ready {
             let process = machine.processes.get(p as usize).filter(|p| p.ended.is_none());
-            let thread = machine.scripted(p).filter(|_| process.is_some()).ok_or("the process has ended")?;
+            let thread = machine.scripted(p).filter(|_| process.is_some()).ok_or("process has exited")?;
             if thread.is_in_call() {
-                return Err(format!("it is still in the last call:\n{}", thread.format_state()));
+                return Err(format!("still in final call:\n{}", thread.format_state()));
             }
             return Ok(None);
         }
@@ -196,7 +198,7 @@ impl World {
         let told = machine.scripted(p).and_then(|t| t.result()).or(ended.then_some(CallResult::Nothing));
         if told.is_none() {
             if might_wait && one_request.is_some() {
-                return Err("a call that the kernel said could go did not finish".into());
+                return Err("ready syscall did not complete".into());
             }
             match before {
                 Some(before) => *self = before,

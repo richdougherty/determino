@@ -471,7 +471,7 @@ fn a_copy_of_what_was_recorded_goes_back_and_on_without_the_system() {
     assert!(*c.world() == end && c.machines[0].now() > clock + 8_000_000_000);
     assert_eq!(had(&c), Some(CallResult::Bytes(b"typed\n".into())));
     assert_eq!(fake.asked(), [""; 0]);
-    assert!(h.undo().unwrap_err().0.contains("a copy of this one"));
+    assert!(h.undo().unwrap_err().0.contains("only a copy of this world"));
     // After its end there is nothing outside.
     c.machines[0].set_scripted_call(0, call("open", &["a", "r"])).unwrap();
     assert!(c.run(&Run::default()).unwrap_err().0.contains("the recording ends"));
@@ -504,7 +504,7 @@ fn in_a_recording_one_goes_along_what_was_done() {
     c.back_by(steps).unwrap();
     assert_eq!(c.run(&Run { most: 1, ..Run::default() }).unwrap(), (Ended::Long, 1));
     assert_eq!(c.steps(), 1);
-    assert!(c.step(Step::Drain(0, 0, 0)).unwrap_err().0.contains("goes as it went"));
+    assert!(c.step(Step::Drain(0, 0, 0)).unwrap_err().0.contains("within a recorded run"));
     assert_eq!(c.run(&Run::default()).unwrap(), (Ended::Rests, steps - 1));
     assert_eq!(c.machines[0].console, b"ab");
     assert_eq!(fake.asked(), ["output a", "output b"]);

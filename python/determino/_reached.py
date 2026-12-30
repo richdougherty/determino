@@ -77,7 +77,7 @@ def object_lines(roots: Iterable[object]) -> list[str]:
         if class_name(o) in OF_THE_JVM:
             continue
         if shown_objects == MOST_OBJECTS:
-            lines.append(f"... and more: {MOST_OBJECTS} objects are shown")
+            lines.append(f"... and more ({MOST_OBJECTS} objects shown)")
             break
         shown_objects += 1
         if isinstance(o, Array):

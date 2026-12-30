@@ -90,7 +90,7 @@ impl FromStr for Line {
             Some(&"run") => words.next(),
             _ => return s.parse().map(Line::Step),
         };
-        let wrong = || format!("this is no run: {s}");
+        let wrong = || format!("invalid run description: {s}");
         let number = |w: Option<&str>| w.and_then(|w| w.parse::<u64>().ok()).ok_or_else(wrong);
         let mut run = Run { most: number(words.next())?, ..Run::default() };
         while let Some(word) = words.next() {
@@ -183,7 +183,7 @@ impl History {
         let start = file.fill_buf().map_err(|e| e.to_string())?;
         if !start.starts_with(b"{\"determino\":") {
             let world = serde_json::from_reader::<_, World>(file);
-            return world.map(History::from).map_err(|e| format!("this version can't read the world in {path}: {e}"));
+            return world.map(History::from).map_err(|e| format!("this version cannot read world in {path}: {e}"));
         }
         let end = start.iter().skip(13).position(|b| *b == b',').map_or(start.len(), |n| n + 13);
         let by = String::from_utf8_lossy(&start[13..end]).trim_matches('"').to_string();

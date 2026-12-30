@@ -107,7 +107,7 @@ class Exports(unittest.TestCase):
             for c in ("go Hasty.main", f"test {shlex.quote(str(path))}", f"save {shlex.quote(saved)}", f"load {shlex.quote(saved)}",
                       "go", f"test {shlex.quote(str(path))}", f"test {shlex.quote(str(path))}"):
                 d.command(c)
-            self.assertIn("does not know what it began with", "\n".join(said))
+            self.assertIn("initial state of session is unknown", "\n".join(said))
             self.assertIn("exists", said[-1])
             names = {}
             exec(path.read_text(encoding="utf-8"), names)
@@ -173,7 +173,7 @@ class Talks(unittest.TestCase):
             self.say("chaos off")
             self.assertIsNone(self.debugger.chaos)
         self.assertGreater(len(ends), 1)
-        self.assertIn("which seed", self.say("chaos"))
+        self.assertIn("specify chaos seed", self.say("chaos"))
 
     def test_a_disk_and_the_time_stand_still_and_the_power_fails(self):
         w = determino.World()
@@ -190,7 +190,7 @@ class Talks(unittest.TestCase):
         self.assertIn("no process 7", self.say("kill 7"))
         self.say("mend 1", "clock -3600", "power")
         # What was printed before stays to be read.
-        self.assertIn("ended with 0", self.say("machine 0", "go"))
+        self.assertIn("exited with 0", self.say("machine 0", "go"))
         self.assertEqual(len(self.debugger.machine.console.splitlines()), 2)
 
     def test_a_program_is_killed_and_that_is_gone_back_over(self):
@@ -199,7 +199,7 @@ class Talks(unittest.TestCase):
         self.assertIn(self.debugger.machine.processes[0].status, (137, 1))
         self.say("back")
         self.assertIsNone(self.debugger.machine.processes[0].status)
-        self.assertIn("ended with 0", self.say("go"))
+        self.assertIn("exited with 0", self.say("go"))
 
     def test_a_field_is_shown_as_each_thread_has_it(self):
         self.say("begin Thread-0", "until load Buffers.y", "hold", "begin Thread-1")
@@ -222,23 +222,23 @@ class Talks(unittest.TestCase):
         self.assertIn("17", self.say("replay-next"))
         self.say("replay-step")
         self.assertIn("store Buffers.y", self.say("replay-continue store Buffers.y"))
-        self.assertIn("no thread comes there again", self.say("replay-continue Buffers.main:16"))
+        self.assertIn("no thread reaches that point before the end of recorded history", self.say("replay-continue Buffers.main:16"))
         self.assertTrue(self.debugger.world.same_as(end))
 
     def test_it_goes_back_to_who_wrote_a_field_last(self):
-        self.assertIn("ended with 0", self.say("go"))
+        self.assertIn("exited with 0", self.say("go"))
         end = self.debugger.world.copy()
         said = self.say("rgo store Buffers.x")
         self.assertIn("Thread-0", said)
         self.assertIn(":8", said)
         self.assertEqual("0", self.say("print Buffers.x"))
-        self.assertIn("since the beginning", self.say("rc store Buffers.x"))
+        self.assertIn("no thread has reached that point", self.say("rc store Buffers.x"))
         with tempfile.TemporaryDirectory() as folder:
             file = str(pathlib.Path(folder) / "saved")
             # It looks at who is at work there, and not at the main thread, which waits.
             self.assertIn(said.splitlines()[0], self.say(f'save "{file}"', f'load "{file}"'))
         self.assertTrue(self.say("script").startswith("run "))
-        self.assertIn("ended with 0", self.say("go"))
+        self.assertIn("exited with 0", self.say("go"))
         self.assertEqual(self.debugger.machine.console, end.machines[0].console)
 
     def test_it_goes_back_by_lines_and_steps(self):
@@ -253,7 +253,7 @@ class Talks(unittest.TestCase):
         self.assertGreater(len(inside), 1)
         # Nothing of line 15 is left to do.
         self.assertIn("Buffers.main:16", self.say("out"))
-        self.assertIn("first call", self.say("out"))
+        self.assertIn("root frame", self.say("out"))
         self.say("rline", "into")
         self.assertEqual(self.say("where").splitlines(), inside)
         self.assertIn("Buffers.main:15", self.say("rout"))
@@ -267,11 +267,11 @@ class Talks(unittest.TestCase):
         self.say("break Buffers:16")
         self.assertIn("main at Buffers.main:16", self.say("go"))
         there = self.debugger.world.copy()
-        self.assertIn("ended with 0", self.say("go"))
+        self.assertIn("exited with 0", self.say("go"))
         self.assertIn("Buffers.main:16", self.say("back"))
         self.assertTrue(self.debugger.world.same_as(there))
         self.assertIn("console 0| 0,1", self.say("go"))
-        self.assertIn("only 2 available to go back over", self.say("back 5"))
+        self.assertIn("only 2 commands to undo", self.say("back 5"))
 
     def test_lines_go_over_calls_and_into_them(self):
         self.say("until Buffers.main:15")
@@ -334,7 +334,7 @@ class Talks(unittest.TestCase):
         self.say(f"set @{at}.names = null")
         self.assertEqual("None", self.say(f"print @{at}.names"))
         self.assertIn("has no field name", self.say(f"print @{at}.name"))
-        self.assertIn("has 3 elements", self.say(f"print @{at}.coins[3]"))
+        self.assertIn("out of bounds for array of length 3", self.say(f"print @{at}.coins[3]"))
 
     def test_fields_are_those_of_the_threads_own_process(self):
         w = determino.World()
@@ -358,31 +358,31 @@ class Talks(unittest.TestCase):
 
     def test_a_run_that_rests_says_why(self):
         self.embrace()
-        self.assertEqual(self.say("why"), "a thread can go")
+        self.assertEqual(self.say("why"), "a thread can continue")
         said = self.say("go").splitlines()
         self.assertRegex(said[0], r"after \d+ steps, nothing more can happen")
-        self.assertEqual(said[1], 'deadlock: 0/0/1 "left-first", 0/0/2 "right-first" wait for one another')
+        self.assertEqual(said[1], 'deadlock: 0/0/1 "left-first", 0/0/2 "right-first" are waiting for each other')
         self.assertRegex(said[2], r'  0/0/1 "left-first" BLOCKED on java.lang.Object@\d+, held by 0/0/2 "right-first"')
         self.assertEqual(self.say("why").splitlines(), said[1:])
         # A thread that cannot reach another line says the same.
         self.assertIn("did not reach another line: deadlock: 0/0/1", self.say("thread left-first", "line"))
         # Of a program that is over, the end is said, and nothing else.
         self.setUp()
-        self.assertRegex(self.say("go"), r"nothing more can happen\nmachine 0: the program ended with 0\nconsole 0")
-        self.assertEqual(self.say("why"), "over: no thread is left")
+        self.assertRegex(self.say("go"), r"nothing more can happen\nmachine 0: the program exited with 0\nconsole 0")
+        self.assertEqual(self.say("why"), "done: no threads remaining")
 
     def test_a_name_that_is_not_there_is_refused_with_those_near_it(self):
         self.assertEqual(self.say("brek Buffers.main"), "unknown command 'brek'; near matches: break, free, born; try help")
         for wrong, why in {"break Buffers.mian": "Buffers has no method mian; near matches: main",
                            "break store Buffers.z": "Buffers has no field z; there are: ra, rb, x, y",
-                           "break Bufers.main": "no class Bufers is loaded or on the class path; near matches: Buffers",
-                           "break Bufers:16": "no class Bufers is loaded or on the class path; near matches: Buffers",
-                           "until new Bufers": "no class Bufers is loaded",
-                           "go lock Bufers": "no class Bufers is loaded",
+                           "break Bufers.main": "class Bufers is not loaded or on the class path; near matches: Buffers",
+                           "break Bufers:16": "class Bufers is not loaded or on the class path; near matches: Buffers",
+                           "until new Bufers": "class Bufers is not loaded",
+                           "go lock Bufers": "class Bufers is not loaded",
                            "rgo store Buffers.z": "Buffers has no field z",
                            "watch Buffers.main": "Buffers has no field main; it is a method",
                            "break Buffers.x": "Buffers has no method x; it is a field: `watch Buffers.x` stops before each write of it",
-                           "catch Bufers": "no class Bufers is loaded"}.items():
+                           "catch Bufers": "class Bufers is not loaded"}.items():
             self.assertIn(why, self.say(wrong), wrong)
         self.assertEqual(self.say("break"), "no breakpoints")
         # A class that comes later, of the program or of the JDK, is known all the same; and one of the JDK is said to be unchecked.
@@ -403,7 +403,7 @@ class Talks(unittest.TestCase):
         self.assertRegex(self.say("go"), r"Thread-1 at Buffers.lambda\$main\$1:13: store Buffers.rb = 1")
         self.assertIn("nothing more can happen", self.say("go"))
         self.assertIn("Buffers has no field rx", self.say("watch changes Buffers.rx"))
-        self.assertIn("watch what?", self.say("watch changes"))
+        self.assertIn("specify field to watch", self.say("watch changes"))
 
     def test_an_exception_is_caught_by_its_class(self):
         w = determino.World()
@@ -432,13 +432,13 @@ class Talks(unittest.TestCase):
         self.assertEqual(self.say("break blocks Object"), "0 blocks Object")
         self.assertRegex(self.say("go"), r"-first at the JVM.s wait for a monitor: lock java.lang.Object")
         self.assertIn("nothing more can happen", self.say("delete 0", "go"))
-        self.assertIn("no class Bufers", self.say("break blocks Bufers"))
+        self.assertIn("class Bufers is not loaded", self.say("break blocks Bufers"))
 
     def test_kept_moments_are_listed_with_their_steps(self):
-        self.assertIn("nothing is kept", self.say("keep"))
+        self.assertIn("no snapshots", self.say("keep"))
         self.say("keep start", "until Buffers.main:16", "keep later")
         self.assertRegex(self.say("keep"), r"start: after 0 steps\nlater: after \d+ steps")
-        self.assertIn("nothing kept as latr; near matches: later", self.say("restore latr"))
+        self.assertIn("no snapshot named latr; near matches: later", self.say("restore latr"))
 
     def till(self, **more):
         w = determino.World()
@@ -464,7 +464,7 @@ class Talks(unittest.TestCase):
         self.assertRegex(said, r"balance = 113 \(was 3\)")
         self.assertRegex(said, r"THREADS\n  0/0/0 main: shop\.Till\.main:36 -> shop\.Till\.main:39\n  0/0/1 other: ended")
         self.assertRegex(self.say("go shop.Till:40", "changes"), r"CONSOLE\n  0\| 113$")
-        self.assertIn("nothing kept as befor; near matches: before", self.say("changes befor"))
+        self.assertIn("no snapshot named befor; near matches: before", self.say("changes befor"))
 
     def test_what_is_the_jdks_own_in_a_list_of_changes(self):
         from determino.debugger import is_the_jdks
@@ -478,13 +478,13 @@ class Talks(unittest.TestCase):
             self.assertEqual(is_the_jdks(name, by, made), expected, (name, by))
 
     def test_a_refused_command_leaves_nothing_to_go_back_over(self):
-        self.assertEqual(self.say("back"), "nothing to go back over: this is where the session began")
+        self.assertEqual(self.say("back"), "already at the start of the session")
         self.say("line")
         self.assertIn("no link is cut", self.say("heal"))
         self.assertIn("nowhere what?", self.say("until nowhere"))
         self.assertEqual(len(self.debugger.undo), 1)
         self.say("back")
-        self.assertEqual(self.say("back"), "nothing to go back over: this is where the session began")
+        self.assertEqual(self.say("back"), "already at the start of the session")
 
     def test_changes_after_going_back_are_those_of_the_way_back(self):
         self.till()
@@ -503,12 +503,12 @@ class Talks(unittest.TestCase):
         self.assertRegex(self.say("who till.balance"), r"^till\.balance = 103: " + by + r"pay:15, step \d+$")
         self.assertRegex(self.say("who till.coins[1]"), r"^till\.coins\[1\] = 2: " + by + r"<init>:11, step \d+$")
         self.assertRegex(self.say("who shop.Till.opened"), r"^shop\.Till\.opened = 1: " + by + r"main:29, step \d+$")
-        self.assertEqual(self.say("who till"), "till is a local variable: only its own thread stores to it")
+        self.assertEqual(self.say("who till"), "till is a local variable and can only be modified by its own thread")
         self.assertEqual(self.say("who till.nothing"), "<shop.Till@%d> has no field or element nothing" % self.address("till"))
         self.assertRegex(self.say("born till"), r'^<shop\.Till@\d+>: made by 0/0/0 "main" at shop\.Till\.main:30, step \d+$')
         self.assertRegex(self.say("born till.names"), r"made by .* at shop\.Till\.<init>:9, step \d+$")
         self.assertRegex(self.say("born args"), r"^<java\.lang\.String\[\]@\d+>: made by 0/0/0 \"main\" at the JVM's call of main, step \d+$")
-        self.assertIn("which has no address here", self.say("born till.balance"))
+        self.assertIn("which has no address", self.say("born till.balance"))
         self.assertRegex(self.say("references till.names"), r"^shop\.Till@\d+\.names$")
         self.assertIn("no field and no element refers to <shop.Till@", self.say("refs till"))
         # The notes go back with the world: the payment before this one stored the balance then.
@@ -533,7 +533,7 @@ class Talks(unittest.TestCase):
         self.assertEqual(self.say("observe on", "who till.balance").split("\n")[1], "till.balance = 3: not stored to since observing began")
         self.assertRegex(self.say("born till"), r"^<shop\.Till@\d+>: made before observing began$")
         self.assertRegex(self.say("line", "who till.balance"), r"balance = 103: stored by 0/0/0")
-        self.assertEqual(self.say("observe sometimes"), "observe on, or observe off")
+        self.assertEqual(self.say("observe sometimes"), "specify `observe on` or `observe off`")
         self.till(observes=False)
         self.assertEqual(self.say("observe"), "observing is off")
 
@@ -577,8 +577,8 @@ class Talks(unittest.TestCase):
         # It stays when the session goes back, but not to before the object was made.
         self.assertEqual(self.say("back", "print till").split("\n")[-4], f"<shop.Till@{at} (first)>")
         self.assertEqual(self.say("rgo shop.Till.main", "tag").split("\n")[-1], f"first: shop.Till@{at} (not there now)")
-        self.assertIn("tag what with which name?", self.say("tag till"))
-        self.assertIn("untag which name? There are first", self.say("untag second"))
+        self.assertIn("specify object and tag name", self.say("tag till"))
+        self.assertIn("specify tag name to remove; there are first", self.say("untag second"))
         self.assertEqual(self.say("untag first", "tag"), "no tags: `tag WHAT NAME` gives an object a name")
 
     def test_the_thread_that_left_main_is_listed_as_a_jvm_lists_it(self):
@@ -607,7 +607,7 @@ class Talks(unittest.TestCase):
 
     def test_a_machine_without_a_program_has_no_end_to_tell_of(self):
         self.debugger.world.machine("nobody")
-        self.assertRegex(self.say("go"), r"nothing more can happen\nmachine 0: the program ended with 0\nconsole 0")
+        self.assertRegex(self.say("go"), r"nothing more can happen\nmachine 0: the program exited with 0\nconsole 0")
 
     def test_a_profile_goes_on_and_says_where_the_steps_went(self):
         said = self.say("profile")
@@ -620,23 +620,23 @@ class Talks(unittest.TestCase):
     def test_faults_are_listed_by_part_and_one_is_done_by_its_number_or_its_step(self):
         listed = self.say("faults")
         # A machine with Windows has no signal.
-        self.assertRegex(listed, r"^PROCESS\n( +\d+ +signal 0/0/15 +\S.*\n)? +\d+ +kill 0/0 +\S.*\nMACHINE\n +\d+ +power 0 +the power fails$")
+        self.assertRegex(listed, r"^PROCESS\n( +\d+ +signal 0/0/15 +\S.*\n)? +\d+ +kill 0/0 +\S.*\nMACHINE\n +\d+ +power 0 +power failure$")
         count = len(listed.splitlines()) - 2
-        # The list alone changes nothing: there is nothing to go back over, and `record` doesn't write it.
+        # The list alone changes nothing: there is already at the start of the session, and `record` doesn't write it.
         self.assertEqual((self.debugger.undo, self.debugger.recorded), ([], []))
         number = re.search(r"(\d+) +kill 0/0", listed)[1]
-        self.assertEqual(self.say(f"faults {number}"), "did: kill 0/0 somebody kills it")
+        self.assertEqual(self.say(f"faults {number}"), "did: kill 0/0 the process is killed (SIGKILL)")
         self.assertEqual(self.debugger.world.threads, [])
         self.assertNotIn("kill", self.say("faults"))
         self.say("back")
         self.assertEqual(len(self.debugger.world.threads), 1)
-        self.assertIn("did: power 0 the power fails", self.say("faults power 0"))
+        self.assertIn("did: power 0 power failure", self.say("faults power 0"))
         self.assertEqual(self.debugger.world.script()[-1], "power 0")
         # What can't be done is refused, and why.
-        self.assertEqual(self.say("faults 99"), f"there is no fault 99: `faults` lists {count}")
+        self.assertEqual(self.say("faults 99"), f"unknown fault 99; `faults` lists {count} available")
         self.assertIn('no step is written "wander 1"', self.say("faults wander 1"))
-        self.assertIn("not a fault that can be done now: disk-space 0/2", self.say("faults disk-space 0/2"))
-        self.assertIn("not a fault that can be done now: lose 7", self.say("faults lose 7"))
+        self.assertIn("cannot inject fault now: disk-space 0/2", self.say("faults disk-space 0/2"))
+        self.assertIn("cannot inject fault now: lose 7", self.say("faults lose 7"))
 
     def machines(self, count):
         """A debugger for so many machines that send one another datagrams, and what it says to commands."""
@@ -662,11 +662,11 @@ class Talks(unittest.TestCase):
         self.assertEqual(say("partition 0 1 2"), "cut 2 links: 0/2, 2/0")
         self.assertEqual(say("heal"), "mended 6 links: 0/1, 0/2, 1/0, 1/2, 2/0, 2/1")
         self.assertEqual(say("heal"), "no link is cut")
-        # The second `heal` was refused and left nothing to go back over: one `back` is before the first.
+        # The second `heal` was refused and left already at the start of the session: one `back` is before the first.
         say("back")
         self.assertEqual(d.machine.look("links").count(": cut\n"), 6)
-        for wrong, why in (("partition", "partition which machines?"), ("partition 0,3", "there is no machine 3: the machines are 0 to 2"),
-                           ("partition 0,1 1", "machine 1 is in two groups"), ("partition a", "a is not a group of machines")):
+        for wrong, why in (("partition", "specify partition groups"), ("partition 0,3", "unknown machine 3; valid machines are 0 to 2"),
+                           ("partition 0,1 1", "machine 1 appears in multiple partitions"), ("partition a", "a is not a valid machine list")):
             self.assertIn(why, say(wrong))
 
     def test_a_link_with_latency_delivers_after_that_time(self):
@@ -674,8 +674,8 @@ class Talks(unittest.TestCase):
         self.assertEqual(say("latency 1 0.25"), "")
         self.assertIn("link 0 m0 to 1 m1: open, latency 250 ms\n", d.machine.look("links"))
         self.assertEqual("latency 0/1/250000000\nlatency 1/0/250000000", say("script"))
-        self.assertIn("latency to which machine, and how long?", say("latency 1"))
-        self.assertIn("can't be negative", say("latency 1 -1"))
+        self.assertIn("specify target machine and latency", say("latency 1"))
+        self.assertIn("cannot be negative", say("latency 1 -1"))
 
     def test_a_packet_that_a_cut_link_holds_is_seen_and_lost(self):
         d, say = self.machines(2)
@@ -691,15 +691,15 @@ class Talks(unittest.TestCase):
 
     def test_a_bit_of_a_file_is_flipped_on_the_drive(self):
         first = self.debugger.machine.file("/app/Buffers.class")[0]
-        self.assertEqual(self.say("rot /app/Buffers.class 0 7"), "bit 7 of byte 0 of /app/Buffers.class is flipped")
+        self.assertEqual(self.say("rot /app/Buffers.class 0 7"), "flipped bit 7 of byte 0 of /app/Buffers.class")
         self.assertEqual(self.debugger.machine.file("/app/Buffers.class")[0], first ^ 0x80)
         self.assertEqual(self.debugger.world.script()[-1].split("/")[2:], ["0", "7"])
         self.say("back")
         self.assertEqual(self.debugger.machine.file("/app/Buffers.class")[0], first)
         self.assertIn("/app/Nothing.class is not a file on the disk of machine 0", self.say("rot /app/Nothing.class 0"))
-        self.assertIn("cannot be flipped", self.say("rot /app/Buffers.class 0 8"))
-        self.assertIn("cannot be flipped", self.say("rot /app/Buffers.class 99999999"))
-        self.assertIn("rot which byte?", self.say("rot /app/Buffers.class"))
+        self.assertIn("cannot flip bit", self.say("rot /app/Buffers.class 0 8"))
+        self.assertIn("cannot flip bit", self.say("rot /app/Buffers.class 99999999"))
+        self.assertIn("specify file, byte offset", self.say("rot /app/Buffers.class"))
 
     def test_look_shows_a_component_or_some_lines_of_it(self):
         self.say("go")

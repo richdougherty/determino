@@ -31,6 +31,6 @@ def reasons(world: World, points: list[tuple[list[_Who], Point]], held: Iterable
         said = [line.strip() for line in m.console.splitlines() if line.startswith(("Exception in thread ", "Error: "))]
         if said:
             found.append(f"the console of machine {m.number} says: {said[0][:300]}" + (f" (and {len(said) - 1} more)" if said[1:] else ""))
-        found += [f"the program on machine {m.number} has ended with status {p.status}" for p in m.processes
+        found += [f"the program on machine {m.number} has exited with status {p.status}" for p in m.processes
                   if p.status is not None and not world._native.is_scripted(p._id)]
     return found

@@ -32,7 +32,7 @@ class Scope:
     def call(self) -> Call:
         calls = self.thread.calls
         if self.index >= len(calls):
-            raise Refused("the thread has no such call")
+            raise Refused("thread has no such stack frame")
         return calls[self.index]
 
     def evaluate(self, text: str) -> object:
@@ -51,7 +51,7 @@ class Scope:
         """The same, to be stored somewhere: an object that the expression has made is only in a copy of the world."""
         found = self.evaluate(text)
         if isinstance(found, Object) and found._process._world is not self.process._world:
-            raise Refused(f"{text} creates an object, which cannot be stored here")
+            raise Refused(f"{text} allocates an object, which cannot be stored here")
         return found
 
     def read(self, place: str) -> object:
@@ -115,7 +115,7 @@ class Scope:
         """Where a static field, a field of an object or an element of an array is in memory."""
         *before, last = re.findall(PART, place) or [""]
         if not before and self.thread.calls and last in self.call.raw_locals:
-            raise Refused(f"{place} is a local variable: only its own thread stores to it")
+            raise Refused(f"{place} is a local variable and can only be modified by its own thread")
         try:
             return self.process.address_of(place)
         except ValueError:
@@ -157,7 +157,7 @@ def follow(found: object, path: str) -> object:
                 raise Refused(f"{found!r} is not an array")
             n = int(part[1:-1])
             if n >= len(found):
-                raise Refused(f"the array has {len(found)} elements, and none [{n}]")
+                raise Refused(f"index {n} out of bounds for array of length {len(found)}")
             found = found[n]
         elif isinstance(found, Array):
             if part != "length":

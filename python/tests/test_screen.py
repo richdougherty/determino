@@ -139,10 +139,10 @@ class Keys(unittest.TestCase):
 
     def test_going_back_further_than_the_beginning_says_so(self):
         self.screen()
-        self.assertIn("nothing to go back over: this is where the session began", self.after("backspace"))
-        # A command that is refused leaves nothing to go back over either.
+        self.assertIn("already at the start of the session", self.after("backspace"))
+        # A command that is refused leaves already at the start of the session either.
         self.assertIn("no link is cut", self.after(":heal"))
-        self.assertIn("nothing to go back over", self.after("backspace"))
+        self.assertIn("already at the start of the session", self.after("backspace"))
         self.assertRegex(self.after("n", ":heal", "backspace"), r"\n ▶  29 ")
 
     def test_a_part_with_nothing_in_it_says_none(self):
@@ -190,7 +190,7 @@ class Keys(unittest.TestCase):
         self.assertEqual(self.it.cursor, 6)
         self.assertIn("no line here has nothing like it  |", self.after("/nothing like it"))
         shown = self.after("F", "/power")
-        self.assertRegex(shown, r"\n>  power 0 +the power fails")
+        self.assertRegex(shown, r"\n>  power 0 +power failure")
         self.assertRegex(shown, r"\n   kill 0/0 ")
         self.assertRegex(self.after("escape", "0", "/outside"), r"\n> +outside: ")
 
@@ -229,7 +229,7 @@ class Keys(unittest.TestCase):
         self.screen()
         self.assertIn("unknown command 'wach'; near matches: watch, catch", self.after(":wach shop.Till.opened"))
         self.assertIn("shop.Till has no field opned; near matches: opened", self.after(":watch shop.Till.opned"))
-        self.assertIn("no class shop.Tull is loaded or on the class path; near matches: shop.Till", self.after(":break shop.Tull.pay"))
+        self.assertIn("class shop.Tull is not loaded or on the class path; near matches: shop.Till", self.after(":break shop.Tull.pay"))
         self.assertIn("unknown command 'prnt'; near matches: print", self.after(":prnt who"))
         # A class of the JDK that is not loaded yet is taken as it is, and that is said.
         self.assertIn("java.util.concurrent.Phaser is not loaded yet", self.after(":break Phaser.register"))
@@ -251,8 +251,8 @@ class Keys(unittest.TestCase):
         self.assertIn("before = 1000", self.after("n"))
         self.assertIn("coins[1]", self.after(":set this.coins[1] = 50", ":print this.coins"))
         self.assertIn("[1, 50, 5]", self.after())
-        for wrong, why in {"amount = 3000000000": "amount is int, and can't be 3000000000", "amount = true": "can't be true",
-                           "who = 3": "who is java.lang.String, and can't be 3", "this.names = this": "can't be one of shop.Till",
+        for wrong, why in {"amount = 3000000000": "amount is int, cannot be 3000000000", "amount = true": "cannot be true",
+                           "who = 3": "who is java.lang.String, cannot be 3", "this.names = this": "cannot be one of shop.Till",
                            "this.coins[3] = 1": "nothing is there: 3", "nothing = 1": "is not a local"}.items():
             self.assertIn(why, self.after(f":set {wrong}"), wrong)
         self.assertIn("1000", self.after(":print this.balance"))
@@ -282,7 +282,7 @@ class Keys(unittest.TestCase):
                 self.assertIn(expected, shown[key], key)
         self.assertIn("COLLECTABLE", self.after("5", "end"))
         self.assertIn("java.lang.Object: initialized", self.after("0", "tab"))
-        self.assertIn(" hertz", self.after("tab"))
+        self.assertIn(" Hz", self.after("tab"))
         self.assertIn("LOG", self.after("tab"))
         self.assertRegex(self.after("tab"), r"▶  29 +opened\+\+;.*")
         self.assertIn("CONSOLE  machine 0 m0", self.after("shift tab"))
@@ -308,9 +308,9 @@ class Keys(unittest.TestCase):
 
     def test_a_step_is_chosen_with_the_cursor(self):
         self.screen("Buffers", memory="x86", classPath=CLASSES)
-        waiting = "waits in thread 1's buffer: Buffers.x = 1"
+        waiting = "queued in thread 1's store buffer: Buffers.x = 1"
         self.assertIn(waiting, self.after(":begin Thread-0", ":until load Buffers.y", "4"))
-        self.assertIn(", 1 stores in its buffer", self.after())
+        self.assertIn(", 1 stores in store buffer", self.after())
         steps = self.after("3")
         # The steps of threads, each with its thread's name, and below them those of the machine's parts.
         self.assertRegex(steps, r" THREADS *\n>0/0/1 +Thread-0 +at Buffers\.lambda\$main\$0:9: load Buffers\.y")
@@ -388,7 +388,7 @@ class Keys(unittest.TestCase):
     def test_why_nothing_goes_on_is_said_and_the_table_of_threads_shows_who_waits_for_whom(self):
         self.screen("Embrace", classPath=CLASSES)
         ended = self.after("c")
-        self.assertIn(' deadlock: 0/0/1 "left-first", 0/0/2 "right-first" wait for one another  |  left-first at Embrace.lambda$main$1:', ended)
+        self.assertIn(' deadlock: 0/0/1 "left-first", 0/0/2 "right-first" are waiting for each other  |  left-first at Embrace.lambda$main$1:', ended)
         table = self.after("2")
         self.assertRegex(table, r">▶ +0/0/1 +left-first +BLOCKED +java.lang.Object@(\d+) +0/0/2 right-first +0 +Embrace.lambda\$main\$1:\d+")
         self.assertRegex(table, r"\n\*? +0/0/2 +right-first +BLOCKED +java.lang.Object@\d+ +0/0/1 left-first +0 +Embrace")
@@ -413,7 +413,7 @@ class Keys(unittest.TestCase):
         [self.it.key("up") for _ in range(32 - 30)]
         self.assertRegex(self.after("R"), r"▶  30 ")
         # A line without code is refused.
-        self.assertIn("no code at the line of the cursor or after it", self.after("end", "r"))
+        self.assertIn("no code at or after cursor line", self.after("end", "r"))
         [self.it.key("up") for _ in range(42 - 30)]
         # A breakpoint that was there before is there afterwards.
         self.after("b")
@@ -528,16 +528,16 @@ class Keys(unittest.TestCase):
         faults = self.after("n", "F")
         self.assertIn(" FAULTS  that can be done now  line 2 of ", faults)
         # A machine with Windows has no signal.
-        self.assertRegex(faults, r"PROCESS  .*\n(. +signal 0/0/15 +\S.*\n)?. +kill 0/0 +\S.*\n MACHINE  .*\n +power 0 +the power fails")
+        self.assertRegex(faults, r"PROCESS  .*\n(. +signal 0/0/15 +\S.*\n)?. +kill 0/0 +\S.*\n MACHINE  .*\n +power 0 +power failure")
         self.it.lines["FAULTS"] = [f and f["step"] for f in self.it.row_faults].index("kill 0/0")
         killed = self.after("enter")
         # The status line says what was done, and the list is of what can be done now.
-        self.assertRegex(killed, r"\|  did: kill 0/0 somebody kills it")
+        self.assertRegex(killed, r"\|  did: kill 0/0 the process is killed \(SIGKILL\)")
         self.assertRegex(killed, r" FAULTS .* line 2 of 2 .*\n MACHINE  .*\n> +power 0 ")
         self.assertEqual(self.it.threads[0]["name"], "main")
         back = self.after("backspace")
         self.assertRegex(back, r"\n.? +kill 0/0 +\S")
-        self.assertIn("did: power 0 the power fails", self.after("end", "enter"))
+        self.assertIn("did: power 0 power failure", self.after("end", "enter"))
         self.assertRegex(self.after("backspace", "F"), r"▶  30 ")
         self.assertIn("F  FAULTS: the faults that can be done now", self.after("?", "end"))
 
@@ -567,7 +567,7 @@ class Keys(unittest.TestCase):
         self.assertEqual(("packet 1," in lost, "packet 2," in lost), (False, True))
         self.assertIn("cut 2 links: 0/1, 1/0", self.after(":partition 0 1"))
         self.assertRegex(self.after(), r"\n\*  link 0 m0 to 1 m1: cut")
-        self.assertRegex(self.after("8"), r".NOT SAFE YET *\n +every write is safe at once")
+        self.assertRegex(self.after("8"), r".NOT ON DISK YET *\n +every write is on disk at once")
 
     def test_keys_are_named_in_a_line_of_text(self):
         self.assertEqual(keys_of("n n 3 down enter :look disk"), ["n", "n", "3", "down", "enter", *":look disk", "enter"])

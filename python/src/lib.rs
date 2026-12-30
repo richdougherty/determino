@@ -488,6 +488,65 @@ impl PyWorld {
         self.0.traffic().into_iter().map(shown).collect()
     }
 
+    /// The same with datagrams and with what the system refused to take: at the end of each, whether it was a datagram, and
+    /// the error.
+    #[allow(clippy::type_complexity)]
+    fn all_traffic(
+        &self,
+        py: Python<'_>,
+    ) -> Vec<(Who, u64, String, bool, String, String, Py<PyBytes>, bool, Option<String>)> {
+        let shown = |t: &determino::drive::Traffic| {
+            let remote = t.remote.map(|r| r.to_string()).unwrap_or_default();
+            let bytes = PyBytes::new(py, &t.bytes).unbind();
+            let (who, step) = (t.origin.who, t.origin.step);
+            let place = self.0.origin_shown(t.origin);
+            (who, step, place, t.sent, t.local.to_string(), remote, bytes, t.datagram, t.refused.clone())
+        };
+        self.0.all_traffic().into_iter().map(shown).collect()
+    }
+
+    /// Datagrams that were sent and not received: from whom, to whom, the bytes, and whether each is at its socket already.
+    fn undelivered(&self, py: Python<'_>) -> Vec<(String, String, Py<PyBytes>, bool)> {
+        let shown = |d: determino::drive::Undelivered| {
+            (d.from.to_string(), d.to.to_string(), PyBytes::new(py, &d.bytes).unbind(), d.arrived)
+        };
+        self.0.undelivered().into_iter().map(shown).collect()
+    }
+
+    /// Each socket: machine, number, process, `tcp` or `udp`, its state, both addresses, then in one tuple the unread bytes
+    /// and datagrams, the bytes that haven't arrived at the other end and the room, in the next whether the end has come and
+    /// whether it was shut, who sleeps until it can read or write, and whether a selector watches for either.
+    #[allow(clippy::type_complexity)]
+    fn sockets(
+        &self,
+    ) -> Vec<(
+        (u32, u32, Option<u32>),
+        &'static str,
+        String,
+        String,
+        Option<String>,
+        (usize, usize, usize, usize),
+        (bool, bool),
+        (Vec<Who>, Vec<Who>),
+        (bool, bool),
+    )> {
+        let shown = |s: determino::drive::SocketState| {
+            let kind = if s.datagram { "udp" } else { "tcp" };
+            (
+                (s.machine, s.number, s.process),
+                kind,
+                format!("{:?}", s.state).to_lowercase(),
+                s.local.to_string(),
+                s.remote.map(|r| r.to_string()),
+                (s.unread, s.unread_datagrams, s.unsent, s.room),
+                (s.ended, s.shut),
+                (s.readers, s.writers),
+                s.watched,
+            )
+        };
+        self.0.socket_states().into_iter().map(shown).collect()
+    }
+
     /// From now on the data races of each run are noted, or no longer.
     fn detect_races(&mut self, on: bool) {
         self.0.detect_races(on);

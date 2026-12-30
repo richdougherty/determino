@@ -187,7 +187,7 @@ class Machine(_ProcessBase):
         cache and take no time. The data is safe on the drive only when the call returns. The configured latency persists
         across power failures; `0` clears it."""
         if seconds < 0:
-            raise ValueError("a latency can't be negative")
+            raise ValueError("latency cannot be negative")
         self._world.step(f"disk-latency {self.number}/{round(seconds * 1e9)}")
 
     def limit_open_files(self, count: Optional[int]) -> None:
@@ -205,8 +205,8 @@ class Machine(_ProcessBase):
         if number is None:
             raise ValueError(f"{path} is not a file on the disk of machine {self.number}")
         if not self._world._native.step(f"rot {self.number}/{number}/{byte}/{bit}"):
-            raise ValueError(f"bit {bit} of byte {byte} of {path} cannot be flipped: the bit is not 0 to 7, the byte is past the "
-                             "end of the file, its page waits to be written, or the disk is btrfs or APFS")
+            raise ValueError(f"cannot flip bit {bit} of byte {byte} of {path}: the bit must be 0 to 7, the byte within the file, and its page "
+                             "on disk; btrfs and APFS detect flipped bits")
 
     def settle(self) -> None:
         """Flushes all pending stores to memory so all threads see them."""

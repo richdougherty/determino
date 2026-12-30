@@ -173,7 +173,7 @@ class Adapter:
         handler = getattr(self, "on_" + re.sub("[A-Z]", lambda c: "_" + c[0].lower(), name), None)
         try:
             if handler is None:
-                raise Failed(f"{name} not found here")
+                raise Failed(f"{name} not found in current scope")
             body = handler(message.get("arguments") or {})
         except NotModelled as e:
             self.refuse(about, f"not modelled: {e}")
@@ -590,7 +590,7 @@ class Adapter:
         if self.stops_last:
             # The first thread is gone, but the client needs one to go back from.
             return self.stopped("pause", self.thread(1), description="The program has ended",
-                                text=f"It ended with {status or 0}. One can still go back")
+                                text=f"It exited with {status or 0}. One can still go back")
         self.event("exited", exitCode=status or 0)
         self.event("terminated")
 

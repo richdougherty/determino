@@ -65,7 +65,8 @@ fn both_stores_wait_in_their_buffers_and_both_threads_read_zero() {
     }
     let memory = w.look("memory", 0).unwrap();
     assert!(
-        memory.contains("thread 1's buffer: Buffers.x = 1") && memory.contains("thread 2's buffer: Buffers.y = 1"),
+        memory.contains("thread 1's store buffer: Buffers.x = 1")
+            && memory.contains("thread 2's store buffer: Buffers.y = 1"),
         "{memory}"
     );
     for t in [A, B] {
@@ -204,8 +205,8 @@ fn the_call_of_a_native_method_is_a_fence_unless_it_is_compiled_in_place() {
     until(&mut w, B, "load Yields.x");
     until(&mut w, A, "load Yields.y");
     let memory = w.look("memory", 0).unwrap();
-    assert!(memory.contains("thread 2's buffer: Yields.y = 1"), "{memory}");
-    assert!(!memory.contains("thread 1's buffer: Yields"), "{memory}");
+    assert!(memory.contains("thread 2's store buffer: Yields.y = 1"), "{memory}");
+    assert!(!memory.contains("thread 1's store buffer: Yields"), "{memory}");
 }
 
 /// All that this program of `Shapes` can print, in every order that its two threads' accesses can act in, from where
@@ -408,7 +409,7 @@ fn the_interpreter_has_a_full_barrier_behind_a_native_method_that_c2_has_in_plac
         // A has stored and has called `getClass()`: at its load the store is still its own only if it was compiled.
         until(&mut w, A, " load Shapes$StoreBufferingOverNative");
         let memory = w.look("memory", 0).unwrap();
-        assert_eq!(memory.contains("thread 1's buffer: Shapes"), compiled, "compiled: {compiled}\n{memory}");
+        assert_eq!(memory.contains("thread 1's store buffer: Shapes"), compiled, "compiled: {compiled}\n{memory}");
     }
 }
 
@@ -1090,11 +1091,11 @@ fn on_x86_openj9_leaves_a_monitor_by_a_store_that_waits_behind_the_threads_other
     w.must_step(Step::Later(0, 0, A.2)).unwrap();
     until(&mut w, B, " Shapes$");
     let memory = w.look("memory", 0).unwrap();
-    assert!(memory.contains("lets go of"), "{memory}");
+    assert!(memory.contains("release"), "{memory}");
     assert!(!w.run_until(B, " load ").unwrap(), "{}", w.describe(step(B)));
     assert!(w.describe(step(B)).contains("lock"), "{}", w.describe(step(B)));
     w.must_step(Step::Drain(0, 0, A.2)).unwrap();
-    assert!(w.describe(Step::Drain(0, 0, A.2)).contains("lets go of"), "{}", w.describe(Step::Drain(0, 0, A.2)));
+    assert!(w.describe(Step::Drain(0, 0, A.2)).contains("release"), "{}", w.describe(Step::Drain(0, 0, A.2)));
     w.must_step(Step::Drain(0, 0, A.2)).unwrap();
     assert!(w.run_until(B, " load ").unwrap());
     w.run_cooperative(u64::MAX).unwrap();
@@ -1147,10 +1148,10 @@ fn on_arm_openj9s_interpreter_leaves_a_monitor_by_a_store_that_waits_for_the_thr
     until(&mut w, A, " unlock ");
     w.must_step(later).unwrap();
     let memory = w.look("memory", 0).unwrap();
-    let put_off: Vec<_> = memory.lines().filter_map(|l| l.strip_prefix("thread 1 put off: ")).collect();
+    let put_off: Vec<_> = memory.lines().filter_map(|l| l.strip_prefix("thread 1 deferred: ")).collect();
     assert!(
         matches!(put_off[..], [store, "stores before stores", unlock]
-            if store.ends_with(".x = 1") && unlock.starts_with("unlock ") && unlock.ends_with(" by a plain store")),
+            if store.ends_with(".x = 1") && unlock.starts_with("unlock ") && unlock.ends_with(" with plain store")),
         "{put_off:?}"
     );
     // Its load doesn't wait for the monitor to be let go.

@@ -98,7 +98,7 @@ class ScriptedProcess(Process):
         progress, `NotReached`."""
         answer = self._world._native.answer(self._id)
         if answer is None:
-            raise NotReached(f"{self} has no answer yet: next step is {self.main.next_step}")
+            raise NotReached(f"{self} has not returned yet; next step is {self.main.next_step}")
         return self._result(*answer)
 
     def _call(self, now: bool, call: str, *arguments: object) -> Any:
@@ -109,7 +109,7 @@ class ScriptedProcess(Process):
             return None
         answer = self._world._native.act(self._id, call, words)
         if answer is None:
-            raise NotReached(f"{self} would have to wait: {call}; pass now=False to allow waiting")
+            raise NotReached(f"{self} would block on {call}; pass now=False to allow blocking")
         return self._result(*answer)
 
     # Within this class `list` is the method above.
