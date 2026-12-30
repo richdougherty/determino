@@ -1,6 +1,7 @@
 //! What C2 leaves out of a method's graph, joins, or takes out of a loop. Each such rewrite that isn't sure to
 //! be done is a choice.
 
+use crate::compiler::anywhere::{are_alike, HEAP};
 use crate::compiler::flow::{Tree, B};
 use crate::compiler::graph::{About, Block, Draw, End, Graph, Node, Op, Place, Slice, N};
 use crate::guest::Stop;
@@ -84,7 +85,7 @@ impl Graph<'_> {
         for b in &mut self.blocks {
             b.states.iter_mut().chain(b.end.values_mut()).for_each(to);
         }
-        self.objects.iter_mut().for_each(to);
+        self.objects.iter_mut().chain(&mut self.bases).for_each(to);
         let locks = std::mem::take(&mut self.locks);
         for (n, (mut goes, mut held)) in locks {
             goes.iter_mut().chain(&mut held).for_each(to);
@@ -98,9 +99,13 @@ impl Graph<'_> {
         for n in 0..self.nodes.len() {
             if let Some(s) = self.slice_of(n) {
                 let to = states[self.place_of(s)];
+                let heap = (self.nodes[n].states.len() > 1).then(|| states[self.place_of(HEAP)]);
                 let node = &mut self.nodes[n];
-                let of = if let Op::Phi(_) = node.op { &mut node.of } else { &mut node.states };
-                of.iter_mut().filter(|n| **n == w).for_each(|n| *n = to);
+                if let Op::Phi(_) = node.op {
+                    node.of.iter_mut().filter(|n| **n == w).for_each(|n| *n = to);
+                }
+                let all = node.states.iter_mut().zip([Some(to), heap]).filter(|n| *n.0 == w);
+                all.for_each(|(n, to)| *n = to.expect("a store's second state is the heap's"));
             }
             if let Op::Wide(_) = self.nodes[n].op {
                 self.nodes[n].states.iter_mut().zip(&states).filter(|n| *n.0 == w).for_each(|(n, to)| *n = *to);
@@ -367,13 +372,17 @@ impl Graph<'_> {
     /// Whether a value is of this class by what the program says of it: of a parameter, of a field that it was loaded from, or of what
     /// was made. An interface says nothing, as the verifier doesn't ask.
     fn is_declared(&self, jvm: &Jvm, n: N, c: u32) -> bool {
+        self.declared(jvm, n).is_some_and(|k| jvm.is_a(k, c))
+    }
+
+    pub(super) fn declared(&self, jvm: &Jvm, n: N) -> Option<u32> {
         let of = |class: u32, descriptor: &str| {
             let name = descriptor.strip_prefix('L').map_or(descriptor, |d| d.trim_end_matches(';'));
             let of = *jvm.class_names.get(&*seen_by(loader_in(&jvm.classes[class as usize].name), name))?;
             (jvm.classes[of as usize].flags & IS_INTERFACE == 0).then_some(of)
         };
         let node = &self.nodes[n];
-        let known = match node.op {
+        match node.op {
             Op::Own(of) => Some(of),
             Op::Result => match self.blocks[node.block].end {
                 End::Call(Ins::New(of) | Ins::Lambda(of, _), ..) => Some(of),
@@ -400,14 +409,16 @@ impl Graph<'_> {
                 f.filter(|f| f.descriptor.starts_with(['L', '['])).and_then(|f| of(k, &f.descriptor))
             }
             _ => None,
-        };
-        known.is_some_and(|k| jvm.is_a(k, c))
+        }
     }
 
     /// Everything that C2 may leave out or move out of a loop, until there is nothing more.
     pub fn rewrite(&mut self, jvm: &Jvm, draw: &mut Draw) -> Result<(), Stop> {
         let mut refused = BTreeSet::new();
         self.tidy(jvm)?;
+        if self.by_statements {
+            self.loads_can_leave_loops()?;
+        }
         // The vectors are C2's.
         while !self.by_statements && self.index_widens(jvm, draw) {
             self.tidy(jvm)?;
@@ -512,20 +523,20 @@ impl Graph<'_> {
         }
         for &n in &loads {
             let Op::Load(ins, s) = self.nodes[n].op else { unreachable!() };
-            let (e, order) = element(ins).expect("a load");
-            let state = self.seen_through(self.nodes[n].states[0], s, &self.nodes[n].of);
+            let (e, is_plain) = (element(ins).expect("a load").0, self.is_plain(n));
+            let state = self.seen_through(self.nodes[n].states[0], s, ins, &self.nodes[n].of);
             let places = self.nodes[n].of.len();
             let own = &self.nodes[state];
             // Which of the two a byte of an array is, a byte or a boolean, the bytecode doesn't say.
             let unclear = matches!(ins, Ins::GetElement(Element::Byte));
-            if let (Op::Store(..), Order::Plain, false) = (&own.op, order, unclear) {
-                if own.of[..places] == self.nodes[n].of && refused.insert((n, state)) {
-                    let value = own.of[places];
-                    if draw.pick(About::Load, 2, || format!("{} by its own store", self.named(jvm, n))) == 0 {
-                        let value = self.cut(e, value, self.nodes[n].at);
-                        self.replace(&BTreeMap::from([(n, value)]));
-                        return Ok(true);
-                    }
+            let is_its = matches!(own.op, Op::Store(by, of) if of == s && are_alike(by, ins));
+            let is_its = is_its && is_plain && !unclear && own.of[..places] == self.nodes[n].of;
+            if is_its && refused.insert((n, state)) {
+                let value = own.of[places];
+                if draw.pick(About::Load, 2, || format!("{} by its own store", self.named(jvm, n))) == 0 {
+                    let value = self.cut(e, value, self.nodes[n].at);
+                    self.replace(&BTreeMap::from([(n, value)]));
+                    return Ok(true);
                 }
             }
             for &m in &found.alike[&(self.nodes[n].of.clone(), self.nodes[n].states.clone())] {
@@ -571,7 +582,7 @@ impl Graph<'_> {
             // What is wide before it, and after the one before that.
             let before = self.nodes[n].states[0];
             let states = self.slices.iter().zip(&self.nodes[before].states).filter(|s| s.0.own == 0);
-            let last: BTreeSet<N> = states.map(|s| self.before_plain_stores(*s.1)).collect();
+            let last: BTreeSet<N> = states.map(|(s, n)| self.before_plain_stores(*n, *s)).collect();
             let Some(m) = last.first().and_then(|l| self.loads.get(l)).copied().filter(|_| last.len() == 1) else {
                 continue;
             };
@@ -591,12 +602,9 @@ impl Graph<'_> {
         false
     }
 
-    fn before_plain_stores(&self, mut state: N) -> N {
-        while let Op::Store(ins, _) = self.nodes[state].op {
-            if element(ins).is_none_or(|e| e.1 != Order::Plain) {
-                break;
-            }
-            state = self.nodes[state].states[0];
+    fn before_plain_stores(&self, mut state: N, s: Slice) -> N {
+        while let Some(before) = self.before_store(state, s).filter(|_| self.is_plain(state)) {
+            state = before;
         }
         state
     }
@@ -607,7 +615,7 @@ impl Graph<'_> {
     }
 
     /// The last state before this one that a load of the slice, from this place, may have to do with.
-    fn seen_through(&self, mut state: N, s: Slice, of: &[N]) -> N {
+    fn seen_through(&self, mut state: N, s: Slice, ins: Ins, of: &[N]) -> N {
         loop {
             let node = &self.nodes[state];
             state = match node.op {
@@ -616,7 +624,11 @@ impl Graph<'_> {
                     node.states[self.place_of(s)]
                 }
                 // Two elements with other numbers are never one, of whatever arrays.
-                Op::Store(Ins::PutElement(_), _) if self.are_apart(of, &node.of) => node.states[0],
+                Op::Store(by @ Ins::PutElement(_), slice)
+                    if slice == s && are_alike(by, ins) && self.are_apart(of, &node.of) =>
+                {
+                    node.states[0]
+                }
                 _ => return state,
             };
         }
@@ -714,9 +726,10 @@ impl Graph<'_> {
                 })
                 .collect();
             let was = self.nodes[state].of[i];
-            let before = &self.nodes[self.seen_through(was, s, &of)];
+            let before = &self.nodes[self.seen_through(was, s, ins, &of)];
             let unclear = matches!(ins, Ins::GetElement(Element::Byte));
-            let stored = matches!(before.op, Op::Store(..)) && before.of[..of.len()] == of && !unclear;
+            let stored = matches!(before.op, Op::Store(by, slice) if slice == s && are_alike(by, ins));
+            let stored = stored && before.of[..of.len()] == of && !unclear;
             let stored = stored.then(|| before.of[of.len()]);
             let key = (of, vec![was]);
             let equal = alike.get(&key).into_iter().flatten().copied().find(|m| {
@@ -783,20 +796,20 @@ impl Graph<'_> {
             let node = &self.nodes[n];
             let Op::Store(ins, slice) = node.op else { continue };
             // Volatile ones stand between two that are wide: no other store finds their state, nor they another's.
-            if !there.contains(&node.block) || element(ins).is_none_or(|e| e.1 != Order::Plain) {
+            if !there.contains(&node.block) || !self.is_plain(n) {
                 continue;
             }
             let state = node.states[0];
-            let places = node.of.len() - 1 - element(ins).expect("a store").0.wide();
+            let places = self.places(n);
             let before = &self.nodes[state];
             let same = |of: &[N]| of.len() >= places && of[..places] == node.of[..places];
             let nothing_new = match before.op {
-                Op::Store(..) => same(&before.of) && before.of[places] == node.of[places],
+                Op::Store(by, _) => are_alike(by, ins) && same(&before.of) && before.of[places] == node.of[places],
                 _ => false,
             };
             let value = &self.nodes[node.of[places]];
-            let loaded = matches!(value.op, Op::Load(_, s) if s == slice);
-            let loaded = loaded && value.states == node.states && value.of == node.of[..places];
+            let loaded = matches!(value.op, Op::Load(by, s) if s == slice && are_alike(ins, by));
+            let loaded = loaded && value.states[0] == state && value.of == node.of[..places];
             // By the next, or by one behind others that nothing else finds the states of.
             let mut written_over = false;
             let mut last = n;
@@ -809,11 +822,14 @@ impl Graph<'_> {
                     break;
                 }
                 match self.nodes[*next].op {
-                    Op::Store(..) => {
+                    Op::Store(by, _) => {
+                        if self.has_heap_load(&users, last, *next) {
+                            break;
+                        }
                         // What belongs to the making of a new object stays, unless the other does too: C2 has those
                         // stores in the object's initialization before it sees any later one.
                         let may = !made || self.is_of_its_objects_making(*next, &users);
-                        written_over |= may && same(&self.nodes[*next].of);
+                        written_over |= may && are_alike(by, ins) && same(&self.nodes[*next].of);
                     }
                     // With the quirk a fence of `VarHandle` doesn't end the walk; all else that isn't a store does.
                     Op::Wide(Some(Ins::Fence | Ins::LoadFence | Ins::StoreFence(Stays::All | Stays::Stores)))
@@ -826,9 +842,7 @@ impl Graph<'_> {
             if (nothing_new || loaded || written_over) && refused.insert((n, n)) {
                 let what = || format!("{} {why}", self.named(jvm, n));
                 if draw.pick(About::Store, 2, what) == 0 {
-                    self.nodes[n].op = Op::Const(0);
-                    self.nodes[n].of.clear();
-                    self.replace(&BTreeMap::from([(n, state)]));
+                    self.store_is_gone(n);
                     return true;
                 }
             }
@@ -839,10 +853,22 @@ impl Graph<'_> {
     /// Who takes this state of a slice. That of something wide is each slice's.
     fn finds(&self, users: &BTreeMap<N, Vec<User>>, state: N, s: Slice) -> Option<Vec<User>> {
         let all = users.get(&state)?;
+        let i = self.place_of(s);
+        if self.nodes[state].states.len() == 2 && self.before_store(state, s).is_some() {
+            // Others find it as the heap's.
+            let is_its = |u: &User| match *u {
+                User::Node(n) if matches!(self.nodes[n].op, Op::Wide(_)) => self.nodes[n].states[i] == state,
+                User::Node(n) => self.slice_of(n) == Some(s) && self.nodes[n].states[0] == state,
+                User::Joins(n, _) => self.slice_of(n) == Some(s),
+                User::End(b) => self.blocks[b].states.get(i).is_none_or(|n| *n == state),
+            };
+            let mut its: Vec<User> = all.iter().copied().filter(is_its).collect();
+            its.dedup();
+            return Some(its);
+        }
         if !matches!(self.nodes[state].op, Op::Wide(_)) {
             return Some(all.clone());
         }
-        let i = self.place_of(s);
         let is_it = |u: &User| match *u {
             User::Node(n) if matches!(self.nodes[n].op, Op::Wide(_)) => self.nodes[n].states[i] == state,
             User::Node(n) | User::Joins(n, _) => self.slice_of(n) == Some(s),
@@ -904,10 +930,10 @@ impl Graph<'_> {
             // The region before it on the same object, with nothing but plain loads and stores between.
             let mut last = None;
             let mut one = true;
-            let states = self.slices.iter().zip(&self.nodes[n].states).filter(|s| s.0.own == 0).map(|s| s.1);
-            for mut s in states.copied() {
-                while let Op::Store(..) = self.nodes[s].op {
-                    s = self.nodes[s].states[0];
+            let states = self.slices.iter().zip(&self.nodes[n].states).filter(|s| s.0.own == 0);
+            for (slice, &(mut s)) in states {
+                while let Some(before) = self.before_store(s, *slice) {
+                    s = before;
                 }
                 one &= *last.get_or_insert(s) == s;
             }
@@ -960,11 +986,13 @@ impl Graph<'_> {
                 }
                 let (User::Node(s), node) = (users[&p][0], &self.nodes[p]) else { continue };
                 let store = &self.nodes[s];
-                let Op::Store(ins, _) = store.op else { continue };
+                if !matches!(store.op, Op::Store(ins, _) if !matches!(ins, Ins::PutAt(..))) {
+                    continue;
+                }
                 let outside: Vec<N> =
                     node.of.iter().zip(&node.from).filter(|f| !all.contains(f.1)).map(|f| *f.0).collect();
                 let back = node.of.iter().zip(&node.from).filter(|f| all.contains(f.1)).all(|f| *f.0 == s);
-                let places = store.of.len() - 1 - element(ins).expect("a store").0.wide();
+                let places = self.places(s);
                 let ([was], true) = (&*outside, back && all.contains(&store.block)) else { continue };
                 if tree.turns[store.block] != tree.turns[*first]
                     || !store.of[..places].iter().all(|n| self.is_fixed(*n, all))

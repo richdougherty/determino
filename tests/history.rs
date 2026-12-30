@@ -57,6 +57,30 @@ fn who_wrote_a_field_is_found_by_going_back() {
     assert!(*h.world() == begin && h.steps() == 0);
 }
 
+#[test]
+fn a_step_that_is_done_again_keeps_what_comes_after_it() {
+    let mut h = buffers("x86");
+    h.run(&Run { most: 1000, ..Run::default() }).unwrap();
+    let main = Step::Thread(0, 0, 0);
+    for _ in 0..3 {
+        assert!(h.step(main).unwrap());
+    }
+    let (end, steps) = (h.world().clone(), h.steps());
+    h.back_by(3).unwrap();
+    for _ in 0..2 {
+        assert!(h.step(main).unwrap());
+    }
+    assert!(h.redo().unwrap() && *h.world() == end && h.steps() == steps);
+    // The last one, too: then nothing is ahead, and going on from there is recorded as always.
+    h.back_by(1).unwrap();
+    assert!(h.step(main).unwrap() && *h.world() == end && !h.redo().unwrap());
+    assert!(h.step(main).unwrap() && h.steps() == steps + 1);
+    // Another step begins another run.
+    h.back_by(2).unwrap();
+    h.step(Step::Tick(0, 1)).unwrap();
+    assert!(!h.redo().unwrap() && h.steps() == steps);
+}
+
 /// Where a run stopped is come back to like any other place, however many runs there were.
 #[test]
 fn going_back_finds_where_runs_stopped() {

@@ -17,7 +17,7 @@
 | [JDK standard library](#jdk-standard-library) | 15 | 3 | 4 |  |  |
 | [Compilers](#compilers) | 5 | 6 | 1 |  |  |
 | [Files and disks](#files-and-disks) | 5 | 2 | 3 |  |  |
-| [Network, clocks, and processes](#network-clocks-and-processes) | 8 | 1 |  |  | 1 |
+| [Network, clocks, and processes](#network-clocks-and-processes) | 9 | 1 |  |  | 1 |
 | [Scripting and execution control](#scripting-and-execution-control) | 10 |  | 1 |  |  |
 | [Automated schedule exploration](#automated-schedule-exploration) | 5 | 1 | 4 |  |  |
 | [Debuggers](#debuggers) | 13 | 3 | 3 |  |  |
@@ -213,6 +213,7 @@ See [network](reference/emulated/network.md) and [time](reference/emulated/time.
 | ✅ | Multiple JVMs on one machine |  |
 | ✅ | Multiple machines |  |
 | ✅ | Network partitions, slow links, and dropped datagrams |  |
+| ✅ | Datagrams in another sender's name | from a script |
 | ✅ | TCP resets, lingering closes, full buffers |  |
 | 🟡 | IPv6 | no multicast and no link-local addresses |
 | ✅ | Clock adjustments and skew between machines |  |

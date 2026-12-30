@@ -9,12 +9,11 @@
 //! Simple: a call between two regions keeps them apart. OpenJ9 can look into it, and joins them if it finds nothing there
 //! that forbids it.
 
+use crate::compiler::anywhere::HEAP;
 use crate::compiler::flow::{Tree, B};
 use crate::compiler::graph::{About, Block, Draw, End, Graph, Op, Slice, N};
-use crate::compiler::rewrite::element;
 use crate::jvm::{Check, Ins, Jvm};
 use crate::memory::hotspot::Stays;
-use crate::memory::Order;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// What becomes one region: where it is let go before the stretch and taken behind it, and the edges where that is made up for.
@@ -51,8 +50,7 @@ impl Graph<'_> {
     fn state_before(&self, n: N, place: usize) -> Option<N> {
         match self.nodes[n].op {
             Op::Wide(_) => self.nodes[n].states.get(place).copied(),
-            Op::Store(_, s) if s == self.slices[place] => Some(self.nodes[n].states[0]),
-            _ => None,
+            _ => self.before_store(n, self.slices[place]),
         }
     }
 
@@ -99,9 +97,8 @@ impl Graph<'_> {
             }
             true
         };
-        let is_ordered = |ins: Ins| element(ins).is_none_or(|e| e.1 != Order::Plain);
         (0..self.nodes.len()).filter(|n| self.nodes[*n].block == b).any(|n| match self.nodes[n].op {
-            Op::Load(ins, s) | Op::Store(ins, s) if s.own == 0 && is_ordered(ins) => {
+            Op::Load(_, s) | Op::Store(_, s) if s.own == 0 && !self.is_plain(n) => {
                 let place = self.slices.binary_search(&s).expect("all slices are known");
                 behind.is_none_or(|w| comes_after(n, w, place)) && !before.is_some_and(|w| comes_after(n, w, place))
             }
@@ -295,9 +292,11 @@ impl Graph<'_> {
                             }
                         }
                     }
-                    Op::Load(_, s) | Op::Store(_, s) if s == slice && behind.contains(&b) => {
-                        if self.nodes[self.nodes[n].states[0]].block != b {
-                            self.nodes[n].states[0] = finder.at_first(self, b);
+                    Op::Load(_, s) | Op::Store(_, s) if behind.contains(&b) => {
+                        let which = if s == slice { 0 } else { 1 };
+                        let found = self.nodes[n].states.get(which).filter(|_| s == slice || slice == HEAP);
+                        if found.is_some_and(|f| self.nodes[*f].block != b) {
+                            self.nodes[n].states[which] = finder.at_first(self, b);
                         }
                     }
                     Op::Wide(_) if behind.contains(&b) && self.nodes[self.nodes[n].states[place]].block != b => {
@@ -319,7 +318,8 @@ impl Graph<'_> {
         let slice = self.slices[place];
         let makes = |n: &N| match self.nodes[*n].op {
             Op::Wide(_) => true,
-            Op::Store(_, s) | Op::Phi(Some(s)) => s == slice,
+            Op::Phi(Some(s)) => s == slice,
+            Op::Store(..) => self.before_store(*n, slice).is_some(),
             _ => false,
         };
         let all: Vec<N> = (0..self.nodes.len()).filter(makes).collect();

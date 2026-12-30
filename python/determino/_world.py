@@ -579,6 +579,14 @@ class World:
         for one, other in ((a, b), (b, a)):
             self.step(f"latency {one.number}/{other.number}/{round(seconds * 1e9)}")
 
+    def inject_datagram(self, data: Union[bytes, str], sender: tuple[str, int], receiver: tuple[str, int]) -> None:
+        """Injects a datagram that no program sent, with any sender address (a spoofed datagram). It arrives by a network step,
+        like any other. Injecting the data and addresses of an earlier datagram resends it, at any later time.
+
+        sender, receiver: an IPv4 address and a port, such as `(machine.address, 7800)`. The receiver is a machine or a group (multicast);
+        the sender need not exist."""
+        self._native.inject_datagram(tuple(sender), tuple(receiver), data.encode() if isinstance(data, str) else bytes(data))
+
     def set_addresses(self, name: str, addresses: Iterable[Union[str, Machine]]) -> None:
         """Sets what a host name resolves to on every machine from now on: addresses such as `"10.0.0.9"` or `"fd00::9"`, or machines (their
         IPv4 address), in the order a lookup returns them. An empty list makes the name unknown. Without this, a machine's

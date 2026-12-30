@@ -194,6 +194,19 @@ impl Slots {
         self.taken = known;
     }
 
+    /// Pushes what such an instruction gives of these. If one is still to come, so is that.
+    pub fn makes_of(&mut self, ins: Ins, of: Vec<(i64, Known)>) {
+        let v = if of.iter().any(|o| o.1.open().is_some()) {
+            self.make(ins, of);
+            0
+        } else {
+            self.taken = of.iter().fold(Known::default(), |k, o| k.and(o.1));
+            calculate(self.flavour, ins, &of.iter().map(|o| o.0).collect::<Vec<_>>())
+        };
+        self.push(v);
+        self.end();
+    }
+
     /// The first of these places is what such an instruction gives of them all and of one more number. If one is still to
     /// come, so is that.
     pub fn makes(&mut self, ins: Ins, places: &[usize], more: Option<(i64, Known)>) {

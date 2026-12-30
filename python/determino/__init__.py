@@ -30,7 +30,7 @@ from ._process import Clearable, Process
 from ._profile import Profile, Steps
 from ._dropped import DroppedReplies, DroppedReply, Reply
 from ._failed import FailedSyscall, FailedSyscalls, FileSyscall, PowerCut, PowerCuts
-from ._served import Connection, Server
+from ._served import Connection, DatagramPeer, Server
 from ._replayed import Replayed, lines, mysql_packets
 from ._scripted import File, ScriptedProcess
 from ._thread import Hold, IdleLocal, Conflict, Thread, AccessSummary, Accesses
@@ -58,7 +58,7 @@ def debug(world: World, source: Optional[str] = None, *, line: bool = False) -> 
 
 __all__ = [
     "Access", "AccessSummary", "Accesses", "Array", "CHOICES", "COMPONENTS", "Call", "Clearable", "Compiled", "Conflict",
-    "Connection", "Datagram", "DeterminoError", "DroppedReplies", "DroppedReply", "ENDS", "Ended", "FailedSyscall", "FailedSyscalls", "Fault",
+    "Connection", "Datagram", "DatagramPeer", "DeterminoError", "DroppedReplies", "DroppedReply", "ENDS", "Ended", "FailedSyscall", "FailedSyscalls", "Fault",
     "File", "FileSyscall", "Flow", "Hold", "IdleLocal", "LostUpdate", "Machine", "NetworkSummary", "NotModelled", "NotReached", "Object", "Point", "PowerCut",
     "PowerCuts", "Process", "Profile", "Race", "Replayed", "Reply", "Rest", "ScriptedProcess", "Server", "SocketState", "Sockets", "Steps",
     "Thread",

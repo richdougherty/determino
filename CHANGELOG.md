@@ -1,5 +1,13 @@
 # Changes
 
+## 0.89.0, 31 December 2026
+
+- After going back over single steps, doing the same step again keeps the rest of the recorded run, so `replay_continue` and `redo` still work. Any other step starts a different run, and so does a step within a `run`, whose steps are not recorded one by one.
+- OpenJ9's compiler has [instructions for the plain accesses of `Unsafe`](docs/reference/emulated/openj9.md#plain-accesses-by-unsafe), such as `getInt` and `putLong`. Loads and stores can now move past them, be joined and be left out as in a real one, depending on whether the place is a field, an array or outside the heap. Plain loads can also move past a plain `VarHandle` load of a static or a volatile field.
+- OpenJ9's compiler inlines a call of a final method, or of a method of a final class, without a check of the object's class.
+- Going on from a breakpoint no longer stops a second time on the same line when the line begins with a string constant or with the first use of a class.
+- `determino.DatagramPeer` in Python simulates a UDP peer, and `world.inject_datagram(data, sender, receiver)` injects a datagram with any sender address. See [Play a UDP peer](docs/guides/played-server.md#play-a-udp-peer).
+
 ## 0.88.0, 31 December 2026
 
 - `world.sockets()` in Python lists each socket with its receive buffer, the bytes in its send buffer or in flight, and the threads and selectors that read or write it: see [which side of a connection is stuck](docs/guides/failures.md#find-out-which-side-of-a-connection-is-stuck). `world.rest()` includes connections that still hold data.

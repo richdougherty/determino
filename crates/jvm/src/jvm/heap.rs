@@ -467,6 +467,26 @@ impl Jvm {
         Ok(at as u64)
     }
 
+    /// Where an access is that isn't at a multiple of its size, what it is of, and the largest parts of it that are.
+    pub(super) fn parts_at(
+        &self,
+        object: i64,
+        offset: i64,
+        e: Element,
+    ) -> Result<Option<(u64, Element, Element)>, Trouble> {
+        let is_whole = |e: Element| (object.wrapping_add(offset) as u64).is_multiple_of(e.size() as u64);
+        if matches!(e, Element::Any | Element::Reference) || is_whole(e) {
+            return Ok(None);
+        }
+        let at = self.at_offset(object, offset, e.size() as i64)?;
+        let each = match at.trailing_zeros() {
+            0 => Element::Byte,
+            1 => Element::Short,
+            _ => Element::Int,
+        };
+        Ok(Some((at, e, each)))
+    }
+
     /// The same for one access, which has to be at a multiple of its size.
     pub(super) fn one_at(&self, object: i64, offset: i64, e: Element) -> Result<u64, Trouble> {
         let at = self.at_offset(object, offset, e.size() as i64)?;

@@ -76,11 +76,35 @@ Calls, objects and monitors:
 
 - `get` and `set` of a plain field or an array element are the field's or element's own access, and the rules above apply to them.
 - `getVolatile` and `setVolatile` of a volatile field are the field's own access too.
+- Plain accesses by `Unsafe`, and `get` and `set` of a static or a volatile field, depend on what the compiler knows of the place. See [Plain accesses by `Unsafe`](#plain-accesses-by-unsafe).
 - Every other access mode, and the same methods of `Unsafe`, are an instruction that no plain load or store crosses. Two loads of one place with the same mode, such as two `getOpaque`, can be one if only plain loads and stores are between them, and a load whose value nobody takes is not made. HotSpot's C2 does neither for these.
 - A compare-and-set of an `int`, a `long` or a reference is an instruction, and so are `getAndAdd` and `getAndSet` of an `int` or a `long`. All other atomic updates are loops of the JDK's Java code, which stay calls.
 - A call that ignores the result of an access that has one, such as `X.getAndAdd(this, 1);`, stays a call.
 
 Compiled code is never left for the interpreter at a branch. A null reference or a wrong index throws in the compiled code. On a `-mixed` memory a compiled method has the compiler's instructions for the processor.
+
+### Plain accesses by `Unsafe`
+
+`getInt`, `putLong` and the other plain methods of `Unsafe` are single instructions. Libraries with their own buffers use them. Which other accesses can move past one, or be joined or left out across it, depends on the place:
+
+| The access is to | What it counts as |
+|---|---|
+| A plain field with 4 or 8 bytes, at a constant offset in an object whose class is known | The field's own access |
+| An array whose type is known, at any offset, but for a load of 1 or 2 bytes | An access to an element of such an array, also if it has another size |
+| An address outside the heap, as in `getInt(address)` | A place of its own, which no field or array element shares |
+| Anything else: a static or a volatile field, an object of unknown class such as an `Object` parameter, a load of 1 or 2 bytes | Any place |
+
+A class is known from the declared type of a parameter or a field, from `new`, or from a constant.
+
+- A plain load can be made after a later store to a different kind of place, for example a load of a field after `putInt(address, 1)`. This holds in both directions.
+- A store that is written over can be left out, also if a store to another kind of place is in between.
+- A load of any place stays before every later store. Other plain loads can move past it.
+- A store to any place stays in order with every other access.
+- A load at the head of a loop can be made once, ahead of the loop.
+
+An access that is not at a multiple of its size is made in parts, as in the interpreter. Each part is as large as the address allows, and other threads can see the parts in any order.
+
+HotSpot's C2 has other rules, which are not built: with HotSpot, a plain access by `Unsafe` is a call that nothing crosses.
 
 ### Joined regions
 
@@ -220,7 +244,8 @@ The JDK's Java code for an opaque access calls the method for a volatile one. Th
 - s390x.
 - The levels of OpenJ9's compiler. There is one compile, and each rule [above](#its-compiler) is a choice in it, whatever the level.
 - One turn of a loop made ahead of the loop.
-- Loads that move past a plain `VarHandle` access to a static or a volatile field, or past a plain access by `Unsafe`. In OpenJ9's compiler only stores are held by such a load. Here nothing crosses it.
+- Plain accesses by `Unsafe` of 1 or 2 bytes to a field. They count as an access to any place.
+- Stores by `Unsafe` that a loop gathers. Each turn makes its own.
 - Inlining of the JDK's Java loops for the smaller types and the bitwise access modes of a `VarHandle`. They stay calls.
 - Vector instructions in OpenJ9's compiled code.
 - `armv7` memory: choosing OpenJ9 there is refused. Its instructions for a 32-bit processor were not read.

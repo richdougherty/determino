@@ -54,10 +54,10 @@ fn ends(w: &mut World) {
     panic!("it goes on\n{}", w.look("threads", 0).unwrap());
 }
 
-const METHODS: [&str; 30] = [
+const METHODS: [&str; 31] = [
     "loads", "again", "stores", "kinds", "branches", "orders", "locks", "loop", "behind", "nested", "elements",
     "fails", "calls", "follows", "chooses", "sums", "owns", "kept", "before", "within", "ends", "shifts", "adds",
-    "skips", "over", "arrays", "bigger", "onwards", "captures", "joins",
+    "skips", "over", "arrays", "bigger", "onwards", "captures", "joins", "directly",
 ];
 
 fn full(name: &str) -> String {
@@ -321,7 +321,7 @@ fn outcomes(mut w: World) -> BTreeSet<String> {
     for t in [A, B] {
         assert!(w.run_until(t, "$").unwrap());
         // Its lambda's own calls name the class as well.
-        while !w.describe(step(t)).contains(" Moves$") && !w.describe(step(t)).contains(" Handled$") {
+        while ![" Moves$", " Handled$", " Directly$"].iter().any(|c| w.describe(step(t)).contains(c)) {
             w.must_step(step(t)).unwrap();
         }
     }
@@ -506,6 +506,96 @@ fn openj9_holds_a_plain_load_by_a_var_handle_before_a_store_if_the_field_is_stat
         openj9_gives(&name, "a", &in_order.iter().map(|s| s.as_str()).collect::<Vec<_>>());
         assert!(compiled(&name, "a", &EVERY).contains(&format!("1,1 {end}")), "{name}");
     }
+}
+
+/// The field's own access, the array's, and one outside the heap. C2 has a call there.
+#[test]
+fn openj9_moves_a_plain_load_past_a_store_by_unsafe_to_a_known_place() {
+    for (name, end) in [("Fields", "11"), ("Bytes", "10"), ("Outside", "10")] {
+        let name = format!("Directly${name}");
+        let any: Vec<_> = ["0,0", "0,1", "1,0", "1,1"].iter().map(|o| format!("{o} {end}")).collect();
+        let any: Vec<_> = any.iter().map(|s| s.as_str()).collect();
+        openj9_gives(&name, "", &any[..3]);
+        openj9_gives(&name, "a", &any);
+        openj9_gives(&name, "b", &any);
+        gives(&name, "a", &EVERY, &any[..3]);
+        // Without a choice there is no call left either.
+        let mut w = two_threads_of("openj9", &name, "plain");
+        for m in ["a", "b"].map(|m| format!("{name}.{m}()I")) {
+            compile(&mut w, &m, 0, 0);
+            let code = w.code(0, 0, &m).unwrap();
+            let own = code.split("compiled from").nth(1).unwrap().split("\n      ").next().unwrap();
+            assert!(!own.contains("call "), "{code}");
+        }
+    }
+}
+
+/// An element of the same array, one byte, a volatile field, and an object that nothing is known of.
+#[test]
+fn openj9_holds_a_plain_load_before_a_store_if_either_by_unsafe_may_be_of_the_same_place() {
+    for (name, end) in
+        [("BytesThenElement", "00"), ("Byte", "10"), ("Volatile", "10"), ("LoadsAny", "11"), ("StoresAny", "11")]
+    {
+        let in_order: Vec<_> = ["0,0", "0,1", "1,0"].iter().map(|o| format!("{o} {end}")).collect();
+        let in_order: Vec<_> = in_order.iter().map(|s| s.as_str()).collect();
+        openj9_gives(&format!("Directly${name}"), "a", &in_order);
+    }
+}
+
+/// `0,1` and `0,1`: the one that comes first in the program is made last.
+#[test]
+fn openj9_moves_a_plain_load_past_one_by_unsafe_of_any_place() {
+    for name in ["LoadThenAny", "AnyThenLoad"] {
+        let name = format!("Directly${name}");
+        openj9_gives(&name, "", &["0,0 11", "0,10 11", "0,11 11"]);
+        openj9_gives(&name, "b", &["0,0 11", "0,1 11", "0,10 11", "0,11 11"]);
+    }
+}
+
+/// A plain load at the head of a loop may be made once, ahead of it.
+#[test]
+fn openj9_makes_a_load_by_unsafe_ahead_of_its_loop() {
+    let (name, m) = ("Directly$Waits", "Directly$Waits.a()I");
+    let w = two_threads_of("openj9", name, "plain");
+    let ends = |mut w: World| {
+        while !w.describe(step(A)).contains(name) {
+            w.must_step(step(A)).unwrap();
+        }
+        (0..100).for_each(|_| w.must_step(step(A)).unwrap());
+        while w.step(step(B)).unwrap() {}
+        w.run_cooperative(u64::MAX).unwrap();
+        w.console(0).trim().to_string()
+    };
+    assert_eq!(ends(w.clone()), "1,1 00");
+    let found: BTreeSet<_> = all(&w, m, 0, &[About::Load, About::Place, About::Next])
+        .into_iter()
+        .map(|n| {
+            let mut w = w.clone();
+            compile(&mut w, m, 0, n);
+            ends(w)
+        })
+        .collect();
+    assert_eq!(found.iter().map(|s| s.as_str()).collect::<Vec<_>>(), ["0,1 00", "1,1 00"]);
+}
+
+/// Each byte is one access, and any of them can be the first. In the interpreter the JDK's code stores the lower one first.
+#[test]
+fn openj9_makes_an_access_across_a_multiple_of_its_size_in_parts() {
+    openj9_gives("Directly$InParts", "", &["0,0 00", "0,1 00", "0,11 00"]);
+    openj9_gives("Directly$InParts", "a", &["0,0 00", "0,1 00", "0,10 00", "0,11 00"]);
+}
+
+/// `0,10`: the third load is the first one, though a field was loaded between. And a field's store that is written over
+/// goes, though one outside the heap is between.
+#[test]
+fn openj9_joins_and_leaves_out_accesses_with_one_outside_the_heap_between() {
+    let in_order = ["0,0 10", "0,1 10", "0,101 10", "0,11 10", "0,111 10"];
+    openj9_gives("Directly$OutsideAgain", "", &in_order);
+    let found =
+        compiled_in(two_threads_of("openj9", "Directly$OutsideAgain", "plain"), "Directly$OutsideAgain", "b", &EVERY);
+    assert!(found.contains("0,10 10"), "{found:?}");
+    openj9_gives("Directly$WritesOver", "", &["0,0 20", "0,1 20", "0,11 20", "0,12 20", "0,2 20"]);
+    openj9_gives("Directly$WritesOver", "a", &["0,0 20", "0,1 20", "0,10 20", "0,11 20", "0,12 20", "0,2 20"]);
 }
 
 /// `0,10`: the third load is the first one, as for a volatile field by its name.

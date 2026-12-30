@@ -7,6 +7,7 @@
 //! be, but not in a loop that it can stay out of.
 
 mod access;
+mod anywhere;
 pub(crate) mod flow;
 pub mod graph;
 mod j9;
@@ -93,7 +94,7 @@ impl Placed {
                 let all = self.users.get(&node.states[0]).into_iter().flatten().copied();
                 all.filter(|u| match *u {
                     User::Node(w) => match g.nodes[w].op {
-                        Op::Store(_, of) => of == s,
+                        Op::Store(..) => g.writes_over(w, s, node.states[0]),
                         Op::Wide(_) => s.is_held(),
                         _ => false,
                     },
@@ -300,7 +301,7 @@ impl Writer<'_> {
             for u in self.placed.users.get(&g.nodes[n].states[0]).into_iter().flatten() {
                 let User::Node(w) = u else { continue };
                 let writes = match g.nodes[*w].op {
-                    Op::Store(_, of) => of == s,
+                    Op::Store(..) => g.writes_over(*w, s, g.nodes[n].states[0]),
                     Op::Wide(_) => s.is_held(),
                     _ => false,
                 };

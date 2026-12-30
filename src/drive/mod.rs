@@ -151,7 +151,7 @@ impl World {
     pub fn scripted_call(&mut self, m: u32, p: u32, call: scripted::Call) -> Result<Option<CallResult>, String> {
         let waits = |w: &World, call: &scripted::Call| match call {
             scripted::Call::Lock { waits, .. } => *waits,
-            scripted::Call::Connect { .. } | scripted::Call::Accept { .. } => true,
+            scripted::Call::Connect { .. } | scripted::Call::Accept { .. } | scripted::Call::ReceiveFrom { .. } => true,
             scripted::Call::Read { fd, .. } | scripted::Call::Write { fd, .. } => {
                 let of = &w.machines[m as usize];
                 let open = of.processes[p as usize].number(*fd).and_then(|n| of.open.get(&n));
@@ -164,7 +164,9 @@ impl World {
         // beforehand, as it does to wake who sleeps in one. So nothing has to be kept to take it back, and the world
         // is untouched if there is nothing for it. A write is not such a call: it waits until all of it is in.
         let one_request = match call {
-            scripted::Call::Accept { fd } | scripted::Call::Read { fd, .. } => Some(fd),
+            scripted::Call::Accept { fd }
+            | scripted::Call::Read { fd, .. }
+            | scripted::Call::ReceiveFrom { fd, .. } => Some(fd),
             _ => None,
         };
         let might_wait = waits(self, &call);

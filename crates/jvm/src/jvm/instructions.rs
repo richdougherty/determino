@@ -276,6 +276,10 @@ pub enum Ins {
     /// The high half of a long as an int, and a long made of two halves. No code has them: see [`Halves`].
     High,
     Join,
+    /// Of a value that is stored in parts of this kind, the one with this number, the lowest first; and a value of the first kind
+    /// made of all its parts. No code has them either.
+    Split(Element, u8),
+    Together(Element, Element),
     /// With what the answer is if one isn't a number.
     Compare(Ty, i8),
     /// Against zero.

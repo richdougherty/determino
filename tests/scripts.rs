@@ -112,6 +112,26 @@ fn a_run_stops_at_a_line_and_shows_the_calls_there() {
     assert_eq!((ended, w.thread_name(A).as_deref()), (Ended::At(A, 0), Some("Thread-0")));
 }
 
+/// The first time, a string constant finds its object: that takes steps, and then the instruction begins anew.
+#[test]
+fn a_run_that_goes_on_from_a_line_does_not_stop_there_again_once_its_first_instruction_is_resolved() {
+    let line = Run { points: vec![(vec![], Point::Line("Attributes.tell".into(), 12))], ..Run::default() };
+    let mut w = java("Attributes", Memory::plain(), |_| ());
+    let mut told = w.clone();
+    let mut stops = 0;
+    let mut next = line.clone();
+    while w.run(&next).unwrap().0 == Ended::At(MAIN, 0) {
+        stops += 1;
+        next.past = vec![MAIN];
+    }
+    // Each call writes one line.
+    let calls = w.console(0).lines().count();
+    assert!(calls > 1, "{}", w.console(0));
+    let mut times = 0;
+    told.run_past(&line, &mut |_, _, _, _| times += 1).unwrap();
+    assert_eq!((stops, times), (calls, calls));
+}
+
 /// A lock's state is a field of `AbstractQueuedSynchronizer`, and the object is of a class two below that. The instruction
 /// is the call in `compareAndSetState`, after the five that push what it needs, of which a long takes two places.
 #[test]

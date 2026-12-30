@@ -5,10 +5,11 @@
 //!
 //! OpenJ9's compiler has the same, but for this ([`Graph::by_statements`]): two loads that aren't plain, of one place and
 //! with one mode, can become one, and one that nobody takes the value of goes. A plain access is the field's own only if
-//! the field isn't static and isn't volatile; else it may be of any place, and no store passes it. A volatile one of a
+//! the field isn't static and isn't volatile; else it may be of any place ([`super::anywhere`]). A volatile one of a
 //! volatile field is the field's own. Compare-and-swaps are instructions for an `int`, a `long` and a reference, adds and
 //! exchanges for an `int` and a `long`; the others are loops in Java, which stay calls.
 
+use crate::compiler::anywhere::HEAP;
 use crate::compiler::flow::B;
 use crate::compiler::graph::{exchange, gives, Graph, Op, Place, Slice, N};
 use crate::guest::Stop;
@@ -20,17 +21,22 @@ use crate::quirks::Quirk;
 
 const UNSAFE: &str = "jdk/internal/misc/Unsafe.";
 
-/// What such a method of `Unsafe`'s does. Simple: a plain one stays a call, as nothing says which field it is of; only a handle
-/// does.
-fn of_unsafe(name: &str) -> Option<Access> {
-    let access = access(name.strip_prefix(UNSAFE)?)?;
+/// What such a method of `Unsafe`'s does. Simple: for C2 a plain one stays a call, as nothing says which field it is of; only a
+/// handle does.
+fn of_unsafe(name: &str, by_statements: bool) -> Option<Access> {
+    let name = name.strip_prefix(UNSAFE)?;
+    let access = match name.split_once("(J") {
+        // By an address alone, as `getInt(long)`: the same without an object.
+        Some((of, rest)) if by_statements => access(&format!("{of}(Ljava/lang/Object;J{rest}"))?,
+        _ => access(name)?,
+    };
     let plain = matches!(access, Access::Get(_, Order::Plain, false) | Access::Put(_, Order::Plain, false));
-    (!plain).then_some(access)
+    (!plain || by_statements).then_some(access)
 }
 
 /// Whether the compiler has instructions for a call of it that nothing passes.
 pub(super) fn is_ordered(name: &str, by_statements: bool) -> bool {
-    of_unsafe(name).is_some_and(|a| !by_statements || is_one_for_openj9(a))
+    of_unsafe(name, by_statements).is_some_and(|a| !by_statements || is_one_for_openj9(a))
 }
 
 /// OpenJ9's compiler has a compare-and-swap of 4 or 8 bytes alone. The JDK makes the smaller ones of those, in Java.
@@ -233,13 +239,27 @@ impl Graph<'_> {
             Ins::Call(m) | Ins::CallDirect(m) | Ins::CallVirtual(_, m) => m,
             _ => return Ok(None),
         };
-        let Some(access) = of_unsafe(&jvm.methods[m as usize].name) else { return Ok(None) };
+        let Some(access) = of_unsafe(&jvm.methods[m as usize].name, self.by_statements) else { return Ok(None) };
         if self.by_statements && !is_one_for_openj9(access) {
             return Ok(None);
         }
         let two = gives(jvm, m)? == 2;
         // Past Unsafe itself; an offset has two slots.
-        let (base, offset, values) = (of[1], of[2], of[4..].to_vec());
+        let (base, offset, values) = match jvm.methods[m as usize].name.contains("(J") {
+            true => (self.constant(0), of[1], of[3..].to_vec()),
+            false => (of[1], of[2], of[4..].to_vec()),
+        };
+        let plain = match access {
+            Access::Get(e, Order::Plain, false) => Some((e, false)),
+            Access::Put(e, Order::Plain, false) => Some((e, true)),
+            _ => None,
+        };
+        if let Some(did) = plain.and_then(|p| self.plain_at(jvm, b, p, [base, offset], &values, at)) {
+            if let Some(n) = did {
+                self.gives(b, n, two, at, depth);
+            }
+            return Ok(Some(b));
+        }
         Ok(Some(self.ordered(jvm, b, access, [base, offset], &values, two, at, depth)))
     }
 
@@ -482,6 +502,10 @@ impl Graph<'_> {
         };
         let from = *depth;
         match access {
+            Handled::One(Access::Get(e, Order::Plain, false)) if self.by_statements => {
+                let n = self.load_of(b, Ins::GetAt(e, Order::Plain), HEAP, vec![base, offset], vec![b], at);
+                self.gives(b, n, two, at, depth);
+            }
             Handled::One(access) => {
                 let two = two && matches!(access, Access::Get(..) | Access::Swap(_, Swapping { tells: true, .. }));
                 b = self.ordered(jvm, b, access, [base, offset], values, two, at, depth);

@@ -218,3 +218,69 @@ class Server:
             for way, data in connection.log:
                 lines.append(f"{connection.number} {'<-' if way == 'in' else '->'} {data!r}")
         return "\n".join(lines)
+
+
+class DatagramPeer:
+    """A scripted UDP peer on `port` of a machine of its own (or of `machine`).
+
+    Set `on_datagram(data, sender)` to handle each datagram. It replies with `peer.send(data, sender)`, at once or
+    later, as often as it likes. `World.inject_datagram` sends with another sender address."""
+
+    def __init__(self, world: World, port: int, *, machine: Optional[Machine] = None, name: str = "peer"):
+        self.world, self.port = world, port
+        self.machine = machine or world.machine(name)
+        self.process = self.machine.scripted_process(name)
+        self.socket = self.process.datagram_socket(port)
+        self.watcher = self.process.watcher()
+        self.watcher.watch(self.socket)
+        self.process.wait_on(self.watcher)
+        #: Every datagram that arrived or was sent, in order: ("in" or "out", data, the other's address).
+        self.log: list[tuple[str, bytes, tuple[str, int]]] = []
+        self.on_datagram: Callable[[bytes, tuple[str, int]], object] = lambda data, sender: None
+        world.attach(self.process, self.serve, self.on)
+
+    @property
+    def address(self) -> tuple[str, int]:
+        """Where others send to."""
+        return self.machine.address, self.port
+
+    def send(self, data: Union[bytes, str], to: tuple[str, int]) -> None:
+        data = data.encode() if isinstance(data, str) else bytes(data)
+        self.log.append(("out", data, to))
+        self.socket.send_to(data, to)
+
+    def serve(self) -> bool:
+        """Receives the datagrams that have arrived and passes each to `on_datagram`. Returns whether there were any."""
+        self.process.woken()
+        busy = False
+        while True:
+            try:
+                data, sender = self.socket.receive_from()
+            except NotReached:
+                return busy
+            except ConnectionRefusedError:
+                # Port unreachable: an earlier send found no receiver.
+                continue
+            busy = True
+            self.log.append(("in", data, sender))
+            self.on_datagram(data, sender)
+
+    def on(self, world: World) -> DatagramPeer:
+        """The peer of a copy of its world (`World.copy`), with what it has seen so far. A handler that is a method of a class of
+        yours made from `DatagramPeer` is the copy's own; any other function is shared by both."""
+        import copy
+        from ._scripted import File, ScriptedProcess
+        there = getattr(world._attached.get(self.process._id), "__self__", None)
+        if isinstance(there, DatagramPeer):
+            return there
+        other = copy.copy(self)
+        other.world, other.machine = world, world.machines[self.machine.number]
+        other.process = ScriptedProcess(world, *self.process._id)
+        other.socket, other.watcher = (File(other.process, f.number) for f in (self.socket, self.watcher))
+        for name, value in vars(self).items():
+            if isinstance(value, (list, dict, set)):
+                setattr(other, name, copy.copy(value))
+        if getattr(self.on_datagram, "__self__", None) is self:
+            other.on_datagram = getattr(other, self.on_datagram.__name__)
+        world.attach(other.process, other.serve, other.on)
+        return other
