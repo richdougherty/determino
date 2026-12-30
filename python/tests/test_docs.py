@@ -130,6 +130,10 @@ class Samples(unittest.TestCase):
         imports = "".join(re.findall(r"^import .*\n", first, re.M))
         for i, body in enumerate([first, *(imports + b for b in others)]):
             with self.subTest(i), tempfile.TemporaryDirectory() as at:
+                if not re.search(r"^[\w ]*\bclass ", body, re.M):  # Lines of a test, whose `world` can be made before.
+                    lines = body.removeprefix(imports)
+                    body = (f"{imports}import java.util.*;\nimport nz.rd.determino.world.*;\nimport static org.junit.jupiter.api.Assertions.*;\n"
+                            f"class Lines {{\n    World world;\n    void test() throws Exception {{\n{lines}    }}\n}}\n")
                 pathlib.Path(at, "TillTest.java").write_text(body, encoding="utf-8")
                 done = subprocess.run([JAVAC, "-cp", JUNIT, "-sourcepath", str(ROOT / "java" / "src" / "main" / "java"), "-d", at, str(pathlib.Path(at, "TillTest.java"))],
                                       capture_output=True, text=True)
