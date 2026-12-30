@@ -1763,9 +1763,9 @@ impl Thread {
                 self.slots.push(jvm.mirror(c));
             }
             Ins::Lambda(c, n) => {
-                jvm.room(jvm.width.header() as u64)?;
+                jvm.room(jvm.header() as u64)?;
                 let captured = self.slots.split_off(self.slots.len() - n as usize);
-                let o = jvm.make(c, jvm.width.header() as u64, Kind::Lambda(captured));
+                let o = jvm.make(c, jvm.header() as u64, Kind::Lambda(captured));
                 self.slots.push(o);
             }
             Ins::Captured => match &jvm.object(self.slots[base])?.kind {
@@ -2113,7 +2113,7 @@ impl Thread {
                 if c.element.is_none() {
                     return stop("the scale of no array")?;
                 }
-                self.slots.push(if first { jvm.first(c.each) } else { c.each.size() as u64 } as i64);
+                self.slots.push(if first { jvm.offset_of_first(c.each) } else { c.each.size() as u64 } as i64);
             }
             Ins::FieldCount => {
                 let c = jvm.class_of(self.pop())?;
@@ -2263,6 +2263,13 @@ impl Thread {
                 let public = self.pop() != 0;
                 let c = jvm.mirrored(self.pop())?;
                 let m = jvm.methods_of(c, constructors, public);
+                self.call(jvm, m)?;
+            }
+            Ins::MethodsNamed => {
+                let (takes, name) = (self.pop(), self.pop());
+                let which = (jvm.literal(name)?.to_string(), jvm.literal(takes)?.replace('.', "/"));
+                let c = jvm.mirrored(self.pop())?;
+                let m = jvm.methods_named(c, &which);
                 self.call(jvm, m)?;
             }
             Ins::Invoker => {

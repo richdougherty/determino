@@ -311,6 +311,8 @@ impl Jvm {
             let same = |m: &crate::jvm::classfile::Member| m.name == f.name && m.descriptor == f.descriptor;
             file.as_ref().and_then(|file| file.fields.iter().position(same))
         };
+        // Without what the JVM added for itself.
+        all.retain(|f| of_file(f).is_some());
         all.sort_by_key(of_file);
         let mirror = Const(self.mirror(c));
         let mut code = vec![Const(all.len() as i64), self.refer(Ref::NewArray(format!("[L{FIELD};")))];

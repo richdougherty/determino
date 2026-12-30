@@ -180,6 +180,19 @@ fn how_much_memory_there_is_comes_by_the_options_of_java() {
     }
 }
 
+/// Real JVMs collect whenever the space for new objects is full, long before the heap is.
+#[test]
+fn with_a_size_for_new_objects_the_heap_is_collected_again_and_again() {
+    for (option, expected) in [(None, "renewed 0 times\n"), (Some("-Xmn256k"), "renewed 3 times\n")] {
+        let mut w = java("Renews", Memory::plain());
+        if let Some(o) = option {
+            w.machines[0].add_option(o).unwrap();
+        }
+        w.run_cooperative(u64::MAX).unwrap();
+        assert_eq!(w.console(0), expected, "{option:?}");
+    }
+}
+
 /// Without a word about it a JVM takes a quarter of the machine's memory, which has 8 GB.
 #[test]
 fn a_heap_has_the_limit_that_a_real_jvm_would_take() {

@@ -2,7 +2,7 @@
 
 use super::Who;
 use crate::guest::{Request, Stop};
-use crate::os::Program;
+use crate::os::{Body, Program, Thread};
 use crate::world::{Step, World};
 
 /// What a thread of a JVM does, in the words of `Thread.State`.
@@ -132,9 +132,42 @@ impl World {
         all
     }
 
+    /// Whether the thread is one of a `java.lang.ref.Cleaner` and waits for the next object to clean up after. It looks
+    /// every minute whether its cleaner is still in use, for ever, and nothing else comes of that.
+    pub(super) fn is_idle_cleaner(&self, who: Who) -> bool {
+        let Some(process) = self.process_of((who.0, who.1)) else { return false };
+        match (process.jvm(), process.threads.get(who.2 as usize)) {
+            (Some(jvm), Some(Thread { gone: false, body: Body::Jvm(t), .. })) => jvm.is_idle_cleaner(t),
+            _ => false,
+        }
+    }
+
+    /// Whether time goes by for idle cleaners alone: nobody else waits for a moment, and nothing is on its way.
+    pub(super) fn is_time_for_cleaners_only(&self, can: &[Step]) -> Result<bool, Stop> {
+        let mut of_threads = 0;
+        for (m, machine) in (0..).zip(&self.machines) {
+            let mut timed = false;
+            for who in
+                (0..).zip(&machine.processes).flat_map(|(p, of)| (0..of.threads.len() as u32).map(move |t| (p, t)))
+            {
+                let Some(r) = machine.next_request(who.0, who.1)? else { continue };
+                if machine.timer(who.0, who.1, &r).is_some() {
+                    if !self.is_idle_cleaner((m, who.0, who.1)) {
+                        return Ok(false);
+                    }
+                    timed = true;
+                }
+            }
+            of_threads += (timed && !machine.counter.is_set) as usize;
+        }
+        // Each machine has one tick for its threads. Any other is for the network.
+        Ok(can.iter().filter(|s| matches!(s, Step::Tick(..))).count() == of_threads)
+    }
+
     /// Why nothing goes on, by what [`World::can`] has left.
     pub fn rest(&self) -> Result<Rest, Stop> {
-        let can = self.can()?;
+        // On Windows a timed wait can end a little early: that is time going by too.
+        let can: Vec<Step> = self.can()?.into_iter().filter(|s| !matches!(s, Step::Early(..))).collect();
         let is_a_machines = |s: &Step| {
             use Step::*;
             matches!(
@@ -160,11 +193,12 @@ impl World {
         if self.threads().into_iter().all(|t| self.is_gone(t)) {
             return Ok(Rest::Over);
         }
+        let is_for_cleaners = self.is_time_for_cleaners_only(&can)?;
         let (ticks, others): (Vec<Step>, Vec<Step>) = can.into_iter().partition(|s| matches!(s, Step::Tick(..)));
         Ok(match (others.is_empty(), ticks.is_empty()) {
             (false, _) => Rest::Held(others),
-            (true, false) => Rest::Time(ticks),
-            (true, true) => Rest::Waits,
+            (true, false) if !is_for_cleaners => Rest::Time(ticks),
+            (true, _) => Rest::Waits,
         })
     }
 

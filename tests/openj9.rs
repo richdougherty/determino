@@ -344,6 +344,28 @@ fn programs_print_on_a_semeru(version: u32, part: usize, parts: usize) {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
+/// Each field and the first element of each kind of array: OpenJ9 has 4 bytes before an object's fields, with the word of its
+/// monitor among them, and 8 before an array's elements. Where a class of the library has its fields depends on its version. Not run without a Semeru.
+#[test]
+fn fields_and_elements_are_where_a_real_semeru_has_them() {
+    for version in ["21", "25"] {
+        let Ok(home) = std::env::var(format!("SEMERU{version}")) else {
+            eprintln!("not run: no SEMERU{version}");
+            continue;
+        };
+        let m = new_on(Image::of(Path::new(&home)).unwrap(), "tests/guests/openj9/classes", "Places", &[]);
+        let said = printed(m);
+        // 25 warns of the methods that tell it.
+        let said: Vec<_> = said.lines().filter(|l| !l.starts_with("WARNING")).collect();
+        assert_eq!(said.join("\n") + "\n", own(&format!("Places-{version}")));
+    }
+    // With this policy an array says where its elements are, and offsets count from there, as printed by a real one.
+    let mut m = new("tests/guests/openj9/classes", "Places", &[]);
+    m.add_option("-Xgcpolicy:balanced").unwrap();
+    let said = printed(m);
+    assert_eq!(said.matches(" from 0 by ").count(), 10, "{said}");
+}
+
 const POLICIES: [&str; 6] = ["gencon", "optthruput", "optavgpause", "balanced", "metronome", "nogc"];
 
 /// Without a policy it is the first one.

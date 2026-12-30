@@ -177,7 +177,10 @@ impl World {
         if *m.code.get(f.at as usize)? != Ins::Native {
             return foreign(jvm, thread, f.base, &process.memory).map(|c| NativeCall { back, ..c });
         }
-        let short = m.name.split_once('.').map_or(&*m.name, |n| n.1);
+        // An agent's prefix isn't in the name of the function.
+        let without = jvm.without_prefix(f.method);
+        let name = without.as_deref().unwrap_or(&m.name);
+        let short = name.split_once('.').map_or(name, |n| n.1);
         let (method, descriptor) = short.split_at(short.find('(')?);
         let mut at = f.base as usize;
         let mut next = |wide: bool| {

@@ -549,6 +549,8 @@ public final class World implements AutoCloseable {
      *   <li>{@code threads}: a pair for each thread that began, ended or went on: the thread, and {@code "Began"},
      *       {@code "Ended"} or {@code {"Went": [from, to]}} with the two places as {@code shop.Till.pay:15}.
      *   <li>{@code console}: a pair for each machine that printed: its number, and the text.
+     *   <li>{@code monitors}, {@code files} and {@code sockets}: what is owned, stored and connected differently, each with
+     *       {@code machine}, {@code name}, {@code before}, {@code after} and {@code shown}.
      * </ul>
      * A store that still waits in a thread's store buffer isn't in memory, and so isn't a change yet.
      */

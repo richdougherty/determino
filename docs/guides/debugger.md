@@ -203,7 +203,7 @@ bread comes after [tea, milk]
 
 ## See what changed and who changed it
 
-`changes` lists what the last command changed: values in memory, new objects, threads, and console output. Here `Ann` takes the line that stores the balance:
+`changes` lists what the last command changed: values in memory, new objects, threads, owners of monitors, files, sockets, and console output. Here `Ann` takes the line that stores the balance:
 
 ```console
 > until-thread Ann

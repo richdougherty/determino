@@ -26,6 +26,16 @@ class Ends(unittest.TestCase):
         self.assertEqual((rests.reason, rests.seconds), ("idle", 0.0))
         self.assertRegex(repr(rests), r"^<idle after \d+ steps>$")
 
+    def test_a_stuck_program_ends_its_run_though_the_cleaner_of_the_jdk_looks_every_minute(self):
+        w, jvm = world("Stuck", arguments=["both"])
+        ended = w.run()
+        self.assertIn("Common-Cleaner", [t.name for t in w.threads])
+        self.assertEqual((ended.reason, w.stop_reason().kind), ("idle", "waits"))
+        self.assertLess(ended.steps, 5_000_000)
+        # Whoever wants to see the thread go round names it.
+        [cleaner] = [t for t in w.threads if t.name == "Common-Cleaner"]
+        self.assertEqual(w.run(only=[cleaner], max_steps=2_000).reason, "limit")
+
     def test_time_goes_by_as_far_as_it_is_told_to(self):
         w, jvm = world("Sweeps")
         jvm.begin("sweeper")

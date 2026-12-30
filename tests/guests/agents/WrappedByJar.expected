@@ -1,0 +1,11 @@
+WARNING: absent.jar not added to bootstrap class loader search: Illegal argument or not JAR file
+agentmain "" class beside.Boot of null
+java.lang.IllegalArgumentException
+calls update
+420042
+calls twice
+'int Wrapped$Own.wrapped_twice(int)'
+[Wrapped, Wrapped$Own, [LWrapped$Own;, java.lang.String, java.util.zip.Adler32]
+[java.lang.String, java.util.zip.Adler32]
+[]
+[Wrapped$Own, [LWrapped$Own;] true

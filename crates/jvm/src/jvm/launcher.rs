@@ -4,10 +4,9 @@ use crate::disk::{letters, Disk, Place};
 use crate::jvm::Jvm;
 
 /// Of the options that say how a JVM does its work: these change nothing here.
-const NOTHING: [&str; 13] = [
+const NOTHING: [&str; 12] = [
     "-server",
     "-Xms",
-    "-Xmn",
     "-Xshare:",
     "-Xint",
     "-Xbatch",

@@ -317,6 +317,8 @@ impl Jvm {
     /// parameters it is the first.
     fn enclosing_object(&mut self) -> Vec<Ins> {
         const TYPE: &str = "java/lang/invoke/MethodType";
+        let begins = self.refer(call(VIRTUAL, "java/lang/String", "substring(II)Ljava/lang/String;"));
+        let until = self.refer(call(VIRTUAL, "java/lang/String", "indexOf(I)I"));
         let from = "fromMethodDescriptorString(Ljava/lang/String;Ljava/lang/ClassLoader;)Ljava/lang/invoke/MethodType;";
         let from = self.refer(call(STATICALLY, TYPE, from));
         let takes = self.refer(call(VIRTUAL, TYPE, "parameterArray()[Ljava/lang/Class;"));
@@ -330,7 +332,9 @@ impl Jvm {
         code.add(&[If(self::If::Eq, label(0))]).add(&at(1)).add(&[If(self::If::Eq, label(0))]);
         code.add(&at(0)).add(&[class, SetLocal(2)]).add(&at(1)).add(&[text, SetLocal(3)]).add(&at(2));
         code.add(&[text, Local(0), loader, from, takes, SetLocal(4), init, Local(3), equals]);
-        code.add(&[If(self::If::Ne, label(1)), Local(2), Local(3), Local(4), Const(0), next, ReturnValue]).mark(1);
+        code.add(&[If(self::If::Ne, label(1)), Local(2), Local(3), Local(4), Const(0)]);
+        code.add(&at(2)).add(&[text, Const(0)]).add(&at(2)).add(&[text, Const(b')' as i64), until, Const(1)]);
+        code.add(&[Do(Ty::Int, self::Do::Add), begins, next, ReturnValue]).mark(1);
         code.add(&[Local(2), CheckClass, Const(0), MethodsOf(true), Const(0), Local(4), Const(0), find, ReturnValue]);
         code.mark(0).add(&[Const(0), ReturnValue]).end()
     }
@@ -459,42 +463,45 @@ impl Jvm {
     }
 
     /// The next method of the class in local 0 with the name in 1 and the parameters in 2, after the Method in 3 if there is
-    /// one, or null.
+    /// one, or null. In 4 the parameters are as in a descriptor.
     fn next_method(&mut self) -> Ins {
         let name = "the JVM's search for the next method";
         if let Some(m) = self.method_names.get(name) {
             return Call(*m);
         }
         let (slot, find) = (self.get(METHOD, "slot", "I"), self.finds_member(METHOD));
-        let mut code =
-            Code::new(&[Local(0), CheckClass, Const(0), MethodsOf(false), SetLocal(4), Const(0), SetLocal(5)]);
+        let intern = self.refer(call(VIRTUAL, "java/lang/String", "intern()Ljava/lang/String;"));
+        let mut code = Code::new(&[Local(0), CheckClass, Local(1), intern, Local(4), intern, MethodsNamed]);
+        code.add(&[SetLocal(5), Const(0), SetLocal(6)]);
         code.add(&[Local(3), If(self::If::Eq, label(1))]).mark(0);
-        code.add(&[Local(5), Local(4), Length, IfTwo(self::If::Ge, label(1))]);
-        code.add(&[Local(4), Local(5), GetElement(Element::Reference), slot, Local(3), slot, Inc(5, 1)]);
+        code.add(&[Local(6), Local(5), Length, IfTwo(self::If::Ge, label(1))]);
+        code.add(&[Local(5), Local(6), GetElement(Element::Reference), slot, Local(3), slot, Inc(6, 1)]);
         code.add(&[IfTwo(self::If::Ne, label(0))]).mark(1);
-        let code = code.add(&[Local(4), Local(1), Local(2), Local(5), find, ReturnValue]).end();
-        Call(self.made(name, 4, 6, code))
+        let code = code.add(&[Local(5), Local(1), Local(2), Local(6), find, ReturnValue]).end();
+        Call(self.made(name, 5, 7, code))
     }
 
-    /// The method that the class in local 0 has or inherits with the name in 1 and the parameters in 2: from the classes above
-    /// it first, then from any interface.
+    /// The method that the class in local 0 has or inherits with the name in 1 and the parameters in 2 and 3: from the classes
+    /// above it first, then from any interface.
     fn inherited_method(&mut self) -> Ins {
         let name = "the JVM's search for a method, inherited ones too";
         if let Some(m) = self.method_names.get(name) {
             return Call(*m);
         }
-        let m = self.made(name, 3, 7, vec![]);
+        let m = self.made(name, 4, 8, vec![]);
         let next = self.next_method();
-        let mut code = Code::new(&[Local(0), SetLocal(3)]);
-        code.mark(0).add(&[Local(3), If(self::If::Eq, label(1))]);
-        code.add(&[Local(3), Local(1), Local(2), Const(0), next, SetLocal(4), Local(4), If(self::If::Ne, label(5))]);
-        code.add(&[Local(3), Superclass, SetLocal(3), Goto(label(0))]).mark(1);
-        code.add(&[Local(0), SetLocal(3)]).mark(2).add(&[Local(3), If(self::If::Eq, label(6))]);
-        code.add(&[Local(3), AboutClass(About::Interfaces), SetLocal(5), Const(0), SetLocal(6)]).mark(3);
-        code.add(&[Local(6), Local(5), Length, IfTwo(self::If::Ge, label(4))]);
-        code.add(&[Local(5), Local(6), GetElement(Element::Reference), Local(1), Local(2), Call(m), SetLocal(4)]);
-        code.add(&[Inc(6, 1), Local(4), If(self::If::Eq, label(3)), Goto(label(5))]).mark(4);
-        code.add(&[Local(3), Superclass, SetLocal(3), Goto(label(2))]).mark(5).add(&[Local(4), ReturnValue]);
+        let mut code = Code::new(&[Local(0), SetLocal(4)]);
+        code.mark(0).add(&[Local(4), If(self::If::Eq, label(1))]);
+        code.add(&[Local(4), Local(1), Local(2), Const(0), Local(3), next, SetLocal(5)]);
+        code.add(&[Local(5), If(self::If::Ne, label(5))]);
+        code.add(&[Local(4), Superclass, SetLocal(4), Goto(label(0))]).mark(1);
+        code.add(&[Local(0), SetLocal(4)]).mark(2).add(&[Local(4), If(self::If::Eq, label(6))]);
+        code.add(&[Local(4), AboutClass(About::Interfaces), SetLocal(6), Const(0), SetLocal(7)]).mark(3);
+        code.add(&[Local(7), Local(6), Length, IfTwo(self::If::Ge, label(4))]);
+        code.add(&[Local(6), Local(7), GetElement(Element::Reference), Local(1), Local(2), Local(3)]);
+        code.add(&[Call(m), SetLocal(5)]);
+        code.add(&[Inc(7, 1), Local(5), If(self::If::Eq, label(3)), Goto(label(5))]).mark(4);
+        code.add(&[Local(4), Superclass, SetLocal(4), Goto(label(2))]).mark(5).add(&[Local(5), ReturnValue]);
         self.methods[m as usize].code = code.mark(6).add(&[Const(0), ReturnValue]).end();
         Call(m)
     }
@@ -692,9 +699,9 @@ impl Jvm {
             "getFieldsImpl" => vec![Local(0), CheckClass, InheritedFields { named: false }, ReturnValue],
             "getFieldImpl" => self.or_no_such_field(&[Local(1), Local(0), CheckClass, InheritedFields { named: true }]),
             "getDeclaredMethodImpl" => {
-                vec![Local(0), Local(1), Local(2), Local(4), self.next_method(), ReturnValue]
+                vec![Local(0), Local(1), Local(2), Local(4), Local(3), self.next_method(), ReturnValue]
             }
-            "getMethodImpl" => vec![Local(0), Local(1), Local(2), self.inherited_method(), ReturnValue],
+            "getMethodImpl" => vec![Local(0), Local(1), Local(2), Local(3), self.inherited_method(), ReturnValue],
             "isClassADeclaredClass" => {
                 let mut code = Code::new(&[Local(0), AboutClass(About::Declared)]);
                 self.is_among(&mut code)
@@ -795,7 +802,7 @@ impl Jvm {
             "defineClassImpl" => {
                 let real = self.real_loader();
                 let old = self.defines([0, 1, 2, 3, 4, 5]);
-                let old = Call(self.made("the JVM's definition of a class, for OpenJ9's library", 6, 6, old));
+                let old = Call(self.made("the JVM's definition of a class, for OpenJ9's library", 6, 7, old));
                 [&[Local(0), real][..], &[1, 2, 3, 4, 5].map(Local), &[old, ReturnValue]].concat()
             }
             "defineClassImpl1" => {

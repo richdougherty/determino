@@ -6,6 +6,9 @@ use crate::jvm::loaders::told;
 use crate::jvm::{Class, Method};
 use std::collections::BTreeSet;
 
+/// Steps that have to do with the monitor of an object, which goes by its class.
+const MONITORS: [&str; 7] = ["lock", "try lock", "unlock", "wait", "woken", "again", "notify"];
+
 impl World {
     /// After a run that came to no point, each reason that shows: a point names a class, a method, a field or a line that
     /// nothing loaded has; or a thread that may go waits for what a held one has. None of them has to be a mistake: a class can
@@ -66,6 +69,9 @@ impl World {
             Point::CalledFrom(name, caller) => {
                 let first = misses_method(&jvms, name, None);
                 return first.or_else(|| misses_method(&jvms, caller, None));
+            }
+            Point::Place(name, kind) if MONITORS.contains(&&**kind) && misses_field(&jvms, name).is_some() => {
+                return misses_class(&jvms, name)
             }
             Point::Place(name, _) => return misses_field(&jvms, name),
             Point::Blocks(name) if !name.is_empty() => return misses_class(&jvms, name),

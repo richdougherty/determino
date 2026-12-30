@@ -48,6 +48,8 @@ pub struct Typed {
 impl Jvm {
     /// So many bytes with its header, rounded up to a multiple of eight.
     pub(crate) fn make(&mut self, class: u32, size: u64, kind: Kind) -> i64 {
+        let is_small = self.flavour == Flavour::OpenJ9 && kind.is_in_heap();
+        let size = if is_small { size.max(layout_openj9::SMALLEST as u64) } else { size };
         self.used += if kind.is_in_heap() { 8 * size.div_ceil(8) } else { 0 };
         self.most_used = self.most_used.max(self.used);
         self.collected.most_new = self.collected.most_new.max(self.used.saturating_sub(self.collected.old));
@@ -68,10 +70,11 @@ impl Jvm {
         8 * self.owners.len() as u64
     }
 
-    /// The class of the object there, if OpenJ9 has a word for its monitor in it: all but arrays have one.
+    /// The class of the object there, if OpenJ9 has a word for its monitor in it: arrays have none, and few others.
     pub fn class_with_a_lock_word(&self, at: u64) -> Option<u32> {
         let o = self.object(at as i64).ok().filter(|o| o.at == at)?;
-        matches!(o.kind, Kind::Instance | Kind::Lambda(_) | Kind::Mirror(_)).then_some(o.class)
+        let is = matches!(o.kind, Kind::Instance | Kind::Lambda(_) | Kind::Mirror(_));
+        (is && self.classes[o.class as usize].has_lock_word).then_some(o.class)
     }
 
     /// Whether it is the JDK's class of one of these names.
@@ -87,17 +90,49 @@ impl Jvm {
             Kind::Array(count) => self.size_of_array(o.class, count),
             _ => self.classes[o.class as usize].size as u64,
         };
+        let size = if self.flavour == Flavour::OpenJ9 { size.max(layout_openj9::SMALLEST as u64) } else { size };
         Ok(size.next_multiple_of(8))
     }
 
     fn size_of_array(&self, class: u32, count: u32) -> u64 {
         let each = self.classes[class as usize].each;
-        self.first(each) + count as u64 * each.size() as u64
+        let size = self.first(each) + count as u64 * each.size() as u64;
+        if self.keeps_where_elements_are() {
+            size.max(24)
+        } else {
+            size
+        }
+    }
+
+    /// What is before an object's fields.
+    pub(crate) fn header(&self) -> u32 {
+        match self.flavour {
+            Flavour::HotSpot => self.width.header(),
+            Flavour::OpenJ9 => layout_openj9::HEADER,
+        }
     }
 
     /// How far into an array its elements begin.
     pub fn first(&self, each: Element) -> u64 {
+        if self.flavour == Flavour::OpenJ9 {
+            // The class pointer, and how many they are; and with some policy where they are.
+            return layout_openj9::HEADER as u64 + if self.keeps_where_elements_are() { 12 } else { 4 };
+        }
         self.width.before(each.size()) as u64
+    }
+
+    /// The offset by which Unsafe knows the first element.
+    pub(crate) fn offset_of_first(&self, each: Element) -> u64 {
+        if self.keeps_where_elements_are() {
+            0
+        } else {
+            self.first(each)
+        }
+    }
+
+    /// With this policy an array of OpenJ9's says where its elements are, and Unsafe counts from there.
+    fn keeps_where_elements_are(&self) -> bool {
+        self.flavour == Flavour::OpenJ9 && self.chosen_collector.as_deref() == Some("balanced")
     }
 
     /// Where the elements of an array of bytes begin.
@@ -203,13 +238,10 @@ impl Jvm {
             Kind::Mirror(k) => format!("{}.class", told(&self.classes[*k as usize].name)),
             Kind::Bytes(_) => format!("memory@{}", o.at + OUTSIDE as u64),
             // Whoever asks for a name at each step asks for few objects themselves: only they are looked for.
-            _ => {
-                match (from < self.width.header()).then(|| self.interned.iter().find(|t| *t.1 == o.at as i64)).flatten()
-                {
-                    Some((text, _)) => format!("{text:?}"),
-                    None => format!("{name}@{}", o.at),
-                }
-            }
+            _ => match (from < self.header()).then(|| self.interned.iter().find(|t| *t.1 == o.at as i64)).flatten() {
+                Some((text, _)) => format!("{text:?}"),
+                None => format!("{name}@{}", o.at),
+            },
         };
         let element = |e: Element, first: u32| {
             let i = from.checked_sub(first)? / e.size() as u32;
@@ -454,7 +486,14 @@ impl Jvm {
         }
         let no = || Err(Stop(format!("Unsafe with {count} bytes at {offset} of {object}")).into());
         let Ok(o) = self.object(object) else { return no() };
-        let header = self.width.header();
+        let header = self.header();
+        let at = match &o.kind {
+            Kind::Array(_) => {
+                let each = self.classes[o.class as usize].each;
+                at + (self.first(each) - self.offset_of_first(each)) as i64
+            }
+            _ => at,
+        };
         let (from, size) = match &o.kind {
             Kind::Array(n) => {
                 let each = self.classes[o.class as usize].each;

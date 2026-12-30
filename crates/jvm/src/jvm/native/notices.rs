@@ -32,7 +32,7 @@ impl Jvm {
         (self.methods[m as usize].class, self.methods[m as usize].flags) = (k, PUBLIC);
         let s = self.selector("run()V");
         self.declare(k, s, m);
-        self.make(k, self.width.header() as u64, Kinds::Lambda(vec![]))
+        self.make(k, self.header() as u64, Kinds::Lambda(vec![]))
     }
 
     fn once(&mut self, name: &str, arguments: u32, locals: u32, code: impl FnOnce(&mut Jvm) -> Vec<Ins>) -> Ins {

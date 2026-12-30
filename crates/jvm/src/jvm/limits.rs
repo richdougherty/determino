@@ -39,7 +39,17 @@ const RESERVED_BYTES: u32 = 4096;
 
 const K: u32 = 1024;
 
-const MEMORY: [&str; 3] = ["-Xmx", "-XX:MaxHeapSize=", "-XX:MaxDirectMemorySize="];
+const MEMORY: [&str; 8] = [
+    "-Xmx",
+    "-XX:MaxHeapSize=",
+    "-XX:MaxDirectMemorySize=",
+    // The first two are OpenJ9's.
+    "-Xmnx",
+    "-Xmns",
+    "-Xmn",
+    "-XX:NewSize=",
+    "-XX:MaxNewSize=",
+];
 
 /// The machine's memory. Nothing here fills it.
 pub(crate) const RAM: u64 = 8 << 30;
@@ -106,6 +116,11 @@ impl Kind {
     }
 }
 
+/// An option that nobody gave isn't written out with a world.
+pub(crate) fn is_unset(size: &u64) -> bool {
+    *size == 0
+}
+
 /// See [`Jvm::memory_option`].
 pub(crate) fn is_of_memory(option: &str) -> bool {
     does_nothing(option) || is_collector(option) || MEMORY.iter().any(|m| option.starts_with(m))
@@ -167,7 +182,13 @@ impl Jvm {
 
     pub fn fits(&self, size: u64) -> bool {
         // There is never room for the most: it is how whoever drives lets it fail.
-        size != u64::MAX && self.used.saturating_add(size) <= self.heap_limit()
+        size != u64::MAX && self.used.saturating_add(size) <= self.heap_limit() && self.is_in_time(size)
+    }
+
+    /// With `-Xmn`: so many new bytes still go before the next collection. The first object after one always does.
+    fn is_in_time(&self, size: u64) -> bool {
+        let new = self.used.saturating_sub(self.collected.old);
+        self.new_generation == 0 || new == 0 || new.saturating_add(size) <= self.new_generation
     }
 
     /// How many bytes of objects there can be. If nobody says it, a quarter of the machine's memory, as both JVMs take it; one of 32
@@ -192,6 +213,12 @@ impl Jvm {
         let size = |n: &str| bytes(n).filter(|n| *n > 0).ok_or(format!("no number of bytes: {text}"));
         if let Some(n) = text.strip_prefix(MEMORY[0]).or(text.strip_prefix(MEMORY[1])) {
             return Some(size(n).map(|n| self.has_limits(self.stack, n)));
+        }
+        if let Some(n) = MEMORY[3..].iter().find_map(|o| text.strip_prefix(o)) {
+            return Some(size(n).map(|n| {
+                self.new_generation = n;
+                self.has_limits(self.stack, self.heap);
+            }));
         }
         let n = text.strip_prefix(MEMORY[2])?;
         // 0 is as if nobody said it.

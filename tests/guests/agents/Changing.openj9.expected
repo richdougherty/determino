@@ -1,0 +1,38 @@
+premain opts=1 in main, loader AppClassLoader
+retransform true, redefine true, prefix false
+  once: Changing in main
+  again: Changing in main
+  once: Changing$Said in main
+  again: Changing$Said in main
+  once: Changing$Wrong in main
+  again: Changing$Wrong in main
+Plain Words, 3
+  again: Changing$Said, there already in main
+Plain Words
+old 7
+  once: Changing$Step in main
+  again: Changing$Step in main
+JVMVMUT015W Warning: Extended HCR is disabled, enable with -XX:+EnableExtendedHCR. This feature is deprecated. In the future, the extended HCR capability, and the option to enable it, will be completely removed from all versions.
+method-more: java.lang.UnsupportedOperationException: class redefinition failed: attempted to add a method
+JVMVMUT015W Warning: Extended HCR is disabled, enable with -XX:+EnableExtendedHCR. This feature is deprecated. In the future, the extended HCR capability, and the option to enable it, will be completely removed from all versions.
+method-less: java.lang.UnsupportedOperationException: class redefinition failed: attempted to delete a method
+field-more: java.lang.UnsupportedOperationException: class redefinition failed: attempted to change the schema (add/remove fields)
+other-super: java.lang.UnsupportedOperationException: class redefinition failed: attempted to change superclass or interfaces
+interface-more: java.lang.UnsupportedOperationException: class redefinition failed: attempted to change superclass or interfaces
+class-final: java.lang.UnsupportedOperationException: class redefinition failed: attempted to change the class modifiers
+JVMVMUT015W Warning: Extended HCR is disabled, enable with -XX:+EnableExtendedHCR. This feature is deprecated. In the future, the extended HCR capability, and the option to enable it, will be completely removed from all versions.
+JVMVMUT015W Warning: Extended HCR is disabled, enable with -XX:+EnableExtendedHCR. This feature is deprecated. In the future, the extended HCR capability, and the option to enable it, will be completely removed from all versions.
+method-public: java.lang.UnsupportedOperationException: class redefinition failed: attempted to change method modifiers
+new: done
+old, new
+new, new | new 5 | new | new | 8 | a secret of the new one's, 8
+2 old
+no class: java.lang.ClassFormatError
+another class: java.lang.NoClassDefFoundError: class names don't match
+an array: java.lang.instrument.UnmodifiableClassException
+false true true
+48 16
+true
+true false
+PlatformClassLoader
+from the boot loader null

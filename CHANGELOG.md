@@ -1,5 +1,19 @@
 # Changes
 
+## 0.95.0, 31 December 2026
+
+- Java agents can [wrap native methods](docs/reference/emulated/jvm.md#java-agents) with a prefix, call `getInitiatedClasses`, name jars in `Boot-Class-Path`, and be started by the program's own jar with `Launcher-Agent-Class`.
+- Java agents run on a Semeru JDK. With OpenJ9, a class change that is refused prints OpenJ9's warning, and `Class.getMethod` loads only the types that the method it looks for names.
+- Machines with OpenJ9 have [OpenJ9's layout](docs/reference/emulated/openj9.md#differences-from-hotspot) of objects and arrays: `Unsafe`'s offsets, object sizes and `@Contended` are those of a Semeru.
+- `getDeclaredFields` of a class to which the JVM adds a field, such as `MemberName`, no longer stops the run.
+- Where an agent replaces a native method of the JDK by Java code, that code runs. Before, the machine's own version did.
+- `world.changes_since(before)`, `changes_shown`, and the debugger's `changes` also list monitors with another owner or entry count, files that were written, synced, created or removed, and sockets with another state or other buffered bytes.
+- The point `"stack depth 500"` stops a thread at the first instruction of a method when at least 500 calls are on its stack.
+- `socket.each_split(data, outcome)` and `connection.each_split` [divide what a script sends at every byte](docs/guides/played-server.md#split-a-request-at-every-byte), one place per run, and list the places where the program behaves differently.
+- **Changed:** a run ends as `idle` when only the JDK's cleaner threads still wait for a time. They check a queue every minute, so before, a program that was stuck ran until the step limit.
+- **Changed:** `-Xmn`, `-XX:NewSize=`, and `-XX:MaxNewSize=` had no effect. They now set after how many bytes of new objects the heap is collected, so weak references, cleaners, and finalizers run [at such moments](docs/reference/emulated/jvm.md#references-finalizers-and-garbage-collection) too.
+- **Changed:** the point `"lock Queue"` stops a thread before it enters a monitor, whether or not another thread holds it. Before, it stopped only a thread that had to wait; `"blocks Queue"` does that.
+
 ## 0.94.0, 31 December 2026
 
 - Programs can call [C functions with `java.lang.foreign`](docs/guides/native-libraries.md#supply-c-functions-for-javalangforeign): `Linker` works, with `malloc`, `strlen`, and other functions of the C library built in. A script supplies all others with `NativeLibrary(jvm, name, functions={...})`. Structs by value, upcall stubs, and `errno` work.

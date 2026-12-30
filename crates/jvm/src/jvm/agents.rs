@@ -13,13 +13,12 @@
 //! say which class file it is of. The new version has the old numbers: so whatever calls it, or holds it, leads there.
 //!
 //! Simple: two threads that load the same class of the JDK's at once may both ask, they are given no protection domain,
-//! and a new version isn't verified. Not here:
-//! native methods' prefixes, and `Boot-Class-Path` in a manifest.
+//! and a new version isn't verified.
 
 use crate::guest::Stop;
 use crate::jvm::classfile::{ClassFile, Member};
 use crate::jvm::link::{call, SPECIAL, STATICALLY, VIRTUAL};
-use crate::jvm::loaders::plain;
+use crate::jvm::loaders::{loader_in, plain};
 use crate::jvm::native::files::{label, Code};
 use crate::jvm::Ins::{self, *};
 use crate::jvm::{Asked, Element, Handler, If, Jvm, Kind, Method, Ref, Thread, Trouble};
@@ -42,6 +41,9 @@ pub struct Agent {
     /// It has transformers; and some that can be asked again.
     tells: [bool; 2],
     can_retransform: bool,
+    /// What its transformers put before the names of native methods, by the same two kinds.
+    #[serde(default)]
+    prefixes: [Vec<String>; 2],
     /// It was attached, and this came of its start: 0 if all was well.
     pub started: Option<i64>,
     /// Threads that are in one of its transformers: what they load meanwhile it isn't told of.
@@ -118,6 +120,12 @@ pub enum About {
     /// So many classes; and of a number, its Class object, or null.
     Count,
     Nth,
+    /// The same of those that a loader was asked for and found, or found through another.
+    CountOf,
+    NthOf,
+    /// Of an `Instrumentation`, the number, the truth whether it is of those that can be asked again, and a prefix. Null: it
+    /// has none from now on.
+    Prefix,
     Size,
 }
 
@@ -189,8 +197,9 @@ impl Jvm {
             [Local(1), j.text_local(name), j.refer(call(VIRTUAL, NAMES, &format!("getValue({TEXT}){TEXT}")))]
         };
         let truth = self.refer(call(STATICALLY, "java/lang/Boolean", &format!("parseBoolean({TEXT})Z")));
-        code.add(&value(self, "Boot-Class-Path")).add(&[If(self::If::Eq, label(4 * i + 2))]);
-        code.add(&[self.refuse(format!("the Boot-Class-Path of a Java agent: {}", a.jar))]).mark(4 * i + 2);
+        code.add(&value(self, "Boot-Class-Path")).add(&[Dup(1, 0), SetLocal(2), If(self::If::Eq, label(4 * i + 2))]);
+        let is_up = how[1] != "Premain";
+        code.add(&[there, Local(2), Const(is_up as i64), Call(self.boot_class_path())]).mark(4 * i + 2);
         code.add(&value(self, how[0])).add(&[Dup(1, 0), SetLocal(2), If(self::If::Ne, label(4 * i + 3))]);
         code.mark(4 * i + 1).add(without[1]).mark(4 * i + 3);
         code.add(&[Const(i as i64)]).add(&value(self, "Can-Retransform-Classes"));
@@ -214,12 +223,94 @@ impl Jvm {
         code.len() - 1
     }
 
+    /// The method that gives the boot loader the jars of a manifest's `Boot-Class-Path`, from the agent's jar and the
+    /// attribute's value: paths with a space between, as in a URL. One that isn't absolute is beside the agent's jar. A
+    /// third argument says whether the JVM is up: then HotSpot says of a jar that isn't there that it isn't.
+    fn boot_class_path(&mut self) -> u32 {
+        const NAME: &str = "the JVM's Boot-Class-Path of an agent";
+        const FILE: &str = "java/io/File";
+        if let Some(m) = self.method_names.get(NAME) {
+            return *m;
+        }
+        let text = |j: &mut Jvm, m: &str| j.refer(call(VIRTUAL, "java/lang/String", m));
+        let split = text(self, &format!("split({TEXT})[{TEXT}"));
+        let (length, find, part) =
+            (text(self, "length()I"), text(self, "indexOf(I)I"), text(self, &format!("substring(II){TEXT}")));
+        let decode = self.refer(call(STATICALLY, "sun/net/www/ParseUtil", &format!("decode({TEXT}){TEXT}")));
+        let file = |j: &mut Jvm, m: &str| j.refer(call(VIRTUAL, FILE, m));
+        let (absolute, path) = (file(self, "isAbsolute()Z"), file(self, &format!("getPath(){TEXT}")));
+        let whole = file(self, "getCanonicalFile()Ljava/io/File;");
+        let (beside, is_file) = (file(self, "getParentFile()Ljava/io/File;"), file(self, "isFile()Z"));
+        let is_directory = file(self, "isDirectory()Z");
+        let new = self.refer(Ref::New(FILE.into()));
+        let of_text = self.refer(call(SPECIAL, FILE, &format!("<init>({TEXT})V")));
+        let of_both = self.refer(call(SPECIAL, FILE, &format!("<init>(Ljava/io/File;{TEXT})V")));
+        let reads = Call(self.reads_for_boot());
+        // 0 the jar, 1 the value and then its parts, 2 whether it is up, 3 the part, 4 its file, 5 which.
+        let print = "java/io/PrintStream";
+        let errors = self.field_of(0xb2, "java/lang/System", "err", "Ljava/io/PrintStream;");
+        let println = self.refer(call(VIRTUAL, print, &format!("println({TEXT})V")));
+        let concat = text(self, &format!("concat({TEXT}){TEXT}"));
+        let mut code = Code::new(&[Local(1), self.text_local(" "), split, SetLocal(1), Const(0), SetLocal(5)]);
+        code.mark(0).add(&[Local(5), Local(1), Length, IfTwo(self::If::Ge, label(9))]);
+        code.add(&[Local(1), Local(5), GetElement(Element::Reference), SetLocal(3)]);
+        code.add(&[Local(5), Const(1), Do(crate::jvm::Ty::Int, crate::jvm::Do::Add), SetLocal(5)]);
+        code.add(&[Local(3), length, If(self::If::Eq, label(0))]);
+        code.add(&[Local(3), Const('?' as i64), find, SetLocal(4), Local(4), If(self::If::Lt, label(1))]);
+        code.add(&[Local(3), Const(0), Local(4), part, SetLocal(3)]).mark(1);
+        code.add(&[Local(3), decode, SetLocal(3), new, Dup(1, 0), Local(3), of_text, SetLocal(4)]);
+        code.add(&[Local(4), absolute, If(self::If::Ne, label(2))]);
+        code.add(&[new, Dup(1, 0), new, Dup(1, 0), Local(0), of_text, whole, beside, Local(3), of_both, SetLocal(4)]);
+        code.mark(2).add(&[Local(4), is_directory, If(self::If::Eq, label(3))]);
+        code.add(&[self.refuse("a directory in the Boot-Class-Path of a Java agent".into())]).mark(3);
+        code.add(&[Local(4), is_file, If(self::If::Eq, label(4)), Local(4), path, reads, Goto(label(0))]);
+        code.mark(4).add(&[
+            Local(2),
+            If(self::If::Eq, label(0)),
+            errors,
+            self.text_local("WARNING: "),
+            Local(3),
+            concat,
+        ]);
+        let absent = " not added to bootstrap class loader search: Illegal argument or not JAR file";
+        code.add(&[self.text_local(absent), concat, println, Goto(label(0))]);
+        let code = code.mark(9).add(&[Return]).end();
+        self.made(NAME, 3, 6, code)
+    }
+
+    /// The method that gives the boot loader the classes of a jar, whose path it is given.
+    /// Simple: all its classes are read now, and not each when it is first needed.
+    fn reads_for_boot(&mut self) -> u32 {
+        const NAME: &str = "the JVM's addition of a jar to the boot loader's";
+        const ZIP: &str = "java/util/zip/ZipInputStream";
+        if let Some(m) = self.method_names.get(NAME) {
+            return *m;
+        }
+        let entry = self.refer(call(VIRTUAL, ZIP, "getNextEntry()Ljava/util/zip/ZipEntry;"));
+        let name = self.refer(call(VIRTUAL, "java/util/zip/ZipEntry", &format!("getName(){TEXT}")));
+        let intern = self.refer(call(VIRTUAL, "java/lang/String", &format!("intern(){TEXT}")));
+        let bytes = self.refer(call(VIRTUAL, "java/io/InputStream", "readAllBytes()[B"));
+        let mut code = Code::new(&[self.refer(Ref::New(ZIP.into())), Dup(1, 0)]);
+        code.add(&self.stream_of(0));
+        code.add(&[self.refer(call(SPECIAL, ZIP, "<init>(Ljava/io/InputStream;)V")), SetLocal(1)]);
+        code.mark(1).add(&[Local(1), entry, Dup(1, 0), SetLocal(2), If(self::If::Eq, label(2))]);
+        code.add(&[Local(2), name, intern, Local(1), bytes, Agents(About::ForBoot), Goto(label(1))]);
+        let code = code.mark(2).add(&[Return]).end();
+        self.made(NAME, 1, 3, code)
+    }
+
     /// Another JVM, or this one, attaches an agent: its number, and the method in which the thread begins that starts it. Which
     /// methods were made anew, and what has their old code: threads may be in them.
     pub fn attaches(&mut self, text: &str) -> (u32, u32, BTreeMap<u32, u32>) {
         let (jar, options) = text.split_once('=').map_or((text, None), |(j, o)| (j, Some(o.to_string())));
+        let (i, old) = self.is_attached(jar.into(), options);
+        (i, self.attached(i, jar), old)
+    }
+
+    /// One more agent, of a JVM that is up.
+    fn is_attached(&mut self, jar: String, options: Option<String>) -> (u32, BTreeMap<u32, u32>) {
         let i = self.agents.len() as u32;
-        self.agents.push(Agent { jar: jar.into(), options, ..Agent::default() });
+        self.agents.push(Agent { jar, options, ..Agent::default() });
         // They ask agents from now on.
         let mut old = BTreeMap::new();
         for id in 0..self.methods.len() {
@@ -231,7 +322,7 @@ impl Jvm {
                 self.methods.push(was);
             }
         }
-        (i, self.attached(i, jar), old)
+        (i, old)
     }
 
     fn attached(&mut self, i: u32, jar: &str) -> u32 {
@@ -323,22 +414,107 @@ impl Jvm {
 
     /// Of `appendToClassLoaderSearch0`: local 3 is the jar and 4 whether it is for the boot loader.
     fn appends(&mut self) -> Vec<Ins> {
-        const ZIP: &str = "java/util/zip/ZipInputStream";
-        let entry = self.refer(call(VIRTUAL, ZIP, "getNextEntry()Ljava/util/zip/ZipEntry;"));
-        let name = self.refer(call(VIRTUAL, "java/util/zip/ZipEntry", &format!("getName(){TEXT}")));
-        let intern = self.refer(call(VIRTUAL, "java/lang/String", &format!("intern(){TEXT}")));
-        let bytes = self.refer(call(VIRTUAL, "java/io/InputStream", "readAllBytes()[B"));
         let app =
             self.refer(call(STATICALLY, "java/lang/ClassLoader", "getSystemClassLoader()Ljava/lang/ClassLoader;"));
         const LOADER: &str = "jdk/internal/loader/ClassLoaders$AppClassLoader";
         let append = self.refer(call(VIRTUAL, LOADER, &format!("appendToClassPathForInstrumentation({TEXT})V")));
         let mut code = Code::new(&[Local(4), If(self::If::Ne, label(0)), app, Local(3), append, Return]);
-        // Simple: all its classes are read now, and not each when it is first needed.
-        code.mark(0).add(&[self.refer(Ref::New(ZIP.into())), Dup(1, 0)]).add(&self.stream_of(3));
-        code.add(&[self.refer(call(SPECIAL, ZIP, "<init>(Ljava/io/InputStream;)V")), SetLocal(5)]);
-        code.mark(1).add(&[Local(5), entry, Dup(1, 0), SetLocal(6), If(self::If::Eq, label(2))]);
-        code.add(&[Local(6), name, intern, Local(5), bytes, Agents(About::ForBoot), Goto(label(1))]);
-        code.mark(2).add(&[Return]).end()
+        code.mark(0).add(&[Local(3), Call(self.reads_for_boot()), Return]).end()
+    }
+
+    /// Of `setNativeMethodPrefixes`: local 3 are the prefixes, and 4 whether their transformers can be asked again.
+    fn sets_prefixes(&mut self) -> Vec<Ins> {
+        let intern = self.refer(call(VIRTUAL, "java/lang/String", &format!("intern(){TEXT}")));
+        let mut code = Code::new(&[LocalWide(1), Local(4), Const(0), Agents(About::Prefix), Const(0), SetLocal(5)]);
+        code.mark(0).add(&[Local(5), Local(3), Length, IfTwo(self::If::Ge, label(2))]);
+        code.add(&[Local(3), Local(5), GetElement(Element::Reference), SetLocal(6)]);
+        code.add(&[Local(5), Const(1), Do(crate::jvm::Ty::Int, crate::jvm::Do::Add), SetLocal(5)]);
+        code.add(&[Local(6), If(self::If::Eq, label(0)), LocalWide(1), Local(4), Local(6), intern]);
+        code.add(&[Agents(About::Prefix), Goto(label(0))]).mark(2).add(&[Return]).end()
+    }
+
+    /// The name that a native method would have without its agents' prefixes, if the class has a method of that name that
+    /// isn't native: the one that calls it. The machine code is then looked for by that name.
+    pub fn without_prefix(&self, method: u32) -> Option<String> {
+        let m = &self.methods[method as usize];
+        if m.flags & crate::jvm::link::NATIVE == 0 || self.agents.iter().all(|a| a.prefixes.iter().all(Vec::is_empty)) {
+            return None;
+        }
+        let (class, own) = m.name.split_once('.')?;
+        let all: Vec<&String> = [0, 1].iter().flat_map(|k| self.agents.iter().flat_map(|a| &a.prefixes[*k])).collect();
+        let name = all.iter().rev().fold(own, |name, p| name.strip_prefix(p.as_str()).unwrap_or(name));
+        let mut at = (name != own).then_some(m.class);
+        while let Some(c) = at {
+            let k = &self.classes[c as usize];
+            if let Some(there) = self.method_names.get(format!("{}.{name}", k.name).as_str()) {
+                let calls_it = self.methods[*there as usize].flags & crate::jvm::link::NATIVE == 0;
+                return calls_it.then(|| format!("{class}.{name}"));
+            }
+            at = k.above;
+        }
+        None
+    }
+
+    /// Of `loadAgent0`: the agent of a program's own jar (`Launcher-Agent-Class`), which local 0 names.
+    fn starts_the_launchers(&mut self) -> Vec<Ins> {
+        if !self.main.ends_with(".jar") {
+            return vec![self.refuse("loadAgent0 of a Java agent without a jar that is the program".into())];
+        }
+        let failed = Call(self.throws_for("java/lang/InternalError", "throw that an agent of the launcher failed"));
+        let jar = self.absolute(&self.main);
+        let (i, _) = self.is_attached(jar, Some(String::new()));
+        let mut code = Code::new(&[]);
+        let none = [failed];
+        let at = self.starts_agent(&mut code, i, ["Launcher-Agent-Class", "Agentmain"], [&none, &none]);
+        code.add(&[Return]);
+        let uncaught = Call(self.method_names["the JVM's call of a handler for what nothing took"]);
+        let to = code.len();
+        let code = code.add(&[SetLocal(1), CurrentThread, Local(1), uncaught, failed]).end();
+        let starts = self.made("the JVM's start of the launcher's agent", 0, 4, code);
+        self.methods[starts as usize].handlers.push(Handler { from: at, to: at + 1, at: to, class: None });
+        vec![Call(starts), Return]
+    }
+
+    /// The classes for which this loader was asked, whoever defined them: its own, and what it found through others.
+    /// Simple: of the platform's loader and the boot loader those that they define.
+    fn initiated(&mut self, loader: i64) -> Result<Vec<u32>, Stop> {
+        let n = self.number_of_loader(loader)?;
+        let names: Vec<(Arc<str>, u32)> = self.class_names.iter().map(|(k, c)| (k.clone(), *c)).collect();
+        let (arrays, names): (Vec<_>, Vec<_>) = names.into_iter().partition(|(name, _)| name.starts_with('['));
+        let mut all = BTreeSet::new();
+        for (name, c) in names {
+            let k = &self.classes[c as usize];
+            let is_there = !k.is_hidden() && k.now.is_none() && !self.unloaded.contains(&c);
+            if is_there && loader_in(&name) == n && (n > 0 || self.module_with(&name, 0).1 == loader) {
+                all.insert(c);
+            }
+        }
+        // With them their arrays, as far as there are any. OpenJ9 names those of numbers for every loader, HotSpot for none.
+        let own: BTreeSet<Arc<str>> = all.iter().map(|c| self.classes[*c as usize].name.clone()).collect();
+        let of_numbers = self.flavour == crate::jvm::flavour::Flavour::OpenJ9;
+        for (name, c) in arrays {
+            let is = match name.trim_start_matches('[').strip_prefix('L') {
+                Some(of) => own.contains(of.trim_end_matches(';')),
+                None => of_numbers && name.len() == 2,
+            };
+            if is {
+                all.insert(c);
+            }
+        }
+        Ok(all.into_iter().collect())
+    }
+
+    /// The array that `count` and `nth` make, which ask for a class by a number that is on top. It uses the first two of
+    /// the locals after the arguments, and one more. Twice as in HotSpot, which counts them first.
+    fn class_array(&mut self, first: &[Ins], count: About, nth: About, at: u16) -> Vec<Ins> {
+        let [n, array, i] = [at, at + 1, at + 2];
+        let mut code = Code::new(first);
+        code.add(&[Agents(count), SetLocal(n), Local(n)]);
+        code.add(&[self.refer(Ref::NewArray("[Ljava/lang/Class;".into())), SetLocal(array), Const(0), SetLocal(i)]);
+        code.mark(0).add(&[Local(i), Local(n), IfTwo(self::If::Ge, label(1)), Local(array), Local(i)]);
+        code.add(first).add(&[Local(i), Agents(nth), PutElement(Element::Reference), Local(i), Const(1)]);
+        code.add(&[Do(crate::jvm::Ty::Int, crate::jvm::Do::Add), SetLocal(i), Goto(label(0))]);
+        code.mark(1).add(&[Local(array), ReturnValue]).end()
     }
 
     fn text_local(&mut self, text: &str) -> Ins {
@@ -428,7 +604,15 @@ impl Jvm {
             Some(None) => Ok(file),
             Some(Some(Changed { from, bytes })) => {
                 self.unread.insert(name.into(), from);
-                Ok(Arc::new(self.read_class(&bytes, Some(name), 0, 0, 0)?))
+                let new = self.read_class(&bytes, Some(name), 0, 0, 0)?;
+                let is_native = |m: &&Member| m.flags & crate::jvm::link::NATIVE != 0;
+                for m in file.methods.iter().filter(is_native) {
+                    let own = new.methods.iter().find(|n| (&n.name, &n.descriptor) == (&m.name, &m.descriptor));
+                    if own.is_some_and(|n| !is_native(&n)) {
+                        self.not_native.insert(format!("{name}.{}{}", m.name, m.descriptor));
+                    }
+                }
+                Ok(Arc::new(new))
             }
             None if self.agents.iter().any(|a| a.asks(t, false) || a.asks(t, true)) => {
                 Err(Trouble::First(self.asks_of_the_jdks()))
@@ -548,19 +732,10 @@ impl Jvm {
             "retransformClasses0" => self.changes(true),
             "getObjectSize0" => vec![Local(3), Agents(About::Size), ReturnWide],
             "appendToClassLoaderSearch0" => self.appends(),
-            "getAllLoadedClasses0" => {
-                // Twice as in HotSpot, which counts them first: here others can't come between.
-                let mut code = Code::new(&[Agents(About::Count), SetLocal(3), Local(3)]);
-                code.add(&[self.refer(Ref::NewArray("[Ljava/lang/Class;".into())), SetLocal(4), Const(0), SetLocal(5)]);
-                code.mark(0).add(&[Local(5), Local(3), IfTwo(self::If::Ge, label(1)), Local(4), Local(5), Local(5)]);
-                code.add(&[Agents(About::Nth), PutElement(Element::Reference), Local(5), Const(1)]);
-                code.add(&[Do(crate::jvm::Ty::Int, crate::jvm::Do::Add), SetLocal(5), Goto(label(0))]);
-                code.mark(1).add(&[Local(4), ReturnValue]).end()
-            }
-            // The first names the classes that a loader was asked for in vain, too, the second is of methods in machine code.
-            name @ ("getInitiatedClasses0" | "setNativeMethodPrefixes" | "loadAgent0") => {
-                vec![self.refuse(format!("{name} of a Java agent"))]
-            }
+            "getAllLoadedClasses0" => self.class_array(&[], About::Count, About::Nth, 3),
+            "getInitiatedClasses0" => self.class_array(&[Local(3)], About::CountOf, About::NthOf, 4),
+            "setNativeMethodPrefixes" => self.sets_prefixes(),
+            "loadAgent0" => self.starts_the_launchers(),
             _ => return None,
         })
     }
@@ -578,8 +753,16 @@ impl Jvm {
         all.map(|(c, _)| c).filter(|c| !self.unloaded.contains(c)).collect()
     }
 
-    /// Parses a class's new version, and looks whether it can take the old one's place.
-    fn reads(&mut self, t: u32, class: u32, array: i64, bytes: Vec<u8>, again: bool) -> Result<(), Trouble> {
+    /// Parses a class's new version, and looks whether it can take the old one's place. If not, it says why, and how
+    /// often OpenJ9 writes its warning.
+    fn reads(
+        &mut self,
+        t: u32,
+        class: u32,
+        array: i64,
+        bytes: Vec<u8>,
+        again: bool,
+    ) -> Result<Option<(&'static str, usize)>, Trouble> {
         let old =
             self.classes[class as usize].file.clone().ok_or(Stop("a new version of a class without a file".into()))?;
         let format = |what: Option<&str>| Trouble::Throw("java/lang/ClassFormatError", what.map(String::from));
@@ -599,14 +782,14 @@ impl Jvm {
             file.defined_by(old.loader);
         }
         if let Some(why) = refused(&old, &file) {
-            return Err(Trouble::Throw(UNSUPPORTED, Some(format!("class redefinition failed: attempted to {why}"))));
+            return Ok(Some((why, warnings(&old, &file, why))));
         }
         let from = match self.originals.get(&class) {
             Some(b) if again => b.clone(),
             _ => self.kept_bytes.remove(&array).unwrap_or(bytes).into(),
         };
         self.changes.entry(t).or_default().push(Change { class, file: Arc::new(file), from });
-        Ok(())
+        Ok(None)
     }
 
     /// All that this thread has read is the case from now on. Which methods a frame that is under way stands in: their
@@ -689,6 +872,30 @@ impl Jvm {
     }
 }
 
+/// Ways in which a new version may not differ, in HotSpot's words.
+const FIELDS: &str = "change the schema (add/remove fields)";
+const ADDED: &str = "add a method";
+const DELETED: &str = "delete a method";
+const MODIFIERS: &str = "change method modifiers";
+/// What OpenJ9 writes then.
+const EXTENDED: &str = "JVMVMUT015W Warning: Extended HCR is disabled, enable with -XX:+EnableExtendedHCR. This feature is \
+     deprecated. In the future, the extended HCR capability, and the option to enable it, will be completely removed from all \
+     versions.\n";
+
+/// How often OpenJ9 says that its extension would allow a change that is refused: twice where a method is gone or has other
+/// modifiers and there are as many as before.
+fn warnings(old: &ClassFile, new: &ClassFile, why: &str) -> usize {
+    let fields = |f: &ClassFile| -> Vec<_> {
+        let of_objects = f.fields.iter().filter(|m| m.flags & 8 == 0);
+        of_objects.map(|m| (m.name.to_string(), m.descriptor.to_string(), m.flags)).collect()
+    };
+    match why {
+        FIELDS => (fields(old) == fields(new)) as usize,
+        ADDED | DELETED | MODIFIERS => 1 + (old.methods.len() == new.methods.len()) as usize,
+        _ => 0,
+    }
+}
+
 /// In which of the ways that HotSpot names a new version differs as it may not.
 fn refused(old: &ClassFile, new: &ClassFile) -> Option<&'static str> {
     let bare = |f: &ClassFile| f.interfaces.iter().cloned().collect::<BTreeSet<_>>();
@@ -709,18 +916,18 @@ fn refused(old: &ClassFile, new: &ClassFile) -> Option<&'static str> {
         f.fields.iter().map(|m| (m.name.to_string(), m.descriptor.to_string(), m.flags)).collect::<Vec<_>>()
     };
     if fields(old) != fields(new) {
-        return Some("change the schema (add/remove fields)");
+        return Some(FIELDS);
     }
     let find = |f: &ClassFile, m: &Member| {
         f.methods.iter().find(|o| (&o.name, &o.descriptor) == (&m.name, &m.descriptor)).map(|o| o.flags)
     };
     if new.methods.iter().any(|m| find(old, m).is_none()) {
-        return Some("add a method");
+        return Some(ADDED);
     }
     if old.methods.iter().any(|m| find(new, m).is_none()) {
-        return Some("delete a method");
+        return Some(DELETED);
     }
-    new.methods.iter().any(|m| find(old, m) != Some(m.flags)).then_some("change method modifiers")
+    new.methods.iter().any(|m| find(old, m) != Some(m.flags)).then_some(MODIFIERS)
 }
 
 impl Thread {
@@ -851,7 +1058,14 @@ impl Thread {
             }
             About::Reads(again) => {
                 let (array, class) = (self.pop(), self.pop());
-                jvm.reads(t, jvm.mirrored(class)?, array, answer.bytes()?, again)?;
+                let (class, bytes) = (jvm.mirrored(class)?, answer.bytes()?);
+                if let Some((why, warnings)) = jvm.reads(t, class, array, bytes, again)? {
+                    if warnings > 0 && jvm.flavour == crate::jvm::flavour::Flavour::OpenJ9 {
+                        self.first = Some(crate::jvm::First::Say(2, EXTENDED.repeat(warnings)));
+                    }
+                    let says = format!("class redefinition failed: attempted to {why}");
+                    return Err(Trouble::Throw(UNSUPPORTED, Some(says)));
+                }
             }
             About::Forgets => {
                 jvm.changes.remove(&t);
@@ -875,6 +1089,26 @@ impl Thread {
                 // One may have come since they were counted, but none has gone.
                 let c = jvm.told_of()[n as usize];
                 self.slots.push(jvm.mirror(c));
+            }
+            About::CountOf => {
+                let loader = self.pop();
+                self.slots.push(jvm.initiated(loader)?.len() as i64);
+            }
+            About::NthOf => {
+                let (n, loader) = (self.pop(), self.pop());
+                let c = jvm.initiated(loader)?[n as usize];
+                self.slots.push(jvm.mirror(c));
+            }
+            About::Prefix => {
+                let (prefix, again) = (self.pop(), self.pop() != 0);
+                let (_, n) = (self.pop(), self.pop());
+                let prefix = if prefix == 0 { None } else { Some(jvm.literal(prefix)?.to_string()) };
+                let all = &mut jvm.agents[number(n)].prefixes[again as usize];
+                match prefix {
+                    None => all.clear(),
+                    Some(p) if p.is_empty() => {}
+                    Some(p) => all.push(p),
+                }
             }
             About::Size => {
                 let o = self.pop();

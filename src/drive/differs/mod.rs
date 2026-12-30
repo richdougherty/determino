@@ -2,6 +2,8 @@
 //!
 //! Nothing is noted while a world runs. Whoever wants to know keeps the earlier world and asks afterwards.
 
+mod resources;
+
 use super::inspect::read;
 use super::{Value, Who};
 use crate::drive::inspect::Inspects;
@@ -9,6 +11,7 @@ use crate::jvm::{Kind, Object};
 use crate::memory::pages::SIZE as PAGE;
 use crate::os::{Process, Program};
 use crate::world::World;
+pub use resources::{Changed, FileThen, Owned, SocketThen};
 use serde::Serialize;
 
 /// A value in a process's memory that isn't what it was.
@@ -58,6 +61,11 @@ pub struct Changes {
     pub threads: Vec<(Who, Moved)>,
     /// What each machine's console has more.
     pub console: Vec<(u32, String)>,
+    /// Monitors that another thread owns now, or nobody, or that their owner has entered more or fewer times.
+    pub monitors: Vec<Changed<Owned>>,
+    /// Files that were made, written, resized, synced or removed, by path.
+    pub files: Vec<Changed<FileThen>>,
+    pub sockets: Vec<Changed<SocketThen>>,
 }
 
 /// So many cells and objects are named.
@@ -65,7 +73,7 @@ pub const MOST: usize = 1000;
 
 impl World {
     /// What is different here from an earlier state of the same world: values in memory that changed, objects that were
-    /// made, threads that began, ended or went on, and what was printed. A value of an object that is new isn't among
+    /// made, threads that began, ended or went on, what was printed, monitors, files and sockets. A value of an object that is new isn't among
     /// the cells. Stores that wait in a thread's buffer aren't in memory yet, and so aren't here.
     pub fn changes_since(&self, before: &World) -> Changes {
         let mut all = Changes::default();
@@ -73,15 +81,22 @@ impl World {
             let was = before.machines.get(m as usize);
             for (p, process) in (0..).zip(&machine.processes) {
                 match was.and_then(|w| w.processes.get(p as usize)) {
-                    Some(old) => all.of_process((m, p), old, process),
+                    Some(old) => {
+                        all.of_process((m, p), old, process);
+                        all.monitors.extend(resources::monitors((m, p), old, process));
+                    }
                     None => all.threads.extend((0..process.threads.len() as u32).map(|t| ((m, p, t), Moved::Began))),
                 }
+            }
+            if was.is_some() {
+                all.files.extend(resources::files(m, before, self));
             }
             let from = was.map_or(0, |w| w.console.len()).min(machine.console.len());
             if from < machine.console.len() {
                 all.console.push((m, String::from_utf8_lossy(&machine.console[from..]).into_owned()));
             }
         }
+        all.sockets = resources::sockets(before, self);
         all
     }
 }
@@ -171,6 +186,9 @@ impl Changes {
                 Moved::Went(from, to) => format!("thread {m}/{p}/{t}: {from} -> {to}\n"),
             };
         }
+        out.extend(self.monitors.iter().map(|c| format!("monitor {}\n", c.shown)));
+        out.extend(self.files.iter().map(|c| format!("file {}:{}\n", c.machine, c.shown)));
+        out.extend(self.sockets.iter().map(|c| format!("socket {}\n", c.shown)));
         for (m, text) in &self.console {
             out += &format!("console {m}: {text:?}\n");
         }

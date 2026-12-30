@@ -4,13 +4,15 @@ from __future__ import annotations
 
 import errno
 import os
-from typing import TYPE_CHECKING, Any, List, Optional, Tuple, Union
+from typing import TYPE_CHECKING, Any, Callable, Iterable, List, Optional, Tuple, Union
 
 from ._errors import NotReached
 from ._process import Process
 
 if TYPE_CHECKING:
     from ._machine import Machine
+    from ._split import Splits
+    from ._world import World
 
 
 class ScriptedProcess(Process):
@@ -205,6 +207,29 @@ class File:
         """Receives the next datagram: its data, and the sender's address as `(address, port)`. A datagram longer than `count` is
         cut off, as in a real system."""
         return self._call(now, "receive from", count)
+
+    def on(self, world: World) -> File:
+        """This file in a copy of its world (`World.copy`)."""
+        return File(ScriptedProcess(world, *self._process._id), self.number)
+
+    def each_split(self, data: Union[bytes, str], outcome: Callable[[World], object], *, cuts: int = 1,
+                   at: Optional[Iterable[int]] = None, truncate: bool = False) -> Splits:
+        """Shows whether the program depends on how data is divided into TCP segments. Runs `outcome` with the data written in one piece,
+        then once for each place to cut it, where the program reads the first part before the rest is written, and once
+        with every byte by itself:
+
+            print(socket.each_split(b"PING\\r\\n", lambda world: (world.run(), world.machines[0].console)[1]))
+
+        Each run starts from a copy of the world as it is now, and the world itself does not move.
+
+        outcome: runs a world and returns what a user would notice, which is compared with `==`. An exception counts as an outcome.
+            `socket.on(world)` is this connection in that world, to read a reply from.
+        cuts: with 2, also each pair of places, and so on. The number of runs grows accordingly.
+        at: only these offsets, in bytes.
+        truncate: closes the connection after the first part instead of writing the rest."""
+        from ._split import each_split
+        return each_split(self._process._world, lambda world, part: self.on(world).write(part), lambda world: self.on(world).close(),
+                          data, outcome, cuts, at, truncate)
 
     def shutdown_output(self, *, now: bool = True) -> None:
         """Closes the write half of the connection; data sent by the other end can still be read."""

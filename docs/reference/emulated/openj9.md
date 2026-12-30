@@ -37,6 +37,10 @@ Of the test programs, about 80 print on each Semeru exactly what they print on t
 | `Class.getField` and `getFields` on a Semeru JDK | The fields of all superclasses come before those of interfaces. | A class's interfaces come before its superclass. |
 | Methods and constructors via reflection | In class file order. | In a different order. |
 | Thread IDs | `main` is 2; the next is 24. | `main` is 1. |
+| Objects | 4 bytes, the class pointer, come before the fields. The word for the monitor is a field of 4 bytes that the JVM adds. A field has 4 or 8 bytes, also a `boolean` or `byte`: first those of 8, then references, then the others. An object has at least 16 bytes. | A header of 12 bytes, then fields of their own size. |
+| Objects without a word for a monitor | Arrays, `String`, `MethodType`, `MethodHandle` and `Hashtable$Entry`: their monitors are in a table. | None. |
+| `@Contended` | Only on a class. Its fields then have cache lines of their own (64 bytes; 128 on POWER). | Also on a field; 128 bytes on each side. |
+| Array elements | Begin after 8 bytes. With `-Xgcpolicy:balanced` they begin after 16, and `Unsafe.arrayBaseOffset` is 0. | Begin after 16 bytes. |
 | `java.vm.name` and others | Eclipse OpenJ9 VM | |
 
 ## Its compiler
@@ -243,6 +247,8 @@ The JDK's Java code for an opaque access calls the method for a volatile one. Th
 
 - The barrier that compiled code has after `new`.
 - s390x.
+- The 4 bytes by which an object grows for its hash code when a collection moves it. `Unsafe`'s offsets of static fields are not OpenJ9's.
+- Attaching a Java agent to a running JVM on a Semeru JDK.
 - The levels of OpenJ9's compiler. There is one compile, and each rule [above](#its-compiler) is a choice in it, whatever the level.
 - One turn of a loop made ahead of the loop.
 - Plain accesses by `Unsafe` of 1 or 2 bytes to a field. They count as an access to any place.

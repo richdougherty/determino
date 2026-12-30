@@ -146,8 +146,7 @@ def each_has_one_lock_and_wants_the_other(jvm):
 
 
 @case("juc.ReadWriteCache", "UPGRADE", gives="KK computed=1", instead="stuck")
-# That it goes on is the Cleaner of the executor, which looks once a minute whether there is something for it.
-@case("juc.PoolStarvation", "SINGLE_THREAD", gives="ok", instead="goes on")
+@case("juc.PoolStarvation", "SINGLE_THREAD", gives="ok", instead="stuck")
 @case("juc.Barriers", "WRONG_PARTIES", gives="ok", instead="stuck")
 @case("juc.Exchanging", "THIRD_PARTY", gives="from1 from0", instead="stuck")
 @case("interrupts.Cancellation", "SWALLOW", gives="stopped", instead="goes on")

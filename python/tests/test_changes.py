@@ -76,6 +76,51 @@ class Changes(unittest.TestCase):
         self.assertEqual((name["after_shown"], name["before"]), ('"main"', 0))
         self.assertRegex(name["name"], r"^java\.lang\.Object\[\]@\d+\[3\]$")
 
+    def test_a_file_that_was_written_and_synced(self):
+        w, m = world("Journal", disk="ext4")
+        writer = m.begin("Thread-0").until("changes file /tmp/journal")
+        while writer.file_syscall.call != "write":
+            writer.step().until("changes file /tmp/journal")
+        before = w.copy()
+        writer.step().until("changes file /tmp/journal")
+        written = w.copy()
+        [file] = w.changes_since(before)["files"]
+        self.assertEqual((file["name"], file["before"]["size"], file["after"]["size"], file["after"]["dirty_pages"]), ("/tmp/journal", 0, 8, 1))
+        self.assertIn("file 0:/tmp/journal = 8 bytes, 1 dirty page (was 0 bytes, not durable)\n", w.changes_shown(before))
+        writer.step()
+        w.run()
+        self.assertIn("file 0:/tmp/journal = 16 bytes (was 8 bytes, 1 dirty page)\n", w.changes_shown(written))
+        self.assertEqual((w.changes_since(w.copy())["files"], w.changes_since(w.copy())["sockets"]), ([], []))
+
+    def test_a_monitor_that_was_taken(self):
+        w = determino.World()
+        m = w.java(CLASSES, "Embrace")
+        first = m.begin("left-first").until("lock Object")
+        before = w.copy()
+        first.step()
+        [monitor] = [c for c in w.changes_since(before)["monitors"] if c["name"].startswith("java.lang.Object@")]
+        self.assertEqual((monitor["before"], monitor["after"]), (None, {"owner": "/".join(map(str, first.who)), "entry_count": 1}))
+        self.assertRegex(w.changes_shown(before), r"monitor java\.lang\.Object@\d+ = owned by 0/0/\d+ \(was not owned\)")
+
+    def test_a_socket_that_received(self):
+        w = determino.World()
+        one = w.machine("m0")
+        server, client = one.scripted_process("server"), w.machine("m1").scripted_process("client")
+        port = server.listen(9000)
+        unconnected = w.copy()
+        client.connect(9000, one, now=False)
+        w.run()
+        a = client.answer()
+        self.assertRegex(w.changes_shown(unconnected), r"socket .*:9000 = listening, 1 in the accept queue \(was listening\)")
+        b = port.accept()
+        before = w.copy()
+        a.write("ping")
+        w.run()
+        changed = {c["after"]["recv_buffered"]: c for c in w.changes_since(before)["sockets"]}
+        self.assertEqual((list(changed), changed[4]["machine"], changed[4]["before"]["recv_buffered"]), ([4], 0, 0))
+        self.assertIn(" = connected, 4 bytes in receive buffer (was connected)\n", w.changes_shown(before))
+        self.assertEqual(b.read(), b"ping")
+
     def test_who_stored_is_named_as_it_was_called_then(self):
         w = determino.World()
         m = w.java(str(DEBUGGED / "files"), "Embrace")

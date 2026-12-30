@@ -17,7 +17,7 @@ script can also call `serve()` itself at any moment, between two runs that hold 
 """
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Callable, Optional, Union
+from typing import TYPE_CHECKING, Callable, Iterable, Optional, Union
 
 from ._dropped import DroppedReplies, Reply, Watch, each_dropped_reply
 from ._errors import NotReached
@@ -25,6 +25,7 @@ from ._errors import NotReached
 if TYPE_CHECKING:
     from ._machine import Machine
     from ._scripted import File
+    from ._split import Splits
     from ._world import World
 
 
@@ -65,6 +66,28 @@ class Connection:
         if self.open:
             self.file.close()
             self.open = False
+
+    def each_split(self, data: Union[bytes, str], outcome: Callable[[World], object], *, cuts: int = 1,
+                   at: Optional[Iterable[int]] = None, truncate: bool = False) -> Splits:
+        """Shows whether the program depends on how data is divided into TCP segments. Runs `outcome` with the data written in one piece,
+        then once for each place to cut it, where the program reads the first part before the rest is written, and once
+        with every byte by itself:
+
+            print(connection.each_split(b"PING\\r\\n", lambda world: (world.run(), world.machines[0].console)[1]))
+
+        Each run starts from a copy of the world as it is now, and the world itself does not move.
+
+        outcome: runs a world and returns what a user would notice, which is compared with `==`. An exception counts as an outcome.
+            `connection.server.on(world)` is the server of that world.
+        cuts: with 2, also each pair of places, and so on. The number of runs grows accordingly.
+        at: only these offsets, in bytes.
+        truncate: closes the connection after the first part instead of writing the rest."""
+        from ._split import each_split
+
+        def there(world: World) -> Connection:
+            return self.server.on(world).connections[self.number]
+        return each_split(self.server.world, lambda world, part: there(world).send(part), lambda world: there(world).close(),
+                          data, outcome, cuts, at, truncate)
 
     @property
     def owes(self) -> str:

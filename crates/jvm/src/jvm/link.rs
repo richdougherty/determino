@@ -5,6 +5,7 @@
 use crate::guest::{stop, Stop};
 use crate::jvm::classfile::{units_of, ClassFile, Const};
 use crate::jvm::layout::{self, Wanted, Width, OUTSIDE};
+use crate::jvm::layout_openj9::{self, Fits};
 use crate::jvm::loaders::{lambda_in, package, seen_by, shown};
 use crate::jvm::native::files::{label, Code};
 use crate::jvm::native::invoke::{HANDLE, VAR_HANDLE};
@@ -371,6 +372,31 @@ impl Jvm {
         m
     }
 
+    fn placed_by_openj9(&self, file: &ClassFile, above: Option<u32>) -> layout_openj9::Placed {
+        let above = above.map(|a| {
+            let k = &self.classes[a as usize];
+            layout_openj9::Above {
+                size: k.size,
+                free: k.free,
+                has_lock_word: k.has_lock_word,
+                has_finalizer_link: k.has_finalizer_link,
+                is_first: k.above.is_none(),
+            }
+        });
+        let own = file.fields.iter().filter(|f| f.flags & STATIC == 0).map(|f| match Element::of(&f.descriptor) {
+            Element::Reference => Fits::Reference,
+            e if e.size() == 8 => Fits::Double,
+            _ => Fits::Single,
+        });
+        let own: Vec<_> = own.collect();
+        let has = |m: &crate::jvm::classfile::Member| m.name == "finalize" && m.descriptor == "()V";
+        let finalizes = above.is_some() && file.methods.iter().any(has);
+        let more = layout_openj9::hidden(&file.name, self.version, self.is_semeru);
+        // As the processors have it that the memory models are of.
+        let line = file.contended.then_some(if self.architecture == "ppc64le" { 128 } else { 64 });
+        layout_openj9::place(&file.name, above, &own, more, finalizes, line)
+    }
+
     /// A class of its class file, all above it being there.
     pub(crate) fn define(&mut self, file: Arc<ClassFile>) -> Result<(), Stop> {
         if self.class_names.contains_key(file.name.as_str()) {
@@ -394,11 +420,8 @@ impl Jvm {
                 })
                 .collect();
             let mut above: Vec<_> = above.iter().map(|f| (f.at, size(&f.descriptor))).collect();
-            // The links of the collector's lists, which every Reference has in HotSpot's library.
-            let links = self.is_semeru && file.name == "java/lang/ref/Reference";
             let hidden = match s {
                 true => vec![],
-                false if links => vec![(4, true); 2],
                 false => layout::hidden(&file.name, self.version, self.width),
             };
             above.extend(hidden_above.iter().filter(|_| !s));
@@ -409,20 +432,24 @@ impl Jvm {
                 && all.iter().any(|f| Some(f.at) == last && Element::of(&f.descriptor) == Element::Reference);
             let out = layout::place(&above, from, &wanted, apart, above_apart, joins && !s);
             let hidden = out.at[these.len()..].iter().zip(&hidden).map(|(at, h)| (*at, h.0)).collect::<Vec<_>>();
-            let fields = these.iter().zip(out.at).map(|(f, at)| Field {
-                name: f.name.clone(),
-                descriptor: f.descriptor.clone(),
-                flags: f.flags,
-                at,
-            });
+            let fields = these.iter().zip(out.at).map(|(f, at)| Field::at(f, at));
             (fields.collect::<Vec<_>>(), hidden, out.size)
         };
         let above_apart = above.is_some_and(|a| self.classes[a as usize].apart);
-        let (own, mut hidden, size) = placed(false, &all, self.width.header(), file.contended, above_apart);
+        let openj9 = (self.flavour == Flavour::OpenJ9).then(|| self.placed_by_openj9(&file, above));
+        let (own, mut hidden, size) = match &openj9 {
+            Some(p) => {
+                let own = file.fields.iter().filter(|f| is(f, false)).zip(&p.at).map(|(f, at)| Field::at(f, *at));
+                (own.collect(), p.hidden.iter().map(|at| (*at, 4)).collect(), p.size)
+            }
+            None => placed(false, &all, self.width.header(), file.contended, above_apart),
+        };
         let (statics, ..) = placed(true, &[], OUTSIDE, false, false);
         let apart = above_apart || file.contended || file.fields.iter().any(|f| is(f, false) && f.contended.is_some());
         all.extend(own);
-        if self.is_semeru && file.name == "java/lang/ref/Reference" {
+        if openj9.is_some() && self.is_semeru && file.name == "java/lang/ref/Reference" {
+            // OpenJ9 has one link there. The other is where it has the word of the monitor, which is not in the memory here.
+            hidden.insert(0, (layout_openj9::HEADER, 4));
             for ((at, _), name) in std::mem::take(&mut hidden).into_iter().zip(["next", "discovered"]) {
                 let descriptor = "Ljava/lang/ref/Reference;".into();
                 all.push(Field { name: name.into(), descriptor, flags: 0, at });
@@ -443,6 +470,9 @@ impl Jvm {
         hidden_above.extend(hidden);
         let k = &mut self.classes[c as usize];
         (k.size, k.apart, k.hidden) = (size, apart, hidden_above);
+        if let Some(p) = openj9 {
+            (k.free, k.has_lock_word, k.has_finalizer_link) = (p.free, p.has_lock_word, p.has_finalizer_link);
+        }
         for (i, m) in file.methods.iter().enumerate() {
             let short = format!("{}{}", m.name, m.descriptor);
             let is_static = m.flags & STATIC != 0;
@@ -522,6 +552,7 @@ impl Jvm {
         let end = |f: &Field| f.at + Element::of(&f.descriptor).size() as u32;
         let size = statics.iter().map(end).max().unwrap_or(OUTSIDE) as u64;
         self.class_names.insert(name.into(), id);
+        let header = self.header();
         self.classes.push(Class {
             name: name.into(),
             flags,
@@ -529,7 +560,10 @@ impl Jvm {
             interfaces,
             all: all.into_iter().collect(),
             fields: Arc::new(fields),
-            size: self.width.header(),
+            size: header,
+            free: 0,
+            has_lock_word: !name.starts_with('['),
+            has_finalizer_link: false,
             apart: false,
             hidden: vec![],
             statics: Arc::new(statics),
@@ -997,7 +1031,7 @@ impl Jvm {
         self.declare(k, s, m);
         if captured.is_empty() {
             // One object for this place in the code, as HotSpot has it.
-            return Some(Found::Keep(Ins::Const(self.make(k, self.width.header() as u64, Kind::Lambda(vec![])))));
+            return Some(Found::Keep(Ins::Const(self.make(k, self.header() as u64, Kind::Lambda(vec![])))));
         }
         let captured: Vec<&str> = captured.iter().map(String::as_str).collect();
         Some(Found::Keep(Ins::Lambda(k, slots(&captured))))
@@ -1071,7 +1105,9 @@ impl Jvm {
         if self.own_native(id) {
             return Ok(());
         }
-        if let Some(code) = self.native(&m.name) {
+        let without = self.without_prefix(id);
+        let is_replaced = self.not_native.contains(&*m.name);
+        if let Some(code) = self.native(&m.name).filter(|_| !is_replaced).or_else(|| self.native(&without?)) {
             let to = &mut self.methods[id as usize];
             to.locals += 8;
             to.code = code;

@@ -105,17 +105,32 @@ impl Jvm {
     /// The method that makes the Method objects of a class, or the Constructor objects. The slot of one is its number
     /// in the class file. HotSpot gives them in another order, that nothing promises.
     pub(crate) fn methods_of(&mut self, c: u32, constructors: bool, public: bool) -> u32 {
+        self.some_methods_of(c, constructors, public, None)
+    }
+
+    /// The method that makes only those Method objects whose methods have this name, and these parameters as a descriptor has
+    /// them: the types that others name are not loaded for it.
+    pub(crate) fn methods_named(&mut self, c: u32, which: &(String, String)) -> u32 {
+        self.some_methods_of(c, false, false, Some(which))
+    }
+
+    fn some_methods_of(&mut self, c: u32, constructors: bool, public: bool, named: Option<&(String, String)>) -> u32 {
         let what = if constructors { "constructors" } else { "methods" };
         let of = if constructors { "java/lang/reflect/Constructor" } else { "java/lang/reflect/Method" };
         let which = if public { "public " } else { "" };
-        let name = format!("the {which}{what} of {}", self.classes[c as usize].name);
+        let only = named.map_or(String::new(), |(name, takes)| format!(" with the name {name}{takes}"));
+        let name = format!("the {which}{what} of {}{only}", self.classes[c as usize].name);
         if let Some(m) = self.method_names.get(name.as_str()) {
             return *m;
         }
         let file = self.classes[c as usize].file.clone();
         let all: Vec<_> = file.iter().flat_map(|f| f.methods.iter().enumerate().map(move |(i, m)| (f, i, m))).collect();
         let mine = |n: &str| if constructors { n == "<init>" } else { !n.starts_with('<') };
-        let all: Vec<_> = all.into_iter().filter(|(.., m)| mine(&m.name) && (!public || m.flags & 1 != 0)).collect();
+        let is_named = |m: &crate::jvm::classfile::Member| {
+            named.is_none_or(|(name, takes)| m.name == *name && plain(&m.descriptor).starts_with(takes.as_str()))
+        };
+        let all = all.into_iter().filter(|(.., m)| mine(&m.name) && (!public || m.flags & 1 != 0) && is_named(m));
+        let all: Vec<_> = all.collect();
         let mut all = all;
         if self.salt != 0 && !self.flavour.gives_methods_in_order() {
             all.sort_by_key(|(_, slot, _)| self.mixed(*slot as u64));

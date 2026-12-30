@@ -19,7 +19,7 @@
 | [Files and disks](#files-and-disks) | 5 | 2 | 3 |  |  |
 | [Network, clocks, and processes](#network-clocks-and-processes) | 9 | 1 |  |  | 1 |
 | [Scripting and execution control](#scripting-and-execution-control) | 10 |  | 1 |  |  |
-| [Automated schedule exploration](#automated-schedule-exploration) | 5 | 1 | 4 |  |  |
+| [Automated schedule exploration](#automated-schedule-exploration) | 6 | 1 | 4 |  |  |
 | [Debuggers](#debuggers) | 13 | 3 | 3 |  |  |
 | [Installation and startup](#installation-and-startup) | 7 | 1 | 5 |  |  |
 
@@ -251,6 +251,7 @@ A script drives one schedule. These features would search schedules automaticall
 | ✅ | Data races of a run | by happens-before, over the accesses that the run made. [How](guides/tests.md#list-the-data-races-of-a-run) |
 | ✅ | Updates that can be lost between a read and a write | `world.lost_updates()`. [How](guides/tests.md#list-the-updates-that-can-be-lost) |
 | ✅ | One run for each lost reply of a server | `server.each_dropped_reply()`. [How](guides/played-server.md#drop-each-reply-in-turn) |
+| ✅ | One run for each place where a request can be split | `socket.each_split()`. [How](guides/played-server.md#split-a-request-at-every-byte) |
 | ✅ | Seeded random scheduling | one run for each seed, [with other legal but unusual behaviour](guides/chaos.md) |
 | ⬜ | PCT: randomized scheduling with few thread switches |  |
 | ⬜ | Exploring thread orders at selected points |  |

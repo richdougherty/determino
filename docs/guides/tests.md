@@ -226,7 +226,7 @@ A run with race detection takes the same steps as a run without it, but about th
 
 `world.run` returns how the run ended. Check it: a run that reaches the step limit is not a pass.
 
-- `ended.reason` is `"reached"` (a thread reached a point), `"idle"` (nothing else can happen), `"blocked"` (every thread that was to reach a point is blocked by a monitor that a held thread owns, so the run ends at once), or `"limit"` (the run did `max_steps` steps).
+- `ended.reason` is `"reached"` (a thread reached a point), `"idle"` (nothing else can happen; the cleaner threads of the JDK, which check a queue every minute, do not count), `"blocked"` (every thread that was to reach a point is blocked by a monitor that a held thread owns, so the run ends at once), or `"limit"` (the run did `max_steps` steps).
 - `ended.steps_by_thread` lists the threads that took steps, busiest first, and `ended.seconds` is how far the world's time advanced.
 - A run that ends at the limit prints both, as `<limit after 20000 steps: 99% sweeper; 5970 s of the world's time>`. That is the sign of a timer thread: while the other threads wait, time advances to the timer's next deadline, the timer runs, and it waits again. Hold `"time"` to make such a run rest.
 - `ended.diagnostics` lists possible reasons why a run reached none of its points, and printing `ended` includes them. For example, a misspelled method gives `<idle after 5210 steps; Till has no method pai: did you mean pay?>`, and a thread that is waiting for a lock of a held thread gives `bob waits for Till@4711, held by ann, which is not runnable`. Only names in loaded classes are checked, so an entry about a class that the program loads later is not an error.

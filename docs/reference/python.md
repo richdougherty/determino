@@ -16,6 +16,8 @@ Written from the library's own words by `scripts/python_reference.py`. `help(det
 [JavaException](#javaexception) ·
 [DroppedReplies](#droppedreplies) ·
 [DroppedReply](#droppedreply) ·
+[Splits](#splits) ·
+[Split](#split) ·
 [Reply](#reply) ·
 [FailedSyscalls](#failedsyscalls) ·
 [FailedSyscall](#failedsyscall) ·
@@ -321,6 +323,10 @@ Returns what differs from an earlier copy of this world (`World.copy`), found by
 - `threads`: a pair for each thread that began, ended or went on: the thread (machine, process, thread), and
   `"Began"`, `"Ended"` or `{"Went": [from, to]}` with the two places as `shop.Till.pay:15`.
 - `console`: a pair for each machine that printed: its number, and the text.
+- `monitors`, `files` and `sockets`: what is owned, stored and connected differently. Each has `machine`, `name`,
+  `before` and `after` (None: not owned, or no such file or socket), and `shown` as text. A monitor has `owner` and
+  `entry_count`; a file `kind`, `size`, `mode`, `dirty_pages` and `is_durable`; a socket `state`, `recv_buffered`, `send_pending`,
+  `accept_queue` and `fin_received`.
 
 A store that still waits in a thread's store buffer isn't in memory, and so isn't a change yet.
 
@@ -976,6 +982,26 @@ Sends a datagram to an address, such as `(machine.address, 5353)`. It arrives by
 Receives the next datagram: its data, and the sender's address as `(address, port)`. A datagram longer than `count` is
 cut off, as in a real system.
 
+**`on(world)`**
+
+This file in a copy of its world (`World.copy`).
+
+**`each_split(data, outcome, *, cuts=1, at=None, truncate=False)`**
+
+Shows whether the program depends on how data is divided into TCP segments. Runs `outcome` with the data written in one piece,
+then once for each place to cut it, where the program reads the first part before the rest is written, and once
+with every byte by itself:
+
+    print(socket.each_split(b"PING\r\n", lambda world: (world.run(), world.machines[0].console)[1]))
+
+Each run starts from a copy of the world as it is now, and the world itself does not move.
+
+- `outcome`: runs a world and returns what a user would notice, which is compared with `==`. An exception counts as an outcome.
+    `socket.on(world)` is this connection in that world, to read a reply from.
+- `cuts`: with 2, also each pair of places, and so on. The number of runs grows accordingly.
+- `at`: only these offsets, in bytes.
+- `truncate`: closes the connection after the first part instead of writing the rest.
+
 **`shutdown_output(*, now=True)`**
 
 Closes the write half of the connection; data sent by the other end can still be read.
@@ -1035,6 +1061,22 @@ Sends the first `count` replies that were kept back (all of them without a count
 **`close()`**
 
 Closes the server's end. The program reads the end of the stream.
+
+**`each_split(data, outcome, *, cuts=1, at=None, truncate=False)`**
+
+Shows whether the program depends on how data is divided into TCP segments. Runs `outcome` with the data written in one piece,
+then once for each place to cut it, where the program reads the first part before the rest is written, and once
+with every byte by itself:
+
+    print(connection.each_split(b"PING\r\n", lambda world: (world.run(), world.machines[0].console)[1]))
+
+Each run starts from a copy of the world as it is now, and the world itself does not move.
+
+- `outcome`: runs a world and returns what a user would notice, which is compared with `==`. An exception counts as an outcome.
+    `connection.server.on(world)` is the server of that world.
+- `cuts`: with 2, also each pair of places, and so on. The number of runs grows accordingly.
+- `at`: only these offsets, in bytes.
+- `truncate`: closes the connection after the first part instead of writing the rest.
 
 **`owes`**
 
@@ -1246,6 +1288,26 @@ different: those of `runs` whose outcome differs from the baseline.
 ## DroppedReply
 
 A run in which one reply was dropped, and its outcome.
+
+## Splits
+
+The results of `File.each_split` or `Connection.each_split`.
+
+baseline: the outcome with the data in one piece.
+data: the data.
+runs: a `Split` for each way to divide it, each in a run of its own. The last one has every byte by itself.
+different: those of `runs` whose outcome differs from the baseline.
+
+`print` shows the baseline, the number of runs, and the outcomes that differ with the offsets that lead to each.
+
+**`different`**
+
+## Split
+
+A run in which the data arrived in parts, and its outcome.
+
+at: where it was cut, as offsets in bytes.
+outcome: what the program did.
 
 ## Reply
 
@@ -1963,6 +2025,11 @@ links or removes a file, or makes a directory. With a path, only files whose pat
 
 A step at which a real JVM could collect garbage while the thread has an object of this class, or of a subclass, in a
 local variable that nothing reads again. `Thread.dead_locals` lists these variables, and `Thread.clear_local` releases one.
+
+**`stack_depth(calls)`**
+
+The first instruction of a method when the thread has at least this many calls on its stack: to stop in a recursion
+before it overflows the stack.
 
 **`allocates_memory(size=None)`**
 
