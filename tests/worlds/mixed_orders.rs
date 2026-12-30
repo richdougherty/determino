@@ -8,7 +8,9 @@ use determino::world::World;
 fn mixed(main: &str, expected: &str, memory: &str, seeds: std::ops::Range<u64>) {
     let mut start = java(main, Memory::named(memory).unwrap());
     until(&mut start, MAIN, "spawn");
-    mixed_on(start, expected, memory, seeds, None);
+    // Else what each thread could still see grows to gigabytes.
+    let settles = (memory == "views").then_some(100_000);
+    mixed_on(start, expected, memory, seeds, settles);
 }
 
 const LIBRARY: &str = include_str!("../guests/Library.expected");

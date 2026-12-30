@@ -8,9 +8,8 @@ Control high costs in the script or the test driver: use `settle`, use a less pr
 
 ## In the components
 
-- [ ] **POWER: a thread's own last store hides what came before it.** In `crates/memory/src/power.rs`, each thread keeps every store that reached it, by place, until a barrier lets older ones go. A thread that stores to one place many times (a counter, an index) without a barrier builds a long list, and each load searches through it. The idea: when a thread's own store arrives, remove older entries for the same bytes, because its later loads cannot see behind it.
-  - Cost today: guest `Carried` takes about 2.4 s on `power` and 0.5 s on `arm`.
-  - Show first that nothing else looks at those entries. Loads that were put off before the store do look at them. The check that loads of one place do not go backwards, a compare-and-swap's choice of the store it read, and what a thread notes for whoever waits for it may also look at them.
+- [ ] **ARM and POWER: old stores take memory.** Each location keeps every store that reached it until `settle 0`, because a thread that stands still may read any of them later. A load does not search through them, so it takes no longer after many stores, but a program whose threads store to one location millions of times needs gigabytes. The idea: forget the stores that no thread can read any more.
+  - Show first that nothing else looks at those entries: loads that were put off, the check that loads of one location do not go backwards, and a compare-and-swap's choice of the store it read.
   - Without it: `settle 0` at times that the script chooses.
 
 ## In the drivers

@@ -1,7 +1,7 @@
 //! Pipes.
 
+use super::rules::{PipeRules, PAGE};
 use super::*;
-use crate::disk::system::System;
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 
@@ -40,6 +40,7 @@ impl Sockets {
 
     /// `again`: it has waited, and doesn't look any more whether the last page has room.
     pub fn pipe_writes(&mut self, n: u32, bytes: &[u8], again: bool) -> Outcome<usize> {
+        let rules = self.rules();
         let p = self.pipes.get_mut(&n).expect("open");
         if bytes.is_empty() {
             return Ok(Ok(0));
@@ -48,21 +49,24 @@ impl Sockets {
             return Err("EPIPE");
         }
         let mut done = 0;
-        if self.system.is_mac() {
-            let room = MAC_PIPE - p.pages.iter().map(|p| p.1.len()).sum::<usize>();
-            let fits = if bytes.len() <= MAC_WHOLE && room < bytes.len() { 0 } else { room.min(bytes.len()) };
-            if fits > 0 {
-                p.pages.push_back((0, bytes[..fits].iter().copied().collect()));
+        let pages = match rules.pipe {
+            PipeRules::Bytes { most, whole } => {
+                let room = most - p.pages.iter().map(|p| p.1.len()).sum::<usize>();
+                let fits = if bytes.len() <= whole && room < bytes.len() { 0 } else { room.min(bytes.len()) };
+                if fits > 0 {
+                    p.pages.push_back((0, bytes[..fits].iter().copied().collect()));
+                }
+                return Ok(if fits < bytes.len() { Err(Waits(fits)) } else { Ok(fits) });
             }
-            return Ok(if fits < bytes.len() { Err(Waits(fits)) } else { Ok(fits) });
-        }
+            PipeRules::Pages(n) => n,
+        };
         let over = bytes.len() % PAGE;
         if let Some(last) = p.pages.back_mut().filter(|l| over > 0 && !again && l.0 + l.1.len() + over <= PAGE) {
             last.1.extend(&bytes[..over]);
             done = over;
         }
         while done < bytes.len() {
-            if p.pages.len() >= PAGES {
+            if p.pages.len() >= pages {
                 return Ok(Err(Waits(done)));
             }
             let of = PAGE.min(bytes.len() - done);
@@ -85,9 +89,9 @@ impl Sockets {
         use events::*;
         let p = &self.pipes[&n];
         if writes {
-            let room = match self.system {
-                System::Linux | System::Windows => p.pages.len() < PAGES,
-                System::Mac => p.pages.iter().map(|p| p.1.len()).sum::<usize>() + MAC_WHOLE <= MAC_PIPE,
+            let room = match self.rules().pipe {
+                PipeRules::Pages(n) => p.pages.len() < n,
+                PipeRules::Bytes { most, whole } => p.pages.iter().map(|p| p.1.len()).sum::<usize>() + whole <= most,
             };
             (if room { OUT } else { 0 }) | if p.readers == 0 { ERROR } else { 0 }
         } else {

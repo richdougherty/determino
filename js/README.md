@@ -27,6 +27,7 @@ console.log(machine.console);                 // left: -60
 | `world.run({ until, hold, maxSteps, seconds })` | continues in a plain thread order; `ended.reason` says why it ended |
 | `thread.until(point)`, `.step()`, `.nextLine()`, `.calls` | operates on a single thread |
 | `machine.views("Till.balance")` | what memory has, and what each thread may load |
+| `machine.viewsAt(address)`, `machine.referencesTo(object)` | the same of what is at an address; the addresses that have a reference to an object |
 | `world.history = true`, `.undo()`, `.redo()`, `.backTo(point)`, `.backBy(steps)` | steps back and forward through execution |
 | `world.races()`, `.lostUpdates()` | list the data races of the run, and the updates that another thread's write can undo |
 | `world.traffic()` | lists what threads read from connections and wrote to them |

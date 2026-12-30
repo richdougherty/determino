@@ -95,3 +95,15 @@ fn a_change_by_hand_is_seen_by_all() {
         assert_eq!(views(&w), "5; [5] []; [5] []", "{memory}");
     }
 }
+
+/// Each place that refers to an object has it, and a field of another object is among them.
+#[test]
+fn a_reference_to_an_object_is_found_where_it_is() {
+    let w = before_the_store("plain");
+    let group = *w.objects_of((0, 0), "java.lang.ThreadGroup", 10).last().unwrap() as i64;
+    let places = w.references_to((0, 0), group, 100);
+    let named: Vec<_> = places.iter().map(|at| w.views((0, 0), *at).unwrap()).collect();
+    assert!(named.iter().all(|v| v.in_memory == Value::Reference(group)), "{named:?}");
+    assert!(named.iter().any(|v| v.name.starts_with("java.lang.Thread$FieldHolder@")), "{named:?}");
+    assert_eq!(w.references_to((0, 0), group, 1), places[..1]);
+}

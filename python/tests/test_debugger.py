@@ -55,6 +55,9 @@ class Exports(unittest.TestCase):
 """, self.again("Buffers", "begin Thread-0", "until load Buffers.y", "step", "hold", "begin Thread-1", "until load Buffers.x",
                 "step", "free Thread-0", "print Buffers.x", memory="x86"))
 
+    def test_a_call_is_run_to_its_end(self):
+        self.assertIn(".step_out()\n", self.again("Buffers", "until Buffers.main:15", "into", "out"))
+
     def test_what_went_back_is_said_as_far_as_it_was_done(self):
         text = self.again("Hasty", "go", "rgo Hasty.main", "line", "line all", "until ServerSocket.accept", "back", "go")
         self.assertIn("world.run(max_steps=", text)
@@ -231,6 +234,20 @@ class Talks(unittest.TestCase):
         self.assertIn("Buffers.main:15", self.say("rline"))
         self.assertIn("Buffers.main:7", self.say("rn 2"))
         self.assertIn("no earlier line", self.say("rn 9"))
+
+    def test_it_goes_out_of_a_call_and_back_to_where_it_was_made(self):
+        self.say("until Buffers.main:15", "into")
+        inside = self.say("where").splitlines()
+        self.assertGreater(len(inside), 1)
+        # Nothing of line 15 is left to do.
+        self.assertIn("Buffers.main:16", self.say("out"))
+        self.assertIn("first call", self.say("out"))
+        self.say("rline", "into")
+        self.assertEqual(self.say("where").splitlines(), inside)
+        self.assertIn("Buffers.main:15", self.say("rout"))
+        self.assertIn("its caller is not in history", self.say("rout"))
+
+    def test_the_commands_of_going_back_by_lines(self):
         self.assertIn("Buffers.main:16", self.say("until Buffers.main:16"))
         self.assertIn("Thread.start", self.say("rs", "where"))
 
@@ -365,6 +382,15 @@ class Talks(unittest.TestCase):
         self.assertRegex(self.say("go"), r"Thread-0 at Buffers.lambda\$main\$0:8: store Buffers.x = 1")
         self.assertIn("nothing more can happen", self.say("go"))
 
+    def test_a_field_is_watched_for_another_value(self):
+        # The first thread reads 0 and stores it over 0; the other reads 1.
+        self.assertEqual(self.say("watch changes Buffers.ra", "watch changes Buffers.rb"),
+                         "0 changes Buffers.ra\n0 changes Buffers.ra\n1 changes Buffers.rb")
+        self.assertRegex(self.say("go"), r"Thread-1 at Buffers.lambda\$main\$1:13: store Buffers.rb = 1")
+        self.assertIn("nothing more can happen", self.say("go"))
+        self.assertIn("Buffers has no field rx", self.say("watch changes Buffers.rx"))
+        self.assertIn("watch what?", self.say("watch changes"))
+
     def test_an_exception_is_caught_by_its_class(self):
         w = determino.World()
         w.java(str(GUESTS / "debugged" / "files"), "shop.Till")
@@ -378,6 +404,21 @@ class Talks(unittest.TestCase):
         self.assertIn("about to throw java.lang.IllegalStateException", said)
         self.assertEqual(self.say("catch off", "catch"), "no breakpoints\ncatch any exception")
         self.assertIn("about to throw java.lang.IllegalArgumentException", self.say("back", "go"))
+
+    def test_an_exception_is_caught_by_a_class_above_its_own(self):
+        w = determino.World()
+        w.java(str(GUESTS / "debugged" / "files"), "shop.Till")
+        self.debugger = Debugger(w, None, self.said.append)
+        self.assertIn("about to throw java.lang.IllegalArgumentException", self.say("catch RuntimeException", "go"))
+
+    def test_go_stops_when_a_thread_blocks(self):
+        w = determino.World()
+        w.java(CLASSES, "Embrace")
+        self.debugger = Debugger(w, None, self.said.append)
+        self.assertEqual(self.say("break blocks Object"), "0 blocks Object")
+        self.assertRegex(self.say("go"), r"-first at the JVM.s wait for a monitor: lock java.lang.Object")
+        self.assertIn("nothing more can happen", self.say("delete 0", "go"))
+        self.assertIn("no class Bufers", self.say("break blocks Bufers"))
 
     def test_kept_moments_are_listed_with_their_steps(self):
         self.assertIn("nothing is kept", self.say("keep"))
@@ -611,6 +652,14 @@ class Talks(unittest.TestCase):
         for wrong, why in (("partition", "partition which machines?"), ("partition 0,3", "there is no machine 3: the machines are 0 to 2"),
                            ("partition 0,1 1", "machine 1 is in two groups"), ("partition a", "a is not a group of machines")):
             self.assertIn(why, say(wrong))
+
+    def test_a_link_with_latency_delivers_after_that_time(self):
+        d, say = self.machines(2)
+        self.assertEqual(say("latency 1 0.25"), "")
+        self.assertIn("link 0 m0 to 1 m1: open, latency 250 ms\n", d.machine.look("links"))
+        self.assertEqual("latency 0/1/250000000\nlatency 1/0/250000000", say("script"))
+        self.assertIn("latency to which machine, and how long?", say("latency 1"))
+        self.assertIn("can't be negative", say("latency 1 -1"))
 
     def test_a_packet_that_a_cut_link_holds_is_seen_and_lost(self):
         d, say = self.machines(2)

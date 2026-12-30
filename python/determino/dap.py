@@ -411,7 +411,7 @@ class Adapter:
     def on_step_back(self, asked: dict) -> None:
         t = self.thread(asked["threadId"])
         self.remember(t)
-        self.or_forget(t.back_a_step if asked.get("granularity") == "instruction" else t.back_a_line)
+        self.or_forget(t.reverse_step if asked.get("granularity") == "instruction" else t.reverse_next_line)
         self.next_action = lambda: self.stopped_earlier("step", t)
 
     def on_reverse_continue(self, _: dict) -> None:
@@ -450,7 +450,7 @@ class Adapter:
         if not ((self.filters or self.debugger.catches) and t.is_at(Point("throws")) and t.calls and t.calls[0].class_name):
             return False
         found = self.world._native.throws(t.who)
-        return bool(found) and (("caught" if found[1] else "uncaught") in self.filters or self.debugger.is_caught(t))
+        return bool(found) and (("caught" if found[1] else "uncaught") in self.filters or (bool(self.debugger.catches) and t.is_at(*self.debugger.caught())))
 
     def only(self, asked: dict) -> list[Thread]:
         return [self.thread(asked["threadId"])] if asked.get("singleThread") else []

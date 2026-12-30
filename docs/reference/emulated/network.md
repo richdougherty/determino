@@ -46,17 +46,20 @@ Each end of a connection knows only itself. Sent data stays with the sender unti
 | `lose N`, `twice N` | loses or duplicates datagram N, on a lossy network only |
 | `cut A/B` | blocks arrivals from machine A to B, one way |
 | `mend A/B` | heals the cut from A to B |
+| `latency A/B/N` | what machine A sends to B from now on takes N nanoseconds |
 | `give-up M/S` | makes the kernel give up: after 131 s of asking for a connection, or 924.6 s of resending |
 
 - Datagrams can be delivered in any order.
 - The network is reliable by default. Setting `world.lossy = True` allows packets to be lost.
 - `world.cut(a, b)` and `world.mend(a, b)` act in both directions; the steps act one way.
 - `world.partition([a, b], [c])` cuts every link between machines of different groups, in both directions. A machine in no group is alone. `world.heal()` mends every cut link.
+- `world.set_latency(a, b, seconds)` sets the latency in both directions. A sent message can arrive only after that time has elapsed on the sender's monotonic clock, and may still arrive later. Bytes on a connection stay in order; datagrams can overtake each other. A `connect` call takes one round trip. With zero latency, messages can arrive immediately.
+- A link has no bandwidth limit, and a name lookup takes no time.
 - A connect call that is given up ends with "Connection timed out".
 - A datagram sent to a group (`MulticastSocket`, `DatagramChannel.join`) goes to every machine as a separate datagram for each: one machine can get it late or never, and another immediately. The sender's machine gets it too, unless `IP_MULTICAST_LOOP` is off. All machines are on one network, so the time to live matters only if it is 0.
 - `InetAddress.isReachable` queries the other machine's port 7, as a JDK does when it cannot ping: an answer that nobody listens there is enough.
 - `machine.look("net")` shows sockets, pipes, epoll watches, what is in flight, and what is cut.
-- `machine.look("links")` shows each link between two machines as open or cut, and each datagram in flight with whether a cut link holds it.
+- `machine.look("links")` shows each link between two machines as open or cut, with its latency, and each datagram in flight with whether a cut link holds it.
 
 ### Damaged datagrams
 

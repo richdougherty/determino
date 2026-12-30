@@ -13,6 +13,7 @@ mod kqueue;
 mod limits;
 mod pipes;
 mod reports;
+mod rules;
 mod socket;
 #[cfg(test)]
 mod tests;
@@ -32,6 +33,7 @@ use crate::disk::system::System;
 use crate::disk::{Error, Node};
 use determino_base::ip::{Ip, NEAR};
 use limits::*;
+use rules::{rules, Asks, Rules, Speaks, Urgent};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -116,6 +118,10 @@ const TOLD: [Error; 8] = [
 ];
 
 impl Sockets {
+    fn rules(&self) -> &'static Rules {
+        rules(self.system)
+    }
+
     /// The machine starts again: nothing is open, and no number comes twice, as another machine may know it.
     pub fn restart(&self) -> Sockets {
         let (system, ip, ipv6, next, next_port) = (self.system, self.ip, self.ipv6, self.next, self.next_port);
@@ -123,18 +129,13 @@ impl Sockets {
     }
 
     pub fn next_id(&self) -> i64 {
-        match self.system {
-            System::Linux => ASKS,
-            System::Mac => MAC_ASKS,
-            System::Windows => WINDOWS_ASKS,
-        }
+        self.rules().request_time
     }
 
-    /// Is this listener full, for one more connection? Linux lets in one more than was asked for. macOS and Windows count also
-    /// those whose greeting is on its way.
+    /// Is this listener full, for one more connection?
     fn is_full(&self, l: u32) -> bool {
         let listener = &self.sockets[&l];
-        if self.system != System::Linux {
+        if self.rules().counts_coming {
             let there = self.sockets.values().filter(|s| s.came_to == Some(l)).count();
             there as u32 >= listener.backlog
         } else {
@@ -219,9 +220,9 @@ impl Sockets {
         (self.is_itself(ip) && (self.ipv6 || ip.is_four())) || self.is_known_as(ip)
     }
 
-    /// macOS has one address of its own for that, and Linux all that begin with 127.
+    /// One of the addresses by which a machine speaks to itself.
     pub fn is_itself(&self, ip: Ip) -> bool {
-        ip == ip.loopback() || (ip.is_loopback() && !self.system.is_mac())
+        ip == ip.loopback() || (ip.is_loopback() && !self.rules().has_one_loopback)
     }
 
     /// It has this address: a real one is bound there.
@@ -237,25 +238,10 @@ impl Sockets {
 
     /// Whether a socket of this kind could have the address, beside the others.
     fn is_free(&self, kind: Kind, a: Address, reuse: bool, reuse_port: bool, now: i64) -> bool {
-        let rests = kind == Kind::Stream && !reuse && self.resting.get(&a.port).is_some_and(|until| *until > now);
-        // On macOS who allows it only keeps away from who has the very same address, whatever that one allows.
-        let is_mac = self.system.is_mac();
-        if self.system.is_windows() {
-            // A port at rest is free there. Java always asks to have one alone, unless it allows others.
-            return !self.sockets.values().any(|s| {
-                let meets = s.local.ip.meets(a.ip);
-                let shares = reuse && s.has(options::REUSE);
-                s.kind == kind && s.local.port == a.port && meets && !shares && !s.orphan
-            });
-        }
-        !rests
-            && !self.sockets.values().any(|s| {
-                let is_exact = is_mac && (reuse || reuse_port);
-                let meets = s.local.ip == a.ip || (!is_exact && s.local.ip.meets(a.ip));
-                let shares = (!is_mac && reuse && s.has(options::REUSE) && s.state != State::Listening)
-                    || (reuse_port && s.has(options::REUSE_PORT));
-                s.kind == kind && s.local.port == a.port && meets && !shares
-            })
+        let (rules, asks) = (self.rules(), Asks { ip: a.ip, reuse, reuse_port });
+        let rests = self.resting.get(&a.port).is_some_and(|until| *until > now);
+        let keeps = |s: &Socket| s.kind == kind && s.local.port == a.port && (rules.keeps_port)(s, &asks);
+        !(rules.ports_rest && kind == Kind::Stream && !reuse && rests) && !self.sockets.values().any(keeps)
     }
 
     fn port(&mut self, kind: Kind, ip: Ip, now: i64) -> Result<u16, Error> {
@@ -276,23 +262,11 @@ impl Sockets {
         if s.state != State::New || s.local.port != 0 || kind == Kind::Path {
             return Err("EINVAL");
         }
-        // Datagrams to a group alone. Linux lets a stream have such an address too, of IPv4.
-        let to_group = a.ip.is_group()
-            && match self.system {
-                System::Linux if a.ip.needs_scope() => return Err("EINVAL"),
-                System::Linux => kind == Kind::Datagram || a.ip.is_four(),
-                System::Mac if kind == Kind::Stream => return Err("EAFNOSUPPORT"),
-                System::Mac => true,
-                System::Windows => false,
-            };
-        if a.ip.needs_scope() && self.system == System::Linux {
-            return Err("EINVAL");
-        }
+        let to_group = (self.rules().binds_to_group)(kind, a.ip)?;
         if !a.ip.is_any() && !self.is_own(a.ip) && !to_group {
             return Err("EADDRNOTAVAIL");
         }
-        // On macOS such a port is for anyone, but at all of the machine's addresses only.
-        if self.system.is_mac() && !a.ip.is_any() && (1..1_024).contains(&a.port) {
+        if self.rules().low_ports_everywhere_only && !a.ip.is_any() && (1..1_024).contains(&a.port) {
             return Err("EACCES");
         }
         let chose_port = a.port != 0;
@@ -307,14 +281,9 @@ impl Sockets {
     }
 
     pub fn listen(&mut self, n: u32, backlog: u32, now: i64) -> Result<(), Error> {
-        let is_linux = self.system == System::Linux;
-        let most = match self.system {
-            System::Linux => MOST_READY,
-            System::Mac => MAC_READY,
-            System::Windows => WINDOWS_READY,
-        };
+        let rules = self.rules();
         let s = self.at(n);
-        let backlog = backlog.min(most);
+        let backlog = backlog.min(rules.most_ready);
         match (s.kind, s.state) {
             (Kind::Datagram, _) => return Err("EOPNOTSUPP"),
             (_, State::Listening) => s.backlog = backlog,
@@ -328,14 +297,13 @@ impl Sockets {
         }
         let s = self.at(n);
         (s.state, s.backlog) = (State::Listening, backlog);
-        // Two that both allow it can have a port, but only one of them can listen there.
         let (a, reuse) = (s.local, s.has(options::REUSE_PORT));
         let other = |(m, s): (&u32, &Socket)| {
             let meets = s.local.ip.meets(a.ip);
             let is_there = *m != n && s.kind == Kind::Stream && s.state == State::Listening;
             is_there && s.local.port == a.port && meets && !(reuse && s.has(options::REUSE_PORT))
         };
-        if is_linux && a.port != 0 && self.sockets.iter().any(other) {
+        if rules.refuses_second_listener && a.port != 0 && self.sockets.iter().any(other) {
             self.at(n).state = State::New;
             return Err("EADDRINUSE");
         }
@@ -347,11 +315,7 @@ impl Sockets {
     fn speaks_as(&self, kind: Kind, own: Ip, to: Ip) -> Result<Ip, Error> {
         let is_stream = kind == Kind::Stream;
         if is_stream && to.is_group() {
-            return Err(match self.system {
-                System::Linux => "ENETUNREACH",
-                System::Mac => "EAFNOSUPPORT",
-                System::Windows => "EADDRNOTAVAIL",
-            });
+            return Err(self.rules().no_stream_to_group);
         }
         if self.is_real {
             return Ok(if own.is_any() && to.is_loopback() {
@@ -364,18 +328,8 @@ impl Sockets {
         }
         let has_way = to.is_four() || to.is_loopback() || (self.ipv6 && to.is_near());
         let is_other = !own.is_any() && own.is_four() != to.is_four();
-        match self.system {
-            System::Linux if !has_way && is_stream && to.needs_scope() => return Err("EINVAL"),
-            System::Linux if !has_way => return Err("ENETUNREACH"),
-            System::Linux if is_other => return Err(if own.is_four() { "EAFNOSUPPORT" } else { "ENETUNREACH" }),
-            System::Mac if is_other && is_stream => return Err("EAFNOSUPPORT"),
-            System::Mac if is_other && to.is_four() => return Err("EADDRNOTAVAIL"),
-            System::Mac if is_other || !has_way => return Err("EHOSTUNREACH"),
-            System::Windows if is_other => {
-                return Err(if is_stream && own.is_four() { "ENETUNREACH" } else { "EADDRNOTAVAIL" })
-            }
-            System::Windows if !has_way => return Err("ENETUNREACH"),
-            _ => {}
+        if let Some(error) = (self.rules().no_way)(&Speaks { is_stream, own, to, has_way, is_other }) {
+            return Err(error);
         }
         Ok(match own {
             _ if !own.is_any() => own,
@@ -386,26 +340,14 @@ impl Sockets {
 
     /// The request goes out; the call waits for what comes of it. Of a datagram socket: whom it speaks with.
     pub fn connect(&mut self, n: u32, to: Option<Address>, now: i64) -> Outcome<()> {
-        let (is_windows, is_mac) = (self.system.is_windows(), self.system.is_mac());
+        let rules = self.rules();
         let s = self.at(n);
         let Some(mut to) = to else {
             if s.kind != Kind::Datagram {
                 return Err("EINVAL");
             }
             let was = s.remote.take();
-            if is_windows && was.is_some() {
-                s.local.ip = s.spoke_as;
-            } else if !is_windows && !is_mac && s.bound {
-                // An address that wasn't one goes, and a port that the system chose. The JDK then takes that port again.
-                if was.is_some() {
-                    s.local.ip = s.spoke_as;
-                }
-                if !s.chose_port {
-                    s.local.port = 0;
-                }
-            } else if !s.bound && !is_windows {
-                s.local = s.everywhere(s.six);
-            }
+            (rules.forgets_remote)(s, was.is_some());
             return Ok(Ok(()));
         };
         match s.state {
@@ -418,7 +360,7 @@ impl Sockets {
             }
             State::New => {}
         }
-        if to.ip.is_any() && is_windows || to.port == 0 && is_mac {
+        if to.ip.is_any() && rules.refuses_any || to.port == 0 && rules.refuses_port_0 {
             return Err("EADDRNOTAVAIL");
         } else if to.ip.is_any() {
             to.ip = to.ip.loopback();
@@ -426,8 +368,8 @@ impl Sockets {
         let (kind, local) = (s.kind, s.local);
         let ip = match self.speaks_as(kind, local.ip, to.ip) {
             Ok(ip) => ip,
-            // Windows finds that out behind the call, but for one.
-            Err(e) if is_windows && kind == Kind::Stream && (local.ip.is_any() || !local.ip.is_four()) => {
+            // For an IPv4 socket with an address of its own it says so at once all the same.
+            Err(e) if rules.says_no_way_later && kind == Kind::Stream && (local.ip.is_any() || !local.ip.is_four()) => {
                 self.at(n).ends_with(e);
                 return Ok(Err(Waits(0)));
             }
@@ -481,7 +423,7 @@ impl Sockets {
         }
         let l = self.listener_by_path(file).ok_or("ECONNREFUSED")?;
         if self.is_full(l) {
-            if self.system != System::Linux {
+            if self.rules().refuses_when_full_by_path {
                 return Err("ECONNREFUSED");
             }
             // Whom it waits for: a bound one has a file of its own, that nobody can listen at.
@@ -529,8 +471,7 @@ impl Sockets {
         s.shut_sending |= sending;
         s.shut_receiving |= receiving;
         if s.kind == Kind::Path {
-            // On macOS what is sent to who doesn't want it goes there all the same.
-            let (peer, tells) = (s.peer, !self.system.is_mac());
+            let (peer, tells) = (s.peer, self.rules().shuts_other_by_path);
             if let Some(o) = peer.and_then(|p| self.sockets.get_mut(&p.1)) {
                 o.end |= sending;
                 o.shut_receiving |= sending;
@@ -540,10 +481,11 @@ impl Sockets {
         Ok(())
     }
 
-    /// Is it one whose close Linux does in two steps?
+    /// Is it one whose close is done in two steps?
     pub fn can_close_in_two(&self, n: u32) -> bool {
         let s = &self.sockets[&n];
-        self.system == System::Linux && s.kind == Kind::Stream && s.state == State::Listening && !s.closing
+        let is_listener = s.kind == Kind::Stream && s.state == State::Listening;
+        self.rules().closes_listener_in_two && is_listener && !s.closing
     }
 
     /// Linux marks a listener as shut before it stops to listen. A connection that is made between the two has the mark
@@ -572,9 +514,9 @@ impl Sockets {
         }
     }
 
-    /// A socket with a path goes, and the other end knows at once. Only on Linux it is told that something was lost.
+    /// A socket with a path goes, and the other end knows at once.
     fn leaves(&mut self, n: u32, cut: bool) {
-        let tells = self.system == System::Linux;
+        let tells = self.rules().resets_by_path;
         let s = self.sockets.remove(&n).expect("the same");
         if let Some(o) = s.peer.and_then(|p| self.sockets.get_mut(&p.1)) {
             (o.end, o.shut_sending, o.shut_receiving, o.peer) = (true, true, true, None);
@@ -603,7 +545,7 @@ impl Sockets {
     /// Nobody has the socket open any more. Simple: it doesn't wait, whatever the linger time: see [`Sockets::lingers`].
     /// `cut`: a thread was writing to it.
     pub fn close(&mut self, n: u32, now: i64, cut: bool) {
-        if self.system.is_windows() {
+        if self.rules().loses_what_has_no_room {
             let room = self.room_there(n);
             let s = self.at(n);
             // What had no room at the other end is lost with a write that hadn't ended; and if there was something to
@@ -624,7 +566,7 @@ impl Sockets {
                 }
             }
         }
-        let (holds, time) = (self.holds_there(n), if self.system.is_mac() { MAC_RESTS } else { RESTS });
+        let (holds, time) = (self.holds_there(n), self.rules().rest_time);
         let s = self.at(n);
         match (s.kind, s.state) {
             (_, State::Listening) => {
@@ -652,36 +594,30 @@ impl Sockets {
         }
     }
 
-    /// Whoever closed it has to wait, if a time is set for that. macOS takes the JDK's seconds for hundredths, in 16 bits,
-    /// and doesn't let one wait who never does.
+    /// Whoever closed it has to wait, if a time is set for that. `waits`: its calls do.
     pub fn lingers(&mut self, n: u32, waits: bool, now: i64) -> bool {
-        const HUNDREDTH: i64 = 10_000_000;
-        let system = self.system;
+        let rules = self.rules();
         let Some(s) = self.sockets.get_mut(&n).filter(|s| s.orphan && !s.way.reset && !s.way.is_empty()) else {
             return false;
         };
-        let time = s.options.get(&options::LINGER).map_or(0, |v| match system {
-            System::Linux => *v as i64 * 100 * HUNDREDTH,
-            System::Mac if waits => *v as i16 as i64 * HUNDREDTH,
-            System::Windows if waits => *v as i64 * 100 * HUNDREDTH,
-            _ => 0,
-        });
+        let time = s.options.get(&options::LINGER).map_or(0, |v| (rules.linger_time)(*v, waits));
         s.lingers = (time > 0).then(|| now.saturating_add(time));
         s.lingers.is_some()
     }
 
-    /// Such a close is over. On Windows what hasn't arrived by then is lost.
+    /// Such a close is over.
     pub fn has_lingered(&mut self, n: u32) {
-        if self.system.is_windows() && self.sockets.get(&n).is_some_and(|s| s.orphan && !s.way.bytes.is_empty()) {
+        let is_lost = |s: &Socket| s.orphan && !s.way.bytes.is_empty();
+        if self.rules().resets_after_linger && self.sockets.get(&n).is_some_and(is_lost) {
             // Not a byte more is sent, nor the end.
             self.at(n).way.end = false;
             self.at(n).resets(0);
         }
     }
 
-    /// Windows refuses to close a connection that has a linger time, if nothing may wait and the end hasn't been sent.
+    /// It has a linger time, and the end hasn't been sent: where nothing may wait, the close can be refused.
     pub fn refuses_to_close(&self, n: u32) -> bool {
-        self.system.is_windows()
+        self.rules().refuses_to_linger
             && self.sockets.get(&n).is_some_and(|s| {
                 let lingers = s.options.get(&options::LINGER).is_some_and(|v| *v > 0);
                 s.state == State::Connected && lingers && !s.shut_sending
@@ -697,29 +633,29 @@ impl Sockets {
 
     /// Bytes to a connected socket: as many as there is room for.
     pub fn write(&mut self, n: u32, bytes: &[u8]) -> Outcome<usize> {
-        let (system, is_windows) = (self.system, self.system.is_windows());
+        let (system, rules) = (self.system, self.rules());
         let s = self.at(n);
         let sends = s.sends(system);
         if s.kind == Kind::Path {
             return self.write_by_path(n, bytes);
         }
-        if s.error.is_some() && is_windows {
+        if s.error.is_some() && rules.keeps_error {
             // From now on who reads is told too.
             s.forgets_arrived();
             s.end = false;
         }
-        if system.is_mac() && s.shut_sending {
-            // It looks at this first, and who reads is still told of the error.
-            return Err("EPIPE");
+        if rules.shut_before_error && s.shut_sending {
+            // Who reads is still told of the error.
+            return Err(rules.write_when_shut);
         }
         s.tells_on(system)?;
         match s.state {
             State::Connecting => return Ok(Err(Waits(0))),
             State::Connected if !s.shut_sending => {}
-            State::New | State::Listening if is_windows => return Err("ENOTCONN"),
-            _ => return Err(if is_windows { "ESHUTDOWN" } else { "EPIPE" }),
+            State::New | State::Listening => return Err(rules.write_when_new),
+            _ => return Err(rules.write_when_shut),
         }
-        if is_windows {
+        if rules.takes_whole_writes {
             if s.way.bytes.len() >= sends {
                 return Ok(Err(Waits(0)));
             }
@@ -734,14 +670,14 @@ impl Sockets {
     }
 
     fn write_by_path(&mut self, n: u32, bytes: &[u8]) -> Outcome<usize> {
-        let system = self.system;
+        let (system, rules) = (self.system, self.rules());
         let s = self.at(n);
         let keeps = s.keeps(options::SENDS, system);
         let (state, shut, peer) = (s.state, s.shut_sending, s.peer);
         match state {
             State::New | State::Listening => return Err("ENOTCONN"),
-            _ if system.is_windows() && peer.is_none() => return Err("ECONNABORTED"),
-            _ if shut => return Err(if system.is_windows() { "ESHUTDOWN" } else { "EPIPE" }),
+            _ if peer.is_none() => return Err(rules.write_when_left),
+            _ if shut => return Err(rules.write_when_shut),
             _ => {}
         }
         let Some(o) = peer.and_then(|p| self.sockets.get_mut(&p.1)) else { return Err("EPIPE") };
@@ -751,14 +687,9 @@ impl Sockets {
             if costs >= keeps {
                 return Ok(Err(Waits(done)));
             }
-            let most = match system {
-                System::Linux => PIECE.min(keeps / 2 - 64),
-                System::Mac => keeps - costs,
-                System::Windows => usize::MAX,
-            };
-            let piece = most.min(bytes.len() - done);
+            let piece = (rules.piece_by_path)(keeps, costs).min(bytes.len() - done);
             o.arrived.extend(&bytes[done..done + piece]);
-            o.pieces.push_back((piece, if system == System::Linux { cost_by_path(piece) } else { piece }));
+            o.pieces.push_back((piece, (rules.cost_by_path)(piece)));
             done += piece;
         }
         Ok(Ok(done))
@@ -787,21 +718,13 @@ impl Sockets {
 
     /// A datagram to be sent: from whom to whom.
     pub fn send(&mut self, n: u32, to: Option<Address>, bytes: usize, now: i64) -> Result<(Address, Address), Error> {
-        let (is_windows, is_mac) = (self.system.is_windows(), self.system.is_mac());
+        let rules = self.rules();
         let s = self.at(n);
         let Some(mut to) = to.or(s.remote) else { return Err("EDESTADDRREQ") };
-        // On macOS one has to have room in the sender's own.
-        let longest = match to.ip {
-            Ip::Four(_) => LONGEST,
-            Ip::Six(..) if is_mac && s.asked(options::SENDS).is_some() => MAC_LONGEST_SIX,
-            Ip::Six(..) => LONGEST_SIX,
-        };
-        let most = s.asked(options::SENDS).filter(|_| is_mac).map_or(longest, |m| m.min(longest));
-        if bytes > most {
+        if bytes > (rules.longest)(to.ip, s.asked(options::SENDS)) {
             return Err("EMSGSIZE");
         }
-        // On Windows only who receives hears of it.
-        if !is_windows {
+        if rules.sender_is_told {
             s.take_error()?;
         }
         if s.shut_sending {
@@ -864,28 +787,11 @@ impl Sockets {
 
     /// This socket gets it, if it has room.
     pub fn keeps_datagram(&mut self, n: u32, from: Address, bytes: Vec<u8>) {
-        let (is_linux, is_windows, is_mac) =
-            (self.system == System::Linux, self.system.is_windows(), self.system.is_mac());
-        let cost: fn(usize) -> usize = match self.system {
-            System::Linux => cost,
-            System::Mac => |n| n + MAC_BESIDE,
-            System::Windows => |n| if n == 0 { WINDOWS_EMPTY } else { n },
-        };
-        let system = self.system;
+        let (system, rules) = (self.system, self.rules());
         let s = self.at(n);
         let most = s.keeps(options::RECEIVES, system);
-        let kept: usize = s.datagrams.iter().map(|d| cost(d.1.len())).sum();
         // Too much: it is gone, and nobody is told.
-        // Windows looks only at what is there already.
-        let has_room = if is_windows { kept < most } else { kept + cost(bytes.len()) <= most };
-        // On macOS many small ones fill the memory first. Only what is there already counts.
-        let blocks = |d: &(Address, Vec<u8>)| match d.1.len() {
-            0 => 2_048,
-            1..=MAC_SMALL => 1_536,
-            _ => 3_584,
-        };
-        let has_room = has_room && !(is_mac && s.datagrams.iter().map(blocks).sum::<usize>() >= 8 * most);
-        if (s.datagrams.is_empty() && is_linux) || has_room {
+        if (rules.keeps_datagram)(&s.datagrams, bytes.len(), most) {
             s.datagrams.push_back((from, bytes));
         }
     }
@@ -899,7 +805,7 @@ impl Sockets {
     /// The word comes back that nobody has the port that `from` sent to.
     pub fn unreachable(&mut self, from: Address, to: Address) {
         let sender = |s: &&mut Socket| s.kind == Kind::Datagram && s.local.port == from.port && s.remote == Some(to);
-        let error = if self.system.is_windows() { "ECONNRESET" } else { "ECONNREFUSED" };
+        let error = self.rules().nobody_there;
         if let Some(s) = self.sockets.values_mut().find(sender) {
             s.error = Some(error.into());
         }
@@ -917,8 +823,7 @@ impl Sockets {
                 return out | OUT | if is_in { IN } else { 0 };
             }
             (_, State::Connecting) => return out,
-            (_, State::New) if self.system != System::Linux => return out,
-            (_, State::New) => return out | OUT | GONE,
+            (_, State::New) => return if self.rules().new_is_ready { out | OUT | GONE } else { out },
             _ => {}
         }
         let shut = s.shut_receiving || s.end;
@@ -932,20 +837,9 @@ impl Sockets {
             Kind::Path => {
                 let keeps = s.keeps(options::SENDS, self.system);
                 let used = s.peer.and_then(|p| self.sockets.get(&p.1)).map_or(0, |o| o.costs());
-                match self.system {
-                    System::Linux => used * 4 <= keeps,
-                    System::Mac => used + MAC_ROOM.min(keeps) <= keeps,
-                    System::Windows => used < keeps,
-                }
+                (self.rules().has_room_by_path)(used, keeps)
             }
-            _ => {
-                let (used, sends) = (s.way.bytes.len(), s.sends(self.system));
-                match self.system {
-                    System::Linux => used * 3 <= sends * 2,
-                    System::Mac => used + MAC_ROOM.min(sends) <= sends,
-                    System::Windows => used < sends,
-                }
-            }
+            _ => (self.rules().has_room)(s.way.bytes.len(), s.sends(self.system)),
         };
         out | if s.shut_sending || room { OUT } else { 0 }
     }
@@ -956,8 +850,8 @@ impl Sockets {
         match (s.kind, s.state) {
             (_, State::Listening) => Err("EINVAL"),
             (Kind::Datagram, _) => Ok(s.datagrams.front().map_or(0, |d| d.1.len())),
-            // On Linux up to an urgent byte that isn't to be read.
-            _ if self.system == System::Linux && !s.reads_urgent() => Ok(s.mark.unwrap_or(s.arrived.len())),
+            // Up to an urgent byte that isn't to be read.
+            _ if self.rules().urgent == Urgent::Stays && !s.reads_urgent() => Ok(s.mark.unwrap_or(s.arrived.len())),
             _ => Ok(s.arrived.len()),
         }
     }
@@ -976,21 +870,18 @@ impl Sockets {
         self.listener(to).is_some()
     }
 
-    /// Whether there is room for one more connection there, or nobody to have it. Windows says at once that there is
-    /// none.
+    /// Whether there is room for one more connection there, or nobody to have it, or whether
+    /// it hears at once that there is none.
     pub fn takes_request(&self, to: Address) -> bool {
-        self.system.is_windows() || self.listener(to).is_none_or(|l| !self.is_full(l))
+        self.rules().refuses_when_full || self.listener(to).is_none_or(|l| !self.is_full(l))
     }
 
     /// The request arrives here: the number of this side's end, which the listener has once the greeting is there.
     /// None: nobody listens. It waits: there is no room.
     pub fn request(&mut self, from: Address, to: Address, peer: (u32, u32)) -> Result<Option<u32>, Waits> {
         let Some(l) = self.listener(to) else { return Ok(None) };
-        if self.is_full(l) && self.system.is_windows() {
-            return Ok(None);
-        }
         if self.is_full(l) {
-            return Err(Waits(0));
+            return if self.rules().refuses_when_full { Ok(None) } else { Err(Waits(0)) };
         }
         let (options, six) = (self.sockets[&l].options.clone(), self.sockets[&l].six);
         let n = self.socket(Kind::Stream);
@@ -1005,8 +896,8 @@ impl Sockets {
         // Who isn't there any more answers with a reset.
         let Some(s) = self.sockets.get(&n) else { return !way.is_empty() };
         if way.greeting {
-            // On macOS and Windows there is a place for it since its request.
-            let l = s.came_to.filter(|l| self.sockets.contains_key(l) && self.system == System::Linux);
+            // If it counted before, there is a place for it since its request.
+            let l = s.came_to.filter(|l| self.sockets.contains_key(l) && !self.rules().counts_coming);
             return l.is_none_or(|l| !self.is_full(l));
         }
         (way.end && way.bytes.is_empty())
@@ -1020,7 +911,7 @@ impl Sockets {
 
     /// This arrives at that end. False: a reset goes back, as it isn't there.
     pub fn deliver(&mut self, n: u32, greeting: bool, bytes: Vec<u8>, urgent: &[usize], end: bool) -> bool {
-        let system = self.system;
+        let (system, rules) = (self.system, self.rules());
         let Some(s) = self.sockets.get_mut(&n) else { return false };
         if greeting {
             if let Some(l) = s.came_to {
@@ -1032,19 +923,18 @@ impl Sockets {
             return true;
         }
         if !bytes.is_empty() && s.is_deaf(system) {
-            // To this end it is as if a reset had come, but macOS keeps no error of it.
-            s.is_reset(system);
-            s.error = s.error.take().filter(|_| !system.is_mac());
+            // To this end it is as if a reset had come.
+            (rules.is_reset)(s);
+            s.error = s.error.take().filter(|_| rules.deaf_is_told);
             s.way.reset = true;
             return true;
         }
-        // Linux leaves an urgent byte among the others, and only the last one stays urgent. The others take it out, and
-        // Windows doesn't even mark where it was.
-        let is_out = system != System::Linux && !s.reads_urgent();
+        // Only the last one stays urgent, if it stays.
+        let is_out = rules.urgent != Urgent::Stays && !s.reads_urgent();
         for (i, b) in bytes.into_iter().enumerate() {
             let is_urgent = urgent.contains(&i);
-            if is_urgent && !system.is_windows() {
-                if s.mark == Some(0) && system == System::Linux && !s.reads_urgent() {
+            if is_urgent && rules.urgent != Urgent::Unmarked {
+                if s.mark == Some(0) && rules.urgent == Urgent::Stays && !s.reads_urgent() {
                     // Who reads had come to it.
                     s.arrived.pop_front();
                 }
@@ -1060,9 +950,9 @@ impl Sockets {
 
     /// The reset arrives at that end.
     pub fn reset(&mut self, n: u32) {
-        let system = self.system;
+        let rules = self.rules();
         let Some(s) = self.sockets.get_mut(&n) else { return };
-        s.is_reset(system);
+        (rules.is_reset)(s);
         // It came to a listener that never had it.
         if s.came_to.is_some_and(|l| !self.sockets[&l].ready.contains(&n)) {
             self.sockets.remove(&n);

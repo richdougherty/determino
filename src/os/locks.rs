@@ -108,9 +108,9 @@ impl FileLocks {
 }
 
 impl Machine {
-    /// But on Windows a range of no bytes is all from there on, however long the file gets.
+    /// A range of no bytes is all from there on, however long the file gets, but for a lock of a handle.
     fn end_of_range(&self, (from, count): (u64, u64)) -> u64 {
-        if count == 0 && !self.system.is_windows() {
+        if count == 0 && !self.rules().locks_are_of_handles {
             u64::MAX
         } else {
             from.saturating_add(count)
@@ -119,13 +119,13 @@ impl Machine {
 
     fn lock_of(&self, p: u32, open: u32, (from, count): (u64, u64), shared: bool) -> Result<FileLock, Error> {
         let Some(Open { thing: Thing::File(place), flags, .. }) = self.open.get(&open) else { return Err("EINVAL") };
-        let is_windows = self.system.is_windows();
-        // Linux wants to be able to read for a shared one, and to write for the other.
+        let by_handle = self.rules().locks_are_of_handles;
+        // A process has to be able to read for a shared one, and to write for the other.
         let needs = if shared { crate::os::flags::WRITE } else { 0 };
-        if !is_windows && flags & 3 == needs {
+        if !by_handle && flags & 3 == needs {
             return Err("EBADF");
         }
-        let holder = if is_windows { Holder::Open(open) } else { Holder::Process(p) };
+        let holder = if by_handle { Holder::Open(open) } else { Holder::Process(p) };
         Ok(FileLock { place: place.clone(), from, to: self.end_of_range((from, count)), shared, holder })
     }
 
@@ -161,7 +161,7 @@ impl Machine {
     pub(crate) fn unlocks_file(&mut self, p: u32, open: u32, range: (u64, u64)) -> Result<(), Error> {
         let Some(Open { thing: Thing::File(place), .. }) = self.open.get(&open) else { return Err("EINVAL") };
         let place = place.clone();
-        if !self.system.is_windows() {
+        if !self.rules().locks_are_of_handles {
             let l = FileLock {
                 place,
                 from: range.0,
@@ -184,14 +184,14 @@ impl Machine {
     /// The process has closed one of its numbers for this, whichever; or, on Windows, nobody has it open any more.
     pub(crate) fn loses_locks(&mut self, holder: Holder, place: &Place) {
         let is_process = matches!(holder, Holder::Process(_));
-        if is_process != self.system.is_windows() {
+        if is_process != self.rules().locks_are_of_handles {
             self.file_locks.all_go(holder, place);
         }
     }
 
-    /// Windows: does a lock keep who has this open from these bytes?
+    /// Does a lock of a handle keep who has this open from these bytes?
     pub(crate) fn may_use(&self, open: u32, from: u64, count: u64, writes: bool) -> Result<(), Error> {
-        let Some(place) = self.open[&open].place().filter(|_| self.system.is_windows()) else { return Ok(()) };
+        let Some(place) = self.open[&open].place().filter(|_| self.rules().locks_are_of_handles) else { return Ok(()) };
         let holder = Holder::Open(open);
         let wants = FileLock { place: place.clone(), from, to: from.saturating_add(count), shared: !writes, holder };
         let mut in_the_way = self.file_locks.held.iter().filter(|h| h.meets(&wants));

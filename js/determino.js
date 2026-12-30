@@ -494,6 +494,21 @@ export class Machine {
     const [name, at] = this.#place(of, part);
     const v = this.world.native.views(this.number, this.processNumber, name, at);
     if (!v) throw new Error(`nothing is there: ${name}`);
+    return this.#seen(v);
+  }
+
+  /** The same of what is at an address, such as those that `referencesTo` gives; null if no field and no element is there. */
+  viewsAt(address) {
+    const v = this.world.native.viewsAt(this.number, this.processNumber, address);
+    return v && this.#seen(v);
+  }
+
+  /** The addresses of the static fields, fields and elements in memory that have a reference to an object, at the most so many. */
+  referencesTo(object, most = 100) {
+    return this.world.native.referencesTo(this.number, this.processNumber, object.address, most);
+  }
+
+  #seen(v) {
     const threads = v.threads.map((t) => ({
       thread: this.world.thread(t.id),
       mayLoad: t.mayLoad.map((x) => this.valueOf(x)),
@@ -641,11 +656,16 @@ export class Thread {
     return this.world.native.nextLine(this.id, how, without);
   }
 
-  backALine() {
+  reverseNextLine() {
     return this.world.native.lineBack(this.id);
   }
 
-  backAStep() {
+  /** Goes back to where the call that it is in was made. */
+  reverseStepOut() {
+    return this.world.native.callBack(this.id);
+  }
+
+  reverseStep() {
     return this.world.native.stepBack(this.id);
   }
 

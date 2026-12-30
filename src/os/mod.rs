@@ -15,6 +15,7 @@ pub(crate) mod net_calls;
 mod open;
 pub mod partial_io;
 mod process;
+mod rules;
 pub mod spawn;
 pub use determino_disk::system;
 pub mod thread_info;
@@ -26,7 +27,7 @@ pub use faults::FileChange;
 pub use open::{Call, Open, Thing};
 pub use process::{Body, Process, Program, Thread};
 
-use crate::disk::system::{System, MAC_TEMPORARY};
+use crate::disk::system::System;
 use crate::disk::{Disk, Error, Place};
 use crate::guest::calls::SignalAction;
 use crate::guest::scripted::{self, Scripted};
@@ -124,11 +125,10 @@ impl Machine {
         self.pids.get(&p).copied().unwrap_or(p as i64 + 1)
     }
 
-    /// The same, or if it has ended and the one that started it hasn't waited for that yet. Windows
-    /// keeps none so.
+    /// The same, or if it has ended and the one that started it hasn't waited for that yet.
     fn known(&self, n: i64) -> Option<&Process> {
         let process = self.process_of(n).map(|n| &self.processes[n]);
-        process.filter(|p| p.ended.is_none() || p.parent.is_some() && !self.system.is_windows())
+        process.filter(|p| p.ended.is_none() || p.parent.is_some() && self.rules().children_are_reaped)
     }
 
     /// The time of one step, which this thread took.
@@ -174,21 +174,7 @@ impl Machine {
             self.quirks.remove(&Quirk::LinuxListenerEnd);
         }
         self.sockets.next_port = system.ports().0;
-        if system.is_windows() {
-            // The counter that programs are given goes at 10 million a second there, whatever the processor's does.
-            self.counter = Counter { cycles: 10_000_000, hertz: 10_000_000, ..self.counter };
-            self.clocks.real_grain = 100;
-            self.disk.folder(crate::os::windows::TEMPORARY).expect("nothing is there yet");
-            self.disk.settle();
-        }
-        if system.is_mac() {
-            // Apple's processors count 24 million a second, and the wall clock is told in whole microseconds.
-            self.counter = Counter { cycles: 24_000_000, hertz: 24_000_000, ..self.counter };
-            self.clocks.real_grain = 1_000;
-            self.disk.links_to_private();
-            self.disk.folder(MAC_TEMPORARY).expect("nothing is there yet");
-            self.disk.settle();
-        }
+        (self.rules().begins)(self);
     }
 
     /// The faults that its system and this release of the JDK have, as [25, 0, 5, 1].
@@ -541,8 +527,7 @@ impl Machine {
         }
     }
 
-    /// On Windows a socket that is closed is so for the threads that sleep in a call about it, too: they are told, and
-    /// what they hold on to is a dead one.
+    /// The threads that sleep in a call about the closed socket are told, and what they hold on to is a dead one.
     fn closes_at_once(&mut self, p: u32, n: u32) {
         let Thing::Socket(s) = self.open[&n].thing else { return };
         let mut writes = false;
@@ -592,7 +577,7 @@ impl Machine {
     /// It stands before this call now, and what came of the last is forgotten.
     pub fn set_scripted_call(&mut self, p: u32, call: scripted::Call) -> Result<(), String> {
         let call = match call {
-            scripted::Call::Rename { path, to } if self.system.is_windows() => scripted::Call::Move { path, to },
+            scripted::Call::Rename { path, to } if self.rules().renames_by_moving => scripted::Call::Move { path, to },
             call => call,
         };
         self.leaves_wait(p);
@@ -620,7 +605,7 @@ impl Machine {
     pub(crate) fn kill(&mut self, p: u32) -> bool {
         let runs = self.processes.get(p as usize).is_some_and(|p| p.ended.is_none());
         if runs {
-            self.ends(p, if self.system.is_windows() { 1 } else { 128 + 9 });
+            self.ends(p, self.rules().killed);
         }
         runs
     }
@@ -958,8 +943,7 @@ impl Machine {
             Request::Me => Ok(Answer::Word(self.number_of(p))),
             Request::Since(n) => Ok(Answer::Word(self.known(n).map_or(-1, |p| p.since.div_euclid(1_000_000)))),
             Request::Ran(n) => {
-                // Linux tells it in hundredths of a second.
-                let grain = if self.system == System::Linux { 10_000_000 } else { 1 };
+                let grain = self.rules().grain_of_processor_time;
                 let cycles = |p: &Process| p.threads.iter().map(|t| t.cycles).sum::<u64>();
                 let time = |p| (cycles(p) as u128 * 1_000_000_000 / self.counter.hertz as u128) as i64;
                 Ok(Answer::Word(self.known(n).map_or(-1, |p| time(p) / grain * grain)))

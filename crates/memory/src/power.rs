@@ -996,34 +996,42 @@ impl Core {
         let Some(came) = self.came.get(&part.cell) else {
             return vec![Read { value: part.cut(last), moment: floor, from: [0; 8] }];
         };
-        // Between these nothing changes.
-        let mut moments = vec![floor];
-        moments.extend(came.iter().filter(|c| c.mask & part.mask != 0).flat_map(|c| [Some(c.moment), c.own]).flatten());
-        moments.retain(|m| *m >= floor);
-        moments.sort_unstable();
-        moments.dedup();
-        let to = |b: usize| came.iter().rev().filter(move |c| c.mask >> b & 1 != 0);
+        // For each byte: the thread's own last store, if nothing newer was read; else the newest of what was read, or of
+        // what came before it. A load takes its thread's own last store, which others see only later, or what had come by
+        // then; and loads of one place don't go backwards. So this one is no earlier than when it could take the thread's
+        // own store, or than what was read. Later it can always be.
+        let last_of = |b: usize| {
+            let mut to = came.iter().rev().filter(|c| c.mask >> b & 1 != 0);
+            to.find(|c| c.own.is_some() || c.moment <= read).unwrap_or(&came[0])
+        };
+        let mut lasts = [&came[0]; 8];
+        part.bytes().for_each(|b| lasts[b] = last_of(b));
+        let first = part.bytes().map(|b| lasts[b].own.unwrap_or(lasts[b].moment)).fold(floor, Moment::max);
+        // It takes the same until another store comes, or, if all is the thread's own, until one comes after that.
+        let own_until = |b: usize| if lasts[b].own.is_some() { lasts[b].moment } else { 0 };
+        let until = part.bytes().map(own_until).min().unwrap_or(0);
+        let after = &came[came.partition_point(|c| c.moment <= first || c.moment < until)..];
+        let moments = after.iter().filter(|c| c.mask & part.mask != 0).map(|c| c.moment);
         let mut out: Vec<Read> = vec![];
-        for m in moments {
-            let (mut cell, mut from, mut can) = (0, [0; 8], true);
+        for m in std::iter::once(first).chain(moments) {
+            let (mut cell, mut from) = (0, [0; 8]);
+            let come = &came[..came.partition_point(|c| c.moment <= m)];
             for b in part.bytes() {
-                // Its own last store, which others see only later, or what had come by then.
-                let own = to(b).find(|c| c.own.is_some()).filter(|c| c.moment > m);
-                let c = own.or_else(|| to(b).find(|c| c.moment <= m)).unwrap_or(&came[0]);
-                can &= own.is_none_or(|c| c.own.is_some_and(|o| o <= m));
+                let own = Some(lasts[b]).filter(|c| c.own.is_some() && c.moment > m);
+                let c = own.or_else(|| come.iter().rev().find(|c| c.mask >> b & 1 != 0)).unwrap_or(&came[0]);
                 cell |= c.cell & 0xff << (8 * b);
                 from[b] = c.moment;
             }
-            // Loads of one place don't go backwards.
-            let newer = |c: &&Came| {
-                c.own.is_none() && c.moment <= read && part.bytes().any(|b| c.mask >> b & 1 != 0 && c.moment > from[b])
-            };
-            can &= m >= read || !came.iter().any(|c| newer(&c));
-            if can && !out.iter().any(|r| r.from == from) {
+            // What it takes only gets newer from one to the next.
+            if out.last().is_none_or(|r| r.from != from) {
                 out.push(Read { value: part.cut(cell), moment: m, from });
             }
         }
         out.reverse();
+        #[cfg(test)]
+        if came.len() < 100 {
+            assert_eq!(out, self.ways_plainly(part, floor, read, last));
+        }
         out
     }
 }
@@ -1032,6 +1040,49 @@ impl Core {
 mod tests {
     use super::*;
     use std::collections::HashSet;
+
+    impl Core {
+        /// What [`Core::ways`] gives, by looking at every moment and every store that came: each load of the tests is held
+        /// against it.
+        pub(super) fn ways_plainly(&self, part: Part, floor: Moment, read: Moment, last: u64) -> Vec<Read> {
+            let Some(came) = self.came.get(&part.cell) else {
+                return vec![Read { value: part.cut(last), moment: floor, from: [0; 8] }];
+            };
+            // Between these nothing changes.
+            let mut moments = vec![floor];
+            moments.extend(
+                came.iter().filter(|c| c.mask & part.mask != 0).flat_map(|c| [Some(c.moment), c.own]).flatten(),
+            );
+            moments.retain(|m| *m >= floor);
+            moments.sort_unstable();
+            moments.dedup();
+            let to = |b: usize| came.iter().rev().filter(move |c| c.mask >> b & 1 != 0);
+            let mut out: Vec<Read> = vec![];
+            for m in moments {
+                let (mut cell, mut from, mut can) = (0, [0; 8], true);
+                for b in part.bytes() {
+                    // Its own last store, which others see only later, or what had come by then.
+                    let own = to(b).find(|c| c.own.is_some()).filter(|c| c.moment > m);
+                    let c = own.or_else(|| to(b).find(|c| c.moment <= m)).unwrap_or(&came[0]);
+                    can &= own.is_none_or(|c| c.own.is_some_and(|o| o <= m));
+                    cell |= c.cell & 0xff << (8 * b);
+                    from[b] = c.moment;
+                }
+                // Loads of one place don't go backwards.
+                let newer = |c: &&Came| {
+                    c.own.is_none()
+                        && c.moment <= read
+                        && part.bytes().any(|b| c.mask >> b & 1 != 0 && c.moment > from[b])
+                };
+                can &= m >= read || !came.iter().any(|c| newer(&c));
+                if can && !out.iter().any(|r| r.from == from) {
+                    out.push(Read { value: part.cut(cell), moment: m, from });
+                }
+            }
+            out.reverse();
+            out
+        }
+    }
 
     /// An instruction of a small program. Each names earlier ones, of its own thread, that its address or its value is
     /// from.
@@ -1400,6 +1451,31 @@ mod tests {
             assert!(matches!(ways[0], Way::Stores(_)));
         }
         assert!(begun.elapsed().as_secs() < 10, "{:?}", begun.elapsed());
+    }
+
+    /// The same for a load of a place that others have stored to again and again, and its own thread too, with no barrier.
+    #[test]
+    fn a_load_takes_no_longer_after_many_stores_to_its_place() {
+        for by in [0, 1] {
+            let (mut power, nothing, last) = (Power::default(), Known::default(), |_| 0);
+            power.begin(0, 1);
+            let mut rounds = |from: i64| {
+                let begun = std::time::Instant::now();
+                for i in from..from + 3_000 {
+                    let n = power.store(by, Part::of(0, 4), i, nothing, nothing, &last);
+                    power.brings_to_all(n, &last);
+                    let ways = power.reads(1, Part::of(0, 4), nothing, false, 0);
+                    assert_eq!(ways[0].value, i);
+                    power.load(1, Part::of(0, 4), nothing, ways[0]);
+                }
+                begun.elapsed()
+            };
+            let first = rounds(1);
+            (1..10).for_each(|n| _ = rounds(3_000 * n + 1));
+            let later = rounds(30_001);
+            println!("by {by}: {first:?}, then {later:?}");
+            assert!(later.as_millis() < 5 * first.as_millis().max(20), "by {by}: {first:?}, then {later:?}");
+        }
     }
 
     /// Whether a program can end so.

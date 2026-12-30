@@ -76,6 +76,17 @@ test("both threads miss the other's store on x86, and not in plain memory", () =
   assert.equal(saw("plain"), "1 1\n");
 });
 
+test("who refers to an object, and what is at an address", () => {
+  const { world, machine } = start("Flags");
+  machine.beginAll(["a", "b"]);
+  const at = world.native.objects(0, 0, "java.lang.ThreadGroup", 10).at(-1);
+  const places = machine.referencesTo({ address: at }).map((x) => machine.viewsAt(x));
+  assert.ok(places.some((v) => v.name.startsWith("java.lang.Thread$FieldHolder@")));
+  assert.ok(places.every((v) => v.inMemory.address === at));
+  assert.equal(machine.viewsAt(1), null);
+  assert.equal(machine.referencesTo({ address: at }, 1).length, 1);
+});
+
 test("back and on again", () => {
   const { world, machine } = start("Till");
   world.history = true;
@@ -147,7 +158,7 @@ test("lines: over, into, out, and back", () => {
   assert.ok(ann.nextLine("out"));
   assert.equal(at(), from);
   // It stands in the middle of that line: back is to where the line began, before the call.
-  assert.ok(ann.backALine());
+  assert.ok(ann.reverseNextLine());
   assert.equal(at(), from);
   assert.equal(machine.staticField("Till.balance"), 100);
   const { steps } = world;

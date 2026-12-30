@@ -4,6 +4,7 @@ use super::*;
 use crate::disk::system::System;
 use crate::disk::Error;
 use crate::net::groups::Membership;
+use crate::net::latency::Due;
 use determino_base::ip::Ip;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, VecDeque};
@@ -51,11 +52,19 @@ pub struct Way {
     pub end: bool,
     /// Beside them.
     pub reset: bool,
+    /// When the greeting, the bytes and the end can arrive, and when the reset can.
+    pub due: Due,
+    pub reset_due: Option<i64>,
 }
 
 impl Way {
     pub fn is_empty(&self) -> bool {
         !self.greeting && self.bytes.is_empty() && !self.end && !self.reset
+    }
+
+    /// How many things are in it, but for the reset: the greeting, each byte, the end.
+    pub fn length(&self) -> usize {
+        self.greeting as usize + self.bytes.len() + self.end as usize
     }
 
     /// The first bytes, as many at the most, and which of them are urgent.
@@ -97,6 +106,8 @@ pub struct Socket {
     pub way: Way,
     /// The other end isn't there any more, and a reset is on its way from where it was.
     pub refused: bool,
+    /// When that reset can arrive, on this machine's monotonic clock. None: at once.
+    pub refused_due: Option<i64>,
     pub shut_sending: bool,
     pub shut_receiving: bool,
     /// It ended its side before the other's end had come.
@@ -164,6 +175,7 @@ impl Socket {
             end: false,
             way: Way::default(),
             refused: false,
+            refused_due: None,
             shut_sending: false,
             shut_receiving: false,
             first: false,
@@ -198,11 +210,11 @@ impl Socket {
         }
     }
 
-    /// The same for who reads and writes a stream. On Windows it is told each time.
+    /// The same for who reads and writes a stream: there it may be told each time.
     pub(super) fn tells_on(&mut self, system: System) -> Result<(), Error> {
         let error = self.error.clone();
         let told = self.take_error();
-        if system.is_windows() {
+        if rules(system).keeps_error {
             self.error = error;
         }
         told
@@ -212,10 +224,9 @@ impl Socket {
         self.options.get(&option).is_some_and(|v| *v != 0)
     }
 
-    /// What arrives from now on is answered with a reset. macOS does so once nobody will read it, the others only if
-    /// nobody writes here any more, either.
+    /// What arrives from now on is answered with a reset.
     pub fn is_deaf(&self, system: System) -> bool {
-        self.orphan || (self.shut_receiving && (self.shut_sending || system.is_mac()))
+        self.orphan || (self.shut_receiving && (self.shut_sending || rules(system).deaf_once_shut))
     }
 
     /// The other end's address, as text.
@@ -230,34 +241,19 @@ impl Socket {
     /// What an option is: as it was set, or as Linux 6.18 or macOS 26 has it. None: there is none of this number.
     pub fn option(&self, option: u32, system: System) -> Option<i32> {
         if let Some(v) = self.options.get(&option) {
-            // Linux counts twice what was asked for, and Java halves it again.
-            let twice = matches!(option, options::SENDS | options::RECEIVES) && system == System::Linux;
-            return Some(if twice { v.saturating_mul(2) } else { *v });
+            // Of what Linux counts twice Java takes the half again.
+            let is_room = matches!(option, options::SENDS | options::RECEIVES);
+            return Some(if is_room { v.saturating_mul(rules(system).asked_times as i32) } else { *v });
         }
-        if system.is_windows() && option == options::WINDOWS_CLASS {
-            return Some(0);
+        if let Some(own) = (rules(system).option)(self, option) {
+            return Some(own);
         }
         let is_stream = self.kind == Kind::Stream;
-        if system.is_mac() {
-            let is_new = matches!(self.state, State::New | State::Listening);
-            match (option, self.kind) {
-                (options::SENDS, Kind::Stream) => return Some(if is_new { 131_072 } else { 146_988 }),
-                (options::RECEIVES, Kind::Stream) => return Some(if is_new { 131_072 } else { MAC_HOLDS as i32 }),
-                (options::SENDS | options::RECEIVES, Kind::Path) => return Some(MAC_PATH as i32),
-                (options::SENDS, _) => return Some(65_527),
-                (options::RECEIVES, _) => return Some(MAC_KEEPS as i32),
-                (options::ASKED, Kind::Stream) => return Some(8),
-                _ => {}
-            }
-        }
-        if let (options::SENDS | options::RECEIVES, true) = (option, system.is_windows()) {
-            return Some(WINDOWS_KEEPS as i32);
-        }
         Some(match (option >> 16, option & 0xffff) {
             (1, 7) if is_stream && self.state != State::New => 3_939_840,
             (1, 7) if is_stream => 16_384,
             (1, 8) if is_stream => 131_072,
-            (1, 7 | 8) => KEEPS as i32,
+            (1, 7 | 8) => rules(system).datagrams as i32,
             // How it lingers, whether it keeps asking, reads urgent bytes, addresses, broadcasts, which queue it came from.
             (1, 13) => -1,
             (1, 2 | 6 | 9 | 10 | 15 | 56) => 0,
@@ -277,20 +273,9 @@ impl Socket {
 
     /// An option is set, to what the system makes of it.
     pub fn set_option(&mut self, option: u32, value: i32, system: System) {
-        let is_room = matches!(option, options::SENDS | options::RECEIVES);
-        let value = match (system, self.kind) {
-            (System::Linux, _) if option == options::RECEIVES => value.clamp(1_152, LINUX_MOST),
-            (System::Linux, _) if is_room => value.clamp(2_304, LINUX_MOST),
-            (System::Mac, Kind::Stream) if option == options::RECEIVES => value.clamp(1_024, MAC_MOST),
-            (System::Mac, _) if is_room => value.min(MAC_MOST),
-            _ => value,
-        };
-        if system.is_windows() && option == options::WINDOWS_CLASS {
-            return;
-        }
+        let Some(value) = (rules(system).sets)(self, option, value) else { return };
         self.options.insert(option, value);
-        // The JDK asks for both there, so that several sockets can have a group's port.
-        if system.is_mac() && self.kind == Kind::Datagram && option == options::REUSE {
+        if rules(system).reuse_sets_port && self.kind == Kind::Datagram && option == options::REUSE {
             self.options.insert(options::REUSE_PORT, value);
         }
     }
@@ -303,11 +288,7 @@ impl Socket {
     /// How much a TCP socket keeps that hasn't arrived. Simple: what the program asked for; a Linux was seen to keep up to
     /// twice that, by the lengths of the pieces.
     pub fn sends(&self, system: System) -> usize {
-        self.asked(options::SENDS).unwrap_or(match system {
-            System::Linux => SENDS,
-            System::Mac => MAC_SENDS,
-            System::Windows => WINDOWS_KEEPS,
-        })
+        self.asked(options::SENDS).unwrap_or(rules(system).stream_sends)
     }
 
     /// How much it keeps that nobody has read. The same is simple here.
@@ -315,39 +296,19 @@ impl Socket {
         self.asked(options::RECEIVES).unwrap_or_else(|| holds(system))
     }
 
-    /// The same of a socket with a path that sends, as `costs` counts it; and of datagrams that nobody has read, as
-    /// `cost` does. Linux counts to twice what was asked for.
+    /// The same of a socket with a path that sends, as `costs` counts it; and of datagrams that nobody has read.
     pub(super) fn keeps(&self, option: u32, system: System) -> usize {
-        self.asked(option).map(|v| if system == System::Linux { 2 * v } else { v }).unwrap_or(match system {
-            System::Linux => KEEPS,
-            System::Mac if self.kind == Kind::Path => MAC_PATH,
-            System::Mac => MAC_KEEPS,
-            System::Windows => WINDOWS_KEEPS,
-        })
-    }
-
-    /// A reset has arrived. What had arrived before can still be read.
-    pub(super) fn is_reset(&mut self, system: System) {
-        if system.is_windows() && self.state != State::Connecting {
-            // What had arrived is lost there, unless the end had come too: then only who writes is told.
-            if !self.end {
-                self.forgets_arrived();
-            }
-            return self.ends_with(if self.end { "ECONNABORTED" } else { "ECONNRESET" });
-        }
-        let error = match self.state {
-            State::Connecting => "ECONNREFUSED",
-            _ if self.end && !self.shut_sending && !system.is_mac() => "EPIPE",
-            _ => "ECONNRESET",
-        };
-        self.ends_with(error);
+        let rules = rules(system);
+        let own = if self.kind == Kind::Path { rules.by_path } else { rules.datagrams };
+        self.asked(option).map_or(own, |v| rules.asked_times * v)
     }
 
     pub(super) fn ends_with(&mut self, error: Error) {
         self.error = Some(error.into());
         self.state = State::Over;
         self.way = Way::default();
-        (self.shut_sending, self.shut_receiving, self.refused) = (true, true, false);
+        (self.shut_sending, self.shut_receiving) = (true, true);
+        (self.refused, self.refused_due) = (false, None);
     }
 
     /// It throws the connection away itself. What the other's kernel had room for may already be on its way.
@@ -378,15 +339,15 @@ impl Socket {
         self.has(options::URGENT_INLINE)
     }
 
-    /// Those that a read could take. A Linux leaves an urgent byte in its place, and it is skipped.
+    /// Those that a read could take. An urgent byte that was left in its place is skipped.
     pub(super) fn readable(&self, system: System) -> usize {
-        let skips = system == System::Linux && self.mark == Some(0) && !self.reads_urgent();
+        let skips = rules(system).urgent == Urgent::Stays && self.mark == Some(0) && !self.reads_urgent();
         self.arrived.len() - skips as usize
     }
 
     pub(super) fn takes(&mut self, max: usize, system: System) -> Vec<u8> {
         if max > 0 && self.mark == Some(0) {
-            if system == System::Linux && !self.reads_urgent() {
+            if rules(system).urgent == Urgent::Stays && !self.reads_urgent() {
                 self.arrived.pop_front();
             }
             self.mark = None;

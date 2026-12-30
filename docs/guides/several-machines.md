@@ -76,6 +76,26 @@ Other network controls:
 - `before.step("cut 0/1")` cuts one direction only, from machine 0 to machine 1.
 - `world.lossy = True` allows a datagram to be lost, duplicated, or delayed.
 
+## Add latency
+
+`set_latency` sets how long traffic between two machines takes in each direction. In this example, a round trip takes 6 seconds, so the client's five-second connection timeout ends first:
+
+```python
+world = determino.World()
+server = world.java("classes", "Talk", name="server", arguments=["server"])
+world.run(until=server.says("listening"))
+client = world.java("classes", "Talk", name="client", arguments=["client"])
+world.set_latency(server, client, 3)
+world.run(until=client.says("no answer"))
+print(client.console)
+```
+
+```text
+no answer
+```
+
+With a latency of 0.05 seconds, the client connects after 100 milliseconds of machine time. Use a latency when a program's timeouts, retries, or measured round trips matter. To deliver one message late, hold it instead, as below.
+
 ## Hold data in transit
 
 Call `world.run(hold=["network"])` to hold sent data in transit. `world.possible_steps()` then lists an `arrive` step for each connection, and a `reset` can overtake earlier sent data. See [network](../reference/emulated/network.md).

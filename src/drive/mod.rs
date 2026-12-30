@@ -386,7 +386,8 @@ impl World {
     pub(crate) fn deliver_after(&mut self, s: Step, served: &mut Option<(u32, u64)>) -> Result<u64, Stop> {
         let Step::Thread(m, ..) = s else { return self.deliver_all() };
         let now = Some((m, self.machines[m as usize].served.0));
-        if *served == now {
+        // What is late can arrive after any step, as time goes by.
+        if *served == now && self.network.latency.is_empty() {
             return Ok(0);
         }
         *served = now;

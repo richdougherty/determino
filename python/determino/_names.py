@@ -128,7 +128,7 @@ class Names:
             for name in words[:1] + (words[2:3] if kind == "method" else []):
                 class_name, _, method = name.partition("(")[0].rpartition(".")
                 self.check_member(process, class_name, method, "method")
-        elif kind == "throws" and words:
+        elif kind in ("throws", "blocks") and words:
             self.check_named(process, words[0])
         elif kind == "line":
             class_name, _, method = words[0].rpartition(".")

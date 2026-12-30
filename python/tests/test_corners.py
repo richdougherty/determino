@@ -211,6 +211,26 @@ class Net(unittest.TestCase):
         a.tick(2000)
         self.assertTrue([s for s in w.possible_steps() if s.startswith("give-up")])
 
+    def test_what_a_script_sends_over_a_link_with_latency_takes_that_time(self):
+        w = determino.World()
+        a, b = w.toy("exit\n"), w.toy("exit\n")
+        w.set_latency(a, b, 0.2)
+        listener = b.scripted_process("b").listen(80)
+        caller = a.scripted_process("a")
+        caller.connect(80, b, now=False)
+        start = a.monotonic_time
+        w.run()
+        client = caller.answer()
+        self.assertAlmostEqual(a.monotonic_time - start, 0.6, places=6, msg="there, back, and the greeting there")
+        server = listener.accept()
+        client.write(b"hi")
+        w.set_latency(a, b, 0)
+        self.assertEqual([s.split()[0] for s in w.possible_steps()], ["tick"], "it is on its way")
+        w.run()
+        self.assertEqual((server.read(), round(a.monotonic_time - start, 6)), (b"hi", 0.8))
+        with self.assertRaises(ValueError):
+            w.set_latency(a, a, 1)
+
     def test_cut_and_mend_take_a_connection_that_is_cut_one_way(self):
         w = determino.World()
         a, b = w.toy("exit\n"), w.toy("exit\n")

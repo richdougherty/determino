@@ -22,7 +22,7 @@ impl Machine {
     /// which was up to one step ago. `Thread.sleep` waits on when that happens.
     fn at_the_earliest(&self, r: &Request) -> Option<Deadline> {
         let (Request::Park(until) | Request::Woken { until, .. }) = r else { return None };
-        let until = until.filter(|_| self.disk.system.is_windows())?;
+        let until = until.filter(|_| self.rules().waits_end_at_ticks)?;
         Some(Deadline { at: until.at.saturating_sub(TICK), ..until })
     }
 

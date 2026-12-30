@@ -387,11 +387,22 @@ impl World {
         object([("kind", kind.into()), ("class", class.into()), ("value", v)])
     }
 
+    /// The addresses of the fields and elements that have a reference to an object, at the most so many.
+    #[wasm_bindgen(js_name = referencesTo)]
+    pub fn references_to(&self, m: u32, p: u32, object: f64, most: u32) -> JsValue {
+        list(self.0.references_to((m, p), object as i64, most as usize).into_iter().map(|at| whole(at as i64)))
+    }
+
     /// Of a static field, or of an object's field or element: `{name, isVolatile, inMemory, threads}`, where each thread has
     /// what it may load and its stores that are on their way.
     pub fn views(&self, m: u32, p: u32, name: &str, object: Option<f64>) -> JsValue {
-        let at = self.place((m, p), name, object);
-        let Some(v) = at.and_then(|at| self.0.views((m, p), at)) else { return JsValue::NULL };
+        self.place((m, p), name, object).map_or(JsValue::NULL, |at| self.views_at(m, p, at as f64))
+    }
+
+    /// The same of the field or the element that is at an address.
+    #[wasm_bindgen(js_name = viewsAt)]
+    pub fn views_at(&self, m: u32, p: u32, at: f64) -> JsValue {
+        let Some(v) = self.0.views((m, p), at as u64) else { return JsValue::NULL };
         let threads = v.threads.into_iter().map(|t| {
             values::object([
                 ("id", id(t.who)),
@@ -664,6 +675,12 @@ impl World {
     #[wasm_bindgen(js_name = lineBack)]
     pub fn line_back(&mut self, thread: &str) -> Result<bool> {
         self.0.line_back(who(thread)?).map_err(stopped)
+    }
+
+    /// Back to where the call that a thread is in was made.
+    #[wasm_bindgen(js_name = callBack)]
+    pub fn call_back(&mut self, thread: &str) -> Result<bool> {
+        self.0.call_back(who(thread)?).map_err(stopped)
     }
 
     /// Back to the last time that a thread stood at one of the points: which thread, or null and nothing has changed.

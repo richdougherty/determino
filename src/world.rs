@@ -91,8 +91,11 @@ impl World {
             ticks.extend(nearly.into_iter().filter(|n| Some(*n) != timer).map(|n| Step::Tick(m, n)));
         }
         for p in &self.network.travelling {
-            if !self.network.is_cut(p.from, p.to) {
-                out.push(Step::Deliver(p.number));
+            match self.left(p.from, p.due) {
+                _ if self.network.is_cut(p.from, p.to) => {}
+                Some(0) => out.push(Step::Deliver(p.number)),
+                _ if self.machines[p.from as usize].counter.is_set => {}
+                n => ticks.extend(n.map(|n| Step::Tick(p.from, n))),
             }
             if self.network.lossy {
                 out.push(Step::Lose(p.number));
@@ -109,6 +112,7 @@ impl World {
         let seen = if self.outside.ledgers.is_some() { self.sees(s) } else { None };
         let looks = if self.outside.races.is_some() { self.looks(s) } else { None };
         let done = self.try_step(s);
+        self.stamps_what_was_sent();
         self.outside.steps += matches!(done, Ok(true)) as u64;
         // Whatever of a mapped file it stored is in the file with the same step.
         self.machines.iter_mut().for_each(|m| m.write_mapped_stores());
@@ -204,6 +208,7 @@ impl World {
                 return Ok(there && self.network.cut.insert((from, to)));
             }
             Step::Mend(from, to) => return Ok(self.network.cut.remove(&(from, to))),
+            Step::Latency(from, to, n) => return Ok(self.sets_latency(from, to, n)),
             Step::Lose(n) => {
                 if !self.network.lossy || self.network.take(n).is_none() {
                     return Ok(false);
@@ -334,7 +339,8 @@ impl World {
                 None => return Ok(false),
             },
             Step::Signal(m, p, n) => {
-                let m = self.machines.get_mut(m as usize).filter(|m| !m.system.is_windows() && (1..32).contains(&n));
+                let m =
+                    self.machines.get_mut(m as usize).filter(|m| m.rules().signals_can_be_sent && (1..32).contains(&n));
                 return Ok(m.is_some_and(|m| m.send_signal(p, n as i32)));
             }
             Step::Kill(m, p) => return Ok(self.machines.get_mut(m as usize).is_some_and(|m| m.kill(p))),

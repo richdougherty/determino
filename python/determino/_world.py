@@ -554,6 +554,15 @@ class World:
         self._native.step(f"mend {a.number}/{b.number}")
         self._native.step(f"mend {b.number}/{a.number}")
 
+    def set_latency(self, a: Machine, b: Machine, seconds: float) -> None:
+        """Sets how long traffic between two machines takes in each direction from now on; 0 removes the latency. What is
+        already in transit keeps the latency it was sent with. For one direction only, use `step("latency 0/1/50000000")`: 50 milliseconds
+        from machine 0 to 1."""
+        if seconds < 0:
+            raise ValueError("a latency can't be negative")
+        for one, other in ((a, b), (b, a)):
+            self.step(f"latency {one.number}/{other.number}/{round(seconds * 1e9)}")
+
     def set_addresses(self, name: str, addresses: Iterable[Union[str, Machine]]) -> None:
         """Sets what a host name resolves to on every machine from now on: addresses such as `"10.0.0.9"` or `"fd00::9"`, or machines (their
         IPv4 address), in the order a lookup returns them. An empty list makes the name unknown. Without this, a machine's

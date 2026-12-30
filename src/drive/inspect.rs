@@ -189,6 +189,30 @@ impl World {
         jvm.objects.iter().filter(is).take(most).map(|o| o.at).collect()
     }
 
+    /// Where a JVM has a reference to an object: the static fields, the fields and the elements, by their addresses, the oldest
+    /// object's first and at the most so many. Stores that wait and what threads have in their locals aren't among them.
+    pub fn references_to(&self, of: (u32, u32), object: i64, most: usize) -> Vec<u64> {
+        let Some((process, jvm)) = self.process_of(of).and_then(|p| Some((p, p.jvm()?))) else { return vec![] };
+        let size = Element::Reference.size() as u64;
+        let slots = |o: &crate::jvm::Object| -> Vec<u64> {
+            let c = &jvm.classes[o.class as usize];
+            let of = |fields: &[Field]| {
+                let references = fields.iter().filter(|f| Element::of(&f.descriptor) == Element::Reference);
+                references.map(|f| o.at + f.at as u64).collect()
+            };
+            match o.kind {
+                Kind::Array(n) if c.each == Element::Reference => {
+                    (0..n as u64).map(|i| o.at + jvm.first(c.each) + i * size).collect()
+                }
+                Kind::Array(_) | Kind::Bytes(_) | Kind::Raw => vec![],
+                Kind::Statics => of(&c.statics),
+                _ => of(&c.fields),
+            }
+        };
+        let has = |at: &u64| Element::Reference.cut(process.memory.at(*at, Element::Reference.size())) == object;
+        jvm.objects.iter().flat_map(slots).filter(has).take(most).collect()
+    }
+
     /// Of each loaded class of this name, with its package or without: its whole name, its fields (those of the classes
     /// above too, and its static ones), and its methods.
     pub fn members_named(&self, of: (u32, u32), class: &str) -> Vec<(String, Vec<String>, Vec<String>)> {

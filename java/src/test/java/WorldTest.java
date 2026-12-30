@@ -535,6 +535,11 @@ public class WorldTest {
                 same(false, w.sameAs(before));
                 w.mend(a, b);
                 same(true, w.sameAs(before));
+                w.setLatency(a, b, Duration.ofMillis(50));
+                same(List.of("latency 50 ms", "latency 50 ms"), a.look("links").lines()
+                        .map(l -> l.replaceAll(".*, ", "")).toList());
+                w.setLatency(a, b, Duration.ZERO);
+                same(true, w.sameAs(before));
                 // One way is cut already.
                 w.step("cut 0/1");
                 w.cut(a, b);
