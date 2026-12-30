@@ -14,7 +14,7 @@
 use crate::guest::{stop, Answer, Bytes, MonitorActor, Request, Stop};
 use crate::memory::arm::Known;
 use crate::memory::{Order, Swap, Swaps};
-use crate::os::clock::{Clock, Deadline};
+use determino_base::clock::{Clock, Deadline};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]

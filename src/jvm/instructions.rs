@@ -1,6 +1,5 @@
 //! What methods are made of here: a class file's bytecodes, linked, and what native methods and compiled code have beside them.
 
-use crate::jvm::fdlibm::Function;
 use crate::jvm::intrinsics::array_loops::Scan;
 use crate::jvm::intrinsics::big_numbers::Number;
 use crate::jvm::intrinsics::checksums::Sum;
@@ -14,8 +13,9 @@ use crate::jvm::native::sys::Sys;
 use crate::jvm::*;
 use crate::memory::hotspot::Stays;
 use crate::memory::{Order, Swaps};
-use crate::os::clock::{Clock, Deadline};
 use crate::quirks::Quirk;
+use determino_base::clock::{Clock, Deadline};
+use determino_base::strict_math::Function;
 use serde::{Deserialize, Serialize};
 
 /// Which method a jump of `java.lang.invoke` goes to: the one it is given, or that of the object's class.

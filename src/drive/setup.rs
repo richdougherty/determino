@@ -1,9 +1,10 @@
 //! Machines to drive: one with a JVM and a program's files on its disk, with a toy, or empty.
 
+use crate::disk::Asked;
 use crate::disk::{Disk, Error, Place};
-use crate::guest::{Answer, IoTarget, PathCall, Request};
+use crate::guest::{IoTarget, PathCall, Request};
 use crate::jvm::collect::Collects;
-use crate::jvm::image::Image;
+use crate::jvm::image::{Image, Jdk};
 use crate::jvm::layout::Width;
 use crate::jvm::version;
 use crate::jvm::Jvm;
@@ -353,7 +354,7 @@ type Starts = Arc<Mutex<Vec<Start>>>;
 struct Start {
     machine: Machine,
     /// Of the disk beside the JDK's files: the path, whether its name without links was asked for, and the answer.
-    asked: Vec<(String, Option<bool>, Result<Answer, Error>)>,
+    asked: Vec<(String, Option<bool>, Result<Asked, Error>)>,
     /// It did nothing else with the disk.
     only_asked: bool,
 }

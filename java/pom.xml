@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- What a build that uses the library reads. The library itself is built by build.sh; maven.sh writes the version in. -->
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>nz.rd.determino</groupId>
+  <artifactId>determino</artifactId>
+  <version>@VERSION@</version>
+  <packaging>jar</packaging>
+  <name>determino</name>
+  <description>An emulated machine that runs Java programs one step at a time, in the order you say</description>
+  <url>https://github.com/richdougherty/determino</url>
+  <inceptionYear>2026</inceptionYear>
+  <licenses>
+    <license>
+      <name>Apache-2.0</name>
+      <url>https://www.apache.org/licenses/LICENSE-2.0.txt</url>
+      <distribution>repo</distribution>
+    </license>
+  </licenses>
+  <developers>
+    <developer>
+      <name>Rich Dougherty</name>
+      <email>rich@rd.nz</email>
+      <url>https://rd.nz</url>
+    </developer>
+  </developers>
+  <scm>
+    <connection>scm:git:https://github.com/richdougherty/determino.git</connection>
+    <developerConnection>scm:git:https://github.com/richdougherty/determino.git</developerConnection>
+    <url>https://github.com/richdougherty/determino</url>
+  </scm>
+  <issueManagement>
+    <system>GitHub</system>
+    <url>https://github.com/richdougherty/determino/issues</url>
+  </issueManagement>
+</project>

@@ -6,12 +6,12 @@
 //! As in HotSpot, a StackOverflowError comes on entry to a Java method, after all that its caller did and before anything
 //! of its own; an OutOfMemoryError where something is made, after a look for room that clears soft references too.
 
+use crate::disk::system::System;
 use crate::guest::Stop;
 use crate::jvm::launcher::{bytes, does_nothing};
 use crate::jvm::loaders::is_lambda;
 use crate::jvm::native::files::{label, Code};
 use crate::jvm::{First, Flavour, If, Ins, Jvm, Kind, Method, Ref, Thread, Trouble, Width};
-use crate::os::system::System;
 use serde::{Deserialize, Serialize};
 use Ins::*;
 

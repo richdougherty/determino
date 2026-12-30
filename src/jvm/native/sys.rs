@@ -1,19 +1,19 @@
 //! The kernel's calls as the JVM's native code makes them: operands off the stack, and an answer that is below zero
 //! if it went wrong, minus Linux's number for the error.
 
+use crate::disk::system::{number_of, System, CLOSED, ERRORS};
 use crate::guest::{
     stop, Answer, AttributeCall, Bytes, CreateKind, IoTarget, NetCall, PathCall, PortCall, Request, Stop,
 };
 use crate::jvm::slots::Slots;
 use crate::jvm::{Jvm, Kind, Trouble};
-use crate::net::ip::Ip;
 use crate::net::sockets::{events, Address, Kind as SocketKind};
-use crate::os::clock::{Clock, Deadline};
 use crate::os::flags;
 use crate::os::inotify::happens;
 use crate::os::spawn::{Launch, SignalAction};
-use crate::os::system::System;
 use crate::os::windows::{self, Layout};
+use determino_base::clock::{Clock, Deadline};
+use determino_base::ip::Ip;
 use serde::{Deserialize, Serialize};
 
 /// What each needs on the stack, the last on top; and what it leaves, if that isn't just 0 or what is said here. A
@@ -325,85 +325,6 @@ pub(crate) fn event_layout(system: System, architecture: &str) -> (usize, usize)
 pub(crate) const QUEUED: usize = 32;
 const READING: i64 = -1;
 const WRITING: i64 = -2;
-
-/// A number of a file that Java has closed. No error of the kernel's.
-pub(crate) const CLOSED: i64 = 10_000;
-
-/// Linux's numbers, and the C library's words.
-pub(crate) const ERRORS: [(&str, i64, &str); 62] = [
-    ("EPERM", 1, "Operation not permitted"),
-    ("ENOENT", 2, "No such file or directory"),
-    ("EIO", 5, "Input/output error"),
-    ("ENOEXEC", 8, "Exec format error"),
-    ("EBADF", 9, "Bad file descriptor"),
-    ("EACCES", 13, "Permission denied"),
-    ("EBUSY", 16, "Device or resource busy"),
-    ("EEXIST", 17, "File exists"),
-    ("EXDEV", 18, "Invalid cross-device link"),
-    ("ENOTDIR", 20, "Not a directory"),
-    ("EISDIR", 21, "Is a directory"),
-    ("EINVAL", 22, "Invalid argument"),
-    ("ENODEV", 19, "No such device"),
-    ("ENOMEM", 12, "Cannot allocate memory"),
-    ("EMFILE", 24, "Too many open files"),
-    ("EFBIG", 27, "File too large"),
-    ("ENOSPC", 28, "No space left on device"),
-    ("ESPIPE", 29, "Illegal seek"),
-    ("EROFS", 30, "Read-only file system"),
-    ("ENAMETOOLONG", 36, "File name too long"),
-    ("ENODATA", 61, "No data available"),
-    ("ENOTEMPTY", 39, "Directory not empty"),
-    ("E2BIG", 7, "Argument list too long"),
-    ("ERANGE", 34, "Numerical result out of range"),
-    // Only macOS's, by its number there.
-    ("ENOATTR", 93, "Attribute not found"),
-    ("ELOOP", 40, "Too many levels of symbolic links"),
-    ("EINTR", 4, "Interrupted system call"),
-    ("EAGAIN", 11, "Resource temporarily unavailable"),
-    ("EPIPE", 32, "Broken pipe"),
-    ("ENOTSOCK", 88, "Socket operation on non-socket"),
-    ("EDESTADDRREQ", 89, "Destination address required"),
-    ("EMSGSIZE", 90, "Message too long"),
-    ("ENOPROTOOPT", 92, "Protocol not available"),
-    ("EOPNOTSUPP", 95, "Operation not supported"),
-    ("EADDRINUSE", 98, "Address already in use"),
-    ("EADDRNOTAVAIL", 99, "Cannot assign requested address"),
-    ("EAFNOSUPPORT", 97, "Address family not supported by protocol"),
-    ("ENETUNREACH", 101, "Network is unreachable"),
-    ("ECONNABORTED", 103, "Software caused connection abort"),
-    ("ECONNRESET", 104, "Connection reset by peer"),
-    ("EISCONN", 106, "Transport endpoint is already connected"),
-    ("ENOTCONN", 107, "Transport endpoint is not connected"),
-    ("ETIMEDOUT", 110, "Connection timed out"),
-    ("ESHUTDOWN", 108, "Cannot send after transport endpoint shutdown"),
-    ("ECONNREFUSED", 111, "Connection refused"),
-    ("EHOSTUNREACH", 113, "No route to host"),
-    ("EALREADY", 114, "Operation already in progress"),
-    ("EINPROGRESS", 115, "Operation now in progress"),
-    ("EMLINK", 31, "Too many links"),
-    ("ENXIO", 6, "No such device or address"),
-    ("EFAULT", 14, "Bad address"),
-    ("EDEADLK", 35, "Resource deadlock avoided"),
-    // Windows's own.
-    ("ESHARED", 10_032, "The process cannot access the file because it is being used by another process"),
-    ("EMAPPED", 11_224, "The requested operation cannot be performed on a file with a user-mapped section open"),
-    ("ELOCKED", 10_033, LOCKED),
-    ("ENOLOCK", 10_158, "The segment is already unlocked"),
-    ("ENONAME", 10_123, "The filename, directory name, or volume label syntax is incorrect"),
-    ("ENOSHARE", 10_053, "The network path was not found"),
-    ("ENOPRIVILEGE", 11_314, "A required privilege is not held by the client"),
-    ("ENOLINK", 14_390, "The file or directory is not a reparse point"),
-    ("ENODIRECTORY", 10_267, "The directory name is invalid"),
-    ("", CLOSED, "Stream Closed"),
-];
-
-pub(crate) const LOCKED: &str =
-    "The process cannot access the file because another process has locked a portion of the file";
-
-/// Of an error by its name.
-pub(crate) fn number_of(error: &str) -> i64 {
-    ERRORS.iter().find(|e| e.0 == error).map_or(0, |e| e.1)
-}
 
 /// What a call leaves for the guest to do.
 pub(crate) enum Left {

@@ -2,9 +2,9 @@
 //! does to its machine is what any process does; only what it wants next is made up.
 
 use crate::guest::{Answer, Bytes, CreateKind, IoTarget, NetCall, PathCall, Request};
-use crate::net::ip::Ip;
 use crate::net::sockets::{events, Address, Kind};
 use crate::os::flags;
+use determino_base::ip::Ip;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]

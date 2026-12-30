@@ -1,14 +1,15 @@
 //! What the JDK's native methods about the network do, for JDK 21 and 25 on Linux, macOS and Windows: those under `java.net`'s sockets
 //! and under the channels and selectors of `java.nio`.
 
+use crate::disk::system::number_of;
+use crate::disk::system::System;
 use crate::jvm::link::{call, SPECIAL, VIRTUAL};
 use crate::jvm::native::files::{label, Code, DESCRIPTOR, IO_EXCEPTION};
-use crate::jvm::native::sys::{event_layout, number_of, Begins, Sys, What, QUEUED};
+use crate::jvm::native::sys::{event_layout, Begins, Sys, What, QUEUED};
 use crate::jvm::{Do, Element, If, Ins, Jvm, Ref, Ty, Until};
 use crate::memory::Order;
 use crate::net::sockets::{events, options, LONGEST};
 use crate::os::completion_ports::PORT_ERRORS;
-use crate::os::system::System;
 use Ins::*;
 
 const INET: &str = "java/net/InetAddress";

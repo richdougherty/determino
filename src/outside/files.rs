@@ -7,7 +7,7 @@ use super::posix::{DirOp, FileTarget, Number, Posix, Stat};
 use super::real::bytes_of;
 use crate::disk::{plain, Error, Node, Place};
 use crate::guest::{stop, Answer, AttributeCall, Bytes, IoTarget, PathCall, Request, Stop};
-use crate::os::mapped::PAGE;
+use crate::memory::mapped::PAGE;
 use crate::os::{flags, net_calls, Machine, Thing};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;

@@ -1,0 +1,841 @@
+use super::*;
+use std::collections::BTreeSet;
+use Order::*;
+
+// Neighbours in one cell, as two int fields are: nothing here may depend on that.
+const X: u64 = 8;
+const Y: u64 = 12;
+const Z: u64 = 16;
+const W: u64 = 20;
+
+/// And two more that only read.
+fn two_threads() -> Memory {
+    let mut m = Memory::views();
+    (1..4).for_each(|t| m.begin(0, t));
+    m
+}
+
+#[test]
+fn what_was_stored_before_a_second_thread_began_leaves_nothing_older() {
+    let mut m = Memory::views();
+    m.store(0, X, 4, 1, Plain);
+    m.store(0, X, 4, 2, Plain);
+    m.begin(0, 1);
+    assert_eq!((m.older(1, X, 4, Plain, 0), m.load(1, X, 4, Plain, 0, true, 0)), (0, 2));
+}
+
+#[test]
+fn after_settling_all_see_the_last_values_and_from_there_on_older_ones_again() {
+    let mut m = two_threads();
+    m.store(0, X, 4, 1, Plain);
+    m.store_fence(0, Stays::Stores);
+    m.remember(0);
+    m.store(0, Y, 4, 1, Volatile);
+    assert_eq!((m.older(1, X, 4, Plain, 0), m.older(1, Y, 4, Plain, 0)), (1, 1));
+    m.settle();
+    assert_eq!((m.older(1, X, 4, Plain, 0), m.load(1, X, 4, Plain, 0, true, 0)), (0, 1));
+    assert_eq!((m.older(1, Y, 4, Plain, 0), m.load(1, Y, 4, Plain, 0, true, 0)), (0, 1));
+    m.store(0, X, 4, 2, Plain);
+    assert_eq!((m.older(1, X, 4, Plain, 0), m.load(1, X, 4, Plain, 0, true, 1)), (1, 1));
+    // An initialization that was going on ends as it would have.
+    m.publish(0, 2);
+    assert_eq!(m.older(1, X, 4, Plain, 0), 0);
+}
+
+#[test]
+fn what_a_debugger_stores_is_there_for_all_and_nothing_older() {
+    for name in ["plain", "views", "jam", "arm", "power"] {
+        let mut m = Memory::named(name).unwrap();
+        (1..4).for_each(|t| m.begin(0, t));
+        m.write(0, X, 4, 1, Plain, Known::default(), Known::default(), 0);
+        m.debugger_stores(X, &5u32.to_le_bytes());
+        for t in 0..3 {
+            for way in 0..m.ways_to_load(t, X, 4, Plain, 0, Known::default()) {
+                let got = m.clone().read(t, X, 4, Plain, 0, false, Known::default(), way).0;
+                assert_eq!(got, 5, "thread {t}, way {way} on {name}");
+            }
+        }
+    }
+}
+
+#[test]
+fn who_makes_another_thread_stand_still_has_it_see_what_was_stored_and_sees_what_it_stored() {
+    for mut m in [Memory::views(), Memory::named("arm").unwrap()] {
+        (1..4).for_each(|t| m.begin(0, t));
+        m.write(0, X, 4, 1, Plain, Known::default(), Known::default(), 0);
+        m.write(1, Y, 4, 1, Plain, Known::default(), Known::default(), 0);
+        let ways = |m: &Memory, t, at| m.ways_to_load(t, at, 4, Plain, 0, Known::default());
+        assert_eq!((ways(&m, 1, X), ways(&m, 0, Y), ways(&m, 2, X)), (2, 2, 2));
+        m.synchronize_threads(0, 1);
+        assert_eq!((ways(&m, 1, X), ways(&m, 0, Y), ways(&m, 2, X)), (1, 1, 2));
+    }
+}
+
+#[test]
+fn settling_store_buffers_is_draining_them_all() {
+    let mut m = Memory::x86();
+    m.store(0, X, 4, 1, Plain);
+    m.store(0, X, 4, 2, Plain);
+    m.store(1, Y, 4, 3, Plain);
+    let mut drained = m.clone();
+    [0, 0, 1].into_iter().for_each(|t| _ = drained.drain(t));
+    m.settle();
+    assert_eq!(m, drained);
+}
+
+#[test]
+fn a_plain_flag_doesnt_bring_what_was_stored_before_it_and_a_volatile_one_does() {
+    for (order, older) in [(Plain, 1), (AcquireRelease, 0), (Volatile, 0)] {
+        let mut m = two_threads();
+        m.store(0, X, 4, 1, Plain);
+        m.store(0, Y, 4, 1, order);
+        assert_eq!(m.load(1, Y, 4, order, 0, true, 0), 1);
+        assert_eq!(m.older(1, X, 4, Plain, 0), older, "{order:?}");
+    }
+}
+
+/// Thread 1 sees the last of the stores to Z by an acquiring load. Can it still see the first word as it was?
+fn sees_after(m: &mut Memory, x: u64) -> bool {
+    assert_eq!(m.load(1, Z, 4, AcquireRelease, 0, false, 0), 1);
+    m.older(1, x, 4, Volatile, 0) == 0
+}
+
+#[test]
+fn a_plain_store_stays_behind_a_volatile_load_or_a_swap_and_so_behind_a_volatile_store_before_that() {
+    for swaps in [true, false] {
+        let mut m = two_threads();
+        m.store(0, W, 4, 1, Plain);
+        m.store(0, X, 4, 1, Volatile);
+        if swaps {
+            assert_eq!(m.swap(0, Y, 4, 0, 1), 0);
+        } else {
+            m.load(0, Y, 4, Volatile, 0, false, 0);
+        }
+        m.store(0, Z, 4, 1, Plain);
+        let mut other = m.clone();
+        assert!(sees_after(&mut m, X), "swaps: {swaps}");
+        assert!(sees_after(&mut other, W), "swaps: {swaps}");
+    }
+}
+
+#[test]
+fn a_plain_store_stays_behind_what_an_acquiring_load_read() {
+    let mut m = two_threads();
+    m.store(2, X, 4, 1, Plain);
+    m.store(2, Y, 4, 1, AcquireRelease);
+    assert_eq!(m.load(0, Y, 4, AcquireRelease, 0, false, 0), 1);
+    m.store(0, Z, 4, 1, Plain);
+    assert!(sees_after(&mut m.clone(), Y));
+    assert!(sees_after(&mut m, X));
+}
+
+#[test]
+fn a_plain_store_can_be_seen_before_earlier_ones_that_nothing_holds_back() {
+    // Straight after a volatile store; after a volatile load, but with the other store plain; after a swap, whose own
+    // store can come later than its load.
+    let mut m = two_threads();
+    m.store(0, X, 4, 1, Volatile);
+    m.store(0, Z, 4, 1, Plain);
+    assert!(!sees_after(&mut m, X));
+    let mut m = two_threads();
+    m.store(0, X, 4, 1, Plain);
+    m.load(0, Y, 4, Volatile, 0, false, 0);
+    m.store(0, Z, 4, 1, Plain);
+    assert!(!sees_after(&mut m, X));
+    let mut m = two_threads();
+    m.swap(0, X, 4, 0, 1);
+    m.store(0, Z, 4, 1, Plain);
+    assert!(!sees_after(&mut m, X));
+}
+
+#[test]
+fn the_end_of_an_initialization_shows_what_it_did_and_nothing_from_before() {
+    let mut m = two_threads();
+    m.store(0, X, 4, 1, Plain);
+    m.remember(0);
+    m.store(0, Y, 4, 1, Plain);
+    m.publish(0, 2);
+    assert_eq!((m.older(1, X, 4, Plain, 0), m.older(1, Y, 4, Plain, 0)), (1, 0));
+}
+
+#[test]
+fn a_word_never_goes_back() {
+    let mut m = two_threads();
+    m.store(0, X, 4, 1, Plain);
+    m.store(0, X, 4, 2, Plain);
+    assert_eq!(m.older(1, X, 4, Plain, 0), 2);
+    assert_eq!(m.load(1, X, 4, Plain, 0, true, 1), 1);
+    assert_eq!(m.older(1, X, 4, Plain, 0), 1);
+    assert_eq!(m.older(0, X, 4, Plain, 0), 0);
+}
+
+#[test]
+fn volatile_stores_are_seen_in_one_order_by_two_readers() {
+    // Independent reads of independent writes: thread 2 sees X and not Y, thread 3 sees Y; then it sees X too.
+    let mut m = two_threads();
+    m.store(0, X, 4, 1, Volatile);
+    m.store(1, Y, 4, 1, Volatile);
+    assert_eq!(m.load(2, X, 4, Volatile, 0, true, 0), 1);
+    assert_eq!(m.load(2, Y, 4, Volatile, 0, true, 1), 0);
+    assert_eq!(m.load(3, Y, 4, Volatile, 0, true, 0), 1);
+    assert_eq!(m.older(3, X, 4, Volatile, 0), 0);
+    // With acquire and release alone nobody has to agree.
+    let mut m = two_threads();
+    m.store(0, X, 4, 1, AcquireRelease);
+    m.store(1, Y, 4, 1, AcquireRelease);
+    m.load(2, X, 4, AcquireRelease, 0, true, 0);
+    m.load(2, Y, 4, AcquireRelease, 0, true, 1);
+    m.load(3, Y, 4, AcquireRelease, 0, true, 0);
+    assert_eq!(m.older(3, X, 4, AcquireRelease, 0), 1);
+}
+
+/// What each thread's loads give, and what is there at the end, in all interleavings and with all older values.
+/// A thread's program: an address, how many bytes, and what is stored there, or nothing for a load. All volatile.
+fn outcomes(memory: Memory, threads: &[Vec<(u64, u8, Option<i64>)>]) -> BTreeSet<Vec<i64>> {
+    let mut m = memory;
+    (1..threads.len() as u32).for_each(|t| m.begin(0, t));
+    let mut out = BTreeSet::new();
+    let mut to_do = vec![(m, vec![0; threads.len()], vec![vec![]; threads.len()])];
+    while let Some((m, at, seen)) = to_do.pop() {
+        let mut over = true;
+        for (t, ops) in threads.iter().enumerate() {
+            let Some((a, size, stored)) = ops.get(at[t]) else { continue };
+            over = false;
+            let last = if stored.is_some() { 0 } else { m.older(t as u32, *a, *size, Volatile, 0) };
+            for older in 0..=last {
+                let (mut m, mut at, mut seen) = (m.clone(), at.clone(), seen.clone());
+                at[t] += 1;
+                match stored {
+                    Some(v) => m.store(t as u32, *a, *size, *v, Volatile),
+                    None => seen[t].push(m.load(t as u32, *a, *size, Volatile, 0, false, older)),
+                }
+                to_do.push((m, at, seen));
+            }
+        }
+        if over {
+            out.insert(seen.into_iter().flatten().chain([m.at(X, 8)]).collect());
+        }
+    }
+    out
+}
+
+/// Every program of so many threads with so many accesses each to these places.
+fn volatile_alone(threads: usize, each: usize, places: &[(u64, u8)]) {
+    let kinds = 2 * places.len();
+    for program in 0..kinds.pow((threads * each) as u32) {
+        let access = |n: usize| {
+            let kind = program / kinds.pow(n as u32) % kinds;
+            let (at, size) = places[kind / 2];
+            // Each store is of a number that none of the others has, in each of its halves.
+            (at, size, (!kind.is_multiple_of(2)).then_some((n as i64 + 1) * 0x1_0000_0001))
+        };
+        let ops: Vec<Vec<_>> = (0..threads).map(|t| (t * each..(t + 1) * each).map(access).collect()).collect();
+        assert_eq!(outcomes(Memory::views(), &ops), outcomes(Memory::plain(), &ops), "{ops:?}");
+    }
+}
+
+#[test]
+fn all_programs_of_two_threads_with_three_volatile_accesses_each_are_as_on_plain_memory() {
+    volatile_alone(2, 3, &[(X, 4), (Y, 4)]);
+}
+
+#[test]
+fn all_programs_of_three_threads_with_two_volatile_accesses_each_are_as_on_plain_memory() {
+    volatile_alone(3, 2, &[(X, 4), (Y, 4)]);
+}
+
+#[test]
+fn all_programs_of_two_threads_with_two_volatile_accesses_each_to_halves_and_whole_are_as_on_plain_memory() {
+    volatile_alone(2, 2, &[(X, 4), (Y, 4), (X, 8)]);
+}
+
+#[test]
+fn all_programs_of_three_threads_with_one_volatile_access_each_to_halves_and_whole_are_as_on_plain_memory() {
+    volatile_alone(3, 1, &[(X, 4), (Y, 4), (X, 8)]);
+}
+
+#[test]
+fn who_sees_a_half_of_a_release_store_sees_what_came_before_it() {
+    let mut m = two_threads();
+    m.store(0, 16, 1, 7, Plain);
+    m.store(0, X, 8, 0x1_0000_0001, AcquireRelease);
+    assert_eq!(m.older(1, 16, 1, Plain, 0), 1);
+    assert_eq!(m.load(1, Y, 4, AcquireRelease, 0, false, 0), 1);
+    assert_eq!(m.older(1, 16, 1, Plain, 0), 0);
+}
+
+#[test]
+fn a_load_never_sees_a_part_of_a_store() {
+    let mut m = two_threads();
+    m.store(0, X, 8, 0x1_0000_0001, Plain);
+    m.store(0, X, 8, 0x2_0000_0002, Plain);
+    let all: Vec<i64> = (0..=m.older(1, X, 8, Plain, 0)).map(|n| m.clone().load(1, X, 8, Plain, 0, false, n)).collect();
+    assert_eq!(all, [0x2_0000_0002, 0x1_0000_0001, 0]);
+    // Who has seen a half of the last sees the last if it loads the whole; the other half alone may be older.
+    assert_eq!(m.load(1, Y, 4, Plain, 0, false, 0), 2);
+    assert_eq!((m.older(1, X, 8, Plain, 0), m.older(1, X, 4, Plain, 0)), (0, 2));
+}
+
+#[test]
+fn a_load_of_two_halves_can_see_the_one_new_and_the_other_old() {
+    let mut m = two_threads();
+    m.store(0, X, 4, 1, Plain);
+    m.store(2, Y, 4, 2, Plain);
+    let all: Vec<i64> = (0..=m.older(1, X, 8, Plain, 0)).map(|n| m.clone().load(1, X, 8, Plain, 0, false, n)).collect();
+    assert_eq!(all, [0x2_0000_0001, 1, 0]);
+}
+
+#[test]
+fn a_store_to_one_byte_leaves_its_neighbour_as_old_as_it_was() {
+    // Store buffering between the bytes of one cell.
+    let mut m = two_threads();
+    m.store(0, X, 1, 1, Plain);
+    m.store(1, X + 1, 1, 1, Plain);
+    assert_eq!((m.older(0, X + 1, 1, Plain, 0), m.older(1, X, 1, Plain, 0)), (1, 1));
+    assert_eq!((m.older(0, X, 1, Plain, 0), m.at(X, 8)), (0, 0x101));
+}
+
+#[test]
+fn a_load_that_a_waiting_store_has_only_a_part_of_waits_for_it() {
+    let mut m = Memory::x86();
+    m.store(0, X, 8, -2, Plain);
+    assert!(m.can_load_unsplit(0, Y, 4) && m.can_load_unsplit(0, X + 3, 1));
+    assert_eq!((m.latest_value(0, Y, 4), m.latest_value(0, X, 1), m.latest_value(1, X, 8)), (0xffff_ffff, 0xfe, 0));
+    m.store(0, Y, 2, 5, Plain);
+    assert!(
+        !m.can_load_unsplit(0, X, 8)
+            && !m.can_load_unsplit(0, Y, 4)
+            && m.can_load_unsplit(0, X, 4)
+            && m.can_load_unsplit(0, Y, 2)
+            && m.can_load_unsplit(1, X, 8)
+    );
+    m.drain(0);
+    assert!(!m.can_load_unsplit(0, X, 8));
+    m.drain(0);
+    assert!(m.can_load_unsplit(0, X, 8));
+    assert_eq!(m.latest_value(0, Y, 4), 0xffff_0005);
+}
+
+#[test]
+fn a_volatile_store_after_another_to_its_word_comes_after_what_that_one_came_after() {
+    let mut m = two_threads();
+    m.store(0, X, 4, 1, Volatile);
+    m.store(0, Y, 4, 1, Volatile);
+    m.store(1, Y, 4, 2, Volatile);
+    assert_eq!((m.older(1, X, 4, Volatile, 0), m.older(1, X, 4, Plain, 0)), (0, 1));
+}
+
+#[test]
+fn a_volatile_load_can_come_before_what_another_thread_did_before_its_own() {
+    // Thread 1 has seen, plainly, what thread 0 did last; its volatile load may still have come first.
+    let mut m = two_threads();
+    m.store(0, X, 4, 1, Volatile);
+    m.load(0, Y, 4, Volatile, 0, true, 0);
+    m.store(0, 16, 4, 1, Plain);
+    assert_eq!(m.load(1, 16, 4, Plain, 0, true, 0), 1);
+    assert_eq!(m.older(1, X, 4, Volatile, 0), 1);
+}
+
+#[test]
+fn volatile_accesses_agree_about_each_other_and_say_nothing_of_plain_data() {
+    let mut m = two_threads();
+    m.store(0, Y, 4, 1, Volatile);
+    m.store(0, X, 4, 1, Plain); // after the volatile store: whoever sees that hasn't seen this
+    m.load(0, Y, 4, Volatile, 0, true, 0);
+    assert_eq!(m.load(1, Y, 4, Volatile, 0, true, 0), 1);
+    assert_eq!(m.older(1, X, 4, Plain, 0), 1);
+}
+
+#[test]
+fn volatile_store_and_load_in_each_of_two_threads_leave_no_two_zeros() {
+    let mut m = two_threads();
+    m.store(0, X, 4, 1, Volatile);
+    m.store(1, Y, 4, 1, Volatile);
+    assert_eq!(m.load(0, Y, 4, Volatile, 0, true, 1), 0);
+    assert_eq!(m.older(1, X, 4, Volatile, 0), 0);
+    // The same if one of them has a plain store and load with a full fence between.
+    let mut m = two_threads();
+    m.store(0, X, 4, 1, Volatile);
+    m.store(1, Y, 4, 1, Plain);
+    assert_eq!(m.load(0, Y, 4, Volatile, 0, true, 1), 0);
+    m.fence(1);
+    assert_eq!(m.older(1, X, 4, Plain, 0), 0);
+}
+
+#[test]
+fn a_fence_between_each_threads_store_and_load_leaves_no_two_zeros() {
+    let mut m = two_threads();
+    m.store(0, X, 4, 1, Plain);
+    m.store(1, Y, 4, 1, Plain);
+    assert_eq!((m.older(0, Y, 4, Plain, 0), m.older(1, X, 4, Plain, 0)), (1, 1));
+    m.fence(0);
+    assert_eq!(m.load(0, Y, 4, Plain, 0, true, 1), 0);
+    m.fence(1);
+    assert_eq!(m.older(1, X, 4, Plain, 0), 0);
+}
+
+#[test]
+fn an_object_is_seen_whole_through_its_reference_if_a_store_fence_came_before() {
+    for fence in [false, true] {
+        let mut m = two_threads();
+        m.store(0, 40, 4, 7, Plain); // a field of the object 9
+        if fence {
+            m.store_fence(0, Stays::Stores);
+        }
+        m.store(0, X, 4, 9, Plain);
+        let object = m.load(1, X, 4, Plain, 0, true, 0);
+        assert_eq!(m.older(1, 40, 4, Plain, object), if fence { 0 } else { 1 });
+        // Another way to the field than through the reference isn't ordered.
+        assert_eq!(m.older(1, 40, 4, Plain, 0), 1);
+    }
+}
+
+#[test]
+fn a_lock_hands_over_what_was_seen_under_it() {
+    let mut m = two_threads();
+    m.store(0, X, 4, 1, Plain);
+    m.release_key(0, Key::Lock(5));
+    m.take(1, Key::Lock(6));
+    assert_eq!(m.older(1, X, 4, Plain, 0), 1);
+    m.take(1, Key::Lock(5));
+    assert_eq!(m.older(1, X, 4, Plain, 0), 0);
+}
+
+/// Two threads that both know a place already, so that there is a history of it.
+#[test]
+fn what_the_kernel_puts_somewhere_is_the_newest_there_for_every_thread_of_arm_and_power() {
+    for name in ["arm", "power"] {
+        let mut m = Memory::named(name).unwrap();
+        (1..3).for_each(|t| m.begin(0, t));
+        m.write(1, X, 4, 1, Plain, Known::default(), Known::default(), 0);
+        m.store_from_outside(X, &7i32.to_le_bytes(), Key::Told(0));
+        assert_eq!(m.at(X, 4), 7);
+        for t in 0..3 {
+            let read = m.read(t, X, 4, Plain, 0, false, Known::default(), 0).0;
+            assert_eq!((m.latest_value(t, X, 4), read), (7, 7), "{name}, {t}");
+        }
+    }
+}
+
+/// `write` to a file that the thread has mapped too: its own call is behind it when it looks there.
+#[test]
+fn what_a_threads_own_call_put_there_it_sees() {
+    for name in ["views", "arm", "power", "armv7"] {
+        let (mut m, none) = (Memory::named(name).unwrap(), Known::default());
+        (1..3).for_each(|t| m.begin(0, t));
+        let x = m.space.map(determino_base::places::Place::Node(1), &[0; 8], None, true, (0, 8)).unwrap();
+        m.write(1, x, 4, 1, Plain, none, none, 0);
+        m.kernel_stores(Some(2), x, &7i32.to_le_bytes());
+        for way in 0..m.ways_to_load(2, x, 4, Plain, 0, none) {
+            assert_eq!(m.clone().read(2, x, 4, Plain, 0, false, none, way).0, 7, "{name}, {way}");
+        }
+    }
+}
+
+/// Processors keep the order through an object's reference; Java's rules have none for who reads that plainly.
+#[test]
+fn by_javas_rules_an_object_that_is_read_plainly_can_come_without_its_field() {
+    let (element, field) = (Y, Y + 0x100);
+    let olders = |name: &str, stored: Order, read: Order| {
+        let (mut m, none) = (Memory::named(name).unwrap(), Known::default());
+        (1..3).for_each(|t| m.begin(0, t));
+        m.write(1, field, 4, 42, Plain, none, none, 0);
+        m.write(1, element, 4, field as i64, stored, none, none, 0);
+        let (item, known) = m.read(2, element, 4, read, 0, true, none, 0);
+        assert_eq!(item, field as i64);
+        m.ways_to_load(2, field, 4, Plain, item, known) - 1
+    };
+    assert_eq!(olders("jam", AcquireRelease, Plain), 1);
+    assert_eq!(olders("views", AcquireRelease, Plain), 0);
+    assert_eq!(olders("jam", AcquireRelease, AcquireRelease), 0);
+    assert_eq!(olders("jam", Plain, AcquireRelease), 1);
+    assert_eq!(olders("views", Plain, AcquireRelease), 1);
+}
+
+/// What a program's loads can give, in the order of its threads. An access is `x=1.rel`, `x.acq` or `x+1.rel` (a
+/// compare-and-swap to one more, whose old value counts as loaded); without an ending it is plain. A word alone is a fence.
+fn seen(memory: Memory, program: &str) -> BTreeSet<String> {
+    let threads: Vec<Vec<&str>> = program.split('|').map(|t| t.split(';').map(str::trim).collect()).collect();
+    let mut m = memory;
+    (1..threads.len() as u32).for_each(|t| m.begin(0, t));
+    let mut out = BTreeSet::new();
+    let mut to_do = vec![(m, vec![0; threads.len()], vec![String::new(); threads.len()])];
+    while let Some((m, at, seen)) = to_do.pop() {
+        if at.iter().zip(&threads).all(|(at, ops)| *at == ops.len()) {
+            out.insert(seen.concat());
+        }
+        for (t, ops) in threads.iter().enumerate().filter(|(t, ops)| at[*t] < ops.len()) {
+            let (what, ending) = ops[at[t]].split_once('.').unwrap_or((ops[at[t]], ""));
+            let a = if what.starts_with('x') { X } else { Y };
+            let order = match ending {
+                "" => Plain,
+                "acq" | "rel" => AcquireRelease,
+                _ => Volatile,
+            };
+            let (mut done, thread) = (vec![], t as u32);
+            if let Some((_, v)) = what.split_once('=') {
+                let mut m = m.clone();
+                m.store(thread, a, 4, v.parse().unwrap(), order);
+                done.push((m, None));
+            } else if what.ends_with("+1") {
+                let (mut m, was) = (m.clone(), m.at(a, 4));
+                let order = match ending {
+                    "" => Swaps::Plain,
+                    "acq" => Swaps::Acquire,
+                    "rel" => Swaps::Release,
+                    _ => Swaps::Volatile,
+                };
+                m.swap_so(thread, &Swap { order, ..Swap::whole(a, 4, was, was + 1) }, 0);
+                done.push((m, Some(was)));
+            } else if what.len() > 1 {
+                let mut m = m.clone();
+                match what {
+                    "full" => m.fence(thread),
+                    "acquire" => m.load_fence(thread),
+                    _ => m.store_fence(thread, Stays::All),
+                }
+                done.push((m, None));
+            } else {
+                for older in 0..=m.older(thread, a, 4, order, 0) {
+                    let mut m = m.clone();
+                    let v = m.load(thread, a, 4, order, 0, false, older);
+                    done.push((m, Some(v)));
+                }
+            }
+            for (m, v) in done {
+                let (mut at, mut seen) = (at.clone(), seen.clone());
+                at[t] += 1;
+                seen[t].extend(v.map(|v| v.to_string()));
+                to_do.push((m, at, seen));
+            }
+        }
+    }
+    out
+}
+
+/// What to expect was worked out beforehand from the rules in "A Formalization of Java's Concurrent Access Modes".
+#[test]
+fn small_programs_give_what_javas_access_modes_allow() {
+    let programs = [
+        // Is what was stored before the flag there for who sees the flag?
+        ("x=1; y=1 | y; x", "10", true),
+        ("x=1; y=1.rel | y; x", "10", true),
+        ("x=1; y=1 | y.acq; x", "10", true),
+        ("x=1; y=1.rel | y.acq; x", "10", false),
+        ("x=1; y=1.vol | y.vol; x", "10", false),
+        ("x=1; release; y=1 | y; acquire; x", "10", false),
+        ("x=1; release; y=1 | y; x", "10", true),
+        ("x=1; full; y=1 | y; full; x", "10", false),
+        // A later plain store to the flag hands nothing over.
+        ("x=1; y=1.rel; y=2 | y.acq; x", "20", true),
+        // A flag set by a compare-and-swap, and one that is taken by it.
+        ("x=1; y+1 | y.acq; x", "010", true),
+        ("x=1; y+1.acq | y.acq; x", "010", true),
+        ("x=1; y+1.rel | y.acq; x", "010", false),
+        ("x=1; y+1.vol | y.acq; x", "010", false),
+        ("x=1; y=1.rel | y+1; x", "10", true),
+        ("x=1; y=1.rel | y+1.rel; x", "10", true),
+        ("x=1; y=1.rel | y+1.acq; x", "10", false),
+        ("x=1; y=1.rel | y+1.vol; x", "10", false),
+        // Each stores, and then looks at the other's.
+        ("x=1.rel; y.acq | y=1.rel; x.acq", "00", true),
+        ("x=1.vol; y.vol | y=1.vol; x.vol", "00", false),
+        ("x=1; full; y | y=1; full; x", "00", false),
+        ("x=1; release; y | y=1; release; x", "00", true),
+        // Two stores, seen in two orders.
+        ("x=1.rel | y=1.rel | x.acq; y.acq | y.acq; x.acq", "1010", true),
+        ("x=1.vol | y=1.vol | x.vol; y.vol | y.vol; x.vol", "1010", false),
+        ("x=1 | y=1 | x; full; y | y; full; x", "1010", false),
+        // One place: nobody goes back, and all agree.
+        ("x=1 | x; x", "10", false),
+        ("x=1; x=2 | x; x", "21", false),
+        ("x=1 | x=2 | x; x | x; x", "1221", false),
+        // Each loads, and then stores for the other.
+        ("x.acq; y=1.rel | y.acq; x=1.rel", "11", false),
+    ];
+    for (program, given, is_allowed) in programs {
+        assert_eq!(seen(Memory::jam(), program).contains(given), is_allowed, "{program}: {given}");
+    }
+}
+
+/// Where `jam` isn't as the paper has it: `docs/reference/emulated/memory.md` tells of these.
+#[test]
+fn what_differs_from_the_rules_of_javas_access_modes() {
+    // The rules allow it: plain loads can be put off.
+    assert!(!seen(Memory::jam(), "x; y=1 | y; x=1").contains("11"));
+    // They don't, and HotSpot on ARM does it: a plain load goes before a volatile store.
+    assert!(seen(Memory::jam(), "x=1.vol; y | y=1.vol; x").contains("00"));
+    // Nor do they allow this, which ARMv8.0 does: a plain store is seen before that of the compare-and-swap that it follows.
+    assert!(seen(Memory::jam(), "x+1.vol; y=1 | y.acq; x").contains("010"));
+}
+
+/// A String's bytes: who has the String has its array, and so what is in that.
+#[test]
+fn what_was_there_before_a_constructors_end_is_seen_through_two_references() {
+    let (published, object, array) = (X, Y, Y + 0x100);
+    for name in ["views", "jam", "arm", "power", "armv7"] {
+        let (mut m, none) = (Memory::named(name).unwrap(), Known::default());
+        (1..3).for_each(|t| m.begin(0, t));
+        m.write(1, array, 4, 7, Plain, none, none, 0);
+        m.write(1, object, 4, array as i64, Plain, none, none, 0);
+        m.fence_of(1, Fences::Stores(crate::hotspot::Stays::Final), 0);
+        m.write(1, published, 4, object as i64, Plain, none, none, 0);
+        let (o, known) = m.read(2, published, 4, Plain, 0, true, none, 0);
+        assert_eq!(o, object as i64);
+        assert_eq!(m.ways_to_load(2, object, 4, Plain, o, known), 1, "{name}");
+        let (a, known) = m.read(2, object, 4, Plain, o, true, known, 0);
+        for way in 0..m.ways_to_load(2, a as u64, 4, Plain, a, known) {
+            assert_eq!(m.clone().read(2, a as u64, 4, Plain, a, false, known, way).0, 7, "{name}, {way}");
+        }
+    }
+}
+
+/// Or the last value of all would be another for one than for the others.
+#[test]
+fn a_store_on_its_way_on_power_doesnt_come_after_what_the_kernel_put_there() {
+    let (mut m, none) = (Memory::named("power").unwrap(), Known::default());
+    (1..3).for_each(|t| m.begin(0, t));
+    m.write(1, X, 4, 1, Plain, none, none, 1);
+    m.kernel_stores(None, X, &7i32.to_le_bytes());
+    while let Some((n, t)) = m.power().unwrap().can_reach().first().copied() {
+        assert!(m.reach(n, t));
+    }
+    assert_eq!([0, 1, 2].map(|t| m.latest_value(t, X, 4)), [7; 3]);
+}
+
+/// The other's store is out and hasn't come here: the thread can't see that it fails, nor store.
+#[test]
+fn a_compare_and_swap_on_power_that_can_only_send_its_barrier_isnt_done_by_that() {
+    let mut m = Memory::named("power").unwrap();
+    (1..3).for_each(|t| m.begin(0, t));
+    let none = Known::default();
+    let of = |new| Swap { address: none, known: none, ..Swap::whole(X, 4, 0, new) };
+    let alone = m.ways_to_swap(1, &of(1));
+    assert_eq!((alone, m.swap_so(1, &of(1), 1).0), (2, 0));
+    assert_eq!((m.latest_value(1, X, 4), m.latest_value(2, X, 4), m.ways_to_swap(2, &of(2))), (1, 0, 1));
+    assert!(m.is_only_a_barrier(2, &Instruction::Swap(of(2)), 0));
+    let n = m.power().unwrap().can_reach().iter().find(|r| r.1 == 2).unwrap().0;
+    assert!(m.reach(n, 2));
+    assert_eq!(m.swap_so(2, &of(2), 0).0, 1);
+}
+
+#[test]
+fn a_constructors_barrier_on_32_bit_arm_is_there_but_with_the_quirk() {
+    for (bare, count) in [(true, 0), (false, 1)] {
+        let mut m = Memory::named("armv7-interpreted").unwrap();
+        m.for_jdk(25);
+        m.set_bare_final_fields(bare);
+        let (Backend::Arm { code, .. } | Backend::Power { code, .. }) = &m.backend else { panic!("not ARM") };
+        assert_eq!(code.all.store_fence(Stays::Final).len(), count);
+    }
+}
+
+/// It stood before a volatile store whose barrier had gone out, and did it in order. The next one has a barrier too.
+#[test]
+fn a_barrier_of_power_that_went_out_before_a_time_in_order_is_none_of_a_later_store() {
+    let mut m = Memory::named("power").unwrap();
+    (1..3).for_each(|t| m.begin(0, t));
+    let none = Known::default();
+    // Another store is on its way, so the barrier can go out by itself: the last way there is.
+    let sends_barrier = |m: &mut Memory, v| {
+        m.write(1, Y, 4, v, Plain, none, none, 1);
+        let way = m.ways_to_store(1, X, 4, Volatile, none, none) - 1;
+        m.write(1, X, 4, v, Volatile, none, none, way);
+        m.power().unwrap().is_ahead(1, X)
+    };
+    assert!(sends_barrier(&mut m, 1) && m.at(X, 4) == 0);
+    m.settle();
+    m.in_order(true);
+    m.write(1, X, 4, 1, Volatile, none, none, 0);
+    assert_eq!((m.at(X, 4), m.ways_to_load(2, X, 4, Plain, 0, none)), (1, 1));
+    m.in_order(false);
+    assert!(!m.power().unwrap().is_ahead(1, X), "that one is for the store that was done meanwhile");
+    assert!(sends_barrier(&mut m, 2) && m.at(X, 4) == 1);
+}
+
+#[test]
+fn a_light_barrier_on_power_brings_nothing_to_others_by_itself() {
+    for (kind, there) in [(Fences::Stores(Stays::Final), 0), (Fences::Loads, 0), (Fences::Full, 1)] {
+        let mut m = Memory::named("power").unwrap();
+        (1..3).for_each(|t| m.begin(0, t));
+        m.write(1, X, 4, 1, Plain, Known::default(), Known::default(), 1);
+        m.fence_of(1, kind, 0);
+        assert_eq!(m.latest_value(2, X, 4), there, "{kind:?}");
+    }
+}
+
+/// The thread stays before its volatile load until all have what the sync before that holds back.
+#[test]
+fn a_sync_can_go_out_and_take_its_time_before_a_volatile_load_on_power() {
+    let mut m = Memory::named("power").unwrap();
+    (1..3).for_each(|t| m.begin(0, t));
+    let none = Known::default();
+    // Its own thread alone has it.
+    assert_eq!(m.ways_to_store(1, X, 4, Plain, none, none), 2);
+    m.write(1, X, 4, 1, Plain, none, none, 1);
+    assert_eq!((m.latest_value(1, X, 4), m.latest_value(2, X, 4), m.at(X, 4)), (1, 0, 0));
+    let load = Instruction::Load { at: Y, size: 4, order: Volatile, address: none };
+    let ways = m.ways_to_load(1, Y, 4, Volatile, 0, none);
+    assert!(m.is_only_a_barrier(1, &load, ways - 1) && !m.is_only_a_barrier(1, &load, 0));
+    m.sends_barrier(1, &load, ways - 1);
+    assert_eq!(m.ways_to_load(1, Y, 4, Volatile, 0, none), 0);
+    while let Some((n, t)) = m.power().unwrap().can_reach().first().copied() {
+        assert_eq!(m.ways_to_load(1, Y, 4, Volatile, 0, none), 0);
+        assert!(m.reach(n, t));
+    }
+    // It has gone out: there isn't another.
+    assert_eq!(m.ways_to_load(1, Y, 4, Volatile, 0, none), 1);
+    assert_eq!((m.at(X, 4), m.latest_value(2, X, 4)), (1, 1));
+}
+
+/// Which of a monitor's comings and goings are full barriers in HotSpot's port for 32-bit ARM.
+#[test]
+fn on_32_bit_arm_only_jdk_25_has_a_barrier_at_entering_a_monitor_again() {
+    let there = |jdk, does: &dyn Fn(&mut Memory)| {
+        let mut m = Memory::named("armv7").unwrap();
+        m.for_jdk(jdk);
+        (1..3).for_each(|t| m.begin(0, t));
+        m.enter(1, 100);
+        // Its own thread alone has it.
+        m.write(1, X, 4, 1, Plain, Known::default(), Known::default(), 1);
+        does(&mut m);
+        m.latest_value(2, X, 4)
+    };
+    for jdk in [21, 25] {
+        assert_eq!(there(jdk, &|m| m.enter(1, 200)), 1);
+        assert_eq!(there(jdk, &|m| m.leave(1, 100, 0, false)), 1);
+        assert_eq!(there(jdk, &|m| m.enters_again(1)), (jdk == 25) as i64);
+    }
+}
+
+fn openj9s(runs: Runs, cpu: Cpu) -> Code {
+    Code { runs, jdk: 21, cpu, bare: false, openj9: true }
+}
+
+/// Once the JVM is OpenJ9 the memory asks OpenJ9's table, and HotSpot's again when it is that again.
+#[test]
+fn a_memory_whose_jvm_is_openj9_has_openj9s_volatile_store() {
+    let mut m = Memory::named("arm").unwrap();
+    (1..3).for_each(|t| m.begin(0, t));
+    // A plain load that was left open keeps HotSpot's store back, which releases, and not OpenJ9's.
+    m.leave_open(1, Y, 4, Known::default());
+    let ways = |m: &Memory| m.ways_to_store(1, X, 4, Volatile, Known::default(), Known::default());
+    assert_eq!(ways(&m), 0);
+    assert!(m.has_openj9s_instructions());
+    m.set_openj9(true);
+    assert_eq!(ways(&m), 1);
+    m.set_openj9(false);
+    assert_eq!(ways(&m), 0);
+    assert!(Memory::named("power").unwrap().has_openj9s_instructions());
+    assert!(!Memory::named("armv7").unwrap().has_openj9s_instructions());
+}
+
+/// What differs between OpenJ9's compiled code and its interpreter on ARM: a store that releases, and the fences of
+/// stores.
+#[test]
+fn on_arm_openj9s_interpreter_has_a_release_store_as_a_volatile_one_and_weaker_fences_of_stores() {
+    use crate::hotspot::Made;
+    use Barrier::{Full, Stores};
+    let (compiled, interpreter) = (openj9s(Runs::Compiled, Cpu::Atomics), openj9s(Runs::Interpreter, Cpu::Atomics));
+    for code in [compiled, interpreter] {
+        assert_eq!(code.load(Plain), Made { before: &[], how: Loads::Plain, after: None });
+        for order in [Volatile, AcquireRelease] {
+            assert_eq!(code.load(order), Made { before: &[], how: Loads::Plain, after: Some(Barrier::Loads) });
+        }
+        assert_eq!(code.store(Volatile), Made { before: &[Stores], how: false, after: Some(Full) });
+        assert_eq!(code.store_fence(Stays::Final), &[Stores]);
+        assert_eq!(code.load_fence(), Barrier::Loads);
+        assert!(code.enter().is_barrier());
+    }
+    assert_eq!(compiled.store(AcquireRelease), Made { before: &[Stores], how: false, after: None });
+    assert_eq!(interpreter.store(AcquireRelease), interpreter.store(Volatile));
+    for stays in [Stays::All, Stays::Stores] {
+        assert_eq!((compiled.store_fence(stays), interpreter.store_fence(stays)), (&[Full][..], &[Stores][..]));
+    }
+    // With atomic instructions a compare-and-swap is a barrier by itself, whatever its mode.
+    for order in [Swaps::Volatile, Swaps::Plain, Swaps::Unused] {
+        let made = compiled.swap(order, true);
+        assert!(made.how.is_barrier() && made.before.is_empty() && made.after.is_none(), "{order:?}");
+        assert_eq!(interpreter.swap(order, true), Made { before: &[Stores], how: made.how, after: Some(Full) });
+    }
+}
+
+/// OpenJ9's interpreter leaves a monitor by a plain store, which a load that is still open doesn't hold back; its
+/// compiled code by one that releases, which waits for all before it.
+#[test]
+fn on_arm_openj9s_interpreter_lets_a_monitor_go_while_a_load_is_open_and_its_compiled_code_doesnt() {
+    for (memory, ways) in [("arm-interpreted", 1), ("arm", 0)] {
+        let mut m = Memory::named(memory).unwrap();
+        m.set_openj9(true);
+        (1..3).for_each(|t| m.begin(0, t));
+        m.enter(1, 100);
+        m.leave_open(1, Y, 4, Known::default());
+        assert!(m.can_put_off_leaving(1, false, false), "{memory}");
+        // Nothing is known of how it leaves one that a thread waits on: that isn't put off.
+        assert!(!m.can_put_off_leaving(1, true, false), "{memory}");
+        m.put_off_leaving(1, 100);
+        assert!(m.has_deferred_unlock(100), "{memory}");
+        assert_eq!(m.late(1, 1), ways, "{memory}");
+    }
+}
+
+/// What OpenJ9 has for POWER: nothing that orders behind a load, a `sync` behind a volatile store, a fence of loads
+/// that is nothing.
+#[test]
+fn on_power_openj9s_loads_are_all_plain_and_its_volatile_store_has_a_sync_behind_it() {
+    use crate::hotspot::OnPower;
+    let (compiled, interpreter) = (openj9s(Runs::Compiled, Cpu::Atomics), openj9s(Runs::Interpreter, Cpu::Atomics));
+    let light = Some(Barrier::Light);
+    for code in [compiled, interpreter] {
+        for order in [Plain, AcquireRelease, Volatile] {
+            assert_eq!(code.load_on_power(order), OnPower::default());
+        }
+        assert_eq!(code.store_on_power(Plain), OnPower::default());
+        assert_eq!(code.store_on_power(Volatile), OnPower { before: light, stands: false, after: true });
+        assert_eq!(code.fence_on_power(None), None);
+        for stays in [Stays::All, Stays::Stores, Stays::Final] {
+            assert_eq!(code.fence_on_power(Some(stays)), light);
+        }
+        assert_eq!(code.swap_on_power(Swaps::Plain), OnPower { before: light, stands: false, after: true });
+        assert!(!code.has_weak_swaps_on_power() && !code.enters_behind_a_barrier_on_power());
+    }
+    assert_eq!(compiled.store_on_power(AcquireRelease), OnPower { before: light, stands: false, after: false });
+    assert_eq!(interpreter.store_on_power(AcquireRelease), interpreter.store_on_power(Volatile));
+    assert!(compiled.leaves_a_failed_swap_bare() && !interpreter.leaves_a_failed_swap_bare());
+}
+
+/// Assumed of OpenJ9's interpreter on POWER, and not read: a `sync` before it takes a monitor. Its compiled code has
+/// nothing before that.
+#[test]
+fn on_power_openj9s_interpreter_enters_a_monitor_behind_a_sync_and_its_compiled_code_behind_nothing() {
+    for (memory, there) in [("power-interpreted", 1), ("power", 0)] {
+        let mut m = Memory::named(memory).unwrap();
+        m.set_openj9(true);
+        (1..3).for_each(|t| m.begin(0, t));
+        // Its own thread alone has it.
+        m.write(1, X, 4, 1, Plain, Known::default(), Known::default(), 1);
+        assert!(m.can_enter(1, 100, false));
+        m.enter(1, 100);
+        assert_eq!(m.latest_value(2, X, 4), there, "{memory}");
+    }
+}
+
+/// HotSpot leaves a monitor that a thread waits on in the JVM's own code, with a full barrier behind the store that lets
+/// it go; C2's code of JDK 25 has one too, and C2's of JDK 21 none. Behind it no load takes what was there before.
+#[test]
+fn on_arm_a_full_barrier_stands_behind_leaving_an_inflated_monitor_but_in_c2s_code_of_jdk_21() {
+    let ways = |name: &str, jdk, inflated| {
+        let mut m = Memory::named(name).unwrap();
+        m.for_jdk(jdk);
+        (1..3).for_each(|t| m.begin(0, t));
+        m.enter(1, 100);
+        m.write(2, Y, 4, 1, Plain, Known::default(), Known::default(), 0);
+        m.leave(1, 100, 0, inflated);
+        m.ways_to_load(1, Y, 4, Plain, 0, Known::default())
+    };
+    for (name, jdk, fenced) in [("arm", 21, false), ("arm", 25, true), ("arm-interpreted", 25, true)] {
+        let (thin, inflated) = (ways(name, jdk, false), ways(name, jdk, true));
+        assert!(thin > 1, "{name} {jdk}");
+        assert_eq!(inflated == 1, fenced, "{name} {jdk}");
+    }
+}

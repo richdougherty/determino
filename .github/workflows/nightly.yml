@@ -1,0 +1,81 @@
+# What takes too long for each change: more random programs, more choices of a compiler, the newest versions of what we
+# build on, and the packages. New random numbers each night; a job's first line says which, so that a night can be had again.
+name: Nightly
+on:
+  schedule:
+    - cron: '23 14 * * *'
+  workflow_dispatch:
+    inputs:
+      seed:
+        description: 'The number that the random ones begin with, as an earlier run said it'
+        default: ''
+permissions:
+  contents: read
+concurrency:
+  group: nightly
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_QUICK_DEBUG: 'false'
+  SEED: ${{ inputs.seed || github.run_number }}
+
+jobs:
+  # Built once.
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - run: rustup toolchain install 1.97 --profile minimal && rustup default 1.97
+      - run: python3 scripts/nightly.py build tests
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tests
+          path: tests.tar
+          retention-days: 3
+
+  more:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        part:
+          # Programs without data races, by random: no processor and no compiler may show anything of them that no order gives.
+          - raceless plain
+          - raceless x86
+          - raceless arm
+          - raceless power
+          # The usual test programs in many more orders.
+          - orders
+          # And compiled with many more choices.
+          - compiler
+          - whole-programs
+          - speed
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: sh scripts/jdks.sh "$HOME/jdks" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@v5
+        with:
+          name: tests
+      - run: |
+          echo "seed $SEED"
+          python3 scripts/nightly.py ${{ matrix.part }}
+
+  # With the newest of each crate that our versions allow, and the newest Rust: what a user of the crate gets.
+  newest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - run: rustup update stable && rustup default stable
+      - run: cargo update --verbose
+      - run: cargo test --profile quick --workspace --exclude determino-python --exclude determino-java --lib
+
+  packages:
+    uses: ./.github/workflows/packages.yml

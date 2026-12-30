@@ -3,9 +3,9 @@
 
 use super::posix::*;
 use crate::disk::Error;
-use crate::net::ip::Ip;
 use crate::net::sockets::Address;
 use crate::os::flags;
+use determino_base::ip::Ip;
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::fs::{self, File, FileTimes, Metadata, OpenOptions, Permissions};
@@ -101,7 +101,7 @@ fn name_of(e: &io::Error) -> Error {
         };
     };
     let system =
-        if cfg!(target_os = "macos") { crate::os::system::System::Mac } else { crate::os::system::System::Linux };
+        if cfg!(target_os = "macos") { crate::disk::system::System::Mac } else { crate::disk::system::System::Linux };
     system.error_of(n as i64).unwrap_or("EIO")
 }
 

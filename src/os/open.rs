@@ -87,3 +87,16 @@ pub mod flags {
 
 /// How many numbers a process may have open.
 pub(crate) const MOST_OPEN: usize = 1024;
+
+#[cfg(test)]
+mod tests {
+    use crate::disk::system::System;
+
+    #[test]
+    fn flags_for_open_come_out_as_linuxs() {
+        use super::flags::*;
+        assert_eq!(System::Mac.flags(0x200 | 0x400 | 1), (MAKE | CUT | WRITE) as i64);
+        assert_eq!(System::Mac.flags(0x800 | 0x200 | 0x8 | 2), (NEW | MAKE | APPEND | READ_AND_WRITE) as i64);
+        assert_eq!(System::Linux.flags(0o2101), 0o2101);
+    }
+}

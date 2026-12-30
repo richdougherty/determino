@@ -1,5 +1,6 @@
 //! The code of `System`, `Runtime` and what else asks about the JVM and the machine that it runs on, and of processes.
 
+use crate::disk::system::System;
 use crate::jvm::classfile::Const as Constant;
 use crate::jvm::layout::Width;
 use crate::jvm::link::{call, SPECIAL, STATICALLY, VIRTUAL};
@@ -9,7 +10,6 @@ use crate::jvm::native::*;
 use crate::jvm::{Do, Element, If, Ins, Jvm, Now, Ref, Ty};
 use crate::memory::Order;
 use crate::os::spawn;
-use crate::os::system::System;
 use std::collections::BTreeMap;
 use Ins::*;
 

@@ -1,5 +1,17 @@
 # Changes
 
+## 0.71.0, 30 December 2026
+
+- The Rust crates, the Python wheels, and the JAR have the metadata that package indexes ask for. The JAR has the coordinates `nz.rd.determino:determino` and the module name `nz.rd.determino`. `java/maven.sh DIRECTORY` puts it into a directory laid out as a Maven repository, with its sources and documentation. [java/example](java/example) is a Maven project that uses it. Nothing is published to a package index.
+- The Packages workflow also builds the crates, each from its own contents alone, and tries the Maven repository on Linux, macOS, and Windows.
+- A Nightly workflow runs tests that take too long for each change: random programs without data races on each processor's memory model, more orders of the usual test programs, more of the compiler's choices, the newest versions of the dependencies and of Rust, and the packages. `scripts/nightly.py` runs the same parts on your computer.
+
+## 0.69.0, 30 December 2026
+
+- The emulated memory, the emulated disk, and what the other parts share are separate Rust crates: `determino-memory`, `determino-disk`, and `determino-base`. The `determino` crate exports the first two as `determino::memory` and `determino::disk`, with the same paths as before. The memory models do not depend on the JVM, so their tests build and run in about a minute: `cargo test --profile quick -p determino-memory`.
+- `make check` also checks which part of the source uses which: `scripts/layers.py` contains the order of the layers and fails if a lower part uses a higher one in a new place.
+- **Python:** `machine.clock` is the time on a machine's steady clock, in seconds. A [played server](docs/guides/played-server.md) can use it to expire what it keeps.
+
 ## 0.68.0, 30 December 2026
 
 - About 80 more of [HotSpot's intrinsics](docs/reference/emulated/compiler.md#hotspots-intrinsics) are modelled: methods of `Math`, `Integer`, `Long`, `Float`, `Double`, and `Character` that only calculate, and the check of an index. Each takes one step, besides loading its parameters and returning. If a call would throw, the JDK's Java code runs and throws.

@@ -1,6 +1,6 @@
 //! How much sockets and pipes hold, and how long the kernel waits: Linux's numbers, and those of a Mac and of Windows.
 
-use crate::os::system::System;
+use crate::disk::system::System;
 
 /// So many bytes a sender keeps that haven't arrived, and so many a receiver that nobody has read. Linux sets both as it
 /// goes along; together they are what a Linux 6.18 took from a writer whose reader never read.

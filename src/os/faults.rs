@@ -128,6 +128,6 @@ fn usual_errors(system: System, r: &Request) -> Vec<Error> {
         },
         _ => vec![],
     };
-    all.retain(|e| crate::os::system::error_named(e).is_some() && !(windows && matches!(*e, "EIO" | "EFBIG")));
+    all.retain(|e| crate::disk::system::error_named(e).is_some() && !(windows && matches!(*e, "EIO" | "EFBIG")));
     all
 }

@@ -18,13 +18,13 @@ pub use limits::{holds, LONGEST, REPEATS};
 pub use pipes::Pipe;
 pub use socket::{options, Kind, Socket, State, Way};
 
+use crate::disk::system::System;
 use crate::disk::{Error, Node};
-use crate::net::ip::{Ip, NEAR};
 use crate::os::completion_ports::{Begun, Port};
 use crate::os::directory_changes::Reports;
 use crate::os::inotify::Changes;
 use crate::os::kqueue::Queue;
-use crate::os::system::System;
+use determino_base::ip::{Ip, NEAR};
 use limits::*;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};

@@ -10,11 +10,11 @@ use crate::memory::arm::{Barrier, Deferred};
 use crate::memory::power;
 use crate::memory::{Order, Swap};
 use crate::net::sockets::{Socket, State};
-use crate::os::clock::{Clock, Deadline};
 use crate::os::completion_ports::Act;
 use crate::os::Machine;
 use crate::os::{Body, Process, Program};
 use crate::world::{Step, World};
+use determino_base::clock::{Clock, Deadline};
 
 /// The parts of a machine that [`World::look`] shows, the network, and all machines at a glance. `writes` is what was
 /// written to the disk and isn't safe yet, and `links` the ways between the machines and the packets on them.

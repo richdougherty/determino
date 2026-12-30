@@ -15,8 +15,8 @@ use crate::jvm::slots::Slots;
 use crate::jvm::*;
 use crate::memory::arm::Known;
 use crate::memory::{Order, Swap, Swaps};
-use crate::os::clock::{Clock, Deadline};
 use crate::os::thread_info::Report;
+use determino_base::clock::{Clock, Deadline};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 

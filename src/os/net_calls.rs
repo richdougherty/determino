@@ -3,12 +3,12 @@
 use crate::disk::{Error, Place};
 use crate::guest::{Answer, Bytes, CreateKind, IoTarget, NetCall, PortCall, Request};
 use crate::memory::Key;
-use crate::net::ip::Ip;
 use crate::net::sockets::{events, options, Address, Kind, Outcome, Sockets, State, Waits};
-use crate::os::clock::Clock;
 use crate::os::completion_ports::{Act, Begun, Completion};
 use crate::os::inotify::happens;
 use crate::os::{flags, Call, Machine, Open, Thing};
+use determino_base::clock::Clock;
+use determino_base::ip::Ip;
 
 /// What can be said of an open thing now, for `poll` and `epoll`.
 fn events_of(open: &std::collections::BTreeMap<u32, Open>, sockets: &Sockets, n: u32) -> u32 {
@@ -522,7 +522,7 @@ impl Machine {
             }
             NetCall::Option(options::ERROR) => {
                 let error = self.sockets.at(s).error.take();
-                Ok(Ok(Answer::Word(error.map_or(0, |e| crate::jvm::native::sys::number_of(&e)))))
+                Ok(Ok(Answer::Word(error.map_or(0, |e| crate::disk::system::number_of(&e)))))
             }
             NetCall::Option(o) => {
                 Ok(Ok(Answer::Word(self.sockets.at(s).option(*o, system).ok_or("ENOPROTOOPT")? as i64)))

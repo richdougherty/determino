@@ -4,8 +4,8 @@
 //!
 //! A quirk goes from here, with its code, when nobody runs the releases any more that have it.
 
+use crate::disk::system::System;
 use crate::jvm::flavour::Flavour;
-use crate::os::system::System;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Serialize, Deserialize)]

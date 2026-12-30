@@ -1,10 +1,10 @@
 //! One socket: what it is, its options, and what has arrived for it or waits to be sent.
 
 use super::*;
+use crate::disk::system::System;
 use crate::disk::Error;
 use crate::net::groups::Membership;
-use crate::net::ip::Ip;
-use crate::os::system::System;
+use determino_base::ip::Ip;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, VecDeque};
 

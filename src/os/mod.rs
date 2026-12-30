@@ -1,7 +1,7 @@
 //! The operating system: processes with threads, mutexes and descriptors, and what a request does to them.
 //! Simple: each request is one step.
 
-pub mod clock;
+pub use determino_base::clock;
 pub mod completion_ports;
 pub mod directory_changes;
 pub(crate) mod fast_path;
@@ -11,15 +11,13 @@ pub mod inotify;
 pub(crate) mod jvm_process;
 pub mod kqueue;
 pub mod locks;
-pub mod mapped;
 pub mod monitors;
 pub(crate) mod net_calls;
 mod open;
-pub mod pages;
 pub mod partial_io;
 mod process;
 pub mod spawn;
-pub mod system;
+pub use determino_disk::system;
 pub mod thread_info;
 pub mod windows;
 
@@ -27,6 +25,7 @@ pub(crate) use open::MOST_OPEN;
 pub use open::{flags, Call, Open, Thing};
 pub use process::{Body, Process, Program, Thread};
 
+use crate::disk::system::{System, MAC_TEMPORARY};
 use crate::disk::{Disk, Error, Place};
 use crate::guest::scripted::{self, Scripted};
 use crate::guest::{stop, Answer, MonitorActor, Request, Stop};
@@ -37,12 +36,11 @@ use crate::jvm::version::FIRST;
 use crate::jvm::Jvm;
 use crate::memory::{Fences, Key, Memory, Swap};
 use crate::net::sockets::Sockets;
-use crate::os::clock::{Clock, Clocks, Counter, Deadline};
 use crate::os::inotify::happens;
 use crate::os::locks::{FileLocks, Holder};
 use crate::os::monitors::Monitors;
-use crate::os::system::{System, MAC_TEMPORARY};
 use crate::quirks::{Quirk, QUIRKS};
+use determino_base::clock::{Clock, Clocks, Counter, Deadline};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
@@ -818,8 +816,9 @@ impl Machine {
         }
         let process = &mut self.processes[p as usize];
         // The thread stays where it is.
-        if process.memory.is_only_a_barrier(t, &r, way) {
-            process.memory.sends_barrier(t, &r, way);
+        let instruction = if process.memory.sends_barriers() { r.instruction() } else { None };
+        if let Some(i) = instruction.filter(|i| process.memory.is_only_a_barrier(t, i, way)) {
+            process.memory.sends_barrier(t, &i, way);
             return Ok(Answer::Asleep);
         }
         match r {

@@ -5,7 +5,7 @@
 use super::inspect::read;
 use super::{Value, Who};
 use crate::jvm::{Kind, Object};
-use crate::os::pages::SIZE as PAGE;
+use crate::memory::pages::SIZE as PAGE;
 use crate::os::{Process, Program};
 use crate::world::World;
 use serde::Serialize;

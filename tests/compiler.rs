@@ -118,7 +118,7 @@ fn code_that_openj9_compiles_gives_one_thread_what_the_interpreter_does() {
 
 fn compiled_code_gives_one_thread_the_same(jvm: &str) {
     let (w, expected) = second_round_by(jvm, "plain");
-    let mut last = 1;
+    let mut last = std::env::var("FIRST").map_or(1, |t| t.parse().unwrap());
     let times = std::env::var("TIMES").map_or(60, |t| t.parse().unwrap());
     for n in 0..times {
         let mut w = w.clone();

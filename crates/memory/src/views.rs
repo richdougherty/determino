@@ -1,0 +1,365 @@
+//! Memory in which each thread has a view: every store is kept, and a load may see any that its thread's view doesn't rule out.
+//! Two of the models are made of it: `views`, a little weaker than x86, and `jam`, Java's access modes.
+
+use super::*;
+use crate::hotspot::Stays;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+/// For each byte that was stored to, which store is the oldest that may still be seen: by its number among those to
+/// the same cell, eight bytes at a multiple of eight. Bytes of a cell are each for themselves: having seen the last
+/// store to one says nothing about its neighbour.
+pub(super) type View = BTreeMap<u64, [u32; 8]>;
+
+/// Some neighbouring bytes of a cell: what one access is of.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) struct Part {
+    pub(super) cell: u64,
+    pub(super) from: usize,
+    pub(super) size: usize,
+}
+
+impl Part {
+    pub(super) fn of(at: u64, size: u8) -> Part {
+        debug_assert!(matches!(size, 1 | 2 | 4 | 8) && at.is_multiple_of(size as u64), "{size} bytes at {at}");
+        Part { cell: at / 8, from: at as usize % 8, size: size as usize }
+    }
+
+    pub(super) fn bytes(self) -> std::ops::Range<usize> {
+        self.from..self.from + self.size
+    }
+
+    /// A bit for each byte.
+    pub(super) fn mask(self) -> u8 {
+        (((1u16 << self.size) - 1) << self.from) as u8
+    }
+
+    /// The newest store to any of these bytes that this view knows.
+    pub(super) fn newest(self, v: &View) -> u32 {
+        v.get(&self.cell).map_or(0, |c| c[self.bytes()].iter().copied().max().unwrap_or(0))
+    }
+
+    /// Of the cell's value, these bytes, as a number without a sign.
+    pub(super) fn cut(self, cell: u64) -> i64 {
+        (cell >> (8 * self.from) & low(self.size as u8)) as i64
+    }
+
+    /// The cell's value with this in these bytes.
+    pub(super) fn put(self, cell: u64, value: i64) -> u64 {
+        let these = low(self.size as u8) << (8 * self.from);
+        cell & !these | (value as u64) << (8 * self.from) & these
+    }
+}
+
+/// All the bits that a number of so many bytes has.
+pub(super) fn low(size: u8) -> u64 {
+    u64::MAX >> (64 - 8 * size as u32)
+}
+
+/// A model in the manner of C11's with views: a store adds to its word's history, and carries what whoever reads it
+/// with acquire must have seen too. Weaker than x86, near to what ARM's processors do. What it leaves out, so that no
+/// run here shows it though some processor may: a load that sees a store made after it in the order of the run (load
+/// buffering), and two stores to one place taking another order than they were made in.
+#[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+pub(super) struct Views {
+    /// JAM: as weak as Java's access modes, whatever a processor would do: only final fields are seen through a reference, and a
+    /// compare-and-swap is as strong as its name says.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(super) jam: bool,
+    /// A second thread has begun. Until then no history is kept: whoever comes later has seen it all.
+    pub(super) several: bool,
+    /// By cell, those stored to since: the first is what was there before.
+    pub(super) history: BTreeMap<u64, Vec<Stored>>,
+    pub(super) threads: Vec<Seen>,
+    /// Of each cell the bytes that were read or stored to as volatile, a bit for each.
+    pub(super) volatile: BTreeMap<u64, u8>,
+    /// What the volatile accesses so far had before them, in the one order that all volatile accesses have (JLS
+    /// 17.4.4), by cell and by which of its bytes they were of: the next store to any of these has it before it too.
+    pub(super) before: BTreeMap<u64, Vec<(u8, View)>>,
+    /// How far threads had come with the volatile bytes at their volatile loads: a full fence has seen it.
+    pub(super) agreed: View,
+    /// What was seen at the full fences: a thread at a fence has seen it all.
+    pub(super) fenced: View,
+    /// What came before the full fences, in the order of the volatile accesses.
+    pub(super) before_fences: View,
+    /// What was handed over with a lock, a thread's end and so on, by its key: what was seen, and what came before in
+    /// the order of the volatile accesses, which locks and the like have a place in.
+    #[serde(with = "pairs")]
+    pub(super) handed: BTreeMap<Key, (View, View)>,
+}
+
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub(super) struct Stored {
+    /// Which of the cell's bytes it was to.
+    pub(super) mask: u8,
+    /// The whole cell after it: stores to a cell have one order, so whoever sees this one and none later sees this.
+    pub(super) cell: u64,
+    pub(super) carries: View,
+    /// By Java's rules: what the thread had seen when it last ended a constructor. It counts for loads through what is stored.
+    #[serde(default, skip_serializing_if = "View::is_empty")]
+    pub(super) frozen: View,
+    /// Of a volatile store: the volatile stores up to it, itself too, in the order of the volatile accesses.
+    pub(super) before: View,
+}
+
+#[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+pub(super) struct Seen {
+    pub(super) view: View,
+    /// The volatile stores that come before the thread's next volatile access, in the one order of them all; whether
+    /// it has seen them or not.
+    pub(super) before: View,
+    /// Carried by plain loads: counts after a fence.
+    pub(super) after_fence: View,
+    /// What a plain store carries: what was seen at the last fence, and what comes before an acquiring load since then,
+    /// as later stores stay behind such a load. That is the store it read, with what that carries; and for a volatile
+    /// load also `at_volatile`.
+    pub(super) at_fence: View,
+    /// What was seen at the last volatile store: it stays before later volatile loads, not before a plain access.
+    pub(super) at_volatile: View,
+    /// Carried by the store a reference was read from: counts for loads through that reference, as processors keep
+    /// a load after the one that gave its address. Simple: goes by the reference, not by the register it is in.
+    pub(super) through: BTreeMap<i64, View>,
+    /// What was seen when it last ended a constructor.
+    #[serde(default, skip_serializing_if = "View::is_empty")]
+    pub(super) frozen: View,
+    /// What was seen when each initialization that isn't over began.
+    pub(super) remembered: Vec<View>,
+}
+
+pub(super) fn join(to: &mut View, from: &View) {
+    for (a, i) in from {
+        let t = to.entry(*a).or_default();
+        t.iter_mut().zip(i).for_each(|(t, i)| *t = (*t).max(*i));
+    }
+}
+
+impl Views {
+    pub(super) fn thread(&mut self, t: u32) -> &mut Seen {
+        if self.threads.len() <= t as usize {
+            self.threads.resize(t as usize + 1, Seen::default());
+        }
+        &mut self.threads[t as usize]
+    }
+
+    /// The oldest store to the cell after which the thread may still see these bytes.
+    pub(super) fn oldest(&self, t: u32, p: Part, order: Order, base: i64) -> u32 {
+        let Some(s) = self.threads.get(t as usize) else { return 0 };
+        let seen = p.newest(&s.view).max(s.through.get(&base).map_or(0, |v| p.newest(v)));
+        if order == Order::Volatile {
+            seen.max(p.newest(&s.before)).max(p.newest(&self.fenced))
+        } else {
+            seen
+        }
+    }
+
+    /// The numbers of the stores after which the thread may see these bytes, the last first: each of them gives another
+    /// value or at least another history.
+    pub(super) fn choices(&self, t: u32, p: Part, order: Order, base: i64) -> Vec<u32> {
+        let Some(h) = self.history.get(&p.cell) else { return vec![0] };
+        let oldest = self.oldest(t, p, order, base);
+        let later = (oldest as usize + 1..h.len()).rev().filter(|i| h[*i].mask & p.mask() != 0);
+        later.map(|i| i as u32).chain([oldest]).collect()
+    }
+
+    /// The thread's volatile stores, and those that it has seen, come before its volatile load of now.
+    pub(super) fn agree(&mut self, t: u32) {
+        let view = &self.threads[t as usize].view;
+        for (cell, mask) in &self.volatile {
+            if let Some(seen) = view.get(cell) {
+                let to = self.agreed.entry(*cell).or_default();
+                for b in (0..8).filter(|b| mask >> b & 1 != 0) {
+                    to[b] = to[b].max(seen[b]);
+                }
+            }
+        }
+    }
+
+    pub(super) fn fence(&mut self, t: u32) {
+        self.load_fence(t);
+        let s = &mut self.threads[t as usize];
+        join(&mut s.view, &self.agreed);
+        join(&mut s.view, &self.fenced);
+        self.fenced.clone_from(&s.view);
+        s.at_fence = s.view.clone();
+        join(&mut s.before, &self.before_fences);
+        self.before_fences.clone_from(&s.before);
+    }
+
+    pub(super) fn load_fence(&mut self, t: u32) {
+        let s = self.thread(t);
+        let after = std::mem::take(&mut s.after_fence);
+        join(&mut s.view, &after);
+    }
+
+    /// Of the cell's stores up to that one, the last to each of these bytes: what a load that sees it has read.
+    pub(super) fn sources(&self, p: Part, last: u32) -> [u32; 8] {
+        let h = self.history.get(&p.cell).map_or(&[][..], |h| h);
+        let mut out = [0; 8];
+        for b in p.bytes() {
+            out[b] = (1..=last).rev().find(|i| h[*i as usize].mask >> b & 1 != 0).unwrap_or(0);
+        }
+        out
+    }
+
+    /// `leads`: what it loads is a reference, and loads through that come after this one.
+    pub(super) fn load(&mut self, t: u32, p: Part, order: Order, base: i64, older: usize, leads: bool) -> Option<i64> {
+        let last = self.choices(t, p, order, base)[older];
+        let sources = self.sources(p, last);
+        let value = self.history.get(&p.cell).map(|h| p.cut(h[last as usize].cell));
+        let mut carries = View::new();
+        for (n, b) in p.bytes().enumerate() {
+            if sources[b] > 0 && !sources[p.from..p.from + n].contains(&sources[b]) {
+                join(&mut carries, &self.history[&p.cell][sources[b] as usize].carries);
+            }
+        }
+        let follows = if self.jam {
+            let store = self.history.get(&p.cell).map(|h| &h[sources[p.from] as usize].frozen);
+            store.cloned().unwrap_or_default()
+        } else if order == Order::Plain {
+            carries.clone()
+        } else {
+            View::new()
+        };
+        if let Some(v) = value {
+            let s = self.thread(t);
+            let seen = s.view.entry(p.cell).or_default();
+            p.bytes().for_each(|b| seen[b] = seen[b].max(sources[b]));
+            if order == Order::Plain {
+                join(&mut s.after_fence, &carries);
+            } else {
+                join(&mut s.view, &carries);
+                let read = s.at_fence.entry(p.cell).or_default();
+                p.bytes().for_each(|b| read[b] = read[b].max(sources[b]));
+                join(&mut s.at_fence, &carries);
+            }
+            // What comes through the first reference comes through one that is read by it, too.
+            if let Some(more) = s.through.get(&base).filter(|_| leads && v != 0 && v != base).cloned() {
+                join(s.through.entry(v).or_default(), &more);
+            }
+            if leads && v != 0 && !follows.is_empty() {
+                join(s.through.entry(v).or_default(), &follows);
+            }
+        }
+        if order == Order::Volatile && self.several {
+            let s = self.thread(t);
+            let stored = std::mem::take(&mut s.at_volatile);
+            join(&mut s.at_fence, &stored);
+            self.ordered_load(t, p, last, sources);
+            *self.volatile.entry(p.cell).or_default() |= p.mask();
+            self.agree(t);
+        }
+        value
+    }
+
+    /// A volatile load saw the cell as it was after its store number `last`. In the order of the volatile accesses it
+    /// comes after what it read, and before all later stores to these bytes: so also before whatever comes after those,
+    /// some of which has been done.
+    pub(super) fn ordered_load(&mut self, t: u32, p: Part, last: u32, sources: [u32; 8]) {
+        let mut before = std::mem::take(&mut self.thread(t).before);
+        let stores = self.history.get(&p.cell).map_or(&[][..], |h| h);
+        // The volatile stores to a byte are in that order too: the last has the others before it.
+        for b in p.bytes() {
+            let mut to_it = (1..=sources[b]).rev().map(|i| &stores[i as usize]).filter(|s| s.mask >> b & 1 != 0);
+            if let Some(s) = to_it.find(|s| !s.before.is_empty()) {
+                join(&mut before, &s.before);
+            }
+        }
+        if stores.iter().skip(last as usize + 1).any(|s| s.mask & p.mask() != 0) {
+            let views = self.threads.iter_mut().map(|s| &mut s.before);
+            let views = views.chain(self.history.values_mut().flatten().map(|s| &mut s.before));
+            let views = views.chain(self.before.values_mut().flatten().map(|b| &mut b.1));
+            for v in views.chain(self.handed.values_mut().map(|h| &mut h.1)).chain([&mut self.before_fences]) {
+                if p.newest(v) > last {
+                    join(v, &before);
+                }
+            }
+        }
+        if !before.is_empty() {
+            join(self.before_part(p), &before);
+        }
+        self.threads[t as usize].before = before;
+    }
+
+    pub(super) fn before_part(&mut self, p: Part) -> &mut View {
+        let all = self.before.entry(p.cell).or_default();
+        let i = all.iter().position(|b| b.0 == p.mask()).unwrap_or_else(|| {
+            all.push((p.mask(), View::new()));
+            all.len() - 1
+        });
+        &mut all[i].1
+    }
+
+    /// Another process stored it: who sees it knows nothing more by that.
+    pub(super) fn stored_elsewhere(&mut self, p: Part, was: u64, value: i64) {
+        if self.several {
+            let one =
+                |mask, cell| Stored { mask, cell, carries: View::new(), frozen: View::new(), before: View::new() };
+            self.history.entry(p.cell).or_insert_with(|| vec![one(0xff, was)]).push(one(p.mask(), p.put(was, value)));
+        }
+    }
+
+    /// All stores to these bytes till now are as if they had stored this.
+    pub(super) fn had_always(&mut self, p: Part, value: i64) {
+        for s in self.history.get_mut(&p.cell).into_iter().flatten() {
+            s.cell = p.put(s.cell, value);
+        }
+    }
+
+    /// The cell was this before.
+    pub(super) fn store(&mut self, t: u32, p: Part, was: u64, value: i64, order: Order) {
+        if !self.several {
+            return;
+        }
+        if order == Order::Volatile {
+            *self.volatile.entry(p.cell).or_default() |= p.mask();
+        }
+        let h = self.history.entry(p.cell).or_insert_with(|| {
+            vec![Stored { mask: 0xff, cell: was, carries: View::new(), frozen: View::new(), before: View::new() }]
+        });
+        let at = h.len();
+        h.push(Stored {
+            mask: p.mask(),
+            cell: p.put(was, value),
+            carries: View::new(),
+            frozen: View::new(),
+            before: View::new(),
+        });
+        let s = self.thread(t);
+        let seen = s.view.entry(p.cell).or_default();
+        p.bytes().for_each(|b| seen[b] = at as u32);
+        let carries = if order == Order::Plain { s.at_fence.clone() } else { s.view.clone() };
+        let frozen = s.frozen.clone();
+        let stored = &mut self.history.get_mut(&p.cell).expect("made above")[at];
+        (stored.carries, stored.frozen) = (carries, frozen);
+        if order == Order::Volatile {
+            let mut before = std::mem::take(&mut self.thread(t).before);
+            for (mask, b) in self.before.get(&p.cell).into_iter().flatten() {
+                if mask & p.mask() != 0 {
+                    join(&mut before, b);
+                }
+            }
+            let own = before.entry(p.cell).or_default();
+            p.bytes().for_each(|b| own[b] = at as u32);
+            self.before_part(p).clone_from(&before);
+            self.history.get_mut(&p.cell).expect("made above")[at].before.clone_from(&before);
+            let s = &mut self.threads[t as usize];
+            s.before = before;
+            s.at_volatile.clone_from(&s.view);
+        }
+    }
+}
+
+impl Views {
+    pub(super) fn store_fence(&mut self, t: u32, stays: Stays) {
+        if matches!(stays, Stays::Return | Stays::Made) {
+            return;
+        }
+        let jam = self.jam;
+        let s = self.thread(t);
+        if jam && stays == Stays::Final {
+            s.frozen.clone_from(&s.view);
+        } else {
+            s.at_fence.clone_from(&s.view);
+        }
+    }
+}

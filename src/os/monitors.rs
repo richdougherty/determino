@@ -6,8 +6,8 @@
 
 use crate::guest::{Answer, MonitorActor, Request, Stop};
 use crate::memory::Key;
-use crate::os::clock::{Clock, Deadline};
 use crate::os::{stop, Body, Machine, Process, Program, Thread};
+use determino_base::clock::{Clock, Deadline};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 

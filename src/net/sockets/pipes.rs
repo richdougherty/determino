@@ -1,7 +1,7 @@
 //! Pipes.
 
 use super::*;
-use crate::os::system::System;
+use crate::disk::system::System;
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 

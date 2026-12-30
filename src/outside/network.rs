@@ -10,10 +10,10 @@ use super::real::{Reader, WAITS};
 use crate::disk::Error;
 use crate::guest::{stop, Answer, NetCall, Request, Stop};
 use crate::net::groups::Change;
-use crate::net::ip::Ip;
 use crate::net::sockets::{options, Address, Kind, Socket, State};
 use crate::os::{Machine, Thing};
 use crate::world::World;
+use determino_base::ip::Ip;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, VecDeque};
 

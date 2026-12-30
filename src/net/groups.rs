@@ -7,8 +7,8 @@
 //! Simple: all machines are on one network, no router between them.
 
 use crate::disk::Error;
-use crate::net::ip::Ip;
 use crate::net::sockets::{options, Address, Kind, Socket, Sockets};
+use determino_base::ip::Ip;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 

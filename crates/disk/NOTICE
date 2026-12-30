@@ -1,0 +1,6 @@
+determino: an emulated machine for testing concurrent Java code
+Copyright 2026 Rich Dougherty
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+src/letters.txt is made from the Unicode Character Database 15.1.0. Its licence is in licenses/Unicode.txt.

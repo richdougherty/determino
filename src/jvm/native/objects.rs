@@ -1,12 +1,12 @@
 //! The code of what any object has, of strings and numbers, and of `Unsafe`.
 
-use crate::jvm::fdlibm::Function;
 use crate::jvm::link::{call, types, SPECIAL, STATICALLY, VIRTUAL};
 use crate::jvm::native::files::{label, Code};
 use crate::jvm::native::*;
 use crate::jvm::{Do, Element, If, Ins, Jvm, Swapping, Ty, Until};
 use crate::memory::hotspot::Stays;
 use crate::memory::{Order, Swaps};
+use determino_base::strict_math::Function;
 use Ins::*;
 
 impl Jvm {
