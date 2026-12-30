@@ -26,103 +26,104 @@ from determino._reached import is_jdk_class
 from determino._thread import is_pattern
 
 HELP = """\
-where it stands
-  threads (t)            all threads; `thread N` makes one the current one
-  where (w) [N]          the calls that a thread is in; `up` and `down` choose one of them
-  list (l)               the source around the line, if the source is beside the classes or in a --source directory
-  locals                 the current call's locals
-  print (p) WHAT         a local by its name (javac -g) or as #1, Class.field, @ADDRESS; then .field and [index]
-  set WHAT = VALUE       gives a local, a field or an element another value, which no step of the program does
-  views WHAT             the same place as each thread has it: what its next load may give, and stores that are on their way
-  gcroot WHAT            what keeps this object from being collected: a line for each holder, from a static field or a local on
-  why                    why nothing goes on: the program is over, threads are deadlocked, only time is left, or threads
-                         wait for something that nothing brings; and each thread that waits, on what, and who holds it
-  look [WHAT] [TEXT]     a component: {components}; only the lines with TEXT
-  state [PATH] [DEPTH]   the world's own state, every field by its name: `state machines/0/disk 2`; keys and indexes
-                         with `/` between them, and so many levels deep
+inspect
+  threads (t)            list all threads; `thread N` selects one
+  where (w) [N]          print the stack trace of a thread; `up` and `down` select a frame
+  list (l)               print the source around the current line, if found beside the classes or in a --source directory
+  locals                 print the local variables of the selected frame
+  print (p) EXPR         print a local by name (javac -g) or as #1, Class.field, or @ADDRESS; then .field and [index]
+  set EXPR = VALUE       assign to a local variable, a field or an array element
+  views EXPR             show a memory location as each thread sees it: the values its next load may return, and pending stores
+  gcroot EXPR            show the path from a GC root (static field, local variable, ...) to an object
+  why                    show why execution stopped: program ended, deadlock, only timed waits left, or threads blocked with
+                         nothing to wake them; for each waiting thread, the monitor or lock and its owner
+  look [NAME] [TEXT]     print a component: {components}; with TEXT, only matching lines
+  state [PATH] [DEPTH]   print the world's internal state at a path, such as `state machines/0/disk 2`; `/` separates keys
+                         and indexes, DEPTH limits nesting
 
-going on
-  step (s) [TIMES]       the current thread's next steps, each a single access to memory, a lock or the system
-  line (n, next) [all]   to its next line of source, over calls. With `all`, all threads go on, not only this one
-  into (i) [all]         the same, but into calls
-  out (o) [all]          until the current call has returned to its caller
-  until (u) POINT...     the current thread alone, until it stands at one of these
-  go (g) [POINT...]      all that aren't held, until a point or a breakpoint, or until nothing can happen
-                         (the current thread first leaves the point that it stands at)
-  profile [POINT...]     as `go`, and then which methods took the steps
-  hold N..., free N...   these threads stand still, or no longer. `hold disk`: what programs don't sync stays unsafe; `hold network`:
-                         what a socket sends stays on its way until `do arrive ...` or `do deliver ...`; `hold time`: no time goes by
-  chaos SEED, chaos off  from now on `go` runs in a legal but unusual way: threads in a random order for random lengths, stores
-                         and network data late and in pieces, short reads and writes, waits that end early or late
-  can                    each thing that can happen next: threads, stores on their way, the disk, packets, time
-  do STEP                one of these
-  drain [N...]           what these threads stored or put off, and nobody else sees yet, comes to memory
-  settle                 all of the machine's stores are in memory, and all its threads have seen them
-  fail [ERROR]           what the current thread stands before fails: a call, a new object, a thread's start, or a
-                         system call with this error, such as EIO
-  delay SECONDS          the system call that the current thread stands before takes so long; 0: no longer
-  type TEXT              somebody types a line at the console
+run
+  step (s) [COUNT]       execute the next steps of the current thread, each a single memory access, lock operation or system call
+  line (n, next) [all]   step over to the next source line; with `all`, other threads run too
+  into (i) [all]         step into calls
+  out (o) [all]          run until the current method returns
+  until (u) POINT...     run only the current thread until it reaches a point
+  go (g) [POINT...]      run all threads that are not held until a point or breakpoint is reached, or no thread can run
+                         (a thread already at the point first moves past it)
+  profile [POINT...]     like `go`, then print the steps spent in each method
+  hold N..., free N...   suspend or resume threads. `hold disk`: unsynced writes stay in the page cache; `hold network`: sent
+                         data stays in flight until `do arrive ...` or `do deliver ...`; `hold time`: the clock does not advance
+  chaos SEED, chaos off  make `go` use a random but legal schedule: random thread switches, delayed stores and network data,
+                         short reads and writes, early and late timeouts
+  can                    list all possible next steps: threads, pending stores, disk, packets, time
+  do STEP                execute one of these steps
+  drain [N...]           flush the pending stores of these threads to memory
+  settle                 flush all pending stores of the machine, and make all threads see them
+  fail [ERROR]           make the current thread's next operation fail: a call, an allocation, a thread start, or a system
+                         call with this error, such as EIO
+  delay SECONDS          delay the system call that the current thread is about to make; 0 cancels the delay
+  type TEXT              write a line to the program's standard input
 
-what comes from outside, on the current machine
-  tick SECONDS           so much time goes by
-  clock SECONDS          somebody puts the wall clock forward by so much; or back, with a minus
-  power                  the power fails, and the machine starts again with what its disk kept
-  disk-space PAGES       its disk is full but for so many pages of 4096 bytes; `disk-space all`: no longer
-  disk-latency SECONDS   each call that waits for its drive, as `FileChannel.force` does, takes so long; 0: no time
-  open-files COUNT       each process can have so many files and sockets open; `open-files default`: the usual 1024
-  cut N, mend N          nothing gets from this machine to machine N any more, nor back; or it does again
-  latency N SECONDS      what this machine and machine N send each other takes so long from now on; 0: no time
-  kill [N], term [N]     process N ends at once; or is asked to, as by Ctrl-C. Without N: the current thread's
-  faults [N | STEP]      the faults that can be done now, under NETWORK, CALL, THREAD, PROCESS and MACHINE, each with its
-                         number and its step; with a number of that list or a step of it, that one is done
-  partition 0,1 2        every link between machines of different groups is cut; a machine in no group is alone
-  heal                   every link that is cut is mended
-  rot FILE BYTE [BIT]    one bit of a byte of a file is another on the drive, though nobody wrote it; BIT is 0 to 7
-  collect [soft]         the garbage collector lets go of what nobody can reach; softly reached objects, too
-  empty line             the last command again
+environment and faults, on the current machine
+  tick SECONDS           advance time
+  clock SECONDS          shift the wall clock forward, or back if negative
+  power                  cut the power and restart the machine with the data that reached its disk
+  disk-space PAGES       limit free disk space to this many 4096-byte pages; `disk-space all` removes the limit
+  disk-latency SECONDS   set the time of each call that waits for the drive, such as `FileChannel.force`; 0 removes it
+  open-files COUNT       limit open files and sockets per process; `open-files default` restores 1024
+  cut N, mend N          disconnect or reconnect the network link to machine N, in both directions
+  latency N SECONDS      set the latency of the link to machine N, in both directions; 0 removes it
+  bandwidth N BYTES      limit the link to machine N to this many bytes per second in each direction; `none` removes the limit
+  kill [N], term [N]     send SIGKILL or SIGTERM to process N; without N, to the current thread's process
+  faults [N | STEP]      list the faults that can be injected now, by category: NETWORK, CALL, THREAD, PROCESS, MACHINE; with
+                         a number or step from the list, inject that fault
+  partition 0,1 2        cut every link between machines of different groups; a machine in no group is isolated
+  heal                   reconnect all links
+  rot FILE BYTE [BIT]    flip one bit of a file on the drive; BIT is 0 to 7
+  collect [soft]         run the garbage collector; with `soft`, also clear soft references
+  empty line             repeat the last command
 
-what changed
-  changes [NAME] [all]   what the last command changed: values in memory, new objects, threads, the console; with NAME,
-                         what differs from the moment kept under that name. Without `all`, what the JDK's own code
-                         stored and made in its own classes is counted, not listed
-  who WHAT               who stored the value last: the thread, the method and line, and the step. WHAT is a static field,
-                         a field of an object or an element, as for `print`
-  born WHAT              where the object was made: the thread, the method and line, and the step
-  references (refs) WHAT the fields and elements that refer to the object, not local variables
-  accesses POINT...      what the current thread would load, store and lock if it went on alone from here to a point;
-                         nothing moves
-  conflicts THREAD POINT... where the current thread and that one meet, each on its way to a point: the values that one of
-                         them stores and the other uses, and the monitors that both take. They are the places to hold one at
-  traffic [PORT [COUNT]] what threads read from TCP connections and wrote to them, each with the thread and where it
-                         stood: of all connections or of those of a port, the last 20 or COUNT
-  tag WHAT NAME          a name for the object, shown after its address wherever it is printed; `tag` lists the names
-  untag NAME             takes the name away
-  observe on, observe off   whether `who`, `born`, `traffic` and `changes` tell who did it; once off, on again only from then on
+changes and causes
+  changes [NAME] [all]   show what the last command changed: memory, new objects, threads, console output; with NAME, changes
+                         since that snapshot. Changes by JDK code to JDK classes are only counted, unless `all` is given
+  who EXPR               show the last write to a static field, an object's field or an array element: thread, line and step
+  born EXPR              show where an object was allocated: thread, line and step
+  references (refs) EXPR list the fields and array elements that refer to an object, without local variables
+  accesses POINT...      list what the current thread would load, store and lock if it ran alone to a point; changes nothing
+  conflicts THREAD POINT... list the conflicts between the current thread and another, each running to a point: values that
+                         one writes and the other uses, and monitors that both enter
+  traffic [PORT [COUNT]] list the last 20 or COUNT reads and writes on TCP connections, with thread and line; with PORT, only
+                         connections of that port
+  tag EXPR NAME          name an object; the name is printed after its address. `tag` alone lists the names
+  untag NAME             remove a name
+  observe on, observe off   record who writes and allocates, for `who`, `born`, `traffic` and `changes`; turning it on again
+                         records from then on
 
-points
-  Class.method   Class.method:12   Class:12   store Class.field   load Class.field   swap ...   lock Class   new Class
-  break (b) [POINT]      `go` stops there too; without a point: all of them. `delete N` takes one away
-  watch Class.field      a breakpoint before each write of a field, of any object; `watch changes Class.field`: before
-                         each write that gives it another value
-  catch [CLASS]          `go` stops before an exception of this class or a subclass is thrown, or any; `catch off`: no longer
-  begin [NAME]           all go on until a thread of this name begins
+breakpoints
+  a POINT is one of: Class.method   Class.method:12   Class:12   store Class.field   load Class.field   swap ...   lock Class   new Class
+  break (b) [POINT]      set a breakpoint; without a point, list all. `delete N` removes one
+  watch Class.field      break before each write to a field, of any object; `watch changes Class.field`: only before
+                         writes that change its value
+  catch [CLASS]          break before an exception of this class or a subclass is thrown, or any exception; `catch off` ends this
+  begin [NAME]           run until a thread with this name starts
 
-there and back
-  rline (rn) [TIMES]     back to where the current thread began the line before, over calls
-  rout (ro) [TIMES]      back to where the current call was made, before it
-  rstep (rs) [TIMES]     back to before its last step
-  rgo (rc) [POINT...]    back to the last time that a thread stood at one of these or at a breakpoint; `rgo store Class.field`
-                         is who wrote it last
-  replay-continue [POINT...], replay-next [TIMES], replay-step [TIMES], replay-finish
-                         forward again through what was gone back over, where all threads do what they did
-  back [TIMES]           before the last command that changed something
-  keep NAME, restore NAME   a name for this moment, and back to it; `keep` alone lists the names and their step counts
-  save FILE, load FILE   the whole session: the world, and what there is to go back over
-  script                 what was done, step by step and run by run, as `follow` in a script takes it
-  record FILE            the commands that led here, for --commands
-  test FILE              a test that does the same: `test test_till.py` in Python, `test TillTest.java` for JUnit. What was printed
-                         since the last command that changed something is what it asserts
-  machine N              look at another machine
+reverse execution
+  rline (rn) [COUNT]     step back over to the previous source line
+  rout (ro) [COUNT]      run back to the call of the current method
+  rstep (rs) [COUNT]     undo the current thread's last steps
+  rgo (rc) [POINT...]    run back to the last time a thread was at a point or breakpoint; `rgo store Class.field` finds the
+                         last write
+  replay-continue [POINT...], replay-next [COUNT], replay-step [COUNT], replay-finish
+                         run forward again through recorded history, with the same schedule
+  back [COUNT]           undo the last command that changed something
+  keep NAME, restore NAME   save a snapshot, or return to it; `keep` alone lists the snapshots and their step counts
+
+session
+  save FILE, load FILE   save or load the session: the world and its history
+  script                 print the session as a script of steps and runs, which `follow` accepts
+  record FILE            write the commands so far to a file for --commands
+  test FILE              write a test that repeats the session: `test test_till.py` for Python, `test TillTest.java` for JUnit.
+                         It asserts what was printed since the last command that changed something
+  machine N              select another machine
   quit (q)"""
 
 #: What `hold` takes besides threads.
@@ -477,7 +478,7 @@ class Debugger:
         what = self.scope.read(" ".join(words))
         if not isinstance(what, Object):
             raise Refused(f"{' '.join(words)} is not an object")
-        for line in what._process.gc_root_path(what) or ["nothing: a collection can take it"]:
+        for line in what._process.gc_root_path(what) or ["none: the object can be collected"]:
             self.say(f"  {line}")
 
     @staticmethod
@@ -514,7 +515,7 @@ class Debugger:
         Without `all`, the values and objects that are the JDK's own (`is_the_jdks`) are counted in a row, not listed."""
         before = self.earlier(name)
         if before is None:
-            return {"rows": [{"text": "nothing has been done yet", "kind": "more"}], "back": False}
+            return {"rows": [{"text": "no command has changed anything yet", "kind": "more"}], "back": False}
         steps = self.steps() - steps_in(before.script())
         back = steps < 0
         found = before.changes_since(self.world) if back else self.world.changes_since(before)
@@ -536,7 +537,7 @@ class Debugger:
         made = [] if back else [self.object_row(o, notes) for o in found["made"]]
         part("OBJECTS", made, found["made_in_all"] - len(made), "objects")
         if back and found["made_in_all"]:
-            rows += [{"text": "OBJECTS", "kind": "head"}, {"text": f"  {found['made_in_all']} are not made yet", "kind": "more"}]
+            rows += [{"text": "OBJECTS", "kind": "head"}, {"text": f"  {found['made_in_all']} are not created yet", "kind": "more"}]
         later = before if back else self.world
         part("THREADS", [self.thread_row(Thread(later, tuple(who)), moved, back) for who, moved in found["threads"]])
         said = [(m, line) for m, text in ([] if back else found["console"]) for line in text.splitlines()]
@@ -567,8 +568,8 @@ class Debugger:
             a, b = (place or "its beginning" for place in (reversed(moved["Went"]) if back else moved["Went"]))
             what = f"went on in {b}" if a == b else f"{a} -> {b}"
         else:
-            what = {("Began", False): "began", ("Ended", False): "ended", ("Began", True): "has not begun yet",
-                    ("Ended", True): "has not ended yet"}[str(moved), back]
+            what = {("Began", False): "began", ("Ended", False): "ended", ("Began", True): "not started yet",
+                    ("Ended", True): "not returned yet"}[str(moved), back]
         return {"text": f"  {'/'.join(map(str, t.who))} {name_of(t)}: {what}", "kind": "thread"}
 
     def origin_said(self, of: tuple[int, int], at: int, made: bool = False) -> str:
@@ -577,8 +578,8 @@ class Debugger:
         if found:
             return f"{'made' if made else 'stored'} by {found[4]}"
         if not self.observes:
-            return "not observed: `observe on` notes it from then on"
-        return "made before observing began" if made else "not stored to since observing began"
+            return "not recorded: `observe on` records from now on"
+        return "allocated before recording began" if made else "not written since recording began"
 
     def do_who(self, words: list[str]) -> None:
         text = " ".join(words)
@@ -593,7 +594,7 @@ class Debugger:
         found = determino.World._traffic(self.notes, port)
         if not found:
             self.say("no bytes read from or written to a connection" + (f" of port {port}" if port else "")
-                     + ("" if self.observes else "; the world is not observed: `observe on`"))
+                     + ("" if self.observes else "; recording is off: `observe on`"))
         for t in found[-count:]:
             self.say(str(t))
 
@@ -615,7 +616,7 @@ class Debugger:
         mine, theirs = self.thread.accesses(*points), other.accesses(*points)
         for found, t in ((mine, self.thread), (theirs, other)):
             if not found.reached:
-                self.say(f"{name_of(t) or t._step_id} did not reach the point in isolation; {found.steps} steps executed")
+                self.say(f"{name_of(t) or t._step_id} did not reach the point when run alone; {found.steps} steps executed")
         shared = mine.conflicts_with(theirs)
         for s in shared:
             self.say(str(s))
@@ -638,7 +639,7 @@ class Debugger:
         found = self.object_named(" ".join(words))
         places = found._process.references_to(found, 101)
         self.say("\n".join(places[:100] + ["and more"] * (len(places) > 100))
-                 or f"no field and no element refers to {found!r}; a thread's local variables are not looked at")
+                 or f"no field and no element refers to {found!r}; local variables are not searched")
 
     def do_observe(self, words: list[str]) -> None:
         if words in (["on"], ["off"]):
@@ -647,7 +648,7 @@ class Debugger:
                 self.world.observe(self.observes)
         elif words:
             raise Refused("specify `observe on` or `observe off`")
-        self.say(f"observing is {'on' if self.observes else 'off'}")
+        self.say(f"recording is {'on' if self.observes else 'off'}")
 
     def do_tag(self, words: list[str]) -> None:
         if len(words) == 1:
@@ -852,7 +853,7 @@ class Debugger:
             self.say(f"after {ended.steps} steps, {ended.woken} woke up with no script attached")
         else:
             held = f"; held: {', '.join(map(str, self.all_held))}" if self.all_held else ""
-            self.say(f"after {ended.steps} steps, nothing more can happen{held}")
+            self.say(f"after {ended.steps} steps, no more steps possible{held}")
             self.say_diagnostics(ended)
             if why := self.rest_said():
                 self.say(why)
@@ -1131,6 +1132,14 @@ class Debugger:
         self.world.set_latency(self.machine, other, seconds)
         self.says_on(self.number, "set_latency", _export.OtherMachine(other.number), seconds)
 
+    def do_bandwidth(self, words: list[str]) -> None:
+        if len(words) != 2:
+            raise Refused("specify target machine and bytes per second (e.g. `bandwidth 1 125000`; `bandwidth 1 none` removes the limit)")
+        other = self.other_machine(words)
+        rate = None if words[1] == "none" else int(words[1])
+        self.world.set_bandwidth(self.machine, other, rate)
+        self.says_on(self.number, "set_bandwidth", _export.OtherMachine(other.number), rate)
+
     def do_partition(self, words: list[str]) -> None:
         count = len(self.world.machines)
         if not words:
@@ -1146,7 +1155,7 @@ class Debugger:
             raise Refused(f"machine {twice[0]} appears in multiple partitions")
         steps = self.world._native.partition(groups)
         if not steps:
-            raise Refused("there is only one machine" if count == 1 else "no link to cut: these groups are apart already")
+            raise Refused("there is only one machine" if count == 1 else "no link to cut: these groups are already partitioned")
         for step in steps:
             self.world.step(step)
         self.say(f"cut {len(steps)} links: {', '.join(s.removeprefix('cut ') for s in steps)}")
@@ -1261,7 +1270,7 @@ def effect_of(command: Command, words: list[str]) -> Effect:
 #: The commands by their full names, in the order of `HELP`.
 COMMANDS = {
     "help": Command(Debugger.do_help, short=("h",)),
-    # where it stands
+    # inspect
     "threads": Command(Debugger.do_threads, short=("t",)),
     "thread": Command(Debugger.do_thread, Effect.SESSION),
     "where": Command(Debugger.do_where, short=("w", "bt")),
@@ -1287,7 +1296,7 @@ COMMANDS = {
     "tag": Command(Debugger.do_tag, Effect.SESSION),
     "untag": Command(Debugger.do_untag, Effect.SESSION),
     "observe": Command(Debugger.do_observe, Effect.SESSION),
-    # going on
+    # run
     "step": Command(Debugger.do_step, Effect.WORLD, short=("s",)),
     "line": Command(Debugger.do_line, Effect.WORLD, short=("n", "next")),
     "into": Command(Debugger.do_into, Effect.WORLD, short=("i",)),
@@ -1315,6 +1324,7 @@ COMMANDS = {
     "cut": Command(Debugger.do_cut, Effect.WORLD),
     "mend": Command(Debugger.do_mend, Effect.WORLD),
     "latency": Command(Debugger.do_latency, Effect.WORLD),
+    "bandwidth": Command(Debugger.do_bandwidth, Effect.WORLD),
     "kill": Command(Debugger.do_kill, Effect.WORLD),
     "term": Command(Debugger.do_term, Effect.WORLD),
     "faults": Command(Debugger.do_faults, Effect.WORLD, shows_alone=True),
@@ -1328,7 +1338,7 @@ COMMANDS = {
     "catch": Command(Debugger.do_catch, Effect.SESSION),
     "delete": Command(Debugger.do_delete, Effect.SESSION),
     "begin": Command(Debugger.do_begin, Effect.WORLD),
-    # there and back
+    # reverse execution
     "rline": Command(Debugger.do_rline, Effect.WORLD, short=("rn", "reverse-next")),
     "rout": Command(Debugger.do_rout, Effect.WORLD, short=("ro", "reverse-finish")),
     "rstep": Command(Debugger.do_rstep, Effect.WORLD, short=("rs", "reverse-step")),
@@ -1506,21 +1516,21 @@ def main(args: list[str]) -> int:
     p.add_argument("--gc", action="store_true", help="allow garbage collection to run at any point")
     p.add_argument("--source", help="root directories of Java source packages")
     p.add_argument("--no-observe", action="store_true",
-                   help="do not note who stores each value and where each object is made, which `who` and `born` tell")
-    p.add_argument("--screen", action="store_true", help="the screen, which is also what a terminal gets without this option")
-    p.add_argument("--line", action="store_true", help="the line debugger: commands at a prompt, or from standard input")
+                   help="do not record writes and allocations, which `who` and `born` show")
+    p.add_argument("--screen", action="store_true", help="full-screen debugger; the default in a terminal")
+    p.add_argument("--line", action="store_true", help="line debugger: reads commands from a prompt or standard input")
     p.add_argument("--commands", help="file of initial commands for the line debugger")
-    p.add_argument("--print", action="store_true", help="print the screen as text after --keys, without a terminal")
+    p.add_argument("--print", action="store_true", help="print the screen as text after applying --keys, without a terminal")
     p.add_argument("--keys", default="", help="keys for --print, as in \"n n 3 down enter :look disk\"")
     p.add_argument("--size", default="120x40", metavar="WIDTHxHEIGHT", help="size of the screen for --print (default 120x40)")
-    p.add_argument("--frames", action="store_true", help="with --print: the screen after each key, not only the last")
+    p.add_argument("--frames", action="store_true", help="with --print: print the screen after each key")
     p.add_argument("--jdb", action="store_true", help="use the JDK's jdb instead of the built-in debugger")
     p.add_argument("--listen", type=int, metavar="PORT",
                    help="listen on this port for a JDWP debugger (such as an IDE)")
     p.add_argument("--serve", type=int, metavar="PORT",
-                   help="no screen here: listen on this port of this computer for one started with --attach, or for an "
+                   help="without a screen: listen on this local port for a debugger started with --attach, or for an "
                         "editor that speaks the Debug Adapter Protocol; 0 selects a free port")
-    p.add_argument("--attach", metavar="[HOST:]PORT", help="the screen for a debugger that was started with --serve")
+    p.add_argument("--attach", metavar="[HOST:]PORT", help="connect the full-screen debugger to one started with --serve")
     ours, java = java_way(p, args)
     a = p.parse_args(ours)
     if java is not None:
@@ -1531,7 +1541,7 @@ def main(args: list[str]) -> int:
         a.load = a.files
     if a.attach:
         if a.load or a.files or a.serve is not None:
-            p.error("--attach takes the program of the debugger that it attaches to: name none here")
+            p.error("--attach takes the program of the debugger that it attaches to: do not specify one here")
         return attach(a)
     if not (a.load or a.files):
         p.error("a class path (-cp) or a saved world (--load) is required")

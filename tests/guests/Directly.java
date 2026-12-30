@@ -6,13 +6,14 @@ import sun.misc.Unsafe;
 public class Directly {
     abstract static class Direct extends Moves.Move {
         static final Unsafe U;
-        static final long Y, V, BYTES = Unsafe.ARRAY_BYTE_BASE_OFFSET;
+        static final long X_AT, Y, V, BYTES = Unsafe.ARRAY_BYTE_BASE_OFFSET;
 
         static {
             try {
                 Field f = Unsafe.class.getDeclaredField("theUnsafe");
                 f.setAccessible(true);
                 U = (Unsafe) f.get(null);
+                X_AT = U.objectFieldOffset(Shapes.Shape.class.getDeclaredField("x"));
                 Y = U.objectFieldOffset(Shapes.Shape.class.getDeclaredField("y"));
                 V = U.objectFieldOffset(Shapes.Shape.class.getDeclaredField("v"));
             } catch (ReflectiveOperationException e) {
@@ -132,5 +133,56 @@ public class Directly {
         int a() { x = 1; U.putInt(outside, 1); x = 2; return 0; }
         int b() { int i = U.getInt(outside), j = x; return 10 * i + j; }
         public static void main(String[] args) throws Exception { new WritesOver().run(new WritesOver()); }
+    }
+
+    /** An array or none, with an offset or an address. The first access says which, for the second. */
+    static final class MaybeNone extends Direct {
+        long at = BYTES;
+        int a() { byte[] to = bytes; U.putInt(to, at + 4, 1); int i = x; U.putInt(to, at, 1); return i; }
+        int b() { int i = U.getInt(bytes, BYTES); x = 1; return i; }
+        public static void main(String[] args) throws Exception { new MaybeNone().run(new MaybeNone()); }
+    }
+
+    static final class IsNone extends Direct {
+        byte[] none;
+        int a() { byte[] to = none; U.putInt(to, outside + 4, 1); int i = x; U.putInt(to, outside, 1); return i; }
+        int b() { int i = U.getInt(outside); x = 1; return i; }
+        public static void main(String[] args) throws Exception { new IsNone().run(new IsNone()); }
+    }
+
+    /** Asks for the place only if the other says so. */
+    static final class OutsideIf extends Direct {
+        int a() { U.putInt(outside, 1); y = 1; return 0; }
+        int b() { int i = y; return i == 0 ? 0 : 10 + U.getInt(outside); }
+        public static void main(String[] args) throws Exception { new OutsideIf().run(new OutsideIf()); }
+    }
+
+    static final class FieldIf extends Direct {
+        int a() { x = 1; y = 1; return 0; }
+        int b() { int i = y; return i == 0 ? 0 : 10 + U.getInt(this, X_AT); }
+        public static void main(String[] args) throws Exception { new FieldIf().run(new FieldIf()); }
+    }
+
+    /** A region, and then a load of what is outside the heap. */
+    static final class OutsideBehindRegion extends Direct {
+        final Object one = new Object(), two = new Object();
+        int a() { long at = outside; synchronized (one) { x = 1; } return U.getInt(at); }
+        int b() { long at = outside; synchronized (two) { U.putInt(at, 1); } return x; }
+        public static void main(String[] args) throws Exception { new OutsideBehindRegion().run(new OutsideBehindRegion()); }
+    }
+
+    /** An element that the thread stored in a region. The other stores to it when it has seen that. */
+    static final class ElementBehindRegion extends Direct {
+        final int[] of = new int[1];
+        int a() { int[] of = this.of; int i; synchronized (this) { of[0] = 1; i = v; } return 10 * i + of[0]; }
+        int b() { int i = of[0]; of[0] = 2; v = 1; return i; }
+        public static void main(String[] args) throws Exception { new ElementBehindRegion().run(new ElementBehindRegion()); }
+    }
+
+    /** Its own store, though it has stored behind that since. */
+    static final class Behind extends Direct {
+        int a() { long at = outside; U.putInt(at, 1); U.putInt(at + 4, 1); return U.getInt(at); }
+        int b() { return 0; }
+        public static void main(String[] args) throws Exception { new Behind().run(new Behind()); }
     }
 }

@@ -323,7 +323,7 @@ class Editor(unittest.TestCase):
     def test_what_the_last_move_changed_and_who_stored_it(self):
         self.begins([36])
         self.stops()
-        self.assertEqual(self.asks("worldChanges")["rows"], [{"text": "nothing has been done yet", "kind": "more"}])
+        self.assertEqual(self.asks("worldChanges")["rows"], [{"text": "no command has changed anything yet", "kind": "more"}])
         self.assertIsNone(self.asks("worldLook", components=["heap"], before=True)["texts"])
         self.assertIsNone(self.asks("worldThreads", before=True)["threads"])
         self.assertIsNone(self.asks("worldState", path="outside", before=True)["value"])
@@ -339,7 +339,7 @@ class Editor(unittest.TestCase):
         origin = self.asks("worldOrigin", **where)
         self.assertEqual((origin["thread"], origin["observed"]), ("0/0/0", True))
         self.assertRegex(origin["shown"], rf'^stored by 0/0/0 "main" at shop\.Till\.pay:15, step {origin["step"]}$')
-        self.assertEqual(self.asks("worldOrigin", made=True, **where)["shown"], "made before observing began")
+        self.assertEqual(self.asks("worldOrigin", made=True, **where)["shown"], "allocated before recording began")
         # The world before the move can be looked at as the world itself.
         before = self.asks("worldLook", components=["heap"], before=True)["texts"][0]
         self.assertEqual(before, self.asks("worldLook", components=["heap"])["texts"][0])
@@ -352,7 +352,7 @@ class Editor(unittest.TestCase):
         self.assertEqual(self.asks("worldChanges", name="here")["rows"], [{"text": "nothing changed", "kind": "more"}])
         self.assertIn("no snapshot named her; near matches: here", self.refused("worldChanges", name="her"))
         self.asks("worldCommand", words="observe off")
-        self.assertEqual(self.asks("worldOrigin", **where), {"shown": "not observed: `observe on` notes it from then on", "observed": False})
+        self.assertEqual(self.asks("worldOrigin", **where), {"shown": "not recorded: `observe on` records from now on", "observed": False})
 
     def test_the_faults_that_can_be_done_are_listed_and_one_is_done_by_a_command(self):
         self.begins([36])
@@ -502,7 +502,7 @@ class Editor(unittest.TestCase):
     def test_a_launch_can_leave_observing_off(self):
         self.begins([36], observe=False)
         self.stops()
-        self.assertEqual(self.asks("worldCommand", words="observe")["result"], "observing is off")
+        self.assertEqual(self.asks("worldCommand", words="observe")["result"], "recording is off")
 
     def test_a_write_by_compare_and_set_stops_at_a_data_breakpoint_and_a_wrong_field_is_refused(self):
         self.begins()
@@ -530,7 +530,7 @@ class Editor(unittest.TestCase):
         self.asks("initialize", adapterID="determino")
         self.asks("launch", mainClass="Waits", classPath=str(DEBUGGED / "files"), sourcePaths=[str(DEBUGGED)])
         self.asks("configurationDone")
-        self.assertEqual(self.until("stopped")["description"], "Nothing more can happen")
+        self.assertEqual(self.until("stopped")["description"], "No more steps possible")
         there = {t["name"]: t["id"] for t in self.asks("threads")["threads"]}
         for name in ("main", "one"):
             [first, *_] = self.asks("stackTrace", threadId=there[name])["stackFrames"]

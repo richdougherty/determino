@@ -48,7 +48,7 @@ abstract class AbstractProcess {
     }
 
     /**
-     * Returns the thread with this name at its very beginning. If it has not begun yet, all threads except the held
+     * Returns the thread with this name at its very beginning. If it has not started yet, all threads except the held
      * ones continue until it begins.
      */
     public EmulatedThread begin(String name, EmulatedThread... held) {

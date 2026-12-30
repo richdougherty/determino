@@ -1,7 +1,7 @@
 //! What C2 leaves out of a method's graph, joins, or takes out of a loop. Each such rewrite that isn't sure to
 //! be done is a choice.
 
-use crate::compiler::anywhere::{are_alike, HEAP};
+use crate::compiler::anywhere::{are_alike, HEAP, NATIVE};
 use crate::compiler::flow::{Tree, B};
 use crate::compiler::graph::{About, Block, Draw, End, Graph, Node, Op, Place, Slice, N};
 use crate::guest::Stop;
@@ -85,7 +85,7 @@ impl Graph<'_> {
         for b in &mut self.blocks {
             b.states.iter_mut().chain(b.end.values_mut()).for_each(to);
         }
-        self.objects.iter_mut().chain(&mut self.bases).for_each(to);
+        self.objects.iter_mut().chain(self.bases.iter_mut().map(|b| &mut b.0)).for_each(to);
         let locks = std::mem::take(&mut self.locks);
         for (n, (mut goes, mut held)) in locks {
             goes.iter_mut().chain(&mut held).for_each(to);
@@ -289,6 +289,11 @@ impl Graph<'_> {
                 }
             }
         }
+        for (_, b) in &mut self.bases {
+            while let Some(to) = into.get(b) {
+                *b = *to;
+            }
+        }
         !into.is_empty()
     }
 
@@ -311,19 +316,9 @@ impl Graph<'_> {
             if ins == Ins::Unless(Check::Kept, 0) {
                 continue;
             }
-            let made = |n: N| {
-                let own = matches!(self.nodes[n].op, Op::Own(_));
-                own || matches!(
-                    (&self.nodes[n].op, &self.blocks[self.nodes[n].block].end),
-                    (Op::Result, End::Call(Ins::New(_) | Ins::NewArray(_) | Ins::Lambda(..), ..))
-                )
-            };
-            let root = &jvm.methods[self.parts[0].method as usize];
-            let this = |n: N| self.nodes[n].op == Op::Param(0) && root.flags & STATIC == 0 && !self.begins_late;
             let known = match (ins, &*of) {
                 // It is so wherever that value is.
-                (Ins::Unless(Check::NotNull, _), [n]) if made(*n) || this(*n) => Some((no, 0)),
-                (Ins::Unless(Check::NotNull, _), [n]) if self.number(*n).is_some_and(|v| v != 0) => Some((no, 0)),
+                (Ins::Unless(Check::NotNull, _), [n]) if self.is_never_null(jvm, *n) => Some((no, 0)),
                 (Ins::Unless(Check::Is(_), _), [n]) if self.nodes[*n].op == Op::Const(0) => Some((no, 0)),
                 (Ins::Unless(Check::Is(c), _), [n]) if self.is_declared(jvm, *n, c) => Some((no, 0)),
                 (Ins::If(c, _), [a]) => match self.nodes[*a].op {
@@ -361,12 +356,25 @@ impl Graph<'_> {
             };
             self.blocks[b].end = End::Goto(to);
             self.blocks[b].states.clear();
-            for n in &mut self.nodes {
+            // One by an address stays in C2 where the program has it, whatever was asked there.
+            let stays = |op: &Op| !self.by_statements && matches!(op, Op::Load(Ins::GetAt(..), _));
+            for n in self.nodes.iter_mut().filter(|n| !stays(&n.op)) {
                 n.guards.iter_mut().filter(|g| **g == to).for_each(|g| *g = was);
             }
             simpler = true;
         }
         Ok(simpler)
+    }
+
+    /// Wherever the value is: what has just been made, the method's own object, and a constant.
+    pub(super) fn is_never_null(&self, jvm: &Jvm, n: N) -> bool {
+        let root = &jvm.methods[self.parts[0].method as usize];
+        match (&self.nodes[n].op, &self.blocks[self.nodes[n].block].end) {
+            (Op::Own(_), _) | (Op::Result, End::Call(Ins::New(_) | Ins::NewArray(_) | Ins::Lambda(..), ..)) => true,
+            (Op::Param(0), _) => root.flags & STATIC == 0 && !self.begins_late,
+            (Op::Const(v), _) => *v != 0,
+            _ => false,
+        }
     }
 
     /// Whether a value is of this class by what the program says of it: of a parameter, of a field that it was loaded from, or of what
@@ -375,12 +383,15 @@ impl Graph<'_> {
         self.declared(jvm, n).is_some_and(|k| jvm.is_a(k, c))
     }
 
+    /// The class or the array that a descriptor in this class says.
+    pub(super) fn class_named(&self, jvm: &Jvm, class: u32, descriptor: &str) -> Option<u32> {
+        let name = descriptor.strip_prefix('L').map_or(descriptor, |d| d.trim_end_matches(';'));
+        let of = *jvm.class_names.get(&*seen_by(loader_in(&jvm.classes[class as usize].name), name))?;
+        (jvm.classes[of as usize].flags & IS_INTERFACE == 0).then_some(of)
+    }
+
     pub(super) fn declared(&self, jvm: &Jvm, n: N) -> Option<u32> {
-        let of = |class: u32, descriptor: &str| {
-            let name = descriptor.strip_prefix('L').map_or(descriptor, |d| d.trim_end_matches(';'));
-            let of = *jvm.class_names.get(&*seen_by(loader_in(&jvm.classes[class as usize].name), name))?;
-            (jvm.classes[of as usize].flags & IS_INTERFACE == 0).then_some(of)
-        };
+        let of = |class: u32, descriptor: &str| self.class_named(jvm, class, descriptor);
         let node = &self.nodes[n];
         match node.op {
             Op::Own(of) => Some(of),
@@ -544,6 +555,10 @@ impl Graph<'_> {
                 if m == n || one.op != other.op {
                     continue;
                 }
+                // Outside the heap C2 looks for one with the same branch before it.
+                if !self.by_statements && s == NATIVE && one.guards != other.guards {
+                    continue;
+                }
                 let above = found.tree.is_above(one.block, other.block);
                 let mutual = above && one.block == other.block;
                 // On two ways that don't come by each other it is one all the same, made ahead of both.
@@ -619,13 +634,23 @@ impl Graph<'_> {
         loop {
             let node = &self.nodes[state];
             state = match node.op {
-                // Past a constructor's end and a lock's exit.
-                Op::Wide(Some(Ins::StoreFence(Stays::Final) | Ins::Leave)) if !self.by_statements => {
+                // Past a constructor's end and a lock's exit, for a field.
+                Op::Wide(Some(Ins::StoreFence(Stays::Final) | Ins::Leave))
+                    if !self.by_statements && matches!(s.place, Place::Field(..) | Place::Static(_)) =>
+                {
                     node.states[self.place_of(s)]
                 }
                 // Two elements with other numbers are never one, of whatever arrays.
                 Op::Store(by @ Ins::PutElement(_), slice)
                     if slice == s && are_alike(by, ins) && self.are_apart(of, &node.of) =>
+                {
+                    node.states[0]
+                }
+                Op::Store(Ins::PutAt(e, _), slice)
+                    if slice == s
+                        && !self.by_statements
+                        && matches!(ins, Ins::GetAt(..))
+                        && self.are_clear((of, element(ins).expect("a load").0), (&node.of, e)) =>
                 {
                     node.states[0]
                 }

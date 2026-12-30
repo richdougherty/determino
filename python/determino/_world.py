@@ -20,6 +20,7 @@ from ._profile import Profile
 from ._reasons import reasons
 from ._scripted import ScriptedProcess
 from ._thread import Hold, Thread, is_pattern, several
+from ._usage import MonitorState
 
 
 class Ended:
@@ -554,6 +555,14 @@ class World:
         return [Waits(Thread(self, who), state, on, Thread(self, owner) if owner else None)
                 for who, state, on, owner in self._native.waits()]
 
+    def monitors(self) -> list[MonitorState]:
+        """The monitors (`synchronized`) that a thread owns, is blocked entering, or waits on. For locks of `java.util.concurrent`,
+        see `waits`."""
+        def each(all: list) -> list[Thread]:
+            return [Thread(self, who) for who in all]
+        return [MonitorState(self._process(*of), on, Thread(self, owner) if owner else None, virtual, count, each(blocked), each(waiting))
+                for of, on, owner, virtual, count, blocked, waiting in self._native.monitors()]
+
     def step(self, step: str) -> None:
         if not self._native.step(step):
             about = self._native.describe(step)
@@ -578,6 +587,15 @@ class World:
             raise ValueError("latency cannot be negative")
         for one, other in ((a, b), (b, a)):
             self.step(f"latency {one.number}/{other.number}/{round(seconds * 1e9)}")
+
+    def set_bandwidth(self, a: Machine, b: Machine, bytes_per_second: Optional[int]) -> None:
+        """Limits how many bytes per second the link between two machines carries in each direction from now on; `None` removes the
+        limit. Data waits until the link has sent what was written before it, by any connection, and then takes the link's latency.
+        Headers do not count. For one direction only, use `step("bandwidth 0/1/125000")`: 1 Mbit/s from machine 0 to 1."""
+        if bytes_per_second is not None and bytes_per_second <= 0:
+            raise ValueError("bandwidth must be positive; None removes the limit")
+        for one, other in ((a, b), (b, a)):
+            self.step(f"bandwidth {one.number}/{other.number}/{bytes_per_second or 0}")
 
     def inject_datagram(self, data: Union[bytes, str], sender: tuple[str, int], receiver: tuple[str, int]) -> None:
         """Injects a datagram that no program sent, with any sender address (a spoofed datagram). It arrives by a network step,

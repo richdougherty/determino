@@ -26,6 +26,9 @@ Written from the library's own words by `scripts/python_reference.py`. `help(det
 [Ended](#ended) ·
 [Rest](#rest) ·
 [Waits](#waits) ·
+[MonitorState](#monitorstate) ·
+[HeapUsage](#heapusage) ·
+[ClockState](#clockstate) ·
 [SocketState](#socketstate) ·
 [Sockets](#sockets) ·
 [Fault](#fault) ·
@@ -236,6 +239,11 @@ able to go.
 Lists each live thread of the world's JVMs with its state and what it waits for. A thread that has returned from
 `main` and waits for the others to end (`Thread.ends_jvm`) is RUNNABLE, as a thread dump of a JVM has it.
 
+**`monitors()`**
+
+The monitors (`synchronized`) that a thread owns, is blocked entering, or waits on. For locks of `java.util.concurrent`,
+see `waits`.
+
 **`step(step)`**
 
 **`cut(a, b)`**
@@ -250,6 +258,12 @@ machine 0 to 1).
 Sets how long traffic between two machines takes in each direction from now on; 0 removes the latency. What is
 already in transit keeps the latency it was sent with. For one direction only, use `step("latency 0/1/50000000")`: 50 milliseconds
 from machine 0 to 1.
+
+**`set_bandwidth(a, b, bytes_per_second)`**
+
+Limits how many bytes per second the link between two machines carries in each direction from now on; `None` removes the
+limit. Data waits until the link has sent what was written before it, by any connection, and then takes the link's latency.
+Headers do not count. For one direction only, use `step("bandwidth 0/1/125000")`: 1 Mbit/s from machine 0 to 1.
 
 **`inject_datagram(data, sender, receiver)`**
 
@@ -426,6 +440,10 @@ the same place. `determino.kept` manages saving and rebuilding automatically.
 
 One machine in a world. Methods for threads, objects, and code apply to its first process, except `threads`; see
 `processes` for other processes.
+
+**`heap_usage`**
+
+The heap of the process's JVM: bytes used, their peak, the limit, and what was allocated of each class.
 
 **`main`**
 
@@ -650,6 +668,10 @@ Advances time on this machine alone.
 Seconds on this machine's steady clock, the one that `System.nanoTime` reads and timeouts count on. Only differences
 mean anything. A played server uses it to expire what it keeps.
 
+**`clock`**
+
+The machine's processor cycles, monotonic clock and wall clock.
+
 **`shift_clock(seconds)`**
 
 Shifts the machine's wall clock forward or backward by the given amount.
@@ -698,6 +720,10 @@ Sets how long each call that waits for the machine's drive takes: `FileChannel.f
 `MappedByteBuffer.force`, and writes to a file opened with `SYNC` or `DSYNC`. Other reads and writes use the page
 cache and take no time. The data is safe on the drive only when the call returns. The configured latency persists
 across power failures; `0` clears it.
+
+**`disk_latency`**
+
+The latency that `set_disk_latency` has set, in seconds.
 
 **`limit_open_files(count)`**
 
@@ -748,7 +774,7 @@ separate threads alongside the others. Not supported on Windows.
 
 The program command and arguments used to start the process.
 
-And, of this process, what a [machine](#machine) has: `main`, `threads`, `thread(name)`, `begin(name, hold=(), *, max_steps=100000000)`, `begin_all(*names, hold=(), max_steps=100000000)`, `status`, `static_field(name)`, `static_fields(name)`, `views(of, part=None)`, `address_of(of, part=None)`, `references_to(object, limit=100)`, `object_at(at)`, `change(of, *rest)`, `compile(method, number=None, **ways)`, `compile_quickly(method)`, `code(method)`, `compile_variants(method, *about, max_variants=1000)`, `discard(method)`, `intrinsics`, `intrinsic(name, on=True, steps='element')`, `in_order(on=True)`, `quick()`, `gc_root_path(of)`, `would_clear(soft=False)`, `collect(soft=False, *, keep=(), first=())`.
+And, of this process, what a [machine](#machine) has: `heap_usage`, `main`, `threads`, `thread(name)`, `begin(name, hold=(), *, max_steps=100000000)`, `begin_all(*names, hold=(), max_steps=100000000)`, `status`, `static_field(name)`, `static_fields(name)`, `views(of, part=None)`, `address_of(of, part=None)`, `references_to(object, limit=100)`, `object_at(at)`, `change(of, *rest)`, `compile(method, number=None, **ways)`, `compile_quickly(method)`, `code(method)`, `compile_variants(method, *about, max_variants=1000)`, `discard(method)`, `intrinsics`, `intrinsic(name, on=True, steps='element')`, `in_order(on=True)`, `quick()`, `gc_root_path(of)`, `would_clear(soft=False)`, `collect(soft=False, *, keep=(), first=())`.
 
 ## ScriptedProcess
 
@@ -1337,6 +1363,38 @@ A thread of a JVM and what it waits for.
 state: RUNNABLE, BLOCKED, WAITING or TIMED_WAITING, as `java.lang.Thread.State` names them.
 on: the monitor or lock that it waits for, such as `java.lang.Object@4711`, if any.
 owner: the thread that has that monitor or lock, if one has.
+
+## MonitorState
+
+A monitor that is owned, contended or waited on: one entry of `World.monitors`.
+
+process: the process whose object it is.
+object: the object, such as `java.lang.Object@4711`.
+owner: the platform thread that owns it, or `None`.
+virtual_owner: the virtual thread that owns it, such as `java.lang.VirtualThread@4711`, or `None`. Only a JVM whose virtual threads
+    can unmount in a monitor has these; elsewhere the carrier is the owner.
+entry_count: how many times the owner has entered it.
+blocked: threads that are blocked entering it.
+waiting: threads in `Object.wait`, the longest waiting first.
+
+## HeapUsage
+
+The heap of a JVM: `Process.heap_usage`.
+
+used: bytes in use.
+peak: the highest value of `used` so far.
+limit: the maximum heap size in bytes, or `None` if no limit was set.
+allocation_stats: for each class, the number of objects allocated since the start and their bytes, including objects that were collected.
+
+## ClockState
+
+The clocks of a machine: `Machine.clock`.
+
+cycles: processor cycles since boot.
+hertz: the processor's frequency.
+cycles_per_step: how many cycles one step takes.
+monotonic: seconds on the monotonic clock, which `System.nanoTime` reads.
+wall_clock: seconds since 1970 on the wall clock, which `System.currentTimeMillis` reads.
 
 ## SocketState
 

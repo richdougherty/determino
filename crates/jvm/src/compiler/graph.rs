@@ -4,13 +4,14 @@
 //! The values of locals and operands are found as in Braun and others, "Simple and Efficient Construction of Static
 //! Single Assignment Form": a block that not all ways to are known of yet gets a joined value for whatever is asked of it.
 
-use crate::compiler::anywhere::HEAP;
+use crate::compiler::anywhere::{HEAP, NATIVE};
+use crate::compiler::directly::Base;
 use crate::compiler::flow::{Tree, B};
 use crate::compiler::rewrite::User;
 use crate::guest::{stop, Stop};
 use crate::jvm::compiled::{live, next};
 pub use crate::jvm::compiled::{About, Choice};
-use crate::jvm::link::{ABSTRACT, FINAL, NATIVE, STATIC, SYNCHRONIZED};
+use crate::jvm::link::{ABSTRACT, FINAL, NATIVE as IS_NATIVE, STATIC, SYNCHRONIZED};
 use crate::jvm::{Check, Do, Element, If, Init, Ins, Jvm, Narrow, Swapping, Thread, Ty};
 use crate::memory::hotspot::Stays;
 use crate::memory::{Memory, Order, Swaps};
@@ -282,10 +283,10 @@ pub(crate) struct Graph<'m> {
     /// Blocks that end with a monitor's enter or exit which was put there later. They don't become one with the next, as the
     /// numbers of the nodes in a block are in the program's order.
     pub apart: BTreeSet<B>,
-    /// The object of each plain access by `Unsafe`, in the order in which they were read, and what class it is of where a
-    /// reading before this one found that out.
-    pub bases: Vec<N>,
-    pub classes: BTreeMap<usize, u32>,
+    /// The object of each plain access by `Unsafe` and the block that comes to it, in the order in which they were read, and
+    /// what a reading before this one found out about the object.
+    pub bases: Vec<(N, B)>,
+    pub classes: BTreeMap<usize, Base>,
     defs: BTreeMap<(B, Var), N>,
     wide: BTreeMap<B, N>,
     /// Blocks that not all ways to are known of yet, and what was asked of them.
@@ -342,17 +343,31 @@ impl<'m> Graph<'m> {
         new: Draw,
     ) -> Result<(Graph<'m>, Draw), Stop> {
         let none = BTreeMap::new();
-        let (mut g, mut draw) = Graph::with(jvm, memory, method, entry, &new, none.clone(), &none)?;
+        let (mut g, mut draw) = Graph::with(jvm, memory, method, entry, &new, BTreeMap::new(), &none)?;
         // Once all is read it is known which new objects stay. Then it is read once more.
         // OpenJ9's compiler looks for such objects too: one that stays has its fields as locals or is on the stack, and
         // its monitor isn't taken.
         let (mut stay, mut which) = (BTreeMap::new(), 0);
         let mut simple = g.clone();
         simple.tidy(jvm)?;
-        // The same goes for what the objects are of that `Unsafe` is asked for.
-        let classes = simple.classes_of_bases(jvm);
-        if !classes.is_empty() {
-            (g, draw) = Graph::with(jvm, memory, method, entry, &new, none, &classes)?;
+        // The same goes for what the objects are of that `Unsafe` is asked for. What is known of one can add a choice before
+        // the next, and so another way through the rest: then what is known of that comes with one more reading.
+        let known = |g: &Graph, jvm: &Jvm| match g.by_statements {
+            _ if g.bases.is_empty() => Ok(BTreeMap::new()),
+            true => Ok(g.classes_of_bases(jvm)),
+            false => Ok(g.known_bases(jvm, &g.tree()?)),
+        };
+        let mut classes = none.clone();
+        for turn in 0.. {
+            let found = known(&simple, jvm)?;
+            if found == classes {
+                break;
+            }
+            if turn > simple.bases.len() + 1 {
+                return stop("a compile that finds no end of what the objects of its accesses by Unsafe are");
+            }
+            classes = found;
+            (g, draw) = Graph::with(jvm, memory, method, entry, &new, BTreeMap::new(), &classes)?;
             simple = g.clone();
             simple.tidy(jvm)?;
         }
@@ -381,7 +396,7 @@ impl<'m> Graph<'m> {
         entry: u32,
         new: &Draw,
         stay: BTreeMap<usize, u32>,
-        classes: &BTreeMap<usize, u32>,
+        classes: &BTreeMap<usize, Base>,
     ) -> Result<(Graph<'m>, Draw), Stop> {
         let mut slices = BTreeSet::new();
         // What is wide takes the states of all slices, so they have to be known before.
@@ -656,7 +671,7 @@ impl<'m> Graph<'m> {
     }
 
     /// Goes on in the block that it gives if the check holds; if not, in the interpreter, with the instruction again.
-    fn check(&mut self, b: B, c: Check, of: Vec<N>, at: (usize, u32), depth: usize) -> B {
+    pub(super) fn check(&mut self, b: B, c: Check, of: Vec<N>, at: (usize, u32), depth: usize) -> B {
         let live = self.parts[at.0].live[at.1 as usize].clone();
         self.check_at(b, c, of, at, at.1, depth, &live)
     }
@@ -677,6 +692,25 @@ impl<'m> Graph<'m> {
         let exit = self.exit_that_throws(fails, at, depth, own);
         self.leaves(fails, exit, at);
         on
+    }
+
+    /// Goes on if this is null; if not, in the interpreter, as [`Graph::check`].
+    pub(super) fn is_null(&mut self, b: B, n: N, at: (usize, u32), depth: usize) -> B {
+        let on = self.check(b, Check::NotNull, vec![n], at, depth);
+        let End::Branch(ins, _, _, _) = &mut self.blocks[b].end else { unreachable!("a check") };
+        *ins = Ins::If(If::Ne, 0);
+        on
+    }
+
+    /// What C2 has seen at an instruction, which it goes by for all copies of it.
+    pub(super) fn has_seen(
+        &mut self,
+        draw: &mut Draw,
+        at: (usize, u32),
+        of: usize,
+        what: impl FnOnce() -> String,
+    ) -> usize {
+        *self.nevers.entry(at).or_insert_with(|| draw.pick(About::Branch, of, what))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -974,7 +1008,7 @@ impl<'m> Graph<'m> {
                     }
                     let before = depth;
                     depth -= given;
-                    if let Some(on) = self.of_the_jdk(jvm, b, ins, &of, at, before, &mut depth)? {
+                    if let Some(on) = self.of_the_jdk(jvm, draw, b, ins, &of, at, before, &mut depth)? {
                         b = on;
                         continue;
                     }
@@ -994,9 +1028,8 @@ impl<'m> Graph<'m> {
                         (m.flags | jvm.classes[m.class as usize].flags) & FINAL != 0
                     };
                     match ins {
-                        // OpenJ9's compiler asks nothing where no class can have another method. Simple: C2 doesn't either,
-                        // and here it does.
-                        Ins::CallVirtual(_, named) if self.by_statements && named == m && is_only(m) => {}
+                        // Where no class can have another method there is nothing to ask.
+                        Ins::CallVirtual(_, named) if named == m && is_only(m) => {}
                         Ins::CallVirtual(s, _) | Ins::CallInterface(s, ..) => {
                             b = self.check(b, Check::Has(s, m), vec![of[0]], at, depth)
                         }
@@ -1052,7 +1085,7 @@ impl<'m> Graph<'m> {
                     }
                     let never = match self.by_statements {
                         true => 0,
-                        false => *self.nevers.entry(at).or_insert_with(|| draw.pick(About::Branch, 3, || named(jvm))),
+                        false => self.has_seen(draw, at, 3, || named(jvm)),
                     };
                     let (yes, no) = (self.after(b), self.after(b));
                     (self.blocks[b].end, self.blocks[b].at) = (End::Branch(ins, of, yes, no), at);
@@ -1302,6 +1335,10 @@ impl<'m> Graph<'m> {
             let n = self.node(Op::After, vec![], b, at);
             self.is_wide(next, n);
         }
+        if self.changes_native(NATIVE, ins) && self.found.contains(&NATIVE) {
+            let n = self.node(Op::After, vec![], b, at);
+            self.write(next, Var::State(NATIVE), n);
+        }
         if gives > 0 {
             let n = self.node(Op::Result, vec![], b, at);
             self.write(next, Var::Stack(at.0, *depth), n);
@@ -1513,7 +1550,7 @@ fn fits(jvm: &mut Jvm, m: u32, callers: &mut Vec<u32>) -> Result<Fits, Stop> {
     let of = &jvm.methods[m as usize];
     let locks = of.flags & SYNCHRONIZED != 0;
     if of.member.is_none()
-        || of.flags & (NATIVE | ABSTRACT) != 0
+        || of.flags & (IS_NATIVE | ABSTRACT) != 0
         || callers.contains(&m)
         || callers.len() > deepest(jvm)
     {

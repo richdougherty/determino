@@ -201,7 +201,7 @@ def run(world: World, machine: Machine, turn: int, max_steps: Optional[int], is_
             if status is not None:
                 return status
             if ended.reason == "idle" and not signals:
-                print(f"determino: after {steps} steps, nothing more can happen and the program has not ended\n{thread_dump(machine)}",
+                print(f"determino: after {steps} steps, no more steps possible and the program has not ended\n{thread_dump(machine)}",
                       file=sys.stderr)
                 return STUCK
             if max_steps and steps >= max_steps:

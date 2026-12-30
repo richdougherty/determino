@@ -47,6 +47,7 @@ Each end of a connection knows only itself. Sent data stays with the sender unti
 | `cut A/B` | blocks arrivals from machine A to B, one way |
 | `mend A/B` | heals the cut from A to B |
 | `latency A/B/N` | what machine A sends to B from now on takes N nanoseconds |
+| `bandwidth A/B/N` | the link from machine A to B carries N bytes per second from now on; 0 removes the limit |
 | `give-up M/S` | makes the kernel give up: after 131 s of asking for a connection, or 924.6 s of resending |
 
 - Datagrams can be delivered in any order.

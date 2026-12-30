@@ -454,6 +454,32 @@ impl World {
         self.0.look(component, m).ok_or_else(|| wrong(format!("no {component} on machine {m}")))
     }
 
+    /// Each monitor that is owned, contended or waited on.
+    pub fn monitors(&self) -> JsValue {
+        json(&serde_json::to_value(self.0.monitors()).expect("plain data"))
+    }
+
+    /// The heap of a process's JVM: used, peak, limit, and what was allocated of each class.
+    #[wasm_bindgen(js_name = heapUsage)]
+    pub fn heap_usage(&self, m: u32, p: u32) -> Result<JsValue> {
+        self.of(m, p)?;
+        let usage = self.0.heap_usage(m, p).ok_or_else(|| wrong(format!("process {m}/{p} has no JVM")))?;
+        Ok(json(&serde_json::to_value(usage).expect("plain data")))
+    }
+
+    /// A machine's cycles and clocks.
+    pub fn clock(&self, m: u32) -> Result<JsValue> {
+        self.has(m)?;
+        Ok(json(&serde_json::to_value(self.0.clock(m)).expect("plain data")))
+    }
+
+    /// How long a call that waits for the drive takes, in nanoseconds.
+    #[wasm_bindgen(js_name = diskLatency)]
+    pub fn disk_latency(&self, m: u32) -> Result<f64> {
+        self.has(m)?;
+        Ok(self.0.machines[m as usize].disk_latency as f64)
+    }
+
     /// What is at a path of the world's own state, so many levels deep.
     pub fn state(&self, path: &str, depth: u32) -> Result<JsValue> {
         self.0.state(path, depth as usize).map(|v| json(&v)).map_err(wrong)

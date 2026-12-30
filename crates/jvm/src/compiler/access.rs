@@ -10,8 +10,9 @@
 //! exchanges for an `int` and a `long`; the others are loops in Java, which stay calls.
 
 use crate::compiler::anywhere::HEAP;
+use crate::compiler::directly::Becomes;
 use crate::compiler::flow::B;
-use crate::compiler::graph::{exchange, gives, Graph, Op, Place, Slice, N};
+use crate::compiler::graph::{exchange, gives, Draw, Graph, Op, Place, Slice, N};
 use crate::guest::Stop;
 use crate::jvm::link::{FINAL, VOLATILE};
 use crate::jvm::native::objects::{access, Access};
@@ -21,17 +22,18 @@ use crate::quirks::Quirk;
 
 const UNSAFE: &str = "jdk/internal/misc/Unsafe.";
 
-/// What such a method of `Unsafe`'s does. Simple: for C2 a plain one stays a call, as nothing says which field it is of; only a
-/// handle does.
+/// What such a method of `Unsafe`'s does. C2 has one access also for those that may be at any address, where the JDK's code
+/// makes several.
 fn of_unsafe(name: &str, by_statements: bool) -> Option<Access> {
     let name = name.strip_prefix(UNSAFE)?;
-    let access = match name.split_once("(J") {
+    if let Some((of, rest)) = name.split_once("Unaligned(").filter(|_| !by_statements) {
+        return access(&format!("{of}({rest}"));
+    }
+    match name.split_once("(J") {
         // By an address alone, as `getInt(long)`: the same without an object.
-        Some((of, rest)) if by_statements => access(&format!("{of}(Ljava/lang/Object;J{rest}"))?,
-        _ => access(name)?,
-    };
-    let plain = matches!(access, Access::Get(_, Order::Plain, false) | Access::Put(_, Order::Plain, false));
-    (!plain || by_statements).then_some(access)
+        Some((of, rest)) => access(&format!("{of}(Ljava/lang/Object;J{rest}")),
+        _ => access(name),
+    }
 }
 
 /// Whether the compiler has instructions for a call of it that nothing passes.
@@ -223,6 +225,7 @@ impl Graph<'_> {
     pub(super) fn of_the_jdk(
         &mut self,
         jvm: &mut Jvm,
+        draw: &mut Draw,
         b: B,
         ins: Ins,
         of: &[N],
@@ -254,7 +257,24 @@ impl Graph<'_> {
             Access::Put(e, Order::Plain, false) => Some((e, true)),
             _ => None,
         };
-        if let Some(did) = plain.and_then(|p| self.plain_at(jvm, b, p, [base, offset], &values, at)) {
+        let mut b = b;
+        if let (Some(p), false) = (plain, self.by_statements) {
+            let what = |g: &Graph| format!("{} of an object or none", g.named_at(jvm, at));
+            let seen = |g: &mut Graph, of| {
+                let what = what(g);
+                g.has_seen(draw, at, of, || what)
+            };
+            b = match self.plain_in_c2(jvm, b, p, [base, offset], &values, at, before, seen) {
+                Becomes::Done(b, n) => {
+                    if let Some(n) = n {
+                        self.gives(b, n, two, at, depth);
+                    }
+                    return Ok(Some(b));
+                }
+                Becomes::Ordered(b) => b,
+                Becomes::Call => return Ok(None),
+            };
+        } else if let Some(did) = plain.and_then(|p| self.plain_at(jvm, b, p, [base, offset], &values, at)) {
             if let Some(n) = did {
                 self.gives(b, n, two, at, depth);
             }

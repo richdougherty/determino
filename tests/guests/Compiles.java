@@ -423,6 +423,10 @@ public class Compiles {
             U.putByte(bytes, IN_BYTES + i, (byte) n);
             n += U.getInt(bytes, IN_BYTES);
         }
+        byte[] some = x % 3 == 0 ? null : bytes;
+        long at = some == null ? OUTSIDE + 16 : IN_BYTES + x;
+        U.putInt(some, at, n);
+        n = 3 * n + U.getInt(some, at) + bytes[x] + (some == null ? U.getInt(at) : some[x + 1]);
         U.putDouble(OUTSIDE + 8, n);
         p.wide += (long) U.getDouble(null, OUTSIDE + 8);
         return n;

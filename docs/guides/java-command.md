@@ -33,7 +33,7 @@ determino-java --isolated -cp target/classes Main
 If all threads wait on each other, `java` hangs. With `--isolated`, `determino-java` prints where the threads are and exits with status 3:
 
 ```text
-determino: after 15615 steps, nothing more can happen and the program has not ended
+determino: after 15615 steps, no more steps possible and the program has not ended
 "one"
     at Embrace.takes:13
     at Embrace.lambda$main$0:22

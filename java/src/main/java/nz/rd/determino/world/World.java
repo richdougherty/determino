@@ -265,6 +265,16 @@ public final class World implements AutoCloseable {
         step("latency " + b.number() + "/" + a.number() + "/" + latency.toNanos());
     }
 
+    /**
+     * Limits how many bytes per second the link between the two machines carries in each direction from now on; zero removes
+     * the limit. Data waits until the link has sent what was written before it, by any connection, and then takes the
+     * link's latency. Headers do not count.
+     */
+    public void setBandwidth(Machine a, Machine b, long bytesPerSecond) {
+        step("bandwidth " + a.number() + "/" + b.number() + "/" + bytesPerSecond);
+        step("bandwidth " + b.number() + "/" + a.number() + "/" + bytesPerSecond);
+    }
+
     public String describe(String step) {
         return ask("describe", step).get(0);
     }

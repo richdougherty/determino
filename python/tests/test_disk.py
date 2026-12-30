@@ -39,7 +39,7 @@ class Disk(unittest.TestCase):
             self.assertEqual("order 2 is lost: the journal is busy\n" * (seconds == 0.5), said(jvm))
             count = len(lines.splitlines())
             self.assertTrue(count * seconds <= jvm.monotonic_time - start < count * seconds + 1, (jvm.monotonic_time - start, seconds))
-        self.assertIn("a call that waits for the disk takes 500 ms", jvm.look("os"))
+        self.assertIn("disk latency 500 ms", jvm.look("os"))
         with self.assertRaises(ValueError):
             jvm.set_disk_latency(-1)
         # What it writes isn't safe before the call is over.

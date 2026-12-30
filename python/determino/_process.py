@@ -10,6 +10,7 @@ from ._determino import CHOICES
 from ._errors import NotReached
 from ._points import begins
 from ._thread import Hold, Thread, several
+from ._usage import HeapUsage
 from ._values import Array, Object, to_native
 from ._views import View, Views
 
@@ -39,6 +40,11 @@ class _ProcessBase:
 
     def _owns(self, thread: Thread) -> bool:
         return thread.who[:2] == self._id
+
+    @property
+    def heap_usage(self) -> HeapUsage:
+        """The heap of the process's JVM: bytes used, their peak, the limit, and what was allocated of each class."""
+        return HeapUsage(*self._world._native.heap_usage(self._id))
 
     @property
     def _step_id(self) -> str:

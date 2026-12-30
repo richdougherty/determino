@@ -1,5 +1,15 @@
 # Changes
 
+## 0.90.0, 31 December 2026
+
+- `world.monitors()`, `process.heap_usage`, `machine.clock` and `machine.disk_latency` in Python, and the same in JavaScript (`heapUsage`, `diskLatency`), return as data what `look` prints as text.
+- `world.set_bandwidth(a, b, bytes_per_second)` in Python and `setBandwidth` in Java limit the bandwidth of a link, together with its latency. The debugger has the command `bandwidth`.
+- On ARM and POWER, code compiled by C2 has the store-store barrier that follows an allocation, so a thread that finds a new object in a plain field [sees what its constructor stored](docs/reference/emulated/compiler.md#what-it-does).
+- C2 has [instructions for the plain accesses of `Unsafe`](docs/reference/emulated/compiler.md#plain-accesses-by-unsafe), such as `getInt` and `putLong`. Loads and stores can now move past an access to a field, an array or outside the heap, as in a real one.
+- C2 inlines a call of a final method without a check of the object's class. A load of an array element after a locked region no longer takes the value that the thread stored inside it.
+- **Changed:** the debugger's help, screen and messages use standard debugger terms. The page KEPT is now SNAPSHOTS.
+- **Changed:** `look("locks")` prints `owned by`, `entry count` and `blocked` for monitors.
+
 ## 0.89.0, 31 December 2026
 
 - After going back over single steps, doing the same step again keeps the rest of the recorded run, so `replay_continue` and `redo` still work. Any other step starts a different run, and so does a step within a `run`, whose steps are not recorded one by one.

@@ -540,6 +540,9 @@ public class WorldTest {
                 same(List.of("latency 50 ms", "latency 50 ms"), a.look("links").lines()
                         .map(l -> l.replaceAll(".*, ", "")).toList());
                 w.setLatency(a, b, Duration.ZERO);
+                w.setBandwidth(a, b, 1000);
+                same(true, a.look("links").contains(": open, bandwidth 1000 bytes/s\n"));
+                w.setBandwidth(a, b, 0);
                 same(true, w.sameAs(before));
                 // One way is cut already.
                 w.step("cut 0/1");
