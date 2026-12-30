@@ -213,6 +213,13 @@ impl World {
         jvm.objects.iter().flat_map(slots).filter(has).take(most).collect()
     }
 
+    /// The same places by their names: `Till.first`, `Box@4096.value`, `Object[3]@4096[1]`.
+    pub fn named_references_to(&self, of: (u32, u32), object: i64, most: usize) -> Vec<String> {
+        let Some(jvm) = self.process_of(of).and_then(|p| p.jvm()) else { return vec![] };
+        let places = self.references_to(of, object, most);
+        places.into_iter().filter_map(|at| Some(jvm.typed(at)?.name)).collect()
+    }
+
     /// Of each loaded class of this name, with its package or without: its whole name, its fields (those of the classes
     /// above too, and its static ones), and its methods.
     pub fn members_named(&self, of: (u32, u32), class: &str) -> Vec<(String, Vec<String>, Vec<String>)> {

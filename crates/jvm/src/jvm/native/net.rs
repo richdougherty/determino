@@ -657,7 +657,7 @@ impl Jvm {
                 code.add(&[Local(1), ReturnValue]).mark(1).add(&[Const(0), ReturnValue]);
                 code.mark(0).add(&[If(self::If::Lt, label(1)), Const(1), ReturnValue]).end()
             }
-            "fdLimit()I" => vec![Const(crate::guest::calls::MOST_OPEN as i64), ReturnValue],
+            "fdLimit()I" => vec![MostOpen, ReturnValue],
             _ => return None,
         })
     }

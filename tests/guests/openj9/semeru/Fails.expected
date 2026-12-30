@@ -1,0 +1,132 @@
+A0
+java.lang.ExceptionInInitializerError
+	at java.base/java.lang.J9VMInternals.recordInitializationFailure(J9VMInternals.java:193)
+	at Fails.lambda$main$0(Unknown Source)
+	at Fails.go(Unknown Source)
+	at Fails.main(Unknown Source)
+Caused by: java.lang.IllegalStateException: no
+	at Fails$A.boom(Unknown Source)
+	at Fails$A.<clinit>(Unknown Source)
+	... 3 more
+Caused by: java.lang.RuntimeException: why
+	... 5 more
+class java.lang.IllegalStateException|no|java.lang.RuntimeException: why
+A1
+java.lang.NoClassDefFoundError: Fails$A (initialization failure)
+	at java.base/java.lang.J9VMInternals.initializationAlreadyFailed(J9VMInternals.java:163)
+	at Fails.lambda$main$0(Unknown Source)
+	at Fails.go(Unknown Source)
+	at Fails.main(Unknown Source)
+Caused by: java.lang.ExceptionInInitializerError
+	at java.base/java.lang.J9VMInternals.recordInitializationFailure(J9VMInternals.java:193)
+	... 3 more
+Caused by: java.lang.IllegalStateException: no
+	at Fails$A.boom(Unknown Source)
+	at Fails$A.<clinit>(Unknown Source)
+	... 3 more
+Caused by: java.lang.RuntimeException: why
+	... 5 more
+class java.lang.ExceptionInInitializerError|null|java.lang.IllegalStateException: no
+B0
+java.lang.StackOverflowError
+	at Fails$B.<clinit>(Unknown Source)
+	at Fails.lambda$main$1(Unknown Source)
+	at Fails.go(Unknown Source)
+	at Fails.main(Unknown Source)
+none
+B1
+java.lang.NoClassDefFoundError: Fails$B (initialization failure)
+	at java.base/java.lang.J9VMInternals.initializationAlreadyFailed(J9VMInternals.java:163)
+	at Fails.lambda$main$1(Unknown Source)
+	at Fails.go(Unknown Source)
+	at Fails.main(Unknown Source)
+Caused by: java.lang.StackOverflowError
+	at Fails$B.<clinit>(Unknown Source)
+	... 3 more
+class java.lang.StackOverflowError|null|null
+D0
+java.lang.NoClassDefFoundError: Fails$A (initialization failure)
+	at java.base/java.lang.J9VMInternals.initializationAlreadyFailed(J9VMInternals.java:163)
+	at Fails.lambda$main$2(Unknown Source)
+	at Fails.go(Unknown Source)
+	at Fails.main(Unknown Source)
+Caused by: java.lang.ExceptionInInitializerError
+	at java.base/java.lang.J9VMInternals.recordInitializationFailure(J9VMInternals.java:193)
+	at Fails.lambda$main$0(Unknown Source)
+	... 2 more
+Caused by: java.lang.IllegalStateException: no
+	at Fails$A.boom(Unknown Source)
+	at Fails$A.<clinit>(Unknown Source)
+	... 3 more
+Caused by: java.lang.RuntimeException: why
+	... 5 more
+class java.lang.ExceptionInInitializerError|null|java.lang.IllegalStateException: no
+D1
+java.lang.NoClassDefFoundError: Fails$D (initialization failure)
+	at java.base/java.lang.J9VMInternals.initializationAlreadyFailed(J9VMInternals.java:163)
+	at Fails.lambda$main$2(Unknown Source)
+	at Fails.go(Unknown Source)
+	at Fails.main(Unknown Source)
+Caused by: java.lang.NoClassDefFoundError: Fails$A (initialization failure)
+	... 4 more
+Caused by: java.lang.ExceptionInInitializerError
+	at java.base/java.lang.J9VMInternals.recordInitializationFailure(J9VMInternals.java:193)
+	at Fails.lambda$main$0(Unknown Source)
+	... 2 more
+Caused by: java.lang.IllegalStateException: no
+	at Fails$A.boom(Unknown Source)
+	at Fails$A.<clinit>(Unknown Source)
+	... 3 more
+Caused by: java.lang.RuntimeException: why
+	... 5 more
+class java.lang.NoClassDefFoundError|Fails$A (initialization failure)|java.lang.ExceptionInInitializerError
+newD0
+java.lang.NoClassDefFoundError: Fails$D (initialization failure)
+	at java.base/java.lang.J9VMInternals.initializationAlreadyFailed(J9VMInternals.java:163)
+	at Fails.lambda$main$3(Unknown Source)
+	at Fails.go(Unknown Source)
+	at Fails.main(Unknown Source)
+Caused by: java.lang.NoClassDefFoundError: Fails$A (initialization failure)
+	at java.base/java.lang.J9VMInternals.initializationAlreadyFailed(J9VMInternals.java:163)
+	at Fails.lambda$main$2(Unknown Source)
+	... 2 more
+Caused by: java.lang.ExceptionInInitializerError
+	at java.base/java.lang.J9VMInternals.recordInitializationFailure(J9VMInternals.java:193)
+	at Fails.lambda$main$0(Unknown Source)
+	... 2 more
+Caused by: java.lang.IllegalStateException: no
+	at Fails$A.boom(Unknown Source)
+	at Fails$A.<clinit>(Unknown Source)
+	... 3 more
+Caused by: java.lang.RuntimeException: why
+	... 5 more
+class java.lang.NoClassDefFoundError|Fails$A (initialization failure)|java.lang.ExceptionInInitializerError
+newD1
+java.lang.NoClassDefFoundError: Fails$D (initialization failure)
+	at java.base/java.lang.J9VMInternals.initializationAlreadyFailed(J9VMInternals.java:163)
+	at Fails.lambda$main$3(Unknown Source)
+	at Fails.go(Unknown Source)
+	at Fails.main(Unknown Source)
+Caused by: java.lang.NoClassDefFoundError: Fails$A (initialization failure)
+	at java.base/java.lang.J9VMInternals.initializationAlreadyFailed(J9VMInternals.java:163)
+	at Fails.lambda$main$2(Unknown Source)
+	... 2 more
+Caused by: java.lang.ExceptionInInitializerError
+	at java.base/java.lang.J9VMInternals.recordInitializationFailure(J9VMInternals.java:193)
+	at Fails.lambda$main$0(Unknown Source)
+	... 2 more
+Caused by: java.lang.IllegalStateException: no
+	at Fails$A.boom(Unknown Source)
+	at Fails$A.<clinit>(Unknown Source)
+	... 3 more
+Caused by: java.lang.RuntimeException: why
+	... 5 more
+class java.lang.NoClassDefFoundError|Fails$A (initialization failure)|java.lang.ExceptionInInitializerError
+begins M
+begins K
+begins I
+begins N
+begins O
+1
+begins Q
+1

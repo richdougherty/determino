@@ -179,7 +179,14 @@ class Machine(_ProcessBase):
         """Limits free disk space to the given number of 4096-byte pages. On Linux, a write with room for part of its bytes
         writes only those, and the next write fails; on macOS and Windows, a write that does not fit writes nothing. Passing
         None removes the space limit."""
-        self._world.step(f"room {self.number}/{-1 if pages is None else pages}")
+        self._world.step(f"disk-space {self.number}/{-1 if pages is None else pages}")
+
+    def limit_open_files(self, count: Optional[int]) -> None:
+        """Limits how many files, sockets and pipes each process of the machine can have open, like `ulimit -n`. At the limit,
+        opening another fails with "Too many open files"; on Windows, a file fails with "The system cannot open the file".
+        A limit below what is already open closes nothing. It stays after a power failure. Passing None restores the usual
+        limit of 1024."""
+        self._world.step(f"open-files {self.number}/{-1 if count is None else count}")
 
     def flip_bit(self, path: str, byte: int, bit: int = 0) -> None:
         """Flips one bit (0 to 7) of a byte of a file on the machine's drive, as when stored data decays. No program wrote

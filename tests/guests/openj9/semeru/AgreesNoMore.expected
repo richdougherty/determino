@@ -1,0 +1,3 @@
+java.lang.LinkageError: loading constraint violation: loader "AgreesNoMore$Own@..." previously initiated loading for a different type with name "AgreesNoMore$Other" defined by loader "AgreesNoMore$Own@..."
+there: true
+java.lang.LinkageError: loading constraint violation: loader "AgreesNoMore$Own@..." previously initiated loading for a different type with name "AgreesNoMore$Other" defined by loader "AgreesNoMore$Own@..."

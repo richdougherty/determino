@@ -6,10 +6,10 @@ use crate::guest::{stop, Stop};
 use crate::jvm::classfile::{ClassFile, Const, NO_TEXT, TOO_SHORT};
 use crate::jvm::layout::Width;
 use crate::jvm::link::{call, class_in, slots, types, INTERFACE, SPECIAL, STATICALLY, VIRTUAL};
-use crate::jvm::loaders::{hidden_name, seen_by, shown};
+use crate::jvm::loaders::{hidden_name, plain, seen_by, shown};
 use crate::jvm::native::files::{label, Code};
 use crate::jvm::native::reflect::box_of;
-use crate::jvm::{Asked, Do, Element, Handler, If, Ins, Jvm, Ref, Tail, Trouble, Ty};
+use crate::jvm::{Asked, Do, Element, Flavour, Handler, If, Ins, Jvm, Ref, Tail, Trouble, Ty};
 use serde::{Deserialize, Serialize};
 use Ins::*;
 
@@ -123,7 +123,7 @@ impl Jvm {
         if self.loader_of(by) > 0 {
             // Each is looked for in turn, and may not be there or not be for this class.
             for d in takes.iter().chain([&gives]).filter(|d| d.len() > 1) {
-                code.extend([self.mirror_of(d), Sees(by), Pop(1)]);
+                code.extend([self.mirror_of(d), Sees(by, true), Pop(1)]);
             }
         }
         code.push(self.mirror_of(gives));
@@ -154,16 +154,70 @@ impl Jvm {
         ask.extend(self.static_arguments(class, &file, index)?);
         let number = if self.version.is_earlier() { "I" } else { "" };
         let link = format!("linkCallSite({OBJECT}{number}{OBJECT}{OBJECT}{OBJECT}{OBJECT}[{OBJECT})L{MEMBER};");
+        if self.flavour == Flavour::OpenJ9 {
+            let takes = slots(&types(&descriptor).0);
+            return Ok(self.linking_once(site, takes, ask, &link));
+        }
         Ok(self.linking(site, Some(Asked::Site(site)), ask, &link))
     }
 
-    fn linking(&mut self, site: u32, keeps: Option<Asked>, ask: Vec<Ins>, link: &str) -> u32 {
+    /// OpenJ9 asks a bootstrap method once, whatever it throws. If that isn't a call site, the call is linked to code that
+    /// throws a new error at each call, always because of the same object. What fails before the bootstrap is asked, such as
+    /// the classes of the call's type, isn't kept.
+    fn linking_once(&mut self, site: u32, takes: u32, ask: Vec<Ins>, link: &str) -> u32 {
+        const FAILED: &str = "java/lang/BootstrapMethodError";
+        const THROWABLE: &str = "java/lang/Throwable";
+        let [known, unknown] = [(Local(takes as u16), 1), (Const(0), 0)].map(|(cause, with)| {
+            let init = self.refer(call(SPECIAL, FAILED, &format!("<init>(L{THROWABLE};)V")));
+            let code = vec![self.refer(Ref::New(FAILED.into())), Dup(1, 0), cause, init, Throw];
+            self.made(
+                &format!("throw that the bootstrap of a call of {takes} and {with} failed"),
+                takes + with,
+                takes + with,
+                code,
+            )
+        });
+        let mut code = Code::new(&[LinkBegins]);
+        code.add(&self.link_code(site, ask, link));
+        let at = code.len();
+        let is_one = self.refer(Ref::InstanceOf(FAILED.into()));
+        let cause = self.refer(call(VIRTUAL, THROWABLE, &format!("getCause()L{THROWABLE};")));
+        let message = self.refer(call(VIRTUAL, THROWABLE, &format!("getMessage(){TEXT}")));
+        let cast = self.refer(call(VIRTUAL, "java/lang/Class", &format!("cast({OBJECT}){OBJECT}")));
+        code.add(&[SetLocal(1), Local(1), is_one, If(self::If::Eq, label(0))]);
+        code.add(&[Local(1), cause, SetLocal(2), Local(2), If(self::If::Ne, label(1))]);
+        // Without a cause the library takes its message for one, and that can't be, unless it has none either.
+        code.add(&[self.refer(Ref::Mirror(THROWABLE.into())), Local(1), message, cast, Pop(1)]);
+        code.add(&[Const(unknown as i64), Const(0), Links(site), Return]);
+        code.mark(1).add(&[Local(2), SetLocal(1)]);
+        code.mark(0).add(&[Const(known as i64), Local(1), Links(site), Return]);
+        let fails = code.len();
+        code.add(&[LinkFails(None), Throw]);
+        let code = code.end();
+        // The call of `linkCallSite`: right before what takes its answer apart.
+        let asks =
+            code[..at as usize].iter().rposition(|i| *i == Local(0)).expect("the array that it answers in") as u32;
+        let asks =
+            code[..asks as usize].iter().rposition(|i| *i == Local(0)).expect("the same, that it is given") as u32 + 1;
+        let m = self.made(&format!("the linking of the call {site}"), 0, 3, code);
+        let of = |from, to, at| Handler { from, to, at, class: None };
+        self.methods[m as usize].handlers = vec![of(asks, asks + 1, at), of(1, fails, fails)];
+        m
+    }
+
+    /// The JDK's code is asked, with an array to answer in, and the call linked to that.
+    fn link_code(&mut self, site: u32, ask: Vec<Ins>, link: &str) -> Vec<Ins> {
         let mut code = vec![Const(1), self.refer(Ref::NewArray(format!("[{OBJECT}"))), SetLocal(0)];
         code.extend(ask);
         code.extend([Local(0), self.refer(call(STATICALLY, NATIVES, link))]);
         code.push(self.get(MEMBER, "method", HELD));
         code.extend(self.word(RESOLVED, "vmtarget"));
         code.extend([Local(0), Const(0), GetElement(Element::Reference), Links(site), Return]);
+        code
+    }
+
+    fn linking(&mut self, site: u32, keeps: Option<Asked>, ask: Vec<Ins>, link: &str) -> u32 {
+        let code = self.link_code(site, ask, link);
         self.made_linking(&format!("the linking of the call {site}"), keeps, 1, code)
     }
 
@@ -328,7 +382,12 @@ impl Jvm {
                     code.extend([self.refer(Ref::Text(descriptor.into())), Const(sort | (*kind as i64) << KIND)]);
                     code.extend([Const(self.mirror(class)), Const(0), FindMember, Pop(4)]);
                 }
-                code.extend([Const(self.mirror(class)), Const(*kind as i64), self.refer(Ref::Mirror(of)), Sees(class)]);
+                code.extend([
+                    Const(self.mirror(class)),
+                    Const(*kind as i64),
+                    self.refer(Ref::Mirror(of)),
+                    Sees(class, false),
+                ]);
                 code.push(self.refer(Ref::Text(name.into())));
                 match *kind as i64 {
                     ..=PUT_STATIC => code.push(self.mirror_of(&self.types_seen(class, descriptor))),
@@ -593,6 +652,14 @@ impl Jvm {
     pub(crate) fn is_as_asked_for(&self, file: &ClassFile, name: Option<&str>) -> Result<(), Trouble> {
         let (newest, is) = (self.version.0 + 44, file.version);
         if is > newest {
+            if self.flavour == Flavour::OpenJ9 {
+                let of = plain(&file.name);
+                let what = format!(
+                    "JVMCFRE199E bad major version {is}.0 of class={of}, the maximum supported major version is \
+                     {newest}.0; offset=6"
+                );
+                return Err(Trouble::Throw("java/lang/UnsupportedClassVersionError", Some(what)));
+            }
             let what = format!(
                 "{} has been compiled by a more recent version of the Java Runtime (class file version {is}.0), this \
                  version of the Java Runtime only recognizes class file versions up to {newest}.0",
@@ -601,7 +668,11 @@ impl Jvm {
             return Err(Trouble::Throw("java/lang/UnsupportedClassVersionError", Some(what)));
         }
         if let Some(name) = name.filter(|n| *n != file.name) {
-            let what = format!("{name} (wrong name: {})", file.name);
+            let (first, second) = match self.flavour {
+                Flavour::HotSpot => (name, &*file.name),
+                Flavour::OpenJ9 => (&*file.name, name),
+            };
+            let what = format!("{first} (wrong name: {second})");
             return Err(Trouble::Throw("java/lang/NoClassDefFoundError", Some(what)));
         }
         Ok(())
@@ -618,12 +689,22 @@ impl Jvm {
     ) -> Result<ClassFile, Trouble> {
         if let Some(magic) = bytes.first_chunk().map(|b| u32::from_be_bytes(*b)).filter(|m| *m != 0xcafe_babe) {
             let of = name.unwrap_or("<Unknown>");
-            let what = format!("Incompatible magic value {magic} in class file {of}");
+            let what = match self.flavour {
+                Flavour::HotSpot => format!("Incompatible magic value {magic} in class file {of}"),
+                Flavour::OpenJ9 => format!("JVMCFRE076 bad magic number; class={of}, offset=0"),
+            };
             return Err(Trouble::Throw("java/lang/ClassFormatError", Some(what)));
         }
         let mut file = match ClassFile::read(bytes) {
             Err(s) if s.0 == TOO_SHORT => {
-                return Err(Trouble::Throw("java/lang/ClassFormatError", Some("Truncated class file".into())));
+                let what = match self.flavour {
+                    Flavour::HotSpot => "Truncated class file".into(),
+                    Flavour::OpenJ9 => {
+                        let (of, at) = (name.unwrap_or("<Unknown>"), bytes.len());
+                        format!("JVMCFRE113 unexpected EOF; class={of}, offset={at}")
+                    }
+                };
+                return Err(Trouble::Throw("java/lang/ClassFormatError", Some(what)));
             }
             Err(s) if s.0.starts_with(NO_TEXT) => {
                 let i = s.0.trim_start_matches(NO_TEXT);

@@ -22,7 +22,7 @@ impl World {
     ///
     /// Each was tried on a copy, so each can be done. Time and the clocks aren't among them: see [`Step::Tick`],
     /// [`Step::Set`]. Nor are those of the disk that need a place to be chosen: [`Step::Refuse`], [`Step::Tear`],
-    /// [`Step::Rot`], [`Step::Room`].
+    /// [`Step::Rot`], [`Step::DiskSpace`].
     pub fn faults(&self) -> Result<Vec<(Part, Step)>, Stop> {
         use Step::*;
         let mut all = vec![];

@@ -66,7 +66,8 @@ what comes from outside, on the current machine
   tick SECONDS           so much time goes by
   clock SECONDS          somebody puts the wall clock forward by so much; or back, with a minus
   power                  the power fails, and the machine starts again with what its disk kept
-  room PAGES             its disk is full but for so many pages of 4096 bytes; `room all`: no longer
+  disk-space PAGES       its disk is full but for so many pages of 4096 bytes; `disk-space all`: no longer
+  open-files COUNT       each process can have so many files and sockets open; `open-files default`: the usual 1024
   cut N, mend N          nothing gets from this machine to machine N any more, nor back; or it does again
   latency N SECONDS      what this machine and machine N send each other takes so long from now on; 0: no time
   kill [N], term [N]     process N ends at once; or is asked to, as by Ctrl-C. Without N: the current thread's
@@ -85,6 +86,7 @@ what changed
   who WHAT               who stored the value last: the thread, the method and line, and the step. WHAT is a static field,
                          a field of an object or an element, as for `print`
   born WHAT              where the object was made: the thread, the method and line, and the step
+  references (refs) WHAT the fields and elements that refer to the object, not local variables
   accesses POINT...      what the current thread would load, store and lock if it went on alone from here to a point;
                          nothing moves
   conflicts THREAD POINT... where the current thread and that one meet, each on its way to a point: the values that one of
@@ -626,6 +628,14 @@ class Debugger:
         found = self.object_named(" ".join(words))
         self.say(f"{found!r}: {self.origin_said(found._process._id, address(found), True)}")
 
+    def do_references(self, words: list[str]) -> None:
+        if not words:
+            raise Refused("references WHAT: the fields and elements that refer to the object")
+        found = self.object_named(" ".join(words))
+        places = found._process.references_to(found, 101)
+        self.say("\n".join(places[:100] + ["and more"] * (len(places) > 100))
+                 or f"no field and no element refers to {found!r}; a thread's local variables are not looked at")
+
     def do_observe(self, words: list[str]) -> None:
         if words in (["on"], ["off"]):
             if self.observes != (words == ["on"]):
@@ -858,7 +868,7 @@ class Debugger:
         points = [as_point(p) for p in self.checked(self.points_in(words))] or self.points
         if not points:
             raise Refused("missing target: specify a point or a breakpoint")
-        at = self.world.back_to(*points)
+        at = self.world.reverse_continue(*points)
         if at is None:
             raise Refused("no thread has been there since the beginning")
         self.who, self.number, self.call = at.who, at.who[0], 0
@@ -991,10 +1001,15 @@ class Debugger:
         self.who, self.call = (self.number, 0, 0), 0
         self.show_place()
 
-    def do_room(self, words: list[str]) -> None:
+    def do_disk_space(self, words: list[str]) -> None:
         pages = None if words[0] == "all" else int(words[0])
         self.machine.limit_disk_space(pages)
         self.says_on(self.number, "limit_disk_space", pages)
+
+    def do_open_files(self, words: list[str]) -> None:
+        count = None if words[0] == "default" else int(words[0])
+        self.machine.limit_open_files(count)
+        self.says_on(self.number, "limit_open_files", count)
 
     def other_machine(self, words: list[str]) -> determino.Machine:
         n = int(words[0])
@@ -1227,6 +1242,7 @@ COMMANDS = {
     "changes": Command(Debugger.do_changes),
     "who": Command(Debugger.do_who),
     "born": Command(Debugger.do_born),
+    "references": Command(Debugger.do_references, short=("refs",)),
     "traffic": Command(Debugger.do_traffic),
     "accesses": Command(Debugger.do_accesses),
     "conflicts": Command(Debugger.do_conflicts),
@@ -1254,7 +1270,8 @@ COMMANDS = {
     "tick": Command(Debugger.do_tick, Effect.WORLD),
     "clock": Command(Debugger.do_clock, Effect.WORLD),
     "power": Command(Debugger.do_power, Effect.WORLD),
-    "room": Command(Debugger.do_room, Effect.WORLD),
+    "disk-space": Command(Debugger.do_disk_space, Effect.WORLD),
+    "open-files": Command(Debugger.do_open_files, Effect.WORLD),
     "cut": Command(Debugger.do_cut, Effect.WORLD),
     "mend": Command(Debugger.do_mend, Effect.WORLD),
     "latency": Command(Debugger.do_latency, Effect.WORLD),

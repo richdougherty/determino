@@ -1,0 +1,13 @@
+true false
+not measured: blocked -1, waited -1
+true
+after a sleep: blocked 0, waited 2
+after a park: blocked 0, waited 5
+it is blocked: blocked 4, waited 0
+it waits: blocked 4, waited 2
+it is notified: blocked 4, waited 5
+it has the monitor again: blocked 4, waited 5
+not measured: blocked -1, waited -1
+switched on in its sleep: blocked 0, waited 0
+what was before is forgotten: blocked 0, waited 0
+its next sleep: blocked 0, waited 2

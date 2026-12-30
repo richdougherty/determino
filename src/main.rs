@@ -54,7 +54,7 @@ STEP             take it: 0/0/1 (machine/process/thread), drain 0/0/1, older 0/0
                  that were put off, in the first way), reach 0/0/7/2 (on POWER: number 7 of what is on its way, see
                  look memory, comes to thread 2),
                  tick 0/5000000 (machine/cycles), set 0/-1000 (wall clock, ns), slew 0/500 (billionths),
-                 room 0/4 (on Linux: the disk is full but for 4 pages of 4096 bytes; room 0/-1: always enough),
+                 disk-space 0/4 (on Linux: the disk is full but for 4 pages of 4096 bytes; disk-space 0/-1: always enough),
                  refuse 0/12/0 (on ext4: the drive will not write page 0 of file 12 when it next gets it),
                  tear 0/12/0/512/1024 (on ext4: of that page the drive has written these bytes, and not the rest yet),
                  send 0/12, page 0/12/0, commit 0, written 0/7 (the disk's own), power 0,

@@ -89,10 +89,11 @@ class Exports(unittest.TestCase):
         self.assertEqual(jvm.status, 0, said)
 
     def test_what_comes_from_outside(self):
-        text = self.again("Hasty", "break Hasty.main", "go", "tick 1.5", "clock -3", "room 7", "room all", "type a \"b\" \\ é",
+        text = self.again("Hasty", "break Hasty.main", "go", "tick 1.5", "clock -3", "disk-space 7", "disk-space all", "open-files 9", "open-files default", "type a \"b\" \\ é",
                           "settle", "set Hasty.plain = 3", "chaos 5", "hold disk", "delete 0", "go")
         for line in ('world.run(until="Hasty.main")',
-                     "jvm.tick(1.5)", "jvm.shift_clock(-3.0)", "jvm.limit_disk_space(7)", "jvm.limit_disk_space(None)", "jvm.settle()",
+                     "jvm.tick(1.5)", "jvm.shift_clock(-3.0)", "jvm.limit_disk_space(7)", "jvm.limit_disk_space(None)", "jvm.limit_open_files(9)",
+                     "jvm.limit_open_files(None)", "jvm.settle()",
                      'jvm.change("Hasty.plain", 3)', 'world.run(hold=["disk"], chaos=5)'):
             self.assertIn(f"    {line}\n", text)
 
@@ -495,6 +496,8 @@ class Talks(unittest.TestCase):
         self.assertRegex(self.say("born till.names"), r"made by .* at shop\.Till\.<init>:9, step \d+$")
         self.assertRegex(self.say("born args"), r"^<java\.lang\.String\[\]@\d+>: made by 0/0/0 \"main\" at the JVM's call of main, step \d+$")
         self.assertIn("which has no address here", self.say("born till.balance"))
+        self.assertRegex(self.say("references till.names"), r"^shop\.Till@\d+\.names$")
+        self.assertIn("no field and no element refers to <shop.Till@", self.say("refs till"))
         # The notes go back with the world: the payment before this one stored the balance then.
         before = self.say("who till.balance")
         self.assertRegex(self.say("rline", "who till.balance"), r"\ntill\.balance = 3: " + by + r"pay:15, step \d+$")
@@ -583,7 +586,7 @@ class Talks(unittest.TestCase):
         self.assertIn("main at shop.Till.main:32", self.say("go"))
 
     def test_all_commands_are_told_of(self):
-        for name in [n[3:] for n in dir(Debugger) if n.startswith("do_")]:
+        for name in [n[3:].replace("_", "-") for n in dir(Debugger) if n.startswith("do_")]:
             self.assertIn(name, HELP + " help", name)
             self.assertIn(name, COMMANDS)
         for name in [*COMMANDS, *QUIT]:
@@ -619,7 +622,7 @@ class Talks(unittest.TestCase):
         # What can't be done is refused, and why.
         self.assertEqual(self.say("faults 99"), f"there is no fault 99: `faults` lists {count}")
         self.assertIn('no step is written "wander 1"', self.say("faults wander 1"))
-        self.assertIn("not a fault that can be done now: room 0/2", self.say("faults room 0/2"))
+        self.assertIn("not a fault that can be done now: disk-space 0/2", self.say("faults disk-space 0/2"))
         self.assertIn("not a fault that can be done now: lose 7", self.say("faults lose 7"))
 
     def machines(self, count):

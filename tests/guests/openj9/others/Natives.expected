@@ -1,0 +1,6 @@
+java.lang.UnsatisfiedLinkError: Natives.of(Ljava/lang/String;[I)I, because of null
+java.lang.UnsatisfiedLinkError: Natives.of(Ljava/lang/String;[I)I, because of null
+java.lang.UnsatisfiedLinkError: Natives.other()J, because of null
+java.lang.UnsatisfiedLinkError: Natives.registerNatives()V, because of null
+java.lang.reflect.InvocationTargetException, because of java.lang.UnsatisfiedLinkError: Natives.other()J
+main false

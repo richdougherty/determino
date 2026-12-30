@@ -1,0 +1,17 @@
+Exception in thread "main" java.net.SocketException: Unsupported address type
+	at java.base/sun.nio.ch.Net.newSocketException(Net.java:203)
+	at java.base/sun.nio.ch.Net.translateToSocketException(Net.java:185)
+	at java.base/sun.nio.ch.Net.translateException(Net.java:219)
+	at java.base/sun.nio.ch.Net.translateException(Net.java:225)
+	at java.base/sun.nio.ch.ServerSocketAdaptor.bind(ServerSocketAdaptor.java:91)
+	at jdk.httpserver/sun.net.httpserver.ServerImpl.<init>(ServerImpl.java:148)
+	at jdk.httpserver/sun.net.httpserver.HttpServerImpl.<init>(HttpServerImpl.java:50)
+	at jdk.httpserver/sun.net.httpserver.DefaultHttpServerProvider.createHttpServer(DefaultHttpServerProvider.java:35)
+	at jdk.httpserver/com.sun.net.httpserver.HttpServer.create(HttpServer.java:152)
+	at OverSix.main(Unknown Source)
+Caused by: java.nio.channels.UnsupportedAddressTypeException
+	at java.base/sun.nio.ch.Net.checkAddress(Net.java:159)
+	at java.base/sun.nio.ch.ServerSocketChannelImpl.netBind(ServerSocketChannelImpl.java:337)
+	at java.base/sun.nio.ch.ServerSocketChannelImpl.bind(ServerSocketChannelImpl.java:301)
+	at java.base/sun.nio.ch.ServerSocketAdaptor.bind(ServerSocketAdaptor.java:89)
+	... 5 more

@@ -38,7 +38,7 @@ class Java(unittest.TestCase):
             self.assertIn('"one"\n    at Embrace.takes:13', wrong)
             self.assertIn('"two"\n    at Embrace.takes:13', wrong)
             world = determino.World.load(file)
-            self.assertEqual(world.back_to("Embrace.takes:9").calls[0].line, 9)
+            self.assertEqual(world.reverse_continue("Embrace.takes:9").calls[0].line, 9)
 
     def test_a_run_under_chaos(self):
         status, out, wrong = self.runs("--chaos", "3", "-cp", CLASSES, "Sound")

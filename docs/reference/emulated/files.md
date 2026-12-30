@@ -11,7 +11,7 @@ Each machine has a disk of inodes and an operating system that behaves like Linu
 
 ## The operating system
 
-- A process has file numbers pointing to the machine's open files, each with a position. The lowest free number is assigned, at most 1,024. Flags and error names are Linux's.
+- A process has file numbers pointing to the machine's open files, each with a position. The lowest free number is assigned, at most 1,024 unless the script sets [another limit](#a-limit-on-open-files). Flags and error names are Linux's.
 - Console input can be read: `machine.type("text")` (the step `type 0 TEXT`) types a line, and a read waits for it. `machine.console` holds what was written.
 - Random bytes come from the machine. They are the same in every run unless a seed sets another sequence ([jvm.md](jvm.md#what-java-leaves-open)).
 
@@ -136,13 +136,13 @@ Real Linux 6.18 showed all but the last two behaviours (on ext4 and in-memory fi
 
 ## A full disk
 
-There is always room until the script takes the step `room 0/4`, which leaves machine 0's disk full except for 4 pages of 4096 bytes. `room 0/0` leaves no free pages, and `room 0/-1` ends the limit.
+There is always room until the script takes the step `disk-space 0/4`, which leaves machine 0's disk full except for 4 pages of 4096 bytes. `disk-space 0/0` leaves no free pages, and `disk-space 0/-1` ends the limit.
 
 - On Linux, a write that finds room for part of its bytes writes those bytes and reports how many. The next write fails with "No space left on device". Many programs expect only the failure.
 - On macOS and Windows, a write that does not fit writes nothing and fails. Windows says "There is not enough space on the disk". `Files.write` still leaves a shorter file, because it writes in pieces of 8 KB.
 - On Windows, a longer file takes space even with nothing in it, so `setLength` can fail as well.
 - `getFreeSpace` and `getUsableSpace` report how much space is left.
-- Starting in Linux 6.16, a long write requests several pages at once and writes nothing if fewer are available. Use `room 0/0` for that case.
+- Starting in Linux 6.16, a long write requests several pages at once and writes nothing if fewer are available. Use `disk-space 0/0` for that case.
 - A write into pages the file already has always succeeds. A new directory takes one page. An empty file, a longer file with nothing in it (`setLength`, except on Windows), a link, and another name take no pages.
 - Space that is deleted, truncated, or lost in a power failure becomes free again immediately.
 
@@ -176,6 +176,19 @@ Stored data can change without a write: a drive returns a bit other than the one
 - It is not available on `disk="btrfs"` and `disk="apfs"`. btrfs keeps a checksum of each block and reports a read error for a block that does not match, which is not modelled.
 - Simplified: a real kernel can still hold the page in memory and return the old byte until it reads the page from the drive again. Here every read after the step returns the new byte.
 - A class that the JVM has loaded is not affected by a change to its class file.
+
+## A limit on open files
+
+`machine.limit_open_files(64)` (in Java `limitOpenFiles(64)`, as a step `open-files 0/64`) allows each process of the machine 64 open files, sockets, pipes, and selectors, like `ulimit -n 64`. `limit_open_files(None)` restores the usual limit of 1024. Unlike a call that a script makes fail, the limit applies to every call until the program closes something, so a leak shows up as it would in production.
+
+- At the limit, each call fails with "Too many open files": an `IOException`, a `FileNotFoundException`, a `FileSystemException`, or a `SocketException`. A file that the call would have made is not made. The messages on Linux match a real JVM's on Linux 6.18.
+- `accept` fails too, and the connection stays in the queue. A server that calls `accept` again at once spins.
+- Some objects use several numbers: a selector or a pipe on Linux uses two, and so does a directory stream (`Files.list`, `Files.newDirectoryStream`) until it is closed.
+- A limit below what is already open closes nothing. New files open once the process is below the limit.
+- The JVM's own files count too, so the number left for the program is smaller. `machine.look("os")` lists what each process has open.
+- The JVM can still load the JDK's classes at the limit.
+- On Windows, files fail with "The system cannot open the file" and sockets with "Too many open files" or "Too many open sockets". A real Windows has no such setting, and its limit is far higher. The words were not compared with a real Windows, and an open directory stream does not count there.
+- On a real Linux, a thread that waits in `accept` already holds the number for the next connection. Here it gets one when the connection arrives.
 
 ## The order of a directory's names
 

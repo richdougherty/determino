@@ -117,7 +117,7 @@ What the program sent cannot be undone, so this world cannot go back. If you set
 
 ```python
 past = world.copy()
-past.back_to("Server.main")
+past.reverse_continue("Server.main")
 print(past.machines[0].status, world.machines[0].status)
 ```
 

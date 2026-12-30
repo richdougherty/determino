@@ -9,6 +9,7 @@ mod windows;
 use super::Machine;
 use crate::disk::system::System;
 use crate::disk::Error;
+use crate::guest::CreateKind;
 
 /// A system's table.
 pub(crate) fn rules(system: System) -> &'static Rules {
@@ -103,12 +104,24 @@ pub(crate) struct Rules {
     pub close_wakes_all: bool,
     /// A write that is stopped by an error or a shutdown says how much it had sent.
     pub tells_partial_sends: bool,
+    /// What it says when a process that asks for a socket has as much open as it may.
+    pub no_more_sockets: Error,
     /// A connection to a path that isn't there is refused; else it says that there is none.
     pub no_name_is_refused: bool,
     /// A connection to a path of another kind of file says that it is no socket; else it is refused.
     pub only_sockets_are_connected: bool,
     /// It sends the end first, if it sends both that and a reset.
     pub ends_before_it_resets: bool,
+}
+
+impl Rules {
+    /// What it says when a process that asks for one of these has as much open as it may.
+    pub(crate) fn when_full(&self, kind: CreateKind) -> Error {
+        match kind {
+            CreateKind::Socket(_) | CreateKind::SocketOfIpv6(_) | CreateKind::Dead => self.no_more_sockets,
+            _ => "EMFILE",
+        }
+    }
 }
 
 impl Machine {

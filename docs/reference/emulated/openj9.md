@@ -2,7 +2,16 @@
 
 To run a machine on OpenJ9 (the JVM in IBM Semeru), set `jvm="openj9"` in `world.java(...)` (`.jvm("openj9")` in Java, `--jvm openj9` in the debugger, or `jvm:openj9` in the Rust program). Without this setting, the JVM is HotSpot. One world can hold machines of both kinds; all JVMs in one machine are of the same kind. It requires 64-bit Linux with JDK 21 or 25; anything else is refused.
 
-The machine uses HotSpot's classes from the JDK you provide and models OpenJ9 behaviour underneath them. This implementation was compared with Semeru 21.0.13 and 25.0.5 (OpenJ9 0.63).
+This implementation was compared with Semeru 21.0.13 and 25.0.5 (OpenJ9 0.63).
+
+## Its class library
+
+OpenJ9 comes with its own versions of some JDK classes, such as `Thread`, `Class` and `Throwable`. The JDK you provide decides which ones the program sees:
+
+- **An IBM Semeru JDK** (`jdk="jdk-21-semeru", jvm="openj9"`): OpenJ9's own classes, as in production. Messages, line numbers in stack traces, reflection and the management beans are those of a Semeru. Such a JDK runs on OpenJ9 only.
+- **Any other JDK:** HotSpot's classes, with OpenJ9's behaviour underneath them. Use this when no Semeru is at hand. The rules for threads, monitors, memory and references are the same.
+
+Of the test programs, about 80 print on each Semeru exactly what they print on the real JVM. A dozen others depend on the computer they run on, or show a difference listed under [Not built](#not-built).
 
 ## Differences from HotSpot
 
@@ -17,6 +26,11 @@ The machine uses HotSpot's classes from the JDK you provide and models OpenJ9 be
 | Exception messages | "divide by zero", "Array index out of range: 3", "A incompatible with B", and none for a monitor that is not held. | |
 | A failed initializer | Later errors have the first error as their cause. | Later errors have a new error that refers to it. |
 | Stack traces | All frames. | At most 1,024 frames. |
+| Class file and verifier errors | Their first line has OpenJ9's number and text, such as `JVMVRFY012 stack shape inconsistent`, with the class, method and position. | |
+| An `UnsatisfiedLinkError` of a native method | Its stack trace begins at the caller. | It begins at the native method. |
+| References that only the object of a finalizer leads to | A weak or soft one is cleared in the same collection and is never queued. | They keep their object until the next collection. |
+| A stack overflow inside `ReentrantLock` and similar JDK classes | Thrown where it happens. | Some methods get extra stack to finish first. |
+| `NaN` results of calculations | The bits of the operand are kept as OpenJ9 keeps them. | |
 | Hash codes | Can be below 0. | Never below 0. |
 | Methods and constructors via reflection | In class file order. | In a different order. |
 | Thread IDs | `main` is 2; the next is 24. | `main` is 1. |
@@ -149,11 +163,10 @@ Some of these rows are weaker than HotSpot's, and the model then has results tha
 
 The JDK's Java code for an opaque access calls the method for a volatile one. The `-mixed` memories treat an opaque access as a plain one, because the JDK's code can already be compiled while the program's is interpreted.
 
-Not built:
+## Not built
 
 - The barrier that compiled code has after `new`.
 - s390x.
-
 - The levels of OpenJ9's compiler. There is one compile, and each rule [above](#its-compiler) is a choice in it, whatever the level.
 - One turn of a loop made ahead of the loop.
 - Loads that move past a plain `VarHandle` access to a static or a volatile field, or past a plain access by `Unsafe`. In OpenJ9's compiler only stores are held by such a load. Here nothing crosses it.
@@ -161,9 +174,10 @@ Not built:
 - Vector instructions in OpenJ9's compiled code.
 - `armv7` memory: choosing OpenJ9 there is refused. Its instructions for a 32-bit processor were not read.
 - macOS, Windows, and 32-bit platforms.
-- Where OpenJ9 replaces JDK Java classes with its own, a program sees HotSpot's classes. Line numbers in stack traces and messages when a library is not found can differ.
-- Error messages for class file and linking errors (`VerifyError`, `ClassFormatError`, `NoSuchMethodError`, `IllegalAccessError`) are HotSpot's.
-- OpenJ9's own threads other than the Finalizer thread, and what its management beans report.
+- With a JDK that is not a Semeru: OpenJ9's own Java classes. Line numbers in stack traces and messages when a library is not found can differ.
+- The lines after the first one of a `VerifyError`, and the texts for classes compiled with preview features.
+- OpenJ9's own threads other than the Finalizer thread. Its management beans report one memory pool named "tenured", no garbage collectors, no usage limits to watch, and no native thread IDs.
+- The order in which the verifier loads classes, and constraints between class loaders after one of them was collected.
 - IBM Semeru calls OpenSSL for digests, ciphers, RSA, and elliptic curves. Here, the JDK's Java classes do that work [block by block](#its-intrinsics), with the same results. A garbage collection can occur between two blocks. AES in ECB and CTR mode runs in Java on Semeru; here it takes the same steps as the other modes.
 - The vector instructions of OpenJ9's intrinsics. Each load is one array element, or up to 8 bytes where two arrays are compared. The order in which its code loads was not compared with a real OpenJ9.
 - OpenJ9's code for encoding text to ISO 8859-1 or ASCII. The Java code runs, as a call that is never inlined.

@@ -46,6 +46,7 @@ pub(super) const RULES: Rules = Rules {
 
     close_wakes_all: true,
     tells_partial_sends: false,
+    no_more_sockets: "WSAEMFILE",
     no_name_is_refused: true,
     only_sockets_are_connected: false,
     ends_before_it_resets: true,

@@ -123,6 +123,12 @@ fn copies(throw: u32) -> Vec<Ins> {
     code.add(&[Pop(1), Const(0), ReturnValue]).end()
 }
 
+/// So many bits of the long that is the first argument, from this one on.
+fn part(from: i64, bits: u32) -> [Ins; 6] {
+    let long = |what| Do(Ty::Long, what);
+    [LocalWide(0), Const(from), long(self::Do::Ushr), ConstWide((1 << bits) - 1), long(self::Do::And), Pop(1)]
+}
+
 impl Jvm {
     /// The words for an error: of an answer below zero.
     pub(super) fn error_text(&mut self, net: bool) -> u32 {
@@ -855,9 +861,26 @@ impl Jvm {
             "realpath0(J)[B" => {
                 code.add(&[Local(0), Sys(Sys::Real { must: true })]).or(throw, &[]).add(&[Pop(1), ReturnValue]).end()
             }
-            "opendir0(J)J" => code.add(&[Local(0), Sys(Sys::List)]).or(throw, &[]).add(&[Const(0), ReturnWide]).end(),
-            "readdir0(J)[B" => vec![Local(0), Sys(Sys::NextName), ReturnValue],
-            "closedir(J)V" => vec![Local(0), Sys(Sys::Forget), Pop(1), Return],
+            // Until it is closed the directory is open twice, as with the JDK's `open`, `dup` and `fdopendir`. What Java is
+            // given holds the list's number in 24 bits, and above it the two of the directory in 20 each.
+            "opendir0(J)J" => {
+                let forget = [Local(2), Sys(Sys::Forget), Pop(1)];
+                let closes = [&forget[..], &[Local(3), Sys(Sys::Close), Pop(1)]].concat();
+                let up =
+                    |fd, by| [Local(fd), Const(0), Const(by), Do(Ty::Long, self::Do::Shl), Do(Ty::Long, self::Do::Or)];
+                code.add(&[Local(0), Sys(Sys::List)]).or(throw, &[]).add(&[SetLocal(2)]);
+                code.add(&[Local(0), Const(0), Const(0), Sys(Sys::Open)]).or(throw, &forget).add(&[SetLocal(3)]);
+                code.add(&[Local(3), Sys(Sys::Twin)]).or(throw, &closes).add(&[SetLocal(4), Local(2), Const(0)]);
+                code.add(&up(3, 24)).add(&up(4, 44)).add(&[ReturnWide]).end()
+            }
+            "readdir0(J)[B" => code.add(&part(0, 24)).add(&[Sys(Sys::NextName), ReturnValue]).end(),
+            "closedir(J)V" => {
+                code.add(&part(0, 24)).add(&[Sys(Sys::Forget), Pop(1)]);
+                for by in [24, 44] {
+                    code.add(&part(by, 20)).add(&[Sys(Sys::Close), Pop(1)]);
+                }
+                code.add(&[Return]).end()
+            }
             "read0(IJI)I" | "write0(IJI)I" => {
                 let what = if method.starts_with('r') { Sys::Read { at: false } } else { Sys::Write { at: false } };
                 code.add(&[Local(0), Const(0), Local(1), Local(3), Sys(what)]).or(throw, &[]);

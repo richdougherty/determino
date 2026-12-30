@@ -11,6 +11,7 @@ use crate::jvm::link::{call, SPECIAL, STATICALLY};
 use crate::jvm::native::files::{label, Code};
 use crate::jvm::native::invoke::{CALL_VIRTUAL, MIRROR, RESOLVED};
 use crate::jvm::resolve::OVERPASS;
+use crate::jvm::Flavour;
 use crate::jvm::Ins::{self, *};
 use crate::jvm::{
     frames_shown, Element, First, Frame, If as Is, Jvm, Kind, Method, Ref, Swapping, Thread, Trouble, Ty,
@@ -93,6 +94,13 @@ pub(crate) struct Walk {
     left: Vec<(u32, u32)>,
     /// With the frames that are hidden.
     pub(crate) all: bool,
+}
+
+impl Walk {
+    /// Methods and where in them, the innermost first.
+    pub(crate) fn frames(&self) -> impl Iterator<Item = (u32, u32)> + '_ {
+        self.left.iter().rev().copied()
+    }
 }
 
 /// HotSpot runs it in C++, or calls Java from there: such a frame can't be put away.
@@ -194,7 +202,7 @@ impl Thread {
     /// thread does that it carries isn't its own.
     pub fn frames_told(&self, jvm: &Jvm) -> Vec<(u32, u32, u32)> {
         let to = self.entries.iter().find(|e| e.is_virtual).map_or(self.frames.len(), |e| e.frame as usize + 1);
-        let all = self.told(jvm, 0, to).filter(|(_, (m, _))| jvm.is_told(*m, true));
+        let all = self.told(jvm, 0, to).filter(|(_, (m, _))| jvm.is_told(*m, jvm.flavour == Flavour::HotSpot));
         let mut all: Vec<_> = all.map(|(n, (m, at))| (n.unwrap_or(u32::MAX), m, at)).collect();
         all.reverse();
         all
@@ -215,7 +223,8 @@ impl Thread {
     }
 
     fn is_in_wait(&self, jvm: &Jvm, method: u32) -> bool {
-        jvm.method_names.get("java/lang/Object.wait0(J)V") == Some(&method)
+        let names = ["java/lang/Object.wait0(J)V", "java/lang/Object.wait0(J)V, for OpenJ9's library"];
+        names.iter().any(|n| jvm.method_names.get(*n) == Some(&method))
     }
 
     /// It has waited, and was told that this is over.
@@ -382,7 +391,10 @@ impl Jvm {
         }
         let told = if self.version.is_earlier() { "Ljava/lang/Throwable;" } else { "Ljava/lang/Object;I" };
         let fill = format!("initStackTraceElements([L{ELEMENT};{told})V");
-        let fill = self.refer(call(STATICALLY, ELEMENT, &fill));
+        let fill = match self.is_semeru {
+            true => vec![TraceElements],
+            false => vec![self.refer(call(STATICALLY, ELEMENT, &fill))],
+        };
         let (new, init) = (self.refer(Ref::New(ELEMENT.into())), self.refer(call(SPECIAL, ELEMENT, "<init>()V")));
         let mut code = Code::new(&[self.refer(Ref::New("java/lang/Object".into())), SetLocal(3)]);
         // Its trace is what is told of a thread, or it is kept by the first already, and so long.
@@ -392,8 +404,12 @@ impl Jvm {
         code.add(&[Local(4), self.refer(Ref::NewArray(format!("[L{ELEMENT};"))), SetLocal(5), Local(4), SetLocal(6)]);
         code.mark(0).add(&[Local(6), If(Is::Le, label(1)), Inc(6, -1), Local(5), Local(6), new, Dup(1, 0), init]);
         code.add(&[PutElement(Element::Reference), Goto(label(0))]).mark(1);
-        code.add(&[Local(5), Local(3)]).add(if self.version.is_earlier() { &[] } else { &[Local(4)] });
-        code.add(&[fill, Local(5), ReturnValue]);
+        code.add(&[Local(5), Local(3)]).add(if self.version.is_earlier() || self.is_semeru {
+            &[]
+        } else {
+            &[Local(4)]
+        });
+        code.add(&fill).add(&[Local(5), ReturnValue]);
         let code = code.mark(2).add(&[Const(0), ReturnValue]).end();
         self.made(name, 3, 7, code)
     }
@@ -531,6 +547,11 @@ impl Jvm {
     /// Adds: the frames of the innermost continuation are put away, and the next instruction is done when it goes on. Uses
     /// the first local and label 1.
     fn puts_away(&mut self, code: &mut Code) {
+        if self.is_semeru {
+            // OpenJ9 keeps them by the continuation itself.
+            code.add(&[Continuation, Freeze]);
+            return;
+        }
         let tail = self.get(CONTINUATION, "tail", &format!("L{CHUNK};"));
         code.add(&[Continuation, tail, SetLocal(0), Local(0), If(Is::Ne, label(1))]);
         code.add(&[self.refer(Ref::New(CHUNK.into())), Dup(1, 0), SetLocal(0)]);

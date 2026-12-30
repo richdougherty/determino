@@ -1,7 +1,6 @@
 //! A process: its memory, its numbers for open files, and its threads.
 
 use super::*;
-use crate::disk::Error;
 use crate::guest::scripted::{self, Scripted};
 use crate::guest::toy::{self, Toy};
 use crate::guest::{Answer, Bytes, Request, Stop};
@@ -66,27 +65,13 @@ pub enum Body {
 
 impl Process {
     /// POSIX: the lowest number that isn't open.
-    pub(crate) fn free_number(&self) -> Result<usize, Error> {
-        let fd = self.lowest_number();
-        if fd < MOST_OPEN {
-            Ok(fd)
-        } else {
-            Err("EMFILE")
-        }
-    }
-
     pub(super) fn lowest_number(&self) -> usize {
         self.numbers.iter().position(Option::is_none).unwrap_or(self.numbers.len())
     }
 
-    /// Whether so many more can be had.
-    pub(crate) fn has_numbers(&self, count: usize) -> Result<(), Error> {
-        let taken = self.numbers.iter().flatten().count();
-        if taken + count <= MOST_OPEN {
-            Ok(())
-        } else {
-            Err("EMFILE")
-        }
+    /// How many of its first so many numbers aren't open.
+    pub(super) fn free_below(&self, most: usize) -> usize {
+        most - self.numbers.iter().take(most).flatten().count()
     }
 
     pub(crate) fn put_number(&mut self, fd: usize, open: u32) {
@@ -207,7 +192,7 @@ impl Process {
         let body = match &self.program {
             Program::Jvm(j) => {
                 let asks = argument.map_or(0, |a| self.stack_asked(j, a));
-                Body::Jvm(jvm::Thread::new(argument, asks))
+                Body::Jvm(jvm::Thread::new(argument, asks, j.flavour))
             }
             Program::Toy(_) => Body::Toy(toy::Thread::new(argument)),
             Program::Scripted(_) => Body::Scripted(scripted::Thread::default()),

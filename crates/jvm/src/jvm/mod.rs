@@ -71,6 +71,12 @@ pub struct Jvm {
     /// Of the JDK whose classes it runs.
     pub version: Version,
     pub flavour: Flavour,
+    /// The JDK has OpenJ9's own class library, as IBM's Semeru has, and no other JVM can run it. See `native/semeru.rs`.
+    #[serde(default)]
+    pub is_semeru: bool,
+    /// What that library's finalizer thread is to know.
+    #[serde(default)]
+    pub(crate) finalizing: crate::jvm::native::semeru::Finalizing,
     /// The faults that it has.
     pub quirks: BTreeSet<Quirk>,
     /// How the intrinsics are done, where somebody has said so. See `jvm/intrinsics/mod.rs`.
@@ -433,14 +439,16 @@ impl Jvm {
     /// The main class, or a jar whose manifest names it. The JVM itself finds the classes of a program that is all in
     /// `/app`, in one step for each file. Any other path is for the JDK's own loader, as in a real JVM.
     pub fn with_path(main: &str, class_path: &str, version: Version) -> Jvm {
-        Jvm::of(Flavour::default(), main, class_path, version)
+        Jvm::of(Flavour::default(), false, main, class_path, version)
     }
 
-    fn of(flavour: Flavour, main: &str, class_path: &str, version: Version) -> Jvm {
+    fn of(flavour: Flavour, is_semeru: bool, main: &str, class_path: &str, version: Version) -> Jvm {
         let mut j = Jvm {
             main: main.into(),
             version,
             flavour,
+            is_semeru,
+            finalizing: Default::default(),
             quirks: BTreeSet::new(),
             ways: BTreeMap::new(),
             java_loads: class_path != "/app",
@@ -535,7 +543,7 @@ impl Jvm {
     /// Before it begins: it runs on the same processor and system as another, with the same faults, and nothing else is
     /// the same.
     pub fn on_the_machine_of(&mut self, other: &Jvm) {
-        self.is_an(other.flavour);
+        self.is_an(other.flavour, other.is_semeru);
         self.quirks = other.quirks.clone();
         self.ways = other.ways.clone();
         self.system = other.system;
@@ -553,16 +561,16 @@ impl Jvm {
     }
 
     /// It is this one from its beginning. Before anything else is said of it but its main class, its path and its JDK.
-    fn is_an(&mut self, flavour: Flavour) {
-        if self.flavour != flavour {
-            *self = Jvm::of(flavour, &self.main, &self.class_path, self.version);
+    fn is_an(&mut self, flavour: Flavour, is_semeru: bool) {
+        if (self.flavour, self.is_semeru) != (flavour, is_semeru) {
+            *self = Jvm::of(flavour, is_semeru, &self.main, &self.class_path, self.version);
         }
     }
 
     /// The same on the machine that it has been given.
     pub fn becomes(&mut self, flavour: Flavour) {
         let was = self.clone();
-        self.is_an(flavour);
+        self.is_an(flavour, was.is_semeru);
         self.on_the_machine_of(&Jvm { flavour, ..was });
     }
 

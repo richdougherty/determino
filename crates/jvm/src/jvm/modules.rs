@@ -13,10 +13,10 @@ use crate::jvm::intrinsics::Intrinsic;
 use crate::jvm::launcher::bytes;
 use crate::jvm::limits::is_of_memory;
 use crate::jvm::link::{call, class_in, SPECIAL, STATICALLY, VIRTUAL};
-use crate::jvm::loaders::{package, shown, stands_in, Piece};
+use crate::jvm::loaders::{package, plain, shown, stands_in, Piece};
 use crate::jvm::native::files::{label, Code};
 use crate::jvm::If as Is;
-use crate::jvm::{Element, Ins, Jvm, Ref, Trouble};
+use crate::jvm::{Element, Flavour, Ins, Jvm, Ref, Trouble};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Bound;
@@ -25,6 +25,13 @@ use Ins::*;
 const MODULE: &str = "java/lang/Module";
 const TEXT: &str = "Ljava/lang/String;";
 const BASE: &str = "java.base";
+
+/// Why the code of one module may not name a class of another.
+enum Refusal {
+    NotRead,
+    /// This package, as in a class file.
+    NotExported(String),
+}
 
 /// Whom a package is exported to.
 #[derive(Clone, Default, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -305,10 +312,18 @@ impl Jvm {
     /// Why a class may not name a public one of another package: what the modules say to it. None: it may.
     pub(crate) fn module_refuses(&mut self, caller: u32, c: u32) -> Option<Vec<Piece>> {
         let mirrors = [caller, c].map(|c| self.mirror(c));
+        let refusal = self.refusal(caller, c)?;
         let (from, to) = (self.module_of(caller), self.module_of(c));
-        if from.map(|m| m.object) == to.map(|m| m.object) {
-            // Without a name each reads all others.
-            return None;
+        if self.flavour == Flavour::OpenJ9 {
+            let [a, b] = [caller, c].map(|c| plain(&self.classes[c as usize].name));
+            // It shows where it keeps the one without a name; here that is nowhere.
+            let is = |m: Option<&Module>| m.map_or("unnamed module 0x0000000000000000".to_string(), |m| m.name.clone());
+            let (from, to) = (is(from), is(to));
+            let why = match refusal {
+                Refusal::NotRead => format!("module {from} does not read module {to}"),
+                Refusal::NotExported(name) => format!("module {to} does not export package {name} to module {from}"),
+            };
+            return Some(vec![Piece::Text(format!("Class {a}({from}) can not access class {b}({to}) because {why}"))]);
         }
         let shown_class = |c: u32| shown(&self.classes[c as usize].name);
         let (a, b) = (shown_class(caller), shown_class(c));
@@ -317,24 +332,39 @@ impl Jvm {
             Some(m) => vec![Piece::Text(format!("module {}", m.name))],
             None => vec![Piece::Text("unnamed module @0x".into()), Piece::ModuleHash(mirrors[(c != caller) as usize])],
         };
-        let says = |why: Vec<Piece>| {
-            let mut says = vec![Piece::Text(format!("class {a} (in "))];
-            says.extend(is(from, caller));
-            says.push(Piece::Text(format!(") cannot access class {b} (in ")));
-            says.extend(is(to, c));
-            says.push(Piece::Text(") because ".into()));
-            says.extend(why);
-            Some(says)
-        };
+        let named = |m: Option<&Module>| m.map_or("", |m| &m.name).to_string();
+        let mut says = vec![Piece::Text(format!("class {a} (in "))];
+        says.extend(is(from, caller));
+        says.push(Piece::Text(format!(") cannot access class {b} (in ")));
+        says.extend(is(to, c));
+        says.push(Piece::Text(") because ".into()));
+        match refusal {
+            Refusal::NotRead => {
+                says.push(Piece::Text(format!("module {} does not read ", named(from))));
+                says.extend(is(to, c));
+            }
+            Refusal::NotExported(name) => {
+                let text = format!("module {} does not export {} to ", named(to), name.replace('/', "."));
+                says.push(Piece::Text(text));
+                says.extend(is(from, caller));
+            }
+        }
+        Some(says)
+    }
+
+    fn refusal(&self, caller: u32, c: u32) -> Option<Refusal> {
+        let (from, to) = (self.module_of(caller), self.module_of(c));
+        if from.map(|m| m.object) == to.map(|m| m.object) {
+            // Without a name each reads all others.
+            return None;
+        }
         if let Some(f) = from {
             let reads = match to {
                 Some(t) => t.name == BASE || f.reads.contains(&t.object),
                 None => f.reads_all_unnamed || f.reads_unnamed.contains(&self.loader_key(c)),
             };
             if !reads {
-                let mut why = vec![Piece::Text(format!("module {} does not read ", f.name))];
-                why.extend(is(to, c));
-                return says(why);
+                return Some(Refusal::NotRead);
             }
         }
         let to = to?;
@@ -347,12 +377,7 @@ impl Jvm {
                     None => e.all_unnamed || e.unnamed.contains(&self.loader_key(caller)),
                 }
         });
-        if to.is_open || exported {
-            return None;
-        }
-        let mut why = vec![Piece::Text(format!("module {} does not export {} to ", to.name, name.replace('/', ".")))];
-        why.extend(is(from, caller));
-        says(why)
+        (!to.is_open && !exported).then(|| Refusal::NotExported(name.into()))
     }
 
     /// Which loader a class has: 0 for the first, -1 for the program's own one, else its object.
@@ -373,7 +398,7 @@ impl Jvm {
         }
     }
 
-    fn key_of(&self, loader: i64) -> i64 {
+    pub(crate) fn key_of(&self, loader: i64) -> i64 {
         if self.is_app(loader) {
             -1
         } else {

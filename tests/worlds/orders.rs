@@ -444,13 +444,22 @@ fn on_arm_openj9s_interpreter_has_a_barrier_of_stores_behind_an_object_and_a_con
     }
 }
 
-/// The JDK's Java code for an opaque access calls the volatile one, and OpenJ9's interpreter runs that code.
+/// The JDK's Java code for an opaque access calls the volatile one, and an interpreter runs that code.
 #[test]
-fn openj9s_interpreter_has_an_opaque_access_as_a_volatile_one() {
-    for (memory, expected) in [("arm", &ALL_FOUR[..]), ("arm-interpreted", &["0,1", "1,0", "1,1"])] {
-        let name = "StoreBufferingOpaque";
+fn the_interpreters_have_an_opaque_access_as_a_volatile_one() {
+    let (name, in_turn) = ("StoreBufferingOpaque", &["0,1", "1,0", "1,1"][..]);
+    let main = format!("Shapes${name}");
+    for (memory, expected) in
+        [("arm", &ALL_FOUR[..]), ("arm-interpreted", in_turn), ("power", &ALL_FOUR), ("power-interpreted", in_turn)]
+    {
         let expected: BTreeSet<_> = expected.iter().map(|s| s.to_string()).collect();
-        assert_eq!(shape(openj9_on(memory, &format!("Shapes${name}")), name, &[]), expected, "{memory}");
+        assert_eq!(shape(openj9_on(memory, &main), name, &[]), expected, "OpenJ9, {memory}");
+        // Simple: HotSpot's interpreter on POWER has more orders than are gone through here.
+        if memory == "power-interpreted" {
+            continue;
+        }
+        let on_hotspot = two_threads(&main, Memory::named(memory).unwrap());
+        assert_eq!(shape(on_hotspot, name, &[]), expected, "HotSpot, {memory}");
     }
 }
 

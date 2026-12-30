@@ -209,7 +209,7 @@ class Adapter:
             self.world = World.load(session)
             made = Made(session, is_saved=True)
             # Of a program that has ended nothing stands anywhere: to the last thing that one of its threads did.
-            if not self.world.threads and not self.world.back_to(Point("text", "")):
+            if not self.world.threads and not self.world.reverse_continue(Point("text", "")):
                 raise Failed("no threads remain in this session, and there is no history to step back through")
         else:
             names = {"memory": "memory", "jdk": "jdk", "arguments": "args", "options": "vmArgs", "environment": "env",
@@ -423,7 +423,7 @@ class Adapter:
         breaks = [b for some in self.breaks.values() for b in some if not b.log]
         own = self.debugger.points
         points = [b.point for b in breaks] + own + ([Point("throws")] if self.filters or self.debugger.catches else [])
-        while t := self.world.back_to(*points) if points else None:
+        while t := self.world.reverse_continue(*points) if points else None:
             for b in breaks:
                 # How often it came by isn't counted backwards.
                 if t.is_at(b.point) and (not b.condition or self.holds(b.condition, t)):

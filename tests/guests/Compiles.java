@@ -329,6 +329,23 @@ public class Compiles {
         return x;
     }
 
+    /** What ends the loop is a jump to the instruction right behind it, and so is all of the switch. */
+    static int onwards(Box p, int x) {
+        int left = p.a + x, found;
+        for (;;) {
+            if (left > 2) {
+                left--;
+            } else {
+                found = left;
+                break;
+            }
+        }
+        switch (found) {
+            default:
+        }
+        return found + p.b;
+    }
+
     interface Method {
         int run(Box p, int x);
     }
@@ -338,6 +355,7 @@ public class Compiles {
         Compiles::locks, Compiles::loop, Compiles::behind, Compiles::nested, Compiles::elements, Compiles::fails,
         Compiles::calls, Compiles::follows, Compiles::chooses, Compiles::sums, Compiles::owns, Compiles::kept, Compiles::before, Compiles::within, Compiles::ends,
         Compiles::shifts, Compiles::adds, Compiles::skips, Compiles::over, Compiles::arrays, Compiles::bigger,
+        Compiles::onwards,
     };
 
     static String one(Method m, int x) {

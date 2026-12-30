@@ -138,10 +138,6 @@ fn environment(of: &JsValue) -> Option<Vec<String>> {
     Some(fields(of, "environment").into_iter().map(one).collect())
 }
 
-fn from_json(text: &str) -> JsValue {
-    js_sys::JSON::parse(text).expect("it was just written")
-}
-
 #[wasm_bindgen]
 impl World {
     #[wasm_bindgen(constructor)]
@@ -456,14 +452,14 @@ impl World {
 
     /// What is at a path of the world's own state, so many levels deep.
     pub fn state(&self, path: &str, depth: u32) -> Result<JsValue> {
-        self.0.state(path, depth as usize).map(|v| from_json(&v.to_string())).map_err(wrong)
+        self.0.state(path, depth as usize).map(|v| json(&v)).map_err(wrong)
     }
 
     /// What differs from an earlier copy, and the same in lines as `shown`.
     #[wasm_bindgen(js_name = changesSince)]
     pub fn changes_since(&self, before: &World) -> JsValue {
         let changes = self.0.changes_since(&before.0);
-        let all = from_json(&changes.json());
+        let all = json(&serde_json::from_str(&changes.json()).expect("it was just written"));
         js_sys::Reflect::set(&all, &"shown".into(), &changes.shown().into()).expect("a plain object");
         all
     }
@@ -684,7 +680,7 @@ impl World {
     }
 
     /// Back to the last time that a thread stood at one of the points: which thread, or null and nothing has changed.
-    #[wasm_bindgen(js_name = backTo)]
+    #[wasm_bindgen(js_name = reverseContinue)]
     pub fn back_to(&mut self, points: Vec<String>) -> Result<JsValue> {
         let points = points.iter().map(|p| Ok((vec![], point(p)?))).collect::<Result<Vec<_>>>()?;
         Ok(self.0.back_to(&points).map_err(stopped)?.map_or(JsValue::NULL, |(who, _)| id(who)))

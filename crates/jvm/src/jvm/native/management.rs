@@ -1,7 +1,7 @@
 //! The code behind `java.lang.management`.
 
 use crate::jvm::limits::RAM;
-use crate::jvm::link::{call, STATICALLY, VIRTUAL};
+use crate::jvm::link::{call, VIRTUAL};
 use crate::jvm::native::files::{label, Code};
 use crate::jvm::native::sys::Sys as Kernel;
 use crate::jvm::{Do, Element, If, Ins, Jvm, Now, Ref, Ty};
@@ -76,7 +76,7 @@ impl Jvm {
             ("sun/management/ThreadImpl", m) => return self.thread_native(m),
             // Those that the kernel lets a process have, and what it has.
             ("com/sun/management/internal/OperatingSystemImpl", "getMaxFileDescriptorCount0()J") => {
-                vec![ConstWide(crate::guest::calls::MOST_OPEN as i64), ReturnWide]
+                vec![MostOpen, Const(0), ReturnWide]
             }
             ("com/sun/management/internal/OperatingSystemImpl", "getProcessCpuTime0()J") => {
                 vec![ConstWide(-1), Spent { bytes: false }, ReturnWide]
@@ -95,7 +95,6 @@ impl Jvm {
                 self.native("sun/management/VMManagementImpl.getUptime0()J")?
             }
             ("sun/management/VMManagementImpl", m) => {
-                let threads = "getThreads()[Ljava/lang/Thread;";
                 let yes = |yes: bool| vec![Const(yes as i64), ReturnValue];
                 match m {
                     "getVersion0()Ljava/lang/String;" => vec![self.refer(Ref::Text("4.0".into())), ReturnValue],
@@ -130,17 +129,17 @@ impl Jvm {
                     // Those of the program and of the JDK's; HotSpot has some more of its own.
                     "getTotalThreadCount()J" => vec![ThreadsBegun, ReturnWide],
                     "getLiveThreadCount()I" => {
-                        vec![self.refer(call(STATICALLY, "java/lang/Thread", threads)), Length, ReturnValue]
+                        vec![self.all_threads(), Length, ReturnValue]
                     }
                     "getPeakThreadCount()I" => {
-                        let live = [self.refer(call(STATICALLY, "java/lang/Thread", threads)), Length];
+                        let live = [self.all_threads(), Length];
                         let mut code = Code::new(&live);
                         code.add(&[SetLocal(1), Peak, Local(1), IfTwo(self::If::Gt, label(0)), Local(1), ReturnValue]);
                         code.mark(0).add(&[Peak, ReturnValue]).end()
                     }
                     "getDaemonThreadCount()I" => {
                         let is = self.refer(call(VIRTUAL, "java/lang/Thread", "isDaemon()Z"));
-                        let all = self.refer(call(STATICALLY, "java/lang/Thread", threads));
+                        let all = self.all_threads();
                         let mut code = Code::new(&[all, SetLocal(1), Const(0), SetLocal(2), Const(0), SetLocal(3)]);
                         code.mark(0).add(&[Local(2), Local(1), Length, IfTwo(self::If::Ge, label(1)), Local(3)]);
                         code.add(&[Local(1), Local(2), GetElement(Element::Reference), is]);

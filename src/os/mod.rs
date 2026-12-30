@@ -57,6 +57,8 @@ pub struct Machine {
     pub disk: Disk,
     /// The open files, by a number of the kernel's own: a process has numbers that lead to these.
     pub open: BTreeMap<u32, Open>,
+    /// How many numbers each process may have open: POSIX's `RLIMIT_NOFILE`.
+    pub most_open: usize,
     /// What is open and isn't a file.
     pub sockets: Sockets,
     pub file_locks: FileLocks,
@@ -147,6 +149,7 @@ impl Machine {
             clocks: Clocks::default(),
             disk: Disk::default(),
             open: BTreeMap::new(),
+            most_open: MOST_OPEN,
             sockets: Sockets::default(),
             file_locks: FileLocks::default(),
             random: 1,
@@ -286,6 +289,9 @@ impl Machine {
         let has_begun = |t: &Thread| matches!(&t.body, Body::Jvm(t) if t.has_begun());
         if self.processes.iter().any(|p| p.threads.iter().any(has_begun)) {
             return Err("a JVM that has begun stays what it is".into());
+        }
+        if flavour != Flavour::OpenJ9 && self.jvms().any(|j| j.is_semeru) {
+            return Err(format!("{name} can't run this JDK: its class library is OpenJ9's own"));
         }
         // Whoever chooses a JVM gets that JVM's code for the processor, and never another's under its name.
         let memories = || self.processes.iter().map(|p| &p.memory).chain(self.starts.iter().map(|s| &s.0));
@@ -450,11 +456,21 @@ impl Machine {
         n
     }
 
+    /// Whether the process may have so many more open, and the lowest number that is free. As on Linux, one with a number
+    /// at the limit or above it, from before the limit was lowered, keeps that and gets no other there.
+    pub(crate) fn may_open(&self, p: u32, count: usize) -> Result<usize, Error> {
+        let process = &self.processes[p as usize];
+        if process.free_below(self.most_open) >= count {
+            Ok(process.lowest_number())
+        } else {
+            Err("EMFILE")
+        }
+    }
+
     /// A new number of the process's, to this.
     pub(crate) fn leads_to(&mut self, p: u32, thing: Thing, flags: u32) -> Result<u32, Error> {
-        let process = &self.processes[p as usize];
         let is_free = matches!(&thing, Thing::File(place) if is_of_the_jvm(place));
-        let fd = if is_free { process.lowest_number() } else { process.free_number()? };
+        let fd = if is_free { self.processes[p as usize].lowest_number() } else { self.may_open(p, 1)? };
         let told = if let Thing::File(place) = &thing { self.disk.reported_error_epoch(place) } else { 0 };
         let n = self.opened(Open { thing, at: 0, flags, users: 1, told, by: None, wrote: false });
         self.processes[p as usize].put_number(fd, n);
@@ -905,6 +921,7 @@ impl Machine {
                 let count = |n: u64| (n as u128 * if bytes { 1 } else { 1_000_000_000 } / per as u128) as i64;
                 Ok(Answer::Word(n.map_or(-1, count)))
             }
+            Request::MostOpen => Ok(Answer::Word(self.most_open as i64)),
             Request::OpenNumbers => Ok(Answer::Word(process.numbers.iter().flatten().count() as i64)),
             Request::Peek(b) => Ok(Answer::Bytes(process.bytes(t, &b))),
             Request::LoadFence => {

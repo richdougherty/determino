@@ -370,7 +370,11 @@ impl World {
             Step::Rot(m, n, at, bit) => {
                 return Ok(self.machines.get_mut(m as usize).is_some_and(|m| m.disk.rot(n, at as usize, bit)))
             }
-            Step::Room(m, pages) => match self.machines.get_mut(m as usize) {
+            Step::OpenFiles(m, n) => match self.machines.get_mut(m as usize) {
+                Some(m) => m.most_open = usize::try_from(n).unwrap_or(crate::os::MOST_OPEN),
+                None => return Ok(false),
+            },
+            Step::DiskSpace(m, pages) => match self.machines.get_mut(m as usize) {
                 Some(m) => m.disk.has_room(u64::try_from(pages).ok()),
                 _ => return Ok(false),
             },

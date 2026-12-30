@@ -43,6 +43,29 @@ pub fn whole(n: i64) -> JsValue {
     }
 }
 
+/// The same as JSON.parse of its text, but whole numbers that a double can't hold are BigInts, and not rounded.
+pub fn json(v: &serde_json::Value) -> JsValue {
+    use serde_json::Value;
+    match v {
+        Value::Null => JsValue::NULL,
+        Value::Bool(b) => (*b).into(),
+        Value::Number(n) => match (n.as_i64(), n.as_u64()) {
+            (Some(n), _) => whole(n),
+            (_, Some(n)) => BigInt::from(n).into(),
+            _ => n.as_f64().into(),
+        },
+        Value::String(s) => s.into(),
+        Value::Array(all) => all.iter().map(json).collect::<Array>().into(),
+        Value::Object(all) => {
+            let o = Object::new();
+            for (name, v) in all {
+                Reflect::set(&o, &name.into(), &json(v)).expect("a new object takes any field");
+            }
+            o.into()
+        }
+    }
+}
+
 /// A thread's number, `0/0/1`: machine, process, thread.
 pub fn id((m, p, t): Who) -> JsValue {
     format!("{m}/{p}/{t}").into()

@@ -115,6 +115,11 @@ fn machine_for(jdk: Image, mut memory: Memory, mut jvm: Jvm, mut m: Machine) -> 
     let (system, release) = (jdk.system(), jdk.release());
     let says = |name| jdk.says(name).unwrap_or_default();
     let build = [says("java_runtime_version"), says("VENDOR")];
+    let is_semeru = jdk.is_semeru();
+    if is_semeru && !matches!(version, version::Version(21) | version::Version(25)) {
+        return Err(format!("OpenJ9's class library is here for 21 and 25, and this JDK is {version}"));
+    }
+    jvm.is_semeru = is_semeru;
     let width = if memory.is_of_32_bits() { Width::Bits32 } else { jdk.width() };
     m.set_system(system);
     m.disk.jdk = Some(jdk);
@@ -126,6 +131,9 @@ fn machine_for(jdk: Image, mut memory: Memory, mut jvm: Jvm, mut m: Machine) -> 
     jvm.is_all_interpreted = memory.is_all_interpreted();
     memory.for_jdk(version.0 as u32);
     m.start(memory, Program::Jvm(Box::new(jvm)));
+    if is_semeru {
+        m.set_jvm("openj9")?;
+    }
     if width == Width::Bits32 {
         m.set_32_bits()?;
     }

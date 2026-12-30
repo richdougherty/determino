@@ -192,6 +192,8 @@ pub enum Request {
     },
     /// How many files and sockets the process has open.
     OpenNumbers,
+    /// How many it may have.
+    MostOpen,
     /// How long a thread has run, in nanoseconds, or how many bytes it has made: by its Java number, 0 for the one that
     /// asks, -1 for all together. -1 if there is none.
     Spent {

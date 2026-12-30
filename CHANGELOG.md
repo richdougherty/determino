@@ -1,5 +1,20 @@
 # Changes
 
+## 0.84.0, 30 December 2026
+
+- `machine.limit_open_files(64)` limits [how many files and sockets](docs/guides/failures.md#limit-the-number-of-open-files) each process of a machine can have open, like `ulimit -n`. A program that does not close what it opens fails as it does on a real system. In Java, use `machine.limitOpenFiles(64)`, in the debugger `open-files 64`.
+- A directory stream on Linux and macOS uses two file numbers until it is closed, as on a real JVM. Before, it used none, so a `Files.list` that was never closed went unnoticed.
+- Going back to a point, as `world.reverse_continue`, the debugger's `rgo` and an editor's reverse continue do, also finds the places where earlier runs stopped. It went past them.
+- In JavaScript, whole numbers above 2^53 in `world.native.state` and `changesSince` are `BigInt`s and no longer rounded.
+- `process.references_to(object)` in Python, `process.referencesTo(object, limit)` in Java, and `references WHAT` in the debugger list the fields and array elements that refer to an object.
+- A method in which a jump leads to the very next instruction, as `javac` writes for some loops that end in `break`, can be compiled. The emulator stopped with an error there, for example in `ConcurrentSkipListMap.findLast`.
+- With HotSpot, `ConcurrentHashMap.initTable` and other methods that read a field both in a loop and behind it can be compiled with every choice. Some choices, the usual one among them, were refused.
+- Large methods compile faster: one that took minutes takes about a second.
+- On the memories `arm-interpreted`, `armv7-interpreted` and `power-interpreted`, an opaque access is a volatile one with HotSpot too, as in the JDK's Java code that the interpreter runs. A compiled one is still a plain load or store.
+- **OpenJ9:** an [IBM Semeru JDK](docs/reference/emulated/openj9.md#its-class-library) works as the machine's JDK, version 21 or 25: `jdk="jdk-21-semeru", jvm="openj9"`. The program then sees OpenJ9's own versions of classes such as `Thread` and `Class`, with their messages, stack traces and management beans.
+- **OpenJ9:** with any JDK, more behaviour matches a real one: errors of class files and the verifier, failed call sites, `Class.forName` with unusual names, weak references that only a finalizer's object leads to, stack overflows in the JDK's locks, and the bits of `NaN` results.
+- Renamed: `world.back_to` in Python and `world.backTo` in JavaScript are `world.reverse_continue` and `world.reverseContinue`. The debugger command and step `room` is `disk-space`.
+
 ## 0.83.0, 30 December 2026
 
 - Links between machines can have a latency: `world.set_latency(a, b, seconds)` in Python, `world.setLatency(a, b, duration)` in Java, `latency 1 0.05` in the debugger, and the step `latency 0/1/50000000` for one direction. What is sent arrives once that time has passed, and `machine.look("links")` shows each link's latency.

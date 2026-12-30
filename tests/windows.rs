@@ -59,6 +59,23 @@ fn gives(main: &str, arguments: &[&str], changes: &[(&str, &str)]) {
     }
 }
 
+/// Not held against a real Windows, whose limit is far off: the words are those of Windows for files (4) and of the JDK for
+/// sockets (WSAEMFILE).
+#[test]
+fn on_windows_a_process_with_as_much_open_as_it_may_is_told_so_in_other_words_for_sockets() {
+    for mut w in windows("OpenLimit", &["full"]) {
+        w.must_step("open-files 0/64".parse().unwrap()).unwrap();
+        w.run_cooperative(u64::MAX).unwrap();
+        let said = w.console(0).replace("\r\n", "\n");
+        println!("{said}");
+        assert!(
+            said.contains("  FileInputStream: java.io.FileNotFoundException: FILE (The system cannot open the file)")
+        );
+        assert!(said.contains("  SocketChannel: java.net.SocketException: Too many open files"));
+        assert!(said.contains("  made a file: false\nclosed\n  FileInputStream: opened"));
+    }
+}
+
 /// By Microsoft's pages, that a close which waited in vain resets the connection. Seen on a Windows 11: a channel that never
 /// waits can't be closed so, and the other end never hears of it.
 #[test]

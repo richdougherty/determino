@@ -1,0 +1,108 @@
+every address of "localhost": [localhost/127.0.0.1]
+every address of "": [localhost/127.0.0.1]
+every address of "::": [/0:0:0:0:0:0:0:0]
+every address of "::1": [/0:0:0:0:0:0:0:1]
+getLoopbackAddress: localhost/127.0.0.1
+new InetSocketAddress(80): 0.0.0.0/0.0.0.0:80
+its own interface: /127.0.0.1 /8
+a server channel, no family named, bound to null: it is /0.0.0.0, its socket /0.0.0.0; a client to 127.0.0.1: the client's ends /127.0.0.1 and /127.0.0.1, the server's /127.0.0.1 and /127.0.0.1; a client to ::1: SocketException (IPv6 protocol family unavailable)
+a server channel, no family named, bound to 0.0.0.0: it is /0.0.0.0, its socket /0.0.0.0; a client to 127.0.0.1: the client's ends /127.0.0.1 and /127.0.0.1, the server's /127.0.0.1 and /127.0.0.1; a client to ::1: SocketException (IPv6 protocol family unavailable)
+a server channel, no family named, bound to ::: UnsupportedAddressTypeException
+a server channel, no family named, bound to 127.0.0.1: it is /127.0.0.1, its socket /127.0.0.1; a client to 127.0.0.1: the client's ends /127.0.0.1 and /127.0.0.1, the server's /127.0.0.1 and /127.0.0.1; a client to ::1: SocketException (IPv6 protocol family unavailable)
+a server channel, no family named, bound to ::1: UnsupportedAddressTypeException
+a server channel, INET, bound to null: it is /0.0.0.0, its socket /0.0.0.0; a client to 127.0.0.1: the client's ends /127.0.0.1 and /127.0.0.1, the server's /127.0.0.1 and /127.0.0.1; a client to ::1: SocketException (IPv6 protocol family unavailable)
+a server channel, INET, bound to 0.0.0.0: it is /0.0.0.0, its socket /0.0.0.0; a client to 127.0.0.1: the client's ends /127.0.0.1 and /127.0.0.1, the server's /127.0.0.1 and /127.0.0.1; a client to ::1: SocketException (IPv6 protocol family unavailable)
+a server channel, INET, bound to ::: UnsupportedAddressTypeException
+a server channel, INET, bound to 127.0.0.1: it is /127.0.0.1, its socket /127.0.0.1; a client to 127.0.0.1: the client's ends /127.0.0.1 and /127.0.0.1, the server's /127.0.0.1 and /127.0.0.1; a client to ::1: SocketException (IPv6 protocol family unavailable)
+a server channel, INET, bound to ::1: UnsupportedAddressTypeException
+a server channel, INET6, bound to null: UnsupportedOperationException (IPv6 not available)
+a server channel, INET6, bound to 0.0.0.0: UnsupportedOperationException (IPv6 not available)
+a server channel, INET6, bound to ::: UnsupportedOperationException (IPv6 not available)
+a server channel, INET6, bound to 127.0.0.1: UnsupportedOperationException (IPv6 not available)
+a server channel, INET6, bound to ::1: UnsupportedOperationException (IPv6 not available)
+new ServerSocket(0): 0.0.0.0/0.0.0.0, ServerSocket[addr=0.0.0.0/0.0.0.0,localport=N]
+    SocketChannel, no family named: UnsupportedAddressTypeException
+    SocketChannel, INET: UnsupportedAddressTypeException
+    SocketChannel, INET6: UnsupportedOperationException (IPv6 not available)
+    SocketChannel, no family named: UnsupportedAddressTypeException
+    SocketChannel, INET: UnsupportedAddressTypeException
+    SocketChannel, INET6: UnsupportedOperationException (IPv6 not available)
+Socket to ::1, a port with a server: SocketException (IPv6 protocol family unavailable)
+    SocketChannel, no family named: UnsupportedAddressTypeException
+    SocketChannel, INET: UnsupportedAddressTypeException
+    SocketChannel, INET6: UnsupportedOperationException (IPv6 not available)
+Socket to ::1, a port without one: SocketException (IPv6 protocol family unavailable)
+    SocketChannel, no family named: UnsupportedAddressTypeException
+    SocketChannel, INET: UnsupportedAddressTypeException
+    SocketChannel, INET6: UnsupportedOperationException (IPv6 not available)
+Socket to ::ffff:127.0.0.1, a port with a server: from /127.0.0.1 to /127.0.0.1
+    SocketChannel, no family named: from /127.0.0.1 to /127.0.0.1
+    SocketChannel, INET: from /127.0.0.1 to /127.0.0.1
+    SocketChannel, INET6: UnsupportedOperationException (IPv6 not available)
+Socket to ::ffff:127.0.0.1, a port without one: ConnectException (Connection refused (connect failed))
+    SocketChannel, no family named: ConnectException (Connection refused (connect failed))
+    SocketChannel, INET: ConnectException (Connection refused (connect failed))
+    SocketChannel, INET6: UnsupportedOperationException (IPv6 not available)
+Socket to 2001:db8::1, a port with a server: SocketException (IPv6 protocol family unavailable)
+    SocketChannel, no family named: UnsupportedAddressTypeException
+    SocketChannel, INET: UnsupportedAddressTypeException
+    SocketChannel, INET6: UnsupportedOperationException (IPv6 not available)
+Socket to 2001:db8::1, a port without one: SocketException (IPv6 protocol family unavailable)
+    SocketChannel, no family named: UnsupportedAddressTypeException
+    SocketChannel, INET: UnsupportedAddressTypeException
+    SocketChannel, INET6: UnsupportedOperationException (IPv6 not available)
+Socket to ff02::1, a port with a server: SocketException (IPv6 protocol family unavailable)
+    SocketChannel, no family named: UnsupportedAddressTypeException
+    SocketChannel, INET: UnsupportedAddressTypeException
+    SocketChannel, INET6: UnsupportedOperationException (IPv6 not available)
+Socket to ff02::1, a port without one: SocketException (IPv6 protocol family unavailable)
+    SocketChannel, no family named: UnsupportedAddressTypeException
+    SocketChannel, INET: UnsupportedAddressTypeException
+    SocketChannel, INET6: UnsupportedOperationException (IPv6 not available)
+Socket to 224.0.0.1, a port with a server: SocketException (Network is unreachable)
+    SocketChannel, no family named: SocketException (Network is unreachable)
+    SocketChannel, INET: SocketException (Network is unreachable)
+    SocketChannel, INET6: UnsupportedOperationException (IPv6 not available)
+Socket to 224.0.0.1, a port without one: SocketException (Network is unreachable)
+    SocketChannel, no family named: SocketException (Network is unreachable)
+    SocketChannel, INET: SocketException (Network is unreachable)
+    SocketChannel, INET6: UnsupportedOperationException (IPv6 not available)
+bound to ::: Socket: SocketException (IPv6 protocol family unavailable)
+bound to ::1: Socket: SocketException (IPv6 protocol family unavailable)
+bound to ::ffff:127.0.0.1: Socket: /127.0.0.1
+bound to 2001:db8::1: Socket: SocketException (IPv6 protocol family unavailable)
+bound to ff02::1: Socket: SocketException (IPv6 protocol family unavailable)
+bound to 224.0.0.1: Socket: /224.0.0.1
+Socket bound to 127.0.0.1, connects to ::1: SocketException (IPv6 protocol family unavailable)
+Socket bound to ::1, connects to 127.0.0.1: SocketException (IPv6 protocol family unavailable)
+Socket bound to 0.0.0.0, connects to ::1: SocketException (IPv6 protocol family unavailable)
+Socket bound to ::, connects to 127.0.0.1: SocketException (IPv6 protocol family unavailable)
+no family named, bound to null: it is /0.0.0.0; one to 127.0.0.1: from /127.0.0.1 (the sender is /0.0.0.0); one to ::1: UnsupportedAddressTypeException
+no family named, bound to ::: UnsupportedAddressTypeException
+no family named, bound to 127.0.0.1: it is /127.0.0.1; one to 127.0.0.1: from /127.0.0.1 (the sender is /0.0.0.0); one to ::1: UnsupportedAddressTypeException
+no family named, bound to ::1: UnsupportedAddressTypeException
+INET, bound to null: it is /0.0.0.0; one to 127.0.0.1: from /127.0.0.1 (the sender is /0.0.0.0); one to ::1: UnsupportedAddressTypeException
+INET, bound to ::: UnsupportedAddressTypeException
+INET, bound to 127.0.0.1: it is /127.0.0.1; one to 127.0.0.1: from /127.0.0.1 (the sender is /0.0.0.0); one to ::1: UnsupportedAddressTypeException
+INET, bound to ::1: UnsupportedAddressTypeException
+INET6, bound to null: UnsupportedOperationException (IPv6 not available)
+INET6, bound to ::: UnsupportedOperationException (IPv6 not available)
+INET6, bound to 127.0.0.1: UnsupportedOperationException (IPv6 not available)
+INET6, bound to ::1: UnsupportedOperationException (IPv6 not available)
+bound to 127.0.0.1, sends to ::1: UnsupportedAddressTypeException
+bound to ::1, sends to 127.0.0.1: UnsupportedAddressTypeException
+bound to 127.0.0.1, sends to 2001:db8::1: UnsupportedAddressTypeException
+bound to 0.0.0.0, sends to 2001:db8::1: UnsupportedAddressTypeException
+connected to 127.0.0.1 where nobody is: PortUnreachableException
+65507 bytes to 127.0.0.1: 65507
+65508 bytes to 127.0.0.1: SocketException (Message too long)
+65527 bytes to 127.0.0.1: SocketException (Message too long)
+65528 bytes to 127.0.0.1: SocketException (Message too long)
+connected to ::1 where nobody is: UnsupportedAddressTypeException
+65507 bytes to ::1: UnsupportedAddressTypeException
+65508 bytes to ::1: UnsupportedAddressTypeException
+65527 bytes to ::1: UnsupportedAddressTypeException
+65528 bytes to ::1: UnsupportedAddressTypeException
+no family named: stream: traffic class 0, set to 8 8; datagram: traffic class 0, set to 8 8, hops 1, set to 7 7, back to itself true, interface null
+INET: stream: traffic class 0, set to 8 8; datagram: traffic class 0, set to 8 8, hops 1, set to 7 7, back to itself true, interface null
+INET6: UnsupportedOperationException (IPv6 not available)

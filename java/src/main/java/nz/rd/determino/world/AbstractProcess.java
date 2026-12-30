@@ -245,6 +245,15 @@ abstract class AbstractProcess {
         return (EmulatedObject) staticField(staticField);
     }
 
+    /**
+     * Returns the places in memory that refer to an object: static fields, fields, and elements, by name, such as
+     * {@code Till.first}, {@code Node@4096.next}, or {@code Object[3]@4096[1]}. The oldest object's come first, up to
+     * {@code limit}. References in a thread's local variables, or in stores that have not reached memory, are not included.
+     */
+    public List<String> referencesTo(EmulatedObject object, int limit) {
+        return world.ask("references", id, object.address(), limit);
+    }
+
     /** What is at an address: null for 0, a String, or an EmulatedObject. */
     public Object objectAt(long address) {
         return value("reference", Long.toString(address));

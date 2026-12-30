@@ -1,0 +1,6 @@
+a method of String: StandsIn$$Lambda, , true, false, true, [interface java.util.function.Function], 4112, class StandsIn
+a constructor of Object: StandsIn$$Lambda, , true, false, true, [interface java.util.function.Supplier], 4112, class StandsIn
+its own: StandsIn$$Lambda, , true, false, true, [interface java.util.function.Function], 4112, class StandsIn
+one that takes something along: StandsIn$$Lambda, , true, false, true, [interface java.lang.Runnable], 4112, class StandsIn
+Exception in thread "main" java.lang.IllegalAccessError: Class StandsIn(unnamed module 0x0000000000000000) can not access class jdk/internal/misc/Unsafe(java.base) because module java.base does not export package jdk/internal/misc to module unnamed module 0x0000000000000000
+	at StandsIn.main(Unknown Source)

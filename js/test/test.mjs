@@ -87,13 +87,25 @@ test("who refers to an object, and what is at an address", () => {
   assert.equal(machine.referencesTo({ address: at }, 1).length, 1);
 });
 
+test("a whole number of the state is exact, however large", () => {
+  const { world, machine } = start("Flags", { memory: "jam" });
+  const threads = machine.beginAll(["a", "b"]);
+  for (const f of ["x", "y", "sawX", "sawY"]) machine.change(`Flags.${f}`, -1);
+  for (const t of threads) t.until("ends");
+  const all = [];
+  const walk = (v) => (v && typeof v === "object" ? Object.values(v).forEach(walk) : all.push(v));
+  walk(world.native.state("machines/0/processes/0/memory/backend/Views/history", 4));
+  assert.ok(all.some((v) => typeof v === "bigint" && v >> 32n === 0xffffffffn), all.join());
+  assert.ok(all.every((v) => typeof v !== "number" || Number.isSafeInteger(v)));
+});
+
 test("back and on again", () => {
   const { world, machine } = start("Till");
   world.history = true;
   const before = world.copy();
   world.run();
   const end = world.copy();
-  assert.equal(world.backTo("store Till.balance").name, "Ann");
+  assert.equal(world.reverseContinue("store Till.balance").name, "Ann");
   assert.equal(machine.staticField("Till.balance"), 100);
   assert.equal(machine.console, "");
   while (world.redo());

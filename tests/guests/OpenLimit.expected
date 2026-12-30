@@ -1,0 +1,41 @@
+FileInputStream: opened
+RandomAccessFile: opened
+FileChannel: opened
+Files.list: opened
+SocketChannel: opened
+DatagramChannel: opened
+ServerSocket: opened
+Pipe: opened
+Selector: opened
+room for 0
+  FileInputStream: java.io.FileNotFoundException: FILE (Too many open files)
+  RandomAccessFile: java.io.FileNotFoundException: FILE-new (Too many open files)
+  FileChannel: java.nio.file.FileSystemException: FILE: Too many open files
+  Files.list: java.nio.file.FileSystemException: /tmp: Too many open files
+  SocketChannel: java.net.SocketException: Too many open files
+  DatagramChannel: java.net.SocketException: Too many open files
+  ServerSocket: java.net.SocketException: Too many open files
+  Pipe: java.io.IOException: Too many open files
+  Selector: java.io.IOException: Too many open files
+  accept of a channel: java.io.IOException: Too many open files
+  accept of a socket: java.io.IOException: Too many open files
+  made a file: false
+room for 1
+  FileChannel: opened
+  Pipe: java.io.IOException: Too many open files
+  Selector: java.io.IOException: Too many open files
+  made a file: false
+closed
+  FileInputStream: opened
+  RandomAccessFile: opened
+  FileChannel: opened
+  Files.list: opened
+  SocketChannel: opened
+  DatagramChannel: opened
+  ServerSocket: opened
+  Pipe: opened
+  Selector: opened
+  accept of a channel: opened
+  accept of a socket: opened
+at most 64
+the names of a directory hold 2, then 0

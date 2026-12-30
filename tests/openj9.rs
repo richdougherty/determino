@@ -6,7 +6,7 @@ use determino::memory::Memory;
 use determino::os::Machine;
 use determino::world::{Step, World};
 use std::collections::BTreeSet;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 fn new(folder: &str, main: &str, quirks: &[(&str, bool)]) -> Machine {
     new_on(Image::of_this_computer().unwrap(), folder, main, quirks)
@@ -284,4 +284,69 @@ fn openj9_gives_a_real_jvms_results_by_java_and_by_code_of_its_own() {
             assert_eq!((differ, said.lines().count()), (None, expected.lines().count()), "{main}, {way}");
         }
     }
+}
+
+/// Programs whose output on a real Semeru hangs on the computer it was made on (its memory, its network buffers, the names of its folders, its
+/// disk, who runs it) or that differ in what docs/reference/emulated/openj9.md lists: the order in which the verifier asks
+/// for classes, the words of a preview class, digests by OpenSSL, constraints of a loader that is gone.
+const NOT_COMPARED: [&str; 13] = [
+    "Agrees", "Digests", "Edges", "Handles", "Heaps", "Limits", "Loaders", "Names", "Rooms", "Scoped", "Spent",
+    "Verifies", "Watches",
+];
+
+/// On 25 these say other line numbers or names.
+const ON_21_ONLY: [&str; 11] =
+    ["Carried", "Fails", "Loads", "OverSix", "Reflects", "Sockets", "Told", "Walks", "Web", "Watches", "Zips"];
+
+/// One part in `parts` of the programs, on a machine whose JDK is a Semeru: OpenJ9 with its own class library. Not run
+/// without one, whose folder the environment tells.
+fn programs_print_on_a_semeru(version: u32, part: usize, parts: usize) {
+    let Ok(home) = std::env::var(format!("SEMERU{version}")) else {
+        eprintln!("not run: no SEMERU{version}");
+        return;
+    };
+    let guests = Path::new("tests/guests");
+    let mut all: Vec<PathBuf> = guests.read_dir().unwrap().map(|e| e.unwrap().path()).collect();
+    all.retain(|p| p.extension().is_some_and(|e| e == "expected"));
+    all.sort();
+    let mut wrong = vec![];
+    for path in all.iter().skip(part).step_by(parts) {
+        let main = path.file_stem().unwrap().to_str().unwrap();
+        if main.contains('-') || NOT_COMPARED.contains(&main) || version > 21 && ON_21_ONLY.contains(&main) {
+            continue;
+        }
+        let file = format!("{main}.expected");
+        let from = [guests.join("openj9/semeru").join(&file), guests.join("openj9/others").join(&file), path.clone()];
+        let expected = std::fs::read_to_string(from.iter().find(|p| p.exists()).unwrap()).unwrap();
+        let jdk = Image::of(Path::new(&home)).unwrap();
+        let mut w = World::default();
+        w.add(started(new_on(jdk, "tests/guests/classes", main, &[])).unwrap());
+        let ended = w.run(&Run::default());
+        let said = w.console(0);
+        if ended.is_err() || said != expected {
+            let differ = said.lines().zip(expected.lines()).find(|(is, should)| is != should);
+            wrong.push(format!("{main}: {:?}, {differ:?}", ended.err()));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[test]
+fn programs_print_on_a_semeru_21_what_they_print_on_a_real_one() {
+    programs_print_on_a_semeru(21, 0, 2);
+}
+
+#[test]
+fn more_programs_print_on_a_semeru_21_what_they_print_on_a_real_one() {
+    programs_print_on_a_semeru(21, 1, 2);
+}
+
+#[test]
+fn programs_print_on_a_semeru_25_what_they_print_on_a_real_one() {
+    programs_print_on_a_semeru(25, 0, 2);
+}
+
+#[test]
+fn more_programs_print_on_a_semeru_25_what_they_print_on_a_real_one() {
+    programs_print_on_a_semeru(25, 1, 2);
 }

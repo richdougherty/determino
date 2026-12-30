@@ -164,6 +164,8 @@ struct Found<'a> {
     /// The references whose object isn't followed, while these are looked for.
     references: Vec<u32>,
     looks: bool,
+    /// OpenJ9: the weak and soft ones that only the object of a finalizer led to. They are cleared at once, and not queued.
+    late: Vec<u32>,
     /// Soft ones aren't among them: they hold their object like any other field.
     soft_hold: bool,
     homes: Homes,
@@ -261,11 +263,20 @@ impl Found<'_> {
                 let mut except = None;
                 let is = |c: Option<u32>| c.is_some_and(|c| class.all.contains(&c));
                 let holds = self.soft_hold && is(jvm.class_names.get("java/lang/ref/SoftReference").copied());
-                if let (Some(f), true) = (&self.fields, is(self.reference) && !holds) {
+                if let (Some(f), true) = (&self.fields, is(self.reference)) {
                     // One that has been dealt with holds its object like any other field.
-                    if self.looks && self.load(o.at + f.next) == 0 && self.load(o.at + f.referent) != 0 {
+                    let is_new = self.load(o.at + f.next) == 0 && self.load(o.at + f.referent) != 0;
+                    let among = |name: &str| is(jvm.class_names.get(name).copied());
+                    let list = match (self.looks, jvm.flavour) {
+                        (true, _) => (!holds).then_some(&mut self.references),
+                        (false, Flavour::HotSpot) => None,
+                        _ if among("java/lang/ref/FinalReference") => None,
+                        _ if among("java/lang/ref/PhantomReference") => Some(&mut self.references),
+                        _ => Some(&mut self.late),
+                    };
+                    if let Some(list) = list.filter(|_| is_new) {
                         except = Some(f.referent);
-                        self.references.push(n);
+                        list.push(n);
                     }
                 }
                 self.fields(class, o.at, except);
@@ -353,6 +364,7 @@ impl Jvm {
             holder: None,
             references: vec![],
             looks: true,
+            late: vec![],
             soft_hold: !soft,
             homes: Homes::new(self, memory),
         }
@@ -422,7 +434,7 @@ impl Jvm {
         let mut found = self.found(memory, soft);
         found.follow_roots(threads, held, &wishes.kept);
 
-        // From here on a reference that is only now found holds what it refers to, as in HotSpot.
+        // From here on a reference that is only now found holds what it refers to in HotSpot.
         found.looks = false;
         let mut cleared = found.lost("java/lang/ref/SoftReference");
         cleared.extend(found.lost("java/lang/ref/WeakReference"));
@@ -438,7 +450,7 @@ impl Jvm {
             return Collection { stores: vec![], used, goes: vec![], unloaded: BTreeSet::new() };
         };
         let at = |n: u32| self.objects[n as usize].at;
-        let mut stores: Vec<_> = cleared.iter().map(|n| (at(*n) + f.referent, 0)).collect();
+        let mut stores: Vec<_> = cleared.iter().chain(&found.late).map(|n| (at(*n) + f.referent, 0)).collect();
         // One for a finalizer keeps its object, and its next is itself: it has been dealt with.
         stores.extend(finals.iter().map(|n| (at(*n) + f.next, at(*n) as i64)));
         // The order on the list isn't promised: that in which they were made, or another by the seed.
@@ -471,6 +483,7 @@ impl Jvm {
         let home = |c: u32| homes.of[c as usize];
         let all = self.interned.values().chain(self.last_errors.values()).chain(self.reports.values().flatten());
         let mut out: Vec<_> = all.map(|v| (0, *v)).collect();
+        out.extend(self.finalizing.objects().map(|v| (0, v)));
         out.extend(self.resolved.iter().map(|(k, v)| (home((k >> 16) as u32), *v)));
         out.extend(self.unresolved.iter().map(|((c, _), v)| (home(*c), *v)));
         out.extend([&self.failures, &self.domains, &self.signers].into_iter().flatten().map(|(c, v)| (home(*c), *v)));
@@ -528,6 +541,11 @@ impl Jvm {
                     let handler = self.refer(call(STATICALLY, REFERENCE, handler));
                     let finalizer = "startFinalizerThread(Ljava/lang/ThreadGroup;)V";
                     let finalizer = self.refer(call(STATICALLY, "java/lang/ref/Finalizer", finalizer));
+                    if self.is_semeru {
+                        let starts = self.starts_finalizer();
+                        let mut code = Code::new(&[CollectorBegins, If(self::If::Eq, label(0)), starts]);
+                        return Some(code.mark(0).add(&[Collect, Return]).end());
+                    }
                     let mut code = Code::new(&[CollectorBegins, If(self::If::Eq, label(2)), CurrentCarrier, group]);
                     code.mark(0).add(&[SetLocal(0), Local(0), above, Dup(1, 0), If(self::If::Ne, label(0)), Pop(1)]);
                     code.add(&[Local(0), handler, Local(0), finalizer]).mark(2).add(&[Collect, Return]).end()
@@ -544,6 +562,9 @@ impl Jvm {
                 vec![Const((when != Collects::Never) as i64), ReturnValue]
             }
             ("java/lang/ref/Finalizer", "reportComplete(Ljava/lang/Object;)V") => vec![Return],
+            ("java/lang/Object", "<init>()V") if when != Collects::Never && self.is_semeru => {
+                [&[UnlessFinalized][..], &self.keeps_finalizer(), &[Return]].concat()
+            }
             ("java/lang/Object", "<init>()V") if when != Collects::Never => {
                 let register = call(STATICALLY, "java/lang/ref/Finalizer", "register(Ljava/lang/Object;)V");
                 vec![UnlessFinalized, Local(0), self.refer(register), Return]
