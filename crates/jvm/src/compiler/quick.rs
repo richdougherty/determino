@@ -429,6 +429,8 @@ impl Jvm {
                 choices: vec![],
                 exits: vec![],
                 thrown: BTreeMap::new(),
+                takes: BTreeMap::new(),
+                rethrows: BTreeSet::new(),
                 gone: false,
                 is_scoped: false,
             },

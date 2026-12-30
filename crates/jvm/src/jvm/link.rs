@@ -95,6 +95,29 @@ pub(crate) const INTERFACE: u8 = 0xb9;
 /// Public or protected.
 const OPEN: u16 = 0x5;
 
+impl Method {
+    /// One of the JVM's own.
+    fn own(name: &str, arguments: u32, locals: u32, code: Vec<Ins>) -> Method {
+        let (bytecode, handlers) = (vec![], vec![]);
+        let name = name.into();
+        let fences = false;
+        Method {
+            name,
+            class: 0,
+            flags: 0,
+            member: None,
+            arguments,
+            locals,
+            fences,
+            code,
+            bytecode,
+            handlers,
+            instead: None,
+            own: None,
+        }
+    }
+}
+
 impl Jvm {
     pub(crate) fn refer(&mut self, r: Ref) -> Ins {
         self.refs.push(r);
@@ -122,21 +145,14 @@ impl Jvm {
 
     /// A method that no class file has.
     pub fn made(&mut self, name: &str, arguments: u32, locals: u32, code: Vec<Ins>) -> u32 {
-        let (bytecode, handlers) = (vec![], vec![]);
-        self.method(Method {
-            name: name.into(),
-            class: 0,
-            flags: 0,
-            member: None,
-            arguments,
-            locals,
-            fences: false,
-            code,
-            bytecode,
-            handlers,
-            instead: None,
-            own: None,
-        })
+        self.method(Method::own(name, arguments, locals, code))
+    }
+
+    /// One that nobody will look for by its name, such as a debugger's call: so many are made in short-lived copies of a world that
+    /// none of what they share may be made anew for it.
+    pub fn made_unnamed(&mut self, name: &str, arguments: u32, locals: u32, code: Vec<Ins>) -> u32 {
+        self.methods.push(Method::own(name, arguments, locals, code));
+        self.methods.len() as u32 - 1
     }
 
     /// Is it one of VarHandle's that take whatever they are given (JVMS 2.9.3)?

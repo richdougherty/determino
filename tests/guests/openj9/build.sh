@@ -5,9 +5,11 @@ cd "$(dirname "$0")"
 unset JAVA_TOOL_OPTIONS _JAVA_OPTIONS
 javac -nowarn -g:lines -d classes ./*.java
 [ -n "$OPENJ9" ] || exit 0
-for g in Tells OneThread Removes Uses; do
+for g in Tells OneThread Removes Uses Stays Again; do
   "$OPENJ9/bin/java" -Xdump:none -cp classes $g > $g.expected
 done
+# Its methods are compiled when they are called for the second time.
+"$OPENJ9/bin/java" -Xdump:none '-Xjit:count=1,disableAsyncCompilation,limit={Bounds.*}' -cp classes Bounds > Bounds.expected
 # With OPENJ9_25, one of 25.
 [ -z "$OPENJ9_25" ] || "$OPENJ9_25/bin/java" -Xdump:none -cp classes Newest > Newest.expected
 for v in 21 25; do

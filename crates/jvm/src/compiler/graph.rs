@@ -238,6 +238,17 @@ pub(crate) struct Part {
     pub caller: Option<Out>,
     pub parent: usize,
     pub(super) monitor: Option<N>,
+    /// What it was called with, if it was taken in.
+    given: Vec<N>,
+}
+
+/// What [`Graph::at_guards`] goes by.
+#[derive(Clone, Debug)]
+enum Mark {
+    /// Others can have their turn there. With the values in use.
+    Yields(Vec<N>),
+    /// Code of another method that was taken in.
+    TakenIn,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
@@ -310,6 +321,17 @@ pub(crate) struct Graph<'m> {
     pub objects: Vec<N>,
     /// Those of them that are to objects that don't leave the method, and which one.
     stay: BTreeMap<usize, u32>,
+    /// By the blocks, in the order in which they were read. Of OpenJ9's compiler only.
+    marks: Vec<(B, Mark)>,
+    /// The objects that the method's own `synchronized` blocks have locked.
+    locked: Vec<N>,
+    /// See [`Graph::at_guards`].
+    guarded: BTreeSet<N>,
+    /// The method's calls of itself that go back to where it begins. See [`Graph::calls_itself_last`].
+    again: BTreeSet<u32>,
+    /// See [`Graph::goes_in_again`]: by the method with the call, its instruction, the method called, and how often that is
+    /// there already.
+    again_within: BTreeMap<(u32, u32, u32, usize), bool>,
     /// Not with the method, but where one of its loops does.
     pub begins_late: bool,
     /// See [`crate::jvm::flavour::Flavour::compiles_statements`].
@@ -438,13 +460,29 @@ impl<'m> Graph<'m> {
                 throws: BTreeMap::new(),
                 objects: vec![],
                 stay: stay.clone(),
+                marks: vec![],
+                locked: vec![],
+                guarded: BTreeSet::new(),
+                again: BTreeSet::new(),
+                again_within: BTreeMap::new(),
                 begins_late: entry > 0,
                 by_statements: jvm.flavour.compiles_statements(),
             };
             let start = g.block();
-            g.part(jvm, method, None, 0, None)?;
+            g.part(jvm, method, None, 0, None, vec![])?;
+            if entry == 0 && g.by_statements {
+                for i in g.calls_itself_last(jvm) {
+                    let ins = g.parts[0].code[i as usize];
+                    let what = || format!("{}:{i} {} by going back", jvm.methods[method as usize].name, jvm.named(ins));
+                    if draw.pick(About::Recursion, 2, what) == 1 {
+                        g.parts[0].code[i as usize] = Ins::Goto(0);
+                        g.again.insert(i);
+                    }
+                }
+            }
             g.method(jvm, &mut draw, 0, entry, start, None)?;
             if g.found.len() == slices.len() {
+                g.guarded = g.at_guards();
                 return Ok((g, draw));
             }
             slices = g.found;
@@ -460,16 +498,24 @@ impl<'m> Graph<'m> {
     /// The new objects that nobody else can come by, and the accesses to each. Simple: if all that is ever
     /// done with one is to load from it, to store to it, to lock it, to look at what it is, and to store it in an object that
     /// is known to stay, from which nothing loads it any more; and if no call that isn't taken in comes while it is locked.
+    ///
+    /// OpenJ9's compiler does without the last, but one that is locked anywhere mustn't be in use [at a guard](Graph::at_guards).
+    /// It has arrays of a known length too: here only their monitors go, as nobody can tell the rest.
     fn stay_here(&self, jvm: &Jvm) -> Vec<(N, Vec<usize>)> {
         let users = self.users();
         let there: BTreeSet<B> = self.blocks_there().into_iter().collect();
         let is_new = |n: &N| {
             let node = &self.nodes[*n];
-            let made = match self.blocks[node.block].end {
-                End::Call(Ins::New(c), ..) if there.contains(&node.block) => Some(c),
-                _ => None,
+            let is_made = match &self.blocks[node.block].end {
+                _ if !there.contains(&node.block) => false,
+                End::Call(Ins::New(c), ..) => jvm.classes[*c as usize].init == Init::Done,
+                End::Call(Ins::NewArray(c), of, ..) if self.by_statements => {
+                    self.is_locked(*n)
+                        && self.number(of[0]).is_some_and(|l| self.fits_on_the_stack(jvm, *n, *c, l, &users))
+                }
+                _ => false,
             };
-            node.op == Op::Result && made.is_some_and(|c| jvm.classes[c as usize].init == Init::Done)
+            node.op == Op::Result && is_made && !(self.guarded.contains(n) && self.is_locked(*n))
         };
         let loaded_from = |n: N| if let Op::Load(_, s) = self.nodes[n].op { Some(s) } else { None };
         let loaded: BTreeSet<Slice> = self.alive().into_iter().filter_map(loaded_from).collect();
@@ -489,7 +535,11 @@ impl<'m> Graph<'m> {
                 User::Joins(..) => false,
                 User::End(b) => match &self.blocks[b].end {
                     End::Branch(..) | End::Leaves(_) => true,
-                    End::Call(.., e) if e.locks.iter().any(|l| self.nodes[*l].of.contains(n)) => false,
+                    End::Call(.., e)
+                        if !self.by_statements && e.locks.iter().any(|l| self.nodes[*l].of.contains(n)) =>
+                    {
+                        false
+                    }
                     End::Call(_, of, ..) => !of.contains(n),
                     _ => false,
                 },
@@ -497,6 +547,96 @@ impl<'m> Graph<'m> {
         };
         let of = |n: N| self.objects.iter().enumerate().filter(|o| *o.1 == n).map(|o| o.0).collect();
         (0..self.nodes.len()).filter(is_new).filter(stays).map(|n| (n, of(n))).collect()
+    }
+
+    fn is_locked(&self, object: N) -> bool {
+        self.locks.keys().any(|l| self.nodes[*l].of[0] == object && self.nodes[*l].op == Op::Wide(Some(Ins::Enter)))
+    }
+
+    /// OpenJ9 has room for 2416 bytes, if an element is found by a number that isn't known. Otherwise each is a local.
+    fn fits_on_the_stack(&self, jvm: &Jvm, n: N, class: u32, length: i64, users: &BTreeMap<N, Vec<User>>) -> bool {
+        let is_known = |u: &User| match *u {
+            User::Node(u) => match self.nodes[u].op {
+                Op::Load(Ins::GetElement(_), _) | Op::Store(Ins::PutElement(_), _) => {
+                    self.number(self.nodes[u].of[1]).is_some()
+                }
+                _ => true,
+            },
+            _ => true,
+        };
+        let is_small = || jvm.size_of_array(class, length as u32) <= 2416;
+        (1..=u32::MAX as i64 / 16).contains(&length)
+            && (users.get(&n).into_iter().flatten().all(is_known) || is_small())
+    }
+
+    /// Others can have their turn here: at a call that isn't taken in, behind a monitor's enter, where a loop goes back.
+    /// If a method that was taken in can come before the next such place, OpenJ9's code has a check here.
+    /// Which objects count as in use there: those of the method's own locals and operands, those that its own
+    /// `synchronized` blocks have locked, and those that a method that was taken in was called with.
+    fn yields(&mut self, b: B, part: usize, at: u32, depth: usize) {
+        if !self.by_statements {
+            return;
+        }
+        let live = self.parts[part].live[at as usize].clone();
+        let mut used = self.exit(b, part, at, depth, &live).frames.swap_remove(0).values;
+        let mut p = part;
+        while p != 0 {
+            used.extend(&self.parts[p].given);
+            p = self.parts[p].parent;
+        }
+        used.extend(&self.locked);
+        self.marks.push((b, Mark::Yields(used)));
+    }
+
+    /// The new objects that are in use at one of the checks that OpenJ9's code has. Such an object keeps its
+    /// monitor. Simple: of an object that is one of two, or null on another way, nothing is said, and handlers aren't followed.
+    fn at_guards(&self) -> BTreeSet<N> {
+        let mut found = BTreeSet::new();
+        for (i, (b, mark)) in self.marks.iter().enumerate() {
+            let Mark::Yields(used) = mark else { continue };
+            let (mut seen, mut to_do) = (BTreeSet::new(), vec![(*b, i + 1)]);
+            let mut is_guarded = false;
+            while let (false, Some((b, from))) = (is_guarded, to_do.pop()) {
+                match self.marks[from..].iter().find(|m| m.0 == b) {
+                    Some((_, Mark::TakenIn)) => is_guarded = true,
+                    Some((_, Mark::Yields(_))) => {}
+                    None => {
+                        to_do.extend(self.blocks[b].end.next().into_iter().filter(|n| seen.insert(*n)).map(|n| (n, 0)))
+                    }
+                }
+            }
+            if is_guarded {
+                found.extend(used.iter().filter_map(|n| self.what_it_is(*n)));
+            }
+        }
+        // And what is stored in one of them.
+        loop {
+            let is_store = |n: &&Node| {
+                matches!(n.op, Op::Store(..)) && self.what_it_is(n.of[0]).is_some_and(|o| found.contains(&o))
+            };
+            let stored = self.nodes.iter().filter(is_store).flat_map(|n| &n.of[1..]);
+            let more: Vec<N> = stored.filter_map(|n| self.what_it_is(*n)).filter(|n| !found.contains(n)).collect();
+            if more.is_empty() {
+                return found;
+            }
+            found.extend(more);
+        }
+    }
+
+    /// The one value that a joined one can only be.
+    fn what_it_is(&self, n: N) -> Option<N> {
+        let (mut seen, mut to_do, mut found) = (BTreeSet::new(), vec![n], None);
+        while let Some(n) = to_do.pop() {
+            if !seen.insert(n) {
+                continue;
+            }
+            match self.nodes[n].op {
+                Op::Phi(_) => to_do.extend(&self.nodes[n].of),
+                _ if found.is_some() => return None,
+                _ => found = Some(n),
+            }
+        }
+        found
     }
 
     fn block(&mut self) -> B {
@@ -526,13 +666,14 @@ impl<'m> Graph<'m> {
         caller: Option<Out>,
         parent: usize,
         monitor: Option<N>,
+        given: Vec<N>,
     ) -> Result<usize, Stop> {
         let m = &jvm.methods[method as usize];
         if self.parts.iter().map(|p| p.code.len()).sum::<usize>() + m.code.len() > MOST {
             return stop(format!("{} isn't compiled: it is too long", m.name));
         }
         let (live, catches) = (live(jvm, method), !m.handlers.is_empty());
-        self.parts.push(Part { method, code: m.code.clone(), live, catches, caller, parent, monitor });
+        self.parts.push(Part { method, code: m.code.clone(), live, catches, caller, parent, monitor, given });
         Ok(self.parts.len() - 1)
     }
 
@@ -616,6 +757,56 @@ impl<'m> Graph<'m> {
     fn goes(&mut self, from: B, to: B) {
         self.blocks[from].end = End::Goto(to);
         self.blocks[to].before.push(from);
+    }
+
+    /// Where the method calls itself and has nothing left to do then but return. OpenJ9's compiler can have a loop there.
+    /// It looks at the statement behind the call: that must return what the call gives, and nothing else may come to it with
+    /// another value. A result that is cut to a small type is no such statement. Simple: OpenJ9 also makes a loop of
+    /// `return n + f(n - 1)`, if the other way returns 0.
+    fn calls_itself_last(&self, jvm: &Jvm) -> Vec<u32> {
+        let (method, code) = (self.parts[0].method, &self.parts[0].code);
+        let m = &jvm.methods[method as usize];
+        if m.flags & SYNCHRONIZED != 0 || !m.handlers.is_empty() {
+            return vec![];
+        }
+        let is_last = |i: u32| {
+            let mut to = i + 1;
+            let mut seen = BTreeSet::new();
+            while let Ins::Goto(on) = code[to as usize] {
+                if !seen.insert(to) {
+                    return false;
+                }
+                to = on;
+            }
+            match code[to as usize] {
+                Ins::Return => true,
+                Ins::ReturnValue | Ins::ReturnWide => {
+                    to == i + 1 && (0..).zip(code).all(|(j, ins)| j == i || !next(jvm, *ins, j).contains(&to))
+                }
+                _ => false,
+            }
+        };
+        let is_own = |ins: Ins| self.only_method(jvm, ins) == Some(method);
+        (0..).zip(code).filter(|(i, ins)| is_own(**ins) && is_last(*i)).map(|c| c.0).collect()
+    }
+
+    /// That call: with what it gives, the method begins once more.
+    fn begins_again(&mut self, jvm: &Jvm, mut b: B, i: u32, depth: usize) -> B {
+        let method = self.parts[0].method;
+        let (ins, m) = (jvm.methods[method as usize].code[i as usize], &jvm.methods[method as usize]);
+        let of: Vec<N> = (depth - m.arguments as usize..depth).map(|s| self.read(b, Var::Stack(0, s))).collect();
+        if !matches!(ins, Ins::Call(_)) {
+            self.not_null(&mut b, &of, (0, i), depth);
+        }
+        if let Ins::CallVirtual(s, _) | Ins::CallInterface(s, ..) = ins {
+            if (m.flags | jvm.classes[m.class as usize].flags) & FINAL == 0 {
+                b = self.check(b, Check::Has(s, method), vec![of[0]], (0, i), depth);
+            }
+        }
+        for (l, n) in (0..).zip(of) {
+            self.write(b, Var::Local(0, l), n);
+        }
+        b
     }
 
     fn slice(&mut self, jvm: &Jvm, at: (usize, u32), ins: Ins, own: u32) -> Result<Slice, Stop> {
@@ -750,7 +941,8 @@ impl<'m> Graph<'m> {
         let name = jvm.methods[self.parts[part].method as usize].name.clone();
         let code = self.parts[part].code.clone();
         let mut pieces = pieces(jvm, &code, entry);
-        let turns = turns(&mut pieces, &code, draw, &name, self.by_statements)?;
+        let turns =
+            turns(&mut pieces, &code, draw, &name, self.by_statements, |i| part == 0 && self.again.contains(&i))?;
         let next: Vec<Vec<usize>> = pieces.iter().map(|p| p.next.iter().map(|n| n.1).collect()).collect();
         let tree = Tree::of(&next)?;
         let mut left = vec![0; pieces.len()];
@@ -773,6 +965,9 @@ impl<'m> Graph<'m> {
                     (depths[n], locks[n]) = (depth, (self.held.clone(), self.unseen.clone()));
                     let mut from = from;
                     let polls = turns.get(&(piece.to - 1, to)) == Some(&true);
+                    if turns.contains_key(&(piece.to - 1, to)) {
+                        self.yields(from, part, to, depth);
+                    }
                     if polls && pieces[n].group != Some(Group::Within) {
                         let live = self.parts[part].live[to as usize].clone();
                         from = self.check_at(from, Check::Kept, vec![], (part, piece.to - 1), to, depth, &live);
@@ -968,7 +1163,11 @@ impl<'m> Graph<'m> {
                     let of = last!(1);
                     self.not_null(&mut b, &of, at, depth);
                     depth -= 1;
+                    if part == 0 {
+                        self.locked.push(of[0]);
+                    }
                     self.enters(b, of[0], at);
+                    self.yields(b, part, i + 1, depth);
                 }
                 Ins::Leave => {
                     let of = last!(1);
@@ -1041,12 +1240,16 @@ impl<'m> Graph<'m> {
                                     if self.by_statements || n > all.len() {
                                         others = Others::Call;
                                     }
-                                    self.fits_in(jvm, all[(n - 1) % all.len()], part)?
+                                    let m = all[(n - 1) % all.len()];
+                                    let to = self.fits_in(jvm, m, part)?;
+                                    let is_within = self.count_of(part, m) > 0;
+                                    to.filter(|_| !is_within || self.goes_in_again(draw, at, m, || named(jvm)))
                                 }
                             }
                         }
                         (_, Some(m)) => self.fits_in(jvm, m, part)?.filter(|to| match to.1 {
                             false => draw.pick(About::Call, 2, || named(jvm)) == 0,
+                            true if self.count_of(part, m) > 0 => self.goes_in_again(draw, at, m, || named(jvm)),
                             true => draw.pick(About::Nested, 2, || named(jvm)) == 1,
                         }),
                         _ => None,
@@ -1084,13 +1287,17 @@ impl<'m> Graph<'m> {
                         true => self.constant(jvm.classes[class as usize].mirror),
                         false => of[0],
                     });
-                    let to = self.part(jvm, m, caller, part, monitor)?;
+                    if self.by_statements {
+                        self.marks.push((b, Mark::TakenIn));
+                    }
+                    let to = self.part(jvm, m, caller, part, monitor, of.clone())?;
                     for l in 0..jvm.methods[m as usize].locals {
                         let n = if let Some(n) = of.get(l as usize) { *n } else { self.constant(0) };
                         self.write(b, Var::Local(to, l), n);
                     }
                     if let Some(on) = monitor {
                         self.enters(b, on, at);
+                        self.yields(b, to, 0, 0);
                     }
                     let (held, unseen) = (self.held.clone(), self.unseen.clone());
                     let go_on = self.block();
@@ -1183,6 +1390,9 @@ impl<'m> Graph<'m> {
                     let cases = s.cases.iter().map(|c| (c.0, arm(self, c.1))).collect();
                     (self.blocks[b].end, self.blocks[b].at) = (End::Switch(of, other, cases), at);
                     return Ok(out);
+                }
+                Ins::Goto(to) if part == 0 && self.again.contains(&i) => {
+                    return Ok(vec![(self.begins_again(jvm, b, i, depth), to, 0)]);
                 }
                 Ins::Goto(to) => return Ok(vec![(b, to, depth)]),
                 Ins::Return | Ins::ReturnValue | Ins::ReturnWide | Ins::ReturnCut(_) | Ins::UnlessFinalized => {
@@ -1385,6 +1595,9 @@ impl<'m> Graph<'m> {
     ) -> B {
         let live = self.waits(at.0, at.1);
         let exit = self.exit(b, at.0, at.1 + 1, 0, &live);
+        if wide {
+            self.yields(b, at.0, at.1 + 1, *depth);
+        }
         let next = self.after(b);
         self.blocks[b].states = self.states(b);
         (self.blocks[b].end, self.blocks[b].at) = (End::Call(ins, of, gives, next, exit), at);
@@ -1421,6 +1634,23 @@ impl<'m> Graph<'m> {
             Ins::CallVirtual(s, m) | Ins::CallInterface(s, m, _) => only_one(jvm, s, m),
             _ => None,
         }
+    }
+
+    /// How often the method is there from this part on out.
+    fn count_of(&self, mut part: usize, m: u32) -> usize {
+        let mut count = (self.parts[part].method == m) as usize;
+        while part != 0 {
+            part = self.parts[part].parent;
+            count += (self.parts[part].method == m) as usize;
+        }
+        count
+    }
+
+    /// Whether a method is taken in that is there already. One answer goes for all copies of the call that are as deep, so
+    /// that a few methods that call each other don't use up the number.
+    fn goes_in_again(&mut self, draw: &mut Draw, at: (usize, u32), m: u32, what: impl FnOnce() -> String) -> bool {
+        let key = (self.parts[at.0].method, at.1, m, self.count_of(at.0, m));
+        *self.again_within.entry(key).or_insert_with(|| draw.pick(About::Recursion, 2, what) == 1)
     }
 
     /// The method, if its code can be taken in, and whether that still has calls of its own or makes objects.
@@ -1642,9 +1872,11 @@ pub(super) fn only_one(jvm: &Jvm, selector: u32, m: u32) -> Option<u32> {
 fn fits(jvm: &mut Jvm, m: u32, callers: &mut Vec<u32>) -> Result<Fits, Stop> {
     let of = &jvm.methods[m as usize];
     let locks = of.flags & SYNCHRONIZED != 0;
+    // How often a method is taken in within itself: C2 has `MaxRecursiveInlineLevel`, which is 1.
+    let most_again = if jvm.flavour.compiles_statements() { 2 } else { 1 };
     if of.member.is_none()
         || of.flags & (IS_NATIVE | ABSTRACT) != 0
-        || callers.contains(&m)
+        || callers.iter().filter(|c| **c == m).count() > most_again
         || callers.len() > deepest(jvm)
     {
         return Ok(Fits::Not);
@@ -1775,6 +2007,7 @@ fn turns(
     draw: &mut Draw,
     name: &str,
     by_statements: bool,
+    is_call: impl Fn(u32) -> bool,
 ) -> Result<BTreeMap<(u32, u32), bool>, Stop> {
     let next: Vec<Vec<usize>> = pieces.iter().map(|p| p.next.iter().map(|n| n.1).collect()).collect();
     let mut loops = Tree::of(&next)?.loops;
@@ -1785,7 +2018,10 @@ fn turns(
         let from = pieces[first].from;
         let now: Vec<Vec<usize>> = pieces.iter().map(|p| p.next.iter().map(|n| n.1).collect()).collect();
         let what = || format!("{name}:{from} the loop");
-        let counted = is_counted(pieces, &Tree::of(&now)?, code, first, &all);
+        // One that is a call sets all that the method was given.
+        let is_plain = !all.iter().any(|p| is_call(pieces[*p].to - 1));
+        let tree = Tree::of(&now)?;
+        let counted = is_plain.then(|| is_counted(pieces, &tree, code, first, &all)).flatten();
         // OpenJ9 too has no poll in a loop that it takes to end soon.
         let poll = counted.is_none() || draw.pick(About::Poll, 2, what) == 0;
         for p in all.iter().filter(|p| pieces[**p].next.iter().any(|n| n.1 == first)) {

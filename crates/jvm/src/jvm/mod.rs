@@ -52,7 +52,7 @@ use crate::jvm::version::Version;
 use crate::memory::hotspot::FullBarriers;
 use crate::quirks::Quirk;
 use crate::random::mixed;
-use crate::shared::Shared;
+use crate::shared::{Grown, Shared};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
@@ -159,7 +159,7 @@ pub struct Jvm {
     pub(crate) dead: u32,
     pub classes: Shared<Vec<Class>>,
     pub class_names: Shared<BTreeMap<Arc<str>, u32>>,
-    pub methods: Shared<Vec<Method>>,
+    pub methods: Grown<Method>,
     /// By `Class.name(descriptor)`.
     pub method_names: Shared<BTreeMap<Arc<str>, u32>>,
     pub selectors: Shared<BTreeMap<Arc<str>, u32>>,
@@ -534,7 +534,7 @@ impl Jvm {
             dead: u32::MAX,
             classes: Shared::default(),
             class_names: Shared::default(),
-            methods: Shared::default(),
+            methods: Grown::default(),
             method_names: Shared::default(),
             selectors: Shared::default(),
             within: Shared::default(),

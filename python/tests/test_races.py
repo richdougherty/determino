@@ -5,12 +5,28 @@ import tempfile
 import unittest
 import zipfile
 
+import support
 from support import CLASSES
 
 import determino
 
 
 class Races(unittest.TestCase):
+    @unittest.skipUnless(support.is_for_linux(), "32 bits need a JDK for Linux")
+    def test_a_race_on_a_long_is_found_on_32_bits_too(self):
+        found = {}
+        for bits in (64, 32):
+            w = determino.World()
+            w.history = True
+            w.java(CLASSES, "Shares", bits=bits)
+            w.detect_races(package="Shares")
+            w.run()
+            # An object is at another address on 32 bits.
+            found[bits] = {race.name.split("@")[0] for race in w.races() if race.name.startswith("Shares")}
+            self.assertTrue(all("Shares." in e.access.location for e in w.access_log("Shares.wide")), bits)
+        self.assertIn("Shares.wide", found[64])
+        self.assertEqual(found[32], found[64])
+
     def test_races_are_found_and_what_is_ordered_is_none(self):
         w = determino.World()
         w.java(CLASSES, "Races")

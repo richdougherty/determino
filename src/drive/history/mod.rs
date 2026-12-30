@@ -15,7 +15,7 @@ pub mod file;
 use crate::drive::history::file::Line;
 use crate::drive::profile::Profile;
 use crate::drive::Who;
-use crate::drive::{Ended, LoggedAccess, Point, Run, StepScope, Tells, Told};
+use crate::drive::{Ended, Link, LoggedAccess, Point, Run, StepScope, Tells, Told};
 use crate::guest::Stop;
 use crate::jvm::Jvm;
 use crate::os::Body;
@@ -446,6 +446,15 @@ impl History {
         Ok(world.logged_accesses().to_vec())
     }
 
+    /// What orders two accesses, each by its thread and the number of its step, in the history done again. None: nothing does.
+    pub fn happens_before(
+        &mut self,
+        first: (Who, u64),
+        second: (Who, u64),
+    ) -> Result<Result<Option<Vec<Link>>, String>, Stop> {
+        Ok(self.replay_with(|w| w.follow_order(first, second))?.followed_order())
+    }
+
     /// The world as it is now, observed since the history began, as [`History::replay_with`] makes it. Asked again further on, it
     /// only does again what came since.
     pub fn observed(&mut self) -> Result<World, Stop> {
@@ -736,7 +745,7 @@ fn still_there(world: &World, told: &Stood) -> Vec<Who> {
 }
 
 fn nothing_kept() -> Stop {
-    Stop("no history recorded for this world".into())
+    Stop("no history recorded: turn on the world's `history` before the run".into())
 }
 
 fn calls(world: &World, (m, p, t): Who) -> Option<(&Jvm, Vec<u32>)> {

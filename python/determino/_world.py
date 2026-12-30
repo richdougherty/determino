@@ -16,7 +16,8 @@ from ._failed import (FailedSyscalls, FileSyscall, FileWatch, IoCall, ShortTrans
                       each_short_io)
 from ._machine import Machine, environment_lines, strings
 from ._network import InFlight, NetworkSummary, Sockets, SocketState, summary
-from ._traced import DelayedHits, ThrownExceptions, Hit, each_delayed_hit, each_thrown_exception, in_package, races_report, trace, uncaught
+from ._traced import DelayedHit, DelayedHits, ThrownException, ThrownExceptions, Hit, Sweep, each_delayed_hit, each_thrown_exception, in_package, races_report, trace, uncaught
+from ._happens_before import HappensBeforeChain, happens_before
 from ._points import Point, as_place, as_point, points_by_thread
 from ._process import Process
 from ._profile import Profile
@@ -827,6 +828,20 @@ class World(Renamed):
         return [LoggedAccess(name, Access(*access), *rest)
                 for name, access, *rest in self._native.access_log([as_place(p).words for p in places])]
 
+    def happens_before(self, first: Access, second: Access) -> Optional[HappensBeforeChain]:
+        """Returns what orders two accesses of the runs so far: the locks, volatile accesses, compare-and-swaps and thread starts by
+        which the second thread came after the first access, as a `HappensBeforeChain`. It explains why `races` does not list the two. None if
+        nothing orders them: then they can be a data race.
+
+            log = world.access_log("Till.balance")
+            print(world.happens_before(log[0].access, log[3].access))
+
+        The world needs a history (`world.history = True` before the first run), which is replayed, as for `access_log`.
+
+        first, second: two accesses (`Access`) of this world, from `access_log`, `races` or `lost_updates`, in either order. They can
+            be accesses to two different values."""
+        return happens_before(self, first, second)
+
     def races(self, package: Optional[str] = None) -> list[Race]:
         """Returns the data races of the runs since `detect_races`: pairs of accesses to one field or array element, from two
         threads, at least one of them a store and at least one of them plain, that the Java memory model leaves unordered.
@@ -882,8 +897,16 @@ class World(Renamed):
         until they all wait. Then `outcome` runs the rest. At most three runs, so no search: a race that does harm only
         together with a second one isn't shown.
 
-        race: an entry from a plain `run()` of a copy of this world. If the watched run held threads, or had points to stop at in
-            between, the order may differ, and `TriedOrder.unreached` says so.
+        The watched run can also be one that you directed, with `hold`, `only`, or points to stop at. Then set `history` on the
+        world before it, and call `try_race` on the world that ran: it goes back to the access.
+
+            world.detect_races(); world.history = True
+            world.run(only=[first]); world.run(only=[second]); world.run()
+            for race in world.races():
+                print(world.try_race(race, outcome))
+
+        race: an entry from a plain `run()` of a copy of this world, or from any run of this world itself while it recorded its
+            `history`. For another run, `TriedOrder.unreached` says so.
         outcome: runs the copy it is given and returns what matters, compared with `==`. An exception is an outcome too, so it can
             assert. It must depend only on its world, and is called once without holding a thread first.
         max_steps: maximum number of steps for which the others go on."""
@@ -963,7 +986,9 @@ class World(Renamed):
         return trace(self, until, show, when, most, options)
 
     def each_delayed_hit(self, point: Union[Point, str], outcome: Callable[[World], object], *,
-                         when: Optional[Callable[[Thread], object]] = None, seconds: Optional[float] = None, most: int = 100,
+                         when: Optional[Callable[[Thread], object]] = None, show: Optional[Callable[[Thread], object]] = None,
+                         seconds: Optional[float] = None, shard: tuple[int, int] = (1, 1),
+                         on_run: Optional[Callable[[DelayedHit], object]] = None, most: int = 100,
                          max_steps: int = 100_000_000) -> DelayedHits:
         """Runs a copy of this world once for each time a thread reaches a point, and in that run holds the thread there until
         the others are idle; then it lets go, and `outcome` finishes the run. It lists the runs whose outcome differs. The
@@ -975,16 +1000,21 @@ class World(Renamed):
         outcome: runs the copy it is given and returns what matters, compared with `==`. An exception is an outcome too. It is
             called once on a copy without a delay first.
         when: only the times for which this returns true of the thread at the point (see `run`).
+        show: called with the thread at the point; what it returns is the entry's `shown`, as for `trace`.
         seconds: how much time may go by for the others while the thread is held, as `run` takes it. Without it, as much as
             they wait for, so their time-outs fire: give `seconds=0` to see only what the others do at once.
+        shard: (1, 4) to (4, 4) each try a quarter of the hits, so that four processes can divide the runs between them.
+        on_run: called with each entry as soon as its run has ended, such as `print`.
         most: the number of times tried at most; `DelayedHits.cut` says whether there were more.
 
         The times are counted in a plain run from here (`trace` lists them with the same numbers), so `outcome` should run the
         world plainly too. This is no search: as many runs as times at the point, each with one thread held once."""
-        return each_delayed_hit(self, as_point(point), outcome, when, seconds, most, max_steps)
+        return each_delayed_hit(self, Sweep(as_point(point), when, show, shard, on_run, most, max_steps), outcome, seconds)
 
     def each_thrown_exception(self, point: Union[Point, str], outcome: Callable[[World], object], exception: str, message: Optional[str] = None, *,
-                        when: Optional[Callable[[Thread], object]] = None, most: int = 100, max_steps: int = 100_000_000) -> ThrownExceptions:
+                              when: Optional[Callable[[Thread], object]] = None, show: Optional[Callable[[Thread], object]] = None,
+                              shard: tuple[int, int] = (1, 1), on_run: Optional[Callable[[ThrownException], object]] = None,
+                              most: int = 100, max_steps: int = 100_000_000) -> ThrownExceptions:
         """Runs a copy of this world once for each time a thread reaches a point, and in that run the thread throws an exception there;
         then `outcome` finishes the run. It lists the runs whose outcome differs. With a method as the point, one call of it
         fails per run: a pool that refuses one task, a listener that throws for one message, a connection that breaks once:
@@ -996,10 +1026,13 @@ class World(Renamed):
             called once on a copy without a failure first.
         exception, message: what is thrown, as `Thread.throw_exception` takes it.
         when: only the times for which this returns true of the thread at the point (see `run`).
+        show: called with the thread at the point; what it returns is the entry's `shown`, as for `trace`.
+        shard: (1, 4) to (4, 4) each try a quarter of the hits, so that four processes can divide the runs between them.
+        on_run: called with each entry as soon as its run has ended, such as `print`.
         most: the number of times tried at most; `ThrownExceptions.cut` says whether there were more.
 
         The times are counted as in `trace` and `each_delayed_hit`."""
-        return each_thrown_exception(self, as_point(point), outcome, exception, message, when, most, max_steps)
+        return each_thrown_exception(self, Sweep(as_point(point), when, show, shard, on_run, most, max_steps), outcome, exception, message)
 
     def partition(self, *groups: Iterable[Machine]) -> None:
         """Cuts every link between machines of different groups, in both directions. A machine in no group is alone."""

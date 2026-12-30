@@ -6,6 +6,7 @@ use crate::guest::{Request, Stop};
 use crate::jvm::link::ABSTRACT;
 use crate::jvm::loaders::{shown, told};
 use crate::jvm::native::sys::Sys;
+use crate::jvm::thread::First;
 use crate::jvm::{Ins, Jvm, Method};
 use crate::memory::Swap;
 use crate::net::sockets::Socket;
@@ -655,6 +656,19 @@ impl Process {
             Some(Body::Jvm(b)) if b.has_begun() && b.first.is_none() => b.frames.last().map(|f| (f.method, f.at)),
             _ => None,
         }
+    }
+
+    /// The same for the access that the thread does next, also if it is a part of an instruction: a half of a long on 32 bits, or an
+    /// element of a vector. A point is reached once for the whole instruction, so `stands_in` has none of them.
+    pub(super) fn accesses_in(&self, t: u32) -> Option<(u32, u32)> {
+        self.stands_in(t).or_else(|| match self.threads.get(t as usize).map(|t| &t.body) {
+            Some(Body::Jvm(b))
+                if matches!(b.first, Some(First::Halves(_) | First::Vector(_) | First::Stores { .. })) =>
+            {
+                b.frames.last().map(|f| (f.method, f.at))
+            }
+            _ => None,
+        })
     }
 
     /// Whether what the thread waits for is a monitor or a lock of this class, or of one within it.

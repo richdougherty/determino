@@ -60,6 +60,8 @@ CLASSES = [
     "Accesses",
     "AccessSummary",
     "Conflict",
+    "HappensBeforeChain",
+    "HappensBeforeStep",
     "Race",
     "LostUpdate",
     "TriedRace",

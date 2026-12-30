@@ -208,6 +208,15 @@ fn walks_of_the_stack_and_traces_of_other_threads_are_a_real_jvms() {
     assert_eq!(w.console(0), include_str!("../guests/Walks.expected"));
 }
 
+/// Logging libraries ask for it at their start.
+#[test]
+fn the_classes_that_a_security_manager_sees_on_the_stack_are_a_real_jvms() {
+    let mut w = java("Context", Memory::plain());
+    w.run_cooperative(u64::MAX).unwrap();
+    assert_eq!(w.console(0), include_str!("../guests/Context.expected"));
+    on_25("Context", include_str!("../guests/on25/Context.expected"));
+}
+
 #[test]
 fn sums_and_compressed_bytes_are_a_real_jvms_also_from_a_world_kept_between_two_calls() {
     let mut w = java("Zips", Memory::plain());

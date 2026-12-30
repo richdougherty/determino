@@ -51,6 +51,8 @@ Written from the library's own words by `scripts/python_reference.py`. `help(det
 [Accesses](#accesses) ·
 [AccessSummary](#accesssummary) ·
 [Conflict](#conflict) ·
+[HappensBeforeChain](#happensbeforechain) ·
+[HappensBeforeStep](#happensbeforestep) ·
 [Race](#race) ·
 [LostUpdate](#lostupdate) ·
 [TriedRace](#triedrace) ·
@@ -426,6 +428,20 @@ did is not listed.
 
 Loads and stores that an intrinsic does in one step with others, such as those of `System.arraycopy`, are not listed.
 
+**`happens_before(first, second)`**
+
+Returns what orders two accesses of the runs so far: the locks, volatile accesses, compare-and-swaps and thread starts by
+which the second thread came after the first access, as a `HappensBeforeChain`. It explains why `races` does not list the two. None if
+nothing orders them: then they can be a data race.
+
+    log = world.access_log("Till.balance")
+    print(world.happens_before(log[0].access, log[3].access))
+
+The world needs a history (`world.history = True` before the first run), which is replayed, as for `access_log`.
+
+first, second: two accesses (`Access`) of this world, from `access_log`, `races` or `lost_updates`, in either order. They can
+    be accesses to two different values.
+
 **`races(package=None)`**
 
 Returns the data races of the runs since `detect_races`: pairs of accesses to one field or array element, from two
@@ -481,8 +497,16 @@ In each run, one thread is held right before its access, and the others go on: u
 until they all wait. Then `outcome` runs the rest. At most three runs, so no search: a race that does harm only
 together with a second one isn't shown.
 
-- `race`: an entry from a plain `run()` of a copy of this world. If the watched run held threads, or had points to stop at in
-    between, the order may differ, and `TriedOrder.unreached` says so.
+The watched run can also be one that you directed, with `hold`, `only`, or points to stop at. Then set `history` on the
+world before it, and call `try_race` on the world that ran: it goes back to the access.
+
+    world.detect_races(); world.history = True
+    world.run(only=[first]); world.run(only=[second]); world.run()
+    for race in world.races():
+        print(world.try_race(race, outcome))
+
+- `race`: an entry from a plain `run()` of a copy of this world, or from any run of this world itself while it recorded its
+    `history`. For another run, `TriedOrder.unreached` says so.
 - `outcome`: runs the copy it is given and returns what matters, compared with `==`. An exception is an outcome too, so it can
     assert. It must depend only on its world, and is called once without holding a thread first.
 - `max_steps`: maximum number of steps for which the others go on.
@@ -553,7 +577,7 @@ program's own events, such as each sale a clerk records or each message an actor
     `each_delayed_hit`.
 - `most`: the number of hits listed at most. Other options are `run`'s (`hold`, `seconds`, `max_steps`).
 
-**`each_delayed_hit(point, outcome, *, when=None, seconds=None, most=100, max_steps=100000000)`**
+**`each_delayed_hit(point, outcome, *, when=None, show=None, seconds=None, shard=(1, 1), on_run=None, most=100, max_steps=100000000)`**
 
 Runs a copy of this world once for each time a thread reaches a point, and in that run holds the thread there until
 the others are idle; then it lets go, and `outcome` finishes the run. It lists the runs whose outcome differs. The
@@ -565,14 +589,17 @@ the store of a result:
 - `outcome`: runs the copy it is given and returns what matters, compared with `==`. An exception is an outcome too. It is
     called once on a copy without a delay first.
 - `when`: only the times for which this returns true of the thread at the point (see `run`).
+- `show`: called with the thread at the point; what it returns is the entry's `shown`, as for `trace`.
 - `seconds`: how much time may go by for the others while the thread is held, as `run` takes it. Without it, as much as
     they wait for, so their time-outs fire: give `seconds=0` to see only what the others do at once.
+- `shard`: (1, 4) to (4, 4) each try a quarter of the hits, so that four processes can divide the runs between them.
+- `on_run`: called with each entry as soon as its run has ended, such as `print`.
 - `most`: the number of times tried at most; `DelayedHits.cut` says whether there were more.
 
 The times are counted in a plain run from here (`trace` lists them with the same numbers), so `outcome` should run the
 world plainly too. This is no search: as many runs as times at the point, each with one thread held once.
 
-**`each_thrown_exception(point, outcome, exception, message=None, *, when=None, most=100, max_steps=100000000)`**
+**`each_thrown_exception(point, outcome, exception, message=None, *, when=None, show=None, shard=(1, 1), on_run=None, most=100, max_steps=100000000)`**
 
 Runs a copy of this world once for each time a thread reaches a point, and in that run the thread throws an exception there;
 then `outcome` finishes the run. It lists the runs whose outcome differs. With a method as the point, one call of it
@@ -585,6 +612,9 @@ fails per run: a pool that refuses one task, a listener that throws for one mess
     called once on a copy without a failure first.
 exception, message: what is thrown, as `Thread.throw_exception` takes it.
 - `when`: only the times for which this returns true of the thread at the point (see `run`).
+- `show`: called with the thread at the point; what it returns is the entry's `shown`, as for `trace`.
+- `shard`: (1, 4) to (4, 4) each try a quarter of the hits, so that four processes can divide the runs between them.
+- `on_run`: called with each entry as soon as its run has ended, such as `print`.
 - `most`: the number of times tried at most; `ThrownExceptions.cut` says whether there were more.
 
 The times are counted as in `trace` and `each_delayed_hit`.
@@ -2015,6 +2045,27 @@ first: the method and line of the first touch, such as `shop.Till.pay:15`.
 A place that two threads both touch, where at least one stores or both use the monitor: an entry of
 `Accesses.conflicts_with`. `first` and `second` are each thread's `AccessSummary` of it.
 
+## HappensBeforeChain
+
+What puts one access after another: the result of `World.happens_before`.
+
+first, second: the two accesses (`Access`), in the order in which the run did them.
+steps: a list of `HappensBeforeStep`: how the second thread came after the first access. Each pair of a release
+    and an acquire, such as an unlock and the next lock of the same monitor, passes the order on to one more thread.
+    Empty if one thread did both.
+
+`print` shows the first access, the steps, and the second access.
+
+## HappensBeforeStep
+
+One step that orders two threads: one entry of `HappensBeforeChain.steps`.
+
+thread: the thread, as (machine, process, thread).
+name: the thread's name.
+event: the step, such as `unlock shop.Till@449608` or `store shop.Till.open = 1`.
+location: where the thread stood, as in `Access`.
+step: the world's step count at that step.
+
 ## Race
 
 Two accesses to one value from two threads that nothing orders, at least one of them a store: one entry of `World.races`.
@@ -2049,8 +2100,9 @@ different: those of `runs` that came about and whose outcome differs from the ba
 A run in which a thread was held right before one of its accesses, while others went on.
 
 thread: the name of the thread that was held.
-place: where it was held: `before its store at shop.Till.pay:15`, or for a lost update `between its load at ... and its store
-    at ...`.
+place: where it was held: `before its store at shop.Till.pay:15`, for a lost update `between its load at ... and its store
+    at ...`, and for a long or a double on a 32-bit machine also `between the two halves of its store at ...`. On ARM and POWER also
+    `defers its store at ...`: no thread is held, but the processor does the store after what follows it.
 others: what the others did meanwhile: `past the other access`, or `until they all wait`: for the held thread, for one another, or for
     time to pass.
 outcome: what the run came to. None if the order was not reached.
@@ -2069,9 +2121,16 @@ shown: what `show` returned for it, or the exception it raised, in words.
 ## DelayedHits
 
 The results of `World.each_delayed_hit`: `baseline`, the outcome without a wait; `runs`, one for each time the point was reached;
-`different`, those whose outcome is not the baseline's. Printed, it lists the different ones.
+`different`, those whose outcome is not the baseline's; `outliers`, those in which the other threads stayed busy. Printed, it lists
+the different ones and the outliers.
 
 **`different`**
+
+**`outliers`**
+
+The runs in which the other threads used up `max_steps` while one was held, or took more than ten million steps and more than
+ten times the median of these runs. Their threads may repeat something without a pause, such as a message that is sent again
+at once until the late one arrives. The outcome need not show that.
 
 ## DelayedHit
 
@@ -2083,6 +2142,7 @@ location: where it stood.
 outcome: what `outcome` returned for this run, or its exception in words.
 other_steps: how many steps the other threads took while it was held. A run with many more than the others had threads that were busy
 all the while, such as two that send each other the same message again and again, even if its outcome is the baseline's.
+shown: what `show` returned for the thread at the point.
 
 ## ThrownExceptions
 
@@ -2099,6 +2159,7 @@ number: which time the point was reached in the run without the exception, from 
 thread: the name of the thread, if it has one.
 location: where it stood.
 outcome: what `outcome` returned for this run, or its exception in words.
+shown: what `show` returned for the thread at the point.
 
 ## Access
 
@@ -2381,6 +2442,6 @@ A thread is gone: `world.run(until={thread: determino.ENDS})`.
 
 ## Names
 
-**`CHOICES`**, for `Machine.compile`: `loop`, `poll`, `branch`, `call`, `nested`, `receiver`, `load`, `store`, `leaves`, `lock`, `object`, `index`, `place`, `next`, `vector`.
+**`CHOICES`**, for `Machine.compile`: `loop`, `poll`, `branch`, `call`, `nested`, `receiver`, `load`, `store`, `leaves`, `lock`, `object`, `index`, `place`, `next`, `vector`, `recursion`.
 
 **`COMPONENTS`**, for `Machine.look`: `machines`, `os`, `processors`, `clock`, `threads`, `memory`, `stores`, `locks`, `jvm`, `heap`, `native`, `compiler`, `gone`, `disk`, `writes`, `console`, `net`, `links`.

@@ -39,6 +39,7 @@ from ._served import Connection, DatagramPeer, Server
 from ._replayed import Replayed, lines, mysql_packets
 from ._scripted import File, ScriptedProcess
 from ._thread import Hold, DeadLocal, Conflict, Thread, AccessSummary, Accesses
+from ._happens_before import HappensBeforeChain, HappensBeforeStep
 from ._tried import TriedOrder, TriedRace
 from ._usage import ClockState, HeapUsage, Instruction, MonitorState
 from ._values import Array, Call, Object, address, class_name, fields
@@ -81,6 +82,8 @@ __all__ = [
     "DatagramPeer",
     "DeadLocal",
     "DeterminoError",
+    "HappensBeforeChain",
+    "HappensBeforeStep",
     "Split",
     "Splits",
     "DroppedReplies",

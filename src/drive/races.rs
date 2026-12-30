@@ -131,6 +131,8 @@ pub struct Races {
     /// For each class and method that was asked for, by its process and number.
     counts: HashMap<((u32, u32), Named), bool>,
     pub(super) updates: super::lost_updates::Updates,
+    /// Whom an access is before, if somebody asked.
+    pub(super) follows: Option<super::order::Follows>,
 }
 
 /// What a step is about to do, as far as races go.
@@ -144,12 +146,20 @@ pub(crate) struct Looks {
     links: bool,
     /// Whether it is in the code of a lock that readers share: to read, or to write.
     locks: Option<Locks>,
+    /// What it does and where, if it is followed who comes after whom.
+    shown: Option<Shown>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Locks {
     ToRead,
     ToWrite,
+}
+
+struct Shown {
+    name: String,
+    what: String,
+    location: String,
 }
 
 enum Does {
@@ -359,8 +369,25 @@ impl World {
             Does::Access { is_plain: false, .. } => process.shared_lock(t),
             _ => None,
         };
-        let (place, own) = (process.stands_in(t), process.stands_in_own(t));
-        Some(Looks { who: (m, p, t), does, place, own, object, links, locks })
+        let (place, own) = (process.accesses_in(t), process.stands_in_own(t));
+        let orders = match does {
+            Does::Access { is_plain, .. } => !is_plain,
+            Does::Takes(_) | Does::Tells(_) | Does::Starts => true,
+            Does::Initializes(_) => false,
+        };
+        let is_followed = self.outside.races.as_ref().is_some_and(|r| r.follows.is_some());
+        let shown = (is_followed && orders && !links).then(|| Shown {
+            name: self.own_name((m, p, t)).or_else(|| self.thread_name((m, p, t))).unwrap_or_default(),
+            what: match machine.next_request(p, t) {
+                Ok(Some(Request::Spawn(o))) => {
+                    format!("start thread {}", process.thread_object_name(o).unwrap_or_default()).trim_end().into()
+                }
+                Ok(Some(r)) => self.request((m, p, t), &r),
+                _ => String::new(),
+            },
+            location: self.location_shown((m, p), place, own),
+        });
+        Some(Looks { who: (m, p, t), does, place, own, object, links, locks, shown })
     }
 
     /// After the step was done.
@@ -369,6 +396,10 @@ impl World {
         let Some(process) = self.machines.get(m as usize).and_then(|m| m.processes.get(p as usize)) else { return };
         let Some(races) = self.outside.races.as_mut().map(Arc::make_mut) else { return };
         let (of, thread) = ((m, p), races.number(l.who));
+        let step = self.outside.steps;
+        if races.follows.as_mut().is_some_and(|f| f.counts(l.who, step)) {
+            races.passes_on(process, of, &l, step);
+        }
         match l.does {
             Does::Takes(at) => {
                 if !l.links {
@@ -480,6 +511,30 @@ impl World {
 const OWNS: &str = "java/util/concurrent/locks/AbstractOwnableSynchronizer.setExclusiveOwnerThread";
 
 impl Races {
+    /// Notes who comes after the access that is followed, by the same rules as the clocks.
+    fn passes_on(&mut self, process: &Process, of: (u32, u32), l: &Looks, step: u64) {
+        let (Some(f), Some(Shown { name, what, location })) = (self.follows.as_mut(), &l.shown) else { return };
+        let link =
+            || super::Link { who: l.who, name: name.clone(), step, what: what.clone(), location: location.clone() };
+        match l.does {
+            Does::Takes(at) => f.takes((of, at), false, link, l.who),
+            Does::Tells(at) => f.tells((of, at), false, link, l.who),
+            Does::Starts => f.starts((of.0, of.1, process.threads.len() as u32 - 1), link, l.who),
+            Does::Access { at, takes, tells, .. } if l.object != 0 => {
+                if takes {
+                    f.takes((of, at), false, link, l.who);
+                    if l.locks == Some(Locks::ToWrite) {
+                        f.takes((of, at), true, link, l.who);
+                    }
+                }
+                if tells {
+                    f.tells((of, at), l.locks == Some(Locks::ToRead), link, l.who);
+                }
+            }
+            _ => {}
+        }
+    }
+
     fn finds(&mut self, process: &Process, of: (u32, u32), at: u64, first: Access, second: Access) {
         let places = [(first.origin.place, first.stores), (second.origin.place, second.stores)];
         if let Some(known) = self.known.get(&(of, places)) {

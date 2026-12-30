@@ -5,6 +5,7 @@ use crate::guest::{stop, Answer, Bytes, MonitorActor, Request, Stop};
 use crate::jvm::agents::About as AgentAbout;
 use crate::jvm::classfile::{text_of, ClassFile, Const};
 use crate::jvm::continuations::Entry;
+use crate::jvm::flavour::{Flavour, INDEX};
 use crate::jvm::intrinsics::{Intrinsic, Way};
 use crate::jvm::layout::{Width, OUTSIDE};
 use crate::jvm::limits::Stack;
@@ -813,7 +814,7 @@ impl Thread {
         };
         let fences = m.fences
             || m.flags & crate::jvm::link::NATIVE != 0
-                && jvm.flavour == crate::jvm::flavour::Flavour::HotSpot
+                && jvm.flavour == Flavour::HotSpot
                 && !INTERPRETERS_OWN.iter().any(|own| m.name.starts_with(own))
                 && is_called_by_the_program();
         self.slots.fill_up(base + m.locals as usize);
@@ -1503,7 +1504,18 @@ impl Thread {
                     self.frame().at = to;
                 }
             }
-            Ins::Trap(exit) => self.leaves(jvm, exit)?,
+            Ins::Trap(exit) => {
+                let method = self.frame().method;
+                let thrown = jvm.compiled.get(&method).is_some_and(|c| c.rethrows.contains(&exit)).then(|| self.top(0));
+                self.leaves(jvm, exit)?;
+                if let Some(e) = thrown {
+                    self.first = Some(First::Unwind(e));
+                    return Ok(());
+                }
+                if jvm.flavour == Flavour::OpenJ9 {
+                    self.finds_no_element(jvm)?;
+                }
+            }
             Ins::Jsr(to) => {
                 let back = self.frame().at;
                 self.slots.push(back as i64);
@@ -1957,6 +1969,10 @@ impl Thread {
                 let n = self.pop();
                 let c = self.caller(jvm, n as usize);
                 self.slots.push(c);
+            }
+            Ins::ClassContext => {
+                let m = self.class_context(jvm);
+                self.call(jvm, m)?;
             }
             Ins::Semeru(asks) => self.semeru(jvm, asks)?,
             Ins::TraceLength => {
@@ -2530,7 +2546,17 @@ impl Thread {
             }
             Ins::CopyChecks => {
                 let [from, at, to, to_at, n] = [4, 3, 2, 1, 0].map(|i| self.top(i));
-                jvm.copy_checks(from, at, to, to_at, n)?;
+                let checked = jvm.copy_checks(from, at, to, to_at, n);
+                let by = self.frames.len().checked_sub(2).map(|f| self.frames[f].method);
+                checked.map_err(|e| match e {
+                    // As in `finds_no_element`.
+                    Trouble::Throw(INDEX, _)
+                        if jvm.flavour == Flavour::OpenJ9 && by.is_some_and(|m| jvm.compiled.contains_key(&m)) =>
+                    {
+                        Trouble::Throw(INDEX, None)
+                    }
+                    e => e,
+                })?;
                 self.drop(5);
                 self.slots.push((from == to && at < to_at) as i64);
                 if let Answer::Bytes(bytes) = answer {
@@ -2808,10 +2834,32 @@ impl Thread {
         }
     }
 
+    /// OpenJ9's compiled code throws of an index itself, and says no more. The interpreter's frames are already there.
+    fn finds_no_element(&mut self, jvm: &Jvm) -> Result<(), Trouble> {
+        let i = match self.instruction(jvm) {
+            Ins::GetElement(_) => 0,
+            Ins::PutElement(e) => 1 + e.wide(),
+            _ => return Ok(()),
+        };
+        let (array, i) = (self.top(i + 1), self.top(i));
+        if array == 0 || (0..jvm.length(array)?).contains(&i) {
+            return Ok(());
+        }
+        self.frame().at += 1;
+        Err(Trouble::Throw(INDEX, None))
+    }
+
     /// One frame further on the way to the handler.
     fn unwind(&mut self, jvm: &mut Jvm, e: i64, answer: &Answer) -> Result<(), Trouble> {
         // Simple: the interpreter looks for a handler, not the compiled code.
         if let Some(exit) = self.throws_in_compiled(jvm) {
+            let f = self.frames.last_mut().expect("it threw in one");
+            if let Some(takes) = jvm.compiled.get(&f.method).and_then(|c| c.takes.get(&f.at)) {
+                f.at = *takes;
+                self.slots.truncate(f.base as usize + jvm.methods[f.method as usize].locals as usize);
+                self.slots.push(e);
+                return Ok(());
+            }
             self.first = Some(First::Unwind(e));
             return self.leaves(jvm, exit);
         }

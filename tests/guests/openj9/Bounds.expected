@@ -1,0 +1,10 @@
+interpreted
+  Array index out of range: 3, line 29
+  Array index out of range: -1, line 30
+  Array index out of range: 3, line 31
+  Index 3 out of bounds for length 3, line 32
+compiled
+  null, line 29
+  null, line 30
+  null, line 31
+  Index 3 out of bounds for length 3, line 32

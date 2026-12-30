@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import re
-from typing import TYPE_CHECKING, Callable, NamedTuple, Optional, Union
+from typing import TYPE_CHECKING, Callable, Iterator, NamedTuple, Optional, Union
 
 from ._compared import Compared, came_to
 from ._thread import Thread
@@ -15,8 +15,9 @@ class TriedOrder(NamedTuple):
     """A run in which a thread was held right before one of its accesses, while others went on.
 
     thread: the name of the thread that was held.
-    place: where it was held: `before its store at shop.Till.pay:15`, or for a lost update `between its load at ... and its store
-        at ...`.
+    place: where it was held: `before its store at shop.Till.pay:15`, for a lost update `between its load at ... and its store
+        at ...`, and for a long or a double on a 32-bit machine also `between the two halves of its store at ...`. On ARM and POWER also
+        `defers its store at ...`: no thread is held, but the processor does the store after what follows it.
     others: what the others did meanwhile: `past the other access`, or `until they all wait`: for the held thread, for one another, or for
         time to pass.
     outcome: what the run came to. None if the order was not reached.
@@ -29,8 +30,9 @@ class TriedOrder(NamedTuple):
     unreached: Optional[str] = None
 
     def __str__(self) -> str:
+        held = "" if self.place.startswith("defers") else "held "
         end = f"not reached: {self.unreached}" if self.unreached else repr(self.outcome)
-        return f"{self.thread} held {self.place}, the others go {self.others}: {end}"
+        return f"{self.thread} {held}{self.place}, the others go {self.others}: {end}"
 
 
 class TriedRace(Compared[TriedOrder]):
@@ -80,23 +82,68 @@ def try_race(world: World, race: Union[Race, LostUpdate], outcome: Callable[[Wor
         copy, unreached = _brought_about(world, race.name, held, held_after, other, how, max_steps)
         runs.append(TriedOrder(held.name or "/".join(map(str, held.thread)), place, how,
                                None if unreached else came_to(lambda: outcome(copy)), unreached))
+    if not isinstance(race, LostUpdate):
+        first = race.first
+        for copy, unreached, place in _of_the_processor(world, race.name, first, race.second, max_steps):
+            runs.append(TriedOrder(first.name or "/".join(map(str, first.thread)), f"{place} at {first.location}", PAST,
+                                   None if unreached else came_to(lambda: outcome(copy)), unreached))
     return TriedRace(race, baseline, runs)
+
+
+def _of_the_processor(world: World, name: str, held: Access, other: Access,
+                      max_steps: int) -> Iterator[tuple[World, Optional[str], str]]:
+    """What only some machines do: a half of a long is seen on 32 bits, and ARM and POWER do a store after what follows it."""
+    copy, thread, unreached = _to_the_access(world, name, held)
+    if unreached:
+        return
+    torn = copy.copy()
+    its = Thread(torn, held.thread)
+    its.step()
+    # On x86 the half waits in the store buffer, behind the stores before it.
+    while f"drain {its._step_id}" in torn.possible_steps():
+        torn.step(f"drain {its._step_id}")
+    if _is_about_to(its, f"{name}+4", held.op):
+        yield torn, _others_go(torn, its, name, other, PAST, max_steps), f"between the two halves of its {held.op}"
+    if held.op != "store" or f"later {thread._step_id}" not in copy.possible_steps():
+        return
+    thread.defer()
+    # The others see the store missing for as long as nothing forces it out, so the thread stops right before that. If it then has a
+    # lock that the others need, they go on together with it.
+    far = _as_far_as_it_is_late(copy, thread)
+    unreached = _others_go(far, Thread(far, held.thread), name, other, PAST, max_steps)
+    if unreached:
+        together = _others_go(copy, None, name, other, PAST, max_steps)
+        if not together and _is_late(copy, thread):
+            far, unreached = copy, None
+    yield far, unreached, "defers its store"
+
+
+def _is_late(world: World, thread: Thread) -> bool:
+    return any(s.startswith(f"late {thread._step_id}/") for s in world.possible_steps())
+
+
+def _as_far_as_it_is_late(world: World, thread: Thread) -> World:
+    """A copy in which the thread went on by itself, to right before the step that forces its deferred store out."""
+    def after(steps: int) -> World:
+        copy = world.copy()
+        copy.run(only=[Thread(copy, thread.who)], max_steps=steps)
+        return copy
+    low, high = 0, 1
+    while high < MOST_BETWEEN and _is_late(after(high), thread):
+        low, high = high, high * 2
+    while high - low > 1:
+        middle = (low + high) // 2
+        low, high = (middle, high) if _is_late(after(middle), thread) else (low, middle)
+    return after(low) if low else world.copy()
 
 
 def _brought_about(world: World, name: str, held: Access, store: Optional[Access], other: Access, how: str,
                    max_steps: int) -> tuple[World, Optional[str]]:
     """A copy in which the one thread was held at its access, before `held`, or between `held` and its `store`, while the others
     went on; or why there is none."""
-    copy = world.copy()
-    before = held.step - 1 - copy._native.steps_done()
-    if before < 0:
-        return copy, "the world is already past the access; take a copy before the run that you watch, and pass that"
-    if before:
-        # Up to here it is the run in which the race was seen, step for step, if that was a plain one.
-        copy.run(max_steps=before)
-    thread = Thread(copy, held.thread)
-    if not _is_about_to(thread, name, held.op):
-        return copy, "the thread is elsewhere at this step; the run that you watched wasn't a plain `run()` from this world"
+    copy, thread, unreached = _to_the_access(world, name, held)
+    if unreached:
+        return copy, unreached
     if store is None:
         return copy, _others_go(copy, thread, name, other, how, max_steps)
     # Between the load and the store the thread may still have the lock of the one, or already that of the other. It is held
@@ -116,6 +163,27 @@ def _brought_about(world: World, name: str, held: Access, store: Optional[Access
             return copy, first
 
 
+def _to_the_access(world: World, name: str, held: Access) -> tuple[World, Thread, Optional[str]]:
+    """A copy in which the thread stands right before its access; or why there is none."""
+    copy = world.copy()
+    thread = Thread(copy, held.thread)
+    before = held.step - 1 - copy._native.steps_done()
+    if before < 0:
+        if not copy.history:
+            return copy, thread, ("the world is already past the access; take a copy before the run that you watch, and pass that, "
+                                  "or set world.history = True before that run")
+        copy.reverse_steps(-before)
+        if copy._native.steps_done() != held.step - 1:
+            return copy, thread, "the access was before world.history was turned on"
+    elif before:
+        # Up to here it is the run in which the race was seen, step for step, if that was a plain one.
+        copy.run(max_steps=before)
+    if not _is_about_to(thread, name, held.op):
+        return copy, thread, ("the thread is elsewhere at this step; the run that you watched wasn't a plain `run()` from this world; "
+                              "set world.history = True before it and call try_race on the world that ran")
+    return copy, thread, None
+
+
 def _gives_a_lock_back(thread: Thread, name: str, store: Access) -> bool:
     """Moves the thread on to right after the next lock that it gives back, unless its store comes first."""
     for _ in range(MOST_BETWEEN):
@@ -132,7 +200,7 @@ def _gives_a_lock_back(thread: Thread, name: str, store: Access) -> bool:
 MOST_BETWEEN = 100_000
 
 
-def _others_go(world: World, thread: Thread, name: str, other: Access, how: str, max_steps: int) -> Optional[str]:
+def _others_go(world: World, thread: Optional[Thread], name: str, other: Access, how: str, max_steps: int) -> Optional[str]:
     """The others go on while the thread is held. Returns why they can't, if so."""
     if how == FAR:
         # Not on into the time: a program with a timer would never come to an end.
@@ -141,18 +209,24 @@ def _others_go(world: World, thread: Thread, name: str, other: Access, how: str,
             return f"the others still ran after {max_steps} steps"
         return None if ended.steps else "nothing else can go on while it is held"
     passing, who = Thread(world, other.thread), other.name or "the other thread"
-    ended = world.run(until={passing: other.location.split(" from ")[0]}, hold=[thread], max_steps=max_steps)
+    ended = world.run(until={passing: other.location.split(" from ")[0]}, hold=[thread] if thread else [], max_steps=max_steps)
     if ended.thread is None:
         return f"{who} doesn't come to {other.location}: {'; '.join(ended.diagnostics) or f'the run ended as {ended.reason}'}"
-    # To the access itself, and past it.
+    return _passes(passing, name, other)
+
+
+def _passes(passing: Thread, name: str, other: Access) -> Optional[str]:
+    """The thread, which stands at the line, goes to the access itself and past it."""
     for _ in range(1000):
         if passing.is_gone or not passing.can_go:
             break
         done = _is_about_to(passing, name, other.op)
         passing.step()
         if done:
+            if _is_about_to(passing, f"{name}+4", other.op):
+                passing.step()
             return None
-    return f"{who} came to {other.location} and does not access {name} there"
+    return f"{other.name or 'the other thread'} reached {other.location} without accessing {name}"
 
 
 def _is_about_to(thread: Thread, name: str, op: str) -> bool:

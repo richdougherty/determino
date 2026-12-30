@@ -29,7 +29,7 @@ On Semeru 17 the class `Thread` is OpenJ9's own, without virtual threads. The me
 | `LockSupport.parkUntil` with a time that has passed | Leaves the permit. | Takes the permit. |
 | What was null, in a `NullPointerException` | Classes have their full names, and a chain such as `a.next.next` is told in full. A local that was assigned is `<local1>`, and a calculated index is `...`. Reading a field of `this` or of a static method's first parameter has no message. An exception of this class that the program throws has a message too. | See [Null-pointer messages](jvm.md#null-pointer-messages). |
 | Null `MethodHandle` or `VarHandle` | The error comes from the JDK's class `Invokers`, which is in the stack trace. | The error comes from the call. |
-| Exception messages | "divide by zero", "Array index out of range: 3", "A incompatible with B", and none for a monitor that is not held. | |
+| Exception messages | "divide by zero", "Array index out of range: 3", "A incompatible with B", and none for a monitor that is not held. An `ArrayIndexOutOfBoundsException` from [compiled code](compiler.md), or from a `System.arraycopy` that compiled code calls, has no message. | |
 | A failed initializer | Later errors have the first error as their cause. | Later errors have a new error that refers to it. |
 | Stack traces | All frames. | At most 1,024 frames. |
 | Class file and verifier errors | Their first line has OpenJ9's number and text, such as `JVMVRFY012 stack shape inconsistent`, with the class, method and position. | |
@@ -80,7 +80,10 @@ Loops:
 Calls, objects and monitors:
 
 - A call's method can be taken in, up to 30 calls deep. A virtual call's method is taken in if the compiler's table of classes has one method for it. A class counts once its initialization has begun, or once an array of it was made. One that was only loaded doesn't, and an abstract class that overrides a method does. If an object of another class arrives later, the rest of the method runs interpreted, where OpenJ9 makes a call. Otherwise a script names the class, as in `receiver="DirectByteBuffer"`, and objects of other classes get a call. The methods of a `ByteBuffer` are then [inlined down to the access](compiler.md#buffers-and-memory-segments).
-- A new object that never leaves its method has no monitor taken, and accesses to its fields are plain.
+- With `recursion=1`, a method that calls itself is inlined in itself up to twice, the second time within the first. HotSpot's C2 stops after the first.
+- With `recursion=1`, a method whose last act is to call itself becomes a loop. Its turns have one frame between them, so stack traces are shorter and a deep recursion does not overflow the stack. The call has to be followed directly by the return of its result. This leaves out methods that are `synchronized`, have an exception handler, or return a `boolean`, `byte`, `short` or `char`, and `return done ? x : f(n - 1);`. Simpler than the real JVM: OpenJ9 can also make a loop of `return n + f(n - 1);`.
+- How large a method may be to be inlined depends on how often the call ran in OpenJ9, with no size that is always too large. So a script decides, as with [HotSpot](compiler.md).
+- A new object that never leaves its method can go without its monitor, and accesses to its fields are plain. The same goes for the monitor of an array with a constant length. See [Monitors of local objects](#monitors-of-local-objects).
 - Two regions of one monitor can be one, and a region inside another of the same monitor can go. See [Joined regions](#joined-regions).
 - A static final field of an initialized class is a constant, except those of `System`.
 
@@ -94,6 +97,25 @@ Calls, objects and monitors:
 - A call that ignores the result of an access that has one, such as `X.getAndAdd(this, 1);`, stays a call.
 
 Compiled code is never left for the interpreter at a branch. A null reference or a wrong index throws in the compiled code. On a `-mixed` memory a compiled method has the compiler's instructions for the processor.
+
+### Monitors of local objects
+
+A local object, such as a `StringBuffer` that a method makes and throws away, needs no monitor, but OpenJ9 keeps it more often than HotSpot does. Its compiled code has checks at certain places, and an object that is in use at such a check keeps its monitor.
+
+The check comes after a call that is not inlined, after a monitor's enter, and at the end of a loop's turn, if an inlined method can run before the next of these. In use there are the locals of the compiled method, the objects that its own `synchronized` blocks have locked, and the arguments of the inlined methods that the check is in.
+
+| In one method | The monitor is |
+|---|---|
+| `var c = new Counter(); c.add(1); return c.n;` with a synchronized `add` | left out |
+| `c.add(1); c.add(2);` | taken: the second `add` is inlined after the first one's enter |
+| `synchronized (o) { … }`, then a call that is inlined, a constructor included | taken |
+| The same, then a call that is not inlined | left out |
+| `synchronized (o) { … }` around a call that is not inlined | left out |
+| An object that each turn of a loop makes and locks | taken; an array's monitor is left out, as it has no constructor to inline |
+| An array with a length that is not constant, or with more than 2416 bytes and an index that is not constant | taken |
+| An object that one inlined method makes, locks and is done with | left out |
+
+This was read in OpenJ9 0.63.1's sources and compared with what the compiler of Semeru 21.0.13 and 25.0.5 leaves of 25 methods. OpenJ9 leaves monitors out only from its level `hot` on. Simpler than the real JVM: an object that is stored in a local array keeps its monitor.
 
 ### Plain accesses by `Unsafe`
 

@@ -91,6 +91,26 @@ class Traced(unittest.TestCase):
         quiet, busy = [r.other_steps for r in runs.runs]
         self.assertLess(quiet, 30_000)
         self.assertEqual(busy, 300_000)
+        self.assertEqual([r.number for r in runs.outliers], [2])
+        self.assertRegex(str(runs), r"0 differ from .*\n  hit 2, \w+ held at Delays\.record:\d+: other threads took 300,000 steps$")
+
+    def test_a_sweep_shows_each_hit_tells_as_it_goes_and_is_divided_among_processes(self):
+        w = determino.World()
+        w.java(CLASSES, "Delays")
+        said = lambda world: (world.run(), world.machines[0].console.strip())[1]
+        customer = lambda t: t.evaluate("customer")
+        told = []
+        whole = w.each_delayed_hit("Delays.record", said, show=customer, on_run=told.append)
+        self.assertEqual(told, whole.runs)
+        self.assertEqual([(r.number, r.shown) for r in told], [(1, "ann's customer"), (2, "ann's second")])
+        self.assertRegex(str(whole), r"\n  hit 2, ann held at Delays\.record:\d+ \(ann's second\): 'sold 2, stock -1'$")
+        self.assertEqual(whole.outliers, [])
+        # The hits keep their numbers in a shard, and `when` chooses before the shards are dealt.
+        self.assertEqual([[r.number for r in w.each_delayed_hit("Delays.record", said, shard=(k, 2)).runs] for k in (1, 2)], [[1], [2]])
+        second = w.each_delayed_hit("Delays.record", said, when=lambda t: "second" in customer(t), shard=(1, 2))
+        self.assertEqual([r.number for r in second.runs], [2])
+        with self.assertRaisesRegex(ValueError, "expected \(index, total\)"):
+            w.each_delayed_hit("Delays.record", said, shard=(0, 2))
 
     def test_a_trace_lists_each_time_at_a_point_with_what_is_asked(self):
         w = determino.World()

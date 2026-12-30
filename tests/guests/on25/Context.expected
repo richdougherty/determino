@@ -1,0 +1,7 @@
+called [Context$Asks, Context$Below, Context, Context]
+by reflection [Context$Asks, Context$Below, Context, Context]
+by a handle [Context$Asks, Context$Below, Context, Context]
+in a lambda [Context$Asks, Context$Below, Context, Context, Context]
+[Context$Asks, Context]
+below the library [Context$Asks, Context$Below, Context, Context, java.util.ImmutableCollections$List12, Context]
+in a thread [Context$Asks, Context$Below, Context, Context, java.lang.Thread]

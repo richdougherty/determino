@@ -3,7 +3,7 @@
 
 use crate::jvm::{Ins, Jvm};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// What a compile is free to choose.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Serialize, Deserialize)]
@@ -42,11 +42,14 @@ pub enum About {
     Next,
     /// Whether the accesses to an array in several turns of a loop become vectors.
     Vector,
+    /// Whether a method is taken in within itself, or, by OpenJ9, goes back to where it begins if it calls itself last; as a
+    /// rule the call is left a call.
+    Recursion,
 }
 
 impl About {
     /// All, with their names.
-    pub const NAMED: [(&'static str, About); 15] = [
+    pub const NAMED: [(&'static str, About); 16] = [
         ("loop", About::Loop),
         ("poll", About::Poll),
         ("branch", About::Branch),
@@ -62,6 +65,7 @@ impl About {
         ("place", About::Place),
         ("next", About::Next),
         ("vector", About::Vector),
+        ("recursion", About::Recursion),
     ];
 
     pub fn named(name: &str) -> Option<About> {
@@ -99,6 +103,12 @@ pub struct Compiled {
     pub(crate) exits: Vec<Ready>,
     /// The same if what is called before this instruction throws.
     pub(crate) thrown: BTreeMap<u32, u32>,
+    /// Where that needs monitors first that were left out: the instruction that begins with taking them.
+    #[serde(default)]
+    pub(crate) takes: BTreeMap<u32, u32>,
+    /// The ways out that come behind those: they have on top what was thrown, which then goes on.
+    #[serde(default)]
+    pub(crate) rethrows: BTreeSet<u32>,
     /// It was thrown away: who is still in it leaves it.
     pub gone: bool,
     /// It touches the memory of sessions that can be closed.
@@ -136,7 +146,13 @@ impl Compiled {
             let frames = self.exits[e as usize].0.iter();
             frames.flat_map(|f| f.values.iter().chain(&f.monitor)).filter_map(local).collect()
         };
-        all.map(|(at, e)| (at, of(e))).collect()
+        let mut read: BTreeMap<u32, Vec<u32>> = all.map(|(at, e)| (at, of(e))).collect();
+        for (at, from) in &self.takes {
+            let there = code[*from as usize..].iter().take_while(|i| !matches!(i, Ins::Trap(_)));
+            let taken = there.filter_map(|i| if let Ins::Local(l) = i { Some(*l as u32) } else { None });
+            read.entry(at - 1).or_default().extend(taken);
+        }
+        read
     }
 }
 

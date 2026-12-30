@@ -119,7 +119,7 @@ impl World {
         code.extend([Goto(to), Goto(to + 1)]);
         let mut bytecode = vec![0; to as usize];
         bytecode.extend([RETURNED, THREW]);
-        let made = jvm.made("debugger call", n, n, code);
+        let made = jvm.made_unnamed("debugger call", n, n, code);
         jvm.methods[made as usize].bytecode = bytecode;
         jvm.methods[made as usize].handlers.push(Handler { from: 0, to, at: to + 1, class: None });
         let found = thread.asked(jvm, made, &arguments).ok_or(NotStopped)?;

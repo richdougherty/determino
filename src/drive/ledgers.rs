@@ -205,7 +205,7 @@ impl World {
         };
         let thread = process.thread_object(t);
         let io = self.sees_io((m, p, t));
-        Some(Seen { who: (m, p, t), place: process.stands_in(t), thread, stores, objects: objects(process), io })
+        Some(Seen { who: (m, p, t), place: process.accesses_in(t), thread, stores, objects: objects(process), io })
     }
 
     /// The read or write of a socket that the thread's next step is, if it is one.
@@ -374,7 +374,7 @@ impl Process {
     pub(super) fn place_shown(&self, (method, at): (u32, u32)) -> Option<String> {
         let jvm = self.jvm()?;
         let m = jvm.methods.get(method as usize)?;
-        let name = m.name.split('(').next().unwrap_or(&m.name).replace('/', ".");
+        let name = without_loader(m.name.split('(').next().unwrap_or(&m.name)).replace('/', ".");
         Some(jvm.line(m, at as usize).map_or(name.clone(), |l| format!("{name}:{l}")))
     }
 
@@ -385,6 +385,12 @@ impl Process {
     }
 }
 
+/// `Till.pay` of `Till//1.pay`: a point that names a class means it whatever its loader is, so a place is told in the same way.
+fn without_loader(method: &str) -> String {
+    let Some((class, rest)) = method.split_once("//") else { return method.into() };
+    format!("{class}{}", rest.trim_start_matches(|c: char| c.is_ascii_digit()))
+}
+
 fn objects(process: &Process) -> usize {
     process.jvm().map_or(0, |j| j.objects.len())
 }
@@ -392,6 +398,12 @@ fn objects(process: &Process) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_place_is_told_without_its_class_loader() {
+        assert_eq!(without_loader("shop/Till//12.pay"), "shop/Till.pay");
+        assert_eq!(without_loader("shop/Till.pay"), "shop/Till.pay");
+    }
 
     /// However many entries there are, a copy shares all but the newest, and the newest entry of a place is found.
     #[test]
