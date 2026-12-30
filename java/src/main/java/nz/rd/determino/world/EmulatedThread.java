@@ -66,11 +66,6 @@ public final class EmulatedThread {
         return Call.all(process(), world.ask("calls", number));
     }
 
-    /** Whether one of the thread's current calls is to this method, for example {@code Main.run}. */
-    public boolean isIn(String method) {
-        return world.truth("in", number, method);
-    }
-
     /**
      * Whether one of the thread's current calls is of this method, named as a point names it: {@code Till.pay},
      * {@code shop.Till.pay}, or with its line, {@code Till.pay:15}.
@@ -124,25 +119,25 @@ public final class EmulatedThread {
     /**
      * Returns what this thread would touch if it ran alone from here until it stands at one of these points: each value
      * it would load or store, and each object whose monitor it would use. The world stays as it is; the thread runs in a
-     * copy. {@link Touched#shared} compares two such results and lists where the two threads can affect each other,
+     * copy. {@link Accesses#conflictsWith} compares two such results and lists where the two threads can affect each other,
      * which are the places to hold one of them at. The thread stops after 100,000 steps if it has not reached a point;
-     * {@link Touched#reached} tells.
+     * {@link Accesses#reached} tells.
      */
-    public Touched touches(Point... until) {
-        return touches(TOUCHING, until);
+    public Accesses accesses(Point... until) {
+        return accesses(TOUCHING, until);
     }
 
-    /** As {@link #touches(Point...)}, with the thread stopping after {@code maxSteps} steps. */
-    public Touched touches(long maxSteps, Point... until) {
+    /** As {@link #accesses(Point...)}, with the thread stopping after {@code maxSteps} steps. */
+    public Accesses accesses(long maxSteps, Point... until) {
         List<Object> words = new ArrayList<>(List.of(number, maxSteps));
         for (Point p : until) {
             words.addAll(List.of("", p.words().size()));
             words.addAll(p.words());
         }
         List<String> found = world.ask("touches", words.toArray());
-        List<Touch> places = new ArrayList<>();
+        List<AccessSummary> places = new ArrayList<>();
         for (int i = 2; i + 5 < found.size(); i += 6) {
-            places.add(new Touch(
+            places.add(new AccessSummary(
                     Long.parseLong(found.get(i)),
                     found.get(i + 1),
                     Long.parseLong(found.get(i + 2)),
@@ -150,7 +145,7 @@ public final class EmulatedThread {
                     Long.parseLong(found.get(i + 4)),
                     found.get(i + 5)));
         }
-        return new Touched(name().orElse(number), !found.get(0).isEmpty(), Long.parseLong(found.get(1)), places);
+        return new Accesses(name().orElse(number), !found.get(0).isEmpty(), Long.parseLong(found.get(1)), places);
     }
 
     /** Runs the thread alone until it waits or is gone. */

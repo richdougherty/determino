@@ -472,6 +472,20 @@ impl PyWorld {
         self.0.races().iter().map(shown).collect()
     }
 
+    /// The updates that can be lost: the value, and three accesses as in `races`: a thread's load, its store, and the store of
+    /// another that can come between.
+    #[allow(clippy::type_complexity)]
+    fn lost_updates(&self) -> Vec<(String, [(Who, String, &'static str, String, u64); 3])> {
+        let shown = |u: &determino::drive::LostUpdate| {
+            let access = |a: &determino::drive::Access| {
+                let name = self.0.name_then(a.origin).unwrap_or_default();
+                (a.origin.who, name, a.op(), self.0.access_shown(u.of, a), a.origin.step)
+            };
+            (u.name.clone(), [access(&u.load), access(&u.store), access(&u.other)])
+        };
+        self.0.lost_updates().iter().map(shown).collect()
+    }
+
     /// Where a static field is, or with an object its field or element. None: there is none of this name.
     #[pyo3(signature = (of, name, object=0))]
     fn address_of(&self, of: (u32, u32), name: &str, object: i64) -> Option<u64> {
@@ -720,7 +734,7 @@ impl PyWorld {
         self.0.is_at(who, &points).map_err(stopped)
     }
 
-    /// Why it ended ("at", "rests", "blocked" or "limit"), which thread and which point, and how many steps it was; then the steps
+    /// Why it ended ("reached", "idle", "blocked" or "limit"), which thread and which point, and how many steps it was; then the steps
     /// by the thread in whose turn they were done, and the seconds that the clock of the machine went on that went furthest;
     /// and of a run that came to no point why, as far as it shows ([`World::diagnostics`]).
     #[allow(clippy::too_many_arguments, clippy::type_complexity)]
@@ -763,8 +777,8 @@ impl PyWorld {
         let (ended, n) = py.detach(|| world.run_told(&run, profile, &mut told)).map_err(stopped)?;
         let seconds = told.nanoseconds.iter().max().map_or(0.0, |n| *n as f64 / 1e9);
         let (reason, who, point) = match ended {
-            Ended::At(who, i) => ("at", Some(who), Some(i)),
-            Ended::Rests => ("rests", None, None),
+            Ended::At(who, i) => ("reached", Some(who), Some(i)),
+            Ended::Rests => ("idle", None, None),
             Ended::Blocked => ("blocked", None, None),
             Ended::Long => ("limit", None, None),
             Ended::Scripted(who) => ("scripted", Some(who), None),
@@ -774,7 +788,7 @@ impl PyWorld {
             },
         };
         let diagnostics =
-            if matches!(reason, "rests" | "blocked" | "limit") { self.0.diagnostics(&run) } else { vec![] };
+            if matches!(reason, "idle" | "blocked" | "limit") { self.0.diagnostics(&run) } else { vec![] };
         Ok((reason, who, point, n, told.threads, seconds, diagnostics))
     }
 

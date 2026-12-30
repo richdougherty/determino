@@ -33,6 +33,8 @@ JUNIT = os.environ.get("JUNIT_CONSOLE")
 def java(blocks, directory):
     for words, body in blocks:
         name = re.search(r"^public (?:final )?(?:class|record|interface) (\w+)", body, re.M)
+        if "static void main(" in body:  # A whole program, public or not.
+            name = name or re.search(r"^(?:final )?class (\w+)", body, re.M)
         if words == "java" and name:
             (directory / f"{name[1]}.java").write_text(body, encoding="utf-8")
     files = sorted(str(f) for f in directory.glob("*.java"))

@@ -43,22 +43,22 @@ class Sockets(unittest.TestCase):
         main = world.run(until=writes_socket(7000)).thread
         self.assertEqual((main.name, main.calls[-2].method, main.calls[-2].line), ("main", "main", 10))
         self.assertFalse(server.connections and server.connections[0].log)
-        self.assertEqual(world.copy().run(until="write socket 7001").reason, "rests")
+        self.assertEqual(world.copy().run(until="writes socket 7001").reason, "idle")
         main = world.run(until=reads_socket()).thread
         self.assertEqual((main.name, main.calls[-2].line), ("main", 12))
         self.assertEqual(server.connections[0].log[0], ("in", b"ask\n"))
 
     def test_the_points_are_written_as_text_and_the_debugger_lists_the_traffic(self):
-        for text in ("read socket", "write socket", "write socket 7000"):
+        for text in ("reads socket", "writes socket", "writes socket 7000"):
             self.assertEqual(typed(as_point(text)), text)
-        self.assertEqual(as_point("read socket :7000"), reads_socket(7000))
+        self.assertEqual(as_point("reads socket :7000"), reads_socket(7000))
         world, server, program = asks()
         said = []
         d = Debugger(world, None, said.append)
-        self.assertEqual(d.points_in("write socket 7000 read socket".split()), ["write socket 7000", "read socket"])
+        self.assertEqual(d.points_in("writes socket 7000 reads socket".split()), ["writes socket 7000", "reads socket"])
         d.command("traffic")
         self.assertEqual(said, ["no bytes read from or written to a connection"])
-        d.command("break read socket")
+        d.command("break reads socket")
         d.command("go")
         del said[:]
         d.command("traffic 7000")

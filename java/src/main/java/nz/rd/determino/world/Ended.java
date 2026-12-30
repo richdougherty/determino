@@ -35,11 +35,11 @@ public record Ended(
         Duration time,
         List<String> diagnostics) {
     /**
-     * {@code AT}: a thread stands at a point. {@code RESTS}: nothing else can happen, except perhaps what was held.
+     * {@code REACHED}: a thread stands at a point. {@code IDLE}: nothing else can happen, except perhaps what was held.
      * {@code BLOCKED}: every thread that was to reach a point is blocked by a monitor that a held thread owns. {@code LIMIT}:
      * the step limit was reached.
      */
-    public enum Reason { AT, RESTS, BLOCKED, LIMIT }
+    public enum Reason { REACHED, IDLE, BLOCKED, LIMIT }
 
     public Ended {
         List<Map.Entry<EmulatedThread, Long>> busiest = new ArrayList<>(stepsByThread.entrySet());
@@ -62,7 +62,7 @@ public record Ended(
 
     /**
      * The same in words: {@code thread 0/0/1 worker at method(Till.pay) after 120 steps}, or
-     * {@code rests after 4100 steps}. A run that reached its step limit says where its steps went and how far time
+     * {@code idle after 4100 steps}. A run that reached its step limit says where its steps went and how far time
      * advanced, which shows that a timer thread kept the run alive:
      * {@code limit after 20000 steps: 99% sweeper; 5970 s of the world's time}. The {@link #diagnostics} come last.
      */

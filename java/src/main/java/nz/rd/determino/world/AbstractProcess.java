@@ -221,7 +221,7 @@ abstract class AbstractProcess {
         return value(found.get(0), found.get(1));
     }
 
-    /** Returns the address of the static field {@code Class.field}, for {@link World#origin}. */
+    /** Returns the address of the static field {@code Class.field}, for {@link World#lastWriter}. */
     public long addressOf(String staticField) {
         return address(world.ask("address", id, staticField), staticField);
     }

@@ -95,22 +95,22 @@ You can also steer multiple threads with `world.run`:
 - `world.run(until=...)` stops when any thread reaches the given point.
 - `world.run(hold=["worker", "time"])` holds the live thread of that name, and time. A name that no live thread has is an error that lists the names.
 - `world.run(hold=["pool-*"])` holds every thread whose name matches the pattern, including threads that start during the run, such as the workers of a thread pool.
-- `world.run(until=..., again=True)` lets a thread already at the point pass it, and stops the next time a thread reaches the point. Without `again`, such a run ends immediately after 0 steps.
+- `world.run(until=..., next_hit=True)` lets a thread already at the point pass it, and stops the next time a thread reaches the point. Without `next_hit`, such a run ends immediately after 0 steps.
 
 ### Find where two threads meet
 
-To choose where to hold a thread, check what each thread would touch. `thread.touches(point)` runs the thread alone in a copy of the world until the point and returns the values it loads and stores and the monitors it uses. `shared` compares two such results and lists the places where the thread order can matter: values that at least one of them stores to, and monitors that both use.
+To choose where to hold a thread, check what each thread would touch. `thread.accesses(point)` runs the thread alone in a copy of the world until the point and returns the values it loads and stores and the monitors it uses. `conflicts_with` compares two such results and lists the places where the thread order can matter: values that at least one of them stores to, and monitors that both use.
 
 ```python
 world = determino.World()
 jvm = world.java("classes", "Queue")
 taker, late, putter = jvm.begin_all("taker", "late", "putter")
 
-takes = late.touches("returns Queue.take")
-puts = putter.touches("returns Queue.put")
+takes = late.accesses("returns Queue.take")
+puts = putter.accesses("returns Queue.put")
 print(takes.reached, puts.reached)
-for shared in takes.shared(puts):
-    print(shared.first, "|", shared.second)
+for conflict in takes.conflicts_with(puts):
+    print(conflict.first, "|", conflict.second)
 ```
 
 ```text
@@ -121,7 +121,7 @@ loads 1 from java.util.ArrayDeque.isEmpty:657 | loads 2, stores 1 from java.util
 
 Alone, `late` finds the queue empty and waits, so it does not reach its return: the result covers its stretch up to the wait. Each line is one place: what the first thread did there and where it first did so, then the same for the second. `shared.name` names the place, such as `java.util.ArrayDeque@449896.tail`. The two threads meet at the queue's monitor and at its `tail`, which `late` reads to check whether the queue is empty and `putter` stores. The world itself has not moved: all three threads still stand at their starts. Objects that a thread creates on its stretch are left out, because no other thread had them at the start.
 
-`touches` reports one path for each thread, the one it takes alone from this moment. A thread that would take another branch after the other's store touches other places there.
+`accesses` reports one path for each thread, the one it takes alone from this moment. A thread that would take another branch after the other's store touches other places there.
 
 ## List the data races of a run
 
@@ -168,16 +168,68 @@ The rules are those of the Java memory model. Monitors, volatile accesses, compa
 
 A race is not always a fault, and a program without data races can still have the wrong order. For example, a check and an update in two `synchronized` blocks do not race. To see what a race can lead to, hold one thread at `race.first` and run the other. Intentional races within the JDK's own concurrent classes are left out.
 
+### List the updates that can be lost
+
+A program can lock every access to a value and still lose an update. Here, each method takes the lock, but no lock is held from the read to the write:
+
+```java
+class Stock {
+    static int left = 10;
+    static synchronized int left() { return left; }
+    static synchronized void setLeft(int n) { left = n; }
+    static void sell() { setLeft(left() - 1); }
+
+    public static void main(String[] args) throws Exception {
+        Thread ann = new Thread(Stock::sell, "ann");
+        Thread bob = new Thread(Stock::sell, "bob");
+        ann.start(); bob.start();
+        ann.join(); bob.join();
+        System.out.println(left());
+    }
+}
+```
+
+`world.lost_updates()` lists these updates from the same runs as `world.races()`. Each entry has the thread's `load`, its `store`, and the `other` thread's store that can happen between them:
+
+```python
+world = determino.World()
+machine = world.java("classes", "Stock")
+start = world.copy()
+world.detect_races()
+world.run()
+for update in world.lost_updates():
+    print(update.name, update.load.location, update.store.location, "|", update.other.name)
+```
+
+```text
+Stock.left Stock.left:3 Stock.setLeft:4 | bob
+```
+
+That run printed `8`. To see the lost update, hold one thread at the store and let the other finish:
+
+```python
+ann = start.run_to("Stock.setLeft")
+start.run(hold=[ann])
+start.run()
+print(start.machines[0].console)
+```
+
+The console shows `9`.
+
+`lost_updates` considers values whose accesses are all volatile, or all under one monitor or `ReentrantLock`. That includes `count++` on a volatile field and `set(get() + 1)` on an `AtomicInteger`. It does not list a thread that reads the value again under the lock before writing. It also does not list a compare-and-swap. An entry is a possibility, not a verdict: the written value may not depend on the value that was read.
+
+### What it costs
+
 A run with race detection takes the same steps as a run without it, but about three times more slowly.
 
 ## See how a run ended
 
 `world.run` returns how the run ended. Check it: a run that reaches the step limit is not a pass.
 
-- `ended.reason` is `"at"` (a thread reached a point), `"rests"` (nothing else can happen), `"blocked"` (every thread that was to reach a point is blocked by a monitor that a held thread owns, so the run ends at once), or `"limit"` (the run did `max_steps` steps).
+- `ended.reason` is `"reached"` (a thread reached a point), `"idle"` (nothing else can happen), `"blocked"` (every thread that was to reach a point is blocked by a monitor that a held thread owns, so the run ends at once), or `"limit"` (the run did `max_steps` steps).
 - `ended.steps_by_thread` lists the threads that took steps, busiest first, and `ended.seconds` is how far the world's time advanced.
 - A run that ends at the limit prints both, as `<limit after 20000 steps: 99% sweeper; 5970 s of the world's time>`. That is the sign of a timer thread: while the other threads wait, time advances to the timer's next deadline, the timer runs, and it waits again. Hold `"time"` to make such a run rest.
-- `ended.diagnostics` lists possible reasons why a run reached none of its points, and printing `ended` includes them. For example, a misspelled method gives `<rests after 5210 steps; Till has no method pai: did you mean pay?>`, and a thread that waits for a lock of a held thread gives `bob waits for Till@4711, held by ann, which does not run`. Only names in loaded classes are checked, so an entry about a class that the program loads later is not an error.
+- `ended.diagnostics` lists possible reasons why a run reached none of its points, and printing `ended` includes them. For example, a misspelled method gives `<idle after 5210 steps; Till has no method pai: did you mean pay?>`, and a thread that waits for a lock of a held thread gives `bob waits for Till@4711, held by ann, which does not run`. Only names in loaded classes are checked, so an entry about a class that the program loads later is not an error.
 - `print(world.where())` prints one line for each thread: its name, whether it can go or what it waits for, and its innermost two calls outside the JDK.
 - `thread.inside("Till.pay")` is true if the thread is inside a call to that method.
 

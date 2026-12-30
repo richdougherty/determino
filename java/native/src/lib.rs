@@ -228,8 +228,8 @@ fn run(w: &mut World, words: &[&str]) -> Result<Vec<String>, Failure> {
     let mut told = Told::default();
     let (ended, n) = w.run_told(&run, None, &mut told)?;
     let (reason, who, point) = match ended {
-        Ended::At(who, i) => ("at", thread_id(who), i.to_string()),
-        Ended::Rests => ("rests", String::new(), String::new()),
+        Ended::At(who, i) => ("reached", thread_id(who), i.to_string()),
+        Ended::Rests => ("idle", String::new(), String::new()),
         Ended::Blocked => ("blocked", String::new(), String::new()),
         // Nothing interrupts one from Java, and no process waits there for a script.
         Ended::Long | Ended::Interrupted | Ended::Scripted(_) => ("limit", String::new(), String::new()),
@@ -238,7 +238,7 @@ fn run(w: &mut World, words: &[&str]) -> Result<Vec<String>, Failure> {
     let nanoseconds = told.nanoseconds.iter().max().copied().unwrap_or(0);
     let by_thread = told.threads.into_iter().flat_map(|(who, n)| [thread_id(who), n.to_string()]);
     // A line for each, of a run that came to no point.
-    let diagnostics = if reason == "at" { String::new() } else { w.diagnostics(&run).join("\n") };
+    let diagnostics = if reason == "reached" { String::new() } else { w.diagnostics(&run).join("\n") };
     Ok([reason.into(), n.to_string(), nanoseconds.to_string(), who, point, diagnostics]
         .into_iter()
         .chain(by_thread)
@@ -417,6 +417,19 @@ fn answer(world: i64, what: &str, words: &[&str]) -> Result<Vec<String>, Failure
                 [r.name.clone(), r.times.to_string()].into_iter().chain(accesses.into_iter().flatten())
             };
             w.races().iter().flat_map(words).collect()
+        }
+        // Of each update that can be lost: the value, and the load, the store and the other's store as in "races".
+        ("lost updates", _) => {
+            let access = |of: (u32, u32), a: &determino::drive::Access| {
+                let name = w.name_then(a.origin).unwrap_or_default();
+                let step = a.origin.step.to_string();
+                [thread_id(a.origin.who), name, a.op().into(), w.access_shown(of, a), step]
+            };
+            let words = |u: determino::drive::LostUpdate| {
+                let accesses = [&u.load, &u.store, &u.other].map(|a| access(u.of, a));
+                [u.name].into_iter().chain(accesses.into_iter().flatten())
+            };
+            w.lost_updates().into_iter().flat_map(words).collect()
         }
         ("observed", _) => truth(w.is_observed()),
         // Who stored last to an address, or made the object there: the thread, the step, and both in words.

@@ -1,0 +1,115 @@
+//! Updates of a run that can be lost: a thread loads a value, and later stores to it, and between the two it doesn't keep out
+//! another thread that stores to the same value. That is `count++` of a volatile field, or a method that reads under a lock, lets
+//! it go, and takes it again to write. No two of these accesses race (see [`super::races`]), as each is ordered with the others.
+//!
+//! It is looked for where a value is meant for several threads: where all its accesses are volatile or under one lock. What the
+//! store has to do with the load isn't looked at; a thread that loads again before it stores counts from there.
+
+use super::races::{Access, At, Clock};
+use crate::world::World;
+use std::collections::{BTreeMap, HashMap};
+
+/// Two accesses of one thread, and a store of another that can come between them.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct LostUpdate {
+    pub of: (u32, u32),
+    /// `Till@4096.balance`, as [`crate::os::Process::place`] names it.
+    pub name: String,
+    pub load: Access,
+    pub store: Access,
+    /// The store that can come between, wherever it was in this run.
+    pub other: Access,
+}
+
+/// Where a thread stood: who it is, and the place in the code.
+type By = (usize, Option<(u32, u32)>);
+
+#[derive(Clone, Debug, Default)]
+struct Value {
+    /// The number of the object that it is in: another one can come to be at its address.
+    object: i64,
+    /// The last load of each thread that has not stored since.
+    loaded: HashMap<usize, Access>,
+    /// The last of each place in the code: a load, and the store after it.
+    updates: BTreeMap<(By, By), (Access, Access)>,
+    stores: BTreeMap<By, Access>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Updates(BTreeMap<(At, u8), Value>);
+
+fn by(a: &Access) -> By {
+    (a.thread, a.origin.place)
+}
+
+fn is_before(a: &Access, b: &Access) -> bool {
+    let of = |clock: &Clock| clock.get(a.thread).copied().unwrap_or(0);
+    of(&a.family) <= of(&b.family)
+}
+
+impl Updates {
+    pub(super) fn note(&mut self, at: At, size: u8, object: i64, a: &Access) {
+        // A value that is neither volatile nor under a lock races, if anything.
+        if a.is_plain && a.held.is_empty() || a.initializes {
+            return;
+        }
+        let value = self.0.entry((at, size)).or_default();
+        if value.object != object {
+            *value = Value { object, ..Default::default() };
+        }
+        if !a.stores {
+            value.loaded.insert(a.thread, a.clone());
+            return;
+        }
+        // A compare-and-swap looks once more by itself.
+        if let Some(load) = value.loaded.remove(&a.thread).filter(|_| !a.loads) {
+            value.updates.insert((by(&load), by(a)), (load, a.clone()));
+        }
+        value.stores.insert(by(a), a.clone());
+    }
+}
+
+/// Whether the other store can come between the load and the store, though a lock or a volatile field orders the three.
+fn can_be_lost(load: &Access, store: &Access, other: &Access) -> bool {
+    if load.thread == other.thread || is_before(other, load) || is_before(store, other) {
+        return false;
+    }
+    let of_all = load.held.iter().filter(|h| other.held.iter().any(|o| o.at == h.at));
+    let of_all = of_all.filter_map(|h| store.held.iter().find(|s| s.at == h.at).map(|s| s.time == h.time));
+    let kept: Vec<bool> = of_all.collect();
+    let is_volatile = [load, store, other].iter().all(|a| !a.is_plain);
+    !kept.contains(&true) && (is_volatile || !kept.is_empty())
+}
+
+impl World {
+    /// Those of the runs since [`World::detect_races`], in the order of their stores; of the same places in the code one.
+    pub fn lost_updates(&self) -> Vec<LostUpdate> {
+        let Some(races) = &self.outside.races else { return vec![] };
+        let mut found: Vec<LostUpdate> = vec![];
+        for ((at, _), value) in &races.updates.0 {
+            let Some(process) = self.process_of(at.0) else { continue };
+            // The JDK's own classes know what they do; what the program does with an atomic value is its own.
+            let quiet = |a: &Access| {
+                let place = a.origin.place;
+                a.own.is_none() || place.is_none_or(|p| process.races_on_purpose(p.0) && !process.is_atomic(p.0))
+            };
+            for (load, store) in value.updates.values().filter(|u| !quiet(&u.0) && !quiet(&u.1)) {
+                let others = value.stores.values().filter(|o| !quiet(o) && can_be_lost(load, store, o));
+                let Some(other) = others.min_by_key(|o| o.origin.step) else { continue };
+                let places = |u: &LostUpdate| (u.load.own, u.store.own);
+                let new = LostUpdate {
+                    of: at.0,
+                    name: process.place(at.1),
+                    load: load.clone(),
+                    store: store.clone(),
+                    other: other.clone(),
+                };
+                if !found.iter().any(|u| u.of == new.of && places(u) == places(&new)) {
+                    found.push(new);
+                }
+            }
+        }
+        found.sort_by_key(|u| u.store.origin.step);
+        found
+    }
+}

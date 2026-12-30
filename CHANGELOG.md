@@ -1,5 +1,25 @@
 # Changes
 
+## 0.76.0, 30 December 2026
+
+- [`world.lost_updates()`](docs/guides/tests.md#list-the-updates-that-can-be-lost) lists updates that another thread's write can undo, although every access is volatile or under a lock: `count++` on a volatile field, or a value read by one `synchronized` method and written by another. In Java, use `world.lostUpdates()`.
+
+## 0.75.0, 30 December 2026
+
+- Changed many names in the Python and Java libraries and in the debugger to more common ones. The old names are removed:
+
+  | Old name | New name | In Java |
+  |---|---|---|
+  | `ended.reason` `"at"`, `"rests"` | `"reached"`, `"idle"` | `Reason.REACHED`, `Reason.IDLE` |
+  | `world.run(until=p, again=True)`, `thread.until(p, again=True)` | `next_hit=True` | `world.run().until(p).nextHit()` |
+  | `world.pass_time(5)` | `world.advance_time(5)` | `advanceTime` |
+  | `world.origin(...)`, `world.birth(...)` | `world.last_writer(...)`, `world.allocation_site(...)` | `lastWriter`, `allocationSite` |
+  | `thread.touches(p)`, with `Touched` and `Touch` | `thread.accesses(p)`, with `Accesses` and `AccessSummary` | the same |
+  | `a.shared(b)`, with `Shared` | `a.conflicts_with(b)`, with `Conflict` | `conflictsWith` |
+  | `thread.is_in("Till.pay")` | `thread.inside("Till.pay")` | `inside` |
+  | the points `"read socket"`, `"write socket 7000"` | `"reads socket"`, `"writes socket 7000"` | |
+  | the debugger's `touches` and `shared` | `accesses` and `conflicts` | |
+
 ## 0.74.0, 30 December 2026
 
 - `world.detect_races()` turns on a data race detector. `world.races()` lists the data races from runs since then: pairs of accesses to the same field or array element from two threads, with no happens-before order between them, and at least one a store. Each entry contains the field's name, both threads, and both places in the code. Races inside collections such as `ArrayList` are listed with the line that called them. In Java: `world.detectRaces(true)`, `world.races()`. See [List the data races of a run](docs/guides/tests.md#list-the-data-races-of-a-run).

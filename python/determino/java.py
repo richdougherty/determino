@@ -200,14 +200,14 @@ def run(world: World, machine: Machine, turn: int, max_steps: Optional[int], is_
             status = machine.processes[0].status
             if status is not None:
                 return status
-            if ended.reason == "rests" and not signals:
+            if ended.reason == "idle" and not signals:
                 print(f"determino: after {steps} steps, nothing more can happen and the program has not ended\n{thread_dump(machine)}",
                       file=sys.stderr)
                 return STUCK
             if max_steps and steps >= max_steps:
                 print(f"determino: did not finish after {steps} steps", file=sys.stderr)
                 return STUCK
-            if ended.reason == "rests":
+            if ended.reason == "idle":
                 signal.pause()
         except Interrupted:
             pass

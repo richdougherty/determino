@@ -22,9 +22,12 @@ Written from the library's own words by `scripts/python_reference.py`. `help(det
 [Waits](#waits) ·
 [Fault](#fault) ·
 [Traffic](#traffic) ·
-[Touched](#touched) ·
-[Touch](#touch) ·
-[Shared](#shared) ·
+[Accesses](#accesses) ·
+[AccessSummary](#accesssummary) ·
+[Conflict](#conflict) ·
+[Race](#race) ·
+[LostUpdate](#lostupdate) ·
+[Access](#access) ·
 [Profile](#profile) ·
 [Steps](#steps) ·
 [Compiled](#compiled) ·
@@ -109,7 +112,7 @@ A machine that runs a program of the small assembler.
 
 Live threads across all machines.
 
-**`run(until=None, *, hold=(), only=(), max_steps=100000000, seconds=None, turn=10000, chaos=None, again=False)`**
+**`run(until=None, *, hold=(), only=(), max_steps=100000000, seconds=None, turn=10000, chaos=None, next_hit=False)`**
 
 Runs in a plain schedule until a thread stands at one of the points, or nothing else can happen.
 
@@ -123,13 +126,13 @@ Runs in a plain schedule until a thread stands at one of the points, or nothing 
     (otherwise time advances for held threads too).
 - `only`: holds all threads except these.
 - `max_steps`: maximum number of steps, by default some half a minute of them, to stop a thread spinning for what never arrives.
-- `seconds`: maximum time to advance when nothing else can happen. If threads only wait beyond that, the run `rests`:
+- `seconds`: maximum time to advance when nothing else can happen. If threads only wait beyond that, the run is `idle`:
     `seconds=1` for a program with a thread that checks every minute and does nothing else.
 - `turn`: maximum steps a thread runs before the next thread gets a turn.
 - `chaos`: a seed for a run that is legal but unusual: threads take turns in a random order for random lengths, stores and
     network data arrive late and in pieces, reads and writes transfer only a part, and waits end early or late. A correct
     program still completes. The same seed on the same world gives the same run.
-- `again`: a thread that stands at one of the points now passes it and stops the run when it reaches a point the next
+- `next_hit`: a thread that stands at one of the points now passes it and stops the run when it reaches a point the next
     time. Without it, such a thread ends the run at once, after 0 steps.
 
 **`run_to(until, **options)`**
@@ -151,7 +154,7 @@ for the same again at once. `determino.Server` is built on this.
 A world with something attached does not go back in itself (`undo`, `back_to`), since the script's state would
 not go back with it: keep a copy and go on from that.
 
-**`pass_time(seconds, hold=(), *, max_steps=100000000)`**
+**`advance_time(seconds, hold=(), *, max_steps=100000000)`**
 
 Lets this much of the world's time go by. Threads run as in `run` whenever a wait of theirs ends within that time;
 then the clocks of all machines advance by what is left of it.
@@ -205,7 +208,7 @@ Lists everything that can happen next, in the form `step` accepts.
 
 **`rest()`**
 
-Says why nothing goes on, or that something does: after a run that ended with `rests`, whether the program is
+Says why nothing goes on, or that something does: after a run that ended with `idle`, whether the program is
 over, deadlocked, waits for time, or waits for something that nothing brings. Threads that a run held count as
 able to go.
 
@@ -269,13 +272,13 @@ Returns `changes_since` as lines of text, such as `shop.Till@489832.balance = 3 
 
 **`observe(on=True)`**
 
-Notes from now on, for each step, who stored to which address and which objects it made, so that `origin` and
-`birth` can answer. The notes lie beside the world: an observed world takes the same steps as one that isn't, and
+Notes from now on, for each step, who stored to which address and which objects it made, so that `last_writer` and
+`allocation_site` can answer. The notes lie beside the world: an observed world takes the same steps as one that isn't, and
 compares equal to it. It runs a little slower, because each store and each new object is noted.
 
 **`observed`**
 
-**`origin(machine, address, process=0)`**
+**`last_writer(machine, address, process=0)`**
 
 Returns the step that last stored to the value at an address, if the world was observed then: `thread` (machine,
 process, thread), `step` (the world's step count) and `shown`, such as
@@ -306,9 +309,22 @@ Left out: races that lie within `java.lang`, `java.util.concurrent`, and the JDK
 are benign by design, such as the hash that `String` caches. A read that is checked afterwards, as an optimistic read of a
 `StampedLock`, is listed, and virtual threads on one carrier count as one thread.
 
-**`birth(machine, address, process=0)`**
+**`lost_updates()`**
 
-Returns the step that made the object at an address, as `origin` does.
+Returns the updates that can be lost, from the runs since `detect_races`: a thread loads a value and later stores to
+it, and another thread can store in between, because no lock is held from the load to the store. `count++` on a volatile
+field is one, and so is a balance read by one `synchronized` method and written by another. None of these accesses is a
+data race, so `races` does not list them.
+
+Considered are values whose accesses are all volatile (or `VarHandle` modes, or an `AtomicInteger`), or all under one
+monitor or `ReentrantLock`. A compare-and-swap checks the value itself and is not listed as the store. Each pair of places in the
+code is listed once. A lost update is possible, not certain: the stored value may have nothing to do with the loaded
+one, or something else may keep the other thread away. To check, hold the thread at `store.location` and let the other
+one run.
+
+**`allocation_site(machine, address, process=0)`**
+
+Returns the step that made the object at an address, as `last_writer` does.
 
 **`tag(machine, address, name, process=0)`**
 
@@ -390,7 +406,7 @@ How each thread currently sees one memory location: the static field `views("Cla
 **`address_of(of, part=None)`**
 
 The address of one memory location, named as `views` names it: the static field `address_of("Class.field")`, the
-field `address_of(object, "name")`, or the element `address_of(array, 3)`. `World.origin` takes it.
+field `address_of(object, "name")`, or the element `address_of(array, 3)`. `World.last_writer` takes it.
 
 **`object_at(at)`**
 
@@ -910,10 +926,6 @@ instruction.
 
 The thread's active calls, innermost first.
 
-**`is_in(method)`**
-
-Whether any of the thread's active calls is in this method: `thread.is_in("Main.run")`.
-
 **`is_at(*points)`**
 
 **`inside(method)`**
@@ -923,20 +935,20 @@ Whether one of the thread's active calls is of this method, named as a point nam
 
 **`step(times=1)`**
 
-**`until(*points, again=False, max_steps=10000000)`**
+**`until(*points, next_hit=False, max_steps=10000000)`**
 
-Runs this thread alone until it stands at one of these points; it may already stand there unless `again` is true.
+Runs this thread alone until it stands at one of these points; it may already stand there unless `next_hit` is true.
 Anything it waits for must already be done, because other threads do not run. Its stores reach memory only when it
 cannot proceed without them. After `max_steps` steps, it is assumed not to get there.
 
-**`touches(*until, max_steps=100000)`**
+**`accesses(*until, max_steps=100000)`**
 
 Returns what this thread would touch if it ran alone from here until it stands at one of these points: each value
 it would load or store, and each object whose monitor it would use. The world stays as it is; the thread runs in a
-copy. `Touched.shared` compares two such results and lists where the two threads can affect each other, which
+copy. `Accesses.conflicts_with` compares two such results and lists where the two threads can affect each other, which
 are the places to hold one of them at.
 
-- `max_steps`: the thread stops after this many steps if it has not reached a point; `Touched.reached` tells.
+- `max_steps`: the thread stops after this many steps if it has not reached a point; `Accesses.reached` tells.
 
 **`next_line(into=False, *, all=False, hold=())`**
 
@@ -1057,7 +1069,7 @@ with Python's.
 ## Ended
 
 How a run ended. `thread` is the thread standing at a point, and `point` is that point. Without those, nothing else
-can happen except perhaps what was held (`rests`), every thread that was to reach a point is blocked by a monitor
+can happen except perhaps what was held (`idle`), every thread that was to reach a point is blocked by a monitor
 that a held thread owns (`blocked`), or the step limit was reached (`limit`). A run also ends
 (`scripted`, with the process as `woken`) when a scripted process is woken from its wait and nothing is attached
 to it (`World.attach`).
@@ -1110,25 +1122,25 @@ local: the address and port of the thread's end of the connection.
 remote: the address and port of the other end.
 data: the bytes.
 
-## Touched
+## Accesses
 
-What a thread touched on a stretch of its run: the result of `Thread.touches`.
+What a thread touched on a stretch of its run: the result of `Thread.accesses`.
 
 thread: the thread's name.
 reached: whether the thread reached one of the points; otherwise it stopped at `max_steps` or could not go on alone.
 steps: the number of steps of the stretch.
-places: a `Touch` for each value and each monitor, ordered by address. Objects that the thread made on the stretch are
+places: an `AccessSummary` for each value and each monitor, ordered by address. Objects that the thread made on the stretch are
 left out, because no other thread had them at the start.
 
-**`shared(other)`**
+**`conflicts_with(other)`**
 
 Returns the places that this stretch and another both touch, where the order of the two threads can matter:
 values that at least one of them stores to, and monitors that both use. Both stretches have to start from the
 same moment of the same world, so that an address means the same object in both.
 
-## Touch
+## AccessSummary
 
-One value, or one object's monitor, that a thread touched: an entry of `Touched.places`.
+One value, or one object's monitor, that a thread touched: an entry of `Accesses.places`.
 
 address: where the value or the object is in the process's memory.
 name: the place as `World.describe` names it, such as `Till@4096.balance` or `Till.open`.
@@ -1137,10 +1149,37 @@ stores: how often the thread stored to it.
 monitor: how often the thread used the object's monitor: locked, unlocked, waited, or notified.
 first: the method and line of the first touch, such as `shop.Till.pay:15`.
 
-## Shared
+## Conflict
 
 A place that two threads both touch, where at least one stores or both use the monitor: an entry of
-`Touched.shared`. `first` and `second` are each thread's `Touch` of it.
+`Accesses.conflicts_with`. `first` and `second` are each thread's `AccessSummary` of it.
+
+## Race
+
+Two accesses to one value from two threads that nothing orders, at least one of them a store: one entry of `World.races`.
+
+name: the value, such as `shop.Till.balance` or `java.util.ArrayList@449896.size`.
+first, second: the two accesses (`Access`), in the order in which this run did them.
+times: how often accesses at these two places raced.
+
+## LostUpdate
+
+An update that can be lost: one entry of `World.lost_updates`.
+
+name: the value, such as `shop.Till.balance`.
+load, store: the thread's load of the value and its later store to it (`Access`).
+other: a store of another thread that can happen between the two, wherever it was in this run.
+
+## Access
+
+One access to a value, in a `Race` or a `LostUpdate`.
+
+thread: the thread, as (machine, process, thread).
+name: the thread's name.
+op: `load`, `store`, or `swap` for a compare-and-swap.
+location: where the thread stood, such as `shop.Till.pay:15`; in a method of the JDK also the program's line that called it,
+    as `java.util.ArrayList.add:483 from shop.Till.pay:15`.
+step: the world's step count at that step.
 
 ## Profile
 

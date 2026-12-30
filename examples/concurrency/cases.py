@@ -92,7 +92,7 @@ def a_release_between_the_check_and_the_push(jvm):
 def a_waiter_is_woken_while_the_lock_is_still_taken(jvm):
     jvm.begin("t3").alone()
     t1 = jvm.begin("t1").until("load ParkingMutex.counter")
-    t1.until("load ParkingMutex.counter", again=True).until("load ParkingMutex.counter", again=True)
+    t1.until("load ParkingMutex.counter", next_hit=True).until("load ParkingMutex.counter", next_hit=True)
     t2 = jvm.begin("t2").alone()
     t1.until("store AtomicInteger.value")
     t2.alone()
@@ -102,11 +102,11 @@ def a_waiter_is_woken_while_the_lock_is_still_taken(jvm):
 @case("park.ParkingMutex", "NO_REPUSH", gives="counter=9", instead="stuck")
 def a_waiter_loses_the_lock_to_another(jvm):
     t1 = jvm.begin("t1").until("load ParkingMutex.counter")
-    t1.until("load ParkingMutex.counter", again=True).until("load ParkingMutex.counter", again=True)
+    t1.until("load ParkingMutex.counter", next_hit=True).until("load ParkingMutex.counter", next_hit=True)
     t2 = jvm.begin("t2").alone()
     t1.alone()
     t3 = jvm.begin("t3").until("load ParkingMutex.counter")
-    t3.until("load ParkingMutex.counter", again=True).until("load ParkingMutex.counter", again=True)
+    t3.until("load ParkingMutex.counter", next_hit=True).until("load ParkingMutex.counter", next_hit=True)
     t2.alone()
     t3.alone()
 
@@ -138,7 +138,7 @@ def one_counts_without_the_lock(jvm):
 def each_has_one_lock_and_wants_the_other(jvm):
     for name in ("t1", "t2"):
         t = jvm.begin(name).until("swap AbstractQueuedSynchronizer.state")
-        t.until("swap AbstractQueuedSynchronizer.state", again=True)
+        t.until("swap AbstractQueuedSynchronizer.state", next_hit=True)
     # The right one gives up its lock after a while. Two that do so in step can go on like that for ever; here the other
     # has the time to take it.
     jvm.world.run(until="Thread.yield", only=[jvm.thread("t2")])
@@ -309,7 +309,7 @@ def an_object_is_visible_before_its_field(jvm):
 @case("queues.SpscRing", "PLAIN_TAIL", memory="arm", gives="123456", instead="1?3456")
 def the_tail_is_visible_before_the_element(jvm):
     # The second element: the first one's stores go by way of what the JVM makes for them, with locks.
-    producer = jvm.begin("producer").until("SpscRing.offer:59").until("SpscRing.offer:59", again=True)
+    producer = jvm.begin("producer").until("SpscRing.offer:59").until("SpscRing.offer:59", next_hit=True)
     producer.until("store Object[]").put_off()
     producer.until("store SpscRing.tail").step()
     jvm.world.run(only=[jvm.begin("consumer")], max_steps=20_000)
@@ -322,6 +322,6 @@ def the_element_is_older_than_the_tail(jvm):
     jvm.world.run(until={consumer: "store SpscRing.head"})
     jvm.world.run(only=[producer], max_steps=30_000)
     jvm.world.run(only=[consumer], max_steps=30_000)
-    consumer.until("SpscRing.poll", again=True)
+    consumer.until("SpscRing.poll", next_hit=True)
     producer.until("store SpscRing.tail").step()
     consumer.until("load Object[]").load_older()

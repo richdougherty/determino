@@ -10,7 +10,7 @@ import determino
 class Run(unittest.TestCase):
     def test_a_program_runs_to_its_end(self):
         w, jvm = world("Given", arguments=["one", "two words"], options=["-Da.b=1"], processors=3)
-        self.assertEqual(w.run().reason, "rests")
+        self.assertEqual(w.run().reason, "idle")
         self.assertEqual(jvm.status, 0)
         self.assertEqual(jvm.console.splitlines()[:2], ["[one, two words] String[]", "a.b=1"])
         self.assertEqual(jvm.threads, [])
@@ -18,7 +18,7 @@ class Run(unittest.TestCase):
     def test_a_world_at_rest_says_why(self):
         w, jvm = world("Embrace")
         self.assertEqual((w.rest().kind, str(w.rest())), ("goes", "a thread can go"))
-        self.assertEqual(w.run().reason, "rests")
+        self.assertEqual(w.run().reason, "idle")
         rest = w.rest()
         left, right = jvm.thread("left-first"), jvm.thread("right-first")
         self.assertEqual((rest.kind, rest.threads, rest.steps, repr(rest)), ("deadlock", [left, right], [], "<rest deadlock>"))
@@ -43,9 +43,9 @@ class Run(unittest.TestCase):
         w, jvm = world("Idles")
         ended = w.run(until=determino.method("Idles$Work.does"))
         self.assertEqual((ended.thread, ended.thread.calls[0].method), (jvm.main, "does"))
-        self.assertEqual(w.run(seconds=59).reason, "rests")
+        self.assertEqual(w.run(seconds=59).reason, "idle")
         self.assertEqual(jvm.static_field("Idles.rounds"), 0)
-        self.assertEqual(w.run(seconds=121).reason, "rests")
+        self.assertEqual(w.run(seconds=121).reason, "idle")
         self.assertEqual(jvm.static_field("Idles.rounds"), 2)
         with self.assertRaisesRegex(determino.NotReached, "there are main, looks round"):
             jvm.begin("worker", max_steps=1_000_000)
@@ -57,10 +57,10 @@ class Run(unittest.TestCase):
         b.type("two\n")
         ended = w.run(until=a.says("said two"))
         self.assertEqual((ended.thread.who, ended.point, said(a)), ((0, 0, 0), a.says("said two"), "you said one\nyou said two\n"))
-        self.assertEqual(w.run().reason, "rests")
+        self.assertEqual(w.run().reason, "idle")
         self.assertEqual(said(b), "you said two\n")
         # What was said before doesn't count.
-        self.assertEqual(w.run(until=determino.says("two")).reason, "rests")
+        self.assertEqual(w.run(until=determino.says("two")).reason, "idle")
         b.type("two\n")
         self.assertEqual(w.run(until=determino.says("two")).thread.who, (1, 0, 0))
 

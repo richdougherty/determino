@@ -202,7 +202,7 @@ impl Process {
     }
 
     /// As whom the thread takes mutexes.
-    pub(super) fn owner(&self, t: u32) -> Owner {
+    pub(crate) fn owner(&self, t: u32) -> Owner {
         let as_virtual = |t: &Thread| if let Body::Jvm(t) = &t.body { t.owns_as() } else { None };
         Owner(self.threads.get(t as usize).and_then(as_virtual).map_or(t as i64, |v| -v))
     }

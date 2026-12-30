@@ -200,8 +200,8 @@ class Real(unittest.TestCase):
         first = world.threads[3]
         self.assertEqual((first.name, first.calls[0].line), ("HTTP-Dispatcher", 9))
         self.assertTrue(first.step())
-        self.assertEqual((world.run("Served.lambda$main$0").reason, machine.status), ("at", None))
-        self.assertEqual((world.run().reason, machine.status), ("rests", 143))
+        self.assertEqual((world.run("Served.lambda$main$0").reason, machine.status), ("reached", None))
+        self.assertEqual((world.run().reason, machine.status), ("idle", 143))
 
     def test_what_comes_in_a_recording_wakes_the_same_threads(self):
         """Output of processes comes while other threads have their turn, too."""

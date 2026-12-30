@@ -16,7 +16,7 @@ import determino
 def corner(*arguments, turn=10_000, **options):
     w, jvm = world("Corners", arguments=list(arguments), **options)
     ended = w.run(max_steps=20_000_000, turn=turn)
-    assert ended.reason == "rests", ended
+    assert ended.reason == "idle", ended
     return said(jvm)
 
 
@@ -68,7 +68,7 @@ class Jvm(unittest.TestCase):
                 (pathlib.Path(directory) / f"{file}.class").write_bytes(content)
             w = determino.World()
             jvm = w.java(directory, "Corners", arguments=["load", name])
-            self.assertEqual(w.run(max_steps=20_000_000).reason, "rests")
+            self.assertEqual(w.run(max_steps=20_000_000).reason, "idle")
             return said(jvm)
 
     def test_a_class_file_in_the_wrong_place_is_refused(self):

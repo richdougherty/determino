@@ -34,10 +34,10 @@ class Points(unittest.TestCase):
         main.until(method("ArrayList.add", called_from="Till.pay"))
         self.assertEqual([(c.method, c.descriptor) for c in main.calls[:2]],
                          [("add", "(Ljava/lang/Object;)Z"), ("pay", "(Ljava/lang/String;I)V")])
-        main.until("ArrayList.add", again=True)
+        main.until("ArrayList.add", next_hit=True)
         self.assertEqual([c.method for c in main.calls[:3]], ["add", "add", "pay"])
         # The next that pay calls itself is in the next turn of the loop.
-        main.until("ArrayList.add from shop.Till.pay", again=True)
+        main.until("ArrayList.add from shop.Till.pay", next_hit=True)
         self.assertEqual([c.method for c in main.calls[:2]], ["add", "pay"])
         self.assertEqual(main.calls[1].values["amount"], 1)
 

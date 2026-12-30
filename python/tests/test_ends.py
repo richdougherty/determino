@@ -23,8 +23,8 @@ class Ends(unittest.TestCase):
         self.assertRegex(repr(ended), r"^<limit after \d+ steps: \d+% sweeper.*; [\d.e+]+ s of the world's time>$")
         # With time held the same run rests, and nothing is said of where steps went.
         rests = w.run(hold=["time"], max_steps=20_000)
-        self.assertEqual((rests.reason, rests.seconds), ("rests", 0.0))
-        self.assertRegex(repr(rests), r"^<rests after \d+ steps>$")
+        self.assertEqual((rests.reason, rests.seconds), ("idle", 0.0))
+        self.assertRegex(repr(rests), r"^<idle after \d+ steps>$")
 
     def test_time_goes_by_as_far_as_it_is_told_to(self):
         w, jvm = world("Sweeps")
@@ -33,11 +33,11 @@ class Ends(unittest.TestCase):
         swept = lambda: jvm.static_field("Sweeps.sweeps")
         self.assertEqual(swept(), 0)
         # The sleep of half a minute doesn't end within twenty seconds, and does within the next twenty.
-        self.assertEqual(w.pass_time(20).seconds, 20)
+        self.assertEqual(w.advance_time(20).seconds, 20)
         self.assertEqual(swept(), 0)
-        self.assertEqual(w.pass_time(20).seconds, 20)
+        self.assertEqual(w.advance_time(20).seconds, 20)
         self.assertEqual(swept(), 1)
-        self.assertGreaterEqual(w.pass_time(65).seconds, 65)
+        self.assertGreaterEqual(w.advance_time(65).seconds, 65)
         self.assertEqual(swept(), 3)
 
     def test_threads_that_begin_later_are_held_by_name_and_so_they_are_when_the_run_is_done_again(self):
@@ -45,7 +45,7 @@ class Ends(unittest.TestCase):
         w.java(str(DEBUGGED / "files"), "shop.Till")
         w.history = True
         before = w.copy()
-        self.assertEqual(w.run(hold=["oth*"]).reason, "rests")
+        self.assertEqual(w.run(hold=["oth*"]).reason, "idle")
         self.assertIn("other: can go", w.where())
         self.assertRegex(w.where(), r"(?m)^main: waiting")
         self.assertTrue(any(line.endswith(" hold-named oth*") for line in w.script()), w.script())
@@ -74,7 +74,7 @@ class Ends(unittest.TestCase):
         w.run(until="Till.pay", only=[other])
         self.assertTrue(other.inside("Till.pay:14"), w.where())
         self.assertEqual(w.run(until={other: "Till.pay"}).steps, 0)
-        self.assertEqual(w.run(until={other: "Till.pay"}, again=True).reason, "rests")
+        self.assertEqual(w.run(until={other: "Till.pay"}, next_hit=True).reason, "idle")
 
     def test_a_run_that_comes_to_no_point_says_which_name_nothing_has(self):
         w = determino.World()
@@ -95,7 +95,7 @@ class Ends(unittest.TestCase):
         }
         for point, hint in points.items():
             ended = w.copy().run(until=point, hold=["main"])
-            self.assertEqual((ended.reason, ended.diagnostics), ("rests", [hint]), point)
+            self.assertEqual((ended.reason, ended.diagnostics), ("idle", [hint]), point)
             self.assertTrue(repr(ended).endswith(f" steps; {hint}>"), ended)
         # One that is only never reached is right as it is, and so is a run without points.
         for right in ("Till.main", "Till:14", "Till.pay:14", "store Till.balance", "Runnable.run"):
@@ -152,7 +152,7 @@ class Ends(unittest.TestCase):
         self.assertLess(ended.seconds, 1)
         # A point for any thread, or for one that nothing blocks, can still be reached.
         self.assertEqual(w.copy().run(until="returns Counter.add", hold=[first], max_steps=20_000).reason, "limit")
-        self.assertEqual(w.copy().run(until={second: "returns Counter.add"}, max_steps=100_000).reason, "at")
+        self.assertEqual(w.copy().run(until={second: "returns Counter.add"}, max_steps=100_000).reason, "reached")
 
 
 if __name__ == "__main__":

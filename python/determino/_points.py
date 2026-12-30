@@ -113,7 +113,7 @@ _KINDS = ("load", "store", "swap", "lock", "try lock", "unlock", "wait", "woken"
 def as_point(p: Union[Point, str]) -> Point:
     """`Class.method`, `Class.method:12`, `Class:12`, `Class.method@16`, a step: `store Class.field`, `new Class`,
     `begins NAME`, `ends` or `says WORDS`; `returns Class.method`, `throws` or `throws Class`, `Class.method from
-    Class.caller`; `read socket` or `write socket`, and a port after it for the connections of that port."""
+    Class.caller`; `reads socket` or `writes socket`, and a port after it for the connections of that port."""
     if isinstance(p, Point):
         return p
     if p == "ends":
@@ -128,8 +128,10 @@ def as_point(p: Union[Point, str]) -> Point:
         return instruction(m[1], int(m[2]))
     if p.startswith("new "):
         return creates(p[4:])
-    if m := re.fullmatch(r"(read|write) socket(?: :?(\d+))?", p):
-        return Point("socket", m[1], m[2] or "")
+    if m := re.fullmatch(r"(read|write)(s?) socket(?: :?(\d+))?", p):
+        if not m[2]:
+            raise ValueError(f"{p!r}: expected `{m[1]}s socket`, with a port after it or none")
+        return Point("socket", m[1], m[3] or "")
     if p.startswith("returns "):
         return returns(p[8:].strip())
     if p == "throws" or p.startswith("throws "):
@@ -157,7 +159,7 @@ def typed(p: Point) -> str:
     if kind == "instruction":
         return f"{words[0]}@{words[1]}"
     if kind == "socket":
-        return f"{words[0]} socket {words[1]}".strip()
+        return f"{words[0]}s socket {words[1]}".strip()
     return " ".join(w for w in ([] if kind == "method" else [kind]) + words if w)
 
 
