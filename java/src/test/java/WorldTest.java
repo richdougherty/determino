@@ -983,6 +983,49 @@ public class WorldTest {
         }
     }
 
+    static void aRecordedRunIsGoneOverBackAndForward() {
+        try (World w = new World()) {
+            Machine jvm = w.java(GUESTS, "Buffers").start();
+            EmulatedThread main = jvm.threads().get(0);
+            fails(IllegalStateException.class, w::undo);
+            w.recordHistory(true);
+            same(true, w.recordsHistory());
+            w.run().until(Point.line("Buffers.main", 17)).go();
+            w.run().go();
+            World end = w.copy();
+            EmulatedThread writer = w.reverseContinue(Point.store("Buffers.x")).orElseThrow();
+            same("Thread-0", writer.name().orElseThrow());
+            same(0L, jvm.staticField("Buffers.x"));
+            writer.reverseStep();
+            same(writer, w.replayContinue(Point.store("Buffers.x")).orElseThrow());
+            // It waits for that thread there: what that one did is done on the way.
+            w.reverseContinue(Point.line("Buffers.main", 16));
+            w.replayContinue(Point.line("Buffers.main", 17));
+            same(18, main.replayNextLine().calls().get(0).line().getAsInt());
+            same(1L, jvm.staticField("Buffers.x"));
+            same(true, w.replayContinue(Point.store("Buffers.x")).isEmpty());
+            same(true, w.sameAs(end));
+            w.reverseSteps(5);
+            same(false, w.sameAs(end));
+            w.replaySteps(100);
+            same(true, w.sameAs(end));
+            same(true, w.undo());
+            same(true, w.redo());
+            same(true, w.sameAs(end));
+            fails(NotReachedException.class, main::replayStep);
+        }
+    }
+
+    static void aThreadGoesByLines() {
+        try (World w = new World()) {
+            EmulatedThread main = w.java(GUESTS, "Evaluates").start().threads().get(0).until(Point.method("Evaluates.here"));
+            String caller = main.calls().get(1).method();
+            same(caller, main.stepOut().calls().get(0).method());
+            int line = main.calls().get(0).line().getAsInt();
+            same(true, main.nextLine().calls().get(0).line().getAsInt() != line);
+        }
+    }
+
     /** Runs the tests of these names, or all of them. */
     public static void main(String[] names) throws Exception {
         Set<String> wanted = new TreeSet<>(List.of(names));

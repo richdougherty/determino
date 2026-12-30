@@ -69,7 +69,7 @@ Calls, objects and monitors:
 
 - A call's method can be taken in, up to 30 calls deep. A virtual call's method is taken in if the classes linked so far have one method for it.
 - A new object that never leaves its method has no monitor taken, and accesses to its fields are plain.
-- Two regions of one monitor can be one if only plain loads and stores are between them. A region inside another of the same monitor can go.
+- Two regions of one monitor can be one, and a region inside another of the same monitor can go. See [Joined regions](#joined-regions).
 - A static final field of an initialized class is a constant, except those of `System`.
 
 `VarHandle`, `Unsafe` and the atomic classes (a `VarHandle` in a `static final` field):
@@ -81,6 +81,25 @@ Calls, objects and monitors:
 - A call that ignores the result of an access that has one, such as `X.getAndAdd(this, 1);`, stays a call.
 
 Compiled code is never left for the interpreter at a branch. A null reference or a wrong index throws in the compiled code. On a `-mixed` memory a compiled method has the compiler's instructions for the processor.
+
+### Joined regions
+
+If a thread leaves a monitor and then enters it again, the compiler can keep the monitor in between. The second enter then has no locked instruction and no barrier. A racy reader can observe this: on `x86`, a store from the first region can still be waiting in the store buffer when the second region loads.
+
+| Between or around the regions | Joined |
+|---|---|
+| Both regions are synchronized methods that were taken in | Yes |
+| One of the regions is a `synchronized` block | No |
+| Plain loads and stores, checks, and `VarHandle` fences between them | Yes |
+| A branch between them, also one that leaves the method or skips the second region | Yes. Each way out that does not reach the second region leaves the monitor. |
+| A way to the second region that does not come through the first | Yes. That way enters the monitor earlier. |
+| A call, a new object, a loop, another monitor, or an access that is not plain between them | No |
+| The monitor of a constant object, with a branch between them | No |
+| The monitor of a class, as with `static synchronized` methods | No |
+
+A region inside another of the same monitor goes only if a method that was taken in has a monitor, and not if it is the monitor of a class. OpenJ9 does all this from its hot level on. The compiler here has no levels, so each join is a choice of the script.
+
+The table was read in OpenJ9 0.63.1's sources and seen on Semeru 21.0.13, most of it on 25.0.5 too. Simpler than the real JVM: a call always keeps two regions apart, while OpenJ9 can look into a small one.
 
 ## Its intrinsics
 
@@ -114,9 +133,36 @@ OpenJ9 calls a native method with no barrier of its own on Linux, from the inter
 
 A store followed by `Object.getClass`, `System.nanoTime` or `System.arraycopy` and then by a load was seen to be overtaken by the load on Semeru 21.0.13, interpreted and compiled. Simpler than the real JVM: all native methods of the second kind have the barrier, including those that do not call back.
 
+## Monitors reserved for one thread
+
+OpenJ9 can reserve a monitor for one thread. That thread then enters and leaves it with plain loads and stores, without a barrier or a locked instruction. When another thread wants the monitor, OpenJ9 stops the first thread at a safepoint, and the monitor is an ordinary one from then on. The other thread therefore sees everything that the first one did.
+
+| Memory | Which monitors are reserved |
+|---|---|
+| `x86` | Those of `java.lang.StringBuffer` and `java.util.Random` objects, but not of subclasses. The first thread that enters gets the reservation, with a locked instruction. |
+| `power` | Those of any object except an array, once the same thread has entered three times and no other thread has in between. |
+
+On `power`, two counters for each class decide how its new objects start:
+
+- After ten reservations and no cancellation, new objects are reserved from the first enter.
+- After ten cancellations, new objects have ordinary monitors.
+- Otherwise a new object starts as in the table. Large counts are compared by their ratio, as in OpenJ9.
+
+What a program can observe:
+
+- A store before or inside a reserved monitor can still be waiting when the thread loads after it. With an ordinary monitor on `x86`, the enter waits for the thread's stores.
+- On `power`, a racy reader can see a store made after leaving a reserved monitor before one made inside it.
+- This holds in compiled code. The interpreter has a full barrier when it enters, whether the monitor is reserved or not, and from JDK 24 on also when it leaves.
+
+Compiled code on `x86` enters any monitor that the thread already holds in the same way, without a locked instruction.
+
+`machine.look("locks")` lists the reserved monitors and the thread that each is reserved for.
+
+The behavior on `x86` was seen on Semeru 21.0.13 and 25.0.5. The rest was read in OpenJ9 0.63.1's sources. Simpler than the real JVM: compiled code decides how a new object starts when the object is made; OpenJ9 decides when it compiles the method. The options that change reservation, such as `-XlockReservation` and `-XX:-GlobalLockReservation`, are refused.
+
 ## On `arm` and `power` memory
 
-On these memories the code for a volatile access, a fence, a compare-and-swap or a monitor differs from JVM to JVM. A machine on OpenJ9 gets OpenJ9's instructions, never HotSpot's. `arm` and `power` have what OpenJ9's compiler emits. `arm-interpreted` and `power-interpreted` have what its interpreter does. A method runs with the interpreter's instructions until it is compiled, on the `-mixed` memories (`arm-mixed`, `power-mixed`), where each thread has the instructions of what runs its method. The JDK version makes no difference.
+On these memories the code for a volatile access, a fence, a compare-and-swap or a monitor differs from JVM to JVM. A machine on OpenJ9 gets OpenJ9's instructions, never HotSpot's. `arm` and `power` have what OpenJ9's compiler emits. `arm-interpreted` and `power-interpreted` have what its interpreter does. A method runs with the interpreter's instructions until it is compiled, on the `-mixed` memories (`arm-mixed`, `power-mixed`), where each thread has the instructions of what runs its method. The JDK version makes no difference, except on `power` where the interpreter leaves a monitor that stays the thread's own.
 
 The compiler's rows were read in OpenJ9 0.63.1's sources and seen in the code it emits. The interpreter's rows were read in the sources only.
 
@@ -154,6 +200,9 @@ On `power` (POWER8 and later):
 | Opaque access | Plain. | As a volatile one, on `power-interpreted` only. |
 | Compare-and-swap, every mode | `lwsync`, `lwarx`, `stwcx.` in a loop, then `sync`. A mismatch leaves the loop before the store and the `sync`. | `lwsync`, the loop, `sync`, always. |
 | Monitor enter | `lwarx`, `stwcx.`, a branch, `isync` | `sync` before it and `isync` after it. |
+| The first three enters of an object's monitor, which can lead to a [reservation](#monitors-reserved-for-one-thread) | `sync` before it and `isync` after it. | Same. |
+| Enter of a monitor that is reserved for the thread, or that it already holds | Plain loads and stores. | `sync` |
+| Exit of a monitor that is reserved for the thread, or that it still holds afterwards | A plain store. | The same up to JDK 23; `sync` from JDK 24 on. |
 | Monitor exit | `lwsync`, store | Same. |
 | Exit of a monitor that a thread waits on | A full barrier, then the store. | Same. |
 

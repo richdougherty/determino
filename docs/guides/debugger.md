@@ -284,6 +284,10 @@ When something goes wrong, the cause happened earlier. You can step backwards fr
 | `rgo Till.pay:6` | Go back to the last time a thread reached that line; `rgo` alone goes back to the last breakpoint |
 | `rline`, `rstep` | Step the current thread backwards by one line over calls, or by a single step |
 | `rout` | Go back to where the current call was made |
+| `replay-continue Till.pay:6` | After going back: replay forward to the next time a thread reached that line; `replay-continue` alone goes on to the next breakpoint |
+| `replay-next`, `replay-step`, `replay-finish` | Replay forward to the current thread's next line, to its next step, or until its call has returned |
+
+The names of gdb work too: `reverse-continue`, `reverse-next`, `reverse-step`, and `reverse-finish`.
 
 Starting from the end of the tutorial program:
 
@@ -304,7 +308,7 @@ Ann at Till.pay:6: load Till.balance
 >    6             balance -= amount;
 ```
 
-Nothing executes in reverse. Determino replays the program from the beginning, or from a saved snapshot along the way, in the same schedule. Going backwards therefore takes no longer than reaching that point took. From there, `go` continues forward and can take a different schedule than before: hold a thread or delay a store and see what happens.
+Nothing executes in reverse. Determino replays the program from the beginning, or from a saved snapshot along the way, in the same schedule. Going backwards therefore takes no longer than reaching that point took. From there, the `replay` commands go forward through the same run, where every thread does what it did. `go`, `line`, and `step` start a different run from here: hold a thread or delay a store and see what happens.
 
 In a script, set `world.history = True` to enable reverse jumps:
 
@@ -319,7 +323,9 @@ writer = world.reverse_continue("store Till.balance")
 print(writer, "is at line", writer.calls[0].line, "and the balance is", jvm.static_field("Till.balance"))
 ```
 
-Use `world.on_to(...)` to advance forward through the same run to the next matching point, and `world.undo()` to revert the entire last run.
+`thread.reverse_next_line()`, `thread.reverse_step()`, and `thread.reverse_step_out()` go back for one thread, and `world.reverse_steps(100)` for all threads together. Each has a counterpart that goes forward through the same run: `world.replay_continue(...)`, `thread.replay_next_line()`, and so on. `world.undo()` reverts the entire last run, and `world.redo()` replays it.
+
+In Java, call `world.recordHistory(true)`; the methods have the same names in Java style, such as `world.reverseContinue(Point.store("Till.balance"))` and `thread.replayNextLine()`.
 
 ## Control the disk, clock, network, power, and GC
 

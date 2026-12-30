@@ -11,6 +11,7 @@ pub(crate) mod flow;
 pub mod graph;
 mod j9;
 mod quick;
+mod regions;
 pub(crate) mod rewrite;
 
 use crate::compiler::flow::{Tree, B};

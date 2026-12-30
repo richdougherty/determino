@@ -233,8 +233,13 @@ export class World {
   }
 
   /** Back by so many steps, or to where the history began. */
-  backBy(steps) {
-    this.#native.backBy(steps);
+  reverseSteps(steps) {
+    this.#native.reverseSteps(steps);
+  }
+
+  /** On by so many steps through what was gone back over, or to its end. */
+  replaySteps(steps) {
+    this.#native.replaySteps(steps);
   }
 
   /** How many steps there are to go back over. */
@@ -252,8 +257,9 @@ export class World {
     return id && this.thread(id);
   }
 
-  onTo(...points) {
-    const id = this.#native.onTo(points.flat());
+  /** On through what was gone back over, to the next time that a thread stands at one of the points; or to its end, and null. */
+  replayContinue(...points) {
+    const id = this.#native.replayContinue(points.flat());
     return id && this.thread(id);
   }
 
@@ -678,6 +684,24 @@ export class Thread {
 
   reverseStep() {
     return this.world.native.stepBack(this.id);
+  }
+
+  /**
+   * On through what was gone back over, with all that other threads did there, to its next line, as `nextLine` has it. False: it
+   * doesn't come to one, and the world is at the end of its history.
+   */
+  replayNextLine(how = "over", { without = [] } = {}) {
+    return this.world.native.replayNextLine(this.id, how, without);
+  }
+
+  /** The same, to where it has returned from the call that it is in. */
+  replayStepOut() {
+    return this.replayNextLine("out");
+  }
+
+  /** The same, to where it stands before its next step. */
+  replayStep() {
+    return this.world.native.replayStep(this.id);
   }
 
   /** Defers the load or store that it stands before, as the machine's memory allows. */

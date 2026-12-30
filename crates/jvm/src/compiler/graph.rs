@@ -168,6 +168,17 @@ impl End {
         }
     }
 
+    /// What led to the one leads to the other.
+    pub fn leads(&mut self, from: B, to: B) {
+        let ways: Vec<&mut B> = match self {
+            End::None | End::Return(..) | End::Leaves(_) => vec![],
+            End::Goto(b) | End::Call(_, _, _, b, _) => vec![b],
+            End::Branch(_, _, a, b) => vec![a, b],
+            End::Switch(_, other, cases) => [other].into_iter().chain(cases.iter_mut().map(|c| &mut c.1)).collect(),
+        };
+        ways.into_iter().filter(|b| **b == from).for_each(|b| *b = to);
+    }
+
     pub fn exit_mut(&mut self) -> Option<&mut Exit> {
         match self {
             End::Call(_, _, _, _, e) | End::Leaves(e) => Some(e),
@@ -211,7 +222,7 @@ pub(crate) struct Block {
 #[derive(Clone, Debug)]
 pub(crate) struct Part {
     pub method: u32,
-    code: Vec<Ins>,
+    pub(super) code: Vec<Ins>,
     /// Which locals may still be read before each instruction, exceptions included.
     live: Vec<Vec<bool>>,
     /// Whether it catches anything.
@@ -219,7 +230,7 @@ pub(crate) struct Part {
     /// Where it was called: in which part, and what the caller goes on with.
     pub caller: Option<Out>,
     pub parent: usize,
-    monitor: Option<N>,
+    pub(super) monitor: Option<N>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
@@ -263,6 +274,9 @@ pub(crate) struct Graph<'m> {
     pub loads: BTreeMap<N, N>,
     /// For each lock's node, those that let it go, and the locks that were held already.
     pub locks: BTreeMap<N, (Vec<N>, Vec<N>)>,
+    /// Blocks that end with a monitor's enter or exit which was put there later. They don't become one with the next, as the
+    /// numbers of the nodes in a block are in the program's order.
+    pub apart: BTreeSet<B>,
     defs: BTreeMap<(B, Var), N>,
     wide: BTreeMap<B, N>,
     /// Blocks that not all ways to are known of yet, and what was asked of them.
@@ -363,6 +377,7 @@ impl<'m> Graph<'m> {
                 parts: vec![],
                 loads: BTreeMap::new(),
                 locks: BTreeMap::new(),
+                apart: BTreeSet::new(),
                 defs: BTreeMap::new(),
                 wide: BTreeMap::new(),
                 open: BTreeMap::new(),

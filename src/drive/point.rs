@@ -77,6 +77,19 @@ pub enum StepScope {
     Out,
 }
 
+impl std::str::FromStr for StepScope {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<StepScope, String> {
+        match s {
+            "over" => Ok(StepScope::Over),
+            "into" => Ok(StepScope::Into),
+            "out" => Ok(StepScope::Out),
+            _ => Err(format!("{s}: a line goes over, into or out")),
+        }
+    }
+}
+
 /// `java.*`, `*.Main` or `a.Main`; and `*`.
 pub(crate) fn is_like(name: &str, pattern: &str) -> bool {
     match (pattern.strip_prefix('*'), pattern.strip_suffix('*')) {

@@ -15,6 +15,7 @@ pub(crate) mod net_calls;
 mod open;
 pub mod partial_io;
 mod process;
+pub mod reservations;
 mod rules;
 pub mod spawn;
 pub use determino_disk::system;

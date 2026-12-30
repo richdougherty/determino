@@ -715,6 +715,17 @@ impl Process {
                 for (a, (who, n)) in &self.monitors.locks {
                     *out += &format!("{}: {}, {n} times\n", self.place(*a), name(who));
                 }
+                for (a, w) in self.monitors.reservations.all() {
+                    use crate::os::reservations::Word;
+                    let of = match w {
+                        Word::Reserved { by: Some(t) } => format!("reserved for thread {t}"),
+                        Word::Learning { by: Some(t), times } => {
+                            format!("may be reserved for thread {t}, which came back {times} times")
+                        }
+                        _ => continue,
+                    };
+                    *out += &format!("{}: {of}\n", self.place(a));
+                }
                 for (a, q) in &self.monitors.queues {
                     let all: Vec<_> = q.all.iter().map(|w| name(&w.who)).collect();
                     let next = q.next.iter().map(|n| format!("; {} is told", name(n))).collect::<String>();

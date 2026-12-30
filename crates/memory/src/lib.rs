@@ -1161,10 +1161,27 @@ impl Memory {
     }
 
     pub fn enter(&mut self, thread: u32, lock: u64) {
+        self.enters(thread, lock, false);
+    }
+
+    /// By the JVM's own compare-and-swap, whatever runs the method: so OpenJ9 does where a monitor isn't an ordinary one.
+    pub fn enter_in_the_jvm(&mut self, thread: u32, lock: u64) {
+        self.enters(thread, lock, true);
+    }
+
+    /// Whether the thread can: see [`Memory::enter_in_the_jvm`].
+    pub fn can_enter_in_the_jvm(&self, thread: u32, lock: u64) -> bool {
+        match &self.backend {
+            Backend::Power { power, .. } => power.can_take(thread, lock, true),
+            _ => self.can_enter(thread, lock, false),
+        }
+    }
+
+    fn enters(&mut self, thread: u32, lock: u64, in_the_jvm: bool) {
         match &mut self.backend {
             Backend::Power { power, code } => {
                 let last = |cell| number(&self.space, 8 * cell, 8) as u64;
-                if code.of(thread).enters_behind_a_sync_on_power() {
+                if in_the_jvm || code.of(thread).enters_behind_a_sync_on_power() {
                     if let Some(n) = power.barrier(thread, Barrier::Full, &last) {
                         power.brings_to_all(n, &last);
                     }
@@ -1188,6 +1205,38 @@ impl Memory {
         }
     }
 
+    /// A thread that entered and left a monitor with no barrier is halted, so that another can have it: a full barrier, and
+    /// all it did is before whatever the other does next. `is_free`: it doesn't hold it now.
+    pub fn hands_over(&mut self, thread: u32, lock: u64, is_free: bool) {
+        let Backend::Power { power, .. } = &mut self.backend else { return };
+        let last = |cell| number(&self.space, 8 * cell, 8) as u64;
+        // One that has ended had all of its own everywhere before that.
+        if !power.has_ended(thread) {
+            if let Some(n) = power.barrier(thread, Barrier::Full, &last) {
+                power.brings_to_all(n, &last);
+            }
+            if is_free {
+                if let Some(n) = power.lets_go(thread, lock, &last) {
+                    power.brings_to_all(n, &last);
+                }
+            }
+        }
+        self.settles();
+    }
+
+    /// Whether stores wait in buffers, as on x86.
+    pub fn has_store_buffers(&self) -> bool {
+        matches!(self.own(), Backend::StoreBuffers(_))
+    }
+
+    /// What this thread runs, where the memory has a say in it.
+    pub fn runs(&self, thread: u32) -> Option<Runs> {
+        match self.own() {
+            Backend::Arm { code, .. } | Backend::Power { code, .. } => Some(code.of(thread).runs),
+            _ => None,
+        }
+    }
+
     /// In how many ways it can leave one now that it has once: on POWER the others may hear of it later.
     pub fn ways_to_leave(&self, thread: u32) -> Option<usize> {
         self.power().map(|p| if p.can_go_on(thread) { 1 + p.is_seen_by_others() as usize } else { 0 })
@@ -1195,11 +1244,16 @@ impl Memory {
 
     /// The thread enters one that it has already.
     pub fn enters_again(&mut self, thread: u32) {
-        let code = match &self.backend {
-            Backend::Arm { code, .. } | Backend::Power { code, .. } => code.of(thread),
+        let has_a_barrier = match &self.backend {
+            Backend::Arm { code, .. } => code.of(thread).entering_again_has_a_barrier(),
+            // `armv7` is a memory of this kind as well.
+            Backend::Power { code, .. } => {
+                let code = code.of(thread);
+                code.entering_again_has_a_barrier() || code.entering_again_has_a_barrier_on_power()
+            }
             _ => return,
         };
-        if code.entering_again_has_a_barrier() {
+        if has_a_barrier {
             self.fence_of(thread, Fences::Full, 0);
         }
     }

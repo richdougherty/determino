@@ -211,6 +211,10 @@ impl Power {
         }
     }
 
+    pub fn has_ended(&self, t: u32) -> bool {
+        self.cores.get(t as usize).is_some_and(|c| c.gone)
+    }
+
     /// It reads and stores nothing any more.
     pub fn ends(&mut self, t: u32) {
         debug_assert!(self.at_rest(t), "the order of its stores is decided where they and others arrive");

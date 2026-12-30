@@ -478,10 +478,25 @@ class World:
         history began, leaving the world as it was. Takes about as long as what was done since took."""
         return self._travel_to(points, False)
 
-    def on_to(self, *points: object) -> Optional[Thread]:
+    def replay_continue(self, *points: object) -> Optional[Thread]:
         """Replays forward through rewound history to the next time a thread stands at one of the points, or to the end if None.
         Performing any other action replaces what was still to come."""
         return self._travel_to(points, True)
+
+    def reverse_steps(self, steps: int) -> None:
+        """Rewinds by this many steps of all threads together, or to the beginning of history."""
+        self._travel_by(steps, False)
+
+    def replay_steps(self, steps: int) -> None:
+        """Replays this many steps forward through rewound history, or to its end."""
+        self._travel_by(steps, True)
+
+    def _travel_by(self, steps: int, forward: bool) -> None:
+        self._require_no_script()
+        self._require_history()
+        if steps < 0:
+            raise ValueError("a number of steps is not negative")
+        self._native.goes_by(steps, forward)
 
     def _travel_to(self, points: tuple, forward: bool) -> Optional[Thread]:
         self._require_no_script()

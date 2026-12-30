@@ -2,6 +2,7 @@
 //! as words. What is pleasant to use is in `../src/main/java`.
 
 use determino::compiler::graph::{About, Choice};
+use determino::drive::history::History;
 use determino::drive::{empty_machine, java_machine_on, started, toy_machine, Java, Settings, Who, COMPONENTS};
 use determino::drive::{Ended, HeapObject, Point, Run, Told, Value};
 use determino::guest::scripted::{Call, CallResult};
@@ -20,7 +21,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 /// The worlds by their numbers: a number that Java kept too long finds none, and nothing else goes wrong.
 /// Each by its number. A number is never given twice: whoever still has a closed world's is told so.
-static WORLDS: Mutex<BTreeMap<i64, Arc<Mutex<World>>>> = Mutex::new(BTreeMap::new());
+static WORLDS: Mutex<BTreeMap<i64, Arc<Mutex<History>>>> = Mutex::new(BTreeMap::new());
 static MADE: AtomicI64 = AtomicI64::new(0);
 /// Reading a JDK takes a moment, so each is read once.
 static JDKS: Mutex<Option<HashMap<String, Image>>> = Mutex::new(None);
@@ -54,7 +55,7 @@ fn locked<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-fn keep(w: World) -> Vec<String> {
+fn keep(w: History) -> Vec<String> {
     let number = MADE.fetch_add(1, Ordering::Relaxed);
     locked(&WORLDS).insert(number, Arc::new(Mutex::new(w)));
     vec![number.to_string()]
@@ -203,7 +204,7 @@ fn java_on(w: &mut World, m: u32, words: &[&str]) -> Result<Vec<String>, Failure
     Ok(vec![format!("{m}/{p}")])
 }
 
-fn run(w: &mut World, words: &[&str]) -> Result<Vec<String>, Failure> {
+fn run(w: &mut History, words: &[&str]) -> Result<Vec<String>, Failure> {
     let [hold, hold_named, only, turn, most, time, arrives, disk, chaos, past, points @ ..] = words else {
         return Err("how to run".into());
     };
@@ -309,10 +310,15 @@ fn call(c: determino::drive::Call) -> Vec<String> {
     ]
 }
 
+/// With a history, the world with these notes of all of it: it is done again for them.
+fn again(w: &mut History, notes: impl FnOnce(&mut World)) -> Result<Option<World>, Failure> {
+    Ok(if w.is_kept() { Some(w.replay_with(notes)?) } else { None })
+}
+
 fn answer(world: i64, what: &str, words: &[&str]) -> Result<Vec<String>, Failure> {
     match (what, words) {
-        ("new", _) => return Ok(keep(World::default())),
-        ("load", [path]) => return Ok(keep(World::load(path.as_ref())?)),
+        ("new", _) => return Ok(keep(World::default().into())),
+        ("load", [path]) => return Ok(keep(History::load(path.as_ref())?)),
         ("components", _) => return Ok(COMPONENTS.iter().map(|c| c.to_string()).collect()),
         _ => (),
     }
@@ -326,7 +332,7 @@ fn answer(world: i64, what: &str, words: &[&str]) -> Result<Vec<String>, Failure
         // Not both locked at once: two threads could each hold one.
         ("same", [other]) => {
             let other = locked(&*found(number(other)?)?).clone();
-            return Ok(vec![(*locked(&mine) == other).to_string()]);
+            return Ok(vec![(*locked(&mine).world() == *other.world()).to_string()]);
         }
         ("copy", _) => {
             let copy = locked(&mine).clone();
@@ -398,6 +404,42 @@ fn answer(world: i64, what: &str, words: &[&str]) -> Result<Vec<String>, Failure
             [kind, threads].into_iter().chain(steps.iter().map(Step::to_string)).collect()
         }
         ("rest shown", _) => vec![w.rest_shown()?],
+        ("record history", [on]) => {
+            let on = *on == "true";
+            if w.is_kept() != on {
+                w.set_recording(on);
+            }
+            vec![]
+        }
+        ("records history", _) => truth(w.is_kept()),
+        ("undo", _) => truth(w.undo()?),
+        ("redo", _) => truth(w.redo()?),
+        ("reverse steps", [n]) => {
+            w.back_by(number(n)?)?;
+            vec![]
+        }
+        ("replay steps", [n]) => {
+            w.on_by(number(n)?)?;
+            vec![]
+        }
+        // To a point, back or on: the thread that stands there, if any does.
+        ("reverse continue", points) => {
+            w.back_to(&points_of(points)?)?.map(|(t, _)| thread_id(t)).into_iter().collect()
+        }
+        ("replay continue", points) => w.on_to(&points_of(points)?)?.map(|(t, _)| thread_id(t)).into_iter().collect(),
+        ("reverse line", [t]) => truth(w.line_back(who(t)?)?),
+        ("reverse step", [t]) => truth(w.step_back(who(t)?)?),
+        ("reverse out", [t]) => truth(w.call_back(who(t)?)?),
+        ("replay line", [t, goes]) => truth(w.line_on(who(t)?, goes.parse()?, vec![])?),
+        ("replay step", [t]) => truth(w.step_on(who(t)?)?),
+        // This thread alone, to where the source goes on.
+        ("next line", [t, goes]) => {
+            let t = who(t)?;
+            let next = w.next_line(t, goes.parse()?, vec![]).ok_or("the thread is in no method")?;
+            let run =
+                Run { points: vec![(vec![t], next)], only: vec![t], time: 0, most: 100_000_000, ..Run::default() };
+            truth(matches!(w.run(&run)?.0, Ended::At(..)))
+        }
         ("observe", [on]) => {
             w.observe(*on == "true");
             vec![]
@@ -408,6 +450,8 @@ fn answer(world: i64, what: &str, words: &[&str]) -> Result<Vec<String>, Failure
         }
         // Of each race: the value, how often, and twice the thread, its name, what it did, where, and the step.
         ("races", _) => {
+            let again = again(w, |w| w.detect_races(true))?;
+            let w = again.as_ref().unwrap_or(w.world());
             let access = |of: (u32, u32), a: &determino::drive::Access| {
                 let name = w.name_then(a.origin).unwrap_or_default();
                 let step = a.origin.step.to_string();
@@ -421,6 +465,8 @@ fn answer(world: i64, what: &str, words: &[&str]) -> Result<Vec<String>, Failure
         }
         // Of each update that can be lost: the value, and the load, the store and the other's store as in "races".
         ("lost updates", _) => {
+            let again = again(w, |w| w.detect_races(true))?;
+            let w = again.as_ref().unwrap_or(w.world());
             let access = |of: (u32, u32), a: &determino::drive::Access| {
                 let name = w.name_then(a.origin).unwrap_or_default();
                 let step = a.origin.step.to_string();
@@ -435,6 +481,8 @@ fn answer(world: i64, what: &str, words: &[&str]) -> Result<Vec<String>, Failure
         ("observed", _) => truth(w.is_observed()),
         // Who stored last to an address, or made the object there: the thread, the step, and both in words.
         ("origin" | "birth", [p, at]) => {
+            let again = if w.is_kept() { Some(w.observed()?) } else { None };
+            let w = again.as_ref().unwrap_or(w.world());
             let (p, at) = (of_process(w, p)?, number(at)?);
             let found = if what == "birth" { w.birth(p, at) } else { w.origin(p, at) };
             found.map(|o| vec![thread_id(o.who), o.step.to_string(), w.origin_shown(o)]).unwrap_or_default()
@@ -486,6 +534,8 @@ fn answer(world: i64, what: &str, words: &[&str]) -> Result<Vec<String>, Failure
         // Of each read or write of a connection: the thread, the step, both in words, whether it wrote, the socket's
         // own address and the other end's, and the bytes.
         ("traffic", _) => {
+            let again = if w.is_kept() { Some(w.observed()?) } else { None };
+            let w = again.as_ref().unwrap_or(w.world());
             let words = |t: &determino::drive::Traffic| {
                 let remote = t.remote.map(|r| r.to_string()).unwrap_or_default();
                 let sent = t.sent.to_string();

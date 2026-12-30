@@ -329,6 +329,76 @@ public final class World implements AutoCloseable {
         ask("lossy", lossy);
     }
 
+    /**
+     * Records what happens from here on, so that {@link #reverseContinue}, {@link #undo} and the threads' {@code reverse}
+     * and {@code replay} methods can move back and forward through it. False forgets the history.
+     */
+    public void recordHistory(boolean on) {
+        ask("record history", on);
+    }
+
+    public boolean recordsHistory() {
+        return truth("records history");
+    }
+
+    /** Rewinds to before the last run, change, or sequence of single steps. Returns false if there is nothing to undo. */
+    public boolean undo() {
+        requireHistory();
+        return truth("undo");
+    }
+
+    /** Replays forward past the last undone run, change, or sequence of steps. Returns false if there is nothing to redo. */
+    public boolean redo() {
+        requireHistory();
+        return truth("redo");
+    }
+
+    /**
+     * Rewinds to the last time before now that a thread stood at one of the points, and returns that thread:
+     * {@code world.reverseContinue(Point.store("Box.ready"))} rewinds to before the last write of it. Returns empty, and
+     * leaves the world as it was, if none did since the history began.
+     */
+    public Optional<EmulatedThread> reverseContinue(Point... points) {
+        return travel("reverse continue", points);
+    }
+
+    /**
+     * Replays forward through rewound history to the next time that a thread stands at one of the points, and returns that
+     * thread. Returns empty if none does, and the world is then at the end of its history. All threads act as they did; any
+     * other action replaces what was still to come.
+     */
+    public Optional<EmulatedThread> replayContinue(Point... points) {
+        return travel("replay continue", points);
+    }
+
+    /** Rewinds by this many steps of all threads together, or to the beginning of the history. */
+    public void reverseSteps(long steps) {
+        requireHistory();
+        ask("reverse steps", steps);
+    }
+
+    /** Replays this many steps forward through rewound history, or to its end. */
+    public void replaySteps(long steps) {
+        requireHistory();
+        ask("replay steps", steps);
+    }
+
+    private Optional<EmulatedThread> travel(String how, Point... points) {
+        requireHistory();
+        List<Object> words = new ArrayList<>();
+        for (Point p : points) {
+            words.addAll(List.of("", p.words().size()));
+            words.addAll(p.words());
+        }
+        return ask(how, words.toArray()).stream().findFirst().map(t -> new EmulatedThread(this, t));
+    }
+
+    void requireHistory() {
+        if (!recordsHistory()) {
+            throw new IllegalStateException("this world records no history: call world.recordHistory(true) first");
+        }
+    }
+
     /** An independent copy of this world in its current state. */
     public World copy() {
         return new World(ask("copy"));

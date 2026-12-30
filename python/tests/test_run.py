@@ -186,11 +186,36 @@ class Run(unittest.TestCase):
         writer = w.reverse_continue("store Buffers.x")
         self.assertEqual((writer.name, jvm.static_field("Buffers.x")), ("Thread-0", 0))
         self.assertIsNone(w.reverse_continue("store Buffers.x"))
-        self.assertEqual(w.on_to("store Buffers.rb").name, "Thread-1")
-        self.assertIsNone(w.on_to("store Buffers.rb"))
+        self.assertEqual(w.replay_continue("store Buffers.rb").name, "Thread-1")
+        self.assertIsNone(w.replay_continue("store Buffers.rb"))
+        self.assertTrue(w.same_as(end))
+        w.reverse_steps(10)
+        w.replay_steps(4)
+        self.assertFalse(w.same_as(end))
+        w.replay_steps(100)
         self.assertTrue(w.same_as(end))
         self.assertTrue(w.undo() and not w.undo() and w.redo())
         self.assertTrue(w.same_as(end))
+
+    def test_a_thread_goes_on_through_what_was_gone_back_over(self):
+        w, jvm = world("Buffers")
+        w.history = True
+        main = w.run(until="Buffers.main:17").thread
+        w.run()
+        end = w.copy()
+        w.reverse_continue("Buffers.main:17")
+        w.reverse_continue("Buffers.main:16")
+        self.assertEqual(main.replay_next_line().calls[0].line, 17)
+        # It waits for the first thread there: what that one did is done on the way.
+        self.assertEqual(main.replay_next_line().calls[0].line, 18)
+        self.assertEqual(jvm.static_field("Buffers.x"), 1)
+        here = w.copy()
+        self.assertFalse(main.replay_step()._world.same_as(here))
+        with self.assertRaises(determino.NotReached):
+            while True:
+                main.replay_next_line()
+        self.assertTrue(w.same_as(end))
+        self.assertEqual(jvm.console, end.machines[0].console)
 
 
 if __name__ == "__main__":

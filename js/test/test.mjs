@@ -188,8 +188,31 @@ test("lines: over, into, out, and back", () => {
   assert.equal(at(), from);
   assert.equal(machine.staticField("Till.balance"), 100);
   const { steps } = world;
-  world.backBy(2);
+  world.reverseSteps(2);
   assert.equal(world.steps, steps - 2);
+});
+
+test("on through what was gone back over, for one thread and with what the others did", () => {
+  const { world, machine } = start("Till"), { main } = machine;
+  world.history = true;
+  main.until("Till.main:15");
+  const { steps } = world;
+  world.run();
+  const end = world.steps, line = () => main.calls.find((c) => c.method === "main").line;
+  world.reverseSteps(end - steps);
+  assert.equal(line(), 15);
+  // It waits for Ann there: what she and Bob did is done on the way.
+  assert.ok(main.replayNextLine());
+  assert.equal(line(), 16);
+  assert.equal(machine.staticField("Till.balance"), 20);
+  assert.ok(main.reverseStep());
+  const before = world.steps;
+  assert.ok(main.replayStep());
+  assert.ok(world.steps > before && world.steps < end);
+  world.reverseSteps(1);
+  world.replaySteps(1);
+  while (main.replayNextLine());
+  assert.deepEqual([world.steps, machine.console], [end, "left: 20\n"]);
 });
 
 test("on from a point where a thread stands", () => {
@@ -206,7 +229,7 @@ test("each time that a field was used", () => {
   world.history = true;
   world.run();
   const end = world.steps;
-  world.backBy(end);
+  world.reverseSteps(end);
   const stores = world.hits(["store Till.balance", "ends"]);
   assert.equal(world.steps, 0);
   assert.deepEqual(stores.filter((s) => s.point !== "ends").map((s) => [s.name, s.calls[0].line]), [["main", 2], ["Ann", 6]]);

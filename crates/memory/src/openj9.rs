@@ -126,6 +126,11 @@ impl OpenJ9 {
         stays.filter(|_| !own || !self.is_compiled()).map(|_| Barrier::Light)
     }
 
+    /// The interpreter first tries a compare-and-swap as if nobody had it, which has a full barrier though it fails.
+    pub fn entering_again_has_a_barrier_on_power(self) -> bool {
+        !self.is_compiled()
+    }
+
     /// Compiled code takes a monitor by a pair with a branch and an `isync` behind it, and nothing before it. The
     /// interpreter's compare-and-swap is GCC's `__sync_val_compare_and_swap`, a full barrier: a `sync` before the pair and
     /// the `isync` behind it. That is GCC's rule, and wasn't seen in OpenJ9's code.
