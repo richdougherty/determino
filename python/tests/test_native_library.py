@@ -207,5 +207,19 @@ class NativeCodeCallsJava(unittest.TestCase):
         self.assertIn("calls twice\n42\n", said(jvm))
 
 
+class Unpacked(unittest.TestCase):
+    def test_a_library_that_nobody_supplies_is_an_error_that_the_program_can_catch(self):
+        w, jvm = world("Unpacks")
+        ended = w.run()
+        self.assertEqual(said(jvm), "slow\n")
+        self.assertRegex(ended.diagnostics[0], r"^cannot load \S*libfast\d*\.so: no script supplies this native library ")
+
+    def test_a_supplied_one_loads_whatever_is_in_the_file(self):
+        w, jvm = world("Unpacks")
+        NativeLibrary(jvm, "*fast*.so")
+        w.run()
+        self.assertEqual(said(jvm), "fast\n")
+
+
 if __name__ == "__main__":
     unittest.main()

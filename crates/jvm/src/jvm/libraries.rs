@@ -13,6 +13,9 @@ pub struct Libraries {
     pub names: Vec<String>,
     /// The program loaded one. From there on the script has its native methods.
     pub is_loaded: bool,
+    /// The files that the program tried to load by their paths and that nobody supplies.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub absent: Vec<String>,
     /// What C code can be called: the first at [`Jvm::functions_begin`], each of [`APART`] bytes.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     called: Vec<Called>,
@@ -140,7 +143,13 @@ impl Jvm {
         match self.library_of(file) {
             Some(n) => n as i64 + 1,
             None if is_c_library(file) => C_LIBRARY,
-            None => 0,
+            None => {
+                // The JDK's own go by their names alone, and it does without them.
+                if file != path && !self.libraries.absent.iter().any(|l| l == path) {
+                    self.libraries.absent.push(path.to_string());
+                }
+                0
+            }
         }
     }
 

@@ -259,6 +259,14 @@ impl World {
                 }
                 machine.count_step(p, t);
             }
+            Step::Throw(m, p, t, thrown) => {
+                let Some(machine) = self.machines.get_mut(m as usize) else { return Ok(false) };
+                let (class, message) = thrown.parts();
+                if !machine.processes.get_mut(p as usize).map_or(Ok(false), |p| p.throw(t, &class, message))? {
+                    return Ok(false);
+                }
+                machine.count_step(p, t);
+            }
             Step::Refused(m, p, t, error) => {
                 let Some(machine) = self.machines.get(m as usize) else { return Ok(false) };
                 let Some(r) = machine.system_call(p, t)? else { return Ok(false) };

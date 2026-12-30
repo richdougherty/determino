@@ -2,7 +2,7 @@
 import pathlib
 import unittest
 
-from support import CLASSES, world
+from support import CLASSES, temporary_directory, world
 
 import determino
 
@@ -78,18 +78,18 @@ class Changes(unittest.TestCase):
 
     def test_a_file_that_was_written_and_synced(self):
         w, m = world("Journal", disk="ext4")
-        writer = m.begin("Thread-0").until("changes file /tmp/journal")
+        writer = m.begin("Thread-0").until(f"changes file {temporary_directory()}/journal")
         while writer.file_syscall.call != "write":
-            writer.step().until("changes file /tmp/journal")
+            writer.step().until(f"changes file {temporary_directory()}/journal")
         before = w.copy()
-        writer.step().until("changes file /tmp/journal")
+        writer.step().until(f"changes file {temporary_directory()}/journal")
         written = w.copy()
         [file] = w.changes_since(before)["files"]
-        self.assertEqual((file["name"], file["before"]["size"], file["after"]["size"], file["after"]["dirty_pages"]), ("/tmp/journal", 0, 8, 1))
-        self.assertIn("file 0:/tmp/journal = 8 bytes, 1 dirty page (was 0 bytes, not durable)\n", w.changes_shown(before))
+        self.assertEqual((file["name"], file["before"]["size"], file["after"]["size"], file["after"]["dirty_pages"]), (temporary_directory() + "/journal", 0, 8, 1))
+        self.assertIn(f"file 0:{temporary_directory()}/journal = 8 bytes, 1 dirty page (was 0 bytes, not durable)\n", w.changes_shown(before))
         writer.step()
         w.run()
-        self.assertIn("file 0:/tmp/journal = 16 bytes (was 8 bytes, 1 dirty page)\n", w.changes_shown(written))
+        self.assertIn(f"file 0:{temporary_directory()}/journal = 16 bytes (was 8 bytes, 1 dirty page)\n", w.changes_shown(written))
         self.assertEqual((w.changes_since(w.copy())["files"], w.changes_since(w.copy())["sockets"]), ([], []))
 
     def test_a_monitor_that_was_taken(self):

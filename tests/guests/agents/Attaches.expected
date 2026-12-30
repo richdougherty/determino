@@ -1,0 +1,21 @@
+Attaches agent.jar versions/boot.jar true sun
+java.io.IOException: non existent JVM pid: 999999
+com.sun.tools.attach.AttachNotSupportedException: Invalid process identifier: abc
+Error opening zip file or JAR manifest missing: absent.jar
+com.sun.tools.attach.AgentLoadException: Agent JAR not found or no Agent-Class attribute
+Failed to find Agent-Class manifest attribute from versions/boot.jar
+com.sun.tools.attach.AgentLoadException: Agent JAR not found or no Agent-Class attribute
+WARNING: A Java agent has been loaded dynamically (/app/agent.jar)
+WARNING: If a serviceability tool is in use, please run with -XX:+EnableDynamicAgentLoading to hide this warning
+WARNING: If a serviceability tool is not in use, please run with -Djdk.instrument.traceUsage for more information
+WARNING: Dynamic loading of agents will be disallowed by default in a future release
+agentmain null in Attach Listener, loader AppClassLoader
+retransform true, redefine true, prefix false
+it has it
+WARNING: A Java agent has been loaded dynamically (/app/agent.jar)
+WARNING: If a serviceability tool is in use, please run with -XX:+EnableDynamicAgentLoading to hide this warning
+WARNING: If a serviceability tool is not in use, please run with -Djdk.instrument.traceUsage for more information
+WARNING: Dynamic loading of agents will be disallowed by default in a future release
+agentmain again in Attach Listener, loader AppClassLoader
+retransform true, redefine true, prefix false
+it has it

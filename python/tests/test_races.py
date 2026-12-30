@@ -109,6 +109,18 @@ class Races(unittest.TestCase):
         with self.assertRaisesRegex(determino.NotReached, r"Races has no method bot: did you mean both\?"):
             w.run_to("Races.bot")
 
+    def test_readers_of_a_shared_lock_are_not_ordered_by_it(self):
+        w = determino.World()
+        w.java(CLASSES, "SharedReads")
+        w.detect_races()
+        self.assertEqual(w.run().reason, "idle")
+        names = {race.name for race in w.races()}
+        # `get` of a map in the order of use changes it, and so does `hits++`, both under a lock for reading.
+        self.assertIn("SharedReads.hits", names)
+        self.assertTrue([n for n in names if "LinkedHashMap" in n], names)
+        # What writers change and readers only read is in order.
+        self.assertNotIn("SharedReads.version", names)
+
 
 if __name__ == "__main__":
     unittest.main()

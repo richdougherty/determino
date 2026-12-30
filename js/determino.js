@@ -176,6 +176,14 @@ export class World {
     return { ...rest, threads: rest.threads.map((t) => this.thread(t)) };
   }
 
+  /**
+   * The threads that nothing can wake, as `[{thread, on}]`: each waits without a time limit for the object `on`, which no other
+   * thread can reach, such as a future that the program lost.
+   */
+  leakedThreads() {
+    return this.#native.leakedThreads().map((t) => ({ ...t, thread: this.thread(t.thread) }));
+  }
+
   /** A line for each thread: its name, what it waits for, and where it is. */
   where() {
     return this.#native.threads().map((t) => {

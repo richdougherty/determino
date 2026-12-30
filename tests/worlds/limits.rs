@@ -229,6 +229,18 @@ fn openj9_collects_after_half_of_its_nursery() {
     assert!(machine("hotspot").add_option("-Xmns1m").is_err());
 }
 
+/// Its arrays are laid out by then.
+#[test]
+fn a_started_openj9_keeps_its_policy() {
+    let jdk = Image::of_this_computer().unwrap();
+    let mut m = java_machine_on(jdk, "m0", Memory::plain(), Path::new(CLASSES), None, "Hello").unwrap();
+    m.set_jvm("openj9").unwrap();
+    m.add_option("-Xgcpolicy:optthruput").unwrap();
+    let mut m = started(m).unwrap();
+    let refused = m.add_option("-Xgcpolicy:balanced").unwrap_err();
+    assert!(refused.contains("has started"), "{refused}");
+}
+
 /// Without a word about it a JVM takes a quarter of the machine's memory, which has 8 GB.
 #[test]
 fn a_heap_has_the_limit_that_a_real_jvm_would_take() {

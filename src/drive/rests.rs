@@ -120,6 +120,19 @@ impl World {
         all
     }
 
+    /// The threads that wait for ever, and what for: only threads that wait so themselves can come to that object, so nobody is
+    /// left to wake them. For example, a thread that waits for a future which nothing else refers to.
+    pub fn leaked_threads(&self) -> Vec<(Who, String)> {
+        let mut all = vec![];
+        for (m, machine) in (0..).zip(&self.machines) {
+            for (p, process) in (0..).zip(&machine.processes) {
+                let goes = |t: u32| !matches!(self.can_go((m, p, t)), Ok(false));
+                all.extend(process.leaked(goes).into_iter().map(|(t, o)| ((m, p, t), process.place(o as u64))));
+            }
+        }
+        all
+    }
+
     /// The threads that wait for one another in a circle, for monitors, for the locks of `java.util.concurrent`,
     /// or for classes that another initializes.
     pub fn deadlocked(&self) -> Vec<Who> {
@@ -237,6 +250,9 @@ impl World {
             let on = w.on.map_or(String::new(), |on| format!(" on {on}"));
             let owner = w.owner.map_or(String::new(), |o| format!(", held by {}", name(o)));
             out += &format!("  {} {state}{on}{owner}\n", name(w.who));
+        }
+        for (who, on) in self.leaked_threads() {
+            out += &format!("  {} is leaked: {on} is unreachable from any live thread\n", name(who));
         }
         for s in self.socket_states().into_iter().filter(|s| !s.datagram && s.process.is_some()) {
             let remote = s.remote.map_or(String::new(), |r| format!(" (from {r})"));

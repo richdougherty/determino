@@ -42,7 +42,7 @@ pub struct Thread {
     /// Which those are, and in which frame it entered them. Not where virtual threads have monitors of their own.
     pub locked: Vec<(u32, i64)>,
     /// What it is about to run, not begun yet.
-    begins: bool,
+    pub(crate) begins: bool,
     /// In a method of the JVM's own.
     begins_in: Option<u32>,
     /// Something to do before the next instruction.
@@ -371,7 +371,7 @@ impl Thread {
             && self.frames.last().is_some_and(|f| !f.enters && !f.again)
     }
 
-    fn frame(&mut self) -> &mut Frame {
+    pub(crate) fn frame(&mut self) -> &mut Frame {
         self.frames.last_mut().expect("a frame")
     }
 
@@ -574,6 +574,10 @@ impl Thread {
             Ins::Agents(AgentAbout::Attach) => {
                 Request::Attach { process: top(1), agent: jvm.literal(top(0))?.to_string() }
             }
+            Ins::Agents(AgentAbout::Adds) => Request::HasAgent(jvm.literal(top(0))?.to_string()),
+            Ins::Agents(AgentAbout::IsJvm) => Request::IsJvm(jvm.literal(top(0))?.to_string()),
+            Ins::Agents(AgentAbout::CallsBack) => Request::CallsBack(jvm.literal(top(0))?.to_string()),
+            Ins::Agents(AgentAbout::Jvms) => Request::Jvms,
             Ins::Agents(AgentAbout::Attached) => Request::Attached { process: top(1), agent: top(0) as u32 },
             Ins::Agents(AgentAbout::Changes) => Request::NewVersions,
             Ins::Last => Request::Last,
@@ -1684,7 +1688,8 @@ impl Thread {
                 self.drop(7);
                 jvm.texts.push(file.name.clone());
                 self.slots.push(jvm.texts.len() as i64 - 1);
-                if file.loader > 0 {
+                // An agent may be asked about a class above it, and its answer comes to an instruction that can begin again.
+                if file.loader > 0 || !jvm.agents.is_empty() {
                     jvm.read.insert(jvm.texts.len() as u32 - 1, Arc::new(file));
                     return Ok(());
                 }

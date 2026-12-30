@@ -12,7 +12,8 @@
 //! Simple: virtual threads count as the thread that carries them; a fence orders nothing, so a read that is checked
 //! afterwards, as with a `StampedLock`, is a race; and whoever uses an initialized class comes after its initialization.
 //! What the JVM and the JDK lock and share to load a class or to link a lambda orders nothing: which thread comes to it first is
-//! chance, and no program relies on it.
+//! chance, and no program relies on it. Nor does one reader of a `ReadWriteLock` or a `StampedLock` come after another: the lock promises only
+//! that readers come after writers, and writers after readers.
 
 use super::ledgers::Origin;
 use super::Who;
@@ -114,6 +115,8 @@ pub struct Races {
     threads: Vec<Thread>,
     /// What whoever takes the monitor, or loads the value, knows from then on.
     told: HashMap<At, Clock>,
+    /// The same of a lock's state, by those that let go what they had to read: only one that takes it to write knows that.
+    read: HashMap<At, Clock>,
     /// By the eight bytes that a value is in.
     cells: HashMap<At, Vec<Cell>>,
     found: Vec<Race>,
@@ -139,6 +142,14 @@ pub(crate) struct Looks {
     object: i64,
     /// Whether the JVM loads or links for the thread.
     links: bool,
+    /// Whether it is in the code of a lock that readers share: to read, or to write.
+    locks: Option<Locks>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Locks {
+    ToRead,
+    ToWrite,
 }
 
 enum Does {
@@ -187,8 +198,13 @@ impl Races {
     }
 
     fn tells(&mut self, thread: usize, at: At) {
+        self.tells_of(thread, at, false);
+    }
+
+    fn tells_of(&mut self, thread: usize, at: At, as_a_reader: bool) {
         let clock = &mut self.threads[thread].clock;
-        joins(self.told.entry(at).or_default(), clock);
+        let told = if as_a_reader { &mut self.read } else { &mut self.told };
+        joins(told.entry(at).or_default(), clock);
         clock[thread] += 1;
     }
 
@@ -339,7 +355,12 @@ impl World {
             Does::Takes(_) | Does::Tells(_) => true,
             _ => false,
         } && process.loads_or_links(t);
-        Some(Looks { who: (m, p, t), does, place: process.stands_in(t), own: process.stands_in_own(t), object, links })
+        let locks = match does {
+            Does::Access { is_plain: false, .. } => process.shared_lock(t),
+            _ => None,
+        };
+        let (place, own) = (process.stands_in(t), process.stands_in_own(t));
+        Some(Looks { who: (m, p, t), does, place, own, object, links, locks })
     }
 
     /// After the step was done.
@@ -387,6 +408,9 @@ impl World {
             Does::Access { at, size, loads, stores, takes, tells, is_plain, value } => {
                 if takes && !l.links {
                     races.takes(thread, (of, at));
+                    if let Some(read) = races.read.get(&(of, at)).filter(|_| l.locks == Some(Locks::ToWrite)) {
+                        joins(&mut races.threads[thread].clock, read);
+                    }
                 }
                 let counts = races.counts(process, of, &l);
                 let object = process.thread_object(t);
@@ -403,7 +427,7 @@ impl World {
                     races.updates.note((of, at), size, l.object, &a);
                 }
                 if tells && !l.links {
-                    races.tells(thread, (of, at));
+                    races.tells_of(thread, (of, at), l.locks == Some(Locks::ToRead));
                 }
                 // How a `ReentrantLock` says who has it.
                 if stores && l.place.is_some_and(|p| process.method_name(p.0).starts_with(OWNS)) {
@@ -440,10 +464,12 @@ impl World {
         });
         races.cells.shrink_to_fit();
         let machines = &self.machines;
-        races.told.retain(|(of, at), _| {
+        let is_there = |(of, at): &At| {
             let process = machines.get(of.0 as usize).and_then(|m| m.processes.get(of.1 as usize));
             process.and_then(|p| p.jvm()).is_some_and(|j| is_live(of, j.number(*at as i64)))
-        });
+        };
+        races.told.retain(|at, _| is_there(at));
+        races.read.retain(|at, _| is_there(at));
         races.updates.forgets(|of, object| !is_live(of, object));
         races.sweeps_at = CELLS.max(2 * races.cells.len());
         (before, races.cells.len())
@@ -540,6 +566,23 @@ impl Process {
         let first = names.find(|name| !OF_THE_JDK.iter().any(|of| name.starts_with(of)));
         first.is_some_and(|name| JVM_LOADS_OR_LINKS.iter().any(|does| name.starts_with(does)))
     }
+
+    /// Whether the thread is changing the state of a lock that readers share.
+    fn shared_lock(&self, t: u32) -> Option<Locks> {
+        let Some(Body::Jvm(b)) = self.threads.get(t as usize).map(|t| &t.body) else { return None };
+        // The compare-and-swap is in a method or two of its own.
+        b.frames.iter().rev().take(4).find_map(|f| {
+            let name = self.method_name(f.method);
+            let method = SHARED_LOCKS.iter().find_map(|class| name.strip_prefix(class))?;
+            let is =
+                |all: &[&str]| all.iter().any(|m| method.strip_prefix(m).is_some_and(|rest| rest.starts_with('(')));
+            match () {
+                _ if is(&TO_READ) => Some(Locks::ToRead),
+                _ if is(&TO_WRITE) => Some(Locks::ToWrite),
+                _ => None,
+            }
+        })
+    }
 }
 
 /// The packages of the JDK that a program's classes call. Not all of `javax` and `com/sun`: libraries have classes there, too.
@@ -555,6 +598,24 @@ const OF_THE_JDK: [&str; 10] = [
     "com/sun/net/",
     "com/sun/org/apache/",
 ];
+
+const SHARED_LOCKS: [&str; 2] =
+    ["java/util/concurrent/locks/ReentrantReadWriteLock$Sync.", "java/util/concurrent/locks/StampedLock."];
+/// Their methods that change the state for a reader.
+const TO_READ: [&str; 10] = [
+    "tryAcquireShared",
+    "fullTryAcquireShared",
+    "tryReadLock",
+    "tryReleaseShared",
+    "readLock",
+    "readLockInterruptibly",
+    "acquireRead",
+    "unlockRead",
+    "tryUnlockRead",
+    "tryDecReaderOverflow",
+];
+const TO_WRITE: [&str; 6] =
+    ["tryAcquire", "tryWriteLock", "writeLock", "writeLockInterruptibly", "acquireWrite", "tryConvertToWriteLock"];
 
 /// How the frames are called that stand for it.
 const JVM_LOADS_OR_LINKS: [&str; 4] =

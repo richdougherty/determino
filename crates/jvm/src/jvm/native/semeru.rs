@@ -894,6 +894,7 @@ impl Jvm {
                 let of = self.as_elsewhere(CLASS, "getConstantPool()Ljdk/internal/reflect/ConstantPool;", 1);
                 vec![Local(0), of, ReturnValue]
             }
+            "getVMArgsImpl" => self.arguments_of_semeru(),
             "initializeClassLoader" | "dumpString" | "prepareClassImpl" => vec![Return],
             "initialize" if class == INTERNALS => vec![Local(0), InitClass, Return],
             "identityHashCode" | "fastIdentityHashCode" => vec![Local(0), IdentityHash, ReturnValue],

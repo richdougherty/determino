@@ -791,6 +791,11 @@ impl PyWorld {
         self.0.waits().into_iter().map(|w| (w.who, w.state.name(), w.on, w.owner)).collect()
     }
 
+    /// The threads that nothing can wake, and what each waits for.
+    fn leaked_threads(&self) -> Vec<(Who, String)> {
+        self.0.leaked_threads()
+    }
+
     /// Each monitor that is owned, contended or waited on: its process, the object, its owner, or the virtual thread that owns
     /// it, how often it was entered, who is blocked and who waits.
     #[allow(clippy::type_complexity)]

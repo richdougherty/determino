@@ -26,6 +26,18 @@ impl World {
                 ));
             }
         }
+        if run.hold.is_empty() && run.only.is_empty() && run.hold_named.is_empty() {
+            let waits = |(who, on)| {
+                format!("{} is leaked: waiting on {on}, which is unreachable from any live thread", name(who))
+            };
+            all.extend(self.leaked_threads().into_iter().map(waits));
+        }
+        let jvms = self.machines.iter().flat_map(|m| &m.processes).filter_map(|p| p.jvm());
+        all.extend(jvms.flat_map(|j| &j.libraries.absent).map(|file| {
+            format!(
+                "cannot load {file}: no script supplies this native library (the program got an UnsatisfiedLinkError)"
+            )
+        }));
         let mut told = BTreeSet::new();
         all.retain(|d| told.insert(d.clone()));
         all

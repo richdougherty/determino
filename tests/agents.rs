@@ -5,6 +5,7 @@ use determino::drive::{java_machine_on, java_machine_with};
 use determino::jvm::image::Image;
 use determino::memory::hotspot::Runs;
 use determino::memory::Memory;
+use determino::os::Program;
 use determino::world::World;
 use std::path::Path;
 
@@ -60,6 +61,55 @@ fn an_agent_is_attached_to_a_jvm_that_runs() {
     w.machines[0].set_arguments(&["/app/agent.jar".to_string()]);
     w.run(&Run::default()).unwrap();
     assert_eq!(w.console(0), include_str!("guests/agents/Attaching.expected"));
+}
+
+/// Where a real JVM ran for what is expected: its files are named from there.
+fn in_the_programs_folder(w: &mut World) {
+    let process = &mut w.machines[0].processes[0];
+    process.directory = "/app".into();
+    let Program::Jvm(j) = &mut process.program else { panic!("a JVM") };
+    j.directory = "/app".into();
+}
+
+/// The list of JVMs, processes that aren't there, and jars that are no agents. Then the same agent twice.
+#[test]
+fn who_attaches_is_told_of_what_isnt_there() {
+    let mut w = java("Attaches", ".,versions/boot.jar", Memory::plain());
+    w.machines[0].add_option("-Djdk.attach.allowAttachSelf=true").unwrap();
+    w.machines[0].set_arguments(&["agent.jar", "versions/boot.jar"].map(String::from));
+    in_the_programs_folder(&mut w);
+    w.run(&Run::default()).unwrap();
+    assert_eq!(w.console(0), include_str!("guests/agents/Attaches.expected"));
+}
+
+/// Its library does it in Java, by a socket. What is expected has no numbers of ports. Not run without a Semeru.
+#[test]
+fn an_agent_is_attached_on_a_semeru_as_on_a_real_one() {
+    let files = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/guests/agents");
+    for version in ["21", "25"] {
+        let Ok(home) = std::env::var(format!("SEMERU{version}")) else {
+            return println!("not run: no SEMERU{version}");
+        };
+        for (main, arguments) in [("Attaching", &["agent.jar"][..]), ("Attaches", &["agent.jar", "versions/boot.jar"])]
+        {
+            let mut w = World::default();
+            let jdk = Image::of(Path::new(&home)).unwrap();
+            let path = Some(".,versions/boot.jar");
+            w.add(java_machine_on(jdk, "m0", Memory::plain(), &files.join("files"), path, main).unwrap());
+            w.machines[0].set_jvm("openj9").unwrap();
+            w.machines[0].add_option("-Djdk.attach.allowAttachSelf=true").unwrap();
+            w.machines[0].set_arguments(&arguments.iter().map(|a| a.to_string()).collect::<Vec<_>>());
+            in_the_programs_folder(&mut w);
+            w.run(&Run::default()).unwrap();
+            let console = w.console(0).to_string();
+            let mut parts = console.split("portNumber: ");
+            let first = parts.next().unwrap().to_string();
+            let said =
+                parts.fold(first, |all, p| all + "portNumber: N" + p.trim_start_matches(|c: char| c.is_ascii_digit()));
+            let expected = std::fs::read_to_string(files.join(format!("on-openj9/{main}-{version}.expected"))).unwrap();
+            assert_eq!(said, expected, "{main} on {version}");
+        }
+    }
 }
 
 #[test]
@@ -125,4 +175,42 @@ fn a_java_agent_wraps_native_methods() {
     w.machines[0].add_option(asm).unwrap();
     w.run(&Run::default()).unwrap();
     assert_eq!(w.console(0), include_str!("guests/agents/WrappedByJar.expected"));
+}
+
+/// The class above a hidden one of the JDK's loads while that one is defined, and an agent is told of it first.
+#[test]
+fn an_agent_is_told_of_the_class_above_a_hidden_one() {
+    let files = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/guests/agents/files");
+    let jdk_25 = std::env::var("JDK25").unwrap_or("/usr/lib/jvm/java-25-openjdk-amd64".into());
+    let semeru = std::env::var("SEMERU25").ok();
+    for (home, jvm) in [(Some(jdk_25), "hotspot"), (semeru, "openj9")] {
+        let Some(jdk) = home.and_then(|h| Image::of(Path::new(&h)).ok()) else {
+            println!("not run: no JDK 25 with {jvm}");
+            continue;
+        };
+        let mut w = World::default();
+        w.add(java_machine_on(jdk, "m0", Memory::plain(), &files, None, "Hidden").unwrap());
+        w.machines[0].set_jvm(jvm).unwrap();
+        w.machines[0].add_option("-javaagent:hidden.jar").unwrap();
+        w.run(&Run::default()).unwrap();
+        assert_eq!(w.console(0), include_str!("guests/agents/Hidden.expected"), "{jvm}");
+    }
+}
+
+/// Simple: without the options that a Semeru's file of default options holds.
+#[test]
+fn a_semeru_says_what_it_was_started_with() {
+    let Ok(home) = std::env::var("SEMERU21") else { return println!("not run: no SEMERU21") };
+    let classes = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/guests/classes");
+    let mut w = World::default();
+    let jdk = Image::of(Path::new(&home)).unwrap();
+    w.add(java_machine_on(jdk, "m0", Memory::plain(), &classes, None, "Given").unwrap());
+    w.machines[0].set_jvm("openj9").unwrap();
+    w.machines[0].add_option("-Dx=y").unwrap();
+    w.machines[0].set_arguments(&["one".to_string()]);
+    w.run(&Run::default()).unwrap();
+    let said = w.console(0);
+    assert!(said.contains("[-Xoptionsfile=/jdk/lib/options.default, "), "{said}");
+    let last = "-Dx=y, -Djava.class.path=/app, -Dsun.java.command=Given one, -Dsun.java.launcher=SUN_STANDARD]";
+    assert!(said.contains(last), "{said}");
 }

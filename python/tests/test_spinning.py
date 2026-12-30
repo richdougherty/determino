@@ -17,7 +17,15 @@ class Spinning(unittest.TestCase):
                 ended = self.ended("poll", memory=memory)
                 self.assertEqual(ended.reason, "limit")
                 told, = ended.diagnostics
-                self.assertRegex(told, r"^poll is busy-waiting at BusyWaits\.poll:1[34], reading java\.util\.concurrent\.atomic\.AtomicBoolean@\d+\.value = 0$")
+                self.assertRegex(told, r"^poll is busy-waiting at BusyWaits\.poll:1[56], reading java\.util\.concurrent\.atomic\.AtomicBoolean@\d+\.value = 0$")
+
+    def test_a_thread_that_waits_for_the_clock_is_told_that_it_stands_still(self):
+        ended = self.ended("clock")
+        told, = ended.diagnostics
+        self.assertRegex(told, r"^main is busy-waiting at BusyWaits\.\w+:\d+(, reading the JVM's last time = \d+)?, and time does not advance while it runs: pace=1 advances it by 1 ns per step$")
+        world = determino.World()
+        world.java(CLASSES, "BusyWaits", arguments=["clock"], pace=1)
+        self.assertEqual(world.run(max_steps=300_000).reason, "idle")
 
     def test_a_thread_that_gets_on_is_not(self):
         self.assertEqual(self.ended("work").diagnostics, [])

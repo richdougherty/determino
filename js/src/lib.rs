@@ -315,6 +315,12 @@ impl World {
         Ok(list(self.0.threads().into_iter().map(one).collect::<Result<Vec<_>>>()?))
     }
 
+    /// The threads that nothing can wake: `[{thread, on}]`.
+    #[wasm_bindgen(js_name = leakedThreads)]
+    pub fn leaked_threads(&self) -> JsValue {
+        list(self.0.leaked_threads().into_iter().map(|(t, on)| object([("thread", id(t)), ("on", on.into())])))
+    }
+
     /// Why nothing goes on, or that something does: `{kind, threads, steps, shown}`.
     pub fn rest(&self) -> Result<JsValue> {
         let rest = self.0.rest().map_err(stopped)?;

@@ -363,6 +363,24 @@ class Thread(Renamed):
         such as `fail("EIO")`, and has no effect; `possible_errors` lists the usual ones."""
         self._world.step(f"fail {self._step_id}" + (f"/{error}" if error else ""))
 
+    def throw_exception(self, exception: str, message: Optional[str] = None) -> None:
+        """Makes the thread throw an exception where it stands, in place of the instruction it stands before, as "Throw Exception" in a
+        debugger does: at the start of a method, the method throws it and does nothing.
+
+            world.run_to("Kitchen.cook").throw_exception("java.util.concurrent.RejectedExecutionException", "no thread left")
+
+        exception: the full name of a class that the method where the thread stands can load. The exception is made by the
+            constructor that takes a message, or by the one without parameters.
+        message: its message.
+
+        At the start of a `synchronized` method, the thread takes the lock first."""
+        if self.next_step.startswith(("lock ", "try lock ")) and self.can_go:
+            self.step()
+        try:
+            self._world.step(f"throw {self._step_id}/{exception}" + (f": {message}" if message is not None else ""))
+        except ValueError as e:
+            raise ValueError(f"cannot throw {exception} here: {'the thread is gone' if self.is_gone else self.next_step}") from e
+
     @property
     def file_syscall(self) -> Optional[FileSyscall]:
         """What the system call that the thread stands before changes on the disk, or `None` if it is none that does. Its

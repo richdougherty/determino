@@ -1,11 +1,16 @@
 # What installs without our sources: a wheel for each system, one jar for all of them as a Maven repository has it, and the
-# crates. Kept with the run for some weeks. Nothing is published from here; release.yml publishes a version's.
+# crates. Kept with the run for some weeks. Nothing is published from here; release.yml publishes a version's when it reaches main.
 name: Packages
 on:
   push:
     branches: ['packages-*']
   workflow_dispatch:
   workflow_call:
+    inputs:
+      without_mac:
+        description: Doesn't try the packages on a Mac, for which a run can wait in vain
+        type: boolean
+        default: false
 permissions:
   contents: read
 env:
@@ -21,8 +26,9 @@ jobs:
           # The oldest glibc that it runs with is in the target's name.
           - { os: ubuntu-24.04, target: x86_64-unknown-linux-gnu, glibc: '2.17' }
           - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu, glibc: '2.17' }
-          - { os: macos-15, target: aarch64-apple-darwin }
-          - { os: macos-15, target: x86_64-apple-darwin }
+          # Zig links for macOS too, so that no build waits for one of the few Macs.
+          - { os: ubuntu-24.04, target: aarch64-apple-darwin, zig: true }
+          - { os: ubuntu-24.04, target: x86_64-apple-darwin, zig: true }
           - { os: windows-2025, target: x86_64-pc-windows-msvc }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
@@ -40,11 +46,12 @@ jobs:
       - name: The wheel
         run: |
           maturin build --release --locked -m python/Cargo.toml -o out --target ${{ matrix.target }} \
-            ${{ matrix.glibc && '--zig --compatibility manylinux2014' || '' }}
+            ${{ matrix.glibc && '--zig --compatibility manylinux2014' || matrix.zig && '--zig' || '' }}
       - name: The library in the jar
         run: |
           case ${{ matrix.target }} in
             *linux*) cargo zigbuild --release --locked -p determino-java --target ${{ matrix.target }}.${{ matrix.glibc }} ;;
+            *darwin*) cargo zigbuild --release --locked -p determino-java --target ${{ matrix.target }} ;;
             *) cargo build --release --locked -p determino-java --target ${{ matrix.target }} ;;
           esac
           case ${{ matrix.target }} in
@@ -112,7 +119,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15, windows-2025]
+        os: ${{ fromJSON(inputs.without_mac && '["ubuntu-24.04", "ubuntu-24.04-arm", "windows-2025"]' || '["ubuntu-24.04", "ubuntu-24.04-arm", "macos-15", "windows-2025"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     defaults:

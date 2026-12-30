@@ -1,7 +1,7 @@
 """Files, full disks, and power cuts."""
 import unittest
 
-from support import said, world
+from support import said, temporary_directory, world
 
 import determino
 
@@ -54,18 +54,18 @@ class Disk(unittest.TestCase):
     def test_the_files_say_what_a_power_failure_would_leave(self):
         w, jvm = world("Journal", disk="ext4")
         writer = w.run(until=determino.text("sync fd")).thread
-        journal = next(f for f in jvm.list_files("/tmp") if f.path == "/tmp/journal")
+        journal = next(f for f in jvm.list_files(temporary_directory()) if f.path == temporary_directory() + "/journal")
         self.assertEqual((journal.type, journal.links, journal.size, journal.dirty_pages), ("file", 1, 8, {0: "dirty"}))
         self.assertFalse(journal.is_durable)
         self.assertIn("8 bytes, 1 page dirty, not on disk", str(journal))
         after = w.copy()
-        after.machine(0).fail_power()
-        left = {f.path: f.size for f in after.machine(0).list_files("/tmp")}
-        self.assertEqual(left, {f.path: f.durable_size for f in jvm.list_files("/tmp") if f.durable_size is not None})
+        after.machines[0].fail_power()
+        left = {f.path: f.size for f in after.machines[0].list_files(temporary_directory())}
+        self.assertEqual(left, {f.path: f.durable_size for f in jvm.list_files(temporary_directory()) if f.durable_size is not None})
         writer.step()
-        journal = next(f for f in jvm.list_files("/tmp") if f.path == "/tmp/journal")
+        journal = next(f for f in jvm.list_files(temporary_directory()) if f.path == temporary_directory() + "/journal")
         self.assertEqual((journal.dirty_pages, journal.is_durable, journal.durable_size), ({}, True, 8))
-        self.assertEqual([f.path for f in jvm.list_files("/tmp/journal")], ["/tmp/journal"])
+        self.assertEqual([f.path for f in jvm.list_files(temporary_directory() + "/journal")], [temporary_directory() + "/journal"])
 
     def test_one_system_call_takes_as_long_as_a_script_says(self):
         w, jvm = world("Journal")

@@ -150,6 +150,13 @@ impl World {
                 Ok(Some(r)) => format!("partial transfer of {}", self.request((m, p, t), &r)),
                 _ => "nothing".into(),
             },
+            Step::Throw(m, p, t, thrown) => {
+                let at = self.next_request((m, p, t));
+                match at.ok().flatten() {
+                    Some(_) => format!("throws {}", thrown.parts().0.replace('/', ".")),
+                    None => "no thread to throw in".into(),
+                }
+            }
             Step::Refused(m, p, t, error) => match self.next_request((m, p, t)) {
                 Ok(Some(r)) => format!("syscall returns {error} for {}", self.request((m, p, t), &r)),
                 _ => "nothing".into(),

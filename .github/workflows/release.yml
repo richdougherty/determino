@@ -1,28 +1,54 @@
-# A GitHub release for each version's tag: the wheels, the jar and their checksums, with the version's part of CHANGELOG.md.
+# A GitHub release for each version that reaches main: its tag, the wheels, the jar and their checksums, with the version's
+# part of CHANGELOG.md. Nothing happens if the version already has a release.
 name: Release
 on:
   push:
-    tags: ['v*']
+    branches: [main]
+  workflow_dispatch:
 permissions:
   contents: read
+concurrency: release
 
 jobs:
+  version:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.new.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v5
+      - id: new
+        run: |
+          tag=v$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          python3 scripts/release_notes.py "$tag" > /dev/null
+          found=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq ".[] | select(.tag_name == \"$tag\") | .tag_name")
+          if [ -n "$found" ]; then echo "$tag has a release"; else echo "tag=$tag" | tee -a "$GITHUB_OUTPUT"; fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+
   packages:
+    needs: version
+    if: github.ref == 'refs/heads/main' && needs.version.outputs.tag
     uses: ./.github/workflows/packages.yml
+    with:
+      # Tried there before, by a run of Packages on the version's branch.
+      without_mac: true
 
   release:
-    needs: packages
+    needs: [version, packages]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: write
+    env:
+      TAG: ${{ needs.version.outputs.tag }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v5
         with:
           name: packages
           path: packages
-      - run: python3 scripts/release_notes.py "$GITHUB_REF_NAME" > notes.md
-      - run: gh release create "$GITHUB_REF_NAME" packages/* --verify-tag --title "Determino ${GITHUB_REF_NAME#v}" --notes-file notes.md
+      - run: python3 scripts/release_notes.py "$TAG" > notes.md
+      - run: gh release create "$TAG" packages/* --target "$GITHUB_SHA" --title "Determino ${TAG#v}" --notes-file notes.md
         env:
           GH_TOKEN: ${{ github.token }}

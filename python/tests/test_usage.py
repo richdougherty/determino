@@ -46,6 +46,13 @@ class UsageTest(unittest.TestCase):
         machine.main.until(f"Buffers.main@{last.bytecode_index}")
         self.assertEqual((machine.main.calls[0].line, machine.main.calls[0].bytecode), (17, last.bytecode_index))
 
+    def test_a_number_is_no_name_of_a_new_machine(self):
+        world, _ = support.world("MonitorUse")
+        for number in 0, 1:
+            with self.assertRaisesRegex(TypeError, rf"takes its name; machines\[{number}\] is one that exists"):
+                world.machine(number)
+        self.assertEqual(len(world.machines), 1)
+
     def test_an_old_name_is_answered_with_the_new_one(self):
         world, machine = support.world("Buffers")
         for of, old, new in ((world, "same_as", "state_equals"), (machine, "settle", "flush_stores"), (machine.main, "alone", "run_alone"),

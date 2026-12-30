@@ -62,6 +62,7 @@ STEP             take it: 0/0/1 (machine/process/thread), drain 0/0/1, older 0/0
                  for the next collection (see look gone): keep 0/0/812 (it leaves this object), first 0/0/812 (this
                  reference comes first), forget 0/0/1/2/3 (thread, frame, local: it holds its object no more),
                  fail 0/0/1 (what the thread stands before fails: a call, a new object, a thread's start),
+                 throw 0/0/1/java.io.IOException: no more (the thread throws this from where it stands),
                  high 0/0/1 (on 32 bits: of the two halves of a long that it stands before, the high one goes first),
                  overlook 0/0/1 (on JDK 21: it notifies a thread that wakes at that moment, and that takes no note of it),
                  shut 0/0/1 (on Linux: half of the close of a listener that it stands before),

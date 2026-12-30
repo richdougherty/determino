@@ -88,6 +88,20 @@ A failing assertion inside the function also counts as a different outcome, and 
 
 [Trigger failures](failures.md#fail-each-file-call-in-turn) and [Test power cuts](power-cuts.md#cut-the-power-before-each-file-call) explain all three.
 
+## Delay each hit of a point
+
+`world.eachDelayedHit(point, outcome)` runs a copy of the world once for each time that a thread reaches the point. In that run, the thread is held there until the other threads are idle:
+
+```java
+DelayedHits<String> hits = world.eachDelayedHit(Point.method("Shop.record"), w -> {
+    w.run().go();
+    return w.machines().get(0).console();
+});
+assertEquals(List.of(), hits.different(), hits.toString());
+```
+
+`world.trace(point, show)` lists the same hits, with the thread, the line, and what `show` returns. `world.run().until(point).when(condition)` stops only where the condition returns true for the thread. [Delay each hit of a point](tests.md#delay-each-hit-of-a-point) explains which point to choose.
+
 ## Get the library
 
 Download `determino.jar` from the [releases page](https://github.com/richdougherty/determino/releases). It contains the native libraries of all systems. Add it to your test's class path.
@@ -147,6 +161,7 @@ The table below maps Python calls to their Java equivalents:
 | `world.access_log("Till.balance")` | `world.accessLog("Till.balance")`: a list of `LoggedAccess` records |
 | `world.detect_races()`, `world.races()` | `world.detectRaces(true)`, `world.races()`: a list of `Race` records |
 | `world.lost_updates()` | `world.lostUpdates()`: a list of `LostUpdate` records |
+| `world.leaked_threads()` | `world.leakedThreads()`: a list of threads |
 | `world.history = True`, `world.reverse_continue("store Main.done")` | `world.recordHistory(true)`, `world.reverseContinue(Point.store("Main.done"))`: an `Optional` with the thread |
 | `thread.next_line()`, `thread.next_line(into=True)`, `thread.step_out()` | `thread.nextLine()`, `thread.stepInto()`, `thread.stepOut()` |
 | `world.run_to(p, hold=[a])` | `world.run().hold(a).until(p).go()`, then check `ended.thread()` |

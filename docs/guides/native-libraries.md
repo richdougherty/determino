@@ -104,7 +104,7 @@ For a direct buffer, `buffer.address` is the address of its first byte: `call.re
 
 ## Load the library from a file
 
-Many libraries unpack their native code from a jar to a temporary file and pass its path to `System.load`. Give the file's name, with `*` where it varies: `determino.NativeLibrary(jvm, "*store*.so")`. The file's contents are ignored.
+Many libraries unpack their native code from a jar to a temporary file and pass its path to `System.load`. Give the file's name, with `*` where it varies: `determino.NativeLibrary(jvm, "*store*.so")`. The file's contents are ignored. If no `NativeLibrary` has that name, the program gets an `UnsatisfiedLinkError`, and `ended.diagnostics` names the file: libraries such as Netty then use their Java code instead.
 
 ## Run other threads during a native call
 

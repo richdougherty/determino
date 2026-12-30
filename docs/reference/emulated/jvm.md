@@ -84,7 +84,9 @@ Compared against HotSpot 21 and 25: a program whose agents change its own classe
 
 Simpler than on a real JVM: a transformer gets no `ProtectionDomain` for a class of the JDK, two threads that load the same one at once may both call the transformers, new versions are not verified, and a jar for the boot loader is read whole when added. `getInitiatedClasses` of the boot or the platform loader lists the classes that this loader defines.
 
-A JVM **attaches** an agent to another JVM on its machine, or with `-Djdk.attach.allowAttachSelf=true` to itself, via `com.sun.tools.attach.VirtualMachine`. A thread named "Attach Listener" calls `agentmain` alongside the program's threads. It prints HotSpot's warning first unless the JVM has `-XX:+EnableDynamicAgentLoading`. Simpler: there is a separate thread for each agent without files, signals, or sockets, and `load` is the only command a JVM supports. The target JVM needs a class path of a jar or multiple entries. On a Semeru JDK, whose library attaches in its own way, attaching stops the run.
+A JVM **attaches** an agent to another JVM on its machine, or with `-Djdk.attach.allowAttachSelf=true` to itself, via `com.sun.tools.attach.VirtualMachine`. A thread named "Attach Listener" calls `agentmain` alongside the program's threads. It prints HotSpot's warning first unless the JVM has `-XX:+EnableDynamicAgentLoading`. Simpler: there is a separate thread for each agent without files, signals, or sockets, and `load` is the only command a JVM supports. The target JVM needs a class path of a jar or multiple entries. `VirtualMachine.list()` lists the JVMs of the machine.
+
+On a Semeru JDK, attaching uses OpenJ9's own Java code: the two JVMs talk over a socket, and the agent runs on the target's thread "Attachment portNumber: N". Compared with Semeru 21 and 25. Simpler: the JVMs find each other without files or a semaphore, so the target's thread "Attach API wait loop" exists only briefly. An agent in native code stops the run. Byte Buddy 1.17.5 and Mockito 5.18.0 attach themselves there.
 
 ## Verification
 

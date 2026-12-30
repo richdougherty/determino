@@ -51,6 +51,7 @@ impl World {
     fn turn(&mut self, who: Who, steps: u64) -> Result<String, Stop> {
         // Of each value: its name, and what it is.
         let mut read: BTreeMap<u64, (String, String)> = BTreeMap::new();
+        let mut reads_clock = false;
         let (mut least, mut place) = (usize::MAX, String::new());
         for _ in 0..steps {
             let request = self.next_request(who)?;
@@ -61,6 +62,7 @@ impl World {
                 (least, place) = (of, self.location_shown((who.0, who.1), process.stands_in(who.2), own));
             }
             self.goes_alone(who)?;
+            reads_clock |= matches!(request, Some(Request::Clock(_)));
             let process = self.process(who);
             let Some(Request::Load { at, size, .. }) = request else { continue };
             let shown = || shown(process, at, process.memory.latest_value(who.2, at, size));
@@ -72,13 +74,19 @@ impl World {
         };
         let all: Vec<String> =
             read.values().filter(|(_, is)| !leads(is)).map(|(name, is)| format!("{name} = {is}")).collect();
+        let stands_still = reads_clock && self.machines[who.0 as usize].counter.pace == 0;
         let mut values = all[..all.len().min(NAMED)].join(", ");
         if all.len() > NAMED {
             values.push_str(&format!(" and {} more", all.len() - NAMED));
         }
         let name = self.own_name(who).unwrap_or_else(|| Step::Thread(who.0, who.1, who.2).to_string());
         let reading = if values.is_empty() { "" } else { ", reading " };
-        Ok(format!("{name} is busy-waiting at {place}{reading}{values}"))
+        let clock = if stands_still {
+            ", and time does not advance while it runs: pace=1 advances it by 1 ns per step"
+        } else {
+            ""
+        };
+        Ok(format!("{name} is busy-waiting at {place}{reading}{values}{clock}"))
     }
 
     fn goes_alone(&mut self, who: Who) -> Result<bool, Stop> {

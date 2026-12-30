@@ -8,13 +8,11 @@ cd "$(dirname "$0")"
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' ../Cargo.toml | head -1)
 at=$to/nz/rd/determino/determino/$version
 name=$at/determino-$version
-rm -rf target/javadoc
-mkdir -p "$at" target/javadoc
+mkdir -p "$at"
 cp target/determino.jar "$name.jar"
 sed "s/@VERSION@/$version/" pom.xml > "$name.pom"
 jar --create --file "$name-sources.jar" -C src/main/java . -C .. LICENSE -C .. NOTICE
-javadoc -quiet -Xdoclint:all,-missing -Werror --release 17 -d target/javadoc -sourcepath src/main/java -subpackages nz.rd.determino \
-  -windowtitle "determino $version" -doctitle "determino $version"
+sh javadoc.sh
 jar --create --file "$name-javadoc.jar" -C target/javadoc .
 cd "$at"
 for f in determino-"$version"*; do

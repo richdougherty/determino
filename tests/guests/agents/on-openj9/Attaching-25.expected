@@ -1,0 +1,44 @@
+no agent yet
+plain words
+WARNING: A Java agent has been loaded dynamically (/app/agent.jar)
+WARNING: If a serviceability tool is in use, please run with -XX:+EnableDynamicAgentLoading to hide this warning
+WARNING: If a serviceability tool is not in use, please run with -Djdk.instrument.traceUsage for more information
+WARNING: Dynamic loading of agents will be disallowed by default in a future release
+agentmain from inside in Attachment portNumber: N, loader AppClassLoader
+retransform true, redefine true, prefix false
+WARNING: A JVM TI agent has been loaded dynamically (agent.jar=from inside)
+WARNING: If a serviceability tool is in use, please run with -XX:+EnableDynamicAgentLoading to hide this warning
+WARNING: If a serviceability tool is not in use, please run with -Djdk.instrument.traceUsage for more information
+WARNING: Dynamic loading of agents will be disallowed by default in a future release
+other words
+WARNING: A Java agent has been loaded dynamically (/app/agent.jar)
+WARNING: If a serviceability tool is in use, please run with -XX:+EnableDynamicAgentLoading to hide this warning
+WARNING: If a serviceability tool is not in use, please run with -Djdk.instrument.traceUsage for more information
+WARNING: Dynamic loading of agents will be disallowed by default in a future release
+agentmain throw in Attachment portNumber: N, loader AppClassLoader
+retransform true, redefine true, prefix false
+Exception in thread "Attachment portNumber: N" java.lang.reflect.InvocationTargetException
+	at java.base/jdk.internal.reflect.DirectMethodHandleAccessor.invoke(DirectMethodHandleAccessor.java:119)
+	at java.base/java.lang.reflect.Method.invoke(Method.java:571)
+	at java.instrument/sun.instrument.InstrumentationImpl.loadClassAndStartAgent(InstrumentationImpl.java:544)
+	at java.instrument/sun.instrument.InstrumentationImpl.loadClassAndCallAgentmain(InstrumentationImpl.java:566)
+	at java.base/openj9.internal.tools.attach.target.Attachment.loadAgentLibraryImpl(Native Method)
+	at java.base/openj9.internal.tools.attach.target.Attachment.loadAgentLibrary(Attachment.java:355)
+	at java.base/openj9.internal.tools.attach.target.Attachment.parseLoadAgent(Attachment.java:333)
+	at java.base/openj9.internal.tools.attach.target.Attachment.doCommand(Attachment.java:199)
+	at java.base/openj9.internal.tools.attach.target.Attachment.run(Attachment.java:158)
+Caused by: java.lang.IllegalStateException: from agentmain
+	at Teller.begins(Unknown Source)
+	at Teller.agentmain(Unknown Source)
+	at java.base/jdk.internal.reflect.DirectMethodHandleAccessor.invoke(DirectMethodHandleAccessor.java:104)
+	... 8 more
+Agent failed to start!
+JVMJ9TI064E Agent initialization function Agent_OnAttach failed for library instrument, return code 102
+ATTACH_ERR AgentInitializationException102 102
+WARNING: A Java agent has been loaded dynamically (/app/agent.jar)
+WARNING: If a serviceability tool is in use, please run with -XX:+EnableDynamicAgentLoading to hide this warning
+WARNING: If a serviceability tool is not in use, please run with -Djdk.instrument.traceUsage for more information
+WARNING: Dynamic loading of agents will be disallowed by default in a future release
+agentmain from outside in Attachment portNumber: N, loader AppClassLoader
+retransform true, redefine true, prefix false
+the other ended with 0

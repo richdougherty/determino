@@ -13,6 +13,7 @@ initSync({ module: fs.readFileSync(path.join(here, "../pkg/determino_js_bg.wasm"
 
 const out = fs.mkdtempSync(path.join(os.tmpdir(), "determino-js-"));
 const sources = fs.readdirSync(here).filter((f) => f.endsWith(".java")).map((f) => path.join(here, f));
+sources.push(path.join(here, "../../tests/guests/Forgotten.java"));
 execFileSync(path.join(process.env.JAVA_HOME ?? home, "bin/javac"), ["--release", "17", "-g", "-d", out, ...sources]);
 const classes = Object.fromEntries(fs.readdirSync(out).map((f) => [f, new Uint8Array(fs.readFileSync(path.join(out, f)))]));
 fs.rmSync(out, { recursive: true });
@@ -283,6 +284,15 @@ test("the accesses to a field with their values", () => {
   assert.equal(stores[1].stored, "20");
   assert.ok(log.every((a) => a.place === "Till.balance" && !a.isStale));
   assert.deepEqual(world.accessLog(["store Till.balance"]), stores);
+});
+
+test("the threads that nothing can wake", () => {
+  const { world } = start("Forgotten");
+  assert.deepEqual(world.leakedThreads(), []);
+  assert.equal(world.run().reason, "idle");
+  const leaked = world.leakedThreads();
+  assert.deepEqual(leaked.map((t) => t.thread.name), ["main", "asks", "pool-1-thread-1"]);
+  assert.ok(leaked[0].on.startsWith("java.lang.Thread@"));
 });
 
 test("the data races of a run that was not watched", () => {
