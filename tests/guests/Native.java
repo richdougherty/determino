@@ -29,7 +29,7 @@ class Native {
         } catch (UnsatisfiedLinkError e) {
             System.out.println(e.getMessage());
         }
-        if (arguments.length > 0 && arguments[0].startsWith("/")) {
+        if (arguments.length > 0 && new java.io.File(arguments[0]).isAbsolute()) {
             System.load(arguments[0]);
         } else {
             System.loadLibrary("native");

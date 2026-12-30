@@ -2,7 +2,7 @@
 import os
 import unittest
 
-from support import world
+from support import is_for_windows, said, world
 
 import determino
 from determino import JavaException, NativeLibrary, NativeMemoryError, NotModelled
@@ -61,14 +61,15 @@ class NativeLibraries(unittest.TestCase):
                 w, jvm = world("Native", **options)
                 library = Library(jvm)
                 w.run()
-                said = jvm.console.split("\n", 1)
-                self.assertEqual(said[1], SAID.split("\n", 1)[1])
-                self.assertIn("name", said[0])
+                first, rest = said(jvm).split("\n", 1)
+                self.assertEqual(rest, SAID.split("\n", 1)[1])
+                self.assertIn("name", first)
                 self.assertEqual(library.seen, [(16, "first", None, "main"), (b"\0\0\0\0", 2.5, True), ("Native", None, "x", 0.5)])
 
     def test_a_library_can_be_a_file_with_a_random_name(self):
-        w, jvm = world("Native", arguments=["/tmp/native-123.so"])
-        Library(jvm, "native-*.so")
+        end = "dll" if is_for_windows() else "so"
+        w, jvm = world("Native", arguments=["C:\\tmp\\native-123.dll" if is_for_windows() else "/tmp/native-123.so"])
+        Library(jvm, f"native-*.{end}")
         w.run()
         self.assertIn("by script", jvm.console)
 
@@ -90,7 +91,7 @@ class NativeLibraries(unittest.TestCase):
         jvm.main.until("Native.get")
         jvm.fail_power()
         w.run()
-        self.assertTrue(jvm.console.endswith(SAID.split("\n", 1)[1]), jvm.console)
+        self.assertTrue(said(jvm).endswith(SAID.split("\n", 1)[1]), jvm.console)
 
     def test_wrong_results_and_missing_functions_are_told(self):
         w, jvm = world("Native")

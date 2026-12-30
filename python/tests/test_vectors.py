@@ -2,7 +2,7 @@
 import os
 import unittest
 
-from support import world
+from support import said, world
 
 import determino
 
@@ -27,7 +27,7 @@ class Vectors(unittest.TestCase):
             with self.subTest(options):
                 w, jvm = world("Vectors", options=[MODULE], **options)
                 w.run()
-                self.assertEqual(jvm.console.split("\n", 1)[1], SAID)
+                self.assertEqual(said(jvm).split("\n", 1)[1], SAID)
 
     def test_the_widest_vector_is_the_processors(self):
         for memory, options, wanted in [("x86", [], "256 4"), ("x86", ["-XX:MaxVectorSize=64"], "512 8"),
@@ -35,7 +35,7 @@ class Vectors(unittest.TestCase):
             with self.subTest(memory=memory, options=options):
                 w, jvm = world("Vectors", memory=memory, options=[MODULE, *options], arguments=["widest"])
                 w.run_to(determino.outputs("\n40819"), max_steps=100_000_000)
-                self.assertEqual(jvm.console.split("\n")[1], wanted)
+                self.assertEqual(said(jvm).split("\n")[1], wanted)
         with self.assertRaises(ValueError):
             world("Vectors", memory="arm", options=["-XX:MaxVectorSize=64"])
 
