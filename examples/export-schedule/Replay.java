@@ -82,7 +82,8 @@ public class Replay {
             System.out.println("not reached: " + STEPS.get(replay.next));
             System.exit(2);
         }
-        boolean same = WHOLE ? console.equals(PRINTED) : console.contains(PRINTED);
+        String recorded = PRINTED.replace("\r\n", "\n");
+        boolean same = WHOLE ? console.equals(recorded) : console.contains(recorded);
         System.out.println(same ? "the same as recorded" : "recorded was: " + PRINTED.strip());
         System.exit(same ? 0 : 1);
     }
