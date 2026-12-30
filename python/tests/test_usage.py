@@ -15,7 +15,7 @@ class UsageTest(unittest.TestCase):
         self.assertIn("(entry count 2); blocked: ", str(entered))
         self.assertIn(": not owned; waiting: ", str(waited))
         world.run()
-        self.assertEqual((machine.console, world.monitors()), ("interrupted\n", []))
+        self.assertEqual((support.said(machine), world.monitors()), ("interrupted\n", []))
 
     def test_the_heap_and_the_clocks(self):
         world, machine = support.world("MonitorUse")
