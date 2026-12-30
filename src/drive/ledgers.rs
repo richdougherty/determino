@@ -203,11 +203,7 @@ impl World {
             Request::Fill { at, bytes } | Request::Put { at, bytes } => vec![(at, bytes.len() as u64, None)],
             _ => vec![],
         };
-        let thread = match process.threads.get(t as usize).map(|t| &t.body) {
-            Some(Body::Jvm(b)) if b.current != 0 => b.current,
-            Some(Body::Jvm(b)) => b.object,
-            _ => 0,
-        };
+        let thread = process.thread_object(t);
         let io = self.sees_io((m, p, t));
         Some(Seen { who: (m, p, t), place: process.stands_in(t), thread, stores, objects: objects(process), io })
     }
@@ -314,6 +310,8 @@ impl World {
         let Some(machine) = self.machines.get_mut(m as usize) else { return Ok(0) };
         let mut noted = vec![];
         let Stretch { most, memory, room, defines, through, .. } = of;
+        // An access that is logged is a step of its own.
+        let memory = memory && self.outside.accesses.is_none();
         let notes = self.outside.ledgers.is_some().then_some(&mut noted);
         let through = &mut |j: &Jvm, method: u32| through(j, method);
         let went = machine.stretch(p, t, Stretch { most, memory, room, defines, through, notes })?;
@@ -363,6 +361,15 @@ impl World {
 }
 
 impl Process {
+    /// The Thread object that a thread's code runs as now, or 0.
+    pub(super) fn thread_object(&self, t: u32) -> i64 {
+        match self.threads.get(t as usize).map(|t| &t.body) {
+            Some(Body::Jvm(b)) if b.current != 0 => b.current,
+            Some(Body::Jvm(b)) => b.object,
+            _ => 0,
+        }
+    }
+
     /// A method and an instruction of it as a debugger writes them: `shop.Till.pay:15`, or without a line the method.
     pub(super) fn place_shown(&self, (method, at): (u32, u32)) -> Option<String> {
         let jvm = self.jvm()?;

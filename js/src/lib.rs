@@ -676,6 +676,27 @@ impl World {
         })))
     }
 
+    /// Each load and store of these fields since the history began, the first first: `[{place, thread, name, kind, location, step,
+    /// loaded, stored, isStale}]`. `loaded` and `stored` are text, or null; a stale load gave another value than the last store's.
+    #[wasm_bindgen(js_name = accessLog)]
+    pub fn access_log(&mut self, places: Vec<String>) -> Result<JsValue> {
+        let places: Vec<Point> = places.iter().map(|p| Point::of_place(p)).collect();
+        let text = |t: Option<String>| t.map_or(JsValue::NULL, |t| t.into());
+        Ok(list(self.0.access_log(&places).map_err(stopped)?.into_iter().map(|a| {
+            object([
+                ("place", a.place.into()),
+                ("thread", id(a.origin.who)),
+                ("name", a.name.into()),
+                ("kind", a.kind.into()),
+                ("location", a.location.into()),
+                ("step", (a.origin.step as f64).into()),
+                ("loaded", text(a.loaded)),
+                ("stored", text(a.stored)),
+                ("isStale", a.is_stale.into()),
+            ])
+        })))
+    }
+
     /// The sockets of all machines, with what is in their buffers and who uses them.
     pub fn sockets(&self) -> JsValue {
         list(self.0.socket_states().into_iter().map(|s| {

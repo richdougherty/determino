@@ -565,6 +565,27 @@ fn answer(world: i64, what: &str, words: &[&str]) -> Result<Vec<String>, Failure
             };
             w.races().iter().flat_map(words).collect()
         }
+        // Of each access: the value, the thread, its name, what it did, where, the step's number, what it loaded and what it
+        // stored, each after a `=` or empty for nothing, and whether the load was stale.
+        ("access log", places) => {
+            let places: Vec<Point> = places.iter().map(|p| Point::of_place(p)).collect();
+            let text = |t: Option<String>| t.map_or(String::new(), |t| format!("={t}"));
+            let words = |a: determino::drive::LoggedAccess| {
+                let (who, step) = (thread_id(a.origin.who), a.origin.step.to_string());
+                [
+                    a.place,
+                    who,
+                    a.name,
+                    a.kind.into(),
+                    a.location,
+                    step,
+                    text(a.loaded),
+                    text(a.stored),
+                    a.is_stale.to_string(),
+                ]
+            };
+            w.access_log(&places)?.into_iter().flat_map(words).collect()
+        }
         // Of each update that can be lost: the value, and the load, the store and the other's store as in "races".
         ("lost updates", _) => {
             let again = again(w, |w| w.detect_races(true))?;

@@ -216,6 +216,12 @@ impl Point {
         Point::parse(&words.iter().map(String::as_str).collect::<Vec<_>>())
     }
 
+    /// An access to a field or an element: `Till.balance`, or only those of a kind: `store Till.balance`.
+    pub fn of_place(text: &str) -> Point {
+        let (kind, name) = text.trim().rsplit_once(' ').unwrap_or(("", text.trim()));
+        Point::Place(name.into(), kind.trim().into())
+    }
+
     /// The same, in the words that [`Point::parse`] takes.
     pub fn words_of(text: &str) -> Result<Vec<String>, String> {
         // The longer first, where one begins another.
@@ -576,9 +582,9 @@ pub(super) fn is_place(name: &str, wanted: &str) -> bool {
 
 /// What a step has to do with a place.
 pub(super) struct Touch {
-    word: &'static str,
+    pub(super) word: &'static str,
     at: u64,
-    name: String,
+    pub(super) name: String,
     changes: bool,
 }
 

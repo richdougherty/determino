@@ -94,6 +94,8 @@ changes and causes
   accesses POINT...      list what the current thread would load, store and lock if it ran alone to a point; changes nothing
   conflicts THREAD POINT...   list the conflicts between the current thread and another, each running to a point: values that
                          one writes and the other uses, and monitors that both enter
+  access-log FIELD [COUNT]   list the last 20 or COUNT loads and stores of a field such as Till.balance since the run began, with
+                         thread, line and value, and whether a load was stale; `access-log store Till.balance` for stores only
   traffic [PORT [COUNT]]   list the last 20 or COUNT reads and writes on TCP connections, with thread and line; with PORT, only
                          connections of that port
   tag EXPR NAME          name an object; the name is printed after its address. `tag` alone lists the names
@@ -613,6 +615,18 @@ class Debugger:
                      + ("" if self.observes else "; tracing is off: `trace on`"))
         for t in found[-count:]:
             self.say(str(t))
+
+    def do_access_log(self, words: list[str]) -> None:
+        count = int(words.pop()) if words[1:] and words[-1].isdigit() else 20
+        if not words:
+            raise Refused("access-log [KIND] FIELD [COUNT]: loads and stores of a field so far, such as `access-log Till.balance`")
+        found = self.world.access_log(" ".join(words))
+        if not found:
+            self.say(f"no accesses to {words[-1]}")
+        if len(found) > count:
+            self.say(f"the last {count} of {len(found)}:")
+        for entry in found[-count:]:
+            self.say(str(entry))
 
     def do_accesses(self, words: list[str]) -> None:
         points = self.checked(self.points_in(words))
@@ -1334,6 +1348,7 @@ COMMANDS = {
     "references": Command(Debugger.do_references, short=("refs",)),
     "traffic": Command(Debugger.do_traffic),
     "accesses": Command(Debugger.do_accesses),
+    "access-log": Command(Debugger.do_access_log),
     "conflicts": Command(Debugger.do_conflicts),
     "tag": Command(Debugger.do_tag, Effect.SESSION),
     "untag": Command(Debugger.do_untag, Effect.SESSION),

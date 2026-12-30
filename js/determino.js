@@ -206,6 +206,15 @@ export class World {
   }
 
   /**
+   * Each load and store of these fields since the history began, such as `["Till.balance"]` or `["store Till.balance"]`: `[{place,
+   * thread, name, kind, location, step, loaded, stored, isStale}]`. `loaded` and `stored` are text, or null. A stale load gave an
+   * older value than the last store's. Needs `history = true`.
+   */
+  accessLog(places) {
+    return this.#native.accessLog(places);
+  }
+
+  /**
    * What threads read from connections and wrote to them, the oldest first: `[{thread, name, location, step, local, remote, sent,
    * data}]`. Of the whole run up to now with a history, which is done again for it, without what servers of the script did; else since
    * `observe`.

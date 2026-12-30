@@ -197,7 +197,7 @@ impl Changes {
 }
 
 /// A value of a process's memory as a debugger writes it, by the kind of the field or the element that it is in.
-fn shown(process: &Process, at: u64, v: i64) -> String {
+pub(super) fn shown(process: &Process, at: u64, v: i64) -> String {
     let Some(place) = process.jvm().and_then(|j| j.typed(at)) else { return v.to_string() };
     match read(place.each, &place.descriptor, v) {
         Value::Truth(b) => b.to_string(),

@@ -22,6 +22,7 @@ import nz.rd.determino.world.JavaCall;
 import nz.rd.determino.world.JavaException;
 import nz.rd.determino.world.Instruction;
 import nz.rd.determino.world.KernelException;
+import nz.rd.determino.world.LoggedAccess;
 import nz.rd.determino.world.LostUpdate;
 import nz.rd.determino.world.Machine;
 import nz.rd.determino.world.NativeBlock;
@@ -55,7 +56,7 @@ public class WorldTest {
     }
 
     static void same(Object expected, Object found) {
-        if (!expected.equals(found)) {
+        if (!java.util.Objects.equals(expected, found)) {
             throw new AssertionError("expected " + expected + " but found " + found);
         }
     }
@@ -811,6 +812,23 @@ public class WorldTest {
             same(List.of("Races.plain"), own.stream().map(Race::name).distinct().toList());
             same(Set.of("main", "other"), Set.of(own.get(0).first().threadName(), own.get(0).second().threadName()));
             same(Set.of(Race.Op.LOAD, Race.Op.STORE), Set.of(own.get(0).first().op(), own.get(0).second().op()));
+        }
+    }
+
+    static void theAccessesToAFieldAreListedWithTheirValues() {
+        try (World w = new World()) {
+            w.java(GUESTS, "Counter").start();
+            w.recordHistory(true);
+            w.run().go();
+            List<LoggedAccess> stores = w.accessLog("store Counter.without");
+            same(2, stores.size());
+            same(null, stores.get(0).loaded());
+            same("1", stores.get(0).stored());
+            same(true, stores.get(0).toString().endsWith(" at " + stores.get(0).access().location()));
+            List<LoggedAccess> all = w.accessLog("Counter.without");
+            same(Race.Op.LOAD, all.get(0).access().op());
+            same("0", all.get(0).loaded());
+            same(5, all.size());
         }
     }
 

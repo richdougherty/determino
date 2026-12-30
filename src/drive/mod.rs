@@ -1,6 +1,7 @@
 //! Helpers for whoever drives a world by hand, a step at a time: a test, or a person at the command line. Nothing
 //! here is part of a world. What proves useful in tests is what a debugger's commands could be.
 
+mod access_log;
 pub mod change;
 mod chaos;
 mod diagnostics;
@@ -28,6 +29,7 @@ mod touches;
 mod usage;
 pub mod views;
 
+pub use access_log::{AccessLog, LoggedAccess};
 pub use differs::*;
 pub use faults::Part;
 pub use file_calls::{FileSyscall, SyscallFault};

@@ -33,7 +33,8 @@ from ._process import Clearable, Process
 from ._profile import Profile, Steps
 from ._dropped import DroppedReplies, DroppedReply, Reply
 from ._split import Split, Splits
-from ._failed import FailedSyscall, FailedSyscalls, FileSyscall, PowerCut, PowerCuts
+from ._failed import (FailedSyscall, FailedSyscalls, FileSyscall, IoCall, PowerCut, PowerCuts, ShortTransfer,
+                      ShortTransfers)
 from ._served import Connection, DatagramPeer, Server
 from ._replayed import Replayed, lines, mysql_packets
 from ._scripted import File, ScriptedProcess
@@ -41,7 +42,7 @@ from ._thread import Hold, DeadLocal, Conflict, Thread, AccessSummary, Accesses
 from ._usage import ClockState, HeapUsage, Instruction, MonitorState
 from ._values import Array, Call, Object, address, class_name, fields
 from ._views import View, Views
-from ._world import Access, Ended, Fault, LostUpdate, Race, Rest, Traffic, Waits, World
+from ._world import Access, Ended, Fault, LoggedAccess, LostUpdate, Race, Rest, Traffic, Waits, World
 
 
 
@@ -86,6 +87,9 @@ __all__ = [
     "Ended",
     "FailedSyscall",
     "FailedSyscalls",
+    "IoCall",
+    "ShortTransfer",
+    "ShortTransfers",
     "Fault",
     "File",
     "FileState",
@@ -125,6 +129,7 @@ __all__ = [
     "Steps",
     "Thread",
     "Traffic",
+    "LoggedAccess",
     "View",
     "Views",
     "Waits",

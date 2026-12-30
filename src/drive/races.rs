@@ -320,11 +320,7 @@ impl World {
                 if takes {
                     races.takes(thread, (of, at));
                 }
-                let object = match process.threads.get(t as usize).map(|t| &t.body) {
-                    Some(Body::Jvm(b)) if b.current != 0 => b.current,
-                    Some(Body::Jvm(b)) => b.object,
-                    _ => 0,
-                };
+                let object = process.thread_object(t);
                 let origin = Origin { who: l.who, step: self.outside.steps, place: l.place, thread: object };
                 let known = &races.threads[thread];
                 let (clock, initializes) = (known.clock[thread], known.initializes > 0);
@@ -377,9 +373,14 @@ impl Races {
 impl World {
     /// Where an access was, in words: `java.util.ArrayList.add:483 from shop.Till.pay:15`.
     pub fn access_shown(&self, of: (u32, u32), a: &Access) -> String {
+        self.location_shown(of, a.origin.place, a.own)
+    }
+
+    /// The same, from the method and instruction, and those of the program's own call.
+    pub(super) fn location_shown(&self, of: (u32, u32), at: Option<(u32, u32)>, own: Option<(u32, u32)>) -> String {
         let Some(process) = self.process_of(of) else { return String::new() };
         let shown = |at: Option<(u32, u32)>| at.and_then(|at| process.place_shown(at));
-        match (shown(a.origin.place), shown(a.own)) {
+        match (shown(at), shown(own)) {
             (Some(at), Some(own)) if at != own => format!("{at} from {own}"),
             (at, own) => at.or(own).unwrap_or_default(),
         }
