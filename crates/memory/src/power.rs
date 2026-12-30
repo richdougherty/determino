@@ -44,6 +44,9 @@ pub struct Power {
     /// A load can take the value of its thread's own store that is still put off, also while an earlier load of that
     /// place is. ARMv7 allows that, and POWER doesn't.
     forwards: bool,
+    /// Cells from here on are of files that another process has mapped too. Simple: a store to those reaches all at once.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    shared_from: Option<u64>,
 }
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
@@ -110,6 +113,9 @@ struct Core {
     read: BTreeMap<u64, [Moment; 8]>,
     /// When each lock was let go, as far as it has heard.
     locks: BTreeMap<u64, Moment>,
+    /// When a store of another process came last.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    elsewhere: Moment,
     /// The barrier in front of the access that the thread stands before has gone out: of the access to this address.
     ahead: Option<u64>,
     /// What was put off, in the program's order, and barriers that it is before.
@@ -137,6 +143,10 @@ pub struct Read {
     pub moment: Moment,
     /// Of each byte, the moment of the store that it came from.
     from: [Moment; 8],
+}
+
+fn is_zero(m: &Moment) -> bool {
+    *m == 0
 }
 
 /// What a compare-and-swap can do.
@@ -221,6 +231,20 @@ impl Power {
                 s.missing.insert(t);
             }
         }
+    }
+
+    /// Another process has mapped a file that this one has: it stores to cells from there on.
+    pub fn shares_from(&mut self, cell: u64, last: &impl Fn(u64) -> u64) {
+        self.several = true;
+        self.core(0);
+        self.propagate_all(last);
+        self.shared_from = Some(cell);
+    }
+
+    /// The thread called the kernel: what other processes stored before is before what it loads next.
+    pub fn sees_elsewhere(&mut self, t: u32) {
+        let c = self.core(t);
+        c.rise(c.elsewhere);
     }
 
     pub fn has_ended(&self, t: u32) -> bool {
@@ -469,7 +493,12 @@ impl Power {
         } else {
             self.sent.insert(n, Sent { missing, barriers, ..sent });
         }
+        let is_shared =
+            self.shared_from.is_some_and(|from| matches!(sent.what, SentKind::Store { part, .. } if part.cell >= from));
         self.comes(n, t, Some(own), last);
+        if is_shared {
+            self.brings_to_all(n, last);
+        }
         Some(n)
     }
 
@@ -912,6 +941,16 @@ impl Power {
         if let Some(t) = by {
             let c = self.core(t);
             c.reads_from(part, c.now);
+        }
+    }
+
+    /// Another process stored it: it comes to all at once, and a load may still take what was there before.
+    pub fn stored_elsewhere(&mut self, part: Part, value: i64, last: &impl Fn(u64) -> u64) {
+        if self.several {
+            for c in self.cores.iter_mut().filter(|c| !c.gone) {
+                c.comes(0, part, part.put(0, value), None, last(part.cell));
+                c.elsewhere = c.now;
+            }
         }
     }
 

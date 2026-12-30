@@ -11,6 +11,9 @@ Written from the library's own words by `scripts/python_reference.py`. `help(det
 [Connection](#connection) ·
 [DatagramPeer](#datagrampeer) ·
 [Replayed](#replayed) ·
+[NativeLibrary](#nativelibrary) ·
+[NativeCall](#nativecall) ·
+[JavaException](#javaexception) ·
 [DroppedReplies](#droppedreplies) ·
 [DroppedReply](#droppedreply) ·
 [Reply](#reply) ·
@@ -287,16 +290,17 @@ name resolves to its addresses. A machine always finds itself under its own name
 
 **`describe(step)`**
 
-**`state(path='', depth=2)`**
+**`state(path='', depth=2, limit=100)`**
 
 Returns the world's own state at a path, as dicts, lists, numbers and strings: every field of every part, by its name
 in determino's code. The path's parts are keys and indexes separated by `/`, as in `machines/0/processes/0/threads`,
 and the empty path is the world itself.
 
 What lies deeper than `depth` levels is `{"...": "12 entries"}` or `{"...": "4096 bytes"}`, so a heap or a file's
-contents never come whole. Of more than 100 elements the first come, as `{"...": "5000 entries", "first": [...]}`,
-and a last part such as `200..300` gives those elements. A path that leads nowhere raises ValueError, which names the
-keys at the place where it went wrong. `Machine.look` gives the same parts as text for reading.
+contents never come whole. Of a list or a map with more than `limit` entries the first come, as
+`{"...": "5000 entries", "first": [...]}`; with `limit=None` all of them do. A last part such as `200..300` gives those
+elements. A path that leads nowhere raises ValueError, which names the keys at the place where it went wrong.
+`Machine.look` gives the same parts as text for reading.
 
 **`lossy`**
 
@@ -550,6 +554,8 @@ reached are left to the interpreter rather than compiled, so run it once beforeh
 
 `ways` controls compilation choices by the names in `determino.CHOICES`: `branch=1` takes way 1 of every such choice,
 or pass a function that receives the description of each choice and returns which way to take. Other choices take way 0.
+`receiver="DirectByteBuffer"` inlines the virtual methods of that class where several classes have the method; add
+`" or a call"` to the name to keep a call for objects of other classes.
 The result reports all choices made and a compilation number that reproduces the same code.
 
 **`compile_quickly(method)`**
@@ -1099,6 +1105,81 @@ What went over each connection, for a person to read.
 The number of the first turn before which the recorded client sent these words (bytes or a string), for
 `keep_back_from`: `database.keep_back_from = database.turn_asking("SELECT 1")`.
 
+## NativeLibrary
+
+A library of native methods whose code is Python functions of the script.
+
+    store = determino.NativeLibrary(jvm, "store")              # for System.loadLibrary("store")
+    store.methods["Store.open"] = lambda call, size: call.allocate(size)
+    store.methods["Store.get"] = lambda call, handle, at: int.from_bytes(call.read(handle + at, 8), "little")
+    world.run()
+
+process: the process that can load it. Make the library before the program loads it.
+name: the name given to `System.loadLibrary`, or the file name given to `System.load`, without its directory. `*` stands
+    for anything, for programs that unpack a library to a file with a random name: `"*store*"`.
+methods: the function for each native method, by "Class.method" with or without the package, or with the descriptor,
+    "Class.method(J)V", for one of several. A function gets the `NativeCall` and then the method's arguments, and what it returns
+    is the method's result (`NativeCall.return_value`). It raises `JavaException` to throw a Java exception.
+
+A run calls the function when a thread's turn comes to a native method, and the function does all of the call at once. To
+let other threads run in the middle of a call, hold the thread at the method and use `Thread.native_call` by hand.
+
+A copy of the world (`World.copy`) uses the same functions, so what they should remember belongs in native memory rather
+than in Python variables. A world with such a library cannot rewind.
+
+## NativeCall
+
+A call of a native method that a thread is in, carried out by the script (`NativeLibrary`, `Thread.native_call`).
+
+class_name, method, descriptor: the native method, such as "shop.Store", "get", "(JLjava/lang/String;)J".
+receiver: the object it was called on, or None for a static method.
+arguments: their values, as `Process.object_at` has them: numbers, a str for a String, an `Array`, an `Object`, or None.
+
+What it reads and writes is done by the thread that is in the call. Each `read` or `write` is one memory access that all
+threads see at once, whatever its size; other threads may run between two of them. Accesses to native memory are checked as
+those of Java code are (`Process.check_native_memory`).
+
+**`process`**
+
+**`read(address, size)`**
+
+Reads `size` bytes of native memory. `int.from_bytes(call.read(a, 8), "little")` is a long as Java wrote it.
+
+**`write(address, data)`**
+
+Writes bytes to native memory.
+
+**`read_array(array, start=0, count=None)`**
+
+The bytes of an array's elements, all of them by default. Start and count are in elements.
+
+**`write_array(array, data, start=0)`**
+
+Writes bytes into an array of a primitive type, from element `start` on.
+
+**`allocate(size)`**
+
+Allocates a block of native memory, as `malloc` does, and returns its address.
+
+**`free(address)`**
+
+Frees a block of native memory, as `free` does.
+
+**`return_value(value=None)`**
+
+The native method returns this value: a number, a bool for a boolean, a str for a new String, bytes for a new byte[],
+an `Object` or `Array` that exists already, or None for null or a method that returns nothing.
+
+**`throw_exception(class_name, message=None)`**
+
+The native method throws a new exception of this class (`JavaException` says which classes it can be).
+
+## JavaException
+
+Raised by a function of a `NativeLibrary`: the native method throws a new Java exception of this class. The class is found
+as the class with the native method finds it, and needs a constructor with one String, or, without a message, one
+without arguments.
+
 ## DroppedReplies
 
 The results of `Server.each_dropped_reply`.
@@ -1207,6 +1288,19 @@ How many of the thread's stores are not in memory yet.
 
 The step the thread is about to perform. Operations that concern only the thread itself are `own` and the next
 instruction.
+
+**`native_call`**
+
+The call of a native method that the thread is in, if a `NativeLibrary` has the method; otherwise None. A script that
+holds the thread there can do the call by hand, in parts between which other threads run, and then has it return:
+
+    t = world.run_to("Store.get")
+    call = t.native_call
+    first = call.read(call.arguments[0], 8)
+    world.run(hold=t)
+    call.return_value(int.from_bytes(first, "little"))
+
+The thread's own earlier stores reach memory first, as in a run.
 
 **`calls`**
 
@@ -1359,6 +1453,7 @@ Ends the park or `Object.wait` this thread is in for no reason, as Java allows. 
 **`dead_locals`**
 
 Local variables that hold an object and are no longer read. In compiled code, they do not hold the object.
+`DeadLocal.safepoint` says whether a real JVM could collect at this step.
 
 **`clear_local(local)`**
 
@@ -1455,7 +1550,7 @@ Where a thread used native memory.
 
 ## NativeAccessError
 
-An access to native memory, or a free, that is wrong.
+An access to native memory, or a free, that is wrong. `str` of it is the message that `NativeMemoryError` has.
 
 ## HeapUsage
 
@@ -1667,6 +1762,10 @@ A reference that the next garbage collection clears, or a finalizer that it has 
 A local variable that holds an object and is no longer read.
 
 frame: counted from the outermost, 0.
+name: the variable's name, if the class file has it (`javac -g`) and it is in scope.
+safepoint: what lets a real JVM collect garbage at this step, with `method` compiled if the JVM is HotSpot: `"call"`,
+    `"method entry"`, `"loop back edge"`, `"return"`, `"branch"`, `"allocation"`, `"monitor enter"`, `"class linking"`, or
+    `"uncommon trap"`. None if it cannot collect here: compiled code has no safepoint at this step.
 
 ## Point
 
@@ -1795,6 +1894,11 @@ A system call of a program that changes a file, before it is made: it writes, re
 links or removes a file, or makes a directory. With a path, only files whose path begins with it: `changes_file("/data/")`.
 `Thread.file_syscall` says what the call does. Stores to a mapped file are not system calls, but `force` is.
 
+**`dead_local(class_name='')`**
+
+A step at which a real JVM could collect garbage while the thread has an object of this class, or of a subclass, in a
+local variable that nothing reads again. `Thread.dead_locals` lists these variables, and `Thread.clear_local` releases one.
+
 **`allocates_memory(size=None)`**
 
 An allocation outside the heap, before it is made: by `Unsafe.allocateMemory`, as for a direct buffer or an arena, or a
@@ -1873,6 +1977,6 @@ A thread is gone: `world.run(until={thread: determino.ENDS})`.
 
 ## Names
 
-**`CHOICES`**, for `Machine.compile`: `loop`, `poll`, `branch`, `call`, `nested`, `load`, `store`, `leaves`, `lock`, `object`, `index`, `place`, `next`, `vector`.
+**`CHOICES`**, for `Machine.compile`: `loop`, `poll`, `branch`, `call`, `nested`, `receiver`, `load`, `store`, `leaves`, `lock`, `object`, `index`, `place`, `next`, `vector`.
 
 **`COMPONENTS`**, for `Machine.look`: `machines`, `os`, `processors`, `clock`, `threads`, `memory`, `stores`, `locks`, `jvm`, `heap`, `native`, `compiler`, `gone`, `disk`, `writes`, `console`, `net`, `links`.

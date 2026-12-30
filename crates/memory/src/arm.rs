@@ -130,6 +130,16 @@ pub struct Arm {
     /// When each lock was let go last.
     locks: BTreeMap<u64, Moment>,
     cores: Vec<Core>,
+    /// Cells from here on are of files that another process has mapped too.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    shared_from: Option<u64>,
+    /// When another process stored to one of those last.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    elsewhere: Moment,
+}
+
+fn is_zero(m: &Moment) -> bool {
+    *m == 0
 }
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
@@ -306,6 +316,29 @@ impl Arm {
         self.several = true;
         self.core(by);
         self.sees_all(t);
+    }
+
+    /// Another process has mapped a file that this one has: it stores to cells from there on.
+    pub fn shares_from(&mut self, cell: u64) {
+        self.several = true;
+        self.core(0);
+        self.shared_from = Some(cell);
+    }
+
+    fn is_shared(&self, part: Part) -> bool {
+        self.shared_from.is_some_and(|from| part.cell >= from)
+    }
+
+    /// Whether some thread's atomic instruction has loaded from a cell from there on, and is still to store.
+    pub fn keeps_any(&self, from: u64) -> bool {
+        let is = |l: &Deferred| matches!(l, Deferred::Store { part, loaded: Some(_), .. } if part.cell >= from);
+        self.cores.iter().flat_map(|c| &c.put_off).any(is)
+    }
+
+    /// The thread called the kernel: what other processes stored before is before what it loads next.
+    pub fn sees_elsewhere(&mut self, t: u32) {
+        let last = self.elsewhere;
+        self.core(t).rise(last);
     }
 
     /// An atomic instruction that acquires, on the last value of something: whatever went out is before it.
@@ -488,7 +521,12 @@ impl Arm {
                 debug_assert!(r.from.iter().all(|f| f & OPEN == 0) && (!self.several || part.cut(last) == old));
                 out.push(Way::Whole(r));
             }
-            if self.several && !s.how.is_barrier() && !self.would_lock(t, before, part, s.how.releases) {
+            // Simple: of a cell that other processes store to, the load and the store are one step.
+            if self.several
+                && !self.is_shared(part)
+                && !s.how.is_barrier()
+                && !self.would_lock(t, before, part, s.how.releases)
+            {
                 out.push(Way::Loads(r));
             }
         }
@@ -929,6 +967,17 @@ impl Arm {
             if let Some(t) = by {
                 self.core(t).reads_from(part, now);
             }
+        }
+    }
+
+    /// Another process stored it. All see that from the same moment on, but a load may still take what was there before:
+    /// `last`, if nobody had stored there.
+    pub fn stored_elsewhere(&mut self, part: Part, value: i64, last: u64) {
+        if self.several {
+            let first = Store { moment: 0, by: u32::MAX, mask: 0xff, cell: last };
+            self.history.entry(part.cell).or_insert_with(|| vec![first]);
+            self.kernel_write(part, value, None);
+            self.elsewhere = self.now;
         }
     }
 

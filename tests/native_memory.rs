@@ -1,9 +1,12 @@
 //! Memory outside the heap that a program uses as it shouldn't (guest `OffHeap`): what is found, what is said of it, and
 //! what comes of it when the run goes on.
 
-use determino::drive::{java_machine, started, Point, Run, Who};
+use determino::drive::{java_machine, started, Ended, Point, Run, Who};
+use determino::jvm::collect::Collects;
+use determino::jvm::safepoints::Safepoint;
 use determino::memory::Memory;
 use determino::os::native_memory::ErrorShown;
+use determino::os::Program;
 use determino::world::{Step, World};
 use std::path::Path;
 
@@ -170,4 +173,68 @@ fn a_run_can_stop_where_a_block_is_allocated_used_or_freed() {
     assert!(stops_at(&mut w, &format!("uses memory {}", block.at)));
     assert!(w.describe(Step::Thread(0, 0, 0)).contains("store memory@"), "{}", w.describe(Step::Thread(0, 0, 0)));
     assert!(Point::read("frees memory x").is_err());
+}
+
+/// Where the thread is while it has let go of a `Page` and a real JVM could collect it: the method and the safepoint.
+fn lets_go(jvm: &str, way: &str) -> (World, Vec<(String, &'static str)>) {
+    let classes = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/guests/classes");
+    let mut m = java_machine("m0", Memory::x86(), &classes, "Unfenced").unwrap();
+    m.set_jvm(jvm).unwrap();
+    m.set_arguments(&[way.into()]);
+    m.set_collects(Collects::Always);
+    let mut w = World { machines: vec![started(m).unwrap()], ..World::default() };
+    let until = |w: &mut World, point: &str, past: Vec<Who>| {
+        let points = vec![(vec![MAIN], Point::read(point).unwrap())];
+        w.run(&Run { points, past, ..Run::default() }).unwrap().0
+    };
+    until(&mut w, "Unfenced.run", vec![]);
+    until(&mut w, "Unfenced$Page.<init>", vec![]);
+    until(&mut w, "returns Unfenced$Page.<init>", vec![]);
+    let (mut found, mut first) = (vec![], None);
+    while let Ended::At(..) = until(&mut w, "dead local Unfenced$Page", vec![MAIN]) {
+        let process = &w.machines[0].processes[0];
+        let Program::Jvm(j) = &process.program else { panic!() };
+        for i in process.collectible_locals(0).iter().filter(|i| j.class_of_object(i.object) == Some("Unfenced$Page")) {
+            let method = j.name_of(i.method).unwrap();
+            let Some(at) = i.safepoint else { continue };
+            // By the return the raw address was used: that harms nobody.
+            if method.contains("$Page.") && at != Safepoint::Return && w.console(0).is_empty() {
+                found.push((method.split(['.', '(']).nth(1).unwrap().to_string(), at.name()));
+                first.get_or_insert_with(|| w.clone());
+            }
+        }
+    }
+    found.dedup();
+    (first.unwrap_or(w), found)
+}
+
+#[test]
+fn an_owner_goes_where_compiled_code_can_stop_and_its_block_with_it() {
+    for (jvm, way, wanted) in [
+        ("hotspot", "direct", vec![]),
+        ("hotspot", "fenced", vec![]),
+        ("hotspot", "used", vec![]),
+        ("hotspot", "afterCall", vec!["call"]),
+        ("hotspot", "inLoop", vec!["loop back edge"]),
+        ("openj9", "direct", vec!["method entry"]),
+        ("openj9", "fenced", vec![]),
+        ("openj9", "afterCall", vec!["method entry"]),
+    ] {
+        let (mut w, found) = lets_go(jvm, way);
+        println!("{jvm} {way}: {found:?}");
+        assert_eq!(found.is_empty(), wanted.is_empty(), "{jvm} {way}: {found:?}");
+        let Some(first) = wanted.first() else { continue };
+        assert!(found.iter().any(|f| f.0 == way && f.1 == *first), "{jvm} {way}: {found:?}");
+        // The object goes, its Cleaner frees the block, and the method reads there.
+        for i in w.machines[0].processes[0].idle(0) {
+            assert!(w.step(Step::Forget(0, 0, 0, i.frame, i.local)).unwrap());
+        }
+        assert!(w.step(Step::Settle(0)).unwrap());
+        assert!(w.step(Step::Collect(0, 0, false)).unwrap());
+        // The cleaner waits by the clock, again and again.
+        let ended = w.run(&Run { hold: vec![MAIN], most: 100_000, ..Run::default() });
+        ended.unwrap();
+        let e = w.run(&Run::default()).unwrap_err().to_string();
+        assert!(e.starts_with("native memory error: use after free: load of 8 bytes"), "{jvm} {way}: {e}");
+    }
 }

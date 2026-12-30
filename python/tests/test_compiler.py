@@ -27,6 +27,22 @@ class Compiler(unittest.TestCase):
         w.run()
         self.assertEqual(jvm.status, 0)
 
+    def test_a_script_names_the_class_whose_method_is_inlined(self):
+        for jvm_name in ["hotspot", "openj9"]:
+            with self.subTest(jvm=jvm_name):
+                w, jvm = world("BufferAccess$Direct", jvm=jvm_name)
+                jvm.begin("Thread-0").until("BufferAccess$Direct.a")
+                method = "BufferAccess$Direct.a"
+                self.assertIn(("receiver", 0), [(c[0], c[1]) for c in jvm.compile(method).choices])
+                jvm.compile(method, receiver="java.nio.DirectByteBuffer", nested=1)
+                self.assertIn("PutAt(Int, Plain)", jvm.code(method))
+                with self.assertRaisesRegex(ValueError, "no call here can have the method of java.lang.String inlined"):
+                    jvm.compile(method, receiver="java.lang.String")
+                with self.assertRaisesRegex(ValueError, "only receiver takes the name of a class"):
+                    jvm.compile(method, nested="DirectByteBuffer")
+                w.run()
+                self.assertEqual(jvm.status, 0)
+
     def test_the_elements_of_a_vector_instruction_go_in_the_order_that_was_asked_for(self):
         w, jvm = world("Copying")
         jvm.intrinsic("java.lang.System.arraycopy", steps="vector")

@@ -19,6 +19,9 @@ pub enum About {
     Call,
     /// The same for a method that has calls left in it, or makes objects; as a rule its call is left a call.
     Nested,
+    /// Of which class the objects were that a call was made on, where classes differ in the method: as a rule the call is
+    /// left a call. Else that class's method is taken in behind a check, and any other object leaves the code, or gets a call.
+    Receiver,
     /// Whether a load has the value that the thread itself stored, or an equal load gave; and whether that is looked at
     /// apart for each way that meets there.
     Load,
@@ -43,12 +46,13 @@ pub enum About {
 
 impl About {
     /// All, with their names.
-    pub const NAMED: [(&'static str, About); 14] = [
+    pub const NAMED: [(&'static str, About); 15] = [
         ("loop", About::Loop),
         ("poll", About::Poll),
         ("branch", About::Branch),
         ("call", About::Call),
         ("nested", About::Nested),
+        ("receiver", About::Receiver),
         ("load", About::Load),
         ("store", About::Store),
         ("leaves", About::Leaves),
@@ -97,6 +101,9 @@ pub struct Compiled {
     pub(crate) thrown: BTreeMap<u32, u32>,
     /// It was thrown away: who is still in it leaves it.
     pub gone: bool,
+    /// It touches the memory of sessions that can be closed.
+    #[serde(default)]
+    pub(crate) is_scoped: bool,
 }
 
 /// The interpreter's frames, the outermost first.

@@ -86,6 +86,16 @@ pub(super) struct Views {
     /// the order of the volatile accesses, which locks and the like have a place in.
     #[serde(with = "pairs")]
     pub(super) handed: BTreeMap<Key, (View, View)>,
+    /// How many stores other processes made to files that this one has mapped.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub(super) elsewhere: u32,
+}
+
+/// What a view says of this cell is how many of the other processes' stores it has. They are seen in their order.
+const ELSEWHERE: u64 = u64::MAX;
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
 }
 
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -100,6 +110,9 @@ pub(super) struct Stored {
     pub(super) frozen: View,
     /// Of a volatile store: the volatile stores up to it, itself too, in the order of the volatile accesses.
     pub(super) before: View,
+    /// Which of the other processes' stores it is; 0: a thread of this one made it.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub(super) elsewhere: u32,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
@@ -149,11 +162,39 @@ impl Views {
     /// The oldest store to the cell after which the thread may still see these bytes.
     pub(super) fn oldest(&self, t: u32, p: Part, order: Order, base: i64) -> u32 {
         let Some(s) = self.threads.get(t as usize) else { return 0 };
-        let seen = p.newest(&s.view).max(s.through.get(&base).map_or(0, |v| p.newest(v)));
+        let through = s.through.get(&base);
+        let seen = p.newest(&s.view).max(through.map_or(0, |v| p.newest(v)));
+        // Whether those stores were volatile nobody knows: a volatile load sees all.
+        let all = [self.elsewhere; 8];
+        let stores = [
+            s.view.get(&ELSEWHERE),
+            through.and_then(|v| v.get(&ELSEWHERE)),
+            (order == Order::Volatile).then_some(&all),
+        ];
+        let seen = seen.max(self.last_elsewhere(p, stores.into_iter().flatten().map(|n| n[0]).max().unwrap_or(0)));
         if order == Order::Volatile {
             seen.max(p.newest(&s.before)).max(p.newest(&self.fenced))
         } else {
             seen
+        }
+    }
+
+    /// The last store to these bytes among so many of the other processes'.
+    fn last_elsewhere(&self, p: Part, count: u32) -> u32 {
+        let of = |s: &Stored| s.elsewhere > 0 && s.elsewhere <= count && s.mask & p.mask() != 0;
+        let last = || self.history.get(&p.cell)?.iter().rposition(of);
+        if count == 0 {
+            0
+        } else {
+            last().unwrap_or(0) as u32
+        }
+    }
+
+    /// The thread called the kernel: what other processes stored before is before what it loads next.
+    pub(super) fn sees_elsewhere(&mut self, t: u32) {
+        let all = self.elsewhere;
+        if all > 0 {
+            self.thread(t).view.insert(ELSEWHERE, [all; 8]);
         }
     }
 
@@ -180,6 +221,7 @@ impl Views {
     }
 
     pub(super) fn fence(&mut self, t: u32) {
+        self.sees_elsewhere(t);
         self.load_fence(t);
         let s = &mut self.threads[t as usize];
         join(&mut s.view, &self.agreed);
@@ -294,12 +336,21 @@ impl Views {
         &mut all[i].1
     }
 
-    /// Another process stored it: who sees it knows nothing more by that.
+    /// Another process stored it. Simple: who sees it, acquiring, sees what other processes stored before.
     pub(super) fn stored_elsewhere(&mut self, p: Part, was: u64, value: i64) {
         if self.several {
-            let one =
-                |mask, cell| Stored { mask, cell, carries: View::new(), frozen: View::new(), before: View::new() };
-            self.history.entry(p.cell).or_insert_with(|| vec![one(0xff, was)]).push(one(p.mask(), p.put(was, value)));
+            self.elsewhere += 1;
+            let one = |mask, cell, elsewhere, carries| Stored {
+                mask,
+                cell,
+                carries,
+                frozen: View::new(),
+                before: View::new(),
+                elsewhere,
+            };
+            let carries = View::from([(ELSEWHERE, [self.elsewhere; 8])]);
+            let all = self.history.entry(p.cell).or_insert_with(|| vec![one(0xff, was, 0, View::new())]);
+            all.push(one(p.mask(), p.put(was, value), self.elsewhere, carries));
         }
     }
 
@@ -319,7 +370,14 @@ impl Views {
             *self.volatile.entry(p.cell).or_default() |= p.mask();
         }
         let h = self.history.entry(p.cell).or_insert_with(|| {
-            vec![Stored { mask: 0xff, cell: was, carries: View::new(), frozen: View::new(), before: View::new() }]
+            vec![Stored {
+                mask: 0xff,
+                cell: was,
+                carries: View::new(),
+                frozen: View::new(),
+                before: View::new(),
+                elsewhere: 0,
+            }]
         });
         let at = h.len();
         h.push(Stored {
@@ -328,6 +386,7 @@ impl Views {
             carries: View::new(),
             frozen: View::new(),
             before: View::new(),
+            elsewhere: 0,
         });
         let s = self.thread(t);
         let seen = s.view.entry(p.cell).or_default();

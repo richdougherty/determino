@@ -123,6 +123,14 @@ impl Process {
         }
     }
 
+    /// Those of them whose objects a real JVM could collect at this step, if nothing but this thread has them.
+    pub fn collectible_locals(&self, t: u32) -> Vec<DeadLocal> {
+        match self.jvm_thread(t) {
+            Some((j, t)) => t.collectible_locals(j),
+            _ => vec![],
+        }
+    }
+
     /// The thread lets go of what such a local holds.
     pub fn forget_local(&mut self, t: u32, frame: u32, local: u32) -> bool {
         match self.runs_mut(t) {

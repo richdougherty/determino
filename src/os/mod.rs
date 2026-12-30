@@ -719,7 +719,7 @@ impl Machine {
             | Request::Swap(_)
             | Request::Store { .. } => self.ways(p_number, t, r) > 0,
             Request::Wakes => true,
-            Request::Loaded(_) => false,
+            Request::Loaded(_) | Request::Native => false,
             Request::Fence | Request::AfterVolatile if !p.memory.fences_wait() => true,
             r if r.is_of_a_monitor() => p.monitor_is_ready(t, r, over),
             // The rest waits until the thread's stores are in memory. For a fence and a locked instruction that is
@@ -727,6 +727,10 @@ impl Machine {
             _ if !p.memory.at_rest(t) => false,
             // The kernel tells every processor that runs the process, which interrupts it: nothing is on its way then.
             Request::Unmap { .. } => (0..p.threads.len() as u32).all(|t| p.memory.at_rest(t)),
+            // Another process's store can't come between the two halves of an atomic instruction.
+            Request::Map { private: false, .. } => {
+                !self.processes.iter().any(|p| p.memory.is_within_a_swap_of_a_file())
+            }
             Request::Resize { fd, .. } if self.is_mapped_by(p, *fd) => {
                 (0..p.threads.len() as u32).all(|t| p.memory.at_rest(t))
             }
@@ -734,7 +738,10 @@ impl Machine {
             Request::Report(r) if r.stops_all() => p.all_stop(),
             // It has to come to where it can stand still, and what it stored before is in memory then.
             Request::LookInside { thread, session, .. } => match p.jvm_thread(*thread) {
-                Some((j, o)) => p.memory.at_rest(*thread) && (o.can_be_thrown_out() || !o.is_inside(j, *session)),
+                Some((j, o)) => {
+                    let stands = p.memory.at_rest(*thread) && o.can_be_looked_at(j);
+                    stands && (o.can_be_thrown_out() || !o.is_inside(j, *session))
+                }
                 _ => true,
             },
             Request::Collect | Request::Room(_) => p.stands_still(),
@@ -855,9 +862,13 @@ impl Machine {
             process.memory.sends_barrier(t, &i, way);
             return Ok(Answer::Asleep);
         }
+        if r.is_of_the_system() && !matches!(r, Request::Clock(_)) {
+            process.memory.calls_kernel(t);
+        }
         match r {
             Request::Own => Ok(Answer::Own),
             Request::BadFree(_) => Ok(Answer::Done),
+            Request::Native => Err(Stop("a native method that the script plays".into())),
             r if r.is_of_a_monitor() => process.asks_a_monitor(t, r, way, |d| self.clocks.reached(&self.counter, d)),
             Request::Load { at, size, order, base, leads, address } => {
                 let (value, known) = process.memory.read(t, at, size, order, base, leads, address, way);
@@ -929,6 +940,7 @@ impl Machine {
                         if is_inside && error != 0 {
                             o.is_thrown_out(error);
                         }
+                        o.is_looked_at(j);
                         is_inside
                     }
                     _ => false,

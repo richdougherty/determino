@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any, Iterable, Mapping, NamedTuple, Optional, 
 from ._renamed import Renamed
 from ._compiled import Compiled, Way
 from ._errors import NotReached
+from ._native_library import NativeCall
 from ._points import Point, as_point, next_line_point
 from ._values import Call, to_native
 
@@ -143,6 +144,25 @@ class Thread(Renamed):
         return f"own {calls[0].instruction}" if calls else step
 
     @property
+    def native_call(self) -> Optional[NativeCall]:
+        """The call of a native method that the thread is in, if a `NativeLibrary` has the method; otherwise None. A script that
+        holds the thread there can do the call by hand, in parts between which other threads run, and then has it return:
+
+            t = world.run_to("Store.get")
+            call = t.native_call
+            first = call.read(call.arguments[0], 8)
+            world.run(hold=t)
+            call.return_value(int.from_bytes(first, "little"))
+
+        The thread's own earlier stores reach memory first, as in a run."""
+        found = self._world._native.native_call(self.who)
+        if found is None:
+            return None
+        while self._world._native.waiting(self.who):
+            self._world.step(f"drain {self._step_id}")
+        return NativeCall(self, found)
+
+    @property
     def calls(self) -> list[Call]:
         """The thread's active calls, innermost first."""
         return [Call(self.process, c, self.who, n) for n, c in enumerate(self._world._native.calls(self.who))]
@@ -177,6 +197,8 @@ class Thread(Renamed):
 
     def step(self, times: int = 1) -> Thread:
         for _ in range(times):
+            if not self.can_go and self._world._plays(self):
+                continue
             if not self.can_go:
                 own = self._world._native.waiting(self.who)
                 hint = "; it is waiting for its own stores to reach memory (use `until` or the machine's `flush_stores()`)" if own else ""
@@ -371,10 +393,14 @@ class Thread(Renamed):
 
     @property
     def dead_locals(self) -> list[DeadLocal]:
-        """Local variables that hold an object and are no longer read. In compiled code, they do not hold the object."""
-        process = self.process
-        return [DeadLocal(frame, local, method, process.object_at(address))
-                for frame, local, method, address in self._world._native.idle(self.who)]
+        """Local variables that hold an object and are no longer read. In compiled code, they do not hold the object.
+        `DeadLocal.safepoint` says whether a real JVM could collect at this step."""
+        process, calls = self.process, self.calls
+        found = []
+        for frame, local, method, address, safepoint in self._world._native.idle(self.who):
+            names = [name for name, number in calls[len(calls) - 1 - frame]._names if number == local]
+            found.append(DeadLocal(frame, local, method, process.object_at(address), names[0] if names else None, safepoint))
+        return found
 
     def clear_local(self, local: DeadLocal) -> None:
         """Releases the object held by such a local variable, as compiled code does, so garbage collection can collect it."""
@@ -399,10 +425,17 @@ class Thread(Renamed):
 class DeadLocal:
     """A local variable that holds an object and is no longer read.
 
-    frame: counted from the outermost, 0."""
+    frame: counted from the outermost, 0.
+    name: the variable's name, if the class file has it (`javac -g`) and it is in scope.
+    safepoint: what lets a real JVM collect garbage at this step, with `method` compiled if the JVM is HotSpot: `"call"`,
+        `"method entry"`, `"loop back edge"`, `"return"`, `"branch"`, `"allocation"`, `"monitor enter"`, `"class linking"`, or
+        `"uncommon trap"`. None if it cannot collect here: compiled code has no safepoint at this step."""
 
-    def __init__(self, frame: int, local: int, method: str, held: object):
+    def __init__(self, frame: int, local: int, method: str, held: object, name: Optional[str] = None,
+                 safepoint: Optional[str] = None):
         self.frame, self.local, self.method, self.object = frame, local, method, held
+        self.name, self.safepoint = name, safepoint
 
     def __repr__(self) -> str:
-        return f"<local {self.local} of {self.method} holds {self.object!r}>"
+        at = f"safepoint: {self.safepoint}" if self.safepoint else "not at a safepoint"
+        return f"<local {self.name or self.local} of {self.method} holds {self.object!r}, {at}>"

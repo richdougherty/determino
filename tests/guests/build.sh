@@ -4,8 +4,8 @@ set -e
 cd "$(dirname "$0")"
 # A JVM that is given options so says it among its output.
 unset JAVA_TOOL_OPTIONS _JAVA_OPTIONS
-# One guest asks the JDK's own Unsafe, another its continuations.
-inside="--add-exports java.base/jdk.internal.misc=ALL-UNNAMED --add-exports java.base/jdk.internal.vm.annotation=ALL-UNNAMED --add-exports java.base/jdk.internal.vm=ALL-UNNAMED"
+# One guest asks the JDK's own Unsafe, another its continuations, and one has the Vector API.
+inside="--add-exports java.base/jdk.internal.misc=ALL-UNNAMED --add-exports java.base/jdk.internal.vm.annotation=ALL-UNNAMED --add-exports java.base/jdk.internal.vm=ALL-UNNAMED --add-modules jdk.incubator.vector"
 javac $inside --add-exports java.base/sun.net.dns=ALL-UNNAMED -g:lines -d classes ./*.java near/*.java far/*.java
 javac --enable-preview --release 21 -g:lines -d classes preview/*.java
 mkdir -p classes/META-INF/services
@@ -15,7 +15,7 @@ echo 'A file beside the classes.' > classes/loads.txt
 javac -nowarn -parameters -g:lines -d classes Told.java
 # With its locals' names.
 javac -g -d classes Evaluates.java
-for g in Arithmetic Library Wider Timed Streams Paths States Places Owners Bytes Layout Reflects Formats Elements Loads Handles Proxies Vars Dyn Notes Kept Fails Loaders Apart Carried Walks Resumes Zips Logs Cut Told Pairs Devices Wants Appends Digests Compared Agrees AgreesNoMore Unlinked Modes Copying; do java $inside -Dstdout.encoding=UTF-8 -cp classes $g > $g.expected 2>&1; done
+for g in Arithmetic Library Wider Timed Streams Paths States Places Owners Bytes Layout Reflects Formats Elements Loads Handles Proxies Vars Dyn Notes Kept Fails Loaders Apart Carried Walks Resumes Zips Logs Cut Told Pairs Devices Wants Appends Digests Compared Agrees AgreesNoMore Unlinked Modes Copying InheritedFields; do java $inside -Dstdout.encoding=UTF-8 -cp classes $g > $g.expected 2>&1; done
 # Wants was run on a machine without IPv6, as the model's are.
 # FileNames is held against what a real Windows Server 2025 and a macOS 15 printed, in onwindows and onmac.
 # OpenFiles and Winsock are held against what a real Windows 11 printed, in onwindows; nothing makes those files here.

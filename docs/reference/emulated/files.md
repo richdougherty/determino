@@ -233,6 +233,9 @@ On macOS, Java polls the directory every 2 seconds of machine time instead. For 
 `FileChannel.map`:
 
 - A mapping and its file share the same pages: a store is in the file, and in every other process that mapped it, on the step in which it reaches memory. On `x86`, a store waiting in a thread's buffer is not in the file yet.
+- A thread of another process can still load the value from before that step, wherever the processor allows it for two threads of one process. On `arm`, `power`, and `views`, `load_older` (step `older`) does this: a reader can see a flag that another process stored and then data from before the flag, unless it loads the flag with `getAcquire` or stronger. `x86` keeps the order of loads.
+- After a system call, a thread sees all that other processes had stored to mapped files by then: the lock of a file, or a message in a socket, orders the stores before it. This is stricter than the processors' rules for calls that share nothing, such as `getpid`.
+- Simplified, once two processes have mapped a file: a compare-and-swap in a mapped file is one step on `arm`, on `power` a store to a mapped file reaches all threads at once, and on `views` the stores of other processes are seen in the order in which they were made once a load acquires one of them.
 - What a call writes to the file is in the memory of all processes that mapped it.
 - `force` makes the pages of its range safe, and no others; unforced pages reach disk like any other contents.
 - Any thread that truncates a file or removes a mapping waits until none of the process's threads has anything on its way to memory: the kernel interrupts every processor running the process.

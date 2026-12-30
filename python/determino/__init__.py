@@ -24,9 +24,10 @@ from ._errors import DeterminoError, NativeMemoryError, NotModelled, NotReached
 from ._files import FileState
 from ._kept import kept
 from ._machine import Machine
+from ._native_library import JavaException, NativeCall, NativeLibrary
 from ._native_memory import NativeAccessError, NativeBlock, NativeSite
 from ._network import Datagram, Flow, InFlight, NetworkSummary, Sockets, SocketState
-from ._points import (ENDS, Point, allocates_memory, begins, blocks, changes_file, creates, frees_memory, instruction, line, method, place, reads_socket, returns, outputs, text,
+from ._points import (ENDS, Point, allocates_memory, begins, blocks, changes_file, creates, dead_local, frees_memory, instruction, line, method, place, reads_socket, returns, outputs, text,
                       throws, uses_memory, writes_socket)
 from ._process import Clearable, Process
 from ._profile import Profile, Steps
@@ -90,11 +91,14 @@ __all__ = [
     "HeapUsage",
     "Hold",
     "InFlight",
+    "JavaException",
     "LostUpdate",
     "Machine",
     "MonitorState",
     "NativeAccessError",
     "NativeBlock",
+    "NativeCall",
+    "NativeLibrary",
     "NativeMemoryError",
     "NativeSite",
     "NetworkSummary",
@@ -129,6 +133,7 @@ __all__ = [
     "changes_file",
     "class_name",
     "creates",
+    "dead_local",
     "debug",
     "fields",
     "frees_memory",

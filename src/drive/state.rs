@@ -31,14 +31,23 @@ impl World {
     ///   of the path like `200..300` gives those elements.
     /// - A path that leads nowhere is an error that names the keys where it went wrong.
     pub fn state(&self, path: &str, depth: usize) -> Result<Value, String> {
-        state_of(self, path, depth)
+        self.state_with(path, depth, MOST)
+    }
+
+    /// The same, where the first `most` elements of each longer array or object are given.
+    pub fn state_with(&self, path: &str, depth: usize, most: usize) -> Result<Value, String> {
+        state_with(self, path, depth, most)
     }
 }
 
 /// [`World::state`] for any value that can be written down.
 pub fn state_of<T: Serialize + ?Sized>(root: &T, path: &str, depth: usize) -> Result<Value, String> {
+    state_with(root, path, depth, MOST)
+}
+
+fn state_with<T: Serialize + ?Sized>(root: &T, path: &str, depth: usize, most: usize) -> Result<Value, String> {
     let path = path.trim_matches('/');
-    match root.serialize(Pick { all: path, rest: path, depth }) {
+    match root.serialize(Pick { all: path, rest: path, depth, most }) {
         Ok(v) | Err(Not::Cut(v)) => Ok(v),
         Err(Not::Words(w)) => Err(w),
     }
@@ -100,7 +109,7 @@ fn key_of<T: Serialize + ?Sized>(key: &T) -> Result<String, Not> {
             other => other.to_string(),
         }
     }
-    Ok(text(&written(key.serialize(Cut { depth: 4, peek: true, byte: None }))?))
+    Ok(text(&written(key.serialize(Cut { depth: 4, most: MOST, peek: true, byte: None }))?))
 }
 
 // The way there
@@ -111,6 +120,7 @@ struct Pick<'a> {
     /// What is left of the path.
     rest: &'a str,
     depth: usize,
+    most: usize,
 }
 
 impl<'a> Pick<'a> {
@@ -122,7 +132,7 @@ impl<'a> Pick<'a> {
     }
 
     fn here(&self) -> Cut<'static> {
-        Cut { depth: self.depth, peek: true, byte: None }
+        Cut { depth: self.depth, most: self.most, peek: true, byte: None }
     }
 
     fn plain(self, what: &str, v: Value) -> Result<Value, Not> {
@@ -147,12 +157,23 @@ impl<'a> Pick<'a> {
             return Ok(Way::Here(self.here().made(is_map, len, None)?));
         }
         if let Some((from, to)) = range(self.rest) {
-            let mut m = Made::new(self.depth, is_map, len);
+            let mut m = Made::new(self.depth, self.most, is_map, len);
             (m.from, m.to, m.stretch) = (from, to.max(from), true);
             return Ok(Way::Here(m));
         }
         let (all, rest, depth, at) = (self.all, self.rest, self.depth, self.so_far());
-        Ok(Way::On(Within { all, rest, depth, at, is_map, n: 0, key: None, keys: vec![], failed: None }))
+        Ok(Way::On(Within {
+            all,
+            rest,
+            depth,
+            most: self.most,
+            at,
+            is_map,
+            n: 0,
+            key: None,
+            keys: vec![],
+            failed: None,
+        }))
     }
 }
 
@@ -161,6 +182,7 @@ struct Within<'a> {
     all: &'a str,
     rest: &'a str,
     depth: usize,
+    most: usize,
     at: &'a str,
     is_map: bool,
     n: usize,
@@ -181,7 +203,7 @@ impl Within<'_> {
             None => None,
         };
         if let Some(rest) = rest {
-            match written(v.serialize(Pick { all: self.all, rest, depth: self.depth })) {
+            match written(v.serialize(Pick { all: self.all, rest, depth: self.depth, most: self.most })) {
                 // Nothing more is to be read.
                 Ok(found) => return Err(Not::Cut(found)),
                 Err(Not::Words(w)) => self.failed = Some(w),
@@ -432,6 +454,7 @@ objects!(Way<'_>);
 #[derive(Clone, Copy)]
 struct Cut<'c> {
     depth: usize,
+    most: usize,
     /// Where nothing more is to be written, a few plain values are still.
     peek: bool,
     /// Set if what is written is a byte.
@@ -440,7 +463,7 @@ struct Cut<'c> {
 
 impl Cut<'_> {
     fn made(self, is_map: bool, len: Option<usize>, variant: Option<&'static str>) -> Result<Made, Not> {
-        let mut m = Made::new(self.depth, is_map, len);
+        let mut m = Made::new(self.depth, self.most, is_map, len);
         m.variant = variant;
         if self.depth == 0 {
             (m.to, m.small) = if self.peek && !is_map { (SMALL, true) } else { (0, false) };
@@ -466,6 +489,8 @@ struct Made {
     /// Which elements are kept.
     from: usize,
     to: usize,
+    /// Of each longer one in it so many elements are given.
+    most: usize,
     /// These and no others were asked for.
     stretch: bool,
     /// Too deep: kept only if they are few and plain.
@@ -478,11 +503,11 @@ struct Made {
 }
 
 impl Made {
-    fn new(depth: usize, is_map: bool, len: Option<usize>) -> Made {
+    fn new(depth: usize, most: usize, is_map: bool, len: Option<usize>) -> Made {
         let (items, fields) = (vec![], Map::new());
         let (variant, key) = (None, None);
         let (stretch, small, bytes) = (false, false, false);
-        Made { depth, is_map, variant, len, from: 0, to: MOST, stretch, small, n: 0, bytes, key, items, fields }
+        Made { depth, is_map, variant, len, from: 0, to: most, most, stretch, small, n: 0, bytes, key, items, fields }
     }
 
     fn write<T: Serialize + ?Sized>(&mut self, v: &T) -> Result<Option<Value>, Not> {
@@ -491,7 +516,8 @@ impl Made {
         let mut found = None;
         if n >= self.from && n < self.to || n == 0 && !self.is_map {
             let byte = Cell::new(false);
-            let inner = Cut { depth: self.depth.saturating_sub(1), peek: !self.small, byte: Some(&byte) };
+            let inner =
+                Cut { depth: self.depth.saturating_sub(1), most: self.most, peek: !self.small, byte: Some(&byte) };
             let v = written(v.serialize(inner))?;
             self.bytes |= n == 0 && byte.get();
             if self.small && (v.is_object() || v.is_array()) {
@@ -505,7 +531,7 @@ impl Made {
     /// Once all that is kept is there and the number of the rest is known, nothing more is read.
     fn ends_early(&mut self) -> Result<(), Not> {
         if self.n >= self.to && (self.stretch || self.len.is_some()) {
-            let all = std::mem::replace(self, Made::new(0, false, None));
+            let all = std::mem::replace(self, Made::new(0, 0, false, None));
             return Err(Not::Cut(all.whole()));
         }
         Ok(())
@@ -780,5 +806,7 @@ mod tests {
         assert_eq!(state_of(&all, "1/5", 1), Ok(json!(1)));
         assert_eq!(state_of(&all, "0", 1).unwrap()["first"].as_array().map(Vec::len), Some(MOST));
         assert!(read.get() < 3 * MOST, "{} elements were read", read.get());
+        let all = state_with(&all, "0", 1, usize::MAX).unwrap();
+        assert_eq!(all.as_array().map(Vec::len), Some(100_000), "all of them, and nothing about how many");
     }
 }

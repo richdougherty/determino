@@ -85,6 +85,18 @@ Two states remain. Even after the program prints `"saved"`, the old colour may s
 
 `hold=["disk"]` matters. Without it, the disk processes pending work as soon as no thread can proceed, leaving little that can be lost by the end.
 
+To see only what is on the disk at the moment, cut the power of a copy. `list_files` shows the same per file, as numbers of unsaved pages:
+
+```python
+after = world.copy()
+after.machines[0].fail_power()
+print(jvm.read_file("/data/settings"), after.machines[0].read_file("/data/settings"))
+```
+
+```text
+b'colour=blue' b'colour=red'
+```
+
 ## Testing recovery after a power cut
 
 Given one of these states, `fail_power` restarts the machine with it. Run this on a copy (`world.copy()`) for each state to check whether the program exits with status 0:

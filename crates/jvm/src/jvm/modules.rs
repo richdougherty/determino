@@ -167,6 +167,7 @@ pub fn is_option(text: &str) -> bool {
         || text == PREVIEW
         || text == "-XX:+EnableDynamicAgentLoading"
         || is_of_memory(text)
+        || crate::jvm::vectors::is_of_vectors(text)
         || [MODULE_PATH, MAIN_MODULE].iter().any(|o| text.starts_with(o))
         || OPTIONS.iter().any(|o| text.starts_with(o.0))
 }
@@ -208,7 +209,7 @@ impl Jvm {
             self.given.push(text.into());
             return Ok(());
         }
-        if let Some(done) = self.memory_option(text) {
+        if let Some(done) = self.memory_option(text).or_else(|| self.vector_option(text)) {
             self.given.push(text.into());
             return done;
         }

@@ -252,6 +252,7 @@ impl World {
             Ended::Blocked => ("blocked", None, None),
             Ended::Long | Ended::Interrupted => ("limit", None, None),
             Ended::Scripted(who) => ("scripted", Some(who), None),
+            Ended::Native(who) => ("native call", Some(who), None),
         };
         let diagnostics = if reason == "reached" || reason == "scripted" { vec![] } else { self.0.diagnostics(&run) };
         let by_thread = |(t, n): (Who, u64)| object([("thread", id(t)), ("steps", (n as f64).into())]);
@@ -487,9 +488,10 @@ impl World {
         Ok(self.0.machines[m as usize].disk_latency as f64)
     }
 
-    /// What is at a path of the world's own state, so many levels deep.
-    pub fn state(&self, path: &str, depth: u32) -> Result<JsValue> {
-        self.0.state(path, depth as usize).map(|v| json(&v)).map_err(wrong)
+    /// What is at a path of the world's own state, so many levels deep, and the first `most` elements of each list.
+    pub fn state(&self, path: &str, depth: u32, most: f64) -> Result<JsValue> {
+        // Infinity is all of them.
+        self.0.state_with(path, depth as usize, most as usize).map(|v| json(&v)).map_err(wrong)
     }
 
     /// What differs from an earlier copy, and the same in lines as `shown`.

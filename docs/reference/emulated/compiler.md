@@ -16,7 +16,7 @@ Wherever C2 could do one thing or another, there is a choice. A compile takes a 
 In Python:
 
 - `machine.compile("Main.run")` compiles a method; later calls run that code. As on a real JVM, paths the method has never reached are left to the interpreter, so run the method once first.
-- `machine.compile(method, number)` or `machine.compile(method, branch=1)` sets the choices. `determino.CHOICES` names the kinds: `loop`, `poll`, `branch`, `call`, `nested`, `load`, `store`, `leaves`, `lock`, `object`, `index`, `place`, `next`, `vector`. A value is a 0-based index, or a function of the text describing what a choice is about.
+- `machine.compile(method, number)` or `machine.compile(method, branch=1)` sets the choices. `determino.CHOICES` names the kinds: `loop`, `poll`, `branch`, `call`, `nested`, `receiver`, `load`, `store`, `leaves`, `lock`, `object`, `index`, `place`, `next`, `vector`. A value is a 0-based index, or a function of the text describing what a choice is about.
 - The result has `number` and `choices`.
 - `machine.compile_variants(method, "load", "store")` gives the choice numbers for all distinct compiled versions produced by varying those kinds. It is an error if there are more than `max_variants`.
 - `machine.code(method)` shows the method's instructions and those of each compile, formatted for reading.
@@ -55,12 +55,19 @@ If a check in compiled code fails (null, index, division by zero, cast, or a bra
 - Loops stay as written, or have the test moved to the end, the first iteration peeled, two or four iterations unrolled in a row, or groups of two or four iterations combined under one test (in which case only the group's last store to a field is emitted). Counted loops may have no poll.
 - Where iterations are grouped (the three highest values of `loop`: by two, four, then eight), C2 can turn their accesses to an array into [vector instructions](#vector-instructions) with `vector=1`. The index checks of a group are then made before its first access. Accesses to different elements of one array no longer hold each other, so whole instructions can change places too (the choice `next`).
 - A lock that the thread already holds is omitted. Two consecutive locked regions on the same object become one.
-- In an object that never leaves its method, locks, volatile fields, and the constructor's fence enforce no ordering.
+- In an object that never leaves its method, or that only another such object refers to, locks, volatile fields, and the constructor's fence enforce no ordering.
 - The stores that initialize a new object (its constructor's, before anything else uses the object) stay where the object is made. A later store to the same field does not replace them, and they are not placed after the object is handed on.
 - On ARM and POWER, a store-store barrier follows the allocation of an object that other threads can reach, after the stores that initialize it. A thread that finds the object in a plain field therefore sees what its constructor stored. Java itself promises this only for final fields. The barrier is left out if the constructor ends in one of its own, as with a final field.
 - Methods are inlined if everything they call can be inlined as well and they allocate no objects. Virtual methods are inlined with a check if only one target method is possible.
 - Methods that would still contain calls, or that allocate objects, are inlined if a script asks for it: `machine.compile(method, nested=1)`. HotSpot decides this by how often each call ran and how large the methods are. Inlining matters for races, since a call that stays a call holds all loads and stores in place: inlined, the stores of a constructor can come after the store that publishes the object.
+- Where several classes have the method, the call stays a call unless a script names the class whose method is inlined: `machine.compile(method, receiver="DirectByteBuffer")`. HotSpot takes the classes that it saw at the call. An object of another class leaves the compiled code for the interpreter, as when HotSpot saw only one class or two. With `receiver="DirectByteBuffer or a call"` it gets a call, as when HotSpot saw more.
 - Stack traces, `StackWalker`, and thread dumps show inlined methods whenever the thread is in a call.
+
+### Buffers and memory segments
+
+With `nested=1` and `receiver="DirectByteBuffer"` (or `"HeapByteBuffer"`), a `getInt` or `putInt` of a `ByteBuffer` is inlined down to the instruction that accesses the memory, with the checks of the index and of the arena before it. The rules for [plain accesses by `Unsafe`](#plain-accesses-by-unsafe) apply to that instruction. The byte order is checked after a load, which holds the load before all that follows it.
+
+A thread that closes a shared arena waits until every other thread can be looked at. In compiled code that is at a poll or a call, never between the check of the arena and the access. A thread that waits at a poll of a loop with such accesses continues in the interpreter and checks the arena again, so its next access throws `IllegalStateException`.
 
 ### Plain accesses by `Unsafe`
 
@@ -92,7 +99,7 @@ A class is known from the declared type of a parameter, a field or a method's re
 
 Our model cannot reproduce some things that real C2 may do:
 
-- an object that stays in its method but is stored in another such object, merged with another value, or locked across a call: it counts as escaping;
+- an object that stays in its method but is stored in an array, merged with another value, or locked across a call: it counts as escaping;
 - compiled exception handlers: here execution continues in the interpreter;
 - counted loops other than an `int` stepping up or down by a constant to a fixed limit: here they keep their polls and their iterations are not grouped;
 - inlining of an access by a `VarHandle` that is not a constant (C2 leaves a call there as well), of the bitwise modes and the acquire and release forms of `getAndAdd` and `getAndSet`, and of `getAndAdd` for types other than `int` and `long`: each stays a call, which nothing moves past;
@@ -188,7 +195,7 @@ The machine also has code of its own for `String.equals`, which HotSpot does not
 - When the machine [compiles](#how-it-works) a method, calls to methods that only calculate, to `getChar` and `putChar`, and to `String.equals` are inlined from the JDK's Java code.
 - Results, exceptions, and messages are the same both ways, compared with real JDKs 21 and 25 at lengths around a block's end.
 - The field `W` of the JDK's digest objects, a work array of the Java code, stays null when the intrinsic runs, as it does with HotSpot's.
-- HotSpot's intrinsics for several blocks of a cipher at once are not implemented: the JDK's Java code loops from block to block. Intrinsics for ML-KEM and ML-DSA, for sorting, and for the Vector API are not implemented either.
+- HotSpot's intrinsics for several blocks of a cipher at once are not implemented: the JDK's Java code loops from block to block. Intrinsics for ML-KEM and ML-DSA, for sorting, and for the [Vector API](jvm.md#the-vector-api) are not implemented either.
 - `CRC32` and `Adler32` have no Java code. When switched off, HotSpot uses zlib's C code; here nothing changes when switched off.
 - For 216 bytes or more, `CRC32C` loads bytes in the order of HotSpot's code on x86: three adjacent pieces of 2,048, 592, or 72 bytes each, reading four bytes from each in turn. As a result, it can observe a later store by another thread and miss an earlier one, which the Java code cannot do on x86.
 

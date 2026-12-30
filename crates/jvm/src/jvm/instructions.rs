@@ -482,6 +482,11 @@ pub enum Ins {
     StaticBase,
     /// The Field objects of a class, or of its public ones alone.
     FieldsOf,
+    /// OpenJ9's: those of the public fields that a class has or inherits. Or, for a class and a name, the first of that
+    /// name, or null.
+    InheritedFields {
+        named: bool,
+    },
     /// The Method objects of a class, or its Constructor objects.
     MethodsOf(bool),
     /// An object, an array of arguments, a class and the number of one of its methods: calls it as reflection does.
@@ -492,6 +497,9 @@ pub enum Ins {
     AboutMember(crate::jvm::native::reflect::Told),
     /// The name of a library's file: the same if it is one of the JDK's, which are built in here, or else null.
     BuiltIn,
+    /// A native method of the program's: a script does it, if the program has loaded a library that the script plays. If
+    /// not, no library has it.
+    Native,
     AboutClass(About),
     /// What the JVM is told of modules, or asked.
     Modules(crate::jvm::modules::Told),
@@ -553,6 +561,8 @@ pub enum Ins {
     IsInstance,
     IsAssignable,
     IsArray,
+    /// Of a class: how many of it a vector has.
+    Lanes,
     IsInterface,
     IsPrimitive,
     ComponentType,

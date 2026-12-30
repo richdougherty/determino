@@ -1,0 +1,24 @@
+I: I.x I.i
+  x of I
+J: J.j J.j2 I.x I.i
+  x of I
+L: L.l K.k K.x J.j J.j2 I.x I.i
+  x of K
+A: A.x A.s A.a M.m
+  x of A
+B: B.b B.bs B.x2 A.x A.s A.a J.j J.j2 I.x I.i M.m
+  x of A
+C: C.c C.a B.b B.bs B.x2 A.x A.s A.a K.k K.x J.j J.j2 I.x I.i M.m
+  x of A
+D: D.d A.x A.s A.a L.l K.k K.x J.j J.j2 I.x I.i M.m
+  x of A
+E: A.x A.s A.a I.x I.i M.m
+  x of A
+F: F.f K.k K.x J.j J.j2 I.x I.i M.m
+  x of K
+G: G.g F.f K.k K.x J.j J.j2 I.x I.i M.m
+  x of K
+int[]: 
+  x
+int: 
+  x

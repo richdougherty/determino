@@ -12,7 +12,7 @@ NAMES = {
     "in_order": "sequentially_consistent", "quick": "fast_forward", "would_clear": "clearable_references",
     # Thread and View
     "alone": "run_alone", "put_off": "defer", "high_first": "access_high_first", "element_first": "access_element_first",
-    "partly": "partial_io", "short": "short_io", "wake": "spurious_wakeup", "forget": "clear_local", "idle_locals": "dead_locals", "inside": "on_stack",
+    "partly": "partial_io", "short": "short_io", "wake": "spurious_wakeup", "forget": "clear_local", "dead_locals": "dead_locals", "inside": "on_stack",
     "on_its_way": "pending_stores",
 }
 

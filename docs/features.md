@@ -14,7 +14,7 @@
 | [Language and bytecode](#language-and-bytecode) | 9 | 1 |  |  |  |
 | [Threads](#threads) | 7 |  |  |  |  |
 | [Memory and garbage collection](#memory-and-garbage-collection) | 5 |  | 1 |  |  |
-| [JDK standard library](#jdk-standard-library) | 15 | 3 | 4 |  |  |
+| [JDK standard library](#jdk-standard-library) | 16 | 4 | 3 |  |  |
 | [Compilers](#compilers) | 5 | 6 | 1 |  |  |
 | [Files and disks](#files-and-disks) | 5 | 2 | 3 |  |  |
 | [Network, clocks, and processes](#network-clocks-and-processes) | 9 | 1 |  |  | 1 |
@@ -161,9 +161,10 @@ Each has at least one program whose output matches a real JVM.
 | 🟡 | Images | create, read, and write PNG, GIF, and BMP; no drawing |
 | 🟡 | Preferences | Linux only |
 | ✅ | Foreign memory |  |
-| ⬜ | Foreign functions, JNI | a script could simulate the library, like a scripted program |
+| 🟡 | JNI libraries | a script supplies the native methods as Python functions; no calls back into Java |
+| ⬜ | Foreign functions | a script could simulate the library, like a scripted program |
 | ✅ | Java agents | `-javaagent`, attach, and new versions of the program's and the JDK's classes; Mockito 5 and JaCoCo run. [More](reference/emulated/jvm.md#java-agents) |
-| ⬜ | Vector API |  |
+| ✅ | Vector API | runs lane by lane, as in HotSpot's interpreter. [More](reference/emulated/jvm.md#the-vector-api) |
 | ⬜ | Flight Recorder | behaves like a JVM built without it |
 | ⬜ | Swing and AWT windows |  |
 | ✅ | RMI and remote management |  |

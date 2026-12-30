@@ -113,7 +113,7 @@ test("a whole number of the state is exact, however large", () => {
   for (const t of threads) t.until("ends");
   const all = [];
   const walk = (v) => (v && typeof v === "object" ? Object.values(v).forEach(walk) : all.push(v));
-  walk(world.native.state("machines/0/processes/0/memory/backend/Views/history", 4));
+  walk(world.state("machines/0/processes/0/memory/backend/Views/history", 4));
   assert.ok(all.some((v) => typeof v === "bigint" && v >> 32n === 0xffffffffn), all.join());
   assert.ok(all.every((v) => typeof v !== "number" || Number.isSafeInteger(v)));
 });

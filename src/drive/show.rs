@@ -44,7 +44,8 @@ impl World {
     fn idle_shown(&self, m: u32, p: u32, i: &DeadLocal) -> String {
         let Some(j) = self.jvm(m, p) else { return String::new() };
         let class = j.class_of_object(i.object).unwrap_or("");
-        format!("local {} of {} holds {class} {}", i.local, j.name_of(i.method).unwrap_or_default(), i.object)
+        let at = i.safepoint.map_or("not at a safepoint".into(), |s| format!("safepoint: {}", s.name()));
+        format!("local {} of {} holds {class} {}, {at}", i.local, j.name_of(i.method).unwrap_or_default(), i.object)
     }
 
     /// What a step is, in the program's words.

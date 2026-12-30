@@ -239,7 +239,9 @@ fn run(w: &mut History, words: &[&str]) -> Result<Vec<String>, Failure> {
         Ended::Rests => ("idle", String::new(), String::new()),
         Ended::Blocked => ("blocked", String::new(), String::new()),
         // Nothing interrupts one from Java, and no process waits there for a script.
-        Ended::Long | Ended::Interrupted | Ended::Scripted(_) => ("limit", String::new(), String::new()),
+        Ended::Long | Ended::Interrupted | Ended::Scripted(_) | Ended::Native(_) => {
+            ("limit", String::new(), String::new())
+        }
     };
     // The time is that of the machine whose clock went furthest; then each thread that had steps, and how many.
     let nanoseconds = told.nanoseconds.iter().max().copied().unwrap_or(0);

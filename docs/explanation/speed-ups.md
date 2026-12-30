@@ -1,6 +1,6 @@
 # Speed-ups that aren't made
 
-Control high costs in the script or the test driver: use `settle`, use a less precise memory for that run, or skip steps that lead nowhere new. In a component:
+Control high costs in the script or the test driver: use `flush_stores()`, use a less precise memory for that run, or skip steps that lead nowhere new. In a component:
 
 - Make a simple speed-up directly if it plainly gives the same result.
 - For any other speed-up, keep the plain component as it is, and place a second, optimised variant beside it. Trust the plain component, and check the optimised one against it.

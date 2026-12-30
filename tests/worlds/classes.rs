@@ -15,6 +15,13 @@ fn reflection_and_a_failed_initializer_give_a_real_jvms_output() {
 }
 
 #[test]
+fn inherited_fields_come_in_a_real_jvms_order() {
+    let mut w = java("InheritedFields", Memory::plain());
+    w.run_cooperative(u64::MAX).unwrap();
+    assert_eq!(w.console(0), include_str!("../guests/InheritedFields.expected"));
+}
+
+#[test]
 fn arrays_by_reflection_give_a_real_jvms_output() {
     let mut w = java("Elements", Memory::plain());
     w.run_cooperative(u64::MAX).unwrap();

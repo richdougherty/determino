@@ -14,7 +14,7 @@ These items were tested with JDK 21.0.13 and 25.0.5 for Linux, with the same beh
 
 ## Differences from a real JVM
 
-- **Libraries with native code** (JNI) cannot be loaded and throw `UnsatisfiedLinkError`.
+- **Libraries with native code** (JNI) cannot be loaded and throw `UnsatisfiedLinkError`, unless [a script supplies their methods](../guides/native-libraries.md). Such a method cannot call back into Java, and its thread's earlier stores are in memory before it begins, also on OpenJ9, which has no barrier there.
 - **Native code via `java.lang.foreign`** cannot be called: `Linker.nativeLinker()` throws `UnsupportedOperationException`, just as on a real JVM for a processor without a JDK linker.
 - **No Java Flight Recorder**, just as on a JVM built without it: `FlightRecorder.isAvailable()` returns false, `new Recording()` throws `IllegalStateException`, and the program's own events do nothing.
 - **Class files older than Java 6** (before version 50) are not verified. A class file that a real JVM rejects may run. The JDK's own classes are not verified either, here or on a real JVM.
@@ -38,7 +38,7 @@ These items were tested with JDK 21.0.13 and 25.0.5 for Linux, with the same beh
 - Everything a compiler may do. HotSpot's C1 and C2 are present only where the script asks for them, and C2 only with [these choices](emulated/compiler.md).
 - HotSpot 21's code for looping over multiple blocks of a SHA-2 digest: in HotSpot 21 no collection occurs between two blocks of one `update`, whereas here one can. Its [intrinsics](emulated/compiler.md#hotspots-intrinsics) for one block are present.
 - Memory of older processors or other vendors than [the ones available](emulated/memory.md): there is no RISC-V or s390x.
-- Delayed visibility of a store to a mapped file between processes: every process sees it in the step in which it reaches the storing process's memory. This applies even on ARM and POWER, where a real processor can let another process see it later or see two stores in a different order.
+- On POWER and 32-bit ARM, two processes that see two stores to a mapped file in opposite orders: a store reaches all threads of all processes [at the same step](emulated/files.md#mapped-files). A load can still read a value from before it.
 
 ## Libraries
 

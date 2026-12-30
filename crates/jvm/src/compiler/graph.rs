@@ -371,22 +371,33 @@ impl<'m> Graph<'m> {
             simple = g.clone();
             simple.tidy(jvm)?;
         }
-        for (n, accesses) in simple.stay_here(jvm) {
-            if draw.pick(About::Object, 2, || format!("{} doesn't leave", simple.named(jvm, n))) == 0 {
-                which += 1;
-                stay.extend(accesses.into_iter().map(|a| (a, which)));
+        // With those known, what they were given is found again behind a volatile access too: then an object that only they
+        // have stays as well, and so on.
+        let mut asked = BTreeSet::new();
+        loop {
+            let new_ones: Vec<_> =
+                simple.stay_here(jvm).into_iter().filter(|(n, _)| asked.insert(simple.nodes[*n].at)).collect();
+            let before = which;
+            for (n, accesses) in new_ones {
+                if draw.pick(About::Object, 2, || format!("{} doesn't leave", simple.named(jvm, n))) == 0 {
+                    which += 1;
+                    stay.extend(accesses.into_iter().map(|a| (a, which)));
+                }
             }
+            if which == before {
+                return Ok((g, draw));
+            }
+            let (again, drawn) = Graph::with(jvm, memory, method, entry, &new, stay.clone(), &classes)?;
+            // The draw that goes on is the first reading's: all have to have asked the same.
+            let same = drawn.choices.iter().zip(&draw.choices).all(|(a, b)| (a.about, a.of) == (b.about, b.of));
+            if !same || drawn.choices.len() + which_asked(&draw) != draw.choices.len() {
+                return stop("a compile whose second reading asks other choices than its first");
+            }
+            simple = again.clone();
+            simple.tidy(jvm)?;
+            simple.takes_what_objects_were_given(jvm)?;
+            g = again;
         }
-        if which == 0 {
-            return Ok((g, draw));
-        }
-        let (again, drawn) = Graph::with(jvm, memory, method, entry, &new, stay, &classes)?;
-        // The draw that goes on is the first reading's: both have to have asked the same.
-        let same = drawn.choices.iter().zip(&draw.choices).all(|(a, b)| (a.about, a.of) == (b.about, b.of));
-        if !same || drawn.choices.len() + which_asked(&draw) != draw.choices.len() {
-            return stop("a compile whose second reading asks other choices than its first");
-        }
-        Ok((again, draw))
     }
 
     fn with(
@@ -446,8 +457,8 @@ impl<'m> Graph<'m> {
     }
 
     /// The new objects that nobody else can come by, and the accesses to each. Simple: if all that is ever
-    /// done with one is to load from it, to store to it, to lock it and to look at what it is; and if no call that isn't
-    /// taken in comes while it is locked.
+    /// done with one is to load from it, to store to it, to lock it, to look at what it is, and to store it in an object that
+    /// is known to stay, from which nothing loads it any more; and if no call that isn't taken in comes while it is locked.
     fn stay_here(&self, jvm: &Jvm) -> Vec<(N, Vec<usize>)> {
         let users = self.users();
         let there: BTreeSet<B> = self.blocks_there().into_iter().collect();
@@ -459,15 +470,18 @@ impl<'m> Graph<'m> {
             };
             node.op == Op::Result && made.is_some_and(|c| jvm.classes[c as usize].init == Init::Done)
         };
+        let loaded_from = |n: N| if let Op::Load(_, s) = self.nodes[n].op { Some(s) } else { None };
+        let loaded: BTreeSet<Slice> = self.alive().into_iter().filter_map(loaded_from).collect();
+        let is_kept = |s: &Slice| s.own != 0 && !loaded.contains(s);
         let stays = |n: &N| {
             users.get(n).into_iter().flatten().all(|u| match *u {
                 User::Node(u) => match &self.nodes[u].op {
                     Op::Load(Ins::GetAt(..), _) | Op::Store(Ins::PutAt(..), _) => false,
                     Op::Load(..) | Op::Wide(_) | Op::Free | Op::Pure(_) => true,
                     // Into one of its own fields. What is stored in a field that is static anybody can find.
-                    Op::Store(..) => {
+                    Op::Store(_, slice) => {
                         let of = &self.nodes[u].of;
-                        of.len() > 1 && !of[1..].contains(n)
+                        of.len() > 1 && (!of[1..].contains(n) || is_kept(slice) && of[0] != *n)
                     }
                     _ => false,
                 },
@@ -1013,10 +1027,29 @@ impl<'m> Graph<'m> {
                         continue;
                     }
                     depth = before;
-                    let to = self.taken_in(jvm, ins, part)?.filter(|to| match to.1 {
-                        false => draw.pick(About::Call, 2, || named(jvm)) == 0,
-                        true => draw.pick(About::Nested, 2, || named(jvm)) == 1,
-                    });
+                    let mut others = Others::Leave;
+                    let to = match (ins, self.only_method(jvm, ins)) {
+                        (Ins::CallVirtual(s, m) | Ins::CallInterface(s, m, _), None) => {
+                            let all = each_one(jvm, s, m);
+                            // OpenJ9's code has a call for the others.
+                            let ways = if self.by_statements { 1 } else { 2 };
+                            let what = || receivers(jvm, &named(jvm), &all, ways);
+                            match draw.pick(About::Receiver, ways * all.len() + 1, what) {
+                                0 => None,
+                                n => {
+                                    if self.by_statements || n > all.len() {
+                                        others = Others::Call;
+                                    }
+                                    self.fits_in(jvm, all[(n - 1) % all.len()], part)?
+                                }
+                            }
+                        }
+                        (_, Some(m)) => self.fits_in(jvm, m, part)?.filter(|to| match to.1 {
+                            false => draw.pick(About::Call, 2, || named(jvm)) == 0,
+                            true => draw.pick(About::Nested, 2, || named(jvm)) == 1,
+                        }),
+                        _ => None,
+                    };
                     let Some((m, _)) = to else {
                         let gives = gives(jvm, m)?;
                         depth -= given;
@@ -1027,7 +1060,14 @@ impl<'m> Graph<'m> {
                         let m = &jvm.methods[m as usize];
                         (m.flags | jvm.classes[m.class as usize].flags) & FINAL != 0
                     };
+                    let mut miss = None;
                     match ins {
+                        Ins::CallVirtual(s, _) | Ins::CallInterface(s, ..) if others == Others::Call => {
+                            let (fails, on) = (self.after(b), self.after(b));
+                            let is_it = Ins::Unless(Check::Has(s, m), 0);
+                            (self.blocks[b].end, self.blocks[b].at) = (End::Branch(is_it, vec![of[0]], fails, on), at);
+                            (miss, b) = (Some(fails), on);
+                        }
                         // Where no class can have another method there is nothing to ask.
                         Ins::CallVirtual(_, named) if named == m && is_only(m) => {}
                         Ins::CallVirtual(s, _) | Ins::CallInterface(s, ..) => {
@@ -1063,6 +1103,15 @@ impl<'m> Graph<'m> {
                         } else {
                             self.held.pop();
                         }
+                    }
+                    if let Some(miss) = miss {
+                        let (gives, mut above) = (gives(jvm, m)?, depth);
+                        let called = self.ends_in_call(miss, ins, of, gives, true, at, &mut above);
+                        for s in 0..gives as usize {
+                            let n = self.read(called, Var::Stack(part, depth + s));
+                            self.write(called, Var::Stack(to, s), n);
+                        }
+                        self.goes(called, go_on);
                     }
                     self.all_known(go_on);
                     if self.blocks[go_on].before.is_empty() {
@@ -1364,17 +1413,17 @@ impl<'m> Graph<'m> {
         self.check_at(next, Check::Kept, vec![], at, at.1 + 1, *depth, &live)
     }
 
-    /// The method that a call comes to, if its code can be taken in, and whether that still has calls of its own or
-    /// makes objects.
-    fn taken_in(&mut self, jvm: &mut Jvm, ins: Ins, part: usize) -> Result<Option<(u32, bool)>, Stop> {
-        let m = match ins {
-            Ins::Call(m) | Ins::CallDirect(m) => m,
-            Ins::CallVirtual(s, m) | Ins::CallInterface(s, m, _) => match only_one(jvm, s, m) {
-                Some(m) => m,
-                None => return Ok(None),
-            },
-            _ => return Ok(None),
-        };
+    /// The method that a call comes to, if there is but one.
+    fn only_method(&self, jvm: &Jvm, ins: Ins) -> Option<u32> {
+        match ins {
+            Ins::Call(m) | Ins::CallDirect(m) => Some(m),
+            Ins::CallVirtual(s, m) | Ins::CallInterface(s, m, _) => only_one(jvm, s, m),
+            _ => None,
+        }
+    }
+
+    /// The method, if its code can be taken in, and whether that still has calls of its own or makes objects.
+    fn fits_in(&mut self, jvm: &mut Jvm, m: u32, part: usize) -> Result<Option<(u32, bool)>, Stop> {
         let mut callers = vec![self.parts[part].method];
         let mut p = part;
         while p != 0 {
@@ -1389,6 +1438,40 @@ impl<'m> Graph<'m> {
             Fits::WithCalls => Some((m, true)),
         })
     }
+}
+
+/// What compiled code has for an object of another class than the one whose method it has taken in.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Others {
+    Leave,
+    Call,
+}
+
+/// The methods that the classes with objects have for a selector, in the order in which the classes were linked.
+fn each_one(jvm: &Jvm, selector: u32, m: u32) -> Vec<u32> {
+    let above = jvm.methods[m as usize].class;
+    let mut found = vec![];
+    for c in (0..jvm.classes.len() as u32).filter(|c| jvm.is_a(*c, above)) {
+        let class = &jvm.classes[c as usize];
+        if class.flags & ABSTRACT != 0 || class.init == Init::No || jvm.needs_check(c) {
+            continue;
+        }
+        let Ok(i) = class.virtuals.binary_search_by_key(&selector, |v| v.0) else { continue };
+        let m = class.virtuals[i].1;
+        if !found.contains(&m) {
+            found.push(m);
+        }
+    }
+    found
+}
+
+/// The call, and which way is which class's: with a call for the others, or leaving the code.
+fn receivers(jvm: &Jvm, call: &str, all: &[u32], ways: usize) -> String {
+    let class = |m: &u32| jvm.classes[jvm.methods[*m as usize].class as usize].name.replace('/', ".");
+    let each = all.iter().map(|m| if ways > 1 { class(m) } else { class(m) + " or a call" });
+    let more = all.iter().filter(|_| ways > 1).map(|m| class(m) + " or a call");
+    let each: Vec<_> = (1..).zip(each.chain(more)).map(|(n, of)| format!("{n} {of}")).collect();
+    format!("{call}: {}", each.join(", "))
 }
 
 /// Whether a method's code can be taken in where it is called.
@@ -1567,7 +1650,7 @@ fn fits(jvm: &mut Jvm, m: u32, callers: &mut Vec<u32>) -> Result<Fits, Stop> {
         return Ok(Fits::Not);
     }
     // Simple: the JVM looks for the frames of these.
-    let looked_for = jvm.member_of(of).is_some_and(|m| m.reserved || m.scoped || m.veiled || m.of_form);
+    let looked_for = jvm.member_of(of).is_some_and(|m| m.reserved || m.veiled || m.of_form);
     if looked_for || of.name.contains(".runWith(") {
         return Ok(Fits::Not);
     }

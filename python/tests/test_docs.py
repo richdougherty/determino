@@ -46,17 +46,19 @@ def java(blocks, directory):
 def without_jdk_lines(text):
     """The text without what differs between builds of a JDK: the line numbers of its own classes, and addresses, of which
     more or fewer are taken when the program begins."""
-    text = re.sub(r"^WARNING: .*sun\.misc\.Unsafe.*\n|^WARNING: Please consider reporting .*\n", "", text, flags=re.M)  # Of JDK 25.
+    text = re.sub(r"^WARNING: .*\n(?:\n(?!WARNING))?", "", text, flags=re.M)  # Of JDK 25.
     return re.sub(r"\b[4-9]\d{5}\b", "ADDRESS", re.sub(r"\b((?:java|jdk|sun)\.[\w.$<>]+(?:\(\w+\.java)?):\d+", r"\1", text)).strip()
 
 
 class Samples(unittest.TestCase):
     def run_page(self, page):
-        blocks = BLOCK.findall(page.read_text(encoding="utf-8"))
+        text_of_page = page.read_text(encoding="utf-8")
+        blocks = BLOCK.findall(text_of_page)
         if not any(words in ("python", "commands") for words, _ in blocks):
             return
         # Samples of what only some systems do; and the emulated machine has the system of JAVA_HOME's JDK.
         release = pathlib.Path(os.environ.get("JAVA_HOME", ""), "release")
+        is_21 = not release.exists() or 'JAVA_VERSION="21' in release.read_text(encoding="utf-8")
         system = re.search('OS_NAME="(.*)"', release.read_text(encoding="utf-8")) if release.exists() else None
         without = {"files.md": ("Darwin", "Windows"), "started-programs.md": ("Windows",), "failures.md": ("Darwin", "Windows"), "power-cuts.md": ("Windows",), "java-command.md": ("Darwin" if sys.platform == "linux" else "Linux", "Windows")}.get(page.name, ())
         if system and system[1] in without:
@@ -100,6 +102,8 @@ class Samples(unittest.TestCase):
                 with contextlib.redirect_stdout(out):
                     exec(compile(body, f"{page.name}, sample {i}", "exec"), names)
                 if i + 1 < len(blocks) and blocks[i + 1][0] == "text":
+                    if f"On JDK 21, this prints:\n\n```text\n{blocks[i + 1][1]}" in text_of_page and not is_21:
+                        continue
                     printed = out.getvalue().replace("\r\n", "\n")
                     self.assertEqual(without_jdk_lines(blocks[i + 1][1]), without_jdk_lines(printed), f"{page}, sample {i}")
             os.chdir(before)

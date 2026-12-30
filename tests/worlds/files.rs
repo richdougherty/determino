@@ -2,9 +2,10 @@
 
 use crate::support::*;
 use determino::disk::Disk;
-use determino::drive::{java_machine_on, Who};
+use determino::drive::{java_machine_on, Point, Run, Who};
 use determino::guest::Request;
 use determino::jvm::image::Image;
+use determino::memory::mapped::FILES;
 use determino::memory::Memory;
 use determino::world::{Step, World};
 use std::collections::{BTreeMap, BTreeSet};
@@ -402,6 +403,84 @@ fn two_processes_meet_in_a_file_that_both_have_mapped() {
     w.machines[0].start(memory, program);
     w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), "both are here\n".repeat(2));
+}
+
+/// What the reader of a mailbox makes of the flag and the data, the writer being done: all it can be if one of its loads,
+/// or none, takes a value from before that.
+fn mail(memory: &str, how: &'static str) -> BTreeSet<String> {
+    let mut w = from_the_start(CLASSES, "Mailbox", Memory::named(memory).unwrap());
+    w.machines[0].disk.put("/data/mail", vec![0; 4096]).unwrap();
+    let mut w = twice(w, [&[how], &["write"]]);
+    let mut run = |point: &str, who: Who, past: Vec<Who>| {
+        let points = vec![(vec![who], Point::read(point).unwrap())];
+        w.run(&Run { points, past, only: vec![who], ..Run::default() }).unwrap();
+    };
+    let reader = (0, 0, 0);
+    run("Mailbox.read", reader, vec![]);
+    run("Mailbox.read", reader, vec![reader]);
+    run("Mailbox.write", (0, 1, 0), vec![]);
+    run("Mailbox.read", reader, vec![reader]);
+    run("ends", (0, 1, 0), vec![]);
+    let mut out = BTreeSet::new();
+    for pick in 0.. {
+        let (mut w, mut could) = (w.clone(), 0);
+        // What it prints reads the file no more.
+        while !w.calls((0, 0, 0)).iter().any(|c| c.method == "println") {
+            let next = w.machines[0].next_request(0, 0).unwrap();
+            if next.is_some_and(|r| w.machines[0].ways(0, 0, &r) > 1) {
+                could += 1;
+                if could == pick {
+                    assert!(w.step(Step::Older(0, 0, 0, 1)).unwrap());
+                    continue;
+                }
+            }
+            assert!(w.step(Step::Thread(0, 0, 0)).unwrap() || w.step(Step::Drain(0, 0, 0)).unwrap());
+        }
+        w.run(&Run::default()).unwrap();
+        out.insert(w.console(0).trim().to_string());
+        if pick > could {
+            return out;
+        }
+    }
+    unreachable!()
+}
+
+#[test]
+fn a_file_that_one_process_has_mapped_gives_no_choice_of_what_a_load_sees() {
+    for memory in ["arm", "power"] {
+        let mut w = from_the_start(CLASSES, "Mailbox", Memory::named(memory).unwrap());
+        w.machines[0].disk.put("/data/mail", vec![0; 4096]).unwrap();
+        let determino::os::Program::Jvm(j) = &mut w.machines[0].processes[0].program else { unreachable!("Java's") };
+        j.arguments = vec!["write".into()];
+        let points = vec![(vec![(0, 0, 0)], Point::read("Mailbox.read").unwrap())];
+        w.run(&Run { points, ..Run::default() }).unwrap();
+        let (mut writes, mut accesses) = (false, 0);
+        while let Some(r) = w.machines[0].next_request(0, 0).unwrap() {
+            if let Request::Load { at, .. } | Request::Store { at, .. } = r {
+                // A store has a choice on `power` whatever it stores to, if a barrier is on its way.
+                let is_store = matches!(r, Request::Store { .. });
+                assert!(at < FILES || is_store || w.machines[0].ways(0, 0, &r) < 2, "{memory}: {r:?}");
+                accesses += (at >= FILES) as u32;
+            }
+            let is_writing = w.calls((0, 0, 0)).iter().any(|c| c.method == "write");
+            if writes && !is_writing {
+                break;
+            }
+            writes |= is_writing;
+            assert!(w.step(Step::Thread(0, 0, 0)).unwrap() || w.step(Step::Drain(0, 0, 0)).unwrap());
+        }
+        assert!(writes && accesses > 1, "{memory}: {accesses}");
+    }
+}
+
+#[test]
+fn another_processs_stores_to_a_mapped_file_can_come_out_of_order_where_the_processor_allows_it() {
+    let has = |all: &[&str]| all.iter().map(|s| s.to_string()).collect::<BTreeSet<_>>();
+    for memory in ["arm", "power"] {
+        assert_eq!(mail(memory, "read"), has(&["1", "10", "11"]), "{memory}");
+        assert_eq!(mail(memory, "acquire"), has(&["1", "11"]), "{memory}");
+    }
+    assert_eq!(mail("x86", "read"), has(&["11"]));
 }
 
 /// The same program twice on a machine, with these arguments.

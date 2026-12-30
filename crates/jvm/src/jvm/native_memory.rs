@@ -101,6 +101,22 @@ pub struct NativeError {
     pub by: Site,
     /// The block it is about, and its address: the nearest, if the access is in none.
     pub block: Option<(u64, Block)>,
+    /// How many steps did the same at the same place: the others may have been at other addresses of the block.
+    #[serde(default = "once")]
+    pub count: u64,
+}
+
+fn once() -> u64 {
+    1
+}
+
+impl NativeError {
+    /// By the same thread in the same calls, to the same block.
+    pub fn is_like(&self, other: &NativeError) -> bool {
+        let block = |e: &NativeError| e.block.as_ref().map(|b| b.0);
+        let of = |e: &NativeError| (e.fault, e.size, block(e));
+        of(self) == of(other) && self.does == other.does && self.by == other.by
+    }
 }
 
 #[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
@@ -222,7 +238,7 @@ impl Jvm {
     }
 
     /// What is wrong with freeing this.
-    pub(super) fn fault_of_free(&self, at: u64) -> Option<Fault> {
+    pub fn fault_of_free(&self, at: u64) -> Option<Fault> {
         match self.block_at(at) {
             Some((from, n)) if from == at && n > 0 => None,
             Some((from, 0)) if from == at => Some(Fault::DoubleFree),

@@ -53,6 +53,12 @@ class Memory(unittest.TestCase):
         w.run()
         self.assertEqual(said(jvm), "above there; below there; other gone; mine gone;  mine other\n")
 
+    def test_a_machine_with_views_and_collection_comes_to_its_main_class(self):
+        w, jvm = world("Unfenced", memory="views", arguments=["inLoop"], gc=True)
+        jvm.main.until("Unfenced.main")
+        jvm.collect()
+        self.assertIn("main", [c.method for c in jvm.main.calls])
+
     def test_a_script_finds_what_keeps_a_class_loader(self):
         w, jvm = world("Plugins", gc=True)
         jvm.main.until("java.lang.System.gc")

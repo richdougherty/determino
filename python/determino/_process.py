@@ -5,8 +5,8 @@ from __future__ import annotations
 import contextlib
 from typing import TYPE_CHECKING, Any, Iterable, Iterator, Optional, Union
 
+from ._compiled import Compiled, Way, way_for_class
 from ._renamed import Renamed
-from ._compiled import Compiled, Way
 from ._determino import CHOICES
 from ._errors import NotReached
 from ._native_memory import NativeAccessError, NativeBlock, as_block, as_error
@@ -211,6 +211,8 @@ class _ProcessBase(Renamed):
 
         `ways` controls compilation choices by the names in `determino.CHOICES`: `branch=1` takes way 1 of every such choice,
         or pass a function that receives the description of each choice and returns which way to take. Other choices take way 0.
+        `receiver="DirectByteBuffer"` inlines the virtual methods of that class where several classes have the method; add
+        `" or a call"` to the name to keep a call for objects of other classes.
         The result reports all choices made and a compilation number that reproduces the same code."""
         return self._compile(self._find_method(method), 0, number, ways)
 
@@ -298,13 +300,24 @@ class _ProcessBase(Renamed):
         for about in ways:
             if about not in CHOICES:
                 raise ValueError(f"{about!r} is not one of {', '.join(CHOICES)}")
+            if isinstance(ways[about], str) and about != "receiver":
+                raise ValueError(f"{about} takes a number or a function: only receiver takes the name of a class")
+
+        is_inlined = False
 
         def choose(about: str, _: int, what: str) -> int:
+            nonlocal is_inlined
             way = ways.get(about, 0)
+            if isinstance(way, str):
+                found = way_for_class(way, what)
+                is_inlined |= found > 0
+                return found
             return way(what) if callable(way) else way
 
         if number is None:
             number = self._world._native.number_for(self._id, method, entry, choose)
+            if isinstance(ways.get("receiver"), str) and not is_inlined:
+                raise ValueError(f"no call here can have the method of {ways['receiver']} inlined: see `Compiled.choices`")
         elif ways:
             raise ValueError("a number already sets all choices: omit the named arguments")
         self._world.step(f"compile {self._step_id}/{method}/{entry}/{number}")

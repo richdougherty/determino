@@ -16,6 +16,7 @@
 use crate::jvm::link::{call, STATICALLY, VIRTUAL};
 use crate::jvm::loaders::told;
 use crate::jvm::native::files::{label, Code};
+use crate::jvm::safepoints::Safepoint;
 use crate::jvm::{Class, Element, First, Flavour, If, Ins, Jvm, Kind, Ref, Thread};
 use crate::memory::{Memory, Order};
 use serde::{Deserialize, Serialize};
@@ -60,13 +61,15 @@ pub struct GcAction {
 }
 
 /// A local that holds an object, and that nothing reads any more.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct DeadLocal {
     /// Counted from the outermost, 0.
     pub frame: u32,
     pub method: u32,
     pub local: u32,
     pub object: u32,
+    /// What could stop the thread here for a collection, on a real JVM with this method compiled if it is HotSpot.
+    pub safepoint: Option<Safepoint>,
 }
 
 const REFERENCE: &str = "java/lang/ref/Reference";
@@ -221,7 +224,15 @@ impl Found<'_> {
         }
         held.iter().for_each(|v| self.mark(*v, How::Jvm));
         for (n, t) in threads {
-            for (i, v) in (0..).zip(t.slots.iter()) {
+            // OpenJ9's interpreter knows what is read again as well as its compiled code does.
+            let dead: BTreeSet<u32> = match self.jvm.flavour {
+                Flavour::HotSpot => BTreeSet::new(),
+                Flavour::OpenJ9 => {
+                    let idle = t.idle(self.jvm).into_iter().filter(|i| i.safepoint.is_some());
+                    idle.map(|i| t.frames[i.frame as usize].base + i.local).collect()
+                }
+            };
+            for (i, v) in (0..).zip(t.slots.iter()).filter(|s| !dead.contains(&s.0)) {
                 self.mark(*v, How::Slot(*n, i));
             }
             t.values().for_each(|v| self.mark(v, How::Jvm));
@@ -615,15 +626,29 @@ impl Thread {
             let live = crate::jvm::compiled::live_with(jvm, f.method, &also);
             // Within a call: what is read after it, or by a handler.
             let from = if i + 1 < self.frames.len() { f.at.saturating_sub(1) } else { f.at };
+            let mut safepoint = None;
             let is_read = |l: usize| (from..=f.at).any(|at| live.get(at as usize).is_some_and(|live| live[l]));
             for l in (0..m.locals as usize).filter(|l| !is_read(*l)) {
                 let at = f.base as usize + l;
                 if let Some(object) = (at < self.slots.len()).then(|| jvm.object_number(self.slots[at])).flatten() {
-                    out.push(DeadLocal { frame: i as u32, method: f.method, local: l as u32, object });
+                    let safepoint = *safepoint.get_or_insert_with(|| jvm.safepoint(self, i));
+                    out.push(DeadLocal { frame: i as u32, method: f.method, local: l as u32, object, safepoint });
                 }
             }
         }
         out
+    }
+
+    /// Those of them that a real JVM could collect here, as far as this thread goes: none of its frames still needs them.
+    pub fn collectible_locals(&self, jvm: &Jvm) -> Vec<DeadLocal> {
+        let idle = self.idle(jvm);
+        let place = |i: &DeadLocal| (self.frames[i.frame as usize].base + i.local) as usize;
+        let dead: BTreeSet<usize> = idle.iter().filter(|i| i.safepoint.is_some()).map(place).collect();
+        let is_held = |object: u32| {
+            let at = jvm.place_of_object(object);
+            (0..).zip(self.slots.iter()).any(|(i, v)| Some(*v) == at && !dead.contains(&i))
+        };
+        idle.into_iter().filter(|i| i.safepoint.is_some() && !is_held(i.object)).collect()
     }
 
     pub fn forgets(&mut self, jvm: &Jvm, frame: u32, local: u32) -> bool {

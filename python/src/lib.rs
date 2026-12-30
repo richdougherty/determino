@@ -61,7 +61,7 @@ type ToldSite = (String, Vec<String>);
 /// Address, size, whether it is of a file, who allocated it and who freed it.
 type ToldBlock = (u64, u64, bool, ToldSite, Option<ToldSite>);
 /// What is wrong, what the thread did, address and size, the thread, and the block.
-type ToldError = (&'static str, String, u64, u64, ToldSite, Option<ToldBlock>);
+type ToldError = (&'static str, String, u64, u64, ToldSite, Option<ToldBlock>, u64, String);
 
 /// The views of a place: its name, where it is, whether it is volatile, what is in memory, and each thread's.
 type ToldViews = (String, u64, bool, PyValue, Vec<(Who, Vec<PyValue>, Vec<Option<PyValue>>)>);
@@ -126,6 +126,7 @@ fn from_python(kind: &str, v: Bound<PyAny>) -> PyResult<Given> {
         "whole" => Value::Whole(v.extract()?),
         "float" => Value::Float(v.extract()?),
         "reference" => Value::Reference(v.extract()?),
+        "bytes" => return Ok(Given::Bytes(v.extract()?)),
         _ => return Ok(Given::Text(v.extract()?)),
     }))
 }
@@ -884,11 +885,12 @@ impl PyWorld {
     }
 
     /// The locals that hold what nothing reads any more: frame, local, the method, and where the object is.
-    fn idle(&self, who: Who) -> Vec<(u32, u32, String, i64)> {
+    fn idle(&self, who: Who) -> Vec<(u32, u32, String, i64, Option<&'static str>)> {
         let process = self.0.machines.get(who.0 as usize).and_then(|m| m.processes.get(who.1 as usize));
         let (Some(p), Some(j)) = (process, self.0.jvm(who.0, who.1)) else { return vec![] };
         let clearable = |i: determino::jvm::collect::DeadLocal| {
-            (i.frame, i.local, j.name_of(i.method).unwrap_or_default(), j.place_of_object(i.object).unwrap_or(0))
+            let at = j.place_of_object(i.object).unwrap_or(0);
+            (i.frame, i.local, j.name_of(i.method).unwrap_or_default(), at, i.safepoint.map(|s| s.name()))
         };
         p.idle(who.2).into_iter().map(clearable).collect()
     }
@@ -937,6 +939,49 @@ impl PyWorld {
     fn change_local(&mut self, who: Who, call: usize, name: &str, kind: &str, v: Bound<PyAny>) -> PyResult<()> {
         let v = from_python(kind, v)?;
         self.0.change_local(who, call, name, v).map_err(PyValueError::new_err)
+    }
+
+    /// From now on the script plays the native methods of a library of this name.
+    fn plays_library(&mut self, of: (u32, u32), name: &str) -> PyResult<()> {
+        self.0.plays_library(of, name).map_err(PyValueError::new_err)
+    }
+
+    /// The native method that a thread is in, which the script plays: its class, name and descriptor, the object or 0, and
+    /// the arguments.
+    #[allow(clippy::type_complexity)]
+    fn native_call(&self, py: Python, who: Who) -> PyResult<Option<(String, String, String, i64, Vec<PyValue>)>> {
+        let Some(c) = self.0.native_call(who) else { return Ok(None) };
+        let arguments = c.arguments.into_iter().map(|v| to_python(py, v)).collect::<PyResult<_>>()?;
+        Ok(Some((c.class, c.method, c.descriptor, c.on, arguments)))
+    }
+
+    fn native_returns(&mut self, who: Who, kind: &str, v: Bound<PyAny>) -> PyResult<()> {
+        self.0.native_returns(who, from_python(kind, v)?).map_err(PyValueError::new_err)
+    }
+
+    fn native_throws(&mut self, who: Who, class_name: &str, message: Option<String>) -> PyResult<()> {
+        self.0.native_throws(who, class_name, message).map_err(stopped)
+    }
+
+    fn native_loads<'p>(&mut self, py: Python<'p>, who: Who, at: u64, count: u32) -> PyResult<Bound<'p, PyBytes>> {
+        Ok(PyBytes::new(py, &self.0.native_loads(who, at, count).map_err(stopped)?))
+    }
+
+    fn native_stores(&mut self, who: Who, at: u64, bytes: Vec<u8>) -> PyResult<()> {
+        self.0.native_stores(who, at, bytes).map_err(stopped)
+    }
+
+    fn native_allocates(&mut self, who: Who, size: u64) -> PyResult<i64> {
+        self.0.native_allocates(who, size).map_err(stopped)
+    }
+
+    fn native_frees(&mut self, who: Who, at: u64) -> PyResult<()> {
+        self.0.native_frees(who, at).map_err(stopped)
+    }
+
+    /// Where the first element of an array is, how many bytes each has, and how many there are.
+    fn array(&self, of: (u32, u32), reference: i64) -> Option<(u64, u8, u32)> {
+        self.0.jvm(of.0, of.1)?.array_at(reference)
     }
 
     /// Evaluates an expression of Java's in a thread's call; `names` has more that it can use. What methods did for it stays.
@@ -1016,6 +1061,7 @@ impl PyWorld {
             Ended::Blocked => ("blocked", None, None),
             Ended::Long => ("limit", None, None),
             Ended::Scripted(who) => ("scripted", Some(who), None),
+            Ended::Native(who) => ("native call", Some(who), None),
             Ended::Interrupted => match self.1.lock().expect("nobody panics with it").take() {
                 Some(e) => return Err(e),
                 None => ("limit", None, None),
@@ -1132,8 +1178,8 @@ impl PyWorld {
     }
 
     /// What is at a path of the world's own state, so many levels deep, as JSON.
-    fn state(&self, path: &str, depth: usize) -> PyResult<String> {
-        self.0.state(path, depth).map(|v| v.to_string()).map_err(wrong)
+    fn state(&self, path: &str, depth: usize, most: usize) -> PyResult<String> {
+        self.0.state_with(path, depth, most).map(|v| v.to_string()).map_err(wrong)
     }
 
     fn console(&self, m: u32) -> PyResult<String> {
@@ -1159,7 +1205,11 @@ impl PyWorld {
 
     /// What was wrong of what was done with such memory.
     fn native_errors(&self, of: (u32, u32)) -> PyResult<Vec<ToldError>> {
-        let told = |e: ErrorShown| (e.fault, e.does, e.at, e.size, (e.by.thread, e.by.calls), e.block.map(told_block));
+        let told = |e: ErrorShown| {
+            let text = e.to_string();
+            let by = (e.by.thread, e.by.calls);
+            (e.fault, e.does, e.at, e.size, by, e.block.map(told_block), e.count, text)
+        };
         Ok(self.of(of)?.native_errors().into_iter().map(told).collect())
     }
 

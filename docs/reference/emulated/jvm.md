@@ -17,7 +17,7 @@ Create a 32-bit machine with `bits=32` in `world.java(...)` (Java `.bits(32)`, t
 
 - A plain `long` or `double` access (field, static field, array element, plain `VarHandle`, or `Unsafe` access) is loaded and stored in two 4-byte halves. Another thread can run between them and see half of a new value (JLS 17.7 allows this). Volatile, opaque, and acquire/release accesses occur in one piece.
 - HotSpot performs these accesses in one instruction in some places; the model always uses two halves. Performing the two halves consecutively is one possible schedule.
-- The low half goes first. The step [`high`](../points-and-steps.md#steps) (Python `thread.access_high_first()`, Java `highFirst()`) runs the high half first; you can choose it only before the first half. Where the access can be deferred, as on `arm` and `armv7`, `high` is not offered: deferring the low half (`later`) achieves this.
+- The low half goes first. The step [`high`](../points-and-steps.md#steps) (Python `thread.access_high_first()`, Java `accessHighFirst()`) runs the high half first; you can choose it only before the first half. Where the access can be deferred, as on `arm` and `armv7`, `high` is not offered: deferring the low half (`later`) achieves this.
 - References and compressed class pointers are 4 bytes. An object header is 8 bytes instead of 12, and an array header is 12 bytes (16 before 8-byte elements).
 - Identity hashes have 25 bits instead of 31. `Unsafe.addressSize()` returns 4, and `sun.arch.data.model` is 32.
 - Each virtual thread has its own platform thread, because HotSpot has no continuations on these ports. Their stack traces show `ThreadBuilders$BoundVirtualThread`.
@@ -205,6 +205,15 @@ A `NullPointerException` thrown by the JVM prints what HotSpot prints, for examp
 - Returning from a native method executes a full fence, matching HotSpot's native call wrapper. Methods marked `@IntrinsicCandidate` have no fence, since HotSpot may compile them in place. `park` and `unpark` carry that annotation too, but keep the fence: HotSpot 21 was seen to call them.
 - For some Java methods marked `@IntrinsicCandidate`, the machine uses its own code, matching HotSpot: see [HotSpot's intrinsics](compiler.md#hotspots-intrinsics). OpenJ9 has [fewer](openj9.md#its-intrinsics).
 - The JDK's native libraries count as linked into the JVM. A native method that is not implemented stops the run with `NotModelled`.
+- The native methods of other libraries are [supplied by a script](../../guides/native-libraries.md). `System.loadLibrary` and `System.load` find a library whose name the script gave, and its thread stays in the call until the script returns a value or throws. A garbage collection can run meanwhile, as on a real JVM.
+
+## The Vector API
+
+Programs that use `jdk.incubator.vector` run with `options=["--add-modules=jdk.incubator.vector"]`. Each vector operation runs the JDK's Java code for it, which works lane by lane, as in HotSpot's interpreter. A program's results are the same as on a real JVM.
+
+- `SPECIES_PREFERRED` is 256 bits on x86 (AVX2), and 128 bits on 64-bit ARM (NEON) and POWER (VSX). HotSpot for 32-bit ARM has 64 bits. `-XX:MaxVectorSize=N` in `options=` sets another width in bytes for HotSpot, such as 64 for AVX-512.
+- Loading or storing a vector takes a separate memory access for each lane, lowest first, and other threads can run in between. A JIT compiler's code uses vector instructions, which are not modelled here: they may access the lanes in another order. For loops that C2 vectorizes by itself, see [vector instructions](compiler.md#vector-instructions).
+- Vector code is slow here: each operation runs a few hundred bytecodes.
 
 ## Memory outside the heap
 
@@ -253,7 +262,7 @@ Compared from 21.0.13 to 25.0.5. Each version keeps its own behaviour here, exce
 
 Also new in JDK 25 and implemented: `FileInputStream.isRegularFile0`, `UnixFileDispatcherImpl.available0` and `isOther0`, and a separate `PhantomReference.clear0` with the same behaviour; `FileKey.init` writes an array rather than two fields. `Class.isArray`, `isInterface`, `isPrimitive`, `getModifiers`, and `getProtectionDomain` read fields in JDK 25; here they query the JVM on both versions, and those fields stay empty, which `Unsafe` shows.
 
-Not implemented for JDK 25: `ThreadSnapshot.create` and `VectorSupport.getCPUFeatures`. See also [memory.md](memory.md) for barrier differences.
+Not implemented for JDK 25: `ThreadSnapshot.create`. See also [memory.md](memory.md) for barrier differences.
 
 ## JDK 17
 
@@ -289,7 +298,8 @@ It also runs when the heap is full.
 - Soft references remain unless `machine.collect(soft=True)` is used.
 - A program's class loader is collected with all its classes once no object, class, thread, or static field elsewhere leads to one of them. Hidden classes that are not strong are collected on their own. The test program `LoaderLeaks` tries 37 ways of holding a loader or letting it go, and prints what HotSpot 21 and 25 print; on OpenJ9, where an exception does not hold the classes in its stack trace, it prints what Semeru 21 prints.
 - `machine.gc_root_path(object)` lists [what keeps an object](../../guides/failures.md#find-what-keeps-a-class-loader).
-- A frame retains what is in its slots until the method ends or the slot is overwritten, matching HotSpot's interpreter. Compiled code drops references after their last use. `thread.clear_local(...)`, given one of `thread.dead_locals`, does that for a local that nothing reads anymore, regardless of how the method runs.
+- A frame retains what is in its slots until the method ends or the slot is overwritten, matching HotSpot's interpreter. Compiled code drops references after their last use. `thread.clear_local(...)`, given one of `thread.dead_locals`, does that for a local that nothing reads anymore, regardless of how the method runs. `safepoint` of such a local says whether a real JVM could collect at this step: see [free memory while a method still uses it](../../guides/native-memory.md#free-memory-while-a-method-still-uses-it).
+- OpenJ9's interpreter releases a local after its last use as well. With `jvm="openj9"`, a collection ignores the locals that nothing reads anymore, in every frame that is at a safepoint.
 - A collection clears everything unreachable. `machine.collect(keep=[...])`, taking entries from `machine.clearable_references()`, keeps those objects and everything reachable from them, as a partial heap collection would.
 - The order in which cleared references are handed over is not fixed by Java. By default it is the order in which they were created, or another order when `seed=N` is set. `machine.collect(first=[...])` puts selected references ahead.
 - `machine.look("gone")` shows what the next collection would take and what each thread can forget.
@@ -364,7 +374,7 @@ With `setThreadContentionMonitoringEnabled(true)`, `ThreadInfo` reports how long
 
 - No method is compiled unless the script requests it: see [compiler.md](compiler.md).
 - No address is reused, except those of [memory outside the heap](#memory-outside-the-heap) on request, so a run can allocate at most 4 GB in total; exceeding this stops by name.
-- Native code via JNI cannot be loaded (`UnsatisfiedLinkError`). `java.awt` images work as long as nothing is drawn on them.
+- Native code via JNI cannot be loaded (`UnsatisfiedLinkError`), but [a script can supply a library's methods](../../guides/native-libraries.md). `java.awt` images work as long as nothing is drawn on them.
 - Native calls via `java.lang.foreign` cannot be made: `Linker.nativeLinker()` throws `UnsupportedOperationException`.
 - `ProcessBuilder` and `Runtime.exec` start only [`java` and scripted programs](#processes-and-signals).
 - Management beans report a JVM's uptime, threads, classes, free machine memory, and open file count. Processor and process busyness are not measured: the beans return -1, as allowed.

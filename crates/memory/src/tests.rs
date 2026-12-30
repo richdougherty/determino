@@ -891,3 +891,67 @@ fn a_load_costs_no_more_after_many_stores_to_its_place() {
         assert!(last < first * 6 + std::time::Duration::from_millis(50), "{name}: {first:?}, then {last:?}");
     }
 }
+
+/// Two processes with a file that both have mapped, of which one stores and the other loads in all the ways it can: what
+/// it can load of the second place and then of the first. `calls`: a call of the kernel's is between the two loads.
+fn across(name: &str, stored: Order, loaded: Order, calls: bool) -> BTreeSet<(i64, i64)> {
+    let none = Known::default();
+    let mut both = [Memory::named(name).unwrap(), Memory::named(name).unwrap()];
+    let file = determino_base::places::Place::Node(1);
+    let at = both.each_mut().map(|m| m.space.map(file.clone(), &[0; 64], None, false, (0, 64)).unwrap());
+    both.iter_mut().for_each(|m| m.shares_files());
+    let [mut one, mut other] = both;
+    for (place, order) in [(0, Plain), (32, stored)] {
+        one.write(0, at[0] + place, 4, 1, order, none, none, 0);
+        one.drain(0);
+        for (_, from, bytes) in one.space.take_touched() {
+            other.other_process_stores(at[1] + from, &bytes);
+        }
+    }
+    let mut out = BTreeSet::new();
+    for way in 0..other.ways_to_load(0, at[1] + 32, 4, loaded, 0, none) {
+        let mut m = other.clone();
+        let (second, _) = m.read(0, at[1] + 32, 4, loaded, 0, false, none, way);
+        if calls {
+            m.calls_kernel(0);
+        }
+        for way in 0..m.ways_to_load(0, at[1], 4, Plain, 0, none) {
+            out.insert((second, m.clone().read(0, at[1], 4, Plain, 0, false, none, way).0));
+        }
+    }
+    out
+}
+
+/// Two single threads: each of them is alone in its process, and its loads still pass each other.
+#[test]
+fn a_thread_can_load_another_processs_stores_out_of_order_unless_its_own_barriers_or_a_call_forbid_it() {
+    let has = |all: &[(i64, i64)]| all.iter().copied().collect::<BTreeSet<_>>();
+    for name in ["arm", "power", "armv7", "views"] {
+        assert_eq!(across(name, Volatile, Plain, false), has(&[(0, 0), (0, 1), (1, 0), (1, 1)]), "{name}");
+        assert!(!across(name, Volatile, Volatile, false).contains(&(1, 0)), "{name}");
+        assert_eq!(across(name, Volatile, Plain, true).iter().map(|o| o.1).collect::<Vec<_>>(), [1, 1], "{name}");
+    }
+    for name in ["plain", "x86"] {
+        assert_eq!(across(name, Plain, Plain, false), has(&[(1, 1)]), "{name}");
+    }
+}
+
+/// On ARM and POWER both halves of an atomic instruction are done before another process stores there.
+#[test]
+fn an_atomic_instruction_on_what_another_process_stores_to_is_one_step() {
+    for name in ["arm", "power", "armv7"] {
+        let mut m = Memory::named(name).unwrap();
+        (1..3).for_each(|t| m.begin(0, t));
+        let x = m.space.map(determino_base::places::Place::Node(1), &[0; 8], None, false, (0, 8)).unwrap();
+        m.shares_files();
+        let swap = Swap::whole(x, 4, 0, 1);
+        for way in 0..m.ways_to_swap(1, &swap) {
+            let mut m = m.clone();
+            if m.is_only_a_barrier(1, &Instruction::Swap(swap), way) {
+                continue;
+            }
+            assert_eq!(m.swap_so(1, &swap, way).0, 0, "{name}");
+            assert_eq!(m.space.take_touched().last().map(|t| t.2[0]), Some(1), "{name}, {way}: it isn't in the file");
+        }
+    }
+}

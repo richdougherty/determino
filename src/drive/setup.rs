@@ -399,6 +399,16 @@ struct Start {
 
 fn start_of(m: Machine) -> Result<Start, String> {
     let mut w = World { machines: vec![m], ..World::default() };
+    // With collection other threads are there before the main class, and none of them runs yet: what they could see of the
+    // stores till now would fill the computer's memory.
+    let in_order = |w: &mut World, on| {
+        for p in w.machines[0].processes.iter_mut().filter(|p| p.memory.has_views()) {
+            if p.jvm().is_some_and(|j| j.collects == Collects::Always) {
+                p.in_order(on);
+            }
+        }
+    };
+    in_order(&mut w, true);
     let (mut asked, mut only_asked) = (Vec::new(), true);
     let (there, _) = w
         .run_until_main((0, 0, 0), |w, r| {
@@ -428,6 +438,7 @@ fn start_of(m: Machine) -> Result<Start, String> {
     if !there {
         return Err(format!("JVM did not reach main class: {}", w.console(0)));
     }
+    in_order(&mut w, false);
     Ok(Start { machine: w.machines.remove(0), asked, only_asked })
 }
 

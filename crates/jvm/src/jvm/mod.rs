@@ -19,6 +19,7 @@ pub(crate) mod instructions;
 pub mod intrinsics;
 mod launcher;
 pub mod layout;
+pub mod libraries;
 pub mod limits;
 pub mod link;
 pub mod loaders;
@@ -28,8 +29,10 @@ pub mod native;
 pub mod native_memory;
 pub(crate) mod nulls;
 pub(crate) mod resolve;
+pub mod safepoints;
 pub(crate) mod slots;
 pub mod thread;
+pub mod vectors;
 pub(crate) mod verify;
 pub mod version;
 
@@ -250,6 +253,12 @@ pub struct Jvm {
     /// Of the memory outside the heap.
     #[serde(default)]
     pub native: native_memory::NativeMemory,
+    /// The widest vectors in bytes, by an option: 0 is the processor's usual.
+    #[serde(default)]
+    pub(crate) vectors: u32,
+    /// Those that a script plays.
+    #[serde(default, skip_serializing_if = "libraries::Libraries::is_empty")]
+    pub libraries: libraries::Libraries,
     /// For each eight bytes of memory, the object they are in, and one more than its number: 0 is none.
     pub owners: Shared<Vec<u32>>,
 }
@@ -554,6 +563,8 @@ impl Jvm {
             unloaded: BTreeSet::new(),
             objects: Shared::default(),
             native: Default::default(),
+            vectors: 0,
+            libraries: Default::default(),
             // Address 0 is null.
             owners: vec![0; 2].into(),
         };

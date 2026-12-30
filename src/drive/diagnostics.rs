@@ -69,6 +69,7 @@ impl World {
             }
             Point::Place(name, _) => return misses_field(&jvms, name),
             Point::Blocks(name) if !name.is_empty() => return misses_class(&jvms, name),
+            Point::DeadLocal(name) if !name.is_empty() => return misses_class(&jvms, name),
             Point::New(name) | Point::ThrowsOf(name) => return misses_class(&jvms, name.trim_end_matches("[]")),
             _ => return None,
         };

@@ -39,6 +39,8 @@ pub struct Member {
     pub reserved: bool,
     /// It touches memory of a session that can be closed: `@Scoped`.
     pub scoped: bool,
+    /// HotSpot compiles it within whoever calls it: `@ForceInline`.
+    pub forced: bool,
     /// Traces leave it out: `@Hidden`.
     pub veiled: bool,
     /// Made of a form of `java.lang.invoke`: who asks for its caller doesn't mean it. `@Compiled`.
@@ -333,7 +335,7 @@ impl ClassFile {
         self.program = true;
         self.contended = false;
         for m in self.fields.iter_mut().chain(&mut self.methods) {
-            (m.in_place, m.sensitive, m.contended) = (false, false, None);
+            (m.in_place, m.sensitive, m.contended, m.forced) = (false, false, None, false);
             (m.veiled, m.of_form, m.reserved, m.scoped) = (false, false, false, false);
         }
     }
@@ -392,7 +394,7 @@ impl ClassFile {
     fn member_of(&self, r: &mut In, flags: u16) -> Result<Member, Stop> {
         let (name, descriptor) = (self.text(r.u2()?)?.into(), self.text(r.u2()?)?.into());
         let (mut code, mut constant, mut in_place, mut contended) = (None, None, false, None);
-        let (mut veiled, mut of_form, mut reserved, mut scoped) = (false, false, false, false);
+        let (mut veiled, mut of_form, mut reserved, mut scoped, mut forced) = (false, false, false, false, false);
         let (mut typed, mut parameters) = (None, None);
         let (mut sensitive, mut annotations, mut signature, mut exceptions) =
             (false, [None, None, None], 0, Vec::new());
@@ -422,6 +424,7 @@ impl ClassFile {
             }
             if what == "RuntimeVisibleAnnotations" {
                 for (name, value) in self.annotations(&mut a)? {
+                    forced |= name == "Ljdk/internal/vm/annotation/ForceInline;";
                     in_place |= name == "Ljdk/internal/vm/annotation/IntrinsicCandidate;";
                     sensitive |= name == "Ljdk/internal/reflect/CallerSensitive;";
                     veiled |= name == "Ljdk/internal/vm/annotation/Hidden;";
@@ -469,6 +472,7 @@ impl ClassFile {
             code,
             constant,
             in_place,
+            forced,
             sensitive,
             reserved,
             scoped,

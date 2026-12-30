@@ -175,9 +175,12 @@ export class World {
     }).join("\n");
   }
 
-  /** The world's own state at a path, as `machines/0/processes/0/threads`. */
-  state(path = "", depth = 2) {
-    return this.#native.state(path, depth);
+  /**
+   * The world's own state at a path, as `machines/0/processes/0/threads`. Of a list or a map with more than `limit` entries the
+   * first come, as `{"...": "5000 entries", first: [...]}`; `Infinity` gives all.
+   */
+  state(path = "", depth = 2, limit = 100) {
+    return this.#native.state(path, depth, limit);
   }
 
   changesSince(before) {

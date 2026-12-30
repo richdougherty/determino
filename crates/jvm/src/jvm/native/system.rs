@@ -224,6 +224,14 @@ impl Jvm {
                 vec![ProgramCalls, If(self::If::Ne, 4), Const(0), ReturnValue, ProgramCalls, loader, ReturnValue]
             }
             ("jdk/internal/misc/VM", "initialize()V") => vec![Return],
+            ("jdk/internal/vm/vector/VectorSupport", "registerNatives()I") => vec![Const(0), ReturnValue],
+            ("jdk/internal/vm/vector/VectorSupport", "getMaxLaneCount(Ljava/lang/Class;)I") => {
+                vec![Local(0), Lanes, ReturnValue]
+            }
+            ("jdk/internal/vm/vector/VectorSupport", "getCPUFeatures()Ljava/lang/String;") => {
+                let features = self.refer(Ref::Text(self.vector_features().into()));
+                vec![features, ReturnValue]
+            }
             // Ours: no JDK has it.
             ("Net", "send0(II[B)V") => vec![Local(0), Local(1), Local(2), Send, Return],
             ("Net", "receive0(I)[B") => vec![Local(0), Receive, ReturnValue],
