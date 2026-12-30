@@ -1,0 +1,14 @@
+CodeHeap 'non-nmethods': Non-heap memory [CodeCacheManager] true false false true
+Metaspace: Non-heap memory [Metaspace Manager] true false false true
+CodeHeap 'profiled nmethods': Non-heap memory [CodeCacheManager] true false false true
+Compressed Class Space: Non-heap memory [Metaspace Manager] true false false true
+Epsilon Heap: Heap memory [Epsilon Heap] false true true true
+CodeHeap 'non-profiled nmethods': Non-heap memory [CodeCacheManager] true false false true
+CodeCacheManager: [CodeHeap 'profiled nmethods', CodeHeap 'non-nmethods', CodeHeap 'non-profiled nmethods'] false java.lang:type=MemoryManager,name=CodeCacheManager
+Metaspace Manager: [Metaspace, Compressed Class Space] false java.lang:type=MemoryManager,name=Metaspace Manager
+Epsilon Heap: [Epsilon Heap] true java.lang:type=GarbageCollector,name=Epsilon Heap
+Epsilon Heap=0 true; 
+Epsilon Heap=0 true; 
+Epsilon Heap=0 true; 
+false
+java.lang.UnsupportedOperationException: CollectionUsage threshold is not supported

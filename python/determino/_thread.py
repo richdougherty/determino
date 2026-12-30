@@ -322,6 +322,15 @@ class Thread:
         if not self._world._native.step(f"short {self._step_id}/{count}"):
             raise NotReached(f"{self} cannot transfer only {count} bytes in {self.next_step}")
 
+    def delay(self, seconds: float) -> None:
+        """Makes the system call that the thread is about to make (such as a read or name lookup) take this long. The call
+        takes effect when that time elapses; until then, the thread stays blocked in it. 0 ends the delay. If the thread is
+        not paused before a failable system call, raises `NotReached`."""
+        if seconds < 0:
+            raise ValueError("a delay can't be negative")
+        if not self._world._native.step(f"delay {self._step_id}/{round(seconds * 1e9)}"):
+            raise NotReached(f"{self} is not at a system call: next step is {self.next_step}")
+
     def wake(self) -> None:
         """Ends the park or `Object.wait` this thread is in for no reason, as Java allows. The thread's own step comes next."""
         if not self._world._native.step(f"wake {self._step_id}"):

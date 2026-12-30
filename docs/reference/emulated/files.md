@@ -177,6 +177,19 @@ Stored data can change without a write: a drive returns a bit other than the one
 - Simplified: a real kernel can still hold the page in memory and return the old byte until it reads the page from the drive again. Here every read after the step returns the new byte.
 - A class that the JVM has loaded is not affected by a change to its class file.
 
+## Time on the disk
+
+By default, calls to the disk take no time of their own. `machine.set_disk_latency(0.05)` (in Java `setDiskLatency`, as a step `disk-latency 0/50000000`) makes each call that waits for the drive take 50 milliseconds of the machine's time:
+
+- `FileChannel.force`, `FileDescriptor.sync`, and `MappedByteBuffer.force`.
+- Writes to a file opened with `SYNC` or `DSYNC`, or by `RandomAccessFile` in mode `rws` or `rwd`.
+
+Other reads and writes use the page cache and take no time. `thread.delay(0.05)` (step `delay 0/0/1/50000000`) delays the single call that a thread is about to make, whatever it is: a read, an open, or a name lookup.
+
+- The call takes effect when the delay finishes. If power fails before then, the data is not persisted.
+- Concurrent calls from different threads overlap: each takes the full time, as on a drive with a deep queue. There is no bandwidth limit.
+- An interrupt does not end the wait.
+
 ## A limit on open files
 
 `machine.limit_open_files(64)` (in Java `limitOpenFiles(64)`, as a step `open-files 0/64`) allows each process of the machine 64 open files, sockets, pipes, and selectors, like `ulimit -n 64`. `limit_open_files(None)` restores the usual limit of 1024. Unlike a call that a script makes fail, the limit applies to every call until the program closes something, so a leak shows up as it would in production.

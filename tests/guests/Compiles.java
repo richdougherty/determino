@@ -350,12 +350,28 @@ public class Compiles {
         int run(Box p, int x);
     }
 
+    /** Lambdas that keep values of one word and of two. One of them is made for each turn, and one may be made for nothing. */
+    static int captures(Box p, int x) {
+        long wide = p.wide + x;
+        java.util.function.IntUnaryOperator last = i -> i;
+        for (int i = 0; i <= x; i++) {
+            int turn = i;
+            java.util.function.IntUnaryOperator before = last;
+            last = y -> before.applyAsInt(y) + (int) (wide * turn) + p.a++;
+        }
+        java.util.function.LongSupplier unused = () -> wide + p.b;
+        if (x == 2) {
+            p.b = (int) unused.getAsLong();
+        }
+        return last.applyAsInt(x) + p.a;
+    }
+
     static final Method[] ALL = {
         Compiles::loads, Compiles::again, Compiles::stores, Compiles::kinds, Compiles::branches, Compiles::orders,
         Compiles::locks, Compiles::loop, Compiles::behind, Compiles::nested, Compiles::elements, Compiles::fails,
         Compiles::calls, Compiles::follows, Compiles::chooses, Compiles::sums, Compiles::owns, Compiles::kept, Compiles::before, Compiles::within, Compiles::ends,
         Compiles::shifts, Compiles::adds, Compiles::skips, Compiles::over, Compiles::arrays, Compiles::bigger,
-        Compiles::onwards,
+        Compiles::onwards, Compiles::captures,
     };
 
     static String one(Method m, int x) {

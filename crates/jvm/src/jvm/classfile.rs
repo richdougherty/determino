@@ -80,6 +80,8 @@ pub struct ClassFile {
     pub name: String,
     /// 52 is Java 8's, and so on.
     pub version: u16,
+    /// It was compiled with this version's preview features.
+    pub is_preview: bool,
     pub flags: u16,
     /// As its source declares it, if it is a class within a class.
     pub inner_flags: Option<u16>,
@@ -161,7 +163,9 @@ impl ClassFile {
         if r.u4()? != 0xCAFE_BABE {
             return stop("a file that isn't a class file");
         }
-        let version = r.u4()? as u16;
+        let version = r.u4()?;
+        // The minor one is before it, and says this from 12's class files on.
+        let (is_preview, version) = (version >> 16 == 0xffff && version as u16 >= 56, version as u16);
         let count = r.u2()?;
         let mut consts = vec![Const::Other(0)];
         while consts.len() < count as usize {
@@ -190,6 +194,7 @@ impl ClassFile {
         let mut c = ClassFile {
             name: String::new(),
             version,
+            is_preview,
             flags: 0,
             inner_flags: None,
             source: None,

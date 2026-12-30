@@ -1,0 +1,19 @@
+CodeHeap 'non-nmethods': Non-heap memory [CodeCacheManager] true false false true
+Metaspace: Non-heap memory [Metaspace Manager] true false false true
+CodeHeap 'profiled nmethods': Non-heap memory [CodeCacheManager] true false false true
+Compressed Class Space: Non-heap memory [Metaspace Manager] true false false true
+G1 Eden Space: Heap memory [G1 Old Generation, G1 Young Generation] false true true true
+G1 Old Gen: Heap memory [G1 Old Generation, G1 Concurrent GC, G1 Young Generation] true true true true
+G1 Survivor Space: Heap memory [G1 Old Generation, G1 Young Generation] false true true true
+CodeHeap 'non-profiled nmethods': Non-heap memory [CodeCacheManager] true false false true
+CodeCacheManager: [CodeHeap 'profiled nmethods', CodeHeap 'non-nmethods', CodeHeap 'non-profiled nmethods'] false java.lang:type=MemoryManager,name=CodeCacheManager
+Metaspace Manager: [Metaspace, Compressed Class Space] false java.lang:type=MemoryManager,name=Metaspace Manager
+G1 Young Generation: [G1 Eden Space, G1 Survivor Space, G1 Old Gen] true java.lang:type=GarbageCollector,name=G1 Young Generation
+G1 Concurrent GC: [G1 Old Gen] true java.lang:type=GarbageCollector,name=G1 Concurrent GC
+G1 Old Generation: [G1 Eden Space, G1 Survivor Space, G1 Old Gen] true java.lang:type=GarbageCollector,name=G1 Old Generation
+G1 Young Generation=0 true; G1 Concurrent GC=0 true; G1 Old Generation=0 true; 
+G1 Young Generation=0 true; G1 Concurrent GC=0 true; G1 Old Generation=1 true; 
+G1 Young Generation=0 true; G1 Concurrent GC=0 true; G1 Old Generation=2 true; 
+true
+G1 Old Gen 0 false 1000 true true
+java.lang.UnsupportedOperationException: CollectionUsage threshold is not supported

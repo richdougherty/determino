@@ -100,6 +100,8 @@ Compared against HotSpot 21 and 25: the test `Verifies`, which prints which clas
 
 - The modules are the JDK's own: JDK code resolves them at startup and creates the `Module` objects queried by reflection and method handles.
 - The JVM tracks packages, what each module reads and exports, and the access check when an instruction names a class. Calling `setAccessible` on internals of `java.base` throws `InaccessibleObjectException`, and code naming a class that is not exported gets an `IllegalAccessError` with a real JVM's error message.
+- `options=["--enable-preview"]` enables preview features. Without it, a class compiled with them throws `UnsupportedClassVersionError`, as on a real JVM.
+- `main` can be any method that the JDK's version of `java` accepts. On JDK 25, that includes an instance method and one without parameters. On JDK 21, those need `--enable-preview`. If the main class cannot be loaded or has no such method, the console shows the launcher's error message, and the program exits with status 1.
 - `options=["--add-opens=java.base/java.lang=ALL-UNNAMED"]` opens a package as for the `java` command. `--add-exports=`, `--add-reads=`, `--add-modules=` (all written with `=`), and `Add-Opens` in a jar's manifest work the same way. `-Dname=value` also goes in `options`.
 - A program can define its own module layers.
 
@@ -364,7 +366,10 @@ With `setThreadContentionMonitoringEnabled(true)`, `ThreadInfo` reports how long
 - Concurrent collectors are not modelled.
 - Stack and local slots do not distinguish numbers from references, so a number equal to an object's address keeps that object alive. Java allows any object to stay alive, so this only omits outcomes.
 - The JDK's own classes and interned strings are never collected. Space is never reused, so a collection frees no memory.
-- `getGarbageCollectorMXBeans` returns an empty list.
+- The management beans report the memory pools and garbage collectors for the chosen GC, using HotSpot's names. Choose one with `-XX:+UseSerialGC`, `UseParallelGC`, `UseG1GC`, `UseShenandoahGC`, `UseZGC` (with `-XX:+ZGenerational` on JDK 21), or `UseEpsilonGC`. The default is G1, or Serial on a machine with one processor. The choice changes only what the beans report: every collection is the same single step. With `UseEpsilonGC` nothing is ever collected.
+- Objects allocated since the last collection are counted in the young-object pool, and objects surviving a collection are counted in the old-object pool. `getCollectionCount` increases with each collection of the whole heap, as after `System.gc()` on a real JVM. Collections of the new objects alone do not occur. `getCollectionTime` is always 0, and the pools outside the heap report 0 bytes used.
+- A usage threshold can be set, and `isUsageThresholdExceeded` compares it with the current usage. No notification is sent when a threshold is exceeded or a collection ends, and `getUsageThresholdCount` stays 0. `getLastGcInfo` ends the run with an error that names it.
+- The `Pools` program prints the same output as real JDK 21 and JDK 25 JVMs for each of these collectors.
 
 **Limits**
 

@@ -89,11 +89,12 @@ class Exports(unittest.TestCase):
         self.assertEqual(jvm.status, 0, said)
 
     def test_what_comes_from_outside(self):
-        text = self.again("Hasty", "break Hasty.main", "go", "tick 1.5", "clock -3", "disk-space 7", "disk-space all", "open-files 9", "open-files default", "type a \"b\" \\ é",
+        text = self.again("Hasty", "break Hasty.main", "go", "tick 1.5", "clock -3", "disk-space 7", "disk-space all", "open-files 9", "open-files default",
+                          "disk-latency 0.25", "type a \"b\" \\ é",
                           "settle", "set Hasty.plain = 3", "chaos 5", "hold disk", "delete 0", "go")
         for line in ('world.run(until="Hasty.main")',
                      "jvm.tick(1.5)", "jvm.shift_clock(-3.0)", "jvm.limit_disk_space(7)", "jvm.limit_disk_space(None)", "jvm.limit_open_files(9)",
-                     "jvm.limit_open_files(None)", "jvm.settle()",
+                     "jvm.limit_open_files(None)", "jvm.set_disk_latency(0.25)", "jvm.settle()",
                      'jvm.change("Hasty.plain", 3)', 'world.run(hold=["disk"], chaos=5)'):
             self.assertIn(f"    {line}\n", text)
 

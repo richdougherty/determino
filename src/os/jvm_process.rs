@@ -261,7 +261,8 @@ impl Process {
         let Program::Jvm(j) = &self.program else { return };
         let Collection { stores, used, unloaded, .. } = self.collection(j, soft, wishes);
         if let Program::Jvm(j) = &mut self.program {
-            (j.used, j.unloaded) = (used, unloaded);
+            j.unloaded = unloaded;
+            j.has_collected(used);
             j.let_go_of_agreed();
         }
         for (at, value) in stores {

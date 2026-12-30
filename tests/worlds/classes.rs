@@ -398,3 +398,84 @@ fn a_lambda_is_of_the_class_that_makes_it() {
     w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), include_str!("../guests/StandsIn.expected"));
 }
+
+/// Each class that is named there, a program of its own. With a class path the JDK's launcher loads it, else the JVM does.
+fn mains(jdk: &Image, class_path: Option<&str>, expected: &str) -> String {
+    let at = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/guests/mains");
+    let says = |main: &str| {
+        let folder = if class_path.is_some() { at.clone() } else { at.join("classes") };
+        let mut w = World::default();
+        w.add(java_machine_on(jdk.clone(), "m0", Memory::plain(), &folder, class_path, main).unwrap());
+        w.run_cooperative(u64::MAX).unwrap();
+        format!("== {main}\n{}", w.console(0))
+    };
+    expected.lines().filter_map(|l| l.strip_prefix("== ")).map(says).collect()
+}
+
+#[test]
+fn on_a_jdk_25_main_can_be_an_objects_and_without_arguments() {
+    let home = std::env::var("JDK25").unwrap_or("/usr/lib/jvm/java-25-openjdk-amd64".into());
+    let Ok(jdk) = Image::of(Path::new(&home)) else { return eprintln!("not run: no JDK 25 at {home}") };
+    let expected = include_str!("../guests/mains/Mains.expected");
+    assert_eq!(mains(&jdk, None, expected), expected);
+    assert_eq!(mains(&jdk, Some("classes"), expected), expected);
+}
+
+#[test]
+fn a_main_class_that_cant_be_loaded_gives_the_launchers_words() {
+    let at = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/guests/mains/unloadable");
+    let says = |jvm: &str, main: &str| {
+        let mut m =
+            java_machine_on(Image::of_this_computer().unwrap(), "m0", Memory::plain(), &at, None, main).unwrap();
+        m.set_jvm(jvm).unwrap();
+        let mut w = World::default();
+        w.add(m);
+        w.run_cooperative(u64::MAX).unwrap();
+        format!("== {main}\n{}", w.console(0))
+    };
+    for (jvm, expected) in [
+        ("hotspot", include_str!("../guests/mains/Unloadable.expected")),
+        ("openj9", include_str!("../guests/mains/Unloadable.openj9.expected")),
+    ] {
+        let names = expected.lines().filter_map(|l| l.strip_prefix("== "));
+        assert_eq!(names.map(|c| says(jvm, c)).collect::<String>(), expected);
+    }
+}
+
+#[test]
+fn preview_features_work_if_they_are_enabled_and_are_refused_otherwise() {
+    for (main, expected) in [
+        ("Previewed", include_str!("../guests/Previewed.expected")),
+        ("Tasks", include_str!("../guests/Tasks.expected")),
+        ("PreviewedMain", "an object's main in 21\n"),
+    ] {
+        let mut w = with_previews(main);
+        w.run_cooperative(u64::MAX).unwrap();
+        assert_eq!(w.console(0), expected);
+    }
+    let mut w = java("Previewed", Memory::plain());
+    w.run_cooperative(u64::MAX).unwrap();
+    let said =
+        "java.lang.UnsupportedClassVersionError: Preview features are not enabled for Previewed (class file version \
+                65.65535). Try running with '--enable-preview'";
+    assert!(w.console(0).contains(said), "{}", w.console(0));
+}
+
+#[test]
+fn the_preview_features_of_a_jdk_25_give_a_real_jvms_output() {
+    let home = std::env::var("JDK25").unwrap_or("/usr/lib/jvm/java-25-openjdk-amd64".into());
+    let Ok(jdk) = Image::of(Path::new(&home)) else { return eprintln!("not run: no JDK 25 at {home}") };
+    let at = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/guests/on25/classes");
+    for (main, expected) in [
+        ("Joined", include_str!("../guests/on25/Joined.expected")),
+        ("Stable", include_str!("../guests/on25/Stable.expected")),
+        ("Primitives", include_str!("../guests/on25/Primitives.expected")),
+    ] {
+        let mut m = java_machine_on(jdk.clone(), "m0", Memory::plain(), &at, None, main).unwrap();
+        m.add_option("--enable-preview").unwrap();
+        let mut w = World::default();
+        w.add(m);
+        w.run_cooperative(u64::MAX).unwrap();
+        assert_eq!(w.console(0), expected);
+    }
+}

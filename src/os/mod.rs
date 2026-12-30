@@ -59,6 +59,8 @@ pub struct Machine {
     pub open: BTreeMap<u32, Open>,
     /// How many numbers each process may have open: POSIX's `RLIMIT_NOFILE`.
     pub most_open: usize,
+    /// How long a call takes that waits for the drive, in nanoseconds of the monotonic clock.
+    pub disk_latency: u64,
     /// What is open and isn't a file.
     pub sockets: Sockets,
     pub file_locks: FileLocks,
@@ -150,6 +152,7 @@ impl Machine {
             disk: Disk::default(),
             open: BTreeMap::new(),
             most_open: MOST_OPEN,
+            disk_latency: 0,
             sockets: Sockets::default(),
             file_locks: FileLocks::default(),
             random: 1,
@@ -373,6 +376,7 @@ impl Machine {
             numbers: vec![Some(console); 3],
             calls: BTreeMap::new(),
             halves: BTreeMap::new(),
+            delays: BTreeMap::new(),
             ended: None,
             parent: None,
             directory: "/".into(),
@@ -397,7 +401,7 @@ impl Machine {
         let mut first = None;
         for (p, process) in (0..).zip(&self.processes) {
             for t in 0..process.threads.len() as u32 {
-                let left = self.next_request(p, t)?.and_then(|r| self.timer(&r));
+                let left = self.next_request(p, t)?.and_then(|r| self.timer(p, t, &r));
                 first = first.into_iter().chain(left).min();
             }
         }
@@ -418,8 +422,9 @@ impl Machine {
     }
 
     /// The fewest cycles until the time that a thread waits for, if it does and that isn't over.
-    pub fn timer(&self, r: &Request) -> Option<u64> {
-        self.clocks.left(&self.counter, r.deadline()?).filter(|n| *n > 0)
+    pub fn timer(&self, p: u32, t: u32, r: &Request) -> Option<u64> {
+        let left = |d| self.clocks.left(&self.counter, d).filter(|n| *n > 0);
+        self.processes[p as usize].delays.get(&t).and_then(|d| left(*d)).or_else(|| left(r.deadline()?))
     }
 
     /// The power fails and comes back. Of the machine nothing is left but what was safe on its disk, the wall clock,
@@ -681,6 +686,9 @@ impl Machine {
         let p = &self.processes[p as usize];
         let over = |d: &Option<Deadline>| d.is_some_and(|d| self.clocks.reached(&self.counter, d));
         if self.is_held_up(p_number, t, r) || self.awaits.contains(&(p_number, t)) {
+            return false;
+        }
+        if p.delays.get(&t).is_some_and(|d| !over(&Some(*d))) {
             return false;
         }
         match r {

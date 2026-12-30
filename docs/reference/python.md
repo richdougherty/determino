@@ -658,6 +658,13 @@ Limits free disk space to the given number of 4096-byte pages. On Linux, a write
 writes only those, and the next write fails; on macOS and Windows, a write that does not fit writes nothing. Passing
 None removes the space limit.
 
+**`set_disk_latency(seconds)`**
+
+Sets how long each call that waits for the machine's drive takes: `FileChannel.force`, `FileDescriptor.sync`,
+`MappedByteBuffer.force`, and writes to a file opened with `SYNC` or `DSYNC`. Other reads and writes use the page
+cache and take no time. The data is safe on the drive only when the call returns. The configured latency persists
+across power failures; `0` clears it.
+
 **`limit_open_files(count)`**
 
 Limits how many files, sockets and pipes each process of the machine can have open, like `ulimit -n`. At the limit,
@@ -1152,6 +1159,12 @@ Empty if the thread is not at a system call that can fail.
 
 Performs the read or write the thread stands before, but transfers at most `count` bytes, as systems may do. If it
 transfers no more than that anyway, NotReached.
+
+**`delay(seconds)`**
+
+Makes the system call that the thread is about to make (such as a read or name lookup) take this long. The call
+takes effect when that time elapses; until then, the thread stays blocked in it. 0 ends the delay. If the thread is
+not paused before a failable system call, raises `NotReached`.
 
 **`wake()`**
 

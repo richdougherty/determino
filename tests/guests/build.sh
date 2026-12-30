@@ -41,9 +41,13 @@ java -cp classes Coders ciphers > Coders-ciphers.expected
 java -cp classes Coders curve > Coders-curve.expected
 # The test gives it the same heap, and a stack of some depth: that isn't promised, so nothing of it is printed.
 java -Xint -Xmx8m -XX:+UseSerialGC -cp classes Limits > Limits.expected 2>&1
-java --enable-preview -cp classes Scoped > Scoped.expected
+for g in Scoped Previewed Tasks; do java --enable-preview -cp classes $g > $g.expected; done
 java -XX:TieredStopAtLevel=0 -cp classes Traces > Traces.expected 2>&1 || true
 java -cp classes Ends > Ends.expected 2>&1 || true
+# The ways in which a program can begin.
+sh mains/build.sh
+# With each collector. `pools/build.sh` has the options.
+sh pools/build.sh
 # The classes under bytecodes/classes/programs aren't made here: see its README.
 javac -g:lines -cp bytecodes/classes -d bytecodes/classes bytecodes/Each.java bytecodes/Twice.java
 java -Dstdout.encoding=UTF-8 -cp bytecodes/classes Each > bytecodes/Each.expected
@@ -62,6 +66,11 @@ if [ -x "$j25/bin/java" ]; then
   (ulimit -n 1024; setpriv --reuid=65534 --regid=65534 --clear-groups "$j25/bin/java" -cp classes Edges > on25/Edges.expected 2>&1)
   # A class file with 21's preview features runs on 21 alone.
   "$j25/bin/javac" -g:lines -d on25/classes preview/Arenas.java
+  # And with those of 25.
+  "$j25/bin/javac" --enable-preview --release 25 -g:lines -d on25/classes preview25/*.java
+  for g in Joined Stable Primitives; do
+    "$j25/bin/java" --enable-preview -cp on25/classes $g > on25/$g.expected 2>&1
+  done
   "$j25/bin/java" -Djava.net.preferIPv4Stack=true -cp classes Sockets > on25/Sockets.expected 2>&1
 fi
 # A program and classes that have changed since it was compiled.

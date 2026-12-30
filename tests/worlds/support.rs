@@ -29,6 +29,13 @@ pub fn java_from(classes: &str, main: &str, memory: Memory) -> World {
     start(from_the_start(classes, main, memory))
 }
 
+/// With `--enable-preview`.
+pub fn with_previews(main: &str) -> World {
+    let mut w = from_the_start(CLASSES, main, Memory::plain());
+    w.machines[0].add_option("--enable-preview").unwrap();
+    start(w)
+}
+
 pub fn start(w: World) -> World {
     World { machines: w.machines.into_iter().map(|m| started(m).unwrap()).collect(), ..w }
 }

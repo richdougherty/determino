@@ -22,7 +22,7 @@ These items were tested with JDK 21.0.13 and 25.0.5 for Linux, with the same beh
 - **IPv6 is enabled only when requested** with [`ipv6=True`](emulated/network.md#ipv6), and there are no link-local addresses and no IPv6 groups. Without it, a socket to or on an IPv6 address throws `SocketException`, as on a real machine whose kernel has no IPv6. Most real machines have IPv6, and some texts and addresses differ there.
 - **Missing array element class**: the `NoClassDefFoundError` message names that class, whereas HotSpot names the array.
 - The memory beans report two pools, `Heap` and `Metaspace` (always 0), and no collectors, whereas HotSpot with G1 has eight pools.
-- `HotSpotDiagnosticMXBean.getVMOption` recognises six options: `CompactStrings`, `MaxDirectMemorySize`, `MaxHeapSize`, `ObjectAlignmentInBytes`, `UseCompressedClassPointers` and `UseCompressedOops` (the last three are absent on 32-bit). For any other option it reports that the option does not exist, as HotSpot does for an invalid name.
+- `HotSpotDiagnosticMXBean.getVMOption` recognises `CompactStrings`, `MaxDirectMemorySize`, `MaxHeapSize`, `ObjectAlignmentInBytes`, `UseCompressedClassPointers` and `UseCompressedOops` (the last three are absent on 32-bit), and the options that choose a collector, such as `UseG1GC`. For any other option it reports that the option does not exist, as HotSpot does for an invalid name.
 - Garbage collection completes all of its work in one step.
 - On [32 bits](emulated/jvm.md#32-bits), `-XX:+AlwaysAtomicAccesses` is not read, and a program's objects can take more than 2 to 4 GB.
   Mapped files use the addresses from 2 GB to 3.75 GB, and no address is assigned twice.

@@ -1,0 +1,48 @@
+== Bare
+an object's, without arguments
+== Shared
+static, without arguments
+== Told
+an object's, with 0 arguments
+== Both
+the one with arguments first
+== Inherits
+an object's, without arguments
+== Face
+an interface's
+== Ordered
+the class
+the object
+main
+== ThrowsInMain
+Exception in thread "main" java.lang.IllegalStateException: in main
+	at ThrowsInMain.main(Unknown Source)
+== ThrowsBefore
+Exception in thread "main" java.lang.IllegalStateException: in the constructor
+	at ThrowsBefore.<init>(Unknown Source)
+== Hidden
+Error: Main method not found in class Hidden, please define the main method as:
+   public static void main(String[] args)
+or a JavaFX application class must extend javafx.application.Application
+== Answers
+Error: Main method not found in class Answers, please define the main method as:
+   public static void main(String[] args)
+or a JavaFX application class must extend javafx.application.Application
+== NeedsMore
+Error: no non-private zero argument constructor found in class NeedsMore
+remove private from existing constructor or define as:
+   public NeedsMore()
+== HiddenConstructor
+Error: no non-private zero argument constructor found in class HiddenConstructor
+remove private from existing constructor or define as:
+   public HiddenConstructor()
+== Abstract
+Error: abstract class Abstract can not be instantiated
+please use a concrete class
+== Outer$Inner
+Error: non-static inner class Outer$Inner constructor can not be invoked 
+make inner class static or move inner class out to separate source file
+== None
+Error: Main method not found in class None, please define the main method as:
+   public static void main(String[] args)
+or a JavaFX application class must extend javafx.application.Application

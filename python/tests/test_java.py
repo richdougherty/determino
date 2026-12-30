@@ -28,7 +28,7 @@ class Java(unittest.TestCase):
         self.assertEqual(out, (GUESTS / "Wider.expected").read_text(encoding="utf-8"))
         status, out, _ = self.runs("-cp", FILES, "Nowhere")
         self.assertEqual(status, 1)
-        self.assertIn("NoClassDefFoundError: Nowhere", out)
+        self.assertIn("Error: Could not find or load main class Nowhere\nCaused by: java.lang.ClassNotFoundException: Nowhere", out)
 
     def test_threads_that_wait_for_each_other_are_told_and_the_run_can_be_gone_back_over(self):
         with tempfile.TemporaryDirectory() as at:

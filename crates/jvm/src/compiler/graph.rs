@@ -903,6 +903,12 @@ impl<'m> Graph<'m> {
                     depth -= 1;
                     b = self.ends_in_call(b, ins, of, 1, false, at, &mut depth);
                 }
+                // The object of a lambda, with what it keeps.
+                Ins::Lambda(_, n) => {
+                    let of = last!(n as usize);
+                    depth -= of.len();
+                    b = self.ends_in_call(b, ins, of, 1, false, at, &mut depth);
+                }
                 Ins::Call(m)
                 | Ins::CallDirect(m)
                 | Ins::CallVirtual(_, m)
@@ -1496,7 +1502,7 @@ fn fits(jvm: &mut Jvm, m: u32, callers: &mut Vec<u32>) -> Result<Fits, Stop> {
                 let is_plain = matches!(i, Ins::Call(_) | Ins::CallDirect(_));
                 is_plain && found == Fits::Whole && fits(jvm, m, callers)? == Fits::Whole
             }
-            Ins::New(_) | Ins::NewArray(_) => false,
+            Ins::New(_) | Ins::NewArray(_) | Ins::Lambda(..) => false,
             i if is_known(i) => true,
             _ => {
                 found = Fits::Not;

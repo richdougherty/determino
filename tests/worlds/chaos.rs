@@ -32,6 +32,30 @@ fn a_sound_program_ends_as_ever_in_an_odd_run() {
     }
 }
 
+/// What one thread prints doesn't depend on when its own loads and stores are done, whatever the JVM's intrinsics load. A second
+/// thread, which does nothing, is there because loads are only put off where another thread could tell.
+#[test]
+fn a_program_of_one_thread_prints_the_same_in_an_odd_run() {
+    for (main, expected) in [
+        ("Compared", include_str!("../guests/Compared.expected")),
+        ("Scans", include_str!("../guests/Scans.expected")),
+        ("Coders", include_str!("../guests/Coders.expected")),
+    ] {
+        for memory in [Memory::arm(Runs::Compiled), Memory::named("power").unwrap()] {
+            let mut w = from_the_start(CLASSES, "WithIdleThread", memory);
+            w.machines[0].set_arguments(&[main.into()]);
+            let mut w = start(w);
+            let begin = Point::Method("WithIdleThread.begin".into());
+            w.run(&Run { points: vec![(vec![], begin)], ..Run::default() }).unwrap();
+            for seed in 0..3 {
+                let mut w = w.clone();
+                w.run(&by_chance(seed)).unwrap();
+                assert_eq!(w.console(0), expected, "{main} with seed {seed}");
+            }
+        }
+    }
+}
+
 /// A read that brings only a part, a park that ends for no reason, and two threads that count without a lock.
 #[test]
 fn a_hasty_program_ends_otherwise_in_some_odd_runs() {

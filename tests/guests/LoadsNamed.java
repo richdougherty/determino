@@ -4,11 +4,13 @@ import java.nio.file.Path;
 /** Loads the classes that a file names, and initializes none of them. */
 class LoadsNamed {
     public static void main(String[] args) throws Exception {
-        int loaded = 0;
         for (String name : Files.readAllLines(Path.of("/names"))) {
-            Class.forName(name, false, null);
-            loaded++;
+            try {
+                Class.forName(name, false, ClassLoader.getSystemClassLoader());
+            } catch (ClassNotFoundException | LinkageError e) {
+                System.out.println(e);
+            }
         }
-        System.out.println("loaded " + loaded);
+        System.out.println("done");
     }
 }

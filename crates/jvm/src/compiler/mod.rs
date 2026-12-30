@@ -99,7 +99,7 @@ impl Placed {
                     User::Joins(w, _) => g.nodes[w].op == Op::Phi(Some(s)),
                     // A call that isn't taken in.
                     User::End(b) => {
-                        s.is_held() && matches!(g.blocks[b].end, End::Call(i, ..) if !matches!(i, Ins::New(_) | Ins::NewArray(_)))
+                        s.is_held() && matches!(g.blocks[b].end, End::Call(i, ..) if !matches!(i, Ins::New(_) | Ins::NewArray(_) | Ins::Lambda(..)))
                     }
                 })
                 .collect()

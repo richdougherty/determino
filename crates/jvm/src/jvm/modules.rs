@@ -152,6 +152,8 @@ const MAIN_PROPERTY: &str = "jdk.module.main";
 const VERIFIES: [&str; 3] =
     ["-XX:-BytecodeVerificationRemote", "-XX:+BytecodeVerificationRemote", "-XX:+UnlockDiagnosticVMOptions"];
 
+const PREVIEW: &str = "--enable-preview";
+
 /// Whether the assertions of the program's classes are on, all of them.
 const ASSERTS: [&str; 4] = ["-ea", "-enableassertions", "-da", "-disableassertions"];
 
@@ -162,6 +164,7 @@ pub fn is_option(text: &str) -> bool {
         || ASSERTS.contains(&text)
         || Intrinsic::of_option(text).is_some()
         || text.starts_with("-javaagent:")
+        || text == PREVIEW
         || text == "-XX:+EnableDynamicAgentLoading"
         || is_of_memory(text)
         || [MODULE_PATH, MAIN_MODULE].iter().any(|o| text.starts_with(o))
@@ -188,6 +191,11 @@ impl Jvm {
         }
         if let Some((i, way)) = Intrinsic::of_option(text) {
             self.has_intrinsic(Some(i), way);
+            self.given.push(text.into());
+            return Ok(());
+        }
+        if text == PREVIEW {
+            self.previews = true;
             self.given.push(text.into());
             return Ok(());
         }

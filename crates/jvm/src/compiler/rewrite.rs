@@ -13,6 +13,9 @@ use crate::memory::Order;
 use crate::quirks::Quirk;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
+/// How many choices a method's graph can take. A very large method takes some thousands.
+const MOST_CHOICES: usize = 20_000;
+
 /// Who takes a value or a state.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum User {
@@ -34,6 +37,15 @@ pub(crate) fn element(ins: Ins) -> Option<(Element, Order)> {
         Ins::GetAt(e, _) | Ins::PutAt(e, _) => Some((e, Order::Volatile)),
         _ => None,
     }
+}
+
+/// What a pass over the loads looks up in the graph, which stays as it is until one goes.
+struct Found {
+    tree: Tree,
+    /// The loads of one place in one state.
+    alike: HashMap<(Vec<N>, Vec<N>), Vec<N>>,
+    /// None: not looked for yet.
+    users: Option<BTreeMap<N, Vec<User>>>,
 }
 
 impl Graph<'_> {
@@ -175,12 +187,13 @@ impl Graph<'_> {
             before.retain(|p| there.contains(p));
         }
         let mut joins = vec![];
+        let mut comes: BTreeMap<B, BTreeSet<B>> = BTreeMap::new();
         for n in 0..self.nodes.len() {
             let block = self.nodes[n].block;
             if !matches!(self.nodes[n].op, Op::Phi(_)) || !there.contains(&block) {
                 continue;
             }
-            let before = &self.blocks[block].before;
+            let before = comes.entry(block).or_insert_with(|| self.blocks[block].before.iter().copied().collect());
             let node = &mut self.nodes[n];
             let all = node.of.iter().zip(&node.from).filter(|f| before.contains(f.1)).map(|(n, f)| (*n, *f));
             (node.of, node.from) = all.unzip();
@@ -239,97 +252,113 @@ impl Graph<'_> {
         !by.is_empty()
     }
 
-    fn simpler_ways(&mut self, jvm: &Jvm) -> Result<bool, Stop> {
-        let tree = self.tree()?;
-        let mut seen: HashMap<Vec<N>, Vec<(Ins, B, B)>> = HashMap::new();
-        for &b in &tree.order {
-            match self.blocks[b].end.clone() {
-                End::Branch(ins, of, yes, no) => {
-                    let ins = match ins {
-                        Ins::Unless(c, _) => Ins::Unless(c, 0),
-                        Ins::If(c, _) => Ins::If(c, 0),
-                        Ins::IfTwo(c, _) => Ins::IfTwo(c, 0),
-                        i => i,
-                    };
-                    if ins == Ins::Unless(Check::Kept, 0) {
-                        continue;
-                    }
-                    let made = |n: N| {
-                        let own = matches!(self.nodes[n].op, Op::Own(_));
-                        own || matches!(
-                            (&self.nodes[n].op, &self.blocks[self.nodes[n].block].end),
-                            (Op::Result, End::Call(Ins::New(_) | Ins::NewArray(_), ..))
-                        )
-                    };
-                    let root = &jvm.methods[self.parts[0].method as usize];
-                    let this = |n: N| self.nodes[n].op == Op::Param(0) && root.flags & STATIC == 0 && !self.begins_late;
-                    let known = match (ins, &*of) {
-                        // It is so wherever that value is.
-                        (Ins::Unless(Check::NotNull, _), [n]) if made(*n) || this(*n) => Some((no, 0)),
-                        (Ins::Unless(Check::NotNull, _), [n]) if self.number(*n).is_some_and(|v| v != 0) => {
-                            Some((no, 0))
-                        }
-                        (Ins::Unless(Check::Is(_), _), [n]) if self.nodes[*n].op == Op::Const(0) => Some((no, 0)),
-                        (Ins::Unless(Check::Is(c), _), [n]) if self.is_declared(jvm, *n, c) => Some((no, 0)),
-                        (Ins::If(c, _), [a]) => match self.nodes[*a].op {
-                            Op::Const(a) if holds(c, a, 0) => Some((yes, yes)),
-                            Op::Const(_) => Some((no, no)),
-                            _ => None,
-                        },
-                        (Ins::IfTwo(c, _), [x, y]) => match (&self.nodes[*x].op, &self.nodes[*y].op) {
-                            (Op::Const(x), Op::Const(y)) if holds(c, *x, *y) => Some((yes, yes)),
-                            (Op::Const(_), Op::Const(_)) => Some((no, no)),
-                            _ => None,
-                        },
-                        _ => None,
-                    };
-                    let same = seen.entry(of).or_default();
-                    let known = known.or_else(|| {
-                        // By where the value is 0, or null, and where it isn't.
-                        let zero = |ins, yes, no| match ins {
-                            Ins::Unless(Check::NotNull, _) | Ins::If(If::Eq, _) => Some((yes, no)),
-                            Ins::If(If::Ne, _) => Some((no, yes)),
-                            _ => None,
-                        };
-                        same.iter().find_map(|&(i, y, n)| {
-                            let was = match (zero(ins, yes, no), zero(i, y, n)) {
-                                (Some(now), Some(then)) => [(now.0, then.0), (now.1, then.1)],
-                                _ if i == ins => [(yes, y), (no, n)],
-                                _ => return None,
-                            };
-                            was.into_iter().find(|w| tree.is_above(w.1, b))
-                        })
-                    });
-                    let Some((to, was)) = known else {
-                        same.push((ins, yes, no));
-                        continue;
-                    };
-                    self.blocks[b].end = End::Goto(to);
-                    self.blocks[b].states.clear();
-                    for n in &mut self.nodes {
-                        n.guards.iter_mut().filter(|g| **g == to).for_each(|g| *g = was);
-                    }
-                    return Ok(true);
+    /// Where one block always goes to another that nothing else goes to, they become one. All at once: there are thousands
+    /// where much was taken in, and a pass over the whole graph for each takes minutes.
+    fn joins_blocks(&mut self) -> bool {
+        let mut into: BTreeMap<B, B> = BTreeMap::new();
+        for b in self.blocks_there() {
+            if into.contains_key(&b) {
+                continue;
+            }
+            while let End::Goto(to) = self.blocks[b].end {
+                if to == b || to == 0 || *self.blocks[to].before != [b] {
+                    break;
                 }
-                // Two that are one.
-                End::Goto(to) if to != b && to != 0 && *self.blocks[to].before == [b] => {
-                    let last = self.blocks[to].clone();
-                    for next in last.end.next() {
-                        self.blocks[next].before.iter_mut().filter(|p| **p == to).for_each(|p| *p = b);
-                    }
-                    (self.blocks[b].end, self.blocks[b].states, self.blocks[b].at) = (last.end, last.states, last.at);
-                    self.blocks[to].end = End::None;
-                    self.blocks[to].before.clear();
-                    let all = self.nodes.iter_mut();
-                    all.flat_map(|n| n.from.iter_mut().chain([&mut n.block]).chain(&mut n.guards))
-                        .filter(|x| **x == to)
-                        .for_each(|x| *x = b);
-                    return Ok(true);
+                let last = self.blocks[to].clone();
+                for next in last.end.next() {
+                    self.blocks[next].before.iter_mut().filter(|p| **p == to).for_each(|p| *p = b);
                 }
-                _ => {}
+                (self.blocks[b].end, self.blocks[b].states, self.blocks[b].at) = (last.end, last.states, last.at);
+                self.blocks[to].end = End::None;
+                self.blocks[to].before.clear();
+                into.insert(to, b);
             }
         }
-        Ok(false)
+        for n in &mut self.nodes {
+            for b in n.from.iter_mut().chain([&mut n.block]).chain(&mut n.guards) {
+                while let Some(to) = into.get(b) {
+                    *b = *to;
+                }
+            }
+        }
+        !into.is_empty()
+    }
+
+    fn simpler_ways(&mut self, jvm: &Jvm) -> Result<bool, Stop> {
+        if self.joins_blocks() {
+            return Ok(true);
+        }
+        // What is above what stays so while branches go.
+        let tree = self.tree()?;
+        let mut simpler = false;
+        let mut seen: HashMap<Vec<N>, Vec<(Ins, B, B)>> = HashMap::new();
+        for &b in &tree.order {
+            let End::Branch(ins, of, yes, no) = self.blocks[b].end.clone() else { continue };
+            let ins = match ins {
+                Ins::Unless(c, _) => Ins::Unless(c, 0),
+                Ins::If(c, _) => Ins::If(c, 0),
+                Ins::IfTwo(c, _) => Ins::IfTwo(c, 0),
+                i => i,
+            };
+            if ins == Ins::Unless(Check::Kept, 0) {
+                continue;
+            }
+            let made = |n: N| {
+                let own = matches!(self.nodes[n].op, Op::Own(_));
+                own || matches!(
+                    (&self.nodes[n].op, &self.blocks[self.nodes[n].block].end),
+                    (Op::Result, End::Call(Ins::New(_) | Ins::NewArray(_) | Ins::Lambda(..), ..))
+                )
+            };
+            let root = &jvm.methods[self.parts[0].method as usize];
+            let this = |n: N| self.nodes[n].op == Op::Param(0) && root.flags & STATIC == 0 && !self.begins_late;
+            let known = match (ins, &*of) {
+                // It is so wherever that value is.
+                (Ins::Unless(Check::NotNull, _), [n]) if made(*n) || this(*n) => Some((no, 0)),
+                (Ins::Unless(Check::NotNull, _), [n]) if self.number(*n).is_some_and(|v| v != 0) => Some((no, 0)),
+                (Ins::Unless(Check::Is(_), _), [n]) if self.nodes[*n].op == Op::Const(0) => Some((no, 0)),
+                (Ins::Unless(Check::Is(c), _), [n]) if self.is_declared(jvm, *n, c) => Some((no, 0)),
+                (Ins::If(c, _), [a]) => match self.nodes[*a].op {
+                    Op::Const(a) if holds(c, a, 0) => Some((yes, yes)),
+                    Op::Const(_) => Some((no, no)),
+                    _ => None,
+                },
+                (Ins::IfTwo(c, _), [x, y]) => match (&self.nodes[*x].op, &self.nodes[*y].op) {
+                    (Op::Const(x), Op::Const(y)) if holds(c, *x, *y) => Some((yes, yes)),
+                    (Op::Const(_), Op::Const(_)) => Some((no, no)),
+                    _ => None,
+                },
+                _ => None,
+            };
+            let same = seen.entry(of).or_default();
+            let known = known.or_else(|| {
+                // By where the value is 0, or null, and where it isn't.
+                let zero = |ins, yes, no| match ins {
+                    Ins::Unless(Check::NotNull, _) | Ins::If(If::Eq, _) => Some((yes, no)),
+                    Ins::If(If::Ne, _) => Some((no, yes)),
+                    _ => None,
+                };
+                same.iter().find_map(|&(i, y, n)| {
+                    let was = match (zero(ins, yes, no), zero(i, y, n)) {
+                        (Some(now), Some(then)) => [(now.0, then.0), (now.1, then.1)],
+                        _ if i == ins => [(yes, y), (no, n)],
+                        _ => return None,
+                    };
+                    was.into_iter().find(|w| tree.is_above(w.1, b))
+                })
+            });
+            let Some((to, was)) = known else {
+                same.push((ins, yes, no));
+                continue;
+            };
+            self.blocks[b].end = End::Goto(to);
+            self.blocks[b].states.clear();
+            for n in &mut self.nodes {
+                n.guards.iter_mut().filter(|g| **g == to).for_each(|g| *g = was);
+            }
+            simpler = true;
+        }
+        Ok(simpler)
     }
 
     /// Whether a value is of this class by what the program says of it: of a parameter, of a field that it was loaded from, or of what
@@ -344,7 +373,7 @@ impl Graph<'_> {
         let known = match node.op {
             Op::Own(of) => Some(of),
             Op::Result => match self.blocks[node.block].end {
-                End::Call(Ins::New(of), ..) => Some(of),
+                End::Call(Ins::New(of) | Ins::Lambda(of, _), ..) => Some(of),
                 _ => None,
             },
             Op::Param(i) if !self.begins_late => {
@@ -380,15 +409,20 @@ impl Graph<'_> {
         while !self.by_statements && self.index_widens(jvm, draw) {
             self.tidy(jvm)?;
         }
-        while self.volatile_load_goes(jvm, draw, &mut refused)
-            || self.load_goes(jvm, draw, &mut refused)?
-            || self.store_goes(jvm, draw, &mut refused)
-            || self.lock_goes(jvm, draw, &mut refused)
-            || self.store_leaves(jvm, draw, &mut refused)?
-        {
+        // Each choice makes less to choose, so this only catches a fault of a rule's.
+        for _ in 0..MOST_CHOICES {
+            let goes = self.volatile_load_goes(jvm, draw, &mut refused)
+                || self.load_goes(jvm, draw, &mut refused)?
+                || self.store_goes(jvm, draw, &mut refused)
+                || self.lock_goes(jvm, draw, &mut refused)
+                || self.store_leaves(jvm, draw, &mut refused)?;
+            if !goes {
+                return Ok(());
+            }
             self.tidy(jvm)?;
         }
-        Ok(())
+        let method = &jvm.methods[self.parts[0].method as usize].name;
+        crate::guest::stop(format!("the compiler found no end of the choices for {method}"))
     }
 
     /// Of several turns of a loop that have become one, C2 tests the last index together with the first. If either is wrong, the
@@ -465,9 +499,13 @@ impl Graph<'_> {
 
     /// A load whose value the thread has already: by a store of its own, or by an equal load.
     fn load_goes(&mut self, jvm: &Jvm, draw: &mut Draw, refused: &mut BTreeSet<(N, N)>) -> Result<bool, Stop> {
-        let tree = self.tree()?;
         let alive = self.alive();
         let loads: Vec<N> = alive.into_iter().filter(|n| matches!(self.nodes[*n].op, Op::Load(..))).collect();
+        // Those of one place in one state. A large method has thousands of loads, so each looks only among these.
+        let mut found = Found { tree: self.tree()?, alike: HashMap::new(), users: None };
+        for &n in &loads {
+            found.alike.entry((self.nodes[n].of.clone(), self.nodes[n].states.clone())).or_default().push(n);
+        }
         for &n in &loads {
             let Op::Load(ins, s) = self.nodes[n].op else { unreachable!() };
             let (e, order) = element(ins).expect("a load");
@@ -486,16 +524,16 @@ impl Graph<'_> {
                     }
                 }
             }
-            for &m in &loads {
+            for &m in &found.alike[&(self.nodes[n].of.clone(), self.nodes[n].states.clone())] {
                 let (one, other) = (&self.nodes[m], &self.nodes[n]);
-                if m == n || one.op != other.op || one.of != other.of || one.states != other.states {
+                if m == n || one.op != other.op {
                     continue;
                 }
-                let above = tree.is_above(one.block, other.block);
+                let above = found.tree.is_above(one.block, other.block);
                 let mutual = above && one.block == other.block;
                 // On two ways that don't come by each other it is one all the same, made ahead of both.
-                let can = one.guards.iter().all(|g| tree.is_above(*g, other.block));
-                let apart = !above && !tree.is_above(other.block, one.block);
+                let can = one.guards.iter().all(|g| found.tree.is_above(*g, other.block));
+                let apart = !above && !found.tree.is_above(other.block, one.block);
                 // One that has been made in a place further up since may be before what it was behind.
                 let is_first = above && !mutual || (mutual || apart && can) && m < n;
                 if !is_first || self.is_behind(m, n) || !refused.insert((n, m)) {
@@ -503,16 +541,17 @@ impl Graph<'_> {
                 }
                 let what = || format!("{} by the load at {}", self.named(jvm, n), self.nodes[m].at.1);
                 if draw.pick(About::Load, 2, what) == 0 {
-                    self.nodes[m].block = tree.common(one.block, other.block);
+                    self.nodes[m].block = found.tree.common(one.block, other.block);
                     self.replace(&BTreeMap::from([(n, m)]));
                     self.nodes[m].behind.retain(|b| *b != m);
                     return Ok(true);
                 }
                 if above {
                     self.nodes[n].behind.push(m);
+                    found.users = None;
                 }
             }
-            if self.load_comes_apart(jvm, draw, refused, &tree, n, &loads) {
+            if self.load_comes_apart(jvm, draw, refused, &mut found, n) {
                 return Ok(true);
             }
         }
@@ -620,16 +659,16 @@ impl Graph<'_> {
         jvm: &Jvm,
         draw: &mut Draw,
         refused: &mut BTreeSet<(N, N)>,
-        tree: &Tree,
+        found: &mut Found,
         n: N,
-        loads: &[N],
     ) -> bool {
+        let Found { tree, alike, users } = found;
         let (node, Op::Load(ins, s)) = (self.nodes[n].clone(), self.nodes[n].op.clone()) else { return false };
         let (state, e) = (node.states[0], element(ins).expect("a load").0);
         let Op::Phi(Some(_)) = self.nodes[state].op else { return false };
         let meet = self.nodes[state].block;
         // It is made there, as late as it can be, and nothing that it needs is.
-        let users = self.users();
+        let users = users.get_or_insert_with(|| self.users());
         let writes = users.get(&state).into_iter().flatten().filter(|u| match u {
             User::Node(w) => matches!(self.nodes[*w].op, Op::Store(..) | Op::Wide(_)),
             _ => true,
@@ -675,12 +714,12 @@ impl Graph<'_> {
             let unclear = matches!(ins, Ins::GetElement(Element::Byte));
             let stored = matches!(before.op, Op::Store(..)) && before.of[..of.len()] == of && !unclear;
             let stored = stored.then(|| before.of[of.len()]);
-            let equal = loads.iter().copied().find(|m| {
+            let key = (of, vec![was]);
+            let equal = alike.get(&key).into_iter().flatten().copied().find(|m| {
                 let other = &self.nodes[*m];
-                let same = other.op == node.op && other.of == of && other.states == [was];
-                *m != n && same && other.guards.iter().all(|g| tree.is_above(*g, *b))
+                *m != n && other.op == node.op && other.guards.iter().all(|g| tree.is_above(*g, *b))
             });
-            ways.push((of, was, stored, equal));
+            ways.push((key.0, was, stored, equal));
         }
         let known = ways.iter().filter(|w| w.2.is_some() || w.3.is_some()).count();
         // With many ways it takes more than one to be worth it.
@@ -689,6 +728,8 @@ impl Graph<'_> {
         {
             return false;
         }
+        let is_state = |s: &N| matches!(self.nodes[*s].op, Op::Phi(Some(_)));
+        let apart_at: Vec<N> = refused.range((n, 0)..=(n, N::MAX)).map(|r| r.1).filter(is_state).collect();
         let joined = self.node(Op::Phi(None), vec![], meet, node.at);
         for (b, (of, was, stored, equal)) in from.into_iter().zip(ways) {
             let value = match (stored, equal) {
@@ -702,9 +743,8 @@ impl Graph<'_> {
                 _ => {
                     let own = self.nodes.len();
                     self.nodes.push(Node { of, states: vec![was], block: b, ..node.clone() });
-                    if was == state {
-                        refused.insert((own, was));
-                    }
+                    // It doesn't come apart where this one has, or it would go round two loops, one in the other, for ever.
+                    refused.extend(apart_at.iter().map(|s| (own, *s)));
                     own
                 }
             };
@@ -836,11 +876,9 @@ impl Graph<'_> {
             let on = self.nodes[n].of[0];
             // The thread has it anyway: what is held further out.
             let has = held.iter().any(|h| is(self, *h, Ins::Enter) && self.nodes[*h].of[0] == on);
-            let calls = self
-                .blocks_there()
-                .into_iter()
-                .any(|b| matches!(&self.blocks[b].end, End::Call(.., e) if e.locks.contains(&n)));
-            if has && !calls && !goes.is_empty() && refused.insert((n, n)) {
+            let is_call = |b: B| matches!(&self.blocks[b].end, End::Call(.., e) if e.locks.contains(&n));
+            let calls = || self.blocks_there().into_iter().any(is_call);
+            if has && !calls() && !goes.is_empty() && refused.insert((n, n)) {
                 let what = || format!("{} within another", self.named(jvm, n));
                 if draw.pick(About::Lock, 2, what) == 0 {
                     for b in &mut self.blocks {

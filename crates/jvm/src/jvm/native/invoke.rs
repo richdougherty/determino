@@ -648,6 +648,36 @@ impl Jvm {
         })
     }
 
+    /// Its bytes read, or the error of this JVM if they are no class file.
+    pub(crate) fn parsed(&self, bytes: &[u8], name: Option<&str>) -> Result<ClassFile, Trouble> {
+        if let Some(magic) = bytes.first_chunk().map(|b| u32::from_be_bytes(*b)).filter(|m| *m != 0xcafe_babe) {
+            let of = name.unwrap_or("<Unknown>");
+            let what = match self.flavour {
+                Flavour::HotSpot => format!("Incompatible magic value {magic} in class file {of}"),
+                Flavour::OpenJ9 => format!("JVMCFRE076 bad magic number; class={of}, offset=0"),
+            };
+            return Err(Trouble::Throw("java/lang/ClassFormatError", Some(what)));
+        }
+        match ClassFile::read(bytes) {
+            Err(s) if s.0 == TOO_SHORT => {
+                let what = match self.flavour {
+                    Flavour::HotSpot => "Truncated class file".into(),
+                    Flavour::OpenJ9 => {
+                        let (of, at) = (name.unwrap_or("<Unknown>"), bytes.len());
+                        format!("JVMCFRE113 unexpected EOF; class={of}, offset={at}")
+                    }
+                };
+                Err(Trouble::Throw("java/lang/ClassFormatError", Some(what)))
+            }
+            Err(s) if s.0.starts_with(NO_TEXT) => {
+                let i = s.0.trim_start_matches(NO_TEXT);
+                let what = format!("Invalid constant pool index {i} in class file {}", name.unwrap_or("<Unknown>"));
+                Err(Trouble::Throw("java/lang/ClassFormatError", Some(what)))
+            }
+            read => Ok(read?),
+        }
+    }
+
     /// That this JVM is new enough for it, and that it is the class of this name.
     pub(crate) fn is_as_asked_for(&self, file: &ClassFile, name: Option<&str>) -> Result<(), Trouble> {
         let (newest, is) = (self.version.0 + 44, file.version);
@@ -665,6 +695,30 @@ impl Jvm {
                  version of the Java Runtime only recognizes class file versions up to {newest}.0",
                 name.unwrap_or(&file.name)
             );
+            return Err(Trouble::Throw("java/lang/UnsupportedClassVersionError", Some(what)));
+        }
+        // Later ones don't know them any more.
+        if file.is_preview && (is < newest || !self.previews) {
+            let (openj9, of) = (self.flavour == Flavour::OpenJ9, name.unwrap_or(&file.name));
+            let plain = plain(&file.name);
+            let what = match (openj9, is < newest) {
+                (true, true) => format!(
+                    "JVMCFRE202E version {is}.65535 of class {plain} is an unsupported preview major version, runtime \
+                     only allows {newest}.65535, try re-compiling the code with the same version of the runtime; offset=6"
+                ),
+                (true, false) => format!(
+                    "JVMCFRE201E version {is}.65535 of class {plain} is a preview version but preview is not enabled, \
+                     please enable it with --enable-preview; offset=6"
+                ),
+                (false, true) => format!(
+                    "{of} (class file version {is}.65535) was compiled with preview features that are unsupported. This \
+                     version of the Java Runtime only recognizes preview features for class file version {newest}.65535"
+                ),
+                (false, false) => format!(
+                    "Preview features are not enabled for {of} (class file version {is}.65535). Try running with \
+                     '--enable-preview'"
+                ),
+            };
             return Err(Trouble::Throw("java/lang/UnsupportedClassVersionError", Some(what)));
         }
         if let Some(name) = name.filter(|n| *n != file.name) {
@@ -687,32 +741,7 @@ impl Jvm {
         nest: u32,
         flags: i64,
     ) -> Result<ClassFile, Trouble> {
-        if let Some(magic) = bytes.first_chunk().map(|b| u32::from_be_bytes(*b)).filter(|m| *m != 0xcafe_babe) {
-            let of = name.unwrap_or("<Unknown>");
-            let what = match self.flavour {
-                Flavour::HotSpot => format!("Incompatible magic value {magic} in class file {of}"),
-                Flavour::OpenJ9 => format!("JVMCFRE076 bad magic number; class={of}, offset=0"),
-            };
-            return Err(Trouble::Throw("java/lang/ClassFormatError", Some(what)));
-        }
-        let mut file = match ClassFile::read(bytes) {
-            Err(s) if s.0 == TOO_SHORT => {
-                let what = match self.flavour {
-                    Flavour::HotSpot => "Truncated class file".into(),
-                    Flavour::OpenJ9 => {
-                        let (of, at) = (name.unwrap_or("<Unknown>"), bytes.len());
-                        format!("JVMCFRE113 unexpected EOF; class={of}, offset={at}")
-                    }
-                };
-                return Err(Trouble::Throw("java/lang/ClassFormatError", Some(what)));
-            }
-            Err(s) if s.0.starts_with(NO_TEXT) => {
-                let i = s.0.trim_start_matches(NO_TEXT);
-                let what = format!("Invalid constant pool index {i} in class file {}", name.unwrap_or("<Unknown>"));
-                return Err(Trouble::Throw("java/lang/ClassFormatError", Some(what)));
-            }
-            read => read?,
-        };
+        let mut file = self.parsed(bytes, name)?;
         self.is_as_asked_for(&file, name)?;
         let number = self.number_of_loader(loader)?;
         if loader != 0 && flags & HEEDED == 0 {

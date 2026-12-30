@@ -1,7 +1,7 @@
 """Files, full disks, and power cuts."""
 import unittest
 
-from support import world
+from support import said, world
 
 import determino
 
@@ -28,6 +28,49 @@ class Disk(unittest.TestCase):
         self.assertIn("at most 64 descriptors", jvm.look("os"))
         jvm.limit_open_files(None)
         self.assertNotIn("descriptors in each process", jvm.look("os"))
+
+    def test_a_slow_drive_keeps_who_makes_a_file_safe_and_who_waits_for_that(self):
+        for seconds, lines in ((0, "order 1\norder 2\n"), (0.05, "order 1\norder 2\n"), (0.5, "order 1\n")):
+            w, jvm = world("Journal")
+            jvm.set_disk_latency(seconds)
+            start = jvm.monotonic_time
+            w.run()
+            self.assertEqual(jvm.file("/tmp/journal").decode(), lines)
+            self.assertEqual("order 2 is lost: the journal is busy\n" * (seconds == 0.5), said(jvm))
+            count = len(lines.splitlines())
+            self.assertTrue(count * seconds <= jvm.monotonic_time - start < count * seconds + 1, (jvm.monotonic_time - start, seconds))
+        self.assertIn("a call that waits for the drive takes 500 ms", jvm.look("os"))
+        with self.assertRaises(ValueError):
+            jvm.set_disk_latency(-1)
+        # What it writes isn't safe before the call is over.
+        w, jvm = world("Journal", disk="ext4")
+        jvm.set_disk_latency(0.5)
+        writer = w.run(until=determino.text("sync fd")).thread
+        writer.step()
+        self.assertFalse(writer.can_go)
+        jvm.fail_power()
+        self.assertFalse(jvm.file("/tmp/journal"))
+
+    def test_one_system_call_takes_as_long_as_a_script_says(self):
+        w, jvm = world("Journal")
+        w.history = True
+        writer = w.run(until=determino.text("sync fd")).thread
+        writer.delay(0.5)
+        w.run()
+        self.assertEqual("order 2 is lost: the journal is busy\n", said(jvm))
+        self.assertIn("500000000", next(s for s in w.script() if s.startswith("delay ")))
+        w, jvm = world("Journal")
+        writer = w.run(until=determino.text("sync fd")).thread
+        writer.delay(3600)
+        writer.delay(0)
+        w.run()
+        self.assertEqual(jvm.file("/tmp/journal"), b"order 1\norder 2\n")
+        w, jvm = world("Hello")
+        w.run(until="Hello.main")
+        with self.assertRaisesRegex(determino.NotReached, "is not at a system call"):
+            jvm.main.delay(1)
+        with self.assertRaises(ValueError):
+            jvm.main.delay(-1)
 
     def test_a_bit_flips_on_the_drive_and_stays_so_after_a_power_cut(self):
         for disk in (None, "ext4"):

@@ -9,6 +9,7 @@ pub(crate) mod agents;
 pub(crate) mod arithmetic;
 pub mod classfile;
 pub mod collect;
+pub mod collectors;
 pub mod compiled;
 pub mod continuations;
 pub mod flavour;
@@ -21,6 +22,7 @@ pub mod layout;
 pub mod limits;
 pub mod link;
 pub mod loaders;
+pub(crate) mod mains;
 pub mod modules;
 pub mod native;
 pub(crate) mod nulls;
@@ -133,6 +135,10 @@ pub struct Jvm {
     pub used: u64,
     /// The most that it was, since the program last asked to begin anew.
     pub(crate) most_used: u64,
+    /// See `collectors.rs`: which one was asked for, whether that of ZGC with generations, and what the collections did.
+    pub(crate) chosen_collector: Option<String>,
+    pub(crate) zgc_has_generations: bool,
+    pub(crate) collected: collectors::Collected,
     /// How many OutOfMemoryErrors with a trace of their own are left; and after those the one for each message.
     pub(crate) errors: u8,
     pub(crate) last_errors: BTreeMap<String, i64>,
@@ -202,6 +208,8 @@ pub struct Jvm {
     pub(crate) failures: BTreeMap<u32, i64>,
     /// Which of the program's classes have been looked at, and for those where that goes on, how far it is.
     pub(crate) checked: BTreeSet<u32>,
+    /// `--enable-preview`.
+    pub(crate) previews: bool,
     /// `-XX:-BytecodeVerificationRemote`: they aren't.
     pub(crate) verifies: bool,
     pub(crate) checks: BTreeMap<u32, (crate::jvm::verify::Checked, usize)>,
@@ -361,6 +369,10 @@ pub enum Ref {
     /// be given its main class until then.
     Main,
     MainMethod,
+    /// Who is given the Thread and what nothing took in it: this method, or the launcher's own words if there is no main class.
+    UncaughtOfMain {
+        usual: u32,
+    },
     /// The array of its arguments, over a 0.
     Arguments,
     /// By the bytecode that names it: getstatic, putstatic, getfield, putfield.
@@ -476,6 +488,9 @@ impl Jvm {
             processors: 4,
             used: 0,
             most_used: 0,
+            chosen_collector: None,
+            zgc_has_generations: false,
+            collected: Default::default(),
             errors: crate::jvm::limits::ERRORS,
             last_errors: BTreeMap::new(),
             collector_begun: false,
@@ -516,6 +531,7 @@ impl Jvm {
             versions: BTreeMap::new(),
             failures: BTreeMap::new(),
             checked: BTreeSet::new(),
+            previews: false,
             verifies: true,
             checks: BTreeMap::new(),
             resolved: BTreeMap::new(),

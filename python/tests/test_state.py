@@ -21,7 +21,7 @@ class State(unittest.TestCase):
     def test_what_is_deep_or_long_is_counted(self):
         w, m = world("Buffers")
         self.assertEqual(w.state(depth=0), {"...": "4 entries"})
-        self.assertEqual(w.state("machines", 1), [{"...": "23 entries"}])
+        self.assertEqual(w.state("machines", 1), [{"...": "24 entries"}])
         space = w.state("machines/0/processes/0/memory/space", 1)
         self.assertRegex(space["own"]["..."], r"^\d{6,} bytes$")
         objects = w.state("machines/0/processes/0/program/Jvm/objects", 1)

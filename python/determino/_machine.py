@@ -181,6 +181,15 @@ class Machine(_ProcessBase):
         None removes the space limit."""
         self._world.step(f"disk-space {self.number}/{-1 if pages is None else pages}")
 
+    def set_disk_latency(self, seconds: float) -> None:
+        """Sets how long each call that waits for the machine's drive takes: `FileChannel.force`, `FileDescriptor.sync`,
+        `MappedByteBuffer.force`, and writes to a file opened with `SYNC` or `DSYNC`. Other reads and writes use the page
+        cache and take no time. The data is safe on the drive only when the call returns. The configured latency persists
+        across power failures; `0` clears it."""
+        if seconds < 0:
+            raise ValueError("a latency can't be negative")
+        self._world.step(f"disk-latency {self.number}/{round(seconds * 1e9)}")
+
     def limit_open_files(self, count: Optional[int]) -> None:
         """Limits how many files, sockets and pipes each process of the machine can have open, like `ulimit -n`. At the limit,
         opening another fails with "Too many open files"; on Windows, a file fails with "The system cannot open the file".

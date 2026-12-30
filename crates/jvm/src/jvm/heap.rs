@@ -49,6 +49,7 @@ impl Jvm {
     pub(crate) fn make(&mut self, class: u32, size: u64, kind: Kind) -> i64 {
         self.used += if kind.is_in_heap() { 8 * size.div_ceil(8) } else { 0 };
         self.most_used = self.most_used.max(self.used);
+        self.collected.most_new = self.collected.most_new.max(self.used.saturating_sub(self.collected.old));
         let at = 8 * self.owners.len() as u64;
         self.objects.push(Object { at, class, kind });
         let end = self.owners.len() + size.div_ceil(8) as usize;

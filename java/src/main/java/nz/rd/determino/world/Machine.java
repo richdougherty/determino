@@ -402,6 +402,16 @@ public final class Machine extends AbstractProcess {
     }
 
     /**
+     * Sets how long each call takes that waits for the machine's drive: {@code FileChannel.force}, {@code FileDescriptor.sync},
+     * {@code MappedByteBuffer.force}, and writes to a file opened with {@code SYNC} or {@code DSYNC}. Other reads and writes
+     * use the page cache and take no time. The data is safe on the drive only when the call returns. It stays after a power
+     * failure; zero removes it.
+     */
+    public void setDiskLatency(Duration latency) {
+        world.step("disk-latency " + number + "/" + latency.toNanos());
+    }
+
+    /**
      * Limits how many files, sockets and pipes each process of the machine can have open, like {@code ulimit -n}. At the
      * limit, opening another fails with "Too many open files"; on Windows, a file fails with "The system cannot open the
      * file". A limit below what is already open closes nothing. It stays after a power failure. Values below 0 restore the

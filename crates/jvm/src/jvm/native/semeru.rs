@@ -101,6 +101,12 @@ pub enum Asks {
     IsBusy,
     /// Whether the JVM measures how long its threads wait.
     TimesWaits,
+    /// A pool's number, and here whether it is after a collection: its limit, whether that is passed, how many times it was,
+    /// and, with the bytes behind the number, to set it.
+    Limit(bool),
+    IsPassed(bool),
+    TimesPassed(bool),
+    Limits(bool),
     /// An object and a walker's flags: the frames of this thread, or of the continuation in the first operand if that isn't
     /// null, as an array of `StackWalker$StackFrameImpl`. The object keeps them until then.
     Frames,
@@ -125,6 +131,24 @@ impl Thread {
             Asks::Busy(is) => jvm.finalizing.is_busy = is,
             Asks::IsBusy => self.slots.push(jvm.finalizing.is_busy as i64),
             Asks::TimesWaits => self.slots.push(jvm.times_waits as i64),
+            Asks::Limit(after) => {
+                let pool = self.pop() as u32;
+                self.push_of(true, jvm.limit(pool, after).bytes as i64);
+            }
+            Asks::IsPassed(after) => {
+                let pool = self.pop() as u32;
+                self.slots.push(jvm.passes(pool, after) as i64);
+            }
+            Asks::TimesPassed(after) => {
+                let pool = self.pop() as u32;
+                self.push_of(true, jvm.limit(pool, after).times as i64);
+            }
+            Asks::Limits(after) => {
+                self.pop();
+                let bytes = self.pop() as u64;
+                let pool = self.pop() as u32;
+                jvm.has_limit(pool, after, bytes);
+            }
             Asks::Frames => {
                 let (flags, key, continuation) = (self.pop(), self.pop(), self.pop());
                 let all = flags & HIDDEN_FRAMES != 0 && flags & CALLERS_CLASS == 0;

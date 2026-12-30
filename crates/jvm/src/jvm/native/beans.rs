@@ -1,6 +1,7 @@
 //! What the management beans ask of the JVM: its memory and its options.
 
 use crate::disk::system::System;
+use crate::jvm::collectors::{Holds, Manager, Pool};
 use crate::jvm::layout::Width;
 use crate::jvm::link::{call, SPECIAL, STATICALLY, VIRTUAL};
 use crate::jvm::native::files::{label, Code};
@@ -37,17 +38,115 @@ impl Jvm {
         code.add(&[ConstWide(most), init, ReturnValue]).end()
     }
 
-    /// There is one heap that isn't in parts, and beside it what holds the classes. Simple: none has a limit to watch.
-    pub(crate) fn memory_pools(&mut self) -> Vec<Ins> {
-        let make = "createMemoryPool(Ljava/lang/String;ZJJ)Ljava/lang/management/MemoryPoolMXBean;";
-        let make = self.refer(call(STATICALLY, "sun/management/ManagementFactoryHelper", make));
-        let mut code = vec![Const(2), self.refer(Ref::NewArray("[Ljava/lang/management/MemoryPoolMXBean;".into()))];
-        for (n, name) in [(0, "Heap"), (1, "Metaspace")] {
-            code.extend([Dup(1, 0), Const(n), self.refer(Ref::Text(name.into())), Const((n == 0) as i64)]);
-            code.extend([ConstWide(-1), ConstWide(-1), make, PutElement(Element::Reference)]);
+    /// The same of one pool. Simple: a part that isn't the whole heap or what is old in it has no most, though some
+    /// collectors tell one of the others too.
+    pub(crate) fn pool_usage(&mut self, pool: &Pool, used: fn(Holds) -> Ins) -> Vec<Ins> {
+        const USAGE: &str = "java/lang/management/MemoryUsage";
+        let new = self.refer(Ref::New(USAGE.into()));
+        let init = self.refer(call(SPECIAL, USAGE, "<init>(JJJJ)V"));
+        let is_main = matches!(pool.holds, Some(Holds::All | Holds::Old));
+        // Locals 2: used; 4: what there is.
+        let mut code = vec![pool.holds.map_or(ConstWide(0), used), SetLocal(3), SetLocal(2)];
+        match (pool.holds, self.heap) {
+            (Some(_), all) if is_main && all > 0 => code.push(ConstWide(all as i64)),
+            (Some(Holds::Nothing) | None, _) => code.push(LocalWide(2)),
+            _ => code.extend([LocalWide(2), ConstWide(SPARE), Do(Ty::Long, self::Do::Add)]),
+        }
+        let most = if is_main { self.heap_limit() as i64 } else { pool.most };
+        code.extend([SetLocal(5), SetLocal(4), new, Dup(1, 0), ConstWide(0), LocalWide(2), LocalWide(4)]);
+        code.extend([ConstWide(most), init, ReturnValue]);
+        code
+    }
+
+    /// What `of` makes for each of these, whichever it is that the bean in local 0 has the name of.
+    fn by_name<T>(&mut self, all: &[(&str, T)], mut of: impl FnMut(&mut Jvm, &T) -> Vec<Ins>, class: &str) -> Vec<Ins> {
+        let name = self.get(class, "name", "Ljava/lang/String;");
+        let equals = self.refer(call(VIRTUAL, "java/lang/String", "equals(Ljava/lang/Object;)Z"));
+        let mut code = Code::new(&[]);
+        for (n, (text, one)) in (0..).zip(all) {
+            code.add(&[Local(0), name, self.refer(Ref::Text((*text).into())), equals, If(self::If::Eq, label(n))]);
+            code.add(&of(self, one)).mark(n);
+        }
+        // There is no other.
+        code.add(&[Const(0), ReturnValue]).end()
+    }
+
+    pub(crate) fn of_pool(&mut self, of: impl FnMut(&mut Jvm, &Pool) -> Vec<Ins>) -> Vec<Ins> {
+        let pools = self.pools();
+        let all: Vec<_> = pools.iter().map(|p| (p.name, *p)).collect();
+        self.by_name(&all, of, "sun/management/MemoryPoolImpl")
+    }
+
+    pub(crate) fn of_manager(&mut self, of: impl FnMut(&mut Jvm, &Manager) -> Vec<Ins>) -> Vec<Ins> {
+        let managers = self.managers();
+        let all: Vec<_> = managers.iter().map(|m| (m.name, *m)).collect();
+        self.by_name(&all, of, "sun/management/MemoryManagerImpl")
+    }
+
+    /// An array of those beans among all that `getter` of `MemoryImpl` has, by their places there.
+    pub(crate) fn picks_beans(&mut self, getter: &str, bean: &str, places: &[usize]) -> Vec<Ins> {
+        let all = self.refer(call(STATICALLY, "sun/management/MemoryImpl", &format!("{getter}()[L{bean};")));
+        let mut code = vec![Const(places.len() as i64), self.refer(Ref::NewArray(format!("[L{bean};")))];
+        for (n, place) in (0..).zip(places) {
+            code.extend([Dup(1, 0), Const(n), all, Const(*place as i64), GetElement(Element::Reference)]);
+            code.push(PutElement(Element::Reference));
         }
         code.push(ReturnValue);
         code
+    }
+
+    pub(crate) fn memory_pools(&mut self) -> Vec<Ins> {
+        let make = "createMemoryPool(Ljava/lang/String;ZJJ)Ljava/lang/management/MemoryPoolMXBean;";
+        let make = self.refer(call(STATICALLY, "sun/management/ManagementFactoryHelper", make));
+        let pools = self.pools();
+        let array = self.refer(Ref::NewArray("[Ljava/lang/management/MemoryPoolMXBean;".into()));
+        let mut code = vec![Const(pools.len() as i64), array];
+        for (n, pool) in (0..).zip(&pools) {
+            // Below zero: nobody can watch it.
+            let watched = |is: bool| ConstWide(if is { 0 } else { -1 });
+            code.extend([Dup(1, 0), Const(n), self.refer(Ref::Text(pool.name.into()))]);
+            code.extend([Const(pool.holds.is_some() as i64), watched(pool.watched.0), watched(pool.watched.1), make]);
+            code.push(PutElement(Element::Reference));
+        }
+        code.push(ReturnValue);
+        code
+    }
+
+    pub(crate) fn memory_managers(&mut self) -> Vec<Ins> {
+        const HELPER: &str = "sun/management/ManagementFactoryHelper";
+        const MANAGER: &str = "java/lang/management/MemoryManagerMXBean";
+        const COLLECTOR: &str = "java/lang/management/GarbageCollectorMXBean";
+        const TEXT: &str = "Ljava/lang/String;";
+        let make = self.refer(call(STATICALLY, HELPER, &format!("createMemoryManager({TEXT})L{MANAGER};")));
+        // The module `jdk.management` has one that tells more. Not each JDK has that module.
+        let mut collector = |class| {
+            let method = format!("createGarbageCollector({TEXT}{TEXT})L{COLLECTOR};");
+            self.refer(call(STATICALLY, class, &method))
+        };
+        let (more, plain) = (collector("com/sun/management/internal/GarbageCollectorExtImpl"), collector(HELPER));
+        let boot = self.refer(call(STATICALLY, "java/lang/ModuleLayer", "boot()Ljava/lang/ModuleLayer;"));
+        let find = format!("findModule({TEXT})Ljava/util/Optional;");
+        let find = self.refer(call(VIRTUAL, "java/lang/ModuleLayer", &find));
+        let is_there = self.refer(call(VIRTUAL, "java/util/Optional", "isPresent()Z"));
+        let managers = self.managers();
+        let array = self.refer(Ref::NewArray(format!("[L{MANAGER};")));
+        // Locals 0: whether it is there; 1: the array.
+        let mut code = Code::new(&[boot, self.refer(Ref::Text("jdk.management".into())), find, is_there, SetLocal(0)]);
+        code.add(&[Const(managers.len() as i64), array, SetLocal(1)]);
+        for (n, manager) in (0..).zip(&managers) {
+            let (other, on) = (label(2 * n), label(2 * n + 1));
+            code.add(&[Local(1), Const(n as i64), self.refer(Ref::Text(manager.name.into()))]);
+            match manager.counts {
+                // Its second name isn't used.
+                Some(_) => {
+                    code.add(&[Const(0), Local(0), If(self::If::Eq, other), more, Goto(on)]).mark(2 * n);
+                    code.add(&[plain]).mark(2 * n + 1)
+                }
+                None => code.add(&[make]),
+            };
+            code.add(&[PutElement(Element::Reference)]);
+        }
+        code.add(&[Local(1), ReturnValue]).end()
     }
 
     /// The options that say something about this JVM; one of HotSpot's that isn't here is as one that no JVM has.
@@ -62,6 +161,7 @@ impl Jvm {
             ),
             ("MaxHeapSize", Value::Long(most), if self.heap == 0 { "ERGONOMIC" } else { "VM_CREATION" }),
         ];
+        options.extend(self.collector_options().into_iter().map(|(name, is, origin)| (name, Value::Yes(is), origin)));
         if self.width == Width::Bits64 {
             options.extend([
                 ("ObjectAlignmentInBytes", Value::Long(8), "DEFAULT"),

@@ -664,6 +664,14 @@ impl Jvm {
         let site = r;
         let r = match self.refs[r as usize].clone() {
             Ref::Main => Ref::Text(self.main.clone()),
+            Ref::UncaughtOfMain { usual } => {
+                let is_there = self.java_loads || self.known(&self.main.replace('.', "/")).is_ok();
+                let m = if is_there { usual } else { self.tells_of_no_main_class(usual) };
+                return Ok(Found::Keep(Ins::Call(m)));
+            }
+            Ref::MainMethod if self.known(&self.main.replace('.', "/")).is_ok_and(|c| self.usual_main(c).is_none()) => {
+                return Ok(Found::Keep(Ins::Call(self.looks_for_main())))
+            }
             Ref::MainMethod => call(STATICALLY, &self.main.replace('.', "/"), "main([Ljava/lang/String;)V"),
             Ref::Arguments if self.arguments.is_empty() => Ref::NewArray("[Ljava/lang/String;".into()),
             Ref::Arguments => {
@@ -686,7 +694,7 @@ impl Jvm {
                 })
             }
             Ref::Lambda { interface, .. } => interface,
-            Ref::Main | Ref::MainMethod | Ref::Arguments => unreachable!("above"),
+            Ref::Main | Ref::MainMethod | Ref::UncaughtOfMain { .. } | Ref::Arguments => unreachable!("above"),
             // What follows returns.
             Ref::Constant { class, index } => {
                 let file = self.classes[*class as usize].file.clone().expect("it has a constant");
@@ -846,7 +854,13 @@ impl Jvm {
                     None => Found::Ask(self.link_site(site, of, index)?),
                 }
             }
-            Ref::Main | Ref::MainMethod | Ref::Arguments | Ref::Text(_) | Ref::Constant { .. } | Ref::Site { .. } => {
+            Ref::Main
+            | Ref::MainMethod
+            | Ref::UncaughtOfMain { .. }
+            | Ref::Arguments
+            | Ref::Text(_)
+            | Ref::Constant { .. }
+            | Ref::Site { .. } => {
                 unreachable!("above")
             }
         })

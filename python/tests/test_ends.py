@@ -118,7 +118,7 @@ class Ends(unittest.TestCase):
                                  'the console of machine 0 says: Exception in thread "main" java.lang.IllegalStateException: closed',
                                  "the program on machine 0 has ended with status 1"])
         # One that didn't start says so on its console only.
-        with self.assertRaisesRegex(determino.NotReached, "the console of machine 0 says: .*NoClassDefFoundError: shop/Tills"):
+        with self.assertRaisesRegex(determino.NotReached, "the console of machine 0 says: Error: Could not find or load main class shop.Tills;"):
             determino.World().java(str(DEBUGGED / "files"), "shop.Tills").begin("other")
         # A run that has no point to reach, or reaches one, has nothing to explain.
         self.assertEqual(([], []), (w.copy().run().diagnostics, w.run(until="Till.pay").diagnostics))

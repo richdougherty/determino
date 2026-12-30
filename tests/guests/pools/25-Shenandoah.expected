@@ -1,0 +1,16 @@
+CodeHeap 'non-nmethods': Non-heap memory [CodeCacheManager] true false false true
+Metaspace: Non-heap memory [Metaspace Manager] true false false true
+CodeHeap 'profiled nmethods': Non-heap memory [CodeCacheManager] true false false true
+Compressed Class Space: Non-heap memory [Metaspace Manager] true false false true
+CodeHeap 'non-profiled nmethods': Non-heap memory [CodeCacheManager] true false false true
+Shenandoah: Heap memory [Shenandoah Cycles, Shenandoah Pauses] true true true true
+CodeCacheManager: [CodeHeap 'profiled nmethods', CodeHeap 'non-nmethods', CodeHeap 'non-profiled nmethods'] false java.lang:type=MemoryManager,name=CodeCacheManager
+Metaspace Manager: [Metaspace, Compressed Class Space] false java.lang:type=MemoryManager,name=Metaspace Manager
+Shenandoah Pauses: [Shenandoah] true java.lang:type=GarbageCollector,name=Shenandoah Pauses
+Shenandoah Cycles: [Shenandoah] true java.lang:type=GarbageCollector,name=Shenandoah Cycles
+Shenandoah Pauses=0 true; Shenandoah Cycles=0 true; 
+Shenandoah Pauses=4 true; Shenandoah Cycles=1 true; 
+Shenandoah Pauses=8 true; Shenandoah Cycles=2 true; 
+true
+Shenandoah 0 false 1000 true true
+java.lang.UnsupportedOperationException: CollectionUsage threshold is not supported

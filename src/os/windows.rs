@@ -34,7 +34,7 @@ impl Machine {
     /// Could it be over now, though its time by the finer clock hasn't come?
     pub(crate) fn is_nearly_over(&self, p: u32, t: u32, r: &Request) -> bool {
         self.at_the_earliest(r).is_some_and(|nearly| self.clocks.reached(&self.counter, nearly))
-            && self.timer(r).is_some()
+            && self.timer(p, t, r).is_some()
             && !self.processes[p as usize].monitors.roused.contains(&t)
     }
 

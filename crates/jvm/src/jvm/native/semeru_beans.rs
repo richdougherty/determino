@@ -1,6 +1,7 @@
 //! What the management beans of OpenJ9's library ask of its JVM. They are other classes than HotSpot's, with the same numbers
-//! behind them: those of this machine, which has one heap that isn't in parts, and no collector to tell of.
+//! behind them: those of this machine.
 
+use crate::jvm::collectors::{Manager, Pool};
 use crate::jvm::link::{call, SPECIAL, STATICALLY, VIRTUAL};
 use crate::jvm::native::files::{label, Code};
 use crate::jvm::native::semeru::Asks;
@@ -16,7 +17,7 @@ const LOCK: &str = "openj9/management/internal/LockInfoBase";
 const MONITOR: &str = "openj9/management/internal/MonitorInfoBase";
 const HOTSPOTS: &str = "sun/management/VMManagementImpl";
 const SYSTEM: &str = "com/sun/management/internal/OperatingSystemImpl";
-/// The numbers that the beans know the two pools by.
+/// Whether it is the heap or what is beside it that is asked for.
 const HEAP: i64 = 1;
 const CLASSES: i64 = 0;
 
@@ -30,6 +31,7 @@ impl Jvm {
         match name {
             "MemoryMXBeanImpl" => self.semeru_memory(class, short),
             "MemoryPoolMXBeanImpl" => self.semeru_pool(short),
+            "MemoryManagerMXBeanImpl" | "GarbageCollectorMXBeanImpl" => self.semeru_manager(short),
             "ThreadMXBeanImpl" | "ExtendedThreadMXBeanImpl" => self.semeru_threads(short),
             "ExtendedOperatingSystemMXBeanImpl" | "UnixExtendedOperatingSystem" | "OperatingSystemMXBeanImpl" => {
                 self.semeru_system(short)
@@ -76,18 +78,22 @@ impl Jvm {
             "createMemoryPools" => {
                 let make = self.refer(call(SPECIAL, class, &format!("createMemoryPoolHelper({TEXT}IZ)V")));
                 let mut code = vec![];
-                // As without a collector (`-Xgcpolicy:nogc`): its heap has no parts then either.
-                for (name, id) in [("tenured", HEAP), ("class storage", CLASSES)] {
-                    let is_heap = Const((id == HEAP) as i64);
-                    code.extend([Local(0), self.refer(Ref::Text(name.into())), Const(id), is_heap, make]);
+                for (n, pool) in (0..).zip(self.pools()) {
+                    let is_heap = Const(pool.holds.is_some() as i64);
+                    code.extend([Local(0), self.refer(Ref::Text(pool.name.into())), Const(n), is_heap, make]);
                 }
                 code.push(Return);
                 code
             }
             "createMemoryManagers" => {
                 let make = self.refer(call(SPECIAL, class, &format!("createMemoryManagerHelper({TEXT}IZ)V")));
-                let name = self.refer(Ref::Text("J9 non-heap manager".into()));
-                vec![Local(0), name, Const(CLASSES), Const(0), make, Return]
+                let mut code = vec![];
+                for (n, manager) in (0..).zip(self.managers()) {
+                    let is_collector = Const(manager.counts.is_some() as i64);
+                    code.extend([Local(0), self.refer(Ref::Text(manager.name.into())), Const(n), is_collector, make]);
+                }
+                code.push(Return);
+                code
             }
             "getHeapMemoryUsageImpl" => self.memory_usage(&[Const(HEAP), SetLocal(1)], Used),
             "getNonHeapMemoryUsageImpl" => self.memory_usage(&[Const(CLASSES), SetLocal(1)], Used),
@@ -100,18 +106,69 @@ impl Jvm {
         })
     }
 
-    /// Its number is in local 1. Simple: no pool has a limit to watch.
+    /// What `of` makes for each of these, whichever it is that local 1 has the number of.
+    fn by_number<T>(&mut self, all: &[T], of: impl Fn(&mut Jvm, &T) -> Vec<Ins>) -> Vec<Ins> {
+        let mut code = Code::new(&[]);
+        for (n, one) in (0..).zip(all) {
+            code.add(&[Local(1), Const(n as i64), IfTwo(self::If::Ne, label(n))]).add(&of(self, one)).mark(n);
+        }
+        // There is no other.
+        code.add(&[Const(0), ReturnValue]).end()
+    }
+
+    /// Its number is in local 1. Simple: no notification comes when a limit is passed; it is only counted.
     fn semeru_pool(&mut self, method: &str) -> Option<Vec<Ins>> {
+        let pools = self.pools();
         Some(match method {
-            "getUsageImpl" => self.memory_usage(&[], Used),
-            "getPeakUsageImpl" => self.memory_usage(&[], MostUsed),
-            "getCollectionUsageImpl" | "getPreCollectionUsageImpl" => vec![Const(0), ReturnValue],
-            "isCollectionUsageThresholdSupportedImpl" | "isUsageThresholdSupportedImpl" => vec![Const(0), ReturnValue],
-            // The other pool has always had nothing.
-            "resetPeakUsageImpl" => {
-                let mut code = Code::new(&[Local(1), If(self::If::Eq, label(0)), MostUsedAnew]);
-                code.mark(0).add(&[Return]).end()
+            "getUsageImpl" => self.by_number(&pools, |jvm, pool| jvm.pool_usage(pool, Part)),
+            "getPeakUsageImpl" => self.by_number(&pools, |jvm, pool| jvm.pool_usage(pool, MostOfPart)),
+            "getCollectionUsageImpl" => self.by_number(&pools, |jvm, pool| match pool.holds {
+                Some(_) => jvm.pool_usage(pool, Left),
+                None => vec![Const(0), ReturnValue],
+            }),
+            "getPreCollectionUsageImpl" => vec![Const(0), ReturnValue],
+            "isUsageThresholdSupportedImpl" => {
+                self.by_number(&pools, |_, pool| vec![Const(pool.watched.0 as i64), ReturnValue])
             }
+            "isCollectionUsageThresholdSupportedImpl" => {
+                self.by_number(&pools, |_, pool| vec![Const(pool.watched.1 as i64), ReturnValue])
+            }
+            "getUsageThresholdImpl" => vec![Local(1), Semeru(Asks::Limit(false)), ReturnWide],
+            "getCollectionUsageThresholdImpl" => vec![Local(1), Semeru(Asks::Limit(true)), ReturnWide],
+            "isUsageThresholdExceededImpl" => vec![Local(1), Semeru(Asks::IsPassed(false)), ReturnValue],
+            "isCollectionUsageThresholdExceededImpl" => vec![Local(1), Semeru(Asks::IsPassed(true)), ReturnValue],
+            "getUsageThresholdCountImpl" => vec![Local(1), Semeru(Asks::TimesPassed(false)), ReturnWide],
+            "getCollectionUsageThresholdCountImpl" => vec![Local(1), Semeru(Asks::TimesPassed(true)), ReturnWide],
+            "setUsageThresholdImpl" => vec![Local(1), LocalWide(2), Semeru(Asks::Limits(false)), Return],
+            "setCollectionUsageThresholdImpl" => vec![Local(1), LocalWide(2), Semeru(Asks::Limits(true)), Return],
+            "resetPeakUsageImpl" => self.by_number(&pools, |_, pool| match pool.holds {
+                Some(holds) => vec![MostAnew(holds), Return],
+                None => vec![Return],
+            }),
+            _ => return None,
+        })
+    }
+
+    /// Its number is in local 1.
+    fn semeru_manager(&mut self, method: &str) -> Option<Vec<Ins>> {
+        let (pools, managers) = (self.pools(), self.managers());
+        Some(match method {
+            "isManagedPoolImpl" => {
+                let has = |m: &Manager, p: &Pool| m.pools.contains(&p.name);
+                let all = (0..).zip(&managers).flat_map(|m| (0..).zip(&pools).map(move |p| (m, p)));
+                let mut code = Code::new(&[]);
+                for (n, ((manager, _), (pool, _))) in (0..).zip(all.filter(|((_, m), (_, p))| has(m, p))) {
+                    code.add(&[Local(1), Const(manager), IfTwo(self::If::Ne, label(n))]);
+                    code.add(&[Local(2), Const(pool), IfTwo(self::If::Ne, label(n)), Const(1), ReturnValue]).mark(n);
+                }
+                code.add(&[Const(0), ReturnValue]).end()
+            }
+            "getCollectionCountImpl" => self.by_number(&managers, |_, manager| {
+                let each = manager.counts.unwrap_or(0) as i64;
+                vec![Collections, ConstWide(each), Do(Ty::Long, self::Do::Mul), ReturnWide]
+            }),
+            // It is one step here, however much there is.
+            "getCollectionTimeImpl" => vec![ConstWide(0), ReturnWide],
             _ => return None,
         })
     }

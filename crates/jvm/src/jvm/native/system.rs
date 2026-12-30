@@ -130,7 +130,9 @@ impl Jvm {
                 let (across, end) = (put("UNALIGNED_ACCESS", "Z"), [Const(0), put("BIG_ENDIAN", "Z"), Return]);
                 [&sizes[..], &[Const(1), across], &end].concat()
             }
-            ("jdk/internal/misc/PreviewFeatures", "isPreviewEnabled()Z") => vec![Const(0), ReturnValue],
+            ("jdk/internal/misc/PreviewFeatures", "isPreviewEnabled()Z") => {
+                vec![Const(self.previews as i64), ReturnValue]
+            }
             ("java/lang/ProcessImpl", "init()V") | ("java/net/DatagramPacket", "init()V") => vec![Return],
             ("java/lang/ProcessImpl", "forkAndExec(I[B[B[BI[BI[B[IZ)I") => self.forks(),
             ("java/lang/ProcessImpl", _) if self.system.is_windows() => return self.windows_process(method),
