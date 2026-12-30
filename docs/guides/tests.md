@@ -93,7 +93,8 @@ You can also steer multiple threads with `world.run`:
 
 - `world.run(hold=[...])` lets all threads run except the held ones.
 - `world.run(until=...)` stops when any thread reaches the given point.
-- `world.run(hold=["pool-*", "time"])` holds every live thread whose name matches, and time. A name that matches no live thread is an error that lists the names.
+- `world.run(hold=["worker", "time"])` holds the live thread of that name, and time. A name that no live thread has is an error that lists the names.
+- `world.run(hold=["pool-*"])` holds every thread whose name matches the pattern, including threads that start during the run, such as the workers of a thread pool.
 - `world.run(until=..., again=True)` lets a thread already at the point pass it, and stops the next time a thread reaches the point. Without `again`, such a run ends immediately after 0 steps.
 
 ### Find where two threads meet
@@ -126,9 +127,10 @@ Alone, `late` finds the queue empty and waits, so it does not reach its return: 
 
 `world.run` returns how the run ended. Check it: a run that reaches the step limit is not a pass.
 
-- `ended.reason` is `"at"` (a thread reached a point), `"rests"` (nothing else can happen), or `"limit"` (the run did `max_steps` steps).
+- `ended.reason` is `"at"` (a thread reached a point), `"rests"` (nothing else can happen), `"blocked"` (every thread that was to reach a point is blocked by a monitor that a held thread owns, so the run ends at once), or `"limit"` (the run did `max_steps` steps).
 - `ended.steps_by_thread` lists the threads that took steps, busiest first, and `ended.seconds` is how far the world's time advanced.
 - A run that ends at the limit prints both, as `<limit after 20000 steps: 99% sweeper; 5970 s of the world's time>`. That is the sign of a timer thread: while the other threads wait, time advances to the timer's next deadline, the timer runs, and it waits again. Hold `"time"` to make such a run rest.
+- `ended.diagnostics` lists possible reasons why a run reached none of its points, and printing `ended` includes them. For example, a misspelled method gives `<rests after 5210 steps; Till has no method pai: did you mean pay?>`, and a thread that waits for a lock of a held thread gives `bob waits for Till@4711, held by ann, which does not run`. Only names in loaded classes are checked, so an entry about a class that the program loads later is not an error.
 - `print(world.where())` prints one line for each thread: its name, whether it can go or what it waits for, and its innermost two calls outside the JDK.
 - `thread.inside("Till.pay")` is true if the thread is inside a call to that method.
 

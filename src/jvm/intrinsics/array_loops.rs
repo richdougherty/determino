@@ -24,27 +24,54 @@ pub(crate) enum Scan {
     Negative,
     /// [`NONE`], an array of bytes, from where, another, from where, to where in the first, and [`NONE`]: 1 if they are the same.
     Same,
+    /// [`Scan::Find`] and [`Scan::Same`] with two bytes of the array for each character.
+    FindChar,
+    SameChars,
+    /// The first array has two for each, the other one.
+    SameMixed,
+    /// The first has one, the other two; and it gives the difference of the first two that aren't the same, or 0.
+    Apart,
     /// 0, an object, from which offset, another, from which offset, how many bytes, 0, and 0: how many bytes there are from
     /// the first that differs on. Each load is as wide as fits.
     Differs,
 }
 
 /// Where a loaded byte will be.
-const NONE: i64 = i64::MIN;
+pub(crate) const NONE: i64 = i64::MIN;
 
 impl Scan {
     fn operands(self) -> usize {
         match self {
-            Scan::Hash | Scan::Find | Scan::Negative => 5,
-            Scan::Same => 7,
+            Scan::Hash | Scan::Find | Scan::FindChar | Scan::Negative => 5,
+            Scan::Same | Scan::SameChars | Scan::SameMixed | Scan::Apart => 7,
             Scan::Differs => 8,
             Scan::Hashed => unreachable!("it stands in no code"),
         }
     }
 
+    /// Whether it compares two arrays, one element after the other.
+    fn is_of_two(self) -> bool {
+        matches!(self, Scan::Same | Scan::SameChars | Scan::SameMixed | Scan::Apart)
+    }
+
+    /// Whether the characters in the first array have two bytes, and those in the second.
+    fn two_bytes(self) -> [bool; 2] {
+        match self {
+            Scan::FindChar | Scan::SameChars => [true, true],
+            Scan::SameMixed => [true, false],
+            Scan::Apart => [false, true],
+            _ => [false, false],
+        }
+    }
+
     /// The next load: the array, the index and the element, and which operands the first two are.
     fn next(self, jvm: &Jvm, o: &[i64]) -> Result<Option<(u64, Element, [usize; 2])>, Trouble> {
-        let byte = |array: usize, i: usize| Ok(Some((jvm.bytes_at(o[array], o[i], 1)?, Element::Byte, [array, i])));
+        let one = |array: usize, i: usize| {
+            Ok(Some(match self.two_bytes()[array / 3] {
+                false => (jvm.bytes_at(o[array], o[i], 1)?, Element::Byte, [array, i]),
+                true => (jvm.bytes_at(o[array], 2 * o[i], 2)?, Element::Char, [array, i]),
+            }))
+        };
         match self {
             Scan::Hash if o[2] < o[3] => {
                 let e = match o[4] {
@@ -63,12 +90,12 @@ impl Scan {
                 };
                 Ok(Some((at, e, [1, 2])))
             }
-            Scan::Find | Scan::Negative if o[4] == NONE && o[2] < o[3] => byte(1, 2),
-            Scan::Same if o[6] == NONE && o[2] < o[5] => {
+            Scan::Find | Scan::FindChar | Scan::Negative if o[4] == NONE && o[2] < o[3] => one(1, 2),
+            _ if self.is_of_two() && o[6] == NONE && o[2] < o[5] => {
                 if o[0] == NONE {
-                    byte(1, 2)
+                    one(1, 2)
                 } else {
-                    byte(3, 4)
+                    one(3, 4)
                 }
             }
             // The last says how many of the two it has loaded.
@@ -110,12 +137,15 @@ impl Scan {
                 slots.makes(Ins::Scan(Scan::Hashed), &[from], Some(loaded));
             } else {
                 let to = match (self, of[0]) {
-                    (Scan::Same, 1) => 0,
-                    (Scan::Same, _) => 6,
+                    (_, 1) if self.is_of_two() => 0,
+                    (_, _) if self.is_of_two() => 6,
                     (Scan::Differs, 1) => 0,
                     (Scan::Differs, _) => 6,
                     _ => 4,
                 };
+                if matches!(self, Scan::SameMixed | Scan::Apart) && e == Element::Byte {
+                    v &= 0xff;
+                }
                 slots.set(from + to, v);
                 if self == Scan::Differs {
                     slots.set(from + 7, slots[from + 7] + 1);
@@ -147,15 +177,16 @@ impl Scan {
     fn tests(self, slots: &mut Slots, from: usize) -> Option<i64> {
         let o = &slots[from..];
         let (at, end) = match self {
-            Scan::Same => {
+            _ if self.is_of_two() => {
+                let same = (self != Scan::Apart) as i64;
                 if o[2] >= o[5] {
-                    return Some(1);
+                    return Some(same);
                 }
                 if o[6] == NONE {
                     return None;
                 }
                 if o[0] != o[6] {
-                    return Some(0);
+                    return Some(if self == Scan::Apart { o[0] - o[6] } else { 0 });
                 }
                 (&[2, 4][..], 5)
             }
@@ -163,7 +194,7 @@ impl Scan {
                 if o[2] >= o[3] {
                     return Some(-1);
                 }
-                if if self == Scan::Find { o[4] == o[0] } else { o[4] < 0 } {
+                if if self != Scan::Negative { o[4] == o[0] } else { o[4] < 0 } {
                     return Some(o[2]);
                 }
                 (&[2][..], 3)
@@ -173,12 +204,12 @@ impl Scan {
         for i in at {
             slots.set(from + i, slots[from + i] + 1);
         }
-        for i in if self == Scan::Same { &[0, 6][..] } else { &[4][..] } {
+        for i in if self.is_of_two() { &[0, 6][..] } else { &[4][..] } {
             slots.set(from + i, NONE);
         }
         match self {
             _ if !through => None,
-            Scan::Same => Some(1),
+            _ if self.is_of_two() => Some((self != Scan::Apart) as i64),
             _ => Some(-1),
         }
     }
@@ -194,7 +225,7 @@ impl Scan {
             Scan::Hash => 4,
             // It loads the second before it compares.
             Scan::Differs if slots[slots.len() - 1] == 1 => 7,
-            Scan::Same if slots.last() == Some(&NONE) => 6,
+            _ if self.is_of_two() && slots.last() == Some(&NONE) => 6,
             _ => self.operands(),
         }
     }

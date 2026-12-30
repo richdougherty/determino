@@ -30,14 +30,6 @@ pub mod options {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
-pub enum Kind {
-    Stream,
-    Datagram,
-    /// A stream between two sockets of one machine, whose name is a path.
-    Path,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub enum State {
     New,
     Listening,

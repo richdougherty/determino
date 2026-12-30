@@ -50,4 +50,4 @@ A 178-line probe of file behaviour matched a real Mac on both JDK 21 and JDK 25,
 - A real Mac rejects a name containing an unassigned Unicode character.
 - A selector reports "can write" as soon as 2,048 bytes are free, whereas real Macs were observed to wait until about 262,144 bytes had been read.
 
-In the code: `crates/disk/src/system.rs`, `src/os/kqueue.rs`, `crates/disk/src/letters.rs`; tests in `tests/mac.rs`.
+In the code: `crates/disk/src/system.rs`, `src/net/sockets/kqueue.rs`, `crates/disk/src/letters.rs`; tests in `tests/mac.rs`.

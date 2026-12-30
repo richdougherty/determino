@@ -28,6 +28,9 @@ pub enum Function {
     Log10,
     Log1p,
     Expm1,
+    Exp,
+    Pow,
+    Cbrt,
     Sqrt,
     Remainder,
 }
@@ -35,10 +38,10 @@ pub enum Function {
 impl Function {
     /// Of how many numbers.
     pub fn takes(self) -> usize {
-        1 + matches!(self, Function::Atan2 | Function::Remainder) as usize
+        1 + matches!(self, Function::Atan2 | Function::Pow | Function::Remainder) as usize
     }
 
-    /// By the method's name.
+    /// By the name of a method that is native in JDK 17.
     pub fn named(name: &str) -> Option<Function> {
         use Function::*;
         Some(match name {
@@ -90,6 +93,9 @@ impl Function {
             Function::Log10 => log10(x),
             Function::Log1p => log1p(x),
             Function::Expm1 => expm1(x),
+            Function::Exp => exp(x),
+            Function::Pow => pow(x, y),
+            Function::Cbrt => cbrt(x),
             Function::Sqrt => x.sqrt(),
             Function::Remainder => remainder(x, y),
         }
@@ -652,6 +658,228 @@ fn exp(x: f64) -> f64 {
     } else {
         raised(y, k + 1000) * f64::from_bits(23 << 52)
     }
+}
+
+/// Whether a number is whole and odd, whole and even, or not whole. It is none of the infinities.
+#[derive(PartialEq)]
+enum Whole {
+    No,
+    Odd,
+    Even,
+}
+
+fn whole(y: f64) -> Whole {
+    if y.trunc() != y {
+        Whole::No
+    } else if y % 2.0 == 0.0 {
+        Whole::Even
+    } else {
+        Whole::Odd
+    }
+}
+
+/// x to the power of y: 2 to that of y * log2(x), with the logarithm in two numbers.
+fn pow(x: f64, y: f64) -> f64 {
+    if y == 0.0 {
+        return 1.0;
+    }
+    if x.is_nan() || y.is_nan() {
+        return x + y;
+    }
+    let (large_x, large_y) = (size(x), size(y));
+    let a = x.abs();
+    if y.is_infinite() {
+        return match (a == 1.0, (a > 1.0) == (y > 0.0)) {
+            (true, _) => y - y,
+            (_, true) => f64::INFINITY,
+            _ => 0.0,
+        };
+    }
+    match y {
+        1.0 => return x,
+        -1.0 => return 1.0 / x,
+        2.0 => return x * x,
+        0.5 if x >= 0.0 && x.is_sign_positive() => return x.sqrt(),
+        _ => {}
+    }
+    let kind = if x.is_sign_negative() { whole(y) } else { Whole::No };
+    if a == 0.0 || a == 1.0 || a.is_infinite() {
+        let z = if y < 0.0 { 1.0 / a } else { a };
+        return match kind {
+            _ if x.is_sign_positive() => z,
+            Whole::No if a == 1.0 => f64::NAN,
+            Whole::Odd => -z,
+            _ => z,
+        };
+    }
+    if x.is_sign_negative() && kind == Whole::No {
+        return f64::NAN;
+    }
+    let sign = if kind == Whole::Odd { -1.0 } else { 1.0 };
+    const HUGE: f64 = 1e300;
+    const TINY: f64 = 1e-300;
+    let (high, low) = if large_y > 0x41e0_0000 {
+        // So large a power has an end only next to 1.
+        if large_y > 0x43f0_0000 {
+            if large_x < ONE {
+                return if y < 0.0 { f64::INFINITY } else { 0.0 };
+            }
+            if large_x >= ONE {
+                return if y > 0.0 { f64::INFINITY } else { 0.0 };
+            }
+        }
+        if large_x < 0x3fef_ffff {
+            return if y < 0.0 { sign * HUGE * HUGE } else { sign * TINY * TINY };
+        }
+        if large_x > ONE {
+            return if y > 0.0 { sign * HUGE * HUGE } else { sign * TINY * TINY };
+        }
+        log2_near_1(a)
+    } else {
+        log2(a)
+    };
+    let first = cut(y);
+    let low = (y - first) * high + y * low;
+    let high = first * high;
+    let z = low + high;
+    let (upper_z, lower_z) = (upper(z), lower(z) as i32);
+    if upper_z >= 0x4090_0000 {
+        if (upper_z - 0x4090_0000) | lower_z != 0 || low + 8.008_566_259_537_294e-17 > z - high {
+            return sign * HUGE * HUGE;
+        }
+    } else if upper_z & 0x7fff_ffff >= 0x4090_cc00
+        && (upper_z.wrapping_sub(0xc090_cc00_u32 as i32) | lower_z != 0 || low <= z - high)
+    {
+        return sign * TINY * TINY;
+    }
+    sign * two_to(high, low, upper_z)
+}
+
+/// log2 of a number next to 1.
+fn log2_near_1(a: f64) -> (f64, f64) {
+    let t = a - 1.0;
+    let w = (t * t) * (0.5 - t * (0.3333333333333333 - t * 0.25));
+    let u = 1.442_695_021_629_333_5 * t;
+    let v = t * 1.925_962_991_126_617_5e-8 - w * 1.442_695_040_888_963_4;
+    let high = cut(u + v);
+    (high, v - (high - u))
+}
+
+/// log2 of a finite number above 0, that is none of the powers of 2 to be exact.
+fn log2(a: f64) -> (f64, f64) {
+    const L: [f64; 6] = [
+        5.999_999_999_999_946e-1,
+        4.285_714_285_785_502e-1,
+        3.333_333_298_183_774_3e-1,
+        2.727_281_238_085_34e-1,
+        2.306_607_457_755_617_5e-1,
+        2.069_750_178_003_384_2e-1,
+    ];
+    // 2 / (3 ln 2), whole and in two.
+    const CP: (f64, f64, f64) = (9.617_966_939_259_756e-1, 9.617_967_009_544_373e-1, -7.028_461_650_952_758e-9);
+    let (mut n, a) = if size(a) < 0x0010_0000 { (-53, a * 9007199254740992.0) } else { (0, a) };
+    n += (size(a) >> 20) - 0x3ff;
+    let behind = size(a) & 0x000f_ffff;
+    let mut large = behind | ONE;
+    // Between sqrt(3/4) and sqrt(3/2), or sqrt(3) after a division by 3/2.
+    let above = if behind <= 0x3988e {
+        false
+    } else if behind < 0xbb67a {
+        true
+    } else {
+        n += 1;
+        large -= 0x0010_0000;
+        false
+    };
+    let (by, of_by) =
+        if above { (1.5, (5.849_624_872_207_642e-1, 1.350_039_202_129_749e-8)) } else { (1.0, (0.0, 0.0)) };
+    let a = with_upper(a, large);
+    let u = a - by;
+    let v = 1.0 / (a + by);
+    let ss = u * v;
+    let s = cut(ss);
+    let t = with_upper(0.0, ((large >> 1) | 0x2000_0000) + 0x0008_0000 + ((above as i32) << 18));
+    let t_low = a - (t - by);
+    let s_low = v * ((u - s * t) - s * t_low);
+    let s2 = ss * ss;
+    let r = s2 * s2 * sum(s2, &L) + s_low * (s + ss);
+    let s2 = s * s;
+    let t = cut(3.0 + s2 + r);
+    let t_low = r - ((t - 3.0) - s2);
+    let u = s * t;
+    let v = s_low * t + t_low * ss;
+    let p = cut(u + v);
+    let p_low = v - (p - u);
+    let z = CP.1 * p;
+    let z_low = CP.2 * p + p_low * CP.0 + of_by.1;
+    let t = n as f64;
+    let high = cut(((z + z_low) + of_by.0) + t);
+    (high, z_low - (((high - t) - of_by.0) - z))
+}
+
+/// 2 to the power of a sum, whose upper half is given.
+fn two_to(mut high: f64, low: f64, sum_upper: i32) -> f64 {
+    const P: [f64; 5] = [
+        1.666_666_666_666_660_2e-1,
+        -2.777_777_777_701_559_3e-3,
+        6.613_756_321_437_934e-5,
+        -1.653_390_220_546_525_2e-6,
+        4.138_136_797_057_238_5e-8,
+    ];
+    let i = sum_upper & 0x7fff_ffff;
+    let k = (i >> 20) - 0x3ff;
+    let mut n = 0;
+    if i > 0x3fe0_0000 {
+        let i = sum_upper.wrapping_add(0x0010_0000 >> (k + 1));
+        let k = ((i & 0x7fff_ffff) >> 20) - 0x3ff;
+        high -= with_upper(0.0, i & !(0x000f_ffff >> k));
+        n = ((i & 0x000f_ffff) | 0x0010_0000) >> (20 - k);
+        if sum_upper < 0 {
+            n = -n;
+        }
+    }
+    let t = cut(low + high);
+    let u = t * 6.931_471_824_645_996e-1;
+    let v = (low - (t - high)) * 6.931_471_805_599_453e-1 + t * -1.904_654_299_957_768e-9;
+    let z = u + v;
+    let w = v - (z - u);
+    let t = z * z;
+    let t = z - t * sum(t, &P);
+    let r = (z * t) / (t - 2.0) - (w + z * w);
+    let z = 1.0 - (r - z);
+    if (upper(z).wrapping_add(n << 20)) >> 20 <= 0 {
+        // Below the normal numbers: rounded once.
+        return scaled(raised(z, n + 54), -54);
+    }
+    raised(z, n)
+}
+
+/// The third root.
+fn cbrt(x: f64) -> f64 {
+    let large = size(x);
+    if large >= INFINITE {
+        return x + x;
+    }
+    if x == 0.0 {
+        return x;
+    }
+    let a = x.abs();
+    // To 5 bits, to 23, and once more by Newton's way.
+    let t = if large < 0x0010_0000 {
+        let t = with_upper(0.0, 0x4350_0000) * a;
+        with_upper(t, upper(t) / 3 + 696219795)
+    } else {
+        with_upper(0.0, large / 3 + 715094163)
+    };
+    let r = t * t / a;
+    let s = 5.428_571_428_571_428e-1 + r * t;
+    let t = t
+        * (3.571_428_571_428_571_5e-1
+            + 1.607_142_857_142_857_2 / (s + 1.414_285_714_285_714_4 + -7.053_061_224_489_796e-1 / s));
+    let t = with_upper(0.0, upper(t) + 1);
+    let r = a / (t * t);
+    let r = (r - t) / (t + t + r);
+    (t + t * r).copysign(x)
 }
 
 fn expm1(x: f64) -> f64 {

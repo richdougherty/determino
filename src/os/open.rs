@@ -58,33 +58,6 @@ pub struct Call {
     pub signalled: bool,
 }
 
-/// Linux's, on x86.
-pub mod flags {
-    pub const WRITE: u32 = 0o1;
-    pub const READ_AND_WRITE: u32 = 0o2;
-    pub const MAKE: u32 = 0o100;
-    pub const NEW: u32 = 0o200;
-    pub const CUT: u32 = 0o1000;
-    pub const APPEND: u32 = 0o2000;
-    pub const NO_WAIT: u32 = 0o4000;
-    pub const CONTENTS_SAFE: u32 = 0o10000;
-    pub const ALL_SAFE: u32 = 0o4010000;
-    pub const DIRECTORY: u32 = 0o200000;
-    pub const NO_LINK: u32 = 0o400000;
-    // Windows's, which others haven't: what nobody else may while it is open; it is only asked about; it isn't to be a
-    // directory; and its name goes with the last who has it open.
-    pub const NO_READING: u32 = 1 << 24;
-    pub const NO_WRITING: u32 = 1 << 25;
-    pub const NO_DELETING: u32 = 1 << 26;
-    pub const ASKS: u32 = 1 << 27;
-    pub const NO_DIRECTORY: u32 = 1 << 28;
-    pub const GOES: u32 = 1 << 29;
-    /// Not what a link leads to, but the link: Windows opens it.
-    pub const LINK_ITSELF: u32 = 1 << 31;
-    /// The console, for what a program says of its errors.
-    pub const ERRORS: u32 = 1 << 30;
-}
-
 /// How many numbers a process may have open.
 pub(crate) const MOST_OPEN: usize = 1024;
 
@@ -94,7 +67,7 @@ mod tests {
 
     #[test]
     fn flags_for_open_come_out_as_linuxs() {
-        use super::flags::*;
+        use crate::guest::calls::flags::*;
         assert_eq!(System::Mac.flags(0x200 | 0x400 | 1), (MAKE | CUT | WRITE) as i64);
         assert_eq!(System::Mac.flags(0x800 | 0x200 | 0x8 | 2), (NEW | MAKE | APPEND | READ_AND_WRITE) as i64);
         assert_eq!(System::Linux.flags(0o2101), 0o2101);

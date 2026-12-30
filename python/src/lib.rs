@@ -701,13 +701,15 @@ impl PyWorld {
         self.0.is_at(who, &points).map_err(stopped)
     }
 
-    /// Why it ended ("at", "rests" or "limit"), which thread and which point, and how many steps it was; then the steps
-    /// by the thread in whose turn they were done, and the seconds that the clock of the machine went on that went furthest.
+    /// Why it ended ("at", "rests", "blocked" or "limit"), which thread and which point, and how many steps it was; then the steps
+    /// by the thread in whose turn they were done, and the seconds that the clock of the machine went on that went furthest;
+    /// and of a run that came to no point why, as far as it shows ([`World::diagnostics`]).
     #[allow(clippy::too_many_arguments, clippy::type_complexity)]
     fn run(
         &mut self,
         py: Python,
         hold: Vec<Who>,
+        hold_named: Vec<String>,
         only: Vec<Who>,
         points: Vec<(Vec<Who>, Vec<String>)>,
         turn: u64,
@@ -718,10 +720,23 @@ impl PyWorld {
         chaos: Option<u64>,
         past: Vec<Who>,
         profile: Option<Bound<PyProfile>>,
-    ) -> PyResult<(&'static str, Option<Who>, Option<usize>, u64, Vec<(Who, u64)>, f64)> {
+    ) -> PyResult<(&'static str, Option<Who>, Option<usize>, u64, Vec<(Who, u64)>, f64, Vec<String>)> {
         let points = points.into_iter().map(|(who, p)| Ok((who, point(p)?))).collect::<PyResult<_>>()?;
         let time = time.map_or(u64::MAX, |seconds| (seconds * 1e9) as u64);
-        let run = Run { hold, only, points, turn, most: most.unwrap_or(u64::MAX), time, arrives, disk, chaos, past };
+        let run = Run {
+            hold,
+            hold_named,
+            only,
+            points,
+            turn,
+            most: most.unwrap_or(u64::MAX),
+            time,
+            arrives,
+            disk,
+            chaos,
+            past,
+            ends_blocked: true,
+        };
         let world = &mut self.0;
         let mut profile = profile.as_ref().map(|p| p.borrow_mut());
         let profile = profile.as_mut().map(|p| &mut p.0);
@@ -731,6 +746,7 @@ impl PyWorld {
         let (reason, who, point) = match ended {
             Ended::At(who, i) => ("at", Some(who), Some(i)),
             Ended::Rests => ("rests", None, None),
+            Ended::Blocked => ("blocked", None, None),
             Ended::Long => ("limit", None, None),
             Ended::Scripted(who) => ("scripted", Some(who), None),
             Ended::Interrupted => match self.1.lock().expect("nobody panics with it").take() {
@@ -738,7 +754,9 @@ impl PyWorld {
                 None => ("limit", None, None),
             },
         };
-        Ok((reason, who, point, n, told.threads, seconds))
+        let diagnostics =
+            if matches!(reason, "rests" | "blocked" | "limit") { self.0.diagnostics(&run) } else { vec![] };
+        Ok((reason, who, point, n, told.threads, seconds, diagnostics))
     }
 
     /// The thread alone until it stands before a call ("stack"), a new object ("heap"), a thread's start ("start") or

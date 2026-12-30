@@ -2,7 +2,7 @@
 import pathlib
 import unittest
 
-from support import world
+from support import CLASSES, world
 
 import determino
 
@@ -40,6 +40,23 @@ class Ends(unittest.TestCase):
         self.assertGreaterEqual(w.pass_time(65).seconds, 65)
         self.assertEqual(swept(), 3)
 
+    def test_threads_that_begin_later_are_held_by_name_and_so_they_are_when_the_run_is_done_again(self):
+        w = determino.World()
+        w.java(str(DEBUGGED / "files"), "shop.Till")
+        w.history = True
+        before = w.copy()
+        self.assertEqual(w.run(hold=["oth*"]).reason, "rests")
+        self.assertIn("other: can go", w.where())
+        self.assertRegex(w.where(), r"(?m)^main: waiting")
+        self.assertTrue(any(line.endswith(" hold-named oth*") for line in w.script()), w.script())
+        before.follow(w.script())
+        self.assertEqual(before.where(), w.where())
+        w.run(hold=["[xyz]*"])
+        self.assertEqual(w.threads, [])
+        for wrong in (determino.begins(), determino.ENDS):
+            with self.assertRaisesRegex(ValueError, "a run holds threads, not points"):
+                w.run(hold=[wrong])
+
     def test_threads_are_held_by_name_or_pattern_and_a_run_goes_past_where_it_stands(self):
         w = determino.World()
         jvm = w.java(str(DEBUGGED / "files"), "shop.Till")
@@ -58,6 +75,57 @@ class Ends(unittest.TestCase):
         self.assertTrue(other.inside("Till.pay:14"), w.where())
         self.assertEqual(w.run(until={other: "Till.pay"}).steps, 0)
         self.assertEqual(w.run(until={other: "Till.pay"}, again=True).reason, "rests")
+
+    def test_a_run_that_comes_to_no_point_says_which_name_nothing_has(self):
+        w = determino.World()
+        jvm = w.java(str(DEBUGGED / "files"), "shop.Till")
+        jvm.begin("other")
+        points = {
+            "Till.pai": "Till has no method pai: did you mean pay?",
+            "Tills.pay": "no class Tills is loaded: did you mean Till?",
+            "shop.till.pay": "no class shop.till is loaded: did you mean shop.Till?",
+            "Till.pay(J)V": "Till has no pay with the descriptor (J)V: there is (Ljava/lang/String;I)V",
+            "Till.hashCode": "Till does not declare hashCode: the method is java.lang.Object.hashCode",
+            "Till.pay:99": "Till.pay has no code in line 99: its lines are 14 to 18",
+            "store Till.balanse": "Till has no field balanse: did you mean balance?",
+            "new Quux": "no class Quux is loaded",
+            "returns Till.quux": "Till has no method quux",
+        }
+        for point, hint in points.items():
+            ended = w.copy().run(until=point)
+            self.assertEqual((ended.reason, ended.diagnostics), ("rests", [hint]), point)
+            self.assertTrue(repr(ended).endswith(f" steps; {hint}>"), ended)
+        # One that is only never reached is right as it is, and so is a run without points.
+        for right in ("Till.main", "Till:14", "Till.pay:14", "store Till.balance", "Runnable.run"):
+            self.assertEqual(w.copy().run(until=right, hold=["other", "main"]).diagnostics, [], right)
+        self.assertEqual(w.copy().run().diagnostics, [])
+        with self.assertRaisesRegex(determino.NotReached, "did not reach .*: did you mean pay\\?"):
+            jvm.thread("other").until("Till.pai")
+
+    def test_a_run_that_waits_for_what_a_held_thread_has_says_so(self):
+        w, jvm = world("Counter")
+        first, second = jvm.begin_all("Thread-0", "Thread-1")
+        first.until("store Counter.with")
+        ended = w.copy().run(until={second: "returns Counter.add"}, hold=[first])
+        self.assertEqual(ended.reason, "blocked")
+        self.assertRegex("; ".join(ended.diagnostics), r"^Thread-1 waits for Counter@\d+, held by Thread-0, which does not run$")
+        # The same if only one is to run; and nothing if the thread that has it may go on.
+        with self.assertRaisesRegex(determino.NotReached, "held by Thread-0, which does not run"):
+            second.until("returns Counter.add")
+        self.assertEqual(w.run().diagnostics, [])
+
+    def test_a_run_whose_threads_a_held_one_blocks_ends_though_timers_go_on(self):
+        w, jvm = world("Counter")
+        first, second = jvm.begin_all("Thread-0", "Thread-1")
+        first.until("store Counter.with")
+        # On another machine something wakes up every half a minute, for ever.
+        w.java(CLASSES, "Sweeps").begin("sweeper", hold=[first, second])
+        ended = w.copy().run(until={second: "returns Counter.add"}, hold=[first], max_steps=100_000)
+        self.assertEqual(ended.reason, "blocked", ended)
+        self.assertLess(ended.seconds, 1)
+        # A point for any thread, or for one that nothing blocks, can still be reached.
+        self.assertEqual(w.copy().run(until="returns Counter.add", hold=[first], max_steps=20_000).reason, "limit")
+        self.assertEqual(w.copy().run(until={second: "returns Counter.add"}, max_steps=100_000).reason, "at")
 
 
 if __name__ == "__main__":

@@ -48,6 +48,9 @@ impl fmt::Display for Line {
                 all.iter().try_for_each(|(m, p, t)| write!(f, " {m}/{p}/{t}"))?;
             }
         }
+        for name in &run.hold_named {
+            write!(f, " hold-named {}", one_word(name))?;
+        }
         for (word, is_so) in [("no-arrivals", !run.arrives), ("no-disk", !run.disk)] {
             if is_so {
                 write!(f, " {word}")?;
@@ -55,6 +58,23 @@ impl fmt::Display for Line {
         }
         Ok(())
     }
+}
+
+/// A pattern of names without what ends a word: `%20;` for a space.
+fn one_word(name: &str) -> String {
+    let word = |c: char| if c.is_whitespace() || c == '%' { format!("%{:x};", c as u32) } else { c.to_string() };
+    name.chars().map(word).collect()
+}
+
+fn of_one_word(word: &str) -> Option<String> {
+    let mut parts = word.split('%');
+    let mut name = parts.next()?.to_string();
+    for part in parts {
+        let (code, rest) = part.split_once(';')?;
+        name.push(char::from_u32(u32::from_str_radix(code, 16).ok()?)?);
+        name.push_str(rest);
+    }
+    Some(name)
 }
 
 impl FromStr for Line {
@@ -75,6 +95,7 @@ impl FromStr for Line {
                 "turn" => run.turn = number(words.next())?,
                 "time" => run.time = number(words.next())?,
                 "chaos" => run.chaos = Some(number(words.next())?),
+                "hold-named" => run.hold_named.push(words.next().and_then(of_one_word).ok_or_else(wrong)?),
                 "no-arrivals" => run.arrives = false,
                 "no-disk" => run.disk = false,
                 "hold" | "only" => {

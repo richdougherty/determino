@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Collectors;
 
 /**
  * How a run ended.
@@ -22,6 +23,8 @@ import java.util.Optional;
  * @param stepsByThread the threads that took steps in the run, each with its count, the busiest first. Steps that are
  *     no thread's (time, the disk, the network) are in {@code steps} only.
  * @param time how far the world's time advanced during the run, on the machine where it advanced furthest
+ * @param diagnostics possible reasons why a run reached none of its points, in words: a point names a class, method, field or line
+ *     that nothing loaded so far has, or a thread waits for a lock that a held thread has
  */
 public record Ended(
         Reason reason,
@@ -29,8 +32,14 @@ public record Ended(
         Optional<Point> point,
         long steps,
         Map<EmulatedThread, Long> stepsByThread,
-        Duration time) {
-    public enum Reason { AT, RESTS, LIMIT }
+        Duration time,
+        List<String> diagnostics) {
+    /**
+     * {@code AT}: a thread stands at a point. {@code RESTS}: nothing else can happen, except perhaps what was held.
+     * {@code BLOCKED}: every thread that was to reach a point is blocked by a monitor that a held thread owns. {@code LIMIT}:
+     * the step limit was reached.
+     */
+    public enum Reason { AT, RESTS, BLOCKED, LIMIT }
 
     public Ended {
         List<Map.Entry<EmulatedThread, Long>> busiest = new ArrayList<>(stepsByThread.entrySet());
@@ -38,6 +47,7 @@ public record Ended(
         Map<EmulatedThread, Long> ordered = new LinkedHashMap<>();
         busiest.forEach(e -> ordered.put(e.getKey(), e.getValue()));
         stepsByThread = Collections.unmodifiableMap(ordered);
+        diagnostics = List.copyOf(diagnostics);
     }
 
     /** The thread that stands at a point. */
@@ -54,13 +64,14 @@ public record Ended(
      * The same in words: {@code thread 0/0/1 worker at method(Till.pay) after 120 steps}, or
      * {@code rests after 4100 steps}. A run that reached its step limit says where its steps went and how far time
      * advanced, which shows that a timer thread kept the run alive:
-     * {@code limit after 20000 steps: 99% sweeper; 5970 s of the world's time}.
+     * {@code limit after 20000 steps: 99% sweeper; 5970 s of the world's time}. The {@link #diagnostics} come last.
      */
     @Override
     public String toString() {
         String where = thread.isPresent() ? thread.get() + " at " + point.map(Point::toString).orElse("a point")
                 : reason.name().toLowerCase(Locale.ROOT);
-        return where + " after " + steps + " steps" + (reason == Reason.LIMIT ? spent() : "");
+        return where + " after " + steps + " steps" + (reason == Reason.LIMIT ? spent() : "")
+                + diagnostics.stream().map(h -> "; " + h).collect(Collectors.joining());
     }
 
     /** Where a run that reached its limit spent its steps, and how far time advanced. */

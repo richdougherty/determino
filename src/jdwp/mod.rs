@@ -182,7 +182,7 @@ impl Debugger {
                         return Ok((said, true));
                     }
                 }
-                Ended::Rests => return Ok((vec![], false)),
+                Ended::Rests | Ended::Blocked => return Ok((vec![], false)),
                 Ended::Long | Ended::Interrupted | Ended::Scripted(_) => return Ok((vec![], true)),
             }
         }

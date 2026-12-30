@@ -12,6 +12,7 @@ import re
 from typing import Any, Iterable, Mapping, NamedTuple, Optional, Union
 
 from ._points import Point
+from ._thread import is_pattern
 
 Who = tuple[int, int, int]
 
@@ -373,7 +374,8 @@ class Java(Writer):
     def run(self, go: Go, most: Optional[int] = None, only: Iterable[Who] = ()) -> None:
         threads = [self.says_who(h) for h in go.hold if not isinstance(h, str)]
         words = [f".hold({', '.join(threads)})"] if threads else []
-        words += [f".hold{h.capitalize()}()" for h in go.hold if isinstance(h, str)]
+        words += [f".hold({java_value(h)})" if is_pattern(h) else f".hold{h.capitalize()}()"
+                  for h in go.hold if isinstance(h, str)]
         if alone := ", ".join(self.says_who(who) for who in only):
             words.append(f".only({alone})")
         if go.chaos is not None:

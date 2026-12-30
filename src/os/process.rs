@@ -29,7 +29,7 @@ pub struct Process {
     /// From where paths are meant that don't begin at the root.
     pub directory: String,
     /// What it said of signals. Of the others the kernel's own way holds.
-    pub heeds: BTreeMap<i32, spawn::SignalAction>,
+    pub heeds: BTreeMap<i32, SignalAction>,
     /// What it wrote to the console.
     pub output: Vec<u8>,
     /// What the wall clock said when it began.

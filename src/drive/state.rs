@@ -216,7 +216,10 @@ impl Within<'_> {
             (true, n) if n > self.keys.len() => format!("{} and {} more", self.keys.join(", "), n - self.keys.len()),
             (true, _) => self.keys.join(", "),
         };
-        Err(Not::Words(format!("nothing named `{first}` at {}; there: {there}", self.at)))
+        // `machines.0.counter` is one name to us.
+        let joined = first.split_once('.').is_some_and(|(name, _)| self.keys.iter().any(|k| k == name));
+        let hint = if joined { " (`/` separates the parts of a path)" } else { "" };
+        Err(Not::Words(format!("nothing named `{first}` at {}; there: {there}{hint}", self.at)))
     }
 }
 
@@ -697,6 +700,8 @@ mod tests {
         assert!(e.starts_with("nothing named `nothing` at machines/0; there: name, system, counter, "), "{e}");
         assert_eq!(w.state("machines/7", 1).unwrap_err(), "nothing named `7` at machines; there: 0 to 1");
         assert_eq!(w.state("engines", 1).unwrap_err().split(';').next(), Some("nothing named `engines` at the top"));
+        let e = w.state("machines.0.counter", 1).unwrap_err();
+        assert!(e.ends_with(" (`/` separates the parts of a path)"), "{e}");
         assert_eq!(w.state("machines/0/name/x", 1).unwrap_err(), "machines/0/name is a text: nothing is in it");
         let e = w.state("machines/0/processes/0/program/Jvm/main", 1).unwrap_err();
         assert_eq!(e, "nothing named `Jvm` at machines/0/processes/0/program; there: Toy");

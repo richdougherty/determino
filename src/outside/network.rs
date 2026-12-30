@@ -8,8 +8,8 @@
 use super::posix::{Goes, Number, Posix};
 use super::real::{Reader, WAITS};
 use crate::disk::Error;
+use crate::guest::calls::Change;
 use crate::guest::{stop, Answer, NetCall, Request, Stop};
-use crate::net::groups::Change;
 use crate::net::sockets::{options, Address, Kind, Socket, State};
 use crate::os::{Machine, Thing};
 use crate::world::World;

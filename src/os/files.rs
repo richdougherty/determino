@@ -5,7 +5,7 @@ use crate::disk::system::System;
 use crate::disk::{Device, Error, Place};
 use crate::guest::{Answer, AttributeCall, Bytes, IoTarget, PathCall, Request};
 use crate::memory::mapped::PAGE;
-use crate::os::inotify::happens;
+use crate::net::sockets::happens;
 use crate::os::partial_io::Half;
 use crate::quirks::Quirk;
 use determino_base::clock::Clock;

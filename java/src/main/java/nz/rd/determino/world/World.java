@@ -395,10 +395,13 @@ public final class World implements AutoCloseable {
      * run, the machines' own steps happen (pending stores, the disk, packets), and then time advances.
      */
     public final class Run {
+        private static final Pattern PATTERN = Pattern.compile("[*?]|\\[.+\\]");
+
         private record Stop(String threads, Point point) {}
 
         private final List<Stop> stops = new ArrayList<>();
         private String hold = "";
+        private final List<String> holdNamed = new ArrayList<>();
         private String only = "";
         private long turn = 10_000;
         private long maxSteps = 100_000_000;
@@ -430,22 +433,26 @@ public final class World implements AutoCloseable {
         }
 
         /**
-         * Holds each live thread whose name is one of these, or matches one as a pattern: {@code *} for any characters,
-         * {@code ?} for one, and {@code [abc]} for one of several, as in {@code hold("pool-*")}.
+         * Holds the live threads with one of these names. A pattern such as {@code hold("pool-*")} holds every thread whose
+         * name matches, including threads that start during the run, such as the workers of a thread pool: {@code *} stands
+         * for any characters, {@code ?} for one, and {@code [abc]} for one of these.
          *
-         * @throws IllegalArgumentException if a name or pattern matches no live thread; the message lists the names
+         * @throws IllegalArgumentException if no live thread has a name that isn't a pattern; the message lists the names
          */
         public Run hold(String... names) {
             List<EmulatedThread> live = threads();
             for (String name : names) {
-                Pattern pattern = glob(name);
+                if (PATTERN.matcher(name).find()) {
+                    holdNamed.add(name);
+                    continue;
+                }
                 EmulatedThread[] named =
-                        live.stream().filter(t -> pattern.matcher(t.name().orElse("")).matches()).toArray(EmulatedThread[]::new);
+                        live.stream().filter(t -> t.name().orElse("").equals(name)).toArray(EmulatedThread[]::new);
                 if (named.length == 0) {
                     TreeSet<String> all = new TreeSet<>();
                     live.forEach(t -> t.name().ifPresent(all::add));
                     throw new IllegalArgumentException(
-                            name + ": expected the name of a live thread (" + String.join(", ", all) + ")");
+                            name + ": expected the name of a live thread (" + String.join(", ", all) + "), or a pattern");
                 }
                 hold(named);
             }
@@ -527,7 +534,7 @@ public final class World implements AutoCloseable {
 
         public Ended go() {
             String past = again ? numbers(threads().toArray(EmulatedThread[]::new)) : "";
-            List<Object> words = new ArrayList<>(List.of(hold, only, turn, maxSteps, time, arrives, disk, chaos, past));
+            List<Object> words = new ArrayList<>(List.of(hold, String.join("\n", holdNamed), only, turn, maxSteps, time, arrives, disk, chaos, past));
             for (Stop s : stops) {
                 words.addAll(List.of(s.threads, s.point.words().size()));
                 words.addAll(s.point.words());
@@ -537,15 +544,16 @@ public final class World implements AutoCloseable {
             long steps = Long.parseLong(ended.get(1));
             Duration went = Duration.ofNanos(Long.parseLong(ended.get(2)));
             Map<EmulatedThread, Long> byThread = new LinkedHashMap<>();
-            for (int i = 5; i + 1 < ended.size(); i += 2) {
+            List<String> diagnostics = ended.get(5).lines().toList();
+            for (int i = 6; i + 1 < ended.size(); i += 2) {
                 byThread.put(new EmulatedThread(World.this, ended.get(i)), Long.parseLong(ended.get(i + 1)));
             }
             if (reason != Ended.Reason.AT) {
-                return new Ended(reason, Optional.empty(), Optional.empty(), steps, byThread, went);
+                return new Ended(reason, Optional.empty(), Optional.empty(), steps, byThread, went, diagnostics);
             }
             Point point = stops.get(Integer.parseInt(ended.get(4))).point;
             EmulatedThread thread = new EmulatedThread(World.this, ended.get(3));
-            return new Ended(reason, Optional.of(thread), Optional.of(point), steps, byThread, went);
+            return new Ended(reason, Optional.of(thread), Optional.of(point), steps, byThread, went, diagnostics);
         }
 
         /**
@@ -560,30 +568,7 @@ public final class World implements AutoCloseable {
                 return ended;
             }
             machines().forEach(m -> m.tick(left));
-            return new Ended(ended.reason(), ended.thread(), ended.point(), ended.steps(), ended.stepsByThread(), time);
-        }
-
-        /** A pattern of thread names as a shell has them, with {@code *}, {@code ?} and {@code [abc]}. */
-        private static Pattern glob(String name) {
-            StringBuilder regex = new StringBuilder();
-            for (int i = 0; i < name.length(); i++) {
-                char c = name.charAt(i);
-                int closes = c == '[' ? name.indexOf(']', i + 2) : -1;
-                if (c == '*') {
-                    regex.append(".*");
-                } else if (c == '?') {
-                    regex.append('.');
-                } else if (closes > 0) {
-                    String of = name.substring(i + 1, closes);
-                    boolean not = of.startsWith("!");
-                    String among = (not ? of.substring(1) : of).replaceAll("[\\\\\\[&^]", "\\\\$0");
-                    regex.append(not ? "[^" : "[").append(among).append(']');
-                    i = closes;
-                } else {
-                    regex.append(Pattern.quote(String.valueOf(c)));
-                }
-            }
-            return Pattern.compile(regex.toString(), Pattern.DOTALL);
+            return new Ended(ended.reason(), ended.thread(), ended.point(), ended.steps(), ended.stepsByThread(), time, ended.diagnostics());
         }
 
         private static String numbers(EmulatedThread... threads) {

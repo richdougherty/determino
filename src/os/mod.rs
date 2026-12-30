@@ -9,7 +9,6 @@ pub mod faults;
 mod files;
 pub mod inotify;
 pub(crate) mod jvm_process;
-pub mod kqueue;
 pub mod locks;
 pub mod monitors;
 pub(crate) mod net_calls;
@@ -21,12 +20,14 @@ pub use determino_disk::system;
 pub mod thread_info;
 pub mod windows;
 
+pub use crate::guest::calls::flags;
 pub(crate) use open::MOST_OPEN;
-pub use open::{flags, Call, Open, Thing};
+pub use open::{Call, Open, Thing};
 pub use process::{Body, Process, Program, Thread};
 
 use crate::disk::system::{System, MAC_TEMPORARY};
 use crate::disk::{Disk, Error, Place};
+use crate::guest::calls::SignalAction;
 use crate::guest::scripted::{self, Scripted};
 use crate::guest::{stop, Answer, MonitorActor, Request, Stop};
 use crate::jvm::collect::Collects;
@@ -35,8 +36,8 @@ use crate::jvm::layout::Width;
 use crate::jvm::version::FIRST;
 use crate::jvm::Jvm;
 use crate::memory::{Fences, Key, Memory, Swap};
+use crate::net::sockets::happens;
 use crate::net::sockets::Sockets;
-use crate::os::inotify::happens;
 use crate::os::locks::{FileLocks, Holder};
 use crate::os::monitors::Monitors;
 use crate::quirks::{Quirk, QUIRKS};
@@ -994,7 +995,7 @@ impl Machine {
                     None => process.heeds.remove(&signal),
                     Some(how) => process.heeds.insert(signal, how),
                 };
-                Ok(Answer::Word(was.map_or(0, |h| 1 + (h == spawn::SignalAction::Tells) as i64)))
+                Ok(Answer::Word(was.map_or(0, |h| 1 + (h == SignalAction::Tells) as i64)))
             }
             // Nobody, if it is one that no process started.
             Request::Parent(n) => {

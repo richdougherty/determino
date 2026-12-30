@@ -4,6 +4,8 @@
 //! The world says what can happen next ([`World::can`]) and does the step it is given ([`World::step`]). It never
 //! chooses: whoever drives it does.
 
+mod network;
+
 pub use crate::step::Step;
 
 use crate::disk::BackgroundOp;

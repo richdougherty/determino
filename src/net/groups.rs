@@ -7,7 +7,8 @@
 //! Simple: all machines are on one network, no router between them.
 
 use crate::disk::Error;
-use crate::net::sockets::{options, Address, Kind, Socket, Sockets};
+use crate::guest::calls::{Address, Change, Kind};
+use crate::net::sockets::{options, Socket, Sockets};
 use determino_base::ip::Ip;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -21,16 +22,6 @@ pub struct Membership {
     /// It hears only these senders; or if not, all but these.
     only: bool,
     senders: BTreeSet<u32>,
-}
-
-/// What is to be done to a membership.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
-pub enum Change {
-    Join,
-    Leave,
-    /// Not to hear a sender any more, and to hear it again.
-    Block,
-    Unblock,
 }
 
 impl Sockets {

@@ -113,7 +113,7 @@ class Machine(_ProcessBase):
         self._world._native.tick(self.number, round(seconds * 1e9))
 
     @property
-    def clock(self) -> float:
+    def monotonic_time(self) -> float:
         """Seconds on this machine's steady clock, the one that `System.nanoTime` reads and timeouts count on. Only differences
         mean anything. A played server uses it to expire what it keeps."""
         counter = self._world.state(f"machines/{self.number}/counter", 1)

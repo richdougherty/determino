@@ -71,6 +71,11 @@ calculations! {
     Tanh "_dtanh" "java/lang/Math.tanh(D)D",
     Log "_dlog" "java/lang/Math.log(D)D",
     Log10 "_dlog10" "java/lang/Math.log10(D)D",
+    Exp "_dexp" "java/lang/Math.exp(D)D",
+    Pow "_dpow" "java/lang/Math.pow(DD)D",
+    Cbrt "_dcbrt" "java/lang/Math.cbrt(D)D",
+    HalfToFloat "_float16ToFloat" "java/lang/Float.float16ToFloat(S)F",
+    FloatToHalf "_floatToFloat16" "java/lang/Float.floatToFloat16(F)S",
     DoubleBits "_doubleToLongBits" "java/lang/Double.doubleToLongBits(D)J",
     FloatBits "_floatToIntBits" "java/lang/Float.floatToIntBits(F)I",
     DoubleIsFinite "_doubleIsFinite" "java/lang/Double.isFinite(D)Z",
@@ -172,6 +177,37 @@ fn moved_bits(v: u64, mask: u64, together: bool) -> u64 {
     })
 }
 
+/// The float that a number of 16 bits is: 5 for its exponent, 10 behind the point.
+fn of_half(bits: u16) -> i64 {
+    let (sign, exponent, behind) = ((bits >> 15) as u32, bits as u32 >> 10 & 31, bits as u32 & 0x3ff);
+    let v = match exponent {
+        31 => 0xff << 23 | behind << 13,
+        0 => (behind as f32 / (1 << 24) as f32).to_bits(),
+        e => (e + 112) << 23 | behind << 13,
+    };
+    (sign << 31 | v) as i32 as i64
+}
+
+/// The nearest number of 16 bits, of two as near the even one.
+fn half(v: f32) -> u16 {
+    let bits = v.to_bits();
+    let sign = (bits >> 16) as u16 & 0x8000;
+    if v.is_nan() {
+        // What it says of itself is kept as far as there is room.
+        let behind = (bits >> 13 & 0x3ff) | (bits >> 4 & 0x1ff) | (bits & 0xf);
+        return sign | 0x7c00 | behind as u16;
+    }
+    let a = v.abs() as f64;
+    if a >= 65520.0 {
+        return sign | 0x7c00;
+    }
+    // Whole steps of its last bit: below the normal numbers always 2 to the power of -24.
+    let exponent = ((bits >> 23 & 0xff) as i32 - 127).max(-14);
+    let steps = (a * 2f64.powi(10 - exponent)).round_ties_even() as u16;
+    // With a bit for the number in front of the point, which counts one into the exponent.
+    sign | ((((exponent + 14) as u16) << 10) + steps)
+}
+
 impl Calculation {
     /// Of how many slots, and whether it gives a long or a double.
     pub(crate) fn shape(self) -> (usize, bool) {
@@ -245,6 +281,11 @@ impl Calculation {
             Tanh => exact(Function::Tanh),
             Log => exact(Function::Log),
             Log10 => exact(Function::Log10),
+            Exp => exact(Function::Exp),
+            Pow => of_d(Function::Pow.of(db(a), db(b))),
+            Cbrt => exact(Function::Cbrt),
+            HalfToFloat => of_half(a as u16),
+            FloatToHalf => int(half(fl(a)) as i16 as i32),
             DoubleBits if db(a).is_nan() => NAN,
             DoubleBits => a,
             FloatBits if fl(a).is_nan() => NAN_FLOAT,

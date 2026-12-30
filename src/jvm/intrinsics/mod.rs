@@ -23,6 +23,7 @@ use crate::jvm::intrinsics::checksums::Kind;
 use crate::jvm::intrinsics::ciphers::Cipher;
 use crate::jvm::intrinsics::digests::Digest;
 use crate::jvm::intrinsics::numbers::{Calculation, CALCULATIONS};
+use crate::jvm::intrinsics::strings::{char_in_chars, compared_mixed, HERE};
 use crate::jvm::link::NATIVE;
 use crate::jvm::{Element, Ins, Jvm};
 use serde::{Deserialize, Serialize};
@@ -69,6 +70,10 @@ pub enum Intrinsic {
     /// What it writes: element by element or all of a call at once.
     Zlib,
     StringEqualsUtf16,
+    IndexOfUtf16,
+    IndexOfLatin1InUtf16,
+    IndexOfChar,
+    CompareMixed,
     CompareLatin1,
     CompareUtf16,
     GetChar,
@@ -134,7 +139,7 @@ pub struct About {
 /// The name of the one that is ours: its method's.
 const EQUALS: &str = "java.lang.String.equals";
 
-pub const INTRINSICS: [About; 41] = [
+pub const INTRINSICS: [About; 45] = [
     About {
         intrinsic: Intrinsic::Md5,
         name: "UseMD5Intrinsics",
@@ -232,6 +237,34 @@ pub const INTRINSICS: [About; 41] = [
         methods: &["java/lang/StringLatin1.indexOf([BI[BII)I", "java/lang/StringLatin1.indexOfChar([BIII)I"],
         more: &[],
         code: Some(|jvm, method| jvm.index_of(method)),
+    },
+    About {
+        intrinsic: Intrinsic::IndexOfUtf16,
+        name: "_indexOfIU",
+        methods: &["java/lang/StringUTF16.indexOf([BI[BII)I", "java/lang/StringUTF16.indexOf([B[B)I"],
+        more: &[],
+        code: Some(|jvm, method| jvm.index_in_chars(method)),
+    },
+    About {
+        intrinsic: Intrinsic::IndexOfLatin1InUtf16,
+        name: "_indexOfIUL",
+        methods: &["java/lang/StringUTF16.indexOfLatin1([BI[BII)I", "java/lang/StringUTF16.indexOfLatin1([B[B)I"],
+        more: &[],
+        code: Some(|jvm, method| jvm.index_in_chars(method)),
+    },
+    About {
+        intrinsic: Intrinsic::IndexOfChar,
+        name: "_indexOfU_char",
+        methods: &["java/lang/StringUTF16.indexOfChar([BIII)I"],
+        more: &[],
+        code: Some(|_, _| char_in_chars()),
+    },
+    About {
+        intrinsic: Intrinsic::CompareMixed,
+        name: "_compareToLU",
+        methods: &["java/lang/StringLatin1.compareToUTF16([B[B)I", "java/lang/StringUTF16.compareToLatin1([B[B)I"],
+        more: &[],
+        code: Some(|_, method| compared_mixed(method)),
     },
     About {
         intrinsic: Intrinsic::Aes,
@@ -529,6 +562,7 @@ impl Jvm {
         let mut own = self.methods[id as usize].clone();
         (own.member, own.is_own) = (None, true);
         own.code = code;
+        own.code.iter_mut().filter(|i| **i == InJava(HERE)).for_each(|i| *i = InJava(id));
         let set = own.code.iter().filter_map(|i| match i {
             SetLocal(l) => Some(*l as u32 + 1),
             SetLocalWide(l) => Some(*l as u32 + 2),
