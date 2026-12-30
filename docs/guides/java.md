@@ -76,6 +76,14 @@ make java PROFILE=release
 
 This produces `java/target/determino.jar`, which contains the native library for this platform. Add the JAR to your test's class path. JDK 24 and later print a warning unless started with `--enable-native-access=ALL-UNNAMED`.
 
+To use the library from Maven or Gradle, copy it into a directory laid out as a Maven repository:
+
+```sh
+sh java/maven.sh ~/determino-repository
+```
+
+Add that directory as a repository, `file:///path/to/determino-repository`, and depend on `nz.rd.determino:determino` with the version from `Cargo.toml`. [java/example](../../java/example) is a small Maven project that does this.
+
 ## From Python to Java
 
 The table below maps Python calls to their Java equivalents:

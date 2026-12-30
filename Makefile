@@ -22,7 +22,8 @@ python:            ## the Python binding, built in place, and its tests
 java:              ## the Java binding as a jar, and its tests
 	sh java/build.sh
 
-check:             ## formatting and lints
+check:             ## formatting, lints, and which part uses which
+	python3 scripts/layers.py
 	cargo fmt --all --check
 	cargo clippy --workspace --all-targets --locked -- -D warnings
 

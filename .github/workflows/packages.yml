@@ -1,11 +1,12 @@
-# What installs without Rust: a wheel for each system, and one jar for all of them. Made for each version's tag and kept with the
-# run for some weeks. Nothing is published from here.
+# What installs without our sources: a wheel for each system, one jar for all of them as a Maven repository has it, and the
+# crates. Made for each version's tag and kept with the run for some weeks. Nothing is published from here.
 name: Packages
 on:
   push:
     tags: ['v*']
     branches: ['packages-*']
   workflow_dispatch:
+  workflow_call:
 permissions:
   contents: read
 env:
@@ -82,11 +83,29 @@ jobs:
           path: parts
           merge-multiple: true
       - run: sh java/jar.sh parts/native parts/licences
+      - run: sh java/maven.sh maven
+      - uses: actions/upload-artifact@v4
+        with:
+          name: maven
+          path: maven
       - run: mkdir packages && cp parts/*.whl java/target/determino.jar packages/ && cd packages && sha256sum * | tee SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
           name: packages
           path: packages
+
+  # Each is built from what is in it alone.
+  crates:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - run: rustup toolchain install 1.97 --profile minimal && rustup default 1.97
+      - run: cargo package --workspace --exclude determino-python --exclude determino-java --locked
+      - uses: actions/upload-artifact@v4
+        with:
+          name: crates
+          path: target/package/*.crate
 
   # As who has no Rust, and no source of ours.
   try:
@@ -119,3 +138,12 @@ jobs:
         working-directory: packages
         run: echo go | python -m determino ../tests/guests/classes Hello | tee said && grep -q 'Hello' said
       - run: sh java/test.sh packages/determino.jar
+      - uses: actions/download-artifact@v5
+        with:
+          name: maven
+          path: maven
+      - name: A Maven project
+        run: |
+          version=$(ls maven/nz/rd/determino/determino)
+          mvn --batch-mode --no-transfer-progress -f java/example/pom.xml test \
+            "-Ddetermino.version=$version" "-Ddetermino.repository=file:///$(pwd -W 2>/dev/null || pwd | cut -c 2-)/maven"

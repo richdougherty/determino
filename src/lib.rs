@@ -11,6 +11,7 @@
 //! - **The boundary**: [`guest`] has every request that a program can make of its machine, and the answers. A guest never
 //!   touches anything of a machine but by these, so another kind of guest (a toy, a scripted process) can take a JVM's place.
 //! - **The machine**: [`os`] serves the requests, with [`memory`], [`disk`] and [`net`] below it. Each is plain data too.
+//!   Memory and disk are crates of their own, which know nothing of what is above.
 //! - **Outside**: [`outside`] connects one machine to this computer's files, network and clock, and records what came of it.
 //!
 //! What a real machine does and this one doesn't stops a run by name, as a [`Stop`](guest::Stop): no answer is better than a wrong
@@ -29,8 +30,8 @@ pub mod jvm;
 
 pub mod guest;
 
-pub mod disk;
-pub mod memory;
+pub use determino_disk as disk;
+pub use determino_memory as memory;
 pub mod net;
 pub mod os;
 
@@ -38,6 +39,5 @@ pub mod outside;
 
 pub mod quirks;
 
-mod random;
-pub mod shared;
-mod zip;
+pub use determino_base::shared;
+use determino_base::{random, zip};

@@ -6,7 +6,8 @@ rust-version.workspace = true
 description = "determino's emulated world for Python"
 license.workspace = true
 repository.workspace = true
-publish.workspace = true
+# It is in the wheel or the jar, and no crate for others.
+publish = false
 
 [lib]
 name = "_determino"

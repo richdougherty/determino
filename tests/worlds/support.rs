@@ -74,10 +74,11 @@ pub fn two_threads_of(mut w: World) -> World {
     w
 }
 
-/// `SEEDS=N` in the environment: N seeds more, for a longer run. `settles`: every so many steps all stores are seen by all, and what was there before them no more.
+/// `SEEDS=N` in the environment: N seeds more, for a longer run, from `FIRST` on if that is there. `settles`: every so many steps all stores are seen by all, and what was there before them no more.
 pub fn mixed_on(start: World, expected: &str, memory: &str, seeds: std::ops::Range<u64>, settles: Option<u64>) {
-    let more: u64 = std::env::var("SEEDS").ok().and_then(|n| n.parse().ok()).unwrap_or(0);
-    for seed in seeds.start..seeds.end + more {
+    let number = |name: &str| std::env::var(name).ok().map(|n| n.parse::<u64>().unwrap());
+    let first = number("FIRST").unwrap_or(seeds.end);
+    for seed in seeds.chain(first..first + number("SEEDS").unwrap_or(0)) {
         let mut w = start.clone();
         let mut n = seed;
         for steps in 1u64.. {

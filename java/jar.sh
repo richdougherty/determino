@@ -10,4 +10,5 @@ mkdir -p target/classes
 javac --release 17 -Xlint:all -Werror -d target/classes $(find src/main/java -name '*.java')
 cp -R "$native" target/classes/native
 if [ -n "$licences" ]; then mkdir target/classes/META-INF && cp -R "$licences" target/classes/META-INF/licences; fi
-jar --create --file target/determino.jar -C target/classes .
+printf "Automatic-Module-Name: nz.rd.determino\nImplementation-Title: determino\nImplementation-Version: %s\n" "$(sed -n "s/^version = \"\(.*\)\"/\1/p" ../Cargo.toml | head -1)" > target/manifest
+jar --create --file target/determino.jar --manifest target/manifest -C target/classes .

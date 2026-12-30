@@ -67,7 +67,7 @@ const PLATFORM_PROPERTIES: [(&str, &str); 14] = [
 
 const OF_LINUX: [(&str, &str); 3] = [("java_io_tmpdir", "/tmp"), ("os_name", "Linux"), ("os_version", "6.18.44")];
 const OF_MAC: [(&str, &str); 3] =
-    [("java_io_tmpdir", crate::os::system::MAC_TEMPORARY), ("os_name", "Mac OS X"), ("os_version", "26.0")];
+    [("java_io_tmpdir", crate::disk::system::MAC_TEMPORARY), ("os_name", "Mac OS X"), ("os_version", "26.0")];
 
 /// Its users' folders are where the disk here has them, too. Its own letters are those of western Europe in a byte each,
 /// but the console has UTF-8, as code page 65001: letters that Cp1252 hasn't are seen, too.

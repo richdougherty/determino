@@ -1,0 +1,21 @@
+[package]
+name = "determino-disk"
+description = "The disk of determino's emulated machines, with the file systems of Linux, macOS and Windows"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+keywords.workspace = true
+categories.workspace = true
+readme = "README.md"
+include = ["/src", "/tests", "/README.md", "/LICENSE", "/NOTICE", "/licenses"]
+
+[dependencies]
+determino-base = { workspace = true }
+serde.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

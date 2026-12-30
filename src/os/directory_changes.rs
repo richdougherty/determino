@@ -11,9 +11,9 @@
 //! Microsoft's says so; it is what fits all that was seen.
 
 use crate::disk::{Error, Node, Place};
-use crate::os::clock::Clock;
 use crate::os::inotify::happens;
 use crate::os::Machine;
+use determino_base::clock::Clock;
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 

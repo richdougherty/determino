@@ -5,9 +5,9 @@
 //! What can be done at once has an answer. What can take long is begun, and what comes of it is an [`Event`]. Files, sockets and
 //! processes have numbers that the layer gives out, each once.
 
+use crate::disk::system::error_named;
 use crate::disk::Error;
 use crate::net::sockets::Address;
-use crate::os::system::error_named;
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
 

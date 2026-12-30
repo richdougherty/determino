@@ -1,6 +1,5 @@
 //! A JVM's objects: how they are made, where their parts are, and what there is at an address.
 
-use crate::drive::views::Typed;
 use crate::guest::{stop, Bytes, Request, Stop};
 use crate::jvm::intrinsics::{Intrinsic, Way};
 use crate::jvm::layout::{Width, OUTSIDE};
@@ -31,6 +30,17 @@ pub(crate) enum Kind {
     Raw,
     /// Memory outside the heap, so many bytes.
     Bytes(u32),
+}
+
+/// What is at an address, and how a program reads it.
+pub(crate) struct Typed {
+    pub(crate) name: String,
+    pub(crate) at: u64,
+    /// The object whose it is, by which a thread finds it. 0: it is a static field.
+    pub(crate) base: i64,
+    pub(crate) each: Element,
+    pub(crate) descriptor: String,
+    pub(crate) is_volatile: bool,
 }
 
 impl Jvm {

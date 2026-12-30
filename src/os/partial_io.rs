@@ -9,8 +9,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::disk::{BackgroundOp, Node, Place};
 use crate::guest::{AttributeCall, Bytes, PathCall, Request, Stop};
-use crate::os::clock::Clock;
 use crate::os::{flags, Machine, System};
+use determino_base::clock::Clock;
 
 /// A read or a write that a thread is in the middle of. It uses the open file itself, as a [`crate::os::Call`] does.
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]

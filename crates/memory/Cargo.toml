@@ -1,0 +1,21 @@
+[package]
+name = "determino-memory"
+description = "The memory of determino's emulated processes, by the rules of x86, ARM and POWER"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+keywords.workspace = true
+categories.workspace = true
+readme = "README.md"
+include = ["/src", "/tests", "/README.md", "/LICENSE", "/NOTICE"]
+
+[dependencies]
+determino-base = { workspace = true }
+serde.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

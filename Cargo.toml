@@ -1,15 +1,27 @@
 [workspace]
-members = [".", "python", "java/native"]
+members = [".", "crates/*", "python", "java/native"]
 # The bindings want a Python or a JVM around them: `make python` and `make java`.
-default-members = ["."]
+default-members = [".", "crates/*"]
 
 [workspace.package]
-version = "0.68.0"
+version = "0.71.0"
 edition = "2021"
 rust-version = "1.88"
 license = "Apache-2.0"
 repository = "https://github.com/richdougherty/determino"
-publish = false
+homepage = "https://github.com/richdougherty/determino"
+authors = ["Rich Dougherty <rich@rd.nz>"]
+keywords = ["java", "jvm", "concurrency", "testing", "determinism"]
+categories = ["development-tools::testing", "emulators", "simulation"]
+
+[workspace.dependencies]
+# Our own, always of one version.
+determino-base = { path = "crates/base", version = "=0.71.0" }
+determino-disk = { path = "crates/disk", version = "=0.71.0" }
+determino-memory = { path = "crates/memory", version = "=0.71.0" }
+# Both MIT or Apache-2.0: a world's written form.
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = "1"
 
 [package]
 name = "determino"
@@ -19,7 +31,14 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-publish.workspace = true
+
+readme = "README.md"
+# What a crate that uses this one builds with. The tests want Java programs and JDKs around them.
+include = ["/src", "/benches", "/README.md", "/LICENSE", "/NOTICE", "/licenses", "/CHANGELOG.md"]
+homepage.workspace = true
+authors.workspace = true
+keywords.workspace = true
+categories.workspace = true
 
 [lib]
 name = "determino"
@@ -35,9 +54,12 @@ name = "speed"
 harness = false
 
 [dependencies]
-# Both MIT or Apache-2.0: a world's written form.
-serde = { version = "1", features = ["derive", "rc"] }
-serde_json = "1"
+# From the bottom up; what each may use of the others is what its own Cargo.toml says.
+determino-base.workspace = true
+determino-disk.workspace = true
+determino-memory.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 
 # Tests step an interpreter: unoptimised, that is what they would spend their time on.
 [profile.dev]

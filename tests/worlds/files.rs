@@ -378,7 +378,7 @@ fn a_store_to_a_mapped_file_is_in_the_file_once_it_has_left_the_buffer_and_safe_
     let goes = |w: &mut World| _ = w.step(step(MAIN)).unwrap() || w.step(Step::Drain(0, 0, 0)).unwrap();
     let mut w = pages(Memory::x86(), "force");
     w.machines[0].disk.with_ext4(4096);
-    while w.machines[0].processes[0].memory.waiting(0).iter().all(|s| s.at < determino::os::mapped::FILES) {
+    while w.machines[0].processes[0].memory.waiting(0).iter().all(|s| s.at < determino::memory::mapped::FILES) {
         goes(&mut w);
     }
     assert_eq!(byte(&w, 0), 0);

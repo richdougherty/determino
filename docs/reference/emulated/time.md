@@ -47,4 +47,4 @@ macOS and Windows differ in how timed waits end; see [macos.md](macos.md) and [w
 - A `sleep` never ends early.
 - No thread wakes from a wait or park for no reason. (A monitor wait can wake without a notify, as [HotSpot does](jvm.md#threads-and-monitors).)
 
-In the code: `src/os/clock.rs`.
+In the code: `crates/base/src/clock.rs`.

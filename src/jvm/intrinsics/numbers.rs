@@ -5,10 +5,10 @@
 //! [`Ins::InJava`].
 
 use crate::jvm::arithmetic::{db, fl, of_d, of_f};
-use crate::jvm::fdlibm::Function;
 use crate::jvm::link::STATIC;
 use crate::jvm::native::files::{label, Code};
 use crate::jvm::{If, Ins, Jvm};
+use determino_base::strict_math::Function;
 use serde::{Deserialize, Serialize};
 use Ins::*;
 

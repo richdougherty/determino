@@ -7,7 +7,6 @@
 pub use crate::step::Step;
 
 use crate::disk::BackgroundOp;
-use crate::drive::Who;
 use crate::guest::{Answer, Request, Stop};
 use crate::net::Network;
 use crate::os::Machine;
@@ -16,6 +15,9 @@ use serde::{Deserialize, Serialize};
 use std::fs::File;
 use std::io::{BufReader, BufWriter, Write};
 use std::path::Path;
+
+/// A thread: machine, process, thread.
+pub type Who = (u32, u32, u32);
 
 #[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
 pub struct World {

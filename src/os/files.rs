@@ -1,14 +1,14 @@
 //! The kernel's calls about files, and what else changes when one is written.
 
 use super::*;
+use crate::disk::system::System;
 use crate::disk::{Device, Error, Place};
 use crate::guest::{Answer, AttributeCall, Bytes, IoTarget, PathCall, Request};
-use crate::os::clock::Clock;
+use crate::memory::mapped::PAGE;
 use crate::os::inotify::happens;
-use crate::os::mapped::PAGE;
 use crate::os::partial_io::Half;
-use crate::os::system::System;
 use crate::quirks::Quirk;
+use determino_base::clock::Clock;
 
 impl Machine {
     /// The calls about files. Each is one step, but for what a thread has done already of a read or a write: `half`.
@@ -146,15 +146,15 @@ impl Machine {
             },
             Request::Stat(of) => Ok(match of {
                 IoTarget::Path(path) => {
-                    self.disk.asked(&self.processes[p as usize].whole(self.raw(p, t, &path)), None)?
+                    self.disk.asked(&self.processes[p as usize].whole(self.raw(p, t, &path)), None)?.into()
                 }
                 IoTarget::Itself(path) => {
                     let place = self.disk.find_nofollow(&self.path_given(p, t, &path)?)?;
-                    self.disk.asked_of(&place)?
+                    self.disk.asked_of(&place)?.into()
                 }
                 IoTarget::Number(fd) => match self.open[&self.number(p, fd)?].place() {
                     None => Answer::Words(vec![0o020620, 0, 1, 0, 0]),
-                    Some(place) => self.disk.stat(place),
+                    Some(place) => Answer::Words(self.disk.stat(place)),
                 },
             }),
             Request::List(path) => {
@@ -481,10 +481,7 @@ impl Machine {
     /// The one of that name, or, if the path ends in a star, all in a directory: Windows asks so.
     fn names_like(&mut self, p: u32, t: u32, path: &Bytes) -> Result<Answer, Error> {
         let path = self.processes[p as usize].whole(self.raw(p, t, path));
-        let what = |place: &Place| match self.disk.stat(place) {
-            Answer::Words(w) => w,
-            _ => unreachable!("so it says what it is"),
-        };
+        let what = |place: &Place| self.disk.stat(place);
         let Some(folder) = path.strip_suffix('*') else {
             let here = self.disk.here(&path)?;
             let place = self.disk.find_nofollow(&here)?;
@@ -528,7 +525,7 @@ impl Machine {
     fn path_call(&mut self, p: u32, t: u32, path: &Bytes, call: PathCall, now: i64) -> Result<Answer, Error> {
         let path = self.processes[p as usize].whole(self.raw(p, t, path));
         if let PathCall::Real { must } = call {
-            return self.disk.asked(&path, Some(must));
+            return Ok(self.disk.asked(&path, Some(must))?.into());
         }
         let path = self.disk.here(&path)?;
         match call {

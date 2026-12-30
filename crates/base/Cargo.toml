@@ -1,0 +1,20 @@
+[package]
+name = "determino-base"
+description = "What the parts of determino's emulated world share"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+keywords.workspace = true
+categories.workspace = true
+readme = "README.md"
+include = ["/src", "/tests", "/README.md", "/LICENSE", "/NOTICE", "/licenses"]
+
+[dependencies]
+serde.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

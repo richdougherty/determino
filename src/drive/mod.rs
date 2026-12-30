@@ -40,8 +40,7 @@ use crate::os::{self, Body, Process, Program};
 use crate::world::{Step, World};
 use std::collections::BTreeMap;
 
-/// A thread: machine, process, thread.
-pub type Who = (u32, u32, u32);
+pub use crate::world::Who;
 
 impl World {
     pub fn console(&self, machine: u32) -> String {

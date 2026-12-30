@@ -2,48 +2,7 @@
 //! the order of their sizes, and first into the gaps that the classes above left. Programs measure it with Unsafe.
 
 use crate::jvm::version::Version;
-use crate::os::mapped;
-use serde::{Deserialize, Serialize};
-
-/// How long an address is: that of a JVM for processors with 64 bits, or with 32.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
-pub enum Width {
-    #[default]
-    Bits64,
-    Bits32,
-}
-
-impl Width {
-    /// What is before an object's fields: its mark, as long as an address, and its class, 4 bytes.
-    pub(crate) fn header(self) -> u32 {
-        match self {
-            Width::Bits64 => 12,
-            Width::Bits32 => 8,
-        }
-    }
-
-    /// How many bytes an address has. References have 4 with either.
-    pub(crate) fn address(self) -> i64 {
-        match self {
-            Width::Bits64 => 8,
-            Width::Bits32 => 4,
-        }
-    }
-
-    /// Where the addresses of mapped files begin.
-    pub(crate) fn files(self) -> u64 {
-        match self {
-            Width::Bits64 => mapped::FILES,
-            Width::Bits32 => mapped::FILES_32,
-        }
-    }
-
-    /// What is before an array's elements, each so long: that, and its length, 4 bytes. Elements of 8 bytes begin at a
-    /// multiple of that.
-    pub(crate) fn before(self, each: u8) -> u32 {
-        (self.header() + 4).next_multiple_of(each as u32)
-    }
-}
+pub use crate::memory::width::Width;
 
 /// What the JVM keeps before memory outside the heap, and before a class's static fields.
 pub(crate) const OUTSIDE: u32 = 16;

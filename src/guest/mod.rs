@@ -5,13 +5,14 @@
 pub mod scripted;
 pub mod toy;
 
+use crate::disk::Asked;
 use crate::memory::arm::Known;
 use crate::memory::hotspot::Stays;
-use crate::memory::{Order, Swap};
-use crate::net::ip::Ip;
+use crate::memory::{Instruction, Order, Swap};
 use crate::net::sockets::{Address, Kind};
-use crate::os::clock::{Clock, Deadline};
 use crate::os::spawn::{Launch, SignalAction};
+use determino_base::clock::{Clock, Deadline};
+use determino_base::ip::Ip;
 use serde::{Deserialize, Serialize};
 
 /// Something that isn't modelled, by its name. A run stops there; nothing is guessed.
@@ -699,6 +700,15 @@ pub enum Answer {
     Error(String),
 }
 
+impl From<Asked> for Answer {
+    fn from(a: Asked) -> Answer {
+        match a {
+            Asked::Words(w) => Answer::Words(w),
+            Asked::Bytes(b) => Answer::Bytes(b),
+        }
+    }
+}
+
 impl Answer {
     pub fn known(&self) -> Known {
         if let Answer::Read(_, k) = self {
@@ -721,5 +731,19 @@ impl Answer {
             Answer::Error(e) => stop(format!("what a guest does about {e}")),
             a => stop(format!("bytes were asked for, and the answer is {a:?}")),
         }
+    }
+}
+
+impl Request {
+    /// The processor's instruction, if it is one on the process's memory.
+    pub(crate) fn instruction(&self) -> Option<Instruction> {
+        Some(match *self {
+            Request::Load { at, size, order, address, .. } => Instruction::Load { at, size, order, address },
+            Request::Store { at, size, value, order, address, known } => {
+                Instruction::Store { at, size, value, order, address, known }
+            }
+            Request::Swap(s) => Instruction::Swap(s),
+            _ => return None,
+        })
     }
 }

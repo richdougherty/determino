@@ -232,4 +232,4 @@ On macOS, Java polls the directory every 2 seconds of machine time instead. For 
 - File numbers 0, 1, and 2 are not actually closed by Java's `close`.
 - Mapped files: one process maps all regions of a file at one address; a private mapping is a copy of what the file held at the time; `MAP_SYNC` is refused, as on systems without persistent memory.
 
-In the code: `src/disk/mod.rs`, `src/disk/btrfs.rs`, `src/disk/apfs.rs`, `src/os/mod.rs`, `src/jvm/native/files.rs`, `src/jvm/native/sys.rs`, `src/os/locks.rs`, `src/os/mapped.rs`, `src/os/inotify.rs`.
+In the code: `crates/disk/src/lib.rs`, `crates/disk/src/btrfs.rs`, `crates/disk/src/apfs.rs`, `src/os/mod.rs`, `src/jvm/native/files.rs`, `src/jvm/native/sys.rs`, `src/os/locks.rs`, `src/os/mapped.rs`, `src/os/inotify.rs`.

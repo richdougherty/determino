@@ -9,7 +9,6 @@ import subprocess
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-OURS = {"determino", "determino-python", "determino-java"}
 
 
 def cargo(*arguments):
@@ -41,7 +40,7 @@ def main(to):
         "MIT or Apache-2.0)."
     ]
     for p in sorted(json.loads(cargo("metadata", "--format-version", "1"))["packages"], key=lambda p: p["name"]):
-        if (p["name"], "v" + p["version"]) in wanted and p["name"] not in OURS:
+        if (p["name"], "v" + p["version"]) in wanted and not p["name"].startswith("determino"):
             where = p["repository"] or f"https://crates.io/crates/{p['name']}"
             head = f"{p['name']} {p['version']} ({p['license']}), {where}"
             parts.append(f"{head}\n\n{text(pathlib.Path(p['manifest_path']).parent)}")

@@ -1,10 +1,10 @@
 //! The code of `Thread`, and of what threads do to each other: monitors, sleep, interrupts.
 
+use crate::disk::system::System;
 use crate::jvm::native::files::{label, Code};
 use crate::jvm::native::*;
 use crate::jvm::{Do, Element, If, Ins, Jvm, Ty, Until};
 use crate::memory::Order;
-use crate::os::system::System;
 use Ins::*;
 
 impl Jvm {

@@ -2,8 +2,8 @@
 //! came of it. Simple: what can be done at once is, as soon as it is begun; and what is written is taken from memory
 //! then, too, though the system may do that later.
 
+use crate::disk::system::number_of;
 use crate::disk::Error;
-use crate::jvm::native::sys::number_of;
 use crate::memory::Key;
 use crate::net::sockets::{Address, Waits};
 use crate::os::{Machine, Thing};

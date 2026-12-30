@@ -2,16 +2,16 @@
 //! any order; and of each connection, what one end has sent and the other hasn't got yet, which stays in order.
 
 pub mod groups;
-pub mod ip;
+pub use determino_base::ip;
 pub mod sockets;
 
+use crate::disk::system::System;
 use crate::guest::{Answer, Bytes, NetCall, Request, Stop};
-use crate::net::ip::Ip;
 use crate::net::sockets::{Address, Kind, State, REPEATS};
-use crate::os::clock::{Clock, Deadline};
-use crate::os::system::System;
 use crate::os::Machine;
 use crate::world::{Step, World};
+use determino_base::clock::{Clock, Deadline};
+use determino_base::ip::Ip;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 

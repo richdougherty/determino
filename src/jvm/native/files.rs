@@ -1,6 +1,7 @@
 //! What the JDK's native methods about files do, for JDK 21 on Linux: those of `java.io`, and those under
 //! `java.nio.file` and `FileChannel`.
 
+use crate::disk::system::System;
 use crate::jvm::link::{call, SPECIAL, VIRTUAL};
 use crate::jvm::native::sys::{Sys, What};
 use crate::jvm::{Do, Element, If, Ins, Jvm, Ref, Ty};
@@ -8,7 +9,6 @@ use crate::memory::Order;
 use crate::net::sockets::events;
 use crate::os::flags;
 use crate::os::inotify::HEAD;
-use crate::os::system::System;
 use Ins::*;
 
 pub(crate) const DESCRIPTOR: &str = "java/io/FileDescriptor";
@@ -193,8 +193,8 @@ impl Jvm {
         }
         let init = self.refer(call(SPECIAL, class, "<init>(I)V"));
         // `java.nio.file` hands on a number that nothing has, and the kernel says what it is.
-        let bad = -crate::jvm::native::sys::number_of("EBADF");
-        let mut code = Code::new(&[Local(0), Const(-crate::jvm::native::sys::CLOSED), IfTwo(self::If::Ne, label(0))]);
+        let bad = -crate::disk::system::number_of("EBADF");
+        let mut code = Code::new(&[Local(0), Const(-crate::disk::system::CLOSED), IfTwo(self::If::Ne, label(0))]);
         code.add(&[Const(bad), SetLocal(0)]).mark(0).add(&[self.refer(Ref::New(class.into())), Dup(1, 0)]);
         code.add(&self.number_for_java(0)).add(&[init, Throw]);
         self.made(&name, 1, 1, code.end())
@@ -816,7 +816,7 @@ impl Jvm {
             "chown0(JII)V" | "lchown0(JII)V" | "fchown0(III)V" => {
                 let first = method.contains('J') as u16 + 1;
                 code.add(&[Local(first), If(self::If::Gt, label(0)), Local(first + 1), If(self::If::Gt, label(0))]);
-                code.add(&[Return]).mark(0).add(&[Const(-crate::jvm::native::sys::number_of("EPERM"))]).or(throw, &[]);
+                code.add(&[Return]).mark(0).add(&[Const(-crate::disk::system::number_of("EPERM"))]).or(throw, &[]);
                 return Some(code.add(&[Return]).end());
             }
             "chmod0(JI)V" => return simple(&[Local(0), Local(2), Sys(Sys::Mode)]),
@@ -1022,10 +1022,10 @@ impl Jvm {
             "lock0(Ljava/io/FileDescriptor;ZJJZ)I" => {
                 let (no, interrupted) = (label(0), label(1));
                 code.add(&[Local(2), Local(4), Local(6), Local(1), Sys(Sys::LockPart), SetLocal(7)]);
-                code.add(&[Local(7), Const(-crate::jvm::native::sys::number_of("EAGAIN")), IfTwo(self::If::Eq, no)]);
+                code.add(&[Local(7), Const(-crate::disk::system::number_of("EAGAIN")), IfTwo(self::If::Eq, no)]);
                 code.add(&[
                     Local(7),
-                    Const(-crate::jvm::native::sys::number_of("EINTR")),
+                    Const(-crate::disk::system::number_of("EINTR")),
                     IfTwo(self::If::Eq, interrupted),
                 ]);
                 code.add(&[Local(7)]).or(io, &[]).add(&[Pop(1), Const(0), ReturnValue]);
@@ -1034,11 +1034,7 @@ impl Jvm {
             // That it had none there is no error on Windows.
             "release0(Ljava/io/FileDescriptor;JJ)V" => {
                 code.add(&[Local(1), Local(3), Sys(Sys::UnlockPart), SetLocal(5)]);
-                code.add(&[
-                    Local(5),
-                    Const(-crate::jvm::native::sys::number_of("ENOLOCK")),
-                    IfTwo(self::If::Eq, label(0)),
-                ]);
+                code.add(&[Local(5), Const(-crate::disk::system::number_of("ENOLOCK")), IfTwo(self::If::Eq, label(0))]);
                 code.add(&[Local(5)]).or(io, &[]).add(&[Return]).mark(0).add(&[Return]).end()
             }
             "closeIntFD(I)V" => Code::new(&[Local(0), Sys(Sys::Close)]).or(io, &[]).add(&[Return]).end(),

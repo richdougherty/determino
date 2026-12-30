@@ -112,6 +112,13 @@ class Machine(_ProcessBase):
         """Advances time on this machine alone."""
         self._world._native.tick(self.number, round(seconds * 1e9))
 
+    @property
+    def clock(self) -> float:
+        """Seconds on this machine's steady clock, the one that `System.nanoTime` reads and timeouts count on. Only differences
+        mean anything. A played server uses it to expire what it keeps."""
+        counter = self._world.state(f"machines/{self.number}/counter", 1)
+        return counter["cycles"] / counter["hertz"]
+
     def shift_clock(self, seconds: float) -> None:
         """Shifts the machine's wall clock forward or backward by the given amount."""
         self._world.step(f"set {self.number}/{round(seconds * 1e9)}")

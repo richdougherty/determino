@@ -526,6 +526,11 @@ Modelled faults of real JVMs and systems, and whether each is enabled on this ma
 
 Advances time on this machine alone.
 
+**`clock`**
+
+Seconds on this machine's steady clock, the one that `System.nanoTime` reads and timeouts count on. Only differences
+mean anything. A played server uses it to expire what it keeps.
+
 **`shift_clock(seconds)`**
 
 Shifts the machine's wall clock forward or backward by the given amount.

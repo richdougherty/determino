@@ -1,8 +1,8 @@
 //! The things that can happen in a world, and how each is written: `0/0/1`, `drain 0/0/1`.
 
+use crate::disk::system::error_named;
 use crate::disk::BackgroundOp;
 use crate::jvm::intrinsics::{Intrinsic, Way};
-use crate::os::system::error_named;
 
 /// One thing that can happen.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]

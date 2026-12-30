@@ -11,6 +11,9 @@ concurrency:
   cancel-in-progress: true
 env:
   CARGO_TERM_COLOR: always
+  # Everything is built once and not kept: what would help a second build takes minutes to write.
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_QUICK_DEBUG: 'false'
 
 jobs:
   check:
@@ -20,10 +23,8 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/cache@v4
         with:
-          path: |
-            ~/.cargo/registry
-            target
-          key: check-${{ hashFiles('Cargo.lock') }}
+          path: ~/.cargo/registry
+          key: crates-check-${{ hashFiles('Cargo.lock') }}
       # One version, so that a new Rust's new lints don't fail an old commit.
       - run: rustup toolchain install 1.97 --profile minimal --component clippy,rustfmt && rustup default 1.97
       - run: make check
@@ -58,11 +59,9 @@ jobs:
           python-version: '3.13'
       - uses: actions/cache@v4
         with:
-          path: |
-            ~/.cargo/registry
-            target
-          key: ${{ matrix.os }}-${{ hashFiles('Cargo.lock') }}
-          restore-keys: ${{ matrix.os }}-
+          path: ~/.cargo/registry
+          key: crates-${{ matrix.os }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: crates-${{ matrix.os }}-
       # The emulated systems' own, the same on each computer. The bindings' tests take this computer's.
       - run: sh scripts/jdks.sh "$(cygpath -m "$HOME" 2>/dev/null || echo "$HOME")/jdks" >> "$GITHUB_ENV"
       - name: The machine
