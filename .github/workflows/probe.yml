@@ -19,5 +19,5 @@ jobs:
         with:
           distribution: temurin
           java-version: ${{ matrix.java }}
-      - run: java -Dfile.encoding=UTF-8 names/Names.java
+      - run: java names/Names.java
         timeout-minutes: 3
