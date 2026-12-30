@@ -9,8 +9,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15, windows-2025]
-        java: ['21', '25']
+        os: [macos-15, windows-2025]
+        java: ['17', '21', '25']
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
@@ -19,5 +19,5 @@ jobs:
         with:
           distribution: temurin
           java-version: ${{ matrix.java }}
-      - run: java names/Names.java
-        timeout-minutes: 3
+      - run: java names/Links.java
+        timeout-minutes: 5
