@@ -172,14 +172,14 @@ class Served(unittest.TestCase):
         world.attach(process, serve)
         client.file(client.answer().number).close()
         client.connect(7000, machine, now=False)
-        self.assertEqual(world.run().reason, "rests")
+        self.assertEqual(world.run().reason, "idle")
         self.assertEqual([w for w in woken if w is not None], [[listener]])
         # No longer waiting, it is not woken.
         process.wait_on(None)
         client.file(client.answer().number).close()
         client.connect(7000, machine, now=False)
         del woken[:]
-        self.assertEqual(world.run().reason, "rests")
+        self.assertEqual(world.run().reason, "idle")
         self.assertEqual([w for w in woken if w is not None], [])
 
     def test_an_answer_that_is_due_comes_before_a_timer_that_began_after_time_moved(self):
@@ -377,7 +377,7 @@ class Replay(unittest.TestCase):
         world = determino.World()
         server = determino.Server(world, 6379)
         began = server.machine.monotonic_time
-        world.pass_time(2.5)
+        world.advance_time(2.5)
         self.assertAlmostEqual(server.machine.monotonic_time - began, 2.5)
         server.machine.shift_clock(3600)     # The wall clock is another one.
         self.assertAlmostEqual(server.machine.monotonic_time - began, 2.5)

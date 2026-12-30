@@ -87,7 +87,7 @@ public final class World implements AutoCloseable {
     }
 
     /**
-     * Says why nothing goes on, or that something does: after a run that ended with {@link Ended.Reason#RESTS}, whether the
+     * Says why nothing goes on, or that something does: after a run that ended with {@link Ended.Reason#IDLE}, whether the
      * program is over, deadlocked, waits for time, or waits for something that nothing brings. Threads that a run held count
      * as able to go.
      */
@@ -155,10 +155,10 @@ public final class World implements AutoCloseable {
     /**
      * Lets this much of the world's time go by. Threads run as in {@link #run} whenever a wait of theirs ends within that
      * time; then the clocks of all machines advance by what is left of it. To hold threads meanwhile, use
-     * {@link Run#passTime}.
+     * {@link Run#advanceTime}.
      */
-    public Ended passTime(Duration time) {
-        return run().passTime(time);
+    public Ended advanceTime(Duration time) {
+        return run().advanceTime(time);
     }
 
     /**
@@ -207,6 +207,23 @@ public final class World implements AutoCloseable {
         for (int i = 0; i + 11 < words.size(); i += 12) {
             all.add(new Race(words.get(i), access(words.subList(i + 2, i + 7)), access(words.subList(i + 7, i + 12)),
                     Long.parseLong(words.get(i + 1))));
+        }
+        return all;
+    }
+
+    /**
+     * Returns the updates that can be lost, from the runs since {@link #detectRaces}: a thread loads a value and later stores
+     * to it, and another thread can store in between, because no lock is held from the load to the store. {@code count++} on a
+     * volatile field is one, and so is a balance read by one {@code synchronized} method and written by another. Considered are
+     * values whose accesses are all volatile, or all under one monitor or {@code ReentrantLock}. A lost update is possible,
+     * not certain: the stored value may have nothing to do with the loaded one.
+     */
+    public List<LostUpdate> lostUpdates() {
+        List<String> words = ask("lost updates");
+        List<LostUpdate> all = new ArrayList<>();
+        for (int i = 0; i + 15 < words.size(); i += 16) {
+            all.add(new LostUpdate(words.get(i), access(words.subList(i + 1, i + 6)), access(words.subList(i + 6, i + 11)),
+                    access(words.subList(i + 11, i + 16))));
         }
         return all;
     }
@@ -341,8 +358,8 @@ public final class World implements AutoCloseable {
     }
 
     /**
-     * Notes from now on, for each step, who stored to which address and which objects it made, so that {@link #origin}
-     * and {@link #birth} can answer; or with {@code false} stops, and forgets what was noted. The notes lie beside the
+     * Notes from now on, for each step, who stored to which address and which objects it made, so that {@link #lastWriter}
+     * and {@link #allocationSite} can answer; or with {@code false} stops, and forgets what was noted. The notes lie beside the
      * world: an observed world takes the same steps as one that isn't, and is the same as it for {@link #sameAs}. It runs
      * a little slower, because each store and each new object is noted.
      */
@@ -359,12 +376,12 @@ public final class World implements AutoCloseable {
      * observed then. {@link AbstractProcess#addressOf} gives the address of a field or an element, and
      * {@link #changesSince} gives that of each value that changed.
      */
-    public Optional<Origin> origin(Machine machine, long address) {
+    public Optional<Origin> lastWriter(Machine machine, long address) {
         return origin("origin", machine, address);
     }
 
-    /** Returns the step that made the object at an address, as {@link #origin} does. */
-    public Optional<Origin> birth(Machine machine, long address) {
+    /** Returns the step that made the object at an address, as {@link #lastWriter} does. */
+    public Optional<Origin> allocationSite(Machine machine, long address) {
         return origin("birth", machine, address);
     }
 
@@ -493,7 +510,7 @@ public final class World implements AutoCloseable {
          * A thread that stands at one of the points now passes it, and stops the run when it reaches a point the next
          * time. Without this, such a thread ends the run at once, after 0 steps.
          */
-        public Run again() {
+        public Run nextHit() {
             again = true;
             return this;
         }
@@ -578,7 +595,7 @@ public final class World implements AutoCloseable {
             for (int i = 6; i + 1 < ended.size(); i += 2) {
                 byThread.put(new EmulatedThread(World.this, ended.get(i)), Long.parseLong(ended.get(i + 1)));
             }
-            if (reason != Ended.Reason.AT) {
+            if (reason != Ended.Reason.REACHED) {
                 return new Ended(reason, Optional.empty(), Optional.empty(), steps, byThread, went, diagnostics);
             }
             Point point = stops.get(Integer.parseInt(ended.get(4))).point;
@@ -591,10 +608,10 @@ public final class World implements AutoCloseable {
          * whenever a wait of theirs ends within that time; then the clocks of all machines advance by what is left of
          * it.
          */
-        public Ended passTime(Duration time) {
+        public Ended advanceTime(Duration time) {
             Ended ended = maxTime(time).go();
             Duration left = time.minus(ended.time());
-            if (ended.reason() != Ended.Reason.RESTS || left.isNegative() || left.isZero()) {
+            if (ended.reason() != Ended.Reason.IDLE || left.isNegative() || left.isZero()) {
                 return ended;
             }
             machines().forEach(m -> m.tick(left));

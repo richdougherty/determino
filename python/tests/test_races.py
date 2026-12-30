@@ -14,7 +14,7 @@ class Races(unittest.TestCase):
         plain = w.copy()
         w.detect_races()
         ended = w.run()
-        self.assertEqual(ended.reason, "rests")
+        self.assertEqual(ended.reason, "idle")
         places = {race.name for race in w.races()}
         # Locks, a latch, `start`, `join`, volatile fields and a concurrent map order the others.
         self.assertEqual([p for p in places if p.startswith("Races.")], ["Races.plain"])
@@ -39,6 +39,30 @@ class Races(unittest.TestCase):
         w.run(hold=[main])
         w.run(hold=[other])
         self.assertIn("Races.plain", {race.name for race in w.races()})
+
+    def test_updates_that_can_be_lost_are_listed_and_what_is_kept_is_not(self):
+        w = determino.World()
+        w.java(CLASSES, "Updates")
+        w.detect_races()
+        w.run()
+        found = {u.name.split("@")[0]: u for u in w.lost_updates()}
+        names = ["Updates.apart", "Updates.apartInLock", "Updates.volatiles", "java.util.concurrent.atomic.AtomicInteger"]
+        self.assertEqual(sorted(k for k in found), names, "\n".join(map(str, found.values())))
+        update = found["Updates.apart"]
+        self.assertEqual((update.load.op, update.store.op, update.other.op), ("load", "store", "store"))
+        self.assertEqual(update.load.thread, update.store.thread)
+        self.assertNotEqual(update.load.thread, update.other.thread)
+        self.assertRegex(str(update), r"^Updates.apart: load by .* at Updates.getApart:\d+, .* in between: store by ")
+        # None of them is a race.
+        self.assertEqual(w.races(), [])
+        # As it says: with one thread held before the store, the update of the other one is lost.
+        w = determino.World()
+        main = w.java(CLASSES, "Updates").threads[0]
+        a, _ = main.process.begin_all("a", "b")
+        a.until("Updates.setApart")
+        w.run(hold=[a])
+        w.run()
+        self.assertEqual(main.process.static_field("Updates.apart"), 1)
 
     def test_a_run_to_a_point_that_no_thread_reaches_is_an_error(self):
         w = determino.World()

@@ -78,7 +78,7 @@ class Disk(unittest.TestCase):
             jvm.put("/data/state", b"old")
             while own := [s for s in w.possible_steps() if s.startswith(("send ", "page ", "commit "))]:
                 w.step(own[0])
-            self.assertEqual(w.run(hold=["disk"]).reason, "rests")
+            self.assertEqual(w.run(hold=["disk"]).reason, "idle")
             found = jvm.after_power_cuts("/data")
             self.assertEqual({files["/data/state"] for files in found}, states)
             if main == "Careless":

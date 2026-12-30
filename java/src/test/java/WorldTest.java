@@ -15,6 +15,7 @@ import nz.rd.determino.world.EmulatedThread;
 import nz.rd.determino.world.Fault;
 import nz.rd.determino.world.Ended;
 import nz.rd.determino.world.KernelException;
+import nz.rd.determino.world.LostUpdate;
 import nz.rd.determino.world.Machine;
 import nz.rd.determino.world.NotModelledException;
 import nz.rd.determino.world.NotReachedException;
@@ -25,8 +26,8 @@ import nz.rd.determino.world.ScriptedProcess.OpenFile;
 import nz.rd.determino.world.Point;
 import nz.rd.determino.world.Race;
 import nz.rd.determino.world.Rest;
-import nz.rd.determino.world.Shared;
-import nz.rd.determino.world.Touched;
+import nz.rd.determino.world.Conflict;
+import nz.rd.determino.world.Accesses;
 import nz.rd.determino.world.Traffic;
 import nz.rd.determino.world.Waits;
 import nz.rd.determino.world.World;
@@ -64,7 +65,7 @@ public class WorldTest {
         try (World w = new World()) {
             w.java(GUESTS, "Embrace").start();
             same(Rest.Kind.GOES, w.rest().kind());
-            same(Ended.Reason.RESTS, w.run().go().reason());
+            same(Ended.Reason.IDLE, w.run().go().reason());
             Rest rest = w.rest();
             same(Rest.Kind.DEADLOCK, rest.kind());
             same(List.of("0/0/1", "0/0/2"), rest.threads().stream().map(EmulatedThread::id).toList());
@@ -95,17 +96,17 @@ public class WorldTest {
             same(true, w.changesShown(before).contains(".balance = 3 (was 0)\n"));
             same(true, w.changesSince(before).contains("\"after_shown\":\"3\""));
             EmulatedObject till = (EmulatedObject) jvm.objectAt(main.calls().get(0).locals()[1]);
-            Origin stored = w.origin(jvm, jvm.addressOf(till, "balance")).orElseThrow();
+            Origin stored = w.lastWriter(jvm, jvm.addressOf(till, "balance")).orElseThrow();
             same("0/0/0", stored.thread().id());
             same(true, stored.toString().startsWith("0/0/0 \"main\" at shop.Till.pay:15, step " + stored.step()));
-            same(true, w.origin(jvm, jvm.addressOf("shop.Till.opened")).isEmpty());
-            same(true, w.birth(jvm, till.address()).isEmpty());
+            same(true, w.lastWriter(jvm, jvm.addressOf("shop.Till.opened")).isEmpty());
+            same(true, w.allocationSite(jvm, till.address()).isEmpty());
             EmulatedObject other = (EmulatedObject) jvm.objectAt(main.calls().get(0).locals()[2]);
-            same(true, w.birth(jvm, other.address()).orElseThrow().shown().contains(" at shop.Till.main:34, step "));
+            same(true, w.allocationSite(jvm, other.address()).orElseThrow().shown().contains(" at shop.Till.main:34, step "));
             w.tag(jvm, till.address(), "first");
             same(List.of("0/0 " + till.address() + " first"), w.tags());
             w.observe(false);
-            same(Optional.empty(), w.origin(jvm, jvm.addressOf(till, "balance")));
+            same(Optional.empty(), w.lastWriter(jvm, jvm.addressOf(till, "balance")));
             // The thread that returned from main waits for the other to end, and is not said to wait for anything.
             same(false, main.endsJvm());
         }
@@ -114,7 +115,7 @@ public class WorldTest {
     static void aProgramRunsToItsEnd() {
         try (World w = new World()) {
             Machine jvm = w.java(GUESTS, "Given").arguments("one", "two words", "").options("-Da.b=1").processors(3).start();
-            same(Ended.Reason.RESTS, w.run().go().reason());
+            same(Ended.Reason.IDLE, w.run().go().reason());
             same(0, jvm.status().getAsInt());
             same(List.of("[one, two words, ] String[]", "a.b=1"), jvm.console().lines().limit(2).toList());
             same(List.of(), jvm.threads());
@@ -147,7 +148,7 @@ public class WorldTest {
             EmulatedThread ann = jvm.begin("Ann").until(Point.store("WorldTest$Till.balance"));
             w.run().hold(ann).go();
             same(20L, jvm.staticField("WorldTest$Till.balance"));
-            same(true, ann.isIn("WorldTest$Till.pay"));
+            same(true, ann.inside("WorldTest$Till.pay"));
             same("WorldTest$Till", ann.calls().get(0).className());
             same(true, ann.calls().get(0).loader().isPresent());
             w.run().go();
@@ -525,7 +526,7 @@ public class WorldTest {
             b.type("one\ntwo\n");
             same("1/0/0", w.run().until(b.says("said two")).go().at().id());
             w.run().go();
-            same(Ended.Reason.RESTS, w.run().until(Point.says("one")).go().reason());
+            same(Ended.Reason.IDLE, w.run().until(Point.says("one")).go().reason());
             try (World before = w.copy()) {
                 w.cut(a, b);
                 same(false, w.sameAs(before));
@@ -545,7 +546,7 @@ public class WorldTest {
         try (World w = new World()) {
             Machine jvm = w.java(GUESTS, "Connections").arguments("overtaken").start();
             jvm.beginAll("Thread-0", "Thread-1");
-            same(Ended.Reason.RESTS, w.run().holdNetwork().go().reason());
+            same(Ended.Reason.IDLE, w.run().holdNetwork().go().reason());
             same("0, 0 | 1, 1\n", said(jvm));
             same(true, w.possibleSteps().stream().anyMatch(s -> s.startsWith("arrive ")));
         }
@@ -702,9 +703,9 @@ public class WorldTest {
             same(true, shown.matches("limit after \\d+ steps: \\d+% sweeper.*; [\\d.]+ s of the world's time"));
             // With time held the same run rests, and nothing is said of where steps went.
             Ended rests = w.run().holdTime().maxSteps(20_000).go();
-            same(Ended.Reason.RESTS, rests.reason());
+            same(Ended.Reason.IDLE, rests.reason());
             same(0.0, rests.seconds());
-            same(true, rests.toString().matches("rests after \\d+ steps"));
+            same(true, rests.toString().matches("idle after \\d+ steps"));
         }
     }
 
@@ -715,11 +716,11 @@ public class WorldTest {
             w.run().holdTime().go();
             same(0L, jvm.staticField("Sweeps.sweeps"));
             // The sleep of half a minute doesn't end within twenty seconds, and does within the next twenty.
-            same(Duration.ofSeconds(20), w.passTime(Duration.ofSeconds(20)).time());
+            same(Duration.ofSeconds(20), w.advanceTime(Duration.ofSeconds(20)).time());
             same(0L, jvm.staticField("Sweeps.sweeps"));
-            same(20.0, w.passTime(Duration.ofSeconds(20)).seconds());
+            same(20.0, w.advanceTime(Duration.ofSeconds(20)).seconds());
             same(1L, jvm.staticField("Sweeps.sweeps"));
-            same(true, w.passTime(Duration.ofSeconds(65)).seconds() >= 65);
+            same(true, w.advanceTime(Duration.ofSeconds(65)).seconds() >= 65);
             same(3L, jvm.staticField("Sweeps.sweeps"));
         }
     }
@@ -727,7 +728,7 @@ public class WorldTest {
     static void threadsThatBeginLaterAreHeldByName() {
         try (World w = new World()) {
             till(w);
-            same(Ended.Reason.RESTS, w.run().hold("nobody*", "oth*").go().reason());
+            same(Ended.Reason.IDLE, w.run().hold("nobody*", "oth*").go().reason());
             same(true, w.where().lines().anyMatch("other: can go"::equals));
             w.run().hold("nobody*").go();
             same(List.of(), w.threads());
@@ -756,6 +757,19 @@ public class WorldTest {
         }
     }
 
+    static void anUpdateThatAnotherThreadsStoreCanUndoIsListed() {
+        try (World w = new World()) {
+            w.java(GUESTS, "Updates").start();
+            w.detectRaces(true);
+            w.run().go();
+            LostUpdate update = w.lostUpdates().stream().filter(u -> u.name().equals("Updates.apart")).findFirst().orElseThrow();
+            same(update.load().thread(), update.store().thread());
+            same(false, update.store().thread().equals(update.other().thread()));
+            same(List.of(Race.Op.LOAD, Race.Op.STORE, Race.Op.STORE), List.of(update.load().op(), update.store().op(), update.other().op()));
+            same(true, w.lostUpdates().stream().noneMatch(u -> u.name().equals("Updates.together")));
+        }
+    }
+
     static void threadsAreHeldByNameOrPatternAndARunGoesPastWhereItStands() {
         try (World w = new World()) {
             Machine jvm = till(w);
@@ -780,7 +794,7 @@ public class WorldTest {
             same(true, other.inside("Till.pay:14"));
             same(false, other.inside("Till.pay:15"));
             same(0L, w.run().until(other, pay).go().steps());
-            same(Ended.Reason.RESTS, w.run().until(other, pay).again().go().reason());
+            same(Ended.Reason.IDLE, w.run().until(other, pay).nextHit().go().reason());
         }
     }
 
@@ -803,10 +817,10 @@ public class WorldTest {
             main.until(fromPay);
             same(List.of("add(Ljava/lang/Object;)Z", "pay(Ljava/lang/String;I)V"),
                     main.calls().stream().limit(2).map(c -> c.method() + c.descriptor()).toList());
-            w.run().only(main).until(Point.method("ArrayList.add")).again().go().at();
+            w.run().only(main).until(Point.method("ArrayList.add")).nextHit().go().at();
             same(List.of("add", "add", "pay"), main.calls().stream().limit(3).map(Call::method).toList());
             // The next that pay calls itself is in the next turn of the loop.
-            w.run().only(main).until(Point.method("ArrayList.add", "shop.Till.pay")).again().go().at();
+            w.run().only(main).until(Point.method("ArrayList.add", "shop.Till.pay")).nextHit().go().at();
             same(List.of("add", "pay"), main.calls().stream().limit(2).map(Call::method).toList());
             same(1L, main.calls().get(1).rawLocals().get("amount"));
         }
@@ -816,7 +830,7 @@ public class WorldTest {
         try (World w = new World()) {
             till(w);
             try (World copy = w.copy()) {
-                same(Ended.Reason.RESTS, copy.run().until(Point.throwsException("java.io.IOException")).go().reason());
+                same(Ended.Reason.IDLE, copy.run().until(Point.throwsException("java.io.IOException")).go().reason());
             }
             // The first is caught in `refuses`; by a class above it, it is found as well.
             for (String name : List.of("IllegalArgumentException", "java.lang.RuntimeException", "Throwable")) {
@@ -866,7 +880,7 @@ public class WorldTest {
             Machine server = w.java(GUESTS, "Machines").arguments("stream").name("m0").start();
             w.java(GUESTS, "Machines").arguments("stream").name("m1").start();
             try (World copy = w.copy()) {
-                same(Ended.Reason.RESTS, copy.run().until(Point.writesSocket(7001)).go().reason());
+                same(Ended.Reason.IDLE, copy.run().until(Point.writesSocket(7001)).go().reason());
             }
             // The first to write is the one that asks; nothing has been heard yet.
             EmulatedThread asks = w.run().until(Point.writesSocket(7000)).go().at();
@@ -897,23 +911,23 @@ public class WorldTest {
         try (World w = new World()) {
             List<EmulatedThread> both = bothAtAdd(w);
             String state = w.state("", 3);
-            Touched first = both.get(0).touches(Point.returns("Counter.add"));
-            Touched second = both.get(1).touches(Point.returns("Counter.add"));
+            Accesses first = both.get(0).accesses(Point.returns("Counter.add"));
+            Accesses second = both.get(1).accesses(Point.returns("Counter.add"));
             // Asked of a copy: the world stays as it is.
             same(state, w.state("", 3));
             same(true, first.reached() && second.reached());
             same(true, first.toString().matches("Thread-0: \\d+ places in \\d+ steps"));
-            List<Shared> shared = first.shared(second);
+            List<Conflict> shared = first.conflictsWith(second);
             same(List.of("monitor", "with", "without"),
                     shared.stream().map(s -> s.name().contains(".") ? s.name().substring(s.name().lastIndexOf('.') + 1) : "monitor")
                             .sorted().toList());
-            Shared without = shared.stream().filter(s -> s.name().endsWith(".without")).findFirst().orElseThrow();
+            Conflict without = shared.stream().filter(s -> s.name().endsWith(".without")).findFirst().orElseThrow();
             same(List.of(1L, 1L), List.of(without.first().loads(), without.first().stores()));
             same("Counter.add:9", without.first().first());
             same(without.first(), without.second());
             same(true, without.toString().matches(
                     "Counter@\\d+\\.without: loads 1, stores 1 from Counter\\.add:9 \\| loads 1, stores 1 from Counter\\.add:9"));
-            Shared monitor = shared.stream().filter(s -> !s.name().contains(".")).findFirst().orElseThrow();
+            Conflict monitor = shared.stream().filter(s -> !s.name().contains(".")).findFirst().orElseThrow();
             same(List.of(2L, 0L), List.of(monitor.first().monitor(), monitor.first().loads()));
             // What only one of them touches, and what each made for itself, is not among it.
             same(false, shared.stream().anyMatch(s -> s.name().contains("Thread")));
@@ -923,12 +937,12 @@ public class WorldTest {
     static void aStretchThatDoesNotReachItsPointSaysSo() {
         try (World w = new World()) {
             EmulatedThread a = bothAtAdd(w).get(0);
-            Touched few = a.touches(3, Point.returns("Counter.add"));
+            Accesses few = a.accesses(3, Point.returns("Counter.add"));
             same(false, few.reached());
             same(3L, few.steps());
             same(true, few.toString().endsWith(", point not reached"));
             // A thread that only reads a value shares nothing with another that only reads it.
-            same(true, few.shared(few).stream().allMatch(s -> s.first().stores() > 0 || s.first().monitor() > 0));
+            same(true, few.conflictsWith(few).stream().allMatch(s -> s.first().stores() > 0 || s.first().monitor() > 0));
         }
     }
 

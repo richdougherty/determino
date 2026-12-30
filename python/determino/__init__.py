@@ -31,10 +31,10 @@ from ._dropped import DroppedReplies, DroppedReply, Reply
 from ._served import Connection, Server
 from ._replayed import Replayed, lines, mysql_packets
 from ._scripted import File, ScriptedProcess
-from ._thread import Hold, IdleLocal, Shared, Thread, Touch, Touched
+from ._thread import Hold, IdleLocal, Conflict, Thread, AccessSummary, Accesses
 from ._values import Array, Call, Object, address, class_name, fields
 from ._views import View, Views
-from ._world import Access, Ended, Fault, Race, Rest, Traffic, Waits, World
+from ._world import Access, Ended, Fault, LostUpdate, Race, Rest, Traffic, Waits, World
 
 
 
@@ -55,12 +55,12 @@ def debug(world: World, source: Optional[str] = None, *, line: bool = False) -> 
 
 
 __all__ = [
-    "Access", "Array", "CHOICES", "COMPONENTS", "Call", "Clearable", "Compiled", "Connection", "DeterminoError", "DroppedReplies",
-    "DroppedReply", "ENDS", "Ended", "Fault", "File", "Hold", "IdleLocal", "Machine", "NotModelled", "NotReached", "Object", "Point",
-    "Process", "Profile", "Race", "Replayed", "Reply", "Rest", "ScriptedProcess", "Server",
-    "Shared", "Steps", "Thread", "Touch", "Touched", "Traffic", "View", "Views", "Waits", "Way", "World",
-    "address", "begins", "class_name", "creates", "debug", "fields", "instruction", "kept", "line", "lines", "method", "mysql_packets", "place",
-    "reads_socket", "returns", "says", "text", "throws", "writes_socket",
+    "Access", "AccessSummary", "Accesses", "Array", "CHOICES", "COMPONENTS", "Call", "Clearable", "Compiled", "Conflict",
+    "Connection", "DeterminoError", "DroppedReplies", "DroppedReply", "ENDS", "Ended", "Fault", "File", "Hold", "IdleLocal",
+    "LostUpdate", "Machine", "NotModelled", "NotReached", "Object", "Point", "Process", "Profile", "Race", "Replayed", "Reply",
+    "Rest", "ScriptedProcess", "Server", "Steps", "Thread", "Traffic", "View", "Views", "Waits", "Way", "World", "address",
+    "begins", "class_name", "creates", "debug", "fields", "instruction", "kept", "line", "lines", "method", "mysql_packets",
+    "place", "reads_socket", "returns", "says", "text", "throws", "writes_socket",
 ]
 
 # The private modules only divide the source: users see one module.

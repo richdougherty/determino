@@ -22,10 +22,10 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 /// How often each thread, by its place in [`Races::threads`], had let others know something.
-type Clock = Vec<u32>;
+pub(super) type Clock = Vec<u32>;
 
 /// A process and an address in it.
-type At = ((u32, u32), u64);
+pub(super) type At = ((u32, u32), u64);
 
 /// A load, a store or a compare-and-swap that a thread did.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -35,11 +35,23 @@ pub struct Access {
     pub loads: bool,
     /// Where the thread stands in the innermost method that isn't the JDK's own.
     pub own: Option<(u32, u32)>,
-    is_plain: bool,
+    pub(super) is_plain: bool,
     /// While it initialized a class.
-    initializes: bool,
-    thread: usize,
+    pub(super) initializes: bool,
+    pub(super) thread: usize,
     clock: u32,
+    /// What it had locked.
+    pub(super) held: Arc<Vec<Held>>,
+    /// What is before it whatever the schedule, by who started or joined whom.
+    pub(super) family: Arc<Clock>,
+}
+
+/// A lock that a thread has: a monitor by its object's address, or a lock of `java.util.concurrent` by that of its owner.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) struct Held {
+    pub at: u64,
+    /// Another one each time that a thread gets a lock.
+    pub time: u64,
 }
 
 impl Access {
@@ -71,6 +83,9 @@ struct Thread {
     clock: Clock,
     /// So many classes it is initializing.
     initializes: u32,
+    held: Arc<Vec<Held>>,
+    /// As `clock`, of nothing but threads that started or joined others.
+    family: Arc<Clock>,
 }
 
 /// What is known of one value. Two of different sizes can overlap.
@@ -99,6 +114,9 @@ pub struct Races {
     found: Vec<Race>,
     /// Which of them it is. None: one that nobody is told of.
     known: HashMap<((u32, u32), Places), Option<usize>>,
+    /// How often a lock was taken.
+    taken: u64,
+    pub(super) updates: super::lost_updates::Updates,
 }
 
 /// What a step is about to do, as far as races go.
@@ -111,7 +129,7 @@ pub(crate) struct Looks {
 }
 
 enum Does {
-    Access { at: u64, size: u8, loads: bool, stores: bool, takes: bool, tells: bool, is_plain: bool },
+    Access { at: u64, size: u8, loads: bool, stores: bool, takes: bool, tells: bool, is_plain: bool, value: i64 },
     Takes(u64),
     Tells(u64),
     Starts,
@@ -132,7 +150,7 @@ impl Races {
             let n = threads.len();
             let mut clock = vec![0; n + 1];
             clock[n] = 1;
-            threads.push(Thread { clock, initializes: 0 });
+            threads.push(Thread { family: Arc::new(clock.clone()), clock, ..Default::default() });
             n
         })
     }
@@ -147,6 +165,16 @@ impl Races {
         let clock = &mut self.threads[thread].clock;
         joins(self.told.entry(at).or_default(), clock);
         clock[thread] += 1;
+    }
+
+    fn holds(&mut self, thread: usize, at: u64, holds: bool) {
+        let had = self.threads[thread].held.iter().any(|h| h.at == at);
+        if holds && !had {
+            self.taken += 1;
+            Arc::make_mut(&mut self.threads[thread].held).push(Held { at, time: self.taken });
+        } else if had && !holds {
+            Arc::make_mut(&mut self.threads[thread].held).retain(|h| h.at != at);
+        }
     }
 
     /// The earlier accesses that this one races with; and it is kept.
@@ -204,16 +232,34 @@ impl World {
         let does = match machine.next_request(p, t).ok()?? {
             Request::Load { at, size, order, .. } => {
                 let is_plain = order == Order::Plain;
-                Does::Access { at, size, loads: true, stores: false, takes: !is_plain, tells: false, is_plain }
+                Does::Access {
+                    at,
+                    size,
+                    loads: true,
+                    stores: false,
+                    takes: !is_plain,
+                    tells: false,
+                    is_plain,
+                    value: 0,
+                }
             }
-            Request::Store { at, size, order, .. } => {
+            Request::Store { at, size, order, value, .. } => {
                 let is_plain = order == Order::Plain;
-                Does::Access { at, size, loads: false, stores: true, takes: false, tells: !is_plain, is_plain }
+                Does::Access { at, size, loads: false, stores: true, takes: false, tells: !is_plain, is_plain, value }
             }
             Request::Swap(s) => {
                 let takes = matches!(s.order, Swaps::Volatile | Swaps::Unused | Swaps::Acquire);
                 let tells = matches!(s.order, Swaps::Volatile | Swaps::Unused | Swaps::Release);
-                Does::Access { at: s.at, size: s.size, loads: true, stores: true, takes, tells, is_plain: false }
+                Does::Access {
+                    at: s.at,
+                    size: s.size,
+                    loads: true,
+                    stores: true,
+                    takes,
+                    tells,
+                    is_plain: false,
+                    value: 0,
+                }
             }
             // One that didn't get it asks again.
             Request::Lock(at) | Request::TryLock(at, _) | Request::Again(at) | Request::TryAgain { at, .. } => {
@@ -239,13 +285,30 @@ impl World {
         let Some(races) = self.outside.races.as_mut().map(Arc::make_mut) else { return };
         let (of, thread) = ((m, p), races.number(l.who));
         match l.does {
-            Does::Takes(at) => races.takes(thread, (of, at)),
-            Does::Tells(at) => races.tells(thread, (of, at)),
+            Does::Takes(at) => {
+                races.takes(thread, (of, at));
+                races.holds(thread, at, process.has_mutex(t, at));
+                // `Thread.join` takes the monitor of the thread's object, and finds that it has ended.
+                let is_at = |o: i64| process.jvm().is_some_and(|j| j.object(o).is_ok_and(|o| o.at == at));
+                let ended = |e: &&crate::os::Thread| e.gone && matches!(&e.body, Body::Jvm(b) if is_at(b.object));
+                if let Some(n) = process.threads.iter().position(|e| ended(&e)) {
+                    let n = races.number((m, p, n as u32));
+                    let family = races.threads[n].family.clone();
+                    joins(Arc::make_mut(&mut races.threads[thread].family), &family);
+                }
+            }
+            Does::Tells(at) => {
+                races.tells(thread, (of, at));
+                races.holds(thread, at, process.has_mutex(t, at));
+            }
             Does::Starts => {
                 let new = races.number((m, p, process.threads.len() as u32 - 1));
                 let clock = races.threads[thread].clock.clone();
                 joins(&mut races.threads[new].clock, &clock);
                 races.threads[thread].clock[thread] += 1;
+                let family = races.threads[thread].family.clone();
+                joins(Arc::make_mut(&mut races.threads[new].family), &family);
+                Arc::make_mut(&mut races.threads[thread].family)[thread] += 1;
             }
             Does::Initializes(begins) => {
                 let n = &mut races.threads[thread].initializes;
@@ -253,7 +316,7 @@ impl World {
             }
             // Outside all objects are the JVM's own words.
             Does::Access { .. } if l.object == 0 => {}
-            Does::Access { at, size, loads, stores, takes, tells, is_plain } => {
+            Does::Access { at, size, loads, stores, takes, tells, is_plain, value } => {
                 if takes {
                     races.takes(thread, (of, at));
                 }
@@ -265,17 +328,27 @@ impl World {
                 let origin = Origin { who: l.who, step: self.outside.steps, place: l.place, thread: object };
                 let known = &races.threads[thread];
                 let (clock, initializes) = (known.clock[thread], known.initializes > 0);
-                let a = Access { origin, stores, loads, own: l.own, is_plain, initializes, thread, clock };
+                let (held, family) = (known.held.clone(), known.family.clone());
+                let a =
+                    Access { origin, stores, loads, own: l.own, is_plain, initializes, thread, clock, held, family };
                 for first in races.access(of, l.object, at, size, &a) {
                     races.finds(process, of, at, first, a.clone());
                 }
+                races.updates.note((of, at), size, l.object, &a);
                 if tells {
                     races.tells(thread, (of, at));
+                }
+                // How a `ReentrantLock` says who has it.
+                if stores && l.place.is_some_and(|p| process.method_name(p.0).starts_with(OWNS)) {
+                    races.holds(thread, at, value != 0);
                 }
             }
         }
     }
 }
+
+/// The method that stores to a lock who has it.
+const OWNS: &str = "java/util/concurrent/locks/AbstractOwnableSynchronizer.setExclusiveOwnerThread";
 
 impl Races {
     fn finds(&mut self, process: &Process, of: (u32, u32), at: u64, first: Access, second: Access) {
@@ -314,16 +387,27 @@ impl World {
 }
 
 impl Process {
+    /// Whether the thread has the monitor of the object at this address.
+    fn has_mutex(&self, t: u32, at: u64) -> bool {
+        let owner = self.monitors.locks.get(&at).map(|l| l.0);
+        owner.is_some_and(|o| o == self.owner(t))
+    }
+
     fn method_name(&self, method: u32) -> &str {
         self.jvm().and_then(|j| j.methods.get(method as usize)).map_or("", |m| &m.name)
     }
 
     /// The JDK's parts for many threads, and those that keep what they computed without a lock.
-    fn races_on_purpose(&self, method: u32) -> bool {
+    pub(super) fn races_on_purpose(&self, method: u32) -> bool {
         let name = self.method_name(method);
         let builds = ["java/lang/AbstractStringBuilder.", "java/lang/StringBuilder."];
         ["java/lang/", "java/util/concurrent/", "jdk/", "sun/"].iter().any(|of| name.starts_with(of))
             && !builds.iter().any(|of| name.starts_with(of))
+    }
+
+    /// Of `AtomicInteger` and its like.
+    pub(super) fn is_atomic(&self, method: u32) -> bool {
+        self.method_name(method).starts_with("java/util/concurrent/atomic/")
     }
 
     /// Where a thread stands in the innermost method that isn't the JDK's own.

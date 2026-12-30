@@ -19,7 +19,7 @@
 | [Files and disks](#files-and-disks) | 5 | 2 | 3 |  |  |
 | [Network, clocks, and processes](#network-clocks-and-processes) | 8 | 1 |  |  | 1 |
 | [Scripting and execution control](#scripting-and-execution-control) | 10 |  | 1 |  |  |
-| [Automated schedule exploration](#automated-schedule-exploration) | 2 | 1 | 4 |  |  |
+| [Automated schedule exploration](#automated-schedule-exploration) | 5 | 1 | 4 |  |  |
 | [Debuggers](#debuggers) | 11 | 2 | 4 |  |  |
 | [Installation and startup](#installation-and-startup) | 7 | 1 | 5 |  |  |
 
@@ -245,6 +245,9 @@ A script drives one schedule. These features would search schedules automaticall
 | | | |
 |---|---|---|
 | ✅ | Power-cut crash states | a script iterates through them |
+| ✅ | Data races of a run | by happens-before, over the accesses that the run made. [How](guides/tests.md#list-the-data-races-of-a-run) |
+| ✅ | Updates that can be lost between a read and a write | `world.lost_updates()`. [How](guides/tests.md#list-the-updates-that-can-be-lost) |
+| ✅ | One run for each lost reply of a server | `server.each_dropped_reply()`. [How](guides/played-server.md#drop-each-reply-in-turn) |
 | ✅ | Seeded random scheduling | one run for each seed, [with other legal but unusual behaviour](guides/chaos.md) |
 | ⬜ | PCT: randomized scheduling with few thread switches |  |
 | ⬜ | Exploring thread orders at selected points |  |
@@ -264,7 +267,7 @@ A single protocol is planned, so that every debugger supports the same features.
 | 🟡 | `determino-jdb`: jdb and determino commands | jdb commands only |
 | ✅ | Full-screen terminal view (TUI) | a page each for source, threads, steps, memory, heap, compiler, OS, disk, network, and the whole state as a tree; keys to step forwards and backwards, run to the cursor, and undo. [How](guides/debugger.md#full-screen-terminal-view) |
 | ✅ | Saying why a run stops: deadlock, end, time, or a wait that nothing ends | `why`, `World.rest()`, and `World.waits()`. [How](guides/debugger.md#see-why-a-run-stops) |
-| ✅ | Seeing what a move changed, who stored a value, and where an object was made | `changes`, `who`, `born`, and `tag`; changed lines are highlighted in the full-screen view. `World.changes_since()`, `World.origin()`, and `World.birth()`. [How](guides/debugger.md#see-what-changed-and-who-changed-it) |
+| ✅ | Seeing what a move changed, who stored a value, and where an object was made | `changes`, `who`, `born`, and `tag`; changed lines are highlighted in the full-screen view. `World.changes_since()`, `World.last_writer()`, and `World.allocation_site()`. [How](guides/debugger.md#see-what-changed-and-who-changed-it) |
 | ✅ | Breakpoints on a field's writes and on thrown exceptions | `watch` and `catch`. [How](guides/debugger.md#set-breakpoints) |
 | ⬜ | Breakpoints on a thread blocking, and on a field's value changing |  |
 | ✅ | Listing and doing faults: network, system calls, threads, processes, machines | `faults`, `partition`, `heal`, and the FAULTS list of the full-screen view. `World.faults()`. [How](guides/debugger.md#inject-faults) |

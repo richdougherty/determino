@@ -67,7 +67,7 @@ Run `help` to list all commands or `help traffic` for one, and press Enter on an
 | Command | Stops |
 |---|---|
 | `break Till.pay`, `break Till.pay:6`, `break Till:6` | Before the first instruction of a method or of a line |
-| `break write socket`, `break read socket 7000` | Before a thread writes to a TCP connection or reads from one: any connection, or one with this port at either end |
+| `break writes socket`, `break reads socket 7000` | Before a thread writes to a TCP connection or reads from one: any connection, or one with this port at either end |
 | `break returns Till.pay`, `break ArrayList.add from Till.pay` | Before a method returns, and before the first instruction of a method when the second method called it |
 | `break store Till.balance`, `break lock Till`, `break new Till` | Before a step of that kind: a load or store of a field, a lock, a new object. See [points](../reference/points-and-steps.md#points) |
 | `watch Till.balance` | Before each write of the field, in any object: a store or a compare-and-set |
@@ -166,8 +166,8 @@ Each changed value is followed by the thread that stored it last, the method and
 | `changes all`, `changes NAME all` | Include the values and objects of the JDK's own classes. Without `all` they are counted in one line |
 | `who till.balance` | Name the thread, method, line, and step that stored the value last. It takes a static field, a field of an object, or an array element, written as for `print` |
 | `born till` | Name the thread, method, line, and step that made the object |
-| `touches returns Till.pay` | List what the current thread would load, store, and lock if it ran alone from here to the point. Nothing moves |
-| `shared Bob returns Till.pay` | List where the current thread and `Bob` meet, each on its way to the point: the values that one stores and the other uses, and the monitors both take. These are the places to hold one of them at. See [find where two threads meet](tests.md#find-where-two-threads-meet) |
+| `accesses returns Till.pay` | List what the current thread would load, store, and lock if it ran alone from here to the point. Nothing moves |
+| `conflicts Bob returns Till.pay` | List where the current thread and `Bob` meet, each on its way to the point: the values that one stores and the other uses, and the monitors both take. These are the places to hold one of them at. See [find where two threads meet](tests.md#find-where-two-threads-meet) |
 | `traffic`, `traffic 7000`, `traffic 7000 5` | List what threads read from TCP connections and wrote to them, each with the thread and the line of the program: all connections or those of a port, the last 20 or the given count |
 | `tag till first` | Give the object a name. The name follows the address wherever the object is printed: `shop.Till@449696 (first)`. `tag` alone lists the names |
 | `untag first` | Remove the name |
@@ -179,7 +179,7 @@ Each changed value is followed by the thread that stored it last, the method and
 
 When a command goes back (`back`, `rgo`, `rline`, `restore`), the notes go back with the world.
 
-In a script, `world.changes_since(copy)` returns the changes as data, and `world.origin` and `world.birth` return who stored a value and who made an object, once `world.observe()` is called:
+In a script, `world.changes_since(copy)` returns the changes as data, and `world.last_writer` and `world.allocation_site` return who stored a value and who made an object, once `world.observe()` is called:
 
 ```python
 import determino
@@ -193,7 +193,7 @@ before = world.copy()
 ann.until("Till.pay:8")
 for cell in world.changes_since(before)["cells"]:
     print(cell["name"], "=", cell["after_shown"], "was", cell["before_shown"])
-stored = world.origin(jvm, jvm.address_of("Till.balance"))
+stored = world.last_writer(jvm, jvm.address_of("Till.balance"))
 print(stored["shown"].split(", step")[0])
 ```
 
@@ -202,7 +202,7 @@ Till.balance = 20 was 100
 0/0/1 "Ann" at Till.pay:6
 ```
 
-In Java, `world.changesSince(copy)`, `world.observe()`, `world.origin(jvm, address)`, and `world.birth(jvm, address)` do the same. `jvm.addressOf("Till.balance")` gives the address of a static field, and `jvm.addressOf(object, "balance")` that of a field of an object.
+In Java, `world.changesSince(copy)`, `world.observe()`, `world.lastWriter(jvm, address)`, and `world.allocationSite(jvm, address)` do the same. `jvm.addressOf("Till.balance")` gives the address of a static field, and `jvm.addressOf(object, "balance")` that of a field of an object.
 
 ## Inspect per-thread memory views
 

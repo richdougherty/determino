@@ -19,7 +19,7 @@ for what, at in [("nothing fails", None),
         # Past the list's first index, which is made before anything is changed.
         jvm.main.until("Skip.entries" if "remove" in what else "ConcurrentSkipListMap.addIndices")
         while not jvm.main.calls[0].method == at.split(".")[1]:
-            jvm.main.until(allocates, again=True)
+            jvm.main.until(allocates, next_hit=True)
         print(f"{what} at {jvm.main.calls[0]}")
         jvm.main.fail()
     else:

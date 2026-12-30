@@ -83,9 +83,9 @@ what changed
   who WHAT               who stored the value last: the thread, the method and line, and the step. WHAT is a static field,
                          a field of an object or an element, as for `print`
   born WHAT              where the object was made: the thread, the method and line, and the step
-  touches POINT...       what the current thread would load, store and lock if it went on alone from here to a point;
+  accesses POINT...      what the current thread would load, store and lock if it went on alone from here to a point;
                          nothing moves
-  shared THREAD POINT... where the current thread and that one meet, each on its way to a point: the values that one of
+  conflicts THREAD POINT... where the current thread and that one meet, each on its way to a point: the values that one of
                          them stores and the other uses, and the monitors that both take. They are the places to hold one at
   traffic [PORT [COUNT]] what threads read from TCP connections and wrote to them, each with the thread and where it
                          stood: of all connections or of those of a port, the last 20 or COUNT
@@ -130,7 +130,7 @@ DESTROYS = "DestroyJavaVM"
 
 
 #: The words that a point written as text can begin with, before a name.
-#: So many places `touches` lists.
+#: So many places `accesses` lists.
 TOUCHES = 40
 
 POINT_WORDS = ("returns", "throws", "new", "begins", "says", "load", "store", "swap", "lock", "try", "unlock", "wait",
@@ -572,26 +572,26 @@ class Debugger:
         for t in found[-count:]:
             self.say(str(t))
 
-    def do_touches(self, words: list[str]) -> None:
+    def do_accesses(self, words: list[str]) -> None:
         points = self.checked(self.points_in(words))
         if not points:
-            raise Refused("touches POINT...: what the current thread would load, store and lock from here to a point")
-        found = self.thread.touches(*points)
+            raise Refused("accesses POINT...: what the current thread would load, store and lock from here to a point")
+        found = self.thread.accesses(*points)
         self.say(f"{found.steps} steps" + ("" if found.reached else ", and the point was not reached"))
         for t in found.places[:TOUCHES]:
             self.say(f"{t.name}: {t}")
         if len(found.places) > TOUCHES:
             self.say(f"... and {len(found.places) - TOUCHES} more places")
 
-    def do_shared(self, words: list[str]) -> None:
+    def do_conflicts(self, words: list[str]) -> None:
         if len(words) < 2:
-            raise Refused("shared THREAD POINT...: where the current thread and that one meet, each on its way to a point")
+            raise Refused("conflicts THREAD POINT...: where the current thread and that one meet, each on its way to a point")
         other, points = self.threads_named(words[:1])[0], self.checked(self.points_in(words[1:]))
-        mine, theirs = self.thread.touches(*points), other.touches(*points)
+        mine, theirs = self.thread.accesses(*points), other.accesses(*points)
         for found, t in ((mine, self.thread), (theirs, other)):
             if not found.reached:
                 self.say(f"{name_of(t) or t._step_id} did not reach the point alone: its {found.steps} steps until then count")
-        shared = mine.shared(theirs)
+        shared = mine.conflicts_with(theirs)
         for s in shared:
             self.say(str(s))
         if not shared:
@@ -700,7 +700,7 @@ class Debugger:
         t = self.thread
         ended = t.next_line(into, all=words == ["all"], hold=self.all_held if words else [])
         if not ended and not t.is_gone:
-            why = self.rest_said().split("\n")[0] if ended.reason in ("rests", "blocked") else ""
+            why = self.rest_said().split("\n")[0] if ended.reason in ("idle", "blocked") else ""
             self.say(f"did not reach another line: {why or ended.reason}; `can` shows what can happen, and `line all` allows it")
         self.call = 0
         c = None if t.is_gone or not t.calls else t.calls[0]
@@ -740,7 +740,7 @@ class Debugger:
             elif kind in ("read ", "write ") and word == "socket":
                 found.append(f"{kind}socket")
                 kind = ""
-            elif not kind and word.isdigit() and found[-1:] in (["read socket"], ["write socket"]):
+            elif not kind and word.isdigit() and found[-1:] in (["reads socket"], ["writes socket"]):
                 # Of the connections of this port.
                 found[-1] += f" {word}"
             elif "." in word or ":" in word or kind:
@@ -1198,8 +1198,8 @@ COMMANDS = {
     "who": Command(Debugger.do_who),
     "born": Command(Debugger.do_born),
     "traffic": Command(Debugger.do_traffic),
-    "touches": Command(Debugger.do_touches),
-    "shared": Command(Debugger.do_shared),
+    "accesses": Command(Debugger.do_accesses),
+    "conflicts": Command(Debugger.do_conflicts),
     "tag": Command(Debugger.do_tag, Effect.SESSION),
     "untag": Command(Debugger.do_untag, Effect.SESSION),
     "observe": Command(Debugger.do_observe, Effect.SESSION),

@@ -28,8 +28,8 @@ class Values(unittest.TestCase):
         w.run()
         worker = jvm.threads[-1]
         self.assertEqual(jvm.static_field("OneName.started"), 1)
-        self.assertTrue(worker.is_in("LockSupport.park") and worker.is_in("Thread.run"))
-        self.assertFalse(worker.is_in("OneName.main"))
+        self.assertTrue(worker.inside("LockSupport.park") and worker.inside("Thread.run"))
+        self.assertFalse(worker.inside("OneName.main"))
         begun = determino.World()
         main = begun.java(os.pathsep.join(["no-such.jar", CLASSES]), "OneName").main
         main.until("OneName.main")

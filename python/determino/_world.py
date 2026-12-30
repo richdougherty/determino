@@ -22,7 +22,7 @@ from ._thread import Hold, Thread, is_pattern, several
 
 class Ended:
     """How a run ended. `thread` is the thread standing at a point, and `point` is that point. Without those, nothing else
-    can happen except perhaps what was held (`rests`), every thread that was to reach a point is blocked by a monitor
+    can happen except perhaps what was held (`idle`), every thread that was to reach a point is blocked by a monitor
     that a held thread owns (`blocked`), or the step limit was reached (`limit`). A run also ends
     (`scripted`, with the process as `woken`) when a scripted process is woken from its wait and nothing is attached
     to it (`World.attach`).
@@ -131,7 +131,7 @@ class Traffic(NamedTuple):
 
 
 class Access(NamedTuple):
-    """One of the two accesses of a `Race`.
+    """One access to a value, in a `Race` or a `LostUpdate`.
 
     thread: the thread, as (machine, process, thread).
     name: the thread's name.
@@ -164,6 +164,22 @@ class Race(NamedTuple):
 
     def __str__(self) -> str:
         return f"{self.name}: {self.first}; {self.second}"
+
+
+class LostUpdate(NamedTuple):
+    """An update that can be lost: one entry of `World.lost_updates`.
+
+    name: the value, such as `shop.Till.balance`.
+    load, store: the thread's load of the value and its later store to it (`Access`).
+    other: a store of another thread that can happen between the two, wherever it was in this run."""
+
+    name: str
+    load: Access
+    store: Access
+    other: Access
+
+    def __str__(self) -> str:
+        return f"{self.name}: {self.load}; {self.store}; in between: {self.other}"
 
 
 class World:
@@ -287,7 +303,7 @@ class World:
 
     def run(self, until: object = None, *, hold: Union[Hold, Iterable[Hold]] = (), only: Union[Hold, Iterable[Hold]] = (),
             max_steps: int = 100_000_000, seconds: Optional[float] = None, turn: int = 10_000,
-            chaos: Optional[int] = None, again: bool = False) -> Ended:
+            chaos: Optional[int] = None, next_hit: bool = False) -> Ended:
         """Runs in a plain schedule until a thread stands at one of the points, or nothing else can happen.
 
         until: a point, several points, or a dict mapping threads to their points.
@@ -300,16 +316,16 @@ class World:
             (otherwise time advances for held threads too).
         only: holds all threads except these.
         max_steps: maximum number of steps, by default some half a minute of them, to stop a thread spinning for what never arrives.
-        seconds: maximum time to advance when nothing else can happen. If threads only wait beyond that, the run `rests`:
+        seconds: maximum time to advance when nothing else can happen. If threads only wait beyond that, the run is `idle`:
             `seconds=1` for a program with a thread that checks every minute and does nothing else.
         turn: maximum steps a thread runs before the next thread gets a turn.
         chaos: a seed for a run that is legal but unusual: threads take turns in a random order for random lengths, stores and
             network data arrive late and in pieces, reads and writes transfer only a part, and waits end early or late. A correct
             program still completes. The same seed on the same world gives the same run.
-        again: a thread that stands at one of the points now passes it and stops the run when it reaches a point the next
+        next_hit: a thread that stands at one of the points now passes it and stops the run when it reaches a point the next
             time. Without it, such a thread ends the run at once, after 0 steps."""
         return self._run_to(points_by_thread(until), hold, only, max_steps=max_steps, seconds=seconds, turn=turn, chaos=chaos,
-                            past=self.threads if again else ())
+                            past=self.threads if next_hit else ())
 
     def run_to(self, until: object, **options: Any) -> Thread:
         """Runs as `run` does, with the same options, and returns the thread that reached one of the points. If none does, it
@@ -350,7 +366,7 @@ class World:
             if steps >= max_steps:
                 reason, who = "limit", None
                 break
-        thread = Thread(self, who) if who is not None and reason == "at" else None
+        thread = Thread(self, who) if who is not None and reason == "reached" else None
         ended = Ended(reason, thread, points[reached][1] if reached is not None else None, steps,
                       [(Thread(self, t), n) for t, n in tally.items()], gone, diagnostics)
         if reason == "scripted":
@@ -406,11 +422,11 @@ class World:
             held.extend(named)
         return held
 
-    def pass_time(self, seconds: float, hold: Union[Hold, Iterable[Hold]] = (), *, max_steps: int = 100_000_000) -> Ended:
+    def advance_time(self, seconds: float, hold: Union[Hold, Iterable[Hold]] = (), *, max_steps: int = 100_000_000) -> Ended:
         """Lets this much of the world's time go by. Threads run as in `run` whenever a wait of theirs ends within that time;
         then the clocks of all machines advance by what is left of it."""
         ended = self.run(hold=hold, seconds=seconds, max_steps=max_steps)
-        if ended.reason == "rests" and seconds - ended.seconds > 0:
+        if ended.reason == "idle" and seconds - ended.seconds > 0:
             for m in self.machines:
                 m.tick(seconds - ended.seconds)
             ended.seconds = seconds
@@ -505,7 +521,7 @@ class World:
         return self._native.can()
 
     def rest(self) -> Rest:
-        """Says why nothing goes on, or that something does: after a run that ended with `rests`, whether the program is
+        """Says why nothing goes on, or that something does: after a run that ended with `idle`, whether the program is
         over, deadlocked, waits for time, or waits for something that nothing brings. Threads that a run held count as
         able to go."""
         kind, threads, steps = self._native.rest()
@@ -589,8 +605,8 @@ class World:
         return self._native.changes_since(before._native)[1]
 
     def observe(self, on: bool = True) -> None:
-        """Notes from now on, for each step, who stored to which address and which objects it made, so that `origin` and
-        `birth` can answer. The notes lie beside the world: an observed world takes the same steps as one that isn't, and
+        """Notes from now on, for each step, who stored to which address and which objects it made, so that `last_writer` and
+        `allocation_site` can answer. The notes lie beside the world: an observed world takes the same steps as one that isn't, and
         compares equal to it. It runs a little slower, because each store and each new object is noted."""
         self._native.observe(on)
 
@@ -598,7 +614,7 @@ class World:
     def observed(self) -> bool:
         return self._native.is_observed()
 
-    def origin(self, machine: Machine, address: int, process: int = 0) -> Optional[dict]:
+    def last_writer(self, machine: Machine, address: int, process: int = 0) -> Optional[dict]:
         """Returns the step that last stored to the value at an address, if the world was observed then: `thread` (machine,
         process, thread), `step` (the world's step count) and `shown`, such as
         `0/0/1 "other" at shop.Till.pay:15, step 350102`. `Process.address_of` gives the address of a field or an element,
@@ -630,8 +646,21 @@ class World:
         `StampedLock`, is listed, and virtual threads on one carrier count as one thread."""
         return [Race(name, Access(*first), Access(*second), times) for name, (first, second), times in self._native.races()]
 
-    def birth(self, machine: Machine, address: int, process: int = 0) -> Optional[dict]:
-        """Returns the step that made the object at an address, as `origin` does."""
+    def lost_updates(self) -> list[LostUpdate]:
+        """Returns the updates that can be lost, from the runs since `detect_races`: a thread loads a value and later stores to
+        it, and another thread can store in between, because no lock is held from the load to the store. `count++` on a volatile
+        field is one, and so is a balance read by one `synchronized` method and written by another. None of these accesses is a
+        data race, so `races` does not list them.
+
+        Considered are values whose accesses are all volatile (or `VarHandle` modes, or an `AtomicInteger`), or all under one
+        monitor or `ReentrantLock`. A compare-and-swap checks the value itself and is not listed as the store. Each pair of places in the
+        code is listed once. A lost update is possible, not certain: the stored value may have nothing to do with the loaded
+        one, or something else may keep the other thread away. To check, hold the thread at `store.location` and let the other
+        one run."""
+        return [LostUpdate(name, *(Access(*a) for a in all)) for name, all in self._native.lost_updates()]
+
+    def allocation_site(self, machine: Machine, address: int, process: int = 0) -> Optional[dict]:
+        """Returns the step that made the object at an address, as `last_writer` does."""
         return self._origin(machine, address, process, True)
 
     def _origin(self, machine: Machine, address: int, process: int, made: bool) -> Optional[dict]:

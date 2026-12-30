@@ -40,16 +40,16 @@ class Changes(unittest.TestCase):
         self.assertTrue(w.observed and w.same_as(plain))
         changes = w.changes_since(before)
         balance = next(c for c in changes["cells"] if c["name"].endswith(".balance"))
-        origin = w.origin(m, balance["at"])
+        origin = w.last_writer(m, balance["at"])
         self.assertEqual(origin["thread"], (0, 0, 0))
         self.assertRegex(origin["shown"], r'^0/0/0 "main" at shop\.Till\.pay:15, step \d+$')
         thread = next(o for o in changes["made"] if o["name"].startswith("java.lang.Thread@"))
-        self.assertRegex(w.birth(m, thread["at"])["shown"], r" at shop\.Till\.main:34, step \d+$")
-        self.assertIsNone(plain.origin(plain.machines[0], balance["at"]))
+        self.assertRegex(w.allocation_site(m, thread["at"])["shown"], r" at shop\.Till\.main:34, step \d+$")
+        self.assertIsNone(plain.last_writer(plain.machines[0], balance["at"]))
         w.tag(m, thread["at"], "other")
         self.assertEqual(w.tags(), [(0, 0, thread["at"], "other")])
         w.observe(False)
-        self.assertIsNone(w.origin(m, balance["at"]))
+        self.assertIsNone(w.last_writer(m, balance["at"]))
 
 
     def test_a_changed_value_is_written_by_its_kind_and_a_place_has_an_address(self):
@@ -60,13 +60,13 @@ class Changes(unittest.TestCase):
         changes = w.changes_since(before)
         self.assertEqual(changes["threads"][0], [[0, 0, 0], {"Went": ["shop.Till.main:31", "shop.Till.main:36"]}])
         self.assertIn("thread 0/0/0: shop.Till.main:31 -> shop.Till.main:36\n", w.changes_shown(before))
-        # The address of a field or an element is what `origin` takes.
+        # The address of a field or an element is what `last_writer` takes.
         till_ = main.calls[0].local("till")
         balance = next(c for c in changes["cells"] if c["name"].endswith(".balance"))
         self.assertEqual(m.address_of(till_, "balance"), balance["at"])
-        self.assertEqual(w.origin(m, m.address_of(till_, "balance"))["step"], w.origin(m, balance["at"])["step"])
-        self.assertIsNone(w.origin(m, m.address_of(till_.coins, 1)))
-        self.assertIsNone(w.origin(m, m.address_of("shop.Till.opened")))
+        self.assertEqual(w.last_writer(m, m.address_of(till_, "balance"))["step"], w.last_writer(m, balance["at"])["step"])
+        self.assertIsNone(w.last_writer(m, m.address_of(till_.coins, 1)))
+        self.assertIsNone(w.last_writer(m, m.address_of("shop.Till.opened")))
         with self.assertRaises(ValueError):
             m.address_of(till_, "nothing")
         # The next payment puts a name into the list's array: a reference, which was null.
@@ -85,12 +85,12 @@ class Changes(unittest.TestCase):
         made = [o for o in w.changes_since(w.copy())["made"]]
         self.assertEqual(made, [])
         a = main.calls[0].values["a"]
-        self.assertRegex(w.birth(m, determino.address(a))["shown"], r'^0/0/0 "main" at Embrace\.main:20, step \d+$')
+        self.assertRegex(w.allocation_site(m, determino.address(a))["shown"], r'^0/0/0 "main" at Embrace\.main:20, step \d+$')
         # Once it has left `main`, the thread waits for the others to end, and what it did before is still `main`'s.
         w.run()
         self.assertTrue(main.ends_jvm)
         self.assertEqual([(x.thread.who, x.state) for x in w.waits()][0], ((0, 0, 0), "RUNNABLE"))
-        self.assertRegex(w.birth(m, determino.address(a))["shown"], r'^0/0/0 "main" at Embrace\.main:20, step \d+$')
+        self.assertRegex(w.allocation_site(m, determino.address(a))["shown"], r'^0/0/0 "main" at Embrace\.main:20, step \d+$')
 
 
 class Faults(unittest.TestCase):

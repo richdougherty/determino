@@ -62,7 +62,7 @@ server.on_connect = lambda connection: setattr(connection, "holding", True)
 server.on_data = lambda connection, data: connection.send(b"here\n")
 program = world.java("classes", "AsksLater", arguments=[server.machine.address, "7000"])
 
-world.pass_time(5)                      # the program sleeps, then asks
+world.advance_time(5)                      # the program sleeps, then asks
 print(server.connections[0].held)
 for line in world.where().splitlines()[:2]:
     print(line)
@@ -188,14 +188,14 @@ read  b'here\n' by 1/0/0 "main" at AsksLater.main:11
 
 Each entry is one side's view of one read or write: `0/0/0` is the played server, and `1/0/0` the program's `main`, named with the line of the program that called the read or write. A message appears once where it was written and once where it was read, so a write with no matching read is a message that is still on its way or was never read. `print(entry)` shows the whole entry with both addresses and the step: `10.0.0.2:32768 -> 10.0.0.1:7000 b'ask\n'  1/0/0 "main" at AsksLater.main:9, step 314207`.
 
-A run can also stop at the socket itself. `"write socket 7000"` and `"read socket"` are [points](../reference/points-and-steps.md): the run ends before the thread writes or reads.
+A run can also stop at the socket itself. `"writes socket 7000"` and `"reads socket"` are [points](../reference/points-and-steps.md): the run ends before the thread writes or reads.
 
 ```python
 world = determino.World()
 server = determino.Server(world, 7000)
 program = world.java("classes", "AsksLater", arguments=[server.machine.address, "7000"])
 
-main = world.run(until="write socket 7000").thread
+main = world.run(until="writes socket 7000").thread
 print(main.calls[-2])
 ```
 
@@ -259,7 +259,7 @@ world = determino.World()
 recorded = determino.Replayed(world, 7000, "session.json", determino.lines)
 recorded.keep_back_from = recorded.turn_asking("ask")
 program = world.java("classes", "AsksLater", arguments=[recorded.machine.address, "7000"])
-world.pass_time(5)
+world.advance_time(5)
 print(recorded.connections[0].held)
 recorded.connections[0].release(1)      # let one message of the answer go
 world.run()
