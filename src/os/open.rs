@@ -58,9 +58,6 @@ pub struct Call {
     pub signalled: bool,
 }
 
-/// How many numbers a process may have open.
-pub(crate) const MOST_OPEN: usize = 1024;
-
 #[cfg(test)]
 mod tests {
     use crate::disk::system::System;

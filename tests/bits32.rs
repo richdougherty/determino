@@ -62,7 +62,7 @@ fn prints(memory: &str, how: &str) -> BTreeSet<String> {
         });
         let next: Vec<Step> = next.collect();
         if next.is_empty() {
-            w.finish().unwrap();
+            w.run_cooperative(u64::MAX).unwrap();
             out.insert(w.console(0).trim().to_string());
         }
         for s in next {
@@ -107,7 +107,7 @@ fn on_x86_either_half_can_reach_memory_first() {
         assert!(!w.step(Step::High(0, 0, 1)).unwrap());
         does(&mut w, Step::Thread(0, 0, 2), 2);
         does(&mut w, Step::Thread(0, 0, 2), 2);
-        w.finish().unwrap();
+        w.run_cooperative(u64::MAX).unwrap();
         assert_eq!(w.console(0).trim(), if high { BOTH[2] } else { BOTH[1] });
     }
 }
@@ -121,7 +121,7 @@ fn on_arm_a_long_is_put_together_when_its_halves_have_come() {
     does(&mut w, Step::Thread(0, 0, 1), 1);
     does(&mut w, Step::Thread(0, 0, 1), 1);
     w.must_step(Step::Late(0, 0, 2, 0, 0)).unwrap();
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0).trim(), BOTH[1]);
 }
 
@@ -135,7 +135,7 @@ fn on_arm_a_long_that_is_still_to_come_is_stored_in_halves() {
         does(&mut w, Step::Later(0, 0, 1), 1);
     }
     assert_eq!(w.machines[0].processes[0].memory.put_off(1).len(), 4);
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0).trim(), BOTH[3]);
 }
 
@@ -169,7 +169,7 @@ fn gives(main: &str, expected: &str) {
         // Then hashes have all the bits that they can have.
         m.set_seed(1);
         let mut w = World { machines: vec![started(m).unwrap()], ..World::default() };
-        w.finish().unwrap();
+        w.run_cooperative(u64::MAX).unwrap();
         assert_eq!(w.console(0), expected, "{main}");
     }
 }
@@ -207,7 +207,7 @@ fn files_and_sockets_give_what_they_do_with_64_bits_mapped_ones_too() {
 fn on_arm_strings_have_two_bytes_for_each_character_whatever_is_in_them() {
     let bytes = |memory| {
         let mut w = world(memory, "Hello", &[]);
-        w.finish().unwrap();
+        w.run_cooperative(u64::MAX).unwrap();
         assert_eq!(w.console(0), "Hello, world\n");
         w.allocated(0)["byte[]"].1
     };
@@ -228,7 +228,7 @@ fn programs_print_the_same_on_arm_of_32_bits() {
     for memory in ["arm", "armv7"] {
         for (main, expected) in programs {
             let mut w = world(memory, main, &[]);
-            w.finish().unwrap();
+            w.run_cooperative(u64::MAX).unwrap();
             assert_eq!(w.console(0), expected, "{main} on {memory}");
         }
     }
@@ -247,7 +247,7 @@ fn a_jdk_25_runs_on_arm_of_32_bits() {
     for (main, expected) in programs {
         let m = java_machine_on(jdk.clone(), "m0", Memory::named("armv7").unwrap(), &classes, None, main).unwrap();
         let mut w = World { machines: vec![started(m).unwrap()], ..World::default() };
-        w.finish().unwrap();
+        w.run_cooperative(u64::MAX).unwrap();
         assert_eq!(w.console(0), expected, "{main}");
     }
 }

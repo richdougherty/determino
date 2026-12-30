@@ -49,9 +49,14 @@ struct Did {
 impl Did {
     /// Its first so many steps, on the world before it.
     fn again(&self, world: &mut World, n: u64) -> Result<(), Stop> {
+        self.again_from(world, 0, n)
+    }
+
+    /// The same, on a world that some of its steps were done on. Only steps can be gone on with: a run would begin a new turn.
+    fn again_from(&self, world: &mut World, from: u64, n: u64) -> Result<(), Stop> {
         world.is_told_until((n == self.steps).then_some(self.told));
         let done = match &self.does {
-            Does::Steps(all) => all[..n as usize].iter().try_for_each(|s| world.must_step(*s)),
+            Does::Steps(all) => all[from as usize..n as usize].iter().try_for_each(|s| world.must_step(*s)),
             Does::Run(run) => world.run(&Run { most: n, ..run.clone() }).map(|_| ()),
             Does::Unknown if n == 0 => Ok(()),
             Does::Unknown => Err(Stop("what was done to the world here isn't known".into())),
@@ -119,13 +124,15 @@ pub struct History {
     changes: bool,
     /// After so many steps the world is kept.
     every: u64,
+    /// The observed world that [`History::observed`] made last, and where that is: after something that was done, or among steps.
+    observed: Option<(Place, World)>,
 }
 
 impl From<World> for History {
     /// Without a history: only the world.
     fn from(now: World) -> History {
         let (done, at, kept) = (vec![], (0, 0), BTreeMap::new());
-        History { now, keeps: false, done, at, kept, changes: false, every: EVERY }
+        History { now, keeps: false, done, at, kept, changes: false, every: EVERY, observed: None }
     }
 }
 
@@ -153,6 +160,7 @@ impl History {
     pub fn observe(&mut self, on: bool) {
         self.now.observe(on);
         self.kept.values_mut().for_each(|w| w.observe(on));
+        self.observed = None;
     }
 
     /// [`World::detect_races`], in the same way: what is done from now on is looked at.
@@ -343,6 +351,7 @@ impl History {
     fn did(&mut self, does: Does, steps: u64) {
         let (i, n) = self.at;
         self.kept.retain(|k, _| *k <= i);
+        self.observed.take_if(|(at, _)| *at > (i, n));
         self.done.truncate(if n > 0 { i + 1 } else { i });
         if n > 0 {
             (self.done[i].steps, self.done[i].told) = (n, 0);
@@ -352,8 +361,12 @@ impl History {
         }
         let told = self.now.told();
         let is_kept_here = self.kept.contains_key(&self.done.len());
+        let place = self.done.len().saturating_sub(1);
         match (does, self.done.last_mut()) {
             (Does::Steps(new), Some(Did { does: Does::Steps(all), steps: before, told: last })) if !is_kept_here => {
+                if let Some((at, _)) = self.observed.as_mut().filter(|(at, _)| *at == (place + 1, 0)) {
+                    *at = (place, *before);
+                }
                 all.extend(new);
                 *before += steps;
                 *last = told;
@@ -397,23 +410,60 @@ impl History {
 
     /// The world as it is now, made again from where the history begins, with all that `notes` turns on noted on the way:
     /// [`World::observe`], [`World::detect_races`]. So a session needn't note anything until somebody asks. What a change by hand
-    /// did isn't noted, and what was noted before it stays.
+    /// did isn't noted, nor what a process did that a script plays; what was noted before it stays.
     pub fn replay_with(&mut self, notes: impl FnOnce(&mut World)) -> Result<World, Stop> {
         self.has_changed();
-        let mut world = self.kept.get(&0).ok_or_else(nothing_kept)?.clone();
+        let mut world = self.begins()?;
         notes(&mut world);
+        let to = self.at;
+        self.goes_on(world, (0, 0), to)
+    }
+
+    /// The world as it is now, observed since the history began, as [`History::replay_with`] makes it. Asked again further on, it
+    /// only does again what came since.
+    pub fn observed(&mut self) -> Result<World, Stop> {
+        self.has_changed();
+        if self.now.is_observed() {
+            return Ok(self.now.clone());
+        }
         let (i, n) = self.at;
-        for (i, did) in self.done[..i].iter().enumerate() {
+        let (from, world) = match self.observed.take().filter(|(at, _)| *at <= self.at) {
+            Some(it) => it,
+            None => {
+                let mut world = self.begins()?;
+                world.observe(true);
+                ((0, 0), world)
+            }
+        };
+        let is_among_steps = matches!(self.done.get(i), Some(Did { does: Does::Steps(_), .. }));
+        let near = if is_among_steps { (i, n) } else { (i, 0) };
+        let world = self.goes_on(world, from, near)?;
+        self.observed = Some((near, world.clone()));
+        self.goes_on(world, near, (i, n))
+    }
+
+    /// The world that the history begins with. What was done in the real world isn't done there again.
+    fn begins(&self) -> Result<World, Stop> {
+        match self.now.is_live() {
+            true => Err(Stop(LIVE.into())),
+            false => self.kept.get(&0).cloned().ok_or_else(nothing_kept),
+        }
+    }
+
+    /// This world, which is as it was at the first place, with what was done from there to the other.
+    fn goes_on(&self, mut world: World, (first, mut m): Place, (i, n): Place) -> Result<World, Stop> {
+        for (i, did) in self.done[..i].iter().enumerate().skip(first) {
             if let (Does::Unknown, Some(after)) = (&did.does, self.kept.get(&(i + 1))) {
                 let mut after = after.clone();
                 after.outside.takes_notes_of(&mut world.outside);
                 world = after;
             } else {
-                did.again(&mut world, did.steps)?;
+                did.again_from(&mut world, m, did.steps)?;
             }
+            m = 0;
         }
-        if n > 0 {
-            self.done[i].again(&mut world, n)?;
+        if n > m {
+            self.done[i].again_from(&mut world, m, n)?;
         }
         Ok(world)
     }

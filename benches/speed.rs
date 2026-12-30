@@ -44,12 +44,12 @@ fn main() {
     }
     let mut w = world("Hello", Memory::plain());
     let t = Instant::now();
-    let n = w.finish().unwrap();
+    let n = w.run_cooperative(u64::MAX).unwrap();
     println!("Hello, the JDK's start included: {n} steps in {:.1} ms", t.elapsed().as_secs_f64() * 1e3);
     for round in 1..=3 {
         let mut w = world("Loop", Memory::plain());
         let t = Instant::now();
-        let n = w.finish().unwrap();
+        let n = w.run_cooperative(u64::MAX).unwrap();
         let s = t.elapsed().as_secs_f64();
         println!(
             "Loop, round {round}: {n} steps in {s:.2} s: {:.1} million a second; said {}",

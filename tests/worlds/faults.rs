@@ -34,7 +34,7 @@ fn told_after(what: &str, is: impl Fn(&Request) -> bool, says: &str) -> String {
     let mut w = refused(what);
     until_call(&mut w, MAIN, is);
     w.must_step(says.parse().unwrap()).unwrap();
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     w.console(0)
 }
 
@@ -108,7 +108,7 @@ fn a_call_that_a_thread_sleeps_in_can_fail() {
     }
     w.must_step("fail 0/0/0/EMFILE".parse().unwrap()).unwrap();
     assert!(!sleeps(&w));
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert!(w.console(0).contains("socket: java.io.IOException: Too many open files"), "{}", w.console(0));
 }
 
@@ -121,7 +121,7 @@ fn a_connection_can_be_refused_though_somebody_listens() {
     until_call(&mut w, CLIENT, |r| matches!(r, Request::Net { call: determino::guest::NetCall::Connect(_), .. }));
     assert_eq!(w.possible_errors(CLIENT).unwrap()[0], "ECONNREFUSED");
     w.must_step("fail 0/0/2/ECONNREFUSED".parse().unwrap()).unwrap();
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     let said = w.console(0);
     assert!(said.starts_with("client: java.net.ConnectException: Connection refused\nconnect: waited\n"), "{said}");
 }

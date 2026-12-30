@@ -45,7 +45,7 @@ class World:
 
     def until(self, text, at_most=1000):
         for _ in range(at_most):
-            if text in self.do("finish 2000000"):
+            if text in self.do("cooperative 2000000"):
                 return
         sys.exit(f"no \"{text}\" in {2 * at_most} million steps")
 

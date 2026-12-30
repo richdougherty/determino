@@ -108,7 +108,7 @@ fn outcomes(w: World, own: &str) -> Option<BTreeSet<String>> {
             return None;
         }
         if ends == [true; 2] {
-            w.finish().unwrap();
+            w.run_cooperative(u64::MAX).unwrap();
             out.insert(w.console(0).trim().to_string());
             continue;
         }

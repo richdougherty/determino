@@ -55,13 +55,13 @@ Use the last line to test on a Mac. The emulated machine uses the system of the 
 |---|---|
 | `src/` | The machine. Start with `lib.rs`, which describes the layers, then `world.rs` and `step.rs`. |
 | `src/drive/`, `src/jdwp/` | For whoever drives a world: create machines (`setup.rs`), run to a point (`run.rs`), read values (`inspect.rs`), go back (`history/`), and serve a Java debugger. |
-| `src/jvm/`, `src/compiler/` | The JVM that interprets class files, and what a JIT compiler may reorder. |
-| `src/guest/` | The boundary between a machine and what runs on it: every request a program can make, and the answers. |
-| `src/os/`, `src/net/` | The machine below that boundary: the kernel's part, and the network. |
+| `crates/jvm/src/jvm/`, `crates/jvm/src/compiler/` | The JVM that interprets class files, and what a JIT compiler may reorder. It knows the requests it can make, not the machine that serves them. |
+| `crates/guest/src/guest/` | The boundary between a machine and what runs on it: every request a program can make, and the answers. |
+| `crates/guest/src/net/`, `crates/guest/src/quirks.rs` | The network, and known faults of real JVMs and systems that can be switched on and off. |
+| `src/os/` | The machine: the kernel's part, which serves the requests. |
 | `crates/memory/`, `crates/disk/` | Crates of their own below the machine: a process's memory by the rules of each processor, and the disk with the file systems of each operating system. Neither knows anything of a JVM. |
 | `crates/base/` | What the others share: ZIP compression, clocks, IP addresses, the files of a JDK, `StrictMath`'s functions. It depends on none of them. |
 | `src/outside/` | Connects a machine to the real files, network and clock, and records them. |
-| `src/quirks.rs` | Known faults of real JVMs and systems that can be switched on and off. |
 | `tests/` | Rust tests, each driving one world to one place. `tests/worlds/` has a file for each subject. |
 | `tests/guests/` | Java programs that the tests of all three languages run, their class files, and what a real JVM printed. |
 | `python/` | The Python library and its debugger. |
@@ -72,7 +72,7 @@ Use the last line to test on a Mac. The emulated machine uses the system of the 
 
 ### Which part may use which
 
-Each part uses only those below it. Between crates, Cargo enforces this: a crate can use what its `Cargo.toml` lists. Within `src/`, `scripts/layers.py` does (`make check` runs it). It has the order of the layers and a count of the uses that still point upwards. The counts can only go down.
+Each part uses only those below it. Between crates, Cargo enforces this: a crate can use what its `Cargo.toml` lists. Within a crate, `scripts/layers.py` does (`make check` runs it). It has the order of the layers and a count of the uses that still point upwards. The counts can only go down.
 
 A crate's tests run without building the rest: `cargo test --profile quick -p determino-memory`.
 

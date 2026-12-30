@@ -121,6 +121,49 @@ fn what_was_not_noted_is_noted_by_doing_it_again() {
 }
 
 #[test]
+fn observed_afterwards_from_one_place_to_the_next_is_as_observed_all_along() {
+    let mut late = buffers("x86");
+    let mut early = late.clone();
+    early.observe(true);
+    // The class is there when a thread stands before its store.
+    for h in [&mut late, &mut early] {
+        assert!(matches!(h.run(&Run { points: stores("x"), ..Run::default() }).unwrap().0, Ended::At(A, _)));
+    }
+    let x = late.address_of_static((0, 0), "Buffers.x").unwrap();
+    let mut known = 0;
+    // On by runs and by steps, back into the middle of them, on from there another way, and a change by hand.
+    for (n, (steps, back)) in [(0u64, 0u64), (0, 300), (7, 0), (3, 2), (0, 5), (9, 0), (0, 1), (0, 500), (4, 0), (0, 0)]
+        .into_iter()
+        .enumerate()
+    {
+        for h in [&mut late, &mut early] {
+            h.back_by(back).unwrap();
+            for _ in 0..steps {
+                assert!(h.step(Step::Thread(0, 0, 1)).unwrap() || h.step(Step::Thread(0, 0, 0)).unwrap());
+            }
+            if n % 3 == 0 {
+                h.run(&Run { most: 400, turn: 3 + n as u64, ..Run::default() }).unwrap();
+            }
+            if n == 6 {
+                h.change((0, 0), x, Given::Value(Value::Whole(5))).unwrap();
+            }
+        }
+        // Not asked each time.
+        if n % 4 == 3 {
+            continue;
+        }
+        let found = late.observed().unwrap();
+        assert!(!late.is_observed() && found == *late.world() && found == *early.world());
+        for p in ["x", "y", "ra", "rb"] {
+            let at = late.address_of_static((0, 0), &format!("Buffers.{p}")).unwrap();
+            assert_eq!(found.origin((0, 0), at), early.origin((0, 0), at), "{p} after {n}");
+            known += found.origin((0, 0), at).is_some() as u32;
+        }
+    }
+    assert!(known > 0);
+}
+
+#[test]
 fn a_thread_goes_back_by_lines_and_by_steps() {
     let mut h = buffers("plain");
     let line = |h: &History| h.world().calls(MAIN).first().map(|c| (c.method.clone(), c.line.unwrap_or(0)));

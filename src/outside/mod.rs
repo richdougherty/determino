@@ -225,11 +225,3 @@ impl World {
         self.with_outside(|real, world| real.waits(world, step, last, arrives))
     }
 }
-
-impl Request {
-    /// Not the thread's own work, its memory's or its locks'.
-    fn is_of_the_system(&self) -> bool {
-        use Request::*;
-        !self.is_of_a_monitor() && !self.is_of_memory() && !matches!(self, Own | Fill { .. })
-    }
-}

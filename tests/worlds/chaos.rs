@@ -22,7 +22,7 @@ fn said(main: &str, memory: Memory, seed: u64) -> (String, u64) {
 #[test]
 fn a_sound_program_ends_as_ever_in_an_odd_run() {
     let mut w = start(from_the_start(CLASSES, "Sound", Memory::plain()));
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     let usual = w.console(0);
     assert!(usual.ends_with(" 90 true\n"), "{usual}");
     for seed in 0..4 {

@@ -67,7 +67,7 @@ fn gives(main: &str, changes: &[(&str, &str)]) {
             assert!(expected.contains(linux), "{linux}");
             expected = expected.replace(linux, mac);
         }
-        w.finish().unwrap();
+        w.run_cooperative(u64::MAX).unwrap();
         let got = w.console(0);
         let (got, expected): (Vec<_>, Vec<_>) = (got.lines().collect(), expected.lines().collect());
         for (g, e) in got.iter().zip(&expected) {
@@ -155,7 +155,7 @@ fn with_ipv6_who_hears_whom_and_what_is_said_if_not_is_as_on_a_mac() {
         m.set_ipv6();
         let mut w = World::default();
         w.add(started(m).unwrap());
-        w.finish().unwrap();
+        w.run_cooperative(u64::MAX).unwrap();
         assert_eq!(w.console(0), include_str!("guests/onmac/BothKinds.expected"));
     }
 }
@@ -238,7 +238,7 @@ fn waited(mut w: World, so: fn(&Request) -> bool) -> String {
         w.must_step(step(MAIN)).unwrap();
     }
     w.must_step(Step::Set(0, 500_000_000)).unwrap();
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     w.console(0).trim().to_string()
 }
 
@@ -280,7 +280,7 @@ fn a_mac_has_the_same_locks_on_parts_of_files() {
                 let determino::os::Program::Jvm(j) = &mut p.program else { unreachable!("Java's") };
                 j.arguments = a.split(' ').map(String::from).collect();
             }
-            w.finish().unwrap();
+            w.run_cooperative(u64::MAX).unwrap();
             assert_eq!(w.console(0), expected);
         }
     }
@@ -290,7 +290,7 @@ fn a_mac_has_the_same_locks_on_parts_of_files() {
 #[test]
 fn who_watches_a_directory_is_told_when_java_looks_again() {
     for mut w in macs("Polls", Memory::plain(), &[]) {
-        w.finish().unwrap();
+        w.run_cooperative(u64::MAX).unwrap();
         assert_eq!(w.console(0), "ENTRY_CREATE a\nseconds: 2\nENTRY_DELETE a\nseconds: 2\n");
     }
 }
@@ -299,7 +299,7 @@ fn who_watches_a_directory_is_told_when_java_looks_again() {
 #[test]
 fn on_a_mac_an_attribute_that_isnt_there_has_other_words_and_names_are_shorter() {
     for mut w in macs("UserAttributes", Memory::plain(), &["/tmp"]) {
-        w.finish().unwrap();
+        w.run_cooperative(u64::MAX).unwrap();
         let said = w.console(0);
         let line = |what: &str| said.lines().find_map(|l| l.strip_prefix(what)).unwrap_or_default().to_string();
         assert!(line("size of none: ").ends_with("attribute 'none': Attribute not found"), "{said}");
@@ -311,7 +311,7 @@ fn on_a_mac_an_attribute_that_isnt_there_has_other_words_and_names_are_shorter()
 #[test]
 fn on_a_mac_a_process_is_told_of_its_arguments() {
     for mut w in macs("Itself", Memory::plain(), &["one", "two 2"]) {
-        w.finish().unwrap();
+        w.run_cooperative(u64::MAX).unwrap();
         assert_eq!(w.console(0), include_str!("guests/Itself.expected"));
     }
 }

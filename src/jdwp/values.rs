@@ -2,6 +2,7 @@
 
 use super::wire::{In, Out, Refused, NO_CLASS, NO_FIELD, NO_FRAME, NO_METHOD, NO_OBJECT, NO_THREAD, WRONG};
 use super::{Debugger, Wish, READS};
+use crate::drive::Inspects;
 use crate::jvm::heap::Kind;
 use crate::jvm::link::descriptor_of;
 use crate::jvm::loaders::{is_lambda, plain, shown};

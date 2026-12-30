@@ -10,7 +10,7 @@ fn what_a_program_allocates_is_counted_exactly() {
     let mut w = java("Allocates", Memory::plain());
     assert!(w.run_until(MAIN, "/app/Allocates.class").unwrap());
     let before = w.allocated(0);
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     let after = w.allocated(0);
     let new = |class: &str| {
         let old = before.get(class).copied().unwrap_or_default();
@@ -27,7 +27,7 @@ fn references_queues_cleaners_and_finalizers_give_a_real_jvms_output() {
         let mut w = from_the_start(CLASSES, "Cleared", Memory::named(memory).unwrap());
         w.machines[0].set_collects(when);
         w = start(w);
-        w.finish().unwrap();
+        w.run_cooperative(u64::MAX).unwrap();
         assert_eq!(w.console(0), include_str!("../guests/Cleared.expected"));
     }
 }
@@ -43,22 +43,22 @@ fn an_object_can_go_between_two_questions_after_it_and_not_while_a_frame_holds_i
     let mut before = w.clone();
     until(&mut w, MAIN, "Twice.asked = 1");
     let mut without = w.clone();
-    without.finish().unwrap();
+    without.run_cooperative(u64::MAX).unwrap();
     assert_eq!(without.console(0), "there\n");
     let mut held = w.clone();
     w.must_step(collect).unwrap();
     w = World::read(&w.written()).unwrap();
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), "gone\n");
     // Before the first question nothing is printed at all.
     before.must_step(collect).unwrap();
-    before.finish().unwrap();
+    before.run_cooperative(u64::MAX).unwrap();
     assert_eq!(before.console(0), "");
     // The second has its answer on the stack.
     until(&mut held, MAIN, ".referent");
     held.must_step(step(MAIN)).unwrap();
     held.must_step(collect).unwrap();
-    held.finish().unwrap();
+    held.run_cooperative(u64::MAX).unwrap();
     assert_eq!(held.console(0), "there\n");
 }
 
@@ -80,7 +80,7 @@ fn a_collection_can_leave_what_nobody_reaches_and_go_in_any_order() {
         let mut w = w.clone();
         steps.iter().for_each(|s| w.must_step(s.to_string().parse().unwrap()).unwrap());
         w.must_step(Step::Collect(0, 0, false)).unwrap();
-        w.finish().unwrap();
+        w.run_cooperative(u64::MAX).unwrap();
         w.console(0).trim().to_string()
     };
     let [above, below, other] = *own(&w) else { panic!("three can go") };
@@ -162,7 +162,7 @@ fn a_class_loader_goes_with_its_classes_once_nobody_has_one_of_them() {
             expected = expected.replace("frames: stays, then gone", "frames: gone, then gone");
         }
         w = start(w);
-        w.finish().unwrap();
+        w.run_cooperative(u64::MAX).unwrap();
         assert_eq!(w.console(0), expected);
     }
 }
@@ -172,6 +172,6 @@ fn a_class_loader_goes_with_its_classes_once_nobody_has_one_of_them() {
 fn a_loader_that_was_collected_has_to_agree_with_nobody() {
     let w = from_the_start(CLASSES, "AgreesNoMore", Memory::plain());
     let mut w = start(w);
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), include_str!("../guests/AgreesNoMore.expected"));
 }

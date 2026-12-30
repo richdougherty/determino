@@ -10,28 +10,28 @@ use std::path::Path;
 #[test]
 fn reflection_and_a_failed_initializer_give_a_real_jvms_output() {
     let mut w = java("Reflects", Memory::plain());
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), include_str!("../guests/Reflects.expected"));
 }
 
 #[test]
 fn arrays_by_reflection_give_a_real_jvms_output() {
     let mut w = java("Elements", Memory::plain());
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), include_str!("../guests/Elements.expected"));
 }
 
 #[test]
 fn method_handles_and_their_errors_give_a_real_jvms_output() {
     let mut w = java("Handles", Memory::plain());
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), include_str!("../guests/Handles.expected"));
 }
 
 #[test]
 fn annotations_at_run_time_give_a_real_jvms_output() {
     let mut w = java("Notes", Memory::plain());
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), include_str!("../guests/Notes.expected"));
 }
 
@@ -49,7 +49,7 @@ fn a_program_that_is_a_module_gives_a_real_jvms_output() {
             m.set_arguments(&words.iter().map(|w| w.to_string()).collect::<Vec<_>>());
             let mut w = World::default();
             w.add(m);
-            w.finish().unwrap();
+            w.run_cooperative(u64::MAX).unwrap();
             said += &w.console(0);
         }
         assert_eq!(said.replace("\r\n", "\n"), include_str!("../guests/modular/real.txt"));
@@ -64,7 +64,7 @@ fn a_module_that_isnt_there_ends_the_jvm_at_its_start() {
     m.add_option("--module=nope/app.Main").unwrap();
     let mut w = World::default();
     w.add(m);
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     let says =
         "Error occurred during initialization of boot layer\njava.lang.module.FindException: Module nope not found\n";
     assert_eq!(w.console(0).replace("\r\n", "\n"), says);
@@ -74,21 +74,21 @@ fn a_module_that_isnt_there_ends_the_jvm_at_its_start() {
 #[test]
 fn proxies_give_a_real_jvms_output() {
     let mut w = java("Proxies", Memory::plain());
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), include_str!("../guests/Proxies.expected"));
 }
 
 #[test]
 fn var_handles_with_every_access_and_conversion_give_a_real_jvms_output() {
     let mut w = java("Vars", Memory::plain());
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), include_str!("../guests/Vars.expected"));
 }
 
 #[test]
 fn lambdas_switches_and_hidden_classes_that_the_jdk_makes_give_a_real_jvms_output() {
     let mut w = java("Dyn", Memory::plain());
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), include_str!("../guests/Dyn.expected"));
 }
 
@@ -114,7 +114,7 @@ fn two_threads_that_make_one_constant_at_once_load_the_same_from_every_place() {
     // 32 is the constant between the two loads of the one, which is 29.
     go(&mut w, B, "index: 32 }");
     assert!(stands(&w, A, ": Keeps("));
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), "true true true\n");
 }
 
@@ -138,42 +138,42 @@ fn two_threads_that_link_one_call_at_once_are_given_the_same_object() {
     }
     w.run_thread(B).unwrap();
     assert!(linking(&w));
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), "true\n");
 }
 
 #[test]
 fn the_class_loader_files_beside_classes_and_services_give_a_real_jvms_output() {
     let mut w = java("Loads", Memory::plain());
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), include_str!("../guests/Loads.expected"));
 }
 
 #[test]
 fn failed_initializers_and_the_interfaces_above_a_class_give_a_real_jvms_output() {
     let mut w = java("Fails", Memory::plain());
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), include_str!("../guests/Fails.expected"));
 }
 
 #[test]
 fn a_package_private_method_is_overridden_only_in_its_package_and_a_lambda_without_captures_is_one_object() {
     let mut w = java("Places", Memory::plain());
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), include_str!("../guests/Places.expected"));
 }
 
 #[test]
 fn a_programs_own_loader_gives_a_real_jvms_output() {
     let mut w = java("Loaders", Memory::plain());
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), include_str!("../guests/Loaders.expected"));
 }
 
 #[test]
 fn classes_of_different_loaders_keep_apart_as_in_a_real_jvm() {
     let mut w = java("Apart", Memory::plain());
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), include_str!("../guests/Apart.expected"));
 }
 
@@ -187,7 +187,7 @@ fn loaders_that_share_a_method_or_a_field_must_agree_on_its_classes() {
         all.push(w);
     }
     for mut w in all {
-        w.finish().unwrap();
+        w.run_cooperative(u64::MAX).unwrap();
         assert_eq!(w.console(0), include_str!("../guests/Agrees.expected"));
     }
 }
@@ -196,7 +196,7 @@ fn loaders_that_share_a_method_or_a_field_must_agree_on_its_classes() {
 #[test]
 fn a_call_whose_bootstrap_method_failed_throws_that_error_from_then_on() {
     let mut w = java("Unlinked", Memory::plain());
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), include_str!("../guests/Unlinked.expected"));
 }
 
@@ -206,14 +206,14 @@ fn of_two_threads_that_define_one_class_at_once_the_later_is_told_that_it_is_the
     let mut w = two_threads("Rivals", Memory::plain());
     until(&mut w, A, "Rivals$Kid.class");
     w.run_thread(B).unwrap();
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), "class java.lang.LinkageError class Rivals$Kid false false\n");
 }
 
 #[test]
 fn a_program_in_a_jar_with_another_beside_it_gives_a_real_jvms_output() {
     let mut w = java_from("tests/guests/jars/files", "main.jar", Memory::plain());
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), include_str!("../guests/jars/Main.expected"));
 }
 
@@ -229,7 +229,7 @@ fn classes_that_the_jdks_own_loader_finds_give_a_real_jvms_output() {
     ] {
         let mut w = World::default();
         w.add(java_machine_with("m0", Memory::plain(), &classes, ".,absent.jar", main).unwrap());
-        w.finish().unwrap();
+        w.run_cooperative(u64::MAX).unwrap();
         assert_eq!(w.console(0), expected);
     }
 }
@@ -237,7 +237,7 @@ fn classes_that_the_jdks_own_loader_finds_give_a_real_jvms_output() {
 #[test]
 fn class_files_that_end_too_early_give_a_real_jvms_errors() {
     let mut w = java("Cut", Memory::plain());
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), include_str!("../guests/Cut.expected"));
 }
 
@@ -247,7 +247,7 @@ fn changed(jdk: Image, path: &str) -> String {
     let mut w = World::default();
     let (at, path) = if path.is_empty() { (at.join("classes"), None) } else { (at, Some(path)) };
     w.add(java_machine_on(jdk, "m0", Memory::plain(), &at, path, "Changed").unwrap());
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     w.console(0)
 }
 
@@ -270,7 +270,7 @@ fn a_world_whose_program_found_a_class_missing_can_be_written() {
     let at = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/guests/changed");
     let mut w = World::default();
     w.add(java_machine("m0", Memory::plain(), &at.join("classes"), "Changed").unwrap());
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert!(World::read(&w.written()).unwrap() == w);
 }
 
@@ -287,7 +287,7 @@ fn nulls(jdk: Image, with: &str) -> String {
     let at = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/guests/nulls/classes").join(with);
     let mut w = World::default();
     w.add(java_machine_on(jdk, "m0", Memory::plain(), &at, None, "Nulls").unwrap());
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     w.console(0)
 }
 
@@ -319,7 +319,7 @@ fn modules(jdk: Image, opened: bool) -> String {
     }
     let mut w = World::default();
     w.add(m);
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     w.console(0)
 }
 
@@ -346,7 +346,7 @@ fn a_jdk_25s_modules_refuse_and_open_the_same() {
 #[test]
 fn a_constant_with_half_of_a_character_gives_a_real_jvms_output() {
     let mut w = java("Pairs", Memory::plain());
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), include_str!("../guests/Pairs.expected"));
 }
 
@@ -354,7 +354,7 @@ fn a_constant_with_half_of_a_character_gives_a_real_jvms_output() {
 #[test]
 fn a_native_method_that_no_library_has_ends_as_in_a_real_jvm() {
     let mut w = java("Natives", Memory::plain());
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), include_str!("../guests/Natives.expected"));
     on_25("Natives", include_str!("../guests/Natives.expected"));
 }
@@ -363,7 +363,7 @@ fn a_native_method_that_no_library_has_ends_as_in_a_real_jvm() {
 #[test]
 fn a_class_is_verified_before_its_first_use_as_a_real_jvm_does_it() {
     let mut w = java("Verifies", Memory::plain());
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), include_str!("../guests/Verifies.expected"));
     on_25("Verifies", include_str!("../guests/Verifies.expected"));
 }
@@ -374,7 +374,7 @@ fn an_option_switches_verification_off() {
     let mut w = from_the_start(CLASSES, "Verifies", Memory::plain());
     w.machines[0].add_option("-XX:-BytecodeVerificationRemote").unwrap();
     let mut w = start(w);
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     let said = w.console(0);
     assert!(said.starts_with("Shapes is right, asked for [Shapes, -, -, Base, Left, Unused]\n"), "{said}");
 }
@@ -384,7 +384,7 @@ fn an_option_switches_verification_off() {
 fn null_is_of_every_type_and_no_class_is_looked_for() {
     for memory in ["plain", "arm"] {
         let mut w = java("OfGone", Memory::named(memory).unwrap());
-        w.finish().unwrap();
+        w.run_cooperative(u64::MAX).unwrap();
         assert_eq!(w.console(0), include_str!("../guests/OfGone.expected"), "{memory}");
     }
 }
@@ -395,6 +395,6 @@ fn a_lambda_is_of_the_class_that_makes_it() {
     let mut w = from_the_start(CLASSES, "StandsIn", Memory::plain());
     w.machines[0].add_option("--add-exports=java.base/jdk.internal.misc=ALL-UNNAMED").unwrap();
     let mut w = start(w);
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), include_str!("../guests/StandsIn.expected"));
 }

@@ -33,7 +33,7 @@ fn a_program_is_given_arguments_properties_options_and_processors() {
         m.set_arguments(&["one", "two words", "", "ö"].map(String::from));
         m.set_processors(2);
     });
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     let expected =
         format!("[one, two words, , ö] String[]\na.b=x=y\nempty=\nbare=\nnone=null\n2\n[{}]\n", options.join(", "));
     assert_eq!(w.console(0), expected);
@@ -427,7 +427,7 @@ fn a_copy_that_is_done_whole_takes_a_few_steps_and_gives_the_same() {
         let copied = Run { points: vec![(vec![MAIN], Point::Line("HalfCopied.main".into(), 15))], ..to_the_copy };
         let (ended, n) = w.run(&copied).unwrap();
         assert!(ended == Ended::At(MAIN, 0) && n < 100, "{memory}: {ended:?} after {n}");
-        w.finish().unwrap();
+        w.run_cooperative(u64::MAX).unwrap();
         assert_eq!(w.console(0), "1000\n", "{memory}");
     }
 }
@@ -463,7 +463,7 @@ fn a_thread_that_goes_alone_does_the_same_steps_as_one_by_one() {
         assert_eq!(at_once.run_thread(MAIN).unwrap(), n, "{memory}");
         assert!(at_once == each, "{memory}");
         // The first thread that can go, for as long as it can.
-        let whole = at_once.run_plainly(20_000).unwrap();
+        let whole = at_once.run_cooperative(20_000).unwrap();
         let mut n = 0;
         while let Some(s) = each.can().unwrap().first().copied().filter(|_| n < 20_000) {
             n += each.step_everywhere(s).unwrap();

@@ -261,4 +261,4 @@ It also allows a little more than the processor: an `isync` waits only for the l
 
 With an x86 JDK image, the JDK's platform constants (such as `UnixConstants`) stay those of x86 on an ARM memory model. An ARM JDK can be given with `jdk=`.
 
-In the code: `crates/memory/src/lib.rs`, `crates/memory/src/arm.rs`, `crates/memory/src/power.rs`, `crates/memory/src/hotspot.rs`, `src/jvm/slots.rs`.
+In the code: `crates/memory/src/lib.rs`, `crates/memory/src/arm.rs`, `crates/memory/src/power.rs`, `crates/memory/src/hotspot.rs`, `crates/jvm/src/jvm/slots.rs`.

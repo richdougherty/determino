@@ -34,4 +34,4 @@ The run stops with `NotModelled`, which names what is missing. The program sees 
 - The machine does not search: it takes the order that the script specifies.
 - Each page ends with its own list.
 
-In the code: `src/world.rs`, `src/guest/`, `src/drive/`.
+In the code: `src/world.rs`, `crates/guest/src/guest/`, `src/drive/`.

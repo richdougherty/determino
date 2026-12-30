@@ -14,36 +14,6 @@ use crate::os::{flags, Machine};
 use determino_base::clock::Deadline;
 pub(crate) use determino_disk::windows::*;
 
-/// What `CreateFile` is told, as flags for the kernel here: what for, what others may, what if it is there or isn't, and
-/// the rest.
-pub(crate) fn flags_of(access: u32, shares: u32, what: u32, more: u32) -> u32 {
-    let (read, write) = (access & 0x8000_0001 != 0, access & 0x4000_0002 != 0);
-    let append = access & 4 != 0 && !write;
-    let mut out = match (read, write || append) {
-        (true, true) => flags::READ_AND_WRITE,
-        (false, true) => flags::WRITE,
-        (true, false) => 0,
-        // Only to ask about it, or to give it another time.
-        (false, false) => flags::ASKS,
-    };
-    out |= if append { flags::APPEND } else { 0 };
-    for (bit, flag) in [(1, flags::NO_READING), (2, flags::NO_WRITING), (4, flags::NO_DELETING)] {
-        out |= if shares & bit == 0 && out & flags::ASKS == 0 { flag } else { 0 };
-    }
-    out |= match what {
-        1 => flags::MAKE | flags::NEW,
-        2 => flags::MAKE | flags::CUT,
-        4 => flags::MAKE,
-        5 => flags::CUT,
-        _ => 0,
-    };
-    // Directories open only if one says so.
-    out |= if more & 0x0200_0000 == 0 { flags::NO_DIRECTORY } else { 0 };
-    out |= if more & 0x0400_0000 != 0 { flags::GOES } else { 0 };
-    out |= if more & 0x0020_0000 != 0 { flags::LINK_ITSELF } else { 0 };
-    out | if more & 0x8000_0000 != 0 { flags::ALL_SAFE } else { 0 }
-}
-
 /// How long one step of the clock is by which the kernel ends waits, in nanoseconds: 64 in a second.
 const TICK: i64 = 15_625_000;
 

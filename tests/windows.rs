@@ -49,7 +49,7 @@ fn gives(main: &str, arguments: &[&str], changes: &[(&str, &str)]) {
             assert!(expected.contains(theirs), "{theirs}");
             expected = expected.replace(theirs, ours);
         }
-        w.finish().unwrap();
+        w.run_cooperative(u64::MAX).unwrap();
         let got = w.console(0);
         let (got, expected): (Vec<_>, Vec<_>) = (got.lines().collect(), expected.lines().collect());
         for (g, e) in got.iter().zip(&expected) {
@@ -81,7 +81,7 @@ fn with_ipv6_who_hears_whom_and_what_is_said_if_not_is_as_on_windows() {
         m.set_ipv6();
         let mut w = World::default();
         w.add(started(m).unwrap());
-        w.finish().unwrap();
+        w.run_cooperative(u64::MAX).unwrap();
         assert_eq!(w.console(0).replace("\r\n", "\n"), include_str!("guests/onwindows/BothKinds.expected"));
     }
 }
@@ -108,7 +108,7 @@ fn a_program_can_ask_who_is_to_be_asked_for_names() {
         m.add_option("--add-exports=java.base/sun.net.dns=ALL-UNNAMED").unwrap();
         let mut w = World::default();
         w.add(started(m).unwrap());
-        w.finish().unwrap();
+        w.run_cooperative(u64::MAX).unwrap();
         assert_eq!(w.console(0).lines().collect::<Vec<_>>(), ["[]", "[127.0.0.53]"]);
     }
 }
@@ -150,7 +150,7 @@ writable: done, 128
 made anew: done, 128
 ";
     for mut w in windows("Attributes", &[]) {
-        w.finish().unwrap();
+        w.run_cooperative(u64::MAX).unwrap();
         assert_eq!(w.console(0).replace("\r\n", "\n"), expected);
     }
 }
@@ -243,7 +243,7 @@ fn on_windows_a_timed_park_or_wait_can_end_before_its_time_and_a_sleep_cant() {
             let early = Step::Early(0, 0, 0);
             assert!(!w.step(early).unwrap(), "{how}: too early");
             let mut usual = w.clone();
-            usual.finish().unwrap();
+            usual.run_cooperative(u64::MAX).unwrap();
             assert_eq!(usual.console(0).trim(), "1000", "{how}");
             let ticks =
                 |w: &World| w.can().unwrap().into_iter().filter(|s| matches!(s, Step::Tick(..))).collect::<Vec<_>>();
@@ -251,7 +251,7 @@ fn on_windows_a_timed_park_or_wait_can_end_before_its_time_and_a_sleep_cant() {
             let soon = *ticks(&w).last().unwrap();
             w.must_step(soon).unwrap();
             assert_eq!(w.step(early).unwrap(), is_early, "{how}");
-            w.finish().unwrap();
+            w.run_cooperative(u64::MAX).unwrap();
             let took: u32 = w.console(0).trim().parse().unwrap();
             assert_eq!(took, if is_early { 984 } else { 1000 }, "{how}");
         }
@@ -282,7 +282,7 @@ fn on_windows_a_locked_part_of_a_file_cant_be_read_or_written_by_others() {
          begun: false, then true\n"
     );
     for mut w in twice("Ranges", ["holds", "asks"]) {
-        w.finish().unwrap();
+        w.run_cooperative(u64::MAX).unwrap();
         assert_eq!(w.console(0).replace("\r\n", "\n"), expected);
         assert!(w.machines[0].file_locks.held.is_empty());
     }
@@ -300,16 +300,16 @@ fn on_windows_a_file_only_to_be_read_isnt_written_and_goes_by_the_jdks_version()
 fn on_windows_park_until_a_time_that_is_over_leaves_the_permit() {
     for mut w in windows("Permits", &[]) {
         let mut other = w.clone();
-        w.finish().unwrap();
+        w.run_cooperative(u64::MAX).unwrap();
         assert_eq!(w.console(0), "left\r\n".repeat(3));
         other.machines[0].set_quirk("windows-park-until", false).unwrap();
-        other.finish().unwrap();
+        other.run_cooperative(u64::MAX).unwrap();
         assert_eq!(other.console(0), "taken\r\n".repeat(3));
     }
     let mut w = World::default();
     let classes = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/guests/classes");
     w.add(started(java_machine("linux", Memory::plain(), &classes, "Permits").unwrap()).unwrap());
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), "taken\n".repeat(3));
 }
 
@@ -348,7 +348,7 @@ fn on_windows_who_watches_a_directory_is_told_after_the_steps_after_which_a_real
 #[test]
 fn on_windows_what_happens_in_a_directory_can_be_too_much_to_keep() {
     for mut w in windows("Overflows", &["C:\\many"]) {
-        w.finish().unwrap();
+        w.run_cooperative(u64::MAX).unwrap();
         let told =
             "OVERFLOW null 1\r\nand then ENTRY_CREATE last 1\r\nwho waits is told: ClosedWatchServiceException\r\n";
         assert_eq!(w.console(0), told);

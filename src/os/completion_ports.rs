@@ -4,32 +4,10 @@
 
 use crate::disk::system::number_of;
 use crate::disk::Error;
+use crate::guest::calls::PORT_ERRORS;
 use crate::memory::Key;
 use crate::net::sockets::{Act, Begun, Completion, Waits};
 use crate::os::{Machine, Thing};
-
-/// The file or socket was closed, or its thread is gone.
-const ABORTED: i64 = 995;
-
-/// Of the system's own numbers, which aren't Winsock's: name, number, words.
-pub(crate) const PORT_ERRORS: [(&str, i64, &str); 8] = [
-    ("", ABORTED, "The I/O operation has been aborted because of either a thread exit or an application request"),
-    ("EACCES", 5, "Access is denied"),
-    ("ECONNRESET", 64, "The specified network name is no longer available"),
-    ("ETIMEDOUT", 121, "The semaphore timeout period has expired"),
-    ("ECONNREFUSED", 1225, "The remote computer refused the network connection"),
-    (
-        "ENETUNREACH",
-        1231,
-        "The network location cannot be reached. For information about network troubleshooting, see Windows Help",
-    ),
-    (
-        "EHOSTUNREACH",
-        1232,
-        "The network location cannot be reached. For information about network troubleshooting, see Windows Help",
-    ),
-    ("ECONNABORTED", 1236, "The network connection was aborted by the local system"),
-];
 
 fn number(error: Error) -> i64 {
     PORT_ERRORS.iter().find(|e| e.0 == error).map_or_else(|| number_of(error), |e| e.1)

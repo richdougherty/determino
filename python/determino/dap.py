@@ -923,9 +923,9 @@ class Adapter:
         if self.debugger is None:
             raise Failed("the program has not started yet")
         of, at, made = (asked.get("machine", 0), asked.get("process", 0)), asked["address"], bool(asked.get("made"))
-        found = self.world._native.origin(*of, at, made)
+        found = self.debugger.notes.origin(*of, at, made)
         known = {"thread": "/".join(map(str, found[:3])), "step": found[3]} if found else {}
-        return {"shown": self.debugger.origin_said(of, at, made), "observed": self.world.observed, **known}
+        return {"shown": self.debugger.origin_said(of, at, made), "observed": self.debugger.observes, **known}
 
     def on_world_faults(self, _: dict) -> dict:
         """The faults that can be done now: each with its `number` in the debugger's list `faults`, the `part` of the
@@ -958,9 +958,10 @@ class Adapter:
             raise Failed("the program has not started yet")
         of, name = (asked.get("machine", 0), asked.get("process", 0)), asked["className"]
         found = self.world._native.objects(of, name, MOST_OBJECTS + 1)
+        notes = self.debugger.notes
 
         def row(at: int) -> dict:
-            made = self.world._native.origin(*of, at, True)
+            made = notes.origin(*of, at, True)
             return {"address": at, "shown": self.debugger.named(f"{name}@{at}", of), "made": made[4] if made else None}
 
         return {"objects": [row(at) for at in found[:MOST_OBJECTS]], "more": len(found) > MOST_OBJECTS}

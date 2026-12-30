@@ -13,7 +13,7 @@ use std::path::Path;
 #[test]
 fn two_who_append_to_one_file_go_on_behind_each_other() {
     let mut w = java("Appends", Memory::plain());
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), include_str!("../guests/Appends.expected"));
 }
 
@@ -65,13 +65,13 @@ fn a_seek_between_anothers_seek_and_write_takes_that_write_to_its_place() {
     until(&mut w, A, "write fd 3");
     until(&mut w, B, "write fd 3");
     w.run_thread(A).unwrap();
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     // A's word went to 5, and B's behind it.
     assert_eq!(w.console(0), "-----leftright\n");
     // One after the other each has its place.
     let mut w = two_threads("Seeks", Memory::plain());
     w.run_thread(A).unwrap();
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), "left-right\n");
 }
 
@@ -81,20 +81,20 @@ fn a_read_between_the_calls_of_set_length_is_undone_and_the_byte_read_twice() {
     until(&mut w, A, "seek");
     w.must_step(step(A)).unwrap();
     until(&mut w, B, "write fd 1");
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!((w.console(0), file(&w, "/tmp/file")), ("a\na\n".into(), "abcd".into()));
 }
 
 #[test]
 fn a_read_of_the_console_waits_until_something_is_typed_and_exit_ends_all_threads() {
     let mut w = java("Echo", Memory::plain());
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!((w.console(0), w.can().unwrap()), ("".into(), vec![]));
     w.type_text(0, "one\n");
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), "you said one\n");
     w.type_text(0, "two\nbye\n");
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), "you said one\nyou said two\n");
     assert!(w.look("threads", 0).unwrap().contains("ended with 3"), "{}", w.look("threads", 0).unwrap());
 }
@@ -194,7 +194,7 @@ fn a_world_with_open_files_and_a_busy_disk_reads_back_and_goes_on_the_same() {
     assert_eq!(there, w);
     assert!(w.look("disk", 0).unwrap().contains("open file"), "{}", w.look("disk", 0).unwrap());
     for w in [&mut w, &mut there] {
-        w.finish().unwrap();
+        w.run_cooperative(u64::MAX).unwrap();
     }
     assert_eq!(there, w);
     assert_eq!(w.console(0), PATHS);
@@ -203,7 +203,7 @@ fn a_world_with_open_files_and_a_busy_disk_reads_back_and_goes_on_the_same() {
 #[test]
 fn the_files_under_dev_are_those_of_a_real_linux() {
     let mut w = java("Devices", Memory::plain());
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), include_str!("../guests/Devices.expected"));
 }
 
@@ -211,7 +211,7 @@ fn the_files_under_dev_are_those_of_a_real_linux() {
 #[test]
 fn what_a_kernel_refuses_and_in_which_order_is_as_an_ordinary_user_meets_it() {
     let mut w = java("Edges", Memory::plain());
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), include_str!("../guests/Edges.expected"));
 }
 
@@ -220,21 +220,21 @@ fn what_a_kernel_refuses_and_in_which_order_is_as_an_ordinary_user_meets_it() {
 fn who_watches_a_directory_is_told_as_by_a_real_jvm() {
     let expected = include_str!("../guests/Watches.expected");
     let mut w = java("Watches", Memory::plain());
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), expected);
     let mut w = java("WatchedSteps", Memory::plain());
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), include_str!("../guests/WatchedSteps.expected"));
     let Some(m) = machine_25("Watches") else { return };
     let mut w = World { machines: vec![m], ..World::default() };
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), expected);
 }
 
 #[test]
 fn names_that_differ_in_case_or_accents_are_two_files_and_a_copy_takes_its_attributes_along() {
     let mut w = java("Names", Memory::plain());
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), include_str!("../guests/Names.expected"));
 }
 
@@ -252,7 +252,7 @@ fn arenas(mut w: World, method: &str) -> String {
         assert!(matches!(ended, Ended::At(..)), "{ended:?}");
     }
     w.run_thread(B).unwrap();
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     w.console(0).trim_end().to_string()
 }
 
@@ -278,7 +278,7 @@ fn who_closes_an_arena_meets_a_thread_that_reads_its_memory() {
 #[test]
 fn a_mapped_file_gives_a_real_jvms_output() {
     let mut w = java("Mapped", Memory::plain());
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), include_str!("../guests/Mapped.expected"));
 }
 
@@ -290,7 +290,7 @@ fn a_disk_with_room_for_four_pages_gives_a_real_jvms_output() {
     w.machines[0].set_arguments(&["/tmp".into()]);
     let mut w = start(w);
     w.must_step(Step::Room(0, 4)).unwrap();
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), include_str!("../guests/Full.expected"));
 }
 
@@ -319,7 +319,7 @@ fn a_drive_that_refuses_a_page_is_told_of_once_and_a_new_page_stays_lost_though_
     page(&mut w, "f", 0);
     until(&mut w, MAIN, "syncmapped");
     page(&mut w, "m", 0);
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), include_str!("../guests/Drives.expected"));
     w.must_step(Step::Power(0)).unwrap();
     let left = |name: &str| {
@@ -336,7 +336,7 @@ fn a_drive_that_refuses_a_page_is_told_of_once_and_a_new_page_stays_lost_though_
 #[test]
 fn several_buffers_in_one_call_give_a_real_jvms_output() {
     let mut w = java("Several", Memory::plain());
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), include_str!("../guests/Several.expected"));
     on_25("Several", include_str!("../guests/Several.expected"));
 }
@@ -345,7 +345,7 @@ fn several_buffers_in_one_call_give_a_real_jvms_output() {
 #[test]
 fn what_is_done_to_links_and_what_to_where_they_lead_is_as_on_a_real_linux() {
     let mut w = java("LinkFacts", Memory::plain());
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), include_str!("../guests/LinkFacts.expected"));
     on_25("LinkFacts", include_str!("../guests/LinkFacts.expected"));
 }
@@ -356,7 +356,7 @@ fn symbolic_links_are_followed_or_not_as_on_a_real_machine() {
     w.machines[0].disk.with_ext4(4096);
     w.machines[0].set_arguments(&["/tmp".into()]);
     let mut w = start(w);
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), include_str!("../guests/Links.expected"));
 }
 
@@ -400,7 +400,7 @@ fn two_processes_meet_in_a_file_that_both_have_mapped() {
     let mut w = pages(Memory::plain(), "meet");
     let (memory, program) = w.machines[0].starts[0].clone();
     w.machines[0].start(memory, program);
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), "both are here\n".repeat(2));
 }
 
@@ -418,7 +418,7 @@ fn twice(mut w: World, arguments: [&[&str]; 2]) -> World {
 #[test]
 fn one_process_locks_a_part_of_a_file_and_another_asks_and_waits_for_it() {
     let mut w = twice(from_the_start(CLASSES, "Ranges", Memory::plain()), [&["holds"], &["asks"]]);
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), include_str!("../guests/Ranges.expected"));
     assert!(w.machines[0].file_locks.held.is_empty());
 }
@@ -426,14 +426,14 @@ fn one_process_locks_a_part_of_a_file_and_another_asks_and_waits_for_it() {
 #[test]
 fn of_two_processes_that_would_wait_for_each_others_locks_the_second_is_told() {
     let mut w = twice(from_the_start(CLASSES, "Ranges", Memory::plain()), [&["circle", "0"], &["circle", "1"]]);
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), "java.io.IOException: Resource deadlock avoided\nhas both\n");
 }
 
 #[test]
 fn who_reads_past_the_end_of_a_mapped_file_that_was_cut_gets_an_internal_error() {
     let mut w = pages(Memory::plain(), "cut");
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     let all = w.console(0);
     let said =
         "in its last page 0\nException in thread \"main\" java.lang.InternalError: a fault occurred in an unsafe \
@@ -460,7 +460,7 @@ const ONE: Who = (0, 0, 2);
 const TWO: Who = (0, 0, 3);
 
 fn to_the_end(mut w: World) -> String {
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     w.console(0).trim_end().to_string()
 }
 
@@ -569,7 +569,7 @@ fn what_is_kept_beside_a_file_gives_a_real_jvms_output() {
     w.machines[0].disk.with_ext4(4096);
     w.machines[0].set_arguments(&["/tmp".into()]);
     let mut w = start(w);
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), include_str!("../guests/UserAttributes.expected"));
 }
 
@@ -590,7 +590,7 @@ fn a_page_that_is_written_in_place_can_be_half_old_and_half_new_after_a_power_cu
         let mut w = w.clone();
         w.must_step(tears(from, to)).unwrap();
         w.must_step(Step::Power(0)).unwrap();
-        w.finish().unwrap();
+        w.run_cooperative(u64::MAX).unwrap();
         assert_eq!(w.console(0).lines().last(), Some(found));
     }
 }

@@ -592,9 +592,9 @@ mod tests {
         let mut w = World::default();
         w.add(started(java_machine("m0", Memory::plain(), &classes, "Loop").unwrap()).unwrap());
         // The loop goes round, and what its instructions name has been found.
-        w.run_plainly(200_000).unwrap();
+        w.run_cooperative(200_000).unwrap();
         let first = w.clone();
-        let steps = w.run_plainly(10_000).unwrap();
+        let steps = w.run_cooperative(10_000).unwrap();
         assert!(steps >= 10_000 && w != first);
         let (a, b) = (first.jvm(0, 0).unwrap(), w.jvm(0, 0).unwrap());
         assert!(a.classes.is_same(&b.classes) && a.methods.is_same(&b.methods) && a.refs.is_same(&b.refs));

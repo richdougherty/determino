@@ -633,7 +633,11 @@ class World:
         the order of the steps. Each entry is one read or write of one thread: `print(*world.traffic(), sep="\\n")`.
 
         port: only connections with this port at either end."""
-        all = [Traffic(*t) for t in self._native.traffic()]
+        return self._traffic(self._native, port)
+
+    @staticmethod
+    def _traffic(native, port: Optional[int]) -> list[Traffic]:
+        all = [Traffic(*t) for t in native.traffic()]
         return [t for t in all if port is None or str(port) in (t.local.rpartition(":")[2], t.remote.rpartition(":")[2])]
 
     def detect_races(self, on: bool = True) -> None:

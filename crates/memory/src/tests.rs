@@ -867,3 +867,27 @@ fn on_arm_a_full_barrier_stands_behind_leaving_an_inflated_monitor_but_in_c2s_co
         assert_eq!(inflated == 1, fenced, "{name} {jdk}");
     }
 }
+
+/// Two threads store to one place in turn and load it, while a third stands still, for which every old value has to stay.
+/// What a load costs doesn't grow with those.
+#[test]
+fn a_load_costs_no_more_after_many_stores_to_its_place() {
+    for name in ["arm", "power"] {
+        let mut m = Memory::named(name).unwrap();
+        (1..4).for_each(|t| m.begin(0, t));
+        let mut round = |n: i64| {
+            let began = std::time::Instant::now();
+            for i in 0..n {
+                let t = 1 + i as u32 % 2;
+                assert!(m.ways_to_load(t, X, 4, Volatile, 0, Known::default()) > 0);
+                m.write(t, X, 4, i, Volatile, Known::default(), Known::default(), 0);
+            }
+            began.elapsed()
+        };
+        round(1000);
+        let first = round(3000);
+        round(60_000);
+        let last = round(3000);
+        assert!(last < first * 6 + std::time::Duration::from_millis(50), "{name}: {first:?}, then {last:?}");
+    }
+}

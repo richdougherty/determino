@@ -127,7 +127,7 @@ pub fn on_25(main: &str, expected: &str) {
     let Some(m) = machine_25(main) else { return };
     let mut w = World::default();
     w.add(m);
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), expected, "{main}");
 }
 
@@ -204,7 +204,7 @@ pub fn found(part: &str, order: &str) -> String {
             Some((t, call)) => assert!(w.run_until(thread(t), &call.replace('_', " ")).unwrap(), "{what}"),
         }
     }
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     w.console(0).trim_end().to_string()
 }
 

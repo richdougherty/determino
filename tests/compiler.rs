@@ -181,7 +181,7 @@ fn compiled_code_gives_one_thread_the_same_on_arm() {
         for n in [0, 30, 60] {
             let mut w = w.clone();
             compile_all(&mut w, &mut last, n);
-            w.finish().unwrap();
+            w.run_cooperative(u64::MAX).unwrap();
             same(&w, &expected);
         }
     }
@@ -322,7 +322,7 @@ fn outcomes(mut w: World) -> BTreeSet<String> {
         assert!(seen.len() < 5000, "too many states");
         let ends = [stands[0].contains(".r = "), stands[1].contains(".s = ")];
         if ends == [true; 2] {
-            w.finish().unwrap();
+            w.run_cooperative(u64::MAX).unwrap();
             out.insert(w.console(0).trim().to_string());
             continue;
         }
@@ -547,7 +547,7 @@ fn both_read_nothing(name: &str, memory: &str, quirks: &[(&str, bool)]) -> bool 
         }
     }
     while !w.run_until(B, ".s = ").unwrap() && w.step(Step::Drain(0, 0, B.2)).unwrap() {}
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     w.console(0).starts_with("0,0")
 }
 
@@ -596,7 +596,7 @@ fn c2s_atomic_add_doesnt_acquire_on_arm_if_nobody_takes_what_it_gives() {
             w.must_step(step(A)).unwrap();
         }
         let is = w.step(Step::Older(0, 0, A.2, 1)).unwrap();
-        w.finish().unwrap();
+        w.run_cooperative(u64::MAX).unwrap();
         assert_eq!(w.console(0).trim(), if is { "0 6" } else { "1 6" }, "{name}, {memory}");
         is
     };
@@ -611,7 +611,7 @@ fn c2s_atomic_add_doesnt_acquire_on_arm_if_nobody_takes_what_it_gives() {
 fn c2s_atomic_adds_give_what_javas_loops_do() {
     let mut w = two_threads("AddsLongs", "plain");
     compile(&mut w, "Moves$AddsLongs.a()I", 0, 0);
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0).trim(), format!("4 {}", (1i64 << 40) + 4));
 }
 
@@ -745,7 +745,7 @@ fn a_load_behind_a_region_can_be_made_before_the_unlock() {
             until(&mut w, t, " Moves$");
             until(&mut w, t, " unlock");
         }
-        w.finish().unwrap();
+        w.run_cooperative(u64::MAX).unwrap();
         found.insert((n.is_some(), w.console(0).trim().to_string()));
     }
     let neither = |compiled| found.contains(&(compiled, "0,0 11".to_string()));
@@ -849,7 +849,7 @@ fn a_loop_that_waits_for_a_plain_field_goes_on_for_ever_until_its_code_is_thrown
     let m = method(&w, name);
     w.must_step(Step::Discard(0, 0, m)).unwrap();
     assert!(comes_out(&mut w));
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), "1,1 10\n");
 }
 
@@ -908,14 +908,14 @@ fn what_c1_makes_gives_one_thread_what_the_interpreter_does() {
         for name in QUICK {
             compile_quickly(&mut w, &format!("Quick.{name}"), 0);
         }
-        w.finish().unwrap();
-        usual.finish().unwrap();
+        w.run_cooperative(u64::MAX).unwrap();
+        usual.run_cooperative(u64::MAX).unwrap();
         assert_eq!(w.console(0), usual.console(0));
         let (mut w, expected) = second_round(memory);
         for name in METHODS {
             compile_quickly(&mut w, &full(name), 0);
         }
-        w.finish().unwrap();
+        w.run_cooperative(u64::MAX).unwrap();
         same(&w, &expected);
     }
 }
@@ -950,7 +950,7 @@ fn whole_programs_print_the_same_with_every_method_compiled_by_c1() {
     {
         let mut w = java(main, "plain");
         let mut usual = w.clone();
-        usual.finish().unwrap();
+        usual.run_cooperative(u64::MAX).unwrap();
         // Once at the beginning, and again when more has been called for the first time.
         for lines in [0, 3] {
             while w.console(0).lines().count() < lines && w.can().unwrap().contains(&step(MAIN)) {
@@ -965,7 +965,7 @@ fn whole_programs_print_the_same_with_every_method_compiled_by_c1() {
             }
             assert!(made > 100, "{main}: {made}");
         }
-        w.finish().unwrap();
+        w.run_cooperative(u64::MAX).unwrap();
         assert_eq!(w.console(0), usual.console(0), "{main}");
     }
 }
@@ -979,7 +979,7 @@ fn whole_programs_print_the_same_with_every_method_compiled_by_c2() {
     {
         let start = java(main, "plain");
         let mut usual = start.clone();
-        usual.finish().unwrap();
+        usual.run_cooperative(u64::MAX).unwrap();
         for n in 0..std::env::var("SEEDS").map_or(1, |t| t.parse().unwrap()) {
             let mut w = start.clone();
             for lines in [0, 3] {
@@ -1000,7 +1000,7 @@ fn whole_programs_print_the_same_with_every_method_compiled_by_c2() {
                 println!("{main}: {made} compiled");
                 assert!(made > 100, "{main}: {made}");
             }
-            w.finish().unwrap();
+            w.run_cooperative(u64::MAX).unwrap();
             assert_eq!(w.console(0), usual.console(0), "{main}, {n}, {last}");
         }
     }
@@ -1011,7 +1011,7 @@ fn whole_programs_print_the_same_with_every_method_compiled_by_c2() {
 fn a_thread_goes_over_to_what_c1_made_of_a_loop() {
     let mut w = java("Quick", "plain");
     let mut usual = w.clone();
-    usual.finish().unwrap();
+    usual.run_cooperative(u64::MAX).unwrap();
     while !w.machines[0].processes[0].whereabouts(0).contains("Quick.kinds") {
         w.must_step(step(MAIN)).unwrap();
     }
@@ -1019,7 +1019,7 @@ fn a_thread_goes_over_to_what_c1_made_of_a_loop() {
     assert!(at > 0);
     w.must_step(Step::Quick(0, 0, method, at)).unwrap();
     w.must_step(Step::Over(0, 0, 0)).unwrap();
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), usual.console(0));
 }
 
@@ -1039,7 +1039,7 @@ fn c1_gives_a_thread_its_own_old_value_over_a_volatile_load_that_shows_a_newer_o
         }
         assert!(w.run_until(MAIN, ".w = 1").unwrap());
         w.run_thread(OTHER).unwrap();
-        w.finish().unwrap();
+        w.run_cooperative(u64::MAX).unwrap();
         assert_eq!(w.console(0).lines().nth(4), Some(seen));
     }
 }
@@ -1065,7 +1065,7 @@ fn c1_leaves_out_a_zero_that_should_write_over_another_threads_value() {
         }
         until(&mut w, MAIN, ".v ");
         w.run_thread(WRITER).unwrap();
-        w.finish().unwrap();
+        w.run_cooperative(u64::MAX).unwrap();
         assert_eq!(w.console(0).lines().last(), Some(last));
     }
 }
@@ -1103,7 +1103,7 @@ fn accesses_by_a_var_handle_give_in_compiled_code_what_a_real_jvm_prints() {
             for m in MODES {
                 compile(&mut w, &format!("Modes.{m}"), 0, any(&mut last, bits));
             }
-            w.finish().unwrap();
+            w.run_cooperative(u64::MAX).unwrap();
             assert_eq!(w.console(0), expected, "{memory}");
         }
     }
@@ -1192,10 +1192,10 @@ fn a_trace_tells_of_the_methods_that_were_taken_in() {
         assert_eq!(number > 0, takes);
         let mut w = w.clone();
         compile(&mut w, &a, 0, number);
-        w.finish().unwrap();
+        w.run_cooperative(u64::MAX).unwrap();
         assert_eq!(w.console(0).trim(), "aa 1");
     }
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
 }
 
 /// Two elements that a loop stores one after the other reach another thread in either order, if C2 stores several at once.

@@ -21,8 +21,8 @@ pub mod thread_info;
 pub mod windows;
 
 pub use crate::guest::calls::flags;
+pub(crate) use crate::guest::calls::MOST_OPEN;
 pub use faults::FileChange;
-pub(crate) use open::MOST_OPEN;
 pub use open::{Call, Open, Thing};
 pub use process::{Body, Process, Program, Thread};
 
@@ -218,7 +218,7 @@ impl Machine {
         for (memory, program) in programs.chain(self.starts.iter_mut().map(|s| (&mut s.0, &mut s.1))) {
             if let Program::Jvm(j) = program {
                 is_there(j.version.0)?;
-                if on && !q.is_of(j.flavour) {
+                if on && !j.flavour.can_have(q) {
                     return Err(format!("{} hasn't {name}", j.flavour.name()));
                 }
                 set(&mut j.quirks);
@@ -242,7 +242,7 @@ impl Machine {
         let is_last = |i: usize| i + 1 == all.len();
         let can = |q: Quirk| {
             let mut those = all.iter().enumerate().filter(|(i, _)| q.is_the_systems() == is_last(*i));
-            those.any(|(_, (v, flavour, _))| q.is_of(*flavour) && q.can_be_had(*v, self.system))
+            those.any(|(_, (v, flavour, _))| flavour.can_have(q) && q.can_be_had(*v, self.system))
         };
         let has = |q: Quirk| all.iter().any(|(.., those)| those.contains(&q));
         QUIRKS.iter().filter(|q| can(q.quirk)).map(|q| (q.name, has(q.quirk))).collect()
@@ -311,7 +311,7 @@ impl Machine {
                 return Err(format!("{name} is here only for Linux on 64 bits"));
             }
             j.becomes(flavour);
-            let has = |q: &Quirk| !q.is_the_systems() && q.is_of(flavour) && q.is_from_the_start();
+            let has = |q: &Quirk| !q.is_the_systems() && flavour.can_have(*q) && q.is_from_the_start();
             j.quirks = QUIRKS.iter().map(|q| q.quirk).filter(has).collect();
         }
         let memories = self.processes.iter_mut().map(|p| &mut p.memory).chain(self.starts.iter_mut().map(|s| &mut s.0));

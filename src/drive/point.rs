@@ -1,5 +1,6 @@
 //! Places in a program: where a thread is to stop.
 
+use crate::drive::inspect::Inspects;
 use crate::drive::Who;
 use crate::guest::{Request, Stop};
 use crate::jvm::link::ABSTRACT;
@@ -259,10 +260,10 @@ impl Point {
         let class = class.split(" of loader ").next().unwrap_or(&class);
         let is = |wanted: &str| is_method(&m.name, wanted);
         match self {
-            Point::Method(wanted) | Point::CalledFrom(wanted, _) if is(wanted) || jvm.implements(m, wanted) => {
+            Point::Method(wanted) | Point::CalledFrom(wanted, _) if is(wanted) || implements(jvm, m, wanted) => {
                 Some((0..m.code.len()).map(|at| at == 0).collect())
             }
-            Point::Returns(wanted) if is(wanted) || jvm.implements(m, wanted) => {
+            Point::Returns(wanted) if is(wanted) || implements(jvm, m, wanted) => {
                 let returns =
                     |i: &Ins| matches!(i, Ins::Return | Ins::ReturnValue | Ins::ReturnCut(_) | Ins::ReturnWide);
                 Some(m.code.iter().map(returns).collect()).filter(|b: &Vec<bool>| b.contains(&true))
@@ -581,17 +582,15 @@ impl World {
     }
 }
 
-impl Jvm {
-    /// Whether a method is what comes of a call of the wanted one, which has no code itself.
-    pub(super) fn implements(&self, m: &Method, wanted: &str) -> bool {
-        let (_, name, descriptor) = parted(&m.name);
-        name == parted(wanted).1
-            && self.methods.iter().any(|w| {
-                let (_, n, d) = parted(&w.name);
-                let is_it = w.flags & ABSTRACT != 0 && n == name && d == descriptor && is_method(&w.name, wanted);
-                is_it && self.is_a(m.class, w.class)
-            })
-    }
+/// Whether a method is what comes of a call of the wanted one, which has no code itself.
+pub(super) fn implements(jvm: &Jvm, m: &Method, wanted: &str) -> bool {
+    let (_, name, descriptor) = parted(&m.name);
+    name == parted(wanted).1
+        && jvm.methods.iter().any(|w| {
+            let (_, n, d) = parted(&w.name);
+            let is_it = w.flags & ABSTRACT != 0 && n == name && d == descriptor && is_method(&w.name, wanted);
+            is_it && jvm.is_a(m.class, w.class)
+        })
 }
 
 #[cfg(test)]
