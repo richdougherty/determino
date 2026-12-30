@@ -98,13 +98,15 @@ export class World {
    *
    * until: a point (`"Till.pay"`, `"Till.pay:12"`, `"store Till.balance"`...), several, or a Map from threads to points.
    * hold: threads, their names or patterns such as "pool-*", and "disk", "network" or "time".
+   * holdAt: points as for `until`; a thread that reaches one of them stands still from then on, and `held` of the result lists them.
    * nextHit: true, or the threads that go on from a point where they stand already.
    * only, maxSteps, seconds, turn, chaos: as in Python.
    */
   run(options = {}) {
     if (typeof options === "string" || Array.isArray(options) || options instanceof Map) options = { until: options };
-    const { until, hold, only, maxSteps = 100_000_000, seconds, turn, chaos, nextHit = false } = options;
-    const points = pointsOf(until);
+    const { until, hold, holdAt, only, maxSteps = 100_000_000, seconds, turn, chaos, nextHit = false } = options;
+    // A point of `until` comes first where a thread stands at one of each.
+    const asked = pointsOf(until), points = [...asked, ...pointsOf(holdAt)], stopped = [];
     const held = [], named = [], parts = new Set();
     for (const h of list(hold)) {
       if (h instanceof Thread) held.push(h.id);
@@ -127,10 +129,18 @@ export class World {
         seconds: parts.has("time") ? 0 : seconds === undefined ? undefined : Math.max(0, seconds - gone),
         holdNetwork: parts.has("network"), holdDisk: parts.has("disk"), past,
       });
-      past = [];
       steps += ended.steps;
       gone += ended.seconds;
       for (const t of ended.stepsByThread) tally.set(t.thread, (tally.get(t.thread) ?? 0) + t.steps);
+      // Those that took steps have left where they stood.
+      past = past.filter((t) => !tally.has(t));
+      if (ended.reason === "reached" && ended.point >= asked.length) {
+        stopped.push(ended.thread);
+        held.push(ended.thread);
+        if (steps < maxSteps) continue;
+        ended.reason = "limit";
+        ended.thread = ended.point = null;
+      }
       const server = ended.reason === "scripted" && this.#servers.get(ended.thread.split("/", 2).join("/"));
       if (server) {
         server.serve();
@@ -138,7 +148,7 @@ export class World {
         ended.reason = "limit";
       }
       const stepsByThread = [...tally].map(([thread, steps]) => ({ thread, steps }));
-      return new Ended(this, { ...ended, steps, seconds: gone, stepsByThread }, points);
+      return new Ended(this, { ...ended, steps, seconds: gone, stepsByThread, held: stopped }, asked);
     }
   }
 
@@ -191,9 +201,12 @@ export class World {
     this.#native.observe(on);
   }
 
-  /** Looks for data races from now on. A world with a history doesn't need it. */
-  detectRaces(on = true) {
-    this.#native.detectRaces(on);
+  /**
+   * Looks for data races from now on. A world with a history doesn't need it. With packages or classes, such as `["org.example.cache"]`,
+   * only accesses by their methods and accesses to their objects are noted, which takes much less memory.
+   */
+  detectRaces(on = true, packages = []) {
+    this.#native.detectRaces(on, packages);
   }
 
   /**
@@ -428,6 +441,7 @@ export class Ended {
     this.steps = ended.steps;
     this.seconds = ended.seconds;
     this.stepsByThread = ended.stepsByThread.map((t) => ({ thread: world.thread(t.thread), steps: t.steps }));
+    this.held = ended.held.map((t) => world.thread(t));
     this.diagnostics = ended.diagnostics;
   }
 

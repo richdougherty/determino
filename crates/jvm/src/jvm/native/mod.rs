@@ -154,6 +154,29 @@ impl Jvm {
         }
     }
 
+    /// Its field that says whether it is a daemon.
+    pub(crate) fn daemon(&self) -> &'static str {
+        if self.has_openj9s_thread() {
+            "isDaemon"
+        } else {
+            "daemon"
+        }
+    }
+
+    /// The field of a Thread that isn't 0 while it lives.
+    pub fn handle(&self) -> &'static str {
+        if self.has_openj9s_thread() {
+            "threadRef"
+        } else {
+            "eetop"
+        }
+    }
+
+    /// In OpenJ9's library for 17 the whole class `Thread` is its own.
+    pub(crate) fn has_openj9s_thread(&self) -> bool {
+        self.is_semeru && self.version.is_earlier()
+    }
+
     /// The constructor of 17 takes the priority of the current thread, and of these there is none before.
     pub(super) fn takes_priority(&mut self, thread: u16) -> Vec<Ins> {
         if self.version.is_earlier() {
@@ -186,7 +209,7 @@ impl Jvm {
         // Where a thread ends, as HotSpot has it: whoever joins it waits on its monitor.
         let mut end = vec![Local(0), self.refer(call(SPECIAL, THREAD, "exit()V")), Local(0), Enter, Local(0)];
         end.extend([self.holder(), Const(2)]);
-        end.extend([self.put_status(), Local(0), ConstWide(0), self.put(THREAD, "eetop", "J")]);
+        end.extend([self.put_status(), Local(0), ConstWide(0), self.put(THREAD, self.handle(), "J")]);
         let notify = Call(self.notify(true));
         end.extend([Local(0), notify, Local(0), Leave, Return]);
         if self.is_semeru {
@@ -219,7 +242,7 @@ impl Jvm {
         let named = "<init>(Ljava/lang/ThreadGroup;Ljava/lang/String;)V";
         let mut code = vec![Last, self.refer(Ref::New(THREAD.into())), Dup(1, 0), SetLocal(2), SetCurrentThread];
         code.extend(self.takes_priority(2));
-        code.extend([Local(2), ConstWide(1), self.put(THREAD, "eetop", "J"), Local(2), Local(0)]);
+        code.extend([Local(2), ConstWide(1), self.put(THREAD, self.handle(), "J"), Local(2), Local(0)]);
         code.extend([self.refer(Ref::Text("DestroyJavaVM".into())), self.refer(call(SPECIAL, THREAD, named))]);
         code.extend(self.status(RUNNABLE));
         code.push(self.refer(call(STATICALLY, "java/lang/Shutdown", "shutdown()V")));
@@ -272,7 +295,7 @@ impl Jvm {
             SetLocal(3),
             Local(0),
             ConstWide(1),
-            self.put(THREAD, "eetop", "J"),
+            self.put(THREAD, self.handle(), "J"),
         ]);
         code.extend(self.takes_priority(0));
         code.extend([Local(0), Local(1), self.refer(Ref::Text("main".into()))]);
@@ -342,13 +365,13 @@ impl Jvm {
         if matches!(method, "registerNatives()V" | "initIDs()V") {
             return Some(vec![Return]);
         }
+        if self.is_semeru && semeru::is_java_there(class, method) {
+            return None;
+        }
         if self.version.is_earlier() {
             if let Some((class, method)) = older::name_in_21(class, method) {
                 return self.native_of(&class, &method);
             }
-        }
-        if self.is_semeru && semeru::is_java_there(class, method) {
-            return None;
         }
         self.native_of(class, method)
     }

@@ -114,7 +114,7 @@ impl Jvm {
     ) -> Result<(u32, usize), Trouble> {
         let class = self.shown_class(c);
         let Some((k, i, is_static)) = self.resolve_field(c, name, descriptor) else {
-            let what = match self.version.is_earlier() {
+            let what = match self.version.is_earlier() && self.flavour == Flavour::HotSpot {
                 true => name.into(),
                 false => self.flavour.no_field(&class, &type_shown(descriptor), name),
             };

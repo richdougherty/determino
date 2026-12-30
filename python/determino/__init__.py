@@ -39,9 +39,11 @@ from ._served import Connection, DatagramPeer, Server
 from ._replayed import Replayed, lines, mysql_packets
 from ._scripted import File, ScriptedProcess
 from ._thread import Hold, DeadLocal, Conflict, Thread, AccessSummary, Accesses
+from ._tried import TriedOrder, TriedRace
 from ._usage import ClockState, HeapUsage, Instruction, MonitorState
 from ._values import Array, Call, Object, address, class_name, fields
 from ._views import View, Views
+from ._traced import DelayedHit, DelayedHits, Hit
 from ._world import Access, Ended, Fault, LoggedAccess, LostUpdate, Race, Rest, Traffic, Waits, World
 
 
@@ -101,6 +103,9 @@ __all__ = [
     "JavaException",
     "Instruction",
     "LostUpdate",
+    "DelayedHit",
+    "DelayedHits",
+    "Hit",
     "Machine",
     "MonitorState",
     "NativeAccessError",
@@ -119,6 +124,8 @@ __all__ = [
     "Process",
     "Profile",
     "Race",
+    "TriedRace",
+    "TriedOrder",
     "Replayed",
     "Reply",
     "Rest",

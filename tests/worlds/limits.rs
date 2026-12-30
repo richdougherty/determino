@@ -1,7 +1,7 @@
 //! Where the stack, the heap or the system's threads end.
 
 use crate::support::*;
-use determino::drive::{java_machine_on, Point, Run};
+use determino::drive::{java_machine_on, started, Point, Run};
 use determino::jvm::image::Image;
 use determino::jvm::limits::Fails;
 use determino::memory::Memory;
@@ -191,6 +191,42 @@ fn with_a_size_for_new_objects_the_heap_is_collected_again_and_again() {
         w.run_cooperative(u64::MAX).unwrap();
         assert_eq!(w.console(0), expected, "{option:?}");
     }
+}
+
+/// OpenJ9's space for new objects: half of it is for those that survive. Which options count depends on the policy.
+#[test]
+fn openj9_collects_after_half_of_its_nursery() {
+    let machine = |jvm: &str| {
+        let jdk = Image::of_this_computer().unwrap();
+        let mut m = java_machine_on(jdk, "m0", Memory::plain(), Path::new(CLASSES), None, "Renews").unwrap();
+        m.set_jvm(jvm).unwrap();
+        m
+    };
+    let renewed = |options: &[&str]| {
+        let mut m = machine("openj9");
+        for o in options {
+            m.add_option(o).unwrap();
+        }
+        let mut w = World { machines: vec![started(m).unwrap()], ..World::default() };
+        w.run_cooperative(u64::MAX).unwrap();
+        w.console(0).to_string()
+    };
+    for options in [&["-Xmn512k"][..], &["-Xmns512k", "-Xmnx1m"], &["-Xmns256k", "-Xgcpolicy:balanced"]] {
+        assert_eq!(renewed(options), "renewed 4 times\n", "{options:?}");
+    }
+    let without = [
+        &["-Xmnx256k"][..],
+        &["-XX:NewSize=256k"],
+        &["-Xmn256k", "-Xgcpolicy:optthruput"],
+        &["-Xgcpolicy:balanced", "-Xmn256k"],
+    ];
+    for options in without {
+        assert_eq!(renewed(options), "renewed 0 times\n", "{options:?}");
+    }
+    let mut openj9 = machine("openj9");
+    openj9.add_option("-Xmn1m").unwrap();
+    assert!(openj9.add_option("-Xmnx2m").unwrap_err().contains("-Xmn and -Xmnx cannot both be specified"));
+    assert!(machine("hotspot").add_option("-Xmns1m").is_err());
 }
 
 /// Without a word about it a JVM takes a quarter of the machine's memory, which has 8 GB.

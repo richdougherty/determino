@@ -1,6 +1,6 @@
 //! A JVM's objects: how they are made, where their parts are, and what there is at an address.
 
-use crate::guest::{stop, Bytes, Request, Stop};
+use crate::guest::{stop, Bytes, Request, Stop, NATIVE_MEMORY_ERROR};
 use crate::jvm::intrinsics::{Intrinsic, Way};
 use crate::jvm::layout::{Width, OUTSIDE};
 use crate::jvm::link::class_in;
@@ -484,8 +484,9 @@ impl Jvm {
         if object == 0 {
             return Ok(self.marked(at as u64, count as u64));
         }
-        let no = || Err(Stop(format!("Unsafe with {count} bytes at {offset} of {object}")).into());
-        let Ok(o) = self.object(object) else { return no() };
+        let Ok(o) = self.object(object) else {
+            return Err(Stop(format!("Unsafe with {count} bytes at {offset} of {object}")).into());
+        };
         let header = self.header();
         let at = match &o.kind {
             Kind::Array(_) => {
@@ -503,7 +504,24 @@ impl Jvm {
             _ => (header as u64, (self.classes[o.class as usize].size.max(header) - header) as u64),
         };
         if at < 0 || (at as u64) < o.at + from || at as u64 + count as u64 > o.at + from + size {
-            return no();
+            let class = told(&self.classes[o.class as usize].name);
+            let (named, first) = match &o.kind {
+                Kind::Array(n) => {
+                    let each = self.classes[o.class as usize].each;
+                    (class.replacen("[]", &format!("[{n}]"), 1), self.offset_of_first(each))
+                }
+                _ => (class, from),
+            };
+            let its =
+                if size == 0 { "which has no".into() } else { format!("offsets {first} to {}", first + size - 1) };
+            let its = match &o.kind {
+                Kind::Array(_) if size == 0 => format!("{its} elements"),
+                Kind::Array(_) => format!("whose elements are at {its}"),
+                _ if size == 0 => format!("{its} fields"),
+                _ => format!("whose fields are at {its}"),
+            };
+            let what = format!("access of {count} bytes at offset {offset} in {named}@{object}, {its}");
+            return Err(Stop(format!("{NATIVE_MEMORY_ERROR}out of bounds: {what}")).into());
         }
         Ok(at as u64)
     }

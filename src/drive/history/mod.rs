@@ -169,6 +169,12 @@ impl History {
         self.kept.values_mut().for_each(|w| w.detect_races(on));
     }
 
+    /// The same, as [`World::detect_races_in`].
+    pub fn detect_races_in(&mut self, packages: &[String]) {
+        self.now.detect_races_in(packages);
+        self.kept.values_mut().for_each(|w| w.detect_races_in(packages));
+    }
+
     /// [`World::tag`], which changes nothing of the world itself.
     pub fn tag(&mut self, of: (u32, u32), object: u64, name: &str) {
         self.now.tag(of, object, name);

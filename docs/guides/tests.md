@@ -97,6 +97,28 @@ You can also steer multiple threads with `world.run`:
 - `world.run(hold=["pool-*"])` holds every thread whose name matches the pattern, including threads that start during the run, such as the workers of a thread pool.
 - `world.run(until=..., next_hit=True)` lets a thread already at the point pass it, and stops the next time a thread reaches the point. Without `next_hit`, such a run ends immediately after 0 steps.
 
+### Hold each thread at a point
+
+`world.run(hold_at=point)` holds each thread that reaches the point from then on, while the other threads continue. `ended.held` lists the held threads in the order they arrived. Use it to bring several threads to the same place, or to keep one thread at a line while the run continues:
+
+```python
+world = determino.World()
+jvm = world.java("classes", "Queue")
+ended = world.run(hold_at="Queue.take")               # both takers stand before the lock, and the bread is put
+print([thread.name for thread in ended.held])
+world.run()
+print(jvm.console)
+```
+
+```text
+['taker', 'late']
+taker got bread
+```
+
+`putter` was not held, so it had called `notify` before a thread waited. `taker` still finds the bread, and `late` waits for the next one.
+
+`hold_at` takes the same forms as `until`: one point, several points, or a dict that maps threads to their points. The threads are held only during this run. Pass `hold=ended.held` to the next run to keep them held.
+
 ### Find where two threads meet
 
 To choose where to hold a thread, check what each thread would touch. `thread.accesses(point)` runs the thread alone in a copy of the world until the point and returns the values it loads and stores and the monitors it uses. `conflicts_with` compares two such results and lists the places where the thread order can matter: values that at least one of them stores to, and monitors that both use.
@@ -166,7 +188,22 @@ java.util.ArrayList@449896.size: store by ann at java.util.ArrayList.add:457 fro
 
 The rules are those of the Java memory model. Monitors, volatile accesses, compare-and-swaps, `VarHandle` modes, and `Thread.start` order accesses. `count` is not listed because both threads take the monitor. It does not matter which access came first in this run, so one plain run is often enough. However, only accesses that the run made are compared. Code that did not run shows nothing, and two threads that happened to use a lock one after the other are ordered by it. Try other schedules with `chaos`.
 
+In a large program, name the package under test: `world.detect_races(package="org.example.cache")`. The world then notes only accesses by the methods of that package and accesses to its objects, but all locks and volatile accesses still order the threads. Without `package`, it keeps a note of some 300 bytes for each field and array element that the program has touched and can still reach, which can take several gigabytes for a server.
+
+`world.races_report("org.example")` prints the races and the [updates that can be lost](#list-the-updates-that-can-be-lost) of a package, with one line for each field and pair of places and the most frequent last. `races` and `lost_updates` accept `package=` too.
+
 A race is not always a fault, and a program without data races can still have the wrong order. For example, a check and an update in two `synchronized` blocks do not race. To see what a race can lead to, hold one thread at `race.first` and run the other. Intentional races within the JDK's own concurrent classes are left out.
+
+One run shows a race whichever access came first in it, unless something in that run ordered the two accesses. Locks and tables that the JVM uses on its own to load a class or link a lambda, that is, with a frame of loading or linking between the program's method and the lock, order nothing here, because which thread uses them first is chance. Class initialization orders threads, as the Java language specification says. So does a lock that both threads take for another purpose, for example to print. If a race that you expect is missing, let both threads arrive before either goes on:
+
+```python
+world = determino.World()
+world.java("classes", "Bakery")
+first = world.run_to("Bakery.order")
+world.run(until="Bakery.order", hold=[first])
+world.detect_races()
+world.run()
+```
 
 ### List the updates that can be lost
 
@@ -216,8 +253,41 @@ print(start.machines[0].console)
 
 The console shows `9`.
 
+[`world.try_race`](#try-the-other-orders-of-a-race) does this for every entry.
+
 `lost_updates` considers values whose accesses are all volatile, or all under one monitor or `ReentrantLock`. That includes `count++` on a volatile field and `set(get() + 1)` on an `AtomicInteger`. It does not list a thread that reads the value again under the lock before writing. It also does not list a compare-and-swap. An entry is a possibility, not a verdict: the written value may not depend on the value that was read.
 
+### Try the other orders of a race
+
+`world.try_race(race, outcome)` checks whether the other orders of a race change the outcome. Many races do no harm. This method runs the program once for each other order of the two accesses and compares the outcomes. Pass an entry from `races()` or `lost_updates()`, and an `outcome` function that runs the program to its end and returns what matters:
+
+```python
+world = determino.World()
+world.java("classes", "Stock")
+watched = world.copy()
+watched.detect_races()
+watched.run()
+
+def left(world):
+    world.run()
+    return world.machines[0].console
+
+for race in watched.races() + watched.lost_updates():
+    print(world.try_race(race, left))
+```
+
+```text
+Stock.left: load by ann at Stock.left:3, step 1236; store by ann at Stock.setLeft:4, step 1246; in between: store by bob at Stock.setLeft:4, step 1386
+2 orders; 2 differ from the baseline '8\n'
+ann held between its load at Stock.left:3 and its store at Stock.setLeft:4, the others go past the other access: '9\n'
+ann held between its load at Stock.left:3 and its store at Stock.setLeft:4, the others go until they all wait: '9\n'
+```
+
+In each run, determino holds one thread just before its access. The other threads continue until one of them performs the other access, or until they all wait: for the held thread, for one another, or for time to pass. The held thread then continues, and `outcome` runs the rest. `tried.different` lists the runs whose outcome differs from the baseline. `run.unreached` explains why an order could not be reached, for example because the other thread waits for the held thread.
+
+For a lost update, the thread is held after its load, at a moment when it does not hold the lock that the other thread needs.
+
+The entry must come from a plain `run()` on a copy of the same world, because `try_race` replays that run up to the access. For a program that never ends, such as a server, let both run for a set time, for example `world.run(seconds=5)`. It tries at most three orders per entry and does not search. If no run differs, these orders did no harm in this program. The race can still do harm with other data or together with another race.
 ### List every access to a field
 
 `world.access_log` shows how a field got its value. It lists every load and store of the field so far, with the thread, the line, and the value:
@@ -246,6 +316,71 @@ Each line starts with the step number. Both threads loaded `10`, so one sale is 
 
 `world.history = True` records the steps of the run, and `access_log` replays them. This does not slow down the run itself. `"store Stock.left"` lists only stores. `"Till.balance"` lists that field in every object of the class. `"int[]"` lists the elements of all `int` arrays. A load is marked `stale` if it returned an older value than the last store wrote, for example because that store is still in another thread's [store buffer](memory-order.md).
 
+### List every hit of a point
+
+`world.trace(point)` runs a copy of the world and lists each time a thread reaches a point. It calls `show` with the thread at the point, and `when` selects which hits to include. The example uses a shop with two clerks who check the stock and then record the sale:
+
+```java
+class Shop {
+    static int stock = 1;
+    static int sold;
+
+    static synchronized boolean inStock() { return stock > 0; }
+    static synchronized void record(String customer) { stock--; sold++; }
+
+    static void serve(String customer) {
+        if (inStock()) {
+            record(customer);
+        }
+    }
+
+    public static void main(String[] args) throws Exception {
+        Thread ann = new Thread(() -> serve("Dora"), "ann"), bob = new Thread(() -> serve("Eli"), "bob");
+        ann.start();
+        bob.start();
+        ann.join();
+        bob.join();
+        System.out.println("sold " + sold + ", stock " + stock);
+    }
+}
+```
+
+```python
+world = determino.World()
+world.java("classes", "Shop")
+for hit in world.trace("Shop.inStock", show=lambda thread: thread.calls[1].line):
+    print(hit.number, hit.thread, hit.location, hit.shown)
+```
+
+`world.run` and `world.run_to` also accept `when`. A thread for which `when` returns false continues past the point:
+
+```python
+world.run_to("Shop.record", when=lambda thread: thread.evaluate("customer") == "Dora")
+```
+
+### Delay each hit of a point
+
+`world.each_delayed_hit(point, outcome)` runs the program once for each hit of a point. In each run, it holds the thread that reaches the point until the other threads are idle. Then the held thread continues, and `outcome` finishes the run:
+
+```python
+def said(world):
+    world.run()
+    return world.machines[0].console.strip()
+
+start = determino.World()
+start.java("classes", "Shop")
+print(start.each_delayed_hit("Shop.record", said))
+```
+
+```text
+1 run with one hit delayed, 1 differs from the baseline 'sold 1, stock 0'
+  hit 1, ann held at Shop.record:6: 'sold 2, stock -1'
+```
+
+Choose a point where a step of the program may arrive late: putting a message in a queue, writing to a journal, or storing a result. For messages between threads, choose the point where the sender puts the message in the queue. Holding the thread that handles messages delays all of them and preserves their order.
+
+While the thread is held, time advances as far as the other threads need, so their timeouts expire. Pass `seconds=0` to see only what the other threads can do immediately. Use `when` to select hits, and `most` to limit their number (100 by default).
+
 ### What it costs
 
 A run with race detection takes the same steps as a run without it, but about three times more slowly.
@@ -260,6 +395,39 @@ A run with race detection takes the same steps as a run without it, but about th
 - `ended.diagnostics` lists possible reasons why a run reached none of its points, and printing `ended` includes them. For example, a misspelled method gives `<idle after 5210 steps; Till has no method pai: did you mean pay?>`, and a thread that is waiting for a lock of a held thread gives `bob waits for Till@4711, held by ann, which is not runnable`. Only names in loaded classes are checked, so an entry about a class that the program loads later is not an error.
 - `print(world.where())` prints one line for each thread: its name, whether it can go or what it waits for, and its innermost two calls outside the JDK.
 - `thread.on_stack("Till.pay")` is true if the thread is inside a call to that method.
+
+### Find out why a run does not end
+
+A run that reaches its step limit names each thread that is busy-waiting: a thread repeating the same steps without changing the program state. The message reports the line of the loop and the values that the loop reads:
+
+```java
+class Poller {
+    static volatile boolean ready;
+
+    static void await() {
+        while (!ready) {
+            Thread.onSpinWait();
+        }
+    }
+
+    public static void main(String[] args) {
+        new Thread(Poller::await, "poller").start();
+    }
+}
+```
+
+```python
+world = determino.World()
+world.java("classes", "Poller")
+ended = world.run(max_steps=1_000_000)
+print(*ended.diagnostics)
+```
+
+```text
+poller is busy-waiting at Poller.await:5, reading Poller.ready = false
+```
+
+The reported value is what another thread has to change. `print(ended)` shows the same text after the reason and the number of steps. A loop that counts its turns, or makes any other lasting change, is not reported. Runs of fewer than 100,000 steps are not reported either.
 
 ## Test both the fault and its fix
 

@@ -346,3 +346,22 @@ fn a_run_as_a_line_is_the_same_run() {
         assert!(wrong.parse::<Line>().is_err(), "{wrong}");
     }
 }
+
+/// What a run keeps to find races follows the objects that are still there, and not all that it ever made.
+#[test]
+fn the_accesses_to_objects_that_nobody_can_reach_are_dropped_and_the_races_stay() {
+    let mut whole = buffers("x86").world().clone();
+    whole.detect_races(true);
+    let mut swept = whole.clone();
+    let part = Run { most: 500, ..Run::default() };
+    let mut dropped = 0;
+    while whole.run(&part).unwrap().0 == Ended::Long {
+        swept.run(&part).unwrap();
+        let (before, after) = swept.sweep_races();
+        dropped += before - after;
+    }
+    swept.run(&part).unwrap();
+    assert!(!whole.races().is_empty());
+    assert_eq!(whole.races(), swept.races());
+    assert!(dropped > 100, "{dropped}");
+}

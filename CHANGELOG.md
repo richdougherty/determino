@@ -1,5 +1,35 @@
 # Changes
 
+## 0.98.0, 31 December 2026
+
+- `world.try_race(race, outcome)` runs a program once for each [other order of the two accesses](docs/guides/tests.md#try-the-other-orders-of-a-race) of a data race or a possible lost update, and shows which orders change the outcome.
+- `world.each_delayed_hit(point, outcome)` runs a program [once for each time a thread reaches a point](docs/guides/tests.md#delay-each-hit-of-a-point), holds the thread there until the other threads are idle, and lists the runs with a different outcome.
+- `world.trace(point)` lists [each time a thread reaches a point](docs/guides/tests.md#list-every-hit-of-a-point), showing the thread, the line, and a value chosen by the script.
+- `world.run(until=point, when=condition)` stops only if the condition returns true for the thread at the point.
+- `world.races_report("org.example")` prints the data races and possible lost updates of a package, one line for each field and pair of places. `races` and `lost_updates` also accept `package=`.
+- `world.races()` [lists data races](docs/guides/tests.md#list-the-data-races-of-a-run) without counting locks that the JVM takes on its own while loading a class or linking a lambda as an order between two threads.
+- `world.detect_races(package="org.example")` also records accesses within the JDK's XML parser and other `com.sun` and `javax` code called by a method of the package, such as a single `DocumentBuilder` shared by two threads.
+- The [Find a bug in a library](docs/guides/find-bugs.md) guide maps each question to the call that answers it.
+- A run that reaches its step limit names each thread that is [busy-waiting](docs/guides/tests.md#find-out-why-a-run-does-not-end), along with the line of the loop and the values it reads: `poll is busy-waiting at Poller.await:5, reading Poller.ready = false`.
+- An IBM Semeru JDK 17 runs with `jvm="openj9"`, using OpenJ9's own `Thread` class.
+- **Changed:** with OpenJ9, an interrupt leaves no permit for a later [`LockSupport.park`](docs/reference/emulated/openj9.md#differences-from-hotspot), and `parkUntil` with a time in the past leaves the permit. A program that relies on HotSpot's permit waits, as on a real OpenJ9.
+- **Changed:** with OpenJ9, `-Xmn` and `-Xmns` [collect the heap](docs/reference/emulated/openj9.md#differences-from-hotspot) after half as many bytes, because the other half of a real nursery holds objects that survive. `-Xmnx` alone and `-XX:NewSize=` have no effect on OpenJ9. With HotSpot, `-Xmns` and `-Xmnx` are refused.
+- With OpenJ9, the message of a `NullPointerException` says what was null in OpenJ9's wording. Stack traces of exceptions created by the JVM include OpenJ9's frames.
+- A machine with OpenJ9 includes more of its system properties, such as `com.ibm.vm.bitmode` and `openj9.compiler`.
+- Fixed: on a Semeru JDK, a virtual thread could read a `ScopedValue` bound by another virtual thread on the same carrier.
+- Fixed: with JDK 17, a refused connection on a `SocketChannel` reports only "Connection refused", as on a real JVM.
+
+## 0.97.0, 31 December 2026
+
+- The Java library also runs a program once for each fault: [`world.eachFailedSyscall`, `world.eachShortIo`, and `machine.eachPowerCut`](docs/guides/java.md#try-every-fault-in-turn) return a `FaultSweep` with the outcomes that differ.
+- `world.run(hold_at=point)` [holds each thread that reaches the point](docs/guides/tests.md#hold-each-thread-at-a-point) while the other threads continue. `ended.held` lists these threads. Java uses `holdAt` and `held()`; JavaScript uses `holdAt` and `held`.
+- Write the [point](docs/reference/points-and-steps.md#points) for a thread that blocks as `"blocked"` or `"blocked on Queue"`. `"blocks"` and `"blocks Queue"` still work.
+- An `Unsafe` access outside its array ends the run with a [`NativeMemoryError`](docs/guides/native-memory.md) that names the array: `out of bounds: access of 4 bytes at offset 32 in int[4]@449496, whose elements are at offsets 16 to 31`.
+- `world.detect_races(package="org.example.cache")` [records only accesses](docs/guides/tests.md#list-the-data-races-of-a-run) made by the methods of a package and to its objects.
+- The race detector uses less memory: about a third per value, and it drops entries for objects that no thread can reach any more.
+- `connection.send` on a closed connection of a [played server](docs/guides/played-server.md) reports `cannot send 4 bytes: connection 0 is closed`.
+- **Changed:** in the result of `changes_since` (Java: `changesSince`), the lists of new objects are called `created` and `created_in_all`. Before, they were called `made` and `made_in_all`.
+
 ## 0.96.0, 31 December 2026
 
 - `world.each_short_io(outcome)` runs a program once for each read and write that a system could [cut short](docs/guides/failures.md#cut-each-read-and-write-short-in-turn), and lists the runs with a different outcome, such as when a program ignores what `InputStream.read` returns.

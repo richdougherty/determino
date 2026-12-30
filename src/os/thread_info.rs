@@ -78,7 +78,7 @@ impl Process {
             Thread { gone: false, body: Body::Jvm(o), .. } => Some((n, o)),
             _ => None,
         };
-        let lives = |t: &(u32, &jvm::Thread)| t.1.object != 0 && self.word(j, t.1.object, THREAD, "eetop") != 0;
+        let lives = |t: &(u32, &jvm::Thread)| t.1.object != 0 && self.word(j, t.1.object, THREAD, j.handle()) != 0;
         (0..).zip(&self.threads).filter_map(of).filter(lives).collect()
     }
 

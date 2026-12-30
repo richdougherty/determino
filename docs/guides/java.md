@@ -66,6 +66,28 @@ class TillTest {
 
 The program does not see fields held by the test. It runs from the class files on another machine.
 
+## Try every fault in turn
+
+`world.eachFailedSyscall(outcome, error)` runs a copy of the world once for each system call that changes a file, making that single call return the error. `outcome` is a function that runs the world and returns what your test checks. The result is a `FaultSweep`. Its `different()` method lists the runs whose outcome differs from the run without a fault, and `toString()` describes them.
+
+```java
+try (World world = new World()) {
+    world.java("classes", "Report").start();
+    FaultSweep<String> sweep = world.eachFailedSyscall(w -> {
+        w.run().go();
+        return w.machines().get(0).console();
+    }, "ENOSPC");
+    assertTrue(sweep.different().stream().noneMatch(r -> "saved\n".equals(r.outcome())), sweep.toString());
+}
+```
+
+A failing assertion inside the function also counts as a different outcome, and `FaultRun.error()` returns it. Two more methods work the same way:
+
+- `world.eachShortIo(outcome)` lets one read or write at a time transfer only one byte.
+- `machine.eachPowerCut(directory, outcome)` cuts the power before each system call that changes a file in the directory, and at the end. It then runs the program again with each set of files that the disk can have kept.
+
+[Trigger failures](failures.md#fail-each-file-call-in-turn) and [Test power cuts](power-cuts.md#cut-the-power-before-each-file-call) explain all three.
+
 ## Build the library
 
 To build the library and run its tests, you need Rust and a JDK. Run:
@@ -103,6 +125,7 @@ The table below maps Python calls to their Java equivalents:
 | `f.lock(now=False)`, later `p.answer()` | `p.leave(lock)` with `lock = Act.lock(f, 0, 1, false)`, later `p.answer(lock)` |
 | `world.copy()` | `world.copy()`; close each |
 | `world.run(hold=["pool-*"])` | `world.run().hold("pool-*").go()`; a name without `*`, `?`, or `[...]` that no live thread has throws `IllegalArgumentException`, which lists the names |
+| `world.run(hold_at=p)`, `ended.held` | `world.run().holdAt(p).go()`, `ended.held()` |
 | `world.run(until=p, next_hit=True)` | `world.run().until(p).nextHit().go()` |
 | `ended.steps_by_thread`, `ended.seconds`, `repr(ended)` | `ended.stepsByThread()`, `ended.time()` or `ended.seconds()`, `ended.toString()` |
 | `world.advance_time(20)`, `world.advance_time(20, hold=[a])` | `world.advanceTime(Duration.ofSeconds(20))`, `world.run().hold(a).advanceTime(Duration.ofSeconds(20))` |
@@ -115,6 +138,8 @@ The table below maps Python calls to their Java equivalents:
 | `world.run(until=determino.frees_memory(at))` | `world.run().until(Point.freesMemory(at)).go()` |
 | `world.run(until="reads socket")`, `"writes socket 7000"` | `world.run().until(Point.readsSocket()).go()`, `Point.writesSocket(7000)` |
 | `world.observe()`, `world.traffic()`, `world.traffic(7000)` | `world.observe(true)`, `world.traffic()`, `world.traffic(7000)`: a list of `Traffic` records |
+| `world.each_failed_syscall(outcome, "EIO")`, `world.each_short_io(outcome)` | `world.eachFailedSyscall(outcome, "EIO")`, `world.eachShortIo(outcome)`: a `FaultSweep` |
+| `jvm.each_power_cut("/data", outcome)` | `jvm.eachPowerCut("/data", outcome)`: a `FaultSweep` |
 | `world.access_log("Till.balance")` | `world.accessLog("Till.balance")`: a list of `LoggedAccess` records |
 | `world.detect_races()`, `world.races()` | `world.detectRaces(true)`, `world.races()`: a list of `Race` records |
 | `world.lost_updates()` | `world.lostUpdates()`: a list of `LostUpdate` records |

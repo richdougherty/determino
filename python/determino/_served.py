@@ -47,7 +47,7 @@ class Connection:
         self._is_silent = False
 
     def send(self, data: Union[bytes, str]) -> None:
-        """Sends now, or keeps it back while `holding` is true."""
+        """Sends now, or keeps it back while `holding` is true. A closed connection raises `ConnectionError`."""
         data = data.encode() if isinstance(data, str) else bytes(data)
         if self.holding:
             self.held.append(data)
@@ -109,6 +109,8 @@ class Connection:
                 self.close()
         if self._is_silent:
             return
+        if not self.open:
+            raise ConnectionError(f"cannot send {len(data)} bytes: connection {self.number} is closed")
         self.log.append(("out", data))
         self.file.write(data)
 

@@ -369,6 +369,9 @@ impl Jvm {
     /// Keeps the trace that another thread has told, by this object. Answers its length.
     pub(crate) fn keep_trace(&mut self, key: i64, told: &[i64], all: bool) -> i64 {
         let trace = told.chunks(2).map(|f| (f[0] as u32, f[1] as u32)).filter(|f| self.is_told(f.0, all));
+        // A thread that asks for its own on OpenJ9 17 does that in a native method, which isn't among them.
+        let asks = |f: &(u32, u32)| self.methods[f.0 as usize].name.starts_with("java/lang/Thread.getStackTraceImpl(");
+        let trace = trace.skip_while(asks);
         let trace: Vec<_> = trace.take(self.flavour.frames_of_a_trace()).collect();
         let count = trace.len();
         self.traces.insert(key, trace);
@@ -600,7 +603,12 @@ impl Jvm {
                 code.add(&[Const(0), SetLocal(3)]).mark(2);
                 code.add(&[Local(3), Local(1), IfTwo(Is::Ge, label(3))]);
                 code.add(&[Local(0), ThreadAfter, SetLocal(0), Local(0), If(Is::Eq, label(3)), Local(0)]);
-                code.add(&[self.get(THREAD, "eetop", "J"), ConstWide(0), Compare(Ty::Long, 0), If(Is::Eq, label(2))]);
+                code.add(&[
+                    self.get(THREAD, self.handle(), "J"),
+                    ConstWide(0),
+                    Compare(Ty::Long, 0),
+                    If(Is::Eq, label(2)),
+                ]);
                 code.add(&[Local(2), Local(3), Local(0), PutElement(Element::Reference), Inc(3, 1), Goto(label(2))]);
                 let fewer = "copyOf([Ljava/lang/Object;I)[Ljava/lang/Object;";
                 code.mark(3).add(&[Local(2), Local(3), self.refer(call(STATICALLY, "java/util/Arrays", fewer))]);

@@ -9,6 +9,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.TreeMap;
+import java.util.function.Function;
 import java.util.stream.IntStream;
 
 /**
@@ -374,6 +375,25 @@ public final class Machine extends AbstractProcess {
      */
     public List<Map<String, byte[]>> afterRepresentativePowerCuts(String directory) {
         return afterPowerCuts(directory, "representative");
+    }
+
+    /**
+     * Runs a copy of the world to its end, and cuts this machine's power before each system call that changes a file in the
+     * directory, and at the end. For each state that the disk can have kept ({@link #afterPowerCuts}), a copy restarts the
+     * machine with it, and {@code outcome} says what the program makes of it. The baseline is what it makes of the files when
+     * all that was written is safe. The machine needs a disk with a file system's rules, such as {@code ext4}.
+     *
+     * @param outcome runs the world it is given and returns what matters, compared with {@code equals}. An exception or a
+     *     failed assertion is an outcome too. The console still has what the program printed before the cut.
+     * @throws IllegalStateException if the program does not end by itself
+     */
+    public <O> FaultSweep<O> eachPowerCut(String directory, Function<? super World, ? extends O> outcome) {
+        return FaultSweeps.eachPowerCut(this, directory, m -> m.afterPowerCuts(directory, 10_000), outcome);
+    }
+
+    /** The same with a subset of the states at each call, as {@link #afterRepresentativePowerCuts} describes. */
+    public <O> FaultSweep<O> eachRepresentativePowerCut(String directory, Function<? super World, ? extends O> outcome) {
+        return FaultSweeps.eachPowerCut(this, directory, m -> m.afterRepresentativePowerCuts(directory), outcome);
     }
 
     private List<Map<String, byte[]>> afterPowerCuts(String directory, String most) {

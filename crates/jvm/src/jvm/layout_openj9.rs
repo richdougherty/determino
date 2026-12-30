@@ -54,6 +54,7 @@ pub(crate) fn hidden(class: &str, version: Version, is_semeru: bool) -> &'static
         "java/lang/invoke/MemberName" => &[Double, Double],
         "java/lang/invoke/MutableCallSite" => &[Double],
         "java/lang/invoke/MethodHandle" => &[Reference],
+        "java/lang/Thread" if version.is_earlier() => &[Single],
         "java/lang/Thread" => &[Single, Double, Double],
         "java/lang/VirtualThread" => &[Double],
         "jdk/internal/foreign/MemorySessionImpl" if version.0 >= 22 => &[Double],

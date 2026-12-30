@@ -268,7 +268,10 @@ impl Process {
             }
             Request::Again(a) => is_free(a) && m.is_turn_of(*a, self.owner(t), self.rules()),
             Request::TakeFreed => m.freed().next().is_some(),
-            Request::Park(until) => m.permits.contains(&t) || m.roused.contains(&t) || over(until),
+            Request::Park(until) => {
+                let is_told = self.rules().interrupts_leave_no_permit && m.interrupted.contains(&t);
+                is_told || m.permits.contains(&t) || m.roused.contains(&t) || over(until)
+            }
             _ => true,
         }
     }
@@ -477,12 +480,14 @@ impl Process {
             Request::Holds(a) => self.monitors.is_held_by(a, who) as i64,
             Request::Park(until) => {
                 self.monitors.roused.remove(&t);
-                // On Windows HotSpot looks at an absolute time before it looks for the permit, and leaves that if the time is
-                // over. A thread that was there before it was over could as well have come late.
+                // OpenJ9, and HotSpot on Windows, look at an absolute time before they look for the permit, and leave that
+                // if the time is over. A thread that was there before it was over could as well have come late.
                 let is_late = until.is_some_and(|u| u.clock == Clock::Real && over(u));
                 let leaves_it = is_late && self.rules().looks_at_the_time_first;
                 if !leaves_it && self.monitors.permits.remove(&t) {
                     self.memory.take(t, Key::Permit(t));
+                } else if self.rules().interrupts_leave_no_permit {
+                    self.hear(t);
                 }
                 return Ok(Answer::Done);
             }
@@ -493,9 +498,11 @@ impl Process {
             }
             Request::Interrupt(o) => {
                 self.monitors.interrupted.insert(o);
-                self.monitors.permits.insert(o);
                 self.memory.release_key(t, Key::Interrupt(o));
-                self.memory.release_key(t, Key::Permit(o));
+                if !self.rules().interrupts_leave_no_permit {
+                    self.monitors.permits.insert(o);
+                    self.memory.release_key(t, Key::Permit(o));
+                }
                 return Ok(Answer::Done);
             }
             Request::ClearInterrupt => {

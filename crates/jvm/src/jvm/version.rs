@@ -141,7 +141,8 @@ impl crate::jvm::Jvm {
             virtual_apart: self.version.threads_own_monitors() && self.flavour == Flavour::OpenJ9,
             strands: self.quirks.contains(&Quirk::PlatformThreadStranded),
             notifies_in_two_steps: self.quirks.contains(&Quirk::InterruptTakesNotify),
-            looks_at_the_time_first: self.quirks.contains(&Quirk::WindowsParkUntil),
+            looks_at_the_time_first: self.flavour == Flavour::OpenJ9 || self.quirks.contains(&Quirk::WindowsParkUntil),
+            interrupts_leave_no_permit: self.flavour == Flavour::OpenJ9,
         }
     }
 }

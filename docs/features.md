@@ -19,8 +19,8 @@
 | [Files and disks](#files-and-disks) | 6 | 2 | 3 |  |  |
 | [Network, clocks, and processes](#network-clocks-and-processes) | 9 | 1 |  |  | 1 |
 | [Scripting and execution control](#scripting-and-execution-control) | 10 |  | 1 |  |  |
-| [Automated schedule exploration](#automated-schedule-exploration) | 7 | 1 | 4 |  |  |
-| [Debuggers](#debuggers) | 13 | 3 | 3 |  |  |
+| [Automated schedule exploration](#automated-schedule-exploration) | 10 | 1 | 4 |  |  |
+| [Debuggers](#debuggers) | 14 | 3 | 3 |  |  |
 | [Installation and startup](#installation-and-startup) | 7 | 1 | 5 |  |  |
 
 ## What comes next
@@ -94,7 +94,7 @@ JVM implementations whose behaviour is emulated where Java leaves it open or imp
 | | | |
 |---|---|---|
 | ✅ | HotSpot (OpenJDK, Temurin, Corretto and others) |  |
-| 🟡 | OpenJ9 (Semeru) | monitors, references, messages on Linux, its own class library with a Semeru JDK, and its compiler in part. See [OpenJ9](reference/emulated/openj9.md) |
+| 🟡 | OpenJ9 (Semeru) | monitors, references, messages on Linux, its own class library with a Semeru JDK 17, 21 or 25, and its compiler in part. See [OpenJ9](reference/emulated/openj9.md) |
 | ⬜ | GraalVM's compiler |  |
 | ⬜ | Native Image |  |
 | ⬜ | Android |  |
@@ -252,6 +252,9 @@ A script drives one schedule. These features would search schedules automaticall
 | ✅ | Data races of a run | by happens-before, over the accesses that the run made. [How](guides/tests.md#list-the-data-races-of-a-run) |
 | ✅ | Every load and store of a field, with its value | `world.access_log(field)`, from the history of the world. [How](guides/tests.md#list-every-access-to-a-field) |
 | ✅ | Updates that can be lost between a read and a write | `world.lost_updates()`. [How](guides/tests.md#list-the-updates-that-can-be-lost) |
+| ✅ | What a race or a lost update does in its other orders | `world.try_race(race, outcome)`. [How](guides/tests.md#try-the-other-orders-of-a-race) |
+| ✅ | One run for each hit of a point, with that thread delayed | `world.each_delayed_hit(point, outcome)`. [How](guides/tests.md#delay-each-hit-of-a-point) |
+| ✅ | Every hit of a point, with values | `world.trace(point)`. [How](guides/tests.md#list-every-hit-of-a-point) |
 | ✅ | One run for each lost reply of a server | `server.each_dropped_reply()`. [How](guides/played-server.md#drop-each-reply-in-turn) |
 | ✅ | One run for each place where a request can be split | `socket.each_split()`. [How](guides/played-server.md#split-a-request-at-every-byte) |
 | ✅ | Seeded random scheduling | one run for each seed, [with other legal but unusual behaviour](guides/chaos.md) |
@@ -275,7 +278,8 @@ A single protocol is planned, so that every debugger supports the same features.
 | ✅ | Saying why a run stops: deadlock, end, time, or a wait that nothing ends | `stop-reason`, `World.rest()`, and `World.waits()`. [How](guides/debugger.md#see-why-a-run-stops) |
 | ✅ | Seeing what a move changed, who stored a value, and where an object was made | `changes`, `last-write`, `allocation-site`, and `tag`; changed lines are highlighted in the full-screen view. `World.changes_since()`, `World.last_writer()`, and `World.allocation_site()`. [How](guides/debugger.md#see-what-changed-and-who-changed-it) |
 | ✅ | Breakpoints on a field's writes and on thrown exceptions | `watch` and `catch`. [How](guides/debugger.md#set-breakpoints) |
-| ✅ | Breakpoints on a thread blocking, and on a field's value changing | `break blocks` and `watch changes` |
+| ✅ | Hold each thread that reaches a point while the others go on | `world.run(hold_at=...)`. [How](guides/tests.md#hold-each-thread-at-a-point) |
+| ✅ | Breakpoints on a thread blocking, and on a field's value changing | `break blocked` and `watch changes` |
 | 🟡 | Java expressions in watches, breakpoint conditions, and scripts | no assignments, lambdas, or `new int[3]`. [How](guides/debugger.md#evaluate-a-java-expression) |
 | ✅ | Listing and doing faults: network, system calls, threads, processes, machines | `faults`, `partition`, `heal`, and the FAULTS list of the full-screen view. `World.faults()`. [How](guides/debugger.md#inject-faults) |
 | ✅ | A documented protocol, and a view in another process than the debugger | `--serve` and `--attach`. [The requests](reference/debug-protocol.md) |

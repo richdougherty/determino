@@ -156,7 +156,7 @@ def as_point(p: Union[Point, str]) -> Point:
     `begins NAME`, `ends` or `outputs WORDS`; `returns Class.method`, `throws` or `throws Class`, `Class.method from
     Class.caller`; `reads socket` or `writes socket`, and a port after it for the connections of that port; `changes file`,
     and the beginning of a path after it; `allocates memory`, `frees memory` or `uses memory`, and a number after it; `dead local`,
-    and a class after it; `stack depth`, and a number of calls after it; `blocks`, and the class of a lock after it."""
+    and a class after it; `stack depth`, and a number of calls after it; `blocked`, or `blocked on` and the class of a lock."""
     if isinstance(p, Point):
         return p
     return Point(*point_words(p))
@@ -183,6 +183,8 @@ def typed(p: Point) -> str:
         return f"{words[0]}s socket {words[1]}".strip()
     if kind == "says":
         return f"outputs {words[1]}"
+    if kind == "blocks":
+        return f"blocked on {words[0]}" if words and words[0] else "blocked"
     if kind == "file":
         return f"changes file {words[0]}".strip()
     return " ".join(w for w in ([] if kind == "method" else [kind]) + words if w)

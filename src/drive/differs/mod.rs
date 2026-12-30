@@ -56,8 +56,8 @@ pub struct Changes {
     /// How many values differ in all.
     pub cells_in_all: usize,
     /// At the most [`MOST`], the oldest first.
-    pub made: Vec<Made>,
-    pub made_in_all: usize,
+    pub created: Vec<Made>,
+    pub created_in_all: usize,
     pub threads: Vec<(Who, Moved)>,
     /// What each machine's console has more.
     pub console: Vec<(u32, String)>,
@@ -112,9 +112,9 @@ impl Changes {
             // What a class's static fields are in, and the JVM's own words, are no objects of the program's.
             let is_one = |o: &&Object| !matches!(o.kind, Kind::Statics | Kind::Raw);
             let made = || j.objects[were.min(are)..].iter().filter(is_one);
-            self.made_in_all += made().count();
-            let room = MOST.saturating_sub(self.made.len());
-            self.made.extend(made().take(room).map(|o| Made { of, at: o.at, name: new.place(o.at) }));
+            self.created_in_all += made().count();
+            let room = MOST.saturating_sub(self.created.len());
+            self.created.extend(made().take(room).map(|o| Made { of, at: o.at, name: new.place(o.at) }));
         }
         // Whose word this is: 0 for nobody's, else the object's number and one.
         let owner = |a: u64| match &new.program {
@@ -172,11 +172,11 @@ impl Changes {
         if self.cells_in_all > self.cells.len() {
             out += &format!("and {} more values\n", self.cells_in_all - self.cells.len());
         }
-        for m in &self.made {
+        for m in &self.created {
             out += &format!("new {}\n", m.name);
         }
-        if self.made_in_all > self.made.len() {
-            out += &format!("and {} more objects\n", self.made_in_all - self.made.len());
+        if self.created_in_all > self.created.len() {
+            out += &format!("and {} more objects\n", self.created_in_all - self.created.len());
         }
         for ((m, p, t), moved) in &self.threads {
             out += &match moved {

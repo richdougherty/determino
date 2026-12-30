@@ -11,6 +11,8 @@
 //! None of it is a part of what a world is, as with the [`super::Ledgers`]. A world that isn't watched pays one test for each step.
 //! Simple: virtual threads count as the thread that carries them; a fence orders nothing, so a read that is checked
 //! afterwards, as with a `StampedLock`, is a race; and whoever uses an initialized class comes after its initialization.
+//! What the JVM and the JDK lock and share to load a class or to link a lambda orders nothing: which thread comes to it first is
+//! chance, and no program relies on it.
 
 use super::ledgers::Origin;
 use super::Who;
@@ -100,6 +102,9 @@ struct Cell {
     loads: Vec<Access>,
 }
 
+/// So many are kept before any is thrown away: some 300 MB.
+const CELLS: usize = 1 << 20;
+
 /// Two places in the code, and whether each stores.
 type Places = [(Option<(u32, u32)>, bool); 2];
 
@@ -116,6 +121,12 @@ pub struct Races {
     known: HashMap<((u32, u32), Places), Option<usize>>,
     /// How often a lock was taken.
     taken: u64,
+    /// With so many cells, those of objects that no thread can come to any more go. 0: [`CELLS`].
+    sweeps_at: usize,
+    /// If it isn't empty, only these count: accesses to objects of these packages or classes, and accesses by their methods.
+    packages: Vec<String>,
+    /// For each class and method that was asked for, by its process and number.
+    counts: HashMap<((u32, u32), Named), bool>,
     pub(super) updates: super::lost_updates::Updates,
 }
 
@@ -126,6 +137,8 @@ pub(crate) struct Looks {
     place: Option<(u32, u32)>,
     own: Option<(u32, u32)>,
     object: i64,
+    /// Whether the JVM loads or links for the thread.
+    links: bool,
 }
 
 enum Does {
@@ -134,6 +147,18 @@ enum Does {
     Tells(u64),
     Starts,
     Initializes(bool),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+enum Named {
+    Class(u32),
+    Method(u32),
+}
+
+/// Whether a class, or a method with its class, is in one of the packages or is one of the classes. All have `/` in them.
+fn is_in(name: &str, packages: &[String]) -> bool {
+    let rest = |p: &String| name.strip_prefix(p.as_str());
+    packages.iter().filter_map(rest).any(|rest| rest.is_empty() || rest.starts_with(['/', '.', '$', '[']))
 }
 
 fn joins(clock: &mut Clock, other: &Clock) {
@@ -177,6 +202,24 @@ impl Races {
         }
     }
 
+    /// Whether an access to this object, by this step, is one to note.
+    fn counts(&mut self, process: &Process, of: (u32, u32), l: &Looks) -> bool {
+        if self.packages.is_empty() {
+            return true;
+        }
+        let Some(jvm) = process.jvm() else { return false };
+        let class = jvm.object(l.object).ok().map(|o| Named::Class(o.class));
+        let method = |at: Option<(u32, u32)>| at.map(|at| Named::Method(at.0));
+        [class, method(l.place), method(l.own)].into_iter().flatten().any(|named| {
+            *self.counts.entry((of, named)).or_insert_with(|| match named {
+                Named::Class(c) => {
+                    is_in(jvm.classes[c as usize].name.trim_start_matches('[').trim_start_matches('L'), &self.packages)
+                }
+                Named::Method(m) => is_in(process.method_name(m), &self.packages),
+            })
+        })
+    }
+
     /// The earlier accesses that this one races with; and it is kept.
     fn access(&mut self, of: (u32, u32), object: i64, at: u64, size: u8, a: &Access) -> Vec<Access> {
         let clock = &self.threads[a.thread].clock;
@@ -192,6 +235,8 @@ impl Races {
             found.extend(c.store.iter().chain(loads).filter(races).cloned());
         }
         let n = cells.iter().position(|c| (c.at, c.size) == (at, size)).unwrap_or_else(|| {
+            // Nearly always it is the only one, and there is one for each value that a program ever touched.
+            cells.reserve_exact(1);
             cells.push(Cell { object, at, size, store: None, loads: vec![] });
             cells.len() - 1
         });
@@ -201,6 +246,7 @@ impl Races {
             cell.store = Some(a.clone());
         } else {
             cell.loads.retain(|l| l.thread != a.thread);
+            cell.loads.reserve_exact(1);
             cell.loads.push(a.clone());
         }
         found
@@ -218,10 +264,22 @@ impl World {
         }
     }
 
+    /// The same, but only accesses to objects of these packages or classes are noted, and those by their methods. All locks and
+    /// volatile accesses still order the threads. It takes much less memory: a note stays of each value that was ever touched.
+    pub fn detect_races_in(&mut self, packages: &[String]) {
+        let packages = packages.iter().map(|p| p.replace('.', "/")).collect();
+        self.outside.races = Some(Arc::new(Races { packages, ..Races::default() }));
+    }
+
     /// The races found since then, the first first; of the same two places in the code one. Those within the parts of the JDK that
     /// race on purpose, as `String.hashCode` does, aren't among them.
     pub fn races(&self) -> &[Race] {
         self.outside.races.as_ref().map_or(&[], |r| &r.found)
+    }
+
+    /// How many steps this world and those that it was copied from have done: the number of the last one, as an [`Origin`] has it.
+    pub fn steps_done(&self) -> u64 {
+        self.outside.steps
     }
 
     /// Before a step, if races are looked for.
@@ -275,7 +333,13 @@ impl World {
             Does::Access { at, .. } => process.jvm()?.number(at as i64),
             _ => 0,
         };
-        Some(Looks { who: (m, p, t), does, place: process.stands_in(t), own: process.stands_in_own(t), object })
+        // Only what could order something is asked.
+        let links = match does {
+            Does::Access { is_plain, .. } => !is_plain,
+            Does::Takes(_) | Does::Tells(_) => true,
+            _ => false,
+        } && process.loads_or_links(t);
+        Some(Looks { who: (m, p, t), does, place: process.stands_in(t), own: process.stands_in_own(t), object, links })
     }
 
     /// After the step was done.
@@ -286,7 +350,9 @@ impl World {
         let (of, thread) = ((m, p), races.number(l.who));
         match l.does {
             Does::Takes(at) => {
-                races.takes(thread, (of, at));
+                if !l.links {
+                    races.takes(thread, (of, at));
+                }
                 races.holds(thread, at, process.has_mutex(t, at));
                 // `Thread.join` takes the monitor of the thread's object, and finds that it has ended.
                 let is_at = |o: i64| process.jvm().is_some_and(|j| j.object(o).is_ok_and(|o| o.at == at));
@@ -298,7 +364,9 @@ impl World {
                 }
             }
             Does::Tells(at) => {
-                races.tells(thread, (of, at));
+                if !l.links {
+                    races.tells(thread, (of, at));
+                }
                 races.holds(thread, at, process.has_mutex(t, at));
             }
             Does::Starts => {
@@ -317,9 +385,10 @@ impl World {
             // Outside all objects are the JVM's own words.
             Does::Access { .. } if l.object == 0 => {}
             Does::Access { at, size, loads, stores, takes, tells, is_plain, value } => {
-                if takes {
+                if takes && !l.links {
                     races.takes(thread, (of, at));
                 }
+                let counts = races.counts(process, of, &l);
                 let object = process.thread_object(t);
                 let origin = Origin { who: l.who, step: self.outside.steps, place: l.place, thread: object };
                 let known = &races.threads[thread];
@@ -327,11 +396,13 @@ impl World {
                 let (held, family) = (known.held.clone(), known.family.clone());
                 let a =
                     Access { origin, stores, loads, own: l.own, is_plain, initializes, thread, clock, held, family };
-                for first in races.access(of, l.object, at, size, &a) {
-                    races.finds(process, of, at, first, a.clone());
+                if counts {
+                    for first in races.access(of, l.object, at, size, &a) {
+                        races.finds(process, of, at, first, a.clone());
+                    }
+                    races.updates.note((of, at), size, l.object, &a);
                 }
-                races.updates.note((of, at), size, l.object, &a);
-                if tells {
+                if tells && !l.links {
                     races.tells(thread, (of, at));
                 }
                 // How a `ReentrantLock` says who has it.
@@ -340,6 +411,42 @@ impl World {
                 }
             }
         }
+        if races.cells.len() >= races.sweeps_at.max(CELLS) {
+            self.sweep_races();
+        }
+    }
+}
+
+impl World {
+    /// Drops what is kept of objects that no thread can come to any more: there is no later access that races with theirs. Otherwise a
+    /// run would keep something of each value that it ever had. Says how many values there were and are. Simple: a load that
+    /// gives an older reference than memory has can still lead to such an object; its race is not found then.
+    pub fn sweep_races(&mut self) -> (usize, usize) {
+        let Some(races) = self.outside.races.as_mut().map(Arc::make_mut) else { return (0, 0) };
+        let mut live: BTreeMap<(u32, u32), Vec<bool>> = BTreeMap::new();
+        for (m, machine) in (0..).zip(&self.machines) {
+            for (p, process) in (0..).zip(&machine.processes) {
+                live.extend(process.reachable_objects().map(|all| ((m, p), all)));
+            }
+        }
+        // Numbers of objects begin at 1.
+        let is_live = |of: &(u32, u32), object: i64| {
+            object == 0 || live.get(of).is_some_and(|all| all.get(object as usize - 1) == Some(&true))
+        };
+        let before = races.cells.len();
+        races.cells.retain(|(of, _), cells| {
+            cells.retain(|c| is_live(of, c.object));
+            !cells.is_empty()
+        });
+        races.cells.shrink_to_fit();
+        let machines = &self.machines;
+        races.told.retain(|(of, at), _| {
+            let process = machines.get(of.0 as usize).and_then(|m| m.processes.get(of.1 as usize));
+            process.and_then(|p| p.jvm()).is_some_and(|j| is_live(of, j.number(*at as i64)))
+        });
+        races.updates.forgets(|of, object| !is_live(of, object));
+        races.sweeps_at = CELLS.max(2 * races.cells.len());
+        (before, races.cells.len())
     }
 }
 
@@ -416,11 +523,84 @@ impl Process {
         let Some(Body::Jvm(b)) = self.threads.get(t as usize).map(|t| &t.body) else { return None };
         let own = |method: u32| {
             let name = self.method_name(method);
-            !["java/", "jdk/", "sun/"].iter().any(|of| name.starts_with(of))
+            !OF_THE_JDK.iter().any(|of| name.starts_with(of))
         };
         // A method that has called another stands after its call.
         let last = b.frames.len().saturating_sub(1);
         let all = b.frames.iter().enumerate().rev();
         all.map(|(n, f)| (f.method, if n == last { f.at } else { f.at.saturating_sub(1) })).find(|f| own(f.0))
+    }
+
+    /// Whether the JVM is loading a class or linking a lambda, a string concatenation or a constant for the thread. A program
+    /// that calls a class loader itself doesn't count, nor does the initialization of a class, which others wait for.
+    fn loads_or_links(&self, t: u32) -> bool {
+        let Some(Body::Jvm(b)) = self.threads.get(t as usize).map(|t| &t.body) else { return false };
+        let mut names = b.frames.iter().rev().map(|f| self.method_name(f.method));
+        // The first that isn't the JDK's is the program's, or stands for what the JVM does.
+        let first = names.find(|name| !OF_THE_JDK.iter().any(|of| name.starts_with(of)));
+        first.is_some_and(|name| JVM_LOADS_OR_LINKS.iter().any(|does| name.starts_with(does)))
+    }
+}
+
+/// The packages of the JDK that a program's classes call. Not all of `javax` and `com/sun`: libraries have classes there, too.
+const OF_THE_JDK: [&str; 10] = [
+    "java/",
+    "jdk/",
+    "sun/",
+    "javax/crypto/",
+    "javax/net/",
+    "javax/xml/",
+    "com/sun/crypto/",
+    "com/sun/jndi/",
+    "com/sun/net/",
+    "com/sun/org/apache/",
+];
+
+/// How the frames are called that stand for it.
+const JVM_LOADS_OR_LINKS: [&str; 4] =
+    ["the loading of ", "the linking of ", "the constant ", "the JVM's call of a class loader"];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// There is one for each value that a program ever touched: room for four was 900 bytes.
+    #[test]
+    fn a_value_has_room_for_one_note_until_there_are_more() {
+        let mut races = Races::default();
+        let thread = races.number((0, 0, 0));
+        let origin = Origin { who: (0, 0, 0), step: 1, place: None, thread: 0 };
+        let (held, family) = (Arc::default(), Arc::default());
+        let load = Access {
+            origin,
+            stores: false,
+            loads: true,
+            own: None,
+            is_plain: true,
+            initializes: false,
+            thread,
+            clock: 1,
+            held,
+            family,
+        };
+        races.access((0, 0), 8, 64, 4, &load);
+        let cells = &races.cells[&((0, 0), 8)];
+        assert_eq!((cells.capacity(), cells[0].loads.capacity()), (1, 1));
+    }
+
+    #[test]
+    fn a_package_has_its_classes_and_those_below_it() {
+        let packages = ["org/example/cache".to_string(), "org/example/Till".to_string()];
+        for name in [
+            "org/example/cache/Map.get",
+            "org/example/cache/deep/Map",
+            "org/example/Till$Drawer",
+            "org/example/Till.pay",
+        ] {
+            assert!(is_in(name, &packages), "{name}");
+        }
+        for name in ["org/example/cached/Map", "org/example/Tills", "java/util/Map"] {
+            assert!(!is_in(name, &packages), "{name}");
+        }
     }
 }

@@ -116,8 +116,8 @@ fn machine_for(jdk: Image, mut memory: Memory, mut jvm: Jvm, mut m: Machine) -> 
     let says = |name| jdk.says(name).unwrap_or_default();
     let build = [says("java_runtime_version"), says("VENDOR")];
     let is_semeru = jdk.is_semeru();
-    if is_semeru && !matches!(version, version::Version(21) | version::Version(25)) {
-        return Err(format!("OpenJ9 class library requires JDK 21 or 25, got {version}"));
+    if is_semeru && !matches!(version, version::Version(17 | 21) | version::Version(25)) {
+        return Err(format!("OpenJ9 class library requires JDK 17, 21 or 25, got {version}"));
     }
     jvm.is_semeru = is_semeru;
     let width = if memory.is_of_32_bits() { Width::Bits32 } else { jdk.width() };

@@ -223,7 +223,7 @@ impl World {
                 let steps: Vec<_> = steps.iter().map(|s| s.to_string()).collect();
                 format!("no runnable threads; pending: {}\n", steps.join(", "))
             }
-            Rest::Waits => "blocked: the threads wait for events that nothing in this world can cause\n".to_string(),
+            Rest::Waits => "idle: the threads wait for events that nothing in this world can cause\n".to_string(),
         };
         for w in self.waits().into_iter().filter(|w| w.state != ThreadState::Runnable || w.owner.is_some()) {
             if let (ThreadState::Runnable, Some(owner), Some(on)) = (w.state, w.owner, &w.on) {

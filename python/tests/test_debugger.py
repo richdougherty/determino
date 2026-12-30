@@ -435,10 +435,13 @@ class Talks(unittest.TestCase):
         w = determino.World()
         w.java(CLASSES, "Embrace")
         self.debugger = Debugger(w, None, self.said.append)
-        self.assertEqual(self.say("break blocks Object"), "0 blocks Object")
+        self.assertEqual(self.say("break blocks Object"), "0 blocked on Object")
         self.assertRegex(self.say("go"), r"-first at the JVM.s wait for a monitor: lock java.lang.Object")
         self.assertIn("no more steps possible", self.say("delete 0", "go"))
-        self.assertIn("class Bufers is not loaded", self.say("break blocks Bufers"))
+        self.assertIn("class Bufers is not loaded", self.say("break blocked on Bufers"))
+        words = "blocked on Object blocked load Till.balance blocks store Till.balance blocks"
+        self.assertEqual(Debugger.points_in(words.split()),
+                         ["blocked on Object", "blocked", "load Till.balance", "blocks", "store Till.balance", "blocks"])
 
     def test_kept_moments_are_listed_with_their_steps(self):
         self.assertIn("no snapshots", self.say("keep"))

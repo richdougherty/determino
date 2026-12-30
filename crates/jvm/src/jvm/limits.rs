@@ -39,17 +39,10 @@ const RESERVED_BYTES: u32 = 4096;
 
 const K: u32 = 1024;
 
-const MEMORY: [&str; 8] = [
-    "-Xmx",
-    "-XX:MaxHeapSize=",
-    "-XX:MaxDirectMemorySize=",
-    // The first two are OpenJ9's.
-    "-Xmnx",
-    "-Xmns",
-    "-Xmn",
-    "-XX:NewSize=",
-    "-XX:MaxNewSize=",
-];
+const MEMORY: [&str; 5] = ["-Xmx", "-XX:MaxHeapSize=", "-XX:MaxDirectMemorySize=", "-XX:NewSize=", "-XX:MaxNewSize="];
+
+/// How large the space for new objects is: altogether, and only on OpenJ9 to begin with and at most.
+const NEW: [&str; 3] = ["-Xmn", "-Xmns", "-Xmnx"];
 
 /// The machine's memory. Nothing here fills it.
 pub(crate) const RAM: u64 = 8 << 30;
@@ -117,13 +110,17 @@ impl Kind {
 }
 
 /// An option that nobody gave isn't written out with a world.
+pub(crate) fn are_unset(n: &[u64; 2]) -> bool {
+    *n == [0; 2]
+}
+
 pub(crate) fn is_unset(size: &u64) -> bool {
     *size == 0
 }
 
 /// See [`Jvm::memory_option`].
 pub(crate) fn is_of_memory(option: &str) -> bool {
-    does_nothing(option) || is_collector(option) || MEMORY.iter().any(|m| option.starts_with(m))
+    does_nothing(option) || is_collector(option) || MEMORY.iter().chain(&NEW).any(|m| option.starts_with(m))
 }
 
 impl Jvm {
@@ -185,10 +182,36 @@ impl Jvm {
         size != u64::MAX && self.used.saturating_add(size) <= self.heap_limit() && self.is_in_time(size)
     }
 
-    /// With `-Xmn`: so many new bytes still go before the next collection. The first object after one always does.
+    /// So many new bytes still go before the next collection. The first object after one always does.
     fn is_in_time(&self, size: u64) -> bool {
         let new = self.used.saturating_sub(self.collected.old);
-        self.new_generation == 0 || new == 0 || new.saturating_add(size) <= self.new_generation
+        let space = self.new_space();
+        space == 0 || new == 0 || new.saturating_add(size) <= space
+    }
+
+    /// After how many bytes of new objects the heap is collected, if an option says so. As seen on a Semeru: under gencon half of the
+    /// size is for objects that survive, `balanced` heeds only the size to begin with, and the others have no such space.
+    pub(crate) fn new_space(&self) -> u64 {
+        let (new, first) = (self.new_generation, self.nursery[0]);
+        match (self.flavour, self.collector().option) {
+            (Flavour::HotSpot, _) => new,
+            (_, "gencon") => new.max(first) / 2,
+            (_, "balanced") => first,
+            _ => 0,
+        }
+    }
+
+    fn has_new_size(&mut self, which: usize, bytes: u64) -> Result<(), String> {
+        match which {
+            0 => self.new_generation = bytes,
+            _ => self.nursery[which - 1] = bytes,
+        }
+        // `-Xmn` is both of the others at once.
+        if let Some(other) = (1..3).find(|o| self.new_generation > 0 && self.nursery[o - 1] > 0) {
+            return Err(format!("-Xmn and {} cannot both be specified", NEW[other]));
+        }
+        self.has_limits(self.stack, self.heap);
+        Ok(())
     }
 
     /// How many bytes of objects there can be. If nobody says it, a quarter of the machine's memory, as both JVMs take it; one of 32
@@ -214,11 +237,14 @@ impl Jvm {
         if let Some(n) = text.strip_prefix(MEMORY[0]).or(text.strip_prefix(MEMORY[1])) {
             return Some(size(n).map(|n| self.has_limits(self.stack, n)));
         }
+        let is_openj9 = self.flavour == Flavour::OpenJ9;
         if let Some(n) = MEMORY[3..].iter().find_map(|o| text.strip_prefix(o)) {
-            return Some(size(n).map(|n| {
-                self.new_generation = n;
-                self.has_limits(self.stack, self.heap);
-            }));
+            // OpenJ9 takes no notice of these.
+            return Some(size(n).and_then(|n| if is_openj9 { Ok(()) } else { self.has_new_size(0, n) }));
+        }
+        let known = if is_openj9 { 3 } else { 1 };
+        if let Some((which, n)) = (0..known).rev().find_map(|i| Some((i, text.strip_prefix(NEW[i])?))) {
+            return Some(size(n).and_then(|n| self.has_new_size(which, n)));
         }
         let n = text.strip_prefix(MEMORY[2])?;
         // 0 is as if nobody said it.
@@ -417,12 +443,23 @@ impl Thread {
         let all = self.frames[carriers..].iter().rev();
         let own: &Jvm = jvm;
         let all = all.flat_map(|f| own.frames_in(f.method, f.at.saturating_sub(1)).rev());
-        // OpenJ9 looks for a native method before it has a frame.
-        let in_no_library = own.flavour == Flavour::OpenJ9
-            && own.class_names.get("java/lang/UnsatisfiedLinkError").is_some_and(|c| above.contains(c));
+        // OpenJ9 looks for a native method before it has a frame. That of the start of a thread isn't told either.
+        let without = ["java/lang/UnsatisfiedLinkError", "java/lang/IllegalThreadStateException"];
+        let of_them = |n: &str| own.class_names.get(n).is_some_and(|c| above.contains(c));
+        let in_no_library = own.flavour == Flavour::OpenJ9 && without.into_iter().any(of_them);
+        const NULL: &str = "java/lang/NullPointerException";
+        let is_null = &*jvm.class_of(e)?.name == NULL;
         let made = |m: &Method| {
             let of = |n| m.name.contains(n) && above.contains(&m.class);
-            of(".fillInStackTrace(") || of(".<init>(") || in_no_library && m.flags & NATIVE != 0
+            let fills = match own.flavour {
+                Flavour::HotSpot => true,
+                // It leaves out no Java method that fills it in but Throwable's, and that of the class itself.
+                Flavour::OpenJ9 => {
+                    let own = m.name.starts_with("java/lang/Throwable.");
+                    own || m.flags & NATIVE != 0 || is_null && m.name.starts_with(NULL)
+                }
+            };
+            fills && of(".fillInStackTrace(") || of(".<init>(") || in_no_library && m.flags & NATIVE != 0
         };
         // The JDK would have made a hidden class for it.
         let is_lambda = |f: &(u32, u32)| {

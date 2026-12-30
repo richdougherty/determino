@@ -15,7 +15,9 @@ use crate::jvm::classfile::{ClassFile, Code};
 use crate::jvm::link::{slots, types, NATIVE, STATIC};
 use crate::jvm::loaders::shown;
 use crate::jvm::native::invoke::type_shown;
-use crate::jvm::Jvm;
+use crate::jvm::{Flavour, Jvm};
+
+mod openj9;
 
 /// How far it goes back from what was null: `a.b.c.d.e`.
 const DEEPEST: u32 = 5;
@@ -279,13 +281,18 @@ impl<'a> Reader<'a> {
         }
     }
 
-    fn local_name(&self, load: usize, local: u16, stored: bool) -> String {
+    /// Its name in the source, if the compiler kept that.
+    fn named_local(&self, load: usize, local: u16) -> Option<String> {
         let named = self.code.names.iter().find(|[from, n, _, _, slot]| {
             let from = *from as usize;
             *slot == local && (from..from + *n as usize).contains(&load)
         });
-        if let Some(name) = named.and_then(|n| self.file.text(n[2]).ok()) {
-            return name.into();
+        self.file.text(named?[2]).ok().map(String::from)
+    }
+
+    fn local_name(&self, load: usize, local: u16, stored: bool) -> String {
+        if let Some(name) = self.named_local(load, local) {
+            return name;
         }
         if stored {
             return format!("<local{local}>");
@@ -392,7 +399,8 @@ fn short_name(name: &str, begins: bool) -> String {
 impl Jvm {
     /// The message of a `NullPointerException` that has none of its own, if the JVM threw it.
     pub(crate) fn what_was_null(&self, exception: i64) -> Option<String> {
-        if self.hidden_tops.contains(&exception) {
+        let is_openj9 = self.flavour == Flavour::OpenJ9;
+        if self.hidden_tops.contains(&exception) && !is_openj9 {
             return None;
         }
         let (m, at) = *self.traces.get(&exception)?.first()?;
@@ -410,6 +418,9 @@ impl Jvm {
             descriptor: &member.descriptor,
             stacks: Vec::new(),
         };
+        if is_openj9 {
+            return openj9::Way::new(&r, member).says(at, self.version.is_earlier());
+        }
         let (mut says, slot) = r.failed(at)?;
         r.follow(at);
         let Some(source) = r.source(at, slot) else { return Some(says) };

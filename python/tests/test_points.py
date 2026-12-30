@@ -53,7 +53,7 @@ class Points(unittest.TestCase):
 
     def test_a_run_stops_when_a_thread_blocks_on_a_lock_of_a_class_or_on_anything(self):
         w, _ = world("Embrace")
-        ended = w.run(until="blocks java.lang.Object")
+        ended = w.run(until="blocked on java.lang.Object")
         self.assertEqual(ended.reason, "reached")
         self.assertEqual([t.state for t in w.thread_states() if t.thread == ended.thread], ["BLOCKED"])
         # The other is the second to block; the first still does, and is passed.
@@ -67,9 +67,30 @@ class Points(unittest.TestCase):
         self.assertEqual(blocked, ["left-first", "right-first", "left-first"])
         # A latch is a lock too, by the class around the one that waits.
         w, _ = world("Embrace")
-        self.assertEqual(w.run(until="blocks CountDownLatch").thread.name, "left-first")
+        self.assertEqual(w.run(until="blocked on CountDownLatch").thread.name, "left-first")
         # Nobody blocks on a class that isn't there, and the run says so.
         self.assertIn("class Objekt is not loaded", str(world("Embrace")[0].run(until="blocks Objekt").diagnostics))
+
+    def test_each_thread_that_reaches_a_point_is_held_there_while_the_others_go_on(self):
+        w, jvm = world("Updates")
+        ended = w.run(hold_at="Updates.setApart")
+        self.assertEqual((ended.reason, ended.thread), ("idle", None))
+        self.assertEqual([(t.name, t.calls[0].method) for t in ended.held], [("a", "setApart"), ("b", "setApart")])
+        # Both have read the old value.
+        w.run()
+        self.assertEqual(jvm.static_field("Updates.apart"), 1)
+        # Only this thread; the run still ends at a point of `until`.
+        w, jvm = world("Updates")
+        a, b = jvm.begin_all("a", "b")
+        ended = w.run(until="returns Updates.both", hold_at={a: "Updates.setApart"})
+        self.assertEqual((ended.thread, ended.held), (b, [a]))
+        # A point of both kinds ends the run.
+        w, jvm = world("Updates")
+        ended = w.run(until="Updates.setApart", hold_at="Updates.setApart")
+        self.assertEqual((ended.reason, ended.held), ("reached", []))
+        # A thread that passes the point where it stands is held at the next one, and the steps count as one run.
+        ended = w.run(hold_at="Updates.setApart", next_hit=True, max_steps=ended.steps * 3)
+        self.assertEqual([t.name for t in ended.held], ["b"])
 
     def test_the_debugger_takes_them_as_breakpoints_and_checks_their_names(self):
         from determino.debugger import Debugger

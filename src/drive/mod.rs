@@ -24,6 +24,7 @@ mod run;
 mod setup;
 mod show;
 mod sockets;
+mod spins;
 pub mod state;
 mod touches;
 mod usage;

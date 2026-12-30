@@ -1,0 +1,50 @@
+own: Cannot invoke "java.lang.RuntimeException.fillInStackTrace()" because "this" is null
+wide 1: Cannot assign field "wide" because "1" is null
+wide l(): Cannot assign field "wide" because the return value of "Causes.l()" is null
+wide k: Cannot assign field "wide" because "Causes.k" is null
+wide 5000000000: Cannot assign field "wide"
+wide sum: Cannot assign field "wide" because "..." is null
+index -1: Cannot assign field "next" because "<local0>[0][<local1>]" is null
+params: Cannot read field "wide" because "<parameter2>" is null
+params 2: Cannot read field "wide" because "<parameter3>" is null
+bytes: Cannot load from byte/boolean array because "..." is null
+shift: Cannot assign field "next" because "<local0>[<local1>]" is null
+bipush: Cannot assign field "next" because "<local0>[200]" is null
+sipush: Cannot assign field "next" because "<local0>[30000]" is null
+ldc: Cannot assign field "next" because "<local0>[39000]" is null
+bipush2: Cannot assign field "next" because "<local0>[77]" is null
+sync: Cannot enter synchronized block because "Causes.none" is null
+throw: Cannot throw exception because "<local0>" is null
+iinc: Cannot assign field "next" because "<local0>[<local1>]" is null
+handle: Cannot invoke "java.lang.invoke.MethodHandle.asType(java.lang.invoke.MethodType)" because "mh" is null
+handle exact: Cannot invoke "java.lang.invoke.MethodHandle.type()" because "mh" is null
+cond field: Cannot assign field "next"
+java.lang.NullPointerException: Cannot invoke "java.lang.invoke.MethodHandle.type()" because "mh" is null
+	at java.base/java.lang.invoke.Invokers.checkExactType(Invokers.java:529)
+	at Causes.main(Unknown Source)
+java.lang.NullPointerException: Cannot invoke "java.lang.invoke.VarHandle.asDirect()" because "handle" is null
+	at java.base/java.lang.invoke.Invokers.directVarHandleTarget(Invokers.java:564)
+	at Causes.v(Unknown Source)
+	at Causes.main(Unknown Source)
+java.lang.NullPointerException: Cannot invoke "java.lang.invoke.VarHandle.asDirect()" because "handle" is null
+	at java.base/java.lang.invoke.Invokers.directVarHandleTarget(Invokers.java:564)
+	at Causes.v(Unknown Source)
+	at Causes.main(Unknown Source)
+java.lang.NullPointerException: Cannot invoke "java.lang.invoke.VarHandle.asDirect()" because "handle" is null
+	at java.base/java.lang.invoke.Invokers.directVarHandleTarget(Invokers.java:564)
+	at Causes.v(Unknown Source)
+	at Causes.main(Unknown Source)
+java.lang.NullPointerException
+	at java.base/java.util.Objects.requireNonNull(Objects.java:220)
+	at java.base/java.lang.invoke.VarHandleInts$FieldInstanceReadWrite.set(VarHandleInts.java:146)
+	at Causes.v(Unknown Source)
+	at Causes.main(Unknown Source)
+java.lang.NullPointerException
+	at java.base/java.util.Objects.requireNonNull(Objects.java:220)
+	at java.base/java.lang.invoke.VarHandleInts$FieldInstanceReadWrite.compareAndSet(VarHandleInts.java:178)
+	at Causes.v(Unknown Source)
+	at Causes.main(Unknown Source)
+java.lang.ClassCastException: Cannot cast java.lang.String to Causes
+	at java.base/java.lang.Class.cast(Class.java:3116)
+	at Causes.v(Unknown Source)
+	at Causes.main(Unknown Source)

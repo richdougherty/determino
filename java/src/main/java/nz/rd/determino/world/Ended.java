@@ -22,6 +22,7 @@ import java.util.stream.Collectors;
  * @param steps the number of steps of the run
  * @param stepsByThread the threads that took steps in the run, each with its count, the busiest first. Steps that are
  *     no thread's (time, the disk, the network) are in {@code steps} only.
+ * @param held the threads that reached a point of {@link World.Run#holdAt}, in the order in which they did
  * @param time how far the world's time advanced during the run, on the machine where it advanced furthest
  * @param diagnostics possible reasons why a run reached none of its points, in words: a point names a class, method, field or line
  *     that nothing loaded so far has, or a thread waits for a lock that a held thread has
@@ -32,6 +33,7 @@ public record Ended(
         Optional<Point> point,
         long steps,
         Map<EmulatedThread, Long> stepsByThread,
+        List<EmulatedThread> held,
         Duration time,
         List<String> diagnostics) {
     /**
@@ -48,6 +50,7 @@ public record Ended(
         Map<EmulatedThread, Long> ordered = new LinkedHashMap<>();
         busiest.forEach(e -> ordered.put(e.getKey(), e.getValue()));
         stepsByThread = Collections.unmodifiableMap(ordered);
+        held = List.copyOf(held);
         diagnostics = List.copyOf(diagnostics);
     }
 

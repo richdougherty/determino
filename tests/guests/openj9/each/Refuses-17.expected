@@ -1,0 +1,53 @@
+java.lang.NullPointerException
+	at Refuses.g(Unknown Source)
+	at Refuses.main(Unknown Source)
+java.lang.NullPointerException: Cannot invoke "Refuses$A.f()" because "n" is null
+java.lang.NullPointerException: Cannot load from int array because "3" is null
+java.lang.IllegalArgumentException: timeout value is negative
+	at java.base/java.lang.Object.waitImpl(Native Method)
+	at java.base/java.lang.Object.wait(Object.java:251)
+	at java.base/java.lang.Object.wait(Object.java:219)
+	at Refuses.main(Unknown Source)
+java.lang.IllegalMonitorStateException
+	at java.base/java.lang.Object.waitImpl(Native Method)
+	at java.base/java.lang.Object.wait(Object.java:251)
+	at java.base/java.lang.Object.wait(Object.java:219)
+	at Refuses.main(Unknown Source)
+java.lang.IllegalArgumentException: nanosecond timeout value out of range
+	at java.base/java.lang.Object.waitImpl(Native Method)
+	at java.base/java.lang.Object.wait(Object.java:251)
+	at Refuses.main(Unknown Source)
+java.lang.IllegalMonitorStateException
+	at java.base/java.lang.Object.notify(Native Method)
+	at Refuses.main(Unknown Source)
+java.lang.IllegalArgumentException: timeout value is negative
+	at java.base/java.lang.Thread.sleepImpl(Native Method)
+	at java.base/java.lang.Thread.sleep(Thread.java:1006)
+	at java.base/java.lang.Thread.sleep(Thread.java:989)
+	at Refuses.main(Unknown Source)
+java.lang.InterruptedException
+	at java.base/java.lang.Thread.sleepImpl(Native Method)
+	at java.base/java.lang.Thread.sleep(Thread.java:1006)
+	at java.base/java.lang.Thread.sleep(Thread.java:989)
+	at Refuses.main(Unknown Source)
+java.lang.InterruptedException
+	at java.base/java.lang.Object.waitImpl(Native Method)
+	at java.base/java.lang.Object.wait(Object.java:251)
+	at java.base/java.lang.Object.wait(Object.java:219)
+	at Refuses.main(Unknown Source)
+java.lang.IllegalThreadStateException: Thread is already started
+	at java.base/java.lang.Thread.start(Thread.java:1032)
+	at Refuses.main(Unknown Source)
+TERMINATED false
+java.lang.IllegalArgumentException
+	at java.base/java.lang.reflect.Array.newArrayImpl(Native Method)
+	at java.base/java.lang.reflect.Array.newInstance(Array.java:376)
+	at Refuses.main(Unknown Source)
+Refuses$Own: Cannot invoke "java.lang.RuntimeException.fillInStackTrace()" because "this" is null
+	at java.base/java.lang.NullPointerException.fillInStackTrace(NullPointerException.java:90)
+	at java.base/java.lang.Throwable.<init>(Throwable.java:98)
+	at java.base/java.lang.Exception.<init>(Exception.java:55)
+	at java.base/java.lang.RuntimeException.<init>(RuntimeException.java:52)
+	at java.base/java.lang.NullPointerException.<init>(NullPointerException.java:59)
+	at Refuses$Own.<init>(Unknown Source)
+	at Refuses.main(Unknown Source)

@@ -5,7 +5,7 @@ use determino::compiler::graph::{About, Choice};
 use determino::drive::change::Given;
 use determino::drive::history::History;
 use determino::drive::{empty_machine, java_machine_on, started, toy_machine, Java, Settings, Who, COMPONENTS};
-use determino::drive::{Argument, Asked, Back, Ended, HeapObject, Point, Run, Told, Value};
+use determino::drive::{Argument, Asked, Back, Ended, FileSyscall, HeapObject, Point, Run, Told, Value};
 use determino::guest::scripted::{Call, CallResult};
 use determino::guest::Stop;
 use determino::jvm::image::Image;
@@ -282,7 +282,8 @@ fn java_on(w: &mut World, m: u32, words: &[&str]) -> Result<Vec<String>, Failure
 }
 
 fn run(w: &mut History, words: &[&str]) -> Result<Vec<String>, Failure> {
-    let [hold, hold_named, only, turn, most, time, arrives, disk, chaos, past, points @ ..] = words else {
+    let [hold, hold_named, only, turn, most, time, arrives, disk, chaos, past, fails, fault, points @ ..] = words
+    else {
         return Err("how to run".into());
     };
     let all = points_of(points)?;
@@ -302,7 +303,9 @@ fn run(w: &mut History, words: &[&str]) -> Result<Vec<String>, Failure> {
         chaos: if chaos.is_empty() { None } else { Some(number(chaos)?) },
         past: threads(past)?,
         ends_blocked: true,
-        ..Run::default()
+        // Which call has this fault, from 1; 0: none, and the calls are only told of. Empty: they aren't.
+        calls: !fails.is_empty(),
+        fails: if fails.is_empty() { None } else { Some((number(fails)?, fault.parse()?)) },
     };
     let mut told = Told::default();
     let (ended, n) = w.run_told(&run, None, &mut told)?;
@@ -314,15 +317,29 @@ fn run(w: &mut History, words: &[&str]) -> Result<Vec<String>, Failure> {
         // Nothing interrupts one from Java, and no process waits there for a script.
         Ended::Long | Ended::Interrupted | Ended::Scripted(_) => ("limit", String::new(), String::new()),
     };
-    // The time is that of the machine whose clock went furthest; then each thread that had steps, and how many.
+    let spinning = if ended == Ended::Long { w.spinning(&run, &told) } else { vec![] };
+    let calls: Vec<String> = std::mem::take(&mut told.calls).into_iter().flat_map(call_words).collect();
+    // The time is that of the machine whose clock went furthest; then how many words the calls have,
+    // they, and each thread that had steps, and how many.
     let nanoseconds = told.nanoseconds.iter().max().copied().unwrap_or(0);
     let by_thread = told.threads.into_iter().flat_map(|(who, n)| [thread_id(who), n.to_string()]);
     // A line for each, of a run that came to no point.
-    let diagnostics = if reason == "reached" { String::new() } else { w.diagnostics(&run).join("\n") };
-    Ok([reason.into(), n.to_string(), nanoseconds.to_string(), who, point, diagnostics]
+    let diagnostics =
+        if reason == "reached" { String::new() } else { [w.diagnostics(&run), spinning].concat().join("\n") };
+    Ok([reason.into(), n.to_string(), nanoseconds.to_string(), who, point, diagnostics, calls.len().to_string()]
         .into_iter()
+        .chain(calls)
         .chain(by_thread)
         .collect())
+}
+
+/// A system call: the thread, what it does, to which file, the other path, the size, where, and the errors it can have.
+fn call_words(call: FileSyscall) -> [String; 7] {
+    let FileSyscall { who, change, place, errors } = call;
+    let full = (change.pages > 0).then_some("disk_full");
+    let errors = errors.into_iter().chain(full).collect::<Vec<_>>().join(" ");
+    let (to, place) = (change.to.unwrap_or_default(), place.unwrap_or_default());
+    [thread_id(who), change.does.into(), change.path, to, change.size.to_string(), place, errors]
 }
 
 /// Of each point: its threads, how many words it has, and these.
@@ -550,6 +567,10 @@ fn answer(world: i64, what: &str, words: &[&str]) -> Result<Vec<String>, Failure
             w.detect_races(*on == "true");
             vec![]
         }
+        ("detect races in", packages) => {
+            w.detect_races_in(&packages.iter().map(|p| p.to_string()).collect::<Vec<_>>());
+            vec![]
+        }
         // Of each race: the value, how often, and twice the thread, its name, what it did, where, and the step.
         ("races", _) => {
             let again = again(w, |w| w.detect_races(true))?;
@@ -681,6 +702,7 @@ fn answer(world: i64, what: &str, words: &[&str]) -> Result<Vec<String>, Failure
             };
             w.traffic().into_iter().flat_map(words).collect()
         }
+        ("file syscall", [t]) => w.file_syscall(who(t)?)?.map_or(vec![], |c| call_words(c).into()),
         ("can fail", [t, what]) => truth(w.run_until_failable(who(t)?, what.parse()?)?.0),
         ("possible errors", [t]) => w.possible_errors(who(t)?)?.into_iter().map(String::from).collect(),
         ("compile", [p, name, ways @ ..]) => {

@@ -26,7 +26,7 @@ class Changes(unittest.TestCase):
         changes = w.changes_since(before)
         balance = [c for c in changes["cells"] if c["name"].endswith(".balance")]
         self.assertEqual([(c["before"], c["after"], c["size"]) for c in balance], [(0, 3, 8)])
-        self.assertTrue(any(o["name"].startswith("java.lang.Thread@") for o in changes["made"]))
+        self.assertTrue(any(o["name"].startswith("java.lang.Thread@") for o in changes["created"]))
         self.assertEqual(changes["threads"][0][0], [0, 0, 0])
         self.assertIn(".balance = 3 (was 0)\n", w.changes_shown(before))
 
@@ -43,7 +43,7 @@ class Changes(unittest.TestCase):
         origin = w.last_writer(m, balance["at"])
         self.assertEqual(origin["thread"], (0, 0, 0))
         self.assertRegex(origin["shown"], r'^0/0/0 "main" at shop\.Till\.pay:15, step \d+$')
-        thread = next(o for o in changes["made"] if o["name"].startswith("java.lang.Thread@"))
+        thread = next(o for o in changes["created"] if o["name"].startswith("java.lang.Thread@"))
         self.assertRegex(w.allocation_site(m, thread["at"])["shown"], r" at shop\.Till\.main:34, step \d+$")
         self.assertIsNone(plain.last_writer(plain.machines[0], balance["at"]))
         w.tag(m, thread["at"], "other")
@@ -127,7 +127,7 @@ class Changes(unittest.TestCase):
         w.observe()
         main = m.threads[0]
         main.until("Embrace:22")
-        made = [o for o in w.changes_since(w.copy())["made"]]
+        made = [o for o in w.changes_since(w.copy())["created"]]
         self.assertEqual(made, [])
         a = main.calls[0].values["a"]
         self.assertRegex(w.allocation_site(m, determino.address(a))["shown"], r'^0/0/0 "main" at Embrace\.main:20, step \d+$')

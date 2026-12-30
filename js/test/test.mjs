@@ -55,6 +55,14 @@ test("a script makes the till pay twice", () => {
   assert.equal(machine.status, 0);
 });
 
+test("each thread that reaches a point is held there while the others go on", () => {
+  const { world, machine } = start("Till");
+  const ended = world.run({ holdAt: "Till.pay:6" });
+  assert.deepEqual([ended.reason, ended.thread, ended.held.map((t) => t.name)], ["idle", null, ["Ann", "Bob"]]);
+  world.run();
+  assert.equal(machine.console, "left: -60\n");
+});
+
 test("both threads miss the other's store on x86, and not in plain memory", () => {
   const saw = (memory) => {
     const { world, machine } = start("Flags", { memory });

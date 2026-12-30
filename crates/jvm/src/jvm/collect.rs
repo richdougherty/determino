@@ -433,6 +433,13 @@ impl Jvm {
         }
     }
 
+    /// For each object, whether a thread can still come to it: also by a weak or a phantom reference.
+    pub fn reachable(&self, threads: &[(u32, &Thread)], held: &[i64], memory: &Memory) -> Vec<bool> {
+        let mut found = Found { fields: None, reference: None, ..self.found(memory, false) };
+        found.follow_roots(threads, held, &BTreeSet::new());
+        found.seen
+    }
+
     /// What a collection does, and changes nothing. These threads aren't gone. With `soft` the soft
     /// references go too; without, they all keep what they refer to. `held` are objects that the JVM holds besides.
     pub fn determine(

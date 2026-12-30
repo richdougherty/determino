@@ -264,6 +264,14 @@ impl Process {
         j.root_path(n, &p.held_by_threads(), &p.away(), &p.memory)
     }
 
+    /// For each object of the JVM, whether a thread can still come to it, once all that was stored is in memory.
+    pub(crate) fn reachable_objects(&self) -> Option<Vec<bool>> {
+        self.jvm()?;
+        let mut p = self.clone();
+        p.settle();
+        Some(p.jvm()?.reachable(&p.held_by_threads(), &p.away(), &p.memory))
+    }
+
     /// `now`: by the clock on the wall, in nanoseconds.
     fn collect(&mut self, soft: bool, wishes: &GcPlan, cause: Cause, now: i64) {
         // What was stored before the threads stood still, all of them see after it.
