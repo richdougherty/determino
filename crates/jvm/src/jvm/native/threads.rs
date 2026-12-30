@@ -3,7 +3,7 @@
 use crate::disk::system::System;
 use crate::jvm::native::files::{label, Code};
 use crate::jvm::native::*;
-use crate::jvm::{Do, Element, If, Ins, Jvm, Ty, Until};
+use crate::jvm::{Do, Element, Flavour, If, Ins, Jvm, Ty, Until};
 use crate::memory::Order;
 use Ins::*;
 
@@ -104,18 +104,27 @@ impl Jvm {
     /// The thread in the first local is alive and runs, as its status says it.
     pub(super) fn runnable(&mut self) -> Vec<Ins> {
         let holder = self.holder();
-        vec![Local(0), holder, Const(RUNNABLE), self.put_status()]
+        vec![Local(0), holder, Const(self.as_status(RUNNABLE)), self.put_status()]
     }
 
     /// The current thread says of itself what it does, for `Thread.getState()`. It is a store like any other.
     pub(super) fn status(&mut self, status: i64) -> Vec<Ins> {
         let holder = self.holder();
-        vec![CurrentCarrier, holder, Const(status), self.put_status()]
+        vec![CurrentCarrier, holder, Const(self.as_status(status)), self.put_status()]
     }
 
     /// Counts that the current thread waits, or is blocked, for `ThreadInfo`.
     pub(super) fn counts(waits: bool) -> [Ins; 2] {
         [CurrentCarrier, Counts { waits }]
+    }
+
+    /// Counts that it is blocked after a wait, which it was notified of or which took too long. OpenJ9 doesn't: with it the
+    /// wait lasts until the thread has the monitor again.
+    pub(super) fn counts_after_wait(&self) -> &'static [Ins] {
+        match self.flavour {
+            Flavour::HotSpot => &[Counts { waits: false }],
+            Flavour::OpenJ9 => &[Pop(1)],
+        }
     }
 
     /// The current thread neither waits nor is blocked any more, and runs.
@@ -149,8 +158,8 @@ impl Jvm {
         if self.version.threads_own_monitors() {
             code.add(&[NotifiedVirtual, If(self::If::Ne, label(2))]);
         }
-        code.add(&[Dup(1, 0), Counts { waits: false }]);
-        code.add(&[holder, Const(BLOCKED), self.put_status()]).mark(2);
+        code.add(&[Dup(1, 0)]).add(self.counts_after_wait());
+        code.add(&[holder, Const(self.as_status(BLOCKED)), self.put_status()]).mark(2);
         if all {
             code.add(&[Goto(label(0))]);
         }
@@ -167,7 +176,8 @@ impl Jvm {
         }
         let holder = self.holder();
         let mut code = Code::new(&[Local(0), Notify(true), SetLocal(1)]);
-        code.mark(0).add(&[Local(1), If(self::If::Eq, label(1)), holder, Const(BLOCKED)]);
+        code.mark(0).add(&[Local(1), If(self::If::Eq, label(1)), holder]);
+        code.add(&[Const(self.as_status(BLOCKED))]);
         code.add(&[self.put_status(), Inc(1, -1), Goto(label(0))]);
         let code = code.mark(1).add(&[Return]).end();
         self.made(name, 1, 2, code)

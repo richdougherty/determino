@@ -4,6 +4,7 @@
 use determino::compiler::graph::{About, Choice};
 use determino::drive::{java_machine, started, Who};
 use determino::memory::Memory;
+use determino::os::Program;
 use determino::world::{Step, World};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -53,10 +54,10 @@ fn ends(w: &mut World) {
     panic!("it goes on\n{}", w.look("threads", 0).unwrap());
 }
 
-const METHODS: [&str; 27] = [
+const METHODS: [&str; 28] = [
     "loads", "again", "stores", "kinds", "branches", "orders", "locks", "loop", "behind", "nested", "elements",
     "fails", "calls", "follows", "chooses", "sums", "owns", "kept", "before", "within", "ends", "shifts", "adds",
-    "skips", "over", "arrays", "bigger",
+    "skips", "over", "arrays", "bigger", "onwards",
 ];
 
 fn full(name: &str) -> String {
@@ -151,6 +152,12 @@ fn a_final_field_is_loaded_after_the_call_of_its_constructor() {
 #[test]
 fn a_load_stays_ahead_of_a_store_in_one_arm_of_a_branch() {
     in_all_ways("before");
+}
+
+/// javac ends a loop with a jump to the next instruction, if the way out stands last in it.
+#[test]
+fn a_jump_to_the_next_instruction_is_compiled() {
+    in_all_ways("onwards");
 }
 
 /// The interpreter lets go of both, so it has to be given both.
@@ -1278,4 +1285,52 @@ fn the_store_of_a_new_objects_constructor_stays_though_a_later_one_writes_over_i
     // C2 has it where the constructor stores what it loaded. For a constant, as here, the model gives more than C2.
     let found = compiled("NewThenWrittenOver", "a", &EVERY);
     assert!(found.iter().any(|o| o.starts_with("0,0 ")), "{found:?}");
+}
+
+/// Every method of these packages of the JDK, with all that it refers to resolved. The compiler stops at some with a reason,
+/// as at an abstract one, but it doesn't panic, and finds a place for each node. In a second or two each: it took minutes
+/// for a large one when each value that joins only one was taken out by a pass over the whole graph. `PACKAGE`
+/// says another package, `TIMES` how many choices each method gets.
+fn each_method_is_compiled(jvm: &str, memory: &str) {
+    let package = std::env::var("PACKAGE").unwrap_or("java/util/concurrent/".into());
+    let times = std::env::var("TIMES").map_or(1, |t| t.parse().unwrap());
+    let classes = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/guests/classes");
+    let mut m = java_machine("m0", Memory::named(memory).unwrap(), &classes, "LoadsNamed").unwrap();
+    m.set_jvm(jvm).unwrap();
+    let names: Vec<String> =
+        m.disk.jdk.as_ref().unwrap().below(&package).filter_map(|f| f.strip_suffix(".class")).map(Into::into).collect();
+    let lines: Vec<String> = names.iter().map(|n| n.replace('/', ".")).collect();
+    m.disk.put("/names", lines.join("\n").into_bytes()).unwrap();
+    let mut w = World { machines: vec![started(m).unwrap()], ..World::default() };
+    w.run_cooperative(100_000_000).unwrap();
+    assert_eq!(w.console(0).trim(), format!("loaded {}", names.len()), "{}", w.look("threads", 0).unwrap());
+
+    let Program::Jvm(jvm) = &mut w.machines[0].processes[0].program else { panic!("it has a JVM") };
+    let is = |name: &str| names.iter().any(|n| name.strip_prefix(n.as_str()).is_some_and(|rest| rest.starts_with('.')));
+    let all: Vec<u32> = (0..jvm.methods.len() as u32).filter(|m| is(&jvm.methods[*m as usize].name)).collect();
+    let all: Vec<u32> = all.into_iter().filter(|m| jvm.resolve_ahead(*m).is_ok()).collect();
+    let (mut last, mut compiled, mut stopped) = (1, 0, BTreeMap::new());
+    let mut slowest = (std::time::Duration::ZERO, String::new());
+    for m in all {
+        let name = w.jvm(0, 0).unwrap().methods[m as usize].name.to_string();
+        let begin = std::time::Instant::now();
+        for n in 0..times {
+            let number = if n == 0 { 0 } else { any(&mut last, 8 * n) };
+            let one = std::panic::AssertUnwindSafe(|| w.step(Step::Compile(0, 0, m, 0, number)));
+            match std::panic::catch_unwind(one).unwrap_or_else(|_| panic!("{name} with {number}")) {
+                Ok(_) => compiled += 1,
+                Err(why) => *stopped.entry(why.to_string()).or_insert(0) += 1,
+            }
+        }
+        slowest = slowest.max((begin.elapsed(), name));
+    }
+    println!("{compiled} times compiled; the slowest: {slowest:?}; {stopped:#?}");
+    assert!(compiled > 1000);
+    assert!(stopped.keys().all(|why| !why.contains("the compiler found no")), "no place for a node");
+}
+
+#[test]
+fn each_method_of_a_package_of_the_jdk_is_compiled_or_refused() {
+    each_method_is_compiled("hotspot", "x86");
+    each_method_is_compiled("openj9", "arm");
 }

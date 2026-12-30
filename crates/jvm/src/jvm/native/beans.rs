@@ -113,6 +113,15 @@ impl Jvm {
         code.add(&[Inc(3, 1), Goto(label(0))]).mark(1).add(&[Local(4), ReturnValue]).end()
     }
 
+    /// Calls what returns the platform threads that live. OpenJ9's library has no method for it.
+    pub(super) fn all_threads(&mut self) -> Ins {
+        let get = "getThreads()[Ljava/lang/Thread;";
+        match self.is_semeru {
+            true => self.as_elsewhere(THREAD, get, 0),
+            false => self.refer(call(STATICALLY, THREAD, get)),
+        }
+    }
+
     /// What a thread is told of. The JVM gathers all of it at one time, and this takes it word by word.
     pub(crate) fn thread_native(&mut self, method: &str) -> Option<Vec<Ins>> {
         const INFO: &str = "java/lang/management/ThreadInfo";
@@ -146,8 +155,7 @@ impl Jvm {
                 code.add(&[PutElement(Element::Reference), Goto(label(1))]).mark(2).add(&[Local(6), ReturnValue]).end()
             }
             "resetPeakThreadCount0" => {
-                let get = "getThreads()[Ljava/lang/Thread;";
-                vec![self.refer(call(STATICALLY, THREAD, get)), Length, SetPeak, Return]
+                vec![self.all_threads(), Length, SetPeak, Return]
             }
             // No number of a thread is below 1; -1 is for all together.
             "getThreadTotalCpuTime0" | "getThreadUserCpuTime0" => {
@@ -235,27 +243,9 @@ impl Jvm {
         if let Some(m) = self.method_names.get(NAME) {
             return *m;
         }
+        let mut code = Code::new(&[]);
+        self.reads_thread_info(&mut code);
         let objects = "[Ljava/lang/Object;";
-        let mut code = Code::new(&[Local(0), NextTold, SetLocal(1), Local(1), If(self::If::Ne, label(0))]);
-        code.add(&[Const(0), ReturnValue]).mark(0);
-        // Status, what it waits for, whose that is, and how many times it was blocked and waited, and how
-        // many milliseconds.
-        for l in [2, 3, 4, 5, 14, 6, 15] {
-            code.add(&[Local(0), NextTold, SetLocal(l)]);
-        }
-        let trace = Call(self.trace_of_thread());
-        code.add(&[self.refer(Ref::New("java/lang/Object".into())), SetLocal(7), Local(7), Local(0), Local(7)]);
-        code.add(&[TraceTold, Const(-1), trace, SetLocal(8)]);
-        // Its monitors, and the frames that have them.
-        code.add(&[Local(0), NextTold, SetLocal(9), Local(9), self.refer(Ref::NewArray(objects.into())), SetLocal(10)]);
-        code.add(&[Local(9), self.refer(Ref::NewArray("[I".into())), SetLocal(11), Const(0), SetLocal(12)]).mark(1);
-        code.add(&[Local(12), Local(9), IfTwo(self::If::Ge, label(2))]);
-        code.add(&[Local(10), Local(12), Local(0), NextTold, PutElement(Element::Reference)]);
-        code.add(&[Local(11), Local(12), Local(0), NextTold, PutElement(Element::Int), Inc(12, 1), Goto(label(1))]);
-        code.mark(2).add(&[Local(0), NextTold, SetLocal(9), Local(9), self.refer(Ref::NewArray(objects.into()))]);
-        code.add(&[SetLocal(13), Const(0), SetLocal(12)]).mark(3);
-        code.add(&[Local(12), Local(9), IfTwo(self::If::Ge, label(4)), Local(13), Local(12), Local(0), NextTold]);
-        code.add(&[PutElement(Element::Reference), Inc(12, 1), Goto(label(3))]).mark(4);
         const INFO: &str = "java/lang/management/ThreadInfo";
         let init = format!(
             "<init>(L{THREAD};ILjava/lang/Object;L{THREAD};JJJJ[Ljava/lang/StackTraceElement;{objects}[I{objects})V"
@@ -275,5 +265,30 @@ impl Jvm {
         ]);
         code.add(&[Local(11), Local(13), self.refer(call(SPECIAL, INFO, &init)), ReturnValue]);
         self.made(NAME, 1, 16, code.end())
+    }
+
+    /// Puts into locals 1 to 15 what the object in local 0 keeps of the next thread, or returns null if there is none.
+    pub(super) fn reads_thread_info(&mut self, code: &mut Code) {
+        let objects = "[Ljava/lang/Object;";
+        code.add(&[Local(0), NextTold, SetLocal(1), Local(1), If(self::If::Ne, label(0))]);
+        code.add(&[Const(0), ReturnValue]).mark(0);
+        // Status, what it waits for, whose that is, and how many times it was blocked and waited, and how
+        // many milliseconds.
+        for l in [2, 3, 4, 5, 14, 6, 15] {
+            code.add(&[Local(0), NextTold, SetLocal(l)]);
+        }
+        let trace = Call(self.trace_of_thread());
+        code.add(&[self.refer(Ref::New("java/lang/Object".into())), SetLocal(7), Local(7), Local(0), Local(7)]);
+        code.add(&[TraceTold, Const(-1), trace, SetLocal(8)]);
+        // Its monitors, and the frames that have them.
+        code.add(&[Local(0), NextTold, SetLocal(9), Local(9), self.refer(Ref::NewArray(objects.into())), SetLocal(10)]);
+        code.add(&[Local(9), self.refer(Ref::NewArray("[I".into())), SetLocal(11), Const(0), SetLocal(12)]).mark(1);
+        code.add(&[Local(12), Local(9), IfTwo(self::If::Ge, label(2))]);
+        code.add(&[Local(10), Local(12), Local(0), NextTold, PutElement(Element::Reference)]);
+        code.add(&[Local(11), Local(12), Local(0), NextTold, PutElement(Element::Int), Inc(12, 1), Goto(label(1))]);
+        code.mark(2).add(&[Local(0), NextTold, SetLocal(9), Local(9), self.refer(Ref::NewArray(objects.into()))]);
+        code.add(&[SetLocal(13), Const(0), SetLocal(12)]).mark(3);
+        code.add(&[Local(12), Local(9), IfTwo(self::If::Ge, label(4)), Local(13), Local(12), Local(0), NextTold]);
+        code.add(&[PutElement(Element::Reference), Inc(12, 1), Goto(label(3))]).mark(4);
     }
 }

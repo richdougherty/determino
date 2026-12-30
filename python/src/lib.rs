@@ -739,6 +739,11 @@ impl PyWorld {
         Ok(Some((v.name, v.is_volatile, to_python(py, v.in_memory)?, threads)))
     }
 
+    /// The fields and elements that refer to an object, by their names.
+    fn references_to(&self, of: (u32, u32), object: i64, most: usize) -> Vec<String> {
+        self.0.named_references_to(of, object, most)
+    }
+
     /// Puts a value into a static field, or into a part of an object: its kind, and itself.
     fn change(&mut self, of: (u32, u32), name: &str, object: i64, kind: &str, v: Bound<PyAny>) -> PyResult<()> {
         let at = if object == 0 { self.0.address_of_static(of, name) } else { self.0.address_in(of, object, name) };

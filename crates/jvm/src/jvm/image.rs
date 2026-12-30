@@ -23,6 +23,9 @@ pub trait Jdk {
 
     /// Which system's it is, by a class that only that one has.
     fn system(&self) -> System;
+
+    /// Whether it has OpenJ9's own class library, as IBM's Semeru has.
+    fn is_semeru(&self) -> bool;
 }
 
 impl Jdk for Image {
@@ -62,5 +65,9 @@ impl Jdk for Image {
         } else {
             System::Linux
         }
+    }
+
+    fn is_semeru(&self) -> bool {
+        self.file("java/lang/J9VMInternals.class").is_some()
     }
 }

@@ -1,10 +1,10 @@
 //! Which field or method a class file's name stands for (JVMS 5.4.3 and 5.4.6), and what HotSpot throws, in its words,
 //! if there is none, or if it isn't what it was when the program was compiled.
 use crate::jvm::classfile::ClassFile;
-use crate::jvm::link::{types, INTERFACE, SPECIAL, STATICALLY, VIRTUAL};
+use crate::jvm::link::{call, types, INTERFACE, SPECIAL, STATICALLY, VIRTUAL};
 use crate::jvm::loaders::{package, plain, shown, Piece};
 use crate::jvm::native::invoke::{method_shown, type_shown};
-use crate::jvm::{Jvm, Method, Trouble};
+use crate::jvm::{Flavour, Ins, Jvm, Method, Ref, Trouble};
 
 const CHANGED: &str = "java/lang/IncompatibleClassChangeError";
 const ABSTRACT_CALLED: &str = "java/lang/AbstractMethodError";
@@ -45,6 +45,30 @@ impl Jvm {
         let (takes, gives) = types(descriptor);
         let takes: Vec<_> = takes.iter().map(|t| type_shown(t)).collect();
         format!("{} {class}.{name}({})", type_shown(gives), takes.join(", "))
+    }
+
+    /// OpenJ9 names the method by its class file, and where the two classes are from: its library says that, and with another
+    /// library it is left out.
+    fn no_method_on_openj9(
+        &mut self,
+        class: &'static str,
+        by: Option<u32>,
+        asked: u32,
+        holder: u32,
+        short: &str,
+    ) -> Trouble {
+        let named = format!("{}.{short}", plain(&self.classes[holder as usize].name));
+        let Some(by) = by.filter(|_| self.is_semeru) else { return Trouble::Throw(class, Some(named)) };
+        const TEXT: &str = "Ljava/lang/String;";
+        const CLASS: &str = "Ljava/lang/Class;";
+        let tells = format!("formatNoSuchMethod({TEXT}{CLASS}{TEXT}{CLASS}{TEXT}){TEXT}");
+        let tells = self.refer(call(STATICALLY, "java/lang/J9VMInternals", &tells));
+        let init = self.refer(call(SPECIAL, class, &format!("<init>({TEXT})V")));
+        let (new, text) = (self.refer(Ref::New(class.into())), self.refer(Ref::Text(named.clone())));
+        let [asked_for, asks] = [asked, by].map(|c| Ins::Const(self.mirror(c)));
+        let code =
+            vec![new, Ins::Dup(1, 0), text, asked_for, Ins::Const(0), asks, Ins::Const(0), tells, init, Ins::Throw];
+        Trouble::Do(self.made(&format!("throw {class} of {named} for {by}"), 0, 0, code))
     }
 
     /// What throws that no library has this native method.
@@ -101,7 +125,7 @@ impl Jvm {
         let holder = self.owner_of(k, i, is_static);
         if let Some((caller, _)) = caller {
             self.may(caller, holder, flags, &format!("field {class}.{name}"))?;
-            self.agrees_on_member(caller, holder, "field", name, descriptor)?;
+            self.agrees_on_member(caller, holder, "field", (name, name), descriptor)?;
         }
         let (wants_static, puts) = (op < 0xb4, op & 1 != 0);
         let kind = |s| if s { "static" } else { "non-static" };
@@ -173,6 +197,9 @@ impl Jvm {
             return throws(CHANGED, format!("Method '{}' must be {kind} constant", self.external(c, short)));
         }
         let Some(m) = self.resolve_method(c, short) else {
+            if self.flavour == Flavour::OpenJ9 {
+                return Err(self.no_method_on_openj9(NO_METHOD, caller, c, c, short));
+            }
             return throws(NO_METHOD, format!("'{}'", self.external(c, short)));
         };
         let (holder, flags) = (self.methods[m as usize].class, self.methods[m as usize].flags);
@@ -181,7 +208,7 @@ impl Jvm {
             let (takes, gives) = types(descriptor);
             self.may(caller, holder, flags, &method_shown(&class, name, takes, gives))?;
             let kind = if op == INTERFACE { "interface method" } else { "method" };
-            self.agrees_on_member(caller, holder, kind, &self.external(c, short), descriptor)?;
+            self.agrees_on_member(caller, holder, kind, (name, &self.external(c, short)), descriptor)?;
         }
         if name == "<init>" && holder != c {
             let (takes, gives) = types(descriptor);
@@ -190,6 +217,9 @@ impl Jvm {
             return throws(NO_METHOD, what);
         }
         if (flags & STATIC != 0) != (op == STATICALLY) {
+            if self.flavour == Flavour::OpenJ9 {
+                return Err(self.no_method_on_openj9(CHANGED, caller, c, holder, short));
+            }
             let (what, of) = match op {
                 STATICALLY => ("Expected static", holder),
                 INTERFACE => ("Expected instance not static", c),

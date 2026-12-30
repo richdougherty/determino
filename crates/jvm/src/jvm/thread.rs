@@ -9,7 +9,7 @@ use crate::jvm::intrinsics::{Intrinsic, Way};
 use crate::jvm::layout::{Width, OUTSIDE};
 use crate::jvm::limits::Stack;
 use crate::jvm::link::{class_in, descriptor_of, primitive_letter, Found};
-use crate::jvm::loaders::{is_name, kind_of, loader_in, plain, seen_by, shown, told, For, MOST_DIMENSIONS};
+use crate::jvm::loaders::{kind_of, loader_in, plain, seen_by, shown, told, For, MOST_DIMENSIONS};
 use crate::jvm::modules::Told;
 use crate::jvm::native::sys::Left;
 use crate::jvm::slots::Slots;
@@ -217,8 +217,12 @@ pub(super) fn null<T>() -> Result<T, Trouble> {
 }
 
 /// An access past the end of a mapped file.
-fn fault(jvm: &Jvm) -> Trouble {
-    Trouble::Throw("java/lang/InternalError", Some(jvm.version.fault().into()))
+fn fault(jvm: &Jvm, stores: bool) -> Trouble {
+    let text = match jvm.flavour {
+        Flavour::HotSpot => Some(jvm.version.fault()),
+        Flavour::OpenJ9 => (!stores).then_some("SIGBUS"),
+    };
+    Trouble::Throw("java/lang/InternalError", text.map(Into::into))
 }
 
 /// The native methods that HotSpot's interpreter has code of its own for, with no wrapper and so no barrier.
@@ -234,11 +238,11 @@ const INTERPRETERS_OWN: [&str; 7] = [
 
 impl Thread {
     /// The first one runs main; another runs the Thread object that it is given.
-    pub fn new(argument: Option<i64>, stack: u64) -> Thread {
+    pub fn new(argument: Option<i64>, stack: u64, flavour: Flavour) -> Thread {
         let object = argument.unwrap_or(0);
         Thread {
             frames: Vec::new(),
-            slots: Slots::default(),
+            slots: Slots::new(flavour),
             object,
             current: object,
             lends: false,
@@ -642,6 +646,7 @@ impl Thread {
             }
             Ins::Circles => Request::Report(Report::Circles { locks: top(0) != 0 }),
             Ins::OpenNumbers => Request::OpenNumbers,
+            Ins::MostOpen => Request::MostOpen,
             Ins::Spent { bytes } => Request::Spent { of: top(1), bytes },
             Ins::LookInside => match jvm.threads.get(&top(2)) {
                 None => Request::Own,
@@ -738,7 +743,7 @@ impl Thread {
         self.found = found;
     }
 
-    fn call(&mut self, jvm: &mut Jvm, method: u32) -> Result<(), Trouble> {
+    pub(crate) fn call(&mut self, jvm: &mut Jvm, method: u32) -> Result<(), Trouble> {
         if jvm.methods[method as usize].code.is_empty() {
             jvm.translate(method)?;
         }
@@ -927,11 +932,11 @@ impl Thread {
         Ok(())
     }
 
-    fn of_two(&mut self, ty: Ty, what: Do) -> Result<i64, ByZero> {
+    fn of_two(&mut self, flavour: Flavour, ty: Ty, what: Do) -> Result<i64, ByZero> {
         let shift = matches!(what, Do::Shl | Do::Shr | Do::Ushr);
         let b = self.pop_of(if shift { Ty::Int } else { ty });
         let a = self.pop_of(ty);
-        calculated(ty, what, a, b)
+        calculated(flavour, ty, what, a, b)
     }
 
     /// The instructions that need nothing but the thread's slots and always go well. False: it is another one, and nothing has
@@ -962,7 +967,7 @@ impl Thread {
                 self.slots.set(base + i as usize, (v as i32).wrapping_add(by as i32) as i64);
             }
             Ins::Do(ty, what) if !matches!(what, Do::Div | Do::Rem) => {
-                let v = self.of_two(ty, what).expect("only a division can fail");
+                let v = self.of_two(jvm.flavour, ty, what).expect("only a division can fail");
                 self.push_of(ty.wide(), v);
             }
             Ins::Neg(ty) => {
@@ -1128,7 +1133,7 @@ impl Thread {
                         self.slots.push(0);
                     } else {
                         self.slots.begin(known);
-                        self.slots.push(calculate(half, &[value]));
+                        self.slots.push(calculate(self.slots.flavour, half, &[value]));
                     }
                 }
                 begins(at, 0, address, false)
@@ -1250,7 +1255,7 @@ impl Thread {
             self.slots.end();
             if !self.calculates_later(Ins::Join) {
                 let (high, low) = (self.pop(), self.pop());
-                self.push_of(true, calculate(Ins::Join, &[low, high]));
+                self.push_of(true, calculate(self.slots.flavour, Ins::Join, &[low, high]));
             }
             self.slots.leave(!h.wide as usize);
         }
@@ -1264,7 +1269,7 @@ impl Thread {
         while let Some((n, v, k)) = now {
             out.push((n, v, k));
             self.slots.is(n, v, k);
-            now = self.slots.next_made(calculate);
+            now = self.slots.next_made();
         }
         out
     }
@@ -1318,7 +1323,10 @@ impl Thread {
             }
             Some(First::Load { classes, stage }) => return self.loaded(jvm, t, classes, stage, answer),
             Some(First::Unwind(e)) => return self.unwind(jvm, e, &answer),
-            Some(First::Halves(_)) if answer == Answer::Error("EFAULT".into()) => return Err(fault(jvm)),
+            Some(First::Halves(_)) if answer == Answer::Error("EFAULT".into()) => {
+                let stores = matches!(self.instruction(jvm), Ins::PutAt(..));
+                return Err(fault(jvm, stores));
+            }
             Some(First::Halves(h)) => return self.half_done(h, answer),
             Some(First::Vector(v)) => return self.vector_goes_on(v, answer),
         }
@@ -1339,7 +1347,7 @@ impl Thread {
         if matches!((ins, &answer), (Ins::GetAt(..) | Ins::PutAt(..) | Ins::SwapAt(..), Answer::Error(e)) if e == "EFAULT")
         {
             self.frame().at += 1;
-            return Err(fault(jvm));
+            return Err(fault(jvm, !matches!(ins, Ins::GetAt(..))));
         }
         // An instruction of the machine's that asked for nothing: its trouble is what has to be thrown.
         if matches!(answer, Answer::Own) && !ins.is_plain() {
@@ -1405,7 +1413,7 @@ impl Thread {
                 unreachable!("only_moves did it")
             }
             Ins::Do(ty, what) => {
-                let v = self.of_two(ty, what).map_err(|_| jvm.flavour.by_zero())?;
+                let v = self.of_two(jvm.flavour, ty, what).map_err(|_| jvm.flavour.by_zero())?;
                 self.push_of(ty.wide(), v);
             }
             Ins::Unless(check, to) => {
@@ -1639,7 +1647,7 @@ impl Thread {
                     let above = file.interfaces.iter().chain(Some(&file.super_name).filter(|n| !n.is_empty()));
                     if let Some(n) = above.into_iter().find(|n| !jvm.class_names.contains_key(n.as_str())) {
                         if *n == file.name || self.defines(jvm).contains(n) {
-                            return Err(Trouble::Throw("java/lang/ClassCircularityError", Some(plain(n))));
+                            return Err(Trouble::Throw("java/lang/ClassCircularityError", jvm.flavour.circular(n)));
                         }
                         self.frame().again = true;
                         let m = jvm.loading(n, For::Definition);
@@ -1817,7 +1825,7 @@ impl Thread {
             Ins::TimesWaits => jvm.times_waits = self.pop() != 0,
             Ins::Peak => self.slots.push(jvm.peak as i64),
             Ins::SetPeak => jvm.peak = self.pop() as u32,
-            Ins::OpenNumbers => self.slots.push(answer.word()?),
+            Ins::OpenNumbers | Ins::MostOpen => self.slots.push(answer.word()?),
             Ins::Spent { .. } => {
                 self.drop(2);
                 self.push_of(true, answer.word()?);
@@ -1861,18 +1869,18 @@ impl Thread {
                 jvm.threads.insert(self.object, t);
             }
             Ins::CallerClass => {
-                // Under this method's frame, the one that asks.
-                let all = self.frames.iter().rev().flat_map(|f| jvm.frames_in(f.method, f.at.saturating_sub(1)).rev());
-                let all = all.map(|f| &jvm.methods[f.0 as usize]);
-                // Not the JVM's own frames, nor those by which reflection calls.
-                let mut all = all.filter(|m| m.member.is_some()).skip(2).filter(|m| {
-                    let of = &jvm.classes[m.class as usize].name;
-                    let form = jvm.member_of(m).is_some_and(|m| m.of_form);
-                    !of.starts_with("jdk/internal/reflect/Direct") && !m.name.starts_with(INVOKE) && !form
-                });
-                let c = all.next().map(|m| m.class);
-                drop(all);
-                self.slots.push(c.map_or(0, |c| jvm.mirror(c)));
+                let c = self.caller(jvm, 1);
+                self.slots.push(c);
+            }
+            Ins::CallerAt => {
+                let n = self.pop();
+                let c = self.caller(jvm, n as usize);
+                self.slots.push(c);
+            }
+            Ins::Semeru(asks) => self.semeru(jvm, asks)?,
+            Ins::TraceLength => {
+                let e = self.pop();
+                self.slots.push(jvm.traces.get(&e).map_or(0, |t| t.len()) as i64);
             }
             Ins::ProgramCalls => {
                 let of = |f: (u32, u32)| jvm.methods[f.0 as usize].class;
@@ -1907,7 +1915,7 @@ impl Thread {
                 let n = jvm.number_of_loader(self.top(0))?;
                 let asked = jvm.literal(self.top(1))?.to_string();
                 let name = asked.replace('.', "/");
-                let found = match asked.contains('/') || !is_name(&name) {
+                let found = match asked.contains('/') || !jvm.flavour.is_name(&name) {
                     true => Ok(0),
                     false => match jvm.known(&seen_by(n, &name)) {
                         // Of the JDK's own loaders only the program's one is ever asked.
@@ -1965,13 +1973,14 @@ impl Thread {
             Ins::ElementFrom => {
                 let name = jvm.literal(self.pop())?;
                 let from = name.trim_start_matches('[').len();
-                let is_one = name.starts_with('[') && name.ends_with(';') && is_name(name) && !name.contains('/');
+                let is_one =
+                    name.starts_with('[') && name.ends_with(';') && jvm.flavour.is_name(name) && !name.contains('/');
                 self.slots.push(if is_one { (name.len() - from + 1) as i64 } else { 0 });
             }
             Ins::ClassForName => {
                 let asked = jvm.literal(self.top(0))?.to_string();
                 let name = asked.replace('.', "/");
-                if !is_name(&name) {
+                if !jvm.flavour.is_name(&name) {
                     self.drop(1);
                     self.slots.push(0);
                     return Ok(());
@@ -2236,9 +2245,9 @@ impl Thread {
                 let why = jvm.object(self.pop())?.class;
                 jvm.hostless.insert(c, jvm.classes[why as usize].name.to_string());
             }
-            Ins::Sees(by) => {
+            Ins::Sees(by, in_type) => {
                 let c = jvm.mirrored(self.top(0))?;
-                jvm.may_name(by, c)?;
+                jvm.may_name(by, c).map_err(|why| if in_type { jvm.type_refused(by, c, why) } else { why })?;
             }
             Ins::NestMates => {
                 let (a, b) = (jvm.mirrored(self.top(0))?, jvm.mirrored(self.top(1))?);
@@ -2632,7 +2641,7 @@ impl Thread {
                 };
                 let y = if f.takes() == 2 { next() } else { 0 };
                 let x = next();
-                self.push_of(true, calculate(ins, &[x, 0, y]));
+                self.push_of(true, calculate(self.slots.flavour, ins, &[x, 0, y]));
             }
             Ins::High | Ins::Join => unreachable!("no code has it"),
             Ins::Stop(_) => unreachable!("stopped before it"),
@@ -2665,13 +2674,14 @@ impl Thread {
             Ok(h) => h,
             Err((name, at)) => {
                 let asks = jvm.methods[self.frame().method as usize].class;
-                let m = match jvm.unresolved.get(&(asks, name.as_str().into())) {
+                let kept = jvm.kept_plainly(&name);
+                let m = match jvm.unresolved.get(&(asks, kept.as_str().into())) {
                     // That is thrown instead, and as HotSpot has it: from where the handler is.
                     Some(why) => {
                         let why = *why;
                         self.slots.push(why);
                         self.frame().at = at + 1;
-                        jvm.absent_again(&name, why)?
+                        jvm.absent_again(&kept, why)?
                     }
                     None => {
                         self.slots.push(e);
@@ -2755,16 +2765,20 @@ impl Thread {
         match found {
             Found::Keep(ins) => jvm.methods[f.method as usize].code[f.at as usize] = ins,
             Found::Once(ins) => self.found = Some(ins),
-            Found::Load(name) if name.contains("//") => {
+            Found::Load(name)
+                if name.contains("//")
+                    || jvm.unresolved.contains_key(&(caller, jvm.kept_as(r, &name).as_str().into())) =>
+            {
                 self.frame().at += 1;
-                if let Some(cause) = jvm.unresolved.get(&(caller, name.as_str().into())) {
+                let kept = jvm.kept_as(r, &name);
+                if let Some(cause) = jvm.unresolved.get(&(caller, kept.as_str().into())) {
                     let why = *cause;
                     self.slots.push(why);
-                    let m = jvm.absent_again(&name, why)?;
+                    let m = jvm.absent_again(&kept, why)?;
                     return self.call(jvm, m);
                 }
                 self.frame().again = true;
-                let m = jvm.loading(&name, For::Class(caller));
+                let m = jvm.loading_as(&name, For::Class(caller), &kept);
                 self.call(jvm, m)?;
             }
             Found::Load(name) => self.load(name),
@@ -2818,6 +2832,12 @@ impl Thread {
                     return Ok(());
                 }
                 Answer::Error(_) => {
+                    if let Ins::Find(r) = self.instruction(jvm) {
+                        let caller = jvm.methods[self.frame().method as usize].class;
+                        if caller > 0 && jvm.flavour == Flavour::OpenJ9 {
+                            jvm.unresolved.insert((caller, jvm.kept_as(r, &l.name).as_str().into()), 0);
+                        }
+                    }
                     self.frame().at += 1;
                     let m = jvm.not_there(&l.name);
                     return self.call(jvm, m);
@@ -2849,7 +2869,7 @@ impl Thread {
                 match above.find(|n| !jvm.class_names.contains_key(n.as_str())) {
                     Some(n) if classes.iter().any(|c| c.name == *n) => {
                         self.frame().at += 1;
-                        return Err(Trouble::Throw("java/lang/ClassCircularityError", Some(plain(n))));
+                        return Err(Trouble::Throw("java/lang/ClassCircularityError", jvm.flavour.circular(n)));
                     }
                     Some(n) => {
                         classes.push(Loading { name: n.clone(), place: 0, file: None });
@@ -2944,4 +2964,22 @@ pub(crate) fn frames_shown(jvm: &Jvm, frames: &[Frame], slots: &[i64], stands: b
         end = base;
     }
     out
+}
+
+impl Thread {
+    /// The class of a method on the stack, as a native method sees it that asks for its caller's, or its caller's caller's.
+    fn caller(&self, jvm: &mut Jvm, n: usize) -> i64 {
+        // Under this method's frame, the one that asks.
+        let all = self.frames.iter().rev().flat_map(|f| jvm.frames_in(f.method, f.at.saturating_sub(1)).rev());
+        let all = all.map(|f| &jvm.methods[f.0 as usize]);
+        // Not the JVM's own frames, nor those by which reflection calls.
+        let mut all = all.filter(|m| m.member.is_some()).skip(n + 1).filter(|m| {
+            let of = &jvm.classes[m.class as usize].name;
+            let form = jvm.member_of(m).is_some_and(|m| m.of_form);
+            !of.starts_with("jdk/internal/reflect/Direct") && !m.name.starts_with(INVOKE) && !form
+        });
+        let c = all.next().map(|m| m.class);
+        drop(all);
+        c.map_or(0, |c| jvm.mirror(c))
+    }
 }

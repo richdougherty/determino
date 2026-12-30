@@ -392,7 +392,7 @@ class World:
         follow: called with each copy of the world (`World.copy`), to attach to the copy's process whatever plays it there,
             with a copy of the script's own state. Without it, a copy has the process as it is and nothing attached.
 
-        A world with something attached does not go back in itself (`undo`, `back_to`), since the script's state would
+        A world with something attached does not go back in itself (`undo`, `reverse_continue`), since the script's state would
         not go back with it: keep a copy and go on from that."""
         self._attached[process._id] = act
         if follow is not None:
@@ -472,9 +472,9 @@ class World:
     def history(self, on: bool) -> None:
         self._native.history = on
 
-    def back_to(self, *points: object) -> Optional[Thread]:
+    def reverse_continue(self, *points: object) -> Optional[Thread]:
         """Rewinds to the last time before now that a thread stood at one of the points (as `run` takes them), returning that
-        thread: `world.back_to("store Box.ready")` rewinds to before the last write of it. Returns None if none occurred since
+        thread: `world.reverse_continue("store Box.ready")` rewinds to before the last write of it. Returns None if none occurred since
         history began, leaving the world as it was. Takes about as long as what was done since took."""
         return self._travel_to(points, False)
 
@@ -698,7 +698,7 @@ class World:
     def faults(self) -> list[Fault]:
         """Returns every fault that can be brought about now, ordered by part: network, call, thread, process, machine.
         Each was tried on a copy of the world, so `step(fault.step)` succeeds. Faults that need a place or an amount are
-        not listed: `room`, `refuse`, `tear`, `rot`, and the clock's steps."""
+        not listed: `disk-space`, `open-files`, `refuse`, `tear`, `rot`, and the clock's steps."""
         return [Fault(*f) for f in self._native.faults()]
 
     def each_failed_syscall(self, outcome: Callable[[World], object], error: str = "ENOSPC", *,

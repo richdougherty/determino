@@ -1,0 +1,39 @@
+only loaded: gone
+initialized, with itself in a static field: gone
+the class: stays, then gone
+an array's class: stays, then gone
+an empty array: stays, then gone
+an object: stays, then gone
+a method: stays, then gone
+a name: gone, then gone
+a lambda: stays, then gone
+a lambda that captures: stays, then gone
+what the lambda gave: gone, then gone
+a text: gone, then gone
+a method handle: stays, then gone
+a call by a method handle: gone
+a var handle: stays, then gone
+a proxy: stays, then gone
+a proxy that is let go: gone
+an exception with its frames: gone, then gone
+a class's initializer that failed: gone
+a class that isn't there: gone
+its module: stays, then gone
+its package: stays, then gone
+a weak map's key: gone
+a weak map's key and value: stays
+a ClassValue: gone
+a ClassValue that holds the class: gone
+a soft reference: stays, then gone
+a weak reference: gone, then gone
+a thread local's value: stays
+a thread local's value, plain: gone
+a thread's context loader: stays
+a thread that ended: gone
+one that runs its code: stays
+and has ended: gone
+a virtual thread that ended: gone
+one that runs its code: stays
+and has ended: gone
+told of 32
+unloaded some: true

@@ -1,6 +1,7 @@
 //! Where the stack, the heap or the system's threads end.
 
 use crate::support::*;
+use determino::drive::{Point, Run};
 use determino::jvm::limits::Fails;
 use determino::memory::Memory;
 use determino::os::Body;
@@ -50,6 +51,38 @@ const ACTS: [&str; 11] = [
     "future",
     "initializer",
 ];
+
+/// Held against a real JVM on Linux 6.18 whose process could have 64.
+#[test]
+fn a_process_with_as_much_open_as_it_may_is_told_so_by_each_call_and_goes_on_after_a_close() {
+    let mut w = java("OpenLimit", Memory::plain());
+    w.must_step("open-files 0/64".parse().unwrap()).unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
+    assert_eq!(w.console(0), include_str!("../guests/OpenLimit.expected"));
+}
+
+/// What is open above a new limit stays open and works, and nothing is added until the process is below the limit. The limit
+/// is the machine's: it is there after the power failed, until it is taken away.
+#[test]
+fn a_limit_on_open_files_below_what_is_open_closes_nothing() {
+    let mut w = java("OpenLimit", Memory::plain());
+    w.run(&Run {
+        points: vec![(vec![MAIN], Point::parse(&["text", "write fd 1 \"Selector"]).unwrap())],
+        ..Run::default()
+    })
+    .unwrap();
+    w.must_step("open-files 0/2".parse().unwrap()).unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
+    let said = w.console(0);
+    assert!(said.contains("Selector: opened\n"), "{said}");
+    assert!(said.contains("room for 0\n  FileInputStream: java.io.FileNotFound"), "{said}");
+    assert!(w.look("os", 0).unwrap().contains("at most 2 descriptors in each process"));
+    w.must_step(Step::Power(0)).unwrap();
+    assert_eq!(w.machines[0].most_open, 2);
+    w.must_step("open-files 0/-1".parse().unwrap()).unwrap();
+    assert_eq!(w.machines[0].most_open, 1024);
+    assert!(!w.step("open-files 1/9".parse().unwrap()).unwrap(), "there is no such machine");
+}
 
 #[test]
 fn a_thread_that_the_system_refuses_is_new_and_can_be_started_again() {

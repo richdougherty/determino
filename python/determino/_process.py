@@ -131,6 +131,12 @@ class _ProcessBase:
             raise ValueError(f"no value for {of}{'' if part is None else f', {part}'}")
         return found
 
+    def references_to(self, object: Object, limit: int = 100) -> list[str]:
+        """The places in memory that refer to an object: static fields, fields, and elements, by name, such as `Till.first`,
+        `Node@4096.next`, or `Object[3]@4096[1]`. The oldest object's come first, up to `limit`. References in a thread's local
+        variables, or in stores that have not reached memory, are not included."""
+        return self._world._native.references_to(self._id, object._address, limit)
+
     def object_at(self, at: int) -> Any:
         """What a reference points to: None, a str for a String, an Array, or an Object."""
         return self._from_native(("reference", at))

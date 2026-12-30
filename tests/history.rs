@@ -57,6 +57,25 @@ fn who_wrote_a_field_is_found_by_going_back() {
     assert!(*h.world() == begin && h.steps() == 0);
 }
 
+/// Where a run stopped is come back to like any other place, however many runs there were.
+#[test]
+fn going_back_finds_where_runs_stopped() {
+    let mut h = buffers("x86");
+    let points: Vec<_> = ["x", "ra"].iter().flat_map(|f| stores(f)).collect();
+    let (mut stops, mut past) = (vec![], vec![]);
+    while let (Ended::At(who, _), _) = h.run(&Run { points: points.clone(), past, ..Run::default() }).unwrap() {
+        stops.push((h.steps(), who));
+        past = vec![who];
+    }
+    assert_eq!(stops.len(), 2);
+    let mut back = vec![];
+    while let Some((who, _)) = h.back_to(&points).unwrap() {
+        back.push((h.steps(), who));
+    }
+    back.reverse();
+    assert_eq!(back, stops);
+}
+
 #[test]
 fn one_pass_finds_what_going_on_from_each_to_the_next_finds() {
     let mut h = buffers("x86");

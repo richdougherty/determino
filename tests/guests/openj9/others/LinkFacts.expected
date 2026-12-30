@@ -1,0 +1,176 @@
+Linux
+  f -> file: AT/f
+  d -> dir: AT/d
+  n -> nothing: AT/n
+  o -> o: AT/o
+  two -> f: AT/two
+  abs -> AT/file: AT/abs
+  up -> dir/../file: AT/up
+  slash -> dir/in: AT/slash
+  f -> file: java.nio.file.FileAlreadyExistsException "AT/f"
+  late -> later: AT/late
+f
+  exists, not following: true true false
+  File: true true false 4 AT/file
+  attributes: file 4 keyed
+  attributes of the link: link 4 keyed
+  is: true false false true
+  target: file
+  real: AT/file
+  real, not following: AT/f
+  read: text
+  listed: java.nio.file.NotDirectoryException "AT/f"
+  the same as file: true
+d
+  exists, not following: true true false
+  File: true false true 4096 AT/dir
+  attributes: directory 4096 keyed
+  attributes of the link: link 3 keyed
+  is: true true false false
+  target: dir
+  real: AT/dir
+  real, not following: AT/d
+  read: java.io.IOException "Is a directory"
+  listed: [in]
+  the same as file: false
+n
+  exists, not following: false true true
+  File: false false false 0 AT/n
+  attributes: java.nio.file.NoSuchFileException "AT/n"
+  attributes of the link: link 7 keyed
+  is: true false false false
+  target: nothing
+  real: java.nio.file.NoSuchFileException "AT/n"
+  real, not following: AT/n
+  read: java.nio.file.NoSuchFileException "AT/n"
+  listed: java.nio.file.NoSuchFileException "AT/n"
+  the same as file: java.nio.file.NoSuchFileException "AT/n"
+o
+  exists, not following: false true false
+  File: false false false 0 AT/o
+  attributes: java.nio.file.FileSystemException "AT/o: Too many levels of symbolic links or unable to access attributes of symbolic link"
+  attributes of the link: link 1 keyed
+  is: true false false false
+  target: o
+  real: java.nio.file.FileSystemException "AT/o: Too many levels of symbolic links or unable to access attributes of symbolic link"
+  real, not following: AT/o
+  read: java.nio.file.FileSystemException "AT/o: Too many levels of symbolic links or unable to access attributes of symbolic link"
+  listed: java.nio.file.FileSystemException "AT/o: Too many levels of symbolic links or unable to access attributes of symbolic link"
+  the same as file: java.nio.file.FileSystemException "AT/o: Too many levels of symbolic links or unable to access attributes of symbolic link"
+two
+  exists, not following: true true false
+  File: true true false 4 AT/file
+  attributes: file 4 keyed
+  attributes of the link: link 1 keyed
+  is: true false false true
+  target: f
+  real: AT/file
+  real, not following: AT/two
+  read: text
+  listed: java.nio.file.NotDirectoryException "AT/two"
+  the same as file: true
+abs
+  exists, not following: true true false
+  File: true true false 4 AT/file
+  attributes: file 4 keyed
+  attributes of the link: link 5 keyed
+  is: true false false true
+  target: AT/file
+  real: AT/file
+  real, not following: AT/abs
+  read: text
+  listed: java.nio.file.NotDirectoryException "AT/abs"
+  the same as file: true
+up
+  exists, not following: true true false
+  File: true true false 4 AT/file
+  attributes: file 4 keyed
+  attributes of the link: link 11 keyed
+  is: true false false true
+  target: dir/../file
+  real: AT/file
+  real, not following: AT/up
+  read: text
+  listed: java.nio.file.NotDirectoryException "AT/up"
+  the same as file: true
+slash
+  exists, not following: true true false
+  File: true true false 5 AT/dir/in
+  attributes: file 5 keyed
+  attributes of the link: link 6 keyed
+  is: true false false true
+  target: dir/in
+  real: AT/dir/in
+  real, not following: AT/slash
+  read: inner
+  listed: java.nio.file.NotDirectoryException "AT/slash"
+  the same as file: false
+late
+  exists, not following: true true false
+  File: true false true 4096 AT/later
+  attributes: directory 4096 keyed
+  attributes of the link: link 5 keyed
+  is: true true false false
+  target: later
+  real: AT/later
+  real, not following: AT/late
+  read: java.io.IOException "Is a directory"
+  listed: [x]
+  the same as file: false
+d/in
+  exists, not following: true true false
+  File: true true false 5 AT/dir/in
+  attributes: file 5 keyed
+  attributes of the link: file 5 keyed
+  is: false false false true
+  target: java.nio.file.NotLinkException "AT/d/in"
+  real: AT/dir/in
+  real, not following: AT/d/in
+  read: inner
+  listed: java.nio.file.NotDirectoryException "AT/d/in"
+  the same as file: false
+late/x
+  exists, not following: true true false
+  File: true true false 1 AT/later/x
+  attributes: file 1 keyed
+  attributes of the link: file 1 keyed
+  is: false false false true
+  target: java.nio.file.NotLinkException "AT/late/x"
+  real: AT/later/x
+  real, not following: AT/late/x
+  read: x
+  listed: java.nio.file.NotDirectoryException "AT/late/x"
+  the same as file: false
+Changes
+  written through f: more text, f is link 4 keyed
+  written through n: true file 4 keyed
+  made new where a link is: java.nio.file.FileAlreadyExistsException "AT/f"
+  opened, not following: java.io.IOException "Too many levels of symbolic links (NOFOLLOW_LINKS specified)"
+  a stream through o: java.io.FileNotFoundException "AT/o (Too many levels of symbolic links)"
+  a directory where a link is: java.nio.file.FileAlreadyExistsException "AT/d"
+  directories through a link: AT/d/a/b
+  createDirectories of a link to one: AT/d
+  a hard link to a link: link 4 keyed
+  copy of f: file 9 keyed
+  copy of the link f: link 4 keyed to file
+  copy of d: directory 4096 keyed
+  move of f: link 4 keyed, more text
+  move of d: link 3 keyed
+  a file moved over a link: file 1 keyed, file is still more text
+  a file moved over a link at once: file 1 keyed
+  File.renameTo of a link: true true
+  times of the link: 1970-01-01T00:00:05Z false
+  delete of a link to a file: true
+  delete of a link to a directory: true
+  File.delete of a link to a directory: true true
+  delete of a link to nothing: false
+  w -> dir: AT/w
+  walk: [, c1, c2, c3, dir, dir/a, dir/a/b, dir/in, file, hard, later, later/x, m, n, nothing, slash, two, up, w]
+  walk, following: [, c1, c2, c3, dir, dir/a, dir/a/b, dir/in, file, hard, later, later/x, m, n, nothing, slash, two, up, w, w/a, w/a/b, w/in]
+A mapped file that is made shorter
+  setLength: 100
+  a load within its last page: 0
+  a load behind: java.lang.InternalError "SIGBUS"
+  a store behind: java.lang.InternalError "null"
+  force: goes well
+  delete: goes well

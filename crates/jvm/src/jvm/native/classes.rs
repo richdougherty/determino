@@ -6,7 +6,7 @@ use crate::jvm::modules::Told;
 use crate::jvm::native::files::{label, Code};
 use crate::jvm::native::reflect::Told as OfMember;
 use crate::jvm::native::*;
-use crate::jvm::{About, Do, Element, If, Ins, Jvm, Ref, Ty};
+use crate::jvm::{About, Do, Element, Flavour, If, Ins, Jvm, Ref, Ty};
 use Ins::*;
 
 impl Jvm {
@@ -68,7 +68,10 @@ impl Jvm {
                 code.add(&[If(self::If::Ne, label(0)), Local(2), If(self::If::Ne, label(4))]);
                 // Then it is the JVM that says so, in its own way.
                 let replace = self.refer(call(VIRTUAL, "java/lang/String", "replace(CC)Ljava/lang/String;"));
-                code.add(&[Local(0), Const('.' as i64), Const('/' as i64), replace, SetLocal(0), Goto(label(5))]);
+                // OpenJ9 names what the array holds there too.
+                if self.flavour == Flavour::HotSpot {
+                    code.add(&[Local(0), Const('.' as i64), Const('/' as i64), replace, SetLocal(0), Goto(label(5))]);
+                }
                 // A loader was asked for the class of what the array holds.
                 let part = self.refer(call(VIRTUAL, "java/lang/String", "substring(II)Ljava/lang/String;"));
                 let length = self.refer(call(VIRTUAL, "java/lang/String", "length()I"));
@@ -101,7 +104,7 @@ impl Jvm {
             }
             // It reads a field that the JVM would have filled.
             ("java/lang/Class", "getProtectionDomain()Ljava/security/ProtectionDomain;")
-                if self.version.fills_classes() =>
+                if self.version.fills_classes() && !self.is_semeru =>
             {
                 const DOMAIN: &str = "Ljava/security/ProtectionDomain;";
                 let mut code = self.native(&format!("java/lang/Class.getProtectionDomain0(){DOMAIN}"))?;

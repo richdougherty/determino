@@ -71,7 +71,8 @@ Name classes with or without their package, and nested classes as `Outer$Inner`.
 | **Disk** | |
 | `partly m/p/t/n` \* | on Linux: the thread performs the next `n` bytes of the file read or write it stands before, and stays [in the middle of it](emulated/files.md#in-the-middle-of-a-write) |
 | `send m/n`, `page m/n/p`, `commit m`, `written m/n` | the disk performs a waiting operation: see [files](emulated/files.md) |
-| `room m/n` \* | the disk is full except for `n` pages of 4096 bytes; -1 restores free space |
+| `open-files m/n` \* | each process of the machine can have at most `n` [files and sockets open](emulated/files.md#a-limit-on-open-files); -1 restores the usual 1024 |
+| `disk-space m/n` \* | the disk is full except for `n` pages of 4096 bytes; -1 restores free space |
 | `refuse m/n/p` \* | on ext4: the drive refuses to write page `p` of file `n` the next time it receives it |
 | `tear m/n/p/from/to` \* | on ext4: the drive writes page `p` of file `n` from byte `from` to byte `to`, and [not the rest yet](emulated/files.md#a-page-that-is-half-written) |
 | `rot m/n/byte/bit` \* | one bit (0 to 7) of a byte of file `n` [flips on the drive](emulated/files.md#a-bit-that-flips-on-the-drive), though no program wrote it. Not on btrfs and APFS |

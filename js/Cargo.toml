@@ -20,4 +20,5 @@ doctest = false
 determino = { path = ".." }
 # Both MIT or Apache-2.0.
 js-sys = "0.3"
+serde_json.workspace = true
 wasm-bindgen = "0.2"

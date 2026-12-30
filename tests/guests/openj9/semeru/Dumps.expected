@@ -1,0 +1,49 @@
+true true false
+waiter WAITING for java.lang.StringBuilder of null blocked 0/-1 waited 1/-1 daemon true native true suspended false frames 0
+waiter WAITING for java.lang.StringBuilder of null blocked 0/-1 waited 1/-1 daemon true native true suspended false frames 3
+waiter WAITING for java.lang.StringBuilder of null blocked 0/-1 waited 1/-1 daemon true native true suspended false frames 4
+  at waits
+  at lambda$begin$N
+  has java.lang.Object at 3 waits
+  has java.lang.Object at 3 waits
+enterer BLOCKED for java.lang.Object of waiter blocked 1/-1 waited 0/-1 daemon true native false suspended false frames 0
+enterer BLOCKED for java.lang.Object of waiter blocked 1/-1 waited 0/-1 daemon true native false suspended false frames 3
+enterer BLOCKED for java.lang.Object of waiter blocked 1/-1 waited 0/-1 daemon true native false suspended false frames 3
+  has java.lang.Class at 0 enters
+parker WAITING for java.lang.StringBuilder of null blocked 0/-1 waited 1/-1 daemon true native true suspended false frames 0
+parker WAITING for java.lang.StringBuilder of null blocked 0/-1 waited 1/-1 daemon true native true suspended false frames 3
+parker WAITING for java.lang.StringBuilder of null blocked 0/-1 waited 1/-1 daemon true native true suspended false frames 4
+  at lambda$main$N
+  at lambda$begin$N
+timed TIMED_WAITING for null of null blocked 0/-1 waited 1/-1 daemon true native true suspended false frames 0
+timed TIMED_WAITING for null of null blocked 0/-1 waited 1/-1 daemon true native true suspended false frames 3
+timed TIMED_WAITING for null of null blocked 0/-1 waited 1/-1 daemon true native true suspended false frames 4
+  at lambda$main$N
+  at lambda$begin$N
+sleeper TIMED_WAITING for null of null blocked 0/-1 waited 1/-1 daemon true native true suspended false frames 0
+sleeper TIMED_WAITING for null of null blocked 0/-1 waited 1/-1 daemon true native true suspended false frames 3
+sleeper TIMED_WAITING for null of null blocked 0/-1 waited 1/-1 daemon true native true suspended false frames 4
+  at lambda$main$N
+  at lambda$begin$N
+locker WAITING for java.util.concurrent.locks.ReentrantLock$NonfairSync of main blocked 0/-1 waited 1/-1 daemon true native true suspended false frames 0 mine
+locker WAITING for java.util.concurrent.locks.ReentrantLock$NonfairSync of main blocked 0/-1 waited 1/-1 daemon true native true suspended false frames 3 mine
+locker WAITING for java.util.concurrent.locks.ReentrantLock$NonfairSync of main blocked 0/-1 waited 1/-1 daemon true native true suspended false frames 4 mine
+  at lambda$main$N
+  at lambda$begin$N
+  has java.util.concurrent.locks.ReentrantLock$NonfairSync
+nobody nobody
+waiter BLOCKED for java.lang.StringBuilder of main blocked 0/-1 waited 1/-1 daemon true native true suspended false frames 0 mine
+waiter BLOCKED for java.lang.StringBuilder of main blocked 0/-1 waited 1/-1 daemon true native true suspended false frames 3 mine
+waiter BLOCKED for java.lang.StringBuilder of main blocked 0/-1 waited 1/-1 daemon true native true suspended false frames 4 mine
+  at waits
+  at lambda$begin$N
+  has java.lang.Object at 3 waits
+  has java.lang.Object at 3 waits
+[one, two, outside] [one, two, outside]
+[one, two, outside] [one, two, outside, three, four]
+null null null
+6
+RUNNABLE null Dumps.main(Unknown Source)
+5
+true
+0

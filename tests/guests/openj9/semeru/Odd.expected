@@ -1,0 +1,107 @@
+true false true 55296 true false
+true 2
+class Odd$Hid private static a
+class Odd$Pro protected static c
+class Odd$Pack static 8
+interface Odd$I abstract static interface 608
+class Odd$E private static final 401a
+class Odd$Abs abstract static 408
+int public abstract final 411
+class Odd public 1
+class [LOdd$Hid; private abstract final 412
+class [LOdd$Pro; protected abstract final 414
+class [LOdd$Pack; abstract final 410
+class [[LOdd$I; abstract final 410
+class [LOdd$E; private abstract final 412
+class [LOdd$Abs; abstract final 410
+class [I public abstract final 411
+class [LOdd; public abstract final 411
+class [Ljava.util.Map$Entry; public abstract final 411
+7f812345 7ff0123456789abc
+7ff82468a0000000 7fc091a2
+fff82468a0000000 ffc091a2
+null
+null
+class java.lang.Object [interface java.lang.Cloneable, interface java.io.Serializable] java.lang int[] int[] false false null 0 false
+class java.lang.Object [interface java.lang.Cloneable, interface java.io.Serializable]  Odd[] Odd[] false false null 0 false
+class java.lang.Object [interface java.lang.Cloneable, interface java.io.Serializable]  Hid[][] Odd$Hid[][] false false null 0 false
+java.lang.ArrayStoreException
+[LOdd$Hid; incompatible with [LOdd$Pro;
+java.lang.NegativeArraySizeException: -1
+java.lang.IllegalArgumentException
+java.lang.IllegalArgumentException
+java.lang.ClassNotFoundException: none
+java.lang.ClassNotFoundException: int
+java.lang.ClassNotFoundException: java/lang/String
+class [[I true
+-0.0 0.5 -0.5 NaN 0 9223372036854775807 65535 44 -2147483648 0 2 2 2147483647 9.223372E18 1.6777216E7 0.0 1.1754944E-38
+[Lnone; -> java.lang.ClassNotFoundException: none cause null
+[[Lno.ne; -> java.lang.ClassNotFoundException: no.ne cause null
+no.ne -> java.lang.ClassNotFoundException: no.ne cause null
+[Lnone -> java.lang.ClassNotFoundException: [Lnone cause null
+[none; -> java.lang.ClassNotFoundException: [none; cause null
+[ -> java.lang.ClassNotFoundException: [ cause null
+ -> java.lang.ClassNotFoundException:  cause null
+[Q -> java.lang.ClassNotFoundException: [Q cause null
+class [LOdd;
+class [[J
+F; -> java.lang.ClassNotFoundException: F; cause null
+[V -> java.lang.ClassNotFoundException: [V cause null
+[L; -> java.lang.ClassNotFoundException:  cause null
+[Lno/ne; -> java.lang.ClassNotFoundException: [Lno/ne; cause null
+[Lnone; -> java.lang.ClassNotFoundException: none cause null
+[[Lno.ne; -> java.lang.ClassNotFoundException: no.ne cause null
+no.ne -> java.lang.ClassNotFoundException: no.ne cause null
+[Lnone -> java.lang.ClassNotFoundException: [Lnone cause null
+[none; -> java.lang.ClassNotFoundException: [none; cause null
+[ -> java.lang.ClassNotFoundException: [ cause null
+ -> java.lang.ClassNotFoundException:  cause null
+[Q -> java.lang.ClassNotFoundException: [Q cause null
+[LOdd; -> java.lang.ClassNotFoundException: Odd cause null
+class [[J
+F; -> java.lang.ClassNotFoundException: F; cause null
+[V -> java.lang.ClassNotFoundException: [V cause null
+[L; -> java.lang.ClassNotFoundException:  cause null
+[Lno/ne; -> java.lang.ClassNotFoundException: [Lno/ne; cause null
+[Lnone; -> java.lang.ClassNotFoundException: none cause null
+[[Lno.ne; -> java.lang.ClassNotFoundException: no.ne cause null
+no.ne -> java.lang.ClassNotFoundException: no.ne cause null
+[Lnone -> java.lang.ClassNotFoundException: [Lnone cause null
+[none; -> java.lang.ClassNotFoundException: [none; cause null
+[ -> java.lang.ClassNotFoundException: [ cause null
+ -> java.lang.ClassNotFoundException:  cause null
+[Q -> java.lang.ClassNotFoundException: [Q cause null
+[LOdd; -> java.lang.ClassNotFoundException: Odd cause null
+class [[J
+F; -> java.lang.ClassNotFoundException: F; cause null
+[V -> java.lang.ClassNotFoundException: [V cause null
+[L; -> java.lang.ClassNotFoundException:  cause null
+[Lno/ne; -> java.lang.ClassNotFoundException: [Lno/ne; cause null
+[Lnone; -> java.lang.ClassNotFoundException cause null
+[[Lno.ne; -> java.lang.ClassNotFoundException cause null
+no.ne -> java.lang.ClassNotFoundException cause null
+[Lnone -> java.lang.ClassNotFoundException: [Lnone cause null
+[none; -> java.lang.ClassNotFoundException: [none; cause null
+[ -> java.lang.ClassNotFoundException: [ cause null
+ -> java.lang.ClassNotFoundException:  cause null
+[Q -> java.lang.ClassNotFoundException: [Q cause null
+class [LOdd;
+class [[J
+F; -> java.lang.ClassNotFoundException: F; cause null
+[V -> java.lang.ClassNotFoundException: [V cause null
+[L; -> java.lang.ClassNotFoundException cause null
+[Lno/ne; -> java.lang.ClassNotFoundException: [Lno/ne; cause null
+256
+java.lang.IllegalArgumentException
+java.lang.UnsupportedOperationException: java.lang.IllegalArgumentException
+class java.lang.ClassNotFoundException 257
+java.lang.IllegalArgumentException
+java.lang.IllegalArgumentException
+java.lang.IllegalArgumentException
+java.lang.IllegalArgumentException
+java.lang.IllegalArgumentException
+5 256
+java.lang.NullPointerException
+java.lang.NullPointerException: Cannot read the array length because "dimensions" is null
+java.lang.NegativeArraySizeException: -1
+java.lang.NegativeArraySizeException: -1

@@ -106,4 +106,6 @@ fn a_reference_to_an_object_is_found_where_it_is() {
     assert!(named.iter().all(|v| v.in_memory == Value::Reference(group)), "{named:?}");
     assert!(named.iter().any(|v| v.name.starts_with("java.lang.Thread$FieldHolder@")), "{named:?}");
     assert_eq!(w.references_to((0, 0), group, 1), places[..1]);
+    let names: Vec<_> = named.into_iter().map(|v| v.name).collect();
+    assert_eq!(w.named_references_to((0, 0), group, 100), names);
 }

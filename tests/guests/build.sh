@@ -21,6 +21,7 @@ java -cp classes Mapped "$(mktemp)" > Mapped.expected
 java -cp classes Links "$(mktemp -d)" > Links.expected
 # These three are for machines without IPv6.
 for g in Sockets Web Begun; do java -Djava.net.preferIPv4Stack=true -cp classes $g > $g.expected 2>&1; done
+(ulimit -n 64; java -Djava.net.preferIPv4Stack=true -cp classes OpenLimit > OpenLimit.expected 2>&1)
 # By an ordinary user, whom rights bind, and who can have as many files open as the model lets a process have.
 (ulimit -n 1024; setpriv --reuid=65534 --regid=65534 --clear-groups "$(which java)" -cp classes Edges > Edges.expected 2>&1)
 # Its answers are those of the interpreter, whose frames hold their objects to the end, and of a collector that stops the

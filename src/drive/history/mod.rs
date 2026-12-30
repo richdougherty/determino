@@ -494,6 +494,8 @@ impl History {
         if self.now.is_live() {
             return Err(Stop(LIVE.into()));
         }
+        // Where a run ended, a thread stands at a point as well, unless that is where the world is now.
+        let here = self.steps();
         // How far one kept world leads, those behind it first.
         let mut end = self.at;
         while end > (0, 0) {
@@ -501,6 +503,7 @@ impl History {
             let (from, world) = self.kept.range(..=before).next_back().ok_or_else(nothing_kept)?;
             let mut world = world.clone();
             let mut last = None;
+            let mut steps: u64 = self.done[..*from].iter().map(|d| d.steps).sum();
             for i in *from..=before {
                 let did = &self.done[i];
                 let most = if (i, did.steps) > end { end.1 } else { did.steps };
@@ -509,10 +512,11 @@ impl History {
                     break;
                 }
                 did.comes_past(&mut world, most, points, &[], &mut |world, who, point, n| {
-                    if n < most && is_it(world, who) {
+                    if steps + n < here && is_it(world, who) {
                         last = Some(((i, n), who, point));
                     }
                 })?;
+                steps += did.steps;
             }
             if let Some((place, who, point)) = last {
                 self.goes_to(place)?;

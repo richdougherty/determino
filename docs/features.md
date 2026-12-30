@@ -94,7 +94,7 @@ JVM implementations whose behaviour is emulated where Java leaves it open or imp
 | | | |
 |---|---|---|
 | ✅ | HotSpot (OpenJDK, Temurin, Corretto and others) |  |
-| 🟡 | OpenJ9 (Semeru) | monitors, references, messages on Linux, and its compiler in part. See [OpenJ9](reference/emulated/openj9.md) |
+| 🟡 | OpenJ9 (Semeru) | monitors, references, messages on Linux, its own class library with a Semeru JDK, and its compiler in part. See [OpenJ9](reference/emulated/openj9.md) |
 | ⬜ | GraalVM's compiler |  |
 | ⬜ | Native Image |  |
 | ⬜ | Android |  |

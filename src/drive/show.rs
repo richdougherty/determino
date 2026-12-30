@@ -172,8 +172,10 @@ impl World {
             Step::Tick(..) => "cycles go by".into(),
             Step::Set(..) => "nanoseconds onto the wall clock".into(),
             Step::Processors(..) => "processors from now on".into(),
+            Step::OpenFiles(_, n) if n < 0 => "its processes have the usual limit on open files".into(),
+            Step::OpenFiles(..) => "files and sockets at the most open in each process".into(),
             Step::Slew(..) => "billionths faster than the counter".into(),
-            Step::Room(_, n) if n < 0 => "its disk always has room".into(),
+            Step::DiskSpace(_, n) if n < 0 => "its disk always has room".into(),
             Step::Refuse(m, n, _) | Step::Tear(m, n, ..) => {
                 let named = self.machines.get(m as usize).and_then(|m| m.disk.path_of(n));
                 let does = if let Step::Tear(..) = step { "has written a part" } else { "will not write that page" };
@@ -186,7 +188,7 @@ impl World {
                     named.unwrap_or("a file without a name".into())
                 )
             }
-            Step::Room(..) => "pages are free on its disk".into(),
+            Step::DiskSpace(..) => "pages are free on its disk".into(),
         };
         format!("{step} {shown}")
     }
@@ -349,6 +351,9 @@ impl World {
     /// The system's tables: processes, their file descriptors and signals, and the open files that those lead to.
     fn os_shown(&self, m: u32, machine: &Machine) -> String {
         let mut out = format!("system {:?}\n", machine.system);
+        if machine.most_open != crate::os::MOST_OPEN {
+            out += &format!("at most {} descriptors in each process\n", machine.most_open);
+        }
         for (p, process) in (0..).zip(&machine.processes) {
             let program = match &process.program {
                 Program::Jvm(j) => format!("java {} ({:?}, JDK {})", j.main, j.flavour, j.version.0),

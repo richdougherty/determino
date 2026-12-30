@@ -247,8 +247,8 @@ export class World {
   }
 
   /** Back to the last time that a thread stood at one of the points: that thread, or null and nothing has changed. */
-  backTo(...points) {
-    const id = this.#native.backTo(points.flat());
+  reverseContinue(...points) {
+    const id = this.#native.reverseContinue(points.flat());
     return id && this.thread(id);
   }
 

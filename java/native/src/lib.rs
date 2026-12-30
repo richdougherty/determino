@@ -450,6 +450,7 @@ fn answer(world: i64, what: &str, words: &[&str]) -> Result<Vec<String>, Failure
         }
         ("ends jvm", [t]) => truth(w.ends_jvm(who(t)?)),
         // Where a static field is, or a field or an element of an object.
+        ("references", [p, object, most]) => w.named_references_to(of_process(w, p)?, number(object)?, number(most)?),
         ("address", [p, name]) => {
             w.address_of_static(of_process(w, p)?, name).map(|a| a.to_string()).into_iter().collect()
         }

@@ -111,6 +111,7 @@ An ARM processor, running the instructions that HotSpot of JDK 21 or 25 uses for
 - Leaving a monitor that a thread waits on (`wait()`) has a full barrier behind it, except in JDK 21's compiled code.
 - `compareAndSet` is a barrier on `arm`. In compiled code on `arm-8.0`, it is not: a store before it and a store after it can be seen in reverse order, and so can its own store and a later load.
 - Compiled code uses weaker instructions for the plain, acquire, and release forms of `weakCompareAndSet`; all three still release. The interpreter uses one form for all modes, with a barrier behind it, and on `arm-8.0` one before it too. A weak compare-and-swap fails for no reason only in compiled code on `arm-8.0`.
+- An opaque access (`getOpaque`, `setOpaque`) is a plain load or store in compiled code. On `arm-interpreted` it is a volatile one: the JDK's Java code calls the volatile method, and the interpreter runs that code. On `arm-mixed` it is always plain, because the JDK's code can be compiled while the program's is not.
 
 ### How it was checked
 
@@ -140,6 +141,7 @@ The interpreter has an `lwsync` at every `return` of a `void` method and behind 
 | volatile store | `lwsync` before, nothing after | |
 | acquiring load | `isync` after | as a volatile load |
 | releasing store | `lwsync` before | |
+| opaque access | plain | as a volatile one, on `power-interpreted` only |
 | `compareAndSet` | `sync`, a loop, `isync` | `sync`, a loop, `sync` |
 | `fullFence` | `sync` | |
 | other fences | `lwsync` | `sync` |
@@ -189,6 +191,7 @@ The interpreter has a barrier for stores behind every object or array that it ma
 | volatile or acquiring load | `dmb` after |
 | volatile store | `dmb` before and after |
 | releasing store | `dmb` before; interpreted, before and after |
+| opaque access | plain; on `armv7-interpreted`, as a volatile one |
 | `compareAndSet` | `dmb`, a loop of a load-exclusive and a store-exclusive, `dmb` |
 | `weakCompareAndSet` of any mode | the same: it never fails for no reason |
 | fences | `dmb`; between stores only, `dmb st` |

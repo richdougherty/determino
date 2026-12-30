@@ -46,6 +46,7 @@ pub(super) const RULES: Rules = Rules {
 
     close_wakes_all: false,
     tells_partial_sends: true,
+    no_more_sockets: "EMFILE",
     no_name_is_refused: false,
     only_sockets_are_connected: true,
     ends_before_it_resets: false,

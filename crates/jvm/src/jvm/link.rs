@@ -9,7 +9,8 @@ use crate::jvm::loaders::{lambda_in, package, seen_by, shown};
 use crate::jvm::native::files::{label, Code};
 use crate::jvm::native::invoke::{HANDLE, VAR_HANDLE};
 use crate::jvm::{
-    Asked, Class, Do, Element, Field, Handler, If, Init, Ins, Jvm, Kind, Method, Must, Narrow, Ref, Switch, Trouble, Ty,
+    Asked, Class, Do, Element, Field, Flavour, Handler, If, Init, Ins, Jvm, Kind, Method, Must, Narrow, Ref, Switch,
+    Trouble, Ty,
 };
 use crate::memory::Order;
 use std::collections::BTreeSet;
@@ -226,13 +227,32 @@ impl Jvm {
         // An Error goes on as it is, and what isn't one within one.
         const WITHIN: &str = "java/lang/ExceptionInInitializerError";
         let handler = code.len();
-        let kept = Ins::Call(self.kept_failure());
-        code.add(&[Ins::SetLocal(0), Ins::Local(0), kept]);
-        if self.flavour.keeps_what_an_initializer_threw() {
+        code.add(&[Ins::SetLocal(0)]);
+        if !self.is_semeru {
+            code.add(&[Ins::Local(0), Ins::Call(self.kept_failure())]);
+        }
+        if self.flavour.keeps_what_an_initializer_threw() && !self.is_semeru {
             code.add(&[Ins::SetLocal(0), Ins::Local(0)]);
+        }
+        // The method that tells OpenJ9's library of it throws in the end.
+        let telling = (code.len(), code.len() + 3);
+        if self.is_semeru {
+            let tell = "recordInitializationFailure(Ljava/lang/Class;Ljava/lang/Throwable;)V";
+            let tell = self.refer(call(STATICALLY, "java/lang/J9VMInternals", tell));
+            code.add(&[Ins::Const(self.mirror(c)), Ins::Local(0), tell]);
+            code.add(&[Ins::SetLocal(0), Ins::Const(0)]);
         }
         code.add(&[Ins::InitEnter(c), Ins::InitFails(c)]);
         code.add(&[Ins::Const(at as i64), tells, Ins::InitLeave(c), Ins::Local(0)]);
+        if self.is_semeru {
+            let m = self.made(&name, 0, 2, code.add(&[Ins::Throw]).end());
+            let (from_telling, to_telling) = telling;
+            self.methods[m as usize].handlers.extend([
+                Handler { from, to, at: handler, class: None },
+                Handler { from: from_telling, to: to_telling, at: to_telling, class: None },
+            ]);
+            return m;
+        }
         code.add(&[self.refer(Ref::InstanceOf("java/lang/Error".into())), Ins::If(If::Eq, label(4))]);
         code.add(&[Ins::Local(0), Ins::Throw]).mark(4);
         let init = self.refer(call(SPECIAL, WITHIN, "<init>(Ljava/lang/Throwable;)V"));
@@ -242,13 +262,18 @@ impl Jvm {
         m
     }
 
-    /// Those of the interfaces above that declare a method with a body, each after its own.
+    /// Those of the interfaces above that declare a method with a body, each after its own. OpenJ9: each before its own.
     fn with_bodies(&self, c: u32, out: &mut Vec<u32>) {
         for i in &self.classes[c as usize].interfaces {
-            self.with_bodies(*i, out);
+            if self.flavour == Flavour::HotSpot {
+                self.with_bodies(*i, out);
+            }
             let of = self.classes[*i as usize].file.as_ref();
             if of.is_some_and(|f| f.methods.iter().any(|m| m.flags & (ABSTRACT | STATIC) == 0)) && !out.contains(i) {
                 out.push(*i);
+            }
+            if self.flavour == Flavour::OpenJ9 {
+                self.with_bodies(*i, out);
             }
         }
     }
@@ -256,6 +281,12 @@ impl Jvm {
     /// Throws what a class gives whose initialization has failed.
     fn not_initialized(&mut self, c: u32, class: &str) -> u32 {
         const NONE: &str = "java/lang/NoClassDefFoundError";
+        if self.is_semeru {
+            let says = "initializationAlreadyFailed(Ljava/lang/Class;)V";
+            let says = self.refer(call(STATICALLY, "java/lang/J9VMInternals", says));
+            let code = vec![Ins::Const(self.mirror(c)), says, Ins::Return];
+            return self.made(&format!("throw that {class} isn't initialized"), 0, 0, code);
+        }
         let text = self.refer(Ref::Text(self.flavour.not_initialized(class)));
         let init = self.refer(call(SPECIAL, NONE, "<init>(Ljava/lang/String;Ljava/lang/Throwable;)V"));
         let new = self.refer(Ref::New(NONE.into()));
@@ -331,7 +362,13 @@ impl Jvm {
                 })
                 .collect();
             let mut above: Vec<_> = above.iter().map(|f| (f.at, size(&f.descriptor))).collect();
-            let hidden = if s { vec![] } else { layout::hidden(&file.name, self.version, self.width) };
+            // The links of the collector's lists, which every Reference has in HotSpot's library.
+            let links = self.is_semeru && file.name == "java/lang/ref/Reference";
+            let hidden = match s {
+                true => vec![],
+                false if links => vec![(4, true); 2],
+                false => layout::hidden(&file.name, self.version, self.width),
+            };
             above.extend(hidden_above.iter().filter(|_| !s));
             wanted.extend(hidden.iter().map(|&(size, reference)| Wanted { size, reference, contended: None }));
             // The last field above; those that Java doesn't see are never references where a class can be below.
@@ -349,10 +386,16 @@ impl Jvm {
             (fields.collect::<Vec<_>>(), hidden, out.size)
         };
         let above_apart = above.is_some_and(|a| self.classes[a as usize].apart);
-        let (own, hidden, size) = placed(false, &all, self.width.header(), file.contended, above_apart);
+        let (own, mut hidden, size) = placed(false, &all, self.width.header(), file.contended, above_apart);
         let (statics, ..) = placed(true, &[], OUTSIDE, false, false);
         let apart = above_apart || file.contended || file.fields.iter().any(|f| is(f, false) && f.contended.is_some());
         all.extend(own);
+        if self.is_semeru && file.name == "java/lang/ref/Reference" {
+            for ((at, _), name) in std::mem::take(&mut hidden).into_iter().zip(["next", "discovered"]) {
+                let descriptor = "Ljava/lang/ref/Reference;".into();
+                all.push(Field { name: name.into(), descriptor, flags: 0, at });
+            }
+        }
         // What `java.lang.invoke`'s own objects are told by the JVM moves with a copy of them.
         let told = match &*file.name {
             "java/lang/invoke/MemberName" => Some("vmindex"),
@@ -769,7 +812,13 @@ impl Jvm {
                         if programs && found != m {
                             let of = self.methods[found as usize].class;
                             let (shown_as, types) = (self.external(c, &name), self.descriptor_of_method(m));
-                            self.agrees_on_member(caller, of, "method", &shown_as, &types)?;
+                            self.agrees_on_member(
+                                caller,
+                                of,
+                                "method",
+                                (name.split('(').next().unwrap_or(""), &shown_as),
+                                &types,
+                            )?;
                         }
                         Found::Keep(Ins::CallDirect(found))
                     }
@@ -1377,23 +1426,17 @@ impl Jvm {
         const STRING: &str = "Ljava/lang/String;";
         let mut code = Vec::new();
         for (i, (m, at)) in (0..).zip(self.traces.get(&exception).cloned().unwrap_or_default()) {
-            let m = self.methods[m as usize].clone();
-            let k = &self.classes[m.class as usize];
-            let (class, loader) = (shown(&k.name), self.loader_object(&k.name));
-            let app = k.file.as_ref().is_some_and(|f| f.program) && loader == 0;
-            let method = m.name[k.name.len() + 1..].split('(').next().unwrap_or("").to_string();
-            let source = k.file.as_ref().and_then(|f| f.source.clone());
-            let line = if m.flags & NATIVE != 0 { -2 } else { self.line(&m, at as usize).map_or(-1, |l| l as i64) };
-            let (module, version) = self.module_names(m.class);
-            let loader = if loader == 0 { self.loader_of_module(m.class) } else { loader };
+            let told = self.frame_told(m, at);
+            let (loader, line, of_app) = (told.loader, told.line, told.app);
             let texts = [
-                ("declaringClass", Some(class)),
-                ("methodName", Some(method)),
-                ("fileName", source),
-                ("moduleName", module),
-                ("moduleVersion", version),
-                ("classLoaderName", app.then(|| "app".to_string())),
+                ("declaringClass", Some(told.class)),
+                ("methodName", Some(told.method)),
+                ("fileName", told.source),
+                ("moduleName", told.module),
+                ("moduleVersion", told.version),
+                ("classLoaderName", told.app.then(|| "app".to_string())),
             ];
+            let m = self.methods[m as usize].clone();
             for (field, text) in texts {
                 let Some(text) = text else { continue };
                 let text = self.refer(Ref::Text(text));
@@ -1406,21 +1449,43 @@ impl Jvm {
                 ]);
             }
             if loader != 0 {
-                let name = self.get("java/lang/ClassLoader", "name", STRING);
+                let field = if self.is_semeru { "classLoaderName" } else { "name" };
+                let name = self.get("java/lang/ClassLoader", field, STRING);
                 code.extend([Ins::Local(0), Ins::Const(i), Ins::GetElement(Element::Reference)]);
                 code.extend([Ins::Const(loader), name, put(self, "classLoaderName", STRING)]);
             }
             // From the class the JDK's code finds what of this isn't worth showing.
             let class = Ins::Const(self.mirror(m.class));
-            for (field, d, v) in
-                [("lineNumber", "I", Ins::Const(line)), ("declaringClassObject", "Ljava/lang/Class;", class)]
-            {
+            let line = ("lineNumber", "I", Ins::Const(line));
+            let of_class = ("declaringClassObject", "Ljava/lang/Class;", class);
+            let named = Ins::Const((loader != 0 && !self.is_builtin(loader)) as i64);
+            let versioned = Ins::Const((of_app || loader != 0 && !self.is_platforms(loader)) as i64);
+            let shows = [("includeClassLoaderName", "Z", named), ("includeModuleVersion", "Z", versioned)];
+            for (field, d, v) in if self.is_semeru { [&[line][..], &shows].concat() } else { vec![line, of_class] } {
                 code.extend([Ins::Local(0), Ins::Const(i), Ins::GetElement(Element::Reference), v]);
                 code.push(put(self, field, d));
             }
         }
         code.push(Ins::Return);
         self.made(&format!("the trace of {exception}"), 1, 1, code)
+    }
+
+    /// What a trace says of a method, at one of its instructions.
+    pub(crate) fn frame_told(&self, method: u32, at: u32) -> FrameTold {
+        let m = &self.methods[method as usize];
+        let k = &self.classes[m.class as usize];
+        let loader = self.loader_object(&k.name);
+        let (module, version) = self.module_names(m.class);
+        FrameTold {
+            class: shown(&k.name),
+            method: m.name[k.name.len() + 1..].split('(').next().unwrap_or("").to_string(),
+            source: k.file.as_ref().and_then(|f| f.source.clone()),
+            line: if m.flags & NATIVE != 0 { -2 } else { self.line(m, at as usize).map_or(-1, |l| l as i64) },
+            module,
+            version,
+            app: k.file.as_ref().is_some_and(|f| f.program) && loader == 0,
+            loader: if loader == 0 { self.loader_of_module(m.class) } else { loader },
+        }
     }
 
     /// Texts are joined with the JDK's StringBuilder, as javac did it before Java 9.
@@ -1477,4 +1542,18 @@ pub(crate) fn primitive_letter(name: &str) -> &'static str {
         "boolean" => "Z",
         _ => "V",
     }
+}
+
+pub(crate) struct FrameTold {
+    pub class: String,
+    pub method: String,
+    pub source: Option<String>,
+    /// -1: not known. -2: a native method.
+    pub line: i64,
+    pub module: Option<String>,
+    pub version: Option<String>,
+    /// Its loader is the JDK's for programs, which has no object of its own among the loaders here.
+    pub app: bool,
+    /// Another loader's object, or 0.
+    pub loader: i64,
 }

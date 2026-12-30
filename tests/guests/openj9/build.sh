@@ -10,6 +10,10 @@ for g in Tells OneThread Removes Uses; do
 done
 # With OPENJ9_25, one of 25.
 [ -z "$OPENJ9_25" ] || "$OPENJ9_25/bin/java" -Xdump:none -cp classes Newest > Newest.expected
+# What depends on its class library too is in semeru/.
+for g in $(cd semeru && ls | sed 's/\.expected//'); do
+  "$OPENJ9/bin/java" -Xdump:none -Dstdout.encoding=UTF-8 -cp ../classes $g > semeru/$g.expected 2>&1
+done
 for g in $(cat others.txt); do
   "$OPENJ9/bin/java" -Xdump:none -Dstdout.encoding=UTF-8 -cp ../classes $g > others/$g.expected 2>&1
 done

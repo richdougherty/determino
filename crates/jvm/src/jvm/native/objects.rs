@@ -55,11 +55,16 @@ impl Jvm {
                     TryAgain(false),
                     If(self::If::Ne, label(3)),
                 ]);
-                code.add(&self.status(BLOCKED)).add(&Self::counts(false)).add(&[Local(0), Again]).mark(3);
+                code.add(&self.status(BLOCKED)).add(&[CurrentCarrier]).add(self.counts_after_wait());
+                code.add(&[Local(0), Again]).mark(3);
                 // Nobody notified it. Once it has the monitor it is called waiting again, until its interrupt is cleared.
                 self.status_by(&mut code, 1, IN_WAIT, IN_TIMED_WAIT, 6);
                 code.mark(1).add(&[CurrentCarrier, interrupted, If(self::If::Eq, label(2))]);
                 let clear = self.put(THREAD, "interrupted", "Z");
+                if self.is_semeru {
+                    // HotSpot's library does this itself for a virtual thread.
+                    code.add(&[CurrentThread, Const(0), clear]);
+                }
                 code.add(&[CurrentCarrier, Const(0), clear, ClearInterrupt]).add(&self.over());
                 code.add(&[Call(self.thrower("java/lang/InterruptedException", None))]);
                 // Who was notified hasn't been interrupted: or the notice would be lost.
@@ -215,10 +220,10 @@ impl Jvm {
 }
 
 impl Jvm {
-    /// Where the JDK's code is interpreted too, an opaque access is a volatile one: the JDK's Java code for it calls that.
-    /// Simple: only on OpenJ9, though HotSpot's interpreter runs the same code.
+    /// Where the JDK's code is interpreted too, an opaque access is a volatile one: the JDK's Java code for it calls that,
+    /// and only a compiler has another for it.
     fn as_interpreted(&self, access: Access) -> Access {
-        let is_volatile = self.is_all_interpreted && self.flavour == crate::jvm::flavour::Flavour::OpenJ9;
+        let is_volatile = self.is_all_interpreted;
         match access {
             Access::Get(e, _, true) if is_volatile => Access::Get(e, Order::Volatile, true),
             Access::Put(e, _, true) if is_volatile => Access::Put(e, Order::Volatile, true),

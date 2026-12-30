@@ -19,7 +19,8 @@ use crate::compiler::rewrite::User;
 use crate::guest::{stop, Stop};
 pub use crate::jvm::compiled::{About, Choice, Compiled};
 use crate::jvm::compiled::{From, Ready, ReadyFrame};
-use crate::jvm::{Check, Element, Frame, Ins, Jvm, Method, Switch, Thread, Trouble};
+use crate::jvm::link::Found;
+use crate::jvm::{Check, Element, Frame, Init, Ins, Jvm, Method, Switch, Thread, Trouble};
 use crate::memory::hotspot::{FullBarriers, Runs};
 use crate::memory::{Memory, Order};
 use crate::quirks::Quirk;
@@ -123,16 +124,18 @@ impl Placed {
                 // A store of a new object's making is in its initialization, and stays where the object is made.
                 let stays = !is_load && g.is_of_its_objects_making(n, &self.users);
                 let last = if stays { node.block } else { last.unwrap_or(node.block) };
+                // Of two equal loads that are one now, the other may be further up, and in a loop that this one isn't in.
+                let home = self.tree.common(node.block, last);
                 let passed = self.after(g, &writes, node.states[0]);
                 let (mut b, mut can) = (last, vec![]);
                 // By statements a load only goes down, but for out of a loop, and a store stays.
-                let is_there = |b: B| match self.tree.is_above(node.block, b) {
+                let is_there = |b: B| match self.tree.is_above(home, b) {
                     _ if !g.by_statements => true,
-                    true => is_load || b == node.block,
-                    false => is_load && self.tree.turns[b] < self.tree.turns[node.block],
+                    true => is_load || b == home,
+                    false => is_load && self.tree.turns[b] < self.tree.turns[home],
                 };
                 loop {
-                    if self.no_deeper(b, node.block) && !passed.contains(&b) && is_there(b) {
+                    if self.no_deeper(b, home) && !passed.contains(&b) && is_there(b) {
                         can.push(b);
                     }
                     if b == first {
@@ -688,6 +691,27 @@ impl Jvm {
     /// whoever calls it runs that code; who is in the loop can go over to it.
     pub fn compile(&mut self, memory: &Memory, method: u32, entry: u32, number: u64) -> Result<u32, Stop> {
         self.compiled_by(memory, method, entry, Draw::new(number))
+    }
+
+    /// For tests of the compiler: gives a method the instructions that it has once each of them was run, as far as its classes
+    /// are loaded. They then count as initialized without having been, so nothing should run after this.
+    #[doc(hidden)]
+    pub fn resolve_ahead(&mut self, method: u32) -> Result<(), Stop> {
+        self.can_compile(method, 0)?;
+        for at in 0..self.methods[method as usize].code.len() {
+            let Ins::Find(r) = self.methods[method as usize].code[at] else { continue };
+            while let Ok(found) = self.find(r, 0, method) {
+                match found {
+                    Found::Init(c) => self.classes[c as usize].init = Init::Done,
+                    Found::Keep(ins) => {
+                        self.methods[method as usize].code[at] = ins;
+                        break;
+                    }
+                    _ => break,
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Whether there is anything to compile, whose instructions are then there.

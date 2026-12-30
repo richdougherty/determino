@@ -157,6 +157,8 @@ impl Machine {
                 },
             }),
             Request::List(path) => {
+                // `opendir` has it open for a moment at least.
+                self.may_open(p, 1)?;
                 let folder = self.path_given(p, t, &path)?;
                 let place = self.disk.find(&folder)?;
                 let names = self.disk.listed(&place).ok_or("ENOTDIR")?;
@@ -182,13 +184,6 @@ impl Machine {
                 Ok(Answer::Done)
             }
             Request::Find(path) => self.names_like(p, t, &path),
-            Request::Twin { fd } => {
-                let n = self.number(p, fd)?;
-                let twin = self.processes[p as usize].free_number()?;
-                self.open.get_mut(&n).expect("it is open").users += 1;
-                self.processes[p as usize].put_number(twin, n);
-                Ok(Answer::Word(twin as i64))
-            }
             Request::Path { path, call } => self.path_call(p, t, &path, call, now),
             r => unreachable!("not about files: {r:?}"),
         }
@@ -221,7 +216,7 @@ impl Machine {
     fn open(&mut self, p: u32, t: u32, path: &Bytes, flags: u32, mode: u32, now: i64) -> Result<Answer, Error> {
         let path = self.path_given(p, t, path)?;
         if !matches!(self.disk.find(&path), Ok(place) if is_of_the_jvm(&place)) {
-            self.processes[p as usize].free_number()?;
+            self.may_open(p, 1)?;
         }
         if self.rules().opens_are_shared {
             if let Ok(place) = self.disk.find(&path) {

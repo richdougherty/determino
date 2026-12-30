@@ -13,6 +13,8 @@ mod older;
 mod openj9;
 pub(crate) mod processes;
 pub(crate) mod reflect;
+pub(crate) mod semeru;
+mod semeru_beans;
 pub(crate) mod sys;
 mod system;
 mod threads;
@@ -185,9 +187,13 @@ impl Jvm {
         end.extend([self.put_status(), Local(0), ConstWide(0), self.put(THREAD, "eetop", "J")]);
         let notify = Call(self.notify(true));
         end.extend([Local(0), notify, Local(0), Leave, Return]);
+        if self.is_semeru {
+            end = self.ends_semeru();
+        }
         let end = self.made("the JVM's end of a thread", 1, 1, end);
         // What is thrown meanwhile goes no further than to a line of the JVM's own.
-        let uncaught = self.refer(call(VIRTUAL, THREAD, "dispatchUncaughtException(Ljava/lang/Throwable;)V"));
+        let takes = if self.is_semeru { "uncaughtException" } else { "dispatchUncaughtException" };
+        let uncaught = self.refer(call(VIRTUAL, THREAD, &format!("{takes}(Ljava/lang/Throwable;)V")));
         let string = "java/lang/String";
         let (value, coder) = (self.get(string, "value", "[B"), self.get(string, "coder", "B"));
         let mut code = vec![Local(0), Local(1), uncaught, Return, SetLocal(1), Local(0)];
@@ -197,7 +203,10 @@ impl Jvm {
         self.methods[uncaught as usize].handlers.push(Handler { from: 0, to: 3, at: 4, class: None });
         let uncaught = Call(uncaught);
 
-        let run = self.refer(call(VIRTUAL, THREAD, "run()V"));
+        let run = match self.is_semeru {
+            true => self.runs_semeru(),
+            false => self.refer(call(VIRTUAL, THREAD, "run()V")),
+        };
         let code = vec![Local(0), run, Goto(7), SetLocal(1), Local(0), Local(1), uncaught, Local(0), Call(end), Return];
         let m = self.made("the JVM's call of a thread", 1, 2, code);
         self.methods[m as usize].handlers.push(Handler { from: 0, to: 2, at: 3, class: None });
@@ -214,6 +223,37 @@ impl Jvm {
         code.extend([Local(1), Sys(crate::jvm::native::sys::Sys::End), Return]);
         let last = self.made("the JVM's end", 2, 3, code);
 
+        let mut code = if self.is_semeru { self.starts_semeru() } else { self.starts_the_jdk() };
+        let from = code.len() as u32;
+        if !self.agents.is_empty() {
+            code.extend([Call(self.premains()), Pop(1)]);
+        }
+        if self.java_loads {
+            // As the launcher does it, which for a jar looks into its manifest.
+            let check = "checkAndLoadMain(ZILjava/lang/String;)Ljava/lang/Class;";
+            let check = self.refer(call(STATICALLY, "sun/launcher/LauncherHelper", check));
+            let what = self.refer(Ref::Main);
+            let mode = match self.has_main_module() {
+                true => 3,
+                false if self.main.ends_with(".jar") => 2,
+                false => 1,
+            };
+            code.extend([Const(1), Const(mode), what, check, SetLocal(1), Local(1), InitClass]);
+            code.extend([Const(0), self.refer(Ref::Arguments), Local(1), CallMain]);
+        } else {
+            code.extend([Const(0), self.refer(Ref::Arguments), self.refer(Ref::MainMethod)]);
+        }
+        let to = code.len() as u32;
+        code.extend([Goto(to + 7), SetLocal(1), Const(1), SetLocal(3), Local(0), Local(1), uncaught]);
+        code.extend([Local(0), Call(end), Local(2), Local(3), Call(last), Return]);
+        let m = self.made(crate::jvm::STARTS, 0, 4, code);
+        self.dispatches();
+        self.methods[m as usize].handlers.push(Handler { from, to, at: to + 1, class: None });
+    }
+
+    /// What the first thread does before `main`, as HotSpot has it. Then its Thread object is in local 0, its group in 1 and
+    /// 2, and 0 in 3.
+    fn starts_the_jdk(&mut self) -> Vec<Ins> {
         let mut code = vec![self.refer(Ref::Mirror("java/lang/Class".into())), Pop(1)];
         code.extend([self.refer(Ref::New(THREAD.into())), Dup(1, 0), SetLocal(0), SetCurrentThread]);
         code.extend([self.refer(Ref::New(GROUP.into())), Dup(1, 0), SetLocal(1)]);
@@ -253,31 +293,7 @@ impl Jvm {
         if self.version.starts_continuations() {
             code.extend([self.refer(Ref::Mirror("jdk/internal/vm/Continuation".into())), InitClass]);
         }
-        let from = code.len() as u32;
-        if !self.agents.is_empty() {
-            code.extend([Call(self.premains()), Pop(1)]);
-        }
-        if self.java_loads {
-            // As the launcher does it, which for a jar looks into its manifest.
-            let check = "checkAndLoadMain(ZILjava/lang/String;)Ljava/lang/Class;";
-            let check = self.refer(call(STATICALLY, "sun/launcher/LauncherHelper", check));
-            let what = self.refer(Ref::Main);
-            let mode = match self.has_main_module() {
-                true => 3,
-                false if self.main.ends_with(".jar") => 2,
-                false => 1,
-            };
-            code.extend([Const(1), Const(mode), what, check, SetLocal(1), Local(1), InitClass]);
-            code.extend([Const(0), self.refer(Ref::Arguments), Local(1), CallMain]);
-        } else {
-            code.extend([Const(0), self.refer(Ref::Arguments), self.refer(Ref::MainMethod)]);
-        }
-        let to = code.len() as u32;
-        code.extend([Goto(to + 7), SetLocal(1), Const(1), SetLocal(3), Local(0), Local(1), uncaught]);
-        code.extend([Local(0), Call(end), Local(2), Local(3), Call(last), Return]);
-        let m = self.made(crate::jvm::STARTS, 0, 4, code);
-        self.dispatches();
-        self.methods[m as usize].handlers.push(Handler { from, to, at: to + 1, class: None });
+        code
     }
 
     /// Its processor has 32 bits. There the JVM has no continuations, and doesn't begin with their class.
@@ -327,12 +343,16 @@ impl Jvm {
                 return self.native_of(&class, &method);
             }
         }
+        if self.is_semeru && semeru::is_java_there(class, method) {
+            return None;
+        }
         self.native_of(class, method)
     }
 
     fn native_of(&mut self, class: &str, method: &str) -> Option<Vec<Ins>> {
         // The first ones have some methods of classes that belong to the last.
-        self.openj9_native(class, method)
+        self.semeru_native(class, method)
+            .or_else(|| self.openj9_native(class, method))
             .or_else(|| self.file_native(class, method))
             .or_else(|| self.net_native(class, method))
             .or_else(|| self.zip_native(class, method))

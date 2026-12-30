@@ -193,7 +193,7 @@ class Real(unittest.TestCase):
         machine = world.machines[0]
         self.assertEqual((machine.console, machine.status), (f"{port}\nends\n", 143))
         asked = []
-        while world.back_to("Served.lambda$main$0"):
+        while world.reverse_continue("Served.lambda$main$0"):
             asked.append(machine.console)
         self.assertEqual(asked, [f"{port}\n"] * 2)
         # On from there it goes as it went, by runs and by steps.
@@ -231,7 +231,7 @@ world.run("Echoes.main")
 world.run()
 copy = world.copy()
 assert copy.machines[0].status == machine.status == 0
-copy.back_to("Echoes.main:14")
+copy.reverse_continue("Echoes.main:14")
 assert copy.machines[0].console == "" and machine.console.endswith("\\n0\\n")
 try:
     world.undo()

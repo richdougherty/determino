@@ -10,6 +10,8 @@ const OWNABLE: &str = "java/util/concurrent/locks/AbstractOwnableSynchronizer";
 const ENTERS: i64 = 0x400;
 const IN_WAIT: i64 = 0x100;
 const PARKED: i64 = 0x200;
+/// And of who waits no longer than for some time.
+const TIMED: i64 = 0x20;
 /// Added to it for `ThreadInfo`.
 const IN_NATIVE: i64 = 0x40_0000;
 
@@ -103,7 +105,7 @@ impl Process {
     }
 
     fn status(&self, j: &Jvm, object: i64) -> i64 {
-        self.held(j, object, "threadStatus")
+        j.state_of_status(self.held(j, object, "threadStatus"))
     }
 
     /// The Thread object of the platform thread that has a monitor.
@@ -178,7 +180,12 @@ impl Process {
         for (at, f) in frames.iter().enumerate().filter(|_| monitors) {
             // The innermost first. What the thread waits for isn't told where it is the first.
             let of = o.locked.iter().rev().filter(|l| l.0 == f.0).map(|l| l.1);
-            has.extend(of.skip_while(|m| *m == ahead).flat_map(|m| [m, at as i64]));
+            let mut is_first = true;
+            let of = of.filter(|m| {
+                is_first &= *m == ahead;
+                *m != ahead || (!is_first && j.flavour.tells_what_it_waits_for_again())
+            });
+            has.extend(of.flat_map(|m| [m, at as i64]));
         }
         told.push(has.len() as i64 / 2);
         told.extend(has);
@@ -217,6 +224,9 @@ impl Process {
     /// The Thread objects of those who wait in a circle, and as HotSpot has it also of who waits for one of them and was
     /// looked at first; but nobody who was notified and still wants the monitor back.
     fn circles(&self, j: &Jvm, locks: bool) -> Vec<i64> {
+        if j.flavour.tells_who_waits_for_a_circle() {
+            return self.leads_to_circles(j, locks);
+        }
         let all: Vec<_> = self.platform_threads(j).into_iter().map(|t| t.1).filter(|o| o.current == o.object).collect();
         let next = |o: &jvm::Thread| {
             let enters = self.status(j, o.object) & ENTERS != 0 && !o.was_notified(j);
@@ -245,5 +255,24 @@ impl Process {
             }
         }
         found
+    }
+
+    /// OpenJ9 tells of all that wait in a circle, or for one that does. It doesn't count who parks for a limited time.
+    fn leads_to_circles(&self, j: &Jvm, locks: bool) -> Vec<i64> {
+        let all: Vec<_> = self.platform_threads(j).into_iter().map(|t| t.1).filter(|o| o.current == o.object).collect();
+        let next = |o: &jvm::Thread| {
+            let status = self.status(j, o.object);
+            let owner = match () {
+                _ if status & ENTERS != 0 => self.has_monitor(o.monitor_ahead(j)),
+                _ if locks && status & (PARKED | TIMED) == PARKED => {
+                    self.has_lock(j, self.word(j, o.object, THREAD, "parkBlocker"))
+                }
+                _ => 0,
+            };
+            all.iter().position(|o| o.object == owner && owner != 0)
+        };
+        // Whose way hasn't ended after as many as there are goes round for ever.
+        let has_no_end = |o: &&jvm::Thread| (0..all.len()).try_fold(*o, |o, _| next(o).map(|n| all[n])).is_some();
+        all.iter().copied().filter(has_no_end).map(|o| o.object).collect()
     }
 }

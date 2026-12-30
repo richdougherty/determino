@@ -1558,7 +1558,8 @@ fn pieces(jvm: &Jvm, code: &[Ins], entry: u32) -> Vec<Piece> {
             continue;
         }
         let next = goes(at);
-        if next.as_slice() != [at + 1] {
+        // A jump to the next instruction is a jump too.
+        if next.as_slice() != [at + 1] || matches!(code[at as usize], Ins::Goto(_) | Ins::Switch(_)) {
             first.extend(&next);
         }
         to_do.extend(next);

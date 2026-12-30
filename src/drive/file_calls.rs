@@ -77,7 +77,7 @@ impl Calls {
                 SyscallFault::Full => {
                     self.counted = Some(who);
                     let left = world.machines[m as usize].disk.space().0;
-                    Some(Step::Room(m, left.min(pages.saturating_sub(1)) as i64))
+                    Some(Step::DiskSpace(m, left.min(pages.saturating_sub(1)) as i64))
                 }
             },
             _ => None,

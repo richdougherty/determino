@@ -9,6 +9,7 @@
 use crate::disk::system::System;
 use crate::guest::Stop;
 use crate::jvm::launcher::{bytes, does_nothing};
+use crate::jvm::link::NATIVE;
 use crate::jvm::loaders::is_lambda;
 use crate::jvm::native::files::{label, Code};
 use crate::jvm::{First, Flavour, If, Ins, Jvm, Kind, Method, Ref, Thread, Trouble, Width};
@@ -202,7 +203,8 @@ impl Jvm {
     }
 
     fn is_reserved(&self, method: u32) -> bool {
-        self.member_of(&self.methods[method as usize]).is_some_and(|m| m.reserved)
+        // OpenJ9 doesn't heed the annotation.
+        self.flavour == Flavour::HotSpot && self.member_of(&self.methods[method as usize]).is_some_and(|m| m.reserved)
     }
 
     /// The classes and the texts of these errors are there before the first of them. Simple: the texts are interned.
@@ -266,8 +268,12 @@ impl Jvm {
             ]);
         }
         code.add(&[Local(1), If(self::If::Eq, label(0))]);
-        code.add(&[Local(0), Local(0), self.put(THROWABLE, "backtrace", OBJECT)]);
-        code.add(&[Local(0), Local(1), self.put(THROWABLE, "depth", "I")]).mark(0);
+        if self.is_semeru {
+            code.add(&[Local(0), Local(0), self.put(THROWABLE, "walkback", OBJECT)]).mark(0);
+        } else {
+            code.add(&[Local(0), Local(0), self.put(THROWABLE, "backtrace", OBJECT)]);
+            code.add(&[Local(0), Local(1), self.put(THROWABLE, "depth", "I")]).mark(0);
+        }
         // HotSpot forgets the bindings of scoped values then; who asks for one looks through the stack again.
         code.add(&[CurrentThread, Const(0), self.put("java/lang/Thread", "scopedValueBindings", OBJECT)]);
         code.add(&[Local(0), Throw]);
@@ -379,9 +385,12 @@ impl Thread {
         let all = self.frames[carriers..].iter().rev();
         let own: &Jvm = jvm;
         let all = all.flat_map(|f| own.frames_in(f.method, f.at.saturating_sub(1)).rev());
+        // OpenJ9 looks for a native method before it has a frame.
+        let in_no_library = own.flavour == Flavour::OpenJ9
+            && own.class_names.get("java/lang/UnsatisfiedLinkError").is_some_and(|c| above.contains(c));
         let made = |m: &Method| {
             let of = |n| m.name.contains(n) && above.contains(&m.class);
-            of(".fillInStackTrace(") || of(".<init>(")
+            of(".fillInStackTrace(") || of(".<init>(") || in_no_library && m.flags & NATIVE != 0
         };
         // The JDK would have made a hidden class for it.
         let is_lambda = |f: &(u32, u32)| {

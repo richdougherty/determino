@@ -156,7 +156,7 @@ for the same again at once. `determino.Server` is built on this.
 - `follow`: called with each copy of the world (`World.copy`), to attach to the copy's process whatever plays it there,
     with a copy of the script's own state. Without it, a copy has the process as it is and nothing attached.
 
-A world with something attached does not go back in itself (`undo`, `back_to`), since the script's state would
+A world with something attached does not go back in itself (`undo`, `reverse_continue`), since the script's state would
 not go back with it: keep a copy and go on from that.
 
 **`advance_time(seconds, hold=(), *, max_steps=100000000)`**
@@ -178,10 +178,10 @@ With a machine in the real world (`real_java`), external inputs are recorded too
 a copy of it can while the real one continues. In the copy, `run` and `step` replay what was done to the end, following
 the original thread order.
 
-**`back_to(*points)`**
+**`reverse_continue(*points)`**
 
 Rewinds to the last time before now that a thread stood at one of the points (as `run` takes them), returning that
-thread: `world.back_to("store Box.ready")` rewinds to before the last write of it. Returns None if none occurred since
+thread: `world.reverse_continue("store Box.ready")` rewinds to before the last write of it. Returns None if none occurred since
 history began, leaving the world as it was. Takes about as long as what was done since took.
 
 **`on_to(*points)`**
@@ -349,7 +349,7 @@ Returns the names given with `tag`: machine, process, address, name.
 
 Returns every fault that can be brought about now, ordered by part: network, call, thread, process, machine.
 Each was tried on a copy of the world, so `step(fault.step)` succeeds. Faults that need a place or an amount are
-not listed: `room`, `refuse`, `tear`, `rot`, and the clock's steps.
+not listed: `disk-space`, `open-files`, `refuse`, `tear`, `rot`, and the clock's steps.
 
 **`each_failed_syscall(outcome, error='ENOSPC', *, only=None)`**
 
@@ -435,6 +435,12 @@ How each thread currently sees one memory location: the static field `views("Cla
 
 The address of one memory location, named as `views` names it: the static field `address_of("Class.field")`, the
 field `address_of(object, "name")`, or the element `address_of(array, 3)`. `World.last_writer` takes it.
+
+**`references_to(object, limit=100)`**
+
+The places in memory that refer to an object: static fields, fields, and elements, by name, such as `Till.first`,
+`Node@4096.next`, or `Object[3]@4096[1]`. The oldest object's come first, up to `limit`. References in a thread's local
+variables, or in stores that have not reached memory, are not included.
 
 **`object_at(at)`**
 
@@ -652,6 +658,13 @@ Limits free disk space to the given number of 4096-byte pages. On Linux, a write
 writes only those, and the next write fails; on macOS and Windows, a write that does not fit writes nothing. Passing
 None removes the space limit.
 
+**`limit_open_files(count)`**
+
+Limits how many files, sockets and pipes each process of the machine can have open, like `ulimit -n`. At the limit,
+opening another fails with "Too many open files"; on Windows, a file fails with "The system cannot open the file".
+A limit below what is already open closes nothing. It stays after a power failure. Passing None restores the usual
+limit of 1024.
+
 **`flip_bit(path, byte, bit=0)`**
 
 Flips one bit (0 to 7) of a byte of a file on the machine's drive, as when stored data decays. No program wrote
@@ -694,7 +707,7 @@ separate threads alongside the others. Not supported on Windows.
 
 The program command and arguments used to start the process.
 
-And, of this process, what a [machine](#machine) has: `main`, `threads`, `thread(name)`, `begin(name, hold=(), *, max_steps=100000000)`, `begin_all(*names, hold=(), max_steps=100000000)`, `status`, `static_field(name)`, `static_fields(name)`, `views(of, part=None)`, `address_of(of, part=None)`, `object_at(at)`, `change(of, *rest)`, `compile(method, number=None, **ways)`, `compile_quickly(method)`, `code(method)`, `compile_variants(method, *about, max_variants=1000)`, `discard(method)`, `intrinsics`, `intrinsic(name, on=True, steps='element')`, `in_order(on=True)`, `quick()`, `gc_root_path(of)`, `would_clear(soft=False)`, `collect(soft=False, *, keep=(), first=())`.
+And, of this process, what a [machine](#machine) has: `main`, `threads`, `thread(name)`, `begin(name, hold=(), *, max_steps=100000000)`, `begin_all(*names, hold=(), max_steps=100000000)`, `status`, `static_field(name)`, `static_fields(name)`, `views(of, part=None)`, `address_of(of, part=None)`, `references_to(object, limit=100)`, `object_at(at)`, `change(of, *rest)`, `compile(method, number=None, **ways)`, `compile_quickly(method)`, `code(method)`, `compile_variants(method, *about, max_variants=1000)`, `discard(method)`, `intrinsics`, `intrinsic(name, on=True, steps='element')`, `in_order(on=True)`, `quick()`, `gc_root_path(of)`, `would_clear(soft=False)`, `collect(soft=False, *, keep=(), first=())`.
 
 ## ScriptedProcess
 

@@ -1,0 +1,10 @@
+Traces$Checked: wrapped
+	at Traces.main(Unknown Source)
+Caused by: java.lang.ArrayIndexOutOfBoundsException: Array index out of range: 1
+	at java.base/java.lang.System.arraycopy(Native Method)
+	at Traces.deep(Unknown Source)
+	at Traces.deep(Unknown Source)
+	at Traces.deep(Unknown Source)
+	at Traces.main(Unknown Source)
+Exception in thread "main" java.lang.ArrayIndexOutOfBoundsException: Array index out of range: 0
+	at Traces.main(Unknown Source)

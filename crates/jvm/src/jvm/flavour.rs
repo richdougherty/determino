@@ -6,7 +6,7 @@
 //!
 //! The texts were seen on Semeru 21.0.13 and 25.0.5 with OpenJ9 0.63.
 
-use crate::jvm::loaders::shown;
+use crate::jvm::loaders::{is_name, plain, shown};
 use crate::jvm::Trouble;
 use crate::quirks::Quirk;
 use serde::{Deserialize, Serialize};
@@ -37,6 +37,16 @@ impl Flavour {
             HotSpot => "hotspot",
             OpenJ9 => "openj9",
         }
+    }
+
+    /// Whether a monitor that a thread waits for is told among those it has, if it took it more than once.
+    pub fn tells_what_it_waits_for_again(self) -> bool {
+        self == HotSpot
+    }
+
+    /// Whether who waits for a thread of a deadlock is always among the deadlocked: in HotSpot it hangs on the order.
+    pub fn tells_who_waits_for_a_circle(self) -> bool {
+        self == OpenJ9
     }
 
     /// Whether this JVM can have it. Those of a system are none of its own.
@@ -112,6 +122,23 @@ impl Flavour {
             HotSpot => format!("Could not initialize class {}", shown(class)),
             OpenJ9 => format!("{} (initialization failure)", shown(class)),
         }
+    }
+
+    /// Whether a class could have this name. OpenJ9 asks no loader for a name that is empty or has a character that a name
+    /// can't have, but does ask one for what `[L;` holds, whose name is empty.
+    pub(crate) fn is_name(self, name: &str) -> bool {
+        match self {
+            HotSpot => is_name(name),
+            OpenJ9 => match name.trim_start_matches('[') {
+                of if of.len() == name.len() => !of.is_empty() && !of.contains([';', '[']),
+                of => of == "L;" || is_name(name),
+            },
+        }
+    }
+
+    /// What is said of a class that is above itself.
+    pub(crate) fn circular(self, class: &str) -> Option<String> {
+        (self == HotSpot).then(|| plain(class))
     }
 
     /// What an initializer threw is kept as it is, for who comes to the class later. HotSpot keeps a new object that tells of it.

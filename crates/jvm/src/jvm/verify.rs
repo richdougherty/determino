@@ -15,7 +15,7 @@
 use crate::jvm::classfile::{ClassFile, Code, Const, In, Member};
 use crate::jvm::link::{class_in, types};
 use crate::jvm::loaders::{package, plain};
-use crate::jvm::{Handler, Ins, Jvm, Trouble};
+use crate::jvm::{Flavour, Handler, Ins, Jvm, Trouble};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, HashMap};
 
@@ -1129,8 +1129,44 @@ impl Jvm {
             return Err(Trouble::Throw("java/lang/ClassFormatError", Some(says)));
         }
         let at = format!("{class}.{}{} @{}", m.name, plain(&m.descriptor), fault.at);
-        let says = format!("{}\nException Details:\n  Location:\n    {at}\n", fault.says);
+        let first = match self.flavour {
+            Flavour::HotSpot => fault.says.clone(),
+            Flavour::OpenJ9 => {
+                // Of code that ends without a return it tells the last instruction.
+                let at = match &m.code {
+                    Some(code) if fault.at as usize >= code.bytes.len() => last_instruction(&code.bytes),
+                    _ => fault.at as usize,
+                };
+                let of = format!("method={}{}, pc={at}", m.name, plain(&m.descriptor));
+                format!("{}; class={class}, {of}", openj9_says(&fault.says))
+            }
+        };
+        let says = format!("{first}\nException Details:\n  Location:\n    {at}\n");
         Err(Trouble::Throw("java/lang/VerifyError", Some(says)))
+    }
+}
+
+fn last_instruction(b: &[u8]) -> usize {
+    let mut at = 0;
+    while let Some(n) = length(b, at).filter(|n| at + n < b.len()) {
+        at += n;
+    }
+    at
+}
+
+/// OpenJ9's number and words for what is wrong. It has one for most of what doesn't fit.
+fn openj9_says(says: &str) -> &'static str {
+    let is = |begins: &[&str]| begins.iter().any(|b| says.starts_with(b));
+    match says {
+        _ if is(&["Operand stack underflow"]) => "JVMVRFY036 stack underflow",
+        _ if is(&["Operand stack overflow"]) => "JVMVRFY018 max stack exceeded",
+        _ if is(&["Constructor must call"]) => "JVMVRFY017 <init> does not call this <init> or super <init>",
+        _ if is(&["Bad instruction"]) => "JVMVRFY039 unknown bytecode",
+        _ if is(&["Illegal new instruction"]) => "JVMVRFY042 new bytecode cannot create arrays",
+        _ if is(&["Illegal dimension"]) => "JVMVRFY028 bad dimension",
+        _ if is(&["Bad invokespecial"]) => "JVMVRFY038 invokespecial on invalid target",
+        _ if is(&["Call to wrong <init>"]) => "JVMVRFY041 invokespecial of wrong initializer",
+        _ => "JVMVRFY012 stack shape inconsistent",
     }
 }
 

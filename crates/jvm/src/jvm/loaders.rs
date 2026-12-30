@@ -15,7 +15,7 @@ use crate::jvm::native::files::{label, Code};
 use crate::jvm::native::invoke::type_shown;
 use crate::jvm::resolve::{ABSTRACT, IS_INTERFACE, OVERPASS, PUBLIC};
 use crate::jvm::Ins::{self, *};
-use crate::jvm::{Jvm, Ref, Trouble};
+use crate::jvm::{Flavour, Jvm, Ref, Trouble};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
@@ -24,6 +24,7 @@ const THROWS: &str = "java/lang/Throwable";
 const ABSENT: &str = "java/lang/ClassNotFoundException";
 const NONE: &str = "java/lang/NoClassDefFoundError";
 const LINKAGE: &str = "java/lang/LinkageError";
+const LOADERS: &str = "jdk/internal/loader/ClassLoaders";
 const LOADER: &str = "java/lang/ClassLoader";
 const ACCESS: &str = "java/lang/IllegalAccessError";
 
@@ -33,8 +34,20 @@ pub(crate) enum Piece {
     Loader(i64),
     /// The one above it, which may be the JVM's own.
     Parent(i64),
+    /// OpenJ9 names a loader by its class, as in the class file, and its hash.
+    Hashed(i64),
     /// The identity hash of the module that the class of this object is in.
     ModuleHash(i64),
+}
+
+/// How OpenJ9 says who may use a class or a member with these flags.
+fn access_shown(flags: u16) -> &'static str {
+    match flags & 7 {
+        1 => "\"public\"",
+        2 => "\"private\"",
+        4 => "\"protected\"",
+        _ => "\"package private\"",
+    }
 }
 
 /// A class's name as this loader sees it.
@@ -223,6 +236,18 @@ impl Jvm {
             return Ok(());
         }
         let object = self.loader_object(&seen_by(loader, &name));
+        if self.flavour == Flavour::OpenJ9 {
+            let mut says = vec![Piece::Text("loading constraint violation: loader ".into())];
+            let then =
+                format!(" previously initiated loading for a different type with name \"{name}\" defined by loader ");
+            says.extend(self.hashed_loader(self.key_of(object), &then));
+            says.extend(self.hashed(there, ""));
+            return Err(self.throws(
+                LINKAGE,
+                &format!("throw that loader {loader} may not have {name}, as {there} is"),
+                says,
+            ));
+        }
         let mut says = vec![Piece::Text("loader constraint violation: loader ".into()), Piece::Loader(object)];
         let wants = format!(" wants to load {kind} {}. A different ", shown(&name));
         let what = format!("{wants}{} with the same name was previously loaded by ", self.kind_shown(there));
@@ -265,11 +290,18 @@ impl Jvm {
         by: u32,
         of: u32,
         kind: &str,
-        shown_as: &str,
+        (name, shown_as): (&str, &str),
         types: &str,
     ) -> Result<(), Trouble> {
         let Some(on) = self.agree(types, self.loader_of(by), self.loader_of(of)) else { return Ok(()) };
         let is_field = kind == "field";
+        if self.flavour == Flavour::OpenJ9 {
+            if is_field {
+                return Err(Trouble::Throw("java/lang/VerifyError", None));
+            }
+            let begins = format!("when resolving method \"{}\" : loader ", self.in_full(of, name, types));
+            return self.disagree_on_openj9(&begins, by, of, &format!("{name}{types} of {of} for {by}"));
+        }
         let class = |c: u32| match is_field {
             true => shown(&self.classes[c as usize].name),
             false => plain(&self.classes[c as usize].name),
@@ -296,6 +328,20 @@ impl Jvm {
         let mut says = vec![Piece::Text(begins), self.loader_piece(by), Piece::Text(middle), self.loader_piece(of)];
         says.push(Piece::Text(ends));
         self.disagree(says, by, of, &format!("{kind} {shown_as} of {of} for {by}"))
+    }
+
+    fn in_full(&self, of: u32, name: &str, types: &str) -> String {
+        format!("{}.{name}{types}", plain(&self.classes[of as usize].name))
+    }
+
+    /// The same in OpenJ9's words.
+    fn disagree_on_openj9(&mut self, begins: &str, by: u32, of: u32, what: &str) -> Result<(), Trouble> {
+        let name = |j: &Jvm, c: u32| plain(&j.classes[c as usize].name);
+        let mut says = vec![Piece::Text(format!("loading constraint violation {begins}"))];
+        says.extend(self.hashed(by, &format!(" of class \"{}\" and loader ", name(self, by))));
+        let ends = format!(" of class \"{}\" have different types for the method signature", name(self, of));
+        says.extend(self.hashed(of, &ends));
+        Err(Trouble::Do(self.throws(LINKAGE, &format!("throw that two loaders disagree: {what}"), says)))
     }
 
     /// The end of each of these messages: where the two classes are.
@@ -327,6 +373,9 @@ impl Jvm {
             let [of, by] = [old, new].map(|m| self.methods[m as usize].class);
             let descriptor = self.descriptor_of_method(new);
             let Some(on) = self.agree(&descriptor, self.loader_of(by), self.loader_of(of)) else { continue };
+            if self.flavour == Flavour::OpenJ9 {
+                return self.overrides_wrongly(c, new, of, by);
+            }
             let [c, by_name, of_name] = [c, by, of].map(|c| shown(&self.classes[c as usize].name));
             let begins = format!(
                 "loader constraint violation for class {c}: when selecting overriding method '{}' the class loader ",
@@ -358,6 +407,9 @@ impl Jvm {
             let [of, by] = [asked, found].map(|m| self.methods[m as usize].class);
             let descriptor = self.descriptor_of_method(found);
             let Some(on) = self.agree(&descriptor, self.loader_of(by), self.loader_of(of)) else { continue };
+            if self.flavour == Flavour::OpenJ9 {
+                return self.overrides_wrongly(c, found, of, by);
+            }
             let [c, by_name, of_name] = [c, by, of].map(|c| shown(&self.classes[c as usize].name));
             let begins = format!(
                 "loader constraint violation in interface itable initialization for class {c}: when selecting method '{}' the class loader ",
@@ -374,6 +426,16 @@ impl Jvm {
             return self.disagree(says, of, by, &format!("method {found} for {asked} in {c}"));
         }
         Ok(())
+    }
+
+    fn overrides_wrongly(&mut self, c: u32, m: u32, of: u32, by: u32) -> Result<(), Trouble> {
+        let short = self.methods[m as usize].name.split_once('.').map_or("", |n| n.1).to_string();
+        let named = self.in_full(of, &short, "");
+        let begins = format!(
+            "when overriding method \"{named}\" during creation of class \"{}\": loader ",
+            plain(&self.classes[c as usize].name)
+        );
+        self.disagree_on_openj9(&begins, by, of, &format!("{short} of {of} and {by} in {c}"))
     }
 
     /// Without the brackets, and with the loader above if it is a program's own.
@@ -439,6 +501,10 @@ impl Jvm {
         own.is_some_and(|own| self.object(loader).is_ok_and(|o| self.is_a(o.class, own)))
     }
 
+    pub(crate) fn is_platforms(&self, loader: i64) -> bool {
+        self.is_builtin(loader) && !self.is_app(loader)
+    }
+
     pub(crate) fn is_app(&self, loader: i64) -> bool {
         const APP: &str = "jdk/internal/loader/ClassLoaders$AppClassLoader";
         self.object(loader).is_ok_and(|o| &*self.classes[o.class as usize].name == APP)
@@ -486,6 +552,10 @@ impl Jvm {
         if let Some(m) = self.method_names.get(name) {
             return *m;
         }
+        if self.is_semeru {
+            // OpenJ9 has locks of its own for that.
+            return self.made(name, arguments, arguments, [does, &[ReturnValue]].concat());
+        }
         let several = self.get(LOADER, "parallelLockMap", "Ljava/util/concurrent/ConcurrentHashMap;");
         let left = arguments as u16;
         let mut code = Code::new(&[Local(0), If(crate::jvm::If::Eq, label(0)), Local(0), several]);
@@ -503,7 +573,16 @@ impl Jvm {
 
     /// The method that has a loader find the class of this name.
     pub(crate) fn loading(&mut self, name: &str, asks: For) -> u32 {
-        let method = format!("the loading of {name} for {asks:?}");
+        let kept = self.kept_plainly(name);
+        self.loading_as(name, asks, &kept)
+    }
+
+    /// `kept`: under which name the failure is kept, of a class that is asked for by its class file.
+    pub(crate) fn loading_as(&mut self, name: &str, asks: For, kept: &str) -> u32 {
+        let mut method = format!("the loading of {name} for {asks:?}");
+        if kept != name {
+            method += &format!(" as {kept}");
+        }
         if let Some(m) = self.method_names.get(method.as_str()) {
             return *m;
         }
@@ -523,6 +602,8 @@ impl Jvm {
             code.add(&[SetLocal(0)]);
             // The JVM's own methods work for others: each asks anew.
             if let For::Class(c @ 1..) = asks {
+                self.texts.push(kept.into());
+                let text = self.texts.len() as u32 - 1;
                 code.add(&[Local(0), self.refer(Ref::InstanceOf(ABSENT.into())), If(crate::jvm::If::Ne, label(1))]);
                 code.add(&[Local(0), self.refer(Ref::InstanceOf("java/lang/LinkageError".into()))]);
                 code.add(&[If(crate::jvm::If::Eq, label(2))]).mark(1).add(&[Local(0), Unresolved(c, text)]).mark(2);
@@ -558,8 +639,41 @@ impl Jvm {
         self.made(&method, 1, 1, code)
     }
 
+    /// Under which name it is kept that this class, which the instruction asks for, isn't there. OpenJ9 keeps that for each
+    /// class as the class file names it, an array apart from what it holds.
+    pub(crate) fn kept_as(&self, r: u32, name: &str) -> String {
+        match &self.refs[r as usize] {
+            Ref::New(c) | Ref::NewArray(c) | Ref::Cast(c) | Ref::InstanceOf(c) | Ref::Mirror(c)
+                if self.flavour == Flavour::OpenJ9 =>
+            {
+                c.clone()
+            }
+            _ => self.kept_plainly(name),
+        }
+    }
+
+    pub(crate) fn kept_plainly(&self, name: &str) -> String {
+        if self.flavour == Flavour::OpenJ9 {
+            plain(name)
+        } else {
+            name.into()
+        }
+    }
+
     /// Throws again why a class wasn't there when it was asked for first: of that kind and with its message.
     pub(crate) fn absent_again(&mut self, name: &str, why: i64) -> Result<u32, Stop> {
+        if self.flavour == Flavour::OpenJ9 {
+            // It keeps only that it failed. What throws this takes the reason off the stack.
+            let new = self.refer(Ref::New(NONE.into()));
+            let says = self.refer(Ref::Text(plain(name)));
+            let init = self.refer(call(SPECIAL, NONE, &format!("<init>({TEXT})V")));
+            return Ok(self.made(
+                &format!("throw again that there is no {name}"),
+                1,
+                1,
+                vec![new, Dup(1, 0), says, init, Throw],
+            ));
+        }
         let class = self.object(why).map_err(|_| Stop("something else as why a class isn't there".into()))?.class;
         let class = self.classes[class as usize].name.to_string();
         if self.class_names.get(ABSENT).is_some_and(|a| self.is_a(self.class_names[class.as_str()], *a)) {
@@ -670,6 +784,20 @@ impl Jvm {
         }
     }
 
+    /// The loader of this class in OpenJ9's words, and this after it.
+    fn hashed(&self, c: u32, then: &str) -> [Piece; 3] {
+        self.hashed_loader(self.loader_key(c), then)
+    }
+
+    fn hashed_loader(&self, loader: i64, then: &str) -> [Piece; 3] {
+        let name = match loader {
+            0 => LOADER.to_string(),
+            -1 => format!("{LOADERS}$AppClassLoader"),
+            l => self.class_of(l).map_or(String::new(), |c| plain(&c.name)),
+        };
+        [Piece::Text(format!("\"{name}@")), Piece::Hashed(loader), Piece::Text(format!("\"{then}"))]
+    }
+
     /// Where a class is, as HotSpot says it.
     pub(crate) fn where_it_is(&self, c: u32) -> Vec<Piece> {
         let name = shown(&self.classes[c as usize].name);
@@ -702,6 +830,12 @@ impl Jvm {
             match p {
                 Piece::Text(t) => code.push(self.refer(Ref::Text(t))),
                 Piece::Loader(l) => code.extend([Const(l), self.get(LOADER, "nameAndId", TEXT)]),
+                Piece::Hashed(l) => {
+                    let hex = call(STATICALLY, "java/lang/Integer", &format!("toHexString(I){TEXT}"));
+                    let app = call(STATICALLY, LOADERS, "appClassLoader()Ljava/lang/ClassLoader;");
+                    let loader = if l == -1 { self.refer(app) } else { Const(l) };
+                    code.extend([loader, IdentityHash, self.refer(hex)]);
+                }
                 Piece::Parent(l) => code.extend([Const(l), Call(self.parents_name())]),
                 Piece::ModuleHash(of) => {
                     let module = self.refer(call(VIRTUAL, "java/lang/Class", "getModule()Ljava/lang/Module;"));
@@ -764,10 +898,32 @@ impl Jvm {
             }
             return Err(Trouble::Do(self.method_names[&*name]));
         }
+        if self.flavour == Flavour::OpenJ9 {
+            return Err(self.refused_by_openj9(caller, c, to.flags));
+        }
         let what = format!("failed to access class {} from class {} ", shown(&to.name), shown(&from.name));
         let mut says = vec![Piece::Text(what)];
         says.extend(self.whereabouts(c, caller));
         Err(Trouble::Do(self.throws(ACCESS, &name, says)))
+    }
+
+    /// How OpenJ9's library refuses a type that names a class that its caller may not.
+    pub(crate) fn type_refused(&self, by: u32, c: u32, why: Trouble) -> Trouble {
+        if !self.is_semeru {
+            return why;
+        }
+        let [by, c] = [by, c].map(|c| {
+            let c = &self.classes[c as usize];
+            format!("{} {}", if c.flags & IS_INTERFACE != 0 { "interface" } else { "class" }, shown(&c.name))
+        });
+        Trouble::Throw(ACCESS, Some(format!("Class '{by}' no access to: class '{c}'")))
+    }
+
+    /// What OpenJ9 says of a class that another may not name, or that has a member that it may not use.
+    fn refused_by_openj9(&self, caller: u32, of: u32, flags: u16) -> Trouble {
+        let [from, to] = [caller, of].map(|c| plain(&self.classes[c as usize].name));
+        let says = format!("Class {from} illegally accessing {} member of class {to}", access_shown(flags));
+        Trouble::Throw(ACCESS, Some(says))
     }
 
     /// May a class use a member of another, with these flags (JVMS 5.4.4)? `what` is the member, in HotSpot's words.
@@ -795,6 +951,9 @@ impl Jvm {
         if ok {
             return Ok(());
         }
+        if self.flavour == Flavour::OpenJ9 {
+            return Err(self.refused_by_openj9(caller, holder, flags));
+        }
         let how = ["", "", "private ", "", "protected "][flags as usize & 4 | flags as usize & 2];
         let mut says = vec![Piece::Text(format!("class {} tried to access {how}{what} ", shown(&from.name)))];
         says.extend(self.whereabouts(caller, holder));
@@ -821,6 +980,10 @@ impl Jvm {
 
     /// Throws that a loader has a class of that name.
     pub(crate) fn duplicate(&mut self, name: &str, kind: &str) -> u32 {
+        if self.flavour == Flavour::OpenJ9 {
+            let says = format!("A duplicate class definition for {} is found", plain(name));
+            return self.thrower(LINKAGE, Some(says));
+        }
         let (class, loader) = (shown(name), self.loader_object(name));
         let attempts =
             format!(" attempted duplicate {kind} definition for {class}. ({class} is in unnamed module of loader ");

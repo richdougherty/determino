@@ -218,10 +218,54 @@ No space left on device; kept: one
 ```
 
 - Every listed fault was tried on a copy of the world, so `world.step(fault.step)` succeeds.
-- Faults that need a place or an amount are not listed: a full disk (`room`), time and the clocks, and the disk steps `refuse`, `tear`, and `rot`.
+- Faults that need a place or an amount are not listed: a full disk (`disk-space`), a limit on open files (`open-files`), time and the clocks, and the disk steps `refuse`, `tear`, and `rot`.
 - `world.partition([a, b], [c])` cuts every link between machines in different groups, and `world.heal()` mends every cut link: see [several machines](several-machines.md#cut-the-network).
 - In Java, `world.faults()` returns a list of `Fault` records, and `world.partition(List.of(a, b), List.of(c))` and `world.heal()` do the same.
 - In the debugger, [`faults`](debugger.md#inject-faults) prints the list and applies one of them. In the full-screen view, `F` opens the list.
+
+## Limit the number of open files
+
+`limit_open_files` sets how many files and sockets each process can have open, like `ulimit -n`. A program that does not close what it opens reaches the limit, and every later open fails. This `Listing` class forgets to close a directory stream:
+
+```java
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+
+public class Listing {
+    static long count(Path directory) throws IOException {
+        return Files.list(directory).count();
+    }
+
+    public static void main(String[] args) throws IOException {
+        for (int i = 1; i <= 100; i++) {
+            try {
+                count(Path.of("/tmp"));
+            } catch (IOException e) {
+                System.out.println("call " + i + ": " + e.getMessage());
+                return;
+            }
+        }
+        System.out.println("all listed");
+    }
+}
+```
+
+```python
+import determino
+
+world = determino.World()
+listing = world.java("classes", "Listing")
+listing.limit_open_files(64)
+world.run()
+print(listing.console, end="")
+```
+
+```text
+call 31: /tmp: Too many open files
+```
+
+With the usual limit of 1024, the same leak appears only after some 500 calls. See [a limit on open files](../reference/emulated/files.md#a-limit-on-open-files) for what counts and what each system says. In Java, call `machine.limitOpenFiles(64)`, and in the debugger, use `open-files 64`.
 
 ## Flip a bit on the drive
 
@@ -238,7 +282,7 @@ b'nne'
 
 The state was `one`, and bit 0 of its first byte is flipped. The change survives a power failure. It is available on a disk without file system rules and on `disk="ext4"`: see [files](../reference/emulated/files.md#a-bit-that-flips-on-the-drive). In Java, call `machine.flipBit(path, byte, bit)`, and in the debugger, use `rot FILE BYTE [BIT]`.
 
-For other failures of the outside world, see [power cuts](power-cuts.md), [networks between machines](several-machines.md), and [steps](../reference/points-and-steps.md#steps) such as `room` for a full disk and `refuse` for a page that the drive cannot write.
+For other failures of the outside world, see [power cuts](power-cuts.md), [networks between machines](several-machines.md), and [steps](../reference/points-and-steps.md#steps) such as `disk-space` for a full disk and `refuse` for a page that the drive cannot write.
 
 ## Run garbage collection between steps
 

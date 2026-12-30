@@ -1,0 +1,10 @@
+[1, 2, 1, 2, 3, 4]
+[2, 1, 2, 3, 4, 4]
+[-, d, e, f, g, h, -, -, -]
+[true, false, true]
+[0.5, -1.5, 0.0]
+ArrayStoreException: null
+[a, null, null]
+ArrayIndexOutOfBoundsException: Array index out of range: 8
+ArrayStoreException: null
+NullPointerException: null

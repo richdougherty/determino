@@ -1,0 +1,101 @@
+app
+0: java.lang.IllegalAccessError: Class Apart$Asks illegally accessing "package private" member of class Apart$Open
+1: java.lang.IllegalAccessError: Class Apart$Asks illegally accessing "package private" member of class Apart$Open
+2: java.lang.IllegalAccessError: Class Apart$Asks illegally accessing "package private" member of class Apart$Open
+3: java.lang.IllegalAccessError: Class Apart$Asks illegally accessing "package private" member of class Apart$Open
+4: java.lang.IllegalAccessError: Class Apart$Asks illegally accessing "package private" member of class Apart$Open
+5: java.lang.IllegalAccessError: Class Apart$Asks illegally accessing "package private" member of class Apart$Open
+6: java.lang.IllegalAccessError: Class Apart$Asks illegally accessing "package private" member of class Apart$Open
+7: java.lang.IllegalAccessError: Class Apart$Asks illegally accessing "package private" member of class Apart$Open
+8: java.lang.IllegalAccessError: Class Apart$Asks illegally accessing "package private" member of class Apart$Secret
+9: java.lang.IllegalAccessError: Class Apart$Asks illegally accessing "package private" member of class Apart$Wide
+10: java.lang.IllegalAccessError: Class Apart$Asks illegally accessing "package private" member of class Apart$Wide
+11: java.lang.IllegalAccessError: Class Apart$Asks illegally accessing "protected" member of class Apart$Wide
+12: java.lang.IllegalAccessError: Class Apart$Asks illegally accessing "protected" member of class Apart$Wide
+13: 5
+14: java.lang.IllegalAccessError: Class Apart$Asks illegally accessing "package private" member of class Apart$Wide
+15: java.lang.IllegalAccessError: Class Apart$Asks illegally accessing "package private" member of class Apart$Wide
+16: java.lang.IllegalAccessError: Class Apart$Asks illegally accessing "protected" member of class Apart$Wide
+17: java.lang.IllegalAccessError: Class Apart$Asks illegally accessing "protected" member of class Apart$Wide
+18: java.lang.IllegalAccessError: Class Apart$Asks illegally accessing "package private" member of class Apart$Secret
+19: java.lang.IllegalAccessError: Class 'class Apart$Asks' no access to: class 'interface Apart$Tells'
+
+0: 5
+1: java.lang.IllegalAccessError: Class Apart$Asks illegally accessing "private" member of class Apart$Open
+2: 2
+3: 3
+4: 4
+5: 5
+6: java.lang.IllegalAccessError: Class Apart$Asks illegally accessing "private" member of class Apart$Open
+7: 7
+8: false
+9: java.lang.IllegalAccessError: Class Apart$Asks illegally accessing "package private" member of class Apart$Wide
+10: java.lang.IllegalAccessError: Class Apart$Asks illegally accessing "package private" member of class Apart$Wide
+11: java.lang.IllegalAccessError: Class Apart$Asks illegally accessing "protected" member of class Apart$Wide
+12: java.lang.IllegalAccessError: Class Apart$Asks illegally accessing "protected" member of class Apart$Wide
+13: 5
+14: java.lang.IllegalAccessError: Class Apart$Asks illegally accessing "package private" member of class Apart$Wide
+15: java.lang.IllegalAccessError: Class Apart$Asks illegally accessing "package private" member of class Apart$Wide
+16: java.lang.IllegalAccessError: Class Apart$Asks illegally accessing "protected" member of class Apart$Wide
+17: java.lang.IllegalAccessError: Class Apart$Asks illegally accessing "protected" member of class Apart$Wide
+18: 1
+19: java.lang.IllegalAccessError: Class 'class Apart$Asks' no access to: class 'interface Apart$Tells'
+
+0: 5
+1: java.lang.IllegalAccessError: Class Apart$Asks illegally accessing "private" member of class Apart$Open
+2: 2
+3: 3
+4: 4
+5: 5
+6: java.lang.IllegalAccessError: Class Apart$Asks illegally accessing "private" member of class Apart$Open
+7: 7
+8: false
+9: java.lang.IllegalAccessError: Class Apart$Asks illegally accessing "package private" member of class Apart$Wide
+10: java.lang.IllegalAccessError: Class Apart$Asks illegally accessing "package private" member of class Apart$Wide
+11: java.lang.IllegalAccessError: Class Apart$Asks illegally accessing "protected" member of class Apart$Wide
+12: java.lang.IllegalAccessError: Class Apart$Asks illegally accessing "protected" member of class Apart$Wide
+13: 5
+14: java.lang.IllegalAccessError: Class Apart$Asks illegally accessing "package private" member of class Apart$Wide
+15: java.lang.IllegalAccessError: Class Apart$Asks illegally accessing "package private" member of class Apart$Wide
+16: java.lang.IllegalAccessError: Class Apart$Asks illegally accessing "protected" member of class Apart$Wide
+17: java.lang.IllegalAccessError: Class Apart$Asks illegally accessing "protected" member of class Apart$Wide
+18: 1
+19: java.lang.IllegalAccessError: Class 'class Apart$Asks' no access to: class 'interface Apart$Tells'
+
+true true [[LApart$Sorted; true 1
+Apart$Sorted true true
+public Apart$Side[] Apart$Whole.sides(Apart$Sorted,Apart$Lower[]) 2
+sorted 4 true
+sorted 8
+sorted 3 (Side)Sorted
+odd whole Apart$Whole.call whole//Apart$Whole.call(Unknown Source)
+true truetrue class Apartfalsetrue [Whole, Apart$Whole, true]
+true true [[LApart$Sorted; true 1
+Apart$Sorted true true
+public Apart$Side[] Apart$Whole.sides(Apart$Sorted,Apart$Lower[]) 2
+sorted 4 true
+sorted 8
+sorted 3 (Side)Sorted
+odd files Apart$Whole.call files//Apart$Whole.call(Unknown Source)
+true truetrue class Apartfalsetrue [Whole, Apart$Whole, true]
+true
+true
+java.lang.ClassNotFoundException: Apart$None | null
+nullnullnull
+true
+true
+class Apart$Openclass Apart$Secretnull
+(null <no signer certificates>)
+true
+java.lang.NoClassDefFoundError: Apart$Lower (wrong name: Apart$Other) | null
+java.lang.SecurityException: java.lang.Mine - protected system package 'java.lang' | null
+java.lang.ClassFormatError: JVMCFRE076 bad magic number; class=Apart$Lower, offset=0 | null
+class Apart$Lower app
+java.lang.ClassNotFoundException: Apart/Open | null
+java.lang.ClassNotFoundException | null
+class [I class [Ljava.lang.String;
+java.lang.ClassCircularityError | null
+java.lang.ClassCircularityError | null
+java.lang.NoClassDefFoundError: Apart$Sorted | null
+java.lang.NoClassDefFoundError: Apart$Sorted | null
+Apart$Odd: on purpose | null

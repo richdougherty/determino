@@ -127,6 +127,7 @@ impl Machine {
                 return Some(Ok(Answer::Done));
             }
             Request::Same { from, to } => return Some(self.same(p, *from, *to)),
+            Request::Twin { fd } => return Some(self.twin(p, *fd)),
             Request::Stat(IoTarget::Number(fd)) => *fd,
             Request::Read { fd, .. }
             | Request::Scatter { fd, .. }
@@ -140,7 +141,6 @@ impl Machine {
             | Request::Attribute { fd, .. }
             | Request::PathOf { fd }
             | Request::LinkOf { fd }
-            | Request::Twin { fd }
             | Request::Sync { fd, .. }
             | Request::Net { fd, .. }
             | Request::Watch { fd, .. }
@@ -220,7 +220,8 @@ impl Machine {
     }
 
     fn makes(&mut self, p: u32, m: CreateKind) -> Result<Answer, Error> {
-        self.processes[p as usize].free_number()?;
+        let count = if matches!(m, CreateKind::Pipe { .. }) { 2 } else { 1 };
+        self.may_open(p, count).map_err(|_| self.rules().when_full(m))?;
         let flags = flags::READ_AND_WRITE;
         let thing = match m {
             CreateKind::Socket(kind) => Thing::Socket(self.sockets.socket(kind)),
@@ -232,7 +233,6 @@ impl Machine {
             CreateKind::Changes => Thing::Changes(self.sockets.watch_of_files()),
             CreateKind::Port => Thing::Port(self.sockets.port_of_completions()),
             CreateKind::Pipe { waits } => {
-                self.processes[p as usize].has_numbers(2)?;
                 let flags = if waits { flags } else { flags | flags::NO_WAIT };
                 let of = self.sockets.pipe();
                 let reads = self.leads_to(p, Thing::Pipe { of, writes: false }, flags)?;
@@ -241,6 +241,14 @@ impl Machine {
             }
         };
         Ok(Answer::Word(self.leads_to(p, thing, flags)? as i64))
+    }
+
+    fn twin(&mut self, p: u32, fd: u32) -> Result<Answer, Error> {
+        let n = self.processes[p as usize].number(fd).ok_or("EBADF")?;
+        let twin = self.may_open(p, 1)?;
+        self.open.get_mut(&n).expect("it is open").users += 1;
+        self.processes[p as usize].put_number(twin, n);
+        Ok(Answer::Word(twin as i64))
     }
 
     fn same(&mut self, p: u32, from: u32, to: u32) -> Result<Answer, Error> {
@@ -494,7 +502,7 @@ impl Machine {
                 Ok(self.sockets.connect_by_path(s, file)?.map(|()| Answer::Done))
             }
             NetCall::Accept => {
-                self.processes[p as usize].free_number()?;
+                self.may_open(p, 1).map_err(|_| self.rules().no_more_sockets)?;
                 let Ok(new) = self.sockets.accept(s)? else { return Ok(Err(Waits(0))) };
                 let fd = self.leads_to(p, Thing::Socket(new), flags::READ_AND_WRITE)?;
                 let from = self.sockets.at(new).remote.unwrap_or_default();

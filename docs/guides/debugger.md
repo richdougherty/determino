@@ -163,6 +163,7 @@ Each changed value is followed by the thread that stored it last, the method and
 | `changes all`, `changes NAME all` | Include the values and objects of the JDK's own classes. Without `all` they are counted in one line |
 | `who till.balance` | Name the thread, method, line, and step that stored the value last. It takes a static field, a field of an object, or an array element, written as for `print` |
 | `born till` | Name the thread, method, line, and step that made the object |
+| `references till` | List the fields and array elements that refer to the object |
 | `accesses returns Till.pay` | List what the current thread would load, store, and lock if it ran alone from here to the point. Nothing moves |
 | `conflicts Bob returns Till.pay` | List where the current thread and `Bob` meet, each on its way to the point: the values that one stores and the other uses, and the monitors both take. These are the places to hold one of them at. See [find where two threads meet](tests.md#find-where-two-threads-meet) |
 | `traffic`, `traffic 7000`, `traffic 7000 5` | List what threads read from TCP connections and wrote to them, each with the thread and the line of the program: all connections or those of a port, the last 20 or the given count |
@@ -264,7 +265,7 @@ world = determino.World()
 jvm = world.java("classes", "Till")
 world.history = True
 world.run()
-writer = world.back_to("store Till.balance")
+writer = world.reverse_continue("store Till.balance")
 print(writer, "is at line", writer.calls[0].line, "and the balance is", jvm.static_field("Till.balance"))
 ```
 
@@ -281,7 +282,8 @@ You also control external inputs to the current machine:
 | `can`, `do STEP` | List pending external events, and execute one of them (such as arriving bytes or a page write) |
 | `tick 5`, `clock -3600` | Advance time by 5 seconds; set the wall clock back by an hour |
 | `power`, `kill`, `term` | Cut power and restart the machine; end the current thread's process immediately (`kill`), or ask it to terminate (`term`) |
-| `room 2` | Restrict free disk space to two pages |
+| `disk-space 2` | Restrict free disk space to two pages |
+| `open-files 64` | Limit each process to [64 open files and sockets](../reference/emulated/files.md#a-limit-on-open-files) |
 | `cut 1`, `mend 1` | Drop all traffic to and from machine 1; restore connectivity |
 | `latency 1 0.05` | Make traffic to and from machine 1 take 50 milliseconds each way |
 | `partition 0,1 2`, `heal` | Cut every link between groups of machines; mend every cut link |
@@ -324,7 +326,7 @@ over: no thread is left
 | MACHINE | The power fails, and the machine starts again |
 
 - Every listed fault can be done. `faults` with a step that is not listed is an error that describes the step, and `faults` with an unknown step is an error that says so.
-- Faults that need a place or an amount are not listed: `room`, `rot`, `tick`, `clock`, and the steps `refuse` and `tear`. Use their own commands, or `do STEP`.
+- Faults that need a place or an amount are not listed: `disk-space`, `open-files`, `rot`, `tick`, `clock`, and the steps `refuse` and `tear`. Use their own commands, or `do STEP`.
 - A fault is a step, so `script` shows it, `save` keeps it, and `back` undoes it.
 
 `partition` takes groups of machine numbers. It cuts every link between machines of different groups, in both directions, and a machine in no group is alone. `heal` mends every cut link:

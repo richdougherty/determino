@@ -115,7 +115,7 @@ impl Report {
     }
 }
 
-/// How many numbers a process may have open.
+/// How many numbers a process may have open, if nobody says otherwise.
 pub const MOST_OPEN: usize = 1024;
 
 /// Signals, by the numbers that Linux and macOS share.

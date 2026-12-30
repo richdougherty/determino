@@ -60,7 +60,7 @@ const MAC_WORDS: [(&str, &str); 9] = [
 ];
 
 /// Windows's numbers and words; those of sockets are Winsock's.
-const WINDOWS_ERRORS: [(&str, i64, &str); 49] = [
+const WINDOWS_ERRORS: [(&str, i64, &str); 50] = [
     ("EAFNOSUPPORT", 10047, "Address family not supported by protocol family"),
     ("ENOENT", 2, "The system cannot find the file specified"),
     ("ENOTDIR", 3, "The system cannot find the path specified"),
@@ -91,6 +91,7 @@ const WINDOWS_ERRORS: [(&str, i64, &str); 49] = [
     ("EMAPPED", 1224, "The requested operation cannot be performed on a file with a user-mapped section open"),
     ("ELOOP", 1921, "The name of the file cannot be resolved by the system"),
     ("ENOLINK", 4390, "The file or directory is not a reparse point"),
+    ("WSAEMFILE", 10024, "Too many open sockets"),
     ("EINTR", 10004, "A blocking operation was interrupted by a call to WSACancelBlockingCall"),
     ("EAGAIN", 10035, "A non-blocking socket operation could not be completed immediately"),
     (
@@ -192,7 +193,7 @@ pub const MAC_TEMPORARY: &str = "/var/folders/us/er/T/";
 pub const CLOSED: i64 = 10_000;
 
 /// Linux's numbers, and the C library's words.
-pub const ERRORS: [(&str, i64, &str); 62] = [
+pub const ERRORS: [(&str, i64, &str); 63] = [
     ("EPERM", 1, "Operation not permitted"),
     ("ENOENT", 2, "No such file or directory"),
     ("EIO", 5, "Input/output error"),
@@ -247,6 +248,7 @@ pub const ERRORS: [(&str, i64, &str); 62] = [
     ("EFAULT", 14, "Bad address"),
     ("EDEADLK", 35, "Resource deadlock avoided"),
     // Windows's own.
+    ("WSAEMFILE", 10_024, "Too many open files"),
     ("ESHARED", 10_032, "The process cannot access the file because it is being used by another process"),
     ("EMAPPED", 11_224, "The requested operation cannot be performed on a file with a user-mapped section open"),
     ("ELOCKED", 10_033, LOCKED),

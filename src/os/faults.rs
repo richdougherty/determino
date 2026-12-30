@@ -5,6 +5,7 @@
 use crate::disk::{Error, Place};
 use crate::guest::{Answer, Bytes, IoTarget, NetCall, PathCall, Request, Stop};
 use crate::net::sockets::Kind;
+use crate::os::rules::rules;
 use crate::os::{flags, Machine, Program, System, Thing};
 
 /// What a system call changes on the disk.
@@ -185,7 +186,7 @@ fn usual_errors(system: System, r: &Request) -> Vec<Error> {
         },
         Request::Map { .. } => vec!["ENOMEM", "EACCES"],
         Request::LockPart { .. } => vec!["EIO"],
-        Request::Make(_) => vec!["EMFILE", "ENOMEM"],
+        Request::Make(kind) => vec![rules(system).when_full(*kind), "ENOMEM"],
         Request::Launch(_) => vec!["EAGAIN", "ENOMEM", "EACCES"],
         Request::LookUp(_) => vec!["ENOENT"],
         Request::Net { call, .. } => match call {
@@ -194,7 +195,7 @@ fn usual_errors(system: System, r: &Request) -> Vec<Error> {
             }
             NetCall::Bind(_) | NetCall::BindPath(_) => vec!["EADDRINUSE", "EADDRNOTAVAIL", "EACCES"],
             NetCall::Listen(_) => vec!["EADDRINUSE"],
-            NetCall::Accept => vec!["EMFILE", "ECONNABORTED", "ENOMEM"],
+            NetCall::Accept => vec![rules(system).no_more_sockets, "ECONNABORTED", "ENOMEM"],
             NetCall::Send { .. } => vec!["ENETUNREACH", "EHOSTUNREACH", "EMSGSIZE", "EPERM"],
             NetCall::Receive { .. } => vec!["ECONNREFUSED", "ENOMEM"],
             NetCall::SetOption(..) | NetCall::Group { .. } => vec!["EINVAL", "ENOMEM"],

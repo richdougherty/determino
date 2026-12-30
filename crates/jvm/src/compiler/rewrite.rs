@@ -174,23 +174,39 @@ impl Graph<'_> {
             let before = &mut self.blocks[*b].before;
             before.retain(|p| there.contains(p));
         }
-        let mut by = BTreeMap::new();
+        let mut joins = vec![];
         for n in 0..self.nodes.len() {
-            let (op, block) = (self.nodes[n].op.clone(), self.nodes[n].block);
-            if !matches!(op, Op::Phi(_)) || !there.contains(&block) {
+            let block = self.nodes[n].block;
+            if !matches!(self.nodes[n].op, Op::Phi(_)) || !there.contains(&block) {
                 continue;
             }
-            let before = self.blocks[block].before.clone();
+            let before = &self.blocks[block].before;
             let node = &mut self.nodes[n];
             let all = node.of.iter().zip(&node.from).filter(|f| before.contains(f.1)).map(|(n, f)| (*n, *f));
             (node.of, node.from) = all.unzip();
-            let mut others = node.of.iter().filter(|o| **o != n);
-            if let Some(one) = others.next() {
-                if others.all(|o| o == one) {
-                    by.insert(n, *one);
-                    // One at a time where they hang together: the next look finds the rest.
-                    break;
+            joins.push(n);
+        }
+        // One that goes can make another go that takes it, so again until none does: here, as a pass over the whole graph
+        // for each takes minutes in a large one.
+        let mut by: BTreeMap<N, N> = BTreeMap::new();
+        loop {
+            let went = by.len();
+            for &n in joins.iter().filter(|n| !by.contains_key(n)).collect::<Vec<_>>() {
+                let last = |mut o: N| {
+                    while let Some(to) = by.get(&o) {
+                        o = *to;
+                    }
+                    o
+                };
+                let mut others = self.nodes[n].of.iter().map(|o| last(*o)).filter(|o| *o != n);
+                if let Some(one) = others.next() {
+                    if others.all(|o| o == one) {
+                        by.insert(n, one);
+                    }
                 }
+            }
+            if by.len() == went {
+                break;
             }
         }
         if by.is_empty() {

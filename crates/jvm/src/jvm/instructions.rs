@@ -68,6 +68,8 @@ pub enum About {
     /// It names this one as its member, and its loader has the same class by that name. Otherwise it throws.
     Holds(u32),
     Permitted,
+    /// Their names alone.
+    PermittedNames,
     Enclosing,
     SimpleName,
     Signature,
@@ -413,6 +415,8 @@ pub enum Ins {
     SetPeak,
     /// How many files and sockets are open.
     OpenNumbers,
+    /// How many may be.
+    MostOpen,
     /// A thread's number: how long it has run, or how many bytes it has made.
     Spent {
         bytes: bool,
@@ -431,6 +435,12 @@ pub enum Ins {
     WalkNext,
     /// Of the method that called the one that asks.
     CallerClass,
+    /// The class of the method that called the one that asks, for 0; of who called that one, for 1; and so on.
+    CallerAt,
+    /// How many frames an exception's trace has.
+    TraceLength,
+    /// What only OpenJ9's class library asks. See `jvm/native/semeru.rs`.
+    Semeru(crate::jvm::native::semeru::Asks),
     /// The class of the innermost method of the program's on the stack: null if there is none.
     ProgramCalls,
     /// Of a mirror: a loader has given it for the name that is this text. Leaves whether it is of that name.
@@ -445,7 +455,7 @@ pub enum Ins {
     /// Of an exception: that is why this class has no host.
     Hostless(u32),
     /// Leaves the class that it finds: throws if this class may not name it.
-    Sees(u32),
+    Sees(u32, bool),
     LoaderNumber,
     /// Writes down where the exception is made, and says how many calls deep.
     Trace,

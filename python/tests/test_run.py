@@ -179,13 +179,13 @@ class Run(unittest.TestCase):
 
     def test_a_script_goes_back_and_on(self):
         w, jvm = world("Buffers")
-        self.assertRaises(ValueError, w.back_to, "store Buffers.x")
+        self.assertRaises(ValueError, w.reverse_continue, "store Buffers.x")
         w.history = True
         w.run()
         end = w.copy()
-        writer = w.back_to("store Buffers.x")
+        writer = w.reverse_continue("store Buffers.x")
         self.assertEqual((writer.name, jvm.static_field("Buffers.x")), ("Thread-0", 0))
-        self.assertIsNone(w.back_to("store Buffers.x"))
+        self.assertIsNone(w.reverse_continue("store Buffers.x"))
         self.assertEqual(w.on_to("store Buffers.rb").name, "Thread-1")
         self.assertIsNone(w.on_to("store Buffers.rb"))
         self.assertTrue(w.same_as(end))

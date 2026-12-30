@@ -138,7 +138,7 @@ impl Files {
         flags: u32,
         mode: u32,
     ) -> Known {
-        machine.processes[p as usize].free_number()?;
+        machine.may_open(p, 1)?;
         let n = os.open(&path, flags, mode)?;
         self.open.insert(n, path);
         Ok(Answer::Word(machine.leads_to(p, Thing::Real(n), flags)? as i64))

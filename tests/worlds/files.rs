@@ -289,7 +289,7 @@ fn a_disk_with_room_for_four_pages_gives_a_real_jvms_output() {
     w.machines[0].disk.with_ext4(4096);
     w.machines[0].set_arguments(&["/tmp".into()]);
     let mut w = start(w);
-    w.must_step(Step::Room(0, 4)).unwrap();
+    w.must_step(Step::DiskSpace(0, 4)).unwrap();
     w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), include_str!("../guests/Full.expected"));
 }

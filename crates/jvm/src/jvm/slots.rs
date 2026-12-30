@@ -1,7 +1,7 @@
 //! A Java thread's locals and operands. Of each it can say which loads it was made from: a processor that lets loads
 //! act out of order still has to wait for those before it can use the value, as an address for one.
 
-use crate::jvm::{calculate, Element, Ins};
+use crate::jvm::{calculate, Element, Flavour, Ins};
 use crate::memory::arm::Known;
 use serde::{Deserialize, Serialize};
 use std::ops::Deref;
@@ -10,6 +10,8 @@ use std::ops::Deref;
 /// pushed or set is made from all that was taken since [`Slots::begin`].
 #[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
 pub struct Slots {
+    /// Whose arithmetic it is.
+    pub(super) flavour: Flavour,
     values: Vec<i64>,
     /// Of each, when it was known. Those that are missing at the end were from the beginning.
     known: Vec<Known>,
@@ -40,6 +42,10 @@ impl Deref for Slots {
 }
 
 impl Slots {
+    pub fn new(flavour: Flavour) -> Slots {
+        Slots { flavour, ..Slots::default() }
+    }
+
     /// An instruction begins, with a number that it was given.
     pub fn begin(&mut self, with: Known) {
         self.taken = with;
@@ -208,7 +214,7 @@ impl Slots {
             0
         } else {
             self.taken = known;
-            calculate(ins, &numbers[..n])
+            calculate(self.flavour, ins, &numbers[..n])
         };
         self.set(places[0], v);
     }
@@ -231,11 +237,11 @@ impl Slots {
     }
 
     /// One that can be made now: its number, what it is and when that was known.
-    pub fn next_made(&mut self, make: impl Fn(Ins, &[i64]) -> i64) -> Option<(u32, i64, Known)> {
+    pub fn next_made(&mut self) -> Option<(u32, i64, Known)> {
         let i = self.made.iter().position(|m| m.of.iter().all(|o| o.1.open().is_none()))?;
         let m = self.made.remove(i);
         let known = m.of.iter().fold(Known::default(), |k, o| k.and(o.1));
         let of: Vec<_> = m.of.iter().map(|o| o.0).collect();
-        Some((m.number, make(m.ins, &of), known))
+        Some((m.number, calculate(self.flavour, m.ins, &of), known))
     }
 }

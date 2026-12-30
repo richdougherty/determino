@@ -327,8 +327,15 @@ impl Jvm {
             m
         });
         let empty = Call(self.thrower(ILLEGAL, None));
+        let mut nothing = Vec::new();
+        if self.is_semeru {
+            let says = "Cannot read the array length because \"dimensions\" is null";
+            let throw = Call(self.thrower("java/lang/NullPointerException", Some(says.into())));
+            nothing = vec![Local(1), If(self::If::Ne, 3), throw];
+        }
         // Whether any length is negative is asked before an array is made, by making none of that length.
-        let mut code = Code::new(&[Local(1), Length, If(self::If::Ne, label(0)), empty]);
+        let mut code = Code::new(&nothing);
+        code.add(&[Local(1), Length, If(self::If::Ne, label(0)), empty]);
         code.mark(0).add(&[Const(0), SetLocal(2)]).mark(1);
         code.add(&[Local(2), Local(1), Length, IfTwo(self::If::Ge, label(3))]);
         code.add(&[Local(1), Local(2), GetElement(Element::Int), If(self::If::Ge, label(2))]);
@@ -507,6 +514,13 @@ impl Jvm {
             (About::Declared, Some(f)) => {
                 let all: Vec<_> = f.inner.iter().map(|n| format!("L{n};")).collect();
                 self.mirrors(all.iter().map(|n| n.as_str()))
+            }
+            (About::PermittedNames, Some(f)) => {
+                let all: Vec<String> = f.permitted.iter().flatten().map(|n| crate::jvm::loaders::shown(n)).collect();
+                let all: Vec<_> = (0..).zip(&all).map(|(i, n)| (i, n.as_str())).collect();
+                let mut code = self.texts(all.len() as i64, &all);
+                code.pop();
+                code
             }
             (About::Permitted, Some(f)) => match &f.permitted {
                 Some(all) => {

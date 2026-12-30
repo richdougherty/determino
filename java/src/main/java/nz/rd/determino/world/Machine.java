@@ -398,7 +398,17 @@ public final class Machine extends AbstractProcess {
      * nothing. Values below 0 restore unlimited space.
      */
     public void limitDiskSpace(long pages) {
-        world.step("room " + number + "/" + pages);
+        world.step("disk-space " + number + "/" + pages);
+    }
+
+    /**
+     * Limits how many files, sockets and pipes each process of the machine can have open, like {@code ulimit -n}. At the
+     * limit, opening another fails with "Too many open files"; on Windows, a file fails with "The system cannot open the
+     * file". A limit below what is already open closes nothing. It stays after a power failure. Values below 0 restore the
+     * usual limit of 1024.
+     */
+    public void limitOpenFiles(int count) {
+        world.step("open-files " + number + "/" + count);
     }
 
     /**

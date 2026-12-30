@@ -18,7 +18,16 @@ class Disk(unittest.TestCase):
             self.assertRegex(said[0], "^a: java.io.IOException: (No space left on device|There is not enough space on the disk)$")
         jvm.limit_disk_space(None)
         with self.assertRaises(ValueError):
-            w.step("room 1/1")  # There is no such machine.
+            w.step("disk-space 1/1")  # There is no such machine.
+
+    def test_a_process_can_have_so_many_files_open_and_no_more(self):
+        w, jvm = world("OpenLimit", arguments=["full"])
+        jvm.limit_open_files(64)
+        w.run()
+        self.assertIn("room for 0\n  FileInputStream: java.io.FileNotFoundException: ", jvm.console.replace("\r\n", "\n"))
+        self.assertIn("at most 64 descriptors", jvm.look("os"))
+        jvm.limit_open_files(None)
+        self.assertNotIn("descriptors in each process", jvm.look("os"))
 
     def test_a_bit_flips_on_the_drive_and_stays_so_after_a_power_cut(self):
         for disk in (None, "ext4"):

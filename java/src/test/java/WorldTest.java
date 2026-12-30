@@ -96,6 +96,7 @@ public class WorldTest {
             same(true, w.changesShown(before).contains(".balance = 3 (was 0)\n"));
             same(true, w.changesSince(before).contains("\"after_shown\":\"3\""));
             EmulatedObject till = (EmulatedObject) jvm.objectAt(main.calls().get(0).locals()[1]);
+            same(List.of(), jvm.referencesTo(till, 10));
             Origin stored = w.lastWriter(jvm, jvm.addressOf(till, "balance")).orElseThrow();
             same("0/0/0", stored.thread().id());
             same(true, stored.toString().startsWith("0/0/0 \"main\" at shop.Till.pay:15, step " + stored.step()));
@@ -627,6 +628,16 @@ public class WorldTest {
             String first = jvm.console().lines().findFirst().orElseThrow();
             same(true, linux ? first.equals("a: 4096") : first.startsWith("a: java.io.IOException: "));
             same(true, jvm.console().contains("b in part: java.io.IOException: "));
+        }
+    }
+
+    static void aProcessCanHaveSoManyFilesOpen() {
+        try (World w = new World()) {
+            Machine jvm = w.java(GUESTS, "OpenLimit").arguments("full").start();
+            jvm.limitOpenFiles(64);
+            w.run().go();
+            same(true, jvm.console().contains("  FileInputStream: java.io.FileNotFoundException: FILE ("));
+            jvm.limitOpenFiles(-1);
         }
     }
 
