@@ -42,7 +42,7 @@ fi
 modules=$(find "$at" -path '*/lib/modules')
 echo "JDK21_32=${modules%/lib/modules}"
 # The versions that the expected output was made with.
-for release in 21.0.13.0 25.0.5.0; do
+for release in 17.0.21.0 21.0.13.0 25.0.5.0; do
   version=${release%%.*}
   at=$1/semeru-$version
   if [ ! -d "$at" ]; then
