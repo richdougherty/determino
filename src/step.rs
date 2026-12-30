@@ -62,6 +62,9 @@ pub enum Step {
     /// start of a thread as if the system had no more. Only the first and the last throw at once: for the second the
     /// thread first looks for room.
     Fail(u32, u32, u32),
+    /// The thread throws an exception from where it stands, in place of what it stands before: machine, process, thread, and
+    /// the class with its message.
+    Throw(u32, u32, u32, Thrown),
     /// The system call that a thread stands before fails with this error, and has done nothing: machine, process, thread.
     /// See [`crate::os::faults`].
     Refused(u32, u32, u32, crate::disk::Error),
@@ -140,6 +143,30 @@ pub enum Step {
     Rot(u32, u32, u32, u32),
 }
 
+/// An exception as `java.io.IOException: the message`, or its class alone. A step is copied often, so each text is kept once for
+/// as long as the program runs.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Thrown(&'static str);
+
+impl Thrown {
+    pub fn new(text: &str) -> Thrown {
+        static KNOWN: std::sync::Mutex<std::collections::BTreeSet<&'static str>> =
+            std::sync::Mutex::new(std::collections::BTreeSet::new());
+        let mut known = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
+        Thrown(known.get(text).copied().unwrap_or_else(|| {
+            let kept = &*Box::leak(text.to_string().into_boxed_str());
+            known.insert(kept);
+            kept
+        }))
+    }
+
+    /// The class with slashes, and the message if there is one.
+    pub fn parts(self) -> (String, Option<String>) {
+        let (class, message) = self.0.split_once(": ").map_or((self.0, None), |(c, m)| (c, Some(m.to_string())));
+        (class.trim().replace('.', "/"), message)
+    }
+}
+
 impl Step {
     /// The thread that does what it stands before, if this is such a step.
     pub fn thread(&self) -> Option<(u32, u32, u32)> {
@@ -154,6 +181,7 @@ impl Step {
             | Step::High(m, p, t)
             | Step::Element(m, p, t, _)
             | Step::Overlook(m, p, t)
+            | Step::Throw(m, p, t, _)
             | Step::Fail(m, p, t) => Some((m, p, t)),
             _ => None,
         }
@@ -191,6 +219,7 @@ impl std::fmt::Display for Step {
             Step::First(m, p, n) => write!(f, "first {m}/{p}/{n}"),
             Step::Forget(m, p, t, frame, local) => write!(f, "forget {m}/{p}/{t}/{frame}/{local}"),
             Step::Fail(m, p, t) => write!(f, "fail {m}/{p}/{t}"),
+            Step::Throw(m, p, t, thrown) => write!(f, "throw {m}/{p}/{t}/{}", thrown.0),
             Step::Refused(m, p, t, error) => write!(f, "fail {m}/{p}/{t}/{error}"),
             Step::Short(m, p, t, n) => write!(f, "short {m}/{p}/{t}/{n}"),
             Step::Delay(m, p, t, n) => write!(f, "delay {m}/{p}/{t}/{n}"),
@@ -255,6 +284,11 @@ impl std::str::FromStr for Step {
             let known = error_named(error).ok_or_else(|| format!("there is no error {error:?}, as in \"EIO\""))?;
             if let (Ok(m), Ok(p), Ok(t)) = (m.parse(), p.parse(), t.parse()) {
                 return Ok(Step::Refused(m, p, t, known));
+            }
+        }
+        if let ("throw", [m, p, t, thrown]) = (word, &*rest.splitn(4, '/').collect::<Vec<_>>()) {
+            if let (Ok(m), Ok(p), Ok(t)) = (m.parse(), p.parse(), t.parse()) {
+                return Ok(Step::Throw(m, p, t, Thrown::new(thrown)));
             }
         }
         if let ("intrinsic", [m, p, name, way]) = (word, &*rest.split('/').collect::<Vec<_>>()) {
@@ -344,7 +378,7 @@ mod tests {
     #[test]
     fn every_step_reads_back_as_it_was_written() {
         let texts =
-            "0/0/1|older 0/0/1/2|drain 0/0/1|later 0/0/1|late 0/0/1/2/0|reach 0/0/7/2|deliver 3|lose 3|twice 3|damage 3|processors 0/2|\
+            "0/0/1|throw 0/0/1/java.io.IOException: a/b is gone|older 0/0/1/2|drain 0/0/1|later 0/0/1|late 0/0/1/2/0|reach 0/0/7/2|deliver 3|lose 3|twice 3|damage 3|processors 0/2|\
             arrive 0/4/0|reset 0/4|give-up 0/4|cut 0/1|mend 0/1|send 0/3|page 0/3/1|commit 0|written 0/3|settle 0|\
             collect 0/0|collect 0/0/soft|keep 0/0/99|first 0/0/99|forget 0/0/1/2/3|fail 0/0/1|fail 0/0/1/EIO|short 0/0/1/9|early 0/0/1|shut 0/0/1|\
             partly 0/0/1/9|overlook 0/0/1|high 0/0/1|compile 0/0/12/0/5|quick 0/0/12/0|discard 0/0/12|over 0/0/1|\

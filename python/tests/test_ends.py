@@ -20,11 +20,11 @@ class Ends(unittest.TestCase):
         self.assertGreater(steps, ended.steps // 2)
         # Half a minute for each time round, and each takes some tens of steps.
         self.assertGreater(ended.seconds, 3600)
-        self.assertRegex(repr(ended), r"^<limit after \d+ steps: \d+% sweeper.*; [\d.e+]+ s of the world's time>$")
+        self.assertRegex(repr(ended), r"^<limit after \d+ steps: \d+% sweeper.*; [\d.e+]+ s of the world's time; main is leaked: .*>$")
         # With time held the same run rests, and nothing is said of where steps went.
         rests = w.run(hold=["time"], max_steps=20_000)
         self.assertEqual((rests.reason, rests.seconds), ("idle", 0.0))
-        self.assertRegex(repr(rests), r"^<idle after \d+ steps>$")
+        self.assertRegex(repr(rests), r"^<idle after \d+ steps; main is leaked: .*>$")
 
     def test_a_stuck_program_ends_its_run_though_the_cleaner_of_the_jdk_looks_every_minute(self):
         w, jvm = world("Stuck", arguments=["both"])

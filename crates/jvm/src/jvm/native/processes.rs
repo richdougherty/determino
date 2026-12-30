@@ -203,6 +203,30 @@ impl Jvm {
     pub(super) fn environment_words(&mut self) -> Vec<Ins> {
         let pairs = self.environment.iter().filter_map(|e| e.split_once('='));
         let all: Vec<_> = pairs.flat_map(|(name, value)| [name.to_string(), value.to_string()]).collect();
+        self.texts_in_bytes(all)
+    }
+
+    /// Of an OpenJ9 with its own library: what it was started with, and what it added. Simple: without the options that
+    /// its file of default options holds.
+    pub(super) fn arguments_of_semeru(&mut self) -> Vec<Ins> {
+        let libraries = "/jdk/lib/default:/jdk/lib";
+        let mut all: Vec<_> = vec![
+            "-Xoptionsfile=/jdk/lib/options.default".into(),
+            format!("-Dcom.ibm.oti.vm.bootstrap.library.path={libraries}"),
+            format!("-Dsun.boot.library.path={libraries}"),
+            format!("-Djava.library.path={libraries}:/usr/lib64:/usr/lib"),
+            "-Djava.home=/jdk".into(),
+            format!("-Duser.dir={}", self.directory),
+        ];
+        all.extend(self.given.iter().cloned());
+        let main = if self.main.ends_with(".jar") { self.main.clone() } else { self.main.replace('/', ".") };
+        let command = [&[main][..], &self.arguments].concat().join(" ");
+        all.push(format!("-Djava.class.path={}", self.class_path));
+        all.extend([format!("-Dsun.java.command={command}"), "-Dsun.java.launcher=SUN_STANDARD".into()]);
+        self.texts_in_bytes(all)
+    }
+
+    fn texts_in_bytes(&mut self, all: Vec<String>) -> Vec<Ins> {
         let bytes = self.refer(call(VIRTUAL, "java/lang/String", "getBytes()[B"));
         let mut code = vec![Const(all.len() as i64), self.refer(Ref::NewArray("[[B".into()))];
         for (i, text) in (0..).zip(all) {

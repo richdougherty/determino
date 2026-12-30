@@ -24,6 +24,14 @@ class Traced(unittest.TestCase):
         self.assertRegex(report, r"\d+ kinds? of data race\n")
         self.assertEqual(w.races_report("org.nowhere"), "0 kinds of data race\n0 updates that can be lost")
 
+    def test_a_report_says_that_the_program_ended_with_an_exception(self):
+        w = determino.World()
+        w.java(CLASSES, "BusyWaits")
+        w.detect_races()
+        w.run()
+        self.assertEqual(w.races_report("BusyWaits").splitlines()[-1], 'uncaught exception, so the report may be incomplete: Exception in thread "main" '
+                         "java.lang.ArrayIndexOutOfBoundsException: Index 0 out of bounds for length 0")
+
     def test_lost_updates_are_filtered_by_package(self):
         w = determino.World()
         w.java(CLASSES, "Updates")
@@ -73,13 +81,24 @@ class Traced(unittest.TestCase):
         self.assertEqual((len(few.runs), few.cut), (1, True))
         self.assertEqual(machine.console, "")
 
+    def test_a_run_whose_other_threads_are_busy_during_the_delay_shows_in_its_steps(self):
+        w = determino.World()
+        w.java(CLASSES, "Delays", arguments=["asks"])
+        said = lambda world: (world.run(), world.machines[0].console.strip())[1]
+        runs = w.each_delayed_hit("Delays.record", said, max_steps=300_000)
+        # Every run ends the same. In the last, bob asks again and again whether ann's sale is written down.
+        self.assertEqual((runs.baseline, runs.different), ("sold 1, stock 0", []))
+        quiet, busy = [r.other_steps for r in runs.runs]
+        self.assertLess(quiet, 30_000)
+        self.assertEqual(busy, 300_000)
+
     def test_a_trace_lists_each_time_at_a_point_with_what_is_asked(self):
         w = determino.World()
         machine = w.java(CLASSES, "Delays")
         hits = w.trace("Delays.record", show=lambda t: t.evaluate("customer"))
         self.assertEqual([(h.number, h.thread, h.shown) for h in hits][0], (1, "ann", "ann's customer"))
         self.assertEqual(len(hits), 2)
-        self.assertRegex(str(hits[0]), r"^   1  step \d+ +ann +Delays\.record:10  ann's customer$")
+        self.assertRegex(str(hits[0]), r"^   1  step \d+ +ann +Delays\.record:11  ann's customer$")
         self.assertLess(hits[0].step, hits[1].step)
         # What can't be worked out is said, and the trace goes on; `when` leaves times out but they count.
         broken = w.trace("Delays.record", show=lambda t: t.evaluate("nobody"))

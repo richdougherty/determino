@@ -83,6 +83,11 @@ impl Process {
     }
 
     /// A field of an object, as it is in memory.
+    fn word_at(&self, j: &Jvm, object: i64, class: &str, name: &str) -> Option<u64> {
+        let class = j.class_names.get(class).map(|c| &j.classes[*c as usize])?;
+        class.fields.iter().find(|f| f.name == name).map(|f| object as u64 + f.at as u64)
+    }
+
     fn word(&self, j: &Jvm, object: i64, class: &str, name: &str) -> i64 {
         let class = j.class_names.get(class).map(|c| &j.classes[*c as usize]);
         let Some(f) = class.and_then(|c| c.fields.iter().find(|f| f.name == name)) else { return 0 };
@@ -200,6 +205,45 @@ impl Process {
         told.push(has.len() as i64);
         told.extend(has);
         told
+    }
+
+    /// The threads that wait, for no limited time, for an object that no thread can come to but those of them: nobody is left to wake
+    /// them. Each with that object. A thread that `goes` counts as one that can still wake others.
+    pub(crate) fn leaked(&self, goes: impl Fn(u32) -> bool) -> Vec<(u32, i64)> {
+        let Some(j) = self.jvm() else { return vec![] };
+        let waits = |(n, status, what, _): (u32, i64, i64, _)| {
+            (status & 0x10 != 0 && status & TIMED == 0 && what != 0 && !goes(n)).then_some((n, what))
+        };
+        let mut leaked: Vec<(u32, i64)> = self.threads_waits().into_iter().filter_map(waits).collect();
+        if leaked.is_empty() {
+            return leaked;
+        }
+        let mut p = self.clone();
+        p.settle();
+        // What only the thread itself reads of its Thread object: whoever has that object doesn't come to the rest by it.
+        let mut own: Vec<(u32, i64)> = vec![];
+        for (n, _) in &leaked {
+            let Some(Body::Jvm(t)) = self.threads.get(*n as usize).map(|t| &t.body) else { continue };
+            for name in ["parkBlocker", "holder", "target", "threadLocals", "inheritableThreadLocals"] {
+                if let Some(at) = self.word_at(j, t.object, THREAD, name) {
+                    own.push((*n, p.memory.at(at, 4)));
+                    p.memory.fill(at, &[0; 4]);
+                }
+            }
+        }
+        loop {
+            let is_leaked = |n: u32| leaked.iter().any(|l| l.0 == n);
+            let live: Vec<_> = p.held_by_threads().into_iter().filter(|t| !is_leaked(t.0)).collect();
+            let mut held = p.away();
+            held.extend(own.iter().filter(|o| !is_leaked(o.0)).map(|o| o.1));
+            let seen = j.reachable(&live, &held, &p.memory);
+            let is_seen = |o: i64| j.object_number(o).is_none_or(|n| seen.get(n as usize) != Some(&false));
+            let before = leaked.len();
+            leaked.retain(|l| !is_seen(l.1));
+            if leaked.len() == before {
+                return leaked;
+            }
+        }
     }
 
     /// For whoever looks at a world: of each platform thread its number, JVMTI's bits of what it does, the object that

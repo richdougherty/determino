@@ -1,7 +1,7 @@
 """HotSpot's compiled code and intrinsics, and the quirks that they have."""
 import unittest
 
-from support import CLASSES, is_for_windows, world
+from support import CLASSES, is_for_linux, world
 
 import determino
 
@@ -28,7 +28,7 @@ class Compiler(unittest.TestCase):
         self.assertEqual(jvm.status, 0)
 
     def test_a_script_names_the_class_whose_method_is_inlined(self):
-        for jvm_name in ["hotspot"] if is_for_windows() else ["hotspot", "openj9"]:
+        for jvm_name in ["hotspot", "openj9"] if is_for_linux() else ["hotspot"]:
             with self.subTest(jvm=jvm_name):
                 w, jvm = world("BufferAccess$Direct", jvm=jvm_name)
                 jvm.begin("Thread-0").until("BufferAccess$Direct.a")

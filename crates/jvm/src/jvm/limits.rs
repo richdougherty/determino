@@ -503,6 +503,40 @@ impl Thread {
         }
     }
 
+    /// Throws an exception in place of the instruction that it stands before. The class is found as the method would find it,
+    /// and made by its constructor with a message, or with nothing. False, and nothing was done: it waits, or has yet to enter
+    /// the method.
+    pub fn throw(&mut self, jvm: &mut Jvm, class: &str, message: Option<String>) -> Result<bool, Stop> {
+        use crate::guest::Request;
+        let Some(f) = self.frames.last() else { return Ok(false) };
+        if self.begins || self.first.is_some() || f.enters {
+            return Ok(false);
+        }
+        if !matches!(self.next(jvm)?, Request::Own | Request::Load { .. } | Request::Store { .. } | Request::Swap(_)) {
+            return Ok(false);
+        }
+        let known = |name: &str| jvm.class_names.get(name).copied();
+        if let (Some(class), Some(throwable)) = (known(class), known(THROWABLE)) {
+            if !jvm.is_a(class, throwable) {
+                return Ok(false);
+            }
+        }
+        let throws = jvm.thrower_for(f.method, class, message);
+        let before = self.clone();
+        // As if the instruction had been taken: the handlers around it are asked, and the trace has its line.
+        self.frame().at += 1;
+        match self.call(jvm, throws) {
+            Ok(()) => Ok(true),
+            Err(trouble) => {
+                *self = before;
+                match trouble {
+                    super::thread::Trouble::Stop(s) => Err(s),
+                    _ => Ok(false),
+                }
+            }
+        }
+    }
+
     /// Lets that fail which it stands before. False, and nothing was done: it came to something else, as a call of null.
     pub fn fail(&mut self, jvm: &mut Jvm, t: u32) -> Result<bool, Stop> {
         if self.can_fail(jvm) == Some(self::Fails::Heap) {

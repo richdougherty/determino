@@ -675,6 +675,7 @@ fn answer(world: i64, what: &str, words: &[&str]) -> Result<Vec<String>, Failure
             };
             w.waits().into_iter().flat_map(words).collect()
         }
+        ("leaked", _) => w.leaked_threads().into_iter().map(|t| thread_id(t.0)).collect(),
         ("threads", _) => w.threads().into_iter().filter(|t| !w.is_gone(*t)).map(thread_id).collect(),
         ("gone", [t]) => truth(w.is_gone(who(t)?)),
         ("can go", [t]) => truth(w.can_go(who(t)?)?),

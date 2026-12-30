@@ -234,6 +234,13 @@ impl Process {
         thread.fail(j, t)
     }
 
+    /// Lets a thread throw an exception where it stands. False: it isn't at an instruction, but waits or enters a method.
+    pub fn throw(&mut self, t: u32, class: &str, message: Option<String>) -> Result<bool, Stop> {
+        let Some(Body::Jvm(thread)) = self.threads.get_mut(t as usize).map(|t| &mut t.body) else { return Ok(false) };
+        let Program::Jvm(j) = &mut self.program else { return Ok(false) };
+        thread.throw(j, class, message)
+    }
+
     pub(super) fn collect_as_wished(&mut self, soft: bool, now: i64) {
         let Program::Jvm(j) = &mut self.program else { return };
         let wishes = std::mem::take(&mut j.wishes);
@@ -244,13 +251,13 @@ impl Process {
         j.determine(&self.held_by_threads(), &self.away(), &self.memory, soft, wishes)
     }
 
-    fn held_by_threads(&self) -> Vec<(u32, &crate::jvm::Thread)> {
+    pub(super) fn held_by_threads(&self) -> Vec<(u32, &crate::jvm::Thread)> {
         let there = (0..).zip(&self.threads).filter(|(_, t)| !t.gone);
         there.filter_map(|(n, t)| if let Body::Jvm(t) = &t.body { Some((n, t)) } else { None }).collect()
     }
 
     /// Virtual threads that wait for a monitor or on one: the JVM holds them.
-    fn away(&self) -> Vec<i64> {
+    pub(super) fn away(&self) -> Vec<i64> {
         self.monitors.all_waiters().map(|w| -w.who.0).collect()
     }
 

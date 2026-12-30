@@ -265,6 +265,11 @@ impl Machine {
     /// An option of `java`: a system property, `-Dname=value`, or one for modules, such as
     /// `--add-opens=java.base/java.lang=ALL-UNNAMED`. For all JVMs that haven't started, as the next two.
     pub fn add_option(&mut self, text: &str) -> Result<(), String> {
+        // Where an array of OpenJ9's has its elements hangs on the policy.
+        let has_begun = |t: &Thread| matches!(&t.body, Body::Jvm(t) if t.has_begun());
+        if text.starts_with("-Xgcpolicy:") && self.processes.iter().any(|p| p.threads.iter().any(has_begun)) {
+            return Err(format!("the JVM has started, and its garbage collection policy can't change: {text}"));
+        }
         self.jvms().try_for_each(|j| j.option(text))
     }
 
@@ -1023,6 +1028,13 @@ impl Machine {
                 self.served.0 += 1;
                 Ok(self.attach(process, &agent).map_or(Answer::Error("ESRCH".into()), |n| Answer::Word(n as i64)))
             }
+            Request::HasAgent(agent) => Ok(Answer::Word(self.has_agent(p, &agent) as i64)),
+            Request::IsJvm(n) => Ok(Answer::Word(self.is_jvm(&n) as i64)),
+            Request::CallsBack(whom) => {
+                self.served.0 += 1;
+                Ok(Answer::Word(self.calls_back(&whom).is_some() as i64))
+            }
+            Request::Jvms => Ok(Answer::Bytes(self.jvms_told().into_bytes())),
             Request::Attached { process, agent } => {
                 Ok(Answer::Word(self.has_started(process, agent).expect("it is ready")))
             }

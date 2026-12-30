@@ -7,11 +7,13 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Function;
 import java.util.function.Predicate;
@@ -302,6 +304,14 @@ public final class World implements AutoCloseable {
     }
 
     /**
+     * Returns the threads that nothing can wake: they wait, without a time limit, for an object that no other thread can reach, such
+     * as a future that the program lost. Only an interrupt can still wake one, if the program kept its {@code Thread} object.
+     */
+    public List<EmulatedThread> leakedThreads() {
+        return ask("leaked").stream().map(t -> new EmulatedThread(this, t)).toList();
+    }
+
+    /**
      * Returns the updates that can be lost, from the runs since {@link #detectRaces}: a thread loads a value and later stores
      * to it, and another thread can store in between, because no lock is held from the load to the store. {@code count++} on a
      * volatile field is one, and so is a balance read by one {@code synchronized} method and written by another. Considered are
@@ -535,6 +545,83 @@ public final class World implements AutoCloseable {
         return eachShortIo(outcome, 1, call -> true);
     }
 
+    /**
+     * Runs a copy of this world and lists each time that a thread reached the point, with what {@code show} returns for the thread
+     * there:
+     *
+     * <pre>{@code
+     * world.trace(Point.method("Shop.record"), t -> t.evaluate("customer")).forEach(System.out::println);
+     * }</pre>
+     *
+     * @param show called with the thread at the point; {@code t -> null} for nothing
+     */
+    public <T> List<Hit<T>> trace(Point point, Function<EmulatedThread, ? extends T> show) {
+        List<Hit<T>> hits = new ArrayList<>();
+        try (World copy = copy()) {
+            long steps = 0;
+            while (true) {
+                Run run = copy.run().until(point);
+                Ended ended = (hits.isEmpty() ? run : run.nextHit()).go();
+                steps += ended.steps();
+                if (ended.thread().isEmpty()) {
+                    return List.copyOf(hits);
+                }
+                EmulatedThread t = ended.at();
+                hits.add(new Hit<>(hits.size() + 1, t.name(), standsAt(t), steps, show.apply(t)));
+            }
+        }
+    }
+
+    private static String standsAt(EmulatedThread thread) {
+        List<Call> calls = thread.calls();
+        return calls.isEmpty() ? "?" : calls.get(0).toString();
+    }
+
+    /**
+     * Runs a copy of this world once for each time that a thread reaches the point. In that run, the thread is held there until the
+     * other threads are idle; then it continues, and {@code outcome} finishes the run. Choose a point where a step of the program may
+     * arrive late, such as putting a message in a queue.
+     *
+     * @param outcome as for {@link #eachFailedSyscall(Function, String)}
+     */
+    public <O> DelayedHits<O> eachDelayedHit(Point point, Function<? super World, ? extends O> outcome) {
+        return eachDelayedHit(point, outcome, t -> true, 100);
+    }
+
+    /**
+     * The same, only for the times when the thread at the point passes the test, such as
+     * {@code t -> t.evaluate("customer").equals("Dora")}, and at most so many.
+     */
+    public <O> DelayedHits<O> eachDelayedHit(
+            Point point, Function<? super World, ? extends O> outcome, Predicate<EmulatedThread> when, int most) {
+        O baseline;
+        try (World copy = copy()) {
+            baseline = outcome.apply(copy);
+        }
+        List<DelayedHit<O>> runs = new ArrayList<>();
+        try (World walks = copy()) {
+            for (int number = 1; ; number++) {
+                Run run = walks.run().until(point);
+                Ended ended = (number == 1 ? run : run.nextHit()).go();
+                if (ended.thread().isEmpty()) {
+                    return new DelayedHits<>(baseline, List.copyOf(runs), false);
+                }
+                EmulatedThread at = ended.at();
+                if (!when.test(at)) {
+                    continue;
+                }
+                if (runs.size() == most) {
+                    return new DelayedHits<>(baseline, List.copyOf(runs), true);
+                }
+                try (World late = walks.copy()) {
+                    long steps = late.run().hold(new EmulatedThread(late, at.id())).go().steps();
+                    FaultRun<O> came = FaultSweeps.run(Optional.empty(), "", late, outcome);
+                    runs.add(new DelayedHit<>(number, at.name(), standsAt(at), came.outcome(), came.error(), steps));
+                }
+            }
+        }
+    }
+
     /** The same with so many bytes, only for the calls that pass this test. */
     public <O> FaultSweep<O> eachShortIo(Function<? super World, ? extends O> outcome, int count, Predicate<? super Syscall> only) {
         if (count < 1) {
@@ -749,6 +836,7 @@ public final class World implements AutoCloseable {
         private boolean again;
         /** Only this thread passes the point that it stands at. */
         private EmulatedThread past;
+        private Predicate<EmulatedThread> when;
 
         private Run() {}
 
@@ -876,6 +964,19 @@ public final class World implements AutoCloseable {
             return this;
         }
 
+        /**
+         * Asked of each thread that reaches a point of {@link #until} or {@link #holdAt}: if it returns false, the thread
+         * passes the point. So a point can depend on values:
+         *
+         * <pre>{@code
+         * world.run().until(Point.method("Shop.record")).when(t -> t.evaluate("customer").equals("Dora")).go();
+         * }</pre>
+         */
+        public Run when(Predicate<EmulatedThread> condition) {
+            when = condition;
+            return this;
+        }
+
         Run past(EmulatedThread thread) {
             past = thread;
             return this;
@@ -917,11 +1018,14 @@ public final class World implements AutoCloseable {
                 if (watch != null) {
                     watch.add(World.this, ended.subList(7, calls));
                 }
+                Set<EmulatedThread> went = new HashSet<>();
                 for (int i = calls; i + 1 < ended.size(); i += 2) {
-                    byThread.merge(new EmulatedThread(World.this, ended.get(i)), Long.parseLong(ended.get(i + 1)), Long::sum);
+                    EmulatedThread t = new EmulatedThread(World.this, ended.get(i));
+                    went.add(t);
+                    byThread.merge(t, Long.parseLong(ended.get(i + 1)), Long::sum);
                 }
                 // Those that took steps have left where they stood.
-                passes = passes.stream().filter(t -> !byThread.containsKey(t)).toList();
+                passes = passes.stream().filter(t -> !went.contains(t)).toList();
                 Optional<EmulatedThread> thread =
                         Optional.of(ended.get(3)).filter(t -> !t.isEmpty()).map(t -> new EmulatedThread(World.this, t));
                 if (reason == Ended.Reason.NATIVE_CALL && play(thread.orElseThrow())) {
@@ -930,6 +1034,14 @@ public final class World implements AutoCloseable {
                     }
                     reason = Ended.Reason.LIMIT;
                     thread = Optional.empty();
+                }
+                if (reason == Ended.Reason.REACHED && when != null && !when.test(thread.orElseThrow())) {
+                    passes = Stream.concat(passes.stream(), thread.stream()).toList();
+                    if (steps < maxSteps) {
+                        continue;
+                    }
+                    return new Ended(Ended.Reason.LIMIT, Optional.empty(), Optional.empty(), steps, byThread, held,
+                            Duration.ofNanos(gone), List.of());
                 }
                 if (reason == Ended.Reason.REACHED && Integer.parseInt(ended.get(4)) >= stops.size()) {
                     held.add(thread.orElseThrow());

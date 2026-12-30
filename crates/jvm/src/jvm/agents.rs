@@ -7,7 +7,9 @@
 //! an agent changes later is parsed by its thread, and then all classes of that call change in one step, for which all threads stand still.
 //!
 //! A JVM attaches an agent to another of its machine, or to itself, by `sun.tools.attach`. A thread of that one then does what the
-//! first thread does at the start, and calls `agentmain`.
+//! first thread does at the start, and calls `agentmain`. OpenJ9's library does it in Java: who attaches waits at a socket, the other
+//! JVM calls back from a thread, and that thread starts the agent. Only the files and the semaphore by which they find each other are
+//! the machine's.
 //!
 //! A method that is under way goes on in its old version, which gets a number of its own as a method, and a class of its own to
 //! say which class file it is of. The new version has the old numbers: so whatever calls it, or holds it, leads there.
@@ -27,6 +29,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 const TEXT: &str = "Ljava/lang/String;";
+const HANDLER: &str = "openj9/internal/tools/attach/target/AttachHandler";
 const IMPLEMENTATION: &str = "sun/instrument/InstrumentationImpl";
 const UNSUPPORTED: &str = "java/lang/UnsupportedOperationException";
 const TRANSFORM: &str = "transform(Ljava/lang/Module;Ljava/lang/ClassLoader;Ljava/lang/String;Ljava/lang/Class;\
@@ -111,6 +114,16 @@ pub enum About {
     Attach,
     /// Those two numbers: once it has started, how.
     Attached,
+    /// The text of a jar and options: the number of the agent that this JVM has from now on.
+    Adds,
+    /// That number: this thread starts it, and then has 0 or what went wrong.
+    Starts,
+    /// The number of a process, as a text: whether it is a JVM.
+    IsJvm,
+    /// The text of a process, a port and a key: whether that JVM has a thread now that calls back.
+    CallsBack,
+    /// An array of bytes: two lines for each JVM.
+    Jvms,
     /// How this one has started.
     Answers(u32),
     /// The JVM itself says this on stderr.
@@ -202,6 +215,13 @@ impl Jvm {
         code.add(&[there, Local(2), Const(is_up as i64), Call(self.boot_class_path())]).mark(4 * i + 2);
         code.add(&value(self, how[0])).add(&[Dup(1, 0), SetLocal(2), If(self::If::Ne, label(4 * i + 3))]);
         code.mark(4 * i + 1).add(without[1]).mark(4 * i + 3);
+        if how[0] == "Agent-Class" {
+            let whole = match a.jar.starts_with('/') || self.system.is_windows() {
+                true => self.absolute(&a.jar),
+                false => format!("{}/{}", self.directory.trim_end_matches('/'), a.jar),
+            };
+            code.add(&self.warns(&format!("Java agent has been loaded dynamically ({whole})")));
+        }
         code.add(&[Const(i as i64)]).add(&value(self, "Can-Retransform-Classes"));
         code.add(&[truth, Agents(About::MayAgain)]);
         code.add(&[self.refer(Ref::New(IMPLEMENTATION.into())), Dup(1, 0), SetLocal(3), Local(3)]);
@@ -315,7 +335,12 @@ impl Jvm {
         let mut old = BTreeMap::new();
         for id in 0..self.methods.len() {
             let m = &self.methods[id];
-            if m.name.starts_with("java/lang/ClassLoader.defineClass1(") && !m.code.is_empty() {
+            let defines = ["defineClass1(", "defineClassImpl("].iter();
+            let is_one = m
+                .name
+                .strip_prefix("java/lang/ClassLoader.")
+                .is_some_and(|n| defines.clone().any(|d| n.starts_with(d)));
+            if is_one && !m.code.is_empty() {
                 old.insert(id as u32, self.methods.len() as u32);
                 let was = m.clone();
                 (self.methods[id].code, self.methods[id].locals) = (vec![], was.arguments);
@@ -325,7 +350,8 @@ impl Jvm {
         (i, old)
     }
 
-    fn attached(&mut self, i: u32, jar: &str) -> u32 {
+    /// The method that starts an agent of a JVM that is up: it leaves 0, or a number for what went wrong.
+    fn start_of_late(&mut self, i: u32, jar: &str) -> u32 {
         const LOADER: &str = "jdk/internal/loader/ClassLoaders$AppClassLoader";
         let mut code = Code::new(&[]);
         if !self.java_loads {
@@ -334,22 +360,17 @@ impl Jvm {
                 &[self.refuse("an agent attached to a JVM whose class path is no more than one directory".into())],
             );
         }
-        const LOUD: &str = "-XX:+EnableDynamicAgentLoading";
-        if !self.given.iter().any(|o| o == LOUD) {
-            self.texts.push(format!(
-                "WARNING: A Java agent has been loaded dynamically ({jar})\n\
-                 WARNING: If a serviceability tool is in use, please run with {LOUD} to hide this warning\n\
-                 WARNING: If a serviceability tool is not in use, please run with -Djdk.instrument.traceUsage for more information\n\
-                 WARNING: Dynamic loading of agents will be disallowed by default in a future release\n"
-            ));
-            code.add(&[Agents(About::Says(self.texts.len() as u32 - 1))]);
-        }
         let app =
             self.refer(call(STATICALLY, "java/lang/ClassLoader", "getSystemClassLoader()Ljava/lang/ClassLoader;"));
         let append = self.refer(call(VIRTUAL, LOADER, &format!("appendToClassPathForInstrumentation({TEXT})V")));
         code.add(&[app, self.text_local(jar), append]);
-        let bad = [Const(100), ReturnValue];
-        let at = self.starts_agent(&mut code, i, ["Agent-Class", "Agentmain"], [&bad, &bad]);
+        let bad = |j: &mut Jvm, text: String| {
+            j.texts.push(text);
+            [Agents(About::Says(j.texts.len() as u32 - 1)), Const(100), ReturnValue]
+        };
+        let no_jar = bad(self, format!("Error opening zip file or JAR manifest missing: {jar}\n"));
+        let no_class = bad(self, format!("Failed to find Agent-Class manifest attribute from {jar}\n"));
+        let at = self.starts_agent(&mut code, i, ["Agent-Class", "Agentmain"], [&no_jar, &no_class]);
         code.add(&[Const(0), ReturnValue]);
         let uncaught = Call(self.method_names["the JVM's call of a handler for what nothing took"]);
         self.texts.push("Agent failed to start!\n".into());
@@ -359,10 +380,158 @@ impl Jvm {
         let code = code.end();
         let starts = self.made("the JVM's start of an agent that was attached", 0, 4, code);
         self.methods[starts as usize].handlers.push(Handler { from: at, to: at + 1, at: to, class: None });
+        starts
+    }
+
+    /// From 21 on a JVM says this of an agent that comes late, unless it was told that one may.
+    fn warns(&mut self, what: &str) -> Vec<Ins> {
+        const MAY: &str = "-XX:+EnableDynamicAgentLoading";
+        if self.version.is_earlier() || self.given.iter().any(|o| o == MAY) {
+            return vec![];
+        }
+        self.texts.push(format!(
+            "WARNING: A {what}\n\
+             WARNING: If a serviceability tool is in use, please run with {MAY} to hide this warning\n\
+             WARNING: If a serviceability tool is not in use, please run with -Djdk.instrument.traceUsage for more information\n\
+             WARNING: Dynamic loading of agents will be disallowed by default in a future release\n"
+        ));
+        vec![Agents(About::Says(self.texts.len() as u32 - 1))]
+    }
+
+    fn attached(&mut self, i: u32, jar: &str) -> u32 {
+        let starts = self.start_of_late(i, jar);
         let end = Call(self.method_names["the JVM's end of a thread"]);
         let mut code = self.own_thread("Attach Listener");
         code.add(&[Call(starts), Agents(About::Answers(i)), Local(3), end, Return]);
         self.made("the JVM's thread for who attaches", 2, 4, code.end())
+    }
+
+    /// This JVM gets an agent, which a thread of its own is about to start: its number, and the methods made anew.
+    pub fn gets_agent(&mut self, text: &str) -> (u32, BTreeMap<u32, u32>) {
+        let (jar, options) = text.split_once('=').unwrap_or((text, ""));
+        self.is_attached(jar.into(), Some(options.into()))
+    }
+
+    /// As `start_of_late`, with what OpenJ9 says of the agent library that starts the agents in Java. It is loaded with the first.
+    fn start_on_openj9(&mut self, i: u32) -> u32 {
+        let (jar, options) = (self.agents[i as usize].jar.clone(), self.agents[i as usize].options.clone());
+        let starts = self.start_of_late(i, &jar);
+        let mut code = Code::new(&[Call(starts), SetLocal(0), Local(0), If(self::If::Ne, label(0))]);
+        if i == 0 {
+            let of = format!("JVM TI agent has been loaded dynamically ({jar}={})", options.unwrap_or_default());
+            code.add(&self.warns(&of));
+        }
+        code.add(&[Const(0), ReturnValue]).mark(0);
+        for (n, status) in [100, 102].into_iter().enumerate() {
+            self.texts.push(format!(
+                "JVMJ9TI064E Agent initialization function Agent_OnAttach failed for library instrument, return code {status}\n"
+            ));
+            let next = 1 + n as u32;
+            code.add(&[Local(0), Const(status), IfTwo(self::If::Ne, label(next))]);
+            code.add(&[Agents(About::Says(self.texts.len() as u32 - 1))]).mark(next);
+        }
+        code.add(&[Local(0), ReturnValue]);
+        self.made("the JVM's start of an agent for OpenJ9's library", 0, 1, code.end())
+    }
+
+    /// How another JVM's list of JVMs shows this one.
+    pub fn shown_to_others(&self) -> String {
+        let main = if self.main.ends_with(".jar") { self.main.clone() } else { self.main.replace('/', ".") };
+        [main].into_iter().chain(self.arguments.iter().cloned()).collect::<Vec<_>>().join(" ")
+    }
+
+    /// The method in which a thread begins that has OpenJ9's library call back who attaches.
+    pub fn calls_back(&mut self, port: u16, key: &str) -> u32 {
+        let handler = self.refer(call(STATICALLY, HANDLER, &format!("getMainHandler()L{HANDLER};")));
+        let attach = self.refer(call(VIRTUAL, HANDLER, &format!("attachSelf(I{TEXT})V")));
+        let key = self.text_local(key);
+        let end = Call(self.method_names["the JVM's end of a thread"]);
+        let mut code = self.own_thread("Attach API wait loop");
+        code.add(&[handler, Const(port as i64), key, attach, Local(3), end, Return]);
+        self.made("the JVM's thread for who attaches", 2, 4, code.end())
+    }
+
+    /// Where OpenJ9's library meets the machine. Simple: without the files and the semaphore by which JVMs find each other.
+    fn openj9s_attach(&mut self, class: &str, method: &str) -> Option<Vec<Ins>> {
+        let (package, class) = class.rsplit_once('/')?;
+        if !["openj9/internal/tools/attach/target", "com/ibm/tools/attach/attacher"].contains(&package) {
+            return None;
+        }
+        let intern = self.refer(call(VIRTUAL, "java/lang/String", &format!("intern(){TEXT}")));
+        let concat = self.refer(call(VIRTUAL, "java/lang/String", &format!("concat({TEXT}){TEXT}")));
+        let of = |name: &str| format!("com/ibm/tools/attach/attacher/{name}");
+        let descriptor = self.refer(Ref::New(of("OpenJ9VirtualMachineDescriptor")));
+        const PROVIDER: &str = "Lcom/sun/tools/attach/spi/AttachProvider;";
+        let begin =
+            |rest: &str| call(SPECIAL, &of("OpenJ9VirtualMachineDescriptor"), &format!("<init>({PROVIDER}{rest})V"));
+        Some(match (class, method.split('(').next()?) {
+            ("AttachHandler", "waitForAttachApiInitialization" | "isAttachApiInitialized") => {
+                vec![Const(1), ReturnValue]
+            }
+            ("AttachHandler", "getVmId") => {
+                let text = self.refer(call(STATICALLY, "java/lang/Integer", &format!("toString(I){TEXT}")));
+                vec![Sys(crate::jvm::native::sys::Sys::Me), text, ReturnValue]
+            }
+            ("CommonDirectory", "obtainAttachLock" | "releaseAttachLock")
+            | ("OpenJ9VirtualMachine", "lockAllAttachNotificationSyncFiles" | "unlockAllAttachNotificationSyncFiles")
+            | ("Reply", "deleteReply") => vec![Return],
+            ("CommonDirectory", "countTargetDirectories") => vec![Const(1), ReturnValue],
+            ("CommonDirectory", "notifyVm" | "cancelNotify") => vec![Const(0), ReturnValue],
+            ("TargetDirectory", "getTargetDirectoryPath") => vec![Local(0), ReturnValue],
+            // The name of its folder is the process here.
+            ("Reply", "writeReply") => {
+                const REPLY: &str = "openj9/internal/tools/attach/target/Reply";
+                let me = self.refer(call(STATICALLY, HANDLER, &format!("getVmId(){TEXT}")));
+                let file = self.get(REPLY, "replyFile", "Ljava/io/File;");
+                let parent = self.refer(call(VIRTUAL, "java/io/File", &format!("getParent(){TEXT}")));
+                let is = self.refer(call(VIRTUAL, "java/lang/String", "equals(Ljava/lang/Object;)Z"));
+                let port = self.get(REPLY, "portNumber", "Ljava/lang/Integer;");
+                let shown = self.refer(call(VIRTUAL, "java/lang/Integer", &format!("toString(){TEXT}")));
+                let key = self.get(REPLY, "key", TEXT);
+                let gone = Call(self.throws_for("java/io/IOException", "throw that there is no such JVM"));
+                let space = self.text_local(" ");
+                let mut code = Code::new(&[Local(0), file, parent, SetLocal(1), Local(1), me, is]);
+                code.add(&[If(self::If::Ne, label(0)), Local(1), space, concat, Local(0), port, shown, concat]);
+                code.add(&[space, concat, Local(0), key, concat, intern, Agents(About::CallsBack)]);
+                code.add(&[If(self::If::Ne, label(0)), gone]).mark(0).add(&[Return]).end()
+            }
+            ("OpenJ9AttachProvider", "getDescriptor") => {
+                let init = self.refer(begin(TEXT));
+                let mut code = Code::new(&[Local(1), If(self::If::Eq, label(0)), Local(1), intern]);
+                code.add(&[Agents(About::IsJvm), If(self::If::Eq, label(0)), descriptor, Dup(1, 0), Local(0)]);
+                code.add(&[Local(1), init, ReturnValue]).mark(0).add(&[Const(0), ReturnValue]).end()
+            }
+            ("OpenJ9AttachProvider", "listVirtualMachines") => self.lists_jvms(&of("OpenJ9VirtualMachineDescriptor")),
+            ("IPC", "getTempDirImpl") => vec![self.text_local("/tmp"), ReturnValue],
+            ("Attachment", "loadAgentLibraryImpl") => {
+                let mut code = Code::new(&[Local(2), intern, self.text_local("instrument")]);
+                code.add(&[IfTwo(self::If::Eq, label(0)), self.refuse("an agent in native code".into())]).mark(0);
+                code.add(&[Local(3), intern, Agents(About::Adds), Agents(About::Starts), ReturnValue]).end()
+            }
+            _ => return None,
+        })
+    }
+
+    /// Of a provider: the JVMs of the machine, each as an object of this class.
+    fn lists_jvms(&mut self, descriptor: &str) -> Vec<Ins> {
+        const LIST: &str = "java/util/ArrayList";
+        let init = format!("<init>(Lcom/sun/tools/attach/spi/AttachProvider;{TEXT}{TEXT})V");
+        let (init, descriptor) =
+            (self.refer(call(SPECIAL, descriptor, &init)), self.refer(Ref::New(descriptor.into())));
+        let list = self.refer(Ref::New(LIST.into()));
+        let empty = self.refer(call(SPECIAL, LIST, "<init>()V"));
+        let add = self.refer(call(VIRTUAL, LIST, "add(Ljava/lang/Object;)Z"));
+        let string = self.refer(Ref::New("java/lang/String".into()));
+        let read = self.refer(call(SPECIAL, "java/lang/String", "<init>([B)V"));
+        let split = self.refer(call(VIRTUAL, "java/lang/String", &format!("split({TEXT})[{TEXT}")));
+        let one = GetElement(Element::Reference);
+        let next = [Const(1), Do(crate::jvm::Ty::Int, crate::jvm::Do::Add)];
+        let mut code = Code::new(&[list, Dup(1, 0), empty, SetLocal(1), string, Dup(1, 0)]);
+        code.add(&[Agents(About::Jvms), read, self.text_local("\n"), split, SetLocal(2), Const(0), SetLocal(3)]);
+        code.mark(0).add(&[Local(3), Local(2), Length, IfTwo(self::If::Ge, label(1)), Local(1)]);
+        code.add(&[descriptor, Dup(1, 0), Local(0), Local(2), Local(3), one, Local(2), Local(3)]);
+        code.add(&next).add(&[one, init, add, Pop(1), Local(3)]).add(&next).add(&next);
+        code.add(&[SetLocal(3), Goto(label(0))]).mark(1).add(&[Local(1), ReturnValue]).end()
     }
 
     /// `sun.tools.attach`: Simple: without the files, the signal and the socket by which a real JVM comes to another.
@@ -371,10 +540,21 @@ impl Jvm {
         const BYTES: &str = "java/io/ByteArrayInputStream";
         let absent = |j: &mut Jvm| Call(j.throws_for("java/io/IOException", "throw that there is no such JVM"));
         Some(match (class, method.split('(').next()?) {
+            ("sun/tools/attach/HotSpotAttachProvider", "listVirtualMachines") => {
+                self.lists_jvms("sun/tools/attach/HotSpotAttachProvider$HotSpotVirtualMachineDescriptor")
+            }
             ("jdk/internal/perf/Perf", "attach0") => vec![absent(self)],
             ("sun/tools/attach/VirtualMachineImpl", "<init>") => {
                 let init = format!("<init>(Lcom/sun/tools/attach/spi/AttachProvider;{TEXT})V");
-                vec![Local(0), Local(1), Local(2), self.refer(call(SPECIAL, ABOVE, &init)), Return]
+                const FAILS: &str = "java/io/IOException";
+                let above = self.refer(call(SPECIAL, ABOVE, &init));
+                let intern = self.refer(call(VIRTUAL, "java/lang/String", &format!("intern(){TEXT}")));
+                let concat = self.refer(call(VIRTUAL, "java/lang/String", &format!("concat({TEXT}){TEXT}")));
+                let mut code = Code::new(&[Local(0), Local(1), Local(2), above, Local(2), intern]);
+                code.add(&[Agents(About::IsJvm), If(self::If::Ne, label(0)), self.refer(Ref::New(FAILS.into()))]);
+                code.add(&[Dup(1, 0), self.text_local("non existent JVM pid: "), Local(2), concat]);
+                code.add(&[self.refer(call(SPECIAL, FAILS, &format!("<init>({TEXT})V"))), Throw]);
+                code.mark(0).add(&[Return]).end()
             }
             ("sun/tools/attach/VirtualMachineImpl", "detach") => vec![Return],
             ("sun/tools/attach/VirtualMachineImpl", "execute") => {
@@ -720,7 +900,10 @@ impl Jvm {
 
     pub(crate) fn agents_native(&mut self, class: &str, method: &str) -> Option<Vec<Ins>> {
         if class != IMPLEMENTATION {
-            return self.attach_native(class, method);
+            return match self.is_semeru {
+                true => self.openj9s_attach(class, method),
+                false => self.attach_native(class, method),
+            };
         }
         // The first two locals after the object are the agent's number.
         Some(match method.split('(').next()? {
@@ -968,6 +1151,16 @@ impl Thread {
                 self.drop(2);
                 self.slots.push(answer.word()?);
             }
+            About::Adds | About::IsJvm | About::CallsBack => {
+                self.drop(1);
+                self.slots.push(answer.word()?);
+            }
+            About::Starts => {
+                let i = self.pop() as u32;
+                let m = jvm.start_on_openj9(i);
+                self.call(jvm, m)?;
+            }
+            About::Jvms => self.has_array(jvm, &answer.bytes()?),
             About::Answers(i) => jvm.agents[i as usize].started = Some(self.pop()),
             About::Any => {
                 let any = jvm.agents.iter().any(|a| a.asks(t, false) || a.asks(t, true));

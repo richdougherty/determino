@@ -67,6 +67,8 @@ CLASSES = [
     "Hit",
     "DelayedHits",
     "DelayedHit",
+    "ThrownExceptions",
+    "ThrownException",
     "Access",
     "Profile",
     "Steps",

@@ -19,7 +19,7 @@
 | [Files and disks](#files-and-disks) | 6 | 2 | 3 |  |  |
 | [Network, clocks, and processes](#network-clocks-and-processes) | 9 | 1 |  |  | 1 |
 | [Scripting and execution control](#scripting-and-execution-control) | 10 |  | 1 |  |  |
-| [Automated schedule exploration](#automated-schedule-exploration) | 10 | 1 | 4 |  |  |
+| [Automated schedule exploration](#automated-schedule-exploration) | 11 | 1 | 4 |  |  |
 | [Debuggers](#debuggers) | 14 | 3 | 3 |  |  |
 | [Installation and startup](#installation-and-startup) | 7 | 1 | 5 |  |  |
 
@@ -161,7 +161,7 @@ Each has at least one program whose output matches a real JVM.
 | 🟡 | Images | create, read, and write PNG, GIF, and BMP; no drawing |
 | 🟡 | Preferences | Linux only |
 | ✅ | Foreign memory |  |
-| 🟡 | JNI libraries | a script supplies the native methods, in Python or Java |
+| 🟡 | JNI libraries | a script supplies the native methods, in Python or Java; loading any other gives an `UnsatisfiedLinkError` |
 | 🟡 | Foreign functions | some functions of the C library; a script supplies the others, in Python or Java |
 | ✅ | Java agents | `-javaagent`, attach, and new versions of the program's and the JDK's classes; Mockito 5 and JaCoCo run. [More](reference/emulated/jvm.md#java-agents) |
 | ✅ | Vector API | runs lane by lane, as in HotSpot's interpreter. [More](reference/emulated/jvm.md#the-vector-api) |
@@ -253,6 +253,7 @@ A script drives one schedule. These features would search schedules automaticall
 | ✅ | Every load and store of a field, with its value | `world.access_log(field)`, from the history of the world. [How](guides/tests.md#list-every-access-to-a-field) |
 | ✅ | Updates that can be lost between a read and a write | `world.lost_updates()`. [How](guides/tests.md#list-the-updates-that-can-be-lost) |
 | ✅ | What a race or a lost update does in its other orders | `world.try_race(race, outcome)`. [How](guides/tests.md#try-the-other-orders-of-a-race) |
+| ✅ | One run for each hit of a point, with an exception thrown there | `world.each_thrown_exception(point, outcome, exception)`. [How](guides/tests.md#throw-an-exception-at-each-hit-of-a-point) |
 | ✅ | One run for each hit of a point, with that thread delayed | `world.each_delayed_hit(point, outcome)`. [How](guides/tests.md#delay-each-hit-of-a-point) |
 | ✅ | Every hit of a point, with values | `world.trace(point)`. [How](guides/tests.md#list-every-hit-of-a-point) |
 | ✅ | One run for each lost reply of a server | `server.each_dropped_reply()`. [How](guides/played-server.md#drop-each-reply-in-turn) |

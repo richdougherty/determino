@@ -2,7 +2,7 @@
 import re
 import unittest
 
-from support import GUESTS, is_for_windows, said, world
+from support import GUESTS, is_for_linux, said, world
 
 import determino
 from determino.debugger import Debugger
@@ -109,8 +109,7 @@ class Memory(unittest.TestCase):
         self.assertRaises(ValueError, jvm.views, arguments, 0)
 
     def test_pending_views_have_what_the_threads_may_see_differently(self):
-        # No emulated Windows has 32 bits here.
-        of_32_bits = () if is_for_windows() else ("armv7", "x86-32")
+        of_32_bits = ("armv7", "x86-32") if is_for_linux() else ()
         for memory in ("plain", "x86", "views", "arm", "power", *of_32_bits):
             with self.subTest(memory=memory):
                 w, jvm = world("Buffers", memory=memory.removesuffix("-32"), bits=32 if "-32" in memory else None)

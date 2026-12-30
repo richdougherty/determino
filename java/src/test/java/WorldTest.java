@@ -12,6 +12,8 @@ import java.util.stream.Collectors;
 import nz.rd.determino.world.Accesses;
 import nz.rd.determino.world.Call;
 import nz.rd.determino.world.Conflict;
+import nz.rd.determino.world.DelayedHit;
+import nz.rd.determino.world.DelayedHits;
 import nz.rd.determino.world.DeterminoException;
 import nz.rd.determino.world.EmulatedObject;
 import nz.rd.determino.world.EmulatedProcess;
@@ -21,6 +23,7 @@ import nz.rd.determino.world.Fault;
 import nz.rd.determino.world.FaultRun;
 import nz.rd.determino.world.FaultSweep;
 import nz.rd.determino.world.FileState;
+import nz.rd.determino.world.Hit;
 import nz.rd.determino.world.InFlight;
 import nz.rd.determino.world.JavaCall;
 import nz.rd.determino.world.JavaException;
@@ -830,12 +833,12 @@ public class WorldTest {
             same(true, ended.seconds() > 3600);
             same(true, ended.time().toSeconds() > 3600);
             String shown = ended.toString();
-            same(true, shown.matches("limit after \\d+ steps: \\d+% sweeper.*; [\\d.]+ s of the world's time"));
+            same(true, shown.matches("limit after \\d+ steps: \\d+% sweeper.*; [\\d.]+ s of the world's time; main is leaked: .*"));
             // With time held the same run rests, and nothing is said of where steps went.
             Ended rests = w.run().holdTime().maxSteps(20_000).go();
             same(Ended.Reason.IDLE, rests.reason());
             same(0.0, rests.seconds());
-            same(true, rests.toString().matches("idle after \\d+ steps"));
+            same(true, rests.toString().matches("idle after \\d+ steps; main is leaked: .*"));
         }
     }
 
@@ -933,6 +936,45 @@ public class WorldTest {
             Ended ended = w.run().until(Point.returns("Updates.both")).holdAt(both.get(0), set).go();
             same(both.get(1), ended.at());
             same(List.of(both.get(0)), ended.held());
+        }
+    }
+
+    static void eachHitOfAPointIsListedAndDelayedInTurnAndAPointCanDependOnValues() {
+        Point record = Point.method("Delays.record");
+        try (World w = new World()) {
+            w.java(GUESTS, "Delays").start();
+            Function<World, String> said = copy -> {
+                copy.run().go();
+                return said(copy.machines().get(0)).strip();
+            };
+            List<Hit<Object>> hits = w.trace(record, t -> t.evaluate("customer"));
+            same(2, hits.size());
+            same(List.of(1, 2), hits.stream().map(Hit::number).toList());
+            same("ann's customer", hits.get(0).shown());
+            same(true, hits.get(0).toString().contains("ann  Delays.record"));
+
+            DelayedHits<String> delayed = w.eachDelayedHit(record, said);
+            same("sold 1, stock 0", delayed.baseline());
+            same(List.of(2), delayed.different().stream().map(DelayedHit::number).toList());
+            same("sold 2, stock -1", delayed.different().get(0).outcome());
+            same(true, delayed.toString().startsWith("2 runs with one hit delayed, 1 differs from the baseline sold 1, stock 0"));
+            same(true, w.eachDelayedHit(record, said, t -> true, 1).cut());
+            same(0, w.eachDelayedHit(record, said, t -> false, 1).runs().size());
+
+            Ended ended = w.run().until(record).when(t -> !t.evaluate("customer").equals("ann's customer")).go();
+            same(false, ended.at().evaluate("customer").equals("ann's customer"));
+            same(Ended.Reason.IDLE, w.run().until(record).when(t -> false).go().reason());
+            same("sold 1, stock 0", said(w.machines().get(0)).strip());
+        }
+    }
+
+    static void threadsThatNothingCanWakeAreListed() {
+        try (World w = new World()) {
+            w.java(GUESTS, "Forgotten").start();
+            same(List.of(), w.leakedThreads());
+            w.run().go();
+            Set<String> names = w.leakedThreads().stream().map(t -> t.name().orElse("")).collect(Collectors.toSet());
+            same(Set.of("main", "asks", "pool-1-thread-1"), names);
         }
     }
 

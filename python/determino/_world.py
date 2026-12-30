@@ -16,7 +16,7 @@ from ._failed import (FailedSyscalls, FileSyscall, FileWatch, IoCall, ShortTrans
                       each_short_io)
 from ._machine import Machine, environment_lines, strings
 from ._network import InFlight, NetworkSummary, Sockets, SocketState, summary
-from ._traced import DelayedHits, Hit, each_delayed_hit, in_package, races_report, trace
+from ._traced import DelayedHits, ThrownExceptions, Hit, each_delayed_hit, each_thrown_exception, in_package, races_report, trace, uncaught
 from ._points import Point, as_place, as_point, points_by_thread
 from ._process import Process
 from ._profile import Profile
@@ -313,6 +313,8 @@ class World(Renamed):
 
     def machine(self, name: Optional[str] = None) -> Machine:
         """Creates a Linux machine on which nothing runs yet, for scripted processes (`Machine.scripted_process`)."""
+        if isinstance(name, int):
+            raise TypeError(f"machine() creates a machine and takes its name; machines[{name}] is one that exists")
         return Machine(self, self._native.machine(name or self._next_name()))
 
     def toy(self, program: str, *, memory: str = "plain", name: Optional[str] = None) -> Machine:
@@ -401,8 +403,6 @@ class World(Renamed):
         held, past = [t.who for t in hold if isinstance(t, Thread)], [t.who for t in past]
         alone = [t.who for t in self._only(only)]
         steps, gone, tally = 0, 0.0, {}
-        # Threads that `when` sent past the point where they stand, until they have taken a step.
-        passing: set[tuple[int, int, int]] = set()
         # What single steps woke.
         for act in list(self._attached.values()):
             act()
@@ -418,12 +418,11 @@ class World(Renamed):
             for t, n in by_thread:
                 tally[t] = tally.get(t, 0) + n
             # Those that took steps have left where they stood.
-            past = [who for who in past if who not in tally or who in passing]
-            passing -= {t for t, _ in by_thread}
+            went = {t for t, _ in by_thread}
+            past = [who for who in past if who not in went]
             # A point that `when` says no to is none: the thread goes past it.
             if reason == "reached" and when is not None and not when(Thread(self, who)):
                 past.append(who)
-                passing.add(who)
                 if steps < max_steps:
                     continue
                 reason, who, reached = "limit", None, None
@@ -634,6 +633,12 @@ class World(Renamed):
         `main` and waits for the others to end (`Thread.ends_jvm`) is RUNNABLE, as a thread dump of a JVM has it."""
         return [Waits(Thread(self, who), state, on, Thread(self, owner) if owner else None)
                 for who, state, on, owner in self._native.waits()]
+
+    def leaked_threads(self) -> list[Thread]:
+        """Lists the threads that nothing can wake: they wait, without a time limit, for an object that no other thread can reach, such
+        as a future that the program lost. `stop_reason()` shows the object of each. Only an interrupt can still wake one, if the
+        program kept its `Thread` object."""
+        return [Thread(self, who) for who, _ in self._native.leaked_threads()]
 
     def monitors(self) -> list[MonitorState]:
         """The monitors (`synchronized`) that a thread owns, is blocked entering, or waits on. For locks of `java.util.concurrent`,
@@ -855,12 +860,13 @@ class World(Renamed):
 
     def races_report(self, package: Optional[str] = None) -> str:
         """The races and the updates that can be lost since `detect_races`, as text: one line for each field and pair of places,
-        with how often, the most frequent last; objects of one class count as one field. For a first look at a large program:
+        with how often, the most frequent last; objects of one class count as one field. Threads that ended with an exception are named at the end,
+        as a program that stopped early has few races to show. For a first look at a large program:
 
             world.detect_races(); world.run(); print(world.races_report("org.example"))
 
         package: as for `races`."""
-        return races_report(self.races(package), self.lost_updates(package))
+        return races_report(self.races(package), self.lost_updates(package), uncaught(self))
 
     def try_race(self, race: Union[Race, LostUpdate], outcome: Callable[[World], object], *, max_steps: int = 100_000_000) -> TriedRace:
         """Runs a copy of this world for each other order of the two accesses of a race or a lost update, and lists what the
@@ -976,6 +982,24 @@ class World(Renamed):
         The times are counted in a plain run from here (`trace` lists them with the same numbers), so `outcome` should run the
         world plainly too. This is no search: as many runs as times at the point, each with one thread held once."""
         return each_delayed_hit(self, as_point(point), outcome, when, seconds, most, max_steps)
+
+    def each_thrown_exception(self, point: Union[Point, str], outcome: Callable[[World], object], exception: str, message: Optional[str] = None, *,
+                        when: Optional[Callable[[Thread], object]] = None, most: int = 100, max_steps: int = 100_000_000) -> ThrownExceptions:
+        """Runs a copy of this world once for each time a thread reaches a point, and in that run the thread throws an exception there;
+        then `outcome` finishes the run. It lists the runs whose outcome differs. With a method as the point, one call of it
+        fails per run: a pool that refuses one task, a listener that throws for one message, a connection that breaks once:
+
+            print(world.each_thrown_exception("Kitchen.cook", lambda world: (world.run(), world.machines[0].console)[1],
+                                        "java.util.concurrent.RejectedExecutionException"))
+
+        outcome: runs the copy it is given and returns what matters, compared with `==`. An exception is an outcome too. It is
+            called once on a copy without a failure first.
+        exception, message: what is thrown, as `Thread.throw_exception` takes it.
+        when: only the times for which this returns true of the thread at the point (see `run`).
+        most: the number of times tried at most; `ThrownExceptions.cut` says whether there were more.
+
+        The times are counted as in `trace` and `each_delayed_hit`."""
+        return each_thrown_exception(self, as_point(point), outcome, exception, message, when, most, max_steps)
 
     def partition(self, *groups: Iterable[Machine]) -> None:
         """Cuts every link between machines of different groups, in both directions. A machine in no group is alone."""

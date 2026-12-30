@@ -33,6 +33,7 @@ console.log(machine.console);                 // left: -60
 | `machine.readMemory(address, size)`, `.architecture`, `.memoryModel` | bytes as they are in memory; the kind of processor and its memory model |
 | `machine.viewsAt(address)`, `machine.referencesTo(object)` | the same of what is at an address; the addresses that have a reference to an object |
 | `world.history = true`, `.undo()`, `.redo()`, `.reverseContinue(point)`, `.replayContinue(point)`, `.reverseSteps(n)`, `.replaySteps(n)` | steps back and forward through execution |
+| `world.leakedThreads()` | list the threads that nothing can wake, such as one that waits for a future the program lost |
 | `world.races()`, `.lostUpdates()` | list the data races of the run, and the updates that another thread's write can undo |
 | `world.accessLog(places)` | lists each load and store of a field such as `Till.balance`: thread, line, value, and whether a load was stale |
 | `world.traffic()` | lists what threads read from connections and wrote to them |

@@ -1,5 +1,21 @@
 # Changes
 
+## 0.99.0, 31 December 2026
+
+- `world.leaked_threads()` lists [threads that nothing can wake](docs/guides/tests.md#find-threads-that-nothing-can-wake), such as one that waits for a future no other thread can reach. Java and JavaScript have `leakedThreads()`. A run that ends idle names them too.
+- `world.each_thrown_exception(point, outcome, exception)` runs a program [once for each time a thread reaches a point](docs/guides/tests.md#throw-an-exception-at-each-hit-of-a-point), and the thread throws an exception there: a pool that refuses one task, a listener that throws once. `thread.throw_exception(exception, message)` throws one in a stopped thread.
+- `world.races()` reports [changes made under a read lock](docs/guides/tests.md#list-the-data-races-of-a-run), such as a `get` that updates a counter, in any run where two threads hold the `ReadWriteLock` or `StampedLock` for reading.
+- `DelayedHit.other_steps`, for [`world.each_delayed_hit`](docs/guides/tests.md#delay-each-hit-of-a-point), counts the steps that the other threads took while the thread was held, which shows threads that stayed busy.
+- The Java library also has [`world.trace` and `world.eachDelayedHit`](docs/guides/java.md#delay-each-hit-of-a-point), and `run().when(condition)`.
+- A Java agent can be [attached to a running JVM](docs/reference/emulated/jvm.md#java-agents) on a Semeru JDK. `VirtualMachine.list()` works, and an agent jar that is missing or has no `Agent-Class` prints the JVM's message.
+- Fixed: with JDK 17, attaching an agent no longer prints the warning that JDK 21 introduced.
+- A program that unpacks a native library and loads it with `System.load` gets an `UnsatisfiedLinkError` if the script doesn't supply that library, so that libraries such as Netty fall back to their Java code. Until now, the run stopped.
+- `world.races_report()` names the exceptions that ended a thread, so that an empty report of a program that failed at its start is not taken for a good sign.
+- A run that reaches its step limit also names a thread that [waits for the clock while it keeps running](docs/guides/tests.md#find-out-why-a-run-does-not-end). `pace=1` lets time pass with each step.
+- On a Semeru JDK, `RuntimeMXBean.getInputArguments()` works.
+- Fixed: with an agent on JDK 25, joining strings could stop determino with an internal error.
+- `world.machine(0)` is an error that points to `world.machines[0]`. It created a new machine.
+
 ## 0.98.0, 31 December 2026
 
 - `world.try_race(race, outcome)` runs a program once for each [other order of the two accesses](docs/guides/tests.md#try-the-other-orders-of-a-race) of a data race or a possible lost update, and shows which orders change the outcome.

@@ -5,6 +5,7 @@ use crate::disk::Error;
 use crate::guest::calls::{Launch, SignalAction, KILL};
 use crate::guest::{Answer, Bytes, Stop};
 use crate::jvm::Jvm;
+use std::collections::BTreeMap;
 
 /// The words, each with a nought behind it.
 fn words(bytes: &[u8]) -> Vec<String> {
@@ -264,12 +265,54 @@ impl Machine {
 
     /// A JVM gets a Java agent, and a thread that starts it.
     pub(crate) fn attach(&mut self, p: i64, agent: &str) -> Option<u32> {
+        self.gets_a_thread(p, |j| j.attaches(agent))
+    }
+
+    /// The JVM that asks gets an agent, and will start it itself.
+    pub(crate) fn has_agent(&mut self, p: u32, agent: &str) -> u32 {
+        let process = &mut self.processes[p as usize];
+        let Program::Jvm(j) = &mut process.program else { unreachable!("a JVM asks") };
+        let (n, old) = j.gets_agent(agent);
+        for t in &mut process.threads {
+            if let Body::Jvm(t) = &mut t.body {
+                t.stands_in(&old);
+            }
+        }
+        n
+    }
+
+    pub(crate) fn is_jvm(&self, n: &str) -> bool {
+        let there = n.parse().ok().and_then(|n| self.process_of(n)).map(|n| &self.processes[n]);
+        there.is_some_and(|p| p.ended.is_none() && matches!(p.program, Program::Jvm(_)))
+    }
+
+    pub(crate) fn calls_back(&mut self, whom: &str) -> Option<u32> {
+        let mut words = whom.split(' ');
+        let p = words.next()?.parse().ok()?;
+        let (port, key) = (words.next()?.parse().ok()?, words.next()?);
+        self.gets_a_thread(p, |j| (0, j.calls_back(port, key), BTreeMap::new()))
+    }
+
+    pub(crate) fn jvms_told(&self) -> String {
+        let all = (0..self.processes.len() as u32).map(|p| (self.number_of(p), &self.processes[p as usize]));
+        let running = all.filter(|(_, p)| p.ended.is_none());
+        running
+            .filter_map(|(n, p)| match &p.program {
+                Program::Jvm(j) => Some(format!("{n}\n{}\n", j.shown_to_others())),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// A thread of its own for a JVM that runs: it begins in the second that `what` gives, and frames of the old methods stand in
+    /// for those that were made anew.
+    fn gets_a_thread(&mut self, p: i64, what: impl FnOnce(&mut Jvm) -> (u32, u32, BTreeMap<u32, u32>)) -> Option<u32> {
         let process = self.process_of(p).and_then(|n| self.processes.get_mut(n)).filter(|p| p.ended.is_none())?;
         let Program::Jvm(j) = &process.program else { return None };
         let (by, object) = process.platform_threads(j).first().map(|t| (t.0, t.1.object))?;
         let new = process.spawn(None);
         let Program::Jvm(j) = &mut process.program else { return None };
-        let (n, begins, old) = j.attaches(agent);
+        let (n, begins, old) = what(j);
         j.daemons.insert(new);
         for t in &mut process.threads {
             if let Body::Jvm(t) = &mut t.body {

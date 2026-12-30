@@ -255,7 +255,8 @@ The JDK's Java code for an opaque access calls the method for a volatile one. Th
 - The barrier that compiled code has after `new`.
 - s390x.
 - The 4 bytes by which an object grows for its hash code when a collection moves it. `Unsafe`'s offsets of static fields are not OpenJ9's.
-- Attaching a Java agent to a running JVM on a Semeru JDK.
+- The options of a Semeru's `options.default` in `RuntimeMXBean.getInputArguments()`.
+- Attaching an agent in native code. [Java agents](jvm.md#java-agents) can be attached.
 - The levels of OpenJ9's compiler. There is one compile, and each rule [above](#its-compiler) is a choice in it, whatever the level.
 - One turn of a loop made ahead of the loop.
 - Plain accesses by `Unsafe` of 1 or 2 bytes to a field. They count as an access to any place.

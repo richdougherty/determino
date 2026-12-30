@@ -2,7 +2,7 @@
 with that thread held until the others are idle."""
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Callable, NamedTuple, Optional, Union
+from typing import TYPE_CHECKING, Any, Callable, Iterable, NamedTuple, Optional, Union
 
 from ._compared import Compared, came_to
 from ._points import Point
@@ -26,9 +26,14 @@ def in_package(package: str, name: str, *locations: str) -> bool:
                                           for location in locations for word in _class_of(location).split())
 
 
-def races_report(races: list[Race], updates: list[LostUpdate]) -> str:
+def uncaught(world: World) -> list[str]:
+    """What each console says of threads that ended with an exception. A program that stopped early has few races to show."""
+    return [line for machine in world.machines for line in machine.console.splitlines() if line.startswith("Exception in thread ")]
+
+
+def races_report(races: list[Race], updates: list[LostUpdate], uncaught: Iterable[str] = ()) -> str:
     """Races and lost updates as lines, one for each field and pair of places, the most frequent last. Objects of one class count as one
-    field: `Till@179784.balance` and `Till@179800.balance` are both `Till.balance`."""
+    field: `Till@179784.balance` and `Till@179800.balance` are both `Till.balance`. After them, the exceptions that ended a thread."""
     def field(name: str) -> str:
         head, at, rest = name.partition("@")
         return head + rest[rest.index("."):] if at and "." in rest else name
@@ -50,6 +55,7 @@ def races_report(races: list[Race], updates: list[LostUpdate]) -> str:
             seen.add(key)
             lines.append(f"        {key[0]}: {key[1]}")
     lines.append(f"{len(seen)} update{'s' * (len(seen) != 1)} that can be lost")
+    lines += [f"uncaught exception, so the report may be incomplete: {line}" for line in uncaught]
     return "\n".join(lines)
 
 
@@ -99,12 +105,15 @@ class DelayedHit(NamedTuple):
     number: which time the point was reached in the run without a delay, from 1, as `World.trace` counts.
     thread: the name of the thread that was held, if it has one.
     location: where it stood.
-    outcome: what `outcome` returned for this run, or its exception in words."""
+    outcome: what `outcome` returned for this run, or its exception in words.
+    other_steps: how many steps the other threads took while it was held. A run with many more than the others had threads that were busy
+    all the while, such as two that send each other the same message again and again, even if its outcome is the baseline's."""
 
     number: int
     thread: Optional[str]
     location: str
     outcome: object
+    other_steps: int
 
     def __str__(self) -> str:
         return f"hit {self.number}, {self.thread or 'a thread'} held at {self.location}: {self.outcome!r}"
@@ -125,32 +134,82 @@ class DelayedHits(Compared[DelayedHit]):
         return "\n".join(lines + [f"  {run}" for run in self.different])
 
 
+class ThrownException(NamedTuple):
+    """A run in which one thread threw an exception at a point, and its outcome: an entry of `ThrownExceptions.runs`.
+
+    number: which time the point was reached in the run without the exception, from 1, as `World.trace` counts.
+    thread: the name of the thread, if it has one.
+    location: where it stood.
+    outcome: what `outcome` returned for this run, or its exception in words."""
+
+    number: int
+    thread: Optional[str]
+    location: str
+    outcome: object
+
+    def __str__(self) -> str:
+        return f"hit {self.number}, {self.thread or 'a thread'} at {self.location}: {self.outcome!r}"
+
+
+class ThrownExceptions(Compared[ThrownException]):
+    """The results of `World.each_thrown_exception`: `baseline`, the outcome without an exception; `runs`, one for each time the point was
+    reached; `different`, those whose outcome is not the baseline's. Printed, it lists the different ones."""
+
+    def __init__(self, baseline: object, runs: list[ThrownException], cut: bool, exception: str):
+        super().__init__(baseline, runs)
+        #: Whether the point was reached more often than `most`, so that later times were not tried.
+        self.cut = cut
+        self._exception = exception
+
+    def __str__(self) -> str:
+        lines = [f"{len(self.runs)} run{'s' * (len(self.runs) != 1)} with {self._exception} thrown, one per run, {self._differ()}"
+                 + (", and the point was reached more often than was tried (most)" if self.cut else "")]
+        return "\n".join(lines + [f"  {run}" for run in self.different])
+
+
 def each_delayed_hit(world: World, point: Union[Point, str], outcome: Callable[[World], object], when: Optional[Callable[[Thread], object]],
-              seconds: Optional[float], most: int, max_steps: int) -> DelayedHits:
+                     seconds: Optional[float], most: int, max_steps: int) -> DelayedHits:
+    def delayed(late: World, thread: Thread, *where: Any) -> DelayedHit:
+        steps: list[int] = []
+
+        def run() -> object:
+            steps.append(late.run(hold=[thread], seconds=seconds, max_steps=max_steps).steps)
+            return outcome(late)
+
+        return DelayedHit(*where, came_to(run), sum(steps))
+
     baseline = came_to(lambda: outcome(world.copy()))
-    runs: list[DelayedHit] = []
-    # Walks one copy from hit to hit without a wait; at each wanted hit, a copy of that moment gets the wait.
+    return DelayedHits(baseline, *_each_hit(world, point, delayed, when, most, max_steps))
+
+
+def each_thrown_exception(world: World, point: Union[Point, str], outcome: Callable[[World], object], exception: str, message: Optional[str],
+                          when: Optional[Callable[[Thread], object]], most: int, max_steps: int) -> ThrownExceptions:
+    def thrown(copy: World, thread: Thread, *where: Any) -> ThrownException:
+        thread.throw_exception(exception, message)
+        return ThrownException(*where, came_to(lambda: outcome(copy)))
+
+    baseline = came_to(lambda: outcome(world.copy()))
+    return ThrownExceptions(baseline, *_each_hit(world, point, thrown, when, most, max_steps), exception)
+
+
+def _each_hit(world: World, point: Union[Point, str], happens: Callable[..., Any], when: Optional[Callable[[Thread], object]], most: int,
+              max_steps: int) -> tuple[list[Any], bool]:
+    """What `happens` returns for each hit of the point, and whether there were more than `most`. It gets a copy of the world at that
+    moment, the thread, the hit's number, the thread's name and where it stands."""
+    runs: list[Any] = []
+    # Walks one copy from hit to hit; at each wanted hit, it happens to a copy of that moment.
     walker = world.copy()
-    number, cut = 0, False
+    number = 0
     while True:
         ended = walker.run(point, next_hit=number > 0, max_steps=max_steps)
         if ended.thread is None:
-            break
+            return runs, False
         number += 1
         if when is not None and not when(ended.thread):
             continue
         if len(runs) == most:
-            cut = True
-            break
-        late = walker.copy()
-        thread = next(t for t in late.threads if t.who == ended.thread.who)
+            return runs, True
+        copy = walker.copy()
+        thread = next(t for t in copy.threads if t.who == ended.thread.who)
         calls = thread.calls
-        location = str(calls[0]) if calls else "?"
-        name = thread.name
-
-        def run(late: World = late, thread: Thread = thread) -> object:
-            late.run(hold=[thread], seconds=seconds, max_steps=max_steps)
-            return outcome(late)
-
-        runs.append(DelayedHit(number, name, location, came_to(run)))
-    return DelayedHits(baseline, runs, cut)
+        runs.append(happens(copy, thread, number, thread.name, str(calls[0]) if calls else "?"))

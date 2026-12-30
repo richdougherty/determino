@@ -58,6 +58,8 @@ Written from the library's own words by `scripts/python_reference.py`. `help(det
 [Hit](#hit) ·
 [DelayedHits](#delayedhits) ·
 [DelayedHit](#delayedhit) ·
+[ThrownExceptions](#thrownexceptions) ·
+[ThrownException](#thrownexception) ·
 [Access](#access) ·
 [Profile](#profile) ·
 [Steps](#steps) ·
@@ -270,6 +272,12 @@ able to go.
 Lists each live thread of the world's JVMs with its state and what it waits for. A thread that has returned from
 `main` and waits for the others to end (`Thread.ends_jvm`) is RUNNABLE, as a thread dump of a JVM has it.
 
+**`leaked_threads()`**
+
+Lists the threads that nothing can wake: they wait, without a time limit, for an object that no other thread can reach, such
+as a future that the program lost. `stop_reason()` shows the object of each. Only an interrupt can still wake one, if the
+program kept its `Thread` object.
+
 **`monitors()`**
 
 The monitors (`synchronized`) that a thread owns, is blocked entering, or waits on. For locks of `java.util.concurrent`,
@@ -451,7 +459,8 @@ one run.
 **`races_report(package=None)`**
 
 The races and the updates that can be lost since `detect_races`, as text: one line for each field and pair of places,
-with how often, the most frequent last; objects of one class count as one field. For a first look at a large program:
+with how often, the most frequent last; objects of one class count as one field. Threads that ended with an exception are named at the end,
+as a program that stopped early has few races to show. For a first look at a large program:
 
     world.detect_races(); world.run(); print(world.races_report("org.example"))
 
@@ -562,6 +571,23 @@ the store of a result:
 
 The times are counted in a plain run from here (`trace` lists them with the same numbers), so `outcome` should run the
 world plainly too. This is no search: as many runs as times at the point, each with one thread held once.
+
+**`each_thrown_exception(point, outcome, exception, message=None, *, when=None, most=100, max_steps=100000000)`**
+
+Runs a copy of this world once for each time a thread reaches a point, and in that run the thread throws an exception there;
+then `outcome` finishes the run. It lists the runs whose outcome differs. With a method as the point, one call of it
+fails per run: a pool that refuses one task, a listener that throws for one message, a connection that breaks once:
+
+    print(world.each_thrown_exception("Kitchen.cook", lambda world: (world.run(), world.machines[0].console)[1],
+                                "java.util.concurrent.RejectedExecutionException"))
+
+- `outcome`: runs the copy it is given and returns what matters, compared with `==`. An exception is an outcome too. It is
+    called once on a copy without a failure first.
+exception, message: what is thrown, as `Thread.throw_exception` takes it.
+- `when`: only the times for which this returns true of the thread at the point (see `run`).
+- `most`: the number of times tried at most; `ThrownExceptions.cut` says whether there were more.
+
+The times are counted as in `trace` and `each_delayed_hit`.
 
 **`partition(*groups)`**
 
@@ -1695,6 +1721,19 @@ Makes the operation the thread stands before fail: a method call as if the stack
 the heap were full, a thread start as if the system had no more threads. A system call fails with the given error,
 such as `fail("EIO")`, and has no effect; `possible_errors` lists the usual ones.
 
+**`throw_exception(exception, message=None)`**
+
+Makes the thread throw an exception where it stands, in place of the instruction it stands before, as "Throw Exception" in a
+debugger does: at the start of a method, the method throws it and does nothing.
+
+    world.run_to("Kitchen.cook").throw_exception("java.util.concurrent.RejectedExecutionException", "no thread left")
+
+- `exception`: the full name of a class that the method where the thread stands can load. The exception is made by the
+    constructor that takes a message, or by the one without parameters.
+- `message`: its message.
+
+At the start of a `synchronized` method, the thread takes the lock first.
+
 **`file_syscall`**
 
 What the system call that the thread stands before changes on the disk, or `None` if it is none that does. Its
@@ -2040,6 +2079,24 @@ A run in which one thread was held at a point until the others were idle, and it
 
 number: which time the point was reached in the run without a delay, from 1, as `World.trace` counts.
 thread: the name of the thread that was held, if it has one.
+location: where it stood.
+outcome: what `outcome` returned for this run, or its exception in words.
+other_steps: how many steps the other threads took while it was held. A run with many more than the others had threads that were busy
+all the while, such as two that send each other the same message again and again, even if its outcome is the baseline's.
+
+## ThrownExceptions
+
+The results of `World.each_thrown_exception`: `baseline`, the outcome without an exception; `runs`, one for each time the point was
+reached; `different`, those whose outcome is not the baseline's. Printed, it lists the different ones.
+
+**`different`**
+
+## ThrownException
+
+A run in which one thread threw an exception at a point, and its outcome: an entry of `ThrownExceptions.runs`.
+
+number: which time the point was reached in the run without the exception, from 1, as `World.trace` counts.
+thread: the name of the thread, if it has one.
 location: where it stood.
 outcome: what `outcome` returned for this run, or its exception in words.
 

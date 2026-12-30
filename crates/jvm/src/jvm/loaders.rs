@@ -586,6 +586,12 @@ impl Jvm {
         if let Some(m) = self.method_names.get(method.as_str()) {
             return *m;
         }
+        let loader = self.loader_object(name);
+        if loader == 0 {
+            // The JVM's own has no object to ask.
+            let code = vec![self.refer(Ref::Mirror(name.into())), Pop(1), Return];
+            return self.made(&method, 0, 0, code);
+        }
         self.texts.push(name.into());
         let (text, dotted) = (self.texts.len() as u32 - 1, self.refer(Ref::Text(shown(name))));
         let load = self.refer(call(VIRTUAL, LOADER, &format!("loadClass({TEXT})Ljava/lang/Class;")));
@@ -594,7 +600,7 @@ impl Jvm {
             For::Reflection => (ABSENT, dotted),
             _ => (NONE, self.refer(Ref::Text(plain(name)))),
         };
-        let mut code = Code::new(&[Const(self.loader_object(name)), dotted, load, Initiated(text)]);
+        let mut code = Code::new(&[Const(loader), dotted, load, Initiated(text)]);
         code.add(&[If(crate::jvm::If::Ne, label(0)), self.refer(Ref::New(error.into())), Dup(1, 0), says]);
         code.add(&[self.refer(call(SPECIAL, error, &format!("<init>({TEXT})V"))), Throw]).mark(0).add(&[Return]);
         let to = code.len();

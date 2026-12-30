@@ -403,6 +403,14 @@ pub enum Request {
         process: i64,
         agent: String,
     },
+    /// The JVM that asks gets one, which this thread will start: its number.
+    HasAgent(String),
+    /// Whether a JVM of this number runs. OpenJ9's library asks, and names the process by a text.
+    IsJvm(String),
+    /// A JVM gets a thread that calls back the one who attaches: its number, a port and a key, with spaces between.
+    CallsBack(String),
+    /// The JVMs of the machine, two lines each: the number, and the main class with what it was given.
+    Jvms,
     /// Until it has started: what came of it, or -1 if its process has ended.
     Attached {
         process: i64,

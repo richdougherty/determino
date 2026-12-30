@@ -188,9 +188,11 @@ java.util.ArrayList@449896.size: store by ann at java.util.ArrayList.add:457 fro
 
 The rules are those of the Java memory model. Monitors, volatile accesses, compare-and-swaps, `VarHandle` modes, and `Thread.start` order accesses. `count` is not listed because both threads take the monitor. It does not matter which access came first in this run, so one plain run is often enough. However, only accesses that the run made are compared. Code that did not run shows nothing, and two threads that happened to use a lock one after the other are ordered by it. Try other schedules with `chaos`.
 
+Two threads that hold a `ReadWriteLock` or a `StampedLock` for reading can hold it at the same time. A race between them is reported even if one released the lock before the other took it, for example when a `get` updates a counter, or a `LinkedHashMap` in access order.
+
 In a large program, name the package under test: `world.detect_races(package="org.example.cache")`. The world then notes only accesses by the methods of that package and accesses to its objects, but all locks and volatile accesses still order the threads. Without `package`, it keeps a note of some 300 bytes for each field and array element that the program has touched and can still reach, which can take several gigabytes for a server.
 
-`world.races_report("org.example")` prints the races and the [updates that can be lost](#list-the-updates-that-can-be-lost) of a package, with one line for each field and pair of places and the most frequent last. `races` and `lost_updates` accept `package=` too.
+`world.races_report("org.example")` prints the races and the [updates that can be lost](#list-the-updates-that-can-be-lost) of a package, with one line for each field and pair of places and the most frequent last. If an exception ended a thread, the last lines say so: a program that stopped early has few races to show. `races` and `lost_updates` accept `package=` too.
 
 A race is not always a fault, and a program without data races can still have the wrong order. For example, a check and an update in two `synchronized` blocks do not race. To see what a race can lead to, hold one thread at `race.first` and run the other. Intentional races within the JDK's own concurrent classes are left out.
 
@@ -381,6 +383,59 @@ Choose a point where a step of the program may arrive late: putting a message in
 
 While the thread is held, time advances as far as the other threads need, so their timeouts expire. Pass `seconds=0` to see only what the other threads can do immediately. Use `when` to select hits, and `most` to limit their number (100 by default).
 
+Check `other_steps` of each entry in `runs` too: it is the number of steps that the other threads took while the thread was held. A run with many more steps than the rest had threads that stayed busy, for example two that resend each other the same message without a pause. Its outcome can still equal the baseline.
+
+### Throw an exception at each hit of a point
+
+`world.each_thrown_exception(point, outcome, exception)` runs the program once for each hit of a point, and in that run the thread throws an exception there. If the point is a method, one call of it fails per run and does nothing else. In this program, a waiter hands all waiting orders to the cook, and gives up at the first one that is refused:
+
+```java
+import java.util.ArrayDeque;
+import java.util.List;
+import java.util.concurrent.RejectedExecutionException;
+
+class Kitchen {
+    static final ArrayDeque<Integer> waiting = new ArrayDeque<>(List.of(1, 2, 3));
+    static int served;
+
+    static void cook(int order) { served++; }
+
+    static void handOver() {
+        for (Integer order; (order = waiting.poll()) != null; ) cook(order);
+    }
+
+    public static void main(String[] args) {
+        try {
+            handOver();
+        } catch (RejectedExecutionException e) {
+            System.out.println(e.getMessage());
+        }
+        System.out.println(served + " served, " + waiting.size() + " waiting");
+    }
+}
+```
+
+```python
+def said(world):
+    world.run()
+    return world.machines[0].console.splitlines()[-1]
+
+start = determino.World()
+start.java("classes", "Kitchen")
+print(start.each_thrown_exception("Kitchen.cook", said, "java.util.concurrent.RejectedExecutionException", "no thread left"))
+```
+
+```text
+3 runs with java.util.concurrent.RejectedExecutionException thrown, one per run, 3 differ from the baseline '3 served, 0 waiting'
+  hit 1, main at Kitchen.cook:9: '0 served, 2 waiting'
+  hit 2, main at Kitchen.cook:9: '1 served, 1 waiting'
+  hit 3, main at Kitchen.cook:9: '2 served, 0 waiting'
+```
+
+In every run the refused order is lost, and nobody serves the ones after it. Such a failure is hard to bring about from outside, as a pool refuses a task only at certain moments. Choose a point where the exception can really occur: the call of an executor, of a listener, of a driver.
+
+`thread.throw_exception(exception, message)` throws one exception in a thread that you have stopped.
+
 ### What it costs
 
 A run with race detection takes the same steps as a run without it, but about three times more slowly.
@@ -428,6 +483,73 @@ poller is busy-waiting at Poller.await:5, reading Poller.ready = false
 ```
 
 The reported value is what another thread has to change. `print(ended)` shows the same text after the reason and the number of steps. A loop that counts its turns, or makes any other lasting change, is not reported. Runs of fewer than 100,000 steps are not reported either.
+
+Another cause is the clock. Time stands still while any thread can run, so a program that waits for the clock to move on, and keeps a thread busy meanwhile, never sees it move. This timer checks its deadline with `<`. It wakes up at exactly the deadline, finds nothing left to wait for, and sleeps for 0 nanoseconds, forever. On a real JVM, it needs one more round at most:
+
+```java
+import java.util.concurrent.locks.LockSupport;
+
+public class EggTimer {
+    public static void main(String[] args) {
+        long deadline = System.nanoTime() + 180_000_000_000L;
+        while (deadline - System.nanoTime() >= 0) {
+            LockSupport.parkNanos(deadline - System.nanoTime());
+        }
+        System.out.println("ready");
+    }
+}
+```
+
+The run says so: `main is busy-waiting at EggTimer.main:6, and time does not advance while it runs`. With `pace=1`, each step of a thread takes a nanosecond, and the loop ends:
+
+```python
+for pace in 0, 1:
+    world = determino.World()
+    machine = world.java("classes", "EggTimer", pace=pace)
+    print(world.run(max_steps=1_000_000).reason, machine.console.splitlines())
+```
+
+```text
+limit []
+idle ['ready']
+```
+
+### Find threads that nothing can wake
+
+A run also names each leaked thread: a thread that waits without a time limit for an object that no other thread can reach, so nothing can wake it. Typical cases are a future that the program forgot to complete, and the worker of a thread pool that was never shut down:
+
+```java
+import java.util.concurrent.CompletableFuture;
+
+class Orders {
+    static void send(CompletableFuture<String> reply) {
+        try {
+            throw new IllegalStateException("queue full");
+        } catch (IllegalStateException e) {
+            System.out.println("not sent: " + e.getMessage());  // reply.completeExceptionally(e) is missing
+        }
+    }
+
+    public static void main(String[] args) {
+        CompletableFuture<String> reply = new CompletableFuture<>();
+        send(reply);
+        reply.join();
+    }
+}
+```
+
+```python
+world = determino.World()
+world.java("classes", "Orders")
+ended = world.run()
+print(ended.reason, *[thread.name for thread in world.leaked_threads()])
+```
+
+```text
+idle main
+```
+
+`print(ended)` and `print(world.stop_reason())` show the object that the thread waits for. A thread is not reported while another thread or a static field still refers to that object, even if nothing would use it. An interrupt can still wake a leaked thread, if the program kept its `Thread` object.
 
 ## Test both the fault and its fix
 

@@ -332,11 +332,13 @@ impl Jvm {
                     vec![Local(0), intern, BuiltIn, ReturnValue]
                 }
                 ("jdk/internal/loader/NativeLibraries", m) if m.starts_with("load(") => {
-                    // Nothing else comes here: the JDK looks first whether the file is there. `SymbolLookup.loaderLookup` asks by
-                    // the handle later.
+                    // What comes here: a library of the JVM's or of the script; and a file that is there, as when a program unpacks
+                    // its library and loads it by its path. False for that one, and the JDK throws an UnsatisfiedLinkError.
+                    // `SymbolLookup.loaderLookup` asks by the handle later.
                     let class = "jdk/internal/loader/NativeLibraries$NativeLibraryImpl";
                     let handle = self.put(class, "handle", "J");
-                    vec![Local(0), Local(1), Foreign(Opens), Const(0), handle, Local(2), ReturnValue]
+                    let intern = self.refer(call(VIRTUAL, "java/lang/String", "intern()Ljava/lang/String;"));
+                    vec![Local(0), Local(1), intern, Foreign(Opens), Const(0), handle, Local(2), ReturnValue]
                 }
                 ("sun/nio/ch/IOUtil", "iovMax()I") => {
                     vec![Const(if self.system.is_windows() { 16 } else { 1024 }), ReturnValue]
