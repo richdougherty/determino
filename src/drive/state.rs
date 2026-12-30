@@ -698,13 +698,13 @@ mod tests {
         let w = world();
         let e = w.state("machines/0/nothing", 1).unwrap_err();
         assert!(e.starts_with("no entry `nothing` at machines/0; entries: name, system, counter, "), "{e}");
-        assert_eq!(w.state("machines/7", 1).unwrap_err(), "nothing named `7` at machines; there: 0 to 1");
-        assert_eq!(w.state("engines", 1).unwrap_err().split(';').next(), Some("nothing named `engines` at the top"));
+        assert_eq!(w.state("machines/7", 1).unwrap_err(), "no entry `7` at machines; entries: 0 to 1");
+        assert_eq!(w.state("engines", 1).unwrap_err().split(';').next(), Some("no entry `engines` at the top"));
         let e = w.state("machines.0.counter", 1).unwrap_err();
         assert!(e.ends_with(" (`/` separates the parts of a path)"), "{e}");
         assert_eq!(w.state("machines/0/name/x", 1).unwrap_err(), "machines/0/name is a text: empty");
         let e = w.state("machines/0/processes/0/program/Jvm/main", 1).unwrap_err();
-        assert_eq!(e, "nothing named `Jvm` at machines/0/processes/0/program; there: Toy");
+        assert_eq!(e, "no entry `Jvm` at machines/0/processes/0/program; found: Toy");
     }
 
     #[derive(Serialize)]
