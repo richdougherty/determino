@@ -366,7 +366,7 @@ impl PyWorld {
     fn inject_datagram(&mut self, sender: (String, u16), receiver: (String, u16), data: &[u8]) -> PyResult<()> {
         let address = |(ip, port): (String, u16)| match ip.parse::<std::net::Ipv4Addr>() {
             Ok(ip) => Ok(Address { ip: Ip::Four(ip.into()), port }),
-            Err(_) => Err(wrong(format!("{ip:?} is no address of IPv4"))),
+            Err(_) => Err(wrong(format!("{ip:?} is not an IPv4 address"))),
         };
         self.0.inject_datagram(address(sender)?, address(receiver)?, data).map_err(wrong)
     }
@@ -686,6 +686,35 @@ impl PyWorld {
     #[allow(clippy::type_complexity)]
     fn waits(&self) -> Vec<(Who, &'static str, Option<String>, Option<Who>)> {
         self.0.waits().into_iter().map(|w| (w.who, w.state.name(), w.on, w.owner)).collect()
+    }
+
+    /// Each monitor that is owned, contended or waited on: its process, the object, its owner, or the virtual thread that owns
+    /// it, how often it was entered, who is blocked and who waits.
+    #[allow(clippy::type_complexity)]
+    fn monitors(&self) -> Vec<((u32, u32), String, Option<Who>, Option<String>, u32, Vec<Who>, Vec<Who>)> {
+        let all = self.0.monitors().into_iter();
+        all.map(|l| ((l.machine, l.process), l.object, l.owner, l.virtual_owner, l.entry_count, l.blocked, l.waiting))
+            .collect()
+    }
+
+    /// Bytes used, the most that it was, the limit, and of each class the objects and bytes that were allocated.
+    #[allow(clippy::type_complexity)]
+    fn heap_usage(&self, of: (u32, u32)) -> PyResult<(u64, u64, Option<u64>, BTreeMap<String, (u64, u64)>)> {
+        self.of(of)?;
+        let h = self.0.heap_usage(of.0, of.1).ok_or_else(|| wrong(format!("process {}/{} has no JVM", of.0, of.1)))?;
+        Ok((h.used, h.peak, h.limit, h.allocation_stats))
+    }
+
+    /// Cycles, their frequency, cycles for a step, and both clocks in nanoseconds.
+    fn clock(&self, m: u32) -> PyResult<(u64, u64, u64, i64, i64)> {
+        self.has(m)?;
+        let c = self.0.clock(m);
+        Ok((c.cycles, c.hertz, c.cycles_per_step, c.monotonic, c.wall_clock))
+    }
+
+    fn disk_latency(&self, m: u32) -> PyResult<u64> {
+        self.has(m)?;
+        Ok(self.0.machines[m as usize].disk_latency)
     }
 
     fn threads(&self) -> Vec<Who> {

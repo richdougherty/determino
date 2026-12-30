@@ -26,7 +26,7 @@ The program stops at the first line of `main`:
     26     }                                                      │  args = java.lang.String[0]
     27                                                            │  opened = 0
     28     public static void main(String[] args) throws Interrup…│MEMORY
- ▶  29         opened++;                                          │  the same for every thread
+ ▶  29         opened++;                                          │  same value in all threads
     30         Till till = new Till();                            │
     31         for (int i = 0; i < 3; i++) {                      │
     32             till.pay("main", i);                           │
@@ -66,7 +66,7 @@ The program stops at the first line of `main`:
     31         for (int i = 0; i < 3; i++) {                      │* i = 1
  ▶  32             till.pay("main", i);                           │  opened = 1
     33         }                                                  │MEMORY
-    34         Thread other = new Thread(() -> till.pay("other", …│  the same for every thread
+    34         Thread other = new Thread(() -> till.pay("other", …│  same value in all threads
     35         other.start();                                     │
     36         till.pay("main", 100);                             │
     37         other.join();                                      │
@@ -100,7 +100,7 @@ The program stops at the first line of `main`:
     18     }                                                      │  before = 0
     19                                                            │  opened = 1
     20     static void refuses(int amount) {                      │MEMORY
-    21         try {                                              │  the same for every thread
+    21         try {                                              │  same value in all threads
     22             if (amount < 0) throw new IllegalArgumentExcep…│
     23         } catch (IllegalArgumentException e) {             │
     24             System.out.println(e.getMessage());            │
@@ -121,7 +121,7 @@ The stack has two calls. `u` shows the caller with its variables, and `d` moves 
 <!-- screen till: D -->
 ```console
  1 SOURCE 2 THREADS 3 STEPS 4 MEMORY 5 HEAP 6 COMPILER 7 OS 8 DISK 9 NETWORK 0 STATE tab: more
- CHANGES  of the last move, 6 steps  line 1 of 4                  │ after 227 steps
+ CHANGES  since the last command, 6 steps  line 1 of 4            │ after 227 steps
 >MEMORY
    shop.Till@449536.balance = 1 (was 0)  by 0/0/0 "main" at shop.Till.pay:15, step 227
  THREADS
@@ -143,7 +143,7 @@ The stack has two calls. `u` shows the caller with its variables, and `d` moves 
 
 
  step  |  main at shop.Till.pay:17
- enter who did it  J the JDK's too  D, esc close  n,s,o,c,i go  N,I,C back  ? keys  q quit
+ enter show cause  J JDK classes  D, esc close  n,s,o,c,i go  N,I,C back  bksp undo  ? keys  q quit
 ```
 
 The move stored 1 into `balance`. The entry names the thread that stored it, the source line, and the step. Pressing `Enter` on a value prints in the console which thread stored it. On a new object, `Enter` prints where the object was created. `Esc` closes the list.
@@ -212,7 +212,7 @@ You can undo every move and run the program backwards. `1` returns to the source
     16                                                            │  before = 0
     17         names.add(who);                                    │  opened = 1
     18     }                                                      │MEMORY
-    19                                                            │  the same for every thread
+    19                                                            │  same value in all threads
     20     static void refuses(int amount) {                      │
     21         try {                                              │
     22             if (amount < 0) throw new IllegalArgumentExcep…│
@@ -244,7 +244,7 @@ The program is back before the store, with `balance` at 0 in memory. `I` goes ba
     18     }                                                      │  before = 0
     19                                                            │  opened = 1
     20     static void refuses(int amount) {                      │MEMORY
-    21         try {                                              │  the same for every thread
+    21         try {                                              │  same value in all threads
     22             if (amount < 0) throw new IllegalArgumentExcep…│
     23         } catch (IllegalArgumentException e) {             │
     24             System.out.println(e.getMessage());            │
@@ -275,7 +275,7 @@ The program is back before the store, with `balance` at 0 in memory. `I` goes ba
     15         balance = before + amount;                         │* amount = 2
     16                                                            │  opened = 1
     17         names.add(who);                                    │MEMORY
-    18     }                                                      │  the same for every thread
+    18     }                                                      │  same value in all threads
     19                                                            │
     20     static void refuses(int amount) {                      │
     21         try {                                              │
@@ -374,8 +374,8 @@ Both threads have read 3, and neither has stored yet. `a` lets all threads run a
  0 Till.pay
  > keep 1
 
- current thread chosen  |  main at shop.Till.pay:15
- enter make current  n,s,o,c,i go  N,I,C back  bksp undo  t thread  M machine  ? keys  q quit
+ current thread selected  |  main at shop.Till.pay:15
+ enter select  n,s,o,c,i go  N,I,C back  bksp undo  t thread  M machine  / find  ? keys  q quit
 ```
 
 Pressing `Enter` on a row makes that thread the current one. The STEPS page (`3`) lists the next step of each thread, and `Enter` there executes one step of the thread under the cursor.
@@ -396,7 +396,7 @@ Pressing `Enter` on a row makes that thread the current one. The STEPS page (`3`
     37         other.join();                                      │  other = java.lang.Thread@450016
     38         refuses(-1);                                       │  opened = 1
     39         System.out.println(till.balance);                  │MEMORY
- ▶  40         throw new IllegalStateException("closed");         │  the same for every thread
+ ▶  40         throw new IllegalStateException("closed");         │  same value in all threads
     41     }                                                      │
     42 }                                                          │
 ──────────────────────────────────────────────────────────────────┴─────────────────────────────────
@@ -426,7 +426,7 @@ The program prints 13. The payments were 0, 1, 2, 100, and 10, so it should prin
     37         other.join();                                      │  other = java.lang.Thread@450016
     38         refuses(-1);                                       │  opened = 1
     39         System.out.println(till.balance);                  │MEMORY
- ▶  40         throw new IllegalStateException("closed");         │  the same for every thread
+ ▶  40         throw new IllegalStateException("closed");         │  same value in all threads
     41     }                                                      │
     42 }                                                          │
 ──────────────────────────────────────────────────────────────────┴─────────────────────────────────
@@ -449,8 +449,8 @@ The thread `other` stored 3 + 10 after `main` had stored 3 + 100.
 <!-- screen till: k -->
 ```console
  1 SOURCE 2 THREADS 3 STEPS 4 MEMORY 5 HEAP 6 COMPILER 7 OS 8 DISK 9 NETWORK 0 STATE tab: more
- KEPT  line 2 of 2                                                │ after 8309 steps
- KEPT MOMENTS  now after 8309 steps
+ SNAPSHOTS  line 2 of 2                                           │ after 8309 steps
+ SNAPSHOTS  now at step 8309
 >1  after 271 steps
 
 
@@ -471,7 +471,7 @@ The thread `other` stored 3 + 10 after `main` had stored 3 + 100.
  > who till.balance
  till.balance = 13: stored by 0/0/1 "other" at shop.Till.pay:15, step 1229
  exception: java.lang.IllegalStateException@453128  |  main at shop.Till.main:40
- enter go back to it  K keep this moment  k, esc close  ? keys  q quit
+ enter restore  K save snapshot  k, esc close  ? keys  q quit
 ```
 
 `Enter` returns to the moment under the cursor and closes the list. `:watch Till.balance` stops the program before each write to the field. `c` continues to the next write:
@@ -492,7 +492,7 @@ The thread `other` stored 3 + 10 after `main` had stored 3 + 100.
     18     }                                                      │* before = 1
     19                                                            │  opened = 1
     20     static void refuses(int amount) {                      │MEMORY
-    21         try {                                              │  the same for every thread
+    21         try {                                              │  same value in all threads
 ──────────────────────────────────────────────────────────────────┴─────────────────────────────────
  till.balance = 13: stored by 0/0/1 "other" at shop.Till.pay:15, step 1229
  > restore 1
@@ -513,11 +513,11 @@ The status line names the watch and the store that the thread is about to execut
 <!-- screen till: F -->
 ```console
  1 SOURCE 2 THREADS 3 STEPS 4 MEMORY 5 HEAP 6 COMPILER 7 OS 8 DISK 9 NETWORK 0 STATE tab: more
- FAULTS  that can be done now  line 2 of 5                        │ after 279 steps
- PROCESS  a signal, or the end
+ FAULTS  available now  line 2 of 5                               │ after 279 steps
+ PROCESS  signal or kill
 >  signal 0/0/15  the process receives the signal
    kill 0/0       the process is killed (SIGKILL)
- MACHINE  the power
+ MACHINE  power failure
    power 0        power failure
 
 
@@ -535,7 +535,7 @@ The status line names the watch and the store that the thread is about to execut
  0 store Till.balance
  1 swap Till.balance
  breakpoint: store Till.balance  |  main at shop.Till.pay:15  |  next: store shop.Till@449536.balan…
- enter do the fault  F, esc close  n,s,o,c,i go  N,I,C back  bksp undo  t thread  ? keys  q quit
+ enter inject fault  F, esc close  n,s,o,c,i go  N,I,C back  bksp undo  t thread  ? keys  q quit
 ```
 
 `Enter` triggers the fault under the cursor. `End` moves the cursor to the last line, and `Enter` cuts the power:
@@ -543,11 +543,11 @@ The status line names the watch and the store that the thread is about to execut
 <!-- screen till: end enter -->
 ```console
  1 SOURCE 2 THREADS 3 STEPS 4 MEMORY 5 HEAP 6 COMPILER 7 OS 8 DISK 9 NETWORK 0 STATE tab: more
- FAULTS  that can be done now  line 5 of 5                        │ after 280 steps
- PROCESS  a signal, or the end
+ FAULTS  available now  line 5 of 5                               │ after 280 steps
+ PROCESS  signal or kill
    signal 0/0/15  the process receives the signal
    kill 0/0       the process is killed (SIGKILL)
- MACHINE  the power
+ MACHINE  power failure
 >  power 0        power failure
 
 
@@ -565,7 +565,7 @@ The status line names the watch and the store that the thread is about to execut
  > faults power 0
  did: power 0 power failure
  step  |  0/0/0 not begun yet  |  did: power 0 power failure  |  next: begins
- enter do the fault  F, esc close  n,s,o,c,i go  N,I,C back  bksp undo  t thread  ? keys  q quit
+ enter inject fault  F, esc close  n,s,o,c,i go  N,I,C back  bksp undo  t thread  ? keys  q quit
 ```
 
 The power fails and the machine restarts. The program starts again, and its first thread has not begun. `Backspace` undoes the fault like any other move, and `Esc` closes the list:
@@ -586,7 +586,7 @@ The power fails and the machine restarts. The program starts again, and its firs
     18     }                                                      │* before = 1
     19                                                            │  opened = 1
     20     static void refuses(int amount) {                      │MEMORY
-    21         try {                                              │  the same for every thread
+    21         try {                                              │  same value in all threads
 ──────────────────────────────────────────────────────────────────┴─────────────────────────────────
  0 store Till.balance
  1 swap Till.balance
@@ -626,7 +626,7 @@ python3 -m determino --source tests/guests/debugged -cp tests/guests/debugged/fi
     15             }                                              │  other = java.lang.Object@449768
     16         }                                                  │  both = java.util.concurrent.Co…
     17     }                                                      │MEMORY
-    18                                                            │  the same for every thread
+    18                                                            │  same value in all threads
     19     public static void main(String[] args) {               │
 ──────────────────────────────────────────────────────────────────┴─────────────────────────────────
  begins with
@@ -655,7 +655,7 @@ The status line reports the deadlock, and the source shows where thread `one` is
    0/0/1 "one" BLOCKED on java.lang.Object@449768, held by 0/0/2 "two"
    0/0/2 "two" BLOCKED on java.lang.Object@449752, held by 0/0/1 "one"
  deadlock: 0/0/1 "one", 0/0/2 "two" are waiting for each other  |  one at Embrace.takes:13  |  next…
- enter make current  n,s,o,c,i go  N,I,C back  bksp undo  t thread  M machine  ? keys  q quit
+ enter select  n,s,o,c,i go  N,I,C back  bksp undo  t thread  M machine  / find  ? keys  q quit
 ```
 
 `C` goes back to the start, where you can set a breakpoint to catch the threads before they acquire their locks.

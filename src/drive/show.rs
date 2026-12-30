@@ -106,6 +106,8 @@ impl World {
             Step::Latency(from, to, n) => {
                 format!("packets from machine {from} take {} ms to machine {to}", n as f64 / 1e6)
             }
+            Step::Bandwidth(from, to, 0) => format!("the link from machine {from} to machine {to} has no bandwidth limit"),
+            Step::Bandwidth(from, to, n) => format!("the link from machine {from} to machine {to} carries {n} bytes/s"),
             Step::Mend(from, to) => format!("packets from machine {from} reach machine {to} again"),
             Step::Disk(m, BackgroundOp::Send(n) | BackgroundOp::Page(n, _)) => {
                 let all = self.machines.get(m as usize).map(|m| m.disk.path_of(n)).unwrap_or_default();
@@ -323,7 +325,9 @@ impl World {
                 0 => String::new(),
                 n => format!(", latency {} ms", n as f64 / 1e6),
             };
-            out += &format!("link {a} {} to {b} {}: {how}{takes}\n", name(a), name(b));
+            let rate = self.network.bandwidth.get(&(a, b));
+            let rate = rate.map_or(String::new(), |b| format!(", bandwidth {} bytes/s", b.bytes_per_second));
+            out += &format!("link {a} {} to {b} {}: {how}{takes}{rate}\n", name(a), name(b));
         }
         for p in &self.network.travelling {
             let held = if self.network.is_cut(p.from, p.to) { ", held by the cut link" } else { "" };
@@ -360,7 +364,7 @@ impl World {
     fn os_shown(&self, m: u32, machine: &Machine) -> String {
         let mut out = format!("system {:?}\n", machine.system);
         if machine.disk_latency != 0 {
-            out += &format!("a call that waits for the disk takes {} ms\n", machine.disk_latency as f64 / 1e6);
+            out += &format!("disk latency {} ms\n", machine.disk_latency as f64 / 1e6);
         }
         if machine.most_open != crate::os::MOST_OPEN {
             out += &format!("at most {} file descriptors per process\n", machine.most_open);
@@ -715,14 +719,14 @@ impl Process {
                     t => format!("thread {t}"),
                 };
                 for (a, (who, n)) in &self.monitors.locks {
-                    *out += &format!("{}: {}, {n} times\n", self.place(*a), name(who));
+                    *out += &format!("{}: owned by {}, entry count {n}\n", self.place(*a), name(who));
                 }
                 for (a, w) in self.monitors.reservations.all() {
                     use crate::os::reservations::Word;
                     let of = match w {
                         Word::Reserved { by: Some(t) } => format!("reserved for thread {t}"),
                         Word::Learning { by: Some(t), times } => {
-                            format!("may be reserved for thread {t}, which came back {times} times")
+                            format!("may be reserved for thread {t}, entered {times} times")
                         }
                         _ => continue,
                     };
@@ -730,15 +734,15 @@ impl Process {
                 }
                 for (a, q) in &self.monitors.queues {
                     let all: Vec<_> = q.all.iter().map(|w| name(&w.who)).collect();
-                    let next = q.next.iter().map(|n| format!("; {} is told", name(n))).collect::<String>();
-                    *out += &format!("{}: contended by {}{next}\n", self.place(*a), all.join(", "));
+                    let next = q.next.iter().map(|n| format!("; next: {}", name(n))).collect::<String>();
+                    *out += &format!("{}: blocked: {}{next}\n", self.place(*a), all.join(", "));
                 }
                 for (a, w) in &self.monitors.waiting {
                     let all: Vec<_> = w.iter().map(|w| name(&w.who)).collect();
-                    *out += &format!("{}: waiting for notification: {}\n", self.place(*a), all.join(", "));
+                    *out += &format!("{}: waiting: {}\n", self.place(*a), all.join(", "));
                 }
                 if !self.monitors.permits.is_empty() {
-                    *out += &format!("permits to park: threads {:?}\n", self.monitors.permits);
+                    *out += &format!("threads with a park permit: {:?}\n", self.monitors.permits);
                 }
             }
             "jvm" => {

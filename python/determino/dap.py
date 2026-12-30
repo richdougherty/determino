@@ -578,14 +578,14 @@ class Adapter:
         self.event("stopped", reason=reason, threadId=self.number(t), allThreadsStopped=True, **more)
 
     def stopped_for_good(self) -> None:
-        """Nothing more can happen: the program has ended, or all of it waits forever."""
+        """No more steps possible: the program has ended, or all of it waits forever."""
         waits = [t for t in self.world.threads if t.process.status is None and t.calls]
         if waits and self.world.machines[0].status is None:
             rest = self.world.rest()
             # A thread of a deadlock, if it is one.
             first = next((t for t in waits if t in rest.threads), waits[0])
             why = str(rest).split("\n")[0] if rest.kind != "goes" else "the threads that can go are held"
-            return self.stopped("pause", first, description="Nothing more can happen", text=why)
+            return self.stopped("pause", first, description="No more steps possible", text=why)
         status = self.world.machines[0].status
         if self.stops_last:
             # The first thread is gone, but the client needs one to go back from.

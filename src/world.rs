@@ -217,6 +217,7 @@ impl World {
             }
             Step::Mend(from, to) => return Ok(self.network.cut.remove(&(from, to))),
             Step::Latency(from, to, n) => return Ok(self.sets_latency(from, to, n)),
+            Step::Bandwidth(from, to, n) => return Ok(self.sets_bandwidth(from, to, n)),
             Step::Lose(n) => {
                 if !self.network.lossy || self.network.take(n).is_none() {
                     return Ok(false);

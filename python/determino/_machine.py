@@ -11,6 +11,7 @@ from ._points import Point
 from ._process import Process, _ProcessBase
 from ._scripted import ScriptedProcess
 from ._thread import Thread
+from ._usage import ClockState
 
 if TYPE_CHECKING:
     from ._world import World
@@ -133,6 +134,12 @@ class Machine(_ProcessBase):
         counter = self._world.state(f"machines/{self.number}/counter", 1)
         return counter["cycles"] / counter["hertz"]
 
+    @property
+    def clock(self) -> ClockState:
+        """The machine's processor cycles, monotonic clock and wall clock."""
+        cycles, hertz, pace, monotonic, wall = self._world._native.clock(self.number)
+        return ClockState(cycles, hertz, pace, monotonic / 1e9, wall / 1e9)
+
     def shift_clock(self, seconds: float) -> None:
         """Shifts the machine's wall clock forward or backward by the given amount."""
         self._world.step(f"set {self.number}/{round(seconds * 1e9)}")
@@ -189,6 +196,11 @@ class Machine(_ProcessBase):
         if seconds < 0:
             raise ValueError("latency cannot be negative")
         self._world.step(f"disk-latency {self.number}/{round(seconds * 1e9)}")
+
+    @property
+    def disk_latency(self) -> float:
+        """The latency that `set_disk_latency` has set, in seconds."""
+        return self._world._native.disk_latency(self.number) / 1e9
 
     def limit_open_files(self, count: Optional[int]) -> None:
         """Limits how many files, sockets and pipes each process of the machine can have open, like `ulimit -n`. At the limit,

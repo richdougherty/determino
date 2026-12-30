@@ -27,11 +27,11 @@ PAGES = ("SOURCE", "THREADS", "STEPS", "MEMORY", "HEAP", "COMPILER", "OS", "DISK
 #: What a page shows of the current machine: headings, and under each a component as `look` gives it.
 LOOKS = {
     "THREADS": (("LOCKS", "locks"), ("MACHINES", "machines")),
-    "MEMORY": (("PROCESSORS", "processors"), ("STORES  that not every thread has yet", "stores")),
+    "MEMORY": (("PROCESSORS", "processors"), ("PENDING STORES", "stores")),
     "HEAP": (("HEAP", "heap"), ("COLLECTABLE", "gone")),
     "COMPILER": (("COMPILER", "compiler"),),
     "OS": (("OS", "os"),),
-    "DISK": (("NOT ON DISK YET", "writes"), ("FILES", "disk")),
+    "DISK": (("UNSYNCED WRITES", "writes"), ("FILES", "disk")),
     "NETWORK": (("LINKS AND PACKETS", "links"), ("SOCKETS", "net")),
     "CLASSES": (("CLASSES", "jvm"),),
     "CLOCK": (("CLOCK", "clock"),),
@@ -49,51 +49,51 @@ MARKED = ("THREADS", "MEMORY", "HEAP", "OS", "DISK", "NETWORK", "CLOCK")
 GO_KEYS = "n,s,o,c,i go  N,I,C back  bksp undo  t thread  M machine  / find  : command"
 PAGE_KEYS = {
     "SOURCE": "n next  s into  o out  c continue  i step  r to cursor  b break  N,I,C back  bksp undo  t thread  D changes  F faults  : command",
-    "THREADS": f"enter make current  {GO_KEYS}",
-    "STEPS": f"enter do the step  {GO_KEYS}",
-    "MEMORY": f"J the JDK's too  {GO_KEYS}",
+    "THREADS": f"enter select  {GO_KEYS}",
+    "STEPS": f"enter execute step  {GO_KEYS}",
+    "MEMORY": f"J JDK classes  {GO_KEYS}",
     "HEAP": f"enter objects, fields  esc back  {GO_KEYS}",
     "STATE": f"enter open, close  {GO_KEYS}",
-    "KEPT": "enter go back to it  K keep this moment  k, esc close",
-    "CHANGES": f"enter who did it  J the JDK's too  D, esc close  {GO_KEYS}",
-    "FAULTS": f"enter do the fault  F, esc close  {GO_KEYS}",
+    "SNAPSHOTS": "enter restore  K save snapshot  k, esc close",
+    "CHANGES": f"enter show cause  J JDK classes  D, esc close  {GO_KEYS}",
+    "FAULTS": f"enter inject fault  F, esc close  {GO_KEYS}",
     "HELP": "?, esc close",
 }
 #: The last words of that line, which are always there.
 LAST_KEYS = "? keys  q quit"
 HELP = """\
-RUN          n  next line, over calls     s  step into a call     o  step out of the call
-             i  one instruction or memory access     c  continue to a breakpoint or the end
-             r  run to the cursor's line (SOURCE)    p, esc  pause    a  this thread alone: on, off
-STEP BACK    N  back a line     I  back one step     C  back to the last breakpoint, or the start
-             R  back to the cursor's line (SOURCE)   backspace, U  undo the last move or command
-             K  keep this moment     k  KEPT: the kept moments; enter goes back to one
-LOOK         1-9, 0  pages SOURCE to STATE   tab, shift-tab  next, previous page   M  next machine
-             t, T  next, previous thread     u, d  the caller, and back     *  marks a changed line
+RUN          n  step over                 s  step into            o  step out
+             i  execute one step          c  continue to a breakpoint or the end
+             r  run to cursor (SOURCE)    p, esc  pause           a  current thread only: on, off
+REVERSE      N  step back over            I  undo one step        C  reverse continue
+             R  run back to cursor (SOURCE)   backspace, U  undo the last move or command
+             K  save a snapshot           k  SNAPSHOTS: list them; enter restores one
+VIEW         1-9, 0  pages SOURCE to STATE   tab, shift-tab  next, previous page   M  next machine
+             t, T  next, previous thread     u, d  caller, callee     *  marks a changed line
              arrows, pgup, pgdn, home, end  move the cursor
-             /TEXT  only lines with TEXT; on SOURCE or a list, to the next one     / enter: all
-             enter  THREADS: make current   STEPS: do the step   STATE: open, close
+             /TEXT  filter lines; on SOURCE and in lists, find the next match     / enter  clear
+             enter  THREADS: select   STEPS: execute step   STATE: open, close
                     HEAP: a class's objects, then an object's fields; esc goes back
-             D  CHANGES: what the last move changed; enter: who stored a value or made an object
-             J  the JDK's classes too: on, off (MEMORY, CHANGES)    m  all fields beside the source
-BREAKPOINTS  b  at the cursor's line: set, remove (SOURCE)    :break Till.pay    :break Till:15
-             :watch [changes] Class.field    :catch [CLASS]  before a throw    :delete N
-FAULTS       F  FAULTS: the faults that can be done now; enter does one, backspace undoes it
+             D  CHANGES: what the last command changed; enter shows which thread did it
+             J  show JDK classes: on, off (MEMORY, CHANGES)   m  show all fields beside the source
+BREAKPOINTS  b  toggle at the cursor's line (SOURCE)    :break Till.pay    :break Till:15
+             :watch [changes] Class.field    :catch [CLASS]    :delete N
+FAULTS       F  FAULTS: list the faults that can be injected; enter injects one
              :partition 0,1 2   :heal   :rot FILE BYTE [BIT]   :tick SECONDS   :power   :kill
-OTHER        :  a command, as :print x  :who Till.balance  :tag x NAME  :why  :save FILE  :help
-             ?  this page, and back               q  quit"""
+OTHER        :  enter a command, such as :print x   :who Till.balance   :why   :help
+             ?  close this page           q  quit"""
 #: The pages whose lines the cursor chooses from: there `/` goes to the next line with a text, and all lines stay.
-JUMPS = ("SOURCE", "STATE", "STEPS", "THREADS", "KEPT", "CHANGES", "FAULTS", "HELP")
+JUMPS = ("SOURCE", "STATE", "STEPS", "THREADS", "SNAPSHOTS", "CHANGES", "FAULTS", "HELP")
 
 #: The headings of the steps on the page STEPS, by what they are steps of.
-STEP_PARTS = {"thread": "THREADS", "memory": "STORES  what threads stored and memory does not have yet",
-              "network": "NETWORK  packets and data on their way", "disk": "DISK  what the disk has still to write",
-              "time": "TIME  to the end of the first wait", "other": "OTHER"}
+STEP_PARTS = {"thread": "THREADS", "memory": "STORES  pending stores",
+              "network": "NETWORK  packets and data in flight", "disk": "DISK  pending disk writes",
+              "time": "TIME  to the next timeout", "other": "OTHER"}
 
 #: The headings of the faults on the list FAULTS, by the part of the world that each is one of.
-FAULT_PARTS = {"network": "NETWORK  packets, connections and links", "call": "CALL  a system call that fails, or does less",
-               "thread": "THREAD  a wait that ends, a call or an object that fails", "process": "PROCESS  a signal, or the end",
-               "machine": "MACHINE  the power"}
+FAULT_PARTS = {"network": "NETWORK  packets, connections and links", "call": "CALL  a system call that fails or is cut short",
+               "thread": "THREAD  spurious wakeup, failed call or allocation", "process": "PROCESS  signal or kill",
+               "machine": "MACHINE  power failure"}
 
 #: A line of the screen, in pieces, each with how it is to look.
 Line = list[tuple[str, str]]
@@ -144,7 +144,7 @@ class Screen:
         #: On THREADS: the thread of each line, and the one whose stack is shown.
         self.row_threads: list[Optional[int]] = []
         self.picked: Optional[int] = None
-        #: On STEPS, KEPT and CHANGES: the step, the name or the change of each line.
+        #: On STEPS, SNAPSHOTS and CHANGES: the step, the name or the change of each line.
         self.row_steps: list[Optional[dict]] = []
         self.row_kept: list[Optional[str]] = []
         self.row_changes: list[dict] = []
@@ -196,7 +196,7 @@ class Screen:
                 self.why = body.get("description") or body["reason"]
                 if body.get("text"):
                     # Why nothing more can happen says that too.
-                    self.why = body["text"] if self.why == "Nothing more can happen" else f"{self.why}: {body['text']}"
+                    self.why = body["text"] if self.why == "No more steps possible" else f"{self.why}: {body['text']}"
                 self.at, self.picked = body["threadId"], None
                 self.end_run_to_cursor()
                 self.refresh()
@@ -266,7 +266,7 @@ class Screen:
             self.lines[self.page] = len(self.rows[self.page]) - 1
         if self.page == "STEPS":
             self.on_a_row(self.row_steps)
-        elif self.page == "KEPT":
+        elif self.page == "SNAPSHOTS":
             self.on_a_row(self.row_kept)
         elif self.page == "FAULTS":
             self.on_a_row(self.row_faults)
@@ -276,7 +276,7 @@ class Screen:
             return [(line, "head" if line[:1].strip() else "") for line in HELP.split("\n")]
         if self.page == "STEPS":
             return self.steps_rows()
-        if self.page == "KEPT":
+        if self.page == "SNAPSHOTS":
             return self.kept_rows()
         if self.page == "CHANGES":
             return self.changes_rows()
@@ -405,12 +405,12 @@ class Screen:
         rows: list[Row] = [marked(("  ".join(f"{words:<{w}}" for words, w in zip(row, widths)).rstrip(), look), is_changed)
                            for row, look, is_changed in zip(table, looks, differs)]
         if self.picked is None:
-            rows.append(("  no thread is left on this machine", ""))
+            rows.append(("  no live threads on this machine", ""))
         else:
             picked = self.info[self.picked]
             rows.append((f"STACK of {picked['who']} {picked['name']}  next: {picked['next']}", "head"))
             frames = self.client.request("stackTrace", threadId=self.picked)["stackFrames"]
-            rows += [(f"  {f['name']}:{f['line']}", "") for f in frames] or [("  it is in no call", "")]
+            rows += [(f"  {f['name']}:{f['line']}", "") for f in frames] or [("  no stack frames", "")]
         self.row_threads = [None, *ids, *[None] * (len(rows) - len(ids) - 1)]
         return rows
 
@@ -420,7 +420,7 @@ class Screen:
         chosen = self.row_threads[at] if at < len(self.row_threads) else None
         if chosen is not None:
             self.at, self.did = chosen, ""
-            self.why = "current thread chosen"
+            self.why = "current thread selected"
             self.refresh(follows=False)
 
     def steps_rows(self) -> list[Row]:
@@ -439,7 +439,7 @@ class Screen:
                 name = f"{s.get('name', ''):<{names}}  " if part == "thread" and names else ""
                 rows.append((f"{s['step']:<{width}}  {name}{self.about_step(s)}", ""))
                 self.row_steps.append(s)
-        return rows or [("nothing can happen: `:why` says why", "")]
+        return rows or [("no more steps possible: `:why` shows why", "")]
 
     def about_step(self, s: dict) -> str:
         """What a step does. Of a thread's next step: where the thread is, and the step as the status line names it."""
@@ -451,16 +451,16 @@ class Screen:
         kept = self.client.request("worldPlaces")["places"]
         self.row_kept = [None, *(k["name"] for k in kept)]
         width = max((len(k["name"]) for k in kept), default=0)
-        rows: list[Row] = [(f"KEPT MOMENTS  now after {self.steps_done} steps", "head")]
+        rows: list[Row] = [(f"SNAPSHOTS  now at step {self.steps_done}", "head")]
         rows += [(f"{k['name']:<{width}}  after {k['steps']} steps", "") for k in kept]
-        return rows + ([] if kept else [("  none yet: K keeps this moment, and `:keep NAME` gives it a name", "")])
+        return rows + ([] if kept else [("  none: K saves one, and `:keep NAME` saves one with a name", "")])
 
     def changes_rows(self) -> list[Row]:
         """What the last move changed: values in memory, new objects, threads and the console, each under its heading."""
         found = self.client.request("worldChanges", all=self.shows_jdk)
         self.row_changes = found["rows"]
         steps = f"{found['steps']} step{'' if found['steps'] == 1 else 's'}{' back' if found['back'] else ''}" if "steps" in found else ""
-        self.changes_title = f"CHANGES  of the last move{f', {steps}' if steps else ''}"
+        self.changes_title = f"CHANGES  since the last command{f', {steps}' if steps else ''}"
         return [(r["text"], "head" if r["kind"] == "head" else "") for r in self.row_changes]
 
     def choose_change(self) -> None:
@@ -497,7 +497,7 @@ class Screen:
             self.on_a_row([f and f["step"] for f in self.row_faults], fault["step"])
 
     def choose_kept(self) -> None:
-        at = self.lines.get("KEPT", 0)
+        at = self.lines.get("SNAPSHOTS", 0)
         name = self.row_kept[at] if at < len(self.row_kept) else None
         if name is not None:
             self.do_command(f"restore {name}")
@@ -509,7 +509,7 @@ class Screen:
         names = {k["name"] for k in self.client.request("worldPlaces")["places"]}
         name = next(str(n) for n in range(1, len(names) + 2) if str(n) not in names)
         self.do_command(f"keep {name}")
-        self.why = f"kept as {name}: k lists the kept moments"
+        self.why = f"kept as {name}: k lists the snapshots"
 
     def on_a_row(self, rows: list, wanted: object = None, by: int = 1) -> None:
         """Puts the cursor of the page on a line that has something to choose: the one with what is wanted, or the nearest
@@ -636,7 +636,7 @@ class Screen:
         }
         others: dict[str, Callable[[], None]] = {
             "t": self.next_thread, "T": lambda: self.next_thread(-1), "backspace": self.undo, "U": self.undo,
-            "k": lambda: self.to_page("KEPT"), "K": self.keep, "D": lambda: self.to_page("CHANGES"),
+            "k": lambda: self.to_page("SNAPSHOTS"), "K": self.keep, "D": lambda: self.to_page("CHANGES"),
             "F": lambda: self.to_page("FAULTS"), "u": lambda: self.to_call(self.call + 1), "d": lambda: self.to_call(self.call - 1),
             "a": self.toggle_alone, "?": lambda: self.to_page(self.before if self.page == "HELP" else "HELP"),
             "J": self.toggle_jdk,
@@ -650,12 +650,12 @@ class Screen:
         of_pages: dict[tuple[str, str], Callable[[], None]] = {
             ("SOURCE", "b"): self.toggle_breakpoint, ("SOURCE", "m"): self.toggle_memory,
             ("SOURCE", "r"): self.run_to_cursor, ("SOURCE", "R"): lambda: self.run_to_cursor(True),
-            ("THREADS", "enter"): self.choose_thread, ("KEPT", "enter"): self.choose_kept,
+            ("THREADS", "enter"): self.choose_thread, ("SNAPSHOTS", "enter"): self.choose_kept,
             ("STEPS", "enter"): self.choose_step, ("STATE", "enter"): self.choose_node,
             ("HEAP", "enter"): self.choose_on_heap, ("HEAP", "escape"): self.leave_objects, ("HEAP", "left"): self.leave_objects,
             ("STATE", "right"): lambda: self.choose_node("open"), ("STATE", "left"): lambda: self.choose_node("close"),
-            ("HELP", "escape"): lambda: self.to_page(self.before), ("KEPT", "escape"): lambda: self.to_page(self.before),
-            ("KEPT", "k"): lambda: self.to_page(self.before),
+            ("HELP", "escape"): lambda: self.to_page(self.before), ("SNAPSHOTS", "escape"): lambda: self.to_page(self.before),
+            ("SNAPSHOTS", "k"): lambda: self.to_page(self.before),
             ("CHANGES", "enter"): self.choose_change, ("CHANGES", "escape"): lambda: self.to_page(self.before),
             ("CHANGES", "D"): lambda: self.to_page(self.before),
             ("FAULTS", "enter"): self.choose_fault, ("FAULTS", "escape"): lambda: self.to_page(self.before),
@@ -736,7 +736,7 @@ class Screen:
     def next_thread(self, by: int = 1) -> None:
         ids = [t["id"] for t in self.threads]
         self.at = ids[(ids.index(self.at) + by) % len(ids)] if self.at in ids else ids[0]
-        self.why, self.did, self.picked = "current thread chosen", "", None
+        self.why, self.did, self.picked = "current thread selected", "", None
         self.refresh()
 
     def undo(self) -> None:
@@ -801,7 +801,7 @@ class Screen:
     def toggle_jdk(self) -> None:
         """MEMORY and CHANGES show the JDK's own classes too, or no longer."""
         self.shows_jdk = not self.shows_jdk
-        self.why = "showing the JDK's own classes too" if self.shows_jdk else "showing the program's own classes"
+        self.why = "showing JDK classes" if self.shows_jdk else "hiding JDK classes"
         self.load_page()
 
     def toggle_breakpoint(self) -> None:
@@ -886,12 +886,12 @@ class Screen:
         """Which page, and of which machine."""
         if self.page == "HELP":
             return "KEYS"
-        if self.page == "KEPT":
-            return "KEPT"
+        if self.page == "SNAPSHOTS":
+            return "SNAPSHOTS"
         if self.page == "CHANGES":
             return self.changes_title
         if self.page == "FAULTS":
-            return "FAULTS  that can be done now"
+            return "FAULTS  available now"
         name = next((m["name"] for m in self.machines if m["number"] == self.machine), "")
         wanted = f"  /{self.wanted[self.page]}" if self.wanted.get(self.page) else ""
         return f"{self.page}  machine {self.machine} {name}{f' of {len(self.machines)}' if len(self.machines) > 1 else ''}{wanted}"
@@ -950,7 +950,7 @@ class Screen:
                 rows += [beside(f"  {v['name']} = {v['value']}", "split" if is_split else "", v)]
                 rows += [(f"    {t['name']}: {t['value']}", "split" if t["value"] != v["value"] else "") for t in threads]
         if self.memory and rows[-1][1] == "head":
-            rows.append(("  the same for every thread", ""))
+            rows.append(("  same value in all threads", ""))
         return rows
 
 

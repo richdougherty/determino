@@ -508,7 +508,7 @@ fn openj9_holds_a_plain_load_by_a_var_handle_before_a_store_if_the_field_is_stat
     }
 }
 
-/// The field's own access, the array's, and one outside the heap. C2 has a call there.
+/// The field's own access, the array's, and one outside the heap.
 #[test]
 fn openj9_moves_a_plain_load_past_a_store_by_unsafe_to_a_known_place() {
     for (name, end) in [("Fields", "11"), ("Bytes", "10"), ("Outside", "10")] {
@@ -518,7 +518,8 @@ fn openj9_moves_a_plain_load_past_a_store_by_unsafe_to_a_known_place() {
         openj9_gives(&name, "", &any[..3]);
         openj9_gives(&name, "a", &any);
         openj9_gives(&name, "b", &any);
-        gives(&name, "a", &EVERY, &any[..3]);
+        gives(&name, "a", &EVERY, &any);
+        gives(&name, "b", &EVERY, &any);
         // Without a choice there is no call left either.
         let mut w = two_threads_of("openj9", &name, "plain");
         for m in ["a", "b"].map(|m| format!("{name}.{m}()I")) {
@@ -540,6 +541,91 @@ fn openj9_holds_a_plain_load_before_a_store_if_either_by_unsafe_may_be_of_the_sa
         let in_order: Vec<_> = in_order.iter().map(|s| s.as_str()).collect();
         openj9_gives(&format!("Directly${name}"), "a", &in_order);
     }
+}
+
+/// C2 knows the element, one byte too, and has a volatile field's own access for a plain one of it. What it doesn't know
+/// it holds: another part of the array may be the same, and so may an object that nothing is known of.
+#[test]
+fn a_plain_load_passes_an_access_by_unsafe_only_where_c2_knows_the_place() {
+    let any = ["0,0", "0,1", "1,0", "1,1"];
+    for (name, end, holds) in [
+        ("Byte", "10", false),
+        ("Volatile", "10", false),
+        ("BytesThenElement", "00", true),
+        ("LoadsAny", "11", true),
+        ("StoresAny", "11", true),
+    ] {
+        let expected: Vec<_> = any[..4 - holds as usize].iter().map(|o| format!("{o} {end}")).collect();
+        let expected: Vec<_> = expected.iter().map(|s| s.as_str()).collect();
+        gives(&format!("Directly${name}"), "a", &EVERY, &expected);
+    }
+}
+
+/// An array that may be null, with an offset that may be an address: only what C2 has seen says which it is. The code is
+/// left where it comes otherwise, with the same results.
+#[test]
+fn an_access_by_unsafe_to_an_object_or_none_goes_by_what_was_seen() {
+    let any = ["0,0 10", "0,1 10", "1,0 10", "1,1 10"];
+    for (name, place) in [("MaybeNone", 1), ("IsNone", 2)] {
+        let name = format!("Directly${name}");
+        let w = two_threads(&name, "plain");
+        let m = format!("{name}.a()I");
+        let mut found = vec![BTreeSet::new(); 3];
+        for n in all(&w, &m, 0, &EVERY) {
+            let mut w = w.clone();
+            compile(&mut w, &m, 0, n);
+            let compiled = w.jvm(0, 0).unwrap().compiled_of(method(&w, &m)).next().unwrap().1;
+            // None if the wrapper's call is left a call.
+            let Some(seen) = compiled.choices.iter().find(|c| c.about == About::Branch) else { continue };
+            assert_eq!(seen.of, 3);
+            let taken = seen.taken as usize;
+            found[taken].extend(outcomes(w));
+        }
+        for (taken, found) in found.iter().enumerate() {
+            let expected = if taken == place { &any[..] } else { &any[..3] };
+            assert_eq!(found.iter().map(|s| s.as_str()).collect::<Vec<_>>(), expected, "{name}, {taken}");
+        }
+    }
+}
+
+/// `0,10`: what the branch asks for was loaded before it. C2 does that with a field, not with a place outside the heap.
+#[test]
+fn a_load_from_outside_the_heap_isnt_made_ahead_of_its_branch() {
+    gives("Directly$FieldIf", "b", &EVERY, &["0,0 11", "0,10 11", "0,11 11"]);
+    gives("Directly$OutsideIf", "b", &EVERY, &["0,0 01", "0,11 01"]);
+}
+
+/// `11,1`: the other had seen the element, stored to it, and said so before the region ended. C2 gives the thread its own
+/// store past a lock's exit for a field, not for an element.
+#[test]
+fn an_element_behind_a_region_isnt_taken_from_the_store_in_it() {
+    let found = compiled("Directly$ElementBehindRegion", "a", &EVERY);
+    assert!(found.contains("12,1 00") && !found.contains("11,1 00"), "{found:?}");
+}
+
+/// A lock's exit works on memory outside the heap, for C2, so this load isn't made before it, as a field's is.
+#[test]
+fn a_load_from_outside_the_heap_stays_behind_a_locks_exit() {
+    let name = "Directly$OutsideBehindRegion";
+    let mut w = two_threads(name, "plain");
+    let m = format!("{name}.a()I");
+    for n in all(&w, &m, 0, &EVERY) {
+        compile(&mut w, &m, 0, n);
+        let code = w.code(0, 0, &m).unwrap();
+        let own = code.split_once("compiled from").unwrap().1;
+        let (load, exit) = (own.find("GetAt").expect("a load"), own.find("Leave").expect("an exit"));
+        assert!(exit < load, "{code}");
+    }
+}
+
+/// Behind another store that has no byte in common with it.
+#[test]
+fn a_load_from_outside_the_heap_has_what_the_thread_stored_there() {
+    let mut w = two_threads("Directly$Behind", "plain");
+    compile(&mut w, "Directly$Behind.a()I", 0, 0);
+    let code = w.code(0, 0, "Directly$Behind.a()I").unwrap();
+    let own = code.split_once("compiled from").unwrap().1;
+    assert!(own.contains("PutAt") && !own.contains("GetAt"), "{code}");
 }
 
 /// `0,1` and `0,1`: the one that comes first in the program is made last.
@@ -673,6 +759,25 @@ fn c2_leaves_out_a_full_fence_before_another_and_the_load_between_can_be_too_ear
         assert!(!both_read_nothing(name, "arm", &[]), "{name}");
     }
     assert!(!both_read_nothing("FenceThenBranch", "x86", &[]));
+}
+
+/// The stores of a constructor are part of the allocation, and C2 has a barrier of stores behind that.
+#[test]
+fn c2_has_a_barrier_between_the_stores_of_a_constructor_and_the_publication_of_the_object_on_arm() {
+    for memory in ["arm", "arm-8.0"] {
+        let mut w = java("Moves$Publishes", memory);
+        for _ in 0..2 {
+            until(&mut w, MAIN, "spawn");
+            w.must_step(step(MAIN)).unwrap();
+        }
+        compile(&mut w, "Moves$Publishes.a()I", 0, 0);
+        until(&mut w, A, ".in = ");
+        assert!(w.step(Step::Later(0, 0, A.2)).unwrap(), "{memory}");
+        while !w.describe(step(A)).contains(".r = ") && w.step(step(A)).unwrap() {}
+        until(&mut w, B, ".s = ");
+        w.run_cooperative(u64::MAX).unwrap();
+        assert!(!w.console(0).starts_with("0,0"), "{memory}: {}", w.console(0));
+    }
 }
 
 /// That is no fault: Java allows it.

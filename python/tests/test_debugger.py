@@ -360,7 +360,7 @@ class Talks(unittest.TestCase):
         self.embrace()
         self.assertEqual(self.say("why"), "a thread can continue")
         said = self.say("go").splitlines()
-        self.assertRegex(said[0], r"after \d+ steps, nothing more can happen")
+        self.assertRegex(said[0], r"after \d+ steps, no more steps possible")
         self.assertEqual(said[1], 'deadlock: 0/0/1 "left-first", 0/0/2 "right-first" are waiting for each other')
         self.assertRegex(said[2], r'  0/0/1 "left-first" BLOCKED on java.lang.Object@\d+, held by 0/0/2 "right-first"')
         self.assertEqual(self.say("why").splitlines(), said[1:])
@@ -368,7 +368,7 @@ class Talks(unittest.TestCase):
         self.assertIn("did not reach another line: deadlock: 0/0/1", self.say("thread left-first", "line"))
         # Of a program that is over, the end is said, and nothing else.
         self.setUp()
-        self.assertRegex(self.say("go"), r"nothing more can happen\nmachine 0: the program exited with 0\nconsole 0")
+        self.assertRegex(self.say("go"), r"no more steps possible\nmachine 0: the program exited with 0\nconsole 0")
         self.assertEqual(self.say("why"), "done: no threads remaining")
 
     def test_a_name_that_is_not_there_is_refused_with_those_near_it(self):
@@ -394,14 +394,14 @@ class Talks(unittest.TestCase):
     def test_a_field_is_watched(self):
         self.assertEqual(self.say("watch Buffers.x"), "0 store Buffers.x\n1 swap Buffers.x")
         self.assertRegex(self.say("go"), r"Thread-0 at Buffers.lambda\$main\$0:8: store Buffers.x = 1")
-        self.assertIn("nothing more can happen", self.say("go"))
+        self.assertIn("no more steps possible", self.say("go"))
 
     def test_a_field_is_watched_for_another_value(self):
         # The first thread reads 0 and stores it over 0; the other reads 1.
         self.assertEqual(self.say("watch changes Buffers.ra", "watch changes Buffers.rb"),
                          "0 changes Buffers.ra\n0 changes Buffers.ra\n1 changes Buffers.rb")
         self.assertRegex(self.say("go"), r"Thread-1 at Buffers.lambda\$main\$1:13: store Buffers.rb = 1")
-        self.assertIn("nothing more can happen", self.say("go"))
+        self.assertIn("no more steps possible", self.say("go"))
         self.assertIn("Buffers has no field rx", self.say("watch changes Buffers.rx"))
         self.assertIn("specify field to watch", self.say("watch changes"))
 
@@ -431,7 +431,7 @@ class Talks(unittest.TestCase):
         self.debugger = Debugger(w, None, self.said.append)
         self.assertEqual(self.say("break blocks Object"), "0 blocks Object")
         self.assertRegex(self.say("go"), r"-first at the JVM.s wait for a monitor: lock java.lang.Object")
-        self.assertIn("nothing more can happen", self.say("delete 0", "go"))
+        self.assertIn("no more steps possible", self.say("delete 0", "go"))
         self.assertIn("class Bufers is not loaded", self.say("break blocks Bufers"))
 
     def test_kept_moments_are_listed_with_their_steps(self):
@@ -447,7 +447,7 @@ class Talks(unittest.TestCase):
 
     def test_changes_says_what_the_last_command_changed_and_who_stored_it(self):
         self.till()
-        self.assertEqual(self.say("changes"), "nothing has been done yet")
+        self.assertEqual(self.say("changes"), "no command has changed anything yet")
         self.say("until shop.Till:36", "keep before")
         said = self.say("line", "changes")
         stored = r' = 103 \(was 3\)  by 0/0/0 "main" at shop\.Till\.pay:15, step \d+\n'
@@ -523,19 +523,19 @@ class Talks(unittest.TestCase):
 
     def test_observing_is_switched_off_and_on(self):
         self.till()
-        self.assertEqual(self.say("observe"), "observing is on")
+        self.assertEqual(self.say("observe"), "recording is on")
         self.say("until shop.Till:36")
         self.assertEqual(self.say("observe off", "who till.balance"),
-                         "observing is off\ntill.balance = 3: not observed: `observe on` notes it from then on")
+                         "recording is off\ntill.balance = 3: not recorded: `observe on` records from now on")
         self.assertNotIn("  by ", self.say("line", "changes"))
         # Going back doesn't switch it on again, and what is switched on knows what happens from then on.
-        self.assertIn("not observed", self.say("back", "who till.balance"))
-        self.assertEqual(self.say("observe on", "who till.balance").split("\n")[1], "till.balance = 3: not stored to since observing began")
-        self.assertRegex(self.say("born till"), r"^<shop\.Till@\d+>: made before observing began$")
+        self.assertIn("not recorded", self.say("back", "who till.balance"))
+        self.assertEqual(self.say("observe on", "who till.balance").split("\n")[1], "till.balance = 3: not written since recording began")
+        self.assertRegex(self.say("born till"), r"^<shop\.Till@\d+>: allocated before recording began$")
         self.assertRegex(self.say("line", "who till.balance"), r"balance = 103: stored by 0/0/0")
         self.assertEqual(self.say("observe sometimes"), "specify `observe on` or `observe off`")
         self.till(observes=False)
-        self.assertEqual(self.say("observe"), "observing is off")
+        self.assertEqual(self.say("observe"), "recording is off")
 
     def test_an_observed_session_takes_the_same_steps(self):
         worlds = []
@@ -607,11 +607,11 @@ class Talks(unittest.TestCase):
 
     def test_a_machine_without_a_program_has_no_end_to_tell_of(self):
         self.debugger.world.machine("nobody")
-        self.assertRegex(self.say("go"), r"nothing more can happen\nmachine 0: the program exited with 0\nconsole 0")
+        self.assertRegex(self.say("go"), r"no more steps possible\nmachine 0: the program exited with 0\nconsole 0")
 
     def test_a_profile_goes_on_and_says_where_the_steps_went(self):
         said = self.say("profile")
-        self.assertIn("steps, nothing more can happen", said)
+        self.assertIn("steps, no more steps possible", said)
         self.assertRegex(said, r"[\d,]+ steps: .*% own")
         steps = re.search(r"after (\d+) steps", said)[1]
         self.say("back")
@@ -658,7 +658,7 @@ class Talks(unittest.TestCase):
         self.assertEqual(say("partition 0,2 1"), "cut 4 links: 0/1, 1/0, 1/2, 2/1")
         self.assertIn("link 1 m1 to 0 m0: cut\n", d.machine.look("links"))
         self.assertIn("link 0 m0 to 2 m2: open\n", d.machine.look("links"))
-        self.assertEqual(say("partition 0,2"), "no link to cut: these groups are apart already")
+        self.assertEqual(say("partition 0,2"), "no link to cut: these groups are already partitioned")
         self.assertEqual(say("partition 0 1 2"), "cut 2 links: 0/2, 2/0")
         self.assertEqual(say("heal"), "mended 6 links: 0/1, 0/2, 1/0, 1/2, 2/0, 2/1")
         self.assertEqual(say("heal"), "no link is cut")
@@ -755,7 +755,7 @@ class Talks(unittest.TestCase):
         self.say("begin Thread-0", "hold", "begin Thread-1", "until store Counter.with", "free Thread-0", "thread 0/0/1")
         self.say("until lock Counter", "break lock Counter")
         said = [self.say("go") for _ in range(3)]
-        self.assertIn("nothing more can happen", said[-1], said)
+        self.assertIn("no more steps possible", said[-1], said)
         self.assertEqual(w.machines[0].console.replace("\r\n", "\n"), "with 2, without 2\n")
 
 

@@ -15,7 +15,7 @@ import java.util.stream.Collectors;
 /**
  * How a run ended.
  *
- * @param reason whether it is at a point, nothing more can happen except perhaps what was held, or it had as many steps as
+ * @param reason whether it is at a point, no more steps are possible except perhaps what was held, or it had as many steps as
  *     allowed
  * @param thread the thread that stands at a point
  * @param point which point

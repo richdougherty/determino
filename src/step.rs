@@ -41,6 +41,8 @@ pub enum Step {
     /// What the one machine sends to the other takes so many nanoseconds from now on, at the least. What is on its way isn't
     /// changed.
     Latency(u32, u32, u64),
+    /// The link from the first machine to the second carries so many bytes in a second. 0: no limit.
+    Bandwidth(u32, u32, u64),
     /// Something that the machine's disk does by itself.
     Disk(u32, BackgroundOp),
     /// All stores of the machine's threads are in memory, and all its threads have seen them.
@@ -174,6 +176,7 @@ impl std::fmt::Display for Step {
             Step::Cut(from, to) => write!(f, "cut {from}/{to}"),
             Step::Mend(from, to) => write!(f, "mend {from}/{to}"),
             Step::Latency(from, to, n) => write!(f, "latency {from}/{to}/{n}"),
+            Step::Bandwidth(from, to, n) => write!(f, "bandwidth {from}/{to}/{n}"),
             Step::Disk(m, BackgroundOp::Send(n)) => write!(f, "send {m}/{n}"),
             Step::Disk(m, BackgroundOp::Page(n, p)) => write!(f, "page {m}/{n}/{p}"),
             Step::Disk(m, BackgroundOp::Commit) => write!(f, "commit {m}"),
@@ -260,11 +263,11 @@ impl std::str::FromStr for Step {
                 return Ok(Step::Intrinsic(m, p, which, way));
             }
         }
-        if let ("latency", Some((link, n))) = (word, rest.rsplit_once('/')) {
+        if let ("latency" | "bandwidth", Some((link, n))) = (word, rest.rsplit_once('/')) {
             if let (Some((Ok(from), Ok(to))), Ok(n)) =
                 (link.split_once('/').map(|(a, b)| (a.parse(), b.parse())), n.parse())
             {
-                return Ok(Step::Latency(from, to, n));
+                return Ok(if word == "latency" { Step::Latency(from, to, n) } else { Step::Bandwidth(from, to, n) });
             }
         }
         if let ("delay", Some((thread, n))) = (word, rest.rsplit_once('/')) {

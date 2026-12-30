@@ -96,7 +96,7 @@ When `go` ends because nothing more can happen, the debugger says why. Here two 
 
 ```console
 > go
-after 2406 steps, nothing more can happen
+after 2406 steps, no more steps possible
 deadlock: 0/0/1 "left-first", 0/0/2 "right-first" are waiting for each other
   0/0/1 "left-first" BLOCKED on java.lang.Object@449776, held by 0/0/2 "right-first"
   0/0/2 "right-first" BLOCKED on java.lang.Object@449760, held by 0/0/1 "left-first"
@@ -132,6 +132,8 @@ for waits in world.waits():
 ```text
 over [] []
 ```
+
+`world.monitors()` lists each monitor with its owner, the threads blocked entering it, and the threads waiting on it.
 
 In Java, `world.rest()` returns a `Rest` record and `world.waits()` a list of `Waits` records with the same parts.
 
@@ -223,7 +225,7 @@ Each changed value is followed by the thread that stored it last, the method and
 
 `changes` compares the world with a copy from before the command, so it needs no preparation. A store that still waits in a thread's store buffer is not in memory, and is not listed until it arrives.
 
-`who`, `born`, `traffic`, tags, and the places in `changes` need to know what each step did. The debugger finds this out when you first ask, by repeating the run from its start. The run itself is not slowed down, but after a long run the first answer takes longer than the run did. Later answers only repeat the steps since then. `--no-observe` and `observe off` switch this off. After `observe on`, the debugger notes each step from then on: `who` answers `not stored to since observing began` for a value that was stored before, and `born` answers `made before observing began`.
+`who`, `born`, `traffic`, tags, and the places in `changes` need to know what each step did. The debugger finds this out when you first ask, by repeating the run from its start. The run itself is not slowed down, but after a long run the first answer takes longer than the run did. Later answers only repeat the steps since then. `--no-observe` and `observe off` switch this off. After `observe on`, the debugger notes each step from then on: `who` answers `not written since recording began` for a value that was stored before, and `born` answers `allocated before recording began`.
 
 When a command goes back (`back`, `rgo`, `rline`, `restore`), the notes go back with the world.
 
@@ -293,7 +295,7 @@ Starting from the end of the tutorial program:
 
 ```text
 > go
-after 6033 steps, nothing more can happen
+after 6033 steps, no more steps possible
 machine 0: the program exited with 0
 console 0| left: 20
 > rgo store Till.balance
@@ -343,6 +345,7 @@ You also control external inputs to the current machine:
 | `open-files 64` | Limit each process to [64 open files and sockets](../reference/emulated/files.md#a-limit-on-open-files) |
 | `cut 1`, `mend 1` | Drop all traffic to and from machine 1; restore connectivity |
 | `latency 1 0.05` | Make traffic to and from machine 1 take 50 milliseconds each way |
+| `bandwidth 1 125000` | Limit the link to machine 1 to 125,000 bytes per second each way |
 | `partition 0,1 2`, `heal` | Cut every link between groups of machines; mend every cut link |
 | `rot /tmp/state 0 7` | Flip bit 7 of byte 0 of a file [on the drive](../reference/emulated/files.md#a-bit-that-flips-on-the-drive) |
 | `collect`, `fail` | Run the garbage collector now (when `gc=True`); cause what the current thread is about to do to fail |
@@ -473,18 +476,18 @@ After each move, the lines that differ from the stop before are highlighted: in 
 `F` opens FAULTS, the list of [faults that can be done now](#inject-faults), under the headings NETWORK, CALL, THREAD, PROCESS, and MACHINE. `Enter` does the fault under the cursor. The status line shows what was done, and the list shows what can be done after it. `Backspace` undoes the fault. `F` or `Esc` closes the list.
 
 ```text
- FAULTS  that can be done now  line 2 of 13
+ FAULTS  available now  line 2 of 13
  NETWORK  packets, connections and links
 >  lose 1         from 10.0.0.2:7000 to 10.0.0.1:7000 "\u{1}"
    lose 2         from 10.0.0.2:7000 to 10.0.0.1:7000 "\u{2}"
    mend 0/1       packets from machine 0 reach machine 1 again
    cut 1/0        no packets from machine 1 reach machine 0
- THREAD  a wait that ends, a call or an object that fails
+ THREAD  spurious wakeup, failed call or allocation
    wake 0/0/1     spurious wakeup
- PROCESS  a signal, or the end
+ PROCESS  signal or kill
    signal 0/0/15  the process receives the signal
    kill 0/0       the process is killed (SIGKILL)
- MACHINE  the power
+ MACHINE  power failure
    power 0        power failure
    power 1        power failure
 ```
@@ -521,7 +524,7 @@ Other keys:
 - `F`: list the faults that can be done now. `Enter` does the one under the cursor. `:partition 0,1 2`, `:heal`, and `:rot FILE BYTE` work as in the line debugger.
 - `M`: go to the next machine. Every page except SOURCE shows the current machine.
 - Arrow keys, `Page Up`, `Page Down`, `Home`, `End`: move the cursor.
-- `/`: show only the lines of the page that contain a text. `/` and `Enter` shows all lines again. On SOURCE and on a page where the cursor chooses a line (THREADS, STEPS, STATE, and the lists CHANGES, FAULTS, and KEPT), all lines stay and the cursor goes to the next line with the text.
+- `/`: show only the lines of the page that contain a text. `/` and `Enter` shows all lines again. On SOURCE and on a page where the cursor chooses a line (THREADS, STEPS, STATE, and the lists CHANGES, FAULTS, and SNAPSHOTS), all lines stay and the cursor goes to the next line with the text.
 - `:`: enter any debugger command from above. A command typed without a call selected applies to the current thread.
 - `?`: show all keys on one page. `?` or `Esc` goes back.
 

@@ -39,7 +39,7 @@ If a check in compiled code fails (null, index, division by zero, cast, or a bra
 
 - A load takes the value of the thread's own earlier store, or of an earlier equal load. Where paths meet and only one path has the value, the load is inserted on the other paths. Equal loads on two paths become one load ahead of the branch.
 - A store is omitted if it is overwritten before anything can read it, or if it changes nothing. Stores to the same field of other objects between the two do not prevent this.
-- A load immediately after a locked region can move before the unlock.
+- A load immediately after a locked region can move before the unlock. A load of a field can also take the value that the thread stored inside the region, but a load of an array element cannot.
 - Loads and stores of different fields can swap when nothing with an ordering, no lock, and no call is between them.
 - Loads or stores can move past branches, into an exit path when only that path needs them, and out of loops. Because of this, a loop that waits for a plain field may run forever, and a store can wait until after its loop ends.
 - A plain load can move after a following volatile load from bytecode, though not after one from a `VarHandle`.
@@ -49,6 +49,7 @@ If a check in compiled code fails (null, index, division by zero, cast, or a bra
 - Accesses by a `VarHandle` in a `static final` field are inlined, in every access mode except those listed [below](#not-modelled-or-simpler). `get` and `set` become ordinary loads and stores of the field or array element: they are reordered, merged, moved out of loops, and removed as described above, also together with accesses in bytecode to the same field.
 - For the compiler, every other access mode (`getOpaque`, `setRelease`, `getAcquire`, `getVolatile`, `compareAndSet`, and so on) is an instruction that no load or store crosses in either direction, not even an opaque one. What the processor can still reorder around it depends on the mode, with the instructions C2 uses on that processor.
 - The same goes for the ordered and compare-and-set methods of `Unsafe`, and so for `AtomicInteger`, `ConcurrentHashMap`, and the other classes in `java.util.concurrent` that use either.
+- Plain accesses by `Unsafe` are single instructions as well. Which accesses can move past one depends on the place: see [Plain accesses by `Unsafe`](#plain-accesses-by-unsafe).
 - A `static final` field of an initialized class is a constant.
 - `getAndAdd`, `getAndSet`, and related methods on `VarHandle`, the atomic classes, and `Unsafe` are inlined as one atomic instruction. If nobody uses the return value of an addition, C2 in JDK 25 uses a form that does not acquire on 64-bit ARM with atomic instructions, against what Java promises: the quirk `c2-unused-add`.
 - Loops stay as written, or have the test moved to the end, the first iteration peeled, two or four iterations unrolled in a row, or groups of two or four iterations combined under one test (in which case only the group's last store to a field is emitted). Counted loops may have no poll.
@@ -56,9 +57,28 @@ If a check in compiled code fails (null, index, division by zero, cast, or a bra
 - A lock that the thread already holds is omitted. Two consecutive locked regions on the same object become one.
 - In an object that never leaves its method, locks, volatile fields, and the constructor's fence enforce no ordering.
 - The stores that initialize a new object (its constructor's, before anything else uses the object) stay where the object is made. A later store to the same field does not replace them, and they are not placed after the object is handed on.
+- On ARM and POWER, a store-store barrier follows the allocation of an object that other threads can reach, after the stores that initialize it. A thread that finds the object in a plain field therefore sees what its constructor stored. Java itself promises this only for final fields. The barrier is left out if the constructor ends in one of its own, as with a final field.
 - Methods are inlined if everything they call can be inlined as well and they allocate no objects. Virtual methods are inlined with a check if only one target method is possible.
 - Methods that would still contain calls, or that allocate objects, are inlined if a script asks for it: `machine.compile(method, nested=1)`. HotSpot decides this by how often each call ran and how large the methods are. Inlining matters for races, since a call that stays a call holds all loads and stores in place: inlined, the stores of a constructor can come after the store that publishes the object.
 - Stack traces, `StackWalker`, and thread dumps show inlined methods whenever the thread is in a call.
+
+### Plain accesses by `Unsafe`
+
+`getInt`, `putLong` and the other plain methods of `Unsafe` are single instructions, and so are `getIntUnaligned` and its relatives. Libraries with their own buffers use them. Which other accesses can move past one, or be joined or left out across it, depends on the place:
+
+| The access is to | What it counts as |
+|---|---|
+| A field at a constant offset, in an object whose class is known, with the field's own type | The field's own access. For a volatile field it is a plain one, with no barrier |
+| An array whose type is known, at any offset and of any size | An access to an element of such an array |
+| An address outside the heap, as in `getInt(address)` or `getInt(null, address)` | A place of its own, which no field or array element shares |
+| Anything else, such as a field with another type or an object of unknown class | An access that no load or store crosses, like an opaque one |
+
+- A load from an array or from outside the heap is not made before a branch that precedes it in the program, or ahead of its loop. A load from a constant array can be.
+- A load from outside the heap is not made before the unlock of a region that precedes it, and no access outside the heap crosses the making of an object.
+- An array that may be `null`, with an offset that may be an address, is either an array access or one outside the heap. C2 decides by what it saw while the method was interpreted. That is a choice (`branch`): both, never `null`, or always `null`. With one of the last two, execution continues in the interpreter if the other case occurs.
+- A reference outside the heap, a reference in an array of numbers, and a number in an array of references stay calls.
+
+A class is known from the declared type of a parameter, a field or a method's result, from `new`, from a cast, or from a constant. OpenJ9 has [other rules](openj9.md#plain-accesses-by-unsafe).
 
 ## How it was checked
 
@@ -75,7 +95,8 @@ Our model cannot reproduce some things that real C2 may do:
 - an object that stays in its method but is stored in another such object, merged with another value, or locked across a call: it counts as escaping;
 - compiled exception handlers: here execution continues in the interpreter;
 - counted loops other than an `int` stepping up or down by a constant to a fixed limit: here they keep their polls and their iterations are not grouped;
-- inlining of an access by a `VarHandle` that is not a constant (C2 leaves a call there as well), of the bitwise modes and the acquire and release forms of `getAndAdd` and `getAndSet`, of `getAndAdd` for types other than `int` and `long`, and of plain accesses by `Unsafe`: each stays a call, which nothing moves past;
+- inlining of an access by a `VarHandle` that is not a constant (C2 leaves a call there as well), of the bitwise modes and the acquire and release forms of `getAndAdd` and `getAndSet`, and of `getAndAdd` for types other than `int` and `long`: each stays a call, which nothing moves past;
+- a store by `Unsafe` to an array or outside the heap that moves out of its loop: here it stays in the loop;
 - inlining of a method that finds its caller, such as `Class.forName`, or of one that a `MethodHandle` calls.
 
 - Adjacent small stores are not merged into one wide store. That gives nothing new to observe (they would be seen together instead of one by one).

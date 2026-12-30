@@ -34,6 +34,7 @@ from ._served import Connection, DatagramPeer, Server
 from ._replayed import Replayed, lines, mysql_packets
 from ._scripted import File, ScriptedProcess
 from ._thread import Hold, IdleLocal, Conflict, Thread, AccessSummary, Accesses
+from ._usage import ClockState, HeapUsage, MonitorState
 from ._values import Array, Call, Object, address, class_name, fields
 from ._views import View, Views
 from ._world import Access, Ended, Fault, LostUpdate, Race, Rest, Traffic, Waits, World
@@ -57,9 +58,9 @@ def debug(world: World, source: Optional[str] = None, *, line: bool = False) -> 
 
 
 __all__ = [
-    "Access", "AccessSummary", "Accesses", "Array", "CHOICES", "COMPONENTS", "Call", "Clearable", "Compiled", "Conflict",
+    "Access", "AccessSummary", "Accesses", "Array", "CHOICES", "COMPONENTS", "Call", "Clearable", "ClockState", "Compiled", "Conflict",
     "Connection", "Datagram", "DatagramPeer", "DeterminoError", "DroppedReplies", "DroppedReply", "ENDS", "Ended", "FailedSyscall", "FailedSyscalls", "Fault",
-    "File", "FileSyscall", "Flow", "Hold", "IdleLocal", "LostUpdate", "Machine", "NetworkSummary", "NotModelled", "NotReached", "Object", "Point", "PowerCut",
+    "File", "FileSyscall", "Flow", "HeapUsage", "Hold", "IdleLocal", "LostUpdate", "Machine", "MonitorState", "NetworkSummary", "NotModelled", "NotReached", "Object", "Point", "PowerCut",
     "PowerCuts", "Process", "Profile", "Race", "Replayed", "Reply", "Rest", "ScriptedProcess", "Server", "SocketState", "Sockets", "Steps",
     "Thread",
     "Traffic", "View", "Views", "Waits", "Way", "World", "address", "begins", "blocks", "changes_file", "class_name", "creates", "debug",

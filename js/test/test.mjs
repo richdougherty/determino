@@ -251,3 +251,14 @@ test("the data races of a run that was not watched", () => {
   assert.deepEqual(world.conflicts(), other.conflicts());
   assert.equal(machine.status, 0);
 });
+
+test("monitors, heap and clock as data", () => {
+  const { world, machine } = start("Till");
+  const lock = () => world.monitors().find((m) => m.owner);
+  for (let i = 0; i < 100_000 && !lock(); i++) world.run({ maxSteps: 50 });
+  assert.equal(lock().entryCount, 1);
+  assert.ok(lock().owner.name);
+  assert.ok(machine.heapUsage.used > 0 && machine.heapUsage.limit === null);
+  assert.ok(machine.clock.cycles > 0);
+  assert.equal(machine.diskLatency, 0);
+});

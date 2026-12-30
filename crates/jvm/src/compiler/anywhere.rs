@@ -10,6 +10,7 @@
 //!
 //! Simple: a store by `Unsafe` stays in its loop, as does a field's store in a method with a load of any place.
 
+use crate::compiler::directly::Base;
 use crate::compiler::flow::B;
 use crate::compiler::graph::{End, Graph, Op, Place, Slice, N};
 use crate::compiler::rewrite::{element, User};
@@ -21,10 +22,10 @@ use std::collections::BTreeMap;
 
 /// All that a load of any place may read.
 pub(super) const HEAP: Slice = Slice { place: Place::Heap, fixed: false, own: 0 };
-const NATIVE: Slice = Slice { place: Place::Native, fixed: false, own: 0 };
+pub(super) const NATIVE: Slice = Slice { place: Place::Native, fixed: false, own: 0 };
 
 /// Where a value of this kind is in arrays, by the bytecode that loads one.
-fn array_of(descriptor: &str) -> Option<u8> {
+pub(super) fn array_of(descriptor: &str) -> Option<u8> {
     Some(match descriptor.strip_prefix('[')?.as_bytes().first()? {
         b'I' => 0x2e,
         b'J' => 0x2f,
@@ -152,14 +153,15 @@ impl Graph<'_> {
     }
 
     /// Of each plain access by `Unsafe` whose object's class is known, that class.
-    pub(super) fn classes_of_bases(&self, jvm: &Jvm) -> BTreeMap<usize, u32> {
+    pub(super) fn classes_of_bases(&self, jvm: &Jvm) -> BTreeMap<usize, Base> {
         let class = |n: N| match self.number(n) {
             Some(v) => jvm.object(v).ok().map(|o| o.class),
             None => self.declared(jvm, n),
         };
         let is_known = |c: &u32| !matches!(&*jvm.classes[*c as usize].name, "java/lang/Object" | "java/lang/Class");
         let all = self.bases.iter().enumerate();
-        all.filter_map(|(i, n)| Some((i, class(*n).filter(is_known)?))).collect()
+        let known = |c| Base { class: Some(c), ..Base::default() };
+        all.filter_map(|(i, (n, _))| Some((i, known(class(*n).filter(is_known)?)))).collect()
     }
 
     /// The field or the array's elements that an access of this kind is of, and the instruction that a field has for it.
@@ -196,8 +198,8 @@ impl Graph<'_> {
         at: (usize, u32),
     ) -> Option<Option<N>> {
         let none = self.number(base) == Some(0);
-        let class = self.classes.get(&self.bases.len()).copied();
-        self.bases.push(base);
+        let class = self.classes.get(&self.bases.len()).and_then(|k| k.class);
+        self.bases.push((base, b));
         let known = class.and_then(|c| self.place_at(jvm, c, self.number(offset), e, puts));
         let (slice, ins) = match known {
             _ if none => (NATIVE, None),

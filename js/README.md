@@ -27,6 +27,7 @@ console.log(machine.console);                 // left: -60
 | `world.run({ until, hold, maxSteps, seconds })` | continues in a plain thread order; `ended.reason` says why it ended |
 | `thread.until(point)`, `.step()`, `.nextLine()`, `.calls` | operates on a single thread |
 | `machine.views("Till.balance")` | what memory has, and what each thread may load |
+| `world.monitors()`, `machine.heapUsage`, `machine.clock` | who owns, enters and waits on each monitor; heap usage by class; cycles and clocks |
 | `thread.evaluate(expression, {call, variables})` | `{type, value}` of a Java expression, such as `list.get(0).name`, in one of the thread's active calls. The methods it calls run in a copy of the world |
 | `machine.viewsAt(address)`, `machine.referencesTo(object)` | the same of what is at an address; the addresses that have a reference to an object |
 | `world.history = true`, `.undo()`, `.redo()`, `.reverseContinue(point)`, `.replayContinue(point)`, `.reverseSteps(n)`, `.replaySteps(n)` | steps back and forward through execution |

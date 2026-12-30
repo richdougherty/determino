@@ -5,10 +5,13 @@ use super::{Step, World};
 use crate::disk::system::System;
 use crate::guest::{Answer, Bytes, NetCall, Request, Stop};
 use crate::net::sockets::{Address, Kind, Socket, State, REPEATS};
-use crate::net::PacketKind;
+use crate::net::{Bandwidth, PacketKind};
 use crate::os::Machine;
 use determino_base::clock::{Clock, Deadline};
 use determino_base::ip::Ip;
+
+/// How many bytes of a connection go over a link of some bandwidth at a time: what is in a packet of Ethernet's size.
+const SEGMENT: usize = 1460;
 
 /// What can happen to what a socket has sent, and to the socket.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -103,6 +106,21 @@ impl World {
         way.due.ready(way.length(), machine.clocks.read(&machine.counter, Clock::Monotonic))
     }
 
+    /// From now on the link carries so many bytes in a second. 0: as many as there are.
+    pub(crate) fn sets_bandwidth(&mut self, from: u32, to: u32, bytes_per_second: u64) -> bool {
+        if from.max(to) as usize >= self.machines.len() || from == to {
+            return false;
+        }
+        self.stamps();
+        if bytes_per_second == 0 {
+            self.network.bandwidth.remove(&(from, to));
+        } else {
+            let busy = self.network.bandwidth.get(&(from, to)).map_or(i64::MIN, |b| b.busy);
+            self.network.bandwidth.insert((from, to), Bandwidth { bytes_per_second, busy });
+        }
+        true
+    }
+
     /// From now on what the one machine sends takes so long to the other.
     pub(crate) fn sets_latency(&mut self, from: u32, to: u32, nanoseconds: u64) -> bool {
         if from.max(to) as usize >= self.machines.len() || from == to {
@@ -121,7 +139,7 @@ impl World {
 
     /// After each step.
     pub(super) fn stamps_what_was_sent(&mut self) {
-        if !self.network.latency.is_empty() {
+        if self.network.is_timed() {
             self.stamps();
         }
     }
@@ -134,14 +152,26 @@ impl World {
         let due = |takes: i64, m: u32| if takes == 0 { i64::MIN } else { now[m as usize].saturating_add(takes) };
         for i in 0..network.travelling.len() {
             let (from, to) = (network.travelling[i].from, network.travelling[i].to);
-            let takes = network.takes(from, to);
-            network.travelling[i].due.get_or_insert(due(takes, from));
+            if network.travelling[i].due.is_none() {
+                let bytes = match &network.travelling[i].what {
+                    PacketKind::ToPort(_, b) | PacketKind::Datagram(_, _, b) => b.len(),
+                    PacketKind::Unreachable(..) => 0,
+                };
+                let at = network.arrives(from, to, bytes, now[from as usize]);
+                network.travelling[i].due = Some(at.unwrap_or(i64::MIN));
+            }
         }
         for (m, machine) in (0..).zip(&mut self.machines) {
             for s in machine.sockets.sockets.values_mut() {
                 let Some((other, _)) = s.peer.filter(|_| s.kind == Kind::Stream) else { continue };
                 let at = due(network.takes(m, other), m);
                 let length = s.way.length();
+                // Over a link of some bandwidth, in segments one after the other.
+                while network.bandwidth.contains_key(&(m, other)) && s.way.due.count() < length {
+                    let n = (length - s.way.due.count()).min(SEGMENT);
+                    let at = network.arrives(m, other, n, now[m as usize]).expect("it takes time");
+                    s.way.due.stamp(s.way.due.count() + n, at);
+                }
                 s.way.due.stamp(length, at);
                 if s.way.reset {
                     s.way.reset_due.get_or_insert(at);

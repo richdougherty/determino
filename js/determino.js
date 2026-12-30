@@ -211,6 +211,20 @@ export class World {
     return this.#native.traffic();
   }
 
+  /** The monitors that a thread owns, is blocked entering, or waits on. */
+  monitors() {
+    const thread = (who) => who && this.thread(who.join("/"));
+    return this.#native.monitors().map((l) => ({
+      process: this.machine(l.machine).process(l.process),
+      object: l.object,
+      owner: thread(l.owner),
+      virtualOwner: l.virtual_owner,
+      entryCount: l.entry_count,
+      blocked: l.blocked.map(thread),
+      waiting: l.waiting.map(thread),
+    }));
+  }
+
   races() {
     return this.conflicts().races;
   }
@@ -466,6 +480,22 @@ export class Machine {
   /** The power fails and the machine starts again, with what the disk had by then. */
   failPower() {
     this.world.step(`power ${this.number}`);
+  }
+
+  /** Bytes used, their peak, the limit (null: none), and `allocationStats`: [objects, bytes] allocated for each class since the start. */
+  get heapUsage() {
+    return this.world.native.heapUsage(this.number, this.processNumber);
+  }
+
+  /** Processor cycles, and both clocks in nanoseconds. */
+  get clock() {
+    const c = this.world.native.clock(this.number);
+    return { cycles: c.cycles, hertz: c.hertz, cyclesPerStep: c.cycles_per_step, monotonic: c.monotonic, wallClock: c.wall_clock };
+  }
+
+  /** In nanoseconds. */
+  get diskLatency() {
+    return this.world.native.diskLatency(this.number);
   }
 
   look(component) {

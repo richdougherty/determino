@@ -68,7 +68,7 @@ class Keys(unittest.TestCase):
         shown = self.drawn(100, 24)
         self.assertNotIn("…", shown)
         groups = [line[1:].split()[0] for line in shown.splitlines()[2:] if line[1:2].strip()]
-        self.assertEqual(groups[:6], ["RUN", "STEP", "LOOK", "BREAKPOINTS", "FAULTS", "OTHER"])
+        self.assertEqual(groups[:6], ["RUN", "REVERSE", "VIEW", "BREAKPOINTS", "FAULTS", "OTHER"])
         self.assertIn("q  quit", shown)
         self.assertIn(" KEYS  line 1 of 20 ", shown)
 
@@ -260,7 +260,7 @@ class Keys(unittest.TestCase):
     def test_a_field_that_threads_have_differently_is_shown(self):
         self.screen("Waits", memory="x86", args="spins")
         # Its store waits in the processor's buffer: only for a volatile one it wouldn't.
-        self.assertIn("  the same for every thread ", self.after())
+        self.assertIn("  same value in all threads ", self.after())
         self.assertRegex(self.after("m"), r"ready = 0 *\n(.|\n)*main: 0")
 
     def test_a_program_that_goes_on_is_paused(self):
@@ -432,12 +432,12 @@ class Keys(unittest.TestCase):
 
     def test_moments_are_kept_and_gone_back_to(self):
         self.screen()
-        self.assertIn("none yet: K keeps this moment", self.after("k"))
+        self.assertIn("none: K saves one", self.after("k"))
         self.assertIn("kept as 1", self.after("escape", "n", "K"))
         self.after("n", ":keep later")
         steps = self.it.steps_done
         kept = self.after("n", "k")
-        self.assertRegex(kept, rf" KEPT MOMENTS  now after \d+ steps *\n>1 +after \d+ steps *\n later +after {steps} steps")
+        self.assertRegex(kept, rf" SNAPSHOTS  now at step \d+ *\n>1 +after \d+ steps *\n later +after {steps} steps")
         # Back at a kept moment, the list closes and the source shows where that is.
         self.assertRegex(self.after("down", "enter"), r"▶  31 ")
         self.assertEqual(self.it.steps_done, steps)
@@ -481,9 +481,9 @@ class Keys(unittest.TestCase):
 
     def test_the_list_of_changes_and_who_made_them(self):
         self.screen()
-        self.assertIn("nothing has been done yet", self.after("D"))
+        self.assertIn("no command has changed anything yet", self.after("D"))
         shown = self.after("D", "n", "n", "n", "n", "n", "s", "n", "n", "D")
-        self.assertRegex(shown, r"\n CHANGES  of the last move, \d+ steps  line 1 of 4 ")
+        self.assertRegex(shown, r"\n CHANGES  since the last command, \d+ steps  line 1 of 4 ")
         stored = r'shop\.Till@\d+\.balance = 1 \(was 0\)'
         self.assertRegex(shown, r'\n>MEMORY *\n   ' + stored + r'  by 0/0/0 "main" at shop\.Till\.pay:15, step \d+ *\n THREADS *\n')
         self.assertRegex(shown, r"\n   0/0/0 main: shop\.Till\.pay:15 -> shop\.Till\.pay:17 *\n")
@@ -511,7 +511,7 @@ class Keys(unittest.TestCase):
 
     def test_without_observing_nobody_is_named(self):
         self.screen(observe=False)
-        self.assertIn("this.balance = 0: not observed: `observe on` notes it from then on", self.after("n", "n", "n", "s", ":who this.balance"))
+        self.assertIn("this.balance = 0: not recorded: `observe on` records from now on", self.after("n", "n", "n", "s", ":who this.balance"))
         self.assertRegex(self.after(":until shop.Till:36", "n", "D"), r"balance = 103 \(was 3\) *\n")
         # Switched on, it notes what is done from then on, also when that is done again.
         self.assertRegex(self.after("escape", ":observe on", "N", "n", "D"), r'balance = 103 \(was 3\)  by 0/0/0 "main" at shop\.Till\.pay:15, step ')
@@ -526,7 +526,7 @@ class Keys(unittest.TestCase):
     def test_a_fault_is_chosen_from_the_list_and_undone(self):
         self.screen()
         faults = self.after("n", "F")
-        self.assertIn(" FAULTS  that can be done now  line 2 of ", faults)
+        self.assertIn(" FAULTS  available now  line 2 of ", faults)
         # A machine with Windows has no signal.
         self.assertRegex(faults, r"PROCESS  .*\n(. +signal 0/0/15 +\S.*\n)?. +kill 0/0 +\S.*\n MACHINE  .*\n +power 0 +power failure")
         self.it.lines["FAULTS"] = [f and f["step"] for f in self.it.row_faults].index("kill 0/0")
@@ -539,7 +539,7 @@ class Keys(unittest.TestCase):
         self.assertRegex(back, r"\n.? +kill 0/0 +\S")
         self.assertIn("did: power 0 power failure", self.after("end", "enter"))
         self.assertRegex(self.after("backspace", "F"), r"▶  30 ")
-        self.assertIn("F  FAULTS: the faults that can be done now", self.after("?", "end"))
+        self.assertIn("F  FAULTS: list the faults that can be injected", self.after("?", "end"))
 
     def test_cut_links_and_packets_on_their_way_are_on_the_page_of_the_network(self):
         w = determino.World()
@@ -567,7 +567,7 @@ class Keys(unittest.TestCase):
         self.assertEqual(("packet 1," in lost, "packet 2," in lost), (False, True))
         self.assertIn("cut 2 links: 0/1, 1/0", self.after(":partition 0 1"))
         self.assertRegex(self.after(), r"\n\*  link 0 m0 to 1 m1: cut")
-        self.assertRegex(self.after("8"), r".NOT ON DISK YET *\n +every write is on disk at once")
+        self.assertRegex(self.after("8"), r".UNSYNCED WRITES *\n +every write is on disk at once")
 
     def test_keys_are_named_in_a_line_of_text(self):
         self.assertEqual(keys_of("n n 3 down enter :look disk"), ["n", "n", "3", "down", "enter", *":look disk", "enter"])
@@ -591,7 +591,7 @@ class Keys(unittest.TestCase):
         self.assertEqual((p.returncode, p.stderr), (0, ""))
         self.assertIn("│* i = 1", p.stdout)
         # Observing is on, unless the command line says otherwise: to the screen, and to the line debugger.
-        for more, said in (([], "observing is on"), (["--no-observe"], "observing is off")):
+        for more, said in (([], "recording is on"), (["--no-observe"], "recording is off")):
             p = subprocess.run([sys.executable, "-m", "determino", "--print", "--size", "100x30", "--keys", ":observe", *more, *given],
                                capture_output=True, text=True, encoding="utf-8", env=environment())
             self.assertEqual((p.returncode, p.stderr), (0, ""))

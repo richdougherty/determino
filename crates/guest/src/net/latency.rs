@@ -1,5 +1,5 @@
-//! How long a link takes: what was sent over it can arrive once that time has gone by on the clock of the machine that sent
-//! it. When that is stands beside what was sent, so a change of a link's latency is for what is sent from then on.
+//! How long a link takes, by its latency and its bandwidth: what was sent over it can arrive once that time has gone by on
+//! the clock of the machine that sent it. When that is stands beside what was sent, so a change of the link is for what is sent from then on.
 
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
@@ -28,7 +28,7 @@ impl Due {
         }
     }
 
-    fn count(&self) -> usize {
+    pub fn count(&self) -> usize {
         self.0.iter().map(|(n, _)| n).sum()
     }
 

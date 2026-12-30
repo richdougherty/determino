@@ -104,7 +104,7 @@ A class is known from the declared type of a parameter or a field, from `new`, o
 
 An access that is not at a multiple of its size is made in parts, as in the interpreter. Each part is as large as the address allows, and other threads can see the parts in any order.
 
-HotSpot's C2 has other rules, which are not built: with HotSpot, a plain access by `Unsafe` is a call that nothing crosses.
+HotSpot's C2 has [other rules](compiler.md#plain-accesses-by-unsafe).
 
 ### Joined regions
 

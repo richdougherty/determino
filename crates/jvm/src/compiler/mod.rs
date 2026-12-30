@@ -8,6 +8,7 @@
 
 mod access;
 mod anywhere;
+mod directly;
 pub(crate) mod flow;
 pub mod graph;
 mod j9;
@@ -16,14 +17,14 @@ mod regions;
 pub(crate) mod rewrite;
 
 use crate::compiler::flow::{Tree, B};
-use crate::compiler::graph::{Draw, End, Exit, Graph, Op, Slice, N};
+use crate::compiler::graph::{Draw, End, Exit, Graph, Op, Place, Slice, N};
 use crate::compiler::rewrite::User;
 use crate::guest::{stop, Stop};
 pub use crate::jvm::compiled::{About, Choice, Compiled};
 use crate::jvm::compiled::{From, Ready, ReadyFrame};
 use crate::jvm::link::Found;
 use crate::jvm::{Check, Element, Frame, Init, Ins, Jvm, Method, Switch, Thread, Trouble};
-use crate::memory::hotspot::{FullBarriers, Runs};
+use crate::memory::hotspot::{FullBarriers, Runs, Stays};
 use crate::memory::{Memory, Order};
 use crate::quirks::Quirk;
 use std::collections::{BTreeMap, BTreeSet};
@@ -101,7 +102,9 @@ impl Placed {
                     User::Joins(w, _) => g.nodes[w].op == Op::Phi(Some(s)),
                     // A call that isn't taken in.
                     User::End(b) => {
-                        s.is_held() && matches!(g.blocks[b].end, End::Call(i, ..) if !matches!(i, Ins::New(_) | Ins::NewArray(_) | Ins::Lambda(..)))
+                        let makes = |i| matches!(i, Ins::New(_) | Ins::NewArray(_) | Ins::Lambda(..));
+                        s.is_held()
+                            && matches!(g.blocks[b].end, End::Call(i, ..) if !makes(i) || g.changes_native(s, i))
                     }
                 })
                 .collect()
@@ -206,6 +209,9 @@ struct Writer<'a> {
     thrown: BTreeMap<u32, u32>,
 }
 
+/// The barrier behind an allocation, among what a block does.
+const BARRIER: N = N::MAX;
+
 /// Of an access to an array: which kind.
 fn of_array(g: &Graph, n: N) -> Option<Slice> {
     match g.nodes[n].op {
@@ -290,8 +296,13 @@ impl Writer<'_> {
             all.extend(g.nodes[n].states.iter().filter(|x| here.contains(x) && acts(x)));
             needs.entry(n).or_default().extend(all);
         }
-        // Behind a lock's exit stays all but loads. The numbers are in the program's order.
-        for &n in left.iter().filter(|n| matches!(g.nodes[**n].op, Op::Store(..) | Op::Wide(_) | Op::Free)) {
+        // Behind a lock's exit stays all but loads from the heap. The numbers are in the program's order.
+        let stays = |n: &N| match g.nodes[*n].op {
+            Op::Store(..) | Op::Wide(_) | Op::Free => true,
+            Op::Load(_, s) => g.changes_native(s, Ins::Leave),
+            _ => false,
+        };
+        for &n in left.iter().filter(|n| stays(n)) {
             let exits = left.iter().filter(|m| **m < n && g.nodes[**m].op == Op::Free);
             needs.get_mut(&n).expect("it acts here").extend(exits);
         }
@@ -325,11 +336,22 @@ impl Writer<'_> {
         if !vectors.is_empty() {
             needs = others;
         }
+        let barrier = self.barrier_of_new(jvm, b);
+        if barrier.is_some() {
+            let made = |n: &&N| {
+                matches!(g.nodes[**n].op, Op::Store(..)) && g.is_of_its_objects_making(**n, &self.placed.users)
+            };
+            let before: BTreeSet<N> = left.iter().filter(made).copied().collect();
+            for &n in left.iter().filter(|n| !before.contains(n) && !matches!(g.nodes[**n].op, Op::Load(..))) {
+                needs.get_mut(&n).expect("it acts here").insert(BARRIER);
+            }
+            needs.insert(BARRIER, before);
+        }
         // Each is an instruction, for one access or for several.
         let mut left: Vec<Vec<N>> = {
             let is_in_one = |n: &N| vectors.iter().any(|v| v.contains(n));
             let alone = left.iter().copied().filter(|n| !is_in_one(n)).map(|n| vec![n]);
-            alone.chain(vectors.iter().cloned()).collect()
+            alone.chain(vectors.iter().cloned()).chain(barrier.map(|_| vec![BARRIER])).collect()
         };
         left.sort_by_key(|v| v.iter().min().copied());
         let mut done = BTreeSet::new();
@@ -341,7 +363,8 @@ impl Writer<'_> {
             }
             // What has no instruction is nothing to choose, nor are fences: nothing that isn't done can pass them.
             // When its own object is made nobody can see.
-            let wide = ready.iter().position(|v| matches!(g.nodes[v[0]].op, Op::Wide(_) | Op::Own(_)));
+            let wide =
+                ready.iter().position(|v| v[0] == BARRIER || matches!(g.nodes[v[0]].op, Op::Wide(_) | Op::Own(_)));
             let i = wide.unwrap_or_else(|| {
                 draw.pick(About::Next, ready.len(), || {
                     let name = |v: &[N]| match v {
@@ -353,12 +376,46 @@ impl Writer<'_> {
             });
             let these = (*ready.get(i).expect("something is always ready")).clone();
             match these[..] {
+                [BARRIER] => self.write(jvm, barrier.expect("it is there"), Ins::StoreFence(Stays::Stores)),
                 [n] => self.does(jvm, b, n),
                 _ => self.does_vector(jvm, b, &these),
             }
             left.retain(|v| *v != these);
             done.extend(these);
         }
+    }
+
+    /// Where the block before has made an object that other threads can come by, C2 has a barrier of stores behind the
+    /// allocation, which the stores of the object's making are part of. On x86 that is nothing. There is none if the
+    /// constructor ends in one of its own. Simple: any such constructor in the method counts, and an object that is only
+    /// handed to a call counts as one that stays.
+    fn barrier_of_new(&self, jvm: &Jvm, b: B) -> Option<(usize, u32)> {
+        let g = self.g;
+        if g.by_statements || matches!(&*jvm.architecture, "amd64" | "i386") {
+            return None;
+        }
+        // `Object`'s constructor asks whether the class has a finalizer: the stores come behind that.
+        let asks = |b: B| matches!(g.blocks[b].end, End::Branch(Ins::Unless(Check::NotFinalized, _), ..));
+        let [mut before] = g.blocks[b].before[..] else { return None };
+        while asks(before) {
+            let [earlier] = g.blocks[before].before[..] else { return None };
+            before = earlier;
+        }
+        if asks(b) {
+            return None;
+        }
+        let End::Call(Ins::New(_) | Ins::NewArray(_), ..) = g.blocks[before].end else { return None };
+        let is_it = |n: &N| g.nodes[*n].op == Op::Result && g.nodes[*n].block == before;
+        let is_final = |n: &N| g.nodes[*n].op == Op::Wide(Some(Ins::StoreFence(Stays::Final)));
+        let is_there = |n: &N| self.placed.block.contains_key(n);
+        let is_seen = |n: N| match g.nodes[n].op {
+            Op::Store(..) => g.nodes[n].of[g.places(n)..].iter().any(is_it),
+            _ => false,
+        };
+        let is_returned = |b: &B| matches!(&g.blocks[*b].end, End::Return(_, of) if of.iter().any(is_it));
+        let seen =
+            (0..g.nodes.len()).any(|n| is_there(&n) && is_seen(n)) || self.placed.tree.order.iter().any(is_returned);
+        (seen && !self.placed.block.keys().any(is_final)).then_some(g.blocks[before].at)
     }
 
     /// Where several turns of a loop have become one, C2 makes vector instructions of their accesses to an array: of the same
@@ -417,10 +474,18 @@ impl Writer<'_> {
         let g = self.g;
         let here: BTreeSet<N> = left.iter().copied().collect();
         let of_array = |n: N| of_array(g, n);
+        // By `Unsafe` it may be any of the elements.
+        let may_be_any = |n: N| {
+            matches!(
+                g.nodes[n].op,
+                Op::Load(Ins::GetAt(..), Slice { place: Place::Array(_), .. })
+                    | Op::Store(Ins::PutAt(..), Slice { place: Place::Array(_), .. })
+            )
+        };
         for &n in left {
             let node = &g.nodes[n];
             let states = match node.op {
-                Op::Load(..) | Op::Store(..) if of_array(n).is_some() => &node.states[..1],
+                Op::Load(..) | Op::Store(..) if of_array(n).is_some() || may_be_any(n) => &node.states[..1],
                 Op::Wide(_) => &node.states[..],
                 _ => continue,
             };
@@ -437,7 +502,13 @@ impl Writer<'_> {
                             _ => None,
                         });
                         let of_it = |l: &N| of_array(n).is_none() || of_array(*l) == of_array(n);
-                        all.extend(reads.filter(|l| *l != n && of_it(l) && of_array(*l).is_some() && holds(*l)));
+                        let holds = |l: &N| of_array(*l).is_some() && of_it(l) && holds(*l) || may_be_any(*l);
+                        all.extend(reads.filter(|l| *l != n && holds(l)));
+                    }
+                    if may_be_any(state) && here.contains(&state) {
+                        all.insert(state);
+                        state = g.nodes[state].states[0];
+                        continue;
                     }
                     if slice.is_none() {
                         break;

@@ -63,7 +63,7 @@ Threads have two identifiers. `threadId` is the integer used by DAP, numbered fr
 | `exceptionInfo` | Returns the exception that a thread is about to throw |
 | `source` | Returns the text of a program source file by `source.path` |
 
-Supported events are `initialized`, `stopped`, `output`, `thread`, `breakpoint`, `exited`, `terminated`, and `worldProgress`. During a long run, a `worldProgress` event arrives every two million steps with `steps`, the number of steps the run has taken, and the debugger answers a `pause` between two of them. All threads stop together, so `stopped` always has `allThreadsStopped: true`. When nothing more can happen, `stopped` has reason `pause`, description `Nothing more can happen`, and `text` explaining [why](../guides/debugger.md#see-why-a-run-stops).
+Supported events are `initialized`, `stopped`, `output`, `thread`, `breakpoint`, `exited`, `terminated`, and `worldProgress`. During a long run, a `worldProgress` event arrives every two million steps with `steps`, the number of steps the run has taken, and the debugger answers a `pause` between two of them. All threads stop together, so `stopped` always has `allThreadsStopped: true`. When nothing more can happen, `stopped` has reason `pause`, description `No more steps possible`, and `text` explaining [why](../guides/debugger.md#see-why-a-run-stops).
 
 ### Launch arguments
 
@@ -93,7 +93,7 @@ Requests that accept `before` take `before: true` to query the world as it was b
 | `worldLook` | `components`: a list of names, as for `look`; `machine`; `before` | `texts`: one text for each component |
 | `worldState` | `path`, `depth`, `before` | `value`: the world's own state at the path, as for `state` |
 | `worldChanges` | `name`: a kept moment (optional); `all`: `true` to include JDK classes | `rows`: changes from the last move, or differences from the kept moment. Each row has `text` and `kind` (`head`, `memory`, `object`, `thread`, `console`, or `more`). Without `all`, values and objects of JDK classes are counted in a row of kind `more`. Rows of kind `memory` or `object` also have `machine`, `process`, and `address`. `back`: whether the last move went back. `steps`: how many steps it took |
-| `worldOrigin` | `machine`, `process`, `address`; `made`: `true` for who made the object | `shown`: the answer in words. `observed`: whether observing is on. `thread` and `step`, if known |
+| `worldOrigin` | `machine`, `process`, `address`; `made`: `true` for who made the object | `shown`: the answer in words. `observed`: whether recording is on. `thread` and `step`, if known |
 | `worldMemory` | `machine`; `threadId`, optional; `before` | `parts`: program memory contents, each part with `heading` and `text`. The first part lists the static fields of non-JDK classes. The second lists the objects reachable from those static fields and the thread's locals, one line per field |
 | `worldObjects` | `className`, as named in the heap's class list (`shop.Till`, `int[]`); `machine`; `process` | `objects`: instances of the class, oldest first, each with `address`, `shown` (such as `shop.Till@449696`, with its tag), and `made` (who made it and where, if observed). `more`: whether more than the 1000 returned objects exist |
 | `worldObject` | `address`; `machine`; `process` | `lines`: the object and each of its fields or first elements, as `print` writes them |

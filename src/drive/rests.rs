@@ -15,6 +15,9 @@ pub enum ThreadState {
     TimedWaiting,
 }
 
+/// JVMTI's bit of a thread that is blocked entering a monitor.
+pub(super) const BLOCKED: i64 = 0x400;
+
 impl ThreadState {
     /// As `Thread.State` writes it: `TIMED_WAITING`.
     pub fn name(self) -> &'static str {
@@ -94,7 +97,7 @@ impl World {
             for (p, process) in (0..).zip(&machine.processes) {
                 for (t, status, what, owner) in process.threads_waits() {
                     let state = match status {
-                        s if s & 0x400 != 0 => ThreadState::Blocked,
+                        s if s & BLOCKED != 0 => ThreadState::Blocked,
                         s if s & 0x20 != 0 => ThreadState::TimedWaiting,
                         s if s & 0x10 != 0 => ThreadState::Waiting,
                         _ => ThreadState::Runnable,

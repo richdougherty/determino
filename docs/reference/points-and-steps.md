@@ -69,6 +69,7 @@ Name classes with or without their package, and nested classes as `Outer$Inner`.
 | `damage n` \* | datagram `n` arrives with a [wrong checksum](emulated/network.md#damaged-datagrams), on Linux |
 | `cut a/b`, `mend a/b` \* | nothing gets from machine `a` to `b`; `mend` allows traffic again |
 | `latency a/b/n` \* | what machine `a` sends to `b` from now on takes `n` nanoseconds; 0 removes the latency |
+| `bandwidth a/b/n` \* | the link from machine `a` to `b` carries `n` bytes per second from now on; 0 removes the limit |
 | **Disk** | |
 | `partly m/p/t/n` \* | on Linux: the thread performs the next `n` bytes of the file read or write it stands before, and stays [in the middle of it](emulated/files.md#in-the-middle-of-a-write) |
 | `send m/n`, `page m/n/p`, `commit m`, `written m/n` | the disk performs a waiting operation: see [files](emulated/files.md) |

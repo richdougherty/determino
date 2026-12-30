@@ -233,6 +233,39 @@ class Net(unittest.TestCase):
         with self.assertRaises(ValueError):
             w.set_latency(a, a, 1)
 
+    def test_a_link_of_some_bandwidth_sends_one_after_the_other(self):
+        w = determino.World()
+        a, b = w.toy("exit\n"), w.toy("exit\n")
+        listener = b.scripted_process("b").listen(80)
+        caller = a.scripted_process("a")
+        clients, servers = [], []
+        for _ in range(2):
+            caller.connect(80, b, now=False)
+            w.run()
+            clients.append(caller.answer())
+            servers.append(listener.accept())
+        w.set_bandwidth(a, b, 1000)
+        w.set_latency(a, b, 0.5)
+        start = a.monotonic_time
+        clients[0].write(b"x" * 2000)
+        clients[1].write(b"y" * 1000)
+        came = []
+        while len(came) < 3000:
+            w.run(max_steps=1)
+            for s in servers:
+                try:
+                    data = s.read()
+                except determino.NotReached:
+                    continue
+                came += [(bytes([c]), round(a.monotonic_time - start, 3)) for c in data]
+        # The first in two segments, and the second connection waits for the link.
+        self.assertEqual(sorted(set(came), key=lambda c: c[1]), [(b"x", 1.96), (b"x", 2.5), (b"y", 3.5)])
+        self.assertIn("latency 500 ms, bandwidth 1000 bytes/s", a.look("links"))
+        w.set_bandwidth(a, b, None)
+        self.assertNotIn("bandwidth", a.look("links"))
+        with self.assertRaises(ValueError):
+            w.set_bandwidth(a, b, 0)
+
     def test_cut_and_mend_take_a_connection_that_is_cut_one_way(self):
         w = determino.World()
         a, b = w.toy("exit\n"), w.toy("exit\n")

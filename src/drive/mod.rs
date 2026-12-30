@@ -23,6 +23,7 @@ mod show;
 mod sockets;
 pub mod state;
 mod touches;
+mod usage;
 pub mod views;
 
 pub use differs::*;
@@ -41,6 +42,7 @@ pub use setup::*;
 pub use show::COMPONENTS;
 pub use sockets::{SocketState, Undelivered};
 pub use touches::Touch;
+pub use usage::{ClockState, HeapUsage, MonitorState};
 
 use crate::compiler::graph::Choice;
 use crate::disk::Error;
@@ -394,7 +396,7 @@ impl World {
         let Step::Thread(m, ..) = s else { return self.deliver_all() };
         let now = Some((m, self.machines[m as usize].served.0));
         // What is late can arrive after any step, as time goes by.
-        if *served == now && self.network.latency.is_empty() {
+        if *served == now && !self.network.is_timed() {
             return Ok(0);
         }
         *served = now;

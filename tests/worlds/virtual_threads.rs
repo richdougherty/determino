@@ -191,7 +191,7 @@ fn a_platform_thread_is_stranded_behind_a_virtual_one_that_was_told_and_has_no_c
         assert_eq!(w.console(0), if ends { "had it\n" } else { "" }, "{main}");
         if !ends {
             let locks = w.look("locks", 0).unwrap();
-            assert!(locks.contains("is told"), "{locks}");
+            assert!(locks.contains("next: "), "{locks}");
         }
     }
 }
