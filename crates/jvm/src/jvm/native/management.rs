@@ -9,6 +9,9 @@ use Ins::*;
 
 impl Jvm {
     pub(super) fn management_native(&mut self, class: &str, method: &str) -> Option<Vec<Ins>> {
+        if let Some(code) = self.notices_native(class, method) {
+            return Some(code);
+        }
         Some(match (class, method) {
             // The machine has this much; nothing here fills it.
             ("com/sun/management/internal/OperatingSystemImpl", "initialize0()V") => vec![Return],
@@ -50,14 +53,6 @@ impl Jvm {
                     None => vec![Const(0), ReturnValue],
                 })
             }
-            // The bean itself knows its limits and compares them when it is asked. Simple: nobody is told when one is passed.
-            (
-                "sun/management/MemoryPoolImpl",
-                "setUsageThreshold0(JJ)V"
-                | "setCollectionThreshold0(JJ)V"
-                | "setPoolUsageSensor(Lsun/management/Sensor;)V"
-                | "setPoolCollectionSensor(Lsun/management/Sensor;)V",
-            ) => vec![Return],
             ("sun/management/MemoryPoolImpl", m) if m.starts_with("getMemoryManagers0()") => {
                 self.of_pool(|jvm, pool| {
                     let its = jvm.managers_of(pool);
@@ -78,10 +73,6 @@ impl Jvm {
             }),
             // It is one step here, however much there is.
             ("sun/management/GarbageCollectorImpl", "getCollectionTime()J") => vec![ConstWide(0), ReturnWide],
-            // Simple: nobody is told of a collection.
-            ("com/sun/management/internal/GarbageCollectorExtImpl", m) if m.starts_with("setNotificationEnabled(") => {
-                vec![Return]
-            }
             ("com/sun/management/internal/Flag", "initialize()V") => vec![Return],
             ("com/sun/management/internal/Flag", "getInternalFlagCount()I") => {
                 vec![Const(self.how_many_options()), ReturnValue]

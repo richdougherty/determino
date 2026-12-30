@@ -50,6 +50,8 @@ pub struct Thread {
     found: Option<Ins>,
     /// Its stack is at its end, but this frame may finish: then the error comes.
     pub(crate) reserved: Option<u32>,
+    /// What it is telling the program.
+    pub(crate) notice: Option<Box<crate::jvm::collectors::Notice>>,
     /// What it does now fails: whoever drives wants it so.
     pub(crate) fails: bool,
     /// How much stack it has. See `jvm/limits.rs`.
@@ -256,6 +258,7 @@ impl Thread {
             first: None,
             found: None,
             reserved: None,
+            notice: None,
             fails: false,
             stack: Stack::asked(stack),
         }
@@ -2638,6 +2641,7 @@ impl Thread {
             Ins::MostOfPart(holds) => self.push_of(true, jvm.held(holds).1 as i64),
             Ins::Left(holds) => self.push_of(true, jvm.left(holds) as i64),
             Ins::MostAnew(holds) => jvm.most_anew(holds),
+            Ins::Notice(told) => self.notices(jvm, told)?,
             Ins::Collections => self.push_of(true, jvm.collected.times as i64),
             Ins::ClassesLoaded(gone) => {
                 let all = (0..).zip(jvm.classes.iter()).filter(|(_, c)| c.file.is_some());

@@ -1,0 +1,45 @@
+PS MarkSweep null
+PS Scavenge null
+-- collected
+com.sun.management.gc.notification true PS Scavenge, PS Scavenge, end of minor GC, System.gc(), 1, [CodeHeap 'non-nmethods', CodeHeap 'non-profiled nmethods', CodeHeap 'profiled nmethods', Compressed Class Space, Metaspace, PS Eden Space, PS Old Gen, PS Survivor Space]truetrue[GcThreadCount, duration, endTime, id, memoryUsageAfterGc, memoryUsageBeforeGc, startTime] by Notification Thread true 9 system handed
+com.sun.management.gc.notification true PS MarkSweep, PS MarkSweep, end of major GC, System.gc(), 1, [CodeHeap 'non-nmethods', CodeHeap 'non-profiled nmethods', CodeHeap 'profiled nmethods', Compressed Class Space, Metaspace, PS Eden Space, PS Old Gen, PS Survivor Space]truetrue[GcThreadCount, duration, endTime, id, memoryUsageAfterGc, memoryUsageBeforeGc, startTime] by Notification Thread true 9 system handed
+-- collected
+com.sun.management.gc.notification true PS Scavenge, PS Scavenge, end of minor GC, System.gc(), 2, [CodeHeap 'non-nmethods', CodeHeap 'non-profiled nmethods', CodeHeap 'profiled nmethods', Compressed Class Space, Metaspace, PS Eden Space, PS Old Gen, PS Survivor Space]truetrue[GcThreadCount, duration, endTime, id, memoryUsageAfterGc, memoryUsageBeforeGc, startTime] by Notification Thread true 9 system handed
+com.sun.management.gc.notification true PS MarkSweep, PS MarkSweep, end of major GC, System.gc(), 2, [CodeHeap 'non-nmethods', CodeHeap 'non-profiled nmethods', CodeHeap 'profiled nmethods', Compressed Class Space, Metaspace, PS Eden Space, PS Old Gen, PS Survivor Space]truetrue[GcThreadCount, duration, endTime, id, memoryUsageAfterGc, memoryUsageBeforeGc, startTime] by Notification Thread true 9 system handed
+PS MarkSweep 2 7
+PS Scavenge 2 7
+-- a limit of 1
+java.management.memory.threshold.exceeded Memory usage exceeds usage threshold, PS Old Gen, 1, true by Notification Thread true 9 systemnull
+PS Old Gen true 1 false 0
+-- collected
+com.sun.management.gc.notification false PS Scavenge, PS Scavenge, end of minor GC, System.gc(), 3, [CodeHeap 'non-nmethods', CodeHeap 'non-profiled nmethods', CodeHeap 'profiled nmethods', Compressed Class Space, Metaspace, PS Eden Space, PS Old Gen, PS Survivor Space]truetrue[GcThreadCount, duration, endTime, id, memoryUsageAfterGc, memoryUsageBeforeGc, startTime] by Notification Thread true 9 system handed
+com.sun.management.gc.notification true PS MarkSweep, PS MarkSweep, end of major GC, System.gc(), 3, [CodeHeap 'non-nmethods', CodeHeap 'non-profiled nmethods', CodeHeap 'profiled nmethods', Compressed Class Space, Metaspace, PS Eden Space, PS Old Gen, PS Survivor Space]truetrue[GcThreadCount, duration, endTime, id, memoryUsageAfterGc, memoryUsageBeforeGc, startTime] by Notification Thread true 9 system handed
+-- still
+PS Old Gen true 1 false 0
+-- 20 million
+PS Old Gen false 1 false 0
+-- with an array of 30 million
+java.management.memory.threshold.exceeded Memory usage exceeds usage threshold, PS Old Gen, 2, true by Notification Thread true 9 systemnull
+com.sun.management.gc.notification true PS Scavenge, PS Scavenge, end of minor GC, System.gc(), 4, [CodeHeap 'non-nmethods', CodeHeap 'non-profiled nmethods', CodeHeap 'profiled nmethods', Compressed Class Space, Metaspace, PS Eden Space, PS Old Gen, PS Survivor Space]truetrue[GcThreadCount, duration, endTime, id, memoryUsageAfterGc, memoryUsageBeforeGc, startTime] by Notification Thread true 9 system handed
+com.sun.management.gc.notification true PS MarkSweep, PS MarkSweep, end of major GC, System.gc(), 4, [CodeHeap 'non-nmethods', CodeHeap 'non-profiled nmethods', CodeHeap 'profiled nmethods', Compressed Class Space, Metaspace, PS Eden Space, PS Old Gen, PS Survivor Space]truetrue[GcThreadCount, duration, endTime, id, memoryUsageAfterGc, memoryUsageBeforeGc, startTime] by Notification Thread true 9 system handed
+-- then
+PS Old Gen true 2 false 0
+-- without it
+com.sun.management.gc.notification true PS Scavenge, PS Scavenge, end of minor GC, System.gc(), 5, [CodeHeap 'non-nmethods', CodeHeap 'non-profiled nmethods', CodeHeap 'profiled nmethods', Compressed Class Space, Metaspace, PS Eden Space, PS Old Gen, PS Survivor Space]truetrue[GcThreadCount, duration, endTime, id, memoryUsageAfterGc, memoryUsageBeforeGc, startTime] by Notification Thread true 9 system handed
+com.sun.management.gc.notification true PS MarkSweep, PS MarkSweep, end of major GC, System.gc(), 5, [CodeHeap 'non-nmethods', CodeHeap 'non-profiled nmethods', CodeHeap 'profiled nmethods', Compressed Class Space, Metaspace, PS Eden Space, PS Old Gen, PS Survivor Space]truetrue[GcThreadCount, duration, endTime, id, memoryUsageAfterGc, memoryUsageBeforeGc, startTime] by Notification Thread true 9 system handed
+-- then
+PS Old Gen false 2 false 0
+-- a limit after collections
+PS Old Gen false 2 true 0
+-- collected
+com.sun.management.gc.notification true PS Scavenge, PS Scavenge, end of minor GC, System.gc(), 6, [CodeHeap 'non-nmethods', CodeHeap 'non-profiled nmethods', CodeHeap 'profiled nmethods', Compressed Class Space, Metaspace, PS Eden Space, PS Old Gen, PS Survivor Space]truetrue[GcThreadCount, duration, endTime, id, memoryUsageAfterGc, memoryUsageBeforeGc, startTime] by Notification Thread true 9 system handed
+java.management.memory.collection.threshold.exceeded Memory usage exceeds collection usage threshold, PS Old Gen, 1, true by Notification Thread true 9 systemnull
+com.sun.management.gc.notification true PS MarkSweep, PS MarkSweep, end of major GC, System.gc(), 6, [CodeHeap 'non-nmethods', CodeHeap 'non-profiled nmethods', CodeHeap 'profiled nmethods', Compressed Class Space, Metaspace, PS Eden Space, PS Old Gen, PS Survivor Space]truetrue[GcThreadCount, duration, endTime, id, memoryUsageAfterGc, memoryUsageBeforeGc, startTime] by Notification Thread true 9 system handed
+-- then
+PS Old Gen false 2 true 1
+-- again
+com.sun.management.gc.notification true PS Scavenge, PS Scavenge, end of minor GC, System.gc(), 7, [CodeHeap 'non-nmethods', CodeHeap 'non-profiled nmethods', CodeHeap 'profiled nmethods', Compressed Class Space, Metaspace, PS Eden Space, PS Old Gen, PS Survivor Space]truetrue[GcThreadCount, duration, endTime, id, memoryUsageAfterGc, memoryUsageBeforeGc, startTime] by Notification Thread true 9 system handed
+java.management.memory.collection.threshold.exceeded Memory usage exceeds collection usage threshold, PS Old Gen, 2, true by Notification Thread true 9 systemnull
+com.sun.management.gc.notification true PS MarkSweep, PS MarkSweep, end of major GC, System.gc(), 7, [CodeHeap 'non-nmethods', CodeHeap 'non-profiled nmethods', CodeHeap 'profiled nmethods', Compressed Class Space, Metaspace, PS Eden Space, PS Old Gen, PS Survivor Space]truetrue[GcThreadCount, duration, endTime, id, memoryUsageAfterGc, memoryUsageBeforeGc, startTime] by Notification Thread true 9 system handed
+-- then
+PS Old Gen false 2 true 2

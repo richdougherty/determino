@@ -226,8 +226,7 @@ impl World {
                 None => return Ok(false),
             },
             Step::Collect(m, p, soft) => {
-                let process = self.machines.get_mut(m as usize).and_then(|m| m.processes.get_mut(p as usize));
-                return Ok(process.is_some_and(|p| p.collect_garbage(soft)));
+                return Ok(self.machines.get_mut(m as usize).is_some_and(|m| m.collect_garbage(p, soft)));
             }
             Step::Keep(m, p, n) | Step::First(m, p, n) | Step::Forget(m, p, n, ..) => {
                 let process = self.machines.get_mut(m as usize).and_then(|m| m.processes.get_mut(p as usize));

@@ -3,6 +3,7 @@
 use crate::compiler::graph::Choice;
 use crate::guest::{stop, Stop};
 use crate::jvm::collect::{Collection, Collects, DeadLocal, GcAction, GcPlan, LIST};
+use crate::jvm::collectors::Cause;
 use crate::jvm::intrinsics::{Intrinsic, Way};
 use crate::jvm::limits::Fails;
 use crate::jvm::{self, Jvm};
@@ -77,10 +78,10 @@ impl Process {
     }
 
     /// A collection that whoever drives asks for, if the JVM is set to have such ones and there can be one now.
-    pub fn collect_garbage(&mut self, soft: bool) -> bool {
+    pub(super) fn collect_garbage(&mut self, soft: bool, now: i64) -> bool {
         let may = matches!(&self.program, Program::Jvm(j) if j.collects == Collects::Always) && self.stands_still();
         if may {
-            self.collect_as_wished(soft);
+            self.collect_as_wished(soft, now);
         }
         may
     }
@@ -199,9 +200,9 @@ impl Process {
 
     /// Looks for room for so many bytes in the heap, as HotSpot does: what nobody can reach goes first, and if that isn't
     /// enough, what only soft references lead to. With `gc:off` nothing is cleared, but what can't be reached is room too.
-    pub(super) fn looks_for(&mut self, size: u64) -> bool {
+    pub(super) fn looks_for(&mut self, size: u64, now: i64) -> bool {
         [false, true].into_iter().any(|soft| {
-            self.collect(soft, &GcPlan::default());
+            self.collect(soft, &GcPlan::default(), Cause::NoRoom, now);
             matches!(&self.program, Program::Jvm(j) if j.fits(size))
         })
     }
@@ -225,10 +226,10 @@ impl Process {
         thread.fail(j, t)
     }
 
-    pub(super) fn collect_as_wished(&mut self, soft: bool) {
+    pub(super) fn collect_as_wished(&mut self, soft: bool, now: i64) {
         let Program::Jvm(j) = &mut self.program else { return };
         let wishes = std::mem::take(&mut j.wishes);
-        self.collect(soft, &wishes);
+        self.collect(soft, &wishes, Cause::Asked, now);
     }
 
     fn collection(&self, j: &Jvm, soft: bool, wishes: &GcPlan) -> Collection {
@@ -255,20 +256,26 @@ impl Process {
         j.root_path(n, &p.held_by_threads(), &p.away(), &p.memory)
     }
 
-    fn collect(&mut self, soft: bool, wishes: &GcPlan) {
+    /// `now`: by the clock on the wall, in nanoseconds.
+    fn collect(&mut self, soft: bool, wishes: &GcPlan, cause: Cause, now: i64) {
         // What was stored before the threads stood still, all of them see after it.
         self.settle();
         let Program::Jvm(j) = &self.program else { return };
         let Collection { stores, used, unloaded, .. } = self.collection(j, soft, wishes);
+        let [began, now] = [self.since, now].map(|at| at.div_euclid(1_000_000));
+        let when = (now - began, now);
+        let mut has_notices = false;
         if let Program::Jvm(j) = &mut self.program {
             j.unloaded = unloaded;
-            j.has_collected(used);
+            j.has_collected(used, cause, when);
             j.let_go_of_agreed();
+            has_notices = j.has_notices();
         }
         for (at, value) in stores {
             self.memory.fill(at, &(value as u32).to_le_bytes());
         }
-        if self.memory.at(LIST, 4) != 0 {
+        // Who tells the program of collections waits there too.
+        if has_notices || self.memory.at(LIST, 4) != 0 {
             self.monitors.all_go_on(LIST);
         }
     }

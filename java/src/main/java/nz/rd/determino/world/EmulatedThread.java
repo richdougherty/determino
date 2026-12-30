@@ -250,6 +250,29 @@ public final class EmulatedThread {
     }
 
     /**
+     * Returns the value of a Java expression in the thread's innermost active call. See {@link #evaluate(int, String)}.
+     */
+    public Object evaluate(String expression) {
+        return evaluate(0, expression);
+    }
+
+    /**
+     * Returns the value of a Java expression in one of the thread's active calls (0 is the innermost), such as
+     * {@code list.size() > 3} or {@code order.customer().name}. It can use local variables, {@code this}, fields, classes, and
+     * method calls, and private members too. The result has the types of {@link EmulatedObject#get}.
+     *
+     * <p>This world does not change: the methods that the expression calls run in a copy, where all other threads stand still.
+     * If they changed anything, a returned object belongs to that copy. Not supported: assignments, lambdas, and
+     * {@code new int[3]}.
+     */
+    public Object evaluate(int call, String expression) {
+        World copy = world.copy();
+        List<String> found = copy.ask("evaluate", number, call, expression);
+        World of = copy.sameAs(world) ? world : copy;
+        return new EmulatedThread(of, number).process().value(found.get(0), found.get(1));
+    }
+
+    /**
      * Makes the system call that the thread is about to make (such as a read or name lookup) take this long. The call takes
      * effect when that time elapses; until then, the thread stays blocked in it. Zero ends the delay.
      */

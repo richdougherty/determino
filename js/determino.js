@@ -633,6 +633,17 @@ export class Thread {
     }));
   }
 
+  /**
+   * The `{type, value}` of a Java expression in one of its active calls (0 is the innermost), such as `list.size() > 3`. The methods
+   * that it calls run in a copy of the world, where all other threads stand still: this world does not change, and a returned object
+   * belongs to the copy. `variables` provides more variables.
+   */
+  evaluate(expression, { call = 0, variables = {} } = {}) {
+    const world = this.world.copy();
+    const { type, ...v } = world.native.evaluate(this.id, call, expression, variables);
+    return { type, value: world.thread(this.id).machine.valueOf(v) };
+  }
+
   isAt(point) {
     return this.world.native.isAt(this.id, point);
   }

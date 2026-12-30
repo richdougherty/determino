@@ -420,6 +420,17 @@ impl World {
         self.0.change((m, p), at, given(&v)?).map_err(wrong)
     }
 
+    /// Evaluates an expression of Java's in a thread's call; the innermost is 0. `names` has more that it can use. `{type, kind,
+    /// value}`; what methods did for it stays.
+    pub fn evaluate(&mut self, thread: &str, call: u32, text: &str, names: &JsValue) -> Result<JsValue> {
+        let names = values::fields(&object([("names", names.clone())]), "names").into_iter();
+        let names = names.map(|(name, v)| Ok((name, given(&v)?))).collect::<Result<Vec<_>>>()?;
+        let found = self.0.evaluate(who(thread)?, call as usize, text, &names).map_err(wrong)?;
+        let v = value(found.value);
+        js_sys::Reflect::set(&v, &"type".into(), &found.type_name.into()).expect("a plain object");
+        Ok(v)
+    }
+
     /// Whether a thread stands at a point.
     #[wasm_bindgen(js_name = isAt)]
     pub fn is_at(&self, thread: &str, at: &str) -> Result<bool> {

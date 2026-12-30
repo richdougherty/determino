@@ -10,10 +10,11 @@
 
 use crate::jvm::collect::Collects;
 use crate::jvm::flavour::Flavour;
+use crate::jvm::native::SPARE;
 use crate::jvm::version::Version;
-use crate::jvm::Jvm;
+use crate::jvm::{Jvm, Thread, Trouble};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 /// Which objects of the heap are counted in a part of it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -252,8 +253,132 @@ pub(crate) struct Collected {
     /// The most there were, since the program last asked to begin anew.
     pub most_old: u64,
     pub most_new: u64,
-    /// OpenJ9's: by the number of a pool, and whether it is compared after a collection.
+    /// By the number of a pool, and whether it is compared after a collection.
     pub limits: BTreeMap<(u32, bool), Limit>,
+    last: Option<Notice>,
+    /// What the JVM's thread for that has yet to tell the program.
+    notices: VecDeque<Notice>,
+    /// That thread is there.
+    tells: bool,
+    /// The managers whose work HotSpot tells of, by their places.
+    told_of: BTreeSet<u32>,
+    /// How many notices there were.
+    order: u64,
+}
+
+/// Why there is a collection.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub enum Cause {
+    /// The program asked, or whoever drives.
+    Asked,
+    /// There was no room for a new object.
+    NoRoom,
+}
+
+/// What a notice is about.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub(crate) enum Kind {
+    Collected,
+    /// More of a pool is used than the program's limit.
+    Passed,
+    /// That is so after a collection.
+    PassedAfter,
+    /// HotSpot's: it isn't so any more.
+    Below,
+    BelowAfter,
+    /// The JVM ends.
+    Ends,
+}
+
+impl Kind {
+    fn below(after: bool) -> Kind {
+        if after {
+            Kind::BelowAfter
+        } else {
+            Kind::Below
+        }
+    }
+}
+
+/// Something to tell the program.
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub(crate) struct Notice {
+    kind: Kind,
+    /// The place of the manager or of the pool.
+    subject: u32,
+    /// How many times it has happened with this one.
+    count: u64,
+    order: u64,
+    /// In milliseconds: since the JVM began, and by the clock on the wall.
+    when: (i64, i64),
+    cause: Cause,
+    /// What was used of each pool before and after.
+    used: Vec<(u64, u64)>,
+}
+
+/// The four numbers of a MemoryUsage.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub enum Size {
+    Begins,
+    Used,
+    Committed,
+    Most,
+}
+
+impl Size {
+    pub(crate) const ALL: [Size; 4] = [Size::Begins, Size::Used, Size::Committed, Size::Most];
+}
+
+/// What an instruction does about the notices. Those from `Subject` on read the one that the thread has taken.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub enum Told {
+    /// Whether there is one.
+    IsThere,
+    /// Takes it, and gives its kind.
+    Takes,
+    /// The JVM's thread for them is there from now on. Gives 1 if it wasn't.
+    Begins,
+    /// OpenJ9's: that thread is to end.
+    Shuts,
+    /// HotSpot's: whether the program wants to be told of this manager's work is in the operand.
+    Tells(u32),
+    /// HotSpot's: the operand is this pool's limit.
+    Limits {
+        pool: u32,
+        after: bool,
+    },
+    /// Takes the last collection of this manager. Gives 0 if there was none.
+    Looks(u32),
+    Subject,
+    Count,
+    Order,
+    When,
+    Wall,
+    IsAfter,
+    /// Of a pool, or of the one that it is about.
+    Size {
+        pool: Option<u32>,
+        after: bool,
+        size: Size,
+    },
+    Name,
+    Action,
+    Cause,
+}
+
+/// What a manager says it has done, the time that it says so for this time.
+fn action(manager: &str, count: u64) -> &'static str {
+    match manager {
+        "Shenandoah Pauses" => {
+            ["Final Update Refs", "Init Mark", "Final Mark", "Init Update Refs"][(count % 4) as usize]
+        }
+        _ if manager.ends_with("Pauses") => "end of GC pause",
+        _ if manager.ends_with("Cycles") => "end of GC cycle",
+        _ if manager.contains("MarkSweep") || manager.contains("Old") || manager.contains("global") => {
+            "end of major GC"
+        }
+        _ => "end of minor GC",
+    }
 }
 
 /// How much of a pool may be used before it counts as passed.
@@ -270,10 +395,24 @@ impl Limit {
         self.bytes != 0 && self.bytes < used
     }
 
-    fn sees(&mut self, used: u64) {
+    /// OpenJ9's: whether it is passed now and wasn't before.
+    fn sees(&mut self, used: u64) -> bool {
         let is = self.is_below(used);
-        self.times += (is && !self.is_passed) as u32;
+        let is_new = is && !self.is_passed;
+        self.times += is_new as u32;
         self.is_passed = is;
+        is_new
+    }
+
+    /// HotSpot's, for which as much as the limit is enough: true if it is so now and wasn't before, or is so `each_time`;
+    /// false if it was and no longer is.
+    fn turns(&mut self, used: u64, each_time: bool) -> Option<bool> {
+        if self.bytes == 0 {
+            return None;
+        }
+        let is = self.bytes <= used;
+        let was = std::mem::replace(&mut self.is_passed, is);
+        (is != was || is && each_time).then_some(is)
     }
 }
 
@@ -388,23 +527,127 @@ impl Jvm {
         }
     }
 
-    /// A collection left so many bytes.
-    pub fn has_collected(&mut self, used: u64) {
+    /// A collection left so many bytes. `when` it was: in milliseconds since the JVM began, and by the clock on the wall.
+    pub fn has_collected(&mut self, used: u64, cause: Cause, when: (i64, i64)) {
         let pools = self.pools();
-        self.compares(&pools, false);
+        let each = |jvm: &Jvm| (0..pools.len() as u32).map(|p| jvm.used_of(&pools, p, false)).collect::<Vec<_>>();
+        let before = each(self);
+        let is_openj9 = self.flavour == Flavour::OpenJ9;
+        let notice = |kind, used| Notice { kind, subject: 0, count: 0, order: 0, when, cause, used };
+        if is_openj9 {
+            self.compares(&pools, false, &notice(Kind::Passed, before.iter().map(|b| (*b, *b)).collect()));
+        }
         self.used = used;
         let c = &mut self.collected;
         (c.times, c.old, c.most_old) = (c.times + 1, used, c.most_old.max(used));
-        self.compares(&pools, true);
+        let after = each(self);
+        let now: Vec<_> = after.iter().map(|a| (*a, *a)).collect();
+        if !is_openj9 {
+            self.compares(&pools, false, &notice(Kind::Passed, now.clone()));
+        }
+        let passed = notice(Kind::PassedAfter, now);
+        let done = notice(Kind::Collected, before.into_iter().zip(after).collect());
+        self.collected.last = Some(done.clone());
+        let managers = self.managers();
+        // The pauses come before the end of their cycle, and Parallel's small collection before the whole one. What is left
+        // is compared just before the last word.
+        let mut its: Vec<_> = (0..managers.len()).filter(|m| managers[*m].counts.is_some_and(|n| n > 0)).collect();
+        its.sort_by_key(|m| !managers[*m].name.ends_with("Pauses") && managers[*m].name != SCAVENGE);
+        for (n, m) in its.iter().copied().enumerate() {
+            if n + 1 == its.len() {
+                self.compares(&pools, true, &passed);
+            }
+            let each = managers[m].counts.unwrap_or(0) as u64;
+            let before = (self.collected.times as u64 - 1) * each;
+            for count in before + 1..=before + each {
+                if is_openj9 && count > before + 1 {
+                    // It collects twice for a `System.gc()`, and compares as each begins.
+                    self.compares(&pools, false, &Notice { kind: Kind::Passed, ..passed.clone() });
+                }
+                self.notices(Notice { subject: m as u32, count, ..done.clone() });
+            }
+        }
     }
 
-    /// OpenJ9 looks at the limits when it collects: at those of what is used before, and at the others after it.
-    fn compares(&mut self, pools: &[Pool], after: bool) {
+    /// OpenJ9 looks at the limits when it collects: at those of what is used before, and at the others after it. It tells
+    /// when one is passed that wasn't the last time. HotSpot looks at both after it, and tells of one that is for what a
+    /// collection leaves each time.
+    fn compares(&mut self, pools: &[Pool], after: bool, notice: &Notice) {
         let mut limits = std::mem::take(&mut self.collected.limits);
         for ((pool, is_after), limit) in limits.iter_mut().filter(|l| l.0 .1 == after) {
-            limit.sees(self.used_of(pools, *pool, *is_after));
+            let used = self.used_of(pools, *pool, *is_after);
+            let turns = match self.flavour {
+                Flavour::OpenJ9 => limit.sees(used).then_some(true),
+                Flavour::HotSpot => limit.turns(used, after),
+            };
+            if let Some(is) = turns {
+                let kind = if is { notice.kind } else { Kind::below(after) };
+                self.notices(Notice { kind, subject: *pool, count: limit.times as u64, ..notice.clone() });
+            }
         }
         self.collected.limits = limits;
+    }
+
+    /// Keeps it for the thread that tells the program, if the program wants to be told.
+    fn notices(&mut self, notice: Notice) {
+        let c = &mut self.collected;
+        let is_wanted = match self.flavour {
+            Flavour::OpenJ9 => c.tells,
+            Flavour::HotSpot => notice.kind != Kind::Collected || c.told_of.contains(&notice.subject),
+        };
+        if is_wanted {
+            c.notices.push_back(Notice { order: c.order, ..notice });
+            c.order += 1;
+        }
+    }
+
+    /// Whether there is something that the program is yet to be told.
+    pub fn has_notices(&self) -> bool {
+        !self.collected.notices.is_empty()
+    }
+
+    /// For HotSpot's library. HotSpot looks at once whether this limit is passed, unless it is for what a collection leaves.
+    /// Simple: its G1, Shenandoah and Z look when a big object is made as well; here that waits for the next collection.
+    fn has_hotspots_limit(&mut self, pool: u32, after: bool, bytes: u64) {
+        if self.flavour == Flavour::OpenJ9 {
+            return self.has_limit(pool, after, bytes);
+        }
+        let pools = self.pools();
+        let used = self.used_of(&pools, pool, false);
+        let limit = self.collected.limits.entry((pool, after)).or_default();
+        limit.bytes = bytes;
+        if let Some(is) = if after { None } else { limit.turns(used, false) } {
+            let used = (0..pools.len() as u32).map(|p| self.used_of(&pools, p, false)).map(|u| (u, u)).collect();
+            let (kind, cause) = (if is { Kind::Passed } else { Kind::below(false) }, Cause::Asked);
+            self.notices(Notice { kind, subject: pool, count: 0, order: 0, when: (0, 0), cause, used });
+        }
+    }
+
+    /// What a MemoryUsage says of this pool, with so much used.
+    fn usage_of(&self, pool: &Pool, used: u64, size: Size) -> i64 {
+        let is_main = matches!(pool.holds, Some(Holds::All | Holds::Old));
+        match size {
+            Size::Begins => 0,
+            Size::Used => used as i64,
+            Size::Committed if is_main && self.heap > 0 => self.heap as i64,
+            Size::Committed if matches!(pool.holds, Some(Holds::Nothing) | None) => used as i64,
+            Size::Committed => used as i64 + SPARE,
+            Size::Most if is_main => self.heap_limit() as i64,
+            Size::Most => pool.most,
+        }
+    }
+
+    fn why(&self, cause: Cause) -> &'static str {
+        match (self.flavour, cause) {
+            (Flavour::OpenJ9, Cause::Asked) => "Java code has requested a System.gc()",
+            (Flavour::OpenJ9, Cause::NoRoom) => "collect due to normal GC activity",
+            (Flavour::HotSpot, Cause::Asked) => "System.gc()",
+            (Flavour::HotSpot, Cause::NoRoom) => match self.collector().option {
+                "UseG1GC" => "G1 Compaction Pause",
+                "UseZGC" | "ZGenerational" => "Allocation Stall",
+                _ => "Allocation Failure",
+            },
+        }
     }
 
     fn used_of(&self, pools: &[Pool], pool: u32, after: bool) -> u64 {
@@ -434,5 +677,87 @@ impl Jvm {
             Holds::Old => self.collected.most_old = now,
             Holds::Nothing => {}
         }
+    }
+}
+
+impl Thread {
+    pub(crate) fn notices(&mut self, jvm: &mut Jvm, told: Told) -> Result<(), Trouble> {
+        let c = &mut jvm.collected;
+        match told {
+            Told::IsThere => self.push_of(false, !c.notices.is_empty() as i64),
+            Told::Takes => {
+                let notice = c.notices.pop_front().expect("somebody waited for it");
+                self.push_of(false, notice.kind as i64);
+                self.notice = Some(Box::new(notice));
+            }
+            Told::Begins => self.push_of(false, !std::mem::replace(&mut c.tells, true) as i64),
+            Told::Shuts => {
+                let (kind, cause) = (Kind::Ends, Cause::Asked);
+                c.tells = false;
+                let last = Notice { kind, subject: 0, count: 0, order: 0, when: (0, 0), cause, used: vec![] };
+                c.notices = VecDeque::from([last]);
+            }
+            Told::Tells(manager) => {
+                if self.pop() != 0 {
+                    c.told_of.insert(manager);
+                } else {
+                    c.told_of.remove(&manager);
+                }
+            }
+            Told::Limits { pool, after } => {
+                self.pop();
+                let bytes = self.pop();
+                jvm.has_hotspots_limit(pool, after, bytes.max(0) as u64);
+            }
+            Told::Looks(manager) => {
+                let each = jvm.managers()[manager as usize].counts.unwrap_or(0) as u64;
+                let count = jvm.collected.times as u64 * each;
+                self.notice = jvm
+                    .collected
+                    .last
+                    .clone()
+                    .filter(|_| count > 0)
+                    .map(|last| Box::new(Notice { subject: manager, count, ..last }));
+                self.push_of(false, self.notice.is_some() as i64);
+            }
+            _ => self.reads_notice(jvm, told)?,
+        }
+        Ok(())
+    }
+
+    fn reads_notice(&mut self, jvm: &mut Jvm, told: Told) -> Result<(), Trouble> {
+        let notice = self.notice.as_deref().expect("the thread has taken one");
+        let is_pools = notice.kind != Kind::Collected;
+        let name = |jvm: &Jvm| match is_pools {
+            true => jvm.pools()[notice.subject as usize].name,
+            false => jvm.managers()[notice.subject as usize].name,
+        };
+        let text = match told {
+            Told::Name => name(jvm),
+            Told::Action => action(name(jvm), notice.count),
+            Told::Cause => jvm.why(notice.cause),
+            _ => {
+                let (is_wide, v) = match told {
+                    Told::Subject => (false, notice.subject as i64),
+                    Told::IsAfter => (false, (notice.kind == Kind::PassedAfter) as i64),
+                    Told::Count => (true, notice.count as i64),
+                    Told::Order => (true, notice.order as i64),
+                    Told::When => (true, notice.when.0),
+                    Told::Wall => (true, notice.when.1),
+                    Told::Size { pool, after, size } => {
+                        let pool = pool.unwrap_or(notice.subject) as usize;
+                        let used = notice.used[pool];
+                        (true, jvm.usage_of(&jvm.pools()[pool], if after { used.1 } else { used.0 }, size))
+                    }
+                    _ => unreachable!("it reads nothing"),
+                };
+                self.push_of(is_wide, v);
+                return Ok(());
+            }
+        };
+        if let Some(s) = self.text(jvm, text)? {
+            self.push_of(false, s);
+        }
+        Ok(())
     }
 }

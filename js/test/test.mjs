@@ -87,6 +87,20 @@ test("who refers to an object, and what is at an address", () => {
   assert.equal(machine.referencesTo({ address: at }, 1).length, 1);
 });
 
+test("an expression is evaluated without anything happening", () => {
+  const { world, machine } = start("Till");
+  const [ann] = machine.beginAll(["Ann", "Bob"]);
+  ann.until("Till.pay:6");
+  const before = world.copy();
+  assert.deepEqual(ann.evaluate("balance / 7"), { type: "int", value: 14 });
+  assert.deepEqual(ann.evaluate("Thread.currentThread().getName() + balance"), { type: "java.lang.String", value: "Ann100" });
+  assert.deepEqual(ann.evaluate("hits > 2", { variables: { hits: 3 } }), { type: "boolean", value: true });
+  const { type, value } = ann.evaluate("new StringBuilder(\"ab\").append(balance)");
+  assert.deepEqual([type, value.className, value.fields.count], ["java.lang.StringBuilder", "java.lang.StringBuilder", 5]);
+  assert.throws(() => ann.evaluate("balance.x"), /int is no object/);
+  assert.ok(world.sameAs(before));
+});
+
 test("a whole number of the state is exact, however large", () => {
   const { world, machine } = start("Flags", { memory: "jam" });
   const threads = machine.beginAll(["a", "b"]);

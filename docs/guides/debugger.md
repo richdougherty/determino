@@ -42,6 +42,7 @@ Each command produces this effect or output:
 |---|---|
 | `threads`, `where`, `list` | List all threads; show the current thread's call stack; show source code |
 | `print a.next[3]` | Print a local variable or static field, and follow fields or array elements from it |
+| `print list.size() + 1` | Print the value of a [Java expression](#evaluate-a-java-expression) |
 | `step`, `line` or `next`, `into`, `out` | Advance one step; advance one line over calls; advance one line into calls; run until the current call returns |
 | `break POINT`, `go` | Set a breakpoint and run, as in any debugger |
 | `watch Till.balance`, `catch [CLASS]` | Stop before each write of a field; stop before an exception is thrown. See [breakpoints](#set-breakpoints) |
@@ -135,6 +136,55 @@ over [] []
 In Java, `world.rest()` returns a `Rest` record and `world.waits()` a list of `Waits` records with the same parts.
 
 The thread that has returned from `main` waits for the other threads to end. It is listed as `DestroyJavaVM` in state `RUNNABLE`, as in a thread dump of a JVM.
+
+## Evaluate a Java expression
+
+`print` takes any Java expression, such as a method call:
+
+| Command | Prints |
+| :--- | :--- |
+| `print list.size() + 1` | The result of a method call and an operator |
+| `print this.name.toUpperCase()` | A method called on a field. Private members can be used |
+| `print new StringBuilder(name).reverse()` | A new object |
+
+Names refer to what the current call sees: its local variables, `this` and its fields, static fields, and classes. The methods run in a copy of the world, where all other threads stand still, so nothing changes in the session. Evaluation ends with a message if a method throws an exception or waits for another thread. Assignments, lambdas, and `new int[3]` are not supported.
+
+`@4096`, `#1`, and `till.names[0]` are read from memory without running anything. To store a value, use `set`.
+
+In a script, use `thread.evaluate`:
+
+```java
+import java.util.ArrayList;
+import java.util.List;
+
+public class Cart {
+    private final List<String> items = new ArrayList<>();
+
+    void add(String item) {
+        items.add(item);
+    }
+
+    public static void main(String[] args) {
+        Cart cart = new Cart();
+        for (String item : List.of("tea", "milk", "bread")) {
+            cart.add(item);
+        }
+    }
+}
+```
+
+```python
+world = determino.World()
+shop = world.java("classes", "Cart")
+thread = world.run(until="Cart.add").thread
+while not thread.evaluate("items.size() == 2"):
+    thread = world.run(until="Cart.add", next_hit=True).thread
+print(thread.evaluate('item + " comes after " + items'))
+```
+
+```text
+bread comes after [tea, milk]
+```
 
 ## See what changed and who changed it
 

@@ -1,9 +1,9 @@
 //! What is said to each command, by its set and its number in the JDWP specification.
 
-use super::calls::On;
 use super::values::{methods_of, methods_of_lambda, size};
 use super::wire::{In, Out, Refused, ABSENT, NOT_HERE, NO_ARRAY, PAST_ITS_END, WRONG};
 use super::Debugger;
+use crate::drive::On;
 use crate::jvm::classfile::{ClassFile, Code, Member};
 use crate::jvm::heap::Kind;
 use crate::jvm::loaders::plain;

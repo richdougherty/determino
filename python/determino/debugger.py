@@ -448,7 +448,7 @@ class Debugger:
         if not equals:
             raise Refused('set what? As `set Till.balance = 3`, `set name = "x"`')
         try:
-            given = self.scope.evaluate(value.strip())
+            given = self.scope.evaluate_to_keep(value.strip())
             self.scope.assign(what.strip(), given)
             if (given is None or isinstance(given, (bool, int, float, str))) and self.has_static(what.strip()):
                 self.says_on(self.who[:2], "change", what.strip(), given)

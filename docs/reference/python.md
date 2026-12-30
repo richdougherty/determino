@@ -1049,6 +1049,16 @@ instruction.
 
 The thread's active calls, innermost first.
 
+**`evaluate(expression, variables=None, *, call=0)`**
+
+The value of a Java expression in one of the thread's active calls, the innermost by default, such as
+`list.size() > 3` or `order.customer().name`. It can use local variables, `this`, fields, classes, and method calls,
+and private members too. `variables` provides more.
+
+This world does not change: the methods that the expression calls run in a copy, where all other threads stand still.
+If they changed anything, a returned object belongs to that copy. Raises `ValueError` if the expression is wrong, throws
+an exception, or waits for another thread. Not supported: assignments, lambdas, and `new int[3]`.
+
 **`is_at(*points)`**
 
 **`inside(method)`**

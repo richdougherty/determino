@@ -758,6 +758,20 @@ impl PyWorld {
         self.0.change_local(who, call, name, v).map_err(PyValueError::new_err)
     }
 
+    /// Evaluates an expression of Java's in a thread's call; `names` has more that it can use. What methods did for it stays.
+    fn evaluate(
+        &mut self,
+        py: Python,
+        who: Who,
+        call: usize,
+        text: &str,
+        names: Vec<(String, String, Bound<PyAny>)>,
+    ) -> PyResult<PyValue> {
+        let names = names.into_iter().map(|(name, kind, v)| Ok((name, from_python(&kind, v)?)));
+        let names = names.collect::<PyResult<Vec<_>>>()?;
+        to_python(py, self.0.evaluate(who, call, text, &names).map_err(PyValueError::new_err)?.value)
+    }
+
     /// How many stores of the thread aren't in memory yet.
     fn waiting(&self, who: Who) -> usize {
         self.0.pending_store_count(who)

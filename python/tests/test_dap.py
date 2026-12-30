@@ -123,7 +123,8 @@ class Editor(unittest.TestCase):
         self.assertEqual([(n, v["value"]) for n, v in coins.items()], [("[1]", "2"), ("[2]", "5")])
         self.assertEqual(self.scope("Static fields")["opened"]["value"], "1")
         of = self.frames[0]["id"]
-        for words, value in {"this.coins[2]": "5", "before": "0", "who": '"main"', "shop.Till.opened": "1"}.items():
+        for words, value in {"this.coins[2]": "5", "before": "0", "who": '"main"', "shop.Till.opened": "1",
+                             "coins.length + before": "3", "who.toUpperCase()": '"MAIN"', "coins[1] > 1 && who != null": "true"}.items():
             self.assertEqual(self.asks("evaluate", expression=words, frameId=of, context="watch")["result"], value)
         self.assertIn("nothing", self.refused("evaluate", expression="nothing", frameId=of, context="hover"))
 
@@ -550,7 +551,7 @@ class Editor(unittest.TestCase):
         self.begins(stopAtEnd=True)
         self.assertEqual(self.until("stopped")["description"], "The program has ended")
         [main] = self.asks("threads")["threads"]
-        self.asks("setBreakpoints", source={"path": TILL}, breakpoints=[{"line": 15, "condition": "amount < 50"}])
+        self.asks("setBreakpoints", source={"path": TILL}, breakpoints=[{"line": 15, "condition": "amount < 50 && who.length() > 0"}])
         self.asks("reverseContinue", threadId=main["id"])
         self.assertEqual(self.stops(), ("breakpoint", "shop.Till.pay", 15))
         last = self.scope()["who"]["value"], self.scope()["amount"]["value"]

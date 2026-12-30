@@ -20,7 +20,7 @@ from typing import Any, BinaryIO, Callable, Iterable, Iterator, Optional
 from . import Array, Call, NotModelled, NotReached, Object, Point, Thread, View, Views, World, address, class_name, fields
 from ._export import Made
 from ._points import typed
-from ._expressions import Refused, Scope, follow
+from ._expressions import LITERAL, PLACE, Refused, Scope, follow
 from . import _reached
 from ._picture import picture
 from ._sources import Sources
@@ -563,7 +563,7 @@ class Adapter:
     def holds(self, condition: str, t: Thread) -> bool:
         m = re.fullmatch(r"(.+?)\s*(==|!=|<=|>=|<|>)\s*(.+)", condition)
         try:
-            if not m:
+            if not m or not all(re.fullmatch(f"{PLACE}|{LITERAL}", side) for side in (m[1], m[3])):
                 return self.value(condition, t, 0) is True
             a, b = self.value(m[1], t, 0), self.value(m[3], t, 0)
             return {"==": lambda: a == b, "!=": lambda: a != b, "<=": lambda: a <= b, ">=": lambda: a >= b,
@@ -801,7 +801,7 @@ class Adapter:
         if change is None:
             raise Failed("this only shows per-thread values; modify the field itself")
         t, call = self.looked
-        change(name, self.value(asked["value"], t or self.world.threads[0], call))
+        change(name, self.value(asked["value"], t or self.world.threads[0], call, is_kept=True))
         n = re.fullmatch(r"\[(\d+)\]", name)
         shown = next(v for v in (contents(start=int(n[1]), count=1) if n else contents()) if v["name"] == name)
         return {k: v for k, v in shown.items() if k in ("value", "type", "variablesReference", "indexedVariables")}
@@ -816,16 +816,17 @@ class Adapter:
             return f"{class_name(v).removesuffix('[]')}[{len(v)}]"
         return f"{class_name(v)}@{address(v)}" if isinstance(v, Object) else str(v)
 
-    def value(self, words: str, t: Thread, call: int) -> object:
+    def value(self, words: str, t: Thread, call: int, is_kept: bool = False) -> object:
         words = words.strip()
         if self.debugger is None:
             raise Failed("the program has not started yet")
         first = re.match(r"\w+", words)
         calls = t.calls
-        if first and calls and first[0] in calls[call].values:
+        if first and calls and re.fullmatch(PLACE, words) and first[0] in calls[call].values:
             found = calls[call].values[first[0]]
             return follow(found, words[len(first[0]):])
-        return Scope(t, call).evaluate(words)
+        scope = Scope(t, call)
+        return scope.evaluate_to_keep(words) if is_kept else scope.evaluate(words)
 
     def on_evaluate(self, asked: dict) -> dict:
         t, call = self.frame(asked.get("frameId"))

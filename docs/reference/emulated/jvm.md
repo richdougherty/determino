@@ -368,8 +368,11 @@ With `setThreadContentionMonitoringEnabled(true)`, `ThreadInfo` reports how long
 - The JDK's own classes and interned strings are never collected. Space is never reused, so a collection frees no memory.
 - The management beans report the memory pools and garbage collectors for the chosen GC, using HotSpot's names. Choose one with `-XX:+UseSerialGC`, `UseParallelGC`, `UseG1GC`, `UseShenandoahGC`, `UseZGC` (with `-XX:+ZGenerational` on JDK 21), or `UseEpsilonGC`. The default is G1, or Serial on a machine with one processor. The choice changes only what the beans report: every collection is the same single step. With `UseEpsilonGC` nothing is ever collected.
 - Objects allocated since the last collection are counted in the young-object pool, and objects surviving a collection are counted in the old-object pool. `getCollectionCount` increases with each collection of the whole heap, as after `System.gc()` on a real JVM. Collections of the new objects alone do not occur. `getCollectionTime` is always 0, and the pools outside the heap report 0 bytes used.
-- A usage threshold can be set, and `isUsageThresholdExceeded` compares it with the current usage. No notification is sent when a threshold is exceeded or a collection ends, and `getUsageThresholdCount` stays 0. `getLastGcInfo` ends the run with an error that names it.
-- The `Pools` program prints the same output as real JDK 21 and JDK 25 JVMs for each of these collectors.
+- A program is notified when a collection ends (`GarbageCollectionNotificationInfo`) and when a usage threshold is exceeded (`MemoryNotificationInfo`), with the names, actions, causes, counts, and order of a real JVM. Each collector's `getLastGcInfo` returns its last collection. A collection takes no time here, so its duration is 0.
+- Notifications come from the daemon thread `Notification Thread`, as in HotSpot. A real JVM always has that thread; here it starts when the program first adds a listener, so it is missing from thread dumps before that.
+- Usage thresholds are checked when they are set and after each collection. In a real JVM, G1, Shenandoah, and ZGC also check them when a large object is allocated. Shenandoah always reports four pauses; in a real JVM, it skips some when there is nothing to move.
+- When the heap is full, the cause is the usual one for the chosen collector, such as `Allocation Failure`. Other causes, such as `G1 Humongous Allocation`, do not occur.
+- The programs `Pools` and `CollectionNotices` print the same output as real JDK 21 and JDK 25: the first with each of these collectors, and the second with Serial, Parallel, and G1 (and with ZGC on JDK 21).
 
 **Limits**
 
