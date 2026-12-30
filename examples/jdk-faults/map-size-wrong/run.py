@@ -13,7 +13,7 @@ a = jvm.begin("a")
 # a has read the count and is about to add to it; b adds to it first.
 a.until("swap ConcurrentHashMap.baseCount")
 b = jvm.begin("b", hold=[a])
-b.alone()
+b.run_alone()
 a.until("new ConcurrentHashMap$CounterCell[]", "new ConcurrentHashMap$CounterCell")
 print("a:", *a.calls[:3])
 a.fail()

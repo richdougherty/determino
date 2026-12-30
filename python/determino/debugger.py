@@ -126,7 +126,7 @@ reverse execution
 
 session
   save FILE, load FILE   save or load the session: the world and its history
-  script                 print the session as a script of steps and runs, which `follow` accepts
+  script                 print the session as a script of steps and runs, which `World.replay` accepts
   save-commands FILE     write the commands so far to a file for --commands
   export-test FILE       write a test that repeats the session, in Python (`test_till.py`) or for JUnit (`TillTest.java`).
                          It asserts what was printed since the last command that changed something
@@ -151,7 +151,7 @@ DESTROYS = "DestroyJavaVM"
 #: So many places `accesses` lists.
 TOUCHES = 40
 
-POINT_WORDS = ("returns", "throws", "new", "begins", "says", "load", "store", "swap", "lock", "try", "unlock", "wait",
+POINT_WORDS = ("returns", "throws", "new", "begins", "outputs", "load", "store", "swap", "lock", "try", "unlock", "wait",
                "woken", "again", "notify", "reads", "writes", "changes")
 
 
@@ -296,7 +296,7 @@ class Debugger:
         if state is not None:
             self.catch_up(self.how if done else None)
             # A command that was refused and changed nothing leaves nothing to undo.
-            if done or not self.world.same_as(state[0]):
+            if done or not self.world.state_equals(state[0]):
                 self.undo.append(state)
                 del self.undo[:-MAX_UNDO]
             self.show_console()
@@ -417,7 +417,7 @@ class Debugger:
         if c is None or c.line is None:
             return False
         name = c.class_name.split("$")[0].replace(".", "/") + ".java"
-        text = self.machine.file(f"/app/{name}")
+        text = self.machine.read_file(f"/app/{name}")
         if text is None and self.source:
             try:
                 with open(f"{self.source}/{name}", "rb") as f:
@@ -474,7 +474,7 @@ class Debugger:
         rows = [("in memory", repr(v.in_memory), "")]
         for t in v.threads:
             may = " or ".join(map(repr, t.may_load)) or "nothing yet"
-            own = ", ".join("not known yet" if o is None else repr(o) for o in t.on_its_way)
+            own = ", ".join("not known yet" if o is None else repr(o) for o in t.pending_stores)
             rows.append((str(t.thread.name or t.thread), may, f"on its way: {own}" if own else ""))
         widths = [max(len(r[i]) for r in rows) for i in (0, 1)]
         self.say(f"{'volatile ' if v.is_volatile else ''}{v.name}")
@@ -710,12 +710,12 @@ class Debugger:
                 self.say(f"... and {len(lines) - 200} more lines; narrow your search")
 
     def do_stop_reason(self, _: list[str]) -> None:
-        self.say(str(self.world.rest()))
+        self.say(str(self.world.stop_reason()))
 
     def rest_said(self) -> str:
         """Why nothing goes on, in a line and one for each thread that waits; nothing if the program is over or a thread
         can go, which only a held one can after a run."""
-        rest = self.world.rest()
+        rest = self.world.stop_reason()
         played = self.world._native.is_scripted
         if rest.kind in ("goes", "over") or all(played(t.who[:2]) for t in self.world.threads):
             # A process that the script plays waits for as long as the script lets it: the programs are over.
@@ -1016,8 +1016,8 @@ class Debugger:
             self.say(f"{t.name or who}: {n} steps")
 
     def do_flush(self, _: list[str]) -> None:
-        self.machine.settle()
-        self.says_on(self.number, "settle")
+        self.machine.flush_stores()
+        self.says_on(self.number, "flush_stores")
 
     def do_fail(self, words: list[str]) -> None:
         self.thread.fail(*words[:1])
@@ -1030,14 +1030,14 @@ class Debugger:
 
     def do_stdin(self, words: list[str]) -> None:
         text = " ".join(words) + "\n"
-        self.machine.type(text)
-        self.says_on(self.number, "type", text)
+        self.machine.send_input(text)
+        self.says_on(self.number, "send_input", text)
 
     # What comes from outside
 
     def do_tick(self, words: list[str]) -> None:
-        self.machine.tick(float(words[0]))
-        self.says_on(self.number, "tick", float(words[0]))
+        self.machine.advance_time(float(words[0]))
+        self.says_on(self.number, "advance_time", float(words[0]))
 
     def do_skew_clock(self, words: list[str]) -> None:
         self.machine.shift_clock(float(words[0]))
@@ -1084,12 +1084,12 @@ class Debugger:
         return self.world.machines[n]
 
     def do_disconnect(self, words: list[str]) -> None:
-        self.world.cut(self.machine, self.other_machine(words))
-        self.says_on(self.number, "cut", _export.OtherMachine(int(words[0])))
+        self.world.disconnect(self.machine, self.other_machine(words))
+        self.says_on(self.number, "disconnect", _export.OtherMachine(int(words[0])))
 
     def do_reconnect(self, words: list[str]) -> None:
-        self.world.mend(self.machine, self.other_machine(words))
-        self.says_on(self.number, "mend", _export.OtherMachine(int(words[0])))
+        self.world.reconnect(self.machine, self.other_machine(words))
+        self.says_on(self.number, "reconnect", _export.OtherMachine(int(words[0])))
 
     def process_named(self, words: list[str]) -> determino.Process:
         n = int(words[0]) if words else self.who[1]

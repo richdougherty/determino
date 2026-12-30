@@ -1,5 +1,35 @@
 # Changes
 
+## 0.92.0, 31 December 2026
+
+- `machine.list_files(directory)` (`listFiles` in Java and JavaScript) returns each file with its inode, links, dirty pages, and [what a power failure would leave of it](docs/reference/emulated/files.md#the-disks-own-steps). `look("disk")` and the debugger's page DISK print the same.
+- `world.in_flight()` (`inFlight`) returns what was sent and has not arrived: the bytes and the SYN, ACK, FIN, and RST of each connection, and datagrams, with the time they arrive. `look("links")` and the page NETWORK list connections too.
+- `world.sockets()` has the other end of each connection (`peer`), and the accept queue and `backlog` of a listener. Java and JavaScript have `world.sockets()`.
+- `process.pending_views()` (`pendingViews`) lists the fields and elements that threads may see differently at this moment, for every memory model. `Views` has the `address`, and `process.read_memory(address, size)` returns the bytes there. `process.architecture` and `process.memory_model` are data, too.
+- The page STATE of the debugger's screen describes each field of the world's state.
+- `process.directory` and `process.environment` tell a script which working directory and environment variables a program was started with.
+- An error about a call that is still in progress no longer prints each byte of a long write.
+- **Changed:** many methods have the standard term as their name, in Python, Java, and JavaScript (there as `runAlone`). Python names the new one when a script uses the old.
+
+  | Old name | New name |
+  |---|---|
+  | `world.rest()`, `world.waits()` | `world.stop_reason()`, `world.thread_states()` |
+  | `world.cut(a, b)`, `world.mend(a, b)` | `world.disconnect(a, b)`, `world.reconnect(a, b)` |
+  | `world.same_as(other)`, `world.follow(lines)` | `world.state_equals(other)`, `world.replay(lines)` |
+  | `machine.type(text)`, `machine.says(text)`, `determino.says(text)` | `machine.send_input(text)`, `machine.outputs(text)`, `determino.outputs(text)` |
+  | `machine.put(path, bytes)`, `machine.file(path)` | `machine.write_file(path, bytes)`, `machine.read_file(path)` |
+  | `machine.tick(seconds)`, `machine.settle()` | `machine.advance_time(seconds)`, `machine.flush_stores()` |
+  | `process.in_order()`, `process.quick()` | `process.sequentially_consistent()`, `process.fast_forward()` |
+  | `process.would_clear()` | `process.clearable_references()` |
+  | `thread.alone()`, `thread.inside(method)` | `thread.run_alone()`, `thread.on_stack(method)` |
+  | `thread.put_off()` | `thread.defer()` |
+  | `thread.high_first()`, `thread.element_first(n)` | `thread.access_high_first()`, `thread.access_element_first(n)` |
+  | `thread.partly(n)`, `thread.short(n)` (Java: `transferAtMost`) | `thread.partial_io(n)`, `thread.short_io(n)` |
+  | `thread.wake()` | `thread.spurious_wakeup()` |
+  | `thread.idle_locals`, `IdleLocal`, `thread.forget(local)` | `thread.dead_locals`, `DeadLocal`, `thread.clear_local(local)` |
+  | `view.on_its_way` | `view.pending_stores` |
+  | the point `"says ready"` | `"outputs ready"`; the old one still works |
+
 ## 0.91.0, 31 December 2026
 
 - [Off-heap memory is checked](docs/guides/native-memory.md): a use after free, an access outside a block, a double or invalid free, and an access after unmapping stop the run with `NativeMemoryError` (Java `NativeMemoryException`). The message says which thread did it and where, and where the block was allocated and freed. This covers `Unsafe.allocateMemory`, direct buffers, arenas, and mapped files. **Changed:** these cases raised `NotModelled` before.

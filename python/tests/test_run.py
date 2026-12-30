@@ -17,13 +17,13 @@ class Run(unittest.TestCase):
 
     def test_a_world_at_rest_says_why(self):
         w, jvm = world("Embrace")
-        self.assertEqual((w.rest().kind, str(w.rest())), ("goes", "a thread can continue"))
+        self.assertEqual((w.stop_reason().kind, str(w.stop_reason())), ("goes", "a thread can continue"))
         self.assertEqual(w.run().reason, "idle")
-        rest = w.rest()
+        rest = w.stop_reason()
         left, right = jvm.thread("left-first"), jvm.thread("right-first")
         self.assertEqual((rest.kind, rest.threads, rest.steps, repr(rest)), ("deadlock", [left, right], [], "<rest deadlock>"))
         self.assertEqual(str(rest).splitlines()[0], 'deadlock: 0/0/1 "left-first", 0/0/2 "right-first" are waiting for each other')
-        waits = {x.thread: x for x in w.waits()}
+        waits = {x.thread: x for x in w.thread_states()}
         self.assertEqual((waits[left].state, waits[left].owner, waits[right].owner), ("BLOCKED", right, left))
         self.assertRegex(waits[left].on, r"java.lang.Object@\d+")
         self.assertRegex(repr(waits[left]), r"<<thread 0/0/1 'left-first'> BLOCKED on java.lang.Object@\d+, held by <thread 0/0/2 'right-first'>>")
@@ -31,13 +31,13 @@ class Run(unittest.TestCase):
         # One that is over, and one that only time moves.
         w, jvm = world("Hello")
         w.run()
-        self.assertEqual((w.rest().kind, w.waits()), ("over", []))
+        self.assertEqual((w.stop_reason().kind, w.thread_states()), ("over", []))
         w, jvm = world("Idles")
         w.run(hold=["time"])
-        rest = w.rest()
+        rest = w.stop_reason()
         self.assertEqual(rest.kind, "time")
         self.assertRegex(rest.steps[0], r"tick 0/\d+")
-        self.assertIn("TIMED_WAITING", {x.state for x in w.waits()})
+        self.assertIn("TIMED_WAITING", {x.state for x in w.thread_states()})
 
     def test_a_program_that_only_looks_round_now_and_then_rests(self):
         w, jvm = world("Idles")
@@ -53,16 +53,16 @@ class Run(unittest.TestCase):
     def test_a_run_goes_on_until_a_machine_says_something(self):
         w, a = world("Echo")
         b = w.java(CLASSES, "Echo")
-        a.type("one\ntwo\n")
-        b.type("two\n")
-        ended = w.run(until=a.says("said two"))
-        self.assertEqual((ended.thread.who, ended.point, said(a)), ((0, 0, 0), a.says("said two"), "you said one\nyou said two\n"))
+        a.send_input("one\ntwo\n")
+        b.send_input("two\n")
+        ended = w.run(until=a.outputs("said two"))
+        self.assertEqual((ended.thread.who, ended.point, said(a)), ((0, 0, 0), a.outputs("said two"), "you said one\nyou said two\n"))
         self.assertEqual(w.run().reason, "idle")
         self.assertEqual(said(b), "you said two\n")
         # What was said before doesn't count.
-        self.assertEqual(w.run(until=determino.says("two")).reason, "idle")
-        b.type("two\n")
-        self.assertEqual(w.run(until=determino.says("two")).thread.who, (1, 0, 0))
+        self.assertEqual(w.run(until=determino.outputs("two")).reason, "idle")
+        b.send_input("two\n")
+        self.assertEqual(w.run(until=determino.outputs("two")).thread.who, (1, 0, 0))
 
     def test_a_run_under_chaos_is_the_same_for_the_same_seed(self):
         ends = set()
@@ -79,9 +79,9 @@ class Run(unittest.TestCase):
         w, jvm = world("Hasty")
         main = jvm.main.until(determino.method("Hasty.main")).until(determino.method("LockSupport.park"))
         with self.assertRaisesRegex(determino.NotReached, "is not waiting"):
-            main.wake()
+            main.spurious_wakeup()
         w.run(only=[main])
-        main.wake()
+        main.spurious_wakeup()
         w.run(only=[main])
         self.assertIn("one park: false", said(jvm))
 
@@ -128,15 +128,15 @@ class Run(unittest.TestCase):
         w, jvm = world("Buffers")
         w.run(until="Buffers:16")
         other = w.copy()
-        self.assertTrue(w.same_as(other))
+        self.assertTrue(w.state_equals(other))
         w.run()
-        self.assertFalse(w.same_as(other))
+        self.assertFalse(w.state_equals(other))
         with tempfile.TemporaryDirectory() as directory:
             other.save(f"{directory}/world")
             again = determino.World.load(f"{directory}/world")
-        self.assertTrue(again.same_as(other))
+        self.assertTrue(again.state_equals(other))
         again.run()
-        self.assertTrue(again.same_as(w))
+        self.assertTrue(again.state_equals(w))
 
     def test_a_second_machine_draws_other_random_numbers(self):
         w = determino.World()
@@ -188,14 +188,14 @@ class Run(unittest.TestCase):
         self.assertIsNone(w.reverse_continue("store Buffers.x"))
         self.assertEqual(w.replay_continue("store Buffers.rb").name, "Thread-1")
         self.assertIsNone(w.replay_continue("store Buffers.rb"))
-        self.assertTrue(w.same_as(end))
+        self.assertTrue(w.state_equals(end))
         w.reverse_steps(10)
         w.replay_steps(4)
-        self.assertFalse(w.same_as(end))
+        self.assertFalse(w.state_equals(end))
         w.replay_steps(100)
-        self.assertTrue(w.same_as(end))
+        self.assertTrue(w.state_equals(end))
         self.assertTrue(w.undo() and not w.undo() and w.redo())
-        self.assertTrue(w.same_as(end))
+        self.assertTrue(w.state_equals(end))
 
     def test_a_thread_goes_on_through_what_was_gone_back_over(self):
         w, jvm = world("Buffers")
@@ -210,11 +210,11 @@ class Run(unittest.TestCase):
         self.assertEqual(main.replay_next_line().calls[0].line, 18)
         self.assertEqual(jvm.static_field("Buffers.x"), 1)
         here = w.copy()
-        self.assertFalse(main.replay_step()._world.same_as(here))
+        self.assertFalse(main.replay_step()._world.state_equals(here))
         with self.assertRaises(determino.NotReached):
             while True:
                 main.replay_next_line()
-        self.assertTrue(w.same_as(end))
+        self.assertTrue(w.state_equals(end))
         self.assertEqual(jvm.console, end.machines[0].console)
 
 

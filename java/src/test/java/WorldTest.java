@@ -7,13 +7,17 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
+import nz.rd.determino.world.Accesses;
 import nz.rd.determino.world.Call;
+import nz.rd.determino.world.Conflict;
 import nz.rd.determino.world.DeterminoException;
 import nz.rd.determino.world.EmulatedObject;
 import nz.rd.determino.world.EmulatedProcess;
 import nz.rd.determino.world.EmulatedThread;
-import nz.rd.determino.world.Fault;
 import nz.rd.determino.world.Ended;
+import nz.rd.determino.world.Fault;
+import nz.rd.determino.world.FileState;
+import nz.rd.determino.world.InFlight;
 import nz.rd.determino.world.KernelException;
 import nz.rd.determino.world.LostUpdate;
 import nz.rd.determino.world.Machine;
@@ -22,17 +26,16 @@ import nz.rd.determino.world.NativeMemoryException;
 import nz.rd.determino.world.NotModelledException;
 import nz.rd.determino.world.NotReachedException;
 import nz.rd.determino.world.Origin;
-import nz.rd.determino.world.ScriptedProcess;
-import nz.rd.determino.world.ScriptedProcess.Act;
-import nz.rd.determino.world.ScriptedProcess.OpenFile;
 import nz.rd.determino.world.Point;
 import nz.rd.determino.world.Race;
 import nz.rd.determino.world.Rest;
-import nz.rd.determino.world.Conflict;
-import nz.rd.determino.world.Accesses;
+import nz.rd.determino.world.ScriptedProcess;
+import nz.rd.determino.world.SocketState;
 import nz.rd.determino.world.Traffic;
 import nz.rd.determino.world.Waits;
 import nz.rd.determino.world.World;
+import nz.rd.determino.world.ScriptedProcess.Act;
+import nz.rd.determino.world.ScriptedProcess.OpenFile;
 
 /** With no test library, so that nothing has to be fetched. The programs are those of tests/guests. */
 public class WorldTest {
@@ -66,13 +69,13 @@ public class WorldTest {
     static void aWorldAtRestSaysWhy() {
         try (World w = new World()) {
             w.java(GUESTS, "Embrace").start();
-            same(Rest.Kind.GOES, w.rest().kind());
+            same(Rest.Kind.GOES, w.stopReason().kind());
             same(Ended.Reason.IDLE, w.run().go().reason());
-            Rest rest = w.rest();
+            Rest rest = w.stopReason();
             same(Rest.Kind.DEADLOCK, rest.kind());
             same(List.of("0/0/1", "0/0/2"), rest.threads().stream().map(EmulatedThread::id).toList());
             same(true, rest.toString().startsWith("deadlock: 0/0/1 \"left-first\", 0/0/2 \"right-first\""));
-            Waits left = w.waits().stream().filter(x -> x.thread().id().equals("0/0/1")).findFirst().orElseThrow();
+            Waits left = w.threadStates().stream().filter(x -> x.thread().id().equals("0/0/1")).findFirst().orElseThrow();
             same(Thread.State.BLOCKED, left.state());
             same(true, left.on().orElseThrow().startsWith("java.lang.Object@"));
             same("0/0/2", left.owner().orElseThrow().id());
@@ -80,8 +83,8 @@ public class WorldTest {
         try (World w = new World()) {
             w.java(GUESTS, "Hello").start();
             w.run().go();
-            same(Rest.Kind.OVER, w.rest().kind());
-            same(List.of(), w.waits());
+            same(Rest.Kind.OVER, w.stopReason().kind());
+            same(List.of(), w.threadStates());
         }
     }
 
@@ -94,7 +97,7 @@ public class WorldTest {
             same(false, w.observed());
             w.observe(true);
             main.until(Point.line("shop.Till", 36));
-            same(true, w.sameAs(before) == false && w.observed());
+            same(true, w.stateEquals(before) == false && w.observed());
             same(true, w.changesShown(before).contains(".balance = 3 (was 0)\n"));
             same(true, w.changesSince(before).contains("\"after_shown\":\"3\""));
             EmulatedObject till = (EmulatedObject) jvm.objectAt(main.calls().get(0).locals()[1]);
@@ -151,7 +154,7 @@ public class WorldTest {
             EmulatedThread ann = jvm.begin("Ann").until(Point.store("WorldTest$Till.balance"));
             w.run().hold(ann).go();
             same(20L, jvm.staticField("WorldTest$Till.balance"));
-            same(true, ann.inside("WorldTest$Till.pay"));
+            same(true, ann.onStack("WorldTest$Till.pay"));
             same("WorldTest$Till", ann.calls().get(0).className());
             same(true, ann.calls().get(0).loader().isPresent());
             w.run().go();
@@ -225,7 +228,7 @@ public class WorldTest {
             oracle.act(Act.write(new OpenFile(oracle, 1), "answer\n".getBytes()));
             oracle.act(Act.write(new OpenFile(oracle, 2), "doubt\n".getBytes()));
             oracle.act(Act.exit(3));
-            w.run().until(m.says("waits")).go();
+            w.run().until(m.outputs("waits")).go();
             if (isWindows) {
                 fails(IllegalStateException.class, m.processes().get(0)::terminate);
                 return;
@@ -297,8 +300,8 @@ public class WorldTest {
                 same(true, e.getMessage().contains("needs a JDK for Linux"));
                 return;
             }
-            EmulatedThread a = jvm.begin("Thread-0").until(Point.store("TwoWords.all")).highFirst();
-            jvm.begin("Thread-1", a).alone();
+            EmulatedThread a = jvm.begin("Thread-0").until(Point.store("TwoWords.all")).accessHighFirst();
+            jvm.begin("Thread-1", a).runAlone();
             w.run().go();
             same("ffffffff00000000\n", said(jvm));
         }
@@ -338,13 +341,13 @@ public class WorldTest {
             w.java(GUESTS, "Buffers").start();
             same("main", w.run().until(Point.line("Buffers", 16)).go().at().name().get());
             try (World other = w.copy()) {
-                same(true, w.sameAs(other));
+                same(true, w.stateEquals(other));
                 w.run().go();
-                same(false, w.sameAs(other));
+                same(false, w.stateEquals(other));
                 other.save(file);
                 try (World again = World.load(file)) {
                     again.run().go();
-                    same(true, again.sameAs(w));
+                    same(true, again.stateEquals(w));
                 }
             }
         } finally {
@@ -356,7 +359,7 @@ public class WorldTest {
         for (String main : List.of("Careful", "Careless")) {
             try (World w = new World()) {
                 Machine jvm = w.java(GUESTS, main).disk("ext4").start();
-                jvm.put("/data/state", "old".getBytes());
+                jvm.writeFile("/data/state", "old".getBytes());
                 for (Optional<String> own; (own = w.possibleSteps().stream().filter(s -> s.matches("(send|page|commit) .*")).findFirst()).isPresent(); ) {
                     w.step(own.get());
                 }
@@ -372,9 +375,9 @@ public class WorldTest {
                     try (World again = w.copy()) {
                         Machine second = again.machines().get(0);
                         second.failPower("/data", files);
-                        same(new String(files.get("/data/state")), new String(second.file("/data/state").get()));
+                        same(new String(files.get("/data/state")), new String(second.readFile("/data/state").get()));
                         again.run().go();
-                        same("new", new String(second.file("/data/state").get()));
+                        same("new", new String(second.readFile("/data/state").get()));
                     }
                 }
             }
@@ -418,7 +421,7 @@ public class WorldTest {
             Machine jvm = w.java(GUESTS, "Refused").arguments("channel").start();
             EmulatedThread main = jvm.main().until(Point.method("Refused.asks")).until(Point.text("write fd"));
             same("ENOSPC", main.possibleErrors().get(0));
-            main.transferAtMost(3);
+            main.shortIo(3);
             same(List.of(), main.possibleErrors());
             main.until(Point.method("Refused.asks")).until(Point.text("write fd")).fail("ENOSPC");
             w.run().go();
@@ -448,7 +451,7 @@ public class WorldTest {
             Machine jvm = w.java(GUESTS, "Hasty").start();
             EmulatedThread main = jvm.main().until(Point.method("Hasty.main")).until(Point.method("LockSupport.park"));
             w.run().only(main).go();
-            main.wake();
+            main.spuriousWakeup();
             w.run().only(main).go();
             same(true, jvm.console().contains("one park: false"));
         }
@@ -476,9 +479,9 @@ public class WorldTest {
             for (int i = 0; i < all.length; i++) {
                 all[i] = (byte) i;
             }
-            jvm.put("/app/all", all);
-            same(Optional.of(true), jvm.file("/app/all").map(b -> java.util.Arrays.equals(b, all)));
-            same(Optional.empty(), jvm.file("/none"));
+            jvm.writeFile("/app/all", all);
+            same(Optional.of(true), jvm.readFile("/app/all").map(b -> java.util.Arrays.equals(b, all)));
+            same(Optional.empty(), jvm.readFile("/none"));
         }
     }
 
@@ -496,9 +499,9 @@ public class WorldTest {
             w.heal();
             same(0L, w.faults().stream().filter(f -> f.step().startsWith("mend ")).count());
             // A bit of a file flips on the drive, and the step is one of the world's script.
-            a.put("/data", new byte[] {1, 2, 3});
+            a.writeFile("/data", new byte[] {1, 2, 3});
             a.flipBit("/data", 1, 0);
-            same(Optional.of((byte) 3), a.file("/data").map(d -> d[1]));
+            same(Optional.of((byte) 3), a.readFile("/data").map(d -> d[1]));
             fails(IllegalStateException.class, () -> a.flipBit("/data", 3, 0));
             fails(IllegalStateException.class, () -> a.flipBit("/nothing", 0, 0));
         }
@@ -507,9 +510,9 @@ public class WorldTest {
     static void aStoreCanBePutOffOnArm() {
         try (World w = new World()) {
             Machine jvm = w.java(GUESTS, "Buffers").memory("arm").start();
-            EmulatedThread a = jvm.begin("Thread-0").until(Point.store("Buffers.x")).putOff();
+            EmulatedThread a = jvm.begin("Thread-0").until(Point.store("Buffers.x")).defer();
             same(true, w.possibleSteps().contains("late " + a.id() + "/0/0"));
-            fails(NotReachedException.class, () -> jvm.main().putOff());
+            fails(NotReachedException.class, () -> jvm.main().defer());
         }
     }
 
@@ -528,16 +531,16 @@ public class WorldTest {
         try (World w = new World()) {
             Machine a = w.java(GUESTS, "Echo").start();
             Machine b = w.java(GUESTS, "Echo").start();
-            a.type("one\n");
-            b.type("one\ntwo\n");
-            same("1/0/0", w.run().until(b.says("said two")).go().at().id());
+            a.sendInput("one\n");
+            b.sendInput("one\ntwo\n");
+            same("1/0/0", w.run().until(b.outputs("said two")).go().at().id());
             w.run().go();
-            same(Ended.Reason.IDLE, w.run().until(Point.says("one")).go().reason());
+            same(Ended.Reason.IDLE, w.run().until(Point.outputs("one")).go().reason());
             try (World before = w.copy()) {
-                w.cut(a, b);
-                same(false, w.sameAs(before));
-                w.mend(a, b);
-                same(true, w.sameAs(before));
+                w.disconnect(a, b);
+                same(false, w.stateEquals(before));
+                w.reconnect(a, b);
+                same(true, w.stateEquals(before));
                 w.setLatency(a, b, Duration.ofMillis(50));
                 same(List.of("latency 50 ms", "latency 50 ms"), a.look("links").lines()
                         .map(l -> l.replaceAll(".*, ", "")).toList());
@@ -545,13 +548,13 @@ public class WorldTest {
                 w.setBandwidth(a, b, 1000);
                 same(true, a.look("links").contains(": open, bandwidth 1000 bytes/s\n"));
                 w.setBandwidth(a, b, 0);
-                same(true, w.sameAs(before));
+                same(true, w.stateEquals(before));
                 // One way is cut already.
                 w.step("cut 0/1");
-                w.cut(a, b);
+                w.disconnect(a, b);
                 w.step("mend 1/0");
-                w.mend(a, b);
-                same(true, w.sameAs(before));
+                w.reconnect(a, b);
+                same(true, w.stateEquals(before));
             }
         }
     }
@@ -579,8 +582,8 @@ public class WorldTest {
             same("whole", jvm.intrinsics().get("UseCRC32Intrinsics"));
             fails(IllegalArgumentException.class, () -> jvm.intrinsic("UseSHA", false));
             Map<String, String> before = jvm.intrinsics();
-            jvm.inOrder(true);
-            try (var quick = jvm.quick()) {
+            jvm.sequentiallyConsistent(true);
+            try (var quick = jvm.fastForward()) {
                 same("whole", jvm.intrinsics().get("zlib"));
             }
             same(before, jvm.intrinsics());
@@ -608,9 +611,9 @@ public class WorldTest {
             Machine jvm = w.java(GUESTS, "Copying").start();
             jvm.intrinsic("java.lang.System.arraycopy", "vector");
             EmulatedThread copier = jvm.begin("copier").until(Point.text("store int[]"));
-            copier.elementFirst(7).elementFirst(0);
+            copier.accessElementFirst(7).accessElementFirst(0);
             same("[1, 0, 0, 0, 0, 0, 0, 1, 0, 0]", ((EmulatedObject) jvm.staticField("Copying.TO")).elements().toString());
-            fails(NotReachedException.class, () -> copier.elementFirst(7));
+            fails(NotReachedException.class, () -> copier.accessElementFirst(7));
         }
     }
 
@@ -658,6 +661,8 @@ public class WorldTest {
                 same(true, block.calls().get(block.calls().size() - 1).startsWith("OffHeap.main("));
                 main.until(Point.freesMemory(block.address()));
                 same(true, jvm.nativeBlocks().contains(block));
+                same(24, jvm.readMemory(block.address(), 24).length);
+                same("amd64 plain", jvm.architecture() + " " + jvm.memoryModel());
                 if (goesOn) {
                     w.run().go();
                     same("1", jvm.console().strip());
@@ -823,7 +828,7 @@ public class WorldTest {
             Machine jvm = till(w);
             EmulatedThread main = jvm.threads().get(0);
             EmulatedThread other = jvm.begin("other");
-            same(true, main.inside("Till.main") && main.inside("shop.Till.main") && !main.inside("Till.pay"));
+            same(true, main.onStack("Till.main") && main.onStack("shop.Till.main") && !main.onStack("Till.pay"));
             // Held by a pattern, the other thread stays where it began while main ends.
             w.run().hold("oth*").go();
             same(List.of("other"), w.threads().stream().filter(EmulatedThread::canGo).map(t -> t.name().orElse("")).toList());
@@ -839,8 +844,8 @@ public class WorldTest {
             // It stands at the entry of its method: a run to that point ends at once, and with `again` at the next call of it.
             Point pay = Point.method("Till.pay");
             w.run().until(pay).only(other).go();
-            same(true, other.inside("Till.pay:14"));
-            same(false, other.inside("Till.pay:15"));
+            same(true, other.onStack("Till.pay:14"));
+            same(false, other.onStack("Till.pay:15"));
             same(0L, w.run().until(other, pay).go().steps());
             same(Ended.Reason.IDLE, w.run().until(other, pay).nextHit().go().reason());
         }
@@ -894,6 +899,25 @@ public class WorldTest {
         }
     }
 
+    static void theFilesTheSocketsAndWhatIsInFlightAreData() {
+        try (World w = new World()) {
+            Machine asked = w.java(GUESTS, "Machines").arguments("stream").name("m0").disk("ext4").start();
+            w.java(GUESTS, "Machines").arguments("stream").name("m1").start();
+            w.run().until(Point.readsSocket()).go();
+            SocketState listener = w.sockets().stream().filter(s -> s.state().equals("listening")).findFirst().orElseThrow();
+            same(0, listener.machine());
+            same(true, listener.local().endsWith(":7000"));
+            same(true, w.sockets().stream().anyMatch(s -> s.remote().endsWith(":7000")));
+            for (InFlight f : w.inFlight()) {
+                same(true, f.toString().startsWith("tcp " + f.from() + " -> " + f.to() + ": "));
+            }
+            asked.writeFile("/data/a", "abc".getBytes());
+            FileState file = asked.listFiles("/data").stream().filter(f -> f.path().equals("/data/a")).findFirst().orElseThrow();
+            same("file 3 true 3", file.type() + " " + file.size() + " " + file.isDurable() + " " + file.durableSize().getAsLong());
+            same(true, file.toString().contains(" /data/a: inode " + file.inode() + ", 3 bytes"));
+        }
+    }
+
     static void anObservedWorldNotesWhoReadAndWroteWhichBytesOfWhichConnection() {
         try (World w = new World()) {
             w.java(GUESTS, "Machines").arguments("stream").name("m0").start();
@@ -933,7 +957,7 @@ public class WorldTest {
             // The first to write is the one that asks; nothing has been heard yet.
             EmulatedThread asks = w.run().until(Point.writesSocket(7000)).go().at();
             same("1/0/0", asks.id());
-            same(true, asks.inside("Machines.main"));
+            same(true, asks.onStack("Machines.main"));
             same("", said(server));
             // The first to read is the server, before the byte is its own.
             EmulatedThread reads = w.run().until(Point.readsSocket()).go().at();
@@ -945,7 +969,7 @@ public class WorldTest {
         try (World w = new World()) {
             w.java(GUESTS, "Reports").start();
             EmulatedThread main = w.run().until(Point.changesFile("/data/report")).go().at();
-            same(true, main.inside("Reports.main"));
+            same(true, main.onStack("Reports.main"));
         }
     }
 
@@ -1008,7 +1032,7 @@ public class WorldTest {
             same(9L, main.evaluate(1, "adds(2)"));
             same(11L, ((EmulatedObject) main.evaluate(1, "next")).get("own"));
             same("main", main.evaluate("Thread.currentThread().getName()"));
-            same(true, w.sameAs(before));
+            same(true, w.stateEquals(before));
         }
     }
 
@@ -1033,14 +1057,14 @@ public class WorldTest {
             same(18, main.replayNextLine().calls().get(0).line().getAsInt());
             same(1L, jvm.staticField("Buffers.x"));
             same(true, w.replayContinue(Point.store("Buffers.x")).isEmpty());
-            same(true, w.sameAs(end));
+            same(true, w.stateEquals(end));
             w.reverseSteps(5);
-            same(false, w.sameAs(end));
+            same(false, w.stateEquals(end));
             w.replaySteps(100);
-            same(true, w.sameAs(end));
+            same(true, w.stateEquals(end));
             same(true, w.undo());
             same(true, w.redo());
-            same(true, w.sameAs(end));
+            same(true, w.stateEquals(end));
             fails(NotReachedException.class, main::replayStep);
         }
     }

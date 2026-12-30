@@ -287,6 +287,15 @@ impl Machine {
         }
     }
 
+    /// The environment variables that a process was started with, `NAME=value` each.
+    pub fn environment(&self, p: u32) -> Vec<String> {
+        match self.processes.get(p as usize).map(|p| &p.program) {
+            Some(Program::Jvm(j)) => j.environment.clone(),
+            Some(Program::Scripted(p)) => p.environment.clone(),
+            _ => vec![],
+        }
+    }
+
     /// Its JVMs are this one, `hotspot` or `openj9`, with the classes of the machine's JDK. First of all that is said of them.
     pub fn set_jvm(&mut self, name: &str) -> Result<(), String> {
         let flavour = Flavour::named(name)?;
@@ -567,7 +576,10 @@ impl Machine {
 
     /// A process that whoever drives the world scripts: its number.
     pub fn add_scripted(&mut self, name: &str, arguments: Vec<String>) -> u32 {
-        self.with_process(Memory::plain(), Program::Scripted(Scripted { name: name.into(), arguments })) as u32
+        self.with_process(
+            Memory::plain(),
+            Program::Scripted(Scripted { name: name.into(), arguments, environment: vec![] }),
+        ) as u32
     }
 
     /// The thread of a scripted process.

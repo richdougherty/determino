@@ -96,7 +96,7 @@ An ARM processor, running the instructions that HotSpot of JDK 21 or 25 uses for
 
 | Step | In Python | What it does |
 |---|---|---|
-| `later 0/0/1` | `thread.put_off()` | thread 1 puts off its next load, store, compare-and-swap, or unlock |
+| `later 0/0/1` | `thread.defer()` | thread 1 puts off its next load, store, compare-and-swap, or unlock |
 | `late 0/0/1/0/0` | `world.step(...)` | something put off happens now: 4th number selects which (0 oldest), 5th selects which value a load sees (0 newest) |
 | `older 0/0/1/1` | `thread.load_older(1)` | as on `views`, for a load, and also for a compare-and-swap |
 
@@ -213,17 +213,17 @@ The interpreter has a barrier for stores behind every object or array that it ma
 
 ## Settling
 
-`views` keeps every older value, and each ordered store carries a copy of its thread's view, so a long run becomes slow and large. The memory leaves nothing out by itself. `machine.settle()`, or the step `settle 0`, puts all stores in memory and lets all threads see them. That is one way the run could have gone; older values from before settling can no longer be seen. On `x86`, settling empties the store buffers. On `arm`, put-off operations finish first. On `power`, everything on its way arrives. `world.possible_steps()` does not list it.
+`views` keeps every older value, and each ordered store carries a copy of its thread's view, so a long run becomes slow and large. The memory leaves nothing out by itself. `machine.flush_stores()`, or the step `settle 0`, puts all stores in memory and lets all threads see them. That is one way the run could have gone; older values from before settling can no longer be seen. On `x86`, settling empties the store buffers. On `arm`, put-off operations finish first. On `power`, everything on its way arrives. `world.possible_steps()` does not list it.
 
 A JVM that a program starts itself performs its whole startup within the run, and on `views` that alone keeps about 4 GB. Settling periodically during startup, such as after each `world.run(max_steps=100_000)`, brings memory use to about 300 MB.
 
 ## In order for a while
 
-`machine.in_order()` makes every load and store happen at once for all threads, regardless of the machine's memory model, until `machine.in_order(False)`. In Java: `machine.inOrder(true)`. The steps are `order m/p/plain` and `order m/p/own`; each starts by settling.
+`machine.sequentially_consistent()` makes every load and store happen at once for all threads, regardless of the machine's memory model, until `machine.sequentially_consistent(False)`. In Java: `machine.sequentiallyConsistent(true)`. The steps are `order m/p/plain` and `order m/p/own`; each starts by settling.
 
 - Every processor here allows that single order, so what happens can happen on a real machine. All other orders are left out: no store waits, no old value is seen, and nothing is put off.
 - The machine stays what it is: `os.arch`, the JVM's processor-specific code, and the barriers its compiler leaves out stay the same.
-- Use it for a part of a run that is not under test; it is much faster on `arm`, `views`, and especially `power`. A bug in that part that needs another order cannot show. `machine.quick()` does this [together with other things](../../guides/tests.md#go-quickly-to-the-code-under-test).
+- Use it for a part of a run that is not under test; it is much faster on `arm`, `views`, and especially `power`. A bug in that part that needs another order cannot show. `machine.fast_forward()` does this [together with other things](../../guides/tests.md#go-quickly-to-the-code-under-test).
 - It applies to the whole process. Two threads with different rules at the same time would be a machine nobody has.
 
 ## Other effects on memory

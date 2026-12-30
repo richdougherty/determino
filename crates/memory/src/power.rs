@@ -182,6 +182,18 @@ impl Power {
         self.several
     }
 
+    pub fn threads(&self) -> u32 {
+        self.cores.len() as u32
+    }
+
+    /// The cells with stores that came to a processor lately, and which bytes each was to. The first is what was there before.
+    pub fn stores(&self) -> impl Iterator<Item = (u64, u8)> + '_ {
+        let of = |c: &'_ Core| {
+            c.came.iter().flat_map(|(cell, all)| all.iter().skip(1).map(|s| (*cell, s.mask))).collect::<Vec<_>>()
+        };
+        self.cores.iter().flat_map(of)
+    }
+
     pub fn put_off(&self, t: u32) -> &[Deferred] {
         self.cores.get(t as usize).map_or(&[], |c| &c.put_off)
     }

@@ -12,6 +12,8 @@ use crate::world::World;
 pub struct Views {
     /// `Box.ready`, `Box@4096.value`, `int[3]@4096[1]`.
     pub name: String,
+    /// Where its first byte is.
+    pub address: u64,
     pub is_volatile: bool,
     /// What whoever comes now, and has seen nothing, finds there.
     pub in_memory: Value,
@@ -55,6 +57,27 @@ impl World {
             on_its_way: memory.on_its_way(t, at, size).into_iter().map(|v| v.map(value)).collect(),
         };
         let threads = threads.map(view).collect();
-        Some(Views { name: place.name, is_volatile: place.is_volatile, in_memory: value(memory.at(at, size)), threads })
+        Some(Views {
+            name: place.name,
+            address: at,
+            is_volatile: place.is_volatile,
+            in_memory: value(memory.at(at, size)),
+            threads,
+        })
+    }
+
+    /// Those that the threads of a process may see differently now, by address: one has a store there that others can't
+    /// see, or may still load an older value.
+    pub fn pending_views(&self, of: (u32, u32)) -> Vec<Views> {
+        let process = self.machines.get(of.0 as usize).and_then(|m| m.processes.get(of.1 as usize));
+        let mut out: Vec<Views> = vec![];
+        for at in process.map(|p| p.memory.pending_places()).unwrap_or_default() {
+            let Some(v) = self.views(of, at) else { continue };
+            let differs = |t: &View| !t.on_its_way.is_empty() || t.may_load.iter().any(|x| *x != v.in_memory);
+            if out.last().is_none_or(|last| last.address != v.address) && v.threads.iter().any(differs) {
+                out.push(v);
+            }
+        }
+        out
     }
 }

@@ -217,9 +217,9 @@ class Real(unittest.TestCase):
                 self.assertEqual(world.machines[0].status, 0)
                 copy = world.copy()
                 self.assertTrue(copy.undo())
-                self.assertFalse(copy.same_as(world))
+                self.assertFalse(copy.state_equals(world))
                 copy.run()
-                self.assertTrue(copy.same_as(world))
+                self.assertTrue(copy.state_equals(world))
 
     def test_a_copy_goes_back_while_the_real_one_goes_on(self):
         code = """

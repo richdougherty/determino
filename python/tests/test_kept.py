@@ -48,13 +48,13 @@ class Kept(unittest.TestCase):
         first = determino.kept(ready, str(self.classes))
         second = determino.kept(ready, str(self.classes))
         self.assertEqual(made, ["PutOff"])
-        self.assertTrue(first.same_as(second))
-        self.assertTrue(second.same_as(ready(str(self.classes))))
+        self.assertTrue(first.state_equals(second))
+        self.assertTrue(second.state_equals(ready(str(self.classes))))
         first.run()
         second.run()
-        self.assertTrue(first.same_as(second))
+        self.assertTrue(first.state_equals(second))
         # Each is one's own.
-        self.assertFalse(first.same_as(determino.kept(ready, str(self.classes))))
+        self.assertFalse(first.state_equals(determino.kept(ready, str(self.classes))))
 
     def test_it_is_made_anew_when_what_it_came_from_has_changed(self):
         self.assertTrue(self.is_made())

@@ -32,7 +32,7 @@ import determino
 
 world = determino.World()
 machine = world.java("classes", "Counter", arguments=["first"])
-world.run(until=machine.says("first has the lock"))
+world.run(until=machine.outputs("first has the lock"))
 first = machine.processes[0]
 second = machine.java("Counter", arguments=["second"])
 world.run(hold=[first.main])         # second goes as far as it can: it waits for the lock
@@ -65,7 +65,7 @@ This script creates a scripted process (`writer`) that takes the lock, empties t
 ```python
 world = determino.World()
 machine = world.java("classes", "Counter", arguments=["jvm"])
-machine.put("/tmp/counter", b"41\n")
+machine.write_file("/tmp/counter", b"41\n")
 
 writer = machine.scripted_process("writer")
 writer.open("/tmp/counter.lock", "w").lock()
@@ -119,7 +119,7 @@ In the script below, one client connects and says nothing, while another asks pr
 ```python
 world = determino.World()
 server = world.java("classes", "Greeter", name="server")
-world.run(until=server.says("listening"))
+world.run(until=server.outputs("listening"))
 client = world.machine("client")
 
 def connect(name):

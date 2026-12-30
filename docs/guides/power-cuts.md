@@ -27,8 +27,8 @@ import determino
 
 world = determino.World()
 jvm = world.java("classes", "Settings", disk="ext4")
-jvm.put("/data/settings", b"colour=red")               # was there before
-world.run(until=jvm.says("saved"), hold=["disk"])
+jvm.write_file("/data/settings", b"colour=red")               # was there before
+world.run(until=jvm.outputs("saved"), hold=["disk"])
 for files in jvm.after_power_cuts("/data"):
     print(files)
 ```
@@ -70,8 +70,8 @@ public class SafeSettings {
 ```python
 world = determino.World()
 jvm = world.java("classes", "SafeSettings", disk="ext4")
-jvm.put("/data/settings", b"colour=red")
-world.run(until=jvm.says("saved"), hold=["disk"])
+jvm.write_file("/data/settings", b"colour=red")
+world.run(until=jvm.outputs("saved"), hold=["disk"])
 for files in jvm.after_power_cuts("/data"):
     print(files)
 ```
@@ -112,12 +112,12 @@ The interesting power cut is rarely at the end. `each_power_cut` runs a copy of 
 def outcome(world):
     jvm, = world.machines
     saved = "saved" in jvm.console                     # what the program had said before the power cut
-    settings = jvm.file("/data/settings")
+    settings = jvm.read_file("/data/settings")
     assert settings in ([b"colour=blue"] if saved else [b"colour=red", b"colour=blue"]), settings
 
 world = determino.World()
 jvm = world.java("classes", "Settings", disk="ext4")
-jvm.put("/data/settings", b"colour=red")
+jvm.write_file("/data/settings", b"colour=red")
 print(jvm.each_power_cut("/data", outcome))
 ```
 

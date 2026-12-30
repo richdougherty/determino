@@ -63,7 +63,7 @@ class Processes(unittest.TestCase):
         as_it_was = w.copy()
         with self.assertRaises(determino.NotReached):
             turns.lock(100, 1)
-        self.assertTrue(w.same_as(as_it_was))
+        self.assertTrue(w.state_equals(as_it_was))
         turns.lock(100, 1, now=False)
         copy = w.copy()
         for each in w, copy:
@@ -79,7 +79,7 @@ class Processes(unittest.TestCase):
                              (2, "saved\n", "one has turn 42\none is done\nsaved\n"))
             with self.assertRaises(ValueError):
                 scripted.list(disk)
-        self.assertTrue(w.same_as(copy))
+        self.assertTrue(w.state_equals(copy))
 
     def test_a_script_plays_what_a_program_starts_and_asks_that_to_end(self):
         is_windows = is_for_windows()
@@ -89,11 +89,13 @@ class Processes(unittest.TestCase):
         w.run(hold=["time"])
         oracle = m.processes[-1]
         self.assertEqual((oracle.command, oracle.number), (["oracle", "-v"], 1))
+        self.assertEqual((oracle.directory, oracle.environment["NAME"]), (m.processes[0].directory, "value"))
+        self.assertEqual(oracle.environment, m.processes[0].environment)
         self.assertEqual((oracle.file(0).read(100), oracle.file(0).read(100)), (b"question\n", b""))
         oracle.file(1).write("answer\n")
         oracle.file(2).write("doubt\n")
         oracle.exit(3)
-        w.run(until=m.says("waits"))
+        w.run(until=m.outputs("waits"))
         self.assertEqual(said(m), "answer and doubt, 3, value\nwaits\n")
         # Its hooks run, or they don't.
         killed = w.copy().machines[0].processes[0]

@@ -162,7 +162,7 @@ abstract class AbstractProcess {
      * every processor allows, and the quickest to run: nothing waits, and no old value can be seen. Both modes begin
      * with all stores in memory.
      */
-    public void inOrder(boolean on) {
+    public void sequentiallyConsistent(boolean on) {
         world.step("order " + id + "/" + (on ? "plain" : "own"));
     }
 
@@ -170,8 +170,8 @@ abstract class AbstractProcess {
      * For a part of a run that is not under test, such as a server's start:
      *
      * <pre>{@code
-     * try (var quick = machine.quick()) {
-     *     world.run().until(Point.says("ready")).go();
+     * try (var quick = machine.fastForward()) {
+     *     world.run().until(Point.outputs("ready")).go();
      * }
      * }</pre>
      *
@@ -179,10 +179,10 @@ abstract class AbstractProcess {
      * still take turns, and everything that happens can happen on a real JVM. What is omitted are orders that another run
      * on a real JVM could take. Afterwards, everything is restored to how it was before.
      */
-    public Quick quick() {
+    public Quick fastForward() {
         Map<String, String> before = intrinsics();
         boolean wasInOrder = world.truth("in-order", id);
-        inOrder(true);
+        sequentiallyConsistent(true);
         intrinsic("all", "whole");
         return () -> {
             intrinsics().forEach((name, steps) -> {
@@ -190,11 +190,11 @@ abstract class AbstractProcess {
                     intrinsic(name, before.get(name));
                 }
             });
-            inOrder(wasInOrder);
+            sequentiallyConsistent(wasInOrder);
         };
     }
 
-    /** A part of a run that {@link #quick} began. */
+    /** A part of a run that {@link #fastForward} began. */
     public interface Quick extends AutoCloseable {
         @Override
         void close();
@@ -267,6 +267,24 @@ abstract class AbstractProcess {
                     Boolean.parseBoolean(found.get(i + 2)), found.get(i + 3), calls));
         }
         return List.copyOf(blocks);
+    }
+
+    /**
+     * Returns the bytes at an address, such as a {@link NativeBlock#address}, as they are in memory. Stores that have not
+     * reached memory are not included. Bytes that nothing has stored to are 0.
+     */
+    public byte[] readMemory(long address, int size) {
+        return world.ask("read memory", id, address, size).get(0).getBytes(java.nio.charset.StandardCharsets.ISO_8859_1);
+    }
+
+    /** The processor architecture as {@code os.arch} names it, such as {@code amd64} or {@code aarch64}. */
+    public String architecture() {
+        return world.ask("architecture", id).get(0);
+    }
+
+    /** The memory model, such as {@code x86} or {@code arm}. */
+    public String memoryModel() {
+        return world.ask("architecture", id).get(1);
     }
 
     /** What the program did wrong with native memory so far, oldest first. See {@link Machine#checkNativeMemory}. */

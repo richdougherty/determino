@@ -12,7 +12,7 @@ Each machine has a disk of inodes and an operating system that behaves like Linu
 ## The operating system
 
 - A process has file numbers pointing to the machine's open files, each with a position. The lowest free number is assigned, at most 1,024 unless the script sets [another limit](#a-limit-on-open-files). Flags and error names are Linux's.
-- Console input can be read: `machine.type("text")` (the step `type 0 TEXT`) types a line, and a read waits for it. `machine.console` holds what was written.
+- Console input can be read: `machine.send_input("text")` (the step `type 0 TEXT`) types a line, and a read waits for it. `machine.console` holds what was written.
 - Random bytes come from the machine. They are the same in every run unless a seed sets another sequence ([jvm.md](jvm.md#what-java-leaves-open)).
 
 ## Java's file APIs
@@ -66,15 +66,16 @@ These disks use 4096-byte pages.
 - `world.possible_steps()` lists the first four steps. `power 0` (`machine.fail_power()`) is possible at any time and is not listed. The wall clock continues; the cycle counter restarts.
 - When nothing else can happen, `world.run()` lets the disks perform pending steps before time advances. With `hold=["disk"]`, what programs do not sync stays unsafe until the script runs these steps; Linux gets to it within half a minute.
 - `machine.fail_power()` keeps the state where the disk did nothing further.
-- `machine.after_power_cuts(directory, max_states=10_000)` returns every outcome a power failure could leave in `directory` right now, regardless of which disk steps came before it, as one dict of paths and contents per outcome. It raises an error if the disk has more than `max_states` states; `representative=True` returns [a subset](../../guides/power-cuts.md#cut-the-power-before-each-file-call) instead. `machine.put(path, contents)` places such files on another machine.
-- `machine.look("disk")` shows files, open files, and what is not yet safe.
+- `machine.after_power_cuts(directory, max_states=10_000)` returns every outcome a power failure could leave in `directory` right now, regardless of which disk steps came before it, as one dict of paths and contents per outcome. It raises an error if the disk has more than `max_states` states; `representative=True` returns [a subset](../../guides/power-cuts.md#cut-the-power-before-each-file-call) instead. `machine.write_file(path, contents)` places such files on another machine.
+- `machine.list_files(directory)` returns each file as data: inode, type, mode, links, size, the pages of the page cache that differ from the disk, and what a power failure at this moment would leave of it (`durable_size`). A path that the program has removed is listed while a power failure would bring it back.
+- `machine.look("disk")` prints the same lines, then open files and locks.
 - `machine.look("writes")` lists what is written and not yet safe: each thing the disk still has to do, with its step.
 
 The disk models are tested in all interleavings of their steps with a few calls per scenario (about nine scenarios, with small pages), against the outcomes given by ext4's source code and documentation.
 
 ## In the middle of a write
 
-On Linux, a read can see part of what another thread is writing in a single call. `thread.partly(n)` (the step `partly 0/0/2/4096`) performs the next `n` bytes of the read or write the thread stands before, leaving it mid-way:
+On Linux, a read can see part of what another thread is writing in a single call. `thread.partial_io(n)` (the step `partly 0/0/2/4096`) performs the next `n` bytes of the read or write the thread stands before, leaving it mid-way:
 
 ```java
 import java.io.*;
@@ -116,8 +117,8 @@ jvm = world.java("classes", "Tail")
 writer, reader = jvm.begin_all("Thread-0", "Thread-1")
 while not writer.next_step.startswith("write fd"):
     writer.step()
-writer.partly(4096)
-reader.alone()
+writer.partial_io(4096)
+reader.run_alone()
 print(jvm.console, end="")
 ```
 
@@ -160,7 +161,7 @@ A drive writes a sector whole or not at all, and many drives have 512-byte secto
 
 ## A drive that refuses a page
 
-On `disk="ext4"`, the step `refuse 0/12/3` makes the drive fail to write page 3 of file 12 the next time it receives it (`machine.look("disk")` shows the numbers). It behaves as Linux 6.18 did on a drive made to fail writes:
+On `disk="ext4"`, the step `refuse 0/12/3` makes the drive fail to write page 3 of file 12 the next time it receives it (`machine.look("disk")` shows the inode numbers). It behaves as Linux 6.18 did on a drive made to fail writes:
 
 - `write` and `close` report nothing. The next `force` or `sync` throws ("Input/output error" or `SyncFailedException`), and the one after it succeeds even though the page is not on disk: the kernel does not retry.
 - Everyone who had the file open at the time is told once. Anyone who opens it later is told only if nobody was before.

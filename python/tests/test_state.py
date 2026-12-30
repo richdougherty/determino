@@ -70,14 +70,27 @@ class State(unittest.TestCase):
 
     def test_the_compiler_component_has_the_compiled_code(self):
         w, m = world("Compiles")
-        m.says("")
-        w.run(m.says("loads"))
+        m.outputs("")
+        w.run(m.outputs("loads"))
         name = "Compiles.loads(LCompiles$Box;I)I"
         m.compile(name)
         shown = m.look("compiler")
         self.assertIn("process 0/0: 1 methods compiled, ", shown)
         self.assertRegex(shown, rf"{name.replace('(', '.(').replace('$', '.').replace(')', '.)')}: compiled by C2 with \d+, as method \d+\n")
         self.assertRegex(shown, r"\n      0 \S")
+
+
+class Descriptions(unittest.TestCase):
+    def test_the_descriptions_are_of_fields_that_the_state_has(self):
+        w, _ = world("Buffers", disk="ext4")
+        parts = ["", "machines/0", "machines/0/disk", "machines/0/disk/ext4", "machines/0/sockets", "machines/0/processes/0",
+                 "machines/0/processes/0/program/Jvm", "network"]
+        for path in parts:
+            with self.subTest(path=path):
+                keys = frozenset(w.state(path, 1))
+                about = _state.descriptions(keys)
+                self.assertGreater(len(about), len(keys) / 2, sorted(keys - set(about)))
+        self.assertEqual(_state.descriptions(frozenset(("no", "such", "struct"))), {})
 
 
 class Commands(unittest.TestCase):

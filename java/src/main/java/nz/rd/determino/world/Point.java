@@ -153,8 +153,8 @@ public record Point(List<String> words) {
         return new Point(List.of("begins", name));
     }
 
-    /** A machine has just written this text to its console on this run. For one machine, see {@link Machine#says}. */
-    public static Point says(String text) {
+    /** A machine has just written this text to its console on this run. For one machine, see {@link Machine#outputs}. */
+    public static Point outputs(String text) {
         return new Point(List.of("says", "", text));
     }
 

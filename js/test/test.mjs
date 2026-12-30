@@ -65,7 +65,12 @@ test("both threads miss the other's store on x86, and not in plain memory", () =
       assert.equal(a.pendingStores, 1);
       const x = machine.views("Flags.x");
       assert.equal(x.inMemory, 0);
-      assert.deepEqual(x.threads.find((t) => t.thread === a).stores, [1]);
+      assert.deepEqual(x.threads.find((t) => t.thread === a).pendingStores, [1]);
+      const pending = machine.pendingViews().filter((v) => v.name.startsWith("Flags."));
+      assert.deepEqual(pending.map((v) => v.name).sort(), ["Flags.x", "Flags.y"]);
+      assert.equal(pending.find((v) => v.name === "Flags.x").address, x.address);
+      assert.deepEqual([...machine.readMemory(x.address, 4)], [0, 0, 0, 0]);
+      assert.deepEqual([machine.architecture, machine.memoryModel], ["amd64", "x86"]);
     }
     a.until("load Flags.y").step();
     b.until("load Flags.x").step();
@@ -98,7 +103,7 @@ test("an expression is evaluated without anything happening", () => {
   const { type, value } = ann.evaluate("new StringBuilder(\"ab\").append(balance)");
   assert.deepEqual([type, value.className, value.fields.count], ["java.lang.StringBuilder", "java.lang.StringBuilder", 5]);
   assert.throws(() => ann.evaluate("balance.x"), /int is not an object/);
-  assert.ok(world.sameAs(before));
+  assert.ok(world.stateEquals(before));
 });
 
 test("a whole number of the state is exact, however large", () => {
@@ -123,9 +128,9 @@ test("back and on again", () => {
   assert.equal(machine.staticField("Till.balance"), 100);
   assert.equal(machine.console, "");
   while (world.redo());
-  assert.ok(world.sameAs(end));
+  assert.ok(world.stateEquals(end));
   while (world.undo());
-  assert.ok(world.sameAs(before));
+  assert.ok(world.stateEquals(before));
 });
 
 test("a saved world goes on as it would have", () => {
@@ -135,7 +140,7 @@ test("a saved world goes on as it would have", () => {
   loaded.run();
   world.run();
   assert.equal(loaded.machines[0].console, machine.console);
-  assert.ok(loaded.sameAs(world));
+  assert.ok(loaded.stateEquals(world));
 });
 
 test("a server that the script plays", () => {

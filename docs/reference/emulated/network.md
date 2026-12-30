@@ -52,7 +52,7 @@ Each end of a connection knows only itself. Sent data stays with the sender unti
 
 - Datagrams can be delivered in any order.
 - The network is reliable by default. Setting `world.lossy = True` allows packets to be lost.
-- `world.cut(a, b)` and `world.mend(a, b)` act in both directions; the steps act one way.
+- `world.disconnect(a, b)` and `world.reconnect(a, b)` act in both directions; the steps act one way.
 - `world.partition([a, b], [c])` cuts every link between machines of different groups, in both directions. A machine in no group is alone. `world.heal()` mends every cut link.
 - `world.set_latency(a, b, seconds)` sets the latency in both directions. A sent message can arrive only after that time has elapsed on the sender's monotonic clock, and may still arrive later. Bytes on a connection stay in order; datagrams can overtake each other. A `connect` call takes one round trip. With zero latency, messages can arrive immediately.
 - A link has no bandwidth limit, and a name lookup takes no time.

@@ -58,10 +58,13 @@ CLASSES = [
     "Steps",
     "Compiled",
     "Clearable",
-    "IdleLocal",
+    "DeadLocal",
     "Point",
+    "FileState",
+    "InFlight",
+    "NativeMemoryError",
 ]
-POINTS = ["begins", "says", "method", "returns", "throws", "reads_socket", "writes_socket", "changes_file", "allocates_memory", "frees_memory", "uses_memory", "blocks", "line", "instruction", "place", "creates", "text"]
+POINTS = ["begins", "outputs", "method", "returns", "throws", "reads_socket", "writes_socket", "changes_file", "allocates_memory", "frees_memory", "uses_memory", "blocks", "line", "instruction", "place", "creates", "text"]
 OF_OBJECTS = ["class_name", "address", "fields"]
 
 

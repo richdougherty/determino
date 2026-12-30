@@ -24,7 +24,7 @@ class UsageTest(unittest.TestCase):
         heap = machine.heap_usage
         self.assertEqual((heap.allocation_stats["java.lang.Object"][0] >= 2, heap.limit), (True, None))
         self.assertTrue(0 < heap.used <= heap.peak)
-        machine.tick(2)
+        machine.advance_time(2)
         after = machine.clock
         self.assertGreaterEqual(after.monotonic - before.monotonic, 2)
         self.assertGreaterEqual(after.wall_clock - before.wall_clock, 2)
@@ -35,6 +35,16 @@ class UsageTest(unittest.TestCase):
         self.assertEqual(machine.disk_latency, 0.25)
         with self.assertRaisesRegex(ValueError, "has no JVM"):
             machine.scripted_process("peer").heap_usage
+
+    def test_an_old_name_is_answered_with_the_new_one(self):
+        world, machine = support.world("Buffers")
+        for of, old, new in ((world, "same_as", "state_equals"), (machine, "settle", "flush_stores"), (machine.main, "alone", "run_alone"),
+                             (machine.views, "on_its_way", None), (world, "alone", None)):
+            with self.assertRaises(AttributeError) as raised:
+                getattr(of, old)
+            self.assertEqual("it is named" in str(raised.exception), new is not None)
+            self.assertIn(f"'{new}'" if new else old, str(raised.exception))
+        self.assertFalse(hasattr(world, "settle"))
 
 
 if __name__ == "__main__":

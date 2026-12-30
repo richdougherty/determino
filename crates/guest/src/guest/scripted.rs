@@ -11,6 +11,9 @@ pub struct Scripted {
     /// What the others see as its command, and the words after it.
     pub name: String,
     pub arguments: Vec<String>,
+    /// `NAME=value` each, as whoever started it gave them.
+    #[serde(default)]
+    pub environment: Vec<String>,
 }
 
 /// Its only thread. Between two calls it stands before nothing.
@@ -361,8 +364,8 @@ impl Thread {
     pub fn format_state(&self) -> String {
         let call = match (&self.call, &self.answer) {
             (None, _) => "  has done nothing yet\n".into(),
-            (Some(c), None) => format!("  is in {c:?}\n"),
-            (Some(c), Some(a)) => format!("  did {c:?}: {a:?}\n"),
+            (Some(c), None) => format!("  is in {}\n", brief(&format!("{c:?}"))),
+            (Some(c), Some(a)) => format!("  did {}: {}\n", brief(&format!("{c:?}")), brief(&format!("{a:?}"))),
         };
         match (self.waits, &self.woken) {
             (None, None) => call,
@@ -370,4 +373,32 @@ impl Thread {
             (_, Some(woken)) => format!("{call}  was woken for {woken:?}\n"),
         }
     }
+}
+
+/// A text with each long list of numbers, such as the bytes of a write, as how many they are.
+fn brief(text: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(at) = rest.find('[') {
+        let list = &rest[at + 1..];
+        let end = list.find(|c: char| !c.is_ascii_digit() && !", ".contains(c)).unwrap_or(list.len());
+        let count = list[..end].split(',').count();
+        out += &rest[..at];
+        if list[end..].starts_with(']') && count > 32 {
+            out += &format!("[{count} bytes]");
+            rest = &list[end + 1..];
+        } else {
+            out.push('[');
+            rest = list;
+        }
+    }
+    out + rest
+}
+
+#[test]
+fn a_long_write_is_shown_by_its_length() {
+    let call = Call::Write { fd: 4, bytes: vec![7; 200_000], at: None };
+    let thread = Thread { call: Some(call), ..Thread::default() };
+    assert_eq!(thread.format_state(), "  is in Write { fd: 4, bytes: [200000 bytes], at: None }\n");
+    assert_eq!(brief("Write { bytes: [1, 2] } [x]"), "Write { bytes: [1, 2] } [x]");
 }

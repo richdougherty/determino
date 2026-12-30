@@ -91,7 +91,7 @@ public final class World implements AutoCloseable {
      * program is over, deadlocked, waits for time, or waits for something that nothing brings. Threads that a run held count
      * as able to go.
      */
-    public Rest rest() {
+    public Rest stopReason() {
         List<String> words = ask("rest");
         List<EmulatedThread> threads =
                 Stream.of(words.get(1).split(" ")).filter(t -> !t.isEmpty()).map(t -> new EmulatedThread(this, t)).toList();
@@ -104,7 +104,7 @@ public final class World implements AutoCloseable {
      * {@code main} and waits for the others to end ({@link EmulatedThread#endsJvm}) is RUNNABLE, as a thread dump of a JVM
      * has it.
      */
-    public List<Waits> waits() {
+    public List<Waits> threadStates() {
         List<String> words = ask("waits");
         List<Waits> all = new ArrayList<>();
         for (int i = 0; i + 3 < words.size(); i += 4) {
@@ -122,7 +122,7 @@ public final class World implements AutoCloseable {
      */
     public String where() {
         Map<EmulatedThread, Waits> waits = new LinkedHashMap<>();
-        waits().forEach(w -> waits.put(w.thread(), w));
+        threadStates().forEach(w -> waits.put(w.thread(), w));
         List<String> lines = new ArrayList<>();
         for (EmulatedThread t : threads()) {
             Waits w = waits.get(t);
@@ -179,6 +179,55 @@ public final class World implements AutoCloseable {
                     words.get(i + 6).getBytes(java.nio.charset.StandardCharsets.ISO_8859_1)));
         }
         return all;
+    }
+
+    /**
+     * Returns the sockets of all machines with their buffers and the threads blocked in them. A connection has two, one
+     * for each end.
+     */
+    public List<SocketState> sockets() {
+        List<String> words = ask("sockets");
+        List<SocketState> all = new ArrayList<>();
+        for (int i = 0; i < words.size(); i += 12) {
+            all.add(new SocketState(
+                    Integer.parseInt(words.get(i)),
+                    Integer.parseInt(words.get(i + 1)),
+                    words.get(i + 2),
+                    Boolean.parseBoolean(words.get(i + 3)),
+                    words.get(i + 4),
+                    words.get(i + 5),
+                    Long.parseLong(words.get(i + 6)),
+                    Long.parseLong(words.get(i + 7)),
+                    Integer.parseInt(words.get(i + 8)),
+                    Integer.parseInt(words.get(i + 9)),
+                    threadsOf(words.get(i + 10)),
+                    threadsOf(words.get(i + 11))));
+        }
+        return List.copyOf(all);
+    }
+
+    private List<EmulatedThread> threadsOf(String ids) {
+        if (ids.isEmpty()) {
+            return List.of();
+        }
+        return java.util.Arrays.stream(ids.split(",")).map(id -> new EmulatedThread(this, id)).toList();
+    }
+
+    /** Returns what was sent and has not arrived: of each connection what one end has sent, and each datagram. */
+    public List<InFlight> inFlight() {
+        List<String> words = ask("in flight");
+        List<InFlight> all = new ArrayList<>();
+        for (int i = 0; i < words.size(); i += 6) {
+            String flags = words.get(i + 3);
+            all.add(new InFlight(
+                    words.get(i),
+                    words.get(i + 1),
+                    words.get(i + 2),
+                    flags.isEmpty() ? java.util.Set.of() : java.util.Set.of(flags.split(",")),
+                    words.get(i + 4).getBytes(java.nio.charset.StandardCharsets.ISO_8859_1),
+                    words.get(i + 5)));
+        }
+        return List.copyOf(all);
     }
 
     /** Returns {@link #traffic()} of the connections with this port at either end. */
@@ -243,13 +292,13 @@ public final class World implements AutoCloseable {
      * Nothing sent between the two machines arrives. For one direction only, use {@code step("cut 0/1")}, from machine
      * 0 to machine 1.
      */
-    public void cut(Machine a, Machine b) {
+    public void disconnect(Machine a, Machine b) {
         // One of the two may be so already.
         ask("step", "cut " + a.number() + "/" + b.number());
         ask("step", "cut " + b.number() + "/" + a.number());
     }
 
-    public void mend(Machine a, Machine b) {
+    public void reconnect(Machine a, Machine b) {
         // One of the two may be so already.
         ask("step", "mend " + a.number() + "/" + b.number());
         ask("step", "mend " + b.number() + "/" + a.number());
@@ -511,7 +560,7 @@ public final class World implements AutoCloseable {
     }
 
     /** Whether the entire state of the two worlds is the same. */
-    public boolean sameAs(World other) {
+    public boolean stateEquals(World other) {
         try {
             return truth("same", other.number);
         } finally {
@@ -704,7 +753,7 @@ public final class World implements AutoCloseable {
             if (ended.reason() != Ended.Reason.IDLE || left.isNegative() || left.isZero()) {
                 return ended;
             }
-            machines().forEach(m -> m.tick(left));
+            machines().forEach(m -> m.advanceTime(left));
             return new Ended(ended.reason(), ended.thread(), ended.point(), ended.steps(), ended.stepsByThread(), time, ended.diagnostics());
         }
 

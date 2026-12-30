@@ -552,6 +552,7 @@ class Screen:
                 if not more:
                     break
                 found += more if isinstance(value.get(_state.FIRST), dict) else [(str(len(found) + i), v) for i, (_, v) in enumerate(more)]
+            about = _state.descriptions(frozenset(value)) if isinstance(value, dict) and not _state.is_cut(value) else {}
             for key, v in found:
                 child = f"{path}/{key}" if path else key
                 text = v.get(_state.FIRST) if _state.is_cut(v) else None
@@ -560,7 +561,10 @@ class Screen:
                 mark = " " if is_leaf else "-" if child in self.open else "+"
                 usual = _state.usual_name(child)
                 name = f"{key} ({usual})" if usual else key
-                rows.append(marked((f"{'  ' * depth}{mark} {name}: {said}".rstrip(), ""), was is not None and was.get(key) != said))
+                line = f"{'  ' * depth}{mark} {name}: {said}".rstrip()
+                if key in about:
+                    line = f"{line:<44}  # {about[key]}"
+                rows.append(marked((line, ""), was is not None and was.get(key) != said))
                 self.nodes.append(("leaf" if is_leaf else "close" if child in self.open else "open", child))
                 if not is_leaf and child in self.open:
                     add(child, depth + 1)

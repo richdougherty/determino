@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 from typing import TYPE_CHECKING, Any, Iterable, Iterator, Optional, Union
 
+from ._renamed import Renamed
 from ._compiled import Compiled, Way
 from ._determino import CHOICES
 from ._errors import NotReached
@@ -32,7 +33,7 @@ class Clearable:
         return f"<{self.object!r} of {self.reference!r}>"
 
 
-class _ProcessBase:
+class _ProcessBase(Renamed):
     """What a process and a machine have in common. A machine's methods are those of its first process."""
 
     _world: World
@@ -124,8 +125,31 @@ class _ProcessBase:
             found = self._world._native.views(self._id, of)
         if found is None:
             raise ValueError(f"no value for {of}{'' if part is None else f', {part}'}")
-        name, volatile, in_memory, threads = found
-        return Views(name, volatile, self._from_native(in_memory), [View(self, *t) for t in threads])
+        return self._views(found)
+
+    def _views(self, found: tuple) -> Views:
+        name, address, volatile, in_memory, threads = found
+        return Views(name, address, volatile, self._from_native(in_memory), [View(self, *t) for t in threads])
+
+    def pending_views(self) -> list[Views]:
+        """The views of every field and element that the threads may see differently at this moment, by address: some thread has
+        a store to it that others cannot see yet, or may still load an older value. Empty with `memory="plain"`."""
+        return [self._views(found) for found in self._world._native.pending_views(self._id)]
+
+    def read_memory(self, address: int, size: int) -> bytes:
+        """The bytes at an address, such as an `address_of` or a `NativeBlock.address`, as they are in memory. Stores that have
+        not reached memory are not included; `pending_views` lists those. Bytes that nothing has stored to are 0."""
+        return self._world._native.read_memory(self._id, address, size)
+
+    @property
+    def architecture(self) -> str:
+        """The processor architecture as `os.arch` names it, such as "amd64" or "aarch64"."""
+        return self._world._native.architecture(self._id)[0]
+
+    @property
+    def memory_model(self) -> str:
+        """The memory model of the process, such as "x86" or "arm": the `memory` it was started with, without a processor or `-mixed`."""
+        return self._world._native.architecture(self._id)[1]
 
     def address_of(self, of: Union[str, Object], part: Union[str, int, None] = None) -> int:
         """The address of one memory location, named as `views` names it: the static field `address_of("Class.field")`, the
@@ -226,7 +250,7 @@ class _ProcessBase:
         in one step for `java.util.zip` checksums, `System.arraycopy`, and zlib: `"element"`, `"word"` (as many bytes as
         HotSpot's instruction takes and processors do atomically), or `"whole"` (the entire array at once, with no other thread
         interleaving). `System.arraycopy` also takes `"vector"`: 32 bytes by one vector instruction, whose elements go in any
-        order (`Thread.element_first`). With `"all"`, only intrinsics with step sizes change: `intrinsic("all", steps="whole")` suits program
+        order (`Thread.access_element_first`). With `"all"`, only intrinsics with step sizes change: `intrinsic("all", steps="whole")` suits program
         startup with many libraries, and `steps="element"` suits code under test. To disable an intrinsic from startup, give
         the machine HotSpot's option: `options=["-XX:-UseSHA256Intrinsics"]`.
 
@@ -234,26 +258,26 @@ class _ProcessBase:
         `intrinsic("all", steps="compiled")` restores that, and `on=True` enables HotSpot's code for every caller."""
         self._world.step(f"intrinsic {self._step_id}/{name}/{steps if on else 'off'}")
 
-    def in_order(self, on: bool = True) -> None:
+    def sequentially_consistent(self, on: bool = True) -> None:
         """When enabled, each load and store takes effect immediately for all threads, as on a single processor executing
         operations sequentially; passing False restores the processor behaviour of `memory=`. Sequential execution is one of the
         orders every processor allows and the fastest to run: nothing waits and no stale values are visible. Both modes start
-        by flushing all stores to memory, as after `settle`."""
+        by flushing all stores to memory, as after `flush_stores`."""
         self._world.step(f"order {self._step_id}/{'plain' if on else 'own'}")
 
     @contextlib.contextmanager
-    def quick(self) -> Iterator[None]:
+    def fast_forward(self) -> Iterator[None]:
         """Context manager for parts of a run not under test, such as a server's start:
 
-            with jvm.quick():
+            with jvm.fast_forward():
                 world.run(until="com.acme.Till.pay")
 
-        Within it, loads and stores execute `in_order`, and each intrinsic that can takes an array whole. Threads still take
+        Within it, execution is `sequentially_consistent`, and each intrinsic that can takes an array whole. Threads still take
         turns, and everything that happens can happen on a real JVM. What is omitted are orders that another run could take
         there. Everything is restored afterwards."""
         before = self.intrinsics
         was_in_order = self._world._native.in_order(self._id)
-        self.in_order()
+        self.sequentially_consistent()
         self.intrinsic("all", steps="whole")
         try:
             yield
@@ -261,7 +285,7 @@ class _ProcessBase:
             for name, steps in self.intrinsics.items():
                 if steps != before[name]:
                     self.intrinsic(name, on=before[name] != "off", steps=before[name])
-            self.in_order(was_in_order)
+            self.sequentially_consistent(was_in_order)
 
     def _find_method(self, name: str) -> int:
         found = self._world._native.methods(self._id, name)
@@ -293,7 +317,7 @@ class _ProcessBase:
         collection can take it. Weak references do not count; soft references do."""
         return self._world._native.gc_root_path(self._id, of._address)
 
-    def would_clear(self, soft: bool = False) -> list[Clearable]:
+    def clearable_references(self, soft: bool = False) -> list[Clearable]:
         """What the next `collect` clears, in the order in which it reports them."""
         return [Clearable(self, *found) for found in self._world._native.would_go(self._id, soft)]
 
@@ -303,7 +327,7 @@ class _ProcessBase:
         A JDK thread notifies the program of cleared references, so other threads must be allowed to run (`world.run(...)`, not
         `thread.until(...)`, which runs one thread alone).
 
-        keep: entries from `would_clear` to retain in this collection, along with everything reachable from them.
+        keep: entries from `clearable_references` to retain in this collection, along with everything reachable from them.
         first: references to report first, in this order."""
         for clearable in keep:
             self._world.step(f"keep {self._step_id}/{clearable._object_number}")
@@ -346,6 +370,16 @@ class Process(_ProcessBase):
     def command(self) -> list[str]:
         """The program command and arguments used to start the process."""
         return self._world._native.command(self._id)
+
+    @property
+    def directory(self) -> str:
+        """The working directory of the process."""
+        return self._world._native.directory(self._id)
+
+    @property
+    def environment(self) -> dict[str, str]:
+        """The environment variables that the process was started with."""
+        return dict(e.partition("=")[::2] for e in self._world._native.environment(self._id))
 
     def __eq__(self, other: object) -> bool:
         return isinstance(other, Process) and self._id == other._id and self._world is other._world

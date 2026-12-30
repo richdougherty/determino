@@ -237,7 +237,7 @@ impl Point {
                 return words(&[kind, name]);
             }
         }
-        if let Some(said) = after("says") {
+        if let Some(said) = after("outputs").or_else(|| after("says")) {
             return words(&["says", "", said]);
         }
         if let Some(path) = after("changes").and_then(|t| t.strip_prefix("file")).filter(|p| starts_a_word(p)) {

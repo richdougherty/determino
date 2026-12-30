@@ -36,7 +36,7 @@ export class World {
     return new World(this.#native.copy());
   }
 
-  sameAs(other) {
+  stateEquals(other) {
     return this.#native.sameAs(other.native);
   }
 
@@ -161,7 +161,7 @@ export class World {
   }
 
   /** Why nothing goes on, or that something does: `{kind, threads, steps, shown}`. */
-  rest() {
+  stopReason() {
     const rest = this.#native.rest();
     return { ...rest, threads: rest.threads.map((t) => this.thread(t)) };
   }
@@ -209,6 +209,21 @@ export class World {
    */
   traffic() {
     return this.#native.traffic();
+  }
+
+  /**
+   * The sockets of all machines: `{machine, number, process, kind, state, local, remote, peer, acceptQueue, backlog, recvBuffered,
+   * recvDatagrams, recvBufferFree, sendPending, finReceived, outputShutDown, blockedReaders, blockedWriters, selectedForRead,
+   * selectedForWrite}`.
+   */
+  sockets() {
+    const threads = (all) => all.map((id) => this.thread(id));
+    return this.#native.sockets().map((s) => ({ ...s, blockedReaders: threads(s.blockedReaders), blockedWriters: threads(s.blockedWriters) }));
+  }
+
+  /** What was sent and has not arrived: `[{sender, receiver, protocol, flags, data, arrives, machine, socket}]`. */
+  inFlight() {
+    return this.#native.inFlight();
   }
 
   /** The monitors that a thread owns, is blocked entering, or waits on. */
@@ -291,7 +306,7 @@ export class World {
     return this.#native.script();
   }
 
-  follow(lines) {
+  replay(lines) {
     this.#native.follow(typeof lines === "string" ? lines.split("\n").filter((l) => l.trim()) : lines);
   }
 }
@@ -469,7 +484,7 @@ export class Machine {
     return this.world.native.console(this.number);
   }
 
-  type(text) {
+  sendInput(text) {
     this.world.native.typeText(this.number, text);
   }
 
@@ -494,6 +509,14 @@ export class Machine {
     return { cycles: c.cycles, hertz: c.hertz, cyclesPerStep: c.cycles_per_step, monotonic: c.monotonic, wallClock: c.wall_clock };
   }
 
+  /**
+   * The files at and under a directory, sorted by path, as programs see them and as a power failure now would leave them: `[{path,
+   * inode, type, mode, links, size, modified, dirtyPages, isDurable, durableSize, isUnlinked}]`. Not those of the JDK.
+   */
+  listFiles(directory = "/") {
+    return this.world.native.listFiles(this.number, directory);
+  }
+
   /** In nanoseconds. */
   get diskLatency() {
     return this.world.native.diskLatency(this.number);
@@ -507,11 +530,11 @@ export class Machine {
     return this.world.native.files(this.number);
   }
 
-  file(path) {
+  readFile(path) {
     return this.world.native.file(this.number, path) ?? null;
   }
 
-  put(path, contents) {
+  writeFile(path, contents) {
     this.world.native.put(this.number, path, typeof contents === "string" ? new TextEncoder().encode(contents) : contents);
   }
 
@@ -526,7 +549,7 @@ export class Machine {
     return Object.fromEntries(all.map((v) => [v.name, this.valueOf(v)]));
   }
 
-  /** How each thread sees a static field ("Till.balance"), or an object's field or element: `{name, isVolatile, inMemory, threads}`. */
+  /** How each thread sees a static field ("Till.balance"), or an object's field or element: `{name, address, isVolatile, inMemory, threads}`. */
   views(of, part) {
     const [name, at] = this.#place(of, part);
     const v = this.world.native.views(this.number, this.processNumber, name, at);
@@ -540,6 +563,29 @@ export class Machine {
     return v && this.#seen(v);
   }
 
+  /**
+   * The views of every field and element that the threads may see differently at this moment, by address: some thread has a store
+   * to it that others cannot see yet, or may still load an older value.
+   */
+  pendingViews() {
+    return this.world.native.pendingViews(this.number, this.processNumber).map((v) => this.#seen(v));
+  }
+
+  /** The bytes at an address as they are in memory, as a `Uint8Array`. Stores that have not reached memory are not included. */
+  readMemory(address, size) {
+    return this.world.native.readMemory(this.number, this.processNumber, address, size);
+  }
+
+  /** The processor architecture as `os.arch` names it: "amd64". */
+  get architecture() {
+    return this.world.native.architecture(this.number, this.processNumber)[0];
+  }
+
+  /** The memory model: "plain", "x86", "arm" and so on. */
+  get memoryModel() {
+    return this.world.native.architecture(this.number, this.processNumber)[1];
+  }
+
   /** The addresses of the static fields, fields and elements in memory that have a reference to an object, at the most so many. */
   referencesTo(object, most = 100) {
     return this.world.native.referencesTo(this.number, this.processNumber, object.address, most);
@@ -549,7 +595,7 @@ export class Machine {
     const threads = v.threads.map((t) => ({
       thread: this.world.thread(t.id),
       mayLoad: t.mayLoad.map((x) => this.valueOf(x)),
-      stores: t.stores.map((x) => x && this.valueOf(x)),
+      pendingStores: t.stores.map((x) => x && this.valueOf(x)),
     }));
     return { ...v, inMemory: this.valueOf(v.inMemory), threads };
   }
@@ -736,7 +782,7 @@ export class Thread {
   }
 
   /** Defers the load or store that it stands before, as the machine's memory allows. */
-  putOff() {
+  defer() {
     return this.#may(`later ${this.id}`, "can't defer");
   }
 
@@ -751,7 +797,7 @@ export class Thread {
   }
 
   /** Its read or write transfers at the most so many bytes. */
-  short(count) {
+  shortIo(count) {
     return this.#may(`short ${this.id}/${count}`, `can't transfer only ${count} bytes in`);
   }
 
@@ -761,7 +807,7 @@ export class Thread {
   }
 
   /** Ends its park or `Object.wait` for no reason, as Java allows. */
-  wake() {
+  spuriousWakeup() {
     return this.#may(`wake ${this.id}`, "doesn't wait:");
   }
 
@@ -775,7 +821,7 @@ export class Thread {
   }
 
   /** It alone, until it waits or is gone. */
-  alone() {
+  runAlone() {
     return this.world.run({ only: [this], seconds: 0 });
   }
 

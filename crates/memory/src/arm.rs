@@ -314,6 +314,11 @@ impl Arm {
         self.core(t).rise(now);
     }
 
+    /// The cells with a history, and which of its bytes each store was to. The first of a cell is what was there before.
+    pub fn stores(&self) -> impl Iterator<Item = (u64, u8)> + '_ {
+        self.history.iter().flat_map(|(cell, all)| all.iter().skip(1).map(move |s| (*cell, s.mask)))
+    }
+
     pub fn put_off(&self, t: u32) -> &[Deferred] {
         self.cores.get(t as usize).map_or(&[], |c| &c.put_off)
     }

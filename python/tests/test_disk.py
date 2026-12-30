@@ -35,7 +35,7 @@ class Disk(unittest.TestCase):
             jvm.set_disk_latency(seconds)
             start = jvm.monotonic_time
             w.run()
-            self.assertEqual(jvm.file("/tmp/journal").decode(), lines)
+            self.assertEqual(jvm.read_file("/tmp/journal").decode(), lines)
             self.assertEqual("order 2 is lost: the journal is busy\n" * (seconds == 0.5), said(jvm))
             count = len(lines.splitlines())
             self.assertTrue(count * seconds <= jvm.monotonic_time - start < count * seconds + 1, (jvm.monotonic_time - start, seconds))
@@ -49,7 +49,23 @@ class Disk(unittest.TestCase):
         writer.step()
         self.assertFalse(writer.can_go)
         jvm.fail_power()
-        self.assertFalse(jvm.file("/tmp/journal"))
+        self.assertFalse(jvm.read_file("/tmp/journal"))
+
+    def test_the_files_say_what_a_power_failure_would_leave(self):
+        w, jvm = world("Journal", disk="ext4")
+        writer = w.run(until=determino.text("sync fd")).thread
+        journal = next(f for f in jvm.list_files("/tmp") if f.path == "/tmp/journal")
+        self.assertEqual((journal.type, journal.links, journal.size, journal.dirty_pages), ("file", 1, 8, {0: "dirty"}))
+        self.assertFalse(journal.is_durable)
+        self.assertIn("8 bytes, 1 page dirty, not on disk", str(journal))
+        after = w.copy()
+        after.machine(0).fail_power()
+        left = {f.path: f.size for f in after.machine(0).list_files("/tmp")}
+        self.assertEqual(left, {f.path: f.durable_size for f in jvm.list_files("/tmp") if f.durable_size is not None})
+        writer.step()
+        journal = next(f for f in jvm.list_files("/tmp") if f.path == "/tmp/journal")
+        self.assertEqual((journal.dirty_pages, journal.is_durable, journal.durable_size), ({}, True, 8))
+        self.assertEqual([f.path for f in jvm.list_files("/tmp/journal")], ["/tmp/journal"])
 
     def test_one_system_call_takes_as_long_as_a_script_says(self):
         w, jvm = world("Journal")
@@ -64,7 +80,7 @@ class Disk(unittest.TestCase):
         writer.delay(3600)
         writer.delay(0)
         w.run()
-        self.assertEqual(jvm.file("/tmp/journal"), b"order 1\norder 2\n")
+        self.assertEqual(jvm.read_file("/tmp/journal"), b"order 1\norder 2\n")
         w, jvm = world("Hello")
         w.run(until="Hello.main")
         with self.assertRaisesRegex(determino.NotReached, "is not at a system call"):
@@ -76,24 +92,24 @@ class Disk(unittest.TestCase):
         for disk in (None, "ext4"):
             w, jvm = world("Hello", disk=disk)
             w.history = True
-            jvm.put("/data", b"abc")
+            jvm.write_file("/data", b"abc")
             jvm.flip_bit("/data", 1)
-            self.assertEqual(jvm.file("/data"), b"acc")
+            self.assertEqual(jvm.read_file("/data"), b"acc")
             jvm.flip_bit("/data", 2, bit=7)
             self.assertEqual(w.script()[-1][:4], "rot ")
             jvm.fail_power()
-            self.assertEqual(jvm.file("/data"), b"ac\xe3")
+            self.assertEqual(jvm.read_file("/data"), b"ac\xe3")
             for wrong in (("/data", 3), ("/data", 0, 8), ("/", 0), ("/nothing", 0)):
                 with self.assertRaises(ValueError):
                     jvm.flip_bit(*wrong)
         w, jvm = world("Hello", disk="btrfs")
-        jvm.put("/data", b"abc")
+        jvm.write_file("/data", b"abc")
         with self.assertRaisesRegex(ValueError, "cannot flip bit"):
             jvm.flip_bit("/data", 1)
 
     def test_what_is_written_and_not_safe_yet_is_listed_with_its_steps(self):
         w, jvm = world("Careless", disk="ext4")
-        jvm.put("/data/state", b"old")
+        jvm.write_file("/data/state", b"old")
         self.assertEqual(jvm.look("writes"), "everything written is on disk\n")
         w.run(hold=["disk"])
         waits = jvm.look("writes").splitlines()
@@ -114,20 +130,20 @@ class Disk(unittest.TestCase):
         while not writer.next_step.startswith("write fd"):
             writer.step()
         with self.assertRaises(determino.NotReached):
-            writer.partly(12)  # That is all of it.
+            writer.partial_io(12)  # That is all of it.
         if "linux-listener-end" not in jvm.quirks:  # JAVA_HOME's JDK is one for macOS or Windows.
             with self.assertRaises(determino.NotReached):
-                writer.partly(5)
+                writer.partial_io(5)
             return
-        writer.partly(5)
-        reader.alone()
+        writer.partial_io(5)
+        reader.run_alone()
         w.run()
         self.assertEqual(jvm.console, "wrote 12 | bbbbbaaaaaaa | bbbbbbbbbbbb\n")
 
     def test_the_disk_tells_all_that_a_power_cut_can_leave(self):
         for main, states in [("Careful", {b"old", b"new"}), ("Careless", {b"old", b"new", bytes(3)})]:
             w, jvm = world(main, disk="ext4")
-            jvm.put("/data/state", b"old")
+            jvm.write_file("/data/state", b"old")
             while own := [s for s in w.possible_steps() if s.startswith(("send ", "page ", "commit "))]:
                 w.step(own[0])
             self.assertEqual(w.run(hold=["disk"]).reason, "idle")
@@ -139,33 +155,33 @@ class Disk(unittest.TestCase):
                     jvm.after_power_cuts("/data", max_states=2)
             some = jvm.after_power_cuts("/data", representative=True)
             self.assertEqual((some[0], {files["/data/state"] for files in some}), (found[0], states))
-            self.assertEqual(jvm.file("/data/state"), b"new")
+            self.assertEqual(jvm.read_file("/data/state"), b"new")
 
     def test_after_a_power_cut_the_machine_goes_on_with_any_of_what_the_disk_may_have_kept(self):
         for disk in "ext4", "btrfs", "apfs":
             w, jvm = world("Careless", disk=disk)
-            jvm.put("/data/state", b"old")
+            jvm.write_file("/data/state", b"old")
             w.run(hold=["disk"])
-            jvm.tick(1000)
+            jvm.advance_time(1000)
             before = jvm.look("clock")
             for files in jvm.after_power_cuts("/data"):
                 again = w.copy()
                 machine, = again.machines
                 machine.fail_power("/data", files)
-                self.assertEqual({p: machine.file(p) for p in machine.files if p.startswith("/data/")}, files)
+                self.assertEqual({p: machine.read_file(p) for p in machine.files if p.startswith("/data/")}, files)
                 self.assertEqual(machine.after_power_cuts("/data"), [files])
                 self.assertIsNone(machine.status)
                 again.run()
-                self.assertEqual((machine.status, machine.file("/data/state")), (0, b"new"), before)
+                self.assertEqual((machine.status, machine.read_file("/data/state")), (0, b"new"), before)
 
     def test_what_a_power_cut_left_can_be_put_on_another_machine(self):
         left = {"/data/empty": None, "/data/log": b"abc", "/data/logs/1": b""}
         _, jvm = world("Buffers", disk="ext4")
         for path, contents in left.items():
-            jvm.put(path, contents)
+            jvm.write_file(path, contents)
         self.assertEqual(jvm.after_power_cuts("/data"), [{**left, "/data/logs": None}])
         with self.assertRaises(ValueError):
-            jvm.put("/data/log", None)
+            jvm.write_file("/data/log", None)
 
     def test_a_disk_nobody_knows_is_refused(self):
         with self.assertRaises(ValueError):

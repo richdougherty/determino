@@ -32,6 +32,7 @@ pub mod system;
 mod tests;
 pub mod windows;
 
+pub use durable::PageState;
 pub use ext4::Ext4;
 
 use crate::apfs::Apfs;

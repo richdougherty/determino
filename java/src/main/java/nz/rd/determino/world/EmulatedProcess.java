@@ -1,6 +1,8 @@
 package nz.rd.determino.world;
 
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /** A process on a machine. See {@link Machine#java} for additional processes. */
 public sealed class EmulatedProcess extends AbstractProcess permits ScriptedProcess {
@@ -53,6 +55,21 @@ public sealed class EmulatedProcess extends AbstractProcess permits ScriptedProc
     /** The program used to start the process, followed by its arguments. */
     public List<String> command() {
         return world.ask("command", id);
+    }
+
+    /** The working directory of the process. */
+    public String directory() {
+        return world.ask("directory", id).get(0);
+    }
+
+    /** The environment variables that the process was started with. */
+    public Map<String, String> environment() {
+        Map<String, String> all = new LinkedHashMap<>();
+        for (String e : world.ask("environment", id)) {
+            int at = e.indexOf('=', 1);
+            all.put(at < 0 ? e : e.substring(0, at), at < 0 ? "" : e.substring(at + 1));
+        }
+        return all;
     }
 
     @Override

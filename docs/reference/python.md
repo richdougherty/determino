@@ -49,8 +49,11 @@ Written from the library's own words by `scripts/python_reference.py`. `help(det
 [Steps](#steps) ·
 [Compiled](#compiled) ·
 [Clearable](#clearable) ·
-[IdleLocal](#idlelocal) ·
-[Point](#point)
+[DeadLocal](#deadlocal) ·
+[Point](#point) ·
+[FileState](#filestate) ·
+[InFlight](#inflight) ·
+[NativeMemoryError](#nativememoryerror)
 
 ## World
 
@@ -222,7 +225,7 @@ Replays forward past the last undone run, change, or sequence of steps. Returns 
 Returns a script of everything done since history began up to now, one line per action: a step in its own form,
 `run 1200 hold 0/0/2` for a run of that many steps, or `changed` for something else, such as putting a file on a disk.
 
-**`follow(script)`**
+**`replay(script)`**
 
 Executes the lines of a script on a world matching the one it began with. Raises ValueError if a line cannot run here,
 after applying all lines before it.
@@ -231,13 +234,13 @@ after applying all lines before it.
 
 Lists everything that can happen next, in the form `step` accepts.
 
-**`rest()`**
+**`stop_reason()`**
 
 Says why nothing goes on, or that something does: after a run that ended with `idle`, whether the program is
 over, deadlocked, waits for time, or waits for something that nothing brings. Threads that a run held count as
 able to go.
 
-**`waits()`**
+**`thread_states()`**
 
 Lists each live thread of the world's JVMs with its state and what it waits for. A thread that has returned from
 `main` and waits for the others to end (`Thread.ends_jvm`) is RUNNABLE, as a thread dump of a JVM has it.
@@ -245,16 +248,16 @@ Lists each live thread of the world's JVMs with its state and what it waits for.
 **`monitors()`**
 
 The monitors (`synchronized`) that a thread owns, is blocked entering, or waits on. For locks of `java.util.concurrent`,
-see `waits`.
+see `thread_states`.
 
 **`step(step)`**
 
-**`cut(a, b)`**
+**`disconnect(a, b)`**
 
 Drops all network traffic between two machines in both directions. For one way only, use `step("cut 0/1")` (from
 machine 0 to 1).
 
-**`mend(a, b)`**
+**`reconnect(a, b)`**
 
 **`set_latency(a, b, seconds)`**
 
@@ -348,6 +351,11 @@ Lists the sockets of all machines with their buffers and the threads and selecto
 `print(world.sockets())` shows which side of a connection is stuck: a receive buffer that no thread or selector reads,
 a write that waits for a full receive buffer, or two ends that are both blocked in a read.
 
+**`in_flight()`**
+
+Lists what was sent and has not arrived (`InFlight`): for each connection the bytes and flags that one end has sent, and
+the datagrams in the order they were sent.
+
 **`network_summary()`**
 
 Returns what became of all data that was sent while the world was observed (`observe`): for each connection the
@@ -407,7 +415,7 @@ not listed: `disk-space`, `open-files`, `refuse`, `tear`, `rot`, and the clock's
 Runs a copy of this world once for each system call with which a program changes a file (`FileSyscall`), and lets that one
 call fail. It lists the runs whose outcome differs, such as a program that says "saved" although a write failed:
 
-    print(world.each_failed_syscall(lambda world: (world.run(), world.machines[0].file("/data/state"))[1]))
+    print(world.each_failed_syscall(lambda world: (world.run(), world.machines[0].read_file("/data/state"))[1]))
 
 - `outcome`: runs the copy it is given and returns what matters, compared with `==`. An exception is an outcome too, so it can
     assert. It must depend only on its world, and is called once without a fault first. Calls count while it runs
@@ -427,7 +435,7 @@ Cuts every link between machines of different groups, in both directions. A mach
 
 Mends every link that is cut.
 
-**`same_as(other)`**
+**`state_equals(other)`**
 
 Whether two worlds have identical state.
 
@@ -485,6 +493,24 @@ The static fields declared by a class as currently held in memory. None of them 
 
 How each thread currently sees one memory location: the static field `views("Class.field")`, the field
 `views(object, "name")`, or the element `views(array, 3)`.
+
+**`pending_views()`**
+
+The views of every field and element that the threads may see differently at this moment, by address: some thread has
+a store to it that others cannot see yet, or may still load an older value. Empty with `memory="plain"`.
+
+**`read_memory(address, size)`**
+
+The bytes at an address, such as an `address_of` or a `NativeBlock.address`, as they are in memory. Stores that have
+not reached memory are not included; `pending_views` lists those. Bytes that nothing has stored to are 0.
+
+**`architecture`**
+
+The processor architecture as `os.arch` names it, such as "amd64" or "aarch64".
+
+**`memory_model`**
+
+The memory model of the process, such as "x86" or "arm": the `memory` it was started with, without a processor or `-mixed`.
 
 **`address_of(of, part=None)`**
 
@@ -559,28 +585,28 @@ method such as `sun.security.provider.SHA2.implCompress0`, or `"all"`. `steps` s
 in one step for `java.util.zip` checksums, `System.arraycopy`, and zlib: `"element"`, `"word"` (as many bytes as
 HotSpot's instruction takes and processors do atomically), or `"whole"` (the entire array at once, with no other thread
 interleaving). `System.arraycopy` also takes `"vector"`: 32 bytes by one vector instruction, whose elements go in any
-order (`Thread.element_first`). With `"all"`, only intrinsics with step sizes change: `intrinsic("all", steps="whole")` suits program
+order (`Thread.access_element_first`). With `"all"`, only intrinsics with step sizes change: `intrinsic("all", steps="whole")` suits program
 startup with many libraries, and `steps="element"` suits code under test. To disable an intrinsic from startup, give
 the machine HotSpot's option: `options=["-XX:-UseSHA256Intrinsics"]`.
 
 On OpenJ9, only the intrinsics that OpenJ9 has are enabled initially, most of them for calls from compiled code only.
 `intrinsic("all", steps="compiled")` restores that, and `on=True` enables HotSpot's code for every caller.
 
-**`in_order(on=True)`**
+**`sequentially_consistent(on=True)`**
 
 When enabled, each load and store takes effect immediately for all threads, as on a single processor executing
 operations sequentially; passing False restores the processor behaviour of `memory=`. Sequential execution is one of the
 orders every processor allows and the fastest to run: nothing waits and no stale values are visible. Both modes start
-by flushing all stores to memory, as after `settle`.
+by flushing all stores to memory, as after `flush_stores`.
 
-**`quick()`**
+**`fast_forward()`**
 
 Context manager for parts of a run not under test, such as a server's start:
 
-    with jvm.quick():
+    with jvm.fast_forward():
         world.run(until="com.acme.Till.pay")
 
-Within it, loads and stores execute `in_order`, and each intrinsic that can takes an array whole. Threads still take
+Within it, execution is `sequentially_consistent`, and each intrinsic that can takes an array whole. Threads still take
 turns, and everything that happens can happen on a real JVM. What is omitted are orders that another run could take
 there. Everything is restored afterwards.
 
@@ -590,7 +616,7 @@ What keeps an object from being collected: the shortest chain of references from
 holder, such as a static field, a local, a field, an array element, or a class loader; the last line is the object. Empty if a
 collection can take it. Weak references do not count; soft references do.
 
-**`would_clear(soft=False)`**
+**`clearable_references(soft=False)`**
 
 What the next `collect` clears, in the order in which it reports them.
 
@@ -601,7 +627,7 @@ Runs the garbage collector to reclaim unreachable objects on a machine with `gc=
 A JDK thread notifies the program of cleared references, so other threads must be allowed to run (`world.run(...)`, not
 `thread.until(...)`, which runs one thread alone).
 
-- `keep`: entries from `would_clear` to retain in this collection, along with everything reachable from them.
+- `keep`: entries from `clearable_references` to retain in this collection, along with everything reachable from them.
 - `first`: references to report first, in this order.
 
 **`world`**
@@ -635,11 +661,11 @@ Other parameters match `World.java`. On power failure, only the first process st
 
 What all processes on this machine wrote to the console.
 
-**`says(words)`**
+**`outputs(words)`**
 
 A point, for a run until this machine writes these words to its console.
 
-**`type(words)`**
+**`send_input(words)`**
 
 Sends typed input to the console.
 
@@ -647,7 +673,13 @@ Sends typed input to the console.
 
 Current file paths on this machine's disk, excluding JDK files.
 
-**`file(path)`**
+**`read_file(path)`**
+
+**`list_files(directory='/')`**
+
+Lists the files at and under a directory, sorted by path, with the state of each in the page cache and on the disk
+(`FileState`). `print(*machine.list_files("/data"), sep="\n")` shows what a power failure would lose. The JDK's own files
+are not included.
 
 **`after_power_cuts(directory, max_states=10000, *, representative=False)`**
 
@@ -663,7 +695,7 @@ operations beforehand.
     further, wrote everything in order up to each step (with and without changes to names and sizes), wrote every
     pending page except one, or wrote only that one page.
 
-**`put(path, contents)`**
+**`write_file(path, contents)`**
 
 Places a file on disk before anything runs; passing None creates a directory, matching `after_power_cuts`.
 
@@ -671,7 +703,7 @@ Places a file on disk before anything runs; passing None creates a directory, ma
 
 Modelled faults of real JVMs and systems, and whether each is enabled on this machine. `World.java` can toggle them.
 
-**`tick(seconds)`**
+**`advance_time(seconds)`**
 
 Advances time on this machine alone.
 
@@ -765,7 +797,7 @@ Flips one bit (0 to 7) of a byte of a file on the machine's drive, as when store
 it: every later read returns the changed byte, and it survives a power failure. Works on a disk without a
 file system's rules, and on ext4 for a byte whose page is not waiting to be written; raises `ValueError` otherwise.
 
-**`settle()`**
+**`flush_stores()`**
 
 Flushes all pending stores to memory so all threads see them.
 
@@ -801,7 +833,15 @@ separate threads alongside the others. Not supported on Windows.
 
 The program command and arguments used to start the process.
 
-And, of this process, what a [machine](#machine) has: `heap_usage`, `main`, `threads`, `thread(name)`, `begin(name, hold=(), *, max_steps=100000000)`, `begin_all(*names, hold=(), max_steps=100000000)`, `status`, `static_field(name)`, `static_fields(name)`, `views(of, part=None)`, `address_of(of, part=None)`, `references_to(object, limit=100)`, `native_blocks`, `native_memory_errors`, `object_at(at)`, `change(of, *rest)`, `compile(method, number=None, **ways)`, `compile_quickly(method)`, `code(method)`, `compile_variants(method, *about, max_variants=1000)`, `discard(method)`, `intrinsics`, `intrinsic(name, on=True, steps='element')`, `in_order(on=True)`, `quick()`, `gc_root_path(of)`, `would_clear(soft=False)`, `collect(soft=False, *, keep=(), first=())`.
+**`directory`**
+
+The working directory of the process.
+
+**`environment`**
+
+The environment variables that the process was started with.
+
+And, of this process, what a [machine](#machine) has: `heap_usage`, `main`, `threads`, `thread(name)`, `begin(name, hold=(), *, max_steps=100000000)`, `begin_all(*names, hold=(), max_steps=100000000)`, `status`, `static_field(name)`, `static_fields(name)`, `views(of, part=None)`, `pending_views()`, `read_memory(address, size)`, `architecture`, `memory_model`, `address_of(of, part=None)`, `references_to(object, limit=100)`, `native_blocks`, `native_memory_errors`, `object_at(at)`, `change(of, *rest)`, `compile(method, number=None, **ways)`, `compile_quickly(method)`, `code(method)`, `compile_variants(method, *about, max_variants=1000)`, `discard(method)`, `intrinsics`, `intrinsic(name, on=True, steps='element')`, `sequentially_consistent(on=True)`, `fast_forward()`, `gc_root_path(of)`, `clearable_references(soft=False)`, `collect(soft=False, *, keep=(), first=())`.
 
 ## ScriptedProcess
 
@@ -1151,7 +1191,7 @@ The name of the virtual thread that it carries, if any.
 **`ends_jvm`**
 
 Whether the thread has returned from `main` and waits for the other threads to end. Its Thread object has ended; a
-thread dump of a JVM lists the thread as `DestroyJavaVM`, and `World.waits` gives it as RUNNABLE.
+thread dump of a JVM lists the thread as `DestroyJavaVM`, and `World.thread_states` gives it as RUNNABLE.
 
 **`is_gone`**
 
@@ -1184,7 +1224,7 @@ an exception, or waits for another thread. Not supported: assignments, lambdas, 
 
 **`is_at(*points)`**
 
-**`inside(method)`**
+**`on_stack(method)`**
 
 Whether one of the thread's active calls is of this method, named as a point names it: `Till.pay`,
 `shop.Till.pay`, or with its line, `Till.pay:15`.
@@ -1242,11 +1282,11 @@ Replays forward through rewound history to before this thread's next step, as `r
 
 Replays forward through rewound history until the current call has returned, as `replay_next_line`.
 
-**`alone()`**
+**`run_alone()`**
 
 Runs this thread alone until it waits or finishes.
 
-**`put_off()`**
+**`defer()`**
 
 Defers the load or store the thread stands before so it happens after what follows it. Applies to an ARM processor; if
 the processor cannot reorder it here, NotReached. A compare-and-set after it forces the store out, unless that is put
@@ -1257,19 +1297,19 @@ off too.
 Performs a load that returns a value from a given number of writes earlier rather than the newest value; if the processor
 cannot provide it here, NotReached.
 
-**`high_first()`**
+**`access_high_first()`**
 
 On a 32-bit processor, loads or stores the high half first of the plain long or double access the thread stands
 before; the next step accesses the other half. If the thread does not stand before such an access, or stands before
 one that can be put off (which handles it), NotReached.
 
-**`element_first(number)`**
+**`access_element_first(number)`**
 
 Within a vector instruction, loads or stores this element now instead of the lowest one left; 0 is the lowest of the
 vector. If the thread is in no vector instruction or the element is done, NotReached. Vector instructions come from
 `Machine.compile` with `vector=1` and from `Machine.intrinsic` with `steps="vector"`.
 
-**`partly(count)`**
+**`partial_io(count)`**
 
 On Linux, performs the next `count` bytes of the file read or write the thread stands before and pauses in the middle,
 so others see what has been written so far. If that cannot happen, NotReached: there are no more than `count` bytes, or
@@ -1301,7 +1341,7 @@ number is 1.
 Errors the system call that the thread stands before commonly returns on this system, the most likely first.
 Empty if the thread is not at a system call that can fail.
 
-**`short(count)`**
+**`short_io(count)`**
 
 Performs the read or write the thread stands before, but transfers at most `count` bytes, as systems may do. If it
 transfers no more than that anyway, NotReached.
@@ -1312,15 +1352,15 @@ Makes the system call that the thread is about to make (such as a read or name l
 takes effect when that time elapses; until then, the thread stays blocked in it. 0 ends the delay. If the thread is
 not paused before a failable system call, raises `NotReached`.
 
-**`wake()`**
+**`spurious_wakeup()`**
 
 Ends the park or `Object.wait` this thread is in for no reason, as Java allows. The thread's own step comes next.
 
-**`idle_locals`**
+**`dead_locals`**
 
 Local variables that hold an object and are no longer read. In compiled code, they do not hold the object.
 
-**`forget(idle)`**
+**`clear_local(local)`**
 
 Releases the object held by such a local variable, as compiled code does, so garbage collection can collect it.
 
@@ -1455,6 +1495,9 @@ fin_received: whether the other end has shut down its output and all its data ha
 output_shut_down: whether this end has shut down its output.
 blocked_readers: threads blocked in a read.
 blocked_writers: threads blocked in a write.
+peer: the machine and number of the socket at the other end, or `None`.
+accept_queue: for a listener, how many connections wait to be accepted.
+backlog: for a listener, the limit of that queue.
 selected_for_read: whether a selector is registered for reads.
 selected_for_write: whether a selector is registered for writes.
 has_reader: whether a thread is blocked in a read or a selector is registered for reads. Selectors do not count on Windows.
@@ -1619,7 +1662,7 @@ taken out of how many, and where).
 
 A reference that the next garbage collection clears, or a finalizer that it has run, together with the object.
 
-## IdleLocal
+## DeadLocal
 
 A local variable that holds an object and is no longer read.
 
@@ -1628,6 +1671,42 @@ frame: counted from the outermost, 0.
 ## Point
 
 A place where a thread stops before doing what is there.
+
+## FileState
+
+A file, directory or symbolic link on a machine's disk: one entry of `Machine.list_files`.
+
+path: its path.
+inode: its inode number. Hard links to one file have the same.
+type: "file", "directory", or "symlink".
+mode: its permission bits, such as `0o644`.
+links: the number of hard links to it.
+size: its size in bytes.
+modified: its modification time, in seconds since 1970.
+dirty_pages: the pages of the page cache that differ from the disk: for each page number, "dirty" or "writeback".
+is_durable: whether a power failure at this moment would leave the path, its contents, and its mode as they are.
+durable_size: its size after a power failure at this moment, or `None` if the path would not exist.
+is_unlinked: whether the program has removed the path, but the removal is not durable: a power failure would bring it back.
+
+## InFlight
+
+Data that one socket has sent and that has not arrived: one entry of `World.in_flight`.
+
+sender: the address and port that sent it.
+receiver: the address and port that it was sent to.
+protocol: "tcp", "udp", or "icmp".
+flags: for TCP "SYN", "ACK", "FIN", and "RST"; for ICMP "port unreachable".
+data: the bytes, for TCP all that this end has sent and the other end has not received.
+arrives: the earliest time it can arrive, on the monotonic clock of the sender's machine in seconds, or `None` if the link has no
+    latency and no bandwidth limit.
+machine: the number of the sender's machine.
+socket: the number of the sender's TCP socket there, as in `SocketState.number`.
+
+## NativeMemoryError
+
+The program used memory outside the heap wrongly: after it was freed or unmapped, beside a block, or, where a script
+asks for it, before anything was written there; or it freed what is no block. The message says which thread did it and
+where, and where the block was allocated and freed. `Process.native_memory_errors` has the same as data.
 
 ## Of an object
 
@@ -1676,9 +1755,9 @@ keeps nothing.
 
 The very beginning of a thread with this name, or of any thread.
 
-**`says(words)`**
+**`outputs(words)`**
 
-A machine has just written these words to its console during this run. For one machine, use `machine.says(words)`.
+A machine has just written these words to its console during this run. For one machine, use `machine.outputs(words)`.
 
 **`method(name, called_from='')`**
 
@@ -1734,7 +1813,7 @@ block, only one that touches this block.
 **`blocks(name='')`**
 
 The thread cannot continue on its own: it waits for a lock, a notification, another thread, a system call, or a time.
-With a name, only for a monitor or a lock of this class: `blocks("Till")`, `blocks("ReentrantLock")`. `World.waits` says
+With a name, only for a monitor or a lock of this class: `blocks("Till")`, `blocks("ReentrantLock")`. `World.thread_states` says
 who has the lock.
 
 **`line(where, number)`**

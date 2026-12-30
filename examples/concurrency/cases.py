@@ -35,27 +35,27 @@ def case(program, wrong, right="NONE", *, gives, instead, memory="plain", start=
 @case("classic.TreiberStack", "NO_CAS", gives="a1 a2 b1 b2", instead="a1 a2")
 def a_push_overwrites_two_others(jvm):
     jvm.begin("a").until("store TreiberStack$Node.next")
-    jvm.begin("b").alone()
+    jvm.begin("b").run_alone()
 
 
 @case("classic.TreiberStack", "CHECK_THEN_SET_POP", gives="a1 a2 b1 b2", instead="a1 a1 a2 a2 b1 b1 b2 b2")
 def two_pops_take_the_same(jvm):
     jvm.begin("c").until("store AtomicReference.value", "swap AtomicReference.value")
-    jvm.begin("d").alone()
+    jvm.begin("d").run_alone()
 
 
 @case("classic.MichaelScottQueue", "PLAIN_LINK", gives="a1 a2 b1 b2", instead="a1")
 def an_enqueue_overwrites_another(jvm):
     jvm.begin("a").until("store AtomicReference.value", "swap AtomicReference.value")
-    jvm.begin("b").alone()
+    jvm.begin("b").run_alone()
 
 
 @case("classic.MichaelScottQueue", "NO_CAS_DEQUEUE", gives="a1 a2 b1 b2", instead="a1 a1 a2 b1 b2")
 def two_dequeues_take_the_same(jvm):
-    jvm.begin("a").alone()
-    jvm.begin("b").alone()
+    jvm.begin("a").run_alone()
+    jvm.begin("b").run_alone()
     jvm.begin("c").until("store AtomicReference.value", "swap AtomicReference.value")
-    jvm.begin("d").alone()
+    jvm.begin("d").run_alone()
 
 
 @case("classic.BoundedBuffer", "NOTIFY", gives="xxxxxx", instead="stuck")
@@ -63,21 +63,21 @@ def two_dequeues_take_the_same(jvm):
 def a_waiter_of_the_wrong_kind_is_woken(jvm):
     # Both consumers wait, then both producers behind them. The first one woken takes the item and wakes the other consumer.
     for name in ("c1", "c2", "p1", "p2"):
-        jvm.begin(name).alone()
+        jvm.begin(name).run_alone()
 
 
 @case("classic.BoundedBuffer", "IF_NOT_WHILE", gives="xxxxxx", instead="x???xx")
 @case("juc.ConditionBuffer", "IF_NOT_WHILE", gives="xxxxxx", instead="x???xx")
 def another_takes_it_before_the_one_that_was_woken(jvm):
     for name in ("c1", "p1", "c2"):
-        jvm.begin(name).alone()
-    jvm.thread("c1").alone()
+        jvm.begin(name).run_alone()
+    jvm.thread("c1").run_alone()
 
 
 @case("juc.ConditionBuffer", "WRONG_CONDITION", gives="xxxxxx", instead="stuck")
 def the_consumers_wait_first(jvm):
     for name in ("c1", "c2"):
-        jvm.begin(name).alone()
+        jvm.begin(name).run_alone()
 
 
 # Locks and waiting made of LockSupport.
@@ -85,30 +85,30 @@ def the_consumers_wait_first(jvm):
 @case("park.Latch", "LOST_WAKEUP", gives="ok ok", instead="stuck")
 def a_release_between_the_check_and_the_push(jvm):
     jvm.begin("w1").until("swap AtomicReference.value")
-    jvm.begin("releaser").alone()
+    jvm.begin("releaser").run_alone()
 
 
 @case("park.ParkingMutex", "UNPARK_BEFORE_RELEASE", gives="counter=9", instead="stuck")
 def a_waiter_is_woken_while_the_lock_is_still_taken(jvm):
-    jvm.begin("t3").alone()
+    jvm.begin("t3").run_alone()
     t1 = jvm.begin("t1").until("load ParkingMutex.counter")
     t1.until("load ParkingMutex.counter", next_hit=True).until("load ParkingMutex.counter", next_hit=True)
-    t2 = jvm.begin("t2").alone()
+    t2 = jvm.begin("t2").run_alone()
     t1.until("store AtomicInteger.value")
-    t2.alone()
-    t1.alone()
+    t2.run_alone()
+    t1.run_alone()
 
 
 @case("park.ParkingMutex", "NO_REPUSH", gives="counter=9", instead="stuck")
 def a_waiter_loses_the_lock_to_another(jvm):
     t1 = jvm.begin("t1").until("load ParkingMutex.counter")
     t1.until("load ParkingMutex.counter", next_hit=True).until("load ParkingMutex.counter", next_hit=True)
-    t2 = jvm.begin("t2").alone()
-    t1.alone()
+    t2 = jvm.begin("t2").run_alone()
+    t1.run_alone()
     t3 = jvm.begin("t3").until("load ParkingMutex.counter")
     t3.until("load ParkingMutex.counter", next_hit=True).until("load ParkingMutex.counter", next_hit=True)
-    t2.alone()
-    t3.alone()
+    t2.run_alone()
+    t3.run_alone()
 
 
 # Lazily made objects.
@@ -116,14 +116,14 @@ def a_waiter_loses_the_lock_to_another(jvm):
 @case("dcl.LazyInit", "PUBLISH_EARLY", "VOLATILE", start="race", gives="42 42", instead="42 0")
 def an_object_is_seen_before_it_is_set_up(jvm):
     jvm.begin("a").until("store LazyInit$Helper.value")
-    jvm.begin("b").alone()
+    jvm.begin("b").run_alone()
 
 
 @case("dcl.Memoize", "RACY", "FAITHFUL", start="race", gives="1 1 calls=1", instead="1 2 calls=2")
 @case("dcl.Memoize", "FLAG_FIRST", "FAITHFUL", start="race", gives="1 1 calls=1", instead="1 null calls=1")
 def another_asks_before_the_value_is_there(jvm):
     jvm.begin("a").until("store Memoize$MemoizingSupplier.value")
-    jvm.begin("b").alone()
+    jvm.begin("b").run_alone()
 
 
 # java.util.concurrent, used wrongly.
@@ -131,7 +131,7 @@ def another_asks_before_the_value_is_there(jvm):
 @case("juc.LockCounter", "ONE_UNLOCKED", gives="count=10", instead="count=5")
 def one_counts_without_the_lock(jvm):
     jvm.begin("t2").until("store LockCounter.count")
-    jvm.begin("t1").alone()
+    jvm.begin("t1").run_alone()
 
 
 @case("juc.LockOrdering", "BLOCKING_LOCKS", gives="ok", instead="stuck")
@@ -142,7 +142,7 @@ def each_has_one_lock_and_wants_the_other(jvm):
     # The right one gives up its lock after a while. Two that do so in step can go on like that for ever; here the other
     # has the time to take it.
     jvm.world.run(until="Thread.yield", only=[jvm.thread("t2")])
-    jvm.thread("t1").alone()
+    jvm.thread("t1").run_alone()
 
 
 @case("juc.ReadWriteCache", "UPGRADE", gives="KK computed=1", instead="stuck")
@@ -159,25 +159,25 @@ def it_goes_wrong_by_itself(jvm):
 @case("juc.ReadWriteCache", "NO_RECHECK", gives="KK computed=1", instead="KK computed=2")
 def both_find_nothing(jvm):
     jvm.begin("a").until("ReentrantReadWriteLock$WriteLock.lock")
-    jvm.begin("b").alone()
+    jvm.begin("b").run_alone()
 
 
 @case("juc.ReadWriteCache", "WRITE_UNDER_READ_LOCK", gives="KK computed=1", instead="KK computed=2")
 def both_fill_it(jvm):
     jvm.begin("a").until("ReadWriteCache.fill")
-    jvm.begin("b").alone()
+    jvm.begin("b").run_alone()
 
 
 @case("juc.MapCounting", "GET_THEN_PUT", gives="w=6", instead="w=3")
 def a_count_is_put_that_is_old(jvm):
     jvm.begin("t1").until("ConcurrentHashMap.put", "ConcurrentHashMap.merge")
-    jvm.begin("t2").alone()
+    jvm.begin("t2").run_alone()
 
 
 @case("juc.MapCounting", "PLAIN_INCREMENT", gives="w=6", instead="w=3")
 def a_count_in_an_array_is_old(jvm):
     jvm.begin("t1").until("store int[]")
-    jvm.begin("t2").alone()
+    jvm.begin("t2").run_alone()
 
 
 @case("juc.ShutdownRace", "NO_JOIN", gives="ran=3 rejected=0", instead="ran=0 rejected=3")
@@ -188,15 +188,15 @@ def the_pool_is_shut_before_the_work_comes(jvm):
 @case("juc.ShutdownRace", "SHUTDOWN_NOW", gives="ran=3 rejected=0", instead="ran=1 rejected=0")
 def the_pool_is_shut_before_the_work_is_done(jvm):
     # The pool's thread doesn't run yet.
-    jvm.begin("producer").alone()
-    jvm.main.alone()
+    jvm.begin("producer").run_alone()
+    jvm.main.run_alone()
 
 
 @case("juc.StampedPoint", "NO_VALIDATE", gives="ok", instead="torn 0,3")
 @case("juc.StampedPoint", "VALIDATE_FIRST", gives="ok", instead="torn 0,3")
 def a_move_between_two_reads(jvm):
     jvm.begin("reader").until("load StampedPoint.y")
-    jvm.begin("mover").alone()
+    jvm.begin("mover").run_alone()
 
 
 @case("juc.Latches", "COUNT_DOWN_FIRST", gives="1 2 3", instead="0 2 3")
@@ -208,13 +208,13 @@ def the_count_is_down_before_the_result_is_there(jvm):
 @case("juc.SemaphoreLimit", "RELEASE_WITHOUT_ACQUIRE", gives="ok", instead="overlap")
 def one_that_was_refused_releases(jvm):
     jvm.begin("t1").until("Thread.yield")
-    jvm.begin("t2").alone()
+    jvm.begin("t2").run_alone()
 
 
 @case("juc.Barriers", "READ_BEFORE_AWAIT", gives="ok", instead="stale")
 @case("juc.Barriers", "ARRIVE_WITHOUT_WAITING", "NONE_PHASER", gives="ok", instead="stale")
 def one_is_far_ahead(jvm):
-    jvm.begin("w0").alone()
+    jvm.begin("w0").run_alone()
 
 
 # Something fails.
@@ -232,7 +232,7 @@ def there_is_no_room_for_an_entry(jvm):
 
 @case("faults.AtLeastOnce", "COMMIT_THEN_PROCESS", gives="delivered=[0, 1, 2, 3]", instead="delivered=[1, 2, 3]")
 def there_is_no_room_for_a_delivery(jvm):
-    jvm.begin("producer").alone()
+    jvm.begin("producer").run_alone()
     jvm.begin("consumer").until("new AtLeastOnce$Delivery").fail()
 
 
@@ -253,7 +253,7 @@ def the_tail_is_there_before_the_element(jvm):
 @case("queues.MpscLinkedQueue", "NON_ATOMIC_TAIL", gives="ok", instead="goes on")
 def two_producers_have_the_same_tail(jvm):
     jvm.begin("a").until("store MpscLinkedQueue.tail", "swap MpscLinkedQueue.tail")
-    jvm.begin("b").alone()
+    jvm.begin("b").run_alone()
 
 
 @case("queues.MpscArrayQueue", "NON_ATOMIC_CLAIM", gives="ok", instead="goes on")
@@ -293,7 +293,7 @@ def the_flag_is_loaded_once_ahead_of_the_loop(jvm):
 def an_object_is_read_before_its_constructor_ends(jvm):
     jvm.begin("writer").until("store FinalFields$Escaping.f", "store FinalFields$Sub.b")
     for name in ("a", "b"):
-        jvm.begin(name).alone()
+        jvm.begin(name).run_alone()
 
 
 # On an ARM processor two stores can become visible in the other order, if nothing forbids it. In MpscLinkedQueue's
@@ -301,16 +301,16 @@ def an_object_is_read_before_its_constructor_ends(jvm):
 
 @case("dcl.LazyInit", "BROKEN", "VOLATILE", start="race", memory="arm", gives="42 42", instead="42 0")
 def an_object_is_visible_before_its_field(jvm):
-    a = jvm.begin("a").until("store LazyInit$Helper.value").put_off()
+    a = jvm.begin("a").until("store LazyInit$Helper.value").defer()
     a.until("store LazyInit.plain", "store LazyInit.vol").step()
-    jvm.begin("b").alone()
+    jvm.begin("b").run_alone()
 
 
 @case("queues.SpscRing", "PLAIN_TAIL", memory="arm", gives="123456", instead="1?3456")
 def the_tail_is_visible_before_the_element(jvm):
     # The second element: the first one's stores go by way of what the JVM makes for them, with locks.
     producer = jvm.begin("producer").until("SpscRing.offer:59").until("SpscRing.offer:59", next_hit=True)
-    producer.until("store Object[]").put_off()
+    producer.until("store Object[]").defer()
     producer.until("store SpscRing.tail").step()
     jvm.world.run(only=[jvm.begin("consumer")], max_steps=20_000)
 

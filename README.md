@@ -52,7 +52,7 @@ Determino reads your compiled `.class` files and the JDK's class files, and inte
 | [Pause any thread at a specific line](docs/tutorial.md) while others continue | `ann.until("Till.pay:6")` |
 | [Simulate out-of-order loads and stores](docs/guides/memory-order.md) under x86, ARM, and POWER memory models | `memory="arm"` |
 | [Simulate power cuts](docs/guides/power-cuts.md) and inspect each state that ext4, btrfs, or APFS could leave on disk | `jvm.after_power_cuts("/data")` |
-| [Run a cluster](docs/guides/several-machines.md), partition the network, and skew clocks | `world.cut(a, b)` |
+| [Run a cluster](docs/guides/several-machines.md), partition the network, and skew clocks | `world.disconnect(a, b)` |
 | Emulate [macOS](docs/reference/emulated/macos.md) or [Windows](docs/reference/emulated/windows.md) from any host OS, using a JDK for that platform | `jdk="jdk-21-windows"` |
 | [Run multiple processes](docs/guides/several-processes.md) on one machine and kill any of them mid-operation | `process.kill()` |
 | [Trigger OOM errors](docs/guides/failures.md) or GC pauses at arbitrary points | `thread.fail()` |

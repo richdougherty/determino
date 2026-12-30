@@ -31,10 +31,10 @@ class Compiler(unittest.TestCase):
         w, jvm = world("Copying")
         jvm.intrinsic("java.lang.System.arraycopy", steps="vector")
         copier = jvm.begin("copier").until("store int[]")
-        copier.element_first(7).element_first(0).element_first(3)
+        copier.access_element_first(7).access_element_first(0).access_element_first(3)
         self.assertEqual(list(jvm.static_field("Copying.TO")), [1, 0, 0, 1, 0, 0, 0, 1, 0, 0])
         with self.assertRaises(determino.NotReached):
-            copier.element_first(7)
+            copier.access_element_first(7)
 
     def test_the_quick_compiler_can_give_a_thread_its_own_old_value(self):
         w, jvm = world("Quick")
@@ -42,7 +42,7 @@ class Compiler(unittest.TestCase):
         jvm.compile_quickly("Quick.one")
         self.assertIn("compiled from 0 quickly", jvm.code("Quick.one"))
         jvm.main.until("store Quick.w")
-        jvm.thread("Thread-0").alone()
+        jvm.thread("Thread-0").run_alone()
         w.run()
         # Java would have it find 12.
         self.assertEqual(jvm.console.splitlines()[4], "11")
@@ -54,7 +54,7 @@ class Compiler(unittest.TestCase):
         jvm.main.until("new Thread")
         jvm.compile_quickly("Quick.one")
         jvm.main.until("store Quick.w")
-        jvm.thread("Thread-0").alone()
+        jvm.thread("Thread-0").run_alone()
         w.run()
         self.assertEqual(jvm.console.splitlines()[4], "12")
         with self.assertRaisesRegex(ValueError, "there is no quirk c2"):
@@ -99,10 +99,10 @@ class Compiler(unittest.TestCase):
             jvm = w.java(CLASSES, "PutOff", memory=memory)
             jvm.intrinsic("UseSHA256Intrinsics", on=False)
             before = jvm.intrinsics
-            with jvm.quick():
+            with jvm.fast_forward():
                 self.assertEqual(jvm.intrinsics["UseCRC32Intrinsics"], "whole")
                 self.assertEqual(jvm.intrinsics["UseSHA256Intrinsics"], "off")
-                with jvm.quick():
+                with jvm.fast_forward():
                     a = jvm.begin("Thread-0").until("store PutOff.plain")
                 a.step()
                 self.assertFalse([s for s in w.possible_steps() if s.startswith(("drain", "reach"))])

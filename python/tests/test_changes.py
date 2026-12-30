@@ -37,7 +37,7 @@ class Changes(unittest.TestCase):
         w.observe()
         main.until("shop.Till:36")
         plain.machines[0].threads[0].until("shop.Till:36")
-        self.assertTrue(w.observed and w.same_as(plain))
+        self.assertTrue(w.observed and w.state_equals(plain))
         changes = w.changes_since(before)
         balance = next(c for c in changes["cells"] if c["name"].endswith(".balance"))
         origin = w.last_writer(m, balance["at"])
@@ -89,7 +89,7 @@ class Changes(unittest.TestCase):
         # Once it has left `main`, the thread waits for the others to end, and what it did before is still `main`'s.
         w.run()
         self.assertTrue(main.ends_jvm)
-        self.assertEqual([(x.thread.who, x.state) for x in w.waits()][0], ((0, 0, 0), "RUNNABLE"))
+        self.assertEqual([(x.thread.who, x.state) for x in w.thread_states()][0], ((0, 0, 0), "RUNNABLE"))
         self.assertRegex(w.allocation_site(m, determino.address(a))["shown"], r'^0/0/0 "main" at Embrace\.main:20, step \d+$')
 
 

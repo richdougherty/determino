@@ -41,7 +41,7 @@ public final class EmulatedThread {
 
     /**
      * Whether the thread has returned from {@code main} and waits for the other threads to end. Its Thread object has
-     * ended; a thread dump of a JVM lists the thread as {@code DestroyJavaVM}, and {@link World#waits} gives it as
+     * ended; a thread dump of a JVM lists the thread as {@code DestroyJavaVM}, and {@link World#threadStates} gives it as
      * RUNNABLE.
      */
     public boolean endsJvm() {
@@ -71,7 +71,7 @@ public final class EmulatedThread {
      * Whether one of the thread's current calls is of this method, named as a point names it: {@code Till.pay},
      * {@code shop.Till.pay}, or with its line, {@code Till.pay:15}.
      */
-    public boolean inside(String method) {
+    public boolean onStack(String method) {
         int colon = method.indexOf(':');
         String name = colon < 0 ? method : method.substring(0, colon);
         String line = colon < 0 ? "" : method.substring(colon + 1);
@@ -220,7 +220,7 @@ public final class EmulatedThread {
     }
 
     /** Runs the thread alone until it waits or is gone. */
-    public EmulatedThread alone() {
+    public EmulatedThread runAlone() {
         world.run().only(this).holdTime().go();
         return this;
     }
@@ -230,7 +230,7 @@ public final class EmulatedThread {
      *
      * @throws NotReachedException if the processor may not do that here
      */
-    public EmulatedThread putOff() {
+    public EmulatedThread defer() {
         String later = "later " + number;
         if (!world.possibleSteps().contains(later)) {
             throw new NotReachedException(this + " cannot defer " + nextStep());
@@ -259,7 +259,7 @@ public final class EmulatedThread {
      *
      * @throws NotReachedException if the thread does not stand before such an operation
      */
-    public EmulatedThread highFirst() {
+    public EmulatedThread accessHighFirst() {
         String high = "high " + number;
         if (!world.possibleSteps().contains(high)) {
             throw new NotReachedException(this + " is not at two halves; next step is " + nextStep());
@@ -274,7 +274,7 @@ public final class EmulatedThread {
      * @param element its place in the vector, from 0
      * @throws NotReachedException if the thread is in no vector instruction, or this element is done
      */
-    public EmulatedThread elementFirst(int element) {
+    public EmulatedThread accessElementFirst(int element) {
         String step = "element " + number + "/" + element;
         try {
             world.step(step);
@@ -338,7 +338,7 @@ public final class EmulatedThread {
     public Object evaluate(int call, String expression) {
         World copy = world.copy();
         List<String> found = copy.ask("evaluate", number, call, expression);
-        World of = copy.sameAs(world) ? world : copy;
+        World of = copy.stateEquals(world) ? world : copy;
         return new EmulatedThread(of, number).process().value(found.get(0), found.get(1));
     }
 
@@ -351,12 +351,12 @@ public final class EmulatedThread {
     }
 
     /** Ends the park or {@code Object.wait} this thread is in for no reason, as Java allows. */
-    public void wake() {
+    public void spuriousWakeup() {
         world.step("wake " + number);
     }
 
     /** Performs the read or write the thread stands before, but transfers at most this many bytes, as systems may do. */
-    public void transferAtMost(int count) {
+    public void shortIo(int count) {
         world.step("short " + number + "/" + count);
     }
 

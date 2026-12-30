@@ -216,7 +216,7 @@ The step is `intrinsic m/p/NAME/element`, or ending with `/word`, `/whole`, `/ve
 
 One vector instruction loads or stores several neighbouring array elements. Each element is accessed whole, but no processor manual promises that other threads see all the elements of such an instruction at once, or in which order. This holds on x86 as well: Intel promises it only for 16-byte accesses at a multiple of 16 by the aligned forms of the instructions, and HotSpot uses the unaligned forms.
 
-A thread in a vector instruction therefore performs one step per element, and other threads can run in between. The lowest element goes first, unless the step [`element`](../points-and-steps.md#steps) picks another (Python `thread.element_first(3)`, Java `elementFirst(3)`). Each step is an ordinary access in the [memory model](memory.md): on ARM and POWER it can also be deferred.
+A thread in a vector instruction therefore performs one step per element, and other threads can run in between. The lowest element goes first, unless the step [`element`](../points-and-steps.md#steps) picks another (Python `thread.access_element_first(3)`, Java `elementFirst(3)`). Each step is an ordinary access in the [memory model](memory.md): on ARM and POWER it can also be deferred.
 
 Two things create vector instructions:
 

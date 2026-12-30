@@ -60,13 +60,13 @@ public class Flag {
 }
 ```
 
-An ARM processor may execute the store of `ready` before the store of `data`. Pass `memory="arm"` to `world.java`, and call `put_off()` to mark a thread's next operation to be performed later:
+An ARM processor may execute the store of `ready` before the store of `data`. Pass `memory="arm"` to `world.java`, and call `defer()` to mark a thread's next operation to be performed later:
 
 ```python
 world = determino.World()
 jvm = world.java("classes", "Flag", memory="arm")
 writer, reader = jvm.begin_all("writer", "reader")
-writer.until("store Flag.data").put_off()
+writer.until("store Flag.data").defer()
 writer.until("store Flag.ready").step()
 world.run(hold=[writer])
 print(jvm.console)
@@ -99,4 +99,4 @@ You can inspect and control available steps and pending stores:
 - `world.step(...)`: executes one of the possible steps.
 - `jvm.views("Dekker.x")`: shows what each thread may load now and what is still pending.
 - `jvm.look("memory")`: shows everything that is waiting.
-- `jvm.settle()`: writes all pending stores to memory at once.
+- `jvm.flush_stores()`: writes all pending stores to memory at once.

@@ -8,12 +8,13 @@ import json
 import os
 from typing import Any, Callable, Iterable, Iterator, Mapping, NamedTuple, Optional, Union
 
+from ._renamed import Renamed
 from . import _kept
 from ._determino import World as _NativeWorld
 from ._errors import NotReached
 from ._failed import FailedSyscalls, FileSyscall, FileWatch, each_failed_syscall
 from ._machine import Machine, environment_lines, strings
-from ._network import NetworkSummary, Sockets, SocketState, summary
+from ._network import InFlight, NetworkSummary, Sockets, SocketState, summary
 from ._points import Point, points_by_thread
 from ._process import Process
 from ._profile import Profile
@@ -186,7 +187,7 @@ class LostUpdate(NamedTuple):
         return f"{self.name}: {self.load}; {self.store}; in between: {self.other}"
 
 
-class World:
+class World(Renamed):
     """Emulated machines and the network between them. A new world has no machines: `java`, `real_java`, `machine`, and `toy` each
     add one. Nothing happens in it except by `run` and `step`, and by the methods of its machines and threads that use them."""
 
@@ -437,14 +438,14 @@ class World:
         ended = self.run(hold=hold, seconds=seconds, max_steps=max_steps)
         if ended.reason == "idle" and seconds - ended.seconds > 0:
             for m in self.machines:
-                m.tick(seconds - ended.seconds)
+                m.advance_time(seconds - ended.seconds)
             ended.seconds = seconds
         return ended
 
     def where(self) -> str:
         """One line for each live thread: its name, whether it can go or what it waits for, and its innermost two calls
         outside the JDK. Print it after a run to see where everything stands."""
-        waits = {w.thread.who: w for w in self.waits()}
+        waits = {w.thread.who: w for w in self.thread_states()}
         lines = []
         for t in self.threads:
             w = waits.get(t.who)
@@ -526,7 +527,7 @@ class World:
         self._require_history()
         return self._native.script()
 
-    def follow(self, script: Iterable[str]) -> None:
+    def replay(self, script: Iterable[str]) -> None:
         """Executes the lines of a script on a world matching the one it began with. Raises ValueError if a line cannot run here,
         after applying all lines before it."""
         self._native.follow(list(script))
@@ -543,14 +544,14 @@ class World:
         """Lists everything that can happen next, in the form `step` accepts."""
         return self._native.can()
 
-    def rest(self) -> Rest:
+    def stop_reason(self) -> Rest:
         """Says why nothing goes on, or that something does: after a run that ended with `idle`, whether the program is
         over, deadlocked, waits for time, or waits for something that nothing brings. Threads that a run held count as
         able to go."""
         kind, threads, steps = self._native.rest()
         return Rest(kind, [Thread(self, who) for who in threads], steps, self._native.rest_shown().rstrip("\n"))
 
-    def waits(self) -> list[Waits]:
+    def thread_states(self) -> list[Waits]:
         """Lists each live thread of the world's JVMs with its state and what it waits for. A thread that has returned from
         `main` and waits for the others to end (`Thread.ends_jvm`) is RUNNABLE, as a thread dump of a JVM has it."""
         return [Waits(Thread(self, who), state, on, Thread(self, owner) if owner else None)
@@ -558,7 +559,7 @@ class World:
 
     def monitors(self) -> list[MonitorState]:
         """The monitors (`synchronized`) that a thread owns, is blocked entering, or waits on. For locks of `java.util.concurrent`,
-        see `waits`."""
+        see `thread_states`."""
         def each(all: list) -> list[Thread]:
             return [Thread(self, who) for who in all]
         return [MonitorState(self._process(*of), on, Thread(self, owner) if owner else None, virtual, count, each(blocked), each(waiting))
@@ -569,14 +570,14 @@ class World:
             about = self._native.describe(step)
             raise ValueError(f"cannot happen now: {about if len(about) <= 200 else about[:200] + '...'}")
 
-    def cut(self, a: Machine, b: Machine) -> None:
+    def disconnect(self, a: Machine, b: Machine) -> None:
         """Drops all network traffic between two machines in both directions. For one way only, use `step("cut 0/1")` (from
         machine 0 to 1)."""
         # One of the two may be cut already.
         self._native.step(f"cut {a.number}/{b.number}")
         self._native.step(f"cut {b.number}/{a.number}")
 
-    def mend(self, a: Machine, b: Machine) -> None:
+    def reconnect(self, a: Machine, b: Machine) -> None:
         self._native.step(f"mend {a.number}/{b.number}")
         self._native.step(f"mend {b.number}/{a.number}")
 
@@ -698,6 +699,11 @@ class World:
         a write that waits for a full receive buffer, or two ends that are both blocked in a read."""
         return Sockets(SocketState(self, *s) for s in self._native.sockets())
 
+    def in_flight(self) -> list[InFlight]:
+        """Lists what was sent and has not arrived (`InFlight`): for each connection the bytes and flags that one end has sent, and
+        the datagrams in the order they were sent."""
+        return [InFlight(*of[:5], None if of[5] is None else of[5] / 1e9, *of[6:]) for of in self._native.in_flight()]
+
     def network_summary(self) -> NetworkSummary:
         """Returns what became of all data that was sent while the world was observed (`observe`): for each connection the
         bytes written, read, buffered, in flight, and dropped, and the datagrams that failed, were resent, or were not
@@ -761,7 +767,7 @@ class World:
         """Runs a copy of this world once for each system call with which a program changes a file (`FileSyscall`), and lets that one
         call fail. It lists the runs whose outcome differs, such as a program that says "saved" although a write failed:
 
-            print(world.each_failed_syscall(lambda world: (world.run(), world.machines[0].file("/data/state"))[1]))
+            print(world.each_failed_syscall(lambda world: (world.run(), world.machines[0].read_file("/data/state"))[1]))
 
         outcome: runs the copy it is given and returns what matters, compared with `==`. An exception is an outcome too, so it can
             assert. It must depend only on its world, and is called once without a fault first. Calls count while it runs
@@ -784,7 +790,7 @@ class World:
         for step in self._native.heal():
             self._native.step(step)
 
-    def same_as(self, other: World) -> bool:
+    def state_equals(self, other: World) -> bool:
         """Whether two worlds have identical state."""
         return self._native == other._native
 

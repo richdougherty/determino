@@ -496,7 +496,7 @@ class Adapter:
                 if not leaves(ended.thread, [p for who, p in points if not who or ended.thread.who in who]):
                     waits.append((ended.thread, position(ended.thread)))
             elif ended.reason not in ("limit", "scripted"):
-                if stepping and stepping.is_gone and self.world.rest().kind == "goes":
+                if stepping and stepping.is_gone and self.world.stop_reason().kind == "goes":
                     # The thread that was stepped has ended, and the others stood still for it.
                     return self.stopped("pause", self.world.threads[0], description="The thread has ended")
                 return self.stopped_for_good()
@@ -581,7 +581,7 @@ class Adapter:
         """No more steps possible: the program has ended, or all of it waits forever."""
         waits = [t for t in self.world.threads if t.process.status is None and t.calls]
         if waits and self.world.machines[0].status is None:
-            rest = self.world.rest()
+            rest = self.world.stop_reason()
             # A thread of a deadlock, if it is one.
             first = next((t for t in waits if t in rest.threads), waits[0])
             why = str(rest).split("\n")[0] if rest.kind != "goes" else "the threads that can go are held"
@@ -749,7 +749,7 @@ class Adapter:
 
     def seen(self, v: View) -> str:
         may = " or ".join(map(self.text, v.may_load)) or "nothing until its own stores are known"
-        own = ", ".join("not known yet" if o is None else self.text(o) for o in v.on_its_way)
+        own = ", ".join("not known yet" if o is None else self.text(o) for o in v.pending_stores)
         return may + (f"; on its way: {own}" if own else "")
 
     def new_list(self, contents: Callable[..., list[dict]], change: Optional[Callable[[str, object], None]] = None) -> int:
@@ -1012,7 +1012,7 @@ class Adapter:
         world = self.world_asked(asked)
         if world is None:
             return {"threads": None}
-        waits = {w.thread.who: w for w in world.waits()}
+        waits = {w.thread.who: w for w in world.thread_states()}
         held = self.debugger.held if self.debugger else set()
 
         def row(t: Thread) -> dict:
@@ -1099,7 +1099,7 @@ MACHINES_STEPS = {"memory": ("drain", "late", "reach"), "network": ("deliver", "
 
 def is_split(v: Views) -> bool:
     """Whether some thread has it other than memory does."""
-    return any(o.on_its_way or o.may_load != [v.in_memory] for o in v.threads)
+    return any(o.pending_stores or o.may_load != [v.in_memory] for o in v.threads)
 
 
 def is_count(wanted: str, count: int) -> bool:
