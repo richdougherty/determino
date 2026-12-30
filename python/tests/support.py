@@ -33,4 +33,8 @@ def said(machine):
 
 def is_for_windows():
     """Whether JAVA_HOME's JDK, whose system the machines have, is one for Windows."""
-    return os.path.exists(os.path.join(os.environ.get("JAVA_HOME", ""), "bin", "java.exe"))
+    try:
+        with open(os.path.join(os.environ.get("JAVA_HOME", ""), "release"), encoding="utf-8") as f:
+            return 'OS_NAME="Windows"' in f.read()
+    except OSError:
+        return False
