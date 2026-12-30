@@ -80,7 +80,7 @@ impl World {
         let origin = Origin {
             who,
             step: self.outside.steps + 1,
-            place: process.stands_in(who.2),
+            place: process.accesses_in(who.2),
             thread: process.thread_object(who.2),
         };
         Some(Logged {

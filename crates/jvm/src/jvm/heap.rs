@@ -94,7 +94,7 @@ impl Jvm {
         Ok(size.next_multiple_of(8))
     }
 
-    fn size_of_array(&self, class: u32, count: u32) -> u64 {
+    pub(crate) fn size_of_array(&self, class: u32, count: u32) -> u64 {
         let each = self.classes[class as usize].each;
         let size = self.first(each) + count as u64 * each.size() as u64;
         if self.keeps_where_elements_are() {

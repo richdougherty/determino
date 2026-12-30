@@ -13,6 +13,7 @@ To [steer a program to a fault](tests.md), you must know the fault: which thread
 | Which fields do two threads access without a common lock? | [`world.detect_races()`, then `world.races_report("org.example")`](tests.md#list-the-data-races-of-a-run) |
 | Which updates can another thread's write undo, even though every access is locked or volatile? | [`world.lost_updates()`](tests.md#list-the-updates-that-can-be-lost) |
 | What does this race do in its other orders? | [`world.try_race(race, outcome)`](tests.md#try-the-other-orders-of-a-race) |
+| Why is this pair of accesses not a race? | [`world.happens_before(access, access)`](tests.md#find-out-what-orders-two-accesses) |
 | Which threads read and write this field, and in what order? | [`world.access_log(field)`](tests.md#list-every-access-to-a-field) |
 | Does it matter if this file call fails, or the power goes? | [`world.each_failed_syscall`](failures.md#fail-each-file-call-in-turn), [power cuts](power-cuts.md) |
 | Does it matter if this answer is lost, or arrives in pieces? | [`server.each_dropped_reply`](played-server.md#drop-each-reply-in-turn), [`socket.each_split`](played-server.md#split-a-request-at-every-byte) |

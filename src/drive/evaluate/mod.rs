@@ -775,8 +775,10 @@ impl Evaluator<'_> {
         let place = |c: u32| classes.iter().position(|x| *x == c);
         let mut all: Vec<(bool, usize, u32)> = (0..)
             .zip(&jvm.methods)
-            .filter(|(_, m)| m.member.is_some() && parted(&m.name).1 == name)
-            .filter_map(|(n, m)| Some((m.flags & BRIDGE != 0, place(m.class)?, n)))
+            // The class first: a large program has a hundred thousand methods, and most names are longer than a look at a number.
+            .filter_map(|(n, m)| Some((place(m.class)?, n, m)))
+            .filter(|(_, _, m)| m.member.is_some() && parted(&m.name).1 == name)
+            .map(|(place, n, m)| (m.flags & BRIDGE != 0, place, n))
             .collect();
         all.sort();
         let mut takes: Vec<&str> = vec![];

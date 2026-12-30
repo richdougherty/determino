@@ -446,6 +446,8 @@ pub enum Ins {
     CallerClass,
     /// The class of the method that called the one that asks, for 0; of who called that one, for 1; and so on.
     CallerAt,
+    /// The classes of the methods on the stack, the innermost first, as an array: what a SecurityManager asks.
+    ClassContext,
     /// How many frames an exception's trace has.
     TraceLength,
     /// What only OpenJ9's class library asks. See `jvm/native/semeru.rs`.

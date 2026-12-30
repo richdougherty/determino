@@ -27,6 +27,26 @@ class Compiler(unittest.TestCase):
         w.run()
         self.assertEqual(jvm.status, 0)
 
+    def test_methods_that_call_each_other_are_inlined_in_themselves_only_if_asked(self):
+        """Four such methods made too many choices for one number, when each copy of a call had a choice of its own."""
+        for jvm_name in ["hotspot", "openj9"] if is_for_linux() else ["hotspot"]:
+            with self.subTest(jvm=jvm_name):
+                w = determino.World()
+                jvm = w.java(CLASSES + "/../openj9/classes", "Again", jvm=jvm_name)
+                while "\n" not in jvm.console:
+                    w.run(max_steps=2000)
+                nested = jvm.compile("Again.a", nested=1)
+                self.assertEqual({c[1] for c in nested.choices if c[0] == "recursion"}, {0})
+                for method, calls in [("Again.fact", 1), ("Again.fib", 4 if jvm_name == "hotspot" else 8)]:
+                    jvm.compile(method, recursion=1)
+                    code = jvm.code(method)
+                    lines = code[code.index("compiled from"):].splitlines()
+                    # Not where it tells of the choices.
+                    self.assertEqual(sum("call Again." in l and " of 2: " not in l for l in lines), calls)
+                w.run()
+                first, second, _ = jvm.console.splitlines()
+                self.assertEqual(first, second)
+
     def test_a_script_names_the_class_whose_method_is_inlined(self):
         for jvm_name in ["hotspot", "openj9"] if is_for_linux() else ["hotspot"]:
             with self.subTest(jvm=jvm_name):

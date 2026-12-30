@@ -28,6 +28,7 @@ const ELEMENT: &str = "java/lang/StackTraceElement";
 const FRAME: &str = "java/lang/StackFrameInfo";
 const THREAD: &str = "java/lang/Thread";
 const VIRTUAL_THREAD: &str = "java/lang/VirtualThread";
+const REFLECTS: &str = "java/lang/reflect/Method.invoke(";
 const WALKER: &str = "java/lang/StackStreamFactory$AbstractStackWalker";
 
 // The states of a VirtualThread that the JVM itself reads or writes. These are 25's; 21's JVM leaves them alone.
@@ -342,6 +343,29 @@ impl Thread {
         }
         left.truncate(left.len().saturating_sub(skip as usize));
         Walk { left, all }
+    }
+
+    /// A method that makes the array of the classes on the stack, as a SecurityManager sees them: without native methods and
+    /// those by which reflection and method handles call, but with the hidden class of a lambda.
+    pub(crate) fn class_context(&self, jvm: &mut Jvm) -> u32 {
+        let accessor = jvm.class_names.get("jdk/internal/reflect/MethodAccessor").copied();
+        let counts = |f: &(u32, u32)| {
+            let m = &jvm.methods[f.0 as usize];
+            let reflects = m.name.starts_with(REFLECTS)
+                || accessor.is_some_and(|a| jvm.classes[m.class as usize].all.contains(&a));
+            let is_told = jvm.is_told(f.0, true) || jvm.classes[m.class as usize].is_hidden();
+            is_told && m.flags & 0x100 == 0 && !reflects && !jvm.member_of(m).is_some_and(|m| m.of_form)
+        };
+        let from = self.entries.iter().rev().find(|e| e.is_virtual).map_or(0, |e| e.frame as usize + 1);
+        let frames: Vec<_> = self.told(jvm, from, self.frames.len()).map(|f| f.1).collect();
+        let classes: Vec<u32> =
+            frames.iter().rev().filter(|f| counts(f)).map(|f| jvm.methods[f.0 as usize].class).collect();
+        let mut code = vec![Const(classes.len() as i64), jvm.refer(Ref::NewArray("[Ljava/lang/Class;".into()))];
+        for (i, c) in (0..).zip(&classes) {
+            code.extend([Dup(1, 0), Const(i), Const(jvm.mirror(*c)), PutElement(Element::Reference)]);
+        }
+        code.push(ReturnValue);
+        jvm.made(&format!("the array of the classes {classes:?}"), 0, 0, code)
     }
 
     /// What the nearest method on the stack that binds scoped values has bound: they pass it to `runWith`.

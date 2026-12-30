@@ -1,6 +1,7 @@
 //! Machines whose JVM is OpenJ9. What is expected was printed by a real one, Semeru 17.0.21, 21.0.13 and 25.0.5 (`tests/guests/openj9/build.sh`).
 
 use determino::drive::{java_machine_on, started, Java, Point, Run};
+use determino::jvm::compiled::{About, Choice};
 use determino::jvm::image::Image;
 use determino::memory::Memory;
 use determino::os::Machine;
@@ -298,8 +299,9 @@ const NOT_COMPARED: [&str; 13] = [
 const PREVIEWS: [&str; 3] = ["Previewed", "Scoped", "Tasks"];
 
 /// On 25 these say other line numbers or names.
-const ON_21_ONLY: [&str; 11] =
-    ["Carried", "Fails", "Loads", "OverSix", "Reflects", "Sockets", "Told", "Walks", "Web", "Watches", "Zips"];
+const ON_21_ONLY: [&str; 12] = [
+    "Carried", "Context", "Fails", "Loads", "OverSix", "Reflects", "Sockets", "Told", "Walks", "Web", "Watches", "Zips",
+];
 
 /// One part in `parts` of the programs, on a machine whose JDK is a Semeru: OpenJ9 with its own class library. Not run
 /// without one, whose folder the environment tells.
@@ -514,4 +516,169 @@ fn programs_print_on_a_semeru_25_what_they_print_on_a_real_one() {
 #[test]
 fn more_programs_print_on_a_semeru_25_what_they_print_on_a_real_one() {
     programs_print_on_a_semeru(25, 1, 2);
+}
+
+#[test]
+fn openj9s_compiled_code_says_nothing_of_an_index_that_isnt_there() {
+    let mut w = World::default();
+    w.add(started(new("tests/guests/openj9/classes", "Bounds", &[])).unwrap());
+    let points = vec![(vec![], Point::Line("Bounds".into(), 37))];
+    w.run(&Run { points, ..Run::default() }).unwrap();
+    let j = w.jvm(0, 0).unwrap();
+    let all = (0..).map_while(|m| Some((m, j.name_of(m)?)));
+    let all: Vec<_> = all
+        .filter(|m| ["gets", "puts", "copies", "at"].iter().any(|n| m.1.starts_with(&format!("Bounds.{n}("))))
+        .collect();
+    assert_eq!(all.len(), 4, "{all:?}");
+    for (m, _) in all {
+        w.must_step(Step::Compile(0, 0, m, 0, 0)).unwrap();
+    }
+    w.run_cooperative(u64::MAX).unwrap();
+    assert_eq!(w.console(0), own("Bounds"));
+}
+
+/// For each method, whether OpenJ9's compiler takes the monitor of its object, from the trees of a real Semeru 21 and 25 at the
+/// level hot. See `Stays.java`.
+const STAYS: [(&str, bool); 25] = [
+    ("plain", false),
+    ("call", false),
+    ("callWithin", false),
+    ("throwsWithin", false),
+    ("takenInAfter", true),
+    ("takenInAfterCall", true),
+    ("takenInBefore", false),
+    ("takenInWithin", true),
+    ("unusedAfter", true),
+    ("another", true),
+    ("stored", false),
+    ("inEachTurn", true),
+    ("beforeLoop", false),
+    ("once", false),
+    ("twice", true),
+    ("notNeeded", false),
+    ("nested", false),
+    ("gives", true),
+    ("array", false),
+    ("arrayAt", false),
+    ("arrayOfAny", true),
+    ("arrayAfter", true),
+    ("arrayInTurns", false),
+    ("arrayTooLong", true),
+    ("leaves", true),
+];
+
+/// Compiled in every way that leaves its object where it is or not, the method prints the same: also if a call throws while
+/// a monitor that was left out would be held.
+#[test]
+fn openj9_leaves_out_the_monitor_of_an_object_that_no_guard_needs() {
+    let mut w = World::default();
+    w.add(started(new("tests/guests/openj9/classes", "Stays", &[])).unwrap());
+    while w.console(0).lines().count() < 2 {
+        w.run_cooperative(1000).unwrap();
+    }
+    assert_eq!(w.console(0).lines().count(), 2);
+    let mut wrong = vec![];
+    for (name, takes) in STAYS {
+        let m = w.jvm(0, 0).unwrap().method_named(&format!("Stays.{name}(I)I")).unwrap();
+        // Nothing else is taken in that makes an object, as on the real one.
+        let free =
+            |c: &Choice| c.about == About::Object || c.about == About::Nested && c.what.contains("takenInAfter(");
+        let mut least = usize::MAX;
+        for n in w.compile_variants((0, 0), m, 0, free, 100).unwrap() {
+            let mut w = w.clone();
+            w.must_step(Step::Compile(0, 0, m, 0, n)).unwrap();
+            let code = w.code(0, 0, &format!("Stays.{name}(I)I")).unwrap();
+            let code = &code[code.find("compiled from").unwrap()..];
+            if std::env::var("SHOW").is_ok_and(|s| s == name) {
+                println!("{code}");
+            }
+            // Ways out enter it as well, but only what took it leaves it.
+            least = least.min(code.matches(" Leave\n").count());
+            w.run_cooperative(u64::MAX).unwrap();
+            assert_eq!(w.console(0), own("Stays"), "{name} with {n}:\n{code}");
+        }
+        if (least > 0) != takes {
+            wrong.push((name, least));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:?}");
+}
+
+/// Which calls of itself OpenJ9's compiler makes a loop of, from the trees of a real Semeru 21 and 25 at the level warm. A
+/// real one does it in `sum` too, which adds to what the call gives. See `Again.java`.
+const LOOPS: [(&str, usize); 23] = [
+    ("fact(I)I", 0),
+    ("fib(I)I", 0),
+    ("even(I)I", 0),
+    ("tail(II)I", 1),
+    ("wide(JID)J", 1),
+    ("swap(III)V", 1),
+    ("arms(I)I", 2),
+    ("looped(I)I", 1),
+    ("walk()I", 1),
+    ("other(LAgain;I)I", 1),
+    ("last(I)I", 1),
+    ("nothing(I)Ljava/lang/Object;", 1),
+    ("depth(I)I", 1),
+    ("is(I)Z", 0),
+    ("small(I)B", 0),
+    ("stored(I)I", 0),
+    ("either(I)I", 0),
+    ("over(I)I", 0),
+    ("right(I)I", 0),
+    ("locked(I)I", 0),
+    ("handles(I)I", 0),
+    ("sum(I)I", 0),
+    ("odd(I)I", 0),
+];
+
+/// Of a method that calls itself OpenJ9's compiler makes a loop, or takes it in, twice at most, one in the other. However it
+/// does that, the program prints the same, but for the length of a trace: a loop has one frame.
+#[test]
+fn openj9_makes_a_loop_of_a_method_that_calls_itself_last() {
+    let mut w = World::default();
+    w.add(started(new("tests/guests/openj9/classes", "Again", &[])).unwrap());
+    while !w.console(0).contains('\n') {
+        w.run_cooperative(1000).unwrap();
+    }
+    assert_eq!(w.console(0).lines().count(), 1);
+    // Its own, not what a trace is made with.
+    let nested =
+        |c: &Choice| [About::Nested, About::Recursion].contains(&c.about) && !c.what.contains("java/lang/Throwable");
+    let taken = |w: &World, m: u32| -> Vec<Choice> {
+        let of = w.jvm(0, 0).unwrap().compiled_of(m).next().unwrap().1;
+        of.choices.iter().filter(|c| nested(c) && c.taken > 0).cloned().collect()
+    };
+    let mut wrong = vec![];
+    for (name, loops) in LOOPS {
+        let name = format!("Again.{name}");
+        let m = w.jvm(0, 0).unwrap().method_named(&name).unwrap();
+        let (mut most, mut deepest, mut calls) = (0, 0, 0);
+        for n in w.compile_variants((0, 0), m, 0, nested, 200).unwrap() {
+            let mut w = w.clone();
+            w.must_step(Step::Compile(0, 0, m, 0, n)).unwrap();
+            let taken = taken(&w, m);
+            let back = taken.iter().filter(|c| c.what.ends_with(" by going back")).count();
+            (most, deepest) = (most.max(back), deepest.max(taken.len() - back));
+            let code = w.code(0, 0, &name).unwrap();
+            // Not where it tells of the choices.
+            let is_call = |l: &&str| l.contains("call Again.") && !l.contains(" of 2: ");
+            calls = calls.max(code[code.find("compiled from").unwrap()..].lines().filter(is_call).count());
+            w.run_cooperative(u64::MAX).unwrap();
+            let expected = own("Again");
+            let expected =
+                if name.contains("depth") && back > 0 { expected.replace("\n7\n", "\n2\n") } else { expected };
+            assert_eq!(w.console(0), expected, "{name} with {n}:\n{}", w.code(0, 0, &name).unwrap());
+        }
+        if most != loops {
+            wrong.push((name.clone(), most));
+        }
+        match name.as_str() {
+            "Again.fact(I)I" => assert_eq!(deepest, 2),
+            // Two calls, two in each of these, and two in each of those, which stay.
+            "Again.fib(I)I" => assert_eq!(calls, 8),
+            _ => {}
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:?}");
 }

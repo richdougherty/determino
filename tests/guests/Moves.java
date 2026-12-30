@@ -378,4 +378,12 @@ public class Moves {
         int b() { Shapes.Box o = box; return o == null ? 9 : o.in; }
         public static void main(String[] args) throws Exception { new NewThenWrittenOver().run(new NewThenWrittenOver()); }
     }
+
+    /** The second load is one call deeper in the same method. */
+    static final class LoadsInItself extends Move {
+        int a() { x = 1; y = 1; return 0; }
+        int b() { return read(1); }
+        final int read(int n) { if (n == 0) return x; return 10 * y + read(n - 1); }
+        public static void main(String[] args) throws Exception { new LoadsInItself().run(new LoadsInItself()); }
+    }
 }

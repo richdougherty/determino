@@ -22,7 +22,7 @@ use crate::compiler::rewrite::User;
 use crate::guest::{stop, Stop};
 pub use crate::jvm::compiled::{About, Choice, Compiled};
 use crate::jvm::compiled::{From, Ready, ReadyFrame};
-use crate::jvm::link::Found;
+use crate::jvm::link::{Found, NATIVE};
 use crate::jvm::{Check, Element, Frame, Init, Ins, Jvm, Method, Switch, Thread, Trouble};
 use crate::memory::hotspot::{FullBarriers, Runs, Stays};
 use crate::memory::{Memory, Order};
@@ -207,6 +207,8 @@ struct Writer<'a> {
     begins: BTreeMap<B, u32>,
     exits: Vec<Ready>,
     thrown: BTreeMap<u32, u32>,
+    /// Of those, the ones that need monitors first: behind which instruction, where the program has it, and what it needs.
+    waiting: Vec<(u32, (usize, u32), Exit)>,
 }
 
 /// The barrier behind an allocation, among what a block does.
@@ -658,6 +660,9 @@ impl Writer<'_> {
                 self.write(jvm, at, unused.map_or(*ins, Ins::Call));
                 let exit = self.exit(e);
                 self.thrown.insert(self.code.len() as u32, exit);
+                if !e.again.is_empty() {
+                    self.waiting.push((self.code.len() as u32, at, e.clone()));
+                }
                 match result {
                     Some(n) => {
                         let to = self.local(n) as u16;
@@ -681,6 +686,27 @@ impl Writer<'_> {
                 self.write(jvm, at, Ins::Trap(exit));
             }
         }
+    }
+
+    /// What a call threw goes on in the interpreter, which lets go of the monitors that it finds held. Those that were left
+    /// out are taken before that. Gives where that begins, for each such call, and the ways out behind it.
+    fn takes_monitors(&mut self, jvm: &Jvm) -> (BTreeMap<u32, u32>, BTreeSet<u32>) {
+        let (mut takes, mut rethrows) = (BTreeMap::new(), BTreeSet::new());
+        for (behind, at, e) in std::mem::take(&mut self.waiting) {
+            takes.insert(behind, self.code.len() as u32);
+            let thrown = self.count as u16;
+            self.count += 1;
+            self.write(jvm, at, Ins::SetLocal(thrown));
+            for n in &e.again {
+                self.push(jvm, at, *n);
+                self.write(jvm, at, Ins::Enter);
+            }
+            self.write(jvm, at, Ins::Local(thrown));
+            let exit = self.exit(&e);
+            rethrows.insert(exit);
+            self.write(jvm, at, Ins::Trap(exit));
+        }
+        (takes, rethrows)
     }
 
     fn goes(&mut self, jvm: &Jvm, at: (usize, u32), to: B, next: Option<B>) {
@@ -759,6 +785,21 @@ fn leaves_out_fences(code: &mut [Ins], switches: &[Switch], all: bool) {
     }
 }
 
+/// The number that these choices are taken by.
+fn number_of(choices: &[Choice]) -> Result<u64, Stop> {
+    let (mut number, mut unit) = (0, Some(1u64));
+    for c in choices {
+        // What comes when a number is used up is always the first.
+        if c.taken > 0 {
+            let part = unit.and_then(|u: u64| u.checked_mul(c.taken as u64)?.checked_add(number));
+            let Some(n) = part else { return stop("a compile with too many choices for one number") };
+            number = n;
+        }
+        unit = unit.and_then(|u| u.checked_mul(c.of as u64));
+    }
+    Ok(number)
+}
+
 impl Jvm {
     /// Compiles a method, or one of its loops by the instruction that it begins with, with these choices. From now on
     /// whoever calls it runs that code; who is in the loop can go over to it.
@@ -790,7 +831,13 @@ impl Jvm {
     /// Whether there is anything to compile, whose instructions are then there.
     fn can_compile(&mut self, method: u32, entry: u32) -> Result<(), Stop> {
         let Some(m) = self.methods.get(method as usize) else { return stop("a compile of a method that isn't there") };
-        if m.member.is_none() || self.compiled.contains_key(&method) || self.native(&m.name.clone()).is_some() {
+        // One without a library has an instruction all the same, which throws.
+        let is_native = m.flags & NATIVE != 0;
+        if m.member.is_none()
+            || is_native
+            || self.compiled.contains_key(&method)
+            || self.native(&m.name.clone()).is_some()
+        {
             return stop(format!("{} has no bytecode to compile", self.methods[method as usize].name));
         }
         if self.methods[method as usize].code.is_empty() {
@@ -814,19 +861,22 @@ impl Jvm {
     fn compiled_by(&mut self, memory: &Memory, method: u32, entry: u32, draw: Draw) -> Result<u32, Stop> {
         self.can_compile(method, entry)?;
         let (mut g, mut draw) = Graph::of(self, memory, method, entry, draw)?;
+        // Those that come later only add to it, and that can take long.
+        number_of(&draw.choices)?;
         g.rewrite(self, &mut draw)?;
         let placed = Placed::of(&g, self, &mut draw)?;
         let order = placed.tree.order.clone();
         let count = self.methods[method as usize].locals;
         let (locals, begins) = (BTreeMap::new(), BTreeMap::new());
         let (code, bytecode, exits, thrown) = Default::default();
-        let mut w = Writer { g: &g, placed, code, bytecode, locals, count, begins, exits, thrown };
+        let mut w = Writer { g: &g, placed, code, bytecode, locals, count, begins, exits, thrown, waiting: vec![] };
         let first_switch = self.switches.len();
         for (i, &b) in order.iter().enumerate() {
             w.begins.insert(b, w.code.len() as u32);
             w.body(self, &mut draw, b);
             w.end(self, b, order.get(i + 1).copied());
         }
+        let (takes, rethrows) = w.takes_monitors(self);
         let Writer { mut code, bytecode, count, begins, exits, thrown, .. } = w;
         let place = |to: &mut u32| *to = begins[&(*to as usize)];
         for i in &mut code {
@@ -848,19 +898,21 @@ impl Jvm {
         let arguments = if entry == 0 { own.arguments } else { own.locals };
         let new = Method { code, bytecode, arguments, locals: count, handlers: vec![], ..own.clone() };
         let choices = draw.choices;
-        let (mut number, mut unit) = (0, Some(1u64));
-        for c in &choices {
-            // What comes when a number is used up is always the first.
-            if c.taken > 0 {
-                let part = unit.and_then(|u: u64| u.checked_mul(c.taken as u64)?.checked_add(number));
-                let Some(n) = part else { return stop("a compile with too many choices for one number") };
-                number = n;
-            }
-            unit = unit.and_then(|u| u.checked_mul(c.of as u64));
-        }
+        let number = number_of(&choices)?;
         let is_scoped = g.parts.iter().any(|p| self.is_scoped(p.method));
-        let how =
-            Compiled { of: method, entry, is_quick: false, number, choices, exits, thrown, gone: false, is_scoped };
+        let how = Compiled {
+            of: method,
+            entry,
+            is_quick: false,
+            number,
+            choices,
+            exits,
+            thrown,
+            takes,
+            rethrows,
+            gone: false,
+            is_scoped,
+        };
         Ok(self.is_compiled(new, how))
     }
 

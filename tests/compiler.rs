@@ -833,7 +833,7 @@ fn c2s_atomic_adds_give_what_javas_loops_do() {
     assert_eq!(w.console(0).trim(), format!("4 {}", (1i64 << 40) + 4));
 }
 
-const EVERY: [About; 15] = [
+const EVERY: [About; 16] = [
     About::Loop,
     About::Poll,
     About::Branch,
@@ -849,6 +849,7 @@ const EVERY: [About; 15] = [
     About::Place,
     About::Next,
     About::Vector,
+    About::Recursion,
 ];
 
 /// A volatile store holds what comes before it and after it, a volatile load what comes after it. By bytecode it holds
@@ -1692,4 +1693,45 @@ fn each_jvm_counts_the_classes_whose_method_a_call_can_come_to() {
     };
     assert_eq!(all("openj9"), [[false, false, true], [false, false, true], [true, false, true], [true, true, true]]);
     assert_eq!(all("hotspot"), [[false; 3], [false; 3], [false; 3], [true, false, false]]);
+}
+
+/// C2 takes a method in once within itself, and then what it loads there can come before what it loads outside. A call that
+/// stays a call keeps them apart.
+#[test]
+fn c2_takes_a_method_in_once_within_itself() {
+    let nested = |c: &Choice| [About::Nested, About::Recursion].contains(&c.about);
+    let w = two_threads("LoadsInItself", "plain");
+    let m = "Moves$LoadsInItself.b()I";
+    let deepest = |w: &World, m: &str| {
+        let numbers = w.compile_variants((0, 0), method(w, m), 0, nested, 100).unwrap();
+        let taken = |n: &u64| {
+            let mut w = w.clone();
+            compile(&mut w, m, 0, *n);
+            let of = w.jvm(0, 0).unwrap().compiled_of(method(&w, m)).next().unwrap().1;
+            of.choices.iter().filter(|c| nested(c) && c.taken > 0).count()
+        };
+        numbers.iter().map(taken).max().unwrap()
+    };
+    // The method, and that in it.
+    assert_eq!(deepest(&w, m), 2);
+    let in_order = ["0,0 11", "0,1 11", "0,11 11"];
+    // Also if it is taken in, but not in itself.
+    gives("LoadsInItself", "b", &[About::Nested, About::Place, About::Next, About::Load], &in_order);
+    let free = [About::Nested, About::Recursion, About::Place, About::Next, About::Load];
+    gives("LoadsInItself", "b", &free, &["0,0 11", "0,1 11", "0,10 11", "0,11 11"]);
+}
+
+/// Nor does it have bytecode once it was called and threw.
+#[test]
+fn a_native_method_that_no_library_has_is_not_compiled() {
+    let mut w = java("Natives", "plain");
+    w.run_cooperative(u64::MAX).unwrap();
+    assert!(w.console(0).contains("UnsatisfiedLinkError"));
+    for name in ["Natives.other()J", "Natives.of(Ljava/lang/String;[I)I"] {
+        let m = method(&w, name);
+        for step in [Step::Compile(0, 0, m, 0, 0), Step::Quick(0, 0, m, 0)] {
+            let e = w.clone().must_step(step).unwrap_err();
+            assert!(e.to_string().contains("has no bytecode to compile"), "{e}");
+        }
+    }
 }

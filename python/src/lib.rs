@@ -527,6 +527,20 @@ impl PyWorld {
         self.0.steps_done()
     }
 
+    /// What orders two accesses, each given by its thread and the number of its step: who, its name, what it did and where, and
+    /// the step's number. None: nothing does.
+    #[allow(clippy::type_complexity)]
+    fn happens_before(
+        &mut self,
+        py: Python<'_>,
+        first: (Who, u64),
+        second: (Who, u64),
+    ) -> PyResult<Option<Vec<(Who, String, String, String, u64)>>> {
+        let h = &mut self.0;
+        let links = py.detach(|| h.happens_before(first, second)).map_err(stopped)?.map_err(PyValueError::new_err)?;
+        Ok(links.map(|all| all.into_iter().map(|l| (l.who, l.name, l.what, l.location, l.step)).collect()))
+    }
+
     /// Who stored last to the value at an address of a process, or who made the object there: machine, process,
     /// thread, the step's number, and all of it in words.
     fn origin(&self, m: u32, p: u32, address: u64, made: bool) -> Option<(u32, u32, u32, u64, String)> {

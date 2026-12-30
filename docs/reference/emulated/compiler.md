@@ -16,7 +16,7 @@ Wherever C2 could do one thing or another, there is a choice. A compile takes a 
 In Python:
 
 - `machine.compile("Main.run")` compiles a method; later calls run that code. As on a real JVM, paths the method has never reached are left to the interpreter, so run the method once first.
-- `machine.compile(method, number)` or `machine.compile(method, branch=1)` sets the choices. `determino.CHOICES` names the kinds: `loop`, `poll`, `branch`, `call`, `nested`, `receiver`, `load`, `store`, `leaves`, `lock`, `object`, `index`, `place`, `next`, `vector`. A value is a 0-based index, or a function of the text describing what a choice is about.
+- `machine.compile(method, number)` or `machine.compile(method, branch=1)` sets the choices. `determino.CHOICES` names the kinds: `loop`, `poll`, `branch`, `call`, `nested`, `receiver`, `load`, `store`, `leaves`, `lock`, `object`, `index`, `place`, `next`, `vector`, `recursion`. A value is a 0-based index, or a function of the text describing what a choice is about.
 - The result has `number` and `choices`.
 - `machine.compile_variants(method, "load", "store")` gives the choice numbers for all distinct compiled versions produced by varying those kinds. It is an error if there are more than `max_variants`.
 - `machine.code(method)` shows the method's instructions and those of each compile, formatted for reading.
@@ -60,6 +60,7 @@ If a check in compiled code fails (null, index, division by zero, cast, or a bra
 - On ARM and POWER, a store-store barrier follows the allocation of an object that other threads can reach, after the stores that initialize it. A thread that finds the object in a plain field therefore sees what its constructor stored. Java itself promises this only for final fields. The barrier is left out if the constructor ends in one of its own, as with a final field.
 - Methods are inlined if everything they call can be inlined as well and they allocate no objects. Virtual methods are inlined with a check if only one target method is possible.
 - Methods that would still contain calls, or that allocate objects, are inlined if a script asks for it: `machine.compile(method, nested=1)`. HotSpot decides this by how often each call ran and how large the methods are. Inlining matters for races, since a call that stays a call holds all loads and stores in place: inlined, the stores of a constructor can come after the store that publishes the object.
+- A method that calls itself, directly or through others, is inlined in itself once if a script asks for it: `machine.compile(method, recursion=1)`. This is the limit of HotSpot too (`MaxRecursiveInlineLevel`).
 - Where several classes have the method, the call stays a call unless a script names the class whose method is inlined: `machine.compile(method, receiver="DirectByteBuffer")`. HotSpot takes the classes that it saw at the call. An object of another class leaves the compiled code for the interpreter, as when HotSpot saw only one class or two. With `receiver="DirectByteBuffer or a call"` it gets a call, as when HotSpot saw more.
 - Stack traces, `StackWalker`, and thread dumps show inlined methods whenever the thread is in a call.
 

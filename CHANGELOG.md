@@ -1,5 +1,22 @@
 # Changes
 
+## 0.100.0, 31 December 2026
+
+- `world.happens_before(access, access)` shows [what orders two accesses](docs/guides/tests.md#find-out-what-orders-two-accesses): the chain of locks, volatile accesses, and thread starts between them. It explains why `races` does not list a pair.
+- `world.try_race` also tries what only some processors do. On ARM and POWER, the processor [defers the store past the code that follows it](docs/guides/tests.md#try-the-other-orders-of-a-race), which shows objects published before their constructor's stores. On 32 bits, the other thread runs between the two halves of a `long` or `double`.
+- `world.races()` lists races on a `long` or `double` on a 32-bit machine, and on array elements accessed by a vector instruction. They were missing.
+- `world.try_race` finds a class again that came from a second class loader, such as each class of a jar. It reported "not reached" for some orders. On ARM, the thread whose store is deferred now stops before a lock forces the store out, so the other thread sees more objects that are not yet complete.
+- `world.try_race` also takes a race from a run that you directed, with `hold`, `only`, or points to stop at. Set `world.history = True` before the run, and call `try_race` on the world that ran: it [goes back to the access](docs/guides/tests.md#try-the-other-orders-of-a-race).
+- `world.access_log` without a recorded history says how to turn it on. A wrong attribute name no longer gets a private name as a suggestion.
+- With OpenJ9, an `ArrayIndexOutOfBoundsException` from [compiled code](docs/reference/emulated/openj9.md) has no message, as on a real one. The interpreter's still has.
+- `each_delayed_hit` and `each_thrown_exception` accept `show`, to label each run with a value such as the message that was delayed, `on_run`, to print each run as it ends, and `shard`, to [divide a long sweep](docs/guides/tests.md#delay-each-hit-of-a-point) among several processes. `DelayedHits.outliers` lists the runs in which the other threads stayed busy.
+- `thread.evaluate` is much faster in a large program: an expression with three method calls took 126 ms in a program with several thousand classes and now takes 7 ms. `when` and `show` no longer take most of the time of a trace or a sweep.
+- `SecurityManager.getClassContext` works. SLF4J and other libraries call it to find their caller.
+- With OpenJ9, compiled code takes the [monitor of a local object](docs/reference/emulated/openj9.md#monitors-of-local-objects) where a real one does. Two synchronized calls on a local object take it, for example, while a call within a `synchronized` block no longer makes a difference.
+- `machine.compile(method, recursion=1)` [inlines a recursive method in itself](docs/reference/emulated/compiler.md#what-it-does), once for HotSpot's C2 and twice for OpenJ9. OpenJ9 also makes a [loop](docs/reference/emulated/openj9.md) of a method whose last act is to call itself, with one frame in a stack trace.
+- Fixed: compiling a native method that no library has, once it was called, crashed. It is refused by name, as before the call.
+- Each release has the [JavaScript library](js/README.md) too, as WebAssembly for browsers and Node.js.
+
 ## 0.99.0, 31 December 2026
 
 - `world.leaked_threads()` lists [threads that nothing can wake](docs/guides/tests.md#find-threads-that-nothing-can-wake), such as one that waits for a future no other thread can reach. Java and JavaScript have `leakedThreads()`. A run that ends idle names them too.

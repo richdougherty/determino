@@ -489,6 +489,7 @@ pub fn empty_machine(name: &str) -> Machine {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::drive::{Point, Run};
     use crate::guest::Request;
     use crate::world::{Step, World};
 
@@ -620,6 +621,25 @@ mod tests {
         assert!(a.class_names.is_same(&b.class_names) && a.method_names.is_same(&b.method_names));
         assert!(a.selectors.is_same(&b.selectors) && a.interned.is_same(&b.interned) && a.modules.is_same(&b.modules));
         assert!(first.machines[0].disk.nodes.is_same(&w.machines[0].disk.nodes));
+    }
+
+    /// A script asks for a value at each hit of a point, each time in a copy. When a call made all methods anew, one took 40 ms in a
+    /// program with a hundred thousand of them.
+    #[test]
+    fn a_call_in_an_expression_leaves_the_methods_and_names_in_common_with_the_first() {
+        let classes = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/guests/classes");
+        let mut first = World::default();
+        first.add(started(java_machine("m0", Memory::plain(), &classes, "Evaluates").unwrap()).unwrap());
+        let points = vec![(vec![(0, 0, 0)], Point::Method("Evaluates.here".into()))];
+        first.run(&Run { points, ..Run::default() }).unwrap();
+        let ask = |w: &mut World| w.evaluate((0, 0, 0), 0, "Thread.currentThread().getName().length()", &[]).unwrap();
+        // The first time finds what the methods' instructions name, which is a change.
+        let four = ask(&mut first);
+        let mut w = first.clone();
+        assert_eq!(ask(&mut w), four);
+        let (a, b) = (first.jvm(0, 0).unwrap(), w.jvm(0, 0).unwrap());
+        assert!(b.methods.len() > a.methods.len() && a.methods.is_grown_from_the_same(&b.methods));
+        assert!(a.method_names.is_same(&b.method_names) && a.classes.is_same(&b.classes) && a.refs.is_same(&b.refs));
     }
 
     /// The short way through a step is taken only where the long one does the same: at each of these steps the thread stands

@@ -1,5 +1,5 @@
-# A GitHub release for each version that reaches main: its tag, the wheels, the jar and their checksums, with the version's
-# part of CHANGELOG.md. Nothing happens if the version already has a release.
+# A GitHub release for each version that reaches main: its tag, the wheels, the jar, the library for JavaScript and their checksums, with
+# the version's part of CHANGELOG.md. Nothing happens if the version already has a release.
 name: Release
 on:
   push:

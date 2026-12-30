@@ -1,8 +1,8 @@
 # determino for JavaScript
 
-determino as WebAssembly, for browsers and Node: emulated machines that run Java programs one step at a time, in the thread order specified by a script. The names match the [Python library](../docs/reference/python.md), using JavaScript naming conventions.
+determino as WebAssembly, for browsers and Node: emulated machines that run Java programs one step at a time, in the thread order specified by a script. The names match the [Python library](https://github.com/richdougherty/determino/blob/main/docs/reference/python.md), using JavaScript naming conventions.
 
-It is not published anywhere and may still change.
+Download `determino-js-VERSION.tar.gz` from the [releases page](https://github.com/richdougherty/determino/releases) and unpack it, or build it with `js/build.sh`. The API may still change.
 
 ```js
 import { load, Jdk, World } from "./determino.js";

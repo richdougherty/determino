@@ -264,6 +264,10 @@ impl Jvm {
                 code.mark(0).add(&[Local(0), Local(1), ArrayOfClass, ReturnValue]).end()
             }
             ("jdk/internal/reflect/Reflection", "getCallerClass()Ljava/lang/Class;") => vec![CallerClass, ReturnValue],
+            // 25's is Java code with a StackWalker, which leaves a lambda's class out.
+            ("java/lang/SecurityManager", "getClassContext()[Ljava/lang/Class;") if !self.version.is_later() => {
+                vec![ClassContext, ReturnValue]
+            }
             (
                 "java/security/AccessController",
                 "getStackAccessControlContext()Ljava/security/AccessControlContext;"

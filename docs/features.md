@@ -19,7 +19,7 @@
 | [Files and disks](#files-and-disks) | 6 | 2 | 3 |  |  |
 | [Network, clocks, and processes](#network-clocks-and-processes) | 9 | 1 |  |  | 1 |
 | [Scripting and execution control](#scripting-and-execution-control) | 10 |  | 1 |  |  |
-| [Automated schedule exploration](#automated-schedule-exploration) | 11 | 1 | 4 |  |  |
+| [Automated schedule exploration](#automated-schedule-exploration) | 12 | 1 | 4 |  |  |
 | [Debuggers](#debuggers) | 14 | 3 | 3 |  |  |
 | [Installation and startup](#installation-and-startup) | 7 | 1 | 5 |  |  |
 
@@ -252,6 +252,7 @@ A script drives one schedule. These features would search schedules automaticall
 | ✅ | Data races of a run | by happens-before, over the accesses that the run made. [How](guides/tests.md#list-the-data-races-of-a-run) |
 | ✅ | Every load and store of a field, with its value | `world.access_log(field)`, from the history of the world. [How](guides/tests.md#list-every-access-to-a-field) |
 | ✅ | Updates that can be lost between a read and a write | `world.lost_updates()`. [How](guides/tests.md#list-the-updates-that-can-be-lost) |
+| ✅ | What orders two accesses, so that they are no race | `world.happens_before(access, access)`. [How](guides/tests.md#find-out-what-orders-two-accesses) |
 | ✅ | What a race or a lost update does in its other orders | `world.try_race(race, outcome)`. [How](guides/tests.md#try-the-other-orders-of-a-race) |
 | ✅ | One run for each hit of a point, with an exception thrown there | `world.each_thrown_exception(point, outcome, exception)`. [How](guides/tests.md#throw-an-exception-at-each-hit-of-a-point) |
 | ✅ | One run for each hit of a point, with that thread delayed | `world.each_delayed_hit(point, outcome)`. [How](guides/tests.md#delay-each-hit-of-a-point) |

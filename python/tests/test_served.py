@@ -205,10 +205,10 @@ class Served(unittest.TestCase):
         world = determino.World()
         determino.Server(world, 7000)
         world.java(support.CLASSES, "Ticks")
-        began = time.monotonic()
+        began = time.process_time()
         ended = world.run()
         self.assertEqual(ended.reason, "limit")
-        self.assertLess(time.monotonic() - began, 30)
+        self.assertLess(time.process_time() - began, 30)
 
     def test_asking_when_nothing_has_arrived_costs_no_copy_of_the_world_and_keeps_the_last_answer(self):
         # A read or accept that would wait is refused without a copy of the world to take the try back. A copy takes

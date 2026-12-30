@@ -1,4 +1,5 @@
 """Monitors, heap and clocks as data."""
+import traceback
 import unittest
 
 import support
@@ -62,6 +63,15 @@ class UsageTest(unittest.TestCase):
             self.assertEqual("it is named" in str(raised.exception), new is not None)
             self.assertIn(f"'{new}'" if new else old, str(raised.exception))
         self.assertFalse(hasattr(world, "settle"))
+
+    def test_a_wrong_name_is_answered_with_a_public_one(self):
+        world, _ = support.world("Buffers")
+        for wrong, suggested in (("histroy", "history"), ("require_history", "history"), ("zzzz", None)):
+            with self.assertRaises(AttributeError) as raised:
+                getattr(world, wrong)
+            shown = traceback.format_exception(raised.exception)[-1]
+            self.assertEqual(shown.count("Did you mean"), 1 if suggested else 0, shown)
+            self.assertIn(f"Did you mean: '{suggested}'?" if suggested else wrong, shown)
 
 
 if __name__ == "__main__":

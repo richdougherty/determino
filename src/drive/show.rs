@@ -214,7 +214,7 @@ impl World {
         self.machines.get(m as usize)?.sockets.sockets.get(&s)
     }
 
-    fn request(&self, who: Who, r: &Request) -> String {
+    pub(super) fn request(&self, who: Who, r: &Request) -> String {
         let at = |a: &u64| self.process(who).place(*a);
         let bytes = |b: &Bytes| format!("{:?}", String::from_utf8_lossy(&self.process(who).bytes(who.2, b)));
         let ends = |d: &Option<Deadline>| match d {

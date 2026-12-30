@@ -1,6 +1,7 @@
 """Each other order of the two accesses of a race or a possible lost update, and what the program came to."""
 import unittest
 
+import support
 from support import world
 
 
@@ -59,11 +60,53 @@ class TriedRaces(unittest.TestCase):
         race = next(r for r in copy.races() if r.name == "Tills.name")
         self.assertIn("wasn't a plain `run()`", self.start.try_race(race, said).runs[0].unreached)
 
+    def test_a_directed_run_that_recorded_its_history_is_tried_from_its_end(self):
+        ran = self.start.copy()
+        ran.detect_races()
+        ran.history = True
+        ann = ran.run_to("Tills.setLeft:16")
+        ran.run(hold=[ann])
+        ran.run()
+        printed = ran.machines[0].console
+        tried = ran.try_race(next(r for r in ran.races() if r.name == "Tills.name"), said)
+        self.assertEqual(tried.baseline[:2], ["no", "name"])
+        self.assertIn("4", {r.outcome[0] for r in tried.different})
+        self.assertEqual(ran.machines[0].console, printed)
+
+    def test_an_access_before_the_history_began_says_so(self):
+        ran = self.start.copy()
+        ran.detect_races()
+        ran.run()
+        ran.history = True
+        race = next(r for r in ran.races() if r.name == "Tills.name")
+        self.assertIn("before world.history was turned on", ran.try_race(race, said).runs[0].unreached)
+
     def test_an_outcome_that_throws_is_an_outcome(self):
         def whole(world):
             assert said(world)[-1] == "8", "a sale is lost"
         tried = self.start.try_race(self.found["Tills.left"], whole)
         self.assertEqual({r.outcome for r in tried.different}, {"AssertionError: a sale is lost"})
+
+    def tried_on(self, field, program="Shares", **machine):
+        start, _ = world(program, **machine)
+        race = next(r for name, r in watched(start).items() if name.startswith(program) and name.endswith(field))
+        return {r.place.split(" at ")[0]: r.outcome for r in start.try_race(race, lambda w: " ".join(said(w))).runs}
+
+    def test_arm_can_show_an_object_before_its_constructor_is_done(self):
+        for memory in ("arm", "power"):
+            self.assertIn("box 0,", self.tried_on(".size", memory=memory)["defers its store"])
+        self.assertNotIn("defers its store", self.tried_on(".size", memory="x86"))
+
+    def test_the_thread_whose_store_is_late_stops_before_a_lock_forces_it_out(self):
+        # A plain run lets the writer have its lock while the reader sleeps.
+        self.assertEqual(self.tried_on(".size", program="Announces", memory="arm")["defers its store"], "box 0")
+
+    @unittest.skipUnless(support.is_for_linux(), "32 bits need a JDK for Linux")
+    def test_a_long_is_torn_on_32_bits(self):
+        for memory in ("plain", "x86", "arm"):
+            tried = self.tried_on(".wide", memory=memory, bits=32)
+            self.assertIn("wide 4294967295", tried["between the two halves of its store"], memory)
+        self.assertNotIn("between the two halves of its store", self.tried_on(".wide"))
 
     def test_each_kind_of_lock_and_a_volatile_field(self):
         start, _ = world("Updates")

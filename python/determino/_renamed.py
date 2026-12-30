@@ -1,6 +1,7 @@
 """Methods that have another name since 0.92: who asks for the old one is told the new one."""
 from __future__ import annotations
 
+import difflib
 from typing import Any
 
 NAMES = {
@@ -22,5 +23,10 @@ class Renamed:
 
     def __getattr__(self, name: str) -> Any:
         new = NAMES.get(name)
-        hint = f"; it is named '{new}' since 0.92" if new and hasattr(type(self), new) else ""
-        raise AttributeError(f"'{type(self).__name__}' object has no attribute '{name}'{hint}", name=name, obj=self)
+        if new and hasattr(type(self), new):
+            hint = f"; it is named '{new}' since 0.92"
+        else:
+            near = difflib.get_close_matches(name, [n for n in dir(type(self)) if not n.startswith("_")], 1)
+            hint = f". Did you mean: '{near[0]}'?" if near else ""
+        # With a name and no object, Python doesn't add a suggestion of its own, which would also name what is private.
+        raise AttributeError(f"'{type(self).__name__}' object has no attribute '{name}'{hint}", name=name)

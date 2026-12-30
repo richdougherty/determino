@@ -19,6 +19,7 @@ def notes(tag, changelog):
     changes = re.sub(r"\]\((?!\w+:|#)", f"]({HOME}{tag}/", part[1].strip())
     return (f"{changes}\n\n## Install\n\nDownload the wheel for your system and install it with `pip install FILE`. "
             f"For Java, add `determino.jar` to the test class path; it holds the native libraries of all systems. "
+            f"For a browser or Node.js, unpack `determino-js-{version}.tar.gz`. "
             f"Determino reads the class files of a JDK that `JAVA_HOME` points to: see [Install]({HOME}{tag}/README.md#install).\n\n"
             f"[CHANGELOG.md]({HOME}{tag}/CHANGELOG.md) lists the changes of earlier versions.\n")
 

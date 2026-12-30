@@ -20,7 +20,7 @@ pub enum Flavour {
 
 use Flavour::*;
 
-const INDEX: &str = "java/lang/ArrayIndexOutOfBoundsException";
+pub(crate) const INDEX: &str = "java/lang/ArrayIndexOutOfBoundsException";
 const STORE: &str = "java/lang/ArrayStoreException";
 
 impl Flavour {

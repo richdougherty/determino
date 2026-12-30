@@ -1,5 +1,6 @@
-# What installs without our sources: a wheel for each system, one jar for all of them as a Maven repository has it, and the
-# crates. Kept with the run for some weeks. Nothing is published from here; release.yml publishes a version's when it reaches main.
+# What installs without our sources: a wheel for each system, one jar for all of them as a Maven repository has it, the
+# library for JavaScript, and the crates. Kept with the run for some weeks. Nothing is published from here; release.yml publishes a version's when
+# it reaches main.
 name: Packages
 on:
   push:
@@ -73,8 +74,38 @@ jobs:
           path: out
           if-no-files-found: error
 
+  # For a browser or Node.js, which need no build of ours either. Tested as it is packed.
+  javascript:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - run: rustup toolchain install 1.97 --profile minimal && rustup default 1.97 && rustup target add wasm32-unknown-unknown
+      - run: cargo install wasm-bindgen-cli --locked --version "$(sed -n '/^name = "wasm-bindgen"$/{n;s/version = "\(.*\)"/\1/p;}' Cargo.lock)"
+      - run: PROFILE=release sh js/build.sh
+      - run: python3 scripts/licences.py js/licences
+      - name: The archive
+        run: |
+          name=determino-js-$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          mkdir -p out "$name" && cp -R js/determino.js js/README.md js/pkg js/licences "$name/"
+          tar -czf "out/$name.tar.gz" "$name"
+          rm -r js/determino.js js/pkg && cp -R "$name/determino.js" "$name/pkg" js/
+      - run: node --test js/test/test.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: part-js
+          path: out
+          if-no-files-found: error
+
   together:
-    needs: build
+    needs: [build, javascript]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -94,7 +125,7 @@ jobs:
         with:
           name: maven
           path: maven
-      - run: mkdir packages && cp parts/*.whl java/target/determino.jar packages/ && cd packages && sha256sum * | tee SHA256SUMS
+      - run: mkdir packages && cp parts/*.whl parts/*.tar.gz java/target/determino.jar packages/ && cd packages && sha256sum * | tee SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
           name: packages

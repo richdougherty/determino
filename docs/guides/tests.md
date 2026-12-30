@@ -289,7 +289,65 @@ In each run, determino holds one thread just before its access. The other thread
 
 For a lost update, the thread is held after its load, at a moment when it does not hold the lock that the other thread needs.
 
-The entry must come from a plain `run()` on a copy of the same world, because `try_race` replays that run up to the access. For a program that never ends, such as a server, let both run for a set time, for example `world.run(seconds=5)`. It tries at most three orders per entry and does not search. If no run differs, these orders did no harm in this program. The race can still do harm with other data or together with another race.
+`races` lists the same races for every memory model, because it follows the Java memory model and not the processor. What a race can do depends on the processor, so run the program with the [memory model](memory-order.md) and word size you want to test:
+
+- With `memory="arm"` or `"power"`, `try_race` also lets the processor defer the first store past the code that follows it. An object shared without synchronization can then appear before the stores of its constructor.
+- With `bits=32`, it also lets the other thread run between the two halves of a `long` or `double`, so the other thread reads a torn value.
+
+```java
+public class Greeting {
+    static class Text { String words; Text() { words = "hello"; } }
+    static Text shared;
+    public static void main(String[] args) {
+        new Thread(() -> shared = new Text(), "writer").start();
+        new Thread(() -> { Text t = shared; System.out.println(t == null ? "nothing yet" : t.words); }, "reader").start();
+    }
+}
+```
+
+```python
+world = determino.World()
+world.java("classes", "Greeting", memory="arm")
+watched = world.copy()
+watched.detect_races()
+watched.run()
+
+def said(world):
+    world.run()
+    return world.machines[0].console
+
+race = next(race for race in watched.races() if race.name.endswith(".words"))
+print(*world.try_race(race, said).different, sep="\n")
+```
+
+```text
+writer held before its store at Greeting$Text.<init>:2, the others go until they all wait: 'nothing yet\n'
+writer defers its store at Greeting$Text.<init>:2, the others go past the other access: 'null\n'
+```
+
+The second line prints `null`: the reader saw the object, but not yet its field. With `memory="x86"` this order does not occur. A race found on x86 can therefore look harmless there and still fail on ARM.
+
+The watched run is often a plain `run()`, but you can also direct it. Turn on `world.history` before the run, and call `try_race` on the world that ran. determino goes back to the access from there. Here, the writer runs to its end before the reader starts:
+
+```python
+world = determino.World()
+world.java("classes", "Greeting", memory="arm")
+writer = world.run_to("Greeting.lambda$main$0")
+reader = world.run_to("Greeting.lambda$main$1", hold=[writer])
+world.detect_races()
+world.history = True
+world.run(only=[writer])
+world.run(only=[reader])
+world.run()
+
+text = next(race for race in world.races() if race.name.endswith(".words"))
+print(*world.try_race(text, said).different, sep="\n")
+```
+
+This order shows more races on objects that are created when they are first needed: the second thread reads the object that the first thread made. In a plain run, both threads may create their own object, and neither reads the other's.
+
+Without a recorded history, the entry must come from a plain `run()` on a copy of the same world, because `try_race` replays that run up to the access. For a program that never ends, such as a server, let both run for a set time, for example `world.run(seconds=5)`. It tries at most five orders per entry and does not search. If no run differs, these orders did no harm in this program. The race can still do harm with other data or together with another race.
+
 ### List every access to a field
 
 `world.access_log` shows how a field got its value. It lists every load and store of the field so far, with the thread, the line, and the value:
@@ -317,6 +375,26 @@ for access in world.access_log("Stock.left"):
 Each line starts with the step number. Both threads loaded `10`, so one sale is lost.
 
 `world.history = True` records the steps of the run, and `access_log` replays them. This does not slow down the run itself. `"store Stock.left"` lists only stores. `"Till.balance"` lists that field in every object of the class. `"int[]"` lists the elements of all `int` arrays. A load is marked `stale` if it returned an older value than the last store wrote, for example because that store is still in another thread's [store buffer](memory-order.md).
+
+### Find out what orders two accesses
+
+`world.happens_before(first, second)` shows why two accesses are not a data race. It lists the locks, volatile accesses, compare-and-swaps, and thread starts that put the second access after the first. The accesses come from `access_log`, `races`, or `lost_updates`:
+
+```python
+log = [entry.access for entry in world.access_log("Stock.left")]
+print(world.happens_before(log[1], log[3]))
+```
+
+```text
+1236  ann  load  at Stock.left:3
+  1237  ann  unlock Stock.class  at Stock.left:3
+  1272  bob  try lock Stock.class  at Stock.left:3
+1282  bob  store  at Stock.setLeft:4
+```
+
+The order holds for this run. In another run the threads may take the lock in the opposite order. If nothing orders the two accesses, the result is `None`.
+
+An order can also be a coincidence: a lock inside a logger or a shared counter orders two accesses in this run, although the program does not rely on it, and `races` then lists nothing. The chain shows which lock it was. To see the race, let the second thread pass that lock first.
 
 ### List every hit of a point
 
@@ -383,7 +461,15 @@ Choose a point where a step of the program may arrive late: putting a message in
 
 While the thread is held, time advances as far as the other threads need, so their timeouts expire. Pass `seconds=0` to see only what the other threads can do immediately. Use `when` to select hits, and `most` to limit their number (100 by default).
 
-Check `other_steps` of each entry in `runs` too: it is the number of steps that the other threads took while the thread was held. A run with many more steps than the rest had threads that stayed busy, for example two that resend each other the same message without a pause. Its outcome can still equal the baseline.
+Check `other_steps` of each entry in `runs` too: it is the number of steps that the other threads took while the thread was held. A run with many more steps than the rest had threads that stayed busy, for example two that resend each other the same message without a pause. Its outcome can still equal the baseline. `outliers` lists these runs, and `print` shows them after the ones that differ.
+
+In a large program, a sweep can take many minutes. Three options help:
+
+- `show` works as in `world.trace`: its value is stored as `shown` in each entry and printed, so that you see which message or customer was delayed.
+- `on_run=print` prints each run as soon as it ends.
+- `shard=(1, 4)` tries only the first quarter of the hits. Start four processes with `(1, 4)` to `(4, 4)` to divide the runs between them.
+
+`world.each_thrown_exception` accepts them too.
 
 ### Throw an exception at each hit of a point
 

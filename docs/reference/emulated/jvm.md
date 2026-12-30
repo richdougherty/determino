@@ -161,7 +161,7 @@ On Windows:
 - `Thread.getState()` matches HotSpot: a thread stores its own state before waiting, sleeping, parking, or blocking on a monitor held by another thread, and again afterward. Whoever notifies a thread stores `BLOCKED` for it. These are plain stores like any other, so the [memory model](memory.md) applies.
 - `java.util.concurrent` locks run the JDK's own code.
 - `synchronized` methods, including static ones, `Thread.holdsLock`, and interrupts work.
-- `StackWalker`, stack traces of other threads, and `Thread.getAllStackTraces` work. HotSpot stops all threads at once to collect all traces; here they are queried sequentially.
+- `StackWalker`, `SecurityManager.getClassContext`, stack traces of other threads, and `Thread.getAllStackTraces` work. HotSpot stops all threads at once to collect all traces; here they are queried sequentially.
 - When an `Arena` is closed while another thread reads its memory, the closing thread stops each other thread briefly, as HotSpot's handshake does, and checks whether it is inside such an access. If so, JDK 21 refuses to close and JDK 25 throws in the reading thread. After that handshake, each of the two sees what the other stored.
 
 ## Virtual threads
