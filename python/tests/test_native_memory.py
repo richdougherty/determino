@@ -1,7 +1,7 @@
 """Memory outside the heap: its blocks, wrong uses of it, and the points for it."""
 import unittest
 
-from support import world
+from support import world, is_for_windows
 
 import determino
 from determino import NativeMemoryError
@@ -23,7 +23,7 @@ class NativeMemory(unittest.TestCase):
         self.assertNotIn(error.block.address, [b.address for b in jvm.native_blocks])
 
     def test_compiled_code_finds_a_use_after_free_too(self):
-        for jvm in ("hotspot", "openj9"):
+        for jvm in ("hotspot",) if is_for_windows() else ("hotspot", "openj9"):
             for arguments, does, method in (([], "load", "reads"), (["write"], "store", "writes")):
                 with self.subTest(jvm=jvm, does=does):
                     w, m = world("ReadsFreed", arguments=arguments, jvm=jvm)

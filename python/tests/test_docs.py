@@ -44,8 +44,9 @@ def java(blocks, directory):
 
 
 def without_jdk_lines(text):
-    """The text without the line numbers of the JDK's own classes, which differ between builds of a JDK."""
-    return re.sub(r"\b((?:java|jdk|sun)\.[\w.$<>]+):\d+", r"\1", text).strip()
+    """The text without what differs between builds of a JDK: the line numbers of its own classes, and addresses, of which
+    more or fewer are taken when the program begins."""
+    return re.sub(r"\b4\d{5}\b", "ADDRESS", re.sub(r"\b((?:java|jdk|sun)\.[\w.$<>]+):\d+", r"\1", text)).strip()
 
 
 class Samples(unittest.TestCase):
