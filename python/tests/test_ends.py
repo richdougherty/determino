@@ -79,7 +79,9 @@ class Ends(unittest.TestCase):
     def test_a_run_that_comes_to_no_point_says_which_name_nothing_has(self):
         w = determino.World()
         jvm = w.java(str(DEBUGGED / "files"), "shop.Till")
-        jvm.begin("other")
+        other = jvm.begin("other")
+        # Its main thread throws, and the program ends: with another thread at a halt it can't.
+        w.run(until="new IllegalStateException", hold=[other])
         points = {
             "Till.pai": "Till has no method pai: did you mean pay?",
             "Tills.pay": "no class Tills is loaded: did you mean Till?",
@@ -92,7 +94,7 @@ class Ends(unittest.TestCase):
             "returns Till.quux": "Till has no method quux",
         }
         for point, hint in points.items():
-            ended = w.copy().run(until=point)
+            ended = w.copy().run(until=point, hold=["main"])
             self.assertEqual((ended.reason, ended.diagnostics), ("rests", [hint]), point)
             self.assertTrue(repr(ended).endswith(f" steps; {hint}>"), ended)
         # One that is only never reached is right as it is, and so is a run without points.
@@ -101,6 +103,31 @@ class Ends(unittest.TestCase):
         self.assertEqual(w.copy().run().diagnostics, [])
         with self.assertRaisesRegex(determino.NotReached, "did not reach .*: did you mean pay\\?"):
             jvm.thread("other").until("Till.pai")
+
+    def test_a_run_that_comes_to_no_point_says_what_became_of_its_threads_and_program(self):
+        w = determino.World()
+        jvm = w.java(str(DEBUGGED / "files"), "shop.Till")
+        other = jvm.begin("other")
+        self.assertIn("other was held", w.copy().run(until={other: "Till.pay"}, hold=other).diagnostics)
+        self.assertIn("other was held", w.copy().run(until={other: "Till.pay"}, hold="oth*").diagnostics)
+        self.assertIn("other was held", w.copy().run(until={other: "Till.pay"}, only=jvm.main).diagnostics)
+        done = w.copy()
+        self.assertFalse(done.run(until="begins nobody"))
+        said = done.run(until={other: "Till.pay"}).diagnostics
+        self.assertEqual(said, ["other has ended",
+                                 'the console of machine 0 says: Exception in thread "main" java.lang.IllegalStateException: closed',
+                                 "the program on machine 0 has ended with status 1"])
+        # One that didn't start says so on its console only.
+        with self.assertRaisesRegex(determino.NotReached, "the console of machine 0 says: .*NoClassDefFoundError: shop/Tills"):
+            determino.World().java(str(DEBUGGED / "files"), "shop.Tills").begin("other")
+        # A run that has no point to reach, or reaches one, has nothing to explain.
+        self.assertEqual(([], []), (w.copy().run().diagnostics, w.run(until="Till.pay").diagnostics))
+
+    def test_a_list_given_as_one_string_is_an_error_and_not_a_list_of_letters(self):
+        with self.assertRaisesRegex(TypeError, r"arguments='fast': expected a list of strings, such as \['fast'\]"):
+            determino.World().java(str(DEBUGGED / "files"), "shop.Till", arguments="fast")
+        with self.assertRaisesRegex(TypeError, "options='-Dfast=1'"):
+            determino.World().java(str(DEBUGGED / "files"), "shop.Till", options="-Dfast=1")
 
     def test_a_run_that_waits_for_what_a_held_thread_has_says_so(self):
         w, jvm = world("Counter")

@@ -112,6 +112,8 @@ The table below maps Python calls to their Java equivalents:
 | `world.run(until="throws")`, `"throws IllegalStateException"` | `world.run().until(Point.throwsException()).go()`, `Point.throwsException("IllegalStateException")` |
 | `world.run(until="read socket")`, `"write socket 7000"` | `world.run().until(Point.readsSocket()).go()`, `Point.writesSocket(7000)` |
 | `world.observe()`, `world.traffic()`, `world.traffic(7000)` | `world.observe(true)`, `world.traffic()`, `world.traffic(7000)`: a list of `Traffic` records |
+| `world.detect_races()`, `world.races()` | `world.detectRaces(true)`, `world.races()`: a list of `Race` records |
+| `world.run_to(p, hold=[a])` | `world.run().hold(a).until(p).go()`, then check `ended.thread()` |
 | `a.touches("returns Till.pay").shared(b.touches("returns Till.pay"))` | `a.touches(Point.returns("Till.pay")).shared(b.touches(Point.returns("Till.pay")))`: a list of `Shared` records |
 
 A run that reaches its step limit says where its steps went. `ended.toString()` is then a line such as `limit after 20000 steps: 99% sweeper; 5970 s of the world's time`. Here, a thread named `sweeper` took nearly all the steps while the world's time advanced by 5970 seconds, so a timer kept the run alive. `world.where()` returns one line for each live thread with its state and its innermost calls outside the JDK.

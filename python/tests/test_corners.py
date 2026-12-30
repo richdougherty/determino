@@ -95,6 +95,17 @@ class Memory(unittest.TestCase):
         w.run()
         self.assertEqual(said(jvm).splitlines()[-1], "true")
 
+    def test_one_thing_to_hold_needs_no_list_around_its_name(self):
+        w, jvm = world("Published")
+        self.assertEqual(w.run(hold="time", max_steps=1000).steps, 1000)
+        self.assertEqual(w.run(hold=jvm.main, max_steps=1000).steps, 0)
+        with self.assertRaisesRegex(ValueError, "^nobody: expected a thread"):
+            w.run(hold="nobody")
+        for only in ("main", "ma*"):
+            self.assertEqual(w.copy().run(only=only, max_steps=1000).steps, 1000)
+        with self.assertRaisesRegex(ValueError, "only='nobody': expected a live thread"):
+            w.run(only="nobody")
+
     def copies(self, memory, *arguments):
         w, jvm = world("Copied", memory=memory, arguments=list(arguments))
         jvm.intrinsic("java.lang.System.arraycopy", steps="whole")

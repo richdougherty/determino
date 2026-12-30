@@ -123,6 +123,53 @@ Alone, `late` finds the queue empty and waits, so it does not reach its return: 
 
 `touches` reports one path for each thread, the one it takes alone from this moment. A thread that would take another branch after the other's store touches other places there.
 
+## List the data races of a run
+
+`world.detect_races()` checks every access from then on. `world.races()` lists the data races from runs since then: pairs of accesses to one field or array element, from two threads, at least one of them a store, that nothing orders. This program shares an `ArrayList` without a lock and a counter with a lock:
+
+```java
+import java.util.*;
+
+class Bakery {
+    static final List<String> orders = new ArrayList<>();
+    static int count;
+
+    static void order(String what) {
+        orders.add(what);
+        synchronized (orders) { count++; }
+    }
+
+    public static void main(String[] args) throws Exception {
+        Thread ann = new Thread(() -> order("bread"), "ann");
+        Thread bob = new Thread(() -> order("cake"), "bob");
+        ann.start(); bob.start();
+        ann.join(); bob.join();
+        System.out.println(orders + " " + count);
+    }
+}
+```
+
+```python
+world = determino.World()
+world.java("classes", "Bakery")
+world.detect_races()
+world.run()
+for race in world.races():
+    print(race.name.split("@")[0], race.first.op, race.second.op, race.first.location.split(" from ")[1])
+```
+
+The console shows `[bread, cake] 2`. This run completed without error, yet it still shows the race. `print(race)` prints the value, and for each access the thread, the place, and the step:
+
+```
+java.util.ArrayList@449896.size: store by ann at java.util.ArrayList.add:457 from Bakery.order:8, step 5210; load by bob at ...
+```
+
+The rules are those of the Java memory model. Monitors, volatile accesses, compare-and-swaps, `VarHandle` modes, and `Thread.start` order accesses. `count` is not listed because both threads take the monitor. It does not matter which access came first in this run, so one plain run is often enough. However, only accesses that the run made are compared. Code that did not run shows nothing, and two threads that happened to use a lock one after the other are ordered by it. Try other schedules with `chaos`.
+
+A race is not always a fault, and a program without data races can still have the wrong order. For example, a check and an update in two `synchronized` blocks do not race. To see what a race can lead to, hold one thread at `race.first` and run the other. Intentional races within the JDK's own concurrent classes are left out.
+
+A run with race detection takes the same steps as a run without it, but about three times more slowly.
+
 ## See how a run ended
 
 `world.run` returns how the run ended. Check it: a run that reaches the step limit is not a pass.
@@ -138,7 +185,7 @@ Alone, `late` finds the queue empty and waits, so it does not reach its return: 
 
 Run the same script against the faulty program and the fixed program, and assert both results, as at the [end of the tutorial](../tutorial.md#writing-a-regression-test). A test that checks only the fixed program still passes if it stops reaching the target point.
 
-If the script cannot reach a point, it raises `NotReached` and reports where the thread is. Treat that as a failed test, not as a pass.
+If a script cannot go on without reaching a point, use `world.run_to(point, hold=...)` in place of `world.run`: it returns the thread, or raises `NotReached` with how the run ended and where each thread stands. `thread.until` raises it too. Treat that as a failed test, not as a pass.
 
 ## Start once, copy often
 

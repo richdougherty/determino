@@ -401,6 +401,23 @@ fn answer(world: i64, what: &str, words: &[&str]) -> Result<Vec<String>, Failure
             w.observe(*on == "true");
             vec![]
         }
+        ("detect races", [on]) => {
+            w.detect_races(*on == "true");
+            vec![]
+        }
+        // Of each race: the value, how often, and twice the thread, its name, what it did, where, and the step.
+        ("races", _) => {
+            let access = |of: (u32, u32), a: &determino::drive::Access| {
+                let name = w.name_then(a.origin).unwrap_or_default();
+                let step = a.origin.step.to_string();
+                [thread_id(a.origin.who), name, a.op().into(), w.access_shown(of, a), step]
+            };
+            let words = |r: &determino::drive::Race| {
+                let accesses = [access(r.of, &r.first), access(r.of, &r.second)];
+                [r.name.clone(), r.times.to_string()].into_iter().chain(accesses.into_iter().flatten())
+            };
+            w.races().iter().flat_map(words).collect()
+        }
         ("observed", _) => truth(w.is_observed()),
         // Who stored last to an address, or made the object there: the thread, the step, and both in words.
         ("origin" | "birth", [p, at]) => {

@@ -453,6 +453,25 @@ impl PyWorld {
         self.0.traffic().into_iter().map(shown).collect()
     }
 
+    /// From now on the data races of each run are noted, or no longer.
+    fn detect_races(&mut self, on: bool) {
+        self.0.detect_races(on);
+    }
+
+    /// Those found: the value, twice who did what where, and how often. Who is the thread, its name, `load`, `store` or
+    /// `swap`, where it stood, and the step's number.
+    #[allow(clippy::type_complexity)]
+    fn races(&self) -> Vec<(String, [(Who, String, &'static str, String, u64); 2], u64)> {
+        let shown = |r: &determino::drive::Race| {
+            let access = |a: &determino::drive::Access| {
+                let name = self.0.name_then(a.origin).unwrap_or_default();
+                (a.origin.who, name, a.op(), self.0.access_shown(r.of, a), a.origin.step)
+            };
+            (r.name.clone(), [access(&r.first), access(&r.second)], r.times)
+        };
+        self.0.races().iter().map(shown).collect()
+    }
+
     /// Where a static field is, or with an object its field or element. None: there is none of this name.
     #[pyo3(signature = (of, name, object=0))]
     fn address_of(&self, of: (u32, u32), name: &str, object: i64) -> Option<u64> {
