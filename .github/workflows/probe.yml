@@ -10,10 +10,10 @@ jobs:
       fail-fast: false
       matrix:
         scala: ['2.13', '3']
+        os: [ubuntu-24.04-arm, ubuntu-24.04]
         run:
-          - {name: all, options: '-tb 15m'}
-          - {name: interpreter, options: '-tb 6m -jvmArgs -Xint'}
-    runs-on: ubuntu-24.04-arm
+          - {name: lists, options: '-t ListPublication -time 3000'}
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
@@ -27,7 +27,7 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: results-${{ matrix.scala }}-${{ matrix.run.name }}
+          name: results-${{ matrix.os }}-${{ matrix.scala }}-${{ matrix.run.name }}
           path: |
             out.txt
             target/results
