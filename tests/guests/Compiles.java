@@ -350,7 +350,6 @@ public class Compiles {
         int run(Box p, int x);
     }
 
-    /** Lambdas that keep values of one word and of two. One of them is made for each turn, and one may be made for nothing. */
     /** Regions of one monitor with ways out between them: by an arm, a return, an exception. */
     static int joins(Box p, int x) {
         int n = p.counts();
@@ -377,6 +376,59 @@ public class Compiles {
         return n;
     }
 
+    static final sun.misc.Unsafe U;
+    static final long A, WIDE, IN_BYTES = sun.misc.Unsafe.ARRAY_BYTE_BASE_OFFSET, IN_INTS = sun.misc.Unsafe.ARRAY_INT_BASE_OFFSET;
+    static final long OUTSIDE;
+
+    static {
+        try {
+            java.lang.reflect.Field f = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
+            f.setAccessible(true);
+            U = (sun.misc.Unsafe) f.get(null);
+            A = U.objectFieldOffset(Box.class.getDeclaredField("a"));
+            WIDE = U.objectFieldOffset(Box.class.getDeclaredField("wide"));
+            OUTSIDE = U.allocateMemory(32);
+        } catch (ReflectiveOperationException e) {
+            throw new Error(e);
+        }
+    }
+
+    /** Accesses by Unsafe of all kinds, of which some are to one place under two names or of two sizes. */
+    static int directly(Box p, int x) {
+        Object any = x % 2 == 0 ? p : p.next;
+        byte[] bytes = new byte[16];
+        p.a = x + 5;
+        int n = U.getInt(any, A);
+        p.a = x + 6;
+        U.putInt(p, A, U.getInt(p, A) + p.a);
+        n = 3 * n + p.a + U.getInt(any, A);
+        U.putLong(p, WIDE, p.wide * 3 + n);
+        p.b = (int) U.getLong(any, WIDE);
+        U.putInt(any, A, n + x);
+        n = 3 * n + p.a;
+        U.putLong(OUTSIDE, 0x0102030405060708L * (x + 1));
+        U.putInt(OUTSIDE + 4, n);
+        n = 5 * n + (int) (U.getLong(OUTSIDE) >>> 24) + U.getByte(OUTSIDE + 5);
+        U.putInt(bytes, IN_BYTES + 4, n);
+        bytes[5] = (byte) x;
+        n = 3 * n + U.getInt(bytes, IN_BYTES + 4) + U.getShort(bytes, IN_BYTES + 5) + bytes[6];
+        U.putInt(p.all, IN_INTS + 4L * x, n);
+        n = 3 * n + p.all[x];
+        p.all[x] = 7;
+        n = 3 * n + U.getInt(p.all, IN_INTS + 4L * x);
+        for (int i = 0; i < 4; i++) {
+            U.putInt(OUTSIDE + 8 + 4 * i, n + i);
+            p.a += U.getInt(any, A);
+            n = 3 * n + U.getInt(OUTSIDE + 8) + p.a;
+            U.putByte(bytes, IN_BYTES + i, (byte) n);
+            n += U.getInt(bytes, IN_BYTES);
+        }
+        U.putDouble(OUTSIDE + 8, n);
+        p.wide += (long) U.getDouble(null, OUTSIDE + 8);
+        return n;
+    }
+
+    /** Lambdas that keep values of one word and of two. One of them is made for each turn, and one may be made for nothing. */
     static int captures(Box p, int x) {
         long wide = p.wide + x;
         java.util.function.IntUnaryOperator last = i -> i;
@@ -397,7 +449,7 @@ public class Compiles {
         Compiles::locks, Compiles::loop, Compiles::behind, Compiles::nested, Compiles::elements, Compiles::fails,
         Compiles::calls, Compiles::follows, Compiles::chooses, Compiles::sums, Compiles::owns, Compiles::kept, Compiles::before, Compiles::within, Compiles::ends,
         Compiles::shifts, Compiles::adds, Compiles::skips, Compiles::over, Compiles::arrays, Compiles::bigger,
-        Compiles::onwards, Compiles::captures, Compiles::joins,
+        Compiles::onwards, Compiles::captures, Compiles::joins, Compiles::directly,
     };
 
     static String one(Method m, int x) {

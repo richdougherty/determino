@@ -232,10 +232,18 @@ impl<'r, 't> Watch<'r, 't> {
 
     /// The point that the thread stands at now.
     fn stands(&mut self, world: &World, who: Who) -> Result<Option<usize>, Stop> {
-        if self.past.get(&who).is_some_and(|was| !world.is_gone(who) && world.position(who) == *was) {
-            return Ok(None);
+        if let Some(was) = self.past.get(&who) {
+            let now = world.position(who);
+            if !world.is_gone(who) && now == *was {
+                return Ok(None);
+            }
+            // What an instruction needs first, such as a class that is initialised, may take steps and calls of its own, and
+            // then the instruction begins anew. Its place is left once the thread stands at another, as deep or less deep.
+            let is_within = was.1.is_some() && (now.0 > was.0 || now.0 == was.0 && now.1.is_none());
+            if world.is_gone(who) || !is_within {
+                self.past.remove(&who);
+            }
         }
-        self.past.remove(&who);
         // What the step has to do with is the same for all the points that ask for a place.
         let mut touches = None;
         for (i, (threads, point)) in self.run.points.iter().enumerate() {

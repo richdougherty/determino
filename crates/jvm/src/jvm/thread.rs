@@ -106,6 +106,9 @@ pub struct Vector {
     /// Of a large copy on x86: its stores are ones that don't wait behind the thread's earlier stores (non-temporal).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     streams: bool,
+    /// Of one access that isn't at a multiple of its size: what its parts are together.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    parts_of: Option<Element>,
 }
 
 impl Vector {
@@ -123,6 +126,7 @@ impl Vector {
             next: 0,
             then: None,
             streams: false,
+            parts_of: None,
         }
     }
 
@@ -524,6 +528,7 @@ impl Thread {
                 };
                 return store(at, each, v, Order::Plain, known(&[1 + w, 2 + w]), known(&[w]));
             }
+            Ins::GetAt(..) | Ins::PutAt(..) if self.in_parts(jvm, ins)?.is_some() => Request::Own,
             Ins::GetAt(e, order) => {
                 let e = jvm.field_at(top(1), top(0), e)?;
                 return load(jvm.one_at(top(1), top(0), e)?, e, order, top(1), known(&[0, 1]));
@@ -1202,8 +1207,39 @@ impl Thread {
             self.first = Some(First::Vector(stores));
         } else if !v.loads {
             self.slots.leave(v.count as usize * v.slots as usize);
+        } else if let Some(e) = v.parts_of {
+            let from = self.slots.len() - v.count as usize;
+            let of: Vec<_> = (from..self.slots.len()).map(|i| (self.slots[i], self.slots.known_at(i))).collect();
+            self.slots.leave(of.len());
+            self.slots.makes_of(Ins::Together(e, v.each), of);
         }
         Ok(())
+    }
+
+    /// It stands before a plain access of `Unsafe`'s that isn't at a multiple of its size. The processors do such a one in
+    /// parts if they have to, so each part that is at a multiple of its own size is an access. Any can be the first.
+    fn goes_in_parts(&mut self, ins: Ins, (at, e, each): (u64, Element, Element)) {
+        let n = matches!(ins, Ins::PutAt(..)) as usize;
+        let (base, address) = (self.top(1 + n), self.slots.known(n).and(self.slots.known(1 + n)));
+        let count = e.size() / each.size();
+        let value = (self.top(0), self.slots.known(0));
+        self.slots.leave(2 + n);
+        match n {
+            0 => self.slots.fill_up(self.slots.len() + count as usize),
+            _ => (0..count).for_each(|i| self.slots.makes_of(Ins::Split(each, i), vec![value])),
+        }
+        let v = Vector { parts_of: Some(e), ..Vector::new(base, at, address, each, count, n == 0) };
+        self.first = Some(First::Vector(v));
+    }
+
+    /// Where such an access is, what it is of, and of what its parts are.
+    fn in_parts(&self, jvm: &Jvm, ins: Ins) -> Result<Option<(u64, Element, Element)>, Trouble> {
+        let (e, n) = match ins {
+            Ins::GetAt(e, Order::Plain) => (e, 0),
+            Ins::PutAt(e, Order::Plain) => (e, 1),
+            _ => return Ok(None),
+        };
+        jvm.parts_at(self.top(1 + n), self.top(n), e)
     }
 
     /// `arraycopy` has so many elements left that one vector instruction takes: all of them are loaded, and then stored. The
@@ -1331,6 +1367,9 @@ impl Thread {
                 let stores = matches!(self.instruction(jvm), Ins::PutAt(..));
                 return Err(fault(jvm, stores));
             }
+            Some(First::Vector(v)) if v.parts_of.is_some() && answer == Answer::Error("EFAULT".into()) => {
+                return Err(fault(jvm, !v.loads));
+            }
             Some(First::Halves(h)) => return self.half_done(h, answer),
             Some(First::Vector(v)) => return self.vector_goes_on(v, answer),
         }
@@ -1359,6 +1398,12 @@ impl Thread {
                 Err(e) => {
                     self.frame().at += 1;
                     return Err(e);
+                }
+                Ok(Request::Own) if matches!(ins, Ins::GetAt(..) | Ins::PutAt(..)) => {
+                    let parts = self.in_parts(jvm, ins)?.expect("else it asks for something");
+                    self.frame().at += 1;
+                    self.goes_in_parts(ins, parts);
+                    return Ok(());
                 }
                 Ok(r) if jvm.halves(ins, &r) => {
                     self.frame().at += 1;
@@ -2675,7 +2720,7 @@ impl Thread {
                 let x = next();
                 self.push_of(true, calculate(self.slots.flavour, ins, &[x, 0, y]));
             }
-            Ins::High | Ins::Join => unreachable!("no code has it"),
+            Ins::High | Ins::Join | Ins::Split(..) | Ins::Together(..) => unreachable!("no code has it"),
             Ins::Stop(_) => unreachable!("stopped before it"),
         }
         Ok(())

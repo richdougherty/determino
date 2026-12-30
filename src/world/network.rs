@@ -41,6 +41,23 @@ impl World {
             }
     }
 
+    /// Injects a datagram with any sender address. It arrives by a network step, like any
+    /// other datagram. The sender's address need not belong to a machine; if it doesn't, the datagram starts next to the receiver.
+    pub fn inject_datagram(&mut self, from: Address, to: Address, bytes: &[u8]) -> Result<(), String> {
+        let named = |ip: Ip| self.machines.iter().position(|m| !ip.is_loopback() && m.sockets.is_known_as(ip));
+        let (by, there) = (named(from.ip), named(to.ip));
+        let all: Vec<_> = match there {
+            Some(m) => vec![m],
+            None if to.ip.is_group() => (0..self.machines.len()).filter(|m| Some(*m) != by).collect(),
+            None => return Err(format!("no machine has the address {}", to.ip)),
+        };
+        for m in all {
+            let what = PacketKind::Datagram(from, to, bytes.to_vec());
+            self.network.send(by.unwrap_or(m) as u32, m as u32, what);
+        }
+        Ok(())
+    }
+
     fn next_of(&self, m: u32, s: u32) -> Next {
         let Some(machine) = self.machines.get(m as usize) else { return Next::Nothing };
         let Some(socket) = machine.sockets.sockets.get(&s).filter(|s| s.kind == Kind::Stream) else {

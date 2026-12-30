@@ -203,6 +203,83 @@ print(main.calls[-2])
 AsksLater.main:9
 ```
 
+## Play a UDP peer
+
+`determino.DatagramPeer` does the same for datagrams (UDP). This program asks up to three times:
+
+```java
+import java.net.*;
+
+public class Ask {
+    public static void main(String[] args) throws Exception {
+        try (DatagramSocket socket = new DatagramSocket()) {
+            InetSocketAddress server = new InetSocketAddress(args[0], 5353);
+            socket.setSoTimeout(1000);
+            for (int attempt = 1; attempt <= 3; attempt++) {
+                socket.send(new DatagramPacket("ask".getBytes(), 3, server));
+                DatagramPacket answer = new DatagramPacket(new byte[100], 100);
+                try {
+                    socket.receive(answer);
+                    System.out.println("attempt " + attempt + ": " + new String(answer.getData(), 0, answer.getLength()));
+                    return;
+                } catch (SocketTimeoutException e) {
+                    System.out.println("attempt " + attempt + ": no answer");
+                }
+            }
+        }
+    }
+}
+```
+
+The peer does not reply to the first datagram:
+
+```python
+import determino
+
+world = determino.World()
+peer = determino.DatagramPeer(world, 5353)
+seen = []
+
+def on_datagram(data, sender):
+    seen.append(data)
+    if len(seen) == 2:
+        peer.send(b"the answer", sender)
+
+peer.on_datagram = on_datagram
+program = world.java("classes", "Ask", arguments=[peer.machine.address])
+world.run()
+print(program.console)
+```
+
+```text
+attempt 1: no answer
+attempt 2: the answer
+```
+
+A UDP sender address can be spoofed. `world.inject_datagram(data, sender, receiver)` injects a datagram with any sender address. Here a datagram from an unknown sender arrives before the peer's reply, and `Ask` accepts it without checking who sent it:
+
+```python
+import determino
+
+world = determino.World()
+peer = determino.DatagramPeer(world, 5353)
+
+def on_datagram(data, sender):
+    world.inject_datagram(b"from elsewhere", ("203.0.113.9", 53), sender)
+    peer.send(b"the answer", sender)
+
+peer.on_datagram = on_datagram
+program = world.java("classes", "Ask", arguments=[peer.machine.address])
+world.run()
+print(program.console)
+```
+
+```text
+attempt 1: from elsewhere
+```
+
+`peer.log` holds the datagrams in both directions. To resend a datagram, inject it from the log again. Both kinds arrive by a network step, so a script can also reorder, lose, damage or duplicate them like any other datagram.
+
 ## Copies and the debugger
 
 A copy of the world gets its own server, with the same connections, logs, held answers, and copies of the attributes that your handlers keep on the server. `server.on(copy)` returns it:

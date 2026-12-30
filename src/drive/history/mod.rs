@@ -316,11 +316,25 @@ impl History {
             let run = Run { points: vec![(vec![(m, p, t)], Point::Any)], ..Run::default() };
             return self.goes_along(&run).map(|(ended, _)| matches!(ended, Ended::At(..)));
         }
+        let is_recorded = self.keeps && self.next_recorded() == Some(step);
         let could = self.now.step(step)?;
-        if could && self.keeps {
+        if could && is_recorded {
+            // The same run as before: what comes after it stays.
+            let (i, n) = self.at;
+            self.at = if n + 1 == self.done[i].steps { (i + 1, 0) } else { (i, n + 1) };
+        } else if could && self.keeps {
             self.did(Does::Steps(vec![step]), 1);
         }
         Ok(could)
+    }
+
+    /// The step that was done next before the world went back, if steps were done one by one there. What a [`Run`] did isn't
+    /// written down.
+    fn next_recorded(&self) -> Option<Step> {
+        match &self.done.get(self.at.0)?.does {
+            Does::Steps(all) => all.get(self.at.1 as usize).copied(),
+            _ => None,
+        }
     }
 
     /// It stands within a recording.

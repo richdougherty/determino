@@ -9,6 +9,7 @@ Written from the library's own words by `scripts/python_reference.py`. `help(det
 [File](#file) ·
 [Server](#server) ·
 [Connection](#connection) ·
+[DatagramPeer](#datagrampeer) ·
 [Replayed](#replayed) ·
 [DroppedReplies](#droppedreplies) ·
 [DroppedReply](#droppedreply) ·
@@ -249,6 +250,14 @@ machine 0 to 1).
 Sets how long traffic between two machines takes in each direction from now on; 0 removes the latency. What is
 already in transit keeps the latency it was sent with. For one direction only, use `step("latency 0/1/50000000")`: 50 milliseconds
 from machine 0 to 1.
+
+**`inject_datagram(data, sender, receiver)`**
+
+Injects a datagram that no program sent, with any sender address (a spoofed datagram). It arrives by a network step,
+like any other. Injecting the data and addresses of an earlier datagram resends it, at any later time.
+
+sender, receiver: an IPv4 address and a port, such as `(machine.address, 7800)`. The receiver is a machine or a group (multicast);
+the sender need not exist.
 
 **`set_addresses(name, addresses)`**
 
@@ -782,6 +791,11 @@ this is mostly used with `now=False`.
 
 Listens for incoming connections on this port; `accept` returns them.
 
+**`datagram_socket(port=0)`**
+
+A socket for datagrams (UDP) on this port, or on any free one. `File.send_to` and `File.receive_from` use it, and a
+`watcher` tells when a datagram has arrived. `determino.DatagramPeer` does all that for a script.
+
 **`watcher()`**
 
 Something that tells which of the files it watches have something to read: a connection to accept on a
@@ -849,6 +863,15 @@ This file, a watcher (`ScriptedProcess.watcher`), tells from now on when `file` 
 
 Accepts the next incoming connection on a listening port.
 
+**`send_to(data, address)`**
+
+Sends a datagram to an address, such as `(machine.address, 5353)`. It arrives by a network step.
+
+**`receive_from(count=65535, *, now=True)`**
+
+Receives the next datagram: its data, and the sender's address as `(address, port)`. A datagram longer than `count` is
+cut off, as in a real system.
+
 **`shutdown_output(*, now=True)`**
 
 Closes the write half of the connection; data sent by the other end can still be read.
@@ -913,6 +936,28 @@ Closes the server's end. The program reads the end of the stream.
 
 What the program may be waiting for on this connection, in words: replies that are kept back, or none to what it said last. Empty
 if the server spoke last, or the connection is closed.
+
+## DatagramPeer
+
+A scripted UDP peer on `port` of a machine of its own (or of `machine`).
+
+Set `on_datagram(data, sender)` to handle each datagram. It replies with `peer.send(data, sender)`, at once or
+later, as often as it likes. `World.inject_datagram` sends with another sender address.
+
+**`address`**
+
+Where others send to.
+
+**`send(data, to)`**
+
+**`serve()`**
+
+Receives the datagrams that have arrived and passes each to `on_datagram`. Returns whether there were any.
+
+**`on(world)`**
+
+The peer of a copy of its world (`World.copy`), with what it has seen so far. A handler that is a method of a class of
+yours made from `DatagramPeer` is the copy's own; any other function is shared by both.
 
 ## Replayed
 

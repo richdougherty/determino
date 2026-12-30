@@ -4,6 +4,7 @@
 //! The values of locals and operands are found as in Braun and others, "Simple and Efficient Construction of Static
 //! Single Assignment Form": a block that not all ways to are known of yet gets a joined value for whatever is asked of it.
 
+use crate::compiler::anywhere::HEAP;
 use crate::compiler::flow::{Tree, B};
 use crate::compiler::rewrite::User;
 use crate::guest::{stop, Stop};
@@ -76,6 +77,10 @@ pub(crate) enum Place {
     Array(u8),
     /// Between two that are wide, so that nobody asks what it is.
     Any,
+    /// Outside the heap.
+    Native,
+    /// Any place of the heap, or outside it: see [`super::anywhere`].
+    Heap,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -111,7 +116,7 @@ pub(crate) struct Node {
     pub of: Vec<N>,
     /// Of a joined value: the block that each comes from.
     pub from: Vec<B>,
-    /// The state that a load or a store finds; of what is wide, one for each slice.
+    /// The state that a load or a store finds; of what is wide, one for each slice. A store can have the heap's behind it.
     pub states: Vec<N>,
     /// Where the program has it. A store isn't made before this block.
     pub block: B,
@@ -277,6 +282,10 @@ pub(crate) struct Graph<'m> {
     /// Blocks that end with a monitor's enter or exit which was put there later. They don't become one with the next, as the
     /// numbers of the nodes in a block are in the program's order.
     pub apart: BTreeSet<B>,
+    /// The object of each plain access by `Unsafe`, in the order in which they were read, and what class it is of where a
+    /// reading before this one found that out.
+    pub bases: Vec<N>,
+    pub classes: BTreeMap<usize, u32>,
     defs: BTreeMap<(B, Var), N>,
     wide: BTreeMap<B, N>,
     /// Blocks that not all ways to are known of yet, and what was asked of them.
@@ -332,13 +341,21 @@ impl<'m> Graph<'m> {
         entry: u32,
         new: Draw,
     ) -> Result<(Graph<'m>, Draw), Stop> {
-        let (g, mut draw) = Graph::with(jvm, memory, method, entry, &new, BTreeMap::new())?;
+        let none = BTreeMap::new();
+        let (mut g, mut draw) = Graph::with(jvm, memory, method, entry, &new, none.clone(), &none)?;
         // Once all is read it is known which new objects stay. Then it is read once more.
         // OpenJ9's compiler looks for such objects too: one that stays has its fields as locals or is on the stack, and
         // its monitor isn't taken.
         let (mut stay, mut which) = (BTreeMap::new(), 0);
         let mut simple = g.clone();
         simple.tidy(jvm)?;
+        // The same goes for what the objects are of that `Unsafe` is asked for.
+        let classes = simple.classes_of_bases(jvm);
+        if !classes.is_empty() {
+            (g, draw) = Graph::with(jvm, memory, method, entry, &new, none, &classes)?;
+            simple = g.clone();
+            simple.tidy(jvm)?;
+        }
         for (n, accesses) in simple.stay_here(jvm) {
             if draw.pick(About::Object, 2, || format!("{} doesn't leave", simple.named(jvm, n))) == 0 {
                 which += 1;
@@ -348,7 +365,7 @@ impl<'m> Graph<'m> {
         if which == 0 {
             return Ok((g, draw));
         }
-        let (again, drawn) = Graph::with(jvm, memory, method, entry, &new, stay)?;
+        let (again, drawn) = Graph::with(jvm, memory, method, entry, &new, stay, &classes)?;
         // The draw that goes on is the first reading's: both have to have asked the same.
         let same = drawn.choices.iter().zip(&draw.choices).all(|(a, b)| (a.about, a.of) == (b.about, b.of));
         if !same || drawn.choices.len() + which_asked(&draw) != draw.choices.len() {
@@ -364,6 +381,7 @@ impl<'m> Graph<'m> {
         entry: u32,
         new: &Draw,
         stay: BTreeMap<usize, u32>,
+        classes: &BTreeMap<usize, u32>,
     ) -> Result<(Graph<'m>, Draw), Stop> {
         let mut slices = BTreeSet::new();
         // What is wide takes the states of all slices, so they have to be known before.
@@ -378,6 +396,8 @@ impl<'m> Graph<'m> {
                 loads: BTreeMap::new(),
                 locks: BTreeMap::new(),
                 apart: BTreeSet::new(),
+                bases: vec![],
+                classes: classes.clone(),
                 defs: BTreeMap::new(),
                 wide: BTreeMap::new(),
                 open: BTreeMap::new(),
@@ -969,8 +989,18 @@ impl<'m> Graph<'m> {
                         b = self.ends_in_call(b, ins, of, gives, true, at, &mut depth);
                         continue;
                     };
-                    if let Ins::CallVirtual(s, _) | Ins::CallInterface(s, ..) = ins {
-                        b = self.check(b, Check::Has(s, m), vec![of[0]], at, depth);
+                    let is_only = |m: u32| {
+                        let m = &jvm.methods[m as usize];
+                        (m.flags | jvm.classes[m.class as usize].flags) & FINAL != 0
+                    };
+                    match ins {
+                        // OpenJ9's compiler asks nothing where no class can have another method. Simple: C2 doesn't either,
+                        // and here it does.
+                        Ins::CallVirtual(_, named) if self.by_statements && named == m && is_only(m) => {}
+                        Ins::CallVirtual(s, _) | Ins::CallInterface(s, ..) => {
+                            b = self.check(b, Check::Has(s, m), vec![of[0]], at, depth)
+                        }
+                        _ => {}
                     }
                     depth -= given;
                     let live = self.waits(part, i);
@@ -1228,6 +1258,11 @@ impl<'m> Graph<'m> {
         let n = self.node(Op::Store(ins, s), of, b, at);
         self.nodes[n].states = vec![state];
         self.write(b, Var::State(s), n);
+        if self.is_in_the_heap(s) {
+            let heap = self.read(b, Var::State(HEAP));
+            self.nodes[n].states.push(heap);
+            self.write(b, Var::State(HEAP), n);
+        }
     }
 
     /// An atomic add or exchange of the compiler's own. No code is left behind it: it is an instruction.

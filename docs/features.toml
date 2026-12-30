@@ -193,6 +193,7 @@ about = "See [network](reference/emulated/network.md) and [time](reference/emula
 "Multiple JVMs on one machine" = "done"
 "Multiple machines" = "done"
 "Network partitions, slow links, and dropped datagrams" = "done"
+"Datagrams in another sender's name" = "done: from a script"
 "TCP resets, lingering closes, full buffers" = "done"
 "IPv6" = "part: no multicast and no link-local addresses"
 "Clock adjustments and skew between machines" = "done"

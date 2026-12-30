@@ -18,6 +18,8 @@ use determino::jvm::classfile::ClassFile;
 use determino::jvm::image::Image;
 use determino::jvm::limits::Fails;
 use determino::memory::Memory;
+use determino::net::ip::Ip;
+use determino::net::sockets::Address;
 use determino::os::Process;
 use determino::world::{Step, World};
 use pyo3::exceptions::PyValueError;
@@ -358,6 +360,15 @@ impl PyWorld {
     #[getter]
     fn machines(&self) -> usize {
         self.0.machines.len()
+    }
+
+    /// Injects a datagram with a spoofed sender address. Each address is an IPv4 address and a port.
+    fn inject_datagram(&mut self, sender: (String, u16), receiver: (String, u16), data: &[u8]) -> PyResult<()> {
+        let address = |(ip, port): (String, u16)| match ip.parse::<std::net::Ipv4Addr>() {
+            Ok(ip) => Ok(Address { ip: Ip::Four(ip.into()), port }),
+            Err(_) => Err(wrong(format!("{ip:?} is no address of IPv4"))),
+        };
+        self.0.inject_datagram(address(sender)?, address(receiver)?, data).map_err(wrong)
     }
 
     fn set_addresses(&mut self, name: &str, addresses: Vec<String>) -> PyResult<()> {

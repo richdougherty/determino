@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import errno
 import os
-from typing import TYPE_CHECKING, Any, List, Optional, Union
+from typing import TYPE_CHECKING, Any, List, Optional, Tuple, Union
 
 from ._errors import NotReached
 from ._process import Process
@@ -70,6 +70,17 @@ class ScriptedProcess(Process):
             raise
         return socket
 
+    def datagram_socket(self, port: int = 0) -> File:
+        """A socket for datagrams (UDP) on this port, or on any free one. `File.send_to` and `File.receive_from` use it, and a
+        `watcher` tells when a datagram has arrived. `determino.DatagramPeer` does all that for a script."""
+        socket = self._call(True, "datagram socket")
+        try:
+            self._call(True, "bind", socket.number, port)
+        except OSError:
+            socket.close()
+            raise
+        return socket
+
     def watcher(self) -> File:
         """Something that tells which of the files it watches have something to read: a connection to accept on a
         listener, bytes on a connection, or the other end's close. `watcher.watch(file)` adds a file."""
@@ -127,6 +138,8 @@ class ScriptedProcess(Process):
             return words[0] == "true"
         if kind == "open":
             return File(self, int(words[0]))
+        if kind == "datagram":
+            return words[2].encode("latin-1"), (words[0], int(words[1]))
         if kind == "bytes":
             return words[0].encode("latin-1")
         raise AssertionError(f"the native module answered with {kind!r}")
@@ -182,6 +195,16 @@ class File:
     def accept(self, *, now: bool = True) -> File:
         """Accepts the next incoming connection on a listening port."""
         return self._call(now, "accept")
+
+    def send_to(self, data: Union[bytes, str], address: Tuple[str, int]) -> int:
+        """Sends a datagram to an address, such as `(machine.address, 5353)`. It arrives by a network step."""
+        data = data.encode() if isinstance(data, str) else bytes(data)
+        return self._call(True, "send to", address[0], address[1], data.decode("latin-1"))
+
+    def receive_from(self, count: int = 65535, *, now: bool = True) -> Tuple[bytes, Tuple[str, int]]:
+        """Receives the next datagram: its data, and the sender's address as `(address, port)`. A datagram longer than `count` is
+        cut off, as in a real system."""
+        return self._call(now, "receive from", count)
 
     def shutdown_output(self, *, now: bool = True) -> None:
         """Closes the write half of the connection; data sent by the other end can still be read."""

@@ -95,6 +95,18 @@ pub enum Call {
         to: String,
     },
     Socket,
+    DatagramSocket,
+    /// A datagram to an address of IPv4, whatever the socket is connected to.
+    SendTo {
+        fd: u32,
+        to: Address,
+        bytes: Vec<u8>,
+    },
+    /// The next datagram that has arrived, and who sent it.
+    ReceiveFrom {
+        fd: u32,
+        max: u32,
+    },
     /// Something that tells which of the numbers it watches have something to read: see [`Thread::waits`].
     Watcher,
     /// From now on the watcher tells of that number, or no more.
@@ -136,6 +148,8 @@ pub enum CallResult {
     /// The number of something open.
     Open(u32),
     Bytes(Vec<u8>),
+    /// A datagram and its sender.
+    Datagram(Address, Vec<u8>),
     Names(Vec<String>),
     /// By the name that POSIX gives it.
     Error(String),
@@ -153,10 +167,7 @@ impl Call {
         Ok(match (name, words) {
             ("open", [path, how]) => Call::Open { path: path.to_string(), flags: opens(how)?, mode: 0o644 },
             ("read", [fd, count, from]) => Call::Read { fd: number(fd)?, count: number(count)?, at: at(from)? },
-            ("write", [fd, bytes, to]) => {
-                let byte = |c: char| u8::try_from(c as u32).map_err(|_| format!("{c:?} is no byte"));
-                Call::Write { fd: number(fd)?, bytes: bytes.chars().map(byte).collect::<Result<_, _>>()?, at: at(to)? }
-            }
+            ("write", [fd, bytes, to]) => Call::Write { fd: number(fd)?, bytes: bytes_of(bytes)?, at: at(to)? },
             ("seek", [fd, to]) => Call::Seek { fd: number(fd)?, to: number(to)?, from: 0 },
             ("resize", [fd, size]) => Call::Resize { fd: number(fd)?, size: number(size)? },
             ("size", [fd]) => Call::Size { fd: number(fd)? },
@@ -175,6 +186,16 @@ impl Call {
             ("remove directory", [path]) => Call::Remove { path: path.to_string(), directory: true },
             ("rename", [path, to]) => Call::Rename { path: path.to_string(), to: to.to_string() },
             ("socket", []) => Call::Socket,
+            ("datagram socket", []) => Call::DatagramSocket,
+            ("send to", [fd, ip, port, bytes]) => {
+                let ip = ip.parse::<std::net::Ipv4Addr>().map_err(|_| format!("{ip:?} is not an IPv4 address"))?;
+                Call::SendTo {
+                    fd: number(fd)?,
+                    to: Address { ip: Ip::Four(ip.into()), port: number(port)? },
+                    bytes: bytes_of(bytes)?,
+                }
+            }
+            ("receive from", [fd, max]) => Call::ReceiveFrom { fd: number(fd)?, max: number(max)? },
             ("watcher", []) => Call::Watcher,
             ("watch", [watcher, fd]) => Call::Watch { watcher: number(watcher)?, fd: number(fd)?, on: true },
             ("unwatch", [watcher, fd]) => Call::Watch { watcher: number(watcher)?, fd: number(fd)?, on: false },
@@ -220,6 +241,13 @@ impl Call {
             Call::Move { path: p, to } => path(p, PathCall::Move { to: text(to), replaces: true }),
             Call::Rename { path: p, to } => path(p, PathCall::Rename(text(to))),
             Call::Socket => Request::Make(CreateKind::Socket(Kind::Stream)),
+            Call::DatagramSocket => Request::Make(CreateKind::Socket(Kind::Datagram)),
+            Call::SendTo { fd, to, bytes } => {
+                let Ip::Four(ip) = to.ip else { unreachable!("it is parsed as one of IPv4") };
+                let name = [&[2, 0], &to.port.to_be_bytes()[..], &ip.to_be_bytes()[..], &[0; 8]].concat();
+                net(fd, NetCall::Send { to: Some(Bytes::Own(name)), bytes: Bytes::Own(bytes.clone()) })
+            }
+            Call::ReceiveFrom { fd, max } => net(fd, NetCall::Receive { max: *max }),
             Call::Watcher => Request::Make(CreateKind::Watch),
             Call::Watch { watcher, fd, on } => {
                 Request::Watch { fd: *watcher, what: if *on { 1 } else { 2 }, of: *fd, events: events::IN }
@@ -232,6 +260,11 @@ impl Call {
             Call::Exit { status } => Request::End(*status),
         }
     }
+}
+
+/// Bytes as the text whose characters they are.
+fn bytes_of(text: &str) -> Result<Vec<u8>, String> {
+    text.chars().map(|c| u8::try_from(c as u32).map_err(|_| format!("{c:?} is not a byte"))).collect()
 }
 
 /// What the letters mean that C and Python have for it: `r`, `w`, `a` or `x`, and a `+`.
@@ -263,6 +296,9 @@ impl CallResult {
             CallResult::Truth(b) => ("truth", vec![b.to_string()]),
             CallResult::Open(fd) => ("open", vec![fd.to_string()]),
             CallResult::Bytes(b) => ("bytes", vec![b.into_iter().map(char::from).collect()]),
+            CallResult::Datagram(from, b) => {
+                ("datagram", vec![from.ip.to_string(), from.port.to_string(), b.into_iter().map(char::from).collect()])
+            }
             CallResult::Names(names) => ("names", names),
             CallResult::Error(e) => ("error", vec![e]),
         }
@@ -308,11 +344,14 @@ impl Thread {
             (Call::Lock { waits: false, .. }, Answer::Error(e)) if e == "EAGAIN" => CallResult::Truth(false),
             (_, Answer::Error(e)) => CallResult::Error(e.clone()),
             (Call::Lock { .. }, a) => CallResult::Truth(*a == Answer::Word(1)),
-            (Call::Open { .. } | Call::Socket | Call::Watcher, Answer::Word(n)) => CallResult::Open(*n as u32),
+            (Call::Open { .. } | Call::Socket | Call::DatagramSocket | Call::Watcher, Answer::Word(n)) => {
+                CallResult::Open(*n as u32)
+            }
             (Call::Accept { .. }, Answer::Words(w)) => CallResult::Open(w[0] as u32),
             (Call::Connect { fd, .. }, _) => CallResult::Open(*fd),
             (Call::Size { .. }, Answer::Words(w)) => CallResult::Number(w[3]),
-            (Call::Write { .. } | Call::Seek { .. }, Answer::Word(n)) => CallResult::Number(*n),
+            (Call::Write { .. } | Call::SendTo { .. } | Call::Seek { .. }, Answer::Word(n)) => CallResult::Number(*n),
+            (_, Answer::From(from, _, b)) => CallResult::Datagram(*from, b.clone()),
             (_, Answer::Bytes(b)) => CallResult::Bytes(b.clone()),
             (_, Answer::Names(names, _)) => CallResult::Names(names.clone()),
             _ => CallResult::Nothing,
