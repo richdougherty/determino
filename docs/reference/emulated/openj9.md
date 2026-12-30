@@ -31,6 +31,7 @@ Of the test programs, about 80 print on each Semeru exactly what they print on t
 | References that only the object of a finalizer leads to | A weak or soft one is cleared in the same collection and is never queued. | They keep their object until the next collection. |
 | A stack overflow inside `ReentrantLock` and similar JDK classes | Thrown where it happens. | Some methods get extra stack to finish first. |
 | `NaN` results of calculations | The bits of the operand are kept as OpenJ9 keeps them. | |
+| Memory pools and collectors in the management beans | Those of the garbage collection policy, chosen with `-Xgcpolicy:`: `gencon` (the default), `optthruput`, `optavgpause`, `balanced`, `metronome` or `nogc`. One `System.gc()` counts as two collections. | Those of the chosen [collector](jvm.md), such as `-XX:+UseG1GC`. |
 | Hash codes | Can be below 0. | Never below 0. |
 | Methods and constructors via reflection | In class file order. | In a different order. |
 | Thread IDs | `main` is 2; the next is 24. | `main` is 1. |
@@ -175,8 +176,8 @@ The JDK's Java code for an opaque access calls the method for a volatile one. Th
 - `armv7` memory: choosing OpenJ9 there is refused. Its instructions for a 32-bit processor were not read.
 - macOS, Windows, and 32-bit platforms.
 - With a JDK that is not a Semeru: OpenJ9's own Java classes. Line numbers in stack traces and messages when a library is not found can differ.
-- The lines after the first one of a `VerifyError`, and the texts for classes compiled with preview features.
-- OpenJ9's own threads other than the Finalizer thread. Its management beans report one memory pool named "tenured", no garbage collectors, no usage limits to watch, and no native thread IDs.
+- Lines after the first in a `VerifyError` message.
+- OpenJ9's own threads other than the Finalizer thread. Its management beans report no native thread IDs.
 - The order in which the verifier loads classes, and constraints between class loaders after one of them was collected.
 - IBM Semeru calls OpenSSL for digests, ciphers, RSA, and elliptic curves. Here, the JDK's Java classes do that work [block by block](#its-intrinsics), with the same results. A garbage collection can occur between two blocks. AES in ECB and CTR mode runs in Java on Semeru; here it takes the same steps as the other modes.
 - The vector instructions of OpenJ9's intrinsics. Each load is one array element, or up to 8 bytes where two arrays are compared. The order in which its code loads was not compared with a real OpenJ9.

@@ -52,7 +52,7 @@ pub enum Clock {
 }
 
 /// Until when a thread waits, in the nanoseconds of one of the clocks.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub struct Deadline {
     pub clock: Clock,
     pub at: i64,

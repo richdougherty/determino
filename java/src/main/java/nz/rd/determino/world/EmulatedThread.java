@@ -1,5 +1,6 @@
 package nz.rd.determino.world;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -246,6 +247,14 @@ public final class EmulatedThread {
      */
     public List<String> possibleErrors() {
         return world.ask("possible errors", number);
+    }
+
+    /**
+     * Makes the system call that the thread is about to make (such as a read or name lookup) take this long. The call takes
+     * effect when that time elapses; until then, the thread stays blocked in it. Zero ends the delay.
+     */
+    public void delay(Duration time) {
+        world.step("delay " + number + "/" + time.toNanos());
     }
 
     /** Ends the park or {@code Object.wait} this thread is in for no reason, as Java allows. */

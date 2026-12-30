@@ -201,6 +201,7 @@ impl Jvm {
         code.extend([Local(2), coder, Intern, Local(1), Uncaught, Return]);
         let uncaught = self.made("the JVM's call of a handler for what nothing took", 2, 3, code);
         self.methods[uncaught as usize].handlers.push(Handler { from: 0, to: 3, at: 4, class: None });
+        let uncaught_method = uncaught;
         let uncaught = Call(uncaught);
 
         let run = match self.is_semeru {
@@ -244,6 +245,7 @@ impl Jvm {
             code.extend([Const(0), self.refer(Ref::Arguments), self.refer(Ref::MainMethod)]);
         }
         let to = code.len() as u32;
+        let uncaught = self.refer(Ref::UncaughtOfMain { usual: uncaught_method });
         code.extend([Goto(to + 7), SetLocal(1), Const(1), SetLocal(3), Local(0), Local(1), uncaught]);
         code.extend([Local(0), Call(end), Local(2), Local(3), Call(last), Return]);
         let m = self.made(crate::jvm::STARTS, 0, 4, code);

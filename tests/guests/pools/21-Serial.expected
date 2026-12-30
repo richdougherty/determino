@@ -1,0 +1,18 @@
+CodeHeap 'non-nmethods': Non-heap memory [CodeCacheManager] true false false true
+Metaspace: Non-heap memory [Metaspace Manager] true false false true
+Tenured Gen: Heap memory [MarkSweepCompact] true true true true
+CodeHeap 'profiled nmethods': Non-heap memory [CodeCacheManager] true false false true
+Eden Space: Heap memory [Copy, MarkSweepCompact] false true true true
+Survivor Space: Heap memory [Copy, MarkSweepCompact] false true true true
+Compressed Class Space: Non-heap memory [Metaspace Manager] true false false true
+CodeHeap 'non-profiled nmethods': Non-heap memory [CodeCacheManager] true false false true
+CodeCacheManager: [CodeHeap 'non-nmethods', CodeHeap 'profiled nmethods', CodeHeap 'non-profiled nmethods'] false java.lang:type=MemoryManager,name=CodeCacheManager
+Metaspace Manager: [Metaspace, Compressed Class Space] false java.lang:type=MemoryManager,name=Metaspace Manager
+Copy: [Eden Space, Survivor Space] true java.lang:type=GarbageCollector,name=Copy
+MarkSweepCompact: [Eden Space, Survivor Space, Tenured Gen] true java.lang:type=GarbageCollector,name=MarkSweepCompact
+Copy=0 true; MarkSweepCompact=0 true; 
+Copy=0 true; MarkSweepCompact=1 true; 
+Copy=0 true; MarkSweepCompact=2 true; 
+true
+Tenured Gen 0 false 1000 true true
+java.lang.UnsupportedOperationException: CollectionUsage threshold is not supported

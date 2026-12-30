@@ -154,6 +154,10 @@ impl World {
                 Ok(Some(r)) => format!("so many bytes at the most of {}", self.request((m, p, t), &r)),
                 _ => "nothing".into(),
             },
+            Step::Delay(m, p, t, _) => match self.next_request((m, p, t)) {
+                Ok(Some(r)) => format!("nanoseconds go by in {}", self.request((m, p, t), &r)),
+                _ => "nothing".into(),
+            },
             Step::Overlook(..) => "it notifies one that wakes at that moment and overlooks it".into(),
             Step::High(..) => "the high half goes first".into(),
             Step::Element(_, _, _, n) => format!("element {n} of the vector goes first"),
@@ -172,6 +176,7 @@ impl World {
             Step::Tick(..) => "cycles go by".into(),
             Step::Set(..) => "nanoseconds onto the wall clock".into(),
             Step::Processors(..) => "processors from now on".into(),
+            Step::DiskLatency(..) => "nanoseconds go by in each call that waits for the drive".into(),
             Step::OpenFiles(_, n) if n < 0 => "its processes have the usual limit on open files".into(),
             Step::OpenFiles(..) => "files and sockets at the most open in each process".into(),
             Step::Slew(..) => "billionths faster than the counter".into(),
@@ -250,6 +255,9 @@ impl World {
                 call => format!("{call:?} {}", bytes(path)).to_lowercase(),
             },
             Request::Write { fd, bytes: b, .. } => format!("write fd {fd} {}", bytes(b)),
+            Request::Sync { fd, contents_only, .. } => {
+                format!("sync fd {fd}{}", if *contents_only { " (contents only)" } else { "" })
+            }
             Request::Send { machine, port, bytes: b } => format!("send to {machine}:{port} {}", bytes(b)),
             r => format!("{r:?}").to_lowercase(),
         }
@@ -351,6 +359,9 @@ impl World {
     /// The system's tables: processes, their file descriptors and signals, and the open files that those lead to.
     fn os_shown(&self, m: u32, machine: &Machine) -> String {
         let mut out = format!("system {:?}\n", machine.system);
+        if machine.disk_latency != 0 {
+            out += &format!("a call that waits for the drive takes {} ms\n", machine.disk_latency as f64 / 1e6);
+        }
         if machine.most_open != crate::os::MOST_OPEN {
             out += &format!("at most {} descriptors in each process\n", machine.most_open);
         }
@@ -538,7 +549,7 @@ impl World {
         );
         for (p, process) in (0..).zip(&machine.processes) {
             for t in 0..process.threads.len() as u32 {
-                if let Some(n) = machine.next_request(p, t).ok().flatten().and_then(|r| machine.timer(&r)) {
+                if let Some(n) = machine.next_request(p, t).ok().flatten().and_then(|r| machine.timer(p, t, &r)) {
                     out += &format!(
                         "{m}/{p}/{t} has {n} cycles left
 "

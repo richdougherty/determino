@@ -1,5 +1,6 @@
 //! What methods are made of here: a class file's bytecodes, linked, and what native methods and compiled code have beside them.
 
+use crate::jvm::collectors::Holds;
 use crate::jvm::intrinsics::array_loops::Scan;
 use crate::jvm::intrinsics::big_numbers::Number;
 use crate::jvm::intrinsics::checksums::Sum;
@@ -140,6 +141,8 @@ pub enum Element {
     Whole,
     /// Into a byte or a boolean array; into a byte field.
     Byte,
+    /// A byte that has no sign: only where an intrinsic loads one.
+    Unsigned,
     /// Into a boolean field.
     Truth,
     Char,
@@ -229,7 +232,7 @@ impl Element {
 
     pub fn size(self) -> u8 {
         match self {
-            Element::Truth | Element::Byte => 1,
+            Element::Truth | Element::Byte | Element::Unsigned => 1,
             Element::Char | Element::Short => 2,
             Element::Int | Element::Reference => 4,
             Element::Wide | Element::Whole => 8,
@@ -244,6 +247,7 @@ impl Element {
             Element::Reference => v as u32 as i64,
             Element::Truth => v & 1,
             Element::Byte => v as i8 as i64,
+            Element::Unsigned => v as u8 as i64,
             Element::Char => v as u16 as i64,
             Element::Short => v as i16 as i64,
             _ => v,
@@ -519,6 +523,7 @@ pub enum Ins {
     InitClass,
     /// Its arguments, and a Class object: its main method.
     CallMain,
+    Main(crate::jvm::mains::MainOf),
     /// Whether nobody is through with initializing this class yet.
     NeedsInit,
     /// Three arguments of a copy from one array to another. 1: it has to begin at the end.
@@ -642,8 +647,14 @@ pub enum Ins {
     Used,
     /// The most that were.
     MostUsed,
-    /// From now on.
-    MostUsedAnew,
+    /// The bytes that a part of the heap has, the most that it had, and those that a collection left; and the most is
+    /// from now on what there is.
+    Part(Holds),
+    MostOfPart(Holds),
+    Left(Holds),
+    MostAnew(Holds),
+    /// How many collections there were.
+    Collections,
     /// How many classes were loaded, or, if so, of those how many a collection has let go of; and how many threads began.
     ClassesLoaded(bool),
     ThreadsBegun,

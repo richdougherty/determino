@@ -21,6 +21,8 @@ pub struct Process {
     pub calls: BTreeMap<u32, Call>,
     /// By thread: the read or write of a file that it is in the middle of.
     pub halves: BTreeMap<u32, Half>,
+    /// By thread: until when its system call takes, by a script or by the disk's own latency. It does its work then.
+    pub delays: BTreeMap<u32, Deadline>,
     /// How it ended.
     pub ended: Option<i32>,
     /// Which process started it. None if none did, or if that has ended or has waited for this one's end.
@@ -217,6 +219,9 @@ impl Process {
     /// The guest takes the answer, and stands before its next request.
     pub fn complete_request(&mut self, t: u32, answer: Answer) -> Result<(), Stop> {
         let thread_number = t;
+        if !self.delays.is_empty() {
+            self.delays.remove(&t);
+        }
         let thread = &mut self.threads[t as usize];
         if thread.gone {
             return Ok(());

@@ -1,5 +1,16 @@
 # Changes
 
+## 0.85.0, 31 December 2026
+
+- `machine.set_disk_latency(seconds)` makes each call that [waits for the drive](docs/guides/failures.md#slow-down-the-disk), such as `FileChannel.force`, take that long. `thread.delay(seconds)` delays the single system call that a thread is about to make, such as a read or a name lookup. In Java, use `machine.setDiskLatency` and `thread.delay`; in JavaScript, `thread.delay`; in the debugger, `disk-latency 0.05` and `delay 0.05`; as steps, `disk-latency m/n` and `delay m/p/t/n`.
+- The management beans report the [memory pools and collectors](docs/reference/emulated/jvm.md) of a real JVM: `getGarbageCollectorMXBeans` is no longer empty, and `getCollectionCount` counts the collections. Options such as `-XX:+UseZGC`, or `-Xgcpolicy:balanced` with OpenJ9, choose which ones. Usage thresholds can be set and queried.
+- On JDK 25, `main` can be an instance method and can have no parameters, as in `void main() { }`. If the main class cannot be loaded or has no `main` to run, the console shows the error message of the `java` command, such as `Error: Could not find or load main class Nope`.
+- The option `--enable-preview` enables preview features. Without it, a class compiled with preview features fails with `UnsupportedClassVersionError`; previously, it ran.
+- A method with a loop inside a loop can be compiled where the compiler did not end before, for example `Scanner`'s cache of patterns. Every method of `java.util`, `java.lang`, `java.nio`, `java.io`, `java.net`, `java.time`, `java.math`, and `java.text` either compiles or is refused with a reason.
+- Methods that create a lambda or a method reference can be compiled. They were refused.
+- `Arrays.equals`, `Arrays.mismatch`, and `String.regionMatches` give the right result with HotSpot on the ARM and POWER memories when a load is delayed. In a `chaos` run they could report that equal arrays differ, and serialization could then fail with an `InvalidClassException`.
+- `String.hashCode` for Latin-1 text with characters above 127 is right there too, and so are copies between the two encodings of a `String`.
+
 ## 0.84.0, 30 December 2026
 
 - `machine.limit_open_files(64)` limits [how many files and sockets](docs/guides/failures.md#limit-the-number-of-open-files) each process of a machine can have open, like `ulimit -n`. A program that does not close what it opens fails as it does on a real system. In Java, use `machine.limitOpenFiles(64)`, in the debugger `open-files 64`.

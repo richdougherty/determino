@@ -8,9 +8,11 @@
 
 use crate::disk::system::System;
 use crate::guest::Stop;
+use crate::jvm::collectors::is_collector;
 use crate::jvm::launcher::{bytes, does_nothing};
 use crate::jvm::link::NATIVE;
 use crate::jvm::loaders::is_lambda;
+use crate::jvm::mains::MainOf;
 use crate::jvm::native::files::{label, Code};
 use crate::jvm::{First, Flavour, If, Ins, Jvm, Kind, Method, Ref, Thread, Trouble, Width};
 use serde::{Deserialize, Serialize};
@@ -106,7 +108,7 @@ impl Kind {
 
 /// See [`Jvm::memory_option`].
 pub(crate) fn is_of_memory(option: &str) -> bool {
-    does_nothing(option) || MEMORY.iter().any(|m| option.starts_with(m))
+    does_nothing(option) || is_collector(option) || MEMORY.iter().any(|m| option.starts_with(m))
 }
 
 impl Jvm {
@@ -183,6 +185,9 @@ impl Jvm {
     pub(crate) fn memory_option(&mut self, text: &str) -> Option<Result<(), String>> {
         if does_nothing(text) {
             return Some(Ok(()));
+        }
+        if is_collector(text) {
+            return Some(self.collector_option(text));
         }
         let size = |n: &str| bytes(n).filter(|n| *n > 0).ok_or(format!("no number of bytes: {text}"));
         if let Some(n) = text.strip_prefix(MEMORY[0]).or(text.strip_prefix(MEMORY[1])) {
@@ -421,8 +426,15 @@ impl Thread {
             New(_) | NewArray(_) | NewLike | Lambda(..) => Some(self::Fails::Heap),
             Ins::Fails => Some(self::Fails::Start),
             Call(m) | CallDirect(m) | Linked(m, _) | LinkedOn(m, _) if !jvm.is_real(m) => None,
-            Call(_) | CallDirect(_) | Linked(..) | LinkedOn(..) | CallVirtual(..) | CallInterface(..) | Jump(_)
-            | CallMain => Some(self::Fails::Stack),
+            Call(_)
+            | CallDirect(_)
+            | Linked(..)
+            | LinkedOn(..)
+            | CallVirtual(..)
+            | CallInterface(..)
+            | Jump(_)
+            | CallMain
+            | Main(MainOf::Constructor | MainOf::Call) => Some(self::Fails::Stack),
             _ => None,
         }
     }

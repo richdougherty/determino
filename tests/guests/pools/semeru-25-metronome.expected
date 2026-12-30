@@ -1,0 +1,13 @@
+JavaHeap: Heap memory [global] true true true true
+class storage: Non-heap memory [J9 non-heap manager] false false false true
+miscellaneous non-heap storage: Non-heap memory [J9 non-heap manager] false false false true
+JIT code cache: Non-heap memory [J9 non-heap manager] false false false true
+JIT data cache: Non-heap memory [J9 non-heap manager] false false false true
+J9 non-heap manager: [class storage, miscellaneous non-heap storage, JIT code cache, JIT data cache] false java.lang:type=MemoryManager,name=J9 non-heap manager
+global: [JavaHeap] true java.lang:type=GarbageCollector,name=global
+global=0 true; 
+global=2 true; 
+global=4 true; 
+true
+JavaHeap 0 false 1000 true true
+java.lang.IllegalArgumentException: Collection usage threshold cannot be negative.

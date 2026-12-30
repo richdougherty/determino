@@ -260,7 +260,7 @@ fn arenas(mut w: World, method: &str) -> String {
 fn who_closes_an_arena_meets_a_thread_that_reads_its_memory() {
     // It has seen that the arena is open, and hasn't read yet.
     let inside = "Unsafe.getIntUnaligned";
-    let w = java("Arenas", Memory::plain());
+    let w = with_previews("Arenas");
     // 21 refuses to close it, and the reader may go on.
     assert_eq!(arenas(w.clone(), inside), "read 1 | Session is acquired by 1 clients");
     assert_eq!(arenas(w, ""), "Already closed | closed");
@@ -535,7 +535,7 @@ fn who_reads_on_in_an_open_file_waits_for_another_that_does() {
 fn a_page_that_is_half_written_doesnt_go_to_the_drive() {
     let mut w = midway("safe");
     until(&mut w, ONE, "write fd");
-    until(&mut w, TWO, "sync {");
+    until(&mut w, TWO, "sync fd");
     let sends = |w: &World| w.can().unwrap().into_iter().any(|s| matches!(s, Step::Disk(..)));
     let mut all = w.clone();
     all.must_step(half(ONE, 8)).unwrap();
@@ -579,9 +579,9 @@ fn a_page_that_is_written_in_place_can_be_half_old_and_half_new_after_a_power_cu
     let mut w = from_the_start(CLASSES, "Header", Memory::plain());
     w.machines[0].disk.with_ext4(4096);
     let mut w = start(w);
-    assert!(w.run_until(MAIN, "sync {").unwrap());
+    assert!(w.run_until(MAIN, "sync fd").unwrap());
     w.must_step(step(MAIN)).unwrap();
-    assert!(w.run_until(MAIN, "sync {").unwrap());
+    assert!(w.run_until(MAIN, "sync fd").unwrap());
     let Ok(determino::disk::Place::Node(file)) = w.machines[0].disk.find("/header") else { panic!() };
     let tears = |from, to| format!("tear 0/{file}/0/{from}/{to}").parse::<Step>().unwrap();
     assert!(w.describe(tears(0, 512)).ends_with("the drive has written a part of /header"));

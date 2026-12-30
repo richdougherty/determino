@@ -64,10 +64,10 @@ impl Text {
         let first = slots.len() - OPERANDS;
         let is_there = self.next(jvm, &slots[first..])?.is_some();
         if is_there && slots[first + LOADED] == NONE {
-            let e = element(self.from);
+            // Without a sign, also if the load is put off.
+            let e = if self.from == 1 { Element::Unsigned } else { Element::Char };
             slots.promised(e);
-            // Without a sign.
-            slots.set(first + LOADED, e.cut(answer.word()?) & if self.from == 1 { 0xff } else { 0xffff });
+            slots.set(first + LOADED, e.cut(answer.word()?));
             slots.end();
             // One that is still to come is looked at later.
             if slots.known(0).open().is_some() || !self.is_over(&slots[first..]) {

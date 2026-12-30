@@ -47,6 +47,7 @@ Name classes with or without their package, and nested classes as `Outer$Inner`.
 | `m/p/t` | the thread does what it stands before |
 | `fail m/p/t` \* | what the thread stands before fails: a call, a new object, or the start of a thread |
 | `fail m/p/t/ERROR` \* | the system call that the thread stands before fails with this error, such as `EIO`, and has no effect: see [the guide](../guides/failures.md#fail-reads-writes-and-other-system-calls) |
+| `delay m/p/t/n` \* | the system call that the thread is about to make takes `n` nanoseconds and takes effect when they elapse; `0` cancels the delay |
 | `short m/p/t/n` \* | the read or write that the thread stands before transfers only `n` bytes |
 | `overlook m/p/t` \* | on JDK 21: the thread notifies another thread that wakes up by itself at that moment and takes no note of it, so the notice is lost |
 | **Memory** | |
@@ -71,6 +72,7 @@ Name classes with or without their package, and nested classes as `Outer$Inner`.
 | **Disk** | |
 | `partly m/p/t/n` \* | on Linux: the thread performs the next `n` bytes of the file read or write it stands before, and stays [in the middle of it](emulated/files.md#in-the-middle-of-a-write) |
 | `send m/n`, `page m/n/p`, `commit m`, `written m/n` | the disk performs a waiting operation: see [files](emulated/files.md) |
+| `disk-latency m/n` \* | from now on, each call that [waits for the drive](emulated/files.md#time-on-the-disk) takes `n` nanoseconds; 0 removes the latency |
 | `open-files m/n` \* | each process of the machine can have at most `n` [files and sockets open](emulated/files.md#a-limit-on-open-files); -1 restores the usual 1024 |
 | `disk-space m/n` \* | the disk is full except for `n` pages of 4096 bytes; -1 restores free space |
 | `refuse m/n/p` \* | on ext4: the drive refuses to write page `p` of file `n` the next time it receives it |

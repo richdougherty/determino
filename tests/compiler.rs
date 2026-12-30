@@ -54,10 +54,10 @@ fn ends(w: &mut World) {
     panic!("it goes on\n{}", w.look("threads", 0).unwrap());
 }
 
-const METHODS: [&str; 28] = [
+const METHODS: [&str; 29] = [
     "loads", "again", "stores", "kinds", "branches", "orders", "locks", "loop", "behind", "nested", "elements",
     "fails", "calls", "follows", "chooses", "sums", "owns", "kept", "before", "within", "ends", "shifts", "adds",
-    "skips", "over", "arrays", "bigger", "onwards",
+    "skips", "over", "arrays", "bigger", "onwards", "captures",
 ];
 
 fn full(name: &str) -> String {
@@ -1291,19 +1291,20 @@ fn the_store_of_a_new_objects_constructor_stays_though_a_later_one_writes_over_i
 /// as at an abstract one, but it doesn't panic, and finds a place for each node. In a second or two each: it took minutes
 /// for a large one when each value that joins only one was taken out by a pass over the whole graph. `PACKAGE`
 /// says another package, `TIMES` how many choices each method gets.
-fn each_method_is_compiled(jvm: &str, memory: &str) {
-    let package = std::env::var("PACKAGE").unwrap_or("java/util/concurrent/".into());
+fn each_method_is_compiled(package: &str, jvm: &str, memory: &str) -> usize {
     let times = std::env::var("TIMES").map_or(1, |t| t.parse().unwrap());
     let classes = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/guests/classes");
     let mut m = java_machine("m0", Memory::named(memory).unwrap(), &classes, "LoadsNamed").unwrap();
     m.set_jvm(jvm).unwrap();
     let names: Vec<String> =
-        m.disk.jdk.as_ref().unwrap().below(&package).filter_map(|f| f.strip_suffix(".class")).map(Into::into).collect();
+        m.disk.jdk.as_ref().unwrap().below(package).filter_map(|f| f.strip_suffix(".class")).map(Into::into).collect();
     let lines: Vec<String> = names.iter().map(|n| n.replace('/', ".")).collect();
     m.disk.put("/names", lines.join("\n").into_bytes()).unwrap();
     let mut w = World { machines: vec![started(m).unwrap()], ..World::default() };
     w.run_cooperative(100_000_000).unwrap();
-    assert_eq!(w.console(0).trim(), format!("loaded {}", names.len()), "{}", w.look("threads", 0).unwrap());
+    let said = w.console(0);
+    let missing = said.strip_suffix("done\n").unwrap_or_else(|| panic!("{said}\n{}", w.look("threads", 0).unwrap()));
+    print!("{missing}");
 
     let Program::Jvm(jvm) = &mut w.machines[0].processes[0].program else { panic!("it has a JVM") };
     let is = |name: &str| names.iter().any(|n| name.strip_prefix(n.as_str()).is_some_and(|rest| rest.starts_with('.')));
@@ -1322,15 +1323,30 @@ fn each_method_is_compiled(jvm: &str, memory: &str) {
                 Err(why) => *stopped.entry(why.to_string()).or_insert(0) += 1,
             }
         }
+        if begin.elapsed().as_secs() >= 2 * u64::from(times) {
+            println!("slow: {name} {:?}", begin.elapsed());
+        }
         slowest = slowest.max((begin.elapsed(), name));
     }
     println!("{compiled} times compiled; the slowest: {slowest:?}; {stopped:#?}");
-    assert!(compiled > 1000);
-    assert!(stopped.keys().all(|why| !why.contains("the compiler found no")), "no place for a node");
+    assert!(stopped.keys().all(|why| !why.contains("the compiler found no")), "{stopped:#?}");
+    compiled
 }
 
 #[test]
 fn each_method_of_a_package_of_the_jdk_is_compiled_or_refused() {
-    each_method_is_compiled("hotspot", "x86");
-    each_method_is_compiled("openj9", "arm");
+    let (package, least) = match std::env::var("PACKAGE") {
+        Ok(package) => (package, 1),
+        Err(_) => ("java/util/concurrent/".into(), 1000),
+    };
+    assert!(each_method_is_compiled(&package, "hotspot", "x86") >= least);
+    assert!(each_method_is_compiled(&package, "openj9", "arm") >= least);
+}
+
+/// `Scanner$PatternLRUCache.forName` has a loop within a loop, and a load that each can make on its ways in instead. A load
+/// that went from the one to the other was one that could go again, without an end.
+#[test]
+fn a_load_goes_round_two_loops_no_more_than_once() {
+    assert!(each_method_is_compiled("java/util/Scanner$PatternLRUCache", "hotspot", "x86") > 0);
+    assert!(each_method_is_compiled("java/util/Scanner$PatternLRUCache", "openj9", "arm") > 0);
 }

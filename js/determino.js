@@ -689,6 +689,11 @@ export class Thread {
     return this.#may(`short ${this.id}/${count}`, `can't transfer only ${count} bytes in`);
   }
 
+  /** Its system call takes this many seconds, and has its effect at the end of them. */
+  delay(seconds) {
+    return this.#may(`delay ${this.id}/${Math.round(seconds * 1e9)}`, "is not at a system call:");
+  }
+
   /** Ends its park or `Object.wait` for no reason, as Java allows. */
   wake() {
     return this.#may(`wake ${this.id}`, "doesn't wait:");

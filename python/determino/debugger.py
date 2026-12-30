@@ -60,6 +60,7 @@ going on
   settle                 all of the machine's stores are in memory, and all its threads have seen them
   fail [ERROR]           what the current thread stands before fails: a call, a new object, a thread's start, or a
                          system call with this error, such as EIO
+  delay SECONDS          the system call that the current thread stands before takes so long; 0: no longer
   type TEXT              somebody types a line at the console
 
 what comes from outside, on the current machine
@@ -67,6 +68,7 @@ what comes from outside, on the current machine
   clock SECONDS          somebody puts the wall clock forward by so much; or back, with a minus
   power                  the power fails, and the machine starts again with what its disk kept
   disk-space PAGES       its disk is full but for so many pages of 4096 bytes; `disk-space all`: no longer
+  disk-latency SECONDS   each call that waits for its drive, as `FileChannel.force` does, takes so long; 0: no time
   open-files COUNT       each process can have so many files and sockets open; `open-files default`: the usual 1024
   cut N, mend N          nothing gets from this machine to machine N any more, nor back; or it does again
   latency N SECONDS      what this machine and machine N send each other takes so long from now on; 0: no time
@@ -1006,6 +1008,14 @@ class Debugger:
         self.machine.limit_disk_space(pages)
         self.says_on(self.number, "limit_disk_space", pages)
 
+    def do_disk_latency(self, words: list[str]) -> None:
+        self.machine.set_disk_latency(float(words[0]))
+        self.says_on(self.number, "set_disk_latency", float(words[0]))
+
+    def do_delay(self, words: list[str]) -> None:
+        self.thread.delay(float(words[0]))
+        self.says_on(self.who, "delay", float(words[0]))
+
     def do_open_files(self, words: list[str]) -> None:
         count = None if words[0] == "default" else int(words[0])
         self.machine.limit_open_files(count)
@@ -1265,12 +1275,14 @@ COMMANDS = {
     "drain": Command(Debugger.do_drain, Effect.WORLD),
     "settle": Command(Debugger.do_settle, Effect.WORLD),
     "fail": Command(Debugger.do_fail, Effect.WORLD),
+    "delay": Command(Debugger.do_delay, Effect.WORLD),
     "type": Command(Debugger.do_type, Effect.WORLD),
     # what comes from outside
     "tick": Command(Debugger.do_tick, Effect.WORLD),
     "clock": Command(Debugger.do_clock, Effect.WORLD),
     "power": Command(Debugger.do_power, Effect.WORLD),
     "disk-space": Command(Debugger.do_disk_space, Effect.WORLD),
+    "disk-latency": Command(Debugger.do_disk_latency, Effect.WORLD),
     "open-files": Command(Debugger.do_open_files, Effect.WORLD),
     "cut": Command(Debugger.do_cut, Effect.WORLD),
     "mend": Command(Debugger.do_mend, Effect.WORLD),

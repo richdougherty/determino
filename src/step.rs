@@ -65,6 +65,9 @@ pub enum Step {
     Refused(u32, u32, u32, crate::disk::Error),
     /// The read or write that a thread stands before does so many bytes at the most: machine, process, thread, bytes.
     Short(u32, u32, u32, u32),
+    /// The system call that a thread stands before takes so many nanoseconds, and does its work at the end of them: machine,
+    /// process, thread, nanoseconds. 0: no longer. See [`crate::os::faults`].
+    Delay(u32, u32, u32, u64),
     /// A thread's timed park or wait is over a little before its time, as on Windows, whose own clock for that goes in
     /// large steps: machine, process, thread. Then the thread's own step can come.
     Early(u32, u32, u32),
@@ -114,6 +117,8 @@ pub enum Step {
     Slew(u32, i64),
     /// The machine's disk is full but for so many pages of 4096 bytes, or, below 0, has room without end again. On Linux.
     DiskSpace(u32, i64),
+    /// From now on each call of the machine's programs that waits for its drive takes so many nanoseconds.
+    DiskLatency(u32, u64),
     /// From now on the machine lets its programs have so many processors, as when a container's limit is changed.
     Processors(u32, u32),
     /// From now on each process of the machine may have so many files and sockets open; below 0: as many as at first.
@@ -140,6 +145,7 @@ impl Step {
             | Step::Partly(m, p, t, _)
             | Step::Refused(m, p, t, _)
             | Step::Short(m, p, t, _)
+            | Step::Delay(m, p, t, _)
             | Step::High(m, p, t)
             | Step::Element(m, p, t, _)
             | Step::Overlook(m, p, t)
@@ -181,6 +187,7 @@ impl std::fmt::Display for Step {
             Step::Fail(m, p, t) => write!(f, "fail {m}/{p}/{t}"),
             Step::Refused(m, p, t, error) => write!(f, "fail {m}/{p}/{t}/{error}"),
             Step::Short(m, p, t, n) => write!(f, "short {m}/{p}/{t}/{n}"),
+            Step::Delay(m, p, t, n) => write!(f, "delay {m}/{p}/{t}/{n}"),
             Step::Early(m, p, t) => write!(f, "early {m}/{p}/{t}"),
             Step::Wake(m, p, t) => write!(f, "wake {m}/{p}/{t}"),
             Step::Shut(m, p, t) => write!(f, "shut {m}/{p}/{t}"),
@@ -203,6 +210,7 @@ impl std::fmt::Display for Step {
             Step::Set(m, n) => write!(f, "set {m}/{n}"),
             Step::Slew(m, n) => write!(f, "slew {m}/{n}"),
             Step::DiskSpace(m, n) => write!(f, "disk-space {m}/{n}"),
+            Step::DiskLatency(m, n) => write!(f, "disk-latency {m}/{n}"),
             Step::Processors(m, n) => write!(f, "processors {m}/{n}"),
             Step::OpenFiles(m, n) => write!(f, "open-files {m}/{n}"),
             Step::Refuse(m, n, p) => write!(f, "refuse {m}/{n}/{p}"),
@@ -219,6 +227,7 @@ impl std::str::FromStr for Step {
         let time = || rest.split_once('/').and_then(|(m, n)| Some((m.parse().ok()?, n.parse::<i64>().ok()?)));
         match (word, time()) {
             ("tick", Some((m, n))) if n >= 0 => return Ok(Step::Tick(m, n as u64)),
+            ("disk-latency", Some((m, n))) if n >= 0 => return Ok(Step::DiskLatency(m, n as u64)),
             ("set", Some((m, n))) => return Ok(Step::Set(m, n)),
             ("slew", Some((m, n))) => return Ok(Step::Slew(m, n)),
             ("disk-space", Some((m, n))) => return Ok(Step::DiskSpace(m, n)),
@@ -256,6 +265,12 @@ impl std::str::FromStr for Step {
                 (link.split_once('/').map(|(a, b)| (a.parse(), b.parse())), n.parse())
             {
                 return Ok(Step::Latency(from, to, n));
+            }
+        }
+        if let ("delay", Some((thread, n))) = (word, rest.rsplit_once('/')) {
+            let of: Result<Vec<u32>, _> = thread.split('/').map(|n| n.parse()).collect();
+            if let (Ok([m, p, t]), Ok(n)) = (of.as_deref(), n.parse()) {
+                return Ok(Step::Delay(*m, *p, *t, n));
             }
         }
         if let ("compile", Some((rest, n))) = (word, rest.rsplit_once('/')) {
@@ -326,7 +341,7 @@ mod tests {
             collect 0/0|collect 0/0/soft|keep 0/0/99|first 0/0/99|forget 0/0/1/2/3|fail 0/0/1|fail 0/0/1/EIO|short 0/0/1/9|early 0/0/1|shut 0/0/1|\
             partly 0/0/1/9|overlook 0/0/1|high 0/0/1|compile 0/0/12/0/5|quick 0/0/12/0|discard 0/0/12|over 0/0/1|\
             order 0/0/plain|order 0/0/own|intrinsic 0/0/all/off|power 0|kill 0/1|signal 0/1/15|tick 0/100|set 0/-5|\
-            slew 0/-5|disk-space 0/-1|open-files 0/9|refuse 0/3/1|tear 0/3/1/0/512|rot 0/3/9/7";
+            slew 0/-5|disk-space 0/-1|open-files 0/9|disk-latency 0/5000000000|delay 0/0/1/5000000000|refuse 0/3/1|tear 0/3/1/0/512|rot 0/3/9/7";
         for text in texts.split('|') {
             let step: Step = text.parse().unwrap();
             assert_eq!(step.to_string(), text);

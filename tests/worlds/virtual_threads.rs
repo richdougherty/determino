@@ -22,7 +22,7 @@ fn continuations_yield_and_refuse_as_a_real_jvms_do() {
 
 #[test]
 fn scoped_values_are_found_on_the_stack_and_in_each_threads_own_cache() {
-    let mut w = java("Scoped", Memory::plain());
+    let mut w = with_previews("Scoped");
     w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), include_str!("../guests/Scoped.expected"));
 }

@@ -34,27 +34,53 @@ impl Jvm {
             }
             ("sun/management/MemoryImpl", m) if m.starts_with("getMemoryPools0()") => self.memory_pools(),
             ("sun/management/MemoryPoolImpl", m) if m.starts_with("getUsage0()") => {
-                let is_heap = self.get(class, "isHeap", "Z");
-                self.memory_usage(&[Local(0), is_heap, SetLocal(1)], Used)
+                self.of_pool(|jvm, pool| jvm.pool_usage(pool, Part))
             }
             ("sun/management/MemoryPoolImpl", m) if m.starts_with("getPeakUsage0()") => {
-                let is_heap = self.get(class, "isHeap", "Z");
-                self.memory_usage(&[Local(0), is_heap, SetLocal(1)], MostUsed)
+                self.of_pool(|jvm, pool| jvm.pool_usage(pool, MostOfPart))
             }
-            // The other pool has always had nothing.
-            ("sun/management/MemoryPoolImpl", "resetPeakUsage0()V") => {
-                let is_heap = self.get(class, "isHeap", "Z");
-                let mut code = Code::new(&[Local(0), is_heap, If(self::If::Eq, label(0)), MostUsedAnew]);
-                code.mark(0).add(&[Return]).end()
-            }
-            // Null: it isn't told for this pool.
+            ("sun/management/MemoryPoolImpl", "resetPeakUsage0()V") => self.of_pool(|_, pool| match pool.holds {
+                Some(holds) => vec![MostAnew(holds), Return],
+                None => vec![Return],
+            }),
+            // Null: nobody collects there.
             ("sun/management/MemoryPoolImpl", m) if m.starts_with("getCollectionUsage0()") => {
-                vec![Const(0), ReturnValue]
+                self.of_pool(|jvm, pool| match pool.holds {
+                    Some(_) => jvm.pool_usage(pool, Left),
+                    None => vec![Const(0), ReturnValue],
+                })
             }
-            // The JVM has none of HotSpot's collectors.
+            // The bean itself knows its limits and compares them when it is asked. Simple: nobody is told when one is passed.
+            (
+                "sun/management/MemoryPoolImpl",
+                "setUsageThreshold0(JJ)V"
+                | "setCollectionThreshold0(JJ)V"
+                | "setPoolUsageSensor(Lsun/management/Sensor;)V"
+                | "setPoolCollectionSensor(Lsun/management/Sensor;)V",
+            ) => vec![Return],
             ("sun/management/MemoryPoolImpl", m) if m.starts_with("getMemoryManagers0()") => {
-                let managers = "[Ljava/lang/management/MemoryManagerMXBean;";
-                vec![Const(0), self.refer(Ref::NewArray(managers.into())), ReturnValue]
+                self.of_pool(|jvm, pool| {
+                    let its = jvm.managers_of(pool);
+                    jvm.picks_beans("getMemoryManagers", "java/lang/management/MemoryManagerMXBean", &its)
+                })
+            }
+            ("sun/management/MemoryManagerImpl", m) if m.starts_with("getMemoryPools0()") => {
+                let all = self.pools();
+                self.of_manager(|jvm, manager| {
+                    let is_its = |p: &usize| manager.pools.contains(&all[*p].name);
+                    let places: Vec<_> = (0..all.len()).filter(is_its).collect();
+                    jvm.picks_beans("getMemoryPools", "java/lang/management/MemoryPoolMXBean", &places)
+                })
+            }
+            ("sun/management/GarbageCollectorImpl", "getCollectionCount()J") => self.of_manager(|_, manager| {
+                let each = manager.counts.unwrap_or(0) as i64;
+                vec![Collections, ConstWide(each), Do(Ty::Long, self::Do::Mul), ReturnWide]
+            }),
+            // It is one step here, however much there is.
+            ("sun/management/GarbageCollectorImpl", "getCollectionTime()J") => vec![ConstWide(0), ReturnWide],
+            // Simple: nobody is told of a collection.
+            ("com/sun/management/internal/GarbageCollectorExtImpl", m) if m.starts_with("setNotificationEnabled(") => {
+                vec![Return]
             }
             ("com/sun/management/internal/Flag", "initialize()V") => vec![Return],
             ("com/sun/management/internal/Flag", "getInternalFlagCount()I") => {
@@ -63,10 +89,7 @@ impl Jvm {
             ("com/sun/management/internal/Flag", m) if m.starts_with("getFlags([Ljava/lang/String;[L") => {
                 self.finds_options()
             }
-            ("sun/management/MemoryImpl", m) if m.starts_with("getMemoryManagers0()") => {
-                let managers = "[Ljava/lang/management/MemoryManagerMXBean;";
-                vec![Const(0), self.refer(Ref::NewArray(managers.into())), ReturnValue]
-            }
+            ("sun/management/MemoryImpl", m) if m.starts_with("getMemoryManagers0()") => self.memory_managers(),
             ("sun/management/MemoryImpl", "getMemoryUsage0(Z)Ljava/lang/management/MemoryUsage;") => {
                 self.memory_usage(&[], Used)
             }

@@ -10,6 +10,7 @@ use crate::jvm::layout::{Width, OUTSIDE};
 use crate::jvm::limits::Stack;
 use crate::jvm::link::{class_in, descriptor_of, primitive_letter, Found};
 use crate::jvm::loaders::{kind_of, loader_in, plain, seen_by, shown, told, For, MOST_DIMENSIONS};
+use crate::jvm::mains::MainOf;
 use crate::jvm::modules::Told;
 use crate::jvm::native::sys::Left;
 use crate::jvm::slots::Slots;
@@ -339,7 +340,7 @@ impl Thread {
         self.pop()
     }
 
-    fn push_of(&mut self, wide: bool, v: i64) {
+    pub(crate) fn push_of(&mut self, wide: bool, v: i64) {
         self.slots.push(v);
         if wide {
             self.slots.push_second();
@@ -2264,11 +2265,34 @@ impl Thread {
                 self.slots.push((jvm.classes[c as usize].init != Init::Done) as i64);
             }
             Ins::CallMain => {
-                let of = Some(jvm.mirrored(self.pop())?);
-                let mut all = std::iter::successors(of, |c| jvm.classes[*c as usize].above);
-                let main = |c: u32| format!("{}.main([Ljava/lang/String;)V", jvm.classes[c as usize].name);
-                let m = all.find_map(|c| jvm.method_names.get(main(c).as_str()).copied());
-                self.call(jvm, m.ok_or(Stop("a program without a main method".into()))?)?;
+                let c = jvm.mirrored(self.top(0))?;
+                let m = match jvm.usual_main(c) {
+                    Some(m) => {
+                        self.drop(1);
+                        m
+                    }
+                    None => jvm.runs_other_main(),
+                };
+                self.call(jvm, m)?;
+            }
+            Ins::Main(of) => {
+                let c = jvm.mirrored(self.pop())?;
+                let none = || Stop("a program without a main method".into());
+                let main = jvm.main_of(c).ok_or_else(none)?;
+                let is_static = jvm.methods[main as usize].flags & 8 != 0;
+                match of {
+                    MainOf::IsStatic => self.slots.push(is_static as i64),
+                    MainOf::Constructor => {
+                        let m = jvm.resolve_method(c, "<init>()V").ok_or_else(none)?;
+                        self.call(jvm, m)?;
+                    }
+                    MainOf::Call => {
+                        if jvm.methods[main as usize].arguments == !is_static as u32 {
+                            self.drop(1);
+                        }
+                        self.call(jvm, main)?;
+                    }
+                }
             }
             Ins::InitClass => {
                 let c = jvm.mirrored(self.pop())?;
@@ -2610,7 +2634,11 @@ impl Thread {
             }
             Ins::Used => self.push_of(true, jvm.used as i64),
             Ins::MostUsed => self.push_of(true, jvm.most_used as i64),
-            Ins::MostUsedAnew => jvm.most_used = jvm.used,
+            Ins::Part(holds) => self.push_of(true, jvm.held(holds).0 as i64),
+            Ins::MostOfPart(holds) => self.push_of(true, jvm.held(holds).1 as i64),
+            Ins::Left(holds) => self.push_of(true, jvm.left(holds) as i64),
+            Ins::MostAnew(holds) => jvm.most_anew(holds),
+            Ins::Collections => self.push_of(true, jvm.collected.times as i64),
             Ins::ClassesLoaded(gone) => {
                 let all = (0..).zip(jvm.classes.iter()).filter(|(_, c)| c.file.is_some());
                 self.push_of(true, all.filter(|(c, _)| !gone || jvm.unloaded.contains(c)).count() as i64)
@@ -2846,11 +2874,14 @@ impl Thread {
             },
             Stage::Read(fd) => {
                 let bytes = answer.bytes()?;
-                let mut file = ClassFile::read(&bytes)?;
-                if let Err(e) = jvm.is_as_asked_for(&file, Some(&l.name)) {
-                    self.frame().at += 1;
-                    return Err(e);
-                }
+                let read = jvm.parsed(&bytes, Some(&l.name));
+                let mut file = match read.and_then(|f| jvm.is_as_asked_for(&f, Some(&l.name)).map(|()| f)) {
+                    Ok(file) => file,
+                    Err(e) => {
+                        self.frame().at += 1;
+                        return Err(e);
+                    }
+                };
                 jvm.keeps_original(&file.name, 0, bytes);
                 if l.place > 0 {
                     file.not_the_jdks();

@@ -267,6 +267,82 @@ call 31: /tmp: Too many open files
 
 With the usual limit of 1024, the same leak appears only after some 500 calls. See [a limit on open files](../reference/emulated/files.md#a-limit-on-open-files) for what counts and what each system says. In Java, call `machine.limitOpenFiles(64)`, and in the debugger, use `open-files 64`.
 
+## Slow down the disk
+
+`set_disk_latency` sets how long each call that waits for the drive, such as `FileChannel.force`, takes. This `Journal` class holds a lock while it writes a line, and a second thread waits at most 200 milliseconds for that lock:
+
+```java
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.ReentrantLock;
+
+public class Journal {
+    static final ReentrantLock lock = new ReentrantLock();
+    static final CountDownLatch writing = new CountDownLatch(1);
+
+    static void append(String line) {
+        lock.lock();
+        writing.countDown();
+        try (FileChannel file = FileChannel.open(Path.of("/tmp/journal"), StandardOpenOption.CREATE, StandardOpenOption.APPEND)) {
+            file.write(ByteBuffer.wrap((line + "\n").getBytes()));
+            file.force(false);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    public static void main(String[] args) throws InterruptedException {
+        Thread writer = new Thread(() -> append("order 1"));
+        writer.start();
+        writing.await();
+        if (lock.tryLock(200, TimeUnit.MILLISECONDS)) {
+            append("order 2");
+            lock.unlock();
+        } else {
+            System.out.println("order 2 is lost: the journal is busy");
+        }
+        writer.join();
+    }
+}
+```
+
+```python
+world = determino.World()
+journal = world.java("classes", "Journal")
+journal.set_disk_latency(0.5)
+world.run()
+print(journal.console, end="")
+```
+
+```text
+order 2 is lost: the journal is busy
+```
+
+With no latency, both orders are written. To delay a single call instead, stop before it and use `thread.delay(seconds)`:
+
+```python
+world = determino.World()
+journal = world.java("classes", "Journal")
+writer = world.run(until=determino.text("sync fd")).thread
+writer.delay(0.5)
+world.run()
+print(journal.console, end="")
+```
+
+```text
+order 2 is lost: the journal is busy
+```
+
+`thread.delay` works for any system call, including reads and name lookups. In Java, use `machine.setDiskLatency(duration)` and `thread.delay(duration)`, and in the debugger, `disk-latency 0.5` and `delay 0.5`. See [time on the disk](../reference/emulated/files.md#time-on-the-disk).
+
 ## Flip a bit on the drive
 
 `flip_bit` changes one bit of a file on the machine's drive. No program wrote it, the kernel reports no error, and the next read returns the changed byte:

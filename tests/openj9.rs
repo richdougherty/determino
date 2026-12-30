@@ -288,11 +288,14 @@ fn openj9_gives_a_real_jvms_results_by_java_and_by_code_of_its_own() {
 
 /// Programs whose output on a real Semeru hangs on the computer it was made on (its memory, its network buffers, the names of its folders, its
 /// disk, who runs it) or that differ in what docs/reference/emulated/openj9.md lists: the order in which the verifier asks
-/// for classes, the words of a preview class, digests by OpenSSL, constraints of a loader that is gone.
-const NOT_COMPARED: [&str; 13] = [
-    "Agrees", "Digests", "Edges", "Handles", "Heaps", "Limits", "Loaders", "Names", "Rooms", "Scoped", "Spent",
-    "Verifies", "Watches",
+/// for classes, digests by OpenSSL, constraints of a loader that is gone.
+const NOT_COMPARED: [&str; 12] = [
+    "Agrees", "Digests", "Edges", "Handles", "Heaps", "Limits", "Loaders", "Names", "Rooms", "Spent", "Verifies",
+    "Watches",
 ];
+
+/// Compiled with the preview features of 21.
+const PREVIEWS: [&str; 3] = ["Previewed", "Scoped", "Tasks"];
 
 /// On 25 these say other line numbers or names.
 const ON_21_ONLY: [&str; 11] =
@@ -312,7 +315,10 @@ fn programs_print_on_a_semeru(version: u32, part: usize, parts: usize) {
     let mut wrong = vec![];
     for path in all.iter().skip(part).step_by(parts) {
         let main = path.file_stem().unwrap().to_str().unwrap();
-        if main.contains('-') || NOT_COMPARED.contains(&main) || version > 21 && ON_21_ONLY.contains(&main) {
+        if main.contains('-')
+            || NOT_COMPARED.contains(&main)
+            || version > 21 && (ON_21_ONLY.contains(&main) || PREVIEWS.contains(&main))
+        {
             continue;
         }
         let file = format!("{main}.expected");
@@ -320,7 +326,11 @@ fn programs_print_on_a_semeru(version: u32, part: usize, parts: usize) {
         let expected = std::fs::read_to_string(from.iter().find(|p| p.exists()).unwrap()).unwrap();
         let jdk = Image::of(Path::new(&home)).unwrap();
         let mut w = World::default();
-        w.add(started(new_on(jdk, "tests/guests/classes", main, &[])).unwrap());
+        let mut m = new_on(jdk, "tests/guests/classes", main, &[]);
+        if PREVIEWS.contains(&main) {
+            m.add_option("--enable-preview").unwrap();
+        }
+        w.add(started(m).unwrap());
         if main == "OpenLimit" {
             w.step(Step::OpenFiles(0, 64)).unwrap();
         }
@@ -332,6 +342,48 @@ fn programs_print_on_a_semeru(version: u32, part: usize, parts: usize) {
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+const POLICIES: [&str; 6] = ["gencon", "optthruput", "optavgpause", "balanced", "metronome", "nogc"];
+
+/// Without a policy it is the first one.
+fn pools(jdk: Image, policy: &str, is_told: bool) -> String {
+    let mut m = new_on(jdk, "tests/guests/classes", "Pools", &[]);
+    if is_told {
+        m.add_option(&format!("-Xgcpolicy:{policy}")).unwrap();
+    }
+    printed(m)
+}
+
+fn real_pools(version: u32, policy: &str) -> String {
+    std::fs::read_to_string(format!("tests/guests/pools/semeru-{version}-{policy}.expected")).unwrap()
+}
+
+/// Under HotSpot's class library the beans come in another order, and one of its messages is another.
+#[test]
+fn the_beans_have_openj9s_pools_and_collections_with_hotspots_library_too() {
+    let lines = |text: &str| -> BTreeSet<String> {
+        text.lines().filter(|l| l.contains(": ") && !l.starts_with("java.lang.")).map(String::from).collect()
+    };
+    for policy in POLICIES {
+        let said = pools(Image::of_this_computer().unwrap(), policy, true);
+        assert_eq!(lines(&said), lines(&real_pools(21, policy)), "{policy}");
+    }
+}
+
+#[test]
+fn a_semerus_beans_tell_of_the_pools_and_collections_of_the_chosen_policy() {
+    for version in [21, 25] {
+        let Ok(home) = std::env::var(format!("SEMERU{version}")) else {
+            eprintln!("not run: no SEMERU{version}");
+            continue;
+        };
+        let jdk = Image::of(Path::new(&home)).unwrap();
+        for policy in POLICIES {
+            assert_eq!(pools(jdk.clone(), policy, true), real_pools(version, policy), "{version}, {policy}");
+        }
+        assert_eq!(pools(jdk, "gencon", false), real_pools(version, "gencon"), "{version}");
+    }
 }
 
 #[test]

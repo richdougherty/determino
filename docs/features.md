@@ -11,7 +11,7 @@
 | [Operating systems](#operating-systems) | 1 | 2 | 1 |  |  |
 | [Libraries and applications](software.md) | 126 |  |  |  |  |
 | [JVMs](#jvms) | 1 | 1 | 3 |  |  |
-| [Language and bytecode](#language-and-bytecode) | 9 |  |  | 1 |  |
+| [Language and bytecode](#language-and-bytecode) | 9 | 1 |  |  |  |
 | [Threads](#threads) | 7 |  |  |  |  |
 | [Memory and garbage collection](#memory-and-garbage-collection) | 5 |  | 1 |  |  |
 | [JDK standard library](#jdk-standard-library) | 14 | 4 | 4 |  |  |
@@ -20,7 +20,7 @@
 | [Network, clocks, and processes](#network-clocks-and-processes) | 8 | 1 |  |  | 1 |
 | [Scripting and execution control](#scripting-and-execution-control) | 10 |  | 1 |  |  |
 | [Automated schedule exploration](#automated-schedule-exploration) | 5 | 1 | 4 |  |  |
-| [Debuggers](#debuggers) | 11 | 2 | 4 |  |  |
+| [Debuggers](#debuggers) | 13 | 2 | 3 |  |  |
 | [Installation and startup](#installation-and-startup) | 7 | 1 | 5 |  |  |
 
 ## What comes next
@@ -112,7 +112,7 @@ JVM implementations whose behaviour is emulated where Java leaves it open or imp
 | ✅ | Custom class loaders |  |
 | ✅ | Reflection, method handles, VarHandle, proxies |  |
 | ✅ | Helpful NullPointerException messages |  |
-| ❔ | Preview features (`--enable-preview`) |  |
+| 🟡 | Preview features (`--enable-preview`) | compared with a real JVM: on JDK 21, string templates, unnamed variables, structured concurrency, and scoped values; on JDK 25, structured concurrency, stable values, and primitive types in patterns |
 
 ## Threads
 
@@ -154,7 +154,7 @@ Each has at least one program whose output matches a real JVM.
 | ✅ | Logging, JDBC |  |
 | ✅ | XML: parsers, XPath, signatures |  |
 | ✅ | Serialization |  |
-| 🟡 | Management beans | two memory pools only |
+| 🟡 | Management beans | no notifications of collections or thresholds |
 | ✅ | javac and JShell |  |
 | ✅ | Processes and signals | `java` runs normally; other programs run as [scripted programs](guides/started-programs.md) |
 | 🟡 | Naming (JNDI) | tried only without a server |
@@ -270,11 +270,12 @@ A single protocol is planned, so that every debugger supports the same features.
 | ✅ | Saying why a run stops: deadlock, end, time, or a wait that nothing ends | `why`, `World.rest()`, and `World.waits()`. [How](guides/debugger.md#see-why-a-run-stops) |
 | ✅ | Seeing what a move changed, who stored a value, and where an object was made | `changes`, `who`, `born`, and `tag`; changed lines are highlighted in the full-screen view. `World.changes_since()`, `World.last_writer()`, and `World.allocation_site()`. [How](guides/debugger.md#see-what-changed-and-who-changed-it) |
 | ✅ | Breakpoints on a field's writes and on thrown exceptions | `watch` and `catch`. [How](guides/debugger.md#set-breakpoints) |
-| ⬜ | Breakpoints on a thread blocking, and on a field's value changing |  |
+| ✅ | Breakpoints on a thread blocking, and on a field's value changing | `break blocks` and `watch changes` |
 | ✅ | Listing and doing faults: network, system calls, threads, processes, machines | `faults`, `partition`, `heal`, and the FAULTS list of the full-screen view. `World.faults()`. [How](guides/debugger.md#inject-faults) |
 | ✅ | A documented protocol, and a view in another process than the debugger | `--serve` and `--attach`. [The requests](reference/debug-protocol.md) |
 | ⬜ | The pages of the full-screen view and its FAULTS list in the VS Code extension | the extension has the World view and the debug console |
-| ⬜ | Faults that take time: latency and bandwidth of a link, slow name lookups, slow disk I/O |  |
+| ✅ | Faults that take time: latency of a link, slow disk, slow system calls such as name lookups |  |
+| ⬜ | Bandwidth of a link or a disk |  |
 | ✅ | VS Code and Debug Adapter Protocol editors | conditional, data, and exception breakpoints, stepping, reverse stepping, determino commands in the console, and a view of all threads and the memory each one sees, with buttons for what can happen next. [How](guides/vs-code.md) |
 | ⬜ | IntelliJ |  |
 | ✅ | Saving and sharing sessions | includes full history for stepping back on the same determino version. [How](guides/debugger.md#save-and-replay-a-session) |

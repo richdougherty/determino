@@ -4,13 +4,14 @@ use crate::disk::{letters, Disk, Place};
 use crate::jvm::Jvm;
 
 /// Of the options that say how a JVM does its work: these change nothing here.
-const NOTHING: [&str; 12] = [
+const NOTHING: [&str; 13] = [
     "-server",
     "-Xms",
     "-Xmn",
     "-Xshare:",
     "-Xint",
     "-Xbatch",
+    "-XX:+UnlockExperimentalVMOptions",
     "-XX:TieredStopAtLevel=",
     "-XX:+TieredCompilation",
     "-XX:-TieredCompilation",
@@ -20,7 +21,7 @@ const NOTHING: [&str; 12] = [
 ];
 
 pub(crate) fn does_nothing(option: &str) -> bool {
-    NOTHING.iter().any(|n| option.starts_with(n)) || is_collector(option)
+    NOTHING.iter().any(|n| option.starts_with(n))
 }
 
 /// A number of bytes as `-Xmx` has it: `64m`.
@@ -175,9 +176,4 @@ impl Jvm {
         new.directory = directory.into();
         Ok(new)
     }
-}
-
-/// Which collector there is makes no difference here.
-fn is_collector(option: &str) -> bool {
-    option.starts_with("-XX:+Use") && option.ends_with("GC")
 }

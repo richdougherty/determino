@@ -54,7 +54,7 @@ impl World {
             for (p, process) in (0..).zip(&machine.processes) {
                 for t in 0..process.threads.len() as u32 {
                     let r = machine.next_request(p, t)?;
-                    timer = timer.into_iter().chain(r.as_ref().and_then(|r| machine.timer(r))).min();
+                    timer = timer.into_iter().chain(r.as_ref().and_then(|r| machine.timer(p, t, r))).min();
                     nearly.extend(r.as_ref().and_then(|r| machine.nearly(r)));
                     if let Some(r) = r {
                         let ways = machine.ways(p, t, &r) as u32;
@@ -169,6 +169,10 @@ impl World {
                 if way >= machine.ways(p, t, &r) {
                     return Ok(false);
                 }
+                if machine.begins_to_wait_for_the_drive(p, t, &r) {
+                    machine.count_step(p, t);
+                    return Ok(true);
+                }
                 self.answers((m, p, t), r, way)?;
             }
             Step::Drain(m, p, t) => {
@@ -264,6 +268,17 @@ impl World {
                 }
                 self.answers((m, p, t), r, 0)?;
             }
+            Step::Delay(m, p, t, n) => {
+                let Some(machine) = self.machines.get_mut(m as usize) else { return Ok(false) };
+                if machine.system_call(p, t)?.is_none() {
+                    return Ok(false);
+                }
+                machine.delays(p, t, n);
+            }
+            Step::DiskLatency(m, n) => match self.machines.get_mut(m as usize) {
+                Some(m) => m.disk_latency = n,
+                None => return Ok(false),
+            },
             Step::Early(m, p, t) => {
                 let Some(machine) = self.machines.get_mut(m as usize) else { return Ok(false) };
                 if !machine.next_request(p, t)?.is_some_and(|r| machine.is_nearly_over(p, t, &r)) {

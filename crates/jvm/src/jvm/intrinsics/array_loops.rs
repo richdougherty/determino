@@ -125,12 +125,15 @@ impl Scan {
         let from = slots.len() - self.operands();
         let next = self.next(jvm, &slots[from..])?;
         if let Some((_, e, of)) = next {
+            // A Latin-1 character has no sign. So it is too if the load is put off.
+            let is_character = match self {
+                Scan::Hash => slots[from + 4] == 4,
+                _ => matches!(self, Scan::SameMixed | Scan::Apart) && e == Element::Byte,
+            };
+            let e = if is_character { Element::Unsigned } else { e };
             slots.promised(e);
-            let mut v = e.cut(answer.word()?);
+            let v = e.cut(answer.word()?);
             if self == Scan::Hash {
-                if slots[from + 4] == 4 {
-                    v &= 0xff;
-                }
                 slots.push(v);
                 let loaded = (v, slots.known(0));
                 slots.leave(1);
@@ -143,11 +146,10 @@ impl Scan {
                     (Scan::Differs, _) => 6,
                     _ => 4,
                 };
-                if matches!(self, Scan::SameMixed | Scan::Apart) && e == Element::Byte {
-                    v &= 0xff;
-                }
                 slots.set(from + to, v);
                 if self == Scan::Differs {
+                    // How many it has loaded isn't what was loaded, which may still be to come.
+                    slots.end();
                     slots.set(from + 7, slots[from + 7] + 1);
                 }
             }

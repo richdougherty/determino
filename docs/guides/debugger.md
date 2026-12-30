@@ -283,6 +283,7 @@ You also control external inputs to the current machine:
 | `tick 5`, `clock -3600` | Advance time by 5 seconds; set the wall clock back by an hour |
 | `power`, `kill`, `term` | Cut power and restart the machine; end the current thread's process immediately (`kill`), or ask it to terminate (`term`) |
 | `disk-space 2` | Restrict free disk space to two pages |
+| `disk-latency 0.05`, `delay 0.05` | Make every call that [waits for the drive](../reference/emulated/files.md#time-on-the-disk) take 50 milliseconds; or only the system call that the current thread stands before |
 | `open-files 64` | Limit each process to [64 open files and sockets](../reference/emulated/files.md#a-limit-on-open-files) |
 | `cut 1`, `mend 1` | Drop all traffic to and from machine 1; restore connectivity |
 | `latency 1 0.05` | Make traffic to and from machine 1 take 50 milliseconds each way |

@@ -1,0 +1,19 @@
+CodeHeap 'non-nmethods': Non-heap memory [CodeCacheManager] true false false true
+Metaspace: Non-heap memory [Metaspace Manager] true false false true
+CodeHeap 'profiled nmethods': Non-heap memory [CodeCacheManager] true false false true
+Compressed Class Space: Non-heap memory [Metaspace Manager] true false false true
+ZGC Old Generation: Heap memory [ZGC Minor Cycles, ZGC Major Cycles, ZGC Minor Pauses, ZGC Major Pauses] true true true true
+ZGC Young Generation: Heap memory [ZGC Minor Cycles, ZGC Major Cycles, ZGC Minor Pauses, ZGC Major Pauses] false true true true
+CodeHeap 'non-profiled nmethods': Non-heap memory [CodeCacheManager] true false false true
+CodeCacheManager: [CodeHeap 'profiled nmethods', CodeHeap 'non-nmethods', CodeHeap 'non-profiled nmethods'] false java.lang:type=MemoryManager,name=CodeCacheManager
+Metaspace Manager: [Metaspace, Compressed Class Space] false java.lang:type=MemoryManager,name=Metaspace Manager
+ZGC Minor Cycles: [ZGC Young Generation, ZGC Old Generation] true java.lang:type=GarbageCollector,name=ZGC Minor Cycles
+ZGC Minor Pauses: [ZGC Young Generation, ZGC Old Generation] true java.lang:type=GarbageCollector,name=ZGC Minor Pauses
+ZGC Major Cycles: [ZGC Young Generation, ZGC Old Generation] true java.lang:type=GarbageCollector,name=ZGC Major Cycles
+ZGC Major Pauses: [ZGC Young Generation, ZGC Old Generation] true java.lang:type=GarbageCollector,name=ZGC Major Pauses
+ZGC Minor Cycles=0 true; ZGC Minor Pauses=0 true; ZGC Major Cycles=0 true; ZGC Major Pauses=0 true; 
+ZGC Minor Cycles=0 true; ZGC Minor Pauses=0 true; ZGC Major Cycles=1 true; ZGC Major Pauses=8 true; 
+ZGC Minor Cycles=0 true; ZGC Minor Pauses=0 true; ZGC Major Cycles=2 true; ZGC Major Pauses=16 true; 
+true
+ZGC Old Generation 0 false 1000 true true
+java.lang.UnsupportedOperationException: CollectionUsage threshold is not supported

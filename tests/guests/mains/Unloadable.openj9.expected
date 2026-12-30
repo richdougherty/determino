@@ -1,0 +1,18 @@
+== Nowhere
+Error: Could not find or load main class Nowhere
+Caused by: java.lang.ClassNotFoundException: Nowhere
+== no.such.Name
+Error: Could not find or load main class no.such.Name
+Caused by: java.lang.ClassNotFoundException: no.such.Name
+== Orphan
+Error: Could not find or load main class Orphan
+Caused by: java.lang.NoClassDefFoundError: Gone
+== Short
+Error: LinkageError occurred while loading main class Short
+	java.lang.ClassFormatError: JVMCFRE113 unexpected EOF; class=Short, offset=60
+== Junk
+Error: LinkageError occurred while loading main class Junk
+	java.lang.ClassFormatError: JVMCFRE076 bad magic number; class=Junk, offset=0
+== Renamed
+Error: Could not find or load main class Renamed
+Caused by: java.lang.NoClassDefFoundError: Orphan (wrong name: Renamed)

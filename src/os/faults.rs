@@ -7,6 +7,7 @@ use crate::guest::{Answer, Bytes, IoTarget, NetCall, PathCall, Request, Stop};
 use crate::net::sockets::Kind;
 use crate::os::rules::rules;
 use crate::os::{flags, Machine, Program, System, Thing};
+use determino_base::clock::{Clock, Deadline};
 
 /// What a system call changes on the disk.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -99,6 +100,37 @@ impl Machine {
         }
         let r = self.next_request(p, t)?.filter(|r| !usual_errors(self.system, r).is_empty());
         Ok(r.filter(|r| process.memory.at_rest(t) && !self.is_held_up(p, t, r)))
+    }
+
+    /// The system call that the thread stands before takes so long from now on, and does its work then: 0 for at once.
+    pub(crate) fn delays(&mut self, p: u32, t: u32, nanoseconds: u64) {
+        let now = self.clocks.read(&self.counter, Clock::Monotonic);
+        let at = now.saturating_add(i64::try_from(nanoseconds).unwrap_or(i64::MAX));
+        self.processes[p as usize].delays.insert(t, Deadline { clock: Clock::Monotonic, at });
+    }
+
+    /// Whether this call comes back only when the drive has done something: a sync, or a write to a file that was opened to
+    /// be safe with each. All others are the page cache's.
+    fn waits_for_the_drive(&self, p: u32, r: &Request) -> bool {
+        match r {
+            Request::Sync { .. } | Request::SyncMapped { .. } => true,
+            Request::Write { fd, .. } => {
+                let open = self.processes[p as usize].number(*fd).and_then(|n| self.open.get(&n));
+                open.is_some_and(|o| o.flags & flags::ALL_SAFE != 0 && matches!(o.place(), Some(Place::Node(_))))
+            }
+            _ => false,
+        }
+    }
+
+    /// Whether the thread has just begun such a call, on a machine whose drive takes its time.
+    pub(crate) fn begins_to_wait_for_the_drive(&mut self, p: u32, t: u32, r: &Request) -> bool {
+        let begins = self.disk_latency > 0
+            && !self.processes[p as usize].delays.contains_key(&t)
+            && self.waits_for_the_drive(p, r);
+        if begins {
+            self.delays(p, t, self.disk_latency);
+        }
+        begins
     }
 
     /// The errors that this call can well have on such a system, the likeliest first. A script may name others.

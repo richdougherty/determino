@@ -283,6 +283,27 @@ fn on_arm_a_search_waits_for_the_byte_it_looks_at() {
     assert_eq!(w.console(0), include_str!("../guests/Scans.expected"));
 }
 
+/// `Arrays.mismatch` and `equals` load from both arrays before they compare. If the first load is put off, the second is made all
+/// the same, and equal arrays are equal.
+#[test]
+fn on_arm_a_comparison_loads_from_both_arrays_though_the_first_load_is_put_off() {
+    let mut w = java("ComparedBeside", Memory::named("arm").unwrap());
+    let to =
+        |method: &str| Run { only: vec![MAIN], points: vec![(vec![], Point::Method(method.into()))], ..Run::default() };
+    w.run(&to("ComparedBeside.compare")).unwrap();
+    let mut later = 0;
+    for _ in 0..10 {
+        w.run(&to("jdk.internal.util.ArraysSupport.vectorizedMismatch")).unwrap();
+        while !w.run_until(MAIN, "load byte[]").unwrap() {
+            w.must_step(Step::Settle(0)).unwrap();
+        }
+        later += w.step(Step::Later(0, 0, 0)).unwrap() as u32;
+    }
+    assert_eq!(later, 10);
+    w.run_cooperative(u64::MAX).unwrap();
+    assert_eq!(w.console(0), "0 wrong\n");
+}
+
 /// The next element's load is made from where the copy began, and not from the element before it.
 #[test]
 fn on_arm_a_copys_next_load_is_not_made_from_the_one_before() {

@@ -1,12 +1,14 @@
 //! Where the stack, the heap or the system's threads end.
 
 use crate::support::*;
-use determino::drive::{Point, Run};
+use determino::drive::{java_machine_on, Point, Run};
+use determino::jvm::image::Image;
 use determino::jvm::limits::Fails;
 use determino::memory::Memory;
 use determino::os::Body;
 use determino::world::{Step, World};
 use std::collections::BTreeSet;
+use std::path::Path;
 
 /// What `Deep` says of an act of this name if one thing in it fails: each that can in turn, and at last none.
 fn with_each_failing(w: &World, name: &str, what: Fails) -> BTreeSet<String> {
@@ -231,4 +233,42 @@ fn a_program_is_told_how_much_memory_it_uses_with_a_limit_and_without() {
         w.run_cooperative(u64::MAX).unwrap();
         assert_eq!(w.console(0), "true\n".repeat(15), "{heap}");
     }
+}
+
+/// What `Pools` prints on a machine with this option for its collector.
+fn pools(jdk: Image, options: &[&str], processors: u32) -> String {
+    let mut m = java_machine_on(jdk, "a", Memory::plain(), Path::new(CLASSES), None, "Pools").unwrap();
+    m.set_processors(processors);
+    options.iter().for_each(|o| m.add_option(o).unwrap());
+    let mut w = World::default();
+    w.add(m);
+    let mut w = start(w);
+    w.run_cooperative(u64::MAX).unwrap();
+    w.console(0)
+}
+
+fn real_pools(name: &str) -> String {
+    std::fs::read_to_string(format!("tests/guests/pools/{name}.expected")).unwrap()
+}
+
+#[test]
+fn the_beans_tell_of_the_pools_and_collections_of_the_chosen_collector() {
+    let mut jdks = vec![(21, Image::of_this_computer().unwrap())];
+    let home = std::env::var("JDK25").unwrap_or("/usr/lib/jvm/java-25-openjdk-amd64".into());
+    jdks.extend(Image::of(Path::new(&home)).ok().map(|i| (25, i)));
+    for (version, jdk) in jdks {
+        for collector in ["Serial", "Parallel", "G1", "Shenandoah", "Z", "Epsilon"] {
+            let option = format!("-XX:+Use{collector}GC");
+            let name = format!("{version}-{collector}");
+            assert_eq!(pools(jdk.clone(), &[&option], 4), real_pools(&name), "{name}");
+        }
+    }
+}
+
+#[test]
+fn without_an_option_the_collector_hangs_on_how_many_processors_there_are() {
+    let jdk = Image::of_this_computer().unwrap();
+    assert_eq!(pools(jdk.clone(), &[], 4), real_pools("21-G1"));
+    assert_eq!(pools(jdk.clone(), &[], 1), real_pools("21-Serial"));
+    assert_eq!(pools(jdk, &["-XX:+UseZGC", "-XX:+ZGenerational"], 1), real_pools("21-ZGenerational"));
 }
