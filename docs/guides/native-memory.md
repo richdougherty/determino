@@ -137,7 +137,7 @@ use after free by reader in Page.first(Page.java:13)
 
 An access to a freed block then uses its old contents, and a wrong free does nothing. An access outside every block, or to an unmapped address, still stops the run: the program cannot continue in a defined way.
 
-Each error has the address, the size, the thread with its calls, and the block with the places where it was allocated and freed.
+Each error has the address, the size, the thread with its calls, and the block with the places where it was allocated and freed. `print(error)` prints the message that a stopped run has. An access that a loop repeats is one error, whose `count` says how often it occurred.
 
 ## Find reads of uninitialized memory
 
@@ -198,5 +198,74 @@ Page.close:19
 A block that is still listed when the program is done with it is a leak: compare the lists from two moments. `print(jvm.look("native"))` shows the blocks and the errors as text.
 
 In Java, use `machine.checkNativeMemory(goesOn, reuseAddresses, uninitializedReads)`, `machine.nativeBlocks()`, `Point.freesMemory(address)`, and catch `NativeMemoryException`. In the debugger, use `native-memory report reuse uninitialized`, `info native`, and `break frees memory`.
+
+## Free memory while a method still uses it
+
+An object can own a block that its `Cleaner` or finalizer frees. If a method reads the address from a field and then no longer uses the object, the garbage collector can collect the object while the method is still running, and the block is freed under it. `Reference.reachabilityFence(this)` at the end of the method prevents this. This `Owner` class forgets it:
+
+```java
+import java.lang.ref.Cleaner;
+
+public class Owner {
+    static final Cleaner CLEANER = Cleaner.create();
+    final long address = Page.UNSAFE.allocateMemory(64);
+
+    Owner() {
+        long at = address;
+        Page.UNSAFE.putLong(at, 7);
+        CLEANER.register(this, () -> Page.UNSAFE.freeMemory(at));
+    }
+
+    long sum() {
+        long at = address;
+        long sum = 0;
+        int i = 0;
+        do {
+            sum += Page.UNSAFE.getLong(at + 8 * i);
+        } while (++i < 8);
+        return sum;
+    }
+
+    public static void main(String[] args) {
+        System.out.println(new Owner().sum());
+    }
+}
+```
+
+The point `dead_local("Owner")` stops the thread where it has an `Owner` only in a local variable that nothing reads again, and where a real JVM could collect. The script then releases the variable, collects, and lets the cleaner run. `seconds=1` ends that run, because the cleaner's thread waits by the clock for more to do:
+
+```python
+world = determino.World()
+jvm = world.java("classes", "Owner", gc=True)
+main = jvm.main.until("Owner.sum")
+main.until(determino.dead_local("Owner"))
+for local in main.dead_locals:
+    print(local.name, "in", local.method, "at a safepoint:", local.safepoint)
+    main.clear_local(local)
+jvm.flush_stores()
+jvm.collect()
+world.run(hold=main, seconds=1)
+try:
+    world.run()
+except determino.NativeMemoryError as e:
+    print(str(e).splitlines()[0])
+```
+
+On JDK 21, this prints:
+
+```text
+args in Owner.main([Ljava/lang/String;)V at a safepoint: loop back edge
+this in Owner.sum()J at a safepoint: loop back edge
+native memory error: use after free: load of 8 bytes at 458520, offset 8 in the block of 64 bytes at 458512
+```
+
+On JDK 25, `Unsafe.getLong` first checks whether it is allowed, so there is a safepoint before the first load.
+
+`local.safepoint` follows the rules of the JVM in use:
+
+- **HotSpot** releases such a variable only in compiled code. The interpreter keeps it until the method returns or the variable is overwritten. Compiled code can stop for a collection at a call that is not inlined, at the back edge of a loop, at a return, at an allocation, when it enters a monitor, and when it falls back to the interpreter (`uncommon trap`, in code compiled by C2). There is no safepoint between other instructions. `return UNSAFE.getLong(address)` is therefore safe: nothing can stop the thread between reading the field and reading the memory.
+- **OpenJ9** releases such a variable in the interpreter as well. It can stop at the start of each called method, at a loop's back edge, at an allocation, and when it enters a monitor. `UNSAFE.getLong(address)` calls a Java method of `sun.misc.Unsafe`, so an object can be collected there. A collection in the world ignores these variables without `clear_local`.
+
+If `local.safepoint` is None, a real JVM cannot collect at that step. If the point is never reached, no step of this run lets it.
 
 See [memory outside the heap](../reference/emulated/jvm.md#memory-outside-the-heap) for what is exact and what is simpler.

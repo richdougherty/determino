@@ -34,6 +34,7 @@ Of the test programs, about 80 print on each Semeru exactly what they print on t
 | Memory pools and collectors in the management beans | Those of the garbage collection policy, chosen with `-Xgcpolicy:`: `gencon` (the default), `optthruput`, `optavgpause`, `balanced`, `metronome` or `nogc`. One `System.gc()` counts as two collections. | Those of the chosen [collector](jvm.md), such as `-XX:+UseG1GC`. |
 | Notifications of collections and thresholds | Usage thresholds are compared only as a collection begins and ends. A notification is sent when the usage crosses the threshold, not at every collection above it. The causes are OpenJ9's, such as `Java code has requested a System.gc()`. On a Semeru JDK they come from the thread `MemoryMXBean notification dispatcher`, which starts with the first listener. | Usage thresholds are also compared when they are set. A collection usage threshold notifies at every collection that leaves more than it. |
 | Hash codes | Can be below 0. | Never below 0. |
+| `Class.getField` and `getFields` on a Semeru JDK | The fields of all superclasses come before those of interfaces. | A class's interfaces come before its superclass. |
 | Methods and constructors via reflection | In class file order. | In a different order. |
 | Thread IDs | `main` is 2; the next is 24. | `main` is 1. |
 | `java.vm.name` and others | Eclipse OpenJ9 VM | |
@@ -67,7 +68,7 @@ Loops:
 
 Calls, objects and monitors:
 
-- A call's method can be taken in, up to 30 calls deep. A virtual call's method is taken in if the classes linked so far have one method for it.
+- A call's method can be taken in, up to 30 calls deep. A virtual call's method is taken in if the classes linked so far have one method for it. Otherwise a script names the class, as in `receiver="DirectByteBuffer"`, and objects of other classes get a call. The methods of a `ByteBuffer` are then [inlined down to the access](compiler.md#buffers-and-memory-segments).
 - A new object that never leaves its method has no monitor taken, and accesses to its fields are plain.
 - Two regions of one monitor can be one, and a region inside another of the same monitor can go. See [Joined regions](#joined-regions).
 - A static final field of an initialized class is a constant, except those of `System`.

@@ -252,6 +252,16 @@ public class Moves {
         volatile int v;
     }
 
+    static final class OwnNested extends Move {
+        int a() { Holds h = new Holds(); h.mine = new Mine(); x = 1; h.mine.v = 2; return y + h.mine.v; }
+        int b() { y = 1; VarHandle.fullFence(); return x; }
+        public static void main(String[] args) throws Exception { new OwnNested().run(new OwnNested()); }
+    }
+
+    static final class Holds {
+        Mine mine;
+    }
+
     static final class Publishes extends Move {
         int a() { box = new Shapes.Box(1); return 0; }
         int b() { Shapes.Box o = box; return o == null ? 2 : o.in; }

@@ -33,6 +33,8 @@ pub enum Ended {
     Long,
     /// Whoever drives was asked and wanted the end ([`World::set_stop_check`]).
     Interrupted,
+    /// This thread is in a native method that a script plays: whoever plays it says what it does now ([`World::native_call`]).
+    Native(Who),
     /// A scripted process was woken from its wait ([`World::scripted_waits`]): whoever plays it says what it does now.
     Scripted(Who),
 }
@@ -595,6 +597,9 @@ impl<'r, 't, 'p> Runner<'r, 't, 'p> {
                 }
                 self.n += drained;
                 if drained == 0 {
+                    if world.process(who).memory.at_rest(who.2) && world.native_call(who).is_some() {
+                        return Ok(Some(Ended::Native(who)));
+                    }
                     break;
                 }
                 continue;

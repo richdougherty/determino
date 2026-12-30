@@ -287,7 +287,7 @@ Use these commands and Python APIs to control and inspect buffered stores:
 - `drain N` lets thread `N`'s buffered stores reach memory.
 - `flush` lets all threads' buffered stores reach memory.
 - `execute STEP` lets a single buffered store reach memory.
-- In a script, call `jvm.views("Dekker.x")` to inspect `.in_memory`, or per-thread `["b"].may_load` and `.on_its_way`.
+- In a script, call `jvm.views("Dekker.x")` to inspect `.in_memory`, or per-thread `["b"].may_load` and `.pending_stores`.
 
 ## Step backwards in time
 

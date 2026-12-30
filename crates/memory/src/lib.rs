@@ -301,6 +301,11 @@ impl Memory {
         }
     }
 
+    /// Whether each thread has a view of its own of what was stored, also while that is set aside.
+    pub fn has_views(&self) -> bool {
+        matches!(self.own(), Backend::Views(_))
+    }
+
     pub fn is_in_order(&self) -> bool {
         self.aside.is_some()
     }
@@ -525,6 +530,53 @@ impl Memory {
     /// The kernel changes a file that is mapped here, for a thread of this process or for another process.
     pub fn kernel_stores(&mut self, thread: Option<u32>, at: u64, bytes: &[u8]) {
         self.stores_at_once(thread, at, bytes, Space::put_by_kernel);
+    }
+
+    /// Another process changed a file that is mapped here: a load may still see what was there before.
+    pub fn other_process_stores(&mut self, at: u64, bytes: &[u8]) {
+        if matches!(self.backend, Backend::Views(_)) {
+            return self.kernel_stores(None, at, bytes);
+        }
+        for (a, b) in pieces(at, bytes) {
+            let (part, value) = (Bytes::of(a, b.len() as u8), number_of(b));
+            let last = |cell| number(&self.space, 8 * cell, 8) as u64;
+            match &mut self.backend {
+                Backend::Arm { arm, .. } => arm.stored_elsewhere(part, value, last(part.cell)),
+                Backend::Power { power, .. } => power.stored_elsewhere(part, value, &last),
+                _ => break,
+            }
+            self.space.put_by_kernel(a, b);
+        }
+        self.space.put_by_kernel(at, bytes);
+    }
+
+    /// Another process has mapped a file that this one has, so that one more thread or more stores there.
+    pub fn shares_files(&mut self) {
+        let from = self.space.first_of_files() / 8;
+        let space = &self.space;
+        match self.aside.as_deref_mut().unwrap_or(&mut self.backend) {
+            Backend::Arm { arm, .. } => arm.shares_from(from),
+            Backend::Power { power, .. } => power.shares_from(from, &|cell| number(space, 8 * cell, 8) as u64),
+            Backend::Views(v) => v.several = true,
+            _ => {}
+        }
+        self.settles();
+    }
+
+    /// Whether an atomic instruction is between its load and its store in a mapped file.
+    pub fn is_within_a_swap_of_a_file(&self) -> bool {
+        matches!(&self.backend, Backend::Arm { arm, .. } if arm.keeps_any(self.space.first_of_files() / 8))
+    }
+
+    /// The thread called the kernel, which waits for other processes, or has a lock with them: it sees what they had
+    /// stored to mapped files by then.
+    pub fn calls_kernel(&mut self, thread: u32) {
+        match &mut self.backend {
+            Backend::Arm { arm, .. } => arm.sees_elsewhere(thread),
+            Backend::Power { power, .. } => power.sees_elsewhere(thread),
+            Backend::Views(v) => v.sees_elsewhere(thread),
+            _ => {}
+        }
     }
 
     /// Whoever looks at the world from outside puts these there, for all threads at once: no load gives what was there before.

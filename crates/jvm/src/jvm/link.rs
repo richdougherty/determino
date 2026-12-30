@@ -145,6 +145,26 @@ impl Jvm {
         found.is_some_and(|m| m.flags & NATIVE != 0)
     }
 
+    /// The method that makes and throws an exception of a class that the class of this method knows by that name.
+    pub(crate) fn thrower_for(&mut self, method: u32, class: &str, message: Option<String>) -> u32 {
+        let by = self.methods[method as usize].class;
+        let own = self.thrower(class, message.clone());
+        let name = format!("throw {class} {message:?} for {by}");
+        if let Some(m) = self.method_names.get(name.as_str()) {
+            return *m;
+        }
+        // What it refers to is found once for each place in the code.
+        let code = self.methods[own as usize].code.clone();
+        let code = code.into_iter().map(|i| match i {
+            Ins::Find(r) => self.refer(self.refs[r as usize].clone()),
+            i => i,
+        });
+        let code = code.collect();
+        let made = self.made(&name, 0, 0, code);
+        self.methods[made as usize].class = by;
+        made
+    }
+
     /// The method that makes and throws one of the JVM's own exceptions.
     pub(crate) fn thrower(&mut self, class: &str, message: Option<String>) -> u32 {
         let name = format!("throw {class} {message:?}");
@@ -1033,6 +1053,16 @@ impl Jvm {
         let is_recorder = m.name.starts_with("jdk/jfr/internal/JVM.");
         // `Net`: see tests/guests/Net.java.
         if m.flags & NATIVE != 0 && (is_recorder || !self.is_jdks(m.class) && !m.name.starts_with("Net.")) {
+            if !self.libraries.is_empty() && !is_recorder {
+                let gives = types(&m.name[m.name.find('(').unwrap_or(0)..]).1;
+                let ends = match gives {
+                    "V" => Ins::Return,
+                    gives if wide(gives) => Ins::ReturnWide,
+                    _ => Ins::ReturnValue,
+                };
+                self.methods[id as usize].code = vec![Ins::Native, ends];
+                return Ok(());
+            }
             // No library can be loaded that has it.
             let throw = self.native_missing(m.class, &m.name);
             self.methods[id as usize].code = vec![Ins::Call(throw)];

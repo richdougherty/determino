@@ -499,24 +499,82 @@ impl Jvm {
         Call(m)
     }
 
-    /// The same of a public field, or null. Those of an interface are found before those of the class above.
-    fn inherited_field(&mut self) -> Ins {
-        let name = "the JVM's search for a field, inherited ones too";
-        if let Some(m) = self.method_names.get(name) {
-            return Call(*m);
+    /// A class, those above it, and then the interfaces of all of them: its own as it names them, each before those that it
+    /// extends, and then those that the class above has.
+    fn walk_of_fields(&self, c: u32) -> Vec<u32> {
+        let mut above = vec![];
+        let mut next = Some(c);
+        while let Some(k) = next {
+            above.push(k);
+            next = self.classes[k as usize].above;
         }
-        let m = self.made(name, 2, 5, vec![]);
-        let find = self.finds_member(FIELD);
-        let mut code = Code::new(&[Local(0), CheckClass, Const(1), FieldsOf, Local(1), Const(0), Const(0), find]);
-        code.add(&[SetLocal(2), Local(2), If(self::If::Ne, label(2))]);
-        code.add(&[Local(0), AboutClass(About::Interfaces), SetLocal(3), Const(0), SetLocal(4)]).mark(0);
-        code.add(&[Local(4), Local(3), Length, IfTwo(self::If::Ge, label(1))]);
-        code.add(&[Local(3), Local(4), GetElement(Element::Reference), Local(1), Call(m), SetLocal(2), Inc(4, 1)]);
-        code.add(&[Local(2), If(self::If::Eq, label(0)), Goto(label(2))]).mark(1);
-        code.add(&[Local(0), Superclass, SetLocal(0), Local(0), If(self::If::Eq, label(2))]);
-        code.add(&[Local(0), Local(1), Call(m), SetLocal(2)]).mark(2).add(&[Local(2), ReturnValue]);
-        self.methods[m as usize].code = code.end();
-        Call(m)
+        let mut interfaces = vec![];
+        for k in above.iter().rev() {
+            let mut own = vec![];
+            for i in self.classes[*k as usize].interfaces.iter() {
+                self.adds_interfaces(*i, &interfaces, &mut own);
+            }
+            own.append(&mut interfaces);
+            interfaces = own;
+        }
+        above.extend(interfaces);
+        above
+    }
+
+    fn adds_interfaces(&self, i: u32, there: &[u32], to: &mut Vec<u32>) {
+        if !there.contains(&i) && !to.contains(&i) {
+            to.push(i);
+            for above in self.classes[i as usize].interfaces.iter() {
+                self.adds_interfaces(*above, there, to);
+            }
+        }
+    }
+
+    /// The method for [`Ins::InheritedFields`]: it gives an array of them all, or, with the name in local 0, the first.
+    pub(crate) fn inherited_fields(&mut self, c: u32, named: bool) -> u32 {
+        let what = if named { "search of an inherited field" } else { "inherited fields" };
+        let name = format!("the JVM's {what} of {} ({c})", self.classes[c as usize].name);
+        if let Some(m) = self.method_names.get(name.as_str()) {
+            return *m;
+        }
+        let is_public = |j: &Jvm, k: u32| {
+            j.classes[k as usize].file.as_ref().map_or(0, |f| f.fields.iter().filter(|f| f.flags & 1 != 0).count())
+        };
+        let walk: Vec<_> =
+            self.walk_of_fields(c).into_iter().map(|k| (k, is_public(self, k))).filter(|w| w.1 > 0).collect();
+        let mut code = Code::new(&[]);
+        if named {
+            let find = self.finds_member(FIELD);
+            for (k, _) in walk {
+                let own = self.fields_of(k, true);
+                code.add(&[
+                    Call(own),
+                    Local(0),
+                    Const(0),
+                    Const(0),
+                    find,
+                    Dup(1, 0),
+                    If(self::If::Ne, label(0)),
+                    Pop(1),
+                ]);
+            }
+            code.add(&[Const(0)]).mark(0);
+        } else {
+            let all = walk.iter().map(|w| w.1 as i64).sum();
+            code.add(&[Const(all), self.refer(Ref::NewArray(format!("[L{FIELD};")))]);
+            let mut at = 0;
+            for (k, n) in walk {
+                let own = self.fields_of(k, true);
+                code.add(&[Call(own), SetLocal(0)]);
+                for i in 0..n as i64 {
+                    let one = [Local(0), Const(i), GetElement(Element::Reference), PutElement(Element::Reference)];
+                    code.add(&[Dup(1, 0), Const(at)]).add(&one);
+                    at += 1;
+                }
+            }
+        }
+        let code = code.add(&[ReturnValue]).end();
+        self.made(&name, named as u32, 1, code)
     }
 
     /// Puts the public methods that the class in local 0 has or inherits, the static ones or the others, into the array in
@@ -631,10 +689,8 @@ impl Jvm {
                 let all = [Local(0), CheckClass, Const(0), FieldsOf, Local(1), Const(0), Const(0), find];
                 self.or_no_such_field(&all)
             }
-            "getFieldImpl" => {
-                let find = self.inherited_field();
-                self.or_no_such_field(&[Local(0), Local(1), find])
-            }
+            "getFieldsImpl" => vec![Local(0), CheckClass, InheritedFields { named: false }, ReturnValue],
+            "getFieldImpl" => self.or_no_such_field(&[Local(1), Local(0), CheckClass, InheritedFields { named: true }]),
             "getDeclaredMethodImpl" => {
                 vec![Local(0), Local(1), Local(2), Local(4), self.next_method(), ReturnValue]
             }

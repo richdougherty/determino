@@ -692,6 +692,7 @@ impl Evaluator<'_> {
         if let Some((_, v)) = self.names.iter().find(|n| n.0 == name) {
             return Ok(Some(match v {
                 Given::Text(t) => V::Text(t.clone()),
+                Given::Bytes(_) => return Err(format!("{name}: bytes cannot be used in an expression")),
                 Given::Value(Value::Truth(b)) => V::Primitive(b'Z', *b as i64),
                 Given::Value(Value::Char(c)) => V::Primitive(b'C', *c as i64),
                 Given::Value(Value::Whole(n)) => V::Primitive(if i32::try_from(*n).is_ok() { b'I' } else { b'J' }, *n),

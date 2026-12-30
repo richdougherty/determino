@@ -69,6 +69,9 @@ pub enum Point {
     Allocates(Option<u64>),
     /// Before it frees the block at this address, or any; or takes such a mapping away. The address may be a wrong one.
     Frees(Option<u64>),
+    /// At a safepoint, while the thread has an object of this class, or of one below it, only in locals that nothing reads
+    /// again. Without a name: any object.
+    DeadLocal(String),
     /// Before a load, a store, a swap, a system call or a free that has to do with the block at this address, or with any.
     UsesMemory(Option<u64>),
     /// Wherever it stands.
@@ -171,6 +174,7 @@ impl Point {
             ["blocks"] => Point::Blocks(String::new()),
             ["blocks", class] => Point::Blocks(class.into()),
             ["file", path] => Point::ChangesFile(path.into()),
+            ["dead", "local", class] => Point::DeadLocal(class.into()),
             [does @ ("allocates" | "frees" | "uses"), "memory", n] => {
                 let n = if n.is_empty() { Ok(None) } else { n.parse().map(Some) };
                 let n = n.map_err(|_| format!("{does} memory: expected a number"))?;
@@ -242,6 +246,9 @@ impl Point {
         }
         if let Some(path) = after("changes").and_then(|t| t.strip_prefix("file")).filter(|p| starts_a_word(p)) {
             return words(&["file", path.trim()]);
+        }
+        if let Some(class) = after("dead").and_then(|t| t.strip_prefix("local")).filter(|p| starts_a_word(p)) {
+            return words(&["dead", "local", class.trim()]);
         }
         for does in ["allocates", "frees", "uses"] {
             if let Some(n) = after(does).and_then(|t| t.strip_prefix("memory")).filter(|p| starts_a_word(p)) {
@@ -364,7 +371,7 @@ impl Point {
     /// [`Point::within`] marks, or not at all.
     pub(super) fn is_at_marks(&self) -> (bool, bool) {
         match self {
-            Point::Next { .. } | Point::New(_) | Point::Any => (false, false),
+            Point::Next { .. } | Point::New(_) | Point::DeadLocal(_) | Point::Any => (false, false),
             Point::Place(..) | Point::Text(_) | Point::UsesMemory(_) => (true, false),
             _ => (true, true),
         }
@@ -431,6 +438,20 @@ impl Point {
         if let Point::Begins(name) = self {
             let new = matches!(&process.threads[who.2 as usize].body, Body::Jvm(t) if !t.has_begun());
             return Ok(new && (name.is_empty() || world.thread_name(who).as_ref() == Some(name)));
+        }
+        if let Point::DeadLocal(wanted) = self {
+            let (Some(jvm), Some((method, at))) = (process.jvm(), process.stands_in(who.2)) else { return Ok(false) };
+            // Most instructions are no such place.
+            if !jvm.may_be_a_safepoint(method, at) {
+                return Ok(false);
+            }
+            let wanted = wanted.replace('/', ".");
+            let is_one = |object: u32| {
+                let Some(at) = jvm.place_of_object(object) else { return false };
+                let own = jvm.class_of(at).map(|c| told(&c.name)).unwrap_or_default();
+                std::iter::once(own).chain(jvm.above(at as u64)).any(|name| is_class(&name, &wanted))
+            };
+            return Ok(process.collectible_locals(who.2).iter().any(|i| wanted.is_empty() || is_one(i.object)));
         }
         if let Point::New(wanted) = self {
             let (Some((method, at)), Some(jvm)) = (process.stands_in(who.2), process.jvm()) else { return Ok(false) };
@@ -694,6 +715,7 @@ mod tests {
             ("allocates memory", Point::Allocates(None)),
             ("allocates memory 1024", Point::Allocates(Some(1024))),
             ("frees memory 455248", Point::Frees(Some(455248))),
+            ("dead local Page", Point::DeadLocal("Page".into())),
             ("uses memory 455248", Point::UsesMemory(Some(455248))),
             ("store Till.balance", place("Till.balance", "store")),
             ("try lock Till", place("Till", "try lock")),

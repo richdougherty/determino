@@ -524,6 +524,25 @@ impl Graph<'_> {
     }
 
     /// A load whose value the thread has already: by a store of its own, or by an equal load.
+    /// Each load from an object that stays becomes what the thread itself has stored there last, where that is one store:
+    /// only to find out which objects are where, as the code may still load it.
+    pub(super) fn takes_what_objects_were_given(&mut self, jvm: &Jvm) -> Result<(), Stop> {
+        loop {
+            let given = |n: &N| {
+                let Op::Load(_, s) = self.nodes[*n].op else { return None };
+                let store = &self.nodes[*self.nodes[*n].states.first()?];
+                let is_its = s.own != 0 && matches!(store.op, Op::Store(_, of) if of == s);
+                is_its.then(|| (*n, *store.of.last().expect("what is stored")))
+            };
+            let by: BTreeMap<N, N> = self.alive().iter().filter_map(given).collect();
+            if by.is_empty() {
+                return Ok(());
+            }
+            self.replace(&by);
+            self.tidy(jvm)?;
+        }
+    }
+
     fn load_goes(&mut self, jvm: &Jvm, draw: &mut Draw, refused: &mut BTreeSet<(N, N)>) -> Result<bool, Stop> {
         let alive = self.alive();
         let loads: Vec<N> = alive.into_iter().filter(|n| matches!(self.nodes[*n].op, Op::Load(..))).collect();

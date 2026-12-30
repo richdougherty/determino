@@ -221,7 +221,8 @@ pub const DIFFERENCES: &[Difference] = &[
     row(Yes, "a class that a sealed one doesn't permit: the message", "cannot inherit from sealed class", "says why"),
     row(Yes, "Object.wait(-1): the trace's first line", "Object.wait0", "Object.wait"),
     row(Yes, "ScopedMemoryAccess.closeScope0", "says whether no thread was inside", "throws in the thread that is inside"),
-    row(No, "ThreadSnapshot.create, VectorSupport.getCPUFeatures", "not there", "new"),
+    row(No, "ThreadSnapshot.create", "not there", "new"),
+    row(Yes, "VectorSupport.getCPUFeatures", "not there", "new"),
     row(Yes, "PhantomReference.clear0", "Reference's", "one of its own, that does the same"),
 ];
 

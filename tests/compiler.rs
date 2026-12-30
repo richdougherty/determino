@@ -321,7 +321,8 @@ fn outcomes(mut w: World) -> BTreeSet<String> {
     for t in [A, B] {
         assert!(w.run_until(t, "$").unwrap());
         // Its lambda's own calls name the class as well.
-        while ![" Moves$", " Handled$", " Directly$"].iter().any(|c| w.describe(step(t)).contains(c)) {
+        while ![" Moves$", " Handled$", " Directly$", " BufferAccess$"].iter().any(|c| w.describe(step(t)).contains(c))
+        {
             w.must_step(step(t)).unwrap();
         }
     }
@@ -832,12 +833,13 @@ fn c2s_atomic_adds_give_what_javas_loops_do() {
     assert_eq!(w.console(0).trim(), format!("4 {}", (1i64 << 40) + 4));
 }
 
-const EVERY: [About; 14] = [
+const EVERY: [About; 15] = [
     About::Loop,
     About::Poll,
     About::Branch,
     About::Call,
     About::Nested,
+    About::Receiver,
     About::Load,
     About::Store,
     About::Leaves,
@@ -935,6 +937,9 @@ fn what_nobody_else_can_come_by_orders_nothing() {
     gives("OwnLock", "a", &[About::Next, About::Place], &["0,0 11", "0,1 11", "1,0 11", "1,1 11"]);
     gives("OwnVolatile", "", &[], &["2,1 11", "3,0 11", "3,1 11"]);
     gives("OwnVolatile", "a", &[About::Next, About::Place], &["2,0 11", "2,1 11", "3,0 11", "3,1 11"]);
+    // One that only another such object has.
+    gives("OwnNested", "", &[], &["2,1 11", "3,0 11", "3,1 11"]);
+    gives("OwnNested", "a", &[About::Next, About::Place], &["2,0 11", "2,1 11", "3,0 11", "3,1 11"]);
 }
 
 /// Two regions become one, and then what is in them can swap.
@@ -1559,4 +1564,105 @@ fn each_method_of_a_package_of_the_jdk_is_compiled_or_refused() {
 fn a_load_goes_round_two_loops_no_more_than_once() {
     assert!(each_method_is_compiled("java/util/Scanner$PatternLRUCache", "hotspot", "x86") > 0);
     assert!(each_method_is_compiled("java/util/Scanner$PatternLRUCache", "openj9", "arm") > 0);
+}
+
+/// The way that takes in the method of this class, if there is one; `others`: with a call for objects of other classes.
+fn receiver(what: &str, class: &str, others: bool) -> u32 {
+    let class = if others { format!("{class} or a call") } else { class.into() };
+    let all = &what[what.rfind(": 1 ").unwrap() + 2..];
+    let way = all.split(", ").find_map(|way| way.split_once(' ').filter(|(_, of)| *of == class));
+    way.map_or(0, |(n, _)| n.parse().unwrap())
+}
+
+/// The ways of a method that takes in all that it calls, for objects of this class.
+fn all_of(class: &'static str, others: bool, next: u32, place: u32) -> impl Fn(&Choice) -> u32 {
+    move |c| match c.about {
+        About::Receiver => receiver(&c.what, class, others),
+        About::Nested => 1,
+        About::Next => next,
+        About::Place => place,
+        _ => 0,
+    }
+}
+
+/// With C2 or OpenJ9's compiler, and what it calls taken in.
+fn with_buffers(jvm: &str, name: &str, class: &'static str, others: bool) -> BTreeSet<String> {
+    let mut found = BTreeSet::new();
+    for (next, place) in [(0, 0), (1, 0), (0, 1), (1, 1), (0, 2)] {
+        let mut w = two_threads_of(jvm, name, "plain");
+        for which in ["a", "b"] {
+            let m = format!("{name}.{which}()I");
+            let n = w.number_for((0, 0), method(&w, &m), 0, all_of(class, others, next, place)).unwrap();
+            compile(&mut w, &m, 0, n);
+            let code = w.code(0, 0, &m).unwrap();
+            let code = code.split_once("compiled from").unwrap().1.split_once(" Receiver ").unwrap().0;
+            let access = if which == "a" { "PutAt(Int, Plain)" } else { "GetAt(Int, Plain)" };
+            assert!(code.contains(access), "{jvm}\n{code}");
+            assert_eq!(code.contains("call virtual"), others, "{jvm}\n{code}");
+        }
+        found.extend(outcomes(w));
+    }
+    found
+}
+
+#[test]
+fn compiled_code_accesses_the_memory_of_a_buffer_itself() {
+    let (direct, in_heap) = ("java.nio.DirectByteBuffer", "java.nio.HeapByteBuffer");
+    let one = ["0,0 10", "0,1 10", "1,0 10"];
+    // The bytes are in the order that the buffer has, or the other way about: a check behind each load, which holds it.
+    let filled = ["0,0 00", "0,1 00", "0,11 00"];
+    for jvm in ["hotspot", "openj9"] {
+        for (name, class, expected) in [
+            ("BufferAccess$Direct", direct, one),
+            ("BufferAccess$InHeap", in_heap, one),
+            ("BufferAccess$Filled", direct, filled),
+        ] {
+            let found = with_buffers(jvm, name, class, jvm == "openj9");
+            assert_eq!(Vec::from_iter(&found), expected, "{jvm}, {name}");
+        }
+    }
+    // C2 has a call for other classes too, if it saw more than two.
+    assert_eq!(Vec::from_iter(&with_buffers("hotspot", "BufferAccess$Direct", direct, true)), one);
+}
+
+/// A buffer of an arena that another thread closes: compiled code can't be stopped between its look at the arena and the
+/// load, so who closes waits until it comes to its poll. From there it goes on in the interpreter, and looks again.
+#[test]
+fn who_closes_an_arena_waits_for_compiled_code_to_come_to_a_poll() {
+    let classes = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/guests/classes");
+    for jvm in ["hotspot", "openj9"] {
+        let mut m = java_machine("m0", Memory::plain(), &classes, "ClosesBuffer").unwrap();
+        m.set_jvm(jvm).unwrap();
+        m.add_option("--enable-preview").unwrap();
+        let mut w = World { machines: vec![started(m).unwrap()], ..World::default() };
+        for _ in 0..2 {
+            until(&mut w, MAIN, "spawn");
+            w.must_step(step(MAIN)).unwrap();
+        }
+        let m = "ClosesBuffer.read(Ljava/nio/ByteBuffer;I)I";
+        let ways = all_of("java.nio.DirectByteBuffer", jvm == "openj9", 0, 0);
+        let n = w.number_for((0, 0), method(&w, m), 0, ways).unwrap();
+        compile(&mut w, m, 0, n);
+        for turn in 0..2 {
+            let mut w = w.clone();
+            // It has seen that the arena is open, and hasn't read yet.
+            assert!(w.run_until(A, "load memory@").unwrap());
+            for _ in 0..turn {
+                w.must_step(step(A)).unwrap();
+                assert!(w.run_until(A, "load memory@").unwrap());
+            }
+            w.run_thread(B).unwrap();
+            assert!(!w.step(step(B)).unwrap(), "{jvm}: it doesn't wait");
+            let before = w.describe(step(A));
+            let mut reads = 0;
+            while !w.step(step(B)).unwrap() {
+                reads += w.describe(step(A)).contains("load memory@") as u32;
+                w.must_step(step(A)).unwrap();
+            }
+            assert_eq!(reads, 1, "{jvm}: from {before} to its poll");
+            w.run_thread(B).unwrap();
+            w.run_cooperative(u64::MAX).unwrap();
+            assert_eq!(w.console(0).trim_end(), "Already closed | closed", "{jvm}");
+        }
+    }
 }

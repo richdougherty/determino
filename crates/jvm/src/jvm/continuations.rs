@@ -6,6 +6,8 @@
 
 use crate::guest::Stop;
 use crate::jvm::collect::TOLD;
+use crate::jvm::compiled::{From, Ready, ReadyFrame};
+use crate::jvm::instructions::Check;
 use crate::jvm::layout::Width;
 use crate::jvm::link::{call, INITIALIZATION, SPECIAL, STATICALLY};
 use crate::jvm::native::files::{label, Code};
@@ -256,12 +258,55 @@ impl Thread {
     /// Whether it is in a method that touches memory of this session. HotSpot looks at so many frames.
     pub fn is_inside(&self, jvm: &Jvm, session: i64) -> bool {
         const FRAMES: usize = 10;
-        let of = |m: u32| jvm.member_of(&jvm.methods[m as usize]);
         let ends = self.frames.iter().skip(1).map(|f| f.base as usize).chain([self.slots.len()]);
         let frames: Vec<_> = self.frames.iter().zip(ends).collect();
-        let mut real = frames.iter().rev().filter_map(|(f, end)| Some((of(f.method)?, f.base as usize..*end)));
-        let scoped = real.by_ref().take(FRAMES).find(|(m, _)| m.scoped);
-        scoped.is_some_and(|(_, slots)| slots.into_iter().any(|s| self.slots[s] == session))
+        let has = |method: u32, slots: Vec<i64>| {
+            let m = jvm.member_of(&jvm.methods[method as usize])?;
+            Some((m.scoped, slots.contains(&session)))
+        };
+        let mut real = frames.iter().rev().flat_map(|(f, end)| match jvm.taken_in_at(f.method, f.at) {
+            // Of compiled code also those that were taken in.
+            Some(ready) => ready.0.iter().rev().filter_map(|r| has(r.method, self.values_in(f, r))).collect(),
+            None => Vec::from_iter(has(f.method, (f.base as usize..*end).map(|s| self.slots[s]).collect())),
+        });
+        real.by_ref().take(FRAMES).find(|(is_scoped, _)| *is_scoped).is_some_and(|(_, has)| has)
+    }
+
+    fn values_in(&self, f: &Frame, ready: &ReadyFrame) -> Vec<i64> {
+        let value = |v: &From| match *v {
+            From::Const(v) => v,
+            From::Local(i) => self.slots[(f.base + i) as usize],
+        };
+        ready.values.iter().map(value).collect()
+    }
+
+    /// Whether another thread that closes a session can look at it now. In compiled code that touches such memory it comes
+    /// to a call or a poll first: between the check of the session and the access that follows it can't be stopped.
+    pub fn can_be_looked_at(&self, jvm: &Jvm) -> bool {
+        let Some(f) = self.frames.last().filter(|f| self.first.is_none() && jvm.is_scoped_code(f.method)) else {
+            return true;
+        };
+        let code = &jvm.methods[f.method as usize].code;
+        match code[f.at as usize] {
+            Ins::Unless(Check::Kept, _) => {
+                let is_scoped = |ready: &Ready| ready.0.iter().any(|r| jvm.is_scoped(r.method));
+                !jvm.way_out(f.method, f.at + 1).is_none_or(is_scoped)
+            }
+            Ins::Return | Ins::ReturnValue | Ins::ReturnWide | Ins::Enter => true,
+            // It was just called, or what it called has just returned.
+            _ => f.at == 0 || jvm.taken_in_at(f.method, f.at).is_some(),
+        }
+    }
+
+    /// At a poll of such code it goes on in the interpreter, so what the code found out about the session ahead of its
+    /// loop is asked again.
+    pub fn is_looked_at(&mut self, jvm: &Jvm) {
+        let is_there = self.first.is_none();
+        if let Some(f) = self.frames.last_mut().filter(|f| is_there && jvm.is_scoped_code(f.method)) {
+            if let Ins::Unless(Check::Kept, _) = jvm.methods[f.method as usize].code[f.at as usize] {
+                f.at += 1;
+            }
+        }
     }
 
     /// Whether it stands before an instruction, or something is thrown already.

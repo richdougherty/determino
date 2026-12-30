@@ -93,6 +93,17 @@ class Descriptions(unittest.TestCase):
         self.assertEqual(_state.descriptions(frozenset(("no", "such", "struct"))), {})
 
 
+class Limits(unittest.TestCase):
+    def test_a_long_list_comes_whole_if_it_is_asked_for(self):
+        w, _ = world("Buffers")
+        w.run()
+        cut = w.state("machines/0/processes/0/program/Jvm/objects", 1)
+        count = int(cut["..."].split()[0])
+        self.assertEqual(len(cut["first"]), 100)
+        self.assertEqual(len(w.state("machines/0/processes/0/program/Jvm/objects", 1, limit=None)), count)
+        self.assertEqual(len(w.state("machines/0/processes/0/program/Jvm/objects", 1, limit=7)["first"]), 7)
+
+
 class Commands(unittest.TestCase):
     def setUp(self):
         self.world, self.machine = world("Buffers")

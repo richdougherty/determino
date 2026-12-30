@@ -13,6 +13,8 @@ pub enum Given {
     Value(Value),
     /// A new String, which no thread has made.
     Text(String),
+    /// A new array of bytes.
+    Bytes(Vec<u8>),
 }
 
 impl World {
@@ -44,7 +46,14 @@ impl World {
     }
 
     /// The bits of a value as one of this type has them.
-    fn fits(&mut self, of: (u32, u32), name: &str, e: Element, descriptor: &str, v: Given) -> Result<i64, String> {
+    pub(super) fn fits(
+        &mut self,
+        of: (u32, u32),
+        name: &str,
+        e: Element,
+        descriptor: &str,
+        v: Given,
+    ) -> Result<i64, String> {
         let wrong = |what: &str| Err(format!("{name} is {}, cannot be {what}", word(descriptor)));
         let is_reference = matches!(descriptor.as_bytes().first(), Some(b'L' | b'['));
         let v = match v {
@@ -60,6 +69,8 @@ impl World {
                 }
                 return self.makes_text(of, &t);
             }
+            Given::Bytes(b) if matches!(descriptor, "[B" | "Ljava/lang/Object;") => return self.makes_bytes(of, &b),
+            Given::Bytes(_) => return wrong("an array of bytes"),
             Given::Value(v) => v,
         };
         match v {
@@ -112,6 +123,15 @@ impl World {
         let (at, bytes) = jvm.new_text(text).map_err(|s| s.0)?.map_err(|c| format!("{c} does not exist yet"))?;
         process.memory.fill(at as u64, &bytes);
         Ok(at)
+    }
+
+    /// A new array of bytes in a process's heap.
+    pub(super) fn makes_bytes(&mut self, (m, p): (u32, u32), bytes: &[u8]) -> Result<i64, String> {
+        let process = &mut self.machines[m as usize].processes[p as usize];
+        let Program::Jvm(jvm) = &mut process.program else { return Err("there is no JVM".into()) };
+        let (array, first) = jvm.new_bytes(bytes.len() as u32).ok_or("byte[] does not exist yet")?;
+        process.memory.fill(first, bytes);
+        Ok(array)
     }
 }
 

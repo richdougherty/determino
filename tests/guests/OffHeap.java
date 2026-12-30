@@ -54,6 +54,14 @@ public class OffHeap {
                 free(0);
                 yield value == 0x0707070707070707L && less == to;
             }
+            case "loads after free" -> {
+                free(at);
+                int sum = 0;
+                for (int i = 0; i < 6; i++) {
+                    sum += U.getInt(at + 4 * i);
+                }
+                yield sum + U.getInt(at);
+            }
             case "load after free" -> {
                 free(at);
                 yield U.getInt(at + 4);

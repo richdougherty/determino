@@ -1,7 +1,8 @@
 //! The bytes of a process: those at low addresses are its own, and higher up are files that it mapped (`mmap`).
 //!
 //! A mapping and its file are the same pages of the kernel's: what a store leaves in memory is in the file with the same
-//! step, and what a call writes to the file is in memory. This keeps a copy for each process, and the machine carries
+//! step, and what a call writes to the file is in memory. Another process's thread may still load what was there before, as
+//! the processor allows (`Memory::other_process_stores`). This keeps a copy for each process, and the machine carries
 //! the changes over within the step (`Space::take_touched`, `Memory::kernel_stores`); nobody can
 //! see the two differ. How far a file's pages are on their way to the disk is the disk's matter.
 //!
@@ -85,6 +86,11 @@ impl Space {
     /// Before anything is mapped.
     pub fn has_32_bits(&mut self) {
         (self.from, self.starts) = (FILES_32, vec![FILES_32]);
+    }
+
+    /// Where the first file can begin.
+    pub fn first_of_files(&self) -> u64 {
+        self.from
     }
 
     /// Which file, and where in it.

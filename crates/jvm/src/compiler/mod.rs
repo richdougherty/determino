@@ -858,7 +858,9 @@ impl Jvm {
             }
             unit = unit.and_then(|u| u.checked_mul(c.of as u64));
         }
-        let how = Compiled { of: method, entry, is_quick: false, number, choices, exits, thrown, gone: false };
+        let is_scoped = g.parts.iter().any(|p| self.is_scoped(p.method));
+        let how =
+            Compiled { of: method, entry, is_quick: false, number, choices, exits, thrown, gone: false, is_scoped };
         Ok(self.is_compiled(new, how))
     }
 
@@ -870,6 +872,29 @@ impl Jvm {
         let ready = ready.filter(|r| r.len() > 1);
         let own = ready.is_none().then_some((method, at));
         ready.into_iter().flatten().map(|f| (f.method, f.at.saturating_sub(1))).chain(own)
+    }
+
+    /// Whether it touches the memory of a session that can be closed: the JVM looks for its frames.
+    pub(crate) fn is_scoped(&self, method: u32) -> bool {
+        self.member_of(&self.methods[method as usize]).is_some_and(|m| m.scoped)
+    }
+
+    /// Whether this is compiled code that has taken such a method in.
+    pub(crate) fn is_scoped_code(&self, method: u32) -> bool {
+        self.compiled.get(&method).is_some_and(|c| c.is_scoped)
+    }
+
+    /// The frames that compiled code stands for where a call returns to.
+    pub(crate) fn taken_in_at(&self, method: u32, at: u32) -> Option<&Ready> {
+        let c = self.compiled.get(&method)?;
+        c.thrown.get(&at).map(|e| &c.exits[*e as usize])
+    }
+
+    /// Where the interpreter goes on, if compiled code leaves from here.
+    pub(crate) fn way_out(&self, method: u32, at: u32) -> Option<&Ready> {
+        let c = self.compiled.get(&method)?;
+        let mut code = self.methods[method as usize].code[at as usize..].iter();
+        code.find_map(|i| if let Ins::Trap(e) = i { Some(&c.exits[*e as usize]) } else { None })
     }
 
     /// Throws a method's compiled code away. False: there is none.

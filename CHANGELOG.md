@@ -1,5 +1,18 @@
 # Changes
 
+## 0.93.0, 31 December 2026
+
+- `world.state(path, depth, limit)` sets how many entries of a long list or map come; `limit=None` (JavaScript: `Infinity`) gives all. The default is still 100.
+- C2 also finds that an object doesn't leave its method if only another such object refers to it. Its volatile fields and locks then order nothing.
+- An error in `process.native_memory_errors` prints as the message of `NativeMemoryError`. Repeated accesses at the same place to the same block are one error with their number in `occurrences`.
+- C2 and OpenJ9's compiler can inline a virtual call where several classes have the method: `machine.compile(method, receiver="DirectByteBuffer")`. With `nested=1`, code that uses [a `ByteBuffer`](docs/reference/emulated/compiler.md#buffers-and-memory-segments) accesses its memory with one instruction. A thread that closes an arena waits until such code reaches a poll or a call. **Changed:** compile numbers of methods with such calls.
+- The point `"dead local Page"` stops a thread where it has let go of an object that is still in scope and a real JVM could collect it, to [test for a missing `Reference.reachabilityFence`](docs/guides/native-memory.md#free-memory-while-a-method-still-uses-it). Each of `thread.dead_locals` has a `name` and the kind of `safepoint`, or None where no real JVM could collect.
+- On ARM, POWER, and with `views`, a load can read a [mapped file](docs/reference/emulated/files.md#mapped-files) as it was before another process stored to it, and see two such stores out of order. Before, every process saw such a store at once. Runs in which no two processes have mapped the same file do not change.
+- [A script can supply the methods of a native library](docs/guides/native-libraries.md) (JNI): `determino.NativeLibrary` takes a Python function for each native method, which reads and writes native memory and arrays, and returns a value or throws a Java exception. `thread.native_call` performs a call in parts, with other threads running in between.
+- `Class.getFields` works on a Semeru JDK, and `getField` finds inherited fields in OpenJ9's order.
+- The [Vector API](docs/reference/emulated/jvm.md#the-vector-api) (`jdk.incubator.vector`) works. `-XX:MaxVectorSize` sets the width of the widest vectors.
+- **Changed:** on OpenJ9, a collection ignores local variables that nothing reads again, as its interpreter does.
+
 ## 0.92.0, 31 December 2026
 
 - `machine.list_files(directory)` (`listFiles` in Java and JavaScript) returns each file with its inode, links, dirty pages, and [what a power failure would leave of it](docs/reference/emulated/files.md#the-disks-own-steps). `look("disk")` and the debugger's page DISK print the same.

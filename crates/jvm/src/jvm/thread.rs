@@ -694,6 +694,7 @@ impl Thread {
                 Request::Send { machine: top(2) as u32, port: top(1) as u32, bytes }
             }
             Ins::Receive => Request::Receive { port: top(0) as u32 },
+            Ins::Native if jvm.is_played(ins) => Request::Native,
             Ins::Stop(i) => return stop(jvm.texts[i as usize].clone())?,
             _ => Request::Own,
         })
@@ -2244,6 +2245,11 @@ impl Thread {
                 let m = jvm.fields_of(c, public);
                 self.call(jvm, m)?;
             }
+            Ins::InheritedFields { named } => {
+                let c = jvm.mirrored(self.pop())?;
+                let m = jvm.inherited_fields(c, named);
+                self.call(jvm, m)?;
+            }
             Ins::MethodsOf(constructors) => {
                 let public = self.pop() != 0;
                 let c = jvm.mirrored(self.pop())?;
@@ -2273,10 +2279,17 @@ impl Thread {
                     0 => String::new(),
                     name => jvm.literal(name)?.to_string(),
                 };
-                if !crate::jvm::native::files::built_in(&name, jvm.system) {
+                if !crate::jvm::native::files::built_in(&name, jvm.system) && !jvm.loads_library(&name) {
                     self.drop(1);
                     self.slots.push(0);
                 }
+            }
+            // Only without a library: see `Jvm::is_played`.
+            Ins::Native => {
+                let m = self.frame().method;
+                let (class, name) = (jvm.methods[m as usize].class, jvm.methods[m as usize].name.clone());
+                let throw = jvm.native_missing(class, &name);
+                self.call(jvm, throw)?;
             }
             Ins::AboutClass(what) => {
                 let c = jvm.mirrored(self.pop())?;
@@ -2425,6 +2438,12 @@ impl Thread {
                 let from = jvm.mirrored(self.pop())?;
                 let to = jvm.mirrored(self.pop())?;
                 self.slots.push(jvm.is_a(from, to) as i64);
+            }
+            Ins::Lanes => {
+                let c = jvm.mirrored(self.top(0))?;
+                let n = jvm.lanes(c)?;
+                self.drop(1);
+                self.slots.push(n);
             }
             Ins::IsArray | Ins::IsInterface | Ins::IsPrimitive => {
                 let c = &jvm.classes[jvm.mirrored(self.pop())? as usize];

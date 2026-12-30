@@ -78,6 +78,8 @@ pub enum Request {
     Fence,
     /// The guest frees memory outside its heap that isn't a block of it: at this address.
     BadFree(u64),
+    /// The guest is in a native method that a script plays: nothing answers it, the script does.
+    Native,
     /// Earlier stores stay before later ones.
     StoreFence(Stays),
     /// The guest itself reads bytes that never change once they are there. Simple: at once.

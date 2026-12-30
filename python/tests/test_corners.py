@@ -41,12 +41,12 @@ class Jvm(unittest.TestCase):
     def test_a_stream_tells_and_skips_more_than_an_int_can_say(self):
         self.assertEqual(corner("far"), "2147483647 3000000000 2000000000 -1\n")
 
-    @unittest.skipUnless(sys.platform == "linux", "peak memory is counted in other units elsewhere")
+    @unittest.skipUnless(sys.platform == "linux", "peak memory is read from /proc")
     def test_a_long_empty_file_takes_no_memory(self):
-        # Its own peak: that of all children has any earlier one's in it, such as a compiler's that built this.
+        # The peak since its program began: `getrusage` has that of the process it was forked from in it.
         script = (
-            "import resource, sys; sys.path.insert(0, 'tests'); from test_corners import corner; corner('far');"
-            "print(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)"
+            "import sys; sys.path.insert(0, 'tests'); from test_corners import corner; corner('far');"
+            "print(next(line.split()[1] for line in open('/proc/self/status') if line.startswith('VmHWM')))"
         )
         at = pathlib.Path(__file__).parent.parent
         said = subprocess.run([sys.executable, "-c", script], check=True, cwd=at, capture_output=True, text=True)

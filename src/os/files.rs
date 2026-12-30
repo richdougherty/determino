@@ -419,8 +419,14 @@ impl Machine {
             return Err("EINVAL");
         }
         let space = &mut self.processes[p as usize].memory.space;
+        let of = if let (Place::Node(n), false) = (&place, private) { Some(*n) } else { None };
         let at = space.map(place, bytes, self.disk.jdk.as_ref(), private, (from, count)).ok_or("ENOMEM")?;
         self.processes[p as usize].maps(t, at, Some(count));
+        // Each that has it has to know that others' stores come. Simple: from then on that holds for all its files.
+        let has = |p: &&mut Process| of.is_some_and(|n| p.memory.space.file(n).is_some());
+        if self.processes.iter_mut().filter(has).count() > 1 {
+            self.processes.iter_mut().filter(has).for_each(|p| p.memory.shares_files());
+        }
         Ok(Answer::Words(vec![at as i64, count as i64]))
     }
 
@@ -866,7 +872,10 @@ impl Machine {
         for (p, process) in (0..).zip(&mut self.processes) {
             let thread = if p == by.0 { by.1 } else { None };
             if let (Some(at), false) = (process.memory.space.file(n), p == by.0 && by.1.is_none()) {
-                process.memory.kernel_stores(thread, at + from, bytes);
+                match thread {
+                    Some(_) => process.memory.kernel_stores(thread, at + from, bytes),
+                    None => process.memory.other_process_stores(at + from, bytes),
+                }
             }
         }
     }

@@ -18,6 +18,7 @@ from ._network import InFlight, NetworkSummary, Sockets, SocketState, summary
 from ._points import Point, points_by_thread
 from ._process import Process
 from ._profile import Profile
+from ._native_library import NativeLibrary, play
 from ._reasons import reasons
 from ._scripted import ScriptedProcess
 from ._thread import Hold, Thread, is_pattern, several
@@ -198,6 +199,7 @@ class World(Renamed):
         self._file_watch: Optional[FileWatch] = None
         self._attached: dict[tuple[int, int], Callable[[], object]] = {}
         self._follows: dict[tuple[int, int], Callable[[World], object]] = {}
+        self._libraries: dict[tuple[int, int], list[NativeLibrary]] = {}
 
     @contextlib.contextmanager
     def profile(self, every: int = 1009) -> Iterator[Profile]:
@@ -369,10 +371,13 @@ class World(Renamed):
             for t, n in by_thread:
                 tally[t] = tally.get(t, 0) + n
             # A process that the script plays was woken: its part is played now, and the run goes on.
-            act = self._attached.get(who[:2]) if reason == "scripted" else None
-            if act is None:
-                break
-            act()
+            if reason == "native call":
+                self._plays(Thread(self, who))
+            else:
+                act = self._attached.get(who[:2]) if reason == "scripted" else None
+                if act is None:
+                    break
+                act()
             if steps >= max_steps:
                 reason, who = "limit", None
                 break
@@ -385,6 +390,14 @@ class World(Renamed):
             ended.diagnostics += reasons(self, points, [t.who for t in self.threads if t.who in held or alone and t.who not in alone
                                                         or any(fnmatch.fnmatchcase(t.name or "", n) for n in named)])
         return ended
+
+    def _plays(self, thread: Thread) -> bool:
+        """Performs the native method that the thread is in, by the script's function; false if it is in none."""
+        call = thread.native_call
+        if call is None:
+            return False
+        play(self._libraries.get(thread.who[:2], []), call)
+        return True
 
     def attach(self, process: Process, act: Callable[[], object], follow: Optional[Callable[[World], object]] = None) -> None:
         """The script plays this scripted process: every run calls `act` when the process has been woken from its wait
@@ -533,8 +546,8 @@ class World(Renamed):
         self._native.follow(list(script))
 
     def _require_no_script(self) -> None:
-        if self._attached:
-            raise ValueError("a world with a scripted process cannot rewind: copy the world (World.copy) and continue from the copy")
+        if self._attached or self._libraries:
+            raise ValueError("a world with a scripted process or native library cannot rewind: copy the world (World.copy) and continue from the copy")
 
     def _require_history(self) -> None:
         if not self._native.history:
@@ -616,16 +629,17 @@ class World(Renamed):
     def describe(self, step: str) -> str:
         return self._native.describe(step)
 
-    def state(self, path: str = "", depth: int = 2) -> object:
+    def state(self, path: str = "", depth: int = 2, limit: Optional[int] = 100) -> object:
         """Returns the world's own state at a path, as dicts, lists, numbers and strings: every field of every part, by its name
         in determino's code. The path's parts are keys and indexes separated by `/`, as in `machines/0/processes/0/threads`,
         and the empty path is the world itself.
 
         What lies deeper than `depth` levels is `{"...": "12 entries"}` or `{"...": "4096 bytes"}`, so a heap or a file's
-        contents never come whole. Of more than 100 elements the first come, as `{"...": "5000 entries", "first": [...]}`,
-        and a last part such as `200..300` gives those elements. A path that leads nowhere raises ValueError, which names the
-        keys at the place where it went wrong. `Machine.look` gives the same parts as text for reading."""
-        return json.loads(self._native.state(path, depth))
+        contents never come whole. Of a list or a map with more than `limit` entries the first come, as
+        `{"...": "5000 entries", "first": [...]}`; with `limit=None` all of them do. A last part such as `200..300` gives those
+        elements. A path that leads nowhere raises ValueError, which names the keys at the place where it went wrong.
+        `Machine.look` gives the same parts as text for reading."""
+        return json.loads(self._native.state(path, depth, 2**63 if limit is None else limit))
 
     @property
     def lossy(self) -> bool:
@@ -643,6 +657,7 @@ class World(Renamed):
         # A script that plays a process of this world plays the copy's as well, if it said how (`attach`).
         for follow in list(self._follows.values()):
             follow(world)
+        world._libraries = {process: list(libraries) for process, libraries in self._libraries.items()}
         return world
 
     def changes_since(self, before: World) -> dict:

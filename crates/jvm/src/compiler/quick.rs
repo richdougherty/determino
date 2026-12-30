@@ -430,6 +430,7 @@ impl Jvm {
                 exits: vec![],
                 thrown: BTreeMap::new(),
                 gone: false,
+                is_scoped: false,
             },
         ))
     }

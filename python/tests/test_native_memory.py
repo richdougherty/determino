@@ -40,6 +40,13 @@ class NativeMemory(unittest.TestCase):
         w.run()
         self.assertEqual(jvm.console.strip(), "freed")
         self.assertEqual([e.error for e in jvm.native_memory_errors], ["double free"])
+        w, jvm = world("OffHeap", arguments=["loads after free"])
+        jvm.check_native_memory(on_error="report")
+        w.run()
+        loop, single = jvm.native_memory_errors
+        self.assertEqual((loop.occurrences, single.occurrences), (6, 1))
+        self.assertEqual((loop.address, single.address), (loop.block.address, loop.block.address))
+        self.assertRegex(str(loop), r"^native memory error: use after free: load of 4 bytes at \d+, offset 0 in the block of 24 bytes")
         # A call replaces the whole setting.
         w, jvm = world("OffHeap", arguments=["double free"])
         jvm.check_native_memory(on_error="report")
@@ -69,6 +76,25 @@ class NativeMemory(unittest.TestCase):
         self.assertIn(str(block.address), main.next_step)
         main.until(determino.frees_memory())
         self.assertRegex(jvm.look("native"), r"process 0/0: \d+ blocks, \d+ bytes\n +address +bytes  allocated\n")
+
+    def test_a_script_collects_an_owner_that_a_method_no_longer_needs(self):
+        w, jvm = world("Unfenced", arguments=["inLoop"], gc=True)
+        main = jvm.main.until("Unfenced.run")
+        # An owner whose method uses a raw address, at a place where compiled code can stop.
+        main.until("Unfenced$Page.inLoop").until(determino.dead_local("Unfenced$Page"))
+        self.assertEqual({i.safepoint for i in main.dead_locals if "$Page" in i.method}, {"uncommon trap"})
+        main.step().until(determino.dead_local("Unfenced$Page"))
+        local, = [i for i in main.dead_locals if i.method.startswith("Unfenced$Page.inLoop")]
+        self.assertEqual((local.name, local.safepoint), (None, "loop back edge"))
+        self.assertIn("safepoint: loop back edge", repr(local))
+        address = local.object.address
+        jvm.flush_stores()
+        for local in main.dead_locals:
+            main.clear_local(local)
+        jvm.collect()
+        w.run_to(determino.frees_memory(address), hold=main).step(100)
+        with self.assertRaisesRegex(determino.NativeMemoryError, "use after free: load of 8 bytes"):
+            w.run()
 
 
 if __name__ == "__main__":

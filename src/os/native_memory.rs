@@ -32,6 +32,7 @@ pub struct ErrorShown {
     pub size: u64,
     pub by: SiteShown,
     pub block: Option<BlockShown>,
+    pub count: u64,
 }
 
 impl SiteShown {
@@ -154,7 +155,7 @@ impl Process {
     fn error_shown(&self, e: &NativeError) -> ErrorShown {
         let block = e.block.as_ref().map(|(at, b)| self.block_shown(*at, b));
         let by = self.site_shown(&e.by);
-        ErrorShown { fault: e.fault.name(), does: e.does.clone(), at: e.at, size: e.size, by, block }
+        ErrorShown { fault: e.fault.name(), does: e.does.clone(), at: e.at, size: e.size, by, block, count: e.count }
     }
 
     /// The blocks outside the heap that aren't freed, by address, and what is mapped of files.
@@ -169,17 +170,18 @@ impl Process {
         self.jvm().map_or(vec![], |j| j.native.errors.iter().map(|e| self.error_shown(e)).collect())
     }
 
-    /// Keeps the error, once. The run stops there if it is to, or if it has to.
+    /// Keeps the error, or counts it if one like it is there. The run stops there if it is to, or if it has to.
     fn has_native_error(&mut self, t: u32, fault: Fault, of: Use, must_stop: bool) -> Result<(), Stop> {
         let Some((jvm, thread)) = self.jvm_thread(t) else { return Ok(()) };
         let (at, by) = (of.0 & !SUSPECT, Site::of(thread, t, false));
         let block = jvm.block_near(at);
-        let error = NativeError { fault, does: of.4.into(), at, size: of.1, by, block };
+        let error = NativeError { fault, does: of.4.into(), at, size: of.1, by, block, count: 1 };
         let goes_on = jvm.native.checks.goes_on && !must_stop;
         let shown = self.error_shown(&error).to_string();
         let Some((jvm, _)) = self.runs_mut(t) else { return Ok(()) };
-        if jvm.native.errors.last() != Some(&error) {
-            jvm.native.errors.push(error);
+        match jvm.native.errors.iter_mut().find(|e| e.is_like(&error)) {
+            Some(e) => e.count += 1,
+            None => jvm.native.errors.push(error),
         }
         if goes_on {
             Ok(())
