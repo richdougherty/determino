@@ -3,6 +3,7 @@
 
 pub mod change;
 mod chaos;
+mod diagnostics;
 mod differs;
 mod faults;
 pub mod history;

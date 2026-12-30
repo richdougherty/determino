@@ -2,15 +2,15 @@
 //! if it went wrong, minus Linux's number for the error.
 
 use crate::disk::system::{number_of, System, CLOSED, ERRORS};
+use crate::guest::calls::{Launch, SignalAction};
 use crate::guest::{
     stop, Answer, AttributeCall, Bytes, CreateKind, IoTarget, NetCall, PathCall, PortCall, Request, Stop,
 };
 use crate::jvm::slots::Slots;
 use crate::jvm::{Jvm, Kind, Trouble};
+use crate::net::sockets::happens;
 use crate::net::sockets::{events, Address, Kind as SocketKind};
 use crate::os::flags;
-use crate::os::inotify::happens;
-use crate::os::spawn::{Launch, SignalAction};
 use crate::os::windows::{self, Layout};
 use determino_base::clock::{Clock, Deadline};
 use determino_base::ip::Ip;
@@ -215,7 +215,7 @@ pub(crate) enum Sys {
     /// Number, level, name, value.
     SetOption,
     /// Number, a group's address, that of an interface or 0, and of the only sender that is meant or 0.
-    Group(crate::net::groups::Change),
+    Group(crate::guest::calls::Change),
     /// Number, may its calls wait?
     Waits,
     /// Number, what for, until when: what it is ready for.

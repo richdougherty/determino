@@ -102,7 +102,7 @@ The table below maps Python calls to their Java equivalents:
 | `p = jvm.scripted_process("backup")`, `f = p.open("/tmp/x", "w")` | `p = jvm.scriptedProcess("backup")`, `f = p.act(Act.open("/tmp/x", "w"))` |
 | `f.lock(now=False)`, later `p.answer()` | `p.leave(lock)` with `lock = Act.lock(f, 0, 1, false)`, later `p.answer(lock)` |
 | `world.copy()` | `world.copy()`; close each |
-| `world.run(hold=["pool-*"])` | `world.run().hold("pool-*").go()`; a name that matches no live thread throws `IllegalArgumentException`, which lists the names |
+| `world.run(hold=["pool-*"])` | `world.run().hold("pool-*").go()`; a name without `*`, `?`, or `[...]` that no live thread has throws `IllegalArgumentException`, which lists the names |
 | `world.run(until=p, again=True)` | `world.run().until(p).again().go()` |
 | `ended.steps_by_thread`, `ended.seconds`, `repr(ended)` | `ended.stepsByThread()`, `ended.time()` or `ended.seconds()`, `ended.toString()` |
 | `world.pass_time(20)`, `world.pass_time(20, hold=[a])` | `world.passTime(Duration.ofSeconds(20))`, `world.run().hold(a).passTime(Duration.ofSeconds(20))` |

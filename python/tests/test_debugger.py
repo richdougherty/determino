@@ -69,6 +69,22 @@ class Exports(unittest.TestCase):
         self.assertIn("    thread_0 = determino.Thread(world, (0, 0, 1))\n"
                       '    thread_1 = world.run(until="store Buffers.y", hold=[thread_0]).thread\n    thread_1.step()\n', text)
 
+    def test_threads_are_held_by_a_pattern_also_those_that_begin_later(self):
+        text = self.again("Buffers", "hold Thread-*", "go", "threads", memory="x86")
+        self.assertIn('    world.run(hold=["Thread-*"])\n', text)
+        _, text = self.session("Buffers", "hold Thread-*", "go", kind=".java", memory="x86")
+        self.assertIn('world.run().hold("Thread-*").go();', text)
+        said = []
+        w = determino.World()
+        jvm = w.java(CLASSES, "Buffers")
+        d = Debugger(w, None, said.append)
+        d.command("hold Thread-*")
+        d.command("go")
+        self.assertEqual([t.name for t in jvm.threads if t.is_at("begins")], ["Thread-0", "Thread-1"], said)
+        d.command("free Thread-*")
+        d.command("go")
+        self.assertEqual(jvm.status, 0, said)
+
     def test_what_comes_from_outside(self):
         text = self.again("Hasty", "break Hasty.main", "go", "tick 1.5", "clock -3", "room 7", "room all", "type a \"b\" \\ é",
                           "settle", "set Hasty.plain = 3", "chaos 5", "hold disk", "delete 0", "go")

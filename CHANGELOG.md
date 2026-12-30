@@ -1,5 +1,18 @@
 # Changes
 
+## 0.73.0, 30 December 2026
+
+- `ended.diagnostics` lists reasons why a run reached none of its points, and `print(ended)` includes them. A misspelled point gives `Till has no method pai: did you mean pay?`. A thread that waits for a lock of a held thread gives `bob waits for Till@4711, held by ann, which does not run`. The errors of `thread.until` and the debugger show them too. In Java: `ended.diagnostics()`.
+- A run ends at once, with the reason `blocked`, when every thread that is to reach a point is blocked by a monitor that a held thread owns. Timer threads no longer keep such a run going to its step limit.
+- `world.run(hold=["pool-*"])` holds every thread whose name matches the pattern, including threads that start during the run, such as the workers of a thread pool. The same goes for `hold("pool-*")` in Java and `hold pool-*` in the debugger.
+- On the host's files, network, and clock, a program no longer sleeps forever if the host is so busy that the end of a sleep passes unnoticed.
+- The nightly workflow uses JDK 21 for the tests with the newest dependencies, and runs the random programs on the plain, x86-64, and ARM memory models.
+- `machine.clock` is now `machine.monotonic_time`.
+- More of [HotSpot's intrinsics](docs/reference/emulated/compiler.md#hotspots-intrinsics) are modelled: `Math.exp`, `pow`, and `cbrt`, the conversions between `float` and 16-bit floats, searches in strings with two bytes per character, and comparisons of strings with different numbers of bytes per character.
+- `world.state("machines.0.counter")` reports that `/` separates the parts of a path.
+- The network layer no longer depends on the operating system layer or on the world. What crosses from machine to machine is in `src/world/network.rs`, and the types that kernel calls use are in `src/guest/calls.rs`.
+- `make check` also checks the links in the Rust documentation.
+
 ## 0.71.0, 30 December 2026
 
 - The Rust crates, the Python wheels, and the JAR have the metadata that package indexes ask for. The JAR has the coordinates `nz.rd.determino:determino` and the module name `nz.rd.determino`. `java/maven.sh DIRECTORY` puts it into a directory laid out as a Maven repository, with its sources and documentation. [java/example](java/example) is a Maven project that uses it. Nothing is published to a package index.

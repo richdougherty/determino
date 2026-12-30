@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import TYPE_CHECKING, Iterable, NamedTuple, Optional, Union
 
 from ._compiled import Compiled, Way
@@ -14,8 +15,13 @@ if TYPE_CHECKING:
     from ._process import Process
     from ._world import Ended, World
 
-#: What can stand still in a run: a thread, or "disk", "network", "time".
+#: What a run can hold: a thread, a name or a pattern of live threads, or "disk", "network", "time".
 Hold = Union["Thread", str]
+
+
+def is_pattern(name: str) -> bool:
+    """Whether a name given to `hold` is a pattern of names: with `*`, `?`, or `[abc]` in it."""
+    return re.search(r"[*?]|\[.+\]", name) is not None
 
 
 class Touch(NamedTuple):
@@ -170,7 +176,8 @@ class Thread:
             self.step()
         ended = self._world.run(until=points, only=[self], max_steps=max_steps)
         if not ended:
-            raise NotReached(f"{self} did not reach {' or '.join(map(str, points))}: next step is {self.next_step}")
+            raise NotReached(f"{self} did not reach {' or '.join(map(str, points))}: next step is {self.next_step}"
+                             + "".join("; " + d for d in ended.diagnostics))
         return self
 
     def touches(self, *until: Union[Point, str], max_steps: int = 100_000) -> Touched:

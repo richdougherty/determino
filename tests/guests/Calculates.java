@@ -145,6 +145,10 @@ class Calculates {
             doubles("tanh", Math::tanh);
             doubles("log", Math::log);
             doubles("log10", Math::log10);
+            doubles("exp", Math::exp);
+            doubles("cbrt", Math::cbrt);
+            doubles("pow", Math::pow);
+            many();
             return;
         }
         ints("abs", (int a) -> Math.abs(a));
@@ -230,6 +234,62 @@ class Calculates {
         ints("index", (a, b) -> Objects.checkIndex(a, b));
         longs("index long", (a, b) -> Objects.checkIndex(a, b));
         strings();
+        for (float a : FLOATS) {
+            if (a == a) {
+                add(Float.floatToFloat16(a));
+                add(Float.float16ToFloat((short) Float.floatToRawIntBits(a)));
+                add(Float.float16ToFloat((short) (Float.floatToRawIntBits(a) >> 16)));
+            }
+        }
+        say("halves");
+        searches();
+    }
+
+    /** Numbers of all sizes, and next to each other, to the functions that go through many ways. */
+    static void many() {
+        long seed = 42;
+        for (int i = 0; i < 4000; i++) {
+            seed = seed * 6364136223846793005L + 1442695040888963407L;
+            double any = Double.longBitsToDouble(seed), small = (seed >> 40) / 65536.0, near = 1 + (seed >> 44) * 0x1p-40;
+            add(Math.exp(any));
+            add(Math.exp(small));
+            add(Math.cbrt(any));
+            add(Math.pow(Math.abs(any), small / 64));
+            add(Math.pow(near, small * 1e6));
+            add(Math.pow(near, small * 1e13));
+            add(Math.pow(small, i % 40 - 20));
+            add(Math.pow(2, small * 9));
+        }
+        say("many");
+        for (int i = 0; i < 65536; i++) {
+            float v = Float.float16ToFloat((short) i);
+            add(Float.floatToRawIntBits(v));
+            add(Float.floatToFloat16(v));
+            add(Float.floatToFloat16(Float.intBitsToFloat(i << 16 | (i * 31 & 0xffff))));
+        }
+        say("all halves");
+    }
+
+    /** Texts in others, of one byte for each character and of two. */
+    static void searches() {
+        String[] all = {"", "a", "b", "ab", "aab", "aabaabaac", "aac", "c", "\u20ac", "a\u20ac", "\u20aca", "aab\u20acaab\u20acaac", "b\u20aca",
+            "aac\u20ac", "\u20acaac", "aab\u20acaac\u0101", "\ud83d\ude00", "x\ud83d\ude00aac", "\uac61", "\u6161a"};
+        for (String a : all) {
+            for (String b : all) {
+                add(a.indexOf(b));
+                add(a.indexOf(b, 1));
+                add(a.indexOf(b, 4));
+                add(a.compareTo(b));
+                add(b.compareTo(a));
+                add(new StringBuilder(a).append('\u20ac').indexOf(b, 2));
+                add(a.contains(b) ? 1 : 0);
+            }
+            for (int c : new int[] {'a', 'c', 0xe9, 0x20ac, 0x101, 0x1f600, 0x61, 0xac61}) {
+                add(a.indexOf(c));
+                add(a.indexOf(c, 3));
+            }
+        }
+        say("searches");
     }
 
     static boolean same(String a, String b) {

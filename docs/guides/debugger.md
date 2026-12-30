@@ -278,6 +278,7 @@ You also control external inputs to the current machine:
 
 | Command | Purpose |
 |---|---|
+| `hold pool-*` | Prevents every thread with such a name from running, including threads that start later. `*` stands for any characters, `?` for one, and `[abc]` or `[a-c]` for one of these, `[!abc]` for any other. `free pool-*` lets them run again |
 | `hold disk`, `hold network`, `hold time` | Prevent `go` from advancing disk writes, network packets, or the clock automatically; `free disk` (and similarly for `network` and `time`) lets them advance again. While the network is held, data stays on its way until `do arrive ...`, and a datagram until `do deliver ...` |
 | `can`, `do STEP` | List pending external events, and execute one of them (such as arriving bytes or a page write) |
 | `tick 5`, `clock -3600` | Advance time by 5 seconds; set the wall clock back by an hour |

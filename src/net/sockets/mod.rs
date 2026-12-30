@@ -1,60 +1,39 @@
 //! What a kernel has beside files: TCP and UDP sockets, sockets with a path, pipes, counters (Linux's `eventfd`), and
-//! what waits for many of these at once (its `epoll`; macOS's is in `os/kqueue.rs`).
+//! what waits for many of these at once (its `epoll`; macOS's is in `kqueue.rs`).
 //!
 //! Each end of a connection knows only itself. What it has sent and the other hasn't got yet stays with it, and
 //! arrives in steps of its own ([`Step::Arrive`](crate::world::Step::Arrive)), on one machine too; so does a reset, which
 //! stands behind nothing. Only sockets with a path and pipes hand over at once. Simple: nothing that was sent is resent,
 //! but only late; a call is one step, or one each time it finds room.
 
+mod changes;
+mod completions;
 mod epoll;
+mod kqueue;
 mod limits;
 mod pipes;
+mod reports;
 mod socket;
 #[cfg(test)]
 mod tests;
 
+pub use crate::guest::calls::{events, Address, Kind};
+pub(crate) use changes::HEAD;
+pub use changes::{happens, Changes, Event};
+pub use completions::{Act, Begun, Completion, Port};
 pub use epoll::{Interest, Watch};
+pub use kqueue::{Entry, Queue};
 pub use limits::{holds, LONGEST, REPEATS};
 pub use pipes::Pipe;
-pub use socket::{options, Kind, Socket, State, Way};
+pub use reports::Reports;
+pub use socket::{options, Socket, State, Way};
 
 use crate::disk::system::System;
 use crate::disk::{Error, Node};
-use crate::os::completion_ports::{Begun, Port};
-use crate::os::directory_changes::Reports;
-use crate::os::inotify::Changes;
-use crate::os::kqueue::Queue;
 use determino_base::ip::{Ip, NEAR};
 use limits::*;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
-
-/// What `poll` and `epoll` tell, by Linux's numbers.
-pub mod events {
-    pub const IN: u32 = 1;
-    pub const OUT: u32 = 4;
-    pub const ERROR: u32 = 8;
-    pub const GONE: u32 = 16;
-    pub const NO_NUMBER: u32 = 32;
-    /// Once, until it is asked for again.
-    pub const ONCE: u32 = 1 << 30;
-    pub const EDGE: u32 = 1 << 31;
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Debug, Serialize, Deserialize)]
-pub struct Address {
-    pub ip: Ip,
-    pub port: u16,
-}
-
-impl std::fmt::Display for Address {
-    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-        match self.ip {
-            Ip::Four(_) => write!(f, "{}:{}", self.ip, self.port),
-            Ip::Six(..) => write!(f, "[{}]:{}", self.ip, self.port),
-        }
-    }
-}
 
 /// All of a machine's.
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]

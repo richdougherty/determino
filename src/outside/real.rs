@@ -381,6 +381,10 @@ impl Real {
     pub(super) fn waits(&mut self, world: &mut World, step: u64, last: u64, arrives: bool) -> Result<Waited, Stop> {
         self.came = false;
         let mut had = false;
+        // The first time that a thread waits for. The clock may go past it while it is read, or in a wait that takes longer
+        // than it should: the thread goes on then, and `next_timer` doesn't have it any more.
+        let machine = &world.machines[self.machine as usize];
+        let due = machine.next_timer()?.map(|n| machine.counter.cycles.saturating_add(n));
         loop {
             match self.hears_once(world, step, arrives)? {
                 Some(true) => return Ok(Waited::Interrupted),
@@ -388,11 +392,11 @@ impl Real {
                 None => return Ok(Waited::Rests),
             }
             // It may have come between two waits, and not in one.
-            if had || self.came {
-                return Ok(Waited::Goes);
-            }
             let machine = &world.machines[self.machine as usize];
             let now = machine.counter.cycles;
+            if had || self.came || due.is_some_and(|due| now >= due) {
+                return Ok(Waited::Goes);
+            }
             let next = machine.next_timer()?;
             let lives = (0..).zip(&machine.processes).any(|(n, p)| p.ended.is_none() && !self.children.has(n));
             let typed = self.typed.as_ref().is_some_and(|t| t.1.end.is_none());

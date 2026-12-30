@@ -25,6 +25,8 @@ pub enum Ended {
     At(Who, usize),
     /// Nothing can happen, but perhaps what is held.
     Rests,
+    /// Each thread that a point is for waits for a monitor of one that stands still ([`Run::ends_blocked`]).
+    Blocked,
     /// So many steps were done as were allowed.
     Long,
     /// Whoever drives was asked and wanted the end ([`World::set_stop_check`]).
@@ -56,6 +58,9 @@ const ROOM: usize = 64;
 pub struct Run {
     /// These threads stand still, and so does what they stored or put off and isn't in memory yet.
     pub hold: Vec<Who>,
+    /// So do the threads that begin with a name like one of these, also those that begin during the run: `*` for any
+    /// characters, `?` for one, `[abc]` for one of these.
+    pub hold_named: Vec<String>,
     /// If it isn't empty, all but these stand still.
     pub only: Vec<Who>,
     /// Each with the threads that it is for: none are all.
@@ -74,12 +79,16 @@ pub struct Run {
     pub chaos: Option<u64>,
     /// These have been told of already, where they stand now: they count again once they have gone on.
     pub past: Vec<Who>,
+    /// The run ends where only time could go on and no point can be reached however much of it goes by: each is for certain
+    /// threads, and these are blocked by threads that stand still.
+    pub ends_blocked: bool,
 }
 
 impl Default for Run {
     fn default() -> Run {
         Run {
             hold: vec![],
+            hold_named: vec![],
             only: vec![],
             points: vec![],
             turn: 10_000,
@@ -89,6 +98,7 @@ impl Default for Run {
             disk: true,
             chaos: None,
             past: vec![],
+            ends_blocked: false,
         }
     }
 }
@@ -287,6 +297,41 @@ struct Runner<'r, 't, 'p> {
     /// How many of them in each thread's turns.
     took: BTreeMap<Who, u64>,
     chaos: Option<Chaos>,
+    /// The threads that stand still for their name, and how many of each process's have been asked for it.
+    held: Vec<Who>,
+    asked: BTreeMap<(u32, u32), u32>,
+}
+
+/// Whether a thread's name is as one of these patterns says.
+pub(super) fn is_one_of(name: &str, patterns: &[String]) -> bool {
+    let name: Vec<char> = name.chars().collect();
+    patterns.iter().any(|p| is_named(&name, &p.chars().collect::<Vec<_>>()))
+}
+
+/// Whether a name is as a shell's pattern says.
+fn is_named(name: &[char], pattern: &[char]) -> bool {
+    let Some((first, rest)) = pattern.split_first() else { return name.is_empty() };
+    if *first == '*' {
+        return (0..=name.len()).any(|n| is_named(&name[n..], rest));
+    }
+    let Some((c, after)) = name.split_first() else { return false };
+    // One of none is no pattern: the bracket stands for itself.
+    if let (true, Some(end)) = (*first == '[', rest.iter().skip(1).position(|c| *c == ']')) {
+        return is_among(*c, &rest[..=end]) && is_named(after, &rest[end + 2..]);
+    }
+    (*first == '?' || first == c) && is_named(after, rest)
+}
+
+/// What stands between brackets: letters, and `a-c` for all from one to another; after `!` all but these.
+fn is_among(c: char, set: &[char]) -> bool {
+    if let ['!', but @ ..] = set {
+        return !but.is_empty() && !is_among(c, but);
+    }
+    match set {
+        [from, '-', to, rest @ ..] => (*from..=*to).contains(&c) || is_among(c, rest),
+        [one, rest @ ..] => *one == c || is_among(c, rest),
+        [] => false,
+    }
 }
 
 impl<'r, 't, 'p> Runner<'r, 't, 'p> {
@@ -309,12 +354,35 @@ impl<'r, 't, 'p> Runner<'r, 't, 'p> {
             n: 0,
             took: BTreeMap::new(),
             chaos: run.chaos.map(|seed| Chaos::new(seed, world)),
+            held: vec![],
+            asked: BTreeMap::new(),
         }
+    }
+
+    /// Those that take part. A new one is asked for its name once.
+    fn who_takes_part(&mut self, world: &World) -> Vec<Who> {
+        let mut threads = world.threads();
+        if !self.run.hold_named.is_empty() {
+            for who in &threads {
+                let asked = self.asked.entry((who.0, who.1)).or_default();
+                if who.2 < *asked {
+                    continue;
+                }
+                *asked = who.2 + 1;
+                if is_one_of(&world.own_name(*who).unwrap_or_default(), &self.run.hold_named) {
+                    self.held.push(*who);
+                }
+            }
+        }
+        threads.retain(|who| self.takes_part(who));
+        threads
     }
 
     /// Whether the thread takes part.
     fn takes_part(&self, who: &Who) -> bool {
-        !self.run.hold.contains(who) && (self.run.only.is_empty() || self.run.only.contains(who))
+        !self.run.hold.contains(who)
+            && !self.held.contains(who)
+            && (self.run.only.is_empty() || self.run.only.contains(who))
     }
 
     fn goes(&mut self, world: &mut World) -> Result<Ended, Stop> {
@@ -336,8 +404,8 @@ impl<'r, 't, 'p> Runner<'r, 't, 'p> {
             }
             let (before, mut threads, mut served) = (self.n, 0, None);
             // Those that begin on the way have their turn in the next round.
-            for who in world.threads() {
-                if !self.takes_part(&who) || world.is_gone(who) {
+            for who in self.who_takes_part(world) {
+                if world.is_gone(who) {
                     continue;
                 }
                 threads += 1;
@@ -356,8 +424,8 @@ impl<'r, 't, 'p> Runner<'r, 't, 'p> {
     /// One turn of a thread by chance, and what comes between it and the next.
     fn round_by_chance(&mut self, world: &mut World) -> Result<Option<Ended>, Stop> {
         let (run, before) = (self.run, self.n);
-        let mut threads = world.threads();
-        threads.retain(|who| self.takes_part(who) && !world.is_gone(*who));
+        let mut threads = self.who_takes_part(world);
+        threads.retain(|who| !world.is_gone(*who));
         let Some(chaos) = &mut self.chaos else { return Ok(None) };
         let (order, turn) = (chaos.order(threads, before), chaos.turn());
         for who in &order {
@@ -371,7 +439,10 @@ impl<'r, 't, 'p> Runner<'r, 't, 'p> {
         if self.n == before {
             return self.rests(world);
         }
-        let takes_part = |who: &Who| !run.hold.contains(who) && (run.only.is_empty() || run.only.contains(who));
+        let held = &self.held;
+        let takes_part = |who: &Who| {
+            !run.hold.contains(who) && !held.contains(who) && (run.only.is_empty() || run.only.contains(who))
+        };
         let Some(chaos) = &mut self.chaos else { return Ok(None) };
         while self.n < run.most {
             let Some(s) = chaos.between(world, run, takes_part)? else { break };
@@ -543,6 +614,9 @@ impl<'r, 't, 'p> Runner<'r, 't, 'p> {
     /// No thread can go: a step of the machines' own, or the end if there is none.
     fn rests(&mut self, world: &mut World) -> Result<Option<Ended>, Stop> {
         let run = self.run;
+        if run.ends_blocked && world.is_blocked(run) {
+            return Ok(Some(Ended::Blocked));
+        }
         let own = |s: &Step| match *s {
             Step::Drain(..) | Step::Late(..) | Step::Reach(..) => self.waits(s),
             Step::Deliver(_) => run.arrives,
@@ -566,5 +640,38 @@ impl<'r, 't, 'p> Runner<'r, 't, 'p> {
             Waited::Rests => Some(Ended::Rests),
             Waited::Interrupted => Some(Ended::Interrupted),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_pattern_of_names_is_a_shells() {
+        let is =
+            |name: &str, p: &str| super::is_named(&name.chars().collect::<Vec<_>>(), &p.chars().collect::<Vec<_>>());
+        for (name, p) in [
+            ("pool-1", "pool-*"),
+            ("pool-", "pool-*"),
+            ("a1b", "a?b"),
+            ("a1b", "a[12]b"),
+            ("a]b", "a[]]b"),
+            ("a[b", "a[b"),
+            ("pool-3", "pool-[0-4]"),
+            ("a-b", "a[x-]b"),
+            ("a3b", "a[!12]b"),
+        ] {
+            assert!(is(name, p), "{name} {p}");
+        }
+        for (name, p) in [
+            ("pool", "pool-*"),
+            ("ab", "a?b"),
+            ("a3b", "a[12]b"),
+            ("pool-5", "pool-[0-4]"),
+            ("a1b", "a[!0-2]b"),
+            ("", "?"),
+            ("a", ""),
+        ] {
+            assert!(!is(name, p), "{name} {p}");
+        }
     }
 }

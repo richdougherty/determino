@@ -4,14 +4,17 @@ use super::has;
 use super::posix::*;
 use crate::disk::Error;
 use crate::drive::history::History;
+use crate::drive::java_machine;
 use crate::drive::{Ended, Run};
 use crate::guest::scripted::{Call, CallResult};
 use crate::guest::Answer;
+use crate::memory::Memory;
 use crate::net::sockets::Address;
 use crate::os::{flags, Machine};
 use crate::world::{Step, World};
 use determino_base::ip::Ip;
 use std::collections::{BTreeMap, VecDeque};
+use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -21,6 +24,8 @@ struct State {
     time: u64,
     /// What happens, and when.
     events: VecDeque<(u64, Event)>,
+    /// What each look at the clock takes, and how much longer than asked a wait does: as on a computer that has much to do.
+    late: u64,
     next: Number,
     files: BTreeMap<String, Vec<u8>>,
     /// By number: the path, and where it stands.
@@ -82,8 +87,9 @@ impl Posix for Fake {
     }
 
     fn clocks(&mut self) -> (u64, i64) {
-        let time = self.has().time;
-        (time, time as i64)
+        let mut s = self.has();
+        s.time += s.late;
+        (s.time, s.time as i64)
     }
 
     fn random(&mut self, count: usize) -> Result<Vec<u8>, Error> {
@@ -264,7 +270,7 @@ impl Posix for Fake {
         let mut s = self.has();
         let until = s.time.saturating_add(most.as_nanos() as u64);
         let next = s.events.front().map_or(until, |e| e.0).min(until);
-        s.time = s.time.max(next);
+        s.time = s.time.max(next) + s.late;
     }
 }
 
@@ -502,6 +508,26 @@ fn in_a_recording_one_goes_along_what_was_done() {
     assert_eq!(c.run(&Run::default()).unwrap(), (Ended::Rests, steps - 1));
     assert_eq!(c.machines[0].console, b"ab");
     assert_eq!(fake.asked(), ["output a", "output b"]);
+}
+
+/// The clock goes past the time that a thread sleeps until while nobody looks: in a wait that takes longer than it should, or
+/// between two looks. The run would rest then, and the program sleep for ever.
+#[test]
+fn who_sleeps_goes_on_though_its_time_was_over_before_anybody_looked() {
+    let classes = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/guests/classes");
+    for late in [0, 1, 70_000_000, 130_000_000, 10_000_000_000] {
+        let (mut w, fake) = (World::default(), Fake::default());
+        let mut m = java_machine("m", Memory::plain(), &classes, "SleepsOnce").unwrap();
+        m.set_arguments(&["450".into()]);
+        w.add(m);
+        // Its class is on the machine's own disk: it is connected once it sleeps.
+        w.run(&Run { time: 0, ..Run::default() }).unwrap();
+        w.connect_to(0, Box::new(fake.clone())).unwrap();
+        fake.has().late = late;
+        w.run(&Run::default()).unwrap();
+        let asked = fake.asked();
+        assert!(asked.iter().any(|a| a.contains("awake")), "{late}: {asked:?}");
+    }
 }
 
 /// Each list of a computer's interfaces asks for its own name, and a Mac may take half a minute for that.

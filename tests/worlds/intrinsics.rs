@@ -467,7 +467,10 @@ fn what_only_calculates_and_compared_strings_are_a_real_jvms_by_the_machines_cod
     }
     // Of these a real JVM may give another last digit than StrictMath; the machine's own code and the JDK's give the same.
     let functions = ["functions".to_string()];
-    assert_eq!(run(on_21(), "element", &functions).1, run(on_21(), "off", &functions).1);
+    let on_25 = || machine_25("Calculates").into_iter();
+    for (own, java) in std::iter::once((on_21(), on_21())).chain(on_25().zip(on_25())) {
+        assert_eq!(run(own, "element", &functions).1, run(java, "off", &functions).1);
+    }
 }
 
 /// Two strings of 26 characters: both coders, both arrays, and the bytes, 8, 8, 8 and 2 of each. Only these are steps, and

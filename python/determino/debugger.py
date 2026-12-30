@@ -23,6 +23,7 @@ from determino._names import Names, near
 from determino._options import add_machine_options, print_any_letter
 from determino._points import Point, as_point, points_by_thread, typed
 from determino._reached import is_jdk_class
+from determino._thread import is_pattern
 
 HELP = """\
 where it stands
@@ -699,7 +700,7 @@ class Debugger:
         t = self.thread
         ended = t.next_line(into, all=words == ["all"], hold=self.all_held if words else [])
         if not ended and not t.is_gone:
-            why = self.rest_said().split("\n")[0] if ended.reason == "rests" else ""
+            why = self.rest_said().split("\n")[0] if ended.reason in ("rests", "blocked") else ""
             self.say(f"did not reach another line: {why or ended.reason}; `can` shows what can happen, and `line all` allows it")
         self.call = 0
         c = None if t.is_gone or not t.calls else t.calls[0]
@@ -816,16 +817,22 @@ class Debugger:
                 self.say(f"about to throw {determino.class_name(thrown)}")
         elif ended.reason == "limit":
             self.say(f"still running after {ended.steps} steps; run `go` again to continue, or `threads` to inspect threads")
+            self.say_diagnostics(ended)
         elif ended.reason == "scripted":
             self.say(f"after {ended.steps} steps, {ended.woken} was woken from its wait, and no script is attached to it")
         else:
             held = f"; held: {', '.join(map(str, self.all_held))}" if self.all_held else ""
             self.say(f"after {ended.steps} steps, nothing more can happen{held}")
+            self.say_diagnostics(ended)
             if why := self.rest_said():
                 self.say(why)
             for m in self.world.machines:
                 if m.processes and m.status is not None:
                     self.say(f"machine {m.number}: the program ended with {m.status}")
+
+    def say_diagnostics(self, ended: determino.Ended) -> None:
+        for d in ended.diagnostics:
+            self.say(f"why: {d}")
 
     def is_caught(self, t: Thread) -> bool:
         """Whether the exception that the thread is about to throw is of a class that `catch` named."""
@@ -897,14 +904,16 @@ class Debugger:
         del self.points[int(words[0])]
 
     def do_hold(self, words: list[str]) -> None:
-        threads = [w for w in words if w not in PARTS]
+        # `pool-*` is every thread with such a name, including those that start later.
+        parts = [w for w in words if w in PARTS or is_pattern(w)]
+        threads = [w for w in words if w not in parts]
         if threads or not words:
             self.held.update(t.who for t in self.threads_named(threads))
-        self.held_parts.update(w for w in words if w in PARTS)
+        self.held_parts.update(parts)
         self.say(f"held: {', '.join(map(str, self.all_held))}")
 
     def do_free(self, words: list[str]) -> None:
-        threads = [w for w in words if w not in PARTS]
+        threads = [w for w in words if w not in PARTS and not is_pattern(w)]
         if threads or not words:
             self.held.difference_update(t.who for t in self.threads_named(threads))
         self.held_parts.difference_update(words)

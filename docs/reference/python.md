@@ -112,11 +112,12 @@ Runs in a plain schedule until a thread stands at one of the points, or nothing 
 
 - `until`: a point, several points, or a dict mapping threads to their points.
 - `hold`: what stands still: threads (with their unflushed stores) and any of "disk", "network", or "time". A thread
-    can be given by its name, or by a pattern such as `"pool-*"` for every live thread whose name matches. "disk" keeps
-    unsynced writes unsafe instead of flushing pending disk work when idle (Linux gets to it within half a minute).
-    "network" keeps sent socket data in flight until `step("arrive ...")` instead of delivering it at once, and a
-    datagram until `step("deliver ...")`. "time" stops time from advancing when idle (otherwise time advances
-    for held threads too).
+    can be given by its name. A pattern such as `"pool-*"` holds every thread whose name matches, including threads
+    that start during the run, such as the workers of a thread pool: `*` stands for any characters, `?` for one,
+    `[abc]` for one of these. "disk" keeps unsynced writes unsafe instead of flushing pending disk work when idle (Linux
+    gets to it within half a minute). "network" keeps sent socket data in flight until `step("arrive ...")` instead of
+    delivering it at once, and a datagram until `step("deliver ...")`. "time" stops time from advancing when idle
+    (otherwise time advances for held threads too).
 - `only`: holds all threads except these.
 - `max_steps`: maximum number of steps, by default some half a minute of them, to stop a thread spinning for what never arrives.
 - `seconds`: maximum time to advance when nothing else can happen. If threads only wait beyond that, the run `rests`:
@@ -526,7 +527,7 @@ Modelled faults of real JVMs and systems, and whether each is enabled on this ma
 
 Advances time on this machine alone.
 
-**`clock`**
+**`monotonic_time`**
 
 Seconds on this machine's steady clock, the one that `System.nanoTime` reads and timeouts count on. Only differences
 mean anything. A played server uses it to expire what it keeps.
@@ -967,14 +968,17 @@ with Python's.
 
 ## Ended
 
-How a run ended. `thread` is the thread standing at a point, and `point` is that point. Without those, either nothing else
-can happen except perhaps what was held (`rests`), or the step limit was reached (`limit`). A run also ends
+How a run ended. `thread` is the thread standing at a point, and `point` is that point. Without those, nothing else
+can happen except perhaps what was held (`rests`), every thread that was to reach a point is blocked by a monitor
+that a held thread owns (`blocked`), or the step limit was reached (`limit`). A run also ends
 (`scripted`, with the process as `woken`) when a scripted process is woken from its wait and nothing is attached
 to it (`World.attach`).
 
 steps_by_thread: the threads that took steps in the run, each with its count, the busiest first. Steps that are no
     thread's (time, the disk, the network) are in `steps` only.
 seconds: how far the world's time advanced during the run, on the machine where it advanced furthest.
+diagnostics: possible reasons why a run reached none of its points, in words, which `str` includes: a point names a class,
+    method, field or line that nothing loaded so far has, or a thread waits for a lock that a held thread has.
 
 ## Rest
 

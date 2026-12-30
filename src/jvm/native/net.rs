@@ -549,7 +549,7 @@ impl Jvm {
             // On Windows such a byte is told to nobody, so there is none to throw away.
             "discardOOB" => vec![Const(0), ReturnValue],
             "joinOrDrop4" | "blockOrUnblock4" => {
-                use crate::net::groups::Change::{Block, Join, Leave, Unblock};
+                use crate::guest::calls::Change::{Block, Join, Leave, Unblock};
                 let (yes, no) = if name == "joinOrDrop4" { (Join, Leave) } else { (Block, Unblock) };
                 code.add(&self.fd(1)).add(&[Local(2), Local(3), Local(4)]);
                 code.add(&[Local(0), If(self::If::Eq, label(0)), Sys(Sys::Group(yes)), Goto(label(1))]);
@@ -563,7 +563,7 @@ impl Jvm {
             // The interface is a number, and here it is known by its address. Of IPv6 there are no groups yet, but macOS has
             // sockets of IPv6 join those of IPv4 this way.
             "joinOrDrop6" if self.system.is_mac() => {
-                use crate::net::groups::Change::{Join, Leave};
+                use crate::guest::calls::Change::{Join, Leave};
                 let (by_index, stop) = (self.by_index(), self.refuse("groups of IPv6".into()));
                 code.add(&number_of_bytes(2, 8)).add(&[Const(0xffff), IfTwo(self::If::Eq, label(0)), stop]).mark(0);
                 code.add(&self.fd(1)).add(&number_of_bytes(2, 12)).add(&[Local(3), by_index]);

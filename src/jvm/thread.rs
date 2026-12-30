@@ -1,5 +1,6 @@
 //! A thread of a JVM: its frames, what it asks of the machine next, and what the answer does.
 
+use crate::guest::calls::Report;
 use crate::guest::{stop, Answer, Bytes, MonitorActor, Request, Stop};
 use crate::jvm::agents::About as AgentAbout;
 use crate::jvm::classfile::{text_of, ClassFile, Const};
@@ -15,7 +16,6 @@ use crate::jvm::slots::Slots;
 use crate::jvm::*;
 use crate::memory::arm::Known;
 use crate::memory::{Order, Swap, Swaps};
-use crate::os::thread_info::Report;
 use determino_base::clock::{Clock, Deadline};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;

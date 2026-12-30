@@ -3,6 +3,7 @@ package nz.rd.determino.world;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.stream.Collectors;
 
 /** A thread of a machine. It identifies one thread, and each query checks its current state. */
 public final class EmulatedThread {
@@ -114,7 +115,8 @@ public final class EmulatedThread {
     public EmulatedThread until(Point... points) {
         Ended ended = world.run().only(this).until(points).maxSteps(MOST).go();
         if (ended.thread().isEmpty()) {
-            throw new NotReachedException(this + " did not reach " + List.of(points) + ": next step is " + nextStep());
+            throw new NotReachedException(this + " did not reach " + List.of(points) + ": next step is " + nextStep()
+                    + ended.diagnostics().stream().map(h -> "; " + h).collect(Collectors.joining()));
         }
         return this;
     }

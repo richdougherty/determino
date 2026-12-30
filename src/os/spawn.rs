@@ -2,31 +2,9 @@
 
 use super::{windows, Body, Machine, Process, Program};
 use crate::disk::Error;
+use crate::guest::calls::{Launch, SignalAction};
 use crate::guest::{Answer, Bytes, Stop};
 use crate::jvm::Jvm;
-use serde::{Deserialize, Serialize};
-
-/// How a process starts another: what `fork` and `exec` do together.
-#[derive(Clone, PartialEq, Eq, Debug)]
-pub struct Launch {
-    pub program: Bytes,
-    /// The words after it, with a nought behind each.
-    pub words: Bytes,
-    /// `NAME=value`, likewise. None: as the one that starts it.
-    pub environment: Option<Bytes>,
-    /// None: as the one that starts it.
-    pub directory: Option<Bytes>,
-    /// Which of its open files are to be the new one's input, output and errors.
-    pub numbers: [u32; 3],
-}
-
-/// What a process has said of a signal.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
-pub enum SignalAction {
-    Ignores,
-    /// Its JVM tells Java's code of it, in a thread of its own.
-    Tells,
-}
 
 pub const KILL: i32 = 9;
 pub const TERMINATE: i32 = 15;

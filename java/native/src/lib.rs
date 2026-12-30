@@ -204,7 +204,7 @@ fn java_on(w: &mut World, m: u32, words: &[&str]) -> Result<Vec<String>, Failure
 }
 
 fn run(w: &mut World, words: &[&str]) -> Result<Vec<String>, Failure> {
-    let [hold, only, turn, most, time, arrives, disk, chaos, past, points @ ..] = words else {
+    let [hold, hold_named, only, turn, most, time, arrives, disk, chaos, past, points @ ..] = words else {
         return Err("how to run".into());
     };
     let all = points_of(points)?;
@@ -212,6 +212,8 @@ fn run(w: &mut World, words: &[&str]) -> Result<Vec<String>, Failure> {
     let (time, arrives, disk) = (number(time)?, *arrives == "true", *disk == "true");
     let run = Run {
         hold,
+        // A line for each: no pattern has an end of line in it.
+        hold_named: hold_named.lines().map(String::from).collect(),
         only,
         points: all,
         turn: number(turn)?,
@@ -221,19 +223,26 @@ fn run(w: &mut World, words: &[&str]) -> Result<Vec<String>, Failure> {
         disk,
         chaos: if chaos.is_empty() { None } else { Some(number(chaos)?) },
         past: threads(past)?,
+        ends_blocked: true,
     };
     let mut told = Told::default();
     let (ended, n) = w.run_told(&run, None, &mut told)?;
     let (reason, who, point) = match ended {
         Ended::At(who, i) => ("at", thread_id(who), i.to_string()),
         Ended::Rests => ("rests", String::new(), String::new()),
+        Ended::Blocked => ("blocked", String::new(), String::new()),
         // Nothing interrupts one from Java, and no process waits there for a script.
         Ended::Long | Ended::Interrupted | Ended::Scripted(_) => ("limit", String::new(), String::new()),
     };
     // The time is that of the machine whose clock went furthest; then each thread that had steps, and how many.
     let nanoseconds = told.nanoseconds.iter().max().copied().unwrap_or(0);
     let by_thread = told.threads.into_iter().flat_map(|(who, n)| [thread_id(who), n.to_string()]);
-    Ok([reason.into(), n.to_string(), nanoseconds.to_string(), who, point].into_iter().chain(by_thread).collect())
+    // A line for each, of a run that came to no point.
+    let diagnostics = if reason == "at" { String::new() } else { w.diagnostics(&run).join("\n") };
+    Ok([reason.into(), n.to_string(), nanoseconds.to_string(), who, point, diagnostics]
+        .into_iter()
+        .chain(by_thread)
+        .collect())
 }
 
 /// Of each point: its threads, how many words it has, and these.

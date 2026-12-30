@@ -7,8 +7,8 @@ use crate::jvm::native::sys::{Sys, What};
 use crate::jvm::{Do, Element, If, Ins, Jvm, Ref, Ty};
 use crate::memory::Order;
 use crate::net::sockets::events;
+use crate::net::sockets::HEAD;
 use crate::os::flags;
-use crate::os::inotify::HEAD;
 use Ins::*;
 
 pub(crate) const DESCRIPTOR: &str = "java/io/FileDescriptor";

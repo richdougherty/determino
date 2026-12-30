@@ -1,25 +1,8 @@
 //! What a JVM tells of its threads while they all stand still: for `ThreadMXBean`.
 
-use serde::{Deserialize, Serialize};
-
 use super::{Body, Process, Program, Thread};
+use crate::guest::calls::Report;
 use crate::jvm::{self, Element, Jvm};
-
-/// Of which threads, and what.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
-pub enum Report {
-    /// Of those with these numbers, which are so many longs from there; or of all.
-    Some { ids: Option<(u64, u32)>, depth: i64, monitors: bool, locks: bool },
-    /// Those who wait for one another in a circle: for monitors, or for locks as well.
-    Circles { locks: bool },
-}
-
-impl Report {
-    /// Without a trace each thread goes on meanwhile.
-    pub(crate) fn stops_all(&self) -> bool {
-        !matches!(self, Report::Some { depth: 0, .. })
-    }
-}
 
 const THREAD: &str = "java/lang/Thread";
 const OWNABLE: &str = "java/util/concurrent/locks/AbstractOwnableSynchronizer";

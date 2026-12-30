@@ -3,7 +3,7 @@
 
 use crate::guest::{Answer, Request};
 use crate::jvm::instructions::Element;
-use crate::jvm::intrinsics::array_loops::Scan;
+use crate::jvm::intrinsics::array_loops::{Scan, NONE};
 use crate::jvm::intrinsics::numbers::Calculation;
 use crate::jvm::native::files::{label, Code};
 use crate::jvm::slots::Slots;
@@ -138,7 +138,74 @@ impl SameText {
     }
 }
 
+/// In code that doesn't know the number of its own method: that.
+pub(crate) const HERE: u32 = u32::MAX;
+
+/// `indexOfChar(bytes, char, from, to)` of two bytes for each character.
+pub(crate) fn char_in_chars() -> Vec<Ins> {
+    vec![Local(1), Local(0), Local(2), Local(3), Const(NONE), Scan(self::Scan::FindChar), ReturnValue]
+}
+
+/// `compareToUTF16(a, b)` of one byte and of two for each character, and `compareToLatin1(b, a)`, which is less that.
+pub(crate) fn compared_mixed(method: &str) -> Vec<Ins> {
+    let turned = method.contains("compareToLatin1");
+    let (a, b) = if turned { (1, 0) } else { (0, 1) };
+    let half = [Const(1), Do(Ty::Int, self::Do::Shr)];
+    let mut code =
+        Code::new(&[Const(NONE), Local(a), Const(0), Local(b), Const(0), Local(a), Length, Local(b), Length]);
+    code.add(&half).add(&[Calculate(Calculation::MinInt, false), Const(NONE)]);
+    code.add(&[Scan(self::Scan::Apart), Dup(1, 0), If(self::If::Ne, label(0)), Pop(1)]);
+    code.add(&[Local(a), Length, Local(b), Length]).add(&half).add(&[Do(Ty::Int, self::Do::Sub)]);
+    code.mark(0).add(if turned { &[Neg(Ty::Int), ReturnValue] } else { &[ReturnValue] }).end()
+}
+
 impl Jvm {
+    /// `indexOf(bytes, length, others, their length, from)` where the bytes are two for each character, and the others too or,
+    /// for `indexOfLatin1`, one; and `indexOf(bytes, others)`.
+    pub(crate) fn index_in_chars(&mut self, method: &str) -> Vec<Ins> {
+        let narrow = method.contains("indexOfLatin1");
+        let (value, others) = (0, if method.ends_with("([B[B)I") { 1 } else { 2 });
+        let (first, end, length, theirs, at) = (5, 6, 7, 8, 9);
+        let minus = Do(Ty::Int, self::Do::Sub);
+        let half = [Const(1), Do(Ty::Int, self::Do::Shr)];
+        let halved = if narrow { &[][..] } else { &half };
+        let mut code = Code::new(&[Local(value), Length]);
+        code.add(&half).add(&[SetLocal(length), Local(others), Length]).add(halved).add(&[SetLocal(theirs)]);
+        if others == 1 {
+            code.add(&[Local(theirs), If(self::If::Ne, label(4)), Const(0), ReturnValue]);
+            code.mark(4).add(&[Local(length), Local(theirs), IfTwo(self::If::Lt, label(1)), Const(0), SetLocal(at)]);
+        } else {
+            // Beyond an array or behind the end: the JDK's code throws.
+            code.add(&[Local(4), If(self::If::Lt, label(3)), Local(4), Local(1), IfTwo(self::If::Gt, label(3))]);
+            code.add(&[Local(1), Local(length), IfTwo(self::If::Gt, label(3))]);
+            code.add(&[Local(3), If(self::If::Le, label(3)), Local(3), Local(theirs), IfTwo(self::If::Gt, label(3))]);
+            code.add(&[Local(1), SetLocal(length), Local(3), SetLocal(theirs), Local(4), SetLocal(at)]);
+        }
+        let each = if narrow { Element::Byte } else { Element::Char };
+        code.add(&[Local(others), Const(0), GetElement(each)]);
+        if narrow {
+            code.add(&[Const(0xff), Do(Ty::Int, self::Do::And)]);
+        }
+        code.add(&[SetLocal(first), Local(length), Local(theirs), minus, SetLocal(end), Inc(end, 1)]);
+        code.mark(0).add(&[Local(first), Local(value), Local(at), Local(end), Const(NONE), Scan(self::Scan::FindChar)]);
+        code.add(&[Dup(1, 0), SetLocal(at), If(self::If::Lt, label(1))]);
+        code.add(&[
+            Const(NONE),
+            Local(value),
+            Local(at),
+            Const(1),
+            Do(Ty::Int, self::Do::Add),
+            Local(others),
+            Const(1),
+        ]);
+        code.add(&[Local(at), Local(theirs), Do(Ty::Int, self::Do::Add), Const(NONE)]);
+        code.add(&[Scan(if narrow { self::Scan::SameMixed } else { self::Scan::SameChars })]);
+        code.add(&[If(self::If::Ne, label(2)), Inc(at, 1), Goto(label(0))]);
+        code.mark(1).add(&[Const(-1), ReturnValue]);
+        code.mark(2).add(&[Local(at), ReturnValue]);
+        code.mark(3).add(&[InJava(HERE)]).end()
+    }
+
     /// `String.equals(other)`. None: its fields aren't these.
     pub(crate) fn same_text(&mut self, id: u32) -> Option<Vec<Ins>> {
         let fields = &self.classes[self.methods[id as usize].class as usize].fields;

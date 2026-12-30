@@ -27,11 +27,7 @@ LAYERS = [
 ]
 KNOWN = {
     ("drive", "outside"): 2,
-    ("guest", "net"): 3,
-    ("guest", "os"): 3,
     ("jvm", "compiler"): 2,
-    ("net", "os"): 5,
-    ("net", "world"): 1,
     ("os", "compiler"): 1,
     ("os", "jvm"): 17,
     ("quirks", "jvm"): 1,

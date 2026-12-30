@@ -723,6 +723,26 @@ public class WorldTest {
         }
     }
 
+    static void threadsThatBeginLaterAreHeldByName() {
+        try (World w = new World()) {
+            till(w);
+            same(Ended.Reason.RESTS, w.run().hold("nobody*", "oth*").go().reason());
+            same(true, w.where().lines().anyMatch("other: can go"::equals));
+            w.run().hold("nobody*").go();
+            same(List.of(), w.threads());
+        }
+    }
+
+    static void aRunThatComesToNoPointSaysWhichNameNothingHas() {
+        try (World w = new World()) {
+            till(w);
+            Ended ended = w.run().until(Point.method("Till.pai")).go();
+            same(List.of("Till has no method pai: did you mean pay?"), ended.diagnostics());
+            same(true, ended.toString().endsWith(" steps; Till has no method pai: did you mean pay?"));
+            same(List.of(), w.run().go().diagnostics());
+        }
+    }
+
     static void threadsAreHeldByNameOrPatternAndARunGoesPastWhereItStands() {
         try (World w = new World()) {
             Machine jvm = till(w);
@@ -739,7 +759,7 @@ public class WorldTest {
                 w.run().hold("nobody");
                 throw new AssertionError("a name of no thread was held");
             } catch (IllegalArgumentException e) {
-                same(true, e.getMessage().matches("nobody: expected the name of a live thread \\(.*other.*\\)"));
+                same(true, e.getMessage().matches("nobody: expected the name of a live thread \\(.*other.*\\), or a pattern"));
             }
             // It stands at the entry of its method: a run to that point ends at once, and with `again` at the next call of it.
             Point pay = Point.method("Till.pay");

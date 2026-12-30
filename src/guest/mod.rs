@@ -2,15 +2,15 @@
 //! has been done the guest is given the [`Answer`] and stands before the next. A guest never sees the machine, and
 //! the machine never looks inside a guest.
 
+pub mod calls;
 pub mod scripted;
 pub mod toy;
 
 use crate::disk::Asked;
+use crate::guest::calls::{Address, Change, Kind, Launch, Report, SignalAction};
 use crate::memory::arm::Known;
 use crate::memory::hotspot::Stays;
 use crate::memory::{Instruction, Order, Swap};
-use crate::net::sockets::{Address, Kind};
-use crate::os::spawn::{Launch, SignalAction};
 use determino_base::clock::{Clock, Deadline};
 use determino_base::ip::Ip;
 use serde::{Deserialize, Serialize};
@@ -159,7 +159,7 @@ pub enum Request {
     },
     /// All threads stand still for a moment, or none if no trace is asked for, and it is told what they do and wait for:
     /// see `os/thread_info.rs`.
-    Report(crate::os::thread_info::Report),
+    Report(Report),
     /// Has the thread this lock?
     Holds(u64),
     // The kernel's.
@@ -335,7 +335,7 @@ pub enum Request {
         writes: bool,
         what: u32,
     },
-    /// An inotify is to tell of what happens in this directory, see [`crate::os::inotify::happens`]: the watch's number.
+    /// An inotify is to tell of what happens in this directory, see [`crate::net::sockets::happens`]: the watch's number.
     WatchPath {
         fd: u32,
         path: Bytes,
@@ -575,7 +575,7 @@ pub enum NetCall {
     Waits(bool),
     /// See [`crate::net::groups`].
     Group {
-        what: crate::net::groups::Change,
+        what: Change,
         group: u32,
         by: u32,
         sender: u32,

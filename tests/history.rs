@@ -138,12 +138,25 @@ fn a_history_is_the_same_after_a_file() {
 
 #[test]
 fn a_run_as_a_line_is_the_same_run() {
-    for line in
-        ["run 12", "run 12 turn 3 time 0 hold 0/0/1 0/1/2 only 1/0/0 no-arrivals no-disk", "drain 0/0/1", "changed"]
-    {
+    for line in [
+        "run 12",
+        "run 12 turn 3 time 0 hold 0/0/1 0/1/2 only 1/0/0 no-arrivals no-disk",
+        "run 12 only 1/0/0 hold-named pool-* hold-named 100%25;%20;sure",
+        "drain 0/0/1",
+        "changed",
+    ] {
         assert_eq!(line.parse::<Line>().unwrap().to_string(), line);
     }
-    for wrong in ["run", "run x", "run 3 hold", "run 3 turn 0", "run 3 hold 0/0", "run 3 faster"] {
+    for wrong in [
+        "run",
+        "run x",
+        "run 3 hold",
+        "run 3 turn 0",
+        "run 3 hold 0/0",
+        "run 3 hold-named",
+        "run 3 hold-named %",
+        "run 3 faster",
+    ] {
         assert!(wrong.parse::<Line>().is_err(), "{wrong}");
     }
 }

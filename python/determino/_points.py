@@ -140,6 +140,8 @@ def as_point(p: Union[Point, str]) -> Point:
     for kind in sorted(_KINDS, key=len, reverse=True):
         if p.startswith(kind + " "):
             return place(p[len(kind) + 1:], kind)
+    if m := re.fullmatch(r"(enter|call|invoke|method) (\S+)", p):
+        raise ValueError(f"{p!r}: a method's name alone, {m[2]!r}, is the point where a thread enters it")
     if " " in p or "." not in p:
         raise ValueError(f"{p!r} is not a method, line, or step; see determino.method, line, place, text")
     return method(p)

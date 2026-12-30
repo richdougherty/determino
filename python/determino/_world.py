@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import contextlib
-import fnmatch
 import json
 import os
 from typing import Callable, Iterable, Iterator, Mapping, NamedTuple, Optional, Union
@@ -15,24 +14,28 @@ from ._points import Point, points_by_thread
 from ._process import Process
 from ._profile import Profile
 from ._scripted import ScriptedProcess
-from ._thread import Hold, Thread
+from ._thread import Hold, Thread, is_pattern
 
 
 class Ended:
-    """How a run ended. `thread` is the thread standing at a point, and `point` is that point. Without those, either nothing else
-    can happen except perhaps what was held (`rests`), or the step limit was reached (`limit`). A run also ends
+    """How a run ended. `thread` is the thread standing at a point, and `point` is that point. Without those, nothing else
+    can happen except perhaps what was held (`rests`), every thread that was to reach a point is blocked by a monitor
+    that a held thread owns (`blocked`), or the step limit was reached (`limit`). A run also ends
     (`scripted`, with the process as `woken`) when a scripted process is woken from its wait and nothing is attached
     to it (`World.attach`).
 
     steps_by_thread: the threads that took steps in the run, each with its count, the busiest first. Steps that are no
         thread's (time, the disk, the network) are in `steps` only.
-    seconds: how far the world's time advanced during the run, on the machine where it advanced furthest."""
+    seconds: how far the world's time advanced during the run, on the machine where it advanced furthest.
+    diagnostics: possible reasons why a run reached none of its points, in words, which `str` includes: a point names a class,
+        method, field or line that nothing loaded so far has, or a thread waits for a lock that a held thread has."""
 
     def __init__(self, reason: str, thread: Optional[Thread], point: Optional[Point], steps: int,
-                 steps_by_thread: Iterable[tuple[Thread, int]] = (), seconds: float = 0.0):
+                 steps_by_thread: Iterable[tuple[Thread, int]] = (), seconds: float = 0.0, diagnostics: Iterable[str] = ()):
         self.reason, self.thread, self.point, self.steps = reason, thread, point, steps
         self.steps_by_thread = sorted(steps_by_thread, key=lambda t: -t[1])
         self.seconds = seconds
+        self.diagnostics = list(diagnostics)
         self.woken: Optional[Process] = None
 
     def __bool__(self) -> bool:
@@ -40,7 +43,8 @@ class Ended:
 
     def __repr__(self) -> str:
         where = f"{self.thread} at {self.point}" if self.thread else self.reason
-        return f"<{where} after {self.steps} steps{self._spent() if self.reason == 'limit' else ''}>"
+        spent = self._spent() if self.reason == "limit" else ""
+        return f"<{where} after {self.steps} steps{spent}{''.join('; ' + d for d in self.diagnostics)}>"
 
     def _spent(self) -> str:
         """Where a run that reached its limit spent its steps, and how far time advanced: what a script needs to see that a
@@ -248,11 +252,12 @@ class World:
 
         until: a point, several points, or a dict mapping threads to their points.
         hold: what stands still: threads (with their unflushed stores) and any of "disk", "network", or "time". A thread
-            can be given by its name, or by a pattern such as `"pool-*"` for every live thread whose name matches. "disk" keeps
-            unsynced writes unsafe instead of flushing pending disk work when idle (Linux gets to it within half a minute).
-            "network" keeps sent socket data in flight until `step("arrive ...")` instead of delivering it at once, and a
-            datagram until `step("deliver ...")`. "time" stops time from advancing when idle (otherwise time advances
-            for held threads too).
+            can be given by its name. A pattern such as `"pool-*"` holds every thread whose name matches, including threads
+            that start during the run, such as the workers of a thread pool: `*` stands for any characters, `?` for one,
+            `[abc]` for one of these. "disk" keeps unsynced writes unsafe instead of flushing pending disk work when idle (Linux
+            gets to it within half a minute). "network" keeps sent socket data in flight until `step("arrive ...")` instead of
+            delivering it at once, and a datagram until `step("deliver ...")`. "time" stops time from advancing when idle
+            (otherwise time advances for held threads too).
         only: holds all threads except these.
         max_steps: maximum number of steps, by default some half a minute of them, to stop a thread spinning for what never arrives.
         seconds: maximum time to advance when nothing else can happen. If threads only wait beyond that, the run `rests`:
@@ -272,16 +277,17 @@ class World:
         """`run`, with the points as `points_by_thread` gives them. The point where a thread of `past` stands now doesn't
         count until it has left it."""
         hold = self._held(hold)
-        parts = {h for h in hold if isinstance(h, str)}
-        held, alone, past = [t.who for t in hold if not isinstance(t, str)], [t.who for t in only], [t.who for t in past]
+        named = [h for h in hold if isinstance(h, str) and is_pattern(h)]
+        parts = {h for h in hold if isinstance(h, str)} - set(named)
+        held, alone, past = [t.who for t in hold if isinstance(t, Thread)], [t.who for t in only], [t.who for t in past]
         steps, gone, tally = 0, 0.0, {}
         # What single steps woke.
         for act in list(self._attached.values()):
             act()
         while True:
             left = 0.0 if "time" in parts else None if seconds is None else max(seconds - gone, 0.0)
-            reason, who, reached, more, by_thread, went = self._native.run(
-                held, alone, [(threads, p.words) for threads, p in points], turn, max(max_steps - steps, 0), left,
+            reason, who, reached, more, by_thread, went, diagnostics = self._native.run(
+                held, named, alone, [(threads, p.words) for threads, p in points], turn, max(max_steps - steps, 0), left,
                 "network" not in parts, "disk" not in parts, chaos, past, self._profile._native if self._profile else None)
             steps, gone = steps + more, gone + went
             for t, n in by_thread:
@@ -296,7 +302,7 @@ class World:
                 break
         thread = Thread(self, who) if who is not None and reason == "at" else None
         ended = Ended(reason, thread, points[reached][1] if reached is not None else None, steps,
-                      [(Thread(self, t), n) for t, n in tally.items()], gone)
+                      [(Thread(self, t), n) for t, n in tally.items()], gone, diagnostics)
         if reason == "scripted":
             ended.woken = Thread(self, who).process
         return ended
@@ -318,18 +324,21 @@ class World:
             self._follows[process._id] = follow
 
     def _held(self, hold: Iterable[Hold]) -> list[Hold]:
-        """What to hold, with each name or pattern of threads replaced by the live threads it names."""
+        """What to hold, with each name replaced by the live threads that have it. A pattern stays."""
         held: list[Hold] = []
         threads: Optional[list[Thread]] = None
         for h in hold:
-            if not isinstance(h, str) or h in ("disk", "network", "time"):
+            if isinstance(h, Point):
+                raise ValueError(f"{h}: a run holds threads, not points: name the thread, or give a pattern of names")
+            if not isinstance(h, str) or h in ("disk", "network", "time") or is_pattern(h):
                 held.append(h)
                 continue
             threads = self.threads if threads is None else threads
-            named = [t for t in threads if fnmatch.fnmatchcase(t.name or "", h)]
+            named = [t for t in threads if t.name == h]
             if not named:
                 names = ", ".join(sorted({t.name for t in threads if t.name}))
-                raise ValueError(f"{h}: expected a thread, \"disk\", \"network\", \"time\", or the name of a live thread ({names})")
+                raise ValueError(f"{h}: expected a thread, \"disk\", \"network\", \"time\", or the name of a live thread ({names}); "
+                                 f"a pattern such as {h + '*'!r} also holds threads that start later")
             held.extend(named)
         return held
 

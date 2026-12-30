@@ -1,9 +1,8 @@
 //! A process without a program: whoever drives the world says what it does, one call of the kernel's at a time. What it
 //! does to its machine is what any process does; only what it wants next is made up.
 
+use crate::guest::calls::{events, flags, Address, Kind};
 use crate::guest::{Answer, Bytes, CreateKind, IoTarget, NetCall, PathCall, Request};
-use crate::net::sockets::{events, Address, Kind};
-use crate::os::flags;
 use determino_base::ip::Ip;
 use serde::{Deserialize, Serialize};
 

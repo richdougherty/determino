@@ -132,7 +132,7 @@ impl Chaos {
             return Ok(None);
         }
         // Now and then all threads have seen all there is, as after any longer while on a real computer.
-        if run.hold.is_empty() && run.only.is_empty() && self.dice.one_in(16) {
+        if run.hold.is_empty() && run.hold_named.is_empty() && run.only.is_empty() && self.dice.one_in(16) {
             return Ok(Some(Step::Settle(self.dice.below(world.machines.len() as u64) as u32)));
         }
         let mut all = vec![];

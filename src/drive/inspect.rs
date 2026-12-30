@@ -94,6 +94,13 @@ impl World {
         process.thread_object_name(if thread.current != 0 { thread.current } else { thread.object })
     }
 
+    /// The name of its own Thread object, whatever virtual thread it carries.
+    pub(super) fn own_name(&self, (m, p, t): Who) -> Option<String> {
+        let process = self.process_of((m, p))?;
+        let Body::Jvm(thread) = &process.threads.get(t as usize)?.body else { return None };
+        process.thread_object_name(thread.object)
+    }
+
     /// If a thread is about to throw an exception: which, and whether its program catches it.
     pub fn pending_exception(&self, (m, p, t): Who) -> Option<(i64, bool)> {
         let process = self.process_of((m, p))?;
