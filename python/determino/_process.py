@@ -9,7 +9,7 @@ from ._compiled import Compiled, Way
 from ._determino import CHOICES
 from ._errors import NotReached
 from ._points import begins
-from ._thread import Hold, Thread
+from ._thread import Hold, Thread, several
 from ._values import Array, Object, to_native
 from ._views import View, Views
 
@@ -67,19 +67,19 @@ class _ProcessBase:
             return found[0]
         raise NotReached(f"there is no thread named {name!r} on {self} right now; use `begin` to advance until one starts")
 
-    def begin(self, name: str, hold: Iterable[Hold] = (), *, max_steps: int = 100_000_000) -> Thread:
+    def begin(self, name: str, hold: Union[Hold, Iterable[Hold]] = (), *, max_steps: int = 100_000_000) -> Thread:
         """Returns the thread with this name at its very beginning. If it has not started yet, runs all non-held threads until it
         begins. For multiple threads, see `begin_all`."""
         return self.begin_all(name, hold=hold, max_steps=max_steps)[0]
 
-    def begin_all(self, *names: str, hold: Iterable[Hold] = (), max_steps: int = 100_000_000) -> list[Thread]:
+    def begin_all(self, *names: str, hold: Union[Hold, Iterable[Hold]] = (), max_steps: int = 100_000_000) -> list[Thread]:
         """Returns the threads with these names, each held at its very beginning until all have begun, in whatever order they
         start. If `max_steps` steps pass without one starting, none is assumed to start; a program with a large library may need more."""
         named = [(t.name, t) for t in reversed(self._own_threads()) if t.name in names]
         found: dict[Optional[str], Thread] = {name: t for name, t in named if t.is_at(begins())}
         started_earlier = sorted({name for name, _ in named if name} - set(found))
         while missing := [n for n in names if n not in found]:
-            ended = self._world.run(until=[begins(n) for n in missing], hold=[*hold, *found.values()], max_steps=max_steps)
+            ended = self._world.run(until=[begins(n) for n in missing], hold=[*several(hold), *found.values()], max_steps=max_steps)
             if ended.thread is None:
                 hint = f"; {', '.join(started_earlier)} started earlier: `thread` returns it" if started_earlier else ""
                 others = [name for t in self._own_threads() if (name := t.name) and name not in names]

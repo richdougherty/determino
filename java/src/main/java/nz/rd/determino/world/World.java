@@ -186,6 +186,36 @@ public final class World implements AutoCloseable {
         return traffic().stream().filter(t -> t.hasPort(port)).toList();
     }
 
+    /**
+     * Looks for data races from now on; {@link #races} returns them. What it keeps lies beside the world: such a world takes
+     * the same steps as another, several times more slowly.
+     */
+    public void detectRaces(boolean on) {
+        ask("detect races", String.valueOf(on));
+    }
+
+    /**
+     * Returns the data races of the runs since {@link #detectRaces}: pairs of accesses to one field or array element, from two
+     * threads, at least one of them a store and at least one of them plain, that the Java memory model leaves unordered. Only
+     * accesses that the runs made are compared, in whichever order they came. Each pair of places in the code is listed once.
+     * Races that lie within {@code java.lang}, {@code java.util.concurrent} and the JDK's internal classes on both sides are left
+     * out.
+     */
+    public List<Race> races() {
+        List<String> words = ask("races");
+        List<Race> all = new ArrayList<>();
+        for (int i = 0; i + 11 < words.size(); i += 12) {
+            all.add(new Race(words.get(i), access(words.subList(i + 2, i + 7)), access(words.subList(i + 7, i + 12)),
+                    Long.parseLong(words.get(i + 1))));
+        }
+        return all;
+    }
+
+    private Race.Access access(List<String> words) {
+        return new Race.Access(new EmulatedThread(this, words.get(0)), words.get(1),
+                Race.Op.valueOf(words.get(2).toUpperCase(Locale.ROOT)), words.get(3), Long.parseLong(words.get(4)));
+    }
+
     public void step(String step) {
         if (!truth("step", step)) {
             throw new IllegalStateException("cannot happen now: " + describe(step));

@@ -94,6 +94,75 @@ answer: here
 
 `connection.release(1)` sends only the first held answer. This lets a script deliver answers one at a time, or put a step of the program between two of them.
 
+## Drop each reply in turn
+
+A server can carry out a request and lose the connection before its reply arrives. The program cannot tell this apart from a request that never arrived. If it tries again, the server may do the work twice.
+
+`Pays` asks for a price, pays, and asks for the price again. It tries each request up to three times:
+
+```java
+import java.io.*;
+import java.net.*;
+
+public class Pays {
+    static String ask(String[] server, String words) throws IOException {
+        for (int attempt = 1; ; attempt++) {
+            try (Socket socket = new Socket(server[0], Integer.parseInt(server[1]))) {
+                socket.setSoTimeout(1000);
+                socket.getOutputStream().write((words + "\n").getBytes());
+                String answer = new BufferedReader(new InputStreamReader(socket.getInputStream())).readLine();
+                if (answer == null) throw new EOFException("no answer");
+                return answer;
+            } catch (IOException e) {
+                if (attempt == 3) throw e;
+            }
+        }
+    }
+
+    public static void main(String[] args) throws Exception {
+        System.out.println("price: " + ask(args, "price"));
+        System.out.println("pay: " + ask(args, "pay 100"));
+        System.out.println("price: " + ask(args, "price"));
+    }
+}
+```
+
+`server.each_dropped_reply(outcome)` tests every place where a reply can be lost. It runs the world once with every reply delivered. Then, for each reply of that run, it runs a copy of the world with only that reply dropped and compares the outcomes. `outcome` runs the world it is given and returns what a user would notice, here the payments that the server recorded:
+
+```python
+def on_data(connection, data):
+    if data.startswith(b"pay"):
+        connection.server.paid.append(data)
+        connection.send(b"thanks\n")
+    else:
+        connection.send(b"100\n")
+
+def outcome(world):
+    world.run()
+    return server.on(world).paid
+
+world = determino.World()
+server = determino.Server(world, 7000)
+server.paid = []
+server.on_data = on_data
+program = world.java("classes", "Pays", arguments=[server.machine.address, "7000"])
+print(server.each_dropped_reply(outcome))
+```
+
+```text
+dropped 3 of 3 replies, one per run; 1 differs from the baseline [b'pay 100\n']
+without reply 2, b'thanks\n' to b'pay 100\n' on connection 1: [b'pay 100\n', b'pay 100\n']
+```
+
+Repeating the price request is harmless, so dropping its reply changes nothing. Dropping the reply to the payment makes the program pay twice.
+
+There is one run per reply, always the same ones, so the cost is known in advance and a difference can be reproduced. The result lists every run in `runs` and those that differ in `different`. To save time:
+
+- Run the world up to the part you want to test first. The runs start from where the world stands, and the world itself does not advance.
+- Choose the replies to drop with `only=lambda reply: b"pay" in reply.request`.
+
+By default, the connection stays open after a dropped reply and nothing more arrives on it, so the program needs a timeout to continue. With `close=True`, the server closes the connection instead of replying. One call to `connection.send` counts as one reply.
+
 ## See what went over a connection
 
 `world.observe()` makes the world record each TCP read and write: which thread, at which line of the program, and which bytes. `world.traffic()` returns the entries in step order. `world.traffic(7000)` returns only entries for connections with that port at either end.
@@ -183,7 +252,7 @@ answer: a recorded answer
 
 The server counts the client's requests rather than comparing them, because requests differ between runs (process ids, names, times). What the server sent after the client's n-th message is sent after the n-th again. A function defines where one message of the protocol ends: `determino.mysql_packets` (the default) for the MySQL protocol, `determino.lines` for protocols of lines, or your own.
 
-To hold answers back from some point on, set `keep_back_from` to a turn number. `turn_asking` finds the turn by what the recorded client sent:
+To hold replies back from some point on, set `keep_back_from` to a turn number. `turn_asking` finds the turn by what the recorded client sent:
 
 ```python
 world = determino.World()

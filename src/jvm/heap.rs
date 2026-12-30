@@ -41,6 +41,7 @@ pub(crate) struct Typed {
     pub(crate) each: Element,
     pub(crate) descriptor: String,
     pub(crate) is_volatile: bool,
+    pub(crate) is_final: bool,
 }
 
 impl Jvm {
@@ -116,7 +117,7 @@ impl Jvm {
     }
 
     /// The object's number: they count up as objects are made.
-    fn number(&self, reference: i64) -> i64 {
+    pub(crate) fn number(&self, reference: i64) -> i64 {
         self.owners.get(reference as usize / 8).copied().unwrap_or(0) as i64
     }
 
@@ -224,7 +225,8 @@ impl Jvm {
         };
         let descriptor = field.map(|f| &*f.descriptor).or(c.element.as_deref()).unwrap_or("").to_string();
         let is_volatile = field.is_some_and(|f| f.flags & crate::jvm::link::VOLATILE != 0);
-        Some(Typed { name, at, base: if is_static { 0 } else { o.at as i64 }, each, descriptor, is_volatile })
+        let is_final = field.is_some_and(|f| f.flags & crate::jvm::link::FINAL != 0);
+        Some(Typed { name, at, base: if is_static { 0 } else { o.at as i64 }, each, descriptor, is_volatile, is_final })
     }
 
     /// The String that stands for these words in the program, if it has come to be.

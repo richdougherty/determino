@@ -10,6 +10,9 @@ Written from the library's own words by `scripts/python_reference.py`. `help(det
 [Server](#server) ·
 [Connection](#connection) ·
 [Replayed](#replayed) ·
+[DroppedReplies](#droppedreplies) ·
+[DroppedReply](#droppedreply) ·
+[Reply](#reply) ·
 [Thread](#thread) ·
 [Call](#call) ·
 [Object](#object) ·
@@ -112,8 +115,8 @@ Runs in a plain schedule until a thread stands at one of the points, or nothing 
 
 - `until`: a point, several points, or a dict mapping threads to their points.
 - `hold`: what stands still: threads (with their unflushed stores) and any of "disk", "network", or "time". A thread
-    can be given by its name. A pattern such as `"pool-*"` holds every thread whose name matches, including threads
-    that start during the run, such as the workers of a thread pool: `*` stands for any characters, `?` for one,
+    can be given by its name, and a single one needs no list around it. A pattern such as `"pool-*"` holds every
+    thread whose name matches, including threads that start during the run, such as the workers of a thread pool: `*` stands for any characters, `?` for one,
     `[abc]` for one of these. "disk" keeps unsynced writes unsafe instead of flushing pending disk work when idle (Linux
     gets to it within half a minute). "network" keeps sent socket data in flight until `step("arrive ...")` instead of
     delivering it at once, and a datagram until `step("deliver ...")`. "time" stops time from advancing when idle
@@ -128,6 +131,11 @@ Runs in a plain schedule until a thread stands at one of the points, or nothing 
     program still completes. The same seed on the same world gives the same run.
 - `again`: a thread that stands at one of the points now passes it and stops the run when it reaches a point the next
     time. Without it, such a thread ends the run at once, after 0 steps.
+
+**`run_to(until, **options)`**
+
+Runs as `run` does, with the same options, and returns the thread that reached one of the points. If none does, it
+raises `NotReached`, whose message says how the run ended and where each thread stands.
 
 **`attach(process, act, follow=None)`**
 
@@ -280,6 +288,23 @@ Returns what threads read from TCP connections and wrote to them while the world
 the order of the steps. Each entry is one read or write of one thread: `print(*world.traffic(), sep="\n")`.
 
 - `port`: only connections with this port at either end.
+
+**`detect_races(on=True)`**
+
+Looks for data races from now on; `races` returns them. Like the notes of `observe`, what it keeps lies beside the
+world. The world takes the same steps as another, several times more slowly.
+
+**`races()`**
+
+Returns the data races of the runs since `detect_races`: pairs of accesses to one field or array element, from two
+threads, at least one of them a store and at least one of them plain, that the Java memory model leaves unordered.
+Monitors, volatile accesses, `VarHandle` modes, compare-and-swaps, and `Thread.start` order accesses. It does not matter
+which of the two came first in this run, but only accesses that the run made are compared, so another schedule can
+show other races. Each pair of places in the code is listed once: `print(*world.races(), sep="\n")`.
+
+Left out: races that lie within `java.lang`, `java.util.concurrent`, and the JDK's internal classes on both sides, which
+are benign by design, such as the hash that `String` caches. A read that is checked afterwards, as an optimistic read of a
+`StampedLock`, is listed, and virtual threads on one carrier count as one thread.
 
 **`birth(machine, address, process=0)`**
 
@@ -722,8 +747,8 @@ Closes the write half of the connection; data sent by the other end can still be
 A server that the script plays, listening on `port` of a machine of its own (or of `machine`).
 
 Set the handlers to say what it does: `on_connect(connection)`, `on_data(connection, data)` and
-`on_close(connection)`. A handler answers with `connection.send(...)`, at once or later; `connection.holding = True`
-keeps answers back until `connection.release()`. `machine.address` is what the program connects to.
+`on_close(connection)`. A handler replies with `connection.send(...)`, at once or later; `connection.holding = True`
+keeps replies back until `connection.release()`. `machine.address` is what the program connects to.
 
 **`on(world)`**
 
@@ -734,6 +759,22 @@ each list and dict). The original stays with its world.
 **`serve()`**
 
 Accepts what waits to be accepted, reads what has arrived, and tells the handlers. Whether there was anything.
+
+**`each_dropped_reply(outcome, *, close=False, only=None)`**
+
+Shows what the program does when the server has carried out a request but its reply is lost. Runs the world once with every reply
+delivered, then once more for each reply of that run, with only that reply dropped:
+
+    print(server.each_dropped_reply(lambda world: (world.run(), server.on(world).paid)[1]))
+
+There is one run per reply, always the same ones: nothing is random. Each run starts from a copy of the world as it is now, and the
+world itself does not move.
+
+- `outcome`: runs a world and returns what a user would notice, which is compared with `==`. In a run with a dropped reply, an exception such as a
+    failed assertion counts as an outcome. It must use the world that it is given: `server.on(world)` is that world's server.
+- `close`: the server closes the connection instead of replying. Otherwise the connection stays open and nothing more
+    arrives on it, so a program without a timeout waits forever.
+- `only`: chooses the replies to drop: `only=lambda reply: b"PAY" in reply.request`.
 
 **`transcript()`**
 
@@ -749,11 +790,16 @@ Sends now, or keeps it back while `holding` is true.
 
 **`release(count=None)`**
 
-Sends the first `count` answers that were kept back (all of them without a count).
+Sends the first `count` replies that were kept back (all of them without a count).
 
 **`close()`**
 
 Closes the server's end. The program reads the end of the stream.
+
+**`owes`**
+
+What the program may be waiting for on this connection, in words: replies that are kept back, or none to what it said last. Empty
+if the server spoke last, or the connection is closed.
 
 ## Replayed
 
@@ -777,6 +823,22 @@ each list and dict). The original stays with its world.
 
 Accepts what waits to be accepted, reads what has arrived, and tells the handlers. Whether there was anything.
 
+**`each_dropped_reply(outcome, *, close=False, only=None)`**
+
+Shows what the program does when the server has carried out a request but its reply is lost. Runs the world once with every reply
+delivered, then once more for each reply of that run, with only that reply dropped:
+
+    print(server.each_dropped_reply(lambda world: (world.run(), server.on(world).paid)[1]))
+
+There is one run per reply, always the same ones: nothing is random. Each run starts from a copy of the world as it is now, and the
+world itself does not move.
+
+- `outcome`: runs a world and returns what a user would notice, which is compared with `==`. In a run with a dropped reply, an exception such as a
+    failed assertion counts as an outcome. It must use the world that it is given: `server.on(world)` is that world's server.
+- `close`: the server closes the connection instead of replying. Otherwise the connection stays open and nothing more
+    arrives on it, so a program without a timeout waits forever.
+- `only`: chooses the replies to drop: `only=lambda reply: b"PAY" in reply.request`.
+
 **`transcript()`**
 
 What went over each connection, for a person to read.
@@ -785,6 +847,32 @@ What went over each connection, for a person to read.
 
 The number of the first turn before which the recorded client sent these words (bytes or a string), for
 `keep_back_from`: `database.keep_back_from = database.turn_asking("SELECT 1")`.
+
+## DroppedReplies
+
+The results of `Server.each_dropped_reply`.
+
+baseline: the outcome with every reply delivered.
+replies: the replies of that run, in order.
+runs: a `DroppedReply` for each reply that was dropped, each in a run of its own.
+different: those of `runs` whose outcome differs from the baseline.
+
+`print` shows the baseline, the number of runs, and each run that differs.
+
+**`different`**
+
+## DroppedReply
+
+A run in which one reply was dropped, and its outcome.
+
+## Reply
+
+One reply of a played server: the data of one `connection.send`.
+
+number: its place among the replies of the run, from 1.
+connection: the number of the connection.
+request: what the program sent last on this connection before the reply.
+data: the reply itself.
 
 ## Thread
 
@@ -978,7 +1066,8 @@ steps_by_thread: the threads that took steps in the run, each with its count, th
     thread's (time, the disk, the network) are in `steps` only.
 seconds: how far the world's time advanced during the run, on the machine where it advanced furthest.
 diagnostics: possible reasons why a run reached none of its points, in words, which `str` includes: a point names a class,
-    method, field or line that nothing loaded so far has, or a thread waits for a lock that a held thread has.
+    method, field or line that nothing loaded so far has, a thread waits for a lock that a held thread has, or was held
+    itself or has ended, a played server owes a reply, or the program has ended or has an exception on its console.
 
 ## Rest
 

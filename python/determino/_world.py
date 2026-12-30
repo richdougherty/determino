@@ -3,18 +3,21 @@
 from __future__ import annotations
 
 import contextlib
+import fnmatch
 import json
 import os
-from typing import Callable, Iterable, Iterator, Mapping, NamedTuple, Optional, Union
+from typing import Any, Callable, Iterable, Iterator, Mapping, NamedTuple, Optional, Union
 
 from . import _kept
 from ._determino import World as _NativeWorld
-from ._machine import Machine, environment_lines
+from ._errors import NotReached
+from ._machine import Machine, environment_lines, strings
 from ._points import Point, points_by_thread
 from ._process import Process
 from ._profile import Profile
+from ._reasons import reasons
 from ._scripted import ScriptedProcess
-from ._thread import Hold, Thread, is_pattern
+from ._thread import Hold, Thread, is_pattern, several
 
 
 class Ended:
@@ -28,7 +31,8 @@ class Ended:
         thread's (time, the disk, the network) are in `steps` only.
     seconds: how far the world's time advanced during the run, on the machine where it advanced furthest.
     diagnostics: possible reasons why a run reached none of its points, in words, which `str` includes: a point names a class,
-        method, field or line that nothing loaded so far has, or a thread waits for a lock that a held thread has."""
+        method, field or line that nothing loaded so far has, a thread waits for a lock that a held thread has, or was held
+        itself or has ended, a played server owes a reply, or the program has ended or has an exception on its console."""
 
     def __init__(self, reason: str, thread: Optional[Thread], point: Optional[Point], steps: int,
                  steps_by_thread: Iterable[tuple[Thread, int]] = (), seconds: float = 0.0, diagnostics: Iterable[str] = ()):
@@ -126,6 +130,42 @@ class Traffic(NamedTuple):
         return f"{self.local} {'->' if self.sent else '<-'} {self.remote} {self.data!r}  {self.shown}"
 
 
+class Access(NamedTuple):
+    """One of the two accesses of a `Race`.
+
+    thread: the thread, as (machine, process, thread).
+    name: the thread's name.
+    op: `load`, `store`, or `swap` for a compare-and-swap.
+    location: where the thread stood, such as `shop.Till.pay:15`; in a method of the JDK also the program's line that called it,
+        as `java.util.ArrayList.add:483 from shop.Till.pay:15`.
+    step: the world's step count at that step."""
+
+    thread: tuple[int, int, int]
+    name: str
+    op: str
+    location: str
+    step: int
+
+    def __str__(self) -> str:
+        return f"{self.op} by {self.name or '/'.join(map(str, self.thread))} at {self.location}, step {self.step}"
+
+
+class Race(NamedTuple):
+    """Two accesses to one value from two threads that nothing orders, at least one of them a store: one entry of `World.races`.
+
+    name: the value, such as `shop.Till.balance` or `java.util.ArrayList@449896.size`.
+    first, second: the two accesses (`Access`), in the order in which this run did them.
+    times: how often accesses at these two places raced."""
+
+    name: str
+    first: Access
+    second: Access
+    times: int
+
+    def __str__(self) -> str:
+        return f"{self.name}: {self.first}; {self.second}"
+
+
 class World:
     """Emulated machines and the network between them. A new world has no machines: `java`, `real_java`, `machine`, and `toy` each
     add one. Nothing happens in it except by `run` and `step`, and by the methods of its machines and threads that use them."""
@@ -192,7 +232,7 @@ class World:
         for path in (files, jdk or _kept.default_jdk()):
             _kept.note_input(path)
         number = self._native.java(files, main, class_path, memory, jdk, name or self._next_name(), seed, stack, heap, gc,
-                                   disk, pace, list(options), list(arguments), environment_lines(environment), processors, bits,
+                                   disk, pace, strings(options=options), strings(arguments=arguments), environment_lines(environment), processors, bits,
                                    ipv6, list(quirks.items()), start, jvm)
         return Machine(self, number)
 
@@ -212,7 +252,7 @@ class World:
         class_path: as `java` takes it. Without `main`, specifies a jar with its own main class.
         pace: nanoseconds of processor time counted per step when queried by the program; the wall clock is the real one.
         processors: defaults to this computer's processor count. Other parameters match `java`."""
-        number = self._native.real_java(class_path, main, memory, jdk, jvm, seed, gc, pace, list(options), list(arguments),
+        number = self._native.real_java(class_path, main, memory, jdk, jvm, seed, gc, pace, strings(options=options), strings(arguments=arguments),
                                         processors or os.cpu_count() or 1)
         return Machine(self, number)
 
@@ -245,15 +285,15 @@ class World:
         """Live threads across all machines."""
         return [Thread(self, who) for who in self._native.threads() if not self._native.is_gone(who)]
 
-    def run(self, until: object = None, *, hold: Iterable[Hold] = (), only: Iterable[Thread] = (),
+    def run(self, until: object = None, *, hold: Union[Hold, Iterable[Hold]] = (), only: Union[Hold, Iterable[Hold]] = (),
             max_steps: int = 100_000_000, seconds: Optional[float] = None, turn: int = 10_000,
             chaos: Optional[int] = None, again: bool = False) -> Ended:
         """Runs in a plain schedule until a thread stands at one of the points, or nothing else can happen.
 
         until: a point, several points, or a dict mapping threads to their points.
         hold: what stands still: threads (with their unflushed stores) and any of "disk", "network", or "time". A thread
-            can be given by its name. A pattern such as `"pool-*"` holds every thread whose name matches, including threads
-            that start during the run, such as the workers of a thread pool: `*` stands for any characters, `?` for one,
+            can be given by its name, and a single one needs no list around it. A pattern such as `"pool-*"` holds every
+            thread whose name matches, including threads that start during the run, such as the workers of a thread pool: `*` stands for any characters, `?` for one,
             `[abc]` for one of these. "disk" keeps unsynced writes unsafe instead of flushing pending disk work when idle (Linux
             gets to it within half a minute). "network" keeps sent socket data in flight until `step("arrive ...")` instead of
             delivering it at once, and a datagram until `step("deliver ...")`. "time" stops time from advancing when idle
@@ -271,7 +311,16 @@ class World:
         return self._run_to(points_by_thread(until), hold, only, max_steps=max_steps, seconds=seconds, turn=turn, chaos=chaos,
                             past=self.threads if again else ())
 
-    def _run_to(self, points: list[tuple[list[tuple[int, int, int]], Point]], hold: Iterable[Hold] = (), only: Iterable[Thread] = (),
+    def run_to(self, until: object, **options: Any) -> Thread:
+        """Runs as `run` does, with the same options, and returns the thread that reached one of the points. If none does, it
+        raises `NotReached`, whose message says how the run ended and where each thread stands."""
+        ended = self.run(until, **options)
+        if ended.thread is None:
+            wanted = " or ".join(str(p) for _, p in points_by_thread(until))
+            raise NotReached(f"no thread reached {wanted}: {ended}\n{self.where()}")
+        return ended.thread
+
+    def _run_to(self, points: list[tuple[list[tuple[int, int, int]], Point]], hold: Union[Hold, Iterable[Hold]] = (), only: Union[Hold, Iterable[Hold]] = (),
                 *, max_steps: int, seconds: Optional[float] = None, turn: int = 10_000, chaos: Optional[int] = None,
                 past: Iterable[Thread] = ()) -> Ended:
         """`run`, with the points as `points_by_thread` gives them. The point where a thread of `past` stands now doesn't
@@ -279,7 +328,8 @@ class World:
         hold = self._held(hold)
         named = [h for h in hold if isinstance(h, str) and is_pattern(h)]
         parts = {h for h in hold if isinstance(h, str)} - set(named)
-        held, alone, past = [t.who for t in hold if isinstance(t, Thread)], [t.who for t in only], [t.who for t in past]
+        held, past = [t.who for t in hold if isinstance(t, Thread)], [t.who for t in past]
+        alone = [t.who for t in self._only(only)]
         steps, gone, tally = 0, 0.0, {}
         # What single steps woke.
         for act in list(self._attached.values()):
@@ -305,6 +355,9 @@ class World:
                       [(Thread(self, t), n) for t, n in tally.items()], gone, diagnostics)
         if reason == "scripted":
             ended.woken = Thread(self, who).process
+        elif points and thread is None:
+            ended.diagnostics += reasons(self, points, [t.who for t in self.threads if t.who in held or alone and t.who not in alone
+                                                        or any(fnmatch.fnmatchcase(t.name or "", n) for n in named)])
         return ended
 
     def attach(self, process: Process, act: Callable[[], object], follow: Optional[Callable[[World], object]] = None) -> None:
@@ -323,11 +376,22 @@ class World:
         if follow is not None:
             self._follows[process._id] = follow
 
-    def _held(self, hold: Iterable[Hold]) -> list[Hold]:
+    def _only(self, only: Union[Hold, Iterable[Hold]]) -> list[Thread]:
+        """The threads that `only` names, by themselves, a name or a pattern."""
+        threads = self.threads if any(isinstance(o, str) for o in several(only)) else []
+        alone = []
+        for o in several(only):
+            found = [o] if isinstance(o, Thread) else [t for t in threads if isinstance(o, str) and fnmatch.fnmatchcase(t.name or "", o)]
+            if not found:
+                raise ValueError(f"only={o!r}: expected a live thread, or its name")
+            alone += found
+        return alone
+
+    def _held(self, hold: Union[Hold, Iterable[Hold]]) -> list[Hold]:
         """What to hold, with each name replaced by the live threads that have it. A pattern stays."""
         held: list[Hold] = []
         threads: Optional[list[Thread]] = None
-        for h in hold:
+        for h in several(hold):
             if isinstance(h, Point):
                 raise ValueError(f"{h}: a run holds threads, not points: name the thread, or give a pattern of names")
             if not isinstance(h, str) or h in ("disk", "network", "time") or is_pattern(h):
@@ -342,7 +406,7 @@ class World:
             held.extend(named)
         return held
 
-    def pass_time(self, seconds: float, hold: Iterable[Hold] = (), *, max_steps: int = 100_000_000) -> Ended:
+    def pass_time(self, seconds: float, hold: Union[Hold, Iterable[Hold]] = (), *, max_steps: int = 100_000_000) -> Ended:
         """Lets this much of the world's time go by. Threads run as in `run` whenever a wait of theirs ends within that time;
         then the clocks of all machines advance by what is left of it."""
         ended = self.run(hold=hold, seconds=seconds, max_steps=max_steps)
@@ -548,6 +612,23 @@ class World:
         port: only connections with this port at either end."""
         all = [Traffic(*t) for t in self._native.traffic()]
         return [t for t in all if port is None or str(port) in (t.local.rpartition(":")[2], t.remote.rpartition(":")[2])]
+
+    def detect_races(self, on: bool = True) -> None:
+        """Looks for data races from now on; `races` returns them. Like the notes of `observe`, what it keeps lies beside the
+        world. The world takes the same steps as another, several times more slowly."""
+        self._native.detect_races(on)
+
+    def races(self) -> list[Race]:
+        """Returns the data races of the runs since `detect_races`: pairs of accesses to one field or array element, from two
+        threads, at least one of them a store and at least one of them plain, that the Java memory model leaves unordered.
+        Monitors, volatile accesses, `VarHandle` modes, compare-and-swaps, and `Thread.start` order accesses. It does not matter
+        which of the two came first in this run, but only accesses that the run made are compared, so another schedule can
+        show other races. Each pair of places in the code is listed once: `print(*world.races(), sep="\\n")`.
+
+        Left out: races that lie within `java.lang`, `java.util.concurrent`, and the JDK's internal classes on both sides, which
+        are benign by design, such as the hash that `String` caches. A read that is checked afterwards, as an optimistic read of a
+        `StampedLock`, is listed, and virtual threads on one carrier count as one thread."""
+        return [Race(name, Access(*first), Access(*second), times) for name, (first, second), times in self._native.races()]
 
     def birth(self, machine: Machine, address: int, process: int = 0) -> Optional[dict]:
         """Returns the step that made the object at an address, as `origin` does."""

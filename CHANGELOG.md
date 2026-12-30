@@ -1,5 +1,13 @@
 # Changes
 
+## 0.74.0, 30 December 2026
+
+- `world.detect_races()` turns on a data race detector. `world.races()` lists the data races from runs since then: pairs of accesses to the same field or array element from two threads, with no happens-before order between them, and at least one a store. Each entry contains the field's name, both threads, and both places in the code. Races inside collections such as `ArrayList` are listed with the line that called them. In Java: `world.detectRaces(true)`, `world.races()`. See [List the data races of a run](docs/guides/tests.md#list-the-data-races-of-a-run).
+- `world.run_to(point)` runs like `world.run(until=point)`, but returns the thread that reached the point. It raises `NotReached` if no thread did. The message contains the reason and where each thread stands.
+- `server.each_dropped_reply(outcome)` runs the world once for each reply of a [played server](docs/guides/played-server.md#drop-each-reply-in-turn), with only that reply dropped. It lists the runs whose outcome differs, such as a payment made twice because the program did not see the first confirmation.
+- `ended.diagnostics` also reports that a thread was held or has ended, which exception is on a program's console, its exit status, and which request a played server has not replied to. `connection.owes` contains the last of these for one connection.
+- **Python:** `hold` and `only` take a single thread or name without a list, and `only` takes names and patterns. Passing a single string for `arguments` or `options` is an error, rather than treating it as a list of its letters.
+
 ## 0.73.0, 30 December 2026
 
 - `ended.diagnostics` lists reasons why a run reached none of its points, and `print(ended)` includes them. A misspelled point gives `Till has no method pai: did you mean pay?`. A thread that waits for a lock of a held thread gives `bob waits for Till@4711, held by ann, which does not run`. The errors of `thread.until` and the debugger show them too. In Java: `ended.diagnostics()`.

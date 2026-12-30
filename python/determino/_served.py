@@ -1,8 +1,8 @@
 """A server that the script plays.
 
 The program under test connects to a port on another machine of the world. No program runs there: a scripted process
-accepts the connections and reads what arrives, and hands it to Python code, which answers when and how the script
-likes. So the server's state is the script's own, each answer can be held back, split or reordered, and everything
+accepts the connections and reads what arrives, and hands it to Python code, which replies when and how the script
+likes. So the server's state is the script's own, each reply can be held back, split or reordered, and everything
 that went over each connection is on record.
 
     world = determino.World()
@@ -19,6 +19,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Callable, Optional, Union
 
+from ._dropped import DroppedReplies, Reply, Watch, each_dropped_reply
 from ._errors import NotReached
 
 if TYPE_CHECKING:
@@ -38,9 +39,11 @@ class Connection:
         self.log: list[tuple[str, bytes]] = []
         #: Answers that wait for `release`.
         self.held: list[bytes] = []
-        #: While true, `send` keeps answers back in `held`.
+        #: While true, `send` keeps replies back in `held`.
         self.holding = False
         self.open = True
+        #: Nothing that is sent from now on arrives: a reply was dropped (`Server.each_dropped_reply`).
+        self._is_silent = False
 
     def send(self, data: Union[bytes, str]) -> None:
         """Sends now, or keeps it back while `holding` is true."""
@@ -51,7 +54,7 @@ class Connection:
             self._write(data)
 
     def release(self, count: Optional[int] = None) -> None:
-        """Sends the first `count` answers that were kept back (all of them without a count)."""
+        """Sends the first `count` replies that were kept back (all of them without a count)."""
         count = len(self.held) if count is None else count
         for data in self.held[:count]:
             self._write(data)
@@ -63,7 +66,26 @@ class Connection:
             self.file.close()
             self.open = False
 
+    @property
+    def owes(self) -> str:
+        """What the program may be waiting for on this connection, in words: replies that are kept back, or none to what it said last. Empty
+        if the server spoke last, or the connection is closed."""
+        if not self.open:
+            return ""
+        if self.held:
+            return f"keeps {len(self.held)} repl{'ies' if self.held[1:] else 'y'} back until `release`"
+        if self.log and self.log[-1][0] == "in":
+            said = self.log[-1][1]
+            return f"has not replied to {said[:60]!r}{'...' if said[60:] else ''}"
+        return ""
+
     def _write(self, data: bytes) -> None:
+        if self.server._watch and self.server._watch.drops(self, data):
+            self._is_silent = True
+            if self.server._watch.close:
+                self.close()
+        if self._is_silent:
+            return
         self.log.append(("out", data))
         self.file.write(data)
 
@@ -75,8 +97,8 @@ class Server:
     """A server that the script plays, listening on `port` of a machine of its own (or of `machine`).
 
     Set the handlers to say what it does: `on_connect(connection)`, `on_data(connection, data)` and
-    `on_close(connection)`. A handler answers with `connection.send(...)`, at once or later; `connection.holding = True`
-    keeps answers back until `connection.release()`. `machine.address` is what the program connects to."""
+    `on_close(connection)`. A handler replies with `connection.send(...)`, at once or later; `connection.holding = True`
+    keeps replies back until `connection.release()`. `machine.address` is what the program connects to."""
 
     def __init__(self, world: World, port: int, *, machine: Optional[Machine] = None, name: str = "server"):
         self.world, self.port = world, port
@@ -90,6 +112,8 @@ class Server:
         self.on_connect: Callable[[Connection], object] = lambda connection: None
         self.on_data: Callable[[Connection, bytes], object] = lambda connection, data: None
         self.on_close: Callable[[Connection], object] = lambda connection: None
+        #: Notes each reply, and drops one, during `each_dropped_reply`.
+        self._watch: Optional[Watch] = None
         world.attach(self.process, self.serve, self.on)
 
     def on(self, world: World) -> Server:
@@ -135,6 +159,7 @@ class Server:
             handler = getattr(self, name)
             if getattr(handler, "__self__", None) is self:
                 setattr(other, name, getattr(other, handler.__name__))
+        other._watch = self._watch and self._watch.copy()
         world.attach(other.process, other.serve, other.on)
         return other
 
@@ -168,6 +193,23 @@ class Server:
                 connection.unread += data
                 self.on_data(connection, data)
         return busy
+
+    def each_dropped_reply(self, outcome: Callable[[World], object], *, close: bool = False,
+                           only: Optional[Callable[[Reply], object]] = None) -> DroppedReplies:
+        """Shows what the program does when the server has carried out a request but its reply is lost. Runs the world once with every reply
+        delivered, then once more for each reply of that run, with only that reply dropped:
+
+            print(server.each_dropped_reply(lambda world: (world.run(), server.on(world).paid)[1]))
+
+        There is one run per reply, always the same ones: nothing is random. Each run starts from a copy of the world as it is now, and the
+        world itself does not move.
+
+        outcome: runs a world and returns what a user would notice, which is compared with `==`. In a run with a dropped reply, an exception such as a
+            failed assertion counts as an outcome. It must use the world that it is given: `server.on(world)` is that world's server.
+        close: the server closes the connection instead of replying. Otherwise the connection stays open and nothing more
+            arrives on it, so a program without a timeout waits forever.
+        only: chooses the replies to drop: `only=lambda reply: b"PAY" in reply.request`."""
+        return each_dropped_reply(self, outcome, close, only)
 
     def transcript(self) -> str:
         """What went over each connection, for a person to read."""

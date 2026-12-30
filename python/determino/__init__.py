@@ -27,13 +27,14 @@ from ._points import (ENDS, Point, begins, creates, instruction, line, method, p
                       writes_socket)
 from ._process import Clearable, Process
 from ._profile import Profile, Steps
+from ._dropped import DroppedReplies, DroppedReply, Reply
 from ._served import Connection, Server
 from ._replayed import Replayed, lines, mysql_packets
 from ._scripted import File, ScriptedProcess
 from ._thread import Hold, IdleLocal, Shared, Thread, Touch, Touched
 from ._values import Array, Call, Object, address, class_name, fields
 from ._views import View, Views
-from ._world import Ended, Fault, Rest, Traffic, Waits, World
+from ._world import Access, Ended, Fault, Race, Rest, Traffic, Waits, World
 
 
 
@@ -54,8 +55,9 @@ def debug(world: World, source: Optional[str] = None, *, line: bool = False) -> 
 
 
 __all__ = [
-    "Array", "CHOICES", "COMPONENTS", "Call", "Clearable", "Compiled", "Connection", "DeterminoError", "ENDS", "Ended", "Fault", "File", "Hold",
-    "IdleLocal", "Machine", "NotModelled", "NotReached", "Object", "Point", "Process", "Profile", "Replayed", "Rest", "ScriptedProcess", "Server",
+    "Access", "Array", "CHOICES", "COMPONENTS", "Call", "Clearable", "Compiled", "Connection", "DeterminoError", "DroppedReplies",
+    "DroppedReply", "ENDS", "Ended", "Fault", "File", "Hold", "IdleLocal", "Machine", "NotModelled", "NotReached", "Object", "Point",
+    "Process", "Profile", "Race", "Replayed", "Reply", "Rest", "ScriptedProcess", "Server",
     "Shared", "Steps", "Thread", "Touch", "Touched", "Traffic", "View", "Views", "Waits", "Way", "World",
     "address", "begins", "class_name", "creates", "debug", "fields", "instruction", "kept", "line", "lines", "method", "mysql_packets", "place",
     "reads_socket", "returns", "says", "text", "throws", "writes_socket",

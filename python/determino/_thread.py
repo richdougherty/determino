@@ -24,6 +24,11 @@ def is_pattern(name: str) -> bool:
     return re.search(r"[*?]|\[.+\]", name) is not None
 
 
+def several(hold: Union[Hold, Iterable[Hold]]) -> list[Hold]:
+    """What a script gave as `hold` or `only`, where a single thread or name needs no list around it."""
+    return [hold] if isinstance(hold, (str, Thread, Point)) else list(hold)
+
+
 class Touch(NamedTuple):
     """One value, or one object's monitor, that a thread touched: an entry of `Touched.places`.
 
@@ -190,7 +195,7 @@ class Thread:
         reached, steps, all = self._world._native.touches(self.who, [as_point(p).words for p in until], max_steps)
         return Touched(self.name or self._step_id, reached is not None, steps, [Touch(*t) for t in all])
 
-    def next_line(self, into: bool = False, *, all: bool = False, hold: Iterable[Hold] = ()) -> Ended:
+    def next_line(self, into: bool = False, *, all: bool = False, hold: Union[Hold, Iterable[Hold]] = ()) -> Ended:
         """Runs to the next line of source, stepping over or into calls along the way. Runs this thread alone, or with `all`
         threads alongside it."""
         point = next_line_point(self.calls, into)

@@ -40,6 +40,8 @@ pub struct Outside {
     real: Option<Box<Mutex<Real>>>,
     /// What is noted of each step while the world is observed. See [`crate::drive::Ledgers`].
     pub(crate) ledgers: Option<Box<crate::drive::Ledgers>>,
+    /// See [`crate::drive::Races`]: while they are looked for.
+    pub(crate) races: Option<std::sync::Arc<crate::drive::Races>>,
 }
 
 fn has(real: &Mutex<Real>) -> MutexGuard<'_, Real> {
@@ -49,7 +51,12 @@ fn has(real: &Mutex<Real>) -> MutexGuard<'_, Real> {
 impl Clone for Outside {
     fn clone(&self) -> Outside {
         let real = self.real.as_ref().and_then(|r| has(r).again());
-        Outside { steps: self.steps, real: real.map(|r| Box::new(Mutex::new(r))), ledgers: self.ledgers.clone() }
+        Outside {
+            steps: self.steps,
+            real: real.map(|r| Box::new(Mutex::new(r))),
+            ledgers: self.ledgers.clone(),
+            races: self.races.clone(),
+        }
     }
 }
 
@@ -66,7 +73,7 @@ impl Serialize for Outside {
 impl<'d> Deserialize<'d> for Outside {
     fn deserialize<D: Deserializer<'d>>(d: D) -> Result<Outside, D::Error> {
         let Written(steps, real) = Written::deserialize(d)?;
-        Ok(Outside { steps, real: real.map(|r| Box::new(Mutex::new(r))), ledgers: None })
+        Ok(Outside { steps, real: real.map(|r| Box::new(Mutex::new(r))), ledgers: None, races: None })
     }
 }
 

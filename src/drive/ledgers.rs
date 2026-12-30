@@ -160,15 +160,20 @@ impl World {
         tags.map(|((of, at), name)| (*of, *at, name.clone())).collect()
     }
 
-    /// As `0/0/1 "other" at shop.Till.pay:15, step 350102`.
-    pub fn origin_shown(&self, o: Origin) -> String {
+    /// The name of the thread that did the step.
+    pub fn name_then(&self, o: Origin) -> Option<String> {
         let process = self.process_of((o.who.0, o.who.1));
         let name = process.and_then(|p| p.thread_object_name(o.thread)).or_else(|| self.thread_name(o.who));
         // A process that a script plays goes by the name that the script gave it.
         let machine = self.machines.get(o.who.0 as usize);
         let played = || machine.filter(|m| m.scripted(o.who.1).is_some())?.command(o.who.1).into_iter().next();
-        let name = name.or_else(played);
-        let name = name.map_or(String::new(), |n| format!(" \"{n}\""));
+        name.or_else(played)
+    }
+
+    /// As `0/0/1 "other" at shop.Till.pay:15, step 350102`.
+    pub fn origin_shown(&self, o: Origin) -> String {
+        let process = self.process_of((o.who.0, o.who.1));
+        let name = self.name_then(o).map_or(String::new(), |n| format!(" \"{n}\""));
         let place = process.zip(o.place).and_then(|(p, at)| p.place_shown(at)).map(|p| format!(" at {p}"));
         format!("{}/{}/{}{name}{}, step {}", o.who.0, o.who.1, o.who.2, place.unwrap_or_default(), o.step)
     }
@@ -206,19 +211,7 @@ impl World {
         let Thing::Socket(s) = &machine.open.get(&open)?.thing else { return None };
         let socket = machine.sockets.sockets.get(s).filter(|s| s.kind == Kind::Stream)?;
         let done = process.calls.get(&t).map_or(0, |c| c.done as usize);
-        let place = match (process.threads.get(t as usize).map(|t| &t.body), process.jvm()) {
-            (Some(Body::Jvm(b)), Some(jvm)) => {
-                let own = |method: u32| {
-                    let name = &jvm.methods[method as usize].name;
-                    !["java/", "jdk/", "sun/"].iter().any(|of| name.starts_with(of))
-                };
-                // A method that has called another stands after its call.
-                let last = b.frames.len().saturating_sub(1);
-                let all = b.frames.iter().enumerate().rev();
-                all.map(|(n, f)| (f.method, if n == last { f.at } else { f.at.saturating_sub(1) })).find(|f| own(f.0))
-            }
-            _ => None,
-        };
+        let place = process.stands_in_own(t);
         Some(match written {
             Some(bytes) => Io { open, sent: true, bytes: process.bytes(t, &bytes), done, place },
             None => Io { open, sent: false, bytes: socket.arrived.iter().copied().collect(), done: 0, place },
@@ -264,6 +257,10 @@ impl World {
     ///
     /// [`Machine::stretch`]: crate::os::Machine::stretch
     pub(crate) fn stretch(&mut self, (m, p, t): Who, of: Stretch) -> Result<u64, Stop> {
+        // Races are looked for step by step.
+        if self.outside.races.is_some() {
+            return Ok(0);
+        }
         let Some(machine) = self.machines.get_mut(m as usize) else { return Ok(0) };
         let mut noted = vec![];
         let Stretch { most, memory, room, defines, through, .. } = of;

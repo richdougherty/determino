@@ -15,6 +15,14 @@ if TYPE_CHECKING:
     from ._world import World
 
 
+def strings(**given: Iterable[str]) -> list[str]:
+    """The list that was given under this name. A single string is an error, since it would be taken for a list of its letters."""
+    (name, words), = given.items()
+    if isinstance(words, str):
+        raise TypeError(f"{name}={words!r}: expected a list of strings, such as [{words!r}]")
+    return list(words)
+
+
 def environment_lines(environment: Mapping[str, str]) -> list[str]:
     return [f"{name}={value}" for name, value in environment.items()]
 
@@ -44,7 +52,7 @@ class Machine(_ProcessBase):
         """Adds a scripted process, which does what the methods of `ScriptedProcess` tell it.
 
         name, arguments: command name and arguments visible to others via `ProcessHandle.info()`."""
-        return ScriptedProcess(self._world, self.number, self._world._native.add_scripted(self.number, name, list(arguments)))
+        return ScriptedProcess(self._world, self.number, self._world._native.add_scripted(self.number, name, strings(arguments=arguments)))
 
     def register_program(self, path: str) -> None:
         """Registers a scripted program at this path. When a program under test starts it (such as via `ProcessBuilder`), the
@@ -62,7 +70,7 @@ class Machine(_ProcessBase):
 
         Other parameters match `World.java`. On power failure, only the first process starts again."""
         _kept.note_input(files)
-        number = self._world._native.java_on(self.number, main, files, class_path, list(arguments), list(options),
+        number = self._world._native.java_on(self.number, main, files, class_path, strings(arguments=arguments), strings(options=options),
                                              None if environment is None else environment_lines(environment), seed, stack, heap, start)
         return Process(self._world, self.number, number)
 

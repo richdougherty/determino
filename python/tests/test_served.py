@@ -28,6 +28,20 @@ class Served(unittest.TestCase):
         self.assertEqual(theirs.log, [("in", b"ping"), ("out", b"+PING")])
         self.assertEqual(server.transcript(), "0 <- b'ping'\n0 -> b'+PING'")
 
+    def test_a_run_that_misses_its_point_says_what_the_server_owes(self):
+        world = determino.World()
+        server = determino.Server(world, 6379)
+        mine, theirs = connected(world, server)
+        missed = lambda: "; ".join(world.run(until="begins reader", hold="time").diagnostics)
+        self.assertNotIn("the server", missed())
+        mine.write(b"ping")
+        self.assertIn("the server on port 6379 has not replied to b'ping' on connection 0", missed())
+        theirs.holding = True
+        theirs.send(b"pong")
+        self.assertIn("the server on port 6379 keeps 1 reply back until `release` on connection 0", missed())
+        theirs.release()
+        self.assertNotIn("the server", missed())
+
     def test_answers_are_kept_back_and_let_go_in_parts(self):
         world = determino.World()
         server = determino.Server(world, 6379)
@@ -226,6 +240,67 @@ class Served(unittest.TestCase):
         self.assertEqual(theirs.file.write(b"abc"), 3)
         world.run(hold=["time"])       # the way there
         self.assertEqual(mine.read(10), b"abc")
+
+
+class DroppedReplies(unittest.TestCase):
+    """`Pays` asks for a price, pays and asks again, each up to three times on a connection of its own."""
+
+    def setUp(self):
+        def on_data(connection, data):
+            connection.server.asked.append(data)
+            connection.send(b"100\n")
+
+        self.world = determino.World()
+        self.server = determino.Server(self.world, 7000)
+        self.server.asked = []
+        self.server.on_data = on_data
+        self.jvm = self.world.java(support.CLASSES, "Pays", arguments=[self.server.machine.address, "7000"])
+
+    def paid(self, world):
+        world.run()
+        return self.server.on(world).asked.count(b"pay 100\n")
+
+    def test_the_one_run_differs_that_drops_the_reply_to_what_is_not_safe_to_repeat(self):
+        before = self.world.where()
+        for close in (False, True):
+            found = self.server.each_dropped_reply(self.paid, close=close)
+            self.assertEqual((found.baseline, len(found.replies), len(found.runs)), (1, 3, 3))
+            self.assertEqual([(r.reply.number, r.reply.request, r.reply.data, r.outcome) for r in found.different], [(2, b"pay 100\n", b"100\n", 2)])
+        self.assertEqual(str(found), "dropped 3 of 3 replies, one per run; 1 differs from the baseline 1\n"
+                                     "without reply 2, b'100\\n' to b'pay 100\\n' on connection 1: 2")
+        # The world itself did not move, and its server drops nothing.
+        self.assertEqual((self.world.where(), self.server.connections), (before, []))
+        self.assertEqual((self.paid(self.world), self.jvm.console), (1, "price: 100\npay: 100\nprice: 100\n"))
+
+    def test_replies_are_chosen_by_what_was_asked(self):
+        found = self.server.each_dropped_reply(self.paid, only=lambda reply: b"price" in reply.request)
+        self.assertEqual(([r.reply.number for r in found.runs], found.different), ([1, 3], []))
+
+    def test_a_failed_assertion_is_an_outcome_of_a_run_with_a_dropped_reply_but_not_of_the_baseline(self):
+        def pays(times):
+            def outcome(world):
+                self.assertEqual(self.paid(world), times)
+            return outcome
+        found = self.server.each_dropped_reply(pays(1))
+        self.assertEqual([(r.reply.number, r.outcome) for r in found.different], [(2, "AssertionError: 2 != 1")])
+        with self.assertRaises(AssertionError):
+            self.server.each_dropped_reply(pays(2))
+
+    def test_an_outcome_that_copies_the_world_has_replies_counted_for_each_copy(self):
+        def outcome(world):
+            self.paid(world.copy())
+            return self.paid(world)
+        found = self.server.each_dropped_reply(outcome)
+        self.assertEqual((len(found.replies), [r.reply.number for r in found.different]), (3, [2]))
+
+    def test_an_outcome_that_depends_on_more_than_its_world_is_refused(self):
+        def changing(connection, data):
+            count.append(data)
+            connection.send(b"%d\n" % len(count))
+        count = []
+        self.server.on_data = changing
+        with self.assertRaisesRegex(ValueError, "must depend only on the world"):
+            self.server.each_dropped_reply(self.paid)
 
 
 class Replay(unittest.TestCase):

@@ -23,6 +23,7 @@ import nz.rd.determino.world.ScriptedProcess;
 import nz.rd.determino.world.ScriptedProcess.Act;
 import nz.rd.determino.world.ScriptedProcess.OpenFile;
 import nz.rd.determino.world.Point;
+import nz.rd.determino.world.Race;
 import nz.rd.determino.world.Rest;
 import nz.rd.determino.world.Shared;
 import nz.rd.determino.world.Touched;
@@ -740,6 +741,18 @@ public class WorldTest {
             same(List.of("Till has no method pai: did you mean pay?"), ended.diagnostics());
             same(true, ended.toString().endsWith(" steps; Till has no method pai: did you mean pay?"));
             same(List.of(), w.run().go().diagnostics());
+        }
+    }
+
+    static void theRacesOfARunAreListed() {
+        try (World w = new World()) {
+            w.java(GUESTS, "Races").start();
+            w.detectRaces(true);
+            w.run().go();
+            List<Race> own = w.races().stream().filter(r -> r.name().startsWith("Races.")).toList();
+            same(List.of("Races.plain"), own.stream().map(Race::name).distinct().toList());
+            same(Set.of("main", "other"), Set.of(own.get(0).first().threadName(), own.get(0).second().threadName()));
+            same(Set.of(Race.Op.LOAD, Race.Op.STORE), Set.of(own.get(0).first().op(), own.get(0).second().op()));
         }
     }
 
