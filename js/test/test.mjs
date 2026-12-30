@@ -1,0 +1,190 @@
+// Runs under Node: `node --test js/test/test.mjs`, after js/build.sh. DETERMINO_JDK or JAVA_HOME is a JDK with its javac.
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+import { classFile, initSync, Jdk, version, World } from "../determino.js";
+
+const here = path.dirname(new URL(import.meta.url).pathname);
+const home = process.env.DETERMINO_JDK ?? process.env.JAVA_HOME;
+initSync({ module: fs.readFileSync(path.join(here, "../pkg/determino_js_bg.wasm")) });
+
+const out = fs.mkdtempSync(path.join(os.tmpdir(), "determino-js-"));
+const sources = fs.readdirSync(here).filter((f) => f.endsWith(".java")).map((f) => path.join(here, f));
+execFileSync(path.join(process.env.JAVA_HOME ?? home, "bin/javac"), ["--release", "17", "-g", "-d", out, ...sources]);
+const classes = Object.fromEntries(fs.readdirSync(out).map((f) => [f, new Uint8Array(fs.readFileSync(path.join(out, f)))]));
+fs.rmSync(out, { recursive: true });
+
+function jdkFiles(under = "", all = {}) {
+  for (const f of fs.readdirSync(path.join(home, under), { withFileTypes: true })) {
+    const at = under + f.name;
+    if (f.isDirectory() && /^(conf|lib)$|^(conf|lib\/security)\b/.test(at)) jdkFiles(at + "/", all);
+    else if (/^release$|^conf\/|^lib\/(modules|tzdb\.dat|security\/.*)$/.test(at)) all[at] = new Uint8Array(fs.readFileSync(path.join(home, at)));
+  }
+  return all;
+}
+const jdk = new Jdk("/jdk", jdkFiles());
+
+const start = (main, options = {}) => {
+  const world = new World();
+  return { world, machine: world.java(jdk, { main, files: classes, ...options }) };
+};
+
+test("what a class file says", () => {
+  const till = classFile(classes["Till.class"]);
+  assert.equal(till.name, "Till");
+  assert.equal(till.source, "Till.java");
+  assert.ok(till.hasMain && till.lines.includes(5));
+  assert.deepEqual(till.fields, ["balance"]);
+  assert.match(version(), /^\d+\.\d+/);
+  assert.throws(() => classFile(new Uint8Array(3)));
+});
+
+test("a script makes the till pay twice", () => {
+  const { world, machine } = start("Till");
+  const [ann, bob] = machine.beginAll(["Ann", "Bob"]);
+  ann.until("Till.pay:6");
+  bob.until("Till.pay:6");
+  assert.equal(ann.calls[0].locals.amount, 80);
+  assert.equal(machine.staticField("Till.balance"), 100);
+  const ended = world.run();
+  assert.equal(ended.reason, "idle");
+  assert.equal(machine.console, "left: -60\n");
+  assert.equal(machine.status, 0);
+});
+
+test("both threads miss the other's store on x86, and not in plain memory", () => {
+  const saw = (memory) => {
+    const { world, machine } = start("Flags", { memory });
+    const [a, b] = machine.beginAll(["a", "b"]);
+    a.until("store Flags.x").step();
+    b.until("store Flags.y").step();
+    if (memory === "x86") {
+      assert.equal(a.pendingStores, 1);
+      const x = machine.views("Flags.x");
+      assert.equal(x.inMemory, 0);
+      assert.deepEqual(x.threads.find((t) => t.thread === a).stores, [1]);
+    }
+    a.until("load Flags.y").step();
+    b.until("load Flags.x").step();
+    world.run();
+    return machine.console;
+  };
+  assert.equal(saw("x86"), "0 0\n");
+  assert.equal(saw("plain"), "1 1\n");
+});
+
+test("back and on again", () => {
+  const { world, machine } = start("Till");
+  world.history = true;
+  const before = world.copy();
+  world.run();
+  const end = world.copy();
+  assert.equal(world.backTo("store Till.balance").name, "Ann");
+  assert.equal(machine.staticField("Till.balance"), 100);
+  assert.equal(machine.console, "");
+  while (world.redo());
+  assert.ok(world.sameAs(end));
+  while (world.undo());
+  assert.ok(world.sameAs(before));
+});
+
+test("a saved world goes on as it would have", () => {
+  const { world, machine } = start("Till");
+  machine.begin("Ann");
+  const loaded = World.load(world.save());
+  loaded.run();
+  world.run();
+  assert.equal(loaded.machines[0].console, machine.console);
+  assert.ok(loaded.sameAs(world));
+});
+
+test("a server that the script plays", () => {
+  const world = new World();
+  const heard = [];
+  const server = world.server(7000, {
+    onData(connection, data) {
+      heard.push(new TextDecoder().decode(data));
+      connection.send("pong\n");
+    },
+  });
+  const machine = world.java(jdk, { main: "Client", files: classes, arguments: [server.address] });
+  world.run();
+  assert.deepEqual(heard, ["ping\n"]);
+  assert.equal(machine.console, "got pong\n");
+  assert.ok(!server.connections[0].isOpen);
+});
+
+test("mistakes are errors with a reason", () => {
+  assert.throws(() => start("Till", { memory: "none" }), /memory none/);
+  const missing = start("Missing");
+  missing.world.run();
+  assert.match(missing.machine.console, /ClassNotFoundException: Missing/);
+  assert.equal(missing.machine.status, 1);
+  const { world, machine } = start("Till");
+  assert.throws(() => world.run("Till"), Error);
+  assert.throws(() => machine.main.until("Till.nothing"), /didn't come/);
+  assert.throws(() => world.run({ hold: "Eve" }), /no live thread/);
+});
+
+test("lines: over, into, out, and back", () => {
+  const { world, machine } = start("Till");
+  world.history = true;
+  const ann = machine.begin("Ann");
+  const at = () => `${ann.calls[0].method}:${ann.calls[0].line}`;
+  assert.ok(ann.nextLine("into", { without: ["java.*", "jdk.*"] }));
+  const from = at();
+  assert.match(from, /^lambda.*:11$/);
+  assert.ok(ann.nextLine("into"));
+  assert.equal(at(), "pay:5");
+  assert.ok(ann.nextLine());
+  assert.equal(at(), "pay:6");
+  assert.ok(ann.nextLine("out"));
+  assert.equal(at(), from);
+  // It stands in the middle of that line: back is to where the line began, before the call.
+  assert.ok(ann.backALine());
+  assert.equal(at(), from);
+  assert.equal(machine.staticField("Till.balance"), 100);
+  const { steps } = world;
+  world.backBy(2);
+  assert.equal(world.steps, steps - 2);
+});
+
+test("on from a point where a thread stands", () => {
+  const { world, machine } = start("Till");
+  const until = "store Till.balance";
+  const names = [];
+  for (let e = world.run({ until }); e.reason === "reached"; e = world.run({ until, nextHit: [e.thread] })) names.push(e.thread.name);
+  assert.deepEqual(names, ["main", "Ann"]);
+  assert.equal(machine.staticField("Till.balance"), 20);
+});
+
+test("each time that a field was used", () => {
+  const { world, machine } = start("Till");
+  world.history = true;
+  world.run();
+  const end = world.steps;
+  world.backBy(end);
+  const stores = world.hits(["store Till.balance", "ends"]);
+  assert.equal(world.steps, 0);
+  assert.deepEqual(stores.filter((s) => s.point !== "ends").map((s) => [s.name, s.calls[0].line]), [["main", 2], ["Ann", 6]]);
+  assert.ok(stores.every((s, i) => i === 0 || s.steps >= stores[i - 1].steps));
+  assert.equal(machine.console, "");
+});
+
+test("the data races of a run that was not watched", () => {
+  const { world, machine } = start("Till");
+  world.history = true;
+  world.run();
+  const { steps } = world;
+  const [race] = world.races();
+  assert.ok(race.name.endsWith(".balance") && race.first.thread !== race.second.thread && race.first.step < race.second.step);
+  assert.equal(world.steps, steps);
+  const other = start("Till").world;
+  other.detectRaces();
+  other.run();
+  assert.deepEqual(world.conflicts(), other.conflicts());
+  assert.equal(machine.status, 0);
+});

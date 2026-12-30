@@ -22,6 +22,10 @@ python:            ## the Python binding, built in place, and its tests
 java:              ## the Java binding as a jar, and its tests
 	sh java/build.sh
 
+js:                ## the JavaScript binding as WebAssembly, and its tests under Node
+	sh js/build.sh
+	node --test js/test/test.mjs
+
 check:             ## formatting, lints, the documentation's links, and which part uses which
 	python3 scripts/layers.py
 	cargo fmt --all --check
@@ -31,4 +35,4 @@ check:             ## formatting, lints, the documentation's links, and which pa
 programs:          ## the test programs' class files and what a real JVM prints of them, made anew
 	sh tests/guests/build.sh
 
-.PHONY: help test world python java check programs
+.PHONY: help test world python java js check programs

@@ -42,6 +42,9 @@ impl fmt::Display for Line {
         if let Some(seed) = run.chaos {
             write!(f, " chaos {seed}")?;
         }
+        if let Some((n, fault)) = run.fails {
+            write!(f, " fails {n} {fault}")?;
+        }
         for (word, all) in [("hold", &run.hold), ("only", &run.only)] {
             if !all.is_empty() {
                 write!(f, " {word}")?;
@@ -95,6 +98,10 @@ impl FromStr for Line {
                 "turn" => run.turn = number(words.next())?,
                 "time" => run.time = number(words.next())?,
                 "chaos" => run.chaos = Some(number(words.next())?),
+                "fails" => {
+                    let n = number(words.next())?;
+                    (run.calls, run.fails) = (true, Some((n, words.next().ok_or_else(wrong)?.parse()?)));
+                }
                 "hold-named" => run.hold_named.push(words.next().and_then(of_one_word).ok_or_else(wrong)?),
                 "no-arrivals" => run.arrives = false,
                 "no-disk" => run.disk = false,
@@ -149,30 +156,43 @@ impl History {
         if !self.is_kept() {
             return self.world().save(path);
         }
+        let mut file = BufWriter::new(File::create(path).map_err(|e| e.to_string())?);
+        self.write(&mut file)?;
+        file.flush().map_err(|e| e.to_string())
+    }
+
+    /// The same into whatever takes bytes.
+    pub fn write(&self, to: impl Write) -> Result<(), String> {
+        if !self.is_kept() {
+            return self.world().write(to);
+        }
         let (done, at, worlds) = self.parts();
         let done = done.iter().map(|(d, told)| (d.iter().map(Line::to_string).collect(), *told)).collect();
-        let mut file = BufWriter::new(File::create(path).map_err(|e| e.to_string())?);
         let session = Session { determino: VERSION.into(), done, at, worlds, log: self.world().log() };
-        serde_json::to_writer(&mut file, &session).map_err(|e| e.to_string())?;
-        file.flush().map_err(|e| e.to_string())
+        serde_json::to_writer(to, &session).map_err(|e| e.to_string())
     }
 
     /// Does again all that was done, so it takes as long as that did. Only the version that wrote a history does it alike.
     pub fn load(path: &Path) -> Result<History, String> {
-        let mut file = BufReader::with_capacity(1 << 20, File::open(path).map_err(|e| e.to_string())?);
+        let file = BufReader::with_capacity(1 << 20, File::open(path).map_err(|e| e.to_string())?);
+        History::read(file, &path.display().to_string())
+    }
+
+    /// The same from whatever has the bytes, and what to call it if it can't be read.
+    pub fn read(mut file: impl BufRead, path: &str) -> Result<History, String> {
         let start = file.fill_buf().map_err(|e| e.to_string())?;
         if !start.starts_with(b"{\"determino\":") {
-            return World::load(path).map(History::from);
+            let world = serde_json::from_reader::<_, World>(file);
+            return world.map(History::from).map_err(|e| format!("this version can't read the world in {path}: {e}"));
         }
         let end = start.iter().skip(13).position(|b| *b == b',').map_or(start.len(), |n| n + 13);
         let by = String::from_utf8_lossy(&start[13..end]).trim_matches('"').to_string();
         if by != VERSION {
-            let path = path.display();
             return Err(format!(
                 "{path} was written by determino {by}, and only that does it again alike. This is {VERSION}"
             ));
         }
-        let wrong = |e: String| format!("this version can't read the session in {}: {e}", path.display());
+        let wrong = |e: String| format!("this version can't read the session in {path}: {e}");
         let mut session: Session<World> = serde_json::from_reader(file).map_err(|e| wrong(e.to_string()))?;
         if let Some(log) = &session.log {
             session.worlds.iter_mut().for_each(|w| w.1.set_log(log));

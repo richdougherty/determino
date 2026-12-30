@@ -134,7 +134,7 @@ DESTROYS = "DestroyJavaVM"
 TOUCHES = 40
 
 POINT_WORDS = ("returns", "throws", "new", "begins", "says", "load", "store", "swap", "lock", "try", "unlock", "wait",
-               "woken", "again", "notify", "read", "write")
+               "woken", "again", "notify", "reads", "writes", "changes")
 
 
 class Debugger:
@@ -737,9 +737,8 @@ class Debugger:
                 # `throws` alone, of any exception, and then another point.
                 found.append("throws")
                 kind = f"{word} "
-            elif kind in ("read ", "write ") and word == "socket":
-                found.append(f"{kind}socket")
-                kind = ""
+            elif not kind and word.startswith(("/", "C:")) and found[-1:] == ["changes file"]:
+                found[-1] += f" {word}"
             elif not kind and word.isdigit() and found[-1:] in (["reads socket"], ["writes socket"]):
                 # Of the connections of this port.
                 found[-1] += f" {word}"

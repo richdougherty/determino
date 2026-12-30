@@ -26,6 +26,7 @@ With `jdk="DIRECTORY"` set to a JDK for macOS, the machine acts as a Mac.
 
 - File names are matched case-insensitively and with accents either composed or decomposed. A file keeps the name as it was first given. Renaming a file to the same name in a different case succeeds.
 - `ß` and `ss` are treated as the same name, as are `ﬁ` and `fi`: this is Unicode full case folding, as observed on macOS 26.6.
+- `Path.toRealPath` goes through a path name by name, so `a.txt/.` and `a.txt/../b.txt` resolve although no file can be opened by such a path.
 - A file name has at most 255 UTF-16 code units, so a character such as 😀 counts as two. A path has at most 1,023 bytes.
 - `/tmp`, `/var`, and `/etc` are links into `/private`, so `/tmp/x` resolves to `/private/tmp/x` as a canonical or real path.
 - `Files.copy` with `COPY_ATTRIBUTES` creates a clone (`clonefile`).

@@ -11,6 +11,7 @@ use crate::jvm::Jvm;
 use crate::memory::Memory;
 use crate::os::{Body, Machine, Process, Program};
 use crate::world::World;
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
@@ -70,6 +71,34 @@ pub fn java_machine_on(
         put_files(&mut m.disk, files)?;
     }
     let class_path = class_path.or(parts.as_deref()).unwrap_or(if is_jar { &jar } else { "." });
+    machine_with_files(jdk, memory, class_path, main, m)
+}
+
+/// The same with files that are on no disk of this computer's, as in a browser: each by its path below `/app`, and what is
+/// in it. The class path is of names among them, with commas between; `.` is all of `/app`. The main class can be a jar.
+pub fn java_machine_of(
+    jdk: Image,
+    name: &str,
+    memory: Memory,
+    files: &BTreeMap<String, Vec<u8>>,
+    class_path: &str,
+    main: &str,
+) -> Result<Machine, String> {
+    let mut m = Machine::new(name);
+    for (path, bytes) in files {
+        m.disk.put(&format!("/app/{path}"), bytes.clone()).map_err(|e| format!("{path}: {e:?}"))?;
+    }
+    machine_with_files(jdk, memory, class_path, main, m)
+}
+
+/// The machine with a JVM for the files that are on its disk already.
+fn machine_with_files(
+    jdk: Image,
+    memory: Memory,
+    class_path: &str,
+    main: &str,
+    mut m: Machine,
+) -> Result<Machine, String> {
     // Libraries read who is to be asked for names. Simple: nobody is there, and the JDK asks the kernel instead.
     m.disk.put("/etc/resolv.conf", b"nameserver 127.0.0.53\n".to_vec())?;
     let class_path = &wildcards(&m.disk, class_path);

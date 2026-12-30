@@ -44,6 +44,13 @@ pub struct Outside {
     pub(crate) races: Option<std::sync::Arc<crate::drive::Races>>,
 }
 
+impl Outside {
+    /// What was noted beside another world goes on beside this one.
+    pub(crate) fn takes_notes_of(&mut self, other: &mut Outside) {
+        (self.ledgers, self.races) = (other.ledgers.take(), other.races.take());
+    }
+}
+
 fn has(real: &Mutex<Real>) -> MutexGuard<'_, Real> {
     real.lock().expect("nobody panics with it")
 }

@@ -73,14 +73,14 @@ const PART: usize = 256;
 /// longer ago lies in layers that copies share; only the newest entries are copied.
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
 struct Layers {
-    /// The oldest first. A later one's entry stands for an earlier one's of the same place.
+    /// The oldest first, and each more than twice as large as the next, so that there are few, and that copies made one after
+    /// the other share the large ones. A later one's entry stands for an earlier one's of the same place.
     old: Vec<Arc<BTreeMap<Place, Origin>>>,
     new: BTreeMap<Place, Origin>,
 }
 
-/// So many new entries become a layer, and so many layers become one.
+/// So many new entries become a layer.
 const LAYER: usize = 4096;
-const LAYERS: usize = 12;
 
 impl Layers {
     fn note(&mut self, all: impl Iterator<Item = (Place, Origin)>) {
@@ -88,12 +88,13 @@ impl Layers {
         if self.new.len() < LAYER {
             return;
         }
-        self.old.push(Arc::new(std::mem::take(&mut self.new)));
-        if self.old.len() > LAYERS {
-            let mut one = BTreeMap::new();
-            self.old.drain(..).for_each(|layer| one.extend(layer.iter().map(|(k, v)| (*k, *v))));
-            self.old.push(Arc::new(one));
+        let mut layer = Arc::new(std::mem::take(&mut self.new));
+        while let Some(older) = self.old.pop_if(|older| older.len() <= 2 * layer.len()) {
+            let mut one = Arc::unwrap_or_clone(older);
+            one.extend(layer.iter().map(|(k, v)| (*k, *v)));
+            layer = Arc::new(one);
         }
+        self.old.push(layer);
     }
 
     /// The entry of the last place from the one to the other.
@@ -344,12 +345,15 @@ mod tests {
         for step in 0..200_000u64 {
             all.note([(((0, 0), 8 * (step % 50_000)), origin(step))].into_iter());
         }
-        assert!(all.old.len() <= LAYERS && all.new.len() < LAYER);
+        assert!(all.old.windows(2).all(|w| w[0].len() > 2 * w[1].len()) && all.new.len() < LAYER);
         let copy = all.clone();
         assert!(copy.old.iter().zip(&all.old).all(|(a, b)| Arc::ptr_eq(a, b)));
         assert_eq!(all.last_in(((0, 0), 16), ((0, 0), 16)).map(|o| o.step), Some(150_002));
         assert_eq!(all.last_in(((0, 0), 16), ((0, 0), 23)).map(|o| o.step), Some(150_002));
         assert_eq!(all.last_in(((0, 0), 400_000), ((0, 0), 400_007)), None);
         assert_eq!(all.last_in(((0, 1), 16), ((0, 1), 16)), None);
+        // What comes later leaves the largest as it is.
+        (0..LAYER as u64).for_each(|n| all.note([(((0, 0), 8 * n), origin(n))].into_iter()));
+        assert!(Arc::ptr_eq(&copy.old[0], &all.old[0]));
     }
 }

@@ -2,5 +2,8 @@
 public class Domain {
     public static void main(String[] args) {
         System.out.println(sun.net.dns.ResolverConfiguration.open().searchlist());
+        if (args.length > 0) {
+            System.out.println(sun.net.dns.ResolverConfiguration.open().nameservers());
+        }
     }
 }

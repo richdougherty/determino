@@ -10,7 +10,7 @@ use determino::drive::profile::Profile;
 use determino::drive::{
     empty_machine, java_machine_on, java_machine_outside, started, toy_machine, Java, Settings, Who,
 };
-use determino::drive::{Ended, HeapObject, Point, Run, Told, Value};
+use determino::drive::{Ended, FileSyscall, HeapObject, Point, Run, Told, Value};
 use determino::guest::scripted;
 use determino::guest::Stop;
 use determino::jdwp::connection::{Open, TransportConfig};
@@ -33,6 +33,18 @@ pyo3::import_exception!(determino._errors, NotModelled);
 
 fn stopped(s: Stop) -> PyErr {
     NotModelled::new_err(s.0)
+}
+
+/// A call that changes files: the thread, what it does, the path and the other path, how many bytes, where the thread
+/// stood in the program, and how it can fail.
+type ToldCall = (Who, &'static str, String, Option<String>, u64, Option<String>, Vec<&'static str>);
+
+fn told_call(call: FileSyscall) -> ToldCall {
+    let FileSyscall { who, change, place, mut errors } = call;
+    if change.pages > 0 {
+        errors.push("disk_full");
+    }
+    (who, change.does, change.path, change.to, change.size, place, errors)
 }
 
 fn wrong(s: impl Into<String>) -> PyErr {
@@ -736,7 +748,8 @@ impl PyWorld {
 
     /// Why it ended ("reached", "idle", "blocked" or "limit"), which thread and which point, and how many steps it was; then the steps
     /// by the thread in whose turn they were done, and the seconds that the clock of the machine went on that went furthest;
-    /// and of a run that came to no point why, as far as it shows ([`World::diagnostics`]).
+    /// and of a run that came to no point why, as far as it shows ([`World::diagnostics`]). `fails`: the calls that change
+    /// files are told of too, and the one of this number fails so; none has the number 0.
     #[allow(clippy::too_many_arguments, clippy::type_complexity)]
     fn run(
         &mut self,
@@ -753,7 +766,9 @@ impl PyWorld {
         chaos: Option<u64>,
         past: Vec<Who>,
         profile: Option<Bound<PyProfile>>,
-    ) -> PyResult<(&'static str, Option<Who>, Option<usize>, u64, Vec<(Who, u64)>, f64, Vec<String>)> {
+        fails: Option<(u64, String)>,
+    ) -> PyResult<(&'static str, Option<Who>, Option<usize>, u64, Vec<(Who, u64)>, f64, Vec<String>, Vec<ToldCall>)>
+    {
         let points = points.into_iter().map(|(who, p)| Ok((who, point(p)?))).collect::<PyResult<_>>()?;
         let time = time.map_or(u64::MAX, |seconds| (seconds * 1e9) as u64);
         let run = Run {
@@ -769,6 +784,8 @@ impl PyWorld {
             chaos,
             past,
             ends_blocked: true,
+            calls: fails.is_some(),
+            fails: fails.map(|(n, how)| how.parse().map(|how| (n, how)).map_err(|e: String| wrong(e))).transpose()?,
         };
         let world = &mut self.0;
         let mut profile = profile.as_ref().map(|p| p.borrow_mut());
@@ -789,7 +806,13 @@ impl PyWorld {
         };
         let diagnostics =
             if matches!(reason, "idle" | "blocked" | "limit") { self.0.diagnostics(&run) } else { vec![] };
-        Ok((reason, who, point, n, told.threads, seconds, diagnostics))
+        let calls = told.calls.into_iter().map(told_call).collect();
+        Ok((reason, who, point, n, told.threads, seconds, diagnostics, calls))
+    }
+
+    /// The call that a thread stands before, if it changes files.
+    fn file_syscall(&self, who: Who) -> PyResult<Option<ToldCall>> {
+        Ok(self.0.file_syscall(who).map_err(stopped)?.map(told_call))
     }
 
     /// The thread alone until it stands before a call ("stack"), a new object ("heap"), a thread's start ("start") or
@@ -1005,6 +1028,12 @@ impl PyListener {
     }
 }
 
+/// A point as a person writes it, in the words that points have here.
+#[pyfunction]
+fn point_words(text: &str) -> PyResult<Vec<String>> {
+    Point::words_of(text).map_err(wrong)
+}
+
 /// Of a class file: its name, the source file's, and the source's lines that have code.
 #[pyfunction]
 fn lines_of(bytes: &[u8]) -> PyResult<(String, Option<String>, BTreeSet<u16>)> {
@@ -1038,6 +1067,7 @@ fn _determino(m: &Bound<PyModule>) -> PyResult<()> {
     m.add_class::<PyProfile>()?;
     m.add_class::<PyListener>()?;
     m.add_function(wrap_pyfunction!(lines_of, m)?)?;
+    m.add_function(wrap_pyfunction!(point_words, m)?)?;
     m.add_function(wrap_pyfunction!(members_of, m)?)?;
     m.add_function(wrap_pyfunction!(first_lines_of, m)?)?;
     m.add("CHOICES", About::NAMED.map(|a| a.0))?;

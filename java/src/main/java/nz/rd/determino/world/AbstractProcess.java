@@ -121,7 +121,8 @@ abstract class AbstractProcess {
 
     /**
      * Returns the JDK methods for which HotSpot has its own code implemented here, keyed by HotSpot's option names, and
-     * how each is handled: {@code element} or {@code off}.
+     * how each is handled: {@code element}, {@code word}, {@code whole}, {@code vector} or {@code off}. On OpenJ9 also
+     * {@code compiled}: compiled code runs OpenJ9's own code, and the interpreter the JDK's Java code.
      */
     public Map<String, String> intrinsics() {
         Map<String, String> all = new TreeMap<>();
@@ -135,7 +136,8 @@ abstract class AbstractProcess {
     /**
      * Enables or disables HotSpot's own code for a JDK method from the next call onward. When off, the JDK's Java code
      * runs instead, doing the same work in many more steps. All are on initially. To disable one from the start, pass
-     * HotSpot's option to the machine: {@code options("-XX:-UseSHA256Intrinsics")}.
+     * HotSpot's option to the machine: {@code options("-XX:-UseSHA256Intrinsics")}. On OpenJ9, only those that OpenJ9
+     * has are on initially, most of them for calls from compiled code only.
      *
      * @param name one of {@link #intrinsics}, a method such as {@code sun.security.provider.SHA2.implCompress0}, or
      *     {@code all}

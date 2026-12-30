@@ -894,6 +894,11 @@ public class WorldTest {
             w.run().go();
             same(true, said(server).contains("heard 1 from m1"));
         }
+        try (World w = new World()) {
+            w.java(GUESTS, "Reports").start();
+            EmulatedThread main = w.run().until(Point.changesFile("/data/report")).go().at();
+            same(true, main.inside("Reports.main"));
+        }
     }
 
     static List<EmulatedThread> bothAtAdd(World w) {

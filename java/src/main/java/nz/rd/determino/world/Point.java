@@ -66,6 +66,14 @@ public record Point(List<String> words) {
         return new Point(List.of("socket", "write", Integer.toString(port)));
     }
 
+    /**
+     * A system call that changes a file, before it is made: a write, sync, resize, creation, rename, link, or removal of a file whose
+     * path begins with this. An empty path means any file.
+     */
+    public static Point changesFile(String path) {
+        return new Point(List.of("file", path));
+    }
+
     /** The first instruction of a source line, in {@code Class} or {@code Class.method}. */
     public static Point line(String where, int line) {
         return new Point(List.of("line", where, Integer.toString(line)));

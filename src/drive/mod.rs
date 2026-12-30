@@ -6,6 +6,7 @@ mod chaos;
 mod diagnostics;
 mod differs;
 mod faults;
+mod file_calls;
 pub mod history;
 mod inspect;
 mod ledgers;
@@ -23,6 +24,7 @@ pub mod views;
 
 pub use differs::*;
 pub use faults::Part;
+pub use file_calls::{FileSyscall, SyscallFault};
 pub use inspect::*;
 pub use ledgers::{Ledgers, Origin, Traffic};
 pub use lost_updates::LostUpdate;

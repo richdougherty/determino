@@ -135,6 +135,63 @@ write fd 3 "wo"
 
 From Java, the methods on `EmulatedThread` are `fail("ENOSPC")`, `possibleErrors()`, and `transferAtMost(1)`. In the debugger, `fail ENOSPC` fails the call the current thread is stopped before.
 
+## Fail each file call in turn
+
+`world.each_failed_syscall(outcome)` tests each place where the disk can fail. It runs the program once without a fault. Then, for each system call that changes a file, it runs a fresh copy of the world in which only that call fails. This `Report` class saves two pages of text:
+
+```java
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+
+public class Report {
+    public static void main(String[] args) throws IOException {
+        ByteBuffer text = ByteBuffer.wrap("x".repeat(6000).getBytes());
+        try (FileChannel file = FileChannel.open(Path.of("/tmp/report"), StandardOpenOption.CREATE, StandardOpenOption.WRITE)) {
+            file.write(text);
+            file.force(true);
+        }
+        System.out.println("saved");
+    }
+}
+```
+
+The `outcome` function runs the copy of the world it receives and returns what matters: here, whether the program reported that it saved the report, and the length of the file.
+
+```python
+def outcome(world):
+    world.run()
+    jvm, = world.machines
+    return "saved" in jvm.console, len(jvm.file("/tmp/report") or b"")
+
+world = determino.World()
+jvm = world.java("classes", "Report")
+print(world.each_failed_syscall(outcome))
+print(world.each_failed_syscall(outcome, "disk_full"))
+```
+
+```text
+failed 3 of 3 calls that change files, one per run, with ENOSPC; 3 differ from the baseline (True, 6000)
+call 1, create /tmp/report at Report.main:10: (False, 0)
+call 2, write 6000 bytes /tmp/report at Report.main:11: (False, 0)
+call 3, sync /tmp/report at Report.main:12: (False, 6000)
+failed 1 of 3 calls that change files, one per run, with the disk full from the call on; 1 differs from the baseline (True, 6000)
+call 2, write 6000 bytes /tmp/report at Report.main:11: (True, 4096)
+```
+
+With an error, the program never prints `"saved"`. With `"disk_full"`, the disk fills up during the write. Linux then writes the pages that fit, returns their size, and reports the error only on the next write. `Report` ignores the return value of `write`, makes no other write, and so reports a truncated file as saved. Looping until the buffer is empty fixes this.
+
+- `error` defaults to `"ENOSPC"`. You can name another error, such as `"EIO"` for a broken drive. Calls that commonly do not return that error are not failed.
+- `only` selects calls: `only=lambda call: call.path.startswith("/data/")`.
+- An exception in `outcome` counts as an outcome, so `outcome` can use assertions.
+- `found.calls` lists the calls, and `found.different` contains the runs that differ from the baseline.
+
+To stop before such a call yourself, use the point `"changes file /data/"`. `thread.file_syscall` then says what the call does.
+
+For power cuts, `jvm.each_power_cut` works in the same way: see [cut the power before each file call](power-cuts.md#cut-the-power-before-each-file-call).
+
 ## List the faults that can happen now
 
 `world.faults()` returns every fault that can be triggered at this moment. Each fault has the part of the world it belongs to (`network`, `call`, `thread`, `process`, or `machine`), a step for `world.step`, and a description. The thread in `Save` is stopped before its write again:

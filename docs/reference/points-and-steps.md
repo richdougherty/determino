@@ -13,12 +13,14 @@ A **point** is a place where a thread stops before doing what is there. A **step
 | `"Till.pay:6"` or `"Till:6"` | the first instruction of a source line |
 | `"Till.pay@16"` | the instruction 16 bytes into the method, as `javap -c` counts |
 | `"load Till.balance"`, `"store Till.balance"` | a load or store of a field on any object |
+| `"changes Till.balance"` | a store or swap that gives a field a different value from the one it has. A store of the same value does not count |
 | `"load int[]"` | a load of an element of such an array |
 | `"lock Queue"`, `"unlock Queue"`, `"wait Queue"`, `"notify Queue"` | a step on the monitor of an object of that class |
 | `"new Node"`, `"new Node[]"` | the allocation of an object or an array |
 | `"java.sql.Connection.commit"` | the first instruction of whatever implements a method of an interface: every driver's `commit`, and a proxy's |
 | `"ArrayList.add from Till.pay"`, by `determino.method(..., called_from=...)` | the first instruction of a method, only when the second method called it |
 | `"returns Till.pay"` | a return from a method. The value that it returns is the last of `thread.calls[0].operands` |
+| `"changes file"`, `"changes file /data/"` | before a system call that changes a file: a write, sync, resize, creation, rename, link, or removal. With a path, only files whose path begins with it. `thread.file_syscall` says what the call does. In Python, also `changes_file("/data/")` |
 | `"reads socket"`, `"writes socket 7000"` | before a thread reads from a TCP connection or writes to one: any connection, or one that has this port at either end. In Python also `reads_socket(7000)` and `writes_socket()` |
 | `"throws"`, `"throws IllegalStateException"` | a `throw` of any exception, or of one of that class or of a subclass. The exception is the last of `thread.calls[0].operands` |
 
@@ -88,6 +90,6 @@ Name classes with or without their package, and nested classes as `Outer$Inner`.
 | `compile m/p/method/at/number` \* | compile a method with these choices |
 | `quick m/p/method/at` \* | the quick compiler C1 compiles the method |
 | `over m/p/t`, `discard m/p/method` \* | a thread switches to a loop's compiled code; the compiled code is discarded |
-| `intrinsic m/p/NAME/element`, or at its end `/word`, `/whole`, `/off` \* | one of [HotSpot's intrinsics](emulated/compiler.md#hotspots-intrinsics), or `all`, uses that mode or is turned off from the next call |
+| `intrinsic m/p/NAME/element`, or at its end `/word`, `/whole`, `/vector`, `/compiled` (OpenJ9), `/off` \* | one of [HotSpot's intrinsics](emulated/compiler.md#hotspots-intrinsics), or `all`, uses that mode or is turned off from the next call |
 
 Most of these steps have an easier-to-use method in the [Python API](python.md).

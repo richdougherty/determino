@@ -2,7 +2,7 @@
 import pathlib
 import unittest
 
-import support  # noqa: F401, the path to the package
+from support import world
 
 import determino
 from determino import method, returns, throws
@@ -66,12 +66,29 @@ class Points(unittest.TestCase):
         d.command("go")
         self.assertEqual([c.method for c in d.thread.calls[:2]], ["add", "pay"])
 
+    def test_a_run_stops_before_a_store_only_if_it_changes_the_value(self):
+        def hits(point):
+            w, jvm = world("Updates")
+            n, ended = 0, w.run(until=point)
+            while ended.thread:
+                n, ended = n + 1, w.run(until=point, next_hit=[ended.thread])
+            return n
+        # Both threads store 1.
+        self.assertEqual([hits("store Updates.onlySet"), hits("changes Updates.onlySet")], [2, 1])
+        self.assertEqual(hits("changes Updates.together"), 2)
+        # Atomic updates are swaps.
+        self.assertEqual(hits("changes AtomicInteger.value"), 6)
+
     def test_the_points_are_written_and_read_as_text(self):
-        for text in ("returns Till.pay", "throws", "throws java.io.IOException", "ArrayList.add from Till.pay"):
+        for text in ("returns Till.pay", "changes Till.balance", "throws", "throws java.io.IOException", "ArrayList.add from Till.pay"):
             self.assertEqual(typed(as_point(text)), text)
         self.assertEqual(as_point("ArrayList.add from Till.pay"), method("ArrayList.add", called_from="Till.pay"))
         # Words of a console are no caller.
         self.assertEqual(as_point("says paid from the till").words[0], "says")
+        for text, hint in (("read socket 7000", "expected `reads socket`"), ("enter Till.pay", "a method's name alone, \"Till.pay\""),
+                           ("Till", "is not a method, a line or a step"), ("a word or two", "is not a method")):
+            with self.assertRaisesRegex(ValueError, hint):
+                as_point(text)
 
 
 if __name__ == "__main__":

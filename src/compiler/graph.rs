@@ -1528,7 +1528,7 @@ fn fits(jvm: &mut Jvm, m: u32, callers: &mut Vec<u32>) -> Result<Fits, Stop> {
     if of.code.is_empty() {
         jvm.translate(m)?;
     }
-    if jvm.methods[m as usize].instead.is_some_and(|i| !i.0.is_seen_through()) {
+    if jvm.call_stays(m) {
         return Ok(Fits::Not);
     }
     callers.push(m);

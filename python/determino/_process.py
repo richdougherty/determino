@@ -191,7 +191,8 @@ class _ProcessBase:
     @property
     def intrinsics(self) -> dict[str, str]:
         """JDK methods that have HotSpot intrinsics modelled here, keyed by HotSpot option name, with how each is done:
-        "element", "word", "whole", "vector", or "off"; see `intrinsic`."""
+        "element", "word", "whole", "vector", or "off"; see `intrinsic`. On OpenJ9 also "compiled": compiled code runs OpenJ9's
+        own code, and the interpreter the JDK's Java code."""
         return dict(self._world._native.intrinsics(self._id))
 
     def intrinsic(self, name: str, on: bool = True, steps: str = "element") -> None:
@@ -203,7 +204,10 @@ class _ProcessBase:
         interleaving). `System.arraycopy` also takes `"vector"`: 32 bytes by one vector instruction, whose elements go in any
         order (`Thread.element_first`). With `"all"`, only intrinsics with step sizes change: `intrinsic("all", steps="whole")` suits program
         startup with many libraries, and `steps="element"` suits code under test. To disable an intrinsic from startup, give
-        the machine HotSpot's option: `options=["-XX:-UseSHA256Intrinsics"]`."""
+        the machine HotSpot's option: `options=["-XX:-UseSHA256Intrinsics"]`.
+
+        On OpenJ9, only the intrinsics that OpenJ9 has are enabled initially, most of them for calls from compiled code only.
+        `intrinsic("all", steps="compiled")` restores that, and `on=True` enables HotSpot's code for every caller."""
         self._world.step(f"intrinsic {self._step_id}/{name}/{steps if on else 'off'}")
 
     def in_order(self, on: bool = True) -> None:

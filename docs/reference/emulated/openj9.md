@@ -58,6 +58,29 @@ Calls, objects and monitors:
 
 Compiled code is never left for the interpreter at a branch. A null reference or a wrong index throws in the compiled code. On a `-mixed` memory a compiled method has the compiler's instructions for the processor.
 
+## Its intrinsics
+
+OpenJ9 has code of its own for fewer of the JDK's methods than [HotSpot](compiler.md#hotspots-intrinsics), and only its compiler uses it. The interpreter runs the JDK's Java code. Which method runs in a machine on OpenJ9 therefore depends on the caller and on the processor:
+
+| Method | Called from compiled code | Called from the interpreter |
+|---|---|---|
+| `ArraysSupport.vectorizedMismatch` (`Arrays.equals`, `mismatch`, `compare`) | OpenJ9's code | Java |
+| `ArraysSupport.vectorizedHashCode` | OpenJ9's code on x86 and POWER, Java on ARM | Java |
+| `StringCoding.countPositives` | OpenJ9's code. On x86, a compile can inline the Java code instead. | Java |
+| `StringLatin1.indexOf`, `indexOfChar`, `compareTo` with lengths, `inflate` to a `char[]`; `StringUTF16.indexOfCharUnsafe`, `toBytes` from a `char[]` | OpenJ9's code | Java |
+| `StringUTF16.indexOf` with lengths, `indexOfUnsafe`; `StringLatin1.inflate` to a `byte[]` | OpenJ9's code on x86 and ARM, Java on POWER | Java |
+| `CRC32C` | OpenJ9's code on ARM and POWER, Java on x86 | Java |
+| `Arrays.equals`, SHA-3, Base64, and the other string methods of HotSpot's list | Java | Java |
+| MD5, SHA-1, SHA-2, AES, GHASH, ChaCha20, Poly1305 | One step for each load and store, as for HotSpot. IBM Semeru calls OpenSSL for these. | Same. |
+| `CRC32`, `Adler32`, `System.arraycopy`, zlib | As for HotSpot: a C library or the JVM does them. | Same. |
+| Methods that only calculate, and `BigInteger` arithmetic | As for HotSpot. No other thread can observe a difference. | Same. |
+
+The model gives OpenJ9's code the same loads and stores as HotSpot's, one step for each. The Java code of a method that OpenJ9 has no code for can be inlined by its compiler.
+
+`machine.intrinsics` reports `"compiled"` for a method that only compiled code has its own code for, and `"off"` where Java runs. `machine.intrinsic(name)` turns HotSpot's code on for every caller, which saves steps in parts of a run not under test. `machine.intrinsic("all", steps="compiled")` restores OpenJ9's behavior.
+
+The list was read in OpenJ9 0.63.1's sources. Which algorithms OpenSSL runs was seen on Semeru 21.0.13 and 25.0.5.
+
 ## On `arm` and `power` memory
 
 On these memories the code for a volatile access, a fence, a compare-and-swap or a monitor differs from JVM to JVM. A machine on OpenJ9 gets OpenJ9's instructions, never HotSpot's. `arm` and `power` have what OpenJ9's compiler emits. `arm-interpreted` and `power-interpreted` have what its interpreter does. A method runs with the interpreter's instructions until it is compiled, on the `-mixed` memories (`arm-mixed`, `power-mixed`), where each thread has the instructions of what runs its method. The JDK version makes no difference.
@@ -117,5 +140,7 @@ Not built:
 - Where OpenJ9 replaces JDK Java classes with its own, a program sees HotSpot's classes. Line numbers in stack traces and messages when a library is not found can differ.
 - Error messages for class file and linking errors (`VerifyError`, `ClassFormatError`, `NoSuchMethodError`, `IllegalAccessError`) are HotSpot's.
 - OpenJ9's own threads other than the Finalizer thread, and what its management beans report.
-- IBM Semeru gives digests and AES to OpenSSL. Here, the JDK's Java code and [HotSpot's intrinsics](compiler.md#hotspots-intrinsics) do that work, with the same results.
+- IBM Semeru calls OpenSSL for digests, ciphers, RSA, and elliptic curves. Here, the JDK's Java classes do that work [block by block](#its-intrinsics), with the same results. A garbage collection can occur between two blocks. AES in ECB and CTR mode runs in Java on Semeru; here it takes the same steps as the other modes.
+- The vector instructions of OpenJ9's intrinsics. Each load is one array element, or up to 8 bytes where two arrays are compared. The order in which its code loads was not compared with a real OpenJ9.
+- OpenJ9's code for encoding text to ISO 8859-1 or ASCII. The Java code runs, as a call that is never inlined.
 - The age at which it releases a soft reference, and the files it writes on an `OutOfMemoryError`.

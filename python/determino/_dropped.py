@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Callable, NamedTuple, Optional
 
-from ._errors import NotModelled
+from ._compared import Compared, came_to
 
 if TYPE_CHECKING:
     from ._served import Connection, Server
@@ -34,7 +34,7 @@ class DroppedReply(NamedTuple):
     outcome: object
 
 
-class DroppedReplies:
+class DroppedReplies(Compared[DroppedReply]):
     """The results of `Server.each_dropped_reply`.
 
     baseline: the outcome with every reply delivered.
@@ -45,16 +45,12 @@ class DroppedReplies:
     `print` shows the baseline, the number of runs, and each run that differs."""
 
     def __init__(self, baseline: object, replies: list[Reply], runs: list[DroppedReply]):
-        self.baseline, self.replies, self.runs = baseline, replies, runs
-
-    @property
-    def different(self) -> list[DroppedReply]:
-        return [r for r in self.runs if r.outcome != self.baseline]
+        super().__init__(baseline, runs)
+        self.replies = replies
 
     def __str__(self) -> str:
-        different = self.different
-        head = f"dropped {len(self.runs)} of {len(self.replies)} replies, one per run; {len(different)} differ{'s' * (len(different) == 1)} from the baseline {self.baseline!r}"
-        return "\n".join([head, *(f"without {r.reply}: {r.outcome!r}" for r in different)])
+        head = f"dropped {len(self.runs)} of {len(self.replies)} replies, one per run; {self._differ()}"
+        return "\n".join([head, *(f"without {r.reply}: {r.outcome!r}" for r in self.different)])
 
     def __repr__(self) -> str:
         return f"<{len(self.runs)} dropped replies, {len(self.different)} differ>"
@@ -95,12 +91,7 @@ def each_dropped_reply(server: Server, outcome: Callable[[World], object], close
         if only is not None and not only(reply):
             continue
         watch = Watch(reply, close)
-        try:
-            came: object = run(watch)
-        except NotModelled:
-            raise
-        except Exception as e:
-            came = f"{type(e).__name__}: {e}"
+        came = came_to(lambda: run(watch))
         # Up to the dropped reply nothing differs, unless `outcome` depends on more than its world.
         if watch.replies[:reply.number] != baseline.replies[:reply.number]:
             raise ValueError(f"the run that drops {reply} differs from the baseline before that reply: `outcome` must depend only on the world "

@@ -36,7 +36,7 @@ use crate::jvm::classfile::ClassFile;
 use crate::jvm::collect::{Collects, GcPlan};
 use crate::jvm::continuations::{Frozen, Walk};
 use crate::jvm::flavour::Flavour;
-use crate::jvm::intrinsics::{Intrinsic, Way};
+use crate::jvm::intrinsics::{Instead, Intrinsic, Way};
 use crate::jvm::layout::Width;
 use crate::jvm::loaders::{is_lambda, told};
 use crate::jvm::native::invoke::Unlinked;
@@ -72,7 +72,7 @@ pub struct Jvm {
     pub flavour: Flavour,
     /// The faults that it has.
     pub quirks: BTreeSet<Quirk>,
-    /// How HotSpot's intrinsics are done, where somebody has said so. See `jvm/intrinsics/mod.rs`.
+    /// How the intrinsics are done, where somebody has said so. See `jvm/intrinsics/mod.rs`.
     pub(crate) ways: BTreeMap<Intrinsic, Way>,
     pub(crate) class_path: String,
     /// The processor's, by the name that Java has for it: `os.arch`.
@@ -320,8 +320,8 @@ pub(crate) struct Method {
     /// Where each instruction is in the class file's bytes.
     pub bytecode: Vec<u16>,
     pub handlers: Vec<Handler>,
-    /// What HotSpot has in its place, and that code's number as a method: it runs, unless whoever drives wants the Java code.
-    pub instead: Option<(Intrinsic, u32)>,
+    /// What the JVM has in its place: it runs, unless whoever drives wants the Java code.
+    pub instead: Option<Instead>,
     /// It is such code.
     pub is_own: bool,
 }

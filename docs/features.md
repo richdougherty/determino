@@ -15,7 +15,7 @@
 | [Threads](#threads) | 7 |  |  |  |  |
 | [Memory and garbage collection](#memory-and-garbage-collection) | 5 |  | 1 |  |  |
 | [JDK standard library](#jdk-standard-library) | 14 | 4 | 4 |  |  |
-| [Compilers](#compilers) | 5 | 5 | 1 |  |  |
+| [Compilers](#compilers) | 5 | 6 | 1 |  |  |
 | [Files and disks](#files-and-disks) | 5 | 2 | 3 |  |  |
 | [Network, clocks, and processes](#network-clocks-and-processes) | 8 | 1 |  |  | 1 |
 | [Scripting and execution control](#scripting-and-execution-control) | 10 |  | 1 |  |  |
@@ -183,6 +183,7 @@ On a real JVM, when and how a method is compiled varies across runs. Here the sc
 | 🟡 | C2: loops | loops counting an `int` up or down |
 | ✅ | C2: `VarHandle`, atomic classes, and compare-and-set | all but a few [rare access modes](reference/emulated/compiler.md#not-modelled-or-simpler) |
 | 🟡 | C2: vector instructions | loads and stores of one array in counted loops; the elements of an instruction can go in any order |
+| 🟡 | OpenJ9's intrinsics | which methods its compiled code has its own code for, by processor; not its vector instructions. See [OpenJ9](reference/emulated/openj9.md#its-intrinsics) |
 | 🟡 | OpenJ9's compiler | where it makes loads and stores, loops, monitors and calls taken in; its instructions for ARM and POWER; not its levels. See [OpenJ9](reference/emulated/openj9.md#its-compiler) |
 | ⬜ | GraalVM's compiler |  |
 
