@@ -88,15 +88,19 @@ A failing assertion inside the function also counts as a different outcome, and 
 
 [Trigger failures](failures.md#fail-each-file-call-in-turn) and [Test power cuts](power-cuts.md#cut-the-power-before-each-file-call) explain all three.
 
-## Build the library
+## Get the library
 
-To build the library and run its tests, you need Rust and a JDK. Run:
+Download `determino.jar` from the [releases page](https://github.com/richdougherty/determino/releases). It contains the native libraries of all systems. Add it to your test's class path.
+
+To build the library and run its tests instead, you need Rust and a JDK. Run:
 
 ```sh
 make java PROFILE=release
 ```
 
-This produces `java/target/determino.jar`, which contains the native library for this platform. Add the JAR to your test's class path. JDK 24 and later print a warning unless started with `--enable-native-access=ALL-UNNAMED`.
+This produces `java/target/determino.jar`, which contains the native library for this platform.
+
+JDK 24 and later print a warning unless started with `--enable-native-access=ALL-UNNAMED`.
 
 To use the library from Maven or Gradle, copy it into a directory laid out as a Maven repository:
 

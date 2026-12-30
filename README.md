@@ -80,15 +80,16 @@ See [the feature matrix and roadmap](docs/features.md) for full details on JVM f
 
 Determino runs on Linux and macOS (x86-64 and ARM) and on Windows (x86-64). You need:
 
-- [Rust](https://rustup.rs) 1.88 or later
-- Python 3.9 or later
+- Python 3.9 or later, or Java 17 or later for the [Java library](docs/guides/java.md)
 - JDK 21 or 25 (tested with 21.0.13 and 25.0.5), or 17 on Linux, pointed to by `JAVA_HOME` (only its class files are read; the host JDK itself is never executed)
 
+Download the wheel for your system from the [releases page](https://github.com/richdougherty/determino/releases) and install it:
+
 ```sh
-pip install ./python
+pip install determino-*.whl
 ```
 
-Building from source takes a few minutes. Once installed, start with the [tutorial](docs/tutorial.md).
+To build from source instead, install [Rust](https://rustup.rs) 1.88 or later and run `pip install ./python` in a checkout. It takes a few minutes. Once installed, start with the [tutorial](docs/tutorial.md).
 
 ## Limitations
 

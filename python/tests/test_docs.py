@@ -155,6 +155,16 @@ class Samples(unittest.TestCase):
         for word in ("Linux", "hertz", str(ROOT)):
             self.assertNotIn(word, page)
 
+    def test_the_notes_of_a_release_are_its_changes_with_links_that_work_anywhere(self):
+        spec = importlib.util.spec_from_file_location("release_notes", ROOT / "scripts" / "release_notes.py")
+        release = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(release)
+        said = release.notes("v0.2.0", "# Changes\n\n## 0.3.0\n\n- C\n\n## 0.2.0, 1 May 2026\n\n- [B](docs/b.md#x), [D](https://d.org)\n\n## 0.1.0\n\n- A\n")
+        self.assertTrue(said.startswith(f"- [B]({release.HOME}v0.2.0/docs/b.md#x), [D](https://d.org)\n\n## Install"), said)
+        # This version has changes to tell.
+        version = re.search(r'^version = "([^"]+)"', (ROOT / "Cargo.toml").read_text(encoding="utf-8"), re.M)[1]
+        self.assertIn("\n- ", release.notes(f"v{version}", (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")))
+
     def test_links_lead_somewhere(self):
         for page in PAGES + [ROOT / "CONTRIBUTING.md"]:
             for link in re.findall(r"\]\(([^)#\s]+)(?:#[^)]*)?\)", page.read_text(encoding="utf-8")):

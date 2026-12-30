@@ -1,9 +1,8 @@
 # What installs without our sources: a wheel for each system, one jar for all of them as a Maven repository has it, and the
-# crates. Made for each version's tag and kept with the run for some weeks. Nothing is published from here.
+# crates. Kept with the run for some weeks. Nothing is published from here; release.yml publishes a version's.
 name: Packages
 on:
   push:
-    tags: ['v*']
     branches: ['packages-*']
   workflow_dispatch:
   workflow_call:
