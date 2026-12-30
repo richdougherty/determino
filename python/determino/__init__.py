@@ -37,6 +37,8 @@ from ._failed import (FailedSyscall, FailedSyscalls, FileSyscall, IoCall, PowerC
                       ShortTransfers)
 from ._served import Connection, DatagramPeer, Server
 from ._replayed import Replayed, lines, mysql_packets
+from ._client import Client
+from ._exchanges import Exchange, Exchanges
 from ._scripted import File, ScriptedProcess
 from ._thread import Hold, DeadLocal, Conflict, Thread, AccessSummary, Accesses
 from ._happens_before import HappensBeforeChain, HappensBeforeStep
@@ -73,6 +75,9 @@ __all__ = [
     "CHOICES",
     "COMPONENTS",
     "Call",
+    "Client",
+    "Exchange",
+    "Exchanges",
     "Clearable",
     "ClockState",
     "Compiled",

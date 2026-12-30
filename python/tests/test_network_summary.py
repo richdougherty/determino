@@ -48,6 +48,15 @@ class Stuck(unittest.TestCase):
         ends = [s for s in world.sockets() if s.remote]
         self.assertEqual(sorted(t.name for s in ends for t in s.blocked_readers), ["client", "main"])
         self.assertEqual([(s.recv_buffered, s.send_pending) for s in ends], [(0, 0), (0, 0)])
+        # The JVM calls both threads runnable, so only this says why nothing goes on.
+        said = str(world.stop_reason())
+        for name in "client", "main":
+            self.assertRegex(said, rf'"{name}" blocked in read on \S+ \(from \S+\)')
+
+    def test_a_server_that_nobody_calls_is_blocked_in_accept(self):
+        world, _ = support.world("Frames")
+        world.run()
+        self.assertRegex(str(world.stop_reason()), r'"main" blocked in accept on \S+:7000')
 
     def test_bytes_that_were_unread_at_a_close_are_lost(self):
         world, machine = stuck("closed")

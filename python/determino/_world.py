@@ -18,6 +18,7 @@ from ._machine import Machine, environment_lines, strings
 from ._network import InFlight, NetworkSummary, Sockets, SocketState, summary
 from ._traced import DelayedHit, DelayedHits, ThrownException, ThrownExceptions, Hit, Sweep, each_delayed_hit, each_thrown_exception, in_package, races_report, trace, uncaught
 from ._happens_before import HappensBeforeChain, happens_before
+from ._client import Client, connect_client
 from ._points import Point, as_place, as_point, points_by_thread
 from ._process import Process
 from ._profile import Profile
@@ -317,6 +318,19 @@ class World(Renamed):
         if isinstance(name, int):
             raise TypeError(f"machine() creates a machine and takes its name; machines[{name}] is one that exists")
         return Machine(self, self._native.machine(name or self._next_name()))
+
+    def connect_client(self, port: int, machine: Optional[Machine] = None, *, name: str = "client") -> Client:
+        """Connects to a server in this world, with the script as the client:
+
+            client = world.connect_client(7000)
+            print(client.request(b"PING\\r\\n"))
+
+        The server has to listen already: run its program first. Otherwise this is a `ConnectionRefusedError`. The client is a
+        scripted process on the server's own machine, so that a server that listens only on 127.0.0.1 is reached too.
+
+        machine: the machine of the server, if the world has several.
+        name: the name of the scripted process."""
+        return connect_client(self, port, machine, name)
 
     def toy(self, program: str, *, memory: str = "plain", name: Optional[str] = None) -> Machine:
         """A machine that runs a program of the small assembler."""
@@ -801,15 +815,16 @@ class World(Renamed):
         delivered. Observe the world from the start. Connections with the same addresses and ports count as one."""
         return summary(self)
 
-    def detect_races(self, on: bool = True, *, package: Union[str, Iterable[str]] = ()) -> None:
+    def detect_races(self, on: bool = True, *, package: Union[str, Iterable[str]] = (), through_locks: bool = False) -> None:
         """Looks for data races from now on; `races` returns them. Like the notes of `observe`, what it keeps lies beside the
         world. The world takes the same steps as another, several times more slowly.
 
         package: a package or class, or several, such as `"org.example.cache"`. Only accesses by its methods and accesses to its
             objects are noted, so races between two other places are not found. All locks and volatile accesses still order
             the threads. Without it, a note of some 300 bytes is kept for each field and array element that the program has
-            touched and can still reach: use it for large programs."""
-        self._native.detect_races(on, [package] if isinstance(package, str) else list(package))
+            touched and can still reach: use it for large programs.
+        through_locks: also look for pairs that only the order in which a lock was taken put in order (`races_through_locks`)."""
+        self._native.detect_races(on, [package] if isinstance(package, str) else list(package), on and through_locks)
 
     def access_log(self, *places: Union[Point, str]) -> list[LoggedAccess]:
         """Returns every load and store of a value since the history began, in order: which thread, at which line, what it loaded or
@@ -854,7 +869,26 @@ class World(Renamed):
         `StampedLock`, is listed, and virtual threads on one carrier count as one thread.
         package: only races whose value, or one of whose two places with its caller, lies in this package or below it, such as
             `"org.example.queue"`, or in this class: what a large program's libraries race about among themselves is left out."""
-        races = [Race(name, Access(*first), Access(*second), times) for name, (first, second), times in self._native.races()]
+        races = [Race(name, Access(*first), Access(*second), times) for name, (first, second), times in self._native.races(False)]
+        return races if package is None else [r for r in races if in_package(package, r.name, r.first.location, r.second.location)]
+
+    def races_through_locks(self, package: Optional[str] = None) -> list[Race]:
+        """Returns the pairs of accesses that would be data races if a lock had been taken in another order. Needs
+        `detect_races(through_locks=True)`.
+
+            first                            second
+            count = 1                        synchronized (log) { ... }
+            synchronized (log) { ... }       print(count)
+
+        If `first` has the lock first, its store happens before the other thread's load, and `races` rightly doesn't list the
+        pair. But the lock guards neither access, and the next run can take it the other way round. `happens_before` shows the lock,
+        and `try_race` tries the other order.
+
+        The locks are monitors and `ReentrantLock`s; the loading of a class counts as well. Not listed are pairs that one lock guards,
+        and pairs where the lock hands something over: the two threads used the same value within it, at least one to store, such
+        as `ready = true` or a queue. A thread can still wait for the other in a way that this doesn't see, so check each pair.
+        package: as for `races`."""
+        races = [Race(name, Access(*first), Access(*second), times) for name, (first, second), times in self._native.races(True)]
         return races if package is None else [r for r in races if in_package(package, r.name, r.first.location, r.second.location)]
 
     def lost_updates(self, package: Optional[str] = None) -> list[LostUpdate]:

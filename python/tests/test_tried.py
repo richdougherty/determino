@@ -1,5 +1,6 @@
 """Each other order of the two accesses of a race or a possible lost update, and what the program came to."""
 import unittest
+import unittest.mock
 
 import support
 from support import world
@@ -73,6 +74,17 @@ class TriedRaces(unittest.TestCase):
         self.assertIn("4", {r.outcome[0] for r in tried.different})
         self.assertEqual(ran.machines[0].console, printed)
 
+    def test_it_goes_back_once_for_each_access(self):
+        # In a long history that takes longer than all else.
+        ran, _ = world("Fenced", memory="arm")
+        ran.history = True
+        ran.detect_races(package="Fenced")
+        ran.run()
+        race = next(r for r in ran.races() if r.name.endswith(".size"))
+        with unittest.mock.patch.object(type(ran), "reverse_steps", autospec=True, side_effect=type(ran).reverse_steps) as goes_back:
+            self.assertGreaterEqual(len(ran.try_race(race, said).runs), 4)
+        self.assertEqual(goes_back.call_count, 2)
+
     def test_an_access_before_the_history_began_says_so(self):
         ran = self.start.copy()
         ran.detect_races()
@@ -100,6 +112,17 @@ class TriedRaces(unittest.TestCase):
     def test_the_thread_whose_store_is_late_stops_before_a_lock_forces_it_out(self):
         # A plain run lets the writer have its lock while the reader sleeps.
         self.assertEqual(self.tried_on(".size", program="Announces", memory="arm")["defers its store"], "box 0")
+
+    def test_what_forces_a_late_store_out_is_named(self):
+        watched, _ = world("Fenced", memory="arm")
+        watched.history = True
+        watched.detect_races(package="Fenced")
+        watched.run(hold=["looks*"])
+        watched.run()
+        # The lock doesn't order the threads, as only one of them takes it.
+        race = next(r for r in watched.races() if r.name.endswith(".size"))
+        run = next(r for r in watched.try_race(race, said).runs if r.place.startswith("defers"))
+        self.assertRegex(run.unreached, r"^the processor does the store at the latest before .* at Fenced\.fill:\d+, and until then looks ")
 
     @unittest.skipUnless(support.is_for_linux(), "32 bits need a JDK for Linux")
     def test_a_long_is_torn_on_32_bits(self):

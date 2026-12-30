@@ -196,7 +196,7 @@ In a large program, name the package under test: `world.detect_races(package="or
 
 A race is not always a fault, and a program without data races can still have the wrong order. For example, a check and an update in two `synchronized` blocks do not race. To see what a race can lead to, hold one thread at `race.first` and run the other. Intentional races within the JDK's own concurrent classes are left out.
 
-One run shows a race whichever access came first in it, unless something in that run ordered the two accesses. Locks and tables that the JVM uses on its own to load a class or link a lambda, that is, with a frame of loading or linking between the program's method and the lock, order nothing here, because which thread uses them first is chance. Class initialization orders threads, as the Java language specification says. So does a lock that both threads take for another purpose, for example to print. If a race that you expect is missing, let both threads arrive before either goes on:
+One run shows a race whichever access came first in it, unless something in that run ordered the two accesses. Locks and tables that the JVM uses on its own to load a class or link a lambda, that is, with a frame of loading or linking between the program's method and the lock, order nothing here, because which thread uses them first is chance. Class initialization orders threads, as the Java language specification says. So does a lock that both threads take for another purpose, for example to print; [`races_through_locks`](#list-races-that-a-lock-hides-by-chance) lists what such a lock hides. If a race that you expect is still missing, let both threads arrive before either goes on:
 
 ```python
 world = determino.World()
@@ -206,6 +206,51 @@ world.run(until="Bakery.order", hold=[first])
 world.detect_races()
 world.run()
 ```
+
+### List races that a lock hides by chance
+
+A lock can order two accesses that it does not guard. In this program, `first` writes `count` outside its lock and `second` reads it outside the lock:
+
+```java
+import java.util.*;
+
+class Till {
+    static final List<String> log = new ArrayList<>();
+    static int count;
+
+    static void note(String what) {
+        synchronized (log) { if (what.length() > 20) log.add(what); }
+    }
+
+    public static void main(String[] args) throws Exception {
+        Thread first = new Thread(() -> { count = 1; note("first"); }, "first");
+        Thread second = new Thread(() -> { note("second"); System.out.println(count); }, "second");
+        first.start(); second.start();
+        first.join(); second.join();
+    }
+}
+```
+
+If `first` takes the lock before `second`, the write happens before the read, and `races` does not list the pair. The next run can take the lock in the other order. Pass `through_locks=True` to look for these pairs, and list them with `world.races_through_locks()`:
+
+```python
+import determino
+
+world = determino.World()
+world.java("classes", "Till")
+world.detect_races(package="Till", through_locks=True)
+world.run(hold=["second*"])
+world.run()
+print(len(world.races()))
+for race in world.races_through_locks():
+    print(race.name, race.first.op, race.second.op)
+```
+
+This prints `0` and `Till.count store load`. The list works well with a run in which one thread follows the other, as here. Such a run reaches much code, but its locks hide most of its races.
+
+- The locks are monitors and `ReentrantLock`. The loading of a class counts too, because the first thread to need a class loads it.
+- A pair is not listed if one lock guards both accesses. It is also not listed if the lock hands something over: both threads use the same value inside the lock, and at least one of them writes it. Examples are `ready = true` before `notifyAll()`, and a queue.
+- A listed pair is a candidate, not a race of this run. `world.happens_before(race.first, race.second)` shows the lock that ordered the two, and [`world.try_race`](#try-the-other-orders-of-a-race) runs the other orders.
 
 ### List the updates that can be lost
 

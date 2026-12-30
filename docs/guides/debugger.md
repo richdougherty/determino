@@ -629,6 +629,8 @@ def test_till():
 - The test records the order of events, not whether the result is right. If it shows a bug, change the assertion to the correct value: the test then fails until the bug is fixed.
 - The command also works in the [VS Code](vs-code.md) debug console. It does not overwrite a file. A session with `set` on a local variable or an object's field cannot be written as a test, and in Java neither can one on a static field.
 
+To reproduce a thread order on a JVM without determino, see the [export-schedule example](../../examples/export-schedule).
+
 Continue with [writing tests in Python](tests.md) or [in Java](java.md).
 
 `save-commands FILE` saves the commands themselves. Return to that point with `python3 -m determino classes Till --commands FILE`.

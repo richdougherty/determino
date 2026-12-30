@@ -27,6 +27,21 @@ class Races(unittest.TestCase):
         self.assertIn("Shares.wide", found[64])
         self.assertEqual(found[32], found[64])
 
+    def test_pairs_that_only_the_order_of_a_lock_put_in_order_are_found_if_asked_for(self):
+        found = {}
+        for package in ((), "ThroughLocks"):
+            w = determino.World()
+            w.java(CLASSES, "ThroughLocks")
+            w.detect_races(package=package, through_locks=True)
+            # The first thread does all it has to do before the second begins.
+            w.run(hold=["second*"])
+            self.assertEqual(w.run().reason, "idle")
+            self.assertEqual([r for r in w.races() if r.name.startswith("ThroughLocks.")], [])
+            found[package] = {race.name.removeprefix("ThroughLocks.") for race in w.races_through_locks("ThroughLocks")}
+        # Neither a flag, a queue, a latch, `wait` and `notify`, nor a thread's start and end is left to chance.
+        self.assertEqual(found[()], {"byChance", "byChanceOfReentrant", "halfGuarded"})
+        self.assertEqual(found["ThroughLocks"], found[()])
+
     def test_races_are_found_and_what_is_ordered_is_none(self):
         w = determino.World()
         w.java(CLASSES, "Races")

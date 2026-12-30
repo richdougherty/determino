@@ -6,7 +6,7 @@ The program under test connects to a port on another machine in the world. No pr
 
 ## Answer requests
 
-`AsksLater` connects, sleeps five seconds, sends `ask`, and waits at most one second for a line:
+`AsksLater` connects, sleeps five seconds, sends `request`, and waits at most one second for a line:
 
 ```java
 import java.io.*;
@@ -163,6 +163,150 @@ There is one run per reply, always the same ones, so the cost is known in advanc
 
 By default, the connection stays open after a dropped reply and nothing more arrives on it, so the program needs a timeout to continue. With `close=True`, the server closes the connection instead of replying. One call to `connection.send` counts as one reply.
 
+## Play the client of a server
+
+The other way round, the program under test is the server and the script is its client. `Door` asks for a PIN, allows three attempts, and waits at most 30 seconds for each:
+
+```java
+import java.io.*;
+import java.net.*;
+
+public class Door {
+    public static void main(String[] args) throws IOException {
+        try (ServerSocket listener = new ServerSocket(7000); Socket socket = listener.accept()) {
+            socket.setSoTimeout(30_000);
+            PrintStream out = new PrintStream(socket.getOutputStream(), true);
+            BufferedReader in = new BufferedReader(new InputStreamReader(socket.getInputStream()));
+            out.print("PIN?\n");
+            for (int attempts = 0; attempts < 3; attempts++) {
+                try {
+                    out.print("1234".equals(in.readLine()) ? "open\n" : "wrong\n");
+                } catch (SocketTimeoutException e) {
+                    out.print("too slow\n");
+                    return;
+                }
+            }
+        }
+    }
+}
+```
+
+Run the program until it listens, then connect. `client.request(data)` sends the data, runs the world until nothing more can happen, and returns all bytes that have arrived. Without data, it returns what the server sends by itself:
+
+```python
+world = determino.World()
+world.java("classes", "Door")
+world.run()
+client = world.connect_client(7000)
+print(client.request())
+print(client.request(b"1111\n"))
+```
+
+```text
+b'PIN?\n'
+b'wrong\n'
+```
+
+Time stands still during `request`, so no timeout of the server expires while the script waits for a reply. Pass `seconds` to let it advance:
+
+```python
+slow = client.on(world.copy())
+print(slow.request(seconds=31), slow.ended)
+```
+
+```text
+b'too slow\n' closed
+```
+
+`client.on(copy)` is the same connection in a copy of the world. It lets you try several requests from the same moment without starting the server again:
+
+```python
+for attempt in b"1234\n", b"0000\n", b"0000\n0000\n", b"12":
+    trial = client.on(world.copy())
+    print(attempt, trial.request(attempt), trial.ended)
+```
+
+```text
+b'1234\n' b'open\n' None
+b'0000\n' b'wrong\n' None
+b'0000\n0000\n' b'wrong\nwrong\n' closed
+b'12' b'' None
+```
+
+- `client.ended` says how the server ended the connection: `"closed"`, `"reset"`, or None if it is still open.
+- If the server is still busy after `max_steps`, or doesn't read what was sent, `request` raises `NotReached`.
+- `client.socket` is the connection itself, for what `request` doesn't do: write part of a request, stop a thread of the server halfway through it with `world.run(until=...)`, or close.
+- With several machines in the world, pass the server's: `world.connect_client(7000, machine)`.
+
+## Try every sequence of some messages
+
+Some bugs need messages in an order that no real client uses: a command before the login, or between the two halves of one. `client.each_exchange(messages, depth=2)` sends each message, then each message again after each of these, and lists the replies. Every sequence starts from the same moment, in a copy of the world, so the server starts only once.
+
+`Safe` should give its content only after both the name and the PIN:
+
+```java
+import java.io.*;
+import java.net.*;
+
+public class Safe {
+    public static void main(String[] args) throws IOException {
+        try (ServerSocket listener = new ServerSocket(7000); Socket socket = listener.accept()) {
+            BufferedReader in = new BufferedReader(new InputStreamReader(socket.getInputStream()));
+            String user = null;
+            for (String line; (line = in.readLine()) != null; ) {
+                String reply = switch (line) {
+                    case "NAME anna" -> { user = "anna"; yield "PIN?"; }
+                    case "PIN 1234" -> user != null ? "welcome" : "NAME?";
+                    case "OPEN" -> user != null ? "gold" : "NAME?";
+                    default -> { user = null; yield "wrong"; }
+                };
+                socket.getOutputStream().write((reply + "\n").getBytes());
+            }
+        }
+    }
+}
+```
+
+```python
+world = determino.World()
+world.java("classes", "Safe")
+world.run()
+client = world.connect_client(7000)
+tree = client.each_exchange({"name": b"NAME anna\n", "pin": b"PIN 1234\n", "open": b"OPEN\n"}, depth=2)
+print(tree)
+```
+
+```text
+name: b'PIN?\n'
+  name: b'PIN?\n'
+  pin: b'welcome\n'
+  open: b'gold\n'
+pin: b'NAME?\n'
+  name: b'PIN?\n'
+  pin: b'NAME?\n'
+  open: b'NAME?\n'
+open: b'NAME?\n'
+  name: b'PIN?\n'
+  pin: b'NAME?\n'
+  open: b'NAME?\n'
+```
+
+The fourth line shows the bug: `open` works after the name alone. In a larger tree, let the script look for it. This lists each path on which `open` worked without the PIN:
+
+```python
+print([e.path for e in tree if e.reply == b"gold\n" and "pin" not in e.path])
+```
+
+```text
+[('name', 'open')]
+```
+
+- `tree["name", "open"]` is one `Exchange`, and `tree.client_after("name", "open")` is the connection after it, to go on from there.
+- A sequence stops where the server ends the connection. If the server does not come to rest, `unreached` says why.
+- A message can also be a function that is given the client there and returns the bytes. If the messages depend on a reply, for example because they repeat a token, pass a function in place of the dictionary: it is given the last `Exchange` and returns the messages that follow it.
+- `tree.extra_replies(rb"HTTP/1.1 [2-5]")` lists the messages that got more replies than one. The server then read a part of the message as further messages, for example the data of a command that it refused, or the rest of a request's body. The pattern is one that occurs once in each reply.
+- The number of sequences grows quickly: 10 messages with a depth of 3 make 1,110. `most` is the limit, 1,000 by default.
+
 ## Split a request at every byte
 
 TCP delivers a stream of bytes, not messages. A program usually reads a short request in one piece, but it may also read it in two, divided anywhere. A parser that looks ahead in its buffer works until the bytes it looks for arrive in the next read.
@@ -194,22 +338,18 @@ public class Commands {
 }
 ```
 
-Here the program is the server, and a scripted process is the client. `socket.each_split(data, outcome)` writes the data in one piece, then once for each place to divide it, and once with every byte by itself. The program reads each part before the next one is written. `outcome` runs the world it is given and returns what the client would notice, here the replies:
+Here the program is the server, and the script is its [client](#play-the-client-of-a-server). `client.socket.each_split(data, outcome)` writes the data in one piece, then once for each place to divide it, and once with every byte by itself. The program reads each part before the next one is written. `outcome` runs the world it is given and returns what the client would notice, here the replies:
 
 ```python
 world = determino.World()
 program = world.java("classes", "Commands")
 world.run()
-client = program.scripted_process("client")
-client.connect(7000, now=False)
-world.run()
-socket = client.answer()
+client = world.connect_client(7000)
 
 def outcome(world):
-    world.run()
-    return socket.on(world).read()
+    return client.on(world).request()
 
-print(socket.each_split(b"GET\r\nSET\r\n", outcome))
+print(client.socket.each_split(b"GET\r\nSET\r\n", outcome))
 ```
 
 ```text

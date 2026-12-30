@@ -77,23 +77,24 @@ def try_race(world: World, race: Union[Race, LostUpdate], outcome: Callable[[Wor
         orders = [(a, f"before its {a.op} at {a.location}", b, how)
                   for a, b, how in ((race.first, race.second, PAST), (race.first, race.second, FAR), (race.second, race.first, FAR))]
         held_after = None
-    runs = []
+    runs, accesses = [], _Accesses(world, race.name)
     for held, place, other, how in orders:
-        copy, unreached = _brought_about(world, race.name, held, held_after, other, how, max_steps)
+        copy, unreached = _brought_about(accesses, held, held_after, other, how, max_steps)
         runs.append(TriedOrder(held.name or "/".join(map(str, held.thread)), place, how,
                                None if unreached else came_to(lambda: outcome(copy)), unreached))
     if not isinstance(race, LostUpdate):
         first = race.first
-        for copy, unreached, place in _of_the_processor(world, race.name, first, race.second, max_steps):
+        for copy, unreached, place in _of_the_processor(accesses, first, race.second, max_steps):
             runs.append(TriedOrder(first.name or "/".join(map(str, first.thread)), f"{place} at {first.location}", PAST,
                                    None if unreached else came_to(lambda: outcome(copy)), unreached))
     return TriedRace(race, baseline, runs)
 
 
-def _of_the_processor(world: World, name: str, held: Access, other: Access,
+def _of_the_processor(accesses: _Accesses, held: Access, other: Access,
                       max_steps: int) -> Iterator[tuple[World, Optional[str], str]]:
     """What only some machines do: a half of a long is seen on 32 bits, and ARM and POWER do a store after what follows it."""
-    copy, thread, unreached = _to_the_access(world, name, held)
+    name = accesses.name
+    copy, thread, unreached = accesses.before(held)
     if unreached:
         return
     torn = copy.copy()
@@ -112,10 +113,25 @@ def _of_the_processor(world: World, name: str, held: Access, other: Access,
     far = _as_far_as_it_is_late(copy, thread)
     unreached = _others_go(far, Thread(far, held.thread), name, other, PAST, max_steps)
     if unreached:
+        forced = f"the processor does the store at the latest before {_next_shown(Thread(far, held.thread))}, and until then {unreached}"
         together = _others_go(copy, None, name, other, PAST, max_steps)
         if not together and _is_late(copy, thread):
             far, unreached = copy, None
+        else:
+            unreached = forced
     yield far, unreached, "defers its store"
+
+
+def _next_shown(thread: Thread) -> str:
+    """What a thread does next and where, such as `store Till.open = 1 at shop.Till.open:12`."""
+    if thread.is_gone:
+        return "its end"
+    calls = [c for c in thread.calls if c.line is not None]
+    of_the_jdk = ("java.", "jdk.", "sun.")
+    shown = [f"{c.class_name}.{c.method}:{c.line}" for c in calls]
+    own = next((at for at in shown if not at.startswith(of_the_jdk)), None)
+    at = f" at {shown[0]}" if shown else ""
+    return f"{thread.next_step}{at}" + (f" from {own}" if own and own != shown[0] else "")
 
 
 def _is_late(world: World, thread: Thread) -> bool:
@@ -137,11 +153,12 @@ def _as_far_as_it_is_late(world: World, thread: Thread) -> World:
     return after(low) if low else world.copy()
 
 
-def _brought_about(world: World, name: str, held: Access, store: Optional[Access], other: Access, how: str,
+def _brought_about(accesses: _Accesses, held: Access, store: Optional[Access], other: Access, how: str,
                    max_steps: int) -> tuple[World, Optional[str]]:
     """A copy in which the one thread was held at its access, before `held`, or between `held` and its `store`, while the others
     went on; or why there is none."""
-    copy, thread, unreached = _to_the_access(world, name, held)
+    name = accesses.name
+    copy, thread, unreached = accesses.before(held)
     if unreached:
         return copy, unreached
     if store is None:
@@ -163,8 +180,25 @@ def _brought_about(world: World, name: str, held: Access, store: Optional[Access
             return copy, first
 
 
+class _Accesses:
+    """Copies of a world in which a thread stands right before one of its accesses. To go back in a long history takes longer than
+    to run on from there, so it is done once for each access."""
+
+    def __init__(self, world: World, name: str):
+        self.world, self.name = world, name
+        self._at: dict[int, tuple[World, Optional[str]]] = {}
+
+    def before(self, held: Access) -> tuple[World, Thread, Optional[str]]:
+        """A copy; or why there is none."""
+        if held.step not in self._at:
+            world, _, unreached = _to_the_access(self.world, self.name, held)
+            self._at[held.step] = world, unreached
+        world, unreached = self._at[held.step]
+        copy = world.copy()
+        return copy, Thread(copy, held.thread), unreached
+
+
 def _to_the_access(world: World, name: str, held: Access) -> tuple[World, Thread, Optional[str]]:
-    """A copy in which the thread stands right before its access; or why there is none."""
     copy = world.copy()
     thread = Thread(copy, held.thread)
     before = held.step - 1 - copy._native.steps_done()
