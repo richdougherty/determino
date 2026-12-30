@@ -8,6 +8,7 @@ pub mod files;
 pub(crate) mod invoke;
 mod management;
 pub(crate) mod net;
+mod notices;
 pub(crate) mod objects;
 mod older;
 mod openj9;
@@ -90,7 +91,7 @@ const OF_WINDOWS: [(&str, &str); 13] = [
 ];
 
 /// What is said to be free of a heap without a limit.
-const SPARE: i64 = 128 << 20;
+pub(crate) const SPARE: i64 = 128 << 20;
 
 // What `threadStatus` holds, in the bits of JVMTI's thread states: alive is 1, terminated 2.
 const RUNNABLE: i64 = 0x1 | 0x4;

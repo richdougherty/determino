@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import re
-from typing import TYPE_CHECKING, Iterable, NamedTuple, Optional, Union
+from typing import TYPE_CHECKING, Any, Iterable, Mapping, NamedTuple, Optional, Union
 
 from ._compiled import Compiled, Way
 from ._errors import NotReached
 from ._points import Point, as_point, next_line_point
-from ._values import Call
+from ._values import Call, to_native
 
 if TYPE_CHECKING:
     from ._failed import FileSyscall
@@ -145,6 +145,20 @@ class Thread:
     def calls(self) -> list[Call]:
         """The thread's active calls, innermost first."""
         return [Call(self.process, c, self.who, n) for n, c in enumerate(self._world._native.calls(self.who))]
+
+    def evaluate(self, expression: str, variables: Optional[Mapping[str, object]] = None, *, call: int = 0) -> Any:
+        """The value of a Java expression in one of the thread's active calls, the innermost by default, such as
+        `list.size() > 3` or `order.customer().name`. It can use local variables, `this`, fields, classes, and method calls,
+        and private members too. `variables` provides more.
+
+        This world does not change: the methods that the expression calls run in a copy, where all other threads stand still.
+        If they changed anything, a returned object belongs to that copy. Raises `ValueError` if the expression is wrong, throws
+        an exception, or waits for another thread. Not supported: assignments, lambdas, and `new int[3]`."""
+        copy = self._world.copy()
+        given = [(name, *to_native(value)) for name, value in (variables or {}).items()]
+        found = copy._native.evaluate(self.who, call, expression, given)
+        world = self._world if copy.same_as(self._world) else copy
+        return type(self)(world, self.who).process._from_native(found)
 
     def is_at(self, *points: Union[Point, str]) -> bool:
         return self._world._native.is_at(self.who, [as_point(p).words for p in points]) is not None

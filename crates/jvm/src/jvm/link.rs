@@ -42,7 +42,7 @@ pub(crate) enum Found {
 }
 
 /// The types of the arguments, and what is given back.
-pub(crate) fn types(descriptor: &str) -> (Vec<&str>, &str) {
+pub fn types(descriptor: &str) -> (Vec<&str>, &str) {
     let mut out = Vec::new();
     let mut rest = descriptor.strip_prefix('(').unwrap_or(descriptor);
     while !rest.is_empty() && !rest.starts_with(')') {
@@ -102,7 +102,7 @@ impl Jvm {
         Ins::Stop(self.texts.len() as u32 - 1)
     }
 
-    fn selector(&mut self, name: &str) -> u32 {
+    pub(crate) fn selector(&mut self, name: &str) -> u32 {
         let next = self.selectors.len() as u32;
         match self.selectors.get(name) {
             Some(s) => *s,
@@ -448,7 +448,7 @@ impl Jvm {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn class(
+    pub(crate) fn class(
         &mut self,
         name: &str,
         flags: u16,
@@ -549,7 +549,7 @@ impl Jvm {
         self.declare(class, own, method);
     }
 
-    fn declare(&mut self, class: u32, selector: u32, method: u32) {
+    pub(crate) fn declare(&mut self, class: u32, selector: u32, method: u32) {
         let all = &mut self.classes[class as usize].virtuals;
         match all.binary_search_by_key(&selector, |v| v.0) {
             Ok(i) => all[i].1 = method,

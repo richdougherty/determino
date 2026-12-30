@@ -970,6 +970,19 @@ public class WorldTest {
         }
     }
 
+    static void anExpressionIsEvaluatedAndTheWorldStaysAsItIs() {
+        try (World w = new World()) {
+            EmulatedThread main = w.java(GUESTS, "Evaluates").start().threads().get(0).until(Point.method("Evaluates.here"));
+            World before = w.copy();
+            same(15L, main.evaluate(1, "list.size() * n + 5"));
+            same("plain[a, bc]", main.evaluate(1, "this.who() + list"));
+            same(9L, main.evaluate(1, "adds(2)"));
+            same(11L, ((EmulatedObject) main.evaluate(1, "next")).get("own"));
+            same("main", main.evaluate("Thread.currentThread().getName()"));
+            same(true, w.sameAs(before));
+        }
+    }
+
     /** Runs the tests of these names, or all of them. */
     public static void main(String[] names) throws Exception {
         Set<String> wanted = new TreeSet<>(List.of(names));

@@ -348,7 +348,11 @@ const POLICIES: [&str; 6] = ["gencon", "optthruput", "optavgpause", "balanced", 
 
 /// Without a policy it is the first one.
 fn pools(jdk: Image, policy: &str, is_told: bool) -> String {
-    let mut m = new_on(jdk, "tests/guests/classes", "Pools", &[]);
+    printed_with("Pools", jdk, policy, is_told)
+}
+
+fn printed_with(main: &str, jdk: Image, policy: &str, is_told: bool) -> String {
+    let mut m = new_on(jdk, "tests/guests/classes", main, &[]);
     if is_told {
         m.add_option(&format!("-Xgcpolicy:{policy}")).unwrap();
     }
@@ -384,6 +388,33 @@ fn a_semerus_beans_tell_of_the_pools_and_collections_of_the_chosen_policy() {
         }
         assert_eq!(pools(jdk, "gencon", false), real_pools(version, "gencon"), "{version}");
     }
+}
+
+#[test]
+fn a_semeru_tells_of_collections_and_passed_limits_as_a_real_one() {
+    for version in [21, 25] {
+        let Ok(home) = std::env::var(format!("SEMERU{version}")) else {
+            eprintln!("not run: no SEMERU{version}");
+            continue;
+        };
+        let jdk = Image::of(Path::new(&home)).unwrap();
+        for policy in ["optthruput", "optavgpause", "balanced"] {
+            let real = std::fs::read_to_string(format!("tests/guests/notices/semeru-{version}-{policy}.expected"));
+            let said = printed_with("CollectionNotices", jdk.clone(), policy, true);
+            assert_eq!(said, real.unwrap(), "{version}, {policy}");
+        }
+    }
+}
+
+/// HotSpot's class library has its own thread for this, and OpenJ9 its own causes and times to compare.
+#[test]
+fn openj9_tells_of_collections_with_hotspots_library_too() {
+    let said = printed_with("CollectionNotices", Image::of_this_computer().unwrap(), "optthruput", true);
+    let count = |what: &str| said.lines().filter(|l| l.contains(what)).count();
+    assert_eq!(count("global, end of major GC, Java code has requested a System.gc(), "), 14, "{said}");
+    assert_eq!(count("Memory usage exceeds usage threshold, tenured-SOA, "), 2, "{said}");
+    assert_eq!(count("Memory usage exceeds collection usage threshold, tenured-SOA, "), 1, "{said}");
+    assert_eq!(count(" by Notification Thread true 9 system"), 17, "{said}");
 }
 
 #[test]

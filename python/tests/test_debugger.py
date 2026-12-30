@@ -276,6 +276,8 @@ class Talks(unittest.TestCase):
         self.assertEqual("'Thread-0'", self.say("print #1.name"))
         self.assertEqual("0", self.say("print Buffers.x"))
         self.assertIn("no local variable or static field", self.say("print Buffers.none"))
+        self.assertEqual("5", self.say("print Math.max(Buffers.x, 2) + 3"))
+        self.assertIn("nothing", self.say("print nothing + 1"))
 
     def local(self, n):
         return self.debugger.scope.call.locals[n]

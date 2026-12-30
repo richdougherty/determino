@@ -653,6 +653,8 @@ pub enum Ins {
     MostOfPart(Holds),
     Left(Holds),
     MostAnew(Holds),
+    /// About what the JVM tells the program of its collections.
+    Notice(crate::jvm::collectors::Told),
     /// How many collections there were.
     Collections,
     /// How many classes were loaded, or, if so, of those how many a collection has let go of; and how many threads began.

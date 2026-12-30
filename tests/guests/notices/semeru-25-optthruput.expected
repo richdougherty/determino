@@ -1,0 +1,42 @@
+global null
+-- collected
+com.sun.management.gc.notification true , global, end of major GC, Java code has requested a System.gc(), 1, [JIT code cache, JIT data cache, class storage, miscellaneous non-heap storage, tenured-LOA, tenured-SOA]truetrue[endTime, index, startTime, usageAfterGc, usageBeforeGc] by MemoryMXBean notification dispatcher true 6 system handed
+com.sun.management.gc.notification true , global, end of major GC, Java code has requested a System.gc(), 2, [JIT code cache, JIT data cache, class storage, miscellaneous non-heap storage, tenured-LOA, tenured-SOA]truetrue[endTime, index, startTime, usageAfterGc, usageBeforeGc] by MemoryMXBean notification dispatcher true 6 system handed
+-- collected
+com.sun.management.gc.notification true , global, end of major GC, Java code has requested a System.gc(), 3, [JIT code cache, JIT data cache, class storage, miscellaneous non-heap storage, tenured-LOA, tenured-SOA]truetrue[endTime, index, startTime, usageAfterGc, usageBeforeGc] by MemoryMXBean notification dispatcher true 6 system handed
+com.sun.management.gc.notification true , global, end of major GC, Java code has requested a System.gc(), 4, [JIT code cache, JIT data cache, class storage, miscellaneous non-heap storage, tenured-LOA, tenured-SOA]truetrue[endTime, index, startTime, usageAfterGc, usageBeforeGc] by MemoryMXBean notification dispatcher true 6 system handed
+global 4 5
+-- a limit of 1
+tenured-SOA true 0 false 0
+-- collected
+java.management.memory.threshold.exceeded , tenured-SOA, 1, true by MemoryMXBean notification dispatcher true 6 systemnull
+com.sun.management.gc.notification false , global, end of major GC, Java code has requested a System.gc(), 5, [JIT code cache, JIT data cache, class storage, miscellaneous non-heap storage, tenured-LOA, tenured-SOA]truetrue[endTime, index, startTime, usageAfterGc, usageBeforeGc] by MemoryMXBean notification dispatcher true 6 system handed
+com.sun.management.gc.notification true , global, end of major GC, Java code has requested a System.gc(), 6, [JIT code cache, JIT data cache, class storage, miscellaneous non-heap storage, tenured-LOA, tenured-SOA]truetrue[endTime, index, startTime, usageAfterGc, usageBeforeGc] by MemoryMXBean notification dispatcher true 6 system handed
+-- still
+tenured-SOA true 1 false 0
+-- 20 million
+tenured-SOA false 0 false 0
+-- with an array of 30 million
+java.management.memory.threshold.exceeded , tenured-SOA, 1, true by MemoryMXBean notification dispatcher true 6 systemnull
+com.sun.management.gc.notification true , global, end of major GC, Java code has requested a System.gc(), 7, [JIT code cache, JIT data cache, class storage, miscellaneous non-heap storage, tenured-LOA, tenured-SOA]truetrue[endTime, index, startTime, usageAfterGc, usageBeforeGc] by MemoryMXBean notification dispatcher true 6 system handed
+com.sun.management.gc.notification true , global, end of major GC, Java code has requested a System.gc(), 8, [JIT code cache, JIT data cache, class storage, miscellaneous non-heap storage, tenured-LOA, tenured-SOA]truetrue[endTime, index, startTime, usageAfterGc, usageBeforeGc] by MemoryMXBean notification dispatcher true 6 system handed
+-- then
+tenured-SOA true 1 false 0
+-- without it
+com.sun.management.gc.notification true , global, end of major GC, Java code has requested a System.gc(), 9, [JIT code cache, JIT data cache, class storage, miscellaneous non-heap storage, tenured-LOA, tenured-SOA]truetrue[endTime, index, startTime, usageAfterGc, usageBeforeGc] by MemoryMXBean notification dispatcher true 6 system handed
+com.sun.management.gc.notification true , global, end of major GC, Java code has requested a System.gc(), 10, [JIT code cache, JIT data cache, class storage, miscellaneous non-heap storage, tenured-LOA, tenured-SOA]truetrue[endTime, index, startTime, usageAfterGc, usageBeforeGc] by MemoryMXBean notification dispatcher true 6 system handed
+-- then
+tenured-SOA false 1 false 0
+-- a limit after collections
+tenured-SOA false 1 true 0
+-- collected
+java.management.memory.collection.threshold.exceeded , tenured-SOA, 1, true by MemoryMXBean notification dispatcher true 6 systemnull
+com.sun.management.gc.notification true , global, end of major GC, Java code has requested a System.gc(), 11, [JIT code cache, JIT data cache, class storage, miscellaneous non-heap storage, tenured-LOA, tenured-SOA]truetrue[endTime, index, startTime, usageAfterGc, usageBeforeGc] by MemoryMXBean notification dispatcher true 6 system handed
+com.sun.management.gc.notification true , global, end of major GC, Java code has requested a System.gc(), 12, [JIT code cache, JIT data cache, class storage, miscellaneous non-heap storage, tenured-LOA, tenured-SOA]truetrue[endTime, index, startTime, usageAfterGc, usageBeforeGc] by MemoryMXBean notification dispatcher true 6 system handed
+-- then
+tenured-SOA false 1 true 1
+-- again
+com.sun.management.gc.notification true , global, end of major GC, Java code has requested a System.gc(), 13, [JIT code cache, JIT data cache, class storage, miscellaneous non-heap storage, tenured-LOA, tenured-SOA]truetrue[endTime, index, startTime, usageAfterGc, usageBeforeGc] by MemoryMXBean notification dispatcher true 6 system handed
+com.sun.management.gc.notification true , global, end of major GC, Java code has requested a System.gc(), 14, [JIT code cache, JIT data cache, class storage, miscellaneous non-heap storage, tenured-LOA, tenured-SOA]truetrue[endTime, index, startTime, usageAfterGc, usageBeforeGc] by MemoryMXBean notification dispatcher true 6 system handed
+-- then
+tenured-SOA false 1 true 1

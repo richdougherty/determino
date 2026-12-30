@@ -11,6 +11,10 @@ from ._views import Views
 PART = r"@\d+|#\d+|\[\d+\]|[\w$<>]+"
 #: What can follow the first part.
 STEP = r"\[\d+\]|[\w$<>]+"
+#: A place alone. Everything else is a Java expression.
+PLACE = rf"({PART})(\.({STEP})|\[\d+\])*"
+#: A value as written in Java.
+LITERAL = r'"[^"]*"|\'[^\']\'|-?\d+(\.\d*(e-?\d+)?)?'
 
 
 class Refused(Exception):
@@ -43,11 +47,23 @@ class Scope:
             return text[1:-1]
         return self.read(text)
 
+    def evaluate_to_keep(self, text: str) -> object:
+        """The same, to be stored somewhere: an object that the expression has made is only in a copy of the world."""
+        found = self.evaluate(text)
+        if isinstance(found, Object) and found._process._world is not self.process._world:
+            raise Refused(f"{text} creates an object, which cannot be stored here")
+        return found
+
     def read(self, place: str) -> object:
-        """The value of a local, a static field or an address, or of what it leads to."""
-        parts = re.findall(PART, place)
-        if not parts:
+        """The value of a local, a static field or an address, or of what it leads to; or of any other Java expression."""
+        if not place:
             raise Refused("missing expression to print")
+        if not re.fullmatch(PLACE, place):
+            try:
+                return self.thread.evaluate(place, call=self.index)
+            except ValueError as e:
+                raise Refused(str(e)) from None
+        parts = re.findall(PART, place)
         first, rest = parts[0], parts[1:]
         found: object
         if first.startswith("@"):

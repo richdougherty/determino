@@ -34,7 +34,7 @@ You can also pass `args`, `vmArgs`, `env`, `jdk`, `jvm`, `seed`, `processors`, a
 
 ### Breakpoints
 
-- **Line breakpoints**: Set on a line, optionally with a condition (`amount > 10`), a count (`5`, or `% 100`), or a message (`{who} paid {amount}`). A condition compares two values: a local variable, a field, `Class.field`, a number, a string, `true`, `false`, or `null`.
+- **Line breakpoints**: Set on a line, optionally with a condition (`amount > 10`), a count (`5`, or `% 100`), or a message (`{who} paid {amount}`). A condition is a comparison such as `who == "main"`, which compares strings by their text, or any other [Java expression](debugger.md#evaluate-a-java-expression) with a boolean value, such as `list.size() > 3 && !isClosed()`.
 - **Data breakpoints**: Right-click a field and select **Break on Value Change**. The thread stops before writing to the field.
 - **Function breakpoints**: Break on a method such as `com.acme.Till.pay`.
 - **Exceptions**: Break on uncaught exceptions, or on caught exceptions too. Execution stops before the throw.
@@ -46,7 +46,7 @@ You can also pass `args`, `vmArgs`, `env`, `jdk`, `jvm`, `seed`, `processors`, a
 
 ### Debug console and changing values
 
-- **Debug console**: Enter an expression such as `till.names[0]`, or a [command of determino's debugger](debugger.md) such as `threads`, `views com.acme.Till.balance`, `hold 1`, `drain 1`, or `can`. After a command that changes state, VS Code updates to show the new state.
+- **Debug console**: Enter an expression such as `till.names[0]` or `list.size() + 1`, or a [command of determino's debugger](debugger.md) such as `threads`, `views com.acme.Till.balance`, `hold 1`, `drain 1`, or `can`. After a command that changes state, VS Code updates to show the new state.
 - **Set Value**: Change a local, a field, or an element to a number, quoted text, `true`, `false`, `null`, or another variable. The program continues with that value, even though no step of the program set it.
 
 Calling a method is not supported yet.

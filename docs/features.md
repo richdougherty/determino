@@ -14,13 +14,13 @@
 | [Language and bytecode](#language-and-bytecode) | 9 | 1 |  |  |  |
 | [Threads](#threads) | 7 |  |  |  |  |
 | [Memory and garbage collection](#memory-and-garbage-collection) | 5 |  | 1 |  |  |
-| [JDK standard library](#jdk-standard-library) | 14 | 4 | 4 |  |  |
+| [JDK standard library](#jdk-standard-library) | 15 | 3 | 4 |  |  |
 | [Compilers](#compilers) | 5 | 6 | 1 |  |  |
 | [Files and disks](#files-and-disks) | 5 | 2 | 3 |  |  |
 | [Network, clocks, and processes](#network-clocks-and-processes) | 8 | 1 |  |  | 1 |
 | [Scripting and execution control](#scripting-and-execution-control) | 10 |  | 1 |  |  |
 | [Automated schedule exploration](#automated-schedule-exploration) | 5 | 1 | 4 |  |  |
-| [Debuggers](#debuggers) | 13 | 2 | 3 |  |  |
+| [Debuggers](#debuggers) | 13 | 3 | 3 |  |  |
 | [Installation and startup](#installation-and-startup) | 7 | 1 | 5 |  |  |
 
 ## What comes next
@@ -154,7 +154,7 @@ Each has at least one program whose output matches a real JVM.
 | ✅ | Logging, JDBC |  |
 | ✅ | XML: parsers, XPath, signatures |  |
 | ✅ | Serialization |  |
-| 🟡 | Management beans | no notifications of collections or thresholds |
+| ✅ | Management beans |  |
 | ✅ | javac and JShell |  |
 | ✅ | Processes and signals | `java` runs normally; other programs run as [scripted programs](guides/started-programs.md) |
 | 🟡 | Naming (JNDI) | tried only without a server |
@@ -271,6 +271,7 @@ A single protocol is planned, so that every debugger supports the same features.
 | ✅ | Seeing what a move changed, who stored a value, and where an object was made | `changes`, `who`, `born`, and `tag`; changed lines are highlighted in the full-screen view. `World.changes_since()`, `World.last_writer()`, and `World.allocation_site()`. [How](guides/debugger.md#see-what-changed-and-who-changed-it) |
 | ✅ | Breakpoints on a field's writes and on thrown exceptions | `watch` and `catch`. [How](guides/debugger.md#set-breakpoints) |
 | ✅ | Breakpoints on a thread blocking, and on a field's value changing | `break blocks` and `watch changes` |
+| 🟡 | Java expressions in watches, breakpoint conditions, and scripts | no assignments, lambdas, or `new int[3]`. [How](guides/debugger.md#evaluate-a-java-expression) |
 | ✅ | Listing and doing faults: network, system calls, threads, processes, machines | `faults`, `partition`, `heal`, and the FAULTS list of the full-screen view. `World.faults()`. [How](guides/debugger.md#inject-faults) |
 | ✅ | A documented protocol, and a view in another process than the debugger | `--serve` and `--attach`. [The requests](reference/debug-protocol.md) |
 | ⬜ | The pages of the full-screen view and its FAULTS list in the VS Code extension | the extension has the World view and the debug console |

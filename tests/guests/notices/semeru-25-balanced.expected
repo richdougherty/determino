@@ -1,0 +1,44 @@
+partial gc null
+global garbage collect null
+-- collected
+com.sun.management.gc.notification true , global garbage collect, end of major GC, Java code has requested a System.gc(), 1, [JIT code cache, JIT data cache, balanced-eden, balanced-old, balanced-reserved, balanced-survivor, class storage, miscellaneous non-heap storage]truetrue[endTime, index, startTime, usageAfterGc, usageBeforeGc] by MemoryMXBean notification dispatcher true 6 system handed
+com.sun.management.gc.notification true , global garbage collect, end of major GC, Java code has requested a System.gc(), 2, [JIT code cache, JIT data cache, balanced-eden, balanced-old, balanced-reserved, balanced-survivor, class storage, miscellaneous non-heap storage]truetrue[endTime, index, startTime, usageAfterGc, usageBeforeGc] by MemoryMXBean notification dispatcher true 6 system handed
+-- collected
+com.sun.management.gc.notification true , global garbage collect, end of major GC, Java code has requested a System.gc(), 3, [JIT code cache, JIT data cache, balanced-eden, balanced-old, balanced-reserved, balanced-survivor, class storage, miscellaneous non-heap storage]truetrue[endTime, index, startTime, usageAfterGc, usageBeforeGc] by MemoryMXBean notification dispatcher true 6 system handed
+com.sun.management.gc.notification true , global garbage collect, end of major GC, Java code has requested a System.gc(), 4, [JIT code cache, JIT data cache, balanced-eden, balanced-old, balanced-reserved, balanced-survivor, class storage, miscellaneous non-heap storage]truetrue[endTime, index, startTime, usageAfterGc, usageBeforeGc] by MemoryMXBean notification dispatcher true 6 system handed
+partial gc null
+global garbage collect 4 5
+-- a limit of 1
+balanced-old true 0 false 0
+-- collected
+java.management.memory.threshold.exceeded , balanced-old, 1, true by MemoryMXBean notification dispatcher true 6 systemnull
+com.sun.management.gc.notification false , global garbage collect, end of major GC, Java code has requested a System.gc(), 5, [JIT code cache, JIT data cache, balanced-eden, balanced-old, balanced-reserved, balanced-survivor, class storage, miscellaneous non-heap storage]truetrue[endTime, index, startTime, usageAfterGc, usageBeforeGc] by MemoryMXBean notification dispatcher true 6 system handed
+com.sun.management.gc.notification true , global garbage collect, end of major GC, Java code has requested a System.gc(), 6, [JIT code cache, JIT data cache, balanced-eden, balanced-old, balanced-reserved, balanced-survivor, class storage, miscellaneous non-heap storage]truetrue[endTime, index, startTime, usageAfterGc, usageBeforeGc] by MemoryMXBean notification dispatcher true 6 system handed
+-- still
+balanced-old true 1 false 0
+-- 20 million
+balanced-old false 0 false 0
+-- with an array of 30 million
+com.sun.management.gc.notification true , global garbage collect, end of major GC, Java code has requested a System.gc(), 7, [JIT code cache, JIT data cache, balanced-eden, balanced-old, balanced-reserved, balanced-survivor, class storage, miscellaneous non-heap storage]truetrue[endTime, index, startTime, usageAfterGc, usageBeforeGc] by MemoryMXBean notification dispatcher true 6 system handed
+java.management.memory.threshold.exceeded , balanced-old, 1, true by MemoryMXBean notification dispatcher true 6 systemnull
+com.sun.management.gc.notification true , global garbage collect, end of major GC, Java code has requested a System.gc(), 8, [JIT code cache, JIT data cache, balanced-eden, balanced-old, balanced-reserved, balanced-survivor, class storage, miscellaneous non-heap storage]truetrue[endTime, index, startTime, usageAfterGc, usageBeforeGc] by MemoryMXBean notification dispatcher true 6 system handed
+-- then
+balanced-old true 1 false 0
+-- without it
+com.sun.management.gc.notification true , global garbage collect, end of major GC, Java code has requested a System.gc(), 9, [JIT code cache, JIT data cache, balanced-eden, balanced-old, balanced-reserved, balanced-survivor, class storage, miscellaneous non-heap storage]truetrue[endTime, index, startTime, usageAfterGc, usageBeforeGc] by MemoryMXBean notification dispatcher true 6 system handed
+com.sun.management.gc.notification true , global garbage collect, end of major GC, Java code has requested a System.gc(), 10, [JIT code cache, JIT data cache, balanced-eden, balanced-old, balanced-reserved, balanced-survivor, class storage, miscellaneous non-heap storage]truetrue[endTime, index, startTime, usageAfterGc, usageBeforeGc] by MemoryMXBean notification dispatcher true 6 system handed
+-- then
+balanced-old false 1 false 0
+-- a limit after collections
+balanced-old false 1 true 0
+-- collected
+java.management.memory.collection.threshold.exceeded , balanced-old, 1, true by MemoryMXBean notification dispatcher true 6 systemnull
+com.sun.management.gc.notification true , global garbage collect, end of major GC, Java code has requested a System.gc(), 11, [JIT code cache, JIT data cache, balanced-eden, balanced-old, balanced-reserved, balanced-survivor, class storage, miscellaneous non-heap storage]truetrue[endTime, index, startTime, usageAfterGc, usageBeforeGc] by MemoryMXBean notification dispatcher true 6 system handed
+com.sun.management.gc.notification true , global garbage collect, end of major GC, Java code has requested a System.gc(), 12, [JIT code cache, JIT data cache, balanced-eden, balanced-old, balanced-reserved, balanced-survivor, class storage, miscellaneous non-heap storage]truetrue[endTime, index, startTime, usageAfterGc, usageBeforeGc] by MemoryMXBean notification dispatcher true 6 system handed
+-- then
+balanced-old false 1 true 1
+-- again
+com.sun.management.gc.notification true , global garbage collect, end of major GC, Java code has requested a System.gc(), 13, [JIT code cache, JIT data cache, balanced-eden, balanced-old, balanced-reserved, balanced-survivor, class storage, miscellaneous non-heap storage]truetrue[endTime, index, startTime, usageAfterGc, usageBeforeGc] by MemoryMXBean notification dispatcher true 6 system handed
+com.sun.management.gc.notification true , global garbage collect, end of major GC, Java code has requested a System.gc(), 14, [JIT code cache, JIT data cache, balanced-eden, balanced-old, balanced-reserved, balanced-survivor, class storage, miscellaneous non-heap storage]truetrue[endTime, index, startTime, usageAfterGc, usageBeforeGc] by MemoryMXBean notification dispatcher true 6 system handed
+-- then
+balanced-old false 1 true 1

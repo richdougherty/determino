@@ -237,8 +237,13 @@ fn a_program_is_told_how_much_memory_it_uses_with_a_limit_and_without() {
 
 /// What `Pools` prints on a machine with this option for its collector.
 fn pools(jdk: Image, options: &[&str], processors: u32) -> String {
-    let mut m = java_machine_on(jdk, "a", Memory::plain(), Path::new(CLASSES), None, "Pools").unwrap();
+    printed_with("Pools", jdk, options, processors, 0)
+}
+
+fn printed_with(main: &str, jdk: Image, options: &[&str], processors: u32, heap: u64) -> String {
+    let mut m = java_machine_on(jdk, "a", Memory::plain(), Path::new(CLASSES), None, main).unwrap();
     m.set_processors(processors);
+    m.set_limits(0, heap);
     options.iter().for_each(|o| m.add_option(o).unwrap());
     let mut w = World::default();
     w.add(m);
@@ -263,6 +268,29 @@ fn the_beans_tell_of_the_pools_and_collections_of_the_chosen_collector() {
             assert_eq!(pools(jdk.clone(), &[&option], 4), real_pools(&name), "{name}");
         }
     }
+}
+
+/// The thread that tells is in these lines too, with its name and its group.
+#[test]
+fn a_program_is_told_of_collections_and_passed_limits_as_on_a_real_jvm() {
+    let mut jdks = vec![(21, Image::of_this_computer().unwrap(), &["Serial", "Parallel", "G1", "Z"][..])];
+    let home = std::env::var("JDK25").unwrap_or("/usr/lib/jvm/java-25-openjdk-amd64".into());
+    jdks.extend(Image::of(Path::new(&home)).ok().map(|i| (25, i, &["Serial", "Parallel", "G1"][..])));
+    for (version, jdk, collectors) in jdks {
+        for collector in collectors {
+            let said = printed_with("CollectionNotices", jdk.clone(), &[&format!("-XX:+Use{collector}GC")], 4, 0);
+            let real = format!("tests/guests/notices/{version}-{collector}.expected");
+            assert_eq!(said, std::fs::read_to_string(real).unwrap(), "{version}, {collector}");
+        }
+    }
+}
+
+#[test]
+fn a_program_is_told_that_there_was_no_room() {
+    let jdk = Image::of_this_computer().unwrap();
+    let said = |o| printed_with("CollectionCause", jdk.clone(), &[o], 4, 64 << 20);
+    assert_eq!(said("-XX:+UseSerialGC"), "Allocation Failure\n");
+    assert_eq!(said("-XX:+UseZGC"), "Allocation Stall\n");
 }
 
 #[test]

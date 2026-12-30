@@ -28,6 +28,9 @@ impl Jvm {
             return None;
         }
         let short = method.split_once('(')?.0;
+        if let Some(code) = self.semerus_notices(name, short) {
+            return Some(code);
+        }
         match name {
             "MemoryMXBeanImpl" => self.semeru_memory(class, short),
             "MemoryPoolMXBeanImpl" => self.semeru_pool(short),
@@ -107,7 +110,7 @@ impl Jvm {
     }
 
     /// What `of` makes for each of these, whichever it is that local 1 has the number of.
-    fn by_number<T>(&mut self, all: &[T], of: impl Fn(&mut Jvm, &T) -> Vec<Ins>) -> Vec<Ins> {
+    pub(super) fn by_number<T>(&mut self, all: &[T], of: impl Fn(&mut Jvm, &T) -> Vec<Ins>) -> Vec<Ins> {
         let mut code = Code::new(&[]);
         for (n, one) in (0..).zip(all) {
             code.add(&[Local(1), Const(n as i64), IfTwo(self::If::Ne, label(n))]).add(&of(self, one)).mark(n);
@@ -116,7 +119,7 @@ impl Jvm {
         code.add(&[Const(0), ReturnValue]).end()
     }
 
-    /// Its number is in local 1. Simple: no notification comes when a limit is passed; it is only counted.
+    /// Its number is in local 1.
     fn semeru_pool(&mut self, method: &str) -> Option<Vec<Ins>> {
         let pools = self.pools();
         Some(match method {

@@ -813,6 +813,12 @@ impl Machine {
         }
     }
 
+    /// [`Process::collect_garbage`], now.
+    pub(crate) fn collect_garbage(&mut self, p: u32, soft: bool) -> bool {
+        let now = self.clocks.read(&self.counter, Clock::Real);
+        self.processes.get_mut(p as usize).is_some_and(|p| p.collect_garbage(soft, now))
+    }
+
     /// Does what the thread asked, and gives it the answer. `way`: which of [`Machine::ways`]. A send is the world's, not the machine's.
     pub fn serve(&mut self, p: u32, t: u32, r: Request, way: usize) -> Result<Answer, Stop> {
         if !self.reaches(p, &r) {
@@ -875,13 +881,15 @@ impl Machine {
                 process.memory.thread_stores(t, at, &bytes);
                 Ok(Answer::Done)
             }
-            Request::Room(size) => Ok(Answer::Word(process.looks_for(size) as i64)),
+            Request::Room(size) => {
+                Ok(Answer::Word(process.looks_for(size, self.clocks.read(&self.counter, Clock::Real)) as i64))
+            }
             Request::NewVersions => {
                 process.changes(t);
                 Ok(Answer::Done)
             }
             Request::Collect => {
-                process.collect_as_wished(false);
+                process.collect_as_wished(false, self.clocks.read(&self.counter, Clock::Real));
                 Ok(Answer::Done)
             }
             Request::TakeList(at) => {

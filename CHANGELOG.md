@@ -1,5 +1,10 @@
 # Changes
 
+## 0.86.0, 31 December 2026
+
+- `thread.evaluate("list.size() > 3")` in Python, Java, and JavaScript returns the value of a [Java expression](docs/guides/debugger.md#evaluate-a-java-expression) in one of a thread's active calls. The methods it calls run in a copy of the world, so the world itself does not change. The debugger's `print` command and an editor's watches, hovers, and breakpoint conditions accept such expressions too.
+- A program is notified of collections and of exceeded usage thresholds: listeners on the collectors' beans and on `MemoryMXBean` receive what a real JVM sends, and each collector's `getLastGcInfo` returns its last collection.
+
 ## 0.85.0, 31 December 2026
 
 - `machine.set_disk_latency(seconds)` makes each call that [waits for the drive](docs/guides/failures.md#slow-down-the-disk), such as `FileChannel.force`, take that long. `thread.delay(seconds)` delays the single system call that a thread is about to make, such as a read or a name lookup. In Java, use `machine.setDiskLatency` and `thread.delay`; in JavaScript, `thread.delay`; in the debugger, `disk-latency 0.05` and `delay 0.05`; as steps, `disk-latency m/n` and `delay m/p/t/n`.

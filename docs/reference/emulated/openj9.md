@@ -32,6 +32,7 @@ Of the test programs, about 80 print on each Semeru exactly what they print on t
 | A stack overflow inside `ReentrantLock` and similar JDK classes | Thrown where it happens. | Some methods get extra stack to finish first. |
 | `NaN` results of calculations | The bits of the operand are kept as OpenJ9 keeps them. | |
 | Memory pools and collectors in the management beans | Those of the garbage collection policy, chosen with `-Xgcpolicy:`: `gencon` (the default), `optthruput`, `optavgpause`, `balanced`, `metronome` or `nogc`. One `System.gc()` counts as two collections. | Those of the chosen [collector](jvm.md), such as `-XX:+UseG1GC`. |
+| Notifications of collections and thresholds | Usage thresholds are compared only as a collection begins and ends. A notification is sent when the usage crosses the threshold, not at every collection above it. The causes are OpenJ9's, such as `Java code has requested a System.gc()`. On a Semeru JDK they come from the thread `MemoryMXBean notification dispatcher`, which starts with the first listener. | Usage thresholds are also compared when they are set. A collection usage threshold notifies at every collection that leaves more than it. |
 | Hash codes | Can be below 0. | Never below 0. |
 | Methods and constructors via reflection | In class file order. | In a different order. |
 | Thread IDs | `main` is 2; the next is 24. | `main` is 1. |

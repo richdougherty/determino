@@ -35,6 +35,22 @@ class Values(unittest.TestCase):
         main.until("OneName.main")
         self.assertEqual((main.calls[0].class_name, main.calls[0].loader is None), ("OneName", False))
 
+    def test_an_expression_is_evaluated_and_the_world_stays_as_it_is(self):
+        w, jvm = world("Evaluates")
+        w.run(until="Evaluates.here")
+        main, before = jvm.main, w.copy()
+        self.assertEqual(main.evaluate("list.size() * n + 0.5", call=1), 10.5)
+        self.assertEqual(main.evaluate("this.who() + more + list", {"more": 3}, call=1), "plain3[a, bc]")
+        # An object that is there is this world's; what a method changed is the copy's.
+        self.assertEqual(main.evaluate("numbers", call=1)._process._world, w)
+        self.assertEqual(determino.fields(main.evaluate("next", call=1))["own"], 11)
+        self.assertEqual(main.evaluate("adds(2)", call=1), 9)
+        self.assertEqual(determino.class_name(main.evaluate("new StringBuilder(name)", call=1)), "java.lang.StringBuilder")
+        self.assertTrue(w.same_as(before))
+        for wrong, why in [("nobody + 1", "nobody"), ("fails(3)", "IllegalStateException"), ("list.", "")]:
+            with self.assertRaisesRegex(ValueError, why):
+                main.evaluate(wrong, call=1)
+
 
 if __name__ == "__main__":
     unittest.main()
