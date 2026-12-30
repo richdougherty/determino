@@ -487,7 +487,24 @@ class Talks(unittest.TestCase):
             self.say("until shop.Till:36", "line all", "go shop.Till:39")
             worlds.append(self.debugger.world)
         self.assertTrue(worlds[0].same_as(worlds[1]))
-        self.assertEqual([w.observed for w in worlds], [True, False])
+
+    def test_the_world_is_not_observed_and_the_run_is_done_again_when_somebody_asks(self):
+        self.till()
+        self.say("until shop.Till:36", "line")
+        self.assertFalse(self.debugger.world.observed)
+        said = self.say("who till.balance")
+        self.assertRegex(said, r"^till\.balance = 103: stored by 0/0/0 \"main\" at shop\.Till\.pay:15, step \d+$")
+        self.assertFalse(self.debugger.world.observed)
+        # A world that was observed all along says the same.
+        at = self.debugger.scope.address("till.balance")
+        w = self.debugger.world.copy()
+        while w.undo():
+            pass
+        w.observe()
+        while w.redo():
+            pass
+        self.assertTrue(w.observed and w.same_as(self.debugger.world))
+        self.assertTrue(said.endswith(w._native.origin(0, 0, at, False)[4]))
 
     def test_a_tag_is_shown_with_its_object(self):
         self.till()

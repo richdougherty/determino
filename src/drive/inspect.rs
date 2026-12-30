@@ -265,23 +265,32 @@ pub(super) fn named(class: &str) -> String {
     name.split(" of loader ").next().unwrap_or(&name).into()
 }
 
-impl Jvm {
+/// What is read of a JVM's objects and classes for whoever looks at them.
+pub(crate) trait Inspects {
     /// A class's source file, with the directories of its package.
-    pub(super) fn source(&self, class: u32) -> Option<String> {
+    fn source(&self, class: u32) -> Option<String>;
+    fn java_text(&self, reference: i64, memory: &Memory) -> Option<String>;
+    fn thing(&self, reference: i64, memory: &Memory) -> Option<HeapObject>;
+    /// A String's, by its bytes and how they are coded.
+    fn characters(&self, fields: &[(String, Value)], memory: &Memory) -> Option<String>;
+}
+
+impl Inspects for Jvm {
+    fn source(&self, class: u32) -> Option<String> {
         let class = &self.classes[class as usize];
         let file = class.file.as_ref()?.source.as_ref()?;
         let package = class.name.rsplit_once("//").map_or(&*class.name, |n| n.0).rsplit_once('/');
         Some(package.map_or(file.clone(), |p| format!("{}/{file}", p.0)))
     }
 
-    pub(crate) fn java_text(&self, reference: i64, memory: &Memory) -> Option<String> {
+    fn java_text(&self, reference: i64, memory: &Memory) -> Option<String> {
         match self.thing(reference, memory)? {
             HeapObject::Text(t) => Some(t),
             _ => None,
         }
     }
 
-    pub(super) fn thing(&self, reference: i64, memory: &Memory) -> Option<HeapObject> {
+    fn thing(&self, reference: i64, memory: &Memory) -> Option<HeapObject> {
         let o = self.object(reference).ok().filter(|o| o.at == reference as u64)?;
         let class = &self.classes[o.class as usize];
         let element = |i: u32| {
@@ -308,8 +317,7 @@ impl Jvm {
         })
     }
 
-    /// A String's, by its bytes and how they are coded.
-    pub(super) fn characters(&self, fields: &[(String, Value)], memory: &Memory) -> Option<String> {
+    fn characters(&self, fields: &[(String, Value)], memory: &Memory) -> Option<String> {
         let of = |name: &str| fields.iter().find(|f| f.0 == name).map(|f| f.1);
         let (Value::Reference(bytes), Value::Whole(coder)) = (of("value")?, of("coder")?) else { return None };
         let HeapObject::Array(_, bytes) = self.thing(bytes, memory)? else { return None };

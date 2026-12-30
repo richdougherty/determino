@@ -4,6 +4,7 @@
 
 use super::inspect::read;
 use super::{Value, Who};
+use crate::drive::inspect::Inspects;
 use crate::jvm::{Kind, Object};
 use crate::memory::pages::SIZE as PAGE;
 use crate::os::{Process, Program};

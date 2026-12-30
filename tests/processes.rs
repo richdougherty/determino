@@ -58,7 +58,7 @@ fn a_file_lock_of_a_process_that_is_killed_goes_to_the_next_which_sees_what_it_s
             for w in [&mut w, &mut again] {
                 w.must_step(Step::Kill(0, 0)).unwrap();
                 assert!(!w.step(Step::Kill(0, 0)).unwrap(), "it has ended");
-                w.finish().unwrap();
+                w.run_cooperative(u64::MAX).unwrap();
                 assert_eq!(said(&w.machines[0].console), "one has turn 1\ntwo has turn 2\ntwo is done\n");
                 let ends = w.machines[0].processes.iter().map(|p| p.ended).collect::<Vec<_>>();
                 assert_eq!(ends, [Some(status), Some(0)]);
@@ -111,11 +111,11 @@ fn a_process_that_is_played_holds_a_lock_until_it_is_killed() {
         let (mut lets_go, mut dark) = (w.clone(), w.clone());
         // Nor does a lock outlast the machine.
         dark.must_step(Step::Power(0)).unwrap();
-        dark.finish().unwrap();
+        dark.run_cooperative(u64::MAX).unwrap();
         assert!(said(&dark.machines[0].console).ends_with("one is done\n"));
         w.must_step(Step::Kill(0, p)).unwrap();
         assert!(w.scripted_call(0, p, lock(true)).is_err(), "it has ended");
-        w.finish().unwrap();
+        w.run_cooperative(u64::MAX).unwrap();
         assert_eq!(said(&w.machines[0].console), "one has turn 42\none is done\n");
 
         let w = &mut lets_go;
@@ -133,7 +133,7 @@ fn a_process_that_is_played_holds_a_lock_until_it_is_killed() {
         assert_eq!(w.machines[0].scripted(p).unwrap().result(), None);
         let copy: World = serde_json::from_str(&serde_json::to_string(&w).unwrap()).unwrap();
         for mut w in [w.clone(), copy] {
-            w.finish().unwrap();
+            w.run_cooperative(u64::MAX).unwrap();
             assert_eq!(w.machines[0].scripted(p).unwrap().result(), Some(CallResult::Truth(true)));
             assert_eq!(w.scripted_call(0, p, Call::Exit { status: 3 }).unwrap(), Some(CallResult::Nothing));
             assert_eq!(w.machines[0].processes[p as usize].ended, Some(3));
@@ -180,7 +180,7 @@ fn a_program_starts_other_jvms() {
     for (jdk, _, status) in on_each_system() {
         let is_windows = status == 1;
         let mut w = runs(jdk, "Spawns", &[]);
-        w.finish().unwrap();
+        w.run_cooperative(u64::MAX).unwrap();
         let all = said(&w.machines[0].console);
         let mut expected = SPAWNS.to_string();
         let mut why = ["error: 2 (No such file or directory) ", "error: 13 (Permission denied) "]
@@ -219,7 +219,7 @@ fn a_program_starts_other_jvms() {
 #[test]
 fn a_process_watches_and_binds_from_its_own_directory() {
     let mut w = runs(Image::of_this_computer().unwrap(), "Relative", &[]);
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(said(&w.machines[0].console), "ENTRY_CREATE socket\ntrue true\n0 [socket]\n");
 }
 
@@ -235,7 +235,7 @@ fn who_waits_for_a_process_can_be_interrupted() {
         m.register_scripted_program(program).unwrap();
         let mut w = World::default();
         w.add(started(m).unwrap());
-        w.finish().unwrap();
+        w.run_cooperative(u64::MAX).unwrap();
         let end = if is_windows { 1 } else { 143 };
         let expected = format!("interrupted false true\ninterrupted false true\n{end} true false\n");
         assert_eq!(said(&w.machines[0].console), expected, "{disk}");
@@ -250,7 +250,7 @@ fn a_program_is_told_of_the_words_that_its_system_makes_of_a_line() {
     for (jdk, _, status) in on_each_system() {
         let file = if status == 1 { "tests/guests/onwindows/Words.expected" } else { "tests/guests/Words.expected" };
         let mut w = runs(jdk, "Words", &[]);
-        w.finish().unwrap();
+        w.run_cooperative(u64::MAX).unwrap();
         assert_eq!(said(&w.machines[0].console), std::fs::read_to_string(file).unwrap());
     }
 }
@@ -299,7 +299,7 @@ fn windows_finds_a_program_by_the_line_it_is_given() {
     m.set_arguments(&cases.map(|c| c.0.to_string()));
     let mut w = World::default();
     w.add(started(m).unwrap());
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     let expected: String = cases.iter().map(|(name, how)| format!("<{name}>: {how}\n")).collect();
     assert_eq!(said(&w.machines[0].console), expected);
     assert_eq!(w.machines[0].command(3)[0], r"C:\t\ONLY");
@@ -309,7 +309,7 @@ fn windows_finds_a_program_by_the_line_it_is_given() {
 fn a_programs_code_is_told_of_signals_and_one_ends_it_by_its_hooks() {
     for (jdk, _, _) in on_each_system().into_iter().filter(|s| s.2 != 1) {
         let mut w = runs(jdk, "Signals", &["-ea"]);
-        w.finish().unwrap();
+        w.run_cooperative(u64::MAX).unwrap();
         let all = "SIGALRM 14 in SIGALRM handler true system 9
 Signal already used by VM or OS: SIGKILL
 Signal already used by VM or OS: SIGSEGV

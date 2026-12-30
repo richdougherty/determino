@@ -445,6 +445,18 @@ impl PyWorld {
         self.0.is_observed()
     }
 
+    /// Whether it goes on in the real world, where nothing can be done again.
+    fn is_live(&self) -> bool {
+        self.0.is_live()
+    }
+
+    /// The world as it is now, observed since its history began, and without that history.
+    fn replay_observed(&mut self, py: Python) -> PyResult<PyWorld> {
+        let h = &mut self.0;
+        let world = py.detach(|| h.observed()).map_err(stopped)?;
+        Ok(PyWorld(world.into(), Raised::default()))
+    }
+
     /// Who stored last to the value at an address of a process, or who made the object there: machine, process,
     /// thread, the step's number, and all of it in words.
     fn origin(&self, m: u32, p: u32, address: u64, made: bool) -> Option<(u32, u32, u32, u64, String)> {

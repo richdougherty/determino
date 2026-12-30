@@ -1,5 +1,13 @@
 # Changes
 
+## 0.81.0, 30 December 2026
+
+- The debugger no longer observes each step of a run, so that long runs take less time and memory. It repeats the run when `who`, `born`, `traffic`, `changes`, or a tag first needs to know what a step did. What the commands print is the same.
+- In Rust: `History::observed` returns the world as it is now, observed since the history began. Asked again later, it repeats only the steps since then.
+- The command line of `determino` has `run [N]`, in which threads take turns, and `cooperative [N]`, in which each thread goes on until it waits. They take the place of `finish`. In Rust, `World::run_cooperative` takes the place of `World::finish` and `World::run_plainly`.
+- On the `arm` memories, a load takes as long after a hundred thousand stores to its location as after ten. Programs whose threads compete for one location run several times faster.
+- In Rust, the JVM with its compilers is a crate of its own, `determino-jvm`, and so are the requests that a program can make, the network and the quirks, in `determino-guest`. `determino` has them under the same paths as before.
+
 ## 0.80.0, 30 December 2026
 
 - The [point](docs/reference/points-and-steps.md#points) `"blocks"` stops a run when a thread blocks and cannot continue on its own. `"blocks Till"` stops only when it waits for a monitor or a lock of that class. In Java, use `Point.blocks()` and `Point.blocks("Till")`.

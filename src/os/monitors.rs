@@ -2,9 +2,9 @@
 //! who is woken when it is free; and what else a thread stands still for until another tells it: a permit to park, an
 //! interrupt.
 //!
-//! What JVMs do differently there is in [`Rules`].
+//! What JVMs do differently there is in [`MonitorRules`].
 
-use crate::guest::{Answer, MonitorActor, Request, Stop};
+use crate::guest::{Answer, MonitorActor, MonitorRules, Request, Stop};
 use crate::memory::Key;
 use crate::os::{stop, Body, Machine, Process, Program, Thread};
 use determino_base::clock::{Clock, Deadline};
@@ -34,25 +34,6 @@ pub struct Waiter {
 pub struct Queue {
     pub all: Vec<Waiter>,
     pub next: Option<Owner>,
-}
-
-/// What a JVM has of its own in this. Without one, and by default: anyone may have a mutex that is free, in any order.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-pub struct Rules {
-    /// There is an account of who waits for a mutex: see [`Queue`].
-    pub queues: bool,
-    /// Only virtual threads that have left their carriers stand in a mutex's [`Queue`], and nobody is named: when it is
-    /// free they are all told of it (see [`Request::TakeFreed`]). They wait to be notified apart from the others too: a
-    /// notice is for the newest of them that isn't interrupted, and only if there is none for who has waited longest.
-    pub virtual_apart: bool,
-    /// A platform thread that waits behind a virtual one doesn't look by itself: a fault.
-    pub strands: bool,
-    /// See `Process::can_wake`.
-    pub wakes_too_late: bool,
-    /// See [`Machine::may_be_overlooked`].
-    pub notifies_in_two_steps: bool,
-    /// Windows: see [`Request::Park`].
-    pub looks_at_the_time_first: bool,
 }
 
 #[derive(Clone, Default, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -143,7 +124,7 @@ impl Monitors {
     }
 
     /// The mutex is free. Answers the virtual thread that is to be told so, or 0.
-    pub(super) fn is_free(&mut self, a: u64, rules: Rules) -> i64 {
+    pub(super) fn is_free(&mut self, a: u64, rules: MonitorRules) -> i64 {
         self.locks.remove(&a);
         let Some(q) = self.queues.get_mut(&a).filter(|q| rules.queues && q.next.is_none()) else { return 0 };
         let first = &q.all[0];
@@ -162,7 +143,7 @@ impl Monitors {
 
     /// Whether who stands still for this mutex, now that it is free, is awake: if it was named, or looks by itself
     /// (simple: at any time). Where there is no account of who waits, anyone may be.
-    fn is_turn_of(&self, a: u64, who: Owner, rules: Rules) -> bool {
+    fn is_turn_of(&self, a: u64, who: Owner, rules: MonitorRules) -> bool {
         // Without that fault a platform thread looks, too, if a virtual one waits.
         let some_virtual = |q: &Queue| q.all.iter().any(|w| w.who.0 < 0);
         let looks = |q: &Queue| {
@@ -194,10 +175,10 @@ impl Machine {
 }
 
 impl Process {
-    pub(super) fn rules(&self) -> Rules {
+    pub(super) fn rules(&self) -> MonitorRules {
         match &self.program {
             Program::Jvm(j) => j.rules(),
-            _ => Rules::default(),
+            _ => MonitorRules::default(),
         }
     }
 

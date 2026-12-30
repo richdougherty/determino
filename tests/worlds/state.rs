@@ -175,7 +175,7 @@ fn an_observed_world_knows_who_stored_a_value_and_where_an_object_was_made() {
     // A copy has the ledgers as they are, and its own from then on.
     let mut on = w.clone();
     on.tag((0, 0), thread.at, "other");
-    on.finish().unwrap();
+    on.run_cooperative(u64::MAX).unwrap();
     assert!(on.origin((0, 0), balance.at).unwrap().step > origin.step);
     assert_eq!(w.origin((0, 0), balance.at), Some(origin));
     assert_eq!((on.tags().len(), w.tags().len()), (1, 0));

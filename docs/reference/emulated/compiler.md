@@ -96,7 +96,7 @@ Our model cannot reproduce two things here: C1 also inlines methods with branche
 
 How it was checked: test programs with all executed methods compiled, including JDK methods, print the same output.
 
-In the code: `src/compiler/mod.rs`, `src/compiler/quick.rs`, `src/compiler/graph.rs`, `src/compiler/rewrite.rs`, `src/compiler/flow.rs`; tests in `tests/compiler.rs`.
+In the code: `crates/jvm/src/compiler/mod.rs`, `crates/jvm/src/compiler/quick.rs`, `crates/jvm/src/compiler/graph.rs`, `crates/jvm/src/compiler/rewrite.rs`, `crates/jvm/src/compiler/flow.rs`; tests in `tests/compiler.rs`.
 
 ## HotSpot's intrinsics
 

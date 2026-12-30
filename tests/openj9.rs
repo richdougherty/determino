@@ -22,7 +22,7 @@ fn new_on(jdk: Image, folder: &str, main: &str, quirks: &[(&str, bool)]) -> Mach
 fn printed(m: Machine) -> String {
     let mut w = World::default();
     w.add(started(m).unwrap());
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     w.console(0)
 }
 
@@ -103,7 +103,7 @@ fn a_machine_with_openj9_stands_beside_one_with_hotspot() {
     w.add(started(new("tests/guests/openj9/classes", "Removes", &[])).unwrap());
     let second = Java { main: "Removes", ..Java::default() };
     w.add_jvm(1, &second, true).unwrap();
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), "a reference: 1, nothing: 0\n");
     assert_eq!(w.console(1), own("Removes").repeat(2));
 }
@@ -175,7 +175,7 @@ fn code_of_its_own(jvm: &str, memory: &str, compiled: bool, said: &str) -> BTree
         }
     }
     let found = frames(&mut w);
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), own("Uses"));
     let own = found.iter().filter_map(|f| f.strip_suffix(" intrinsic"));
     let own = own.map(|f| f.split('(').next().unwrap().rsplit('/').next().unwrap().to_string());
@@ -278,7 +278,7 @@ fn openj9_gives_a_real_jvms_results_by_java_and_by_code_of_its_own() {
             if !way.is_empty() {
                 w.must_step(format!("intrinsic 0/0/all/{way}").parse().unwrap()).unwrap();
             }
-            w.finish().unwrap();
+            w.run_cooperative(u64::MAX).unwrap();
             let said = w.console(0);
             let differ = said.lines().zip(expected.lines()).find(|(is, should)| is != should);
             assert_eq!((differ, said.lines().count()), (None, expected.lines().count()), "{main}, {way}");

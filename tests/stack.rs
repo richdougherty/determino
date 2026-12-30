@@ -16,7 +16,7 @@ fn depth_with(memory: &str, shape: &str, on: &str, with: impl Fn(&mut Machine)) 
     w.add(started(m).unwrap());
     // Which processor it is matters here, and not what its memory does.
     w.must_step(Step::InOrder(0, 0, true)).unwrap();
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     let said = w.console(0);
     said.trim().rsplit(' ').next().and_then(|n| n.parse().ok()).unwrap_or_else(|| panic!("{shape} {on}: {said}"))
 }

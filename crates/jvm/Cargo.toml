@@ -1,0 +1,21 @@
+[package]
+name = "determino-jvm"
+description = "The JVMs that determino emulates, HotSpot and OpenJ9, with their compilers"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+keywords.workspace = true
+categories.workspace = true
+readme = "README.md"
+include = ["/src", "/README.md", "/LICENSE", "/NOTICE"]
+
+[dependencies]
+determino-base.workspace = true
+determino-disk.workspace = true
+determino-guest.workspace = true
+determino-memory.workspace = true
+serde.workspace = true

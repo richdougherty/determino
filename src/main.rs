@@ -1,6 +1,6 @@
 //! A world by hand, a command a line. Plain text in and out, so that a program can hold it as well as a person.
 
-use determino::drive::{java_machine_on, toy_machine, Settings, COMPONENTS};
+use determino::drive::{java_machine_on, toy_machine, Run, Settings, COMPONENTS};
 use determino::jvm::image::Image;
 use determino::jvm::limits::Fails;
 use determino::memory::Memory;
@@ -76,7 +76,8 @@ main T           a JVM's first thread T alone until its next step is the main cl
 failing T WHAT   thread T alone until it stands before a call (stack), new object (heap) or start that can fail
 alone T          thread T alone until it waits or is gone
 type M TEXT      somebody types a line at machine M's console
-finish [N]       to the end in a plain order, or about N steps
+run [N]          to the end, or N steps, with the threads taking turns
+cooperative [N]  the same, but each thread goes on until it waits: a thread that spins never gives way
 cost             steps, objects and bytes made since the last cost, on all machines, and the classes with most bytes
 look [WHAT] [M]  a component of machine M: clock threads memory locks jvm gone disk console net
 snapshot NAME    keep a copy of the world; restore NAME goes back to it
@@ -177,9 +178,15 @@ impl Hand {
                 }
                 self.world.type_text(m, &format!("{}\n", word(2).unwrap_or("")));
             }
-            "finish" => {
+            "run" => {
                 let most = word(1).map_or(Ok(u64::MAX), |n| n.parse().map_err(|_| "how many steps?"))?;
-                let n = self.world.run_plainly(most).map_err(|e| e.to_string())?;
+                let (_, n) = self.world.run(&Run { most, ..Run::default() }).map_err(|e| e.to_string())?;
+                self.steps += n;
+                out = format!("{n} steps\n");
+            }
+            "cooperative" => {
+                let most = word(1).map_or(Ok(u64::MAX), |n| n.parse().map_err(|_| "how many steps?"))?;
+                let n = self.world.run_cooperative(most).map_err(|e| e.to_string())?;
                 self.steps += n;
                 out = format!("{n} steps\n");
             }

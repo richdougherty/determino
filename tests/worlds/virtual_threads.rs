@@ -9,21 +9,21 @@ use determino::world::{Step, World};
 #[test]
 fn virtual_threads_give_a_real_jvms_output() {
     let mut w = java("Carried", Memory::plain());
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), CARRIED);
 }
 
 #[test]
 fn continuations_yield_and_refuse_as_a_real_jvms_do() {
     let mut w = java("Resumes", Memory::plain());
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), include_str!("../guests/Resumes.expected"));
 }
 
 #[test]
 fn scoped_values_are_found_on_the_stack_and_in_each_threads_own_cache() {
     let mut w = java("Scoped", Memory::plain());
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), include_str!("../guests/Scoped.expected"));
 }
 
@@ -31,7 +31,7 @@ fn scoped_values_are_found_on_the_stack_and_in_each_threads_own_cache() {
 #[test]
 fn a_virtual_thread_that_parks_with_a_monitor_keeps_its_carrier() {
     let mut w = java("Pinned", Memory::plain());
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), "");
     let threads = w.look("threads", 0).unwrap();
     assert!(threads.contains("java/lang/VirtualThread.parkOnCarrierThread"), "{threads}");
@@ -41,7 +41,7 @@ fn a_virtual_thread_that_parks_with_a_monitor_keeps_its_carrier() {
 fn one_that_waits_is_given_another_carrier_and_one_without_a_monitor_leaves_its_own() {
     for main in ["Pinned$Waits", "Pinned$Free"] {
         let mut w = java(main, Memory::plain());
-        w.finish().unwrap();
+        w.run_cooperative(u64::MAX).unwrap();
         assert_eq!(w.console(0), "the second ran\n", "{main}");
     }
 }
@@ -63,7 +63,7 @@ fn an_unpark_just_before_or_after_a_virtual_thread_is_parked_isnt_lost() {
         assert!(World::read(&w.written()).unwrap() == w);
         w.run_thread(MAIN).unwrap();
         assert_eq!(w.console(0), "");
-        w.finish().unwrap();
+        w.run_cooperative(u64::MAX).unwrap();
         assert_eq!(w.console(0), "goes on\n", "{after}");
         assert!(!w.look("threads", 0).unwrap().contains("put away under"));
     }
@@ -84,7 +84,7 @@ fn a_jdk_25s_virtual_threads_keep_their_monitors_and_leave_their_carrier_for_one
     let Some(m) = machine_25("Carried") else { return };
     let mut w = World::default();
     w.add(m);
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(without_lines(&w.console(0)), without_lines(include_str!("../guests/on25/Carried.expected")));
     // With 21 this one stands still.
     on_25("Pinned", "the second ran\n");
@@ -139,7 +139,7 @@ fn interrupted_everywhere_on(jvm: &str, main: &str, main_is_interrupted: bool) {
             } else {
                 other.run_thread(MAIN).unwrap();
             }
-            other.finish().unwrap();
+            other.run_cooperative(u64::MAX).unwrap();
             assert_eq!(other.console(0), "went on\n", "{jvm} interrupted before {what}");
         }
         w.must_step(s).unwrap();

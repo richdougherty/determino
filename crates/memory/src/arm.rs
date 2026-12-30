@@ -386,7 +386,9 @@ impl Arm {
         // At moments between these nothing changes.
         let mut moments = vec![floor];
         let later = |m: &Moment| *m > floor;
-        moments.extend(history.iter().filter(|s| s.mask & part.mask != 0).map(|s| s.moment).filter(later));
+        // Their moments rise. A cell that is stored to all the time has very many, and few are after the floor.
+        let after = &history[history.partition_point(|s| s.moment <= floor)..];
+        moments.extend(after.iter().filter(|s| s.mask & part.mask != 0).map(|s| s.moment));
         moments.extend(waits.iter().filter(|w| w.3.open().is_none()).map(|w| w.3.moment()).filter(later));
         let own_known = |p: &Place, b: usize| if how == Loads::Acquires { p.own_acquired[b] } else { p.own[b].1 };
         moments.extend(place.into_iter().flat_map(|p| part.bytes().map(|b| own_known(p, b))).filter(later));
@@ -394,7 +396,7 @@ impl Arm {
         moments.dedup();
         let mut out: Vec<Read> = Vec::new();
         for m in moments {
-            let then = history.iter().rposition(|s| s.moment <= m);
+            let then = history.partition_point(|s| s.moment <= m).checked_sub(1);
             let (mut cell, mut from, mut can) = (then.map_or(last, |i| history[i].cell), [0; 8], true);
             for b in part.bytes() {
                 let to_it = |s: &&Store| s.mask >> b & 1 != 0;
@@ -426,8 +428,12 @@ impl Arm {
 
     /// Whether others had stored to these bytes by then, after what was read of them.
     fn newer(&self, t: u32, part: Part, from: &[Source; 8], until: Moment) -> bool {
-        let others = self.history.get(&part.cell).into_iter().flatten().filter(|s| s.by != t && s.moment <= until);
-        others.into_iter().any(|s| part.bytes().any(|b| s.mask >> b & 1 != 0 && s.moment > from[b]))
+        let history = self.history.get(&part.cell).map_or(&[][..], |h| h);
+        let first = part.bytes().map(|b| from[b]).min().unwrap_or(0);
+        let up_to = |m: Moment| history.partition_point(|s| s.moment <= m);
+        let (after, end) = (up_to(first), up_to(until));
+        let mut others = history.get(after..end).unwrap_or(&[]).iter().filter(|s| s.by != t);
+        others.any(|s| part.bytes().any(|b| s.mask >> b & 1 != 0 && s.moment > from[b]))
     }
 
     /// The load is done so.

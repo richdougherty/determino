@@ -113,7 +113,7 @@ fn the_ends_of_the_stack_and_of_the_heap_give_a_real_jvms_output() {
     let mut w = from_the_start(CLASSES, "Limits", Memory::plain());
     w.machines[0].set_limits(1500, 8 << 20);
     w = start(w);
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), include_str!("../guests/Limits.expected"));
 }
 
@@ -123,7 +123,7 @@ fn the_ends_of_a_jdk_25s_stack_and_heap_give_a_real_jvms_output() {
     let mut w = World::default();
     w.add(m);
     w.machines[0].set_limits(1500, 8 << 20);
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), include_str!("../guests/Limits.expected"));
 }
 
@@ -140,7 +140,7 @@ fn how_much_memory_there_is_comes_by_the_options_of_java() {
         for o in ["-Xmx64m", "-XX:MaxDirectMemorySize=2m", "-Xms64m", "-XX:+UseG1GC"] {
             w.machines[0].add_option(o).unwrap();
         }
-        w.finish().unwrap();
+        w.run_cooperative(u64::MAX).unwrap();
         assert_eq!(w.console(0), include_str!("../guests/Heaps.expected"));
     }
 }
@@ -195,7 +195,7 @@ fn a_program_is_told_how_much_memory_it_uses_with_a_limit_and_without() {
         let mut w = from_the_start(CLASSES, "Beans", Memory::plain());
         w.machines[0].set_limits(0, heap);
         let mut w = start(w);
-        w.finish().unwrap();
+        w.run_cooperative(u64::MAX).unwrap();
         assert_eq!(w.console(0), "true\n".repeat(15), "{heap}");
     }
 }

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Which part of the library may use which: from the bottom up, each only what is below it.
 
-Between crates (`crates/`) Cargo sees to that. Within the main one this does: it goes through the paths that begin with
-`crate::` in `src` and stops at each use of a part above. Those that there are already stand in KNOWN, with how many: a
+Between crates (`crates/`) Cargo sees to that. Within the main one, `crates/guest` and `crates/jvm` this does: it goes
+through the paths that begin with `crate::` and stops at each use of a part above. Those that there are already stand in KNOWN, with how many: a
 number may go down and then stays down.
 """
 import collections
@@ -15,34 +15,31 @@ LAYERS = [
     ["shared", "random", "zip"],  # crates/base
     ["memory"],  # crates/memory
     ["disk"],  # crates/disk
-    ["quirks"],
+    ["quirks"],  # crates/guest
     ["guest"],
     ["net"],
-    ["os"],
-    ["jvm"],
+    ["jvm"],  # crates/jvm
     ["compiler"],
+    ["os"],
     ["world", "step"],
     ["drive"],
     ["jdwp", "outside"],
 ]
 KNOWN = {
     ("drive", "outside"): 2,
-    ("jvm", "compiler"): 2,
-    ("os", "compiler"): 1,
-    ("os", "jvm"): 17,
-    ("quirks", "jvm"): 1,
     ("world", "outside"): 1,
 }
 
-SOURCES = pathlib.Path(__file__).parent.parent / "src"
+ROOT = pathlib.Path(__file__).parent.parent
+SOURCES = [ROOT / "crates/guest/src", ROOT / "crates/jvm/src", ROOT / "src"]
 LEVEL = {name: level for level, names in enumerate(LAYERS) for name in names}
 
 
 def uses():
     """How many lines of each part name each other part. What is in a comment isn't a use, nor what only tests do."""
     found = collections.Counter()
-    for file in sorted(SOURCES.rglob("*.rs")):
-        part = file.relative_to(SOURCES).parts[0].removesuffix(".rs")
+    for source, file in [(s, f) for s in SOURCES for f in sorted(s.rglob("*.rs"))]:
+        part = file.relative_to(source).parts[0].removesuffix(".rs")
         if part in ("lib", "main"):
             continue
         if part not in LEVEL:

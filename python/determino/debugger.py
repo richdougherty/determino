@@ -91,7 +91,7 @@ what changed
                          stood: of all connections or of those of a port, the last 20 or COUNT
   tag WHAT NAME          a name for the object, shown after its address wherever it is printed; `tag` lists the names
   untag NAME             takes the name away
-  observe on, observe off   whether each step notes who stores a value and who makes an object, for `who` and `born`
+  observe on, observe off   whether `who`, `born`, `traffic` and `changes` tell who did it; once off, on again only from then on
 
 points
   Class.method   Class.method:12   Class:12   store Class.field   load Class.field   swap ...   lock Class   new Class
@@ -142,9 +142,12 @@ class Debugger:
                  made: Optional[_export.Made] = None, observes: bool = True):
         self.world, self.source, self.out = world, source, say
         world.history = True
-        #: Whether the world is observed, here and wherever the session goes back to.
+        #: Whether the session can say who stored a value and who made an object.
         self.observes = observes
-        world.observe(observes)
+        #: It finds that out when it is asked, by doing the run again: the world itself isn't observed. Not once `observe off`
+        #: and `observe on` have said from when on.
+        self.replays = can_replay(world)
+        world.observe(self.is_observed)
         #: The names given to objects by machine, process and address, each with what tells that it is still that object.
         self.tags: dict[tuple[int, int, int], tuple[str, tuple]] = {}
         self.who = at_work(world).who if world.threads else (0, 0, 0)
@@ -172,6 +175,17 @@ class Debugger:
         self.asked: list[_export.Asked] = []
 
     # What it is about
+
+    @property
+    def is_observed(self) -> bool:
+        """Whether the world is observed as it goes, here and wherever the session goes back to."""
+        return self.observes and not self.replays
+
+    @property
+    def notes(self):
+        """The world as it is, with who stored each value and made each object, if the session can say."""
+        native = self.world._native
+        return native.replay_observed() if self.observes and self.replays else native
 
     @property
     def machine(self) -> determino.Machine:
@@ -220,7 +234,7 @@ class Debugger:
         world, self.number, self.who, held, printed, n = state
         # It may be gone back to again.
         self.world, self.printed, self.call = world.copy(), dict(printed), 0
-        self.world.observe(self.observes)
+        self.world.observe(self.is_observed)
         self.held, self.held_parts, self.chaos = set(held[0]), set(held[1]), held[2]
         del self.recorded[n:]
 
@@ -506,9 +520,10 @@ class Debugger:
             if hidden := len(some) - len(shown):
                 rows.append({"text": f"  and {hidden} in the JDK's own classes: `changes all` lists them, or J on the screen", "kind": "more"})
 
-        memory = [self.cell_row(c, back) for c in found["cells"]]
+        notes = self.notes if found["cells"] or found["made"] and not back else None
+        memory = [self.cell_row(c, back, notes) for c in found["cells"]]
         part("MEMORY", memory, found["cells_in_all"] - len(memory), "values")
-        made = [] if back else [self.object_row(o) for o in found["made"]]
+        made = [] if back else [self.object_row(o, notes) for o in found["made"]]
         part("OBJECTS", made, found["made_in_all"] - len(made), "objects")
         if back and found["made_in_all"]:
             rows += [{"text": "OBJECTS", "kind": "head"}, {"text": f"  {found['made_in_all']} are not made yet", "kind": "more"}]
@@ -520,18 +535,18 @@ class Debugger:
             rows.append({"text": "nothing changed", "kind": "more"})
         return {"rows": rows, "back": back, "steps": abs(steps)}
 
-    def cell_row(self, c: dict, back: bool) -> dict:
+    def cell_row(self, c: dict, back: bool, notes) -> dict:
         """A value in memory that changed: what it is, what it was, and who stored it if that was observed."""
         value, was = (c["before_shown"], c["after_shown"]) if back else (c["after_shown"], c["before_shown"])
         of = tuple(c["of"])
-        by = self.world._native.origin(*of, c["at"], False)
+        by = notes.origin(*of, c["at"], False)
         text = self.named(f"  {c['name']} = {value} (was {was}){f'  by {by[4]}' if by else ''}", of)
         jdk = is_the_jdks(c["name"], by[4] if by else None)
         return {"text": text, "kind": "memory", "machine": of[0], "process": of[1], "address": c["at"], "jdk": jdk}
 
-    def object_row(self, o: dict) -> dict:
+    def object_row(self, o: dict, notes) -> dict:
         of = tuple(o["of"])
-        by = self.world._native.origin(*of, o["at"], True)
+        by = notes.origin(*of, o["at"], True)
         text = self.named(f"  new {o['name']}{f'  by {by[4]}' if by else ''}", of)
         jdk = is_the_jdks(o["name"], by[4] if by else None, made=True)
         return {"text": text, "kind": "object", "machine": of[0], "process": of[1], "address": o["at"], "jdk": jdk}
@@ -548,10 +563,10 @@ class Debugger:
 
     def origin_said(self, of: tuple[int, int], at: int, made: bool = False) -> str:
         """Who stored last to the value at an address, or who made the object there; or why that is not known."""
-        found = self.world._native.origin(*of, at, made)
+        found = self.notes.origin(*of, at, made)
         if found:
             return f"{'made' if made else 'stored'} by {found[4]}"
-        if not self.world.observed:
+        if not self.observes:
             return "not observed: `observe on` notes it from then on"
         return "made before observing began" if made else "not stored to since observing began"
 
@@ -565,10 +580,10 @@ class Debugger:
         if words and not all(w.isdigit() for w in words[:2]):
             raise Refused("traffic [PORT [COUNT]]: the reads and writes of connections, of a port, the last so many")
         port, count = (int(words[0]) if words else None), (int(words[1]) if words[1:] else 20)
-        found = self.world.traffic(port)
+        found = determino.World._traffic(self.notes, port)
         if not found:
             self.say("no bytes read from or written to a connection" + (f" of port {port}" if port else "")
-                     + ("" if self.world.observed else "; the world is not observed: `observe on`"))
+                     + ("" if self.observes else "; the world is not observed: `observe on`"))
         for t in found[-count:]:
             self.say(str(t))
 
@@ -609,8 +624,9 @@ class Debugger:
 
     def do_observe(self, words: list[str]) -> None:
         if words in (["on"], ["off"]):
-            self.observes = words == ["on"]
-            self.world.observe(self.observes)
+            if self.observes != (words == ["on"]):
+                self.observes, self.replays = not self.observes, False
+                self.world.observe(self.observes)
         elif words:
             raise Refused("observe on, or observe off")
         self.say(f"observing is {'on' if self.observes else 'off'}")
@@ -635,11 +651,11 @@ class Debugger:
             raise Refused(f"untag which name? There {'are ' + ', '.join(name for name, _ in self.tags.values()) if self.tags else 'are none'}")
         self.tags = {k: v for k, v in self.tags.items() if v[0] != words[0]}
 
-    def identity(self, of: tuple[int, int], at: int) -> tuple:
+    def identity(self, of: tuple[int, int], at: int, notes=None) -> tuple:
         """What tells an object from another that is at the same address at another time: its class, and the step that made
-        it if that was observed."""
+        it if that is known."""
         found = self.world._native.thing(of, at)
-        made = self.world._native.origin(*of, at, True)
+        made = (notes or self.notes).origin(*of, at, True)
         return (found[1] if found else None, made[3] if made else None)
 
     def named(self, text: str, of: Optional[tuple[int, int]] = None) -> str:
@@ -648,8 +664,10 @@ class Debugger:
         if not self.tags:
             return text
         of = of or self.who[:2]
-        names = {at: name for (m, p, at), (name, identity) in self.tags.items()
-                 if (m, p) == of and self.identity(of, at) == identity}
+        shown = {int(at) for at in re.findall(r"@(\d+)\b", text)}
+        asked = [(at, name, identity) for (m, p, at), (name, identity) in self.tags.items() if (m, p) == of and at in shown]
+        notes = self.notes if asked else None
+        names = {at: name for at, name, identity in asked if self.identity(of, at, notes) == identity}
         return re.sub(r"@(\d+)\b", lambda m: f"{m[0]} ({names[int(m[1])]})" if int(m[1]) in names else m[0], text) if names else text
 
     def do_look(self, words: list[str]) -> None:
@@ -1124,7 +1142,8 @@ class Debugger:
     def do_load(self, words: list[str]) -> None:
         self.world = World.load(words[0])
         self.world.history = True
-        self.world.observe(self.observes)
+        self.replays = self.replays and can_replay(self.world)
+        self.world.observe(self.is_observed)
         self.who, self.call, self.recorded = at_work(self.world).who, 0, [f"load {shlex.quote(words[0])}"]
         self.number = self.who[0]
         self.printed = {m.number: len(m.console) for m in self.world.machines}
@@ -1305,6 +1324,13 @@ def is_the_jdks(name: str, by: Optional[str], made: bool = False) -> bool:
 def steps_in(script: list[str]) -> int:
     """How many steps the lines of a world's script are: a run is as many as it says, and a change is none."""
     return sum(int(line.split()[1]) if line.startswith("run ") else line != "changed" for line in script)
+
+
+def can_replay(world: World) -> bool:
+    """Whether all that a world did can be done again from its history: not in the real world, nor what a script did as a
+    process that it plays."""
+    native = world._native
+    return not native.is_live() and not any(native.is_scripted(p._id) for m in world.machines for p in m.processes)
 
 
 def at_work(world: World) -> Thread:

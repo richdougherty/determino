@@ -378,6 +378,6 @@ With `setThreadContentionMonitoringEnabled(true)`, `ThreadInfo` reports how long
 - Each zlib compression or expansion call is one step that reads all its input; the output is stored byte by byte.
 - The `java` command's pre-JVM check on a jar is not modelled, so an invalid jar file gives a different error message.
 
-In the code: `src/jvm/mod.rs`, `src/jvm/thread.rs`, `src/jvm/heap.rs`, `src/os/monitors.rs`, `src/os/jvm_process.rs`, `src/jvm/native/mod.rs`, `src/jvm/native/invoke.rs`, `src/jvm/resolve.rs`, `src/jvm/loaders.rs`,
-`src/jvm/modules.rs`, `src/jvm/collect.rs`, `src/jvm/continuations.rs`, `src/jvm/limits.rs`, `src/jvm/layout.rs`, `src/jvm/nulls.rs`,
-`src/jvm/version.rs`, `crates/base/src/zip/deflate.rs`, `crates/base/src/zip/inflate.rs`.
+In the code: `crates/jvm/src/jvm/mod.rs`, `crates/jvm/src/jvm/thread.rs`, `crates/jvm/src/jvm/heap.rs`, `src/os/monitors.rs`, `src/os/jvm_process.rs`, `crates/jvm/src/jvm/native/mod.rs`, `crates/jvm/src/jvm/native/invoke.rs`, `crates/jvm/src/jvm/resolve.rs`, `crates/jvm/src/jvm/loaders.rs`,
+`crates/jvm/src/jvm/modules.rs`, `crates/jvm/src/jvm/collect.rs`, `crates/jvm/src/jvm/continuations.rs`, `crates/jvm/src/jvm/limits.rs`, `crates/jvm/src/jvm/layout.rs`, `crates/jvm/src/jvm/nulls.rs`,
+`crates/jvm/src/jvm/version.rs`, `crates/base/src/zip/deflate.rs`, `crates/base/src/zip/inflate.rs`.

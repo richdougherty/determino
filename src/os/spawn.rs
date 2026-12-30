@@ -2,12 +2,9 @@
 
 use super::{windows, Body, Machine, Process, Program};
 use crate::disk::Error;
-use crate::guest::calls::{Launch, SignalAction};
+use crate::guest::calls::{Launch, SignalAction, KILL};
 use crate::guest::{Answer, Bytes, Stop};
 use crate::jvm::Jvm;
-
-pub const KILL: i32 = 9;
-pub const TERMINATE: i32 = 15;
 
 /// The words, each with a nought behind it.
 fn words(bytes: &[u8]) -> Vec<String> {

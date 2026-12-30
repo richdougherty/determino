@@ -25,6 +25,7 @@ pub mod views;
 pub use differs::*;
 pub use faults::Part;
 pub use file_calls::{FileSyscall, SyscallFault};
+pub(crate) use inspect::Inspects;
 pub use inspect::*;
 pub use ledgers::{Ledgers, Origin, Traffic};
 pub use lost_updates::LostUpdate;
@@ -335,14 +336,11 @@ impl World {
         self.stretch((m, p, t), Stretch { most, memory: true, room: usize::MAX, defines: false, through, notes: None })
     }
 
-    /// To the end in a plain order: the first thread that can go, for as long as it can; then what the machine does
-    /// by itself; and time goes by, everywhere, only when there is nothing else. Nothing is lost on the way. How many steps.
-    pub fn finish(&mut self) -> Result<u64, Stop> {
-        self.run_plainly(u64::MAX)
-    }
-
-    /// The same for about so many steps.
-    pub fn run_plainly(&mut self, most: u64) -> Result<u64, Stop> {
+    /// To the end, or for about so many steps, as if threads were scheduled cooperatively: the first thread that can go,
+    /// for as long as it can; then what the machine does by itself; and time goes by, everywhere, only when there is
+    /// nothing else. Nothing is lost on the way. How many steps. A thread that spins until another does something never
+    /// gives way: [`World::run`] has turns.
+    pub fn run_cooperative(&mut self, most: u64) -> Result<u64, Stop> {
         let mut n = 0;
         while let Some(s) =
             self.can()?.into_iter().find(|s| !matches!(s, Step::Lose(_) | Step::Early(..) | Step::Shut(..)))

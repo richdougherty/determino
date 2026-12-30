@@ -24,7 +24,7 @@ fn digests_are_a_real_jvms_by_hotspots_code_and_by_the_jdks() {
         options.iter().for_each(|o| m.add_option(o).unwrap());
         let mut w = World::default();
         w.add(m);
-        let steps = w.finish().unwrap();
+        let steps = w.run_cooperative(u64::MAX).unwrap();
         assert_eq!(w.console(0), include_str!("../guests/Digests.expected"), "{options:?}");
         Some(steps)
     };
@@ -61,7 +61,7 @@ fn a_digest_can_have_some_of_what_another_thread_stores_meanwhile() {
         stores(&mut w, before);
         w.must_step(step(MAIN)).unwrap();
         stores(&mut w, between);
-        w.finish().unwrap();
+        w.run_cooperative(u64::MAX).unwrap();
         assert_eq!(w.console(0), seen);
     }
 }
@@ -72,7 +72,7 @@ fn sums_are_a_real_jvms_in_each_way() {
         let mut w = World::default();
         w.add(m?);
         w.must_step(format!("intrinsic 0/0/all/{way}").parse().unwrap()).unwrap();
-        let steps = w.finish().unwrap();
+        let steps = w.run_cooperative(u64::MAX).unwrap();
         assert_eq!(w.console(0), include_str!("../guests/Sums.expected"), "{way}");
         Some(steps)
     };
@@ -115,7 +115,7 @@ fn a_sum_can_have_some_of_what_another_thread_stores_meanwhile() {
         let mut w = before_the_sum("CRC32", [8, 600], way, Memory::plain());
         loads(&mut w, first);
         w.run(&Run { only: vec![A], ..Run::default() }).unwrap();
-        w.finish().unwrap();
+        w.run_cooperative(u64::MAX).unwrap();
         assert_eq!(w.console(0), "saw 0 and 2\n", "{way}");
     }
 }
@@ -128,7 +128,7 @@ fn a_crc32c_is_loaded_in_the_order_of_hotspots_code() {
     // Four bytes of each piece: the third begins at 144.
     loads(&mut w, 12);
     w.run(&Run { only: vec![A], ..Run::default() }).unwrap();
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), "saw 0 and 2\n");
 }
 
@@ -142,7 +142,7 @@ fn on_arm_a_sum_goes_on_without_a_load() {
         loads(&mut w, 699);
         w.run(&Run { only: vec![A], ..Run::default() }).unwrap();
         w.must_step(Step::Settle(0)).unwrap();
-        w.finish().unwrap();
+        w.run_cooperative(u64::MAX).unwrap();
         assert_eq!(w.console(0), "saw 1 and 0\n", "{kind}");
     }
 }
@@ -167,7 +167,7 @@ fn by_both(guest: &str, expected: &str) -> (u64, u64) {
         let mut w = World::default();
         w.add(m?);
         w.must_step(format!("intrinsic 0/0/all/{way}").parse().unwrap()).unwrap();
-        let steps = w.finish().unwrap();
+        let steps = w.run_cooperative(u64::MAX).unwrap();
         let said = w.console(0);
         let differ = said.lines().zip(expected.lines()).find(|(is, should)| is != should);
         assert_eq!(differ, None, "{way}, {kind}");
@@ -198,7 +198,7 @@ fn coders(argument: &str, expected: &str, jdks: &[u16], ways: &[&str]) {
             let mut w = World::default();
             w.add(m);
             w.must_step(format!("intrinsic 0/0/all/{way}").parse().unwrap()).unwrap();
-            w.finish().unwrap();
+            w.run_cooperative(u64::MAX).unwrap();
             assert_eq!(w.console(0), expected, "{way} on {jdk}");
         }
     }
@@ -238,7 +238,7 @@ fn a_hash_code_can_have_some_of_what_another_thread_stores_meanwhile() {
     let mut w = before_the_hash_code(Memory::plain());
     w.must_step(step(MAIN)).unwrap();
     w.run(&all).unwrap();
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), "saw 0 and 2\n");
     // ARM can put the first load off, and does the others meanwhile.
     let mut w = before_the_hash_code(Memory::named("arm").unwrap());
@@ -249,7 +249,7 @@ fn a_hash_code_can_have_some_of_what_another_thread_stores_meanwhile() {
     }
     w.run(&all).unwrap();
     w.must_step(Step::Settle(0)).unwrap();
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), "saw 1 and 0\n");
 }
 
@@ -279,7 +279,7 @@ fn on_arm_a_search_waits_for_the_byte_it_looks_at() {
         }
     }
     assert_eq!(later, 30);
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), include_str!("../guests/Scans.expected"));
 }
 
@@ -316,7 +316,7 @@ fn no_collection_comes_in_the_middle_of_an_intrinsic() {
         let rest = (0..100).position(|_| can(&w) || !w.step(step(MAIN)).unwrap());
         assert!(rest.is_some() && can(&w));
         w.must_step(collect).unwrap();
-        w.finish().unwrap();
+        w.run_cooperative(u64::MAX).unwrap();
         assert!(w.console(0).starts_with("saw "));
     }
 }
@@ -340,7 +340,7 @@ fn on_arm_the_loads_of_an_intrinsic_come_in_any_order() {
     assert_eq!((loads, &*w.describe(step(MAIN))), (63, "0/0/0 a value that isn't loaded yet"));
     w.must_step(step(A)).unwrap();
     w.must_step(Step::Settle(0)).unwrap();
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), "saw 1 and 0\n");
 }
 
@@ -374,7 +374,7 @@ fn an_intrinsic_is_switched_from_its_next_call_on() {
     java.must_step(off).unwrap();
     assert!(java != w);
     java = World::read(&java.written()).unwrap();
-    let (in_java, own) = (java.finish().unwrap(), w.finish().unwrap());
+    let (in_java, own) = (java.run_cooperative(u64::MAX).unwrap(), w.run_cooperative(u64::MAX).unwrap());
     assert_eq!(java.console(0), w.console(0));
     // What is hashed after the first block takes the Java code.
     assert!(in_java > own + 10_000, "{in_java} and {own}");
@@ -386,7 +386,7 @@ fn a_copy_by_vector_instructions_gives_what_a_real_jvm_does() {
     for (memory, way) in [("plain", "vector"), ("arm", "vector"), ("plain", "element")] {
         let mut w = java("Copying", Memory::named(memory).unwrap());
         w.must_step(format!("intrinsic 0/0/java.lang.System.arraycopy/{way}").parse().unwrap()).unwrap();
-        w.finish().unwrap();
+        w.run_cooperative(u64::MAX).unwrap();
         assert_eq!(w.console(0), include_str!("../guests/Copying.expected"), "{memory}, {way}");
     }
 }
@@ -440,7 +440,7 @@ fn on_arm_a_copys_elements_can_be_put_off_and_none_is_lost() {
         }
     }
     assert!(later > 5 && chosen > 2, "{later} and {chosen}");
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), include_str!("../guests/Copying.expected"));
 }
 
@@ -453,7 +453,7 @@ fn what_only_calculates_and_compared_strings_are_a_real_jvms_by_the_machines_cod
         let mut w = World::default();
         w.add(m);
         w.must_step(format!("intrinsic 0/0/all/{way}").parse().unwrap()).unwrap();
-        let steps = w.finish().unwrap();
+        let steps = w.run_cooperative(u64::MAX).unwrap();
         (steps, w.console(0).to_string())
     };
     let on_21 = || from_the_start(CLASSES, "Calculates", Memory::plain()).machines.remove(0);

@@ -9,11 +9,11 @@ use std::collections::BTreeSet;
 #[test]
 fn the_hooks_run_after_the_last_thread_that_is_no_daemon_and_the_status_says_that_main_threw() {
     let mut w = java("Ends", Memory::plain());
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), include_str!("../guests/Ends.expected"));
     assert_eq!(w.machines[0].processes[0].ended, Some(1));
     let mut w = java("Hello", Memory::plain());
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.machines[0].processes[0].ended, Some(0));
 }
 
@@ -29,7 +29,7 @@ fn the_jdks_lock_parks_the_second_thread_until_the_first_unlocks() {
         let threads = w.look("threads", 0).unwrap();
         assert!(threads.contains("0/0/2 park (waits)"), "{threads}");
         assert!(threads.contains("AbstractQueuedSynchronizer.acquire"), "{threads}");
-        w.finish().unwrap();
+        w.run_cooperative(u64::MAX).unwrap();
         assert_eq!(w.console(0), "count 2\n");
     }
 }
@@ -42,7 +42,7 @@ fn the_second_thread_waits_while_the_first_initializes_a_class() {
     let all = w.look("threads", 0).unwrap();
     assert!(all.contains("0/0/2 woken") && all.contains("(waits)"), "{all}");
     assert!(w.look("jvm", 0).unwrap().contains("Late$Slow: being initialized by thread 1"));
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), "5 5\n");
 }
 
@@ -52,12 +52,12 @@ fn two_threads_whose_classes_need_each_other_wait_for_ever_and_say_they_run() {
     let mut w = two_threads("Needs", Memory::plain());
     until(&mut w, A, "Needs$Right");
     until(&mut w, B, "Needs$Left");
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), "RUNNABLE RUNNABLE\nRUNNABLE true\n");
     // One after the other there is no trouble.
     let mut w = two_threads("Needs", Memory::plain());
     w.run_thread(A).unwrap();
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), "2 1\n");
 }
 
@@ -73,7 +73,7 @@ fn a_thread_told_that_a_class_is_done_is_blocked_until_it_goes_on() {
     // It has been told, and the lock is still the other's.
     until(&mut w, B, "again");
     assert!(!w.step(step(B)).unwrap());
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), "5 5\n");
 }
 
@@ -91,7 +91,7 @@ fn a_waiting_thread_goes_on_only_after_the_notice_and_with_the_monitor() {
     until(&mut w, B, "unlock");
     w.must_step(step(B)).unwrap();
     w.must_step(step(A)).unwrap();
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), "there\n");
 }
 
@@ -103,12 +103,12 @@ fn an_interrupt_ends_a_wait_and_one_that_comes_before_the_wait_isnt_lost() {
     w.run_thread(A).unwrap();
     assert!(w.look("threads", 0).unwrap().contains("(waits)"));
     w.run_thread(B).unwrap();
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), "interrupted\n");
     // The interrupt comes when the waiter has asked whether there is one, and doesn't yet wait.
     until(&mut before, A, "wait ");
     before.run_thread(B).unwrap();
-    before.finish().unwrap();
+    before.run_cooperative(u64::MAX).unwrap();
     assert_eq!(before.console(0), "interrupted\n");
 }
 
@@ -147,7 +147,7 @@ fn of_two_that_are_notified_at_once_the_second_can_be_interrupted_after_the_firs
     w.run_thread(C).unwrap();
     // It leaves the wait set.
     w.must_step(step(B)).unwrap();
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert!(w.console(0).starts_with("first is BLOCKED\n"), "{}", w.console(0));
     assert!(w.console(0).contains("second threw"), "{}", w.console(0));
 }
@@ -161,7 +161,7 @@ fn who_an_interrupt_wakes_sees_that_it_is_interrupted() {
     until(&mut w, A, "load java.lang.Thread");
     // It can't see the flag as it was before.
     assert!(!w.step(Step::Older(0, 0, 1, 1)).unwrap());
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), "interrupted\n");
 }
 
@@ -183,7 +183,7 @@ fn a_threads_state_is_what_a_real_jvm_says_it_is() {
 #[test]
 fn a_wait_or_a_notice_without_the_monitor_throws_as_in_a_real_jvm() {
     let mut w = java("Owners", Memory::plain());
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), include_str!("../guests/Owners.expected"));
 }
 
@@ -210,12 +210,12 @@ fn a_waiter_whose_time_is_over_leaves_the_notice_to_the_next() {
     let mut late = w.clone();
     w.must_step(step(A)).unwrap();
     w.run_thread(C).unwrap();
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     // Interrupted besides, before it had the monitor again.
     assert_eq!(w.console(0), "threw; went on\n");
     // It is over, and the waiter hasn't done anything about it: the notice goes to it, and is all there is.
     late.run_thread(C).unwrap();
-    late.finish().unwrap();
+    late.run_cooperative(u64::MAX).unwrap();
     assert!(late.next_request(B).unwrap().is_some(), "{}", late.console(0));
 }
 
@@ -232,7 +232,7 @@ fn who_was_notified_and_then_interrupted_goes_on_and_the_notice_isnt_lost() {
         process.monitors.waiting.iter_mut().find(|(_, w)| w.iter().any(|w| w.thread == Some(2))).unwrap();
     let b = waiting.pop().unwrap();
     process.monitors.woken.insert(b.who, b.times);
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), "went on, interrupted; went on\n");
 }
 
@@ -273,7 +273,7 @@ fn on_21_a_notice_can_be_lost_to_an_interrupt_of_the_same_moment_and_only_if_ask
             process.monitors.waiting.iter_mut().find(|(_, w)| w.iter().any(|w| w.thread == Some(2))).unwrap();
         let b = waiting.pop().unwrap();
         process.monitors.woken.insert(b.who, b.times);
-        w.finish().unwrap();
+        w.run_cooperative(u64::MAX).unwrap();
         w.console(0)
     };
     assert_eq!(first(&mut usual), "went on, interrupted; went on\n");
@@ -289,7 +289,7 @@ fn a_loader_that_is_not_parallel_capable_has_its_monitor_held_by_whoever_asks_it
     // It has said that it is BLOCKED, which is 1025, and can't go on.
     assert!(!w.step(step(B)).unwrap());
     assert!(w.look("threads", 0).unwrap().contains("the JVM's call of a class loader"));
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), "class Rivals$Kid class Rivals$Kid true true\n");
 }
 
@@ -309,7 +309,7 @@ fn a_jdk_25s_threads_say_what_state_they_are_in() {
 #[test]
 fn a_wait_with_a_time_below_zero_throws_and_from_where_each_jdk_does() {
     let mut w = java("Negative", Memory::plain());
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), "timeout value is negative, from wait0\n".repeat(2));
     on_25("Negative", &"timeout value is negative, from wait\n".repeat(2));
 }
@@ -329,11 +329,11 @@ fn a_thread_wakes_from_its_wait_by_the_exit_that_let_it_into_the_monitor() {
         // Woken before it has it: nothing more comes of that, and it waits for ever.
         let mut stuck = w.clone();
         stuck.must_step(step(MAIN)).unwrap();
-        stuck.finish().unwrap();
+        stuck.run_cooperative(u64::MAX).unwrap();
         assert_eq!(stuck.console(0), "");
         // It has it, waits, and only then is woken.
         w.run_thread(A).unwrap();
-        w.finish().unwrap();
+        w.run_cooperative(u64::MAX).unwrap();
         assert_eq!(w.console(0), "woke\n");
     }
 }
@@ -342,7 +342,7 @@ fn a_thread_wakes_from_its_wait_by_the_exit_that_let_it_into_the_monitor() {
 #[test]
 fn a_bean_tells_how_long_threads_were_blocked_and_waited_since_that_was_switched_on() {
     let mut w = java("Contended", Memory::plain());
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), include_str!("../guests/Contended.expected"));
     on_25("Contended", include_str!("../guests/Contended.expected"));
 }
@@ -351,7 +351,7 @@ fn a_bean_tells_how_long_threads_were_blocked_and_waited_since_that_was_switched
 #[test]
 fn what_threads_wait_for_and_hold_is_told_as_by_a_real_jvm() {
     let mut w = java("Dumps", Memory::plain());
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), include_str!("../guests/Dumps.expected"));
     on_25("Dumps", include_str!("../guests/Dumps.expected"));
 }
@@ -361,7 +361,7 @@ fn what_threads_wait_for_and_hold_is_told_as_by_a_real_jvm() {
 fn a_world_at_rest_says_that_it_is_a_deadlock_and_who_waits_for_whom() {
     let mut w = java("Embrace", Memory::plain());
     assert_eq!(w.rest().unwrap(), Rest::Goes);
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     let Rest::Deadlock(circle) = w.rest().unwrap() else { panic!("{:?}", w.rest()) };
     assert_eq!(circle.len(), 2);
     let waits: Vec<_> = w.waits().into_iter().filter(|x| x.state == ThreadState::Blocked).collect();
@@ -384,7 +384,7 @@ fn a_world_at_rest_says_that_it_is_a_deadlock_and_who_waits_for_whom() {
     assert_eq!(waits[0].state.name(), "BLOCKED");
     // One that has ended says so.
     let mut w = java("Hello", Memory::plain());
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.rest().unwrap(), Rest::Over);
     assert_eq!((Rest::Over.kind(), Rest::Over.parts()), ("over", (vec![], vec![])));
 }

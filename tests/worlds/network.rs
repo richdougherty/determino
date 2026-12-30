@@ -22,7 +22,7 @@ fn a_jvm_asks_and_another_kind_of_guest_answers_over_the_network() {
     // Both wait, with the question on its way.
     assert_eq!(w.can().unwrap(), [Step::Deliver(1)]);
     assert!(w.look("net", 0).unwrap().contains("are you there?"));
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!((w.console(0).as_str(), w.console(1).as_str()), ("answer: yes\n", "asked: are you there?\n"));
 }
 
@@ -46,7 +46,7 @@ fn a_machines_domain_is_what_stands_behind_the_first_dot_of_its_name() {
         m.add_option("--add-exports=java.base/sun.net.dns=ALL-UNNAMED").unwrap();
         let mut w = World::default();
         w.add(m);
-        w.finish().unwrap();
+        w.run_cooperative(u64::MAX).unwrap();
         assert_eq!(w.console(0).trim(), domain);
     }
 }
@@ -129,7 +129,7 @@ fn a_reset_ends_a_long_write_with_what_it_had_written() {
 #[test]
 fn javas_sockets_give_a_real_jvms_output() {
     let mut w = java("Sockets", Memory::plain());
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), include_str!("../guests/Sockets.expected"));
     on_25("Sockets", include_str!("../guests/on25/Sockets.expected"));
 }
@@ -138,7 +138,7 @@ fn javas_sockets_give_a_real_jvms_output() {
 #[test]
 fn a_read_ends_before_an_urgent_byte() {
     let mut w = java("Urgent", Memory::plain());
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), include_str!("../guests/Urgent.expected"));
 }
 
@@ -146,7 +146,7 @@ fn a_read_ends_before_an_urgent_byte() {
 #[test]
 fn a_close_with_a_linger_time_waits_until_all_has_arrived_or_the_time_is_over() {
     let mut w = java("Lingers", Memory::plain());
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), include_str!("../guests/Lingers.expected"));
 }
 
@@ -161,14 +161,14 @@ fn java_with_ipv6(main: &str) -> World {
 #[test]
 fn with_ipv6_who_hears_whom_and_what_is_said_if_not_is_as_on_a_real_linux() {
     let mut w = java_with_ipv6("BothKinds");
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), include_str!("../guests/BothKinds.expected"));
 }
 
 #[test]
 fn what_stands_upon_sockets_works_over_ipv6() {
     let mut w = java_with_ipv6("OverSix");
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), include_str!("../guests/OverSix.expected"));
 }
 
@@ -176,7 +176,7 @@ fn what_stands_upon_sockets_works_over_ipv6() {
 #[test]
 fn bytes_after_shutdown_input_are_thrown_away() {
     let mut w = java("ShutInput", Memory::plain());
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), include_str!("../guests/ShutInput.expected"));
 }
 
@@ -184,7 +184,7 @@ fn bytes_after_shutdown_input_are_thrown_away() {
 #[test]
 fn how_much_fits_into_sockets_and_who_may_bind_where_is_as_on_a_real_linux() {
     let mut w = java("Rooms", Memory::plain());
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     // A connection's room differs with the length of the writes there, and here it doesn't.
     let expected = include_str!("../guests/Rooms.expected").replace("room: 4242592", "room: 3909280");
     assert_eq!(w.console(0), expected);
@@ -194,21 +194,21 @@ fn how_much_fits_into_sockets_and_who_may_bind_where_is_as_on_a_real_linux() {
 #[test]
 fn how_much_is_kept_for_a_reader_follows_the_room_that_was_asked_for() {
     let mut w = java("Smaller", Memory::plain());
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), include_str!("../guests/Smaller.expected"));
 }
 
 #[test]
 fn room_that_is_asked_for_and_paths_of_sockets_have_the_limits_of_a_real_linux() {
     let mut w = java("Limited", Memory::plain());
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), include_str!("../guests/Limited.expected"));
 }
 
 #[test]
 fn the_jdks_http_server_its_clients_and_channels_that_call_back_give_a_real_jvms_output() {
     let mut w = java("Web", Memory::plain());
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), include_str!("../guests/Web.expected"));
     on_25("Web", include_str!("../guests/Web.expected"));
 }
@@ -216,7 +216,7 @@ fn the_jdks_http_server_its_clients_and_channels_that_call_back_give_a_real_jvms
 #[test]
 fn channels_that_begin_and_tell_later_give_a_real_jvms_output() {
     let mut w = java("Begun", Memory::plain());
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), include_str!("../guests/Begun.expected"));
     on_25("Begun", include_str!("../guests/Begun.expected"));
 }
@@ -238,7 +238,7 @@ fn machines(part: &str, order: &str) -> (String, String) {
         }
     }
     // Not to the end: a server that nobody reaches waits for ever.
-    w.run_plainly(1_000_000).unwrap();
+    w.run_cooperative(1_000_000).unwrap();
     (w.console(0).trim_end().to_string(), w.console(1).trim_end().to_string())
 }
 
@@ -267,7 +267,7 @@ fn two_machines_with_ipv6_reach_each_other_by_either_kind_of_address_as_on_a_rea
     }
     let mut w = start(w);
     w.run_thread(MAIN).unwrap();
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0).to_string() + &w.console(1), include_str!("../guests/NearSix.expected"));
 }
 
@@ -301,10 +301,10 @@ fn sockets_that_nobody_uses_dont_slow_the_steps_down() {
         w.machines[0].set_arguments(&[sockets.into()]);
         let mut w = start(w);
         while !w.console(0).starts_with("open\n") {
-            w.run_plainly(1000).unwrap();
+            w.run_cooperative(1000).unwrap();
         }
         let began = std::time::Instant::now();
-        w.run_plainly(500_000).unwrap();
+        w.run_cooperative(500_000).unwrap();
         assert_eq!(w.console(0), "open\n");
         began.elapsed()
     };
@@ -317,7 +317,7 @@ fn sockets_that_nobody_uses_dont_slow_the_steps_down() {
 #[test]
 fn datagrams_to_groups_come_to_who_joined_as_with_a_real_jvm() {
     let mut w = java("Rally", Memory::plain());
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), include_str!("../guests/Rally.expected"));
     on_25("Rally", include_str!("../guests/Rally.expected"));
 }
@@ -373,6 +373,6 @@ fn a_machine_is_reachable_unless_the_network_to_it_or_from_it_is_cut() {
     }
     let mut w = start(w);
     w.must_step("cut 2/0".parse().unwrap()).unwrap();
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), "itself: true\nm1: true\nm2: false\n10.9.9.9: false\n");
 }

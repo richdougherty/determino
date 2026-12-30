@@ -597,7 +597,7 @@ impl World {
     /// data}]`. Of the whole history, or since `observe`, as with `conflicts`.
     pub fn traffic(&mut self) -> Result<JsValue> {
         let again = match self.0.is_kept() {
-            true => Some(self.0.replay_with(|w| w.observe(true)).map_err(stopped)?),
+            true => Some(self.0.observed().map_err(stopped)?),
             false => None,
         };
         let world: &Machines = again.as_ref().unwrap_or(&self.0);

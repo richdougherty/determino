@@ -29,7 +29,7 @@ fn a_load_of_eight_bytes_waits_until_the_store_to_four_of_them_has_left_the_buff
     assert!(!w.step(step(A)).unwrap());
     w.must_step(Step::Drain(0, 0, 1)).unwrap();
     w.must_step(step(A)).unwrap();
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), "0,1\n");
 }
 
@@ -44,7 +44,7 @@ fn halves_seen(half: u32, all: u32) -> Option<String> {
             return None;
         }
     }
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     Some(w.console(0).trim().into())
 }
 
@@ -71,7 +71,7 @@ fn both_stores_wait_in_their_buffers_and_both_threads_read_zero() {
     for t in [A, B] {
         w.must_step(step(t)).unwrap();
     }
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), "0,0\n");
 }
 
@@ -84,7 +84,7 @@ fn the_same_steps_on_plain_memory_read_one() {
     for t in [A, B] {
         w.must_step(step(t)).unwrap();
     }
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), "1,1\n");
 }
 
@@ -99,7 +99,7 @@ fn an_update_is_lost_without_the_monitor_and_a_thread_waits_with_it() {
     // A has read the other counter and not yet written it when B does both.
     until(&mut w, A, ".without = 1");
     w.run_thread(B).unwrap();
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), "with 2, without 1\n");
 }
 
@@ -155,7 +155,7 @@ fn copied_and_read_back(memory: &str) {
     assert_eq!(again, w);
     // And the first copy is as it was: it can go another way.
     let mut other = start;
-    other.finish().unwrap();
+    other.run_cooperative(u64::MAX).unwrap();
     assert_ne!(other.console(0), "");
     assert_ne!(other, w);
 }
@@ -193,7 +193,7 @@ fn old_data_after_a_new_flag_reaches_the_console() {
         assert!(w.run_until(B, field).unwrap());
         w.must_step(Step::Older(0, 0, 2, 1)).unwrap();
     }
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), "10 11 0 1\n");
 }
 
@@ -247,7 +247,7 @@ fn shape(mut w: World, name: &str, enough: &[&str]) -> BTreeSet<String> {
             let object: u64 = stands[0].split(['@', '.']).nth(1).unwrap().parse().unwrap();
             let fields: Vec<_> = (0..12).map(|i| p.memory.at(object + 4 * i, 4)).collect();
             out.entry((stands, fields)).or_insert_with(|| {
-                w.finish().unwrap();
+                w.run_cooperative(u64::MAX).unwrap();
                 w.console(0).trim().to_string()
             });
             if !enough.is_empty() && enough.iter().all(|e| out.values().any(|o: &String| o == e)) {
@@ -475,7 +475,7 @@ fn on_arm_a_store_can_be_seen_before_an_earlier_load_that_is_only_divided() {
             w.must_step(if text == ".y = 1" { step(A) } else { later }).unwrap();
         }
         assert_eq!(w.can().unwrap().iter().filter(|s| matches!(s, Step::Late(..))).count(), 1);
-        w.finish().unwrap();
+        w.run_cooperative(u64::MAX).unwrap();
         // By 0 it throws while the load is still on its way.
         let mut w = two_threads("Shapes$LoadBufferingDividedByNothing", Memory::arm(runs));
         until(&mut w, A, ".x");
@@ -484,7 +484,7 @@ fn on_arm_a_store_can_be_seen_before_an_earlier_load_that_is_only_divided() {
             w.must_step(step(A)).unwrap();
         }
         assert!(w.can().unwrap().iter().any(|s| matches!(s, Step::Late(..))), "the load is done already");
-        w.finish().unwrap();
+        w.run_cooperative(u64::MAX).unwrap();
         assert_eq!(w.console(0).trim(), "7,7");
     }
 }
@@ -731,7 +731,7 @@ fn on_arm_the_wall_clock_is_read_from_a_second_that_was_loaded_late() {
     until(&mut w, MAIN, "clock(");
     until(&mut w, MAIN, "Clock.offset");
     w.must_step(Step::Later(0, 0, 0)).unwrap();
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), "0\n");
 }
 
@@ -754,7 +754,7 @@ fn both_load_before_their_stores(mut w: World, later: bool) -> bool {
         assert!(!w.machines[0].processes[0].memory.at_rest(t.2), "its store has left the buffer");
         w.must_step(step(t)).unwrap();
     }
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     w.console(0).trim() == "0,0"
 }
 
@@ -804,7 +804,7 @@ fn volatile_store_goes_out_before_an_earlier_plain_load(mut w: World) -> Option<
     }
     // The newest that is there.
     w.must_step(Step::Late(B.0, B.1, B.2, 0, 0)).unwrap();
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     Some(w.console(0).trim().into())
 }
 
@@ -951,7 +951,7 @@ fn on_x86_openj9_leaves_a_monitor_by_a_store_that_waits_behind_the_threads_other
     assert!(w.describe(Step::Drain(0, 0, A.2)).contains("lets go of"), "{}", w.describe(Step::Drain(0, 0, A.2)));
     w.must_step(Step::Drain(0, 0, A.2)).unwrap();
     assert!(w.run_until(B, " load ").unwrap());
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0).trim(), "0,1");
 }
 
@@ -968,7 +968,7 @@ fn load_after_a_swap_that_fails_takes_what_was_there_before(mut w: World) -> Opt
         return None;
     }
     w.must_step(Step::Older(B.0, B.1, B.2, 1)).unwrap();
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     Some(w.console(0).trim().into())
 }
 
@@ -1021,7 +1021,7 @@ fn on_arm_openj9s_interpreter_leaves_a_monitor_by_a_store_that_waits_for_the_thr
     assert!(!w.can().unwrap().contains(&step(B)));
     w.must_step(late[0]).unwrap();
     assert!(w.run_until(B, ".x").unwrap());
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0).trim(), "0,1");
 }
 
@@ -1042,7 +1042,7 @@ fn load_after_a_volatile_load_takes_what_was_there_before(mut w: World) -> Optio
             w.must_step(step(B)).unwrap();
         }
     }
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     Some(w.console(0).trim().into())
 }
 
@@ -1096,7 +1096,7 @@ fn on_power_load_after_a_swap_that_fails_takes_what_was_there_before(mut w: Worl
         return None;
     }
     w.must_step(Step::Older(B.0, B.1, B.2, 1)).unwrap();
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     Some(w.console(0).trim().into())
 }
 

@@ -26,7 +26,7 @@ fn on_17(folder: &str, main: &str, options: &[&str], expected: &str) {
             }
         }
     }
-    w.finish().unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), expected, "{main}");
 }
 
