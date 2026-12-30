@@ -1,5 +1,5 @@
 //! Which JDK runs, and what differs between them beneath the Java code. Which one it is follows from the JDK that is read
-//! ([`crate::jvm::image::Image::version`]). What a native method does goes by its class, name and signature: one that only
+//! ([`crate::jvm::image::Jdk::version`]). What a native method does goes by its class, name and signature: one that only
 //! one version has is simply there and never asked for by the other. Only where the same name means another thing does the
 //! code ask for the version, and always here.
 //!
