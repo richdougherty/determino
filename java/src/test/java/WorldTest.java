@@ -406,7 +406,7 @@ public class WorldTest {
             same(List.of("make directory", "create", "write", "sync"), sweep.calls().stream().map(Syscall::call).toList());
             same(List.of(3, 4), sweep.different().stream().map(r -> r.where().get().number()).filter(n -> n > 2).toList());
             same(true, sweep.toString().contains(" of 4 calls that change files, one per run, with ENOSPC; "));
-            same(true, sweep.toString().contains("call 3, write of 6000 bytes, /data/report at Reports.main:"));
+            same(true, sweep.toString().replace("C:", "").replace('\\', '/').contains("call 3, write of 6000 bytes, /data/report at Reports.main:"));
             // What an assertion says is an outcome too.
             FaultSweep<Object> asserts = w.eachFailedSyscall(world -> {
                 same("saved", says.apply(world));
@@ -452,7 +452,7 @@ public class WorldTest {
                 client.act(Act.close(socket));
                 FaultSweep<String> sweep = w.eachShortIo(world -> {
                     world.run().go();
-                    return world.machines().get(0).console();
+                    return said(world.machines().get(0));
                 }, 1, call -> call.call().equals("read"));
                 same("abcd\nxy\n", sweep.baseline());
                 same(2, sweep.runs().size());
