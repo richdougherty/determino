@@ -131,4 +131,104 @@ public class Publication {
             r.r1 = x == null ? "none" : read(() -> x.value());
         }
     }
+
+    @JCStressTest
+    @Outcome(id = "none", expect = Expect.ACCEPTABLE, desc = "Not there yet.")
+    @Outcome(id = "abc", expect = Expect.ACCEPTABLE, desc = "The whole object.")
+    @Outcome(id = ".*null.*", expect = Expect.ACCEPTABLE_INTERESTING, desc = "The object without a value.")
+    @State
+    public static class Three {
+        ThreeLazyVal shared;
+
+        @Actor
+        public void writer() {
+            shared = new ThreeLazyVal("a", "b", "c");
+        }
+
+        @Actor
+        public void reader(L_Result r) {
+            ThreeLazyVal x = shared;
+            r.r1 = x == null ? "none" : read(() -> x.text());
+        }
+    }
+
+    @JCStressTest
+    @Outcome(id = "none", expect = Expect.ACCEPTABLE, desc = "Not there yet.")
+    @Outcome(id = "abc", expect = Expect.ACCEPTABLE, desc = "The whole object.")
+    @Outcome(id = ".*null.*", expect = Expect.FORBIDDEN, desc = "The object without a value.")
+    @State
+    public static class ThreeWithDef {
+        ThreeDef shared;
+
+        @Actor
+        public void writer() {
+            shared = new ThreeDef("a", "b", "c");
+        }
+
+        @Actor
+        public void reader(L_Result r) {
+            ThreeDef x = shared;
+            r.r1 = x == null ? "none" : read(() -> x.text());
+        }
+    }
+
+    @JCStressTest
+    @Outcome(id = "none", expect = Expect.ACCEPTABLE, desc = "Not there yet.")
+    @Outcome(id = "iabcdefgh", expect = Expect.ACCEPTABLE, desc = "The whole object.")
+    @Outcome(id = ".*null.*", expect = Expect.ACCEPTABLE_INTERESTING, desc = "The object without a value.")
+    @State
+    public static class Nine {
+        NineLazyVal shared;
+
+        @Actor
+        public void writer() {
+            shared = new NineLazyVal("a", "b", "c", "d", "e", "f", "g", "h", "i");
+        }
+
+        @Actor
+        public void reader(L_Result r) {
+            NineLazyVal x = shared;
+            r.r1 = x == null ? "none" : read(() -> x.text());
+        }
+    }
+
+    @JCStressTest
+    @Outcome(id = "none", expect = Expect.ACCEPTABLE, desc = "Not there yet.")
+    @Outcome(id = "hello you", expect = Expect.ACCEPTABLE, desc = "The whole object.")
+    @Outcome(id = ".*null.*", expect = Expect.FORBIDDEN, desc = "The object without a value.")
+    @State
+    public static class Fenced {
+        FencedLazyVal shared;
+
+        @Actor
+        public void writer() {
+            shared = new FencedLazyVal("you");
+        }
+
+        @Actor
+        public void reader(L_Result r) {
+            FencedLazyVal x = shared;
+            r.r1 = x == null ? "none" : read(() -> x.text());
+        }
+    }
+
+    @JCStressTest
+    @Outcome(id = "none", expect = Expect.ACCEPTABLE, desc = "Not there yet.")
+    @Outcome(id = "iabcdefgh", expect = Expect.ACCEPTABLE, desc = "The whole object.")
+    @Outcome(id = ".*null.*", expect = Expect.FORBIDDEN, desc = "The object without a value.")
+    @State
+    public static class FencedNine {
+        FencedNineLazyVal shared;
+
+        @Actor
+        public void writer() {
+            shared = new FencedNineLazyVal("a", "b", "c", "d", "e", "f", "g", "h", "i");
+        }
+
+        @Actor
+        public void reader(L_Result r) {
+            FencedNineLazyVal x = shared;
+            r.r1 = x == null ? "none" : read(() -> x.text());
+        }
+    }
 }

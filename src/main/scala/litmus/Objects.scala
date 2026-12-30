@@ -12,3 +12,12 @@ final class ComputedLazyVal(first: String) { private[this] val name = first.conc
 
 /** A by-name parameter. */
 final class ByName(name: => String) { lazy val text: String = name }
+
+/** More parameters, so that the fields lie further from the object's header. */
+final class ThreeLazyVal(a: String, b: String, c: String) { lazy val text: String = a + b + c }
+final class ThreeDef(a: String, b: String, c: String) { def text: String = a + b + c }
+final class NineLazyVal(a: String, b: String, c: String, d: String, e: String, f: String, g: String, h: String, i: String) { lazy val text: String = i + a + b + c + d + e + f + g + h }
+
+/** With a fence at the end of the constructor. */
+final class FencedLazyVal(name: String) { lazy val text: String = "hello " + name; scala.runtime.Statics.releaseFence() }
+final class FencedNineLazyVal(a: String, b: String, c: String, d: String, e: String, f: String, g: String, h: String, i: String) { lazy val text: String = i + a + b + c + d + e + f + g + h; scala.runtime.Statics.releaseFence() }
