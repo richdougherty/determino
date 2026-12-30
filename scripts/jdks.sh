@@ -9,7 +9,7 @@ for version in 17 21 25; do
     if [ $version = 17 ] && [ $system != linux ]; then continue; fi
     at=$1/$system-$version
     if [ ! -d "$at" ]; then
-      curl -fsSL --retry 5 -o "$at.archive" \
+      curl -fsSL --retry 5 --retry-all-errors -o "$at.archive" \
         "https://api.adoptium.net/v3/binary/latest/$version/ga/$system/x64/jdk/hotspot/normal/eclipse"
       mkdir "$at"
       # Git's shell on Windows has no unzip; `jar` does it too.
@@ -32,7 +32,7 @@ done
 # Adoptium has none for 32 bits. BellSoft's stay where they are.
 at=$1/linux32-21
 if [ ! -d "$at" ]; then
-  curl -fsSL --retry 5 -o "$at.archive" \
+  curl -fsSL --retry 5 --retry-all-errors -o "$at.archive" \
     "https://github.com/bell-sw/Liberica/releases/download/21.0.13.1+5/bellsoft-jdk21.0.13.1+5-linux-i586.tar.gz"
   mkdir "$at"
   # Without the licences, which are links that not every system can unpack. Nothing here reads them.
@@ -46,7 +46,7 @@ for release in 21.0.13.0 25.0.5.0; do
   version=${release%%.*}
   at=$1/semeru-$version
   if [ ! -d "$at" ]; then
-    curl -fsSL --retry 5 -o "$at.archive" \
+    curl -fsSL --retry 5 --retry-all-errors -o "$at.archive" \
       "https://github.com/ibmruntimes/semeru$version-binaries/releases/download/jdk-$release/ibm-semeru-open-jdk_x64_linux_$release.tar.gz"
     mkdir "$at"
     tar xz --exclude '*/legal' -C "$at" < "$at.archive"
