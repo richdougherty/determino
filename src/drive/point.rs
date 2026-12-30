@@ -85,7 +85,7 @@ impl std::str::FromStr for StepScope {
             "over" => Ok(StepScope::Over),
             "into" => Ok(StepScope::Into),
             "out" => Ok(StepScope::Out),
-            _ => Err(format!("{s}: a line goes over, into or out")),
+            _ => Err(format!("{s}: expected `over`, `into`, or `out`")),
         }
     }
 }
@@ -149,7 +149,7 @@ fn starts_a_word(rest: &str) -> bool {
 impl Point {
     /// What it is, then its words: `["line", "Main.run", "12"]`, `["place", "Main.x", "store"]`.
     pub fn parse(words: &[&str]) -> Result<Point, String> {
-        let number = |n: &str| n.parse::<u16>().map_err(|_| format!("not a number that a point can have: {n}"));
+        let number = |n: &str| n.parse::<u16>().map_err(|_| format!("number out of range: {n}"));
         Ok(match *words {
             ["method", m] => Point::Method(m.into()),
             ["line", m, n] => Point::Line(m.into(), number(n)?),
@@ -177,7 +177,7 @@ impl Point {
                 let goes = if words[0] == "into" { StepScope::Into } else { StepScope::Over };
                 Point::Next { deep: number(deep)? as usize, line: Some(number(line)?), goes, without: vec![] }
             }
-            _ => return Err(format!("no point is written {words:?}")),
+            _ => return Err(format!("invalid point syntax: {words:?}")),
         })
     }
 
@@ -232,7 +232,7 @@ impl Point {
                 return words(&["socket", way, port.trim().trim_start_matches(':')]);
             }
             if after(way).is_some_and(|t| t.starts_with("socket")) {
-                return Err(format!("{text:?}: expected `{said} socket`, with a port after it or none"));
+                return Err(format!("{text:?}: expected `{said} socket` with an optional port"));
             }
         }
         let is_name = |n: &str| n.contains('.') && !n.contains(' ');
@@ -249,7 +249,7 @@ impl Point {
         for kind in ["enter", "call", "invoke", "method"] {
             if let Some(name) = after(kind) {
                 return Err(format!(
-                    "{text:?}: a method's name alone, {name:?}, is the point where a thread enters it"
+                    "{text:?}: use the method name alone, {name:?}, for the point where a thread enters it"
                 ));
             }
         }

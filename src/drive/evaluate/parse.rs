@@ -61,7 +61,7 @@ type Read<T> = Result<T, String>;
 pub(super) fn parse(text: &str) -> Read<Expression> {
     let mut all = Parser { tokens: tokens(text)?, at: 0, deep: 0 };
     if all.tokens.is_empty() {
-        return Err("there is no expression".into());
+        return Err("missing expression".into());
     }
     let e = all.expression()?;
     match all.tokens.get(all.at) {
@@ -72,7 +72,7 @@ pub(super) fn parse(text: &str) -> Read<Expression> {
 
 fn unexpected(t: Option<&Token>) -> String {
     match t {
-        None => "the expression ends too early".into(),
+        None => "unexpected end of expression".into(),
         Some(Token::Sign(
             s @ ("=" | "+=" | "-=" | "*=" | "/=" | "%=" | "&=" | "|=" | "^=" | "<<=" | ">>=" | ">>>=" | "++" | "--"),
         )) => {
@@ -97,7 +97,7 @@ fn tokens(text: &str) -> Read<Vec<Token>> {
                 let mut one = words.encode_utf16();
                 match (one.next(), one.next()) {
                     (Some(c), None) => Number("C", c as i64),
-                    _ => return Err(format!("'{words}' isn't one character")),
+                    _ => return Err(format!("'{words}' is not a single character")),
                 }
             }));
             after
@@ -427,11 +427,11 @@ mod tests {
     #[test]
     fn what_is_no_expression_is_told() {
         assert_eq!(wrong("a = 1"), "=: assignments aren't supported");
-        assert_eq!(wrong("a +"), "the expression ends too early");
+        assert_eq!(wrong("a +"), "unexpected end of expression");
         assert_eq!(wrong("(a"), "missing )");
         assert_eq!(wrong("a b"), "unexpected b");
         assert_eq!(wrong("\"a"), "\" isn't closed");
-        assert_eq!(wrong(" "), "there is no expression");
+        assert_eq!(wrong(" "), "missing expression");
         assert_eq!(wrong(&"(".repeat(5000)), "the expression is nested too deeply");
     }
 }

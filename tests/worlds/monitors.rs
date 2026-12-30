@@ -325,7 +325,7 @@ fn a_thread_wakes_from_its_wait_by_the_exit_that_let_it_into_the_monitor() {
         w.must_step(step(MAIN)).unwrap();
         // It stands still before the monitor that main has.
         w.run_thread(A).unwrap();
-        until(&mut w, MAIN, "wake who waited");
+        until(&mut w, MAIN, "wake waiting thread");
         // Woken before it has it: nothing more comes of that, and it waits for ever.
         let mut stuck = w.clone();
         stuck.must_step(step(MAIN)).unwrap();

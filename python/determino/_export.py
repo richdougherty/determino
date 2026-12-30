@@ -140,7 +140,7 @@ class Writer:
         """A line of the history."""
         words = line.split()
         if line == "changed":
-            raise ValueError("cannot be written as a test: a change such as `set` was made that the history has no words for")
+            raise ValueError("cannot export as test: history contains unsupported modifications such as `set`")
         if words[0] == "run":
             return self.run_again(words[1], words[2:])
         m = re.fullmatch(r"(\d+)/(\d+)/(\d+)", line)
@@ -167,7 +167,7 @@ class Writer:
             elif w in ("hold", "only"):
                 kind = w
             else:
-                raise ValueError(f"cannot be written as a test: {' '.join(words)}")
+                raise ValueError(f"cannot export as test: {' '.join(words)}")
         self.run(Go((), tuple(hold), chaos, None), int(most), only)
 
     def run(self, go: Go, most: Optional[int] = None, only: Iterable[Who] = ()) -> None:
@@ -346,7 +346,7 @@ class Java(Writer):
         return f"EmulatedThread {variable} = world.threads().stream().filter(t -> t.id().equals({which})).findFirst().orElseThrow();"
 
     def not_yet(self, variable: str, who: Who) -> str:
-        raise ValueError(f"cannot be written in Java: thread {'/'.join(map(str, who))} is held before it begins. `free` it, or write Python")
+        raise ValueError(f"cannot export to Java: thread {'/'.join(map(str, who))} is held before starting; `free` it or export to Python")
 
     def names_found(self, variable: str, run: str) -> str:
         return f"EmulatedThread {variable} = {run.removesuffix(';')}.thread().orElseThrow();"

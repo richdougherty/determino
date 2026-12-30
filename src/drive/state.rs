@@ -129,7 +129,7 @@ impl<'a> Pick<'a> {
         if self.rest.is_empty() {
             return Ok(v);
         }
-        Err(Not::Words(format!("{} is {what}: nothing is in it", self.so_far())))
+        Err(Not::Words(format!("{} is {what}: empty", self.so_far())))
     }
 
     /// Past a variant's name, which is one part of the path.
@@ -138,7 +138,7 @@ impl<'a> Pick<'a> {
         if first == variant {
             return Ok(Pick { rest, ..self });
         }
-        Err(Not::Words(format!("nothing named `{first}` at {}; there: {variant}", self.so_far())))
+        Err(Not::Words(format!("no entry `{first}` at {}; found: {variant}", self.so_far())))
     }
 
     /// An array or an object: the place itself, a stretch of it, or one element on the way.
@@ -218,8 +218,8 @@ impl Within<'_> {
         };
         // `machines.0.counter` is one name to us.
         let joined = first.split_once('.').is_some_and(|(name, _)| self.keys.iter().any(|k| k == name));
-        let hint = if joined { " (`/` separates the parts of a path)" } else { "" };
-        Err(Not::Words(format!("nothing named `{first}` at {}; there: {there}{hint}", self.at)))
+        let hint = if joined { " (`/` separates path components)" } else { "" };
+        Err(Not::Words(format!("no entry `{first}` at {}; entries: {there}{hint}", self.at)))
     }
 }
 
@@ -697,12 +697,12 @@ mod tests {
     fn an_unknown_path_is_an_error_that_names_the_keys_there() {
         let w = world();
         let e = w.state("machines/0/nothing", 1).unwrap_err();
-        assert!(e.starts_with("nothing named `nothing` at machines/0; there: name, system, counter, "), "{e}");
+        assert!(e.starts_with("no entry `nothing` at machines/0; entries: name, system, counter, "), "{e}");
         assert_eq!(w.state("machines/7", 1).unwrap_err(), "nothing named `7` at machines; there: 0 to 1");
         assert_eq!(w.state("engines", 1).unwrap_err().split(';').next(), Some("nothing named `engines` at the top"));
         let e = w.state("machines.0.counter", 1).unwrap_err();
         assert!(e.ends_with(" (`/` separates the parts of a path)"), "{e}");
-        assert_eq!(w.state("machines/0/name/x", 1).unwrap_err(), "machines/0/name is a text: nothing is in it");
+        assert_eq!(w.state("machines/0/name/x", 1).unwrap_err(), "machines/0/name is a text: empty");
         let e = w.state("machines/0/processes/0/program/Jvm/main", 1).unwrap_err();
         assert_eq!(e, "nothing named `Jvm` at machines/0/processes/0/program; there: Toy");
     }
@@ -761,7 +761,7 @@ mod tests {
         assert_eq!(state_of(&a, "by_name/c/Pair/1", 1), Ok(json!("x")));
         assert_eq!(state_of(&a, "by_pair", 1), Ok(json!({"1,2": {"...": "1 entry"}})));
         assert_eq!(state_of(&a, "by_pair/1,2/0", 1), Ok(json!([1, 2, 3])));
-        assert_eq!(state_of(&a, "by_name/a/x", 1).unwrap_err(), "by_name/a is a text: nothing is in it");
+        assert_eq!(state_of(&a, "by_name/a/x", 1).unwrap_err(), "by_name/a is a text: empty");
     }
 
     #[test]

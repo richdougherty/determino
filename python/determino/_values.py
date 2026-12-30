@@ -72,7 +72,7 @@ class Object:
         """The kind of thing at the address now ("object", "array", or "class"), its class, and its contents."""
         found = self._process._world._native.thing(self._process._id, self._address)
         if found is None:
-            raise ValueError(f"there is no object at {self._address}")
+            raise ValueError(f"no object at {self._address}")
         return found
 
     @property

@@ -223,6 +223,66 @@ No space left on device; kept: one
 - In Java, `world.faults()` returns a list of `Fault` records, and `world.partition(List.of(a, b), List.of(c))` and `world.heal()` do the same.
 - In the debugger, [`faults`](debugger.md#inject-faults) prints the list and applies one of them. In the full-screen view, `F` opens the list.
 
+## Fail a send when the send buffer is full
+
+A non-blocking send fails with `EAGAIN` when the send buffer is full. A program usually meets this only under load, and must send the same data again later. `thread.fail("EAGAIN")` injects this error at the send you choose. A blocking socket waits instead, so `fail` rejects this error there. The `Metrics` class below tries to send every entry of its queue, and then removes as many entries as were sent, but always from the head of the queue:
+
+```java
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.nio.ByteBuffer;
+import java.nio.channels.DatagramChannel;
+import java.util.ArrayDeque;
+import java.util.Deque;
+import java.util.List;
+
+public class Metrics {
+    public static void main(String[] args) throws Exception {
+        var there = new InetSocketAddress(InetAddress.getLoopbackAddress(), 7000);
+        try (DatagramChannel from = DatagramChannel.open(); DatagramChannel to = DatagramChannel.open().bind(there)) {
+            from.configureBlocking(false);
+            Deque<String> queue = new ArrayDeque<>(List.of("one", "two", "three"));
+            while (!queue.isEmpty()) {
+                int sent = 0;
+                for (String next : List.copyOf(queue)) {
+                    if (from.send(ByteBuffer.wrap(next.getBytes()), there) > 0) {
+                        sent++;
+                    }
+                }
+                for (int i = 0; i < sent; i++) {
+                    queue.remove();
+                }
+            }
+        }
+    }
+}
+```
+
+```python
+world = determino.World()
+world.observe()
+world.java("classes", "Metrics")
+sender = world.run(until=determino.text("send")).thread
+sender.fail("EAGAIN")
+world.run()
+summary = world.network_summary()
+print([d.data for d in summary.never_sent], [d.data for d in summary.resent])
+```
+
+```text
+[b'one'] [b'three']
+```
+
+"one" failed and was never sent, and "three" was sent twice. `world.network_summary()` compares all data sent with all data received:
+
+- For each direction of a connection, it counts the bytes written, read, in the receive buffer, in flight, and dropped because an end was closed or reset first.
+- For datagrams, it lists those that failed and were never sent, those that were resent, and those that were sent but not received.
+- `print(summary)` shows the full report. It covers sockets only: data that a program kept in its own queue and never wrote is not included.
+
+## Find out which side of a connection is stuck
+
+`print(world.sockets())` shows the buffers of each socket and the threads and selectors that use it. A line with `in receive buffer, no reader or selector` means that the program has unread data and nothing will read it. If both ends of a connection are `blocked in read`, each waits for the other to send. `print(world.rest())` includes connections with data in a buffer or in flight.
+
 ## Limit the number of open files
 
 `limit_open_files` sets how many files and sockets each process can have open, like `ulimit -n`. A program that does not close what it opens reaches the limit, and every later open fails. This `Listing` class forgets to close a directory stream:

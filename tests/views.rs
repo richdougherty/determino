@@ -91,7 +91,7 @@ fn a_change_by_hand_is_seen_by_all() {
         w.change((0, 0), at, Given::Value(Value::Whole(5))).unwrap();
         assert_eq!(views(&w), "5; [5] []; [5] []", "{memory}");
         let wrong = w.change((0, 0), at, Given::Value(Value::Whole(1 << 40))).unwrap_err();
-        assert_eq!(wrong, "Buffers.x is int, and can't be 1099511627776");
+        assert_eq!(wrong, "Buffers.x is int, cannot be 1099511627776");
         assert_eq!(views(&w), "5; [5] []; [5] []", "{memory}");
     }
 }

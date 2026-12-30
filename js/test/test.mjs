@@ -97,7 +97,7 @@ test("an expression is evaluated without anything happening", () => {
   assert.deepEqual(ann.evaluate("hits > 2", { variables: { hits: 3 } }), { type: "boolean", value: true });
   const { type, value } = ann.evaluate("new StringBuilder(\"ab\").append(balance)");
   assert.deepEqual([type, value.className, value.fields.count], ["java.lang.StringBuilder", "java.lang.StringBuilder", 5]);
-  assert.throws(() => ann.evaluate("balance.x"), /int is no object/);
+  assert.throws(() => ann.evaluate("balance.x"), /int is not an object/);
   assert.ok(world.sameAs(before));
 });
 

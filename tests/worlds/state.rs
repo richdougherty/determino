@@ -87,12 +87,12 @@ fn stores_that_wait_are_a_component_of_their_own() {
     }
     let stores = w.look("stores", 0).unwrap();
     let expected =
-        "process 0/0\nwaits in thread 1's buffer: Buffers.x = 1\nwaits in thread 2's buffer: Buffers.y = 1\n";
+        "process 0/0\nqueued in thread 1's store buffer: Buffers.x = 1\nqueued in thread 2's store buffer: Buffers.y = 1\n";
     assert_eq!(stores, expected);
     assert!(w.look("memory", 0).unwrap().ends_with(expected.strip_prefix("process 0/0\n").unwrap()));
     let processors = w.look("processors", 0).unwrap();
     assert!(
-        processors.contains("  thread 1: ") && processors.contains(", 1 stores in its buffer, 0 put off"),
+        processors.contains("  thread 1: ") && processors.contains(", 1 stores in store buffer, 0 deferred"),
         "{processors}"
     );
 }

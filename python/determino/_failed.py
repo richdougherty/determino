@@ -121,7 +121,7 @@ def each_failed_syscall(world: World, outcome: Callable[[World], object], error:
         came = came_to(runs_it)
         # Up to the call that failed nothing differs, unless `outcome` depends on more than its world.
         if [c._same() for c in watch.calls[:call.number]] != [c._same() for c in baseline.calls[:call.number]]:
-            raise ValueError(f"the run that fails {call} differs from the baseline before that call: `outcome` must depend only on the "
+            raise ValueError(f"the run with {call} failed differs from the baseline before that call: `outcome` must depend only on the "
                              "world it is given")
         runs.append(FailedSyscall(call, came))
     return FailedSyscalls(seen, baseline.calls, runs, error)
@@ -186,7 +186,7 @@ def each_power_cut(machine: Machine, directory: str, outcome: Callable[[World], 
         ended = world._run_to([([], changes_file(directory)), *ends], ["disk"], max_steps=100_000_000, seconds=left, past=before)
         left = None if left is None else max(left - ended.seconds, 0.0)
         if ended.reason == "limit":
-            raise ValueError(f"the program goes on and on: say with `until` or `seconds` when to stop: {ended}")
+            raise ValueError(f"the program did not end; give a stop condition with `until` or `seconds`: {ended}")
         if ended.thread is None or ended.point != changes_file(directory):
             break
         before = [ended.thread]

@@ -142,7 +142,25 @@ impl Machine {
             let is_file = matches!(open, Some(Thing::File(_) | Thing::Real(_)));
             all.retain(|e| is_file != matches!(*e, "ECONNRESET" | "ETIMEDOUT" | "EPIPE"));
         }
+        if let Request::Write { fd, .. } | Request::Net { fd, call: NetCall::Send { .. } } = r {
+            // Its buffer can be full, whoever filled it.
+            let open = self.processes[p as usize].number(fd).map(|o| &self.open[&o]);
+            if open.is_some_and(|o| matches!(o.thing, Thing::Socket(_)) && o.flags & flags::NO_WAIT != 0) {
+                all.push("EAGAIN");
+            }
+        }
         Ok(all)
+    }
+
+    /// Whether the call reads or writes a socket whose calls wait until they can.
+    pub(crate) fn waits_at_socket(&self, p: u32, r: &Request) -> bool {
+        let fd = match *r {
+            Request::Read { fd, .. } | Request::Write { fd, .. } => fd,
+            Request::Net { fd, call: NetCall::Send { .. } | NetCall::Receive { .. } } => fd,
+            _ => return false,
+        };
+        let open = self.processes[p as usize].number(fd).map(|o| &self.open[&o]);
+        open.is_some_and(|o| matches!(o.thing, Thing::Socket(_)) && o.flags & flags::NO_WAIT == 0)
     }
 
     /// The answer of a call that fails so. If the thread slept in it, it no longer does.

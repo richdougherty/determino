@@ -19,7 +19,7 @@ impl World {
     /// Puts a value into a field or an element at once, where all threads see it. Its address is by [`World::address_of_static`] or
     /// [`World::address_in`]. If it doesn't fit: why, and nothing has changed.
     pub fn change(&mut self, of: (u32, u32), at: u64, value: Given) -> Result<(), String> {
-        let place = self.jvm(of.0, of.1).and_then(|j| j.typed(at)).ok_or("no field and no element is there")?;
+        let place = self.jvm(of.0, of.1).and_then(|j| j.typed(at)).ok_or("no such field or element")?;
         let v = self.fits(of, &place.name, place.each, &place.descriptor, value)?;
         let process = &mut self.machines[of.0 as usize].processes[of.1 as usize];
         process.memory.debugger_stores(place.at, &v.to_le_bytes()[..place.each.size() as usize]);
@@ -28,7 +28,7 @@ impl World {
 
     /// The same of a local of a thread's call, by its name in the class file. The innermost call is 0.
     pub fn change_local(&mut self, (m, p, t): Who, call: usize, name: &str, value: Given) -> Result<(), String> {
-        let absent = || format!("there is no local {name} here");
+        let absent = || format!("no local variable {name} in scope");
         let calls = self.calls((m, p, t));
         let here = calls.get(call).ok_or_else(absent)?;
         let which = here.names.iter().position(|n| n.0 == name).ok_or_else(absent)?;
@@ -45,7 +45,7 @@ impl World {
 
     /// The bits of a value as one of this type has them.
     fn fits(&mut self, of: (u32, u32), name: &str, e: Element, descriptor: &str, v: Given) -> Result<i64, String> {
-        let wrong = |what: &str| Err(format!("{name} is {}, and can't be {what}", word(descriptor)));
+        let wrong = |what: &str| Err(format!("{name} is {}, cannot be {what}", word(descriptor)));
         let is_reference = matches!(descriptor.as_bytes().first(), Some(b'L' | b'['));
         let v = match v {
             Given::Text(t) => {
@@ -85,7 +85,7 @@ impl World {
             Value::Reference(r) if is_reference => {
                 let jvm = self.jvm(of.0, of.1).ok_or("there is no JVM")?;
                 let found = jvm.object(r).ok().filter(|o| o.at == r as u64);
-                let class = found.ok_or_else(|| format!("no object is at {r}"))?.class;
+                let class = found.ok_or_else(|| format!("no object at {r}"))?.class;
                 let wanted = descriptor.strip_prefix('L').map_or(descriptor, |d| &d[..d.len() - 1]);
                 // Simple: by the class's name alone, whichever loader's it is.
                 let mut all = (0..jvm.classes.len() as u32).filter(|c| {
@@ -109,7 +109,7 @@ impl World {
     pub(crate) fn makes_text(&mut self, (m, p): (u32, u32), text: &str) -> Result<i64, String> {
         let process = &mut self.machines[m as usize].processes[p as usize];
         let Program::Jvm(jvm) = &mut process.program else { return Err("there is no JVM".into()) };
-        let (at, bytes) = jvm.new_text(text).map_err(|s| s.0)?.map_err(|c| format!("{c} isn't there yet"))?;
+        let (at, bytes) = jvm.new_text(text).map_err(|s| s.0)?.map_err(|c| format!("{c} does not exist yet"))?;
         process.memory.fill(at as u64, &bytes);
         Ok(at)
     }

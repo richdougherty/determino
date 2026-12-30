@@ -25,9 +25,9 @@ class Disk(unittest.TestCase):
         jvm.limit_open_files(64)
         w.run()
         self.assertIn("room for 0\n  FileInputStream: java.io.FileNotFoundException: ", jvm.console.replace("\r\n", "\n"))
-        self.assertIn("at most 64 descriptors", jvm.look("os"))
+        self.assertIn("at most 64 file descriptors", jvm.look("os"))
         jvm.limit_open_files(None)
-        self.assertNotIn("descriptors in each process", jvm.look("os"))
+        self.assertNotIn("file descriptors per process", jvm.look("os"))
 
     def test_a_slow_drive_keeps_who_makes_a_file_safe_and_who_waits_for_that(self):
         for seconds, lines in ((0, "order 1\norder 2\n"), (0.05, "order 1\norder 2\n"), (0.5, "order 1\n")):
@@ -39,7 +39,7 @@ class Disk(unittest.TestCase):
             self.assertEqual("order 2 is lost: the journal is busy\n" * (seconds == 0.5), said(jvm))
             count = len(lines.splitlines())
             self.assertTrue(count * seconds <= jvm.monotonic_time - start < count * seconds + 1, (jvm.monotonic_time - start, seconds))
-        self.assertIn("a call that waits for the drive takes 500 ms", jvm.look("os"))
+        self.assertIn("a call that waits for the disk takes 500 ms", jvm.look("os"))
         with self.assertRaises(ValueError):
             jvm.set_disk_latency(-1)
         # What it writes isn't safe before the call is over.
@@ -88,25 +88,25 @@ class Disk(unittest.TestCase):
                     jvm.flip_bit(*wrong)
         w, jvm = world("Hello", disk="btrfs")
         jvm.put("/data", b"abc")
-        with self.assertRaisesRegex(ValueError, "cannot be flipped"):
+        with self.assertRaisesRegex(ValueError, "cannot flip bit"):
             jvm.flip_bit("/data", 1)
 
     def test_what_is_written_and_not_safe_yet_is_listed_with_its_steps(self):
         w, jvm = world("Careless", disk="ext4")
         jvm.put("/data/state", b"old")
-        self.assertEqual(jvm.look("writes"), "all that was written is safe\n")
+        self.assertEqual(jvm.look("writes"), "everything written is on disk\n")
         w.run(hold=["disk"])
         waits = jvm.look("writes").splitlines()
-        self.assertRegex(waits[0], r"^/data/state: page 0 is on its way to the disk  \(step page 0/\d+/0\)$")
-        self.assertEqual(waits[-1], "changes of names, sizes and modes wait to be committed  (step commit 0)")
+        self.assertRegex(waits[0], r"^/data/state: page 0 is being written to disk  \(step page 0/\d+/0\)$")
+        self.assertEqual(waits[-1], "metadata changes (names, sizes, permissions) pending commit  (step commit 0)")
         # A page that waits isn't on the drive yet as programs read it.
-        with self.assertRaisesRegex(ValueError, "cannot be flipped"):
+        with self.assertRaisesRegex(ValueError, "cannot flip bit"):
             jvm.flip_bit("/data/state", 0)
         w.step(waits[0].split("(step ")[1].rstrip(")"))
         self.assertEqual(len(jvm.look("writes").splitlines()), len(waits) - 1)
         jvm.flip_bit("/data/state", 0)
         w, jvm = world("Hello")
-        self.assertEqual(jvm.look("writes"), "every write is safe at once: this disk has no file system's rules\n")
+        self.assertEqual(jvm.look("writes"), "every write is on disk at once: this disk has no file system's rules\n")
 
     def test_a_thread_stays_in_the_middle_of_a_write(self):
         w, jvm = world("Midway", arguments=["over"])

@@ -55,14 +55,14 @@ The program stops at the first line of `main`:
 <!-- screen till: n n n n n -->
 ```console
  1 SOURCE 2 THREADS 3 STEPS 4 MEMORY 5 HEAP 6 COMPILER 7 OS 8 DISK 9 NETWORK 0 STATE tab: more
- Till.java                                                        │ after 216 steps
+ Till.java                                                        │ after 214 steps
     24             System.out.println(e.getMessage());            │THREADS
     25         }                                                  │▶ main
     26     }                                                      │STACK
     27                                                            │▶ shop.Till.main:32
     28     public static void main(String[] args) throws Interrup…│VARIABLES
     29         opened++;                                          │  args = java.lang.String[0]
-    30         Till till = new Till();                            │  till = shop.Till@449696
+    30         Till till = new Till();                            │  till = shop.Till@449536
     31         for (int i = 0; i < 3; i++) {                      │* i = 1
  ▶  32             till.pay("main", i);                           │  opened = 1
     33         }                                                  │MEMORY
@@ -87,14 +87,14 @@ The program stops at the first line of `main`:
 <!-- screen till: s n n -->
 ```console
  1 SOURCE 2 THREADS 3 STEPS 4 MEMORY 5 HEAP 6 COMPILER 7 OS 8 DISK 9 NETWORK 0 STATE tab: more
- Till.java                                                        │ after 229 steps
+ Till.java                                                        │ after 227 steps
      9     private final List<String> names = new ArrayList<>();  │THREADS
     10     private long balance;                                  │▶ main
     11     private int[] coins = {1, 2, 5};                       │STACK
     12                                                            │▶ shop.Till.pay:17
     13     void pay(String who, int amount) {                     │  shop.Till.main:32
     14         long before = balance;                             │VARIABLES
-    15         balance = before + amount;                         │  this = shop.Till@449696
+    15         balance = before + amount;                         │  this = shop.Till@449536
     16                                                            │  who = "main"
  ▶  17         names.add(who);                                    │  amount = 1
     18     }                                                      │  before = 0
@@ -121,9 +121,9 @@ The stack has two calls. `u` shows the caller with its variables, and `d` moves 
 <!-- screen till: D -->
 ```console
  1 SOURCE 2 THREADS 3 STEPS 4 MEMORY 5 HEAP 6 COMPILER 7 OS 8 DISK 9 NETWORK 0 STATE tab: more
- CHANGES  of the last move, 6 steps  line 1 of 4                  │ after 229 steps
+ CHANGES  of the last move, 6 steps  line 1 of 4                  │ after 227 steps
 >MEMORY
-   shop.Till@449696.balance = 1 (was 0)  by 0/0/0 "main" at shop.Till.pay:15, step 229
+   shop.Till@449536.balance = 1 (was 0)  by 0/0/0 "main" at shop.Till.pay:15, step 227
  THREADS
    0/0/0 main: shop.Till.pay:15 -> shop.Till.pay:17
 
@@ -157,12 +157,12 @@ Values and objects of the JDK's own classes are omitted and counted on one line.
 <!-- screen till: escape 5 /shop.Till enter down enter enter -->
 ```console
  1 SOURCE 2 THREADS 3 STEPS 4 MEMORY 5 HEAP 6 COMPILER 7 OS 8 DISK 9 NETWORK 0 STATE tab: more
- HEAP  machine 0 m0  line 2 of 5                                  │ after 229 steps
+ HEAP  machine 0 m0  line 2 of 5                                  │ after 227 steps
  OBJECTS  of shop.Till: 1
->- shop.Till@449696  made by 0/0/0 "main" at shop.Till.main:30, step 66
-     names = <java.util.ArrayList@449952>
+>- shop.Till@449536  made by 0/0/0 "main" at shop.Till.main:30, step 66
+     names = <java.util.ArrayList@449792>
      balance = 1
-     coins = <int[]@449976>
+     coins = <int[]@449816>
 
 
 
@@ -199,14 +199,14 @@ You can undo every move and run the program backwards. `1` returns to the source
 <!-- screen till: 1 N -->
 ```console
  1 SOURCE 2 THREADS 3 STEPS 4 MEMORY 5 HEAP 6 COMPILER 7 OS 8 DISK 9 NETWORK 0 STATE tab: more
- Till.java                                                        │ after 223 steps
+ Till.java                                                        │ after 221 steps
      7 public class Till {                                        │THREADS
      8     static int opened;                                     │▶ main
      9     private final List<String> names = new ArrayList<>();  │STACK
     10     private long balance;                                  │▶ shop.Till.pay:15
     11     private int[] coins = {1, 2, 5};                       │  shop.Till.main:32
     12                                                            │VARIABLES
-    13     void pay(String who, int amount) {                     │  this = shop.Till@449696
+    13     void pay(String who, int amount) {                     │  this = shop.Till@449536
     14         long before = balance;                             │  who = "main"
  ▶  15         balance = before + amount;                         │  amount = 1
     16                                                            │  before = 0
@@ -231,14 +231,14 @@ The program is back before the store, with `balance` at 0 in memory. `I` goes ba
 <!-- screen till: backspace -->
 ```console
  1 SOURCE 2 THREADS 3 STEPS 4 MEMORY 5 HEAP 6 COMPILER 7 OS 8 DISK 9 NETWORK 0 STATE tab: more
- Till.java                                                        │ after 229 steps
+ Till.java                                                        │ after 227 steps
      9     private final List<String> names = new ArrayList<>();  │THREADS
     10     private long balance;                                  │▶ main
     11     private int[] coins = {1, 2, 5};                       │STACK
     12                                                            │▶ shop.Till.pay:17
     13     void pay(String who, int amount) {                     │  shop.Till.main:32
     14         long before = balance;                             │VARIABLES
-    15         balance = before + amount;                         │  this = shop.Till@449696
+    15         balance = before + amount;                         │  this = shop.Till@449536
     16                                                            │  who = "main"
  ▶  17         names.add(who);                                    │  amount = 1
     18     }                                                      │  before = 0
@@ -263,14 +263,14 @@ The program is back before the store, with `balance` at 0 in memory. `I` goes ba
 <!-- screen till: :break Till.pay enter c -->
 ```console
  1 SOURCE 2 THREADS 3 STEPS 4 MEMORY 5 HEAP 6 COMPILER 7 OS 8 DISK 9 NETWORK 0 STATE tab: more
- Till.java                                                        │ after 273 steps
+ Till.java                                                        │ after 271 steps
      7 public class Till {                                        │THREADS
      8     static int opened;                                     │▶ main
      9     private final List<String> names = new ArrayList<>();  │STACK
     10     private long balance;                                  │▶ shop.Till.pay:14
     11     private int[] coins = {1, 2, 5};                       │  shop.Till.main:32
     12                                                            │VARIABLES
-    13     void pay(String who, int amount) {                     │  this = shop.Till@449696
+    13     void pay(String who, int amount) {                     │  this = shop.Till@449536
 ●▶  14         long before = balance;                             │  who = "main"
     15         balance = before + amount;                         │* amount = 2
     16                                                            │  opened = 1
@@ -295,7 +295,7 @@ The program is back before the store, with `balance` at 0 in memory. `I` goes ba
 <!-- screen till: K c n -->
 ```console
  1 SOURCE 2 THREADS 3 STEPS 4 MEMORY 5 HEAP 6 COMPILER 7 OS 8 DISK 9 NETWORK 0 STATE tab: more
- Till.java                                                        │ after 1019 steps
+ Till.java                                                        │ after 1015 steps
      9     private final List<String> names = new ArrayList<>();  │THREADS
     10     private long balance;                                  │▶ main
     11     private int[] coins = {1, 2, 5};                       │  other
@@ -303,7 +303,7 @@ The program is back before the store, with `balance` at 0 in memory. `I` goes ba
     13     void pay(String who, int amount) {                     │▶ shop.Till.pay:15
 ●   14         long before = balance;                             │  shop.Till.main:36
  ▶  15         balance = before + amount;                         │VARIABLES
-    16                                                            │  this = shop.Till@449696
+    16                                                            │  this = shop.Till@449536
     17         names.add(who);                                    │  who = "main"
     18     }                                                      │  amount = 100
     19                                                            │* before = 3
@@ -329,7 +329,7 @@ The debugger decides which thread runs, so you can force a race. `t` makes the n
 <!-- screen till: t a n n n -->
 ```console
  1 SOURCE 2 THREADS 3 STEPS 4 MEMORY 5 HEAP 6 COMPILER 7 OS 8 DISK 9 NETWORK 0 STATE tab: more
- Till.java                                                        │ after 1065 steps
+ Till.java                                                        │ after 1061 steps
      9     private final List<String> names = new ArrayList<>();  │THREADS
     10     private long balance;                                  │  main
     11     private int[] coins = {1, 2, 5};                       │▶ other
@@ -337,7 +337,7 @@ The debugger decides which thread runs, so you can force a race. `t` makes the n
     13     void pay(String who, int amount) {                     │▶ shop.Till.pay:15
 ●   14         long before = balance;                             │  shop.Till.lambda$main$0:34
  ▶  15         balance = before + amount;                         │VARIABLES
-    16                                                            │  this = shop.Till@449696
+    16                                                            │  this = shop.Till@449536
     17         names.add(who);                                    │  who = "other"
     18     }                                                      │  amount = 10
     19                                                            │* before = 3
@@ -359,7 +359,7 @@ Both threads have read 3, and neither has stored yet. `a` lets all threads run a
 <!-- screen till 100x18: a t 2 -->
 ```console
  1 SOURCE 2 THREADS 3 STEPS 4 MEMORY 5 HEAP 6 COMPILER 7 OS 8 DISK 9 NETWORK 0 STATE tab: more
- THREADS  machine 0 m0  line 2 of 12                              │ after 1065 steps
+ THREADS  machine 0 m0  line 2 of 12                              │ after 1061 steps
     ID     NAME   STATE     WAITS ON  HELD BY  STORES  AT
 >▶  0/0/0  main   RUNNABLE                     0       shop.Till.pay:15
 *   0/0/1  other  RUNNABLE                     0       shop.Till.pay:15
@@ -385,15 +385,15 @@ Pressing `Enter` on a row makes that thread the current one. The STEPS page (`3`
 <!-- screen till: 1 n :delete 0 enter c -->
 ```console
  1 SOURCE 2 THREADS 3 STEPS 4 MEMORY 5 HEAP 6 COMPILER 7 OS 8 DISK 9 NETWORK 0 STATE tab: more
- Till.java                                                        │ after 8387 steps
+ Till.java                                                        │ after 8309 steps
     30         Till till = new Till();                            │THREADS
     31         for (int i = 0; i < 3; i++) {                      │▶ main
     32             till.pay("main", i);                           │STACK
     33         }                                                  │▶ shop.Till.main:40
     34         Thread other = new Thread(() -> till.pay("other", …│VARIABLES
     35         other.start();                                     │  args = java.lang.String[0]
-    36         till.pay("main", 100);                             │  till = shop.Till@449696
-    37         other.join();                                      │  other = java.lang.Thread@450176
+    36         till.pay("main", 100);                             │  till = shop.Till@449536
+    37         other.join();                                      │  other = java.lang.Thread@450016
     38         refuses(-1);                                       │  opened = 1
     39         System.out.println(till.balance);                  │MEMORY
  ▶  40         throw new IllegalStateException("closed");         │  the same for every thread
@@ -406,7 +406,7 @@ Pressing `Enter` on a row makes that thread the current one. The STEPS page (`3`
 
  negative: -1
  13
- exception: java.lang.IllegalStateException@453288  |  main at shop.Till.main:40
+ exception: java.lang.IllegalStateException@453128  |  main at shop.Till.main:40
  n next  s into  o out  c continue  i step  r to cursor  b break  N,I,C back  ? keys  q quit
 ```
 
@@ -415,15 +415,15 @@ The program prints 13. The payments were 0, 1, 2, 100, and 10, so it should prin
 <!-- screen till: :who till.balance enter -->
 ```console
  1 SOURCE 2 THREADS 3 STEPS 4 MEMORY 5 HEAP 6 COMPILER 7 OS 8 DISK 9 NETWORK 0 STATE tab: more
- Till.java                                                        │ after 8387 steps
+ Till.java                                                        │ after 8309 steps
     30         Till till = new Till();                            │THREADS
     31         for (int i = 0; i < 3; i++) {                      │▶ main
     32             till.pay("main", i);                           │STACK
     33         }                                                  │▶ shop.Till.main:40
     34         Thread other = new Thread(() -> till.pay("other", …│VARIABLES
     35         other.start();                                     │  args = java.lang.String[0]
-    36         till.pay("main", 100);                             │  till = shop.Till@449696
-    37         other.join();                                      │  other = java.lang.Thread@450176
+    36         till.pay("main", 100);                             │  till = shop.Till@449536
+    37         other.join();                                      │  other = java.lang.Thread@450016
     38         refuses(-1);                                       │  opened = 1
     39         System.out.println(till.balance);                  │MEMORY
  ▶  40         throw new IllegalStateException("closed");         │  the same for every thread
@@ -435,8 +435,8 @@ The program prints 13. The payments were 0, 1, 2, 100, and 10, so it should prin
  negative: -1
  13
  > who till.balance
- till.balance = 13: stored by 0/0/1 "other" at shop.Till.pay:15, step 1233
- exception: java.lang.IllegalStateException@453288  |  main at shop.Till.main:40
+ till.balance = 13: stored by 0/0/1 "other" at shop.Till.pay:15, step 1229
+ exception: java.lang.IllegalStateException@453128  |  main at shop.Till.main:40
  n next  s into  o out  c continue  i step  r to cursor  b break  N,I,C back  ? keys  q quit
 ```
 
@@ -449,9 +449,9 @@ The thread `other` stored 3 + 10 after `main` had stored 3 + 100.
 <!-- screen till: k -->
 ```console
  1 SOURCE 2 THREADS 3 STEPS 4 MEMORY 5 HEAP 6 COMPILER 7 OS 8 DISK 9 NETWORK 0 STATE tab: more
- KEPT  line 2 of 2                                                │ after 8387 steps
- KEPT MOMENTS  now after 8387 steps
->1  after 273 steps
+ KEPT  line 2 of 2                                                │ after 8309 steps
+ KEPT MOMENTS  now after 8309 steps
+>1  after 271 steps
 
 
 
@@ -469,8 +469,8 @@ The thread `other` stored 3 + 10 after `main` had stored 3 + 100.
  negative: -1
  13
  > who till.balance
- till.balance = 13: stored by 0/0/1 "other" at shop.Till.pay:15, step 1233
- exception: java.lang.IllegalStateException@453288  |  main at shop.Till.main:40
+ till.balance = 13: stored by 0/0/1 "other" at shop.Till.pay:15, step 1229
+ exception: java.lang.IllegalStateException@453128  |  main at shop.Till.main:40
  enter go back to it  K keep this moment  k, esc close  ? keys  q quit
 ```
 
@@ -479,14 +479,14 @@ The thread `other` stored 3 + 10 after `main` had stored 3 + 100.
 <!-- screen till: enter :watch Till.balance enter c -->
 ```console
  1 SOURCE 2 THREADS 3 STEPS 4 MEMORY 5 HEAP 6 COMPILER 7 OS 8 DISK 9 NETWORK 0 STATE tab: more
- Till.java                                                        │ after 281 steps
+ Till.java                                                        │ after 279 steps
      9     private final List<String> names = new ArrayList<>();  │THREADS
     10     private long balance;                                  │▶ main
     11     private int[] coins = {1, 2, 5};                       │STACK
     12                                                            │▶ shop.Till.pay:15
     13     void pay(String who, int amount) {                     │  shop.Till.main:32
     14         long before = balance;                             │VARIABLES
- ▶  15         balance = before + amount;                         │  this = shop.Till@449696
+ ▶  15         balance = before + amount;                         │  this = shop.Till@449536
     16                                                            │  who = "main"
     17         names.add(who);                                    │  amount = 2
     18     }                                                      │* before = 1
@@ -494,13 +494,13 @@ The thread `other` stored 3 + 10 after `main` had stored 3 + 100.
     20     static void refuses(int amount) {                      │MEMORY
     21         try {                                              │  the same for every thread
 ──────────────────────────────────────────────────────────────────┴─────────────────────────────────
- till.balance = 13: stored by 0/0/1 "other" at shop.Till.pay:15, step 1233
+ till.balance = 13: stored by 0/0/1 "other" at shop.Till.pay:15, step 1229
  > restore 1
  main at shop.Till.pay:14: own Local(0)
  > watch Till.balance
  0 store Till.balance
  1 swap Till.balance
- breakpoint: store Till.balance  |  main at shop.Till.pay:15  |  next: store shop.Till@449696.balan…
+ breakpoint: store Till.balance  |  main at shop.Till.pay:15  |  next: store shop.Till@449536.balan…
  n next  s into  o out  c continue  i step  r to cursor  b break  N,I,C back  ? keys  q quit
 ```
 
@@ -513,12 +513,12 @@ The status line names the watch and the store that the thread is about to execut
 <!-- screen till: F -->
 ```console
  1 SOURCE 2 THREADS 3 STEPS 4 MEMORY 5 HEAP 6 COMPILER 7 OS 8 DISK 9 NETWORK 0 STATE tab: more
- FAULTS  that can be done now  line 2 of 5                        │ after 281 steps
+ FAULTS  that can be done now  line 2 of 5                        │ after 279 steps
  PROCESS  a signal, or the end
->  signal 0/0/15  it gets a signal
-   kill 0/0       somebody kills it
+>  signal 0/0/15  the process receives the signal
+   kill 0/0       the process is killed (SIGKILL)
  MACHINE  the power
-   power 0        the power fails
+   power 0        power failure
 
 
 
@@ -528,13 +528,13 @@ The status line names the watch and the store that the thread is about to execut
 
 
 ────────────────────────────────────────────────────────────────────────────────────────────────────
- till.balance = 13: stored by 0/0/1 "other" at shop.Till.pay:15, step 1233
+ till.balance = 13: stored by 0/0/1 "other" at shop.Till.pay:15, step 1229
  > restore 1
  main at shop.Till.pay:14: own Local(0)
  > watch Till.balance
  0 store Till.balance
  1 swap Till.balance
- breakpoint: store Till.balance  |  main at shop.Till.pay:15  |  next: store shop.Till@449696.balan…
+ breakpoint: store Till.balance  |  main at shop.Till.pay:15  |  next: store shop.Till@449536.balan…
  enter do the fault  F, esc close  n,s,o,c,i go  N,I,C back  bksp undo  t thread  ? keys  q quit
 ```
 
@@ -543,12 +543,12 @@ The status line names the watch and the store that the thread is about to execut
 <!-- screen till: end enter -->
 ```console
  1 SOURCE 2 THREADS 3 STEPS 4 MEMORY 5 HEAP 6 COMPILER 7 OS 8 DISK 9 NETWORK 0 STATE tab: more
- FAULTS  that can be done now  line 5 of 5                        │ after 282 steps
+ FAULTS  that can be done now  line 5 of 5                        │ after 280 steps
  PROCESS  a signal, or the end
-   signal 0/0/15  it gets a signal
-   kill 0/0       somebody kills it
+   signal 0/0/15  the process receives the signal
+   kill 0/0       the process is killed (SIGKILL)
  MACHINE  the power
->  power 0        the power fails
+>  power 0        power failure
 
 
 
@@ -563,8 +563,8 @@ The status line names the watch and the store that the thread is about to execut
  0 store Till.balance
  1 swap Till.balance
  > faults power 0
- did: power 0 the power fails
- step  |  0/0/0 not begun yet  |  did: power 0 the power fails  |  next: begins
+ did: power 0 power failure
+ step  |  0/0/0 not begun yet  |  did: power 0 power failure  |  next: begins
  enter do the fault  F, esc close  n,s,o,c,i go  N,I,C back  bksp undo  t thread  ? keys  q quit
 ```
 
@@ -573,14 +573,14 @@ The power fails and the machine restarts. The program starts again, and its firs
 <!-- screen till: backspace escape -->
 ```console
  1 SOURCE 2 THREADS 3 STEPS 4 MEMORY 5 HEAP 6 COMPILER 7 OS 8 DISK 9 NETWORK 0 STATE tab: more
- Till.java                                                        │ after 281 steps
+ Till.java                                                        │ after 279 steps
      9     private final List<String> names = new ArrayList<>();  │THREADS
     10     private long balance;                                  │▶ main
     11     private int[] coins = {1, 2, 5};                       │STACK
     12                                                            │▶ shop.Till.pay:15
     13     void pay(String who, int amount) {                     │  shop.Till.main:32
     14         long before = balance;                             │VARIABLES
- ▶  15         balance = before + amount;                         │  this = shop.Till@449696
+ ▶  15         balance = before + amount;                         │  this = shop.Till@449536
     16                                                            │  who = "main"
     17         names.add(who);                                    │  amount = 2
     18     }                                                      │* before = 1
@@ -591,10 +591,10 @@ The power fails and the machine restarts. The program starts again, and its firs
  0 store Till.balance
  1 swap Till.balance
  > faults power 0
- did: power 0 the power fails
+ did: power 0 power failure
  > back
- main at shop.Till.pay:15: store shop.Till@449696.balance = 3
- step  |  main at shop.Till.pay:15  |  next: store shop.Till@449696.balance = 3
+ main at shop.Till.pay:15: store shop.Till@449536.balance = 3
+ step  |  main at shop.Till.pay:15  |  next: store shop.Till@449536.balance = 3
  n next  s into  o out  c continue  i step  r to cursor  b break  N,I,C back  ? keys  q quit
 ```
 
@@ -613,7 +613,7 @@ python3 -m determino --source tests/guests/debugged -cp tests/guests/debugged/fi
 <!-- screen embrace: c :why enter -->
 ```console
  1 SOURCE 2 THREADS 3 STEPS 4 MEMORY 5 HEAP 6 COMPILER 7 OS 8 DISK 9 NETWORK 0 STATE tab: more
- Embrace.java                                                     │ after 15621 steps
+ Embrace.java                                                     │ after 15579 steps
      6                                                            │THREADS
      7     static void takes(Object own, Object other) {          │  DestroyJavaVM
      8         synchronized (own) {                               │▶ one
@@ -622,8 +622,8 @@ python3 -m determino --source tests/guests/debugged -cp tests/guests/debugged/fi
     11                 Thread.yield();                            │▶ Embrace.takes:13
     12             }                                              │  Embrace.lambda$main$0:22
  ▶  13             synchronized (other) {                         │VARIABLES
-    14                 System.out.println("never");               │  own = java.lang.Object@449912
-    15             }                                              │  other = java.lang.Object@449928
+    14                 System.out.println("never");               │  own = java.lang.Object@449752
+    15             }                                              │  other = java.lang.Object@449768
     16         }                                                  │  both = java.util.concurrent.Co…
     17     }                                                      │MEMORY
     18                                                            │  the same for every thread
@@ -631,10 +631,10 @@ python3 -m determino --source tests/guests/debugged -cp tests/guests/debugged/fi
 ──────────────────────────────────────────────────────────────────┴─────────────────────────────────
  begins with
  > why
- deadlock: 0/0/1 "one", 0/0/2 "two" wait for one another
-   0/0/1 "one" BLOCKED on java.lang.Object@449928, held by 0/0/2 "two"
-   0/0/2 "two" BLOCKED on java.lang.Object@449912, held by 0/0/1 "one"
- deadlock: 0/0/1 "one", 0/0/2 "two" wait for one another  |  one at Embrace.takes:13  |  next: lock…
+ deadlock: 0/0/1 "one", 0/0/2 "two" are waiting for each other
+   0/0/1 "one" BLOCKED on java.lang.Object@449768, held by 0/0/2 "two"
+   0/0/2 "two" BLOCKED on java.lang.Object@449752, held by 0/0/1 "one"
+ deadlock: 0/0/1 "one", 0/0/2 "two" are waiting for each other  |  one at Embrace.takes:13  |  next…
  n next  s into  o out  c continue  i step  r to cursor  b break  N,I,C back  ? keys  q quit
 ```
 
@@ -643,18 +643,18 @@ The status line reports the deadlock, and the source shows where thread `one` is
 <!-- screen embrace 100x14: 2 -->
 ```console
  1 SOURCE 2 THREADS 3 STEPS 4 MEMORY 5 HEAP 6 COMPILER 7 OS 8 DISK 9 NETWORK 0 STATE tab: more
- THREADS  machine 0 m0  line 3 of 17                              │ after 15621 steps
+ THREADS  machine 0 m0  line 3 of 17                              │ after 15579 steps
     ID     NAME           STATE     WAITS ON                 HELD BY    STORES  AT
 *   0/0/0  DestroyJavaVM  RUNNABLE                                      0       the JVM's end
->▶  0/0/1  one            BLOCKED   java.lang.Object@449928  0/0/2 two  0       Embrace.takes:13
-*   0/0/2  two            BLOCKED   java.lang.Object@449912  0/0/1 one  0       Embrace.takes:13
- STACK of 0/0/1 one  next: lock java.lang.Object@449928
+>▶  0/0/1  one            BLOCKED   java.lang.Object@449768  0/0/2 two  0       Embrace.takes:13
+*   0/0/2  two            BLOCKED   java.lang.Object@449752  0/0/1 one  0       Embrace.takes:13
+ STACK of 0/0/1 one  next: lock java.lang.Object@449768
 ────────────────────────────────────────────────────────────────────────────────────────────────────
  > why
- deadlock: 0/0/1 "one", 0/0/2 "two" wait for one another
-   0/0/1 "one" BLOCKED on java.lang.Object@449928, held by 0/0/2 "two"
-   0/0/2 "two" BLOCKED on java.lang.Object@449912, held by 0/0/1 "one"
- deadlock: 0/0/1 "one", 0/0/2 "two" wait for one another  |  one at Embrace.takes:13  |  next: lock…
+ deadlock: 0/0/1 "one", 0/0/2 "two" are waiting for each other
+   0/0/1 "one" BLOCKED on java.lang.Object@449768, held by 0/0/2 "two"
+   0/0/2 "two" BLOCKED on java.lang.Object@449752, held by 0/0/1 "one"
+ deadlock: 0/0/1 "one", 0/0/2 "two" are waiting for each other  |  one at Embrace.takes:13  |  next…
  enter make current  n,s,o,c,i go  N,I,C back  bksp undo  t thread  M machine  ? keys  q quit
 ```
 

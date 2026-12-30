@@ -115,7 +115,7 @@ class Served(unittest.TestCase):
         d.command("go")
         # The program is over. That the played server still waits is no rest of threads that nothing wakes.
         self.assertEqual([line.replace("\r", "") for line in said[1:]],
-                         ["machine 1: the program ended with 0", "console 1| answer: here"], said)
+                         ["machine 1: the program exited with 0", "console 1| answer: here"], said)
 
     def test_a_copy_and_the_debugger_that_goes_back_have_the_server_played_on(self):
         from determino.debugger import Debugger
@@ -139,7 +139,7 @@ class Served(unittest.TestCase):
         d.command("go")
         self.assertEqual(console(d.world), "answer: here\n")
         # In itself such a world does not go back: the script's own state would stay where it is.
-        with self.assertRaisesRegex(ValueError, "does not go back in itself"):
+        with self.assertRaisesRegex(ValueError, "cannot rewind"):
             d.world.undo()
 
     def test_a_process_that_waits_is_woken_by_a_step_of_its_own_and_the_run_calls_what_is_attached(self):

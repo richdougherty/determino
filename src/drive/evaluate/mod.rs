@@ -65,7 +65,7 @@ impl World {
         names: &[(String, Given)],
     ) -> Result<Evaluated, String> {
         let expression = parse(text)?;
-        let (method, slots) = self.frame(who, call).ok_or("the thread isn't in such a call")?;
+        let (method, slots) = self.frame(who, call).ok_or("thread is not in that call")?;
         let before = self.clone();
         let mut e = Evaluator { world: self, who, call, method, this: None, names };
         let is_static = {
@@ -181,7 +181,7 @@ fn calculated(sign: &str, l: u8, a: i64, b: i64) -> Read<V> {
             "<=" => truth(x <= y),
             ">" => truth(x > y),
             ">=" => truth(x >= y),
-            _ => Err(format!("{sign} doesn't go with a {}", name_of(l))),
+            _ => Err(format!("{sign} cannot be applied to {}", name_of(l))),
         };
     }
     if b == 0 && matches!(sign, "/" | "%") {
@@ -202,14 +202,14 @@ fn calculated(sign: &str, l: u8, a: i64, b: i64) -> Read<V> {
         "<=" => return truth(a <= b),
         ">" => return truth(a > b),
         ">=" => return truth(a >= b),
-        _ => return Err(format!("{sign} doesn't go with numbers")),
+        _ => return Err(format!("{sign} cannot be applied to numbers")),
     };
     Ok(V::Primitive(l, converted(b'J', v, l)))
 }
 
 impl Evaluator<'_> {
     fn process(&self) -> Read<&Process> {
-        self.world.process_of((self.who.0, self.who.1)).ok_or_else(|| "there is no such process".into())
+        self.world.process_of((self.who.0, self.who.1)).ok_or_else(|| "no such process".into())
     }
 
     fn jvm(&self) -> Read<&Jvm> {
@@ -217,7 +217,7 @@ impl Evaluator<'_> {
     }
 
     fn class_of(&self, object: i64) -> Read<u32> {
-        self.jvm()?.object(object).map(|o| o.class).map_err(|_| format!("no object is at {object}"))
+        self.jvm()?.object(object).map(|o| o.class).map_err(|_| format!("no object at {object}"))
     }
 
     /// A value's type as it is told.
@@ -254,14 +254,14 @@ impl Evaluator<'_> {
                 Some(o) => Ok(o),
                 None => self.world.makes_text((self.who.0, self.who.1), &t),
             },
-            v => Err(format!("{} is no object", self.type_of(&v))),
+            v => Err(format!("{} is not an object", self.type_of(&v))),
         }
     }
 
     /// What is in memory, by its type.
     fn loaded(&self, at: u64) -> Read<V> {
         let process = self.process()?;
-        let place = self.jvm()?.typed(at).ok_or("no field and no element is there")?;
+        let place = self.jvm()?.typed(at).ok_or("no such field or element")?;
         let size = place.each.size();
         let order = if place.is_volatile { Order::Volatile } else { Order::Plain };
         let seen = process.memory.may_load(self.who.2, place.at, size, order, place.base);
@@ -285,11 +285,11 @@ impl Evaluator<'_> {
                 let i = self.value(i)?;
                 let (l, i) = self.primitive(i)?;
                 if !widens(l, b'I') {
-                    return Err(format!("an index is an int, not a {}", name_of(l)));
+                    return Err(format!("index must be an int, not {}", name_of(l)));
                 }
                 let jvm = self.jvm()?;
                 let Some(&crate::jvm::Kind::Array(n)) = jvm.object(object).ok().map(|o| &o.kind) else {
-                    return Err(format!("{} is no array", self.type_of(&V::Object(object))));
+                    return Err(format!("{} is not an array", self.type_of(&V::Object(object))));
                 };
                 if !(0..n as i64).contains(&i) {
                     let text = format!("Index {i} out of bounds for length {n}");
@@ -343,7 +343,7 @@ impl Evaluator<'_> {
         let v = self.value(e)?;
         match self.primitive(v)? {
             (b'Z', v) => Ok(v != 0),
-            (l, _) => Err(format!("a condition is a boolean, not a {}", name_of(l))),
+            (l, _) => Err(format!("condition must be a boolean, not {}", name_of(l))),
         }
     }
 
@@ -362,15 +362,15 @@ impl Evaluator<'_> {
                 let class = self.class_of(o)?;
                 let name = &self.jvm()?.classes[class as usize].name;
                 let Some((_, l)) = BOXES.iter().find(|b| *b.0 == **name) else {
-                    return Err(format!("{} is no number and no boolean", told(name)));
+                    return Err(format!("{} is not a number or a boolean", told(name)));
                 };
-                let at = self.jvm()?.address_in(o, "value").ok_or("the box has no value")?;
+                let at = self.jvm()?.address_in(o, "value").ok_or("wrapper object has no value")?;
                 match self.loaded(at)? {
                     V::Primitive(_, v) => Ok((*l, v)),
-                    _ => Err("the box has no value".into()),
+                    _ => Err("wrapper object has no value".into()),
                 }
             }
-            v => Err(format!("{} is no number and no boolean", self.type_of(&v))),
+            v => Err(format!("{} is not a number or a boolean", self.type_of(&v))),
         }
     }
 
@@ -380,12 +380,12 @@ impl Evaluator<'_> {
         if sign == '!' {
             return match l {
                 b'Z' => Ok(V::Primitive(l, (v == 0) as i64)),
-                _ => Err(format!("! doesn't go with a {}", name_of(l))),
+                _ => Err(format!("! cannot be applied to {}", name_of(l))),
             };
         }
         let to = if matches!(l, b'B' | b'S' | b'C') { b'I' } else { l };
         match (sign, to) {
-            (_, b'Z') | ('~', b'F' | b'D') => Err(format!("{sign} doesn't go with a {}", name_of(l))),
+            (_, b'Z') | ('~', b'F' | b'D') => Err(format!("{sign} cannot be applied to {}", name_of(l))),
             ('+', _) => Ok(V::Primitive(to, v)),
             ('~', _) => Ok(V::Primitive(to, !v)),
             (_, b'F') => Ok(V::Primitive(to, (-f32::from_bits(v as u32)).to_bits() as i64)),
@@ -408,7 +408,7 @@ impl Evaluator<'_> {
             return Ok(V::Primitive(b'Z', (same == (sign == "==")) as i64));
         }
         let ((la, a), (lb, b)) = (self.primitive(a)?, self.primitive(b)?);
-        let wrong = || Err(format!("{sign} doesn't go with a {} and a {}", name_of(la), name_of(lb)));
+        let wrong = || Err(format!("{sign} cannot be applied to {} and {}", name_of(la), name_of(lb)));
         if la == b'Z' || lb == b'Z' {
             return match sign {
                 "&" | "|" | "^" | "==" | "!=" if la == lb => match calculated(sign, b'I', a, b)? {
@@ -451,14 +451,14 @@ impl Evaluator<'_> {
                 None => ("Ljava/lang/Object;".to_string(), V::Object(o)),
             },
             V::Primitive(l, v) => ((l as char).to_string(), V::Primitive(l, v)),
-            V::Void => return Err("void has no text".into()),
+            V::Void => return Err("void has no string representation".into()),
         };
         let name = format!("java/lang/String.valueOf({descriptor})Ljava/lang/String;");
-        let m = self.jvm()?.methods.iter().position(|m| *m.name == *name).ok_or("String.valueOf isn't there")?;
+        let m = self.jvm()?.methods.iter().position(|m| *m.name == *name).ok_or("String.valueOf not found")?;
         match self.invoke(m as u32, On::Nothing, vec![v])? {
             V::Object(0) => Ok("null".into()),
-            V::Object(o) => self.java_text(o)?.ok_or_else(|| "its text is no String".into()),
-            v => Err(format!("its text is a {}", self.type_of(&v))),
+            V::Object(o) => self.java_text(o)?.ok_or_else(|| "string representation is not a String".into()),
+            v => Err(format!("string representation is a {}", self.type_of(&v))),
         }
     }
 
@@ -472,7 +472,7 @@ impl Evaluator<'_> {
             let (l, v) = self.primitive(v)?;
             return match (l, to) {
                 (b'Z', b'Z') => Ok(V::Primitive(to, v)),
-                (b'Z', _) | (_, b'Z') => Err(format!("a {} can't be cast to {name}", name_of(l))),
+                (b'Z', _) | (_, b'Z') => Err(format!("{} cannot be cast to {name}", name_of(l))),
                 _ => Ok(V::Primitive(to, converted(l, v, to))),
             };
         }
@@ -519,11 +519,11 @@ impl Evaluator<'_> {
     }
 
     fn boxed(&mut self, l: u8, v: V) -> Read<V> {
-        let class = BOXES.iter().find(|b| b.1 == l).ok_or("void has no box")?.0;
+        let class = BOXES.iter().find(|b| b.1 == l).ok_or("void cannot be boxed")?.0;
         let name = format!("{class}.valueOf({})L{class};", l as char);
         self.loads(&shown(class))?;
         let m = self.jvm()?.methods.iter().position(|m| *m.name == *name);
-        let m = m.ok_or_else(|| format!("{} isn't loaded yet", shown(class)))?;
+        let m = m.ok_or_else(|| format!("{} is not loaded yet", shown(class)))?;
         self.invoke(m as u32, On::Nothing, vec![v])
     }
 
@@ -581,7 +581,7 @@ impl Evaluator<'_> {
         let above = c.above.into_iter().chain(c.interfaces.iter().copied());
         if let Some(f) = c.statics.iter().find(|f| f.name == name) {
             if c.statics_at == 0 {
-                return Err(format!("{} isn't initialized yet", told(&c.name)));
+                return Err(format!("{} is not initialized yet", told(&c.name)));
             }
             return self.loaded(c.statics_at + f.at as u64).map(Some);
         }
@@ -638,9 +638,9 @@ impl Evaluator<'_> {
             return Ok(*c);
         }
         let by = "java/lang/Class.forName(Ljava/lang/String;)Ljava/lang/Class;";
-        let m = self.jvm()?.methods.iter().position(|m| *m.name == *by).ok_or("Class.forName isn't there")?;
+        let m = self.jvm()?.methods.iter().position(|m| *m.name == *by).ok_or("Class.forName not found")?;
         self.invoke(m as u32, On::Nothing, vec![V::Text(name.into())])?;
-        self.jvm()?.class_names.get(&*slashed).copied().ok_or_else(|| format!("{name} can't be loaded"))
+        self.jvm()?.class_names.get(&*slashed).copied().ok_or_else(|| format!("{name} cannot be loaded"))
     }
 
     fn target(&mut self, e: &Expression) -> Read<Target> {
@@ -703,7 +703,7 @@ impl Evaluator<'_> {
             return self.this.map(|o| Some(V::Object(o))).ok_or_else(|| "there is no this in a static method".into());
         }
         let calls = self.world.calls(self.who);
-        let here = calls.get(self.call).ok_or("the thread isn't in such a call")?;
+        let here = calls.get(self.call).ok_or("thread is not in that call")?;
         if let Some(i) = here.names.iter().position(|n| n.0 == name) {
             let v = here.locals.get(here.names[i].1 as usize).copied().unwrap_or(0);
             return Ok(Some(by_descriptor(&here.descriptors[i], v)));
@@ -744,7 +744,7 @@ impl Evaluator<'_> {
         match self.target(on)? {
             Target::Value(v) => {
                 if let V::Primitive(l, _) = v {
-                    return Err(format!("a {} has no methods", name_of(l)));
+                    return Err(format!("{} has no methods", name_of(l)));
                 }
                 let o = self.not_null(v, &format!("{name}()"))?;
                 let given = self.all(given)?;
@@ -807,7 +807,7 @@ impl Evaluator<'_> {
             (V::Object(o), false) => self.is_by_descriptor(self.class_of(*o)?, descriptor)?,
             (V::Text(_), true) => false,
             (V::Text(_), false) => {
-                let c = self.jvm()?.class_names.get("java/lang/String").ok_or("String isn't loaded")?;
+                let c = self.jvm()?.class_names.get("java/lang/String").ok_or("String is not loaded")?;
                 self.is_by_descriptor(*c, descriptor)?
             }
         })
@@ -896,7 +896,7 @@ impl Evaluator<'_> {
             return self.invoke(m, on, ready);
         }
         let types: Vec<_> = given.iter().map(|v| self.type_of(v)).collect();
-        Err(format!("no {shown_name} takes ({})", types.join(", ")))
+        Err(format!("no overload of {shown_name} takes ({})", types.join(", ")))
     }
 
     /// The value as a parameter of this type has it: it fits.
@@ -923,16 +923,16 @@ impl Evaluator<'_> {
             .ok_or("java.lang.reflect.Array isn't loaded yet")?;
         let each = &descriptor[1..];
         let name = each.strip_prefix('L').and_then(|d| d.strip_suffix(';')).unwrap_or(each);
-        let c = *self.jvm()?.class_names.get(name).ok_or("arrays of numbers can't be made here")?;
+        let c = *self.jvm()?.class_names.get(name).ok_or("primitive numeric arrays cannot be allocated here")?;
         let process = &mut self.world.machines[of.0 as usize].processes[of.1 as usize];
         let crate::os::Program::Jvm(jvm) = &mut process.program else { return Err("there is no JVM".into()) };
         let mirror = jvm.mirror(c);
         let V::Object(array) = self.invoke(m as u32, On::Nothing, vec![V::Object(mirror), V::Primitive(b'I', list)])?
         else {
-            return Err("no array was made".into());
+            return Err("array allocation failed".into());
         };
         for (i, v) in all.into_iter().enumerate() {
-            let V::Object(o) = v else { return Err("arrays of numbers can't be made here".into()) };
+            let V::Object(o) = v else { return Err("primitive numeric arrays cannot be allocated here".into()) };
             let at = self.jvm()?.address_in(array, &i.to_string()).ok_or("no such element")?;
             self.world.change(of, at, Given::Value(Value::Reference(o)))?;
         }
@@ -974,7 +974,7 @@ impl Evaluator<'_> {
                 Err(format!("{called} can't be called while the thread is waiting or within an operation"))
             }
             Err(NotInvoked::Unfinished(why)) => Err(format!(
-                "{called} doesn't return with the other threads stopped{}",
+                "{called} did not return while other threads were suspended{}",
                 why.map_or(String::new(), |w| format!(": {w}"))
             )),
         }

@@ -85,7 +85,7 @@ The debugger checks each class, field, and method name against the loaded classe
 > watch Till.balanse
 Till has no field balanse; near matches: balance
 > break Til.pay
-no class Til is loaded or on the class path; near matches: Till
+class Til is not loaded or on the class path; near matches: Till
 ```
 
 The debugger accepts a JDK class that is not loaded yet, and says that it did not check its fields and methods.
@@ -97,7 +97,7 @@ When `go` ends because nothing more can happen, the debugger says why. Here two 
 ```console
 > go
 after 2406 steps, nothing more can happen
-deadlock: 0/0/1 "left-first", 0/0/2 "right-first" wait for one another
+deadlock: 0/0/1 "left-first", 0/0/2 "right-first" are waiting for each other
   0/0/1 "left-first" BLOCKED on java.lang.Object@449776, held by 0/0/2 "right-first"
   0/0/2 "right-first" BLOCKED on java.lang.Object@449760, held by 0/0/1 "left-first"
 ```
@@ -106,12 +106,12 @@ deadlock: 0/0/1 "left-first", 0/0/2 "right-first" wait for one another
 
 | Line | Meaning |
 |---|---|
-| `a thread can go` | The run can continue. After `go` this happens only when a thread is held |
-| `over: no thread is left` | The program has ended |
-| `deadlock: ...` | These threads wait for one another in a circle, for monitors or `java.util.concurrent` locks |
-| `only time is left: ...` | Every thread waits, and a wait ends when time advances. `tick` or `go` without `hold time` continues |
-| `no thread can go; left to do: ...` | Only steps of the machine remain: buffered stores, packets, disk writes. `do STEP` executes one |
-| `threads wait for what nothing here brings` | Threads wait for input, a peer, or a `notify` that no thread can send |
+| `a thread can continue` | The run can continue. After `go` this happens only when a thread is held |
+| `done: no threads remaining` | The program has ended |
+| `deadlock: ...` | These threads are waiting for each other in a circle, for monitors or `java.util.concurrent` locks |
+| `only timed waits remain: ...` | Every thread waits, and a wait ends when time advances. `tick` or `go` without `hold time` continues |
+| `no runnable threads; pending: ...` | Only steps of the machine remain: buffered stores, packets, disk writes. `do STEP` executes one |
+| `blocked: the threads wait for events that nothing in this world can cause` | Threads wait for input, a peer, or a `notify` that no thread can send |
 
 Each following line names a waiting thread, its state as `Thread.State` names it, the monitor or lock it waits on, and the thread that holds it.
 
@@ -294,7 +294,7 @@ Starting from the end of the tutorial program:
 ```text
 > go
 after 6033 steps, nothing more can happen
-machine 0: the program ended with 0
+machine 0: the program exited with 0
 console 0| left: 20
 > rgo store Till.balance
 Ann at Till.pay:6: store Till.balance = 20
@@ -359,16 +359,16 @@ You can undo any of these commands with `back`. They also work in the [VS Code](
 > until Till.pay:6
 > faults
 THREAD
-  1  wake 0/0/0     its wait is over for no reason
+  1  wake 0/0/0     spurious wakeup
 PROCESS
-  2  signal 0/0/15  it gets a signal
-  3  kill 0/0       somebody kills it
+  2  signal 0/0/15  the process receives the signal
+  3  kill 0/0       the process is killed (SIGKILL)
 MACHINE
-  4  power 0        the power fails
+  4  power 0        power failure
 > faults kill 0/0
-did: kill 0/0 somebody kills it
+did: kill 0/0 the process is killed (SIGKILL)
 > why
-over: no thread is left
+done: no threads remaining
 > back
 ```
 
@@ -477,16 +477,16 @@ After each move, the lines that differ from the stop before are highlighted: in 
  NETWORK  packets, connections and links
 >  lose 1         from 10.0.0.2:7000 to 10.0.0.1:7000 "\u{1}"
    lose 2         from 10.0.0.2:7000 to 10.0.0.1:7000 "\u{2}"
-   mend 0/1       what machine 0 sends gets to machine 1 again
-   cut 1/0        nothing gets from machine 1 to machine 0
+   mend 0/1       packets from machine 0 reach machine 1 again
+   cut 1/0        no packets from machine 1 reach machine 0
  THREAD  a wait that ends, a call or an object that fails
-   wake 0/0/1     its wait is over for no reason
+   wake 0/0/1     spurious wakeup
  PROCESS  a signal, or the end
-   signal 0/0/15  it gets a signal
-   kill 0/0       somebody kills it
+   signal 0/0/15  the process receives the signal
+   kill 0/0       the process is killed (SIGKILL)
  MACHINE  the power
-   power 0        the power fails
-   power 1        the power fails
+   power 0        power failure
+   power 1        power failure
 ```
 
 After a fault, NETWORK and DISK show its effect. A cut link reads `link 0 m0 to 1 m1: cut`, and a datagram that it holds reads `held by the cut link`. A lost datagram is gone from the page. Lines that the fault changed are highlighted.
@@ -507,7 +507,7 @@ There is no key that steps backwards into or out of a call. `a` switches between
 
 While a program runs, the status line counts its steps: `running: 4000000 steps so far`. `p`, `Esc`, or `Ctrl-C` pauses it, and the status line reads `paused after 4000000 steps`. The debugger looks for the key every two million steps, which is a fraction of a second. `Backspace` after a pause goes back to before the whole run.
 
-A move that is refused changes nothing and leaves nothing to undo: `Backspace` after it undoes the move before. At the start of the session `Backspace` answers `nothing to go back over: this is where the session began`.
+A move that is refused changes nothing and leaves nothing to undo: `Backspace` after it undoes the move before. At the start of the session `Backspace` answers `already at the start of the session`.
 
 Other keys:
 

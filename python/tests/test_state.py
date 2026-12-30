@@ -33,11 +33,11 @@ class State(unittest.TestCase):
 
     def test_a_path_that_leads_nowhere_names_what_is_there(self):
         w, m = world("Buffers")
-        with self.assertRaisesRegex(ValueError, "nothing named `engines` at the top; there: machines, network, real, outside"):
+        with self.assertRaisesRegex(ValueError, "no entry `engines` at the top; entries: machines, network, real, outside"):
             w.state("engines")
-        with self.assertRaisesRegex(ValueError, "nothing named `3` at machines; there: 0"):
+        with self.assertRaisesRegex(ValueError, "no entry `3` at machines; entries: 0"):
             w.state("machines/3/name")
-        with self.assertRaisesRegex(ValueError, "machines/0/name is a text: nothing is in it"):
+        with self.assertRaisesRegex(ValueError, "machines/0/name is a text: empty"):
             w.state("machines/0/name/first")
 
     def test_a_part_of_the_state_has_the_name_that_an_operating_system_gives_it(self):
@@ -54,7 +54,7 @@ class State(unittest.TestCase):
         buffers = w.state("machines/0/processes/0/memory/backend/StoreBuffers", 3)
         self.assertEqual([len(b) for b in buffers], [0, 1])
         self.assertEqual(buffers[1][0]["value"], 1)
-        self.assertIn("waits in thread 1's buffer: Buffers.x = 1", m.look("stores"))
+        self.assertIn("queued in thread 1's store buffer: Buffers.x = 1", m.look("stores"))
 
     def test_each_component_is_text(self):
         w, m = world("Buffers", memory="x86")
@@ -64,7 +64,7 @@ class State(unittest.TestCase):
             self.assertIsInstance(m.look(component), str)
         self.assertRegex(m.look("machines"), r"machine 0 m0: \w+, 10\.0\.0\.1, 1 of 1 processes running, 1 threads")
         self.assertIn("process 0/0: pid 1, java Buffers (HotSpot, JDK ", m.look("os"))
-        self.assertIn("process 0/0: amd64, memory model x86, 4 processors reported to Java", m.look("processors"))
+        self.assertIn("process 0/0: amd64, memory model x86, 4 available processors reported to JVM", m.look("processors"))
         self.assertRegex(m.look("heap"), r"\n +\d+ +\d+  java.lang.String\n")
         self.assertIn("0 methods compiled", m.look("compiler"))
 
@@ -97,7 +97,7 @@ class Commands(unittest.TestCase):
         counter = self.say("state machines/0/counter").splitlines()
         self.assertRegex("\n".join(counter[:2]), r"^cycles: (\d+)\nhertz: \1$")
         self.assertIn("  counter: 4 entries", self.say("state machines 2").splitlines())
-        self.assertIn("nothing named `nothing` at the top", self.say("state nothing"))
+        self.assertIn("no entry `nothing` at the top", self.say("state nothing"))
         self.assertRegex(self.say("state machines/0/processes/0/program/Jvm/objects"), r"^\d+ entries, of which the first:\n  0: 3 entries\n")
 
     def test_look_shows_the_new_components(self):

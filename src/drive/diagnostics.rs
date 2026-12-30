@@ -16,7 +16,11 @@ impl World {
         for w in self.waits() {
             let (Some(owner), Some(on)) = (w.owner, w.on) else { continue };
             if self.is_held(run, owner) && !self.is_held(run, w.who) {
-                all.push(format!("{} waits for {on}, held by {}, which does not run", name(w.who), name(owner)));
+                all.push(format!(
+                    "{} is waiting for {on}, held by {}, which is not runnable",
+                    name(w.who),
+                    name(owner)
+                ));
             }
         }
         let mut told = BTreeSet::new();
@@ -104,7 +108,7 @@ fn misses_class(jvms: &[&Jvm], wanted: &str) -> Option<String> {
     let shown = |c: &Class| if wanted.contains(['.', '/']) { name_of(c) } else { simple(&name_of(c)) };
     let own = jvms.iter().flat_map(|j| &j.classes).filter(|c| c.element.is_none() && !c.is_hidden());
     let near = nearest(&wanted.replace('/', "."), own.map(shown));
-    Some(format!("no class {wanted} is loaded{near}"))
+    Some(format!("class {wanted} is not loaded{near}"))
 }
 
 fn misses_method(jvms: &[&Jvm], wanted: &str, line: Option<u16>) -> Option<String> {
@@ -125,14 +129,14 @@ fn misses_method(jvms: &[&Jvm], wanted: &str, line: Option<u16>) -> Option<Strin
     if !there.is_empty() {
         let all: BTreeSet<String> = there.into_iter().map(|m| m.1).collect();
         let all = Vec::from_iter(all).join(", ");
-        return Some(format!("{class} has no {name} with the descriptor {descriptor}: there is {all}"));
+        return Some(format!("{class} has no {name} with descriptor {descriptor}; found {all}"));
     }
     // One that a class above declares is called by that name.
     for (jvm, c) in &classes {
         for above in jvm.classes[*c as usize].all.iter().filter(|a| *a != c) {
             if of(jvm, *above).iter().any(|m| m.0 == name) {
                 let above = name_of(&jvm.classes[*above as usize]);
-                return Some(format!("{class} does not declare {name}: the method is {above}.{name}"));
+                return Some(format!("{class} does not declare {name}; defined in {above}.{name}"));
             }
         }
     }
@@ -148,7 +152,7 @@ fn misses_line(jvms: &[&Jvm], wanted: &str, line: u16) -> Option<String> {
     }
     let (first, last) = (lines.iter().min()?, lines.iter().max()?);
     let there = (!lines.contains(&line))
-        .then(|| format!("{wanted} has no code in line {line}: its lines are {first} to {last}"));
+        .then(|| format!("{wanted} has no code at line {line}; valid lines are {first} to {last}"));
     there
 }
 

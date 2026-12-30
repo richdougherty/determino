@@ -17,12 +17,12 @@ class Run(unittest.TestCase):
 
     def test_a_world_at_rest_says_why(self):
         w, jvm = world("Embrace")
-        self.assertEqual((w.rest().kind, str(w.rest())), ("goes", "a thread can go"))
+        self.assertEqual((w.rest().kind, str(w.rest())), ("goes", "a thread can continue"))
         self.assertEqual(w.run().reason, "idle")
         rest = w.rest()
         left, right = jvm.thread("left-first"), jvm.thread("right-first")
         self.assertEqual((rest.kind, rest.threads, rest.steps, repr(rest)), ("deadlock", [left, right], [], "<rest deadlock>"))
-        self.assertEqual(str(rest).splitlines()[0], 'deadlock: 0/0/1 "left-first", 0/0/2 "right-first" wait for one another')
+        self.assertEqual(str(rest).splitlines()[0], 'deadlock: 0/0/1 "left-first", 0/0/2 "right-first" are waiting for each other')
         waits = {x.thread: x for x in w.waits()}
         self.assertEqual((waits[left].state, waits[left].owner, waits[right].owner), ("BLOCKED", right, left))
         self.assertRegex(waits[left].on, r"java.lang.Object@\d+")

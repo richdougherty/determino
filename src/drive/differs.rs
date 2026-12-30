@@ -167,7 +167,7 @@ impl Changes {
             out += &match moved {
                 Moved::Began => format!("thread {m}/{p}/{t} began\n"),
                 Moved::Ended => format!("thread {m}/{p}/{t} ended\n"),
-                Moved::Went(from, to) if from == to => format!("thread {m}/{p}/{t} went on in {to}\n"),
+                Moved::Went(from, to) if from == to => format!("thread {m}/{p}/{t} continued in {to}\n"),
                 Moved::Went(from, to) => format!("thread {m}/{p}/{t}: {from} -> {to}\n"),
             };
         }

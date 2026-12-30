@@ -257,7 +257,7 @@ HotSpot does some things that the machine here does more simply, on any memory:
 
 Our `power` model cannot reproduce:
 
-- a compare-and-swap that is put off: it is done whole;
+- a compare-and-swap that is deferred: it is done whole;
 - a system call, or a thread's end, while a store that the thread made or saw is not everywhere yet;
 - bytes from the kernel reaching some threads before others.
 

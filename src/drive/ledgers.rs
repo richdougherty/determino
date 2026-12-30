@@ -5,7 +5,7 @@
 //! ledgers. A world that isn't observed pays one test for each step, and nothing in a thread's own steps.
 
 use super::Who;
-use crate::guest::{Request, Stop};
+use crate::guest::{NetCall, Request, Stop};
 use crate::jvm::Jvm;
 use crate::net::sockets::{Address, Kind};
 use crate::os::fast_path::Stretch;
@@ -38,11 +38,11 @@ pub struct Ledgers {
     /// What threads read from and wrote to connections, in the order of the steps: whole parts that copies share,
     /// and the newest.
     traffic: (Vec<Arc<Vec<Traffic>>>, Vec<Traffic>),
-    /// The number that the kernel answered the last request with, if it was one: how many bytes a write took.
-    pub(crate) answered: Option<i64>,
+    /// The number that the kernel answered the last request with, if it was one: how many bytes a write took. Or its error.
+    pub(crate) answered: Option<Result<i64, String>>,
 }
 
-/// Bytes that a thread read from a connection or wrote to it, in one step.
+/// Bytes that a thread read from a socket or wrote to it, in one step.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Traffic {
     pub origin: Origin,
@@ -52,9 +52,13 @@ pub struct Traffic {
     /// Written, or else read.
     pub sent: bool,
     pub bytes: Vec<u8>,
+    /// They were one datagram, and no part of a connection.
+    pub datagram: bool,
+    /// The system took none of them, and gave this error.
+    pub refused: Option<String>,
 }
 
-/// A read or a write of a connection that a step is about to do.
+/// A read or a write of a socket that a step is about to do.
 struct Io {
     open: u32,
     sent: bool,
@@ -64,6 +68,8 @@ struct Io {
     done: usize,
     /// Where the thread stands in the innermost method that isn't the JDK's own: the program's read or write.
     place: Option<(u32, u32)>,
+    /// Of a datagram: how many waited before it, and the other end.
+    datagram: Option<(usize, Option<Address>)>,
 }
 
 /// So many entries of traffic become a part that copies share.
@@ -185,7 +191,10 @@ impl World {
 
     /// Before a step, if the world is observed: what it will store, and how many objects there are.
     pub(crate) fn sees(&self, s: Step) -> Option<Seen> {
-        let (Step::Thread(m, p, t) | Step::Older(m, p, t, _)) = s else { return None };
+        let (Step::Thread(m, p, t) | Step::Older(m, p, t, _) | Step::Short(m, p, t, _) | Step::Refused(m, p, t, _)) = s
+        else {
+            return None;
+        };
         let machine = self.machines.get(m as usize)?;
         let process = machine.processes.get(p as usize)?;
         let stores = match machine.next_request(p, t).ok()?? {
@@ -203,34 +212,64 @@ impl World {
         Some(Seen { who: (m, p, t), place: process.stands_in(t), thread, stores, objects: objects(process), io })
     }
 
-    /// The read or write of a connection that the thread's next step is, if it is one.
+    /// The read or write of a socket that the thread's next step is, if it is one.
     fn sees_io(&self, (m, p, t): Who) -> Option<Io> {
         let machine = self.machines.get(m as usize)?;
         let process = machine.processes.get(p as usize)?;
         let (fd, written) = match machine.next_request(p, t).ok()?? {
             Request::Read { fd, .. } | Request::Scatter { fd, .. } => (fd, None),
-            Request::Write { fd, bytes, .. } => (fd, Some(bytes)),
+            Request::Write { fd, bytes, .. } => (fd, Some((None, bytes))),
+            Request::Net { fd, call: NetCall::Send { to, bytes } } => (fd, Some((to, bytes))),
+            Request::Net { fd, call: NetCall::Receive { .. } } => (fd, None),
             _ => return None,
         };
         let open = process.number(fd)?;
         let Thing::Socket(s) = &machine.open.get(&open)?.thing else { return None };
-        let socket = machine.sockets.sockets.get(s).filter(|s| s.kind == Kind::Stream)?;
+        let socket = machine.sockets.sockets.get(s).filter(|s| s.kind != Kind::Path)?;
         let done = process.calls.get(&t).map_or(0, |c| c.done as usize);
         let place = process.stands_in_own(t);
+        let is_datagram = socket.kind == Kind::Datagram;
         Some(match written {
-            Some(bytes) => Io { open, sent: true, bytes: process.bytes(t, &bytes), done, place },
-            None => Io { open, sent: false, bytes: socket.arrived.iter().copied().collect(), done: 0, place },
+            Some((to, bytes)) => {
+                let to = to.map(|to| process.bytes(t, &to)).and_then(|to| machine.address_in(&to)).or(socket.remote);
+                let datagram = is_datagram.then_some((0, to));
+                Io { open, sent: true, bytes: process.bytes(t, &bytes), done, place, datagram }
+            }
+            None if is_datagram => {
+                let (from, bytes) = socket.datagrams.front()?.clone();
+                let datagram = Some((socket.datagrams.len(), Some(from)));
+                Io { open, sent: false, bytes, done: 0, place, datagram }
+            }
+            None => {
+                let bytes = socket.arrived.iter().copied().collect();
+                Io { open, sent: false, bytes, done: 0, place, datagram: None }
+            }
         })
     }
 
-    /// What a read or a write of a connection did, noted after it.
+    /// What a read or a write of a socket did, noted after it.
     fn notes_io(&mut self, io: Io, origin: Origin) {
         let (m, p, t) = origin.who;
         let machine = &self.machines[m as usize];
         let Some(Thing::Socket(s)) = machine.open.get(&io.open).map(|o| &o.thing) else { return };
         let Some(socket) = machine.sockets.sockets.get(s) else { return };
-        let answered = self.outside.ledgers.as_ref().and_then(|l| l.answered);
-        let bytes = if io.sent {
+        let answered = self.outside.ledgers.as_ref().and_then(|l| l.answered.clone());
+        let (answered, error) = match answered {
+            Some(Ok(n)) => (Some(n), None),
+            Some(Err(e)) => (None, Some(e)),
+            None => (None, None),
+        };
+        let refused = error.filter(|_| io.sent);
+        let bytes = if refused.is_some() {
+            io.bytes.get(io.done..).unwrap_or_default().to_vec()
+        } else if let Some((before, _)) = io.datagram {
+            // One without a byte is a datagram, too.
+            let through = if io.sent { answered.is_some() } else { socket.datagrams.len() < before };
+            if !through {
+                return;
+            }
+            io.bytes
+        } else if io.sent {
             // A write that sleeps with a part of it in has done that part; one that is through says how much in all.
             let asleep = machine.processes.get(p as usize).and_then(|p| p.calls.get(&t)).map(|c| c.done as usize);
             let through = asleep.or(answered.filter(|n| *n > 0).map(|n| n as usize)).unwrap_or(io.done);
@@ -238,13 +277,14 @@ impl World {
         } else {
             io.bytes[..io.bytes.len().saturating_sub(socket.arrived.len())].to_vec()
         };
-        if bytes.is_empty() {
+        if bytes.is_empty() && io.datagram.is_none() {
             return;
         }
-        let (local, remote) = (socket.local, socket.remote);
+        let (local, remote) = (socket.local, io.datagram.map_or(socket.remote, |d| d.1));
         let origin = Origin { place: io.place.or(origin.place), ..origin };
         let Some(ledgers) = &mut self.outside.ledgers else { return };
-        ledgers.traffic.1.push(Traffic { origin, local, remote, sent: io.sent, bytes });
+        let datagram = io.datagram.is_some();
+        ledgers.traffic.1.push(Traffic { origin, local, remote, sent: io.sent, bytes, datagram, refused });
         if ledgers.traffic.1.len() >= PART {
             let part = std::mem::take(&mut ledgers.traffic.1);
             ledgers.traffic.0.push(Arc::new(part));
@@ -253,6 +293,11 @@ impl World {
 
     /// What threads read from connections and wrote to them while the world was observed, the oldest first.
     pub fn traffic(&self) -> Vec<&Traffic> {
+        self.all_traffic().into_iter().filter(|t| !t.datagram && t.refused.is_none()).collect()
+    }
+
+    /// The same with datagrams, and with what the system refused to take.
+    pub fn all_traffic(&self) -> Vec<&Traffic> {
         let Some(ledgers) = &self.outside.ledgers else { return vec![] };
         ledgers.traffic.0.iter().flat_map(|part| part.iter()).chain(&ledgers.traffic.1).collect()
     }

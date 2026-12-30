@@ -54,7 +54,7 @@ class Ends(unittest.TestCase):
         w.run(hold=["[xyz]*"])
         self.assertEqual(w.threads, [])
         for wrong in (determino.begins(), determino.ENDS):
-            with self.assertRaisesRegex(ValueError, "a run holds threads, not points"):
+            with self.assertRaisesRegex(ValueError, "expected a thread name or pattern, not a point"):
                 w.run(hold=[wrong])
 
     def test_threads_are_held_by_name_or_pattern_and_a_run_goes_past_where_it_stands(self):
@@ -84,13 +84,13 @@ class Ends(unittest.TestCase):
         w.run(until="new IllegalStateException", hold=[other])
         points = {
             "Till.pai": "Till has no method pai: did you mean pay?",
-            "Tills.pay": "no class Tills is loaded: did you mean Till?",
-            "shop.till.pay": "no class shop.till is loaded: did you mean shop.Till?",
-            "Till.pay(J)V": "Till has no pay with the descriptor (J)V: there is (Ljava/lang/String;I)V",
-            "Till.hashCode": "Till does not declare hashCode: the method is java.lang.Object.hashCode",
-            "Till.pay:99": "Till.pay has no code in line 99: its lines are 14 to 18",
+            "Tills.pay": "class Tills is not loaded: did you mean Till?",
+            "shop.till.pay": "class shop.till is not loaded: did you mean shop.Till?",
+            "Till.pay(J)V": "Till has no pay with descriptor (J)V; found (Ljava/lang/String;I)V",
+            "Till.hashCode": "Till does not declare hashCode; defined in java.lang.Object.hashCode",
+            "Till.pay:99": "Till.pay has no code at line 99; valid lines are 14 to 18",
             "store Till.balanse": "Till has no field balanse: did you mean balance?",
-            "new Quux": "no class Quux is loaded",
+            "new Quux": "class Quux is not loaded",
             "returns Till.quux": "Till has no method quux",
         }
         for point, hint in points.items():
@@ -116,7 +116,7 @@ class Ends(unittest.TestCase):
         said = done.run(until={other: "Till.pay"}).diagnostics
         self.assertEqual(said, ["other has ended",
                                  'the console of machine 0 says: Exception in thread "main" java.lang.IllegalStateException: closed',
-                                 "the program on machine 0 has ended with status 1"])
+                                 "the program on machine 0 has exited with status 1"])
         # One that didn't start says so on its console only.
         with self.assertRaisesRegex(determino.NotReached, "the console of machine 0 says: Error: Could not find or load main class shop.Tills;"):
             determino.World().java(str(DEBUGGED / "files"), "shop.Tills").begin("other")
@@ -135,9 +135,9 @@ class Ends(unittest.TestCase):
         first.until("store Counter.with")
         ended = w.copy().run(until={second: "returns Counter.add"}, hold=[first])
         self.assertEqual(ended.reason, "blocked")
-        self.assertRegex("; ".join(ended.diagnostics), r"^Thread-1 waits for Counter@\d+, held by Thread-0, which does not run$")
+        self.assertRegex("; ".join(ended.diagnostics), r"^Thread-1 is waiting for Counter@\d+, held by Thread-0, which is not runnable$")
         # The same if only one is to run; and nothing if the thread that has it may go on.
-        with self.assertRaisesRegex(determino.NotReached, "held by Thread-0, which does not run"):
+        with self.assertRaisesRegex(determino.NotReached, "held by Thread-0, which is not runnable"):
             second.until("returns Counter.add")
         self.assertEqual(w.run().diagnostics, [])
 

@@ -2,6 +2,7 @@
 
 use super::Who;
 use crate::guest::{Request, Stop};
+use crate::os::Program;
 use crate::world::{Step, World};
 
 /// What a thread of a JVM does, in the words of `Thread.State`.
@@ -164,27 +165,41 @@ impl World {
             format!("{}/{}/{}{named}", who.0, who.1, who.2)
         };
         let mut out = match self.rest()? {
-            Rest::Goes => "a thread can go\n".to_string(),
-            Rest::Over => "over: no thread is left\n".to_string(),
+            Rest::Goes => "a thread can continue\n".to_string(),
+            Rest::Over => "done: no threads remaining\n".to_string(),
             Rest::Deadlock(all) => {
                 let names: Vec<_> = all.into_iter().map(name).collect();
-                format!("deadlock: {} wait for one another\n", names.join(", "))
+                format!("deadlock: {} are waiting for each other\n", names.join(", "))
             }
             Rest::Time(ticks) => {
                 let ticks: Vec<_> = ticks.iter().map(|t| t.to_string()).collect();
-                format!("only time is left: {}\n", ticks.join(", "))
+                format!("only timed waits remain: {}\n", ticks.join(", "))
             }
             Rest::Held(steps) => {
                 let steps: Vec<_> = steps.iter().map(|s| s.to_string()).collect();
-                format!("no thread can go; left to do: {}\n", steps.join(", "))
+                format!("no runnable threads; pending: {}\n", steps.join(", "))
             }
-            Rest::Waits => "threads wait for what nothing here brings\n".to_string(),
+            Rest::Waits => "blocked: the threads wait for events that nothing in this world can cause\n".to_string(),
         };
         for w in self.waits().into_iter().filter(|w| w.state != ThreadState::Runnable) {
             let state = w.state.name();
             let on = w.on.map_or(String::new(), |on| format!(" on {on}"));
             let owner = w.owner.map_or(String::new(), |o| format!(", held by {}", name(o)));
             out += &format!("  {} {state}{on}{owner}\n", name(w.who));
+        }
+        for s in self.socket_states().into_iter().filter(|s| !s.datagram && s.process.is_some()) {
+            let remote = s.remote.map_or(String::new(), |r| format!(" (from {r})"));
+            if s.unread > 0 {
+                let process = s.process.and_then(|p| self.machines[s.machine as usize].processes.get(p as usize));
+                // What a script plays reads when the script says so.
+                let is_played = process.is_some_and(|p| matches!(p.program, Program::Scripted(_)));
+                let asked = if is_played || s.is_asked_for() { "" } else { " with no reader or selector" };
+                out += &format!("  {}{remote} has {} bytes in receive buffer{asked}\n", s.local, s.unread);
+            }
+            if s.unsent > 0 {
+                let to = s.remote.map_or(String::new(), |r| format!(" to {r}"));
+                out += &format!("  {} has {} bytes{to} in send buffer or in flight\n", s.local, s.unsent);
+            }
         }
         Ok(out)
     }

@@ -240,7 +240,7 @@ except determino.NotModelled as e:
 """
         out = subprocess.run([sys.executable, "-c", code], cwd=self.at, env=self.environment, text=True, capture_output=True, timeout=100)
         self.assertEqual(out.stderr, "")
-        self.assertIn("a copy of this one can go back", out.stdout)
+        self.assertIn("only a copy of this world can step back", out.stdout)
 
     def test_threads_can_be_held_and_without_a_history_nothing_is_kept(self):
         world = determino.World()

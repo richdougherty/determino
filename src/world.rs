@@ -140,7 +140,11 @@ impl World {
         let wakes = r == Request::Wakes;
         let answer = self.answer_to((m, p, t), r, way)?;
         if let Some(ledgers) = &mut self.outside.ledgers {
-            ledgers.answered = if let Answer::Word(n) = answer { Some(n) } else { None };
+            ledgers.answered = match &answer {
+                Answer::Word(n) => Some(Ok(*n)),
+                Answer::Error(e) => Some(Err(e.clone())),
+                _ => None,
+            };
         }
         let machine = &mut self.machines[m as usize];
         if !wakes && !matches!(answer, Answer::Asleep) {
@@ -250,9 +254,16 @@ impl World {
                 if self.has_answer_from_outside((m, p, t)) {
                     return Ok(false);
                 }
+                // One that waits is never told to come back.
+                if error == "EAGAIN" && machine.waits_at_socket(p, &r) {
+                    return Ok(false);
+                }
                 // Its number is free, whatever the kernel says of it.
                 if let Request::Close { .. } = r {
                     self.answer_to((m, p, t), r.clone(), 0)?;
+                }
+                if let Some(ledgers) = &mut self.outside.ledgers {
+                    ledgers.answered = Some(Err(error.into()));
                 }
                 let machine = &mut self.machines[m as usize];
                 let answer = machine.refuses(p, t, &r, error);
@@ -421,7 +432,7 @@ impl World {
 
     fn may_be_written(&self) -> Result<(), String> {
         if self.real.is_some() {
-            return Err("a world in touch with the real one can be saved with its history only".into());
+            return Err("a world that uses the real network, files, or clock can only be saved with its history".into());
         }
         Ok(())
     }
@@ -429,6 +440,6 @@ impl World {
     pub fn load(path: &Path) -> Result<World, String> {
         let file = File::open(path).map_err(|e| e.to_string())?;
         serde_json::from_reader(BufReader::with_capacity(1 << 20, file))
-            .map_err(|e| format!("this version can't read the world in {}: {e}", path.display()))
+            .map_err(|e| format!("this version cannot read world in {}: {e}", path.display()))
     }
 }

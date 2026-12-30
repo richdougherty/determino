@@ -222,7 +222,7 @@ fn sums_and_compressed_bytes_are_a_real_jvms_also_from_a_world_kept_between_two_
     w.save(&file).unwrap();
     assert!(World::load(&file).unwrap() == w);
     std::fs::write(&file, "{}").unwrap();
-    assert!(World::load(&file).unwrap_err().contains("this version can't read the world in"));
+    assert!(World::load(&file).unwrap_err().contains("this version cannot read world in"));
     std::fs::remove_file(&file).unwrap();
     for w in [&mut w, &mut read] {
         w.run_cooperative(u64::MAX).unwrap();

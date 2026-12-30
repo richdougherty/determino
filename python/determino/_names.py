@@ -104,7 +104,7 @@ class Names:
             return found
         simple = {n.rpartition(".")[2] for n in known}
         programs = [n for n in known if not n.startswith(JDK)]
-        raise Refused(f"no class {wanted} is loaded or on the class path{near(wanted, [*simple, *programs])}")
+        raise Refused(f"class {wanted} is not loaded or on the class path{near(wanted, [*simple, *programs])}")
 
     def check_member(self, process: Process, class_name: str, member: str, kind: str) -> None:
         """`kind` is field or method. Refused if the classes of this name are known and none has it."""

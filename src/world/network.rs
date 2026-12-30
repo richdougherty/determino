@@ -349,7 +349,8 @@ impl World {
                 Ok(std::net::IpAddr::V6(a)) => a.octets().to_vec(),
                 Err(_) => vec![],
             };
-            Ip::of_bytes(&bytes).ok_or_else(|| format!("{a:?} isn't an address, as in \"10.0.0.1\" or \"fd00::1\""))
+            Ip::of_bytes(&bytes)
+                .ok_or_else(|| format!("{a:?} is not a valid IP address (e.g. \"10.0.0.1\" or \"fd00::1\")"))
         };
         let all = addresses.iter().map(of).collect::<Result<_, _>>()?;
         self.network.names.insert(name.to_lowercase(), all);
@@ -384,7 +385,7 @@ impl World {
             Request::Send { machine: to, port, bytes } => {
                 let bytes = machine.processes[p as usize].bytes(t, bytes);
                 if *to as usize >= self.machines.len() {
-                    return crate::guest::stop(format!("a packet to machine {to}, which isn't there"));
+                    return crate::guest::stop(format!("packet to unknown machine {to}"));
                 }
                 self.network.send(m, *to, PacketKind::ToPort(*port, bytes));
                 Answer::Done

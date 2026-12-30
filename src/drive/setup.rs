@@ -102,7 +102,7 @@ fn machine_with_files(
     // Libraries read who is to be asked for names. Simple: nobody is there, and the JDK asks the kernel instead.
     m.disk.put("/etc/resolv.conf", b"nameserver 127.0.0.53\n".to_vec())?;
     let class_path = &wildcards(&m.disk, class_path);
-    let version = jdk.version().ok_or("a JDK without java.lang.Object")?;
+    let version = jdk.version().ok_or("JDK is missing java.lang.Object")?;
     machine_for(jdk, memory, jvm_for(main, class_path, version), m)
 }
 
@@ -110,14 +110,14 @@ fn machine_with_files(
 fn machine_for(jdk: Image, mut memory: Memory, mut jvm: Jvm, mut m: Machine) -> Result<Machine, String> {
     let version = jvm.version;
     if !version.can_run() {
-        return Err(format!("JDK {version} isn't one that this can run: 17, or 21 and later"));
+        return Err(format!("unsupported JDK version {version}; supported versions are 17, or 21 and later"));
     }
     let (system, release) = (jdk.system(), jdk.release());
     let says = |name| jdk.says(name).unwrap_or_default();
     let build = [says("java_runtime_version"), says("VENDOR")];
     let is_semeru = jdk.is_semeru();
     if is_semeru && !matches!(version, version::Version(21) | version::Version(25)) {
-        return Err(format!("OpenJ9's class library is here for 21 and 25, and this JDK is {version}"));
+        return Err(format!("OpenJ9 class library requires JDK 21 or 25, got {version}"));
     }
     jvm.is_semeru = is_semeru;
     let width = if memory.is_of_32_bits() { Width::Bits32 } else { jdk.width() };
@@ -189,12 +189,12 @@ impl Settings {
             Some("ext4") => m.disk.with_ext4(PAGE),
             Some("btrfs") => m.disk.with_btrfs(PAGE),
             Some("apfs") => m.disk.with_apfs(PAGE),
-            Some(other) => return Err(format!("there is no disk {other}: ext4, btrfs or apfs")),
+            Some(other) => return Err(format!("unsupported filesystem {other}; expected ext4, btrfs, or apfs")),
         }
         match self.bits {
             None | Some(64) => (),
             Some(32) => m.set_32_bits()?,
-            Some(n) => return Err(format!("there is no processor of {n} bits: 32 or 64")),
+            Some(n) => return Err(format!("unsupported architecture width {n} bits; expected 32 or 64")),
         }
         if self.ipv6 {
             m.set_ipv6();
@@ -223,7 +223,7 @@ pub fn java_machine_outside(
         // Without one it is a module's, which an option names.
         main => (real_wildcards(class_path), main),
     };
-    let mut jvm = Jvm::with_path(main, &class_path, jdk.version().ok_or("a JDK without java.lang.Object")?);
+    let mut jvm = Jvm::with_path(main, &class_path, jdk.version().ok_or("JDK is missing java.lang.Object")?);
     // Whatever the path is called.
     jvm.java_loads = true;
     // Only a memory that is some processor's says which one that is.
@@ -267,7 +267,7 @@ fn contents(file: &Path) -> Result<Vec<u8>, String> {
     let size = std::fs::metadata(file).map_err(wrong)?.len();
     if size > MOST_OF_A_FILE {
         let (name, most) = (file.display(), MOST_OF_A_FILE);
-        return Err(format!("{name}: {size} bytes are too many for the machine's disk, whose files have {most} at most; move it off the class path"));
+        return Err(format!("{name}: {size} bytes exceeds max file size ({most}); remove it from the class path"));
     }
     std::fs::read(file).map_err(wrong)
 }
@@ -291,7 +291,7 @@ fn put_path(disk: &mut Disk, path: &Path) -> Result<Option<String>, String> {
         }
     }
     if names.is_empty() {
-        return Err(format!("nothing of this class path is there: {}", path.display()));
+        return Err(format!("class path entries not found: {}", path.display()));
     }
     Ok(Some(names.join(",")))
 }
@@ -313,7 +313,7 @@ impl Machine {
             Program::Jvm(j) => Some((s.0.clone(), j)),
             _ => None,
         });
-        let (memory, first) = first.ok_or("a machine without a JVM has no JDK for another")?;
+        let (memory, first) = first.ok_or("cannot infer JDK from a machine without a JVM")?;
         let jar = java.files.filter(|f| f.extension().is_some_and(|e| e == "jar")).map(jar_of);
         let jar = jar.filter(|_| java.class_path.is_none());
         let main = if java.main.is_empty() { jar.as_deref().ok_or("no main class")? } else { java.main };
@@ -347,7 +347,7 @@ impl Machine {
 pub fn started(m: Machine) -> Result<Machine, String> {
     let is_new = |p: &Process| matches!(&p.threads[..], [t] if matches!(&t.body, Body::Jvm(t) if !t.has_begun()));
     if !matches!(&m.processes[..], [p] if is_new(p)) {
-        return Err("not a machine with one JVM that hasn't begun".into());
+        return Err("expected a machine with one unstarted JVM".into());
     }
     let another = |m: &mut Machine, main: &str| match &mut m.processes[0].program {
         Program::Jvm(j) => j.replace_main(main),
@@ -426,7 +426,7 @@ fn start_of(m: Machine) -> Result<Start, String> {
         })
         .map_err(|e| e.to_string())?;
     if !there {
-        return Err(format!("its JVM doesn't come to its main class: {}", w.console(0)));
+        return Err(format!("JVM did not reach main class: {}", w.console(0)));
     }
     Ok(Start { machine: w.machines.remove(0), asked, only_asked })
 }
@@ -510,7 +510,7 @@ mod tests {
             assert!(matches!(disk.find(&format!("/app/{name}")), Ok(Place::Node(_))), "{name}");
         }
         assert_eq!(single.unwrap(), None);
-        assert!(none.unwrap_err().starts_with("nothing of this class path is there"));
+        assert!(none.unwrap_err().starts_with("class path entries not found"));
     }
 
     #[test]
@@ -520,7 +520,7 @@ mod tests {
         std::fs::File::create(directory.join("huge")).unwrap().set_len(MOST_OF_A_FILE + 1).unwrap();
         let done = put_files(&mut Disk::default(), &directory);
         std::fs::remove_dir_all(&directory).unwrap();
-        assert!(done.unwrap_err().contains("too many for the machine's disk"));
+        assert!(done.unwrap_err().contains("exceeds max file size"));
     }
 
     #[test]

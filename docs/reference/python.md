@@ -25,8 +25,13 @@ Written from the library's own words by `scripts/python_reference.py`. `help(det
 [Ended](#ended) ·
 [Rest](#rest) ·
 [Waits](#waits) ·
+[SocketState](#socketstate) ·
+[Sockets](#sockets) ·
 [Fault](#fault) ·
 [Traffic](#traffic) ·
+[NetworkSummary](#networksummary) ·
+[Flow](#flow) ·
+[Datagram](#datagram) ·
 [Accesses](#accesses) ·
 [AccessSummary](#accesssummary) ·
 [Conflict](#conflict) ·
@@ -156,7 +161,7 @@ for the same again at once. `determino.Server` is built on this.
 - `follow`: called with each copy of the world (`World.copy`), to attach to the copy's process whatever plays it there,
     with a copy of the script's own state. Without it, a copy has the process as it is and nothing attached.
 
-A world with something attached does not go back in itself (`undo`, `reverse_continue`), since the script's state would
+A world with something attached cannot rewind (`undo`, `reverse_continue`), since the script's state would
 not go back with it: keep a copy and go on from that.
 
 **`advance_time(seconds, hold=(), *, max_steps=100000000)`**
@@ -310,6 +315,18 @@ Returns what threads read from TCP connections and wrote to them while the world
 the order of the steps. Each entry is one read or write of one thread: `print(*world.traffic(), sep="\n")`.
 
 - `port`: only connections with this port at either end.
+
+**`sockets()`**
+
+Lists the sockets of all machines with their buffers and the threads and selectors that use them (`SocketState`).
+`print(world.sockets())` shows which side of a connection is stuck: a receive buffer that no thread or selector reads,
+a write that waits for a full receive buffer, or two ends that are both blocked in a read.
+
+**`network_summary()`**
+
+Returns what became of all data that was sent while the world was observed (`observe`): for each connection the
+bytes written, read, buffered, in flight, and dropped, and the datagrams that failed, were resent, or were not
+delivered. Observe the world from the start. Connections with the same addresses and ports count as one.
 
 **`detect_races(on=True)`**
 
@@ -1276,6 +1293,33 @@ state: RUNNABLE, BLOCKED, WAITING or TIMED_WAITING, as `java.lang.Thread.State` 
 on: the monitor or lock that it waits for, such as `java.lang.Object@4711`, if any.
 owner: the thread that has that monitor or lock, if one has.
 
+## SocketState
+
+One socket: one end of a connection, a listener, or a socket for datagrams.
+
+machine: the number of its machine.
+number: its number there, as the steps `arrive` and `reset` use it.
+process: the number of the process that has it open, or `None` if it was closed and still has data to deliver.
+kind: "tcp" or "udp".
+state: "new", "listening", "connecting", "connected", or "reset".
+local: its address and port.
+remote: the address and port of the other end, or `None`.
+recv_buffered: bytes in the receive buffer, which the program has not read.
+recv_datagrams: how many datagrams these bytes are.
+recv_buffer_free: free space in the receive buffer, in bytes.
+send_pending: bytes that the program has written and that have not arrived at the other end: in the send buffer or in flight.
+fin_received: whether the other end has shut down its output and all its data has arrived.
+output_shut_down: whether this end has shut down its output.
+blocked_readers: threads blocked in a read.
+blocked_writers: threads blocked in a write.
+selected_for_read: whether a selector is registered for reads.
+selected_for_write: whether a selector is registered for writes.
+has_reader: whether a thread is blocked in a read or a selector is registered for reads. Selectors do not count on Windows.
+
+## Sockets
+
+The sockets of a world, a list of `SocketState`. `print` shows one line for each, the two ends of a connection together.
+
 ## Fault
 
 A fault that can be brought about now: one entry of `World.faults`.
@@ -1295,6 +1339,47 @@ sent: whether the thread wrote the bytes; otherwise it read them.
 local: the address and port of the thread's end of the connection.
 remote: the address and port of the other end.
 data: the bytes.
+
+## NetworkSummary
+
+What became of all data that was sent while the world was observed: the result of `World.network_summary`.
+
+flows: a `Flow` for each direction of each connection that carried bytes.
+datagrams: a `Datagram` for each distinct one.
+never_sent: datagrams that failed to send and that the program did not send again.
+resent: datagrams that were sent more than once. Protocols that resend dropped packets do this on purpose.
+undelivered: datagrams that were sent, that no program received, and that are not pending.
+dropped: flows with dropped bytes.
+clean: whether `dropped`, `never_sent`, `resent`, and `undelivered` are all empty.
+
+`print` shows the flows, the totals of the datagrams, and each datagram in one of the lists. The summary covers sockets only:
+data that a program kept in its own queue and never wrote is not included. Compare `written` with what the program should
+have written to find that.
+
+**`clean`**
+
+## Flow
+
+What became of the bytes in one direction of a connection.
+
+sender: the address and port of the end that wrote them.
+receiver: the address and port of the end that reads them.
+written: how many bytes the sender's program wrote; the system accepted them.
+read: how many of them the receiver's program read.
+unread: how many are in the receive buffer.
+in_flight: how many have not arrived: in the sender's send buffer or on the network.
+dropped: how many were discarded because an end was closed or reset before they were read.
+
+## Datagram
+
+One distinct datagram, and how often each thing happened to it. Datagrams with the same ports and data count as one.
+
+sender, receiver: the ports, as "5000".
+data: the bytes.
+sent: how often the system accepted it.
+failed: how often sending it failed, for example with `EAGAIN` because the send buffer was full.
+received: how often a program received it.
+pending: how many copies are in flight or in the receive buffer.
 
 ## Accesses
 

@@ -27,8 +27,8 @@ use std::ops::{Deref, DerefMut};
 const EVERY: u64 = 1_000_000;
 /// Once there are more, every other one goes, and the next are twice as far apart.
 const KEPT: usize = 32;
-const LIVE: &str = "what was done in the real world can't be undone; a copy of this one can go back";
-const AS_IT_WENT: &str = "a recording goes as it went: this is only for after its end";
+const LIVE: &str = "changes to the real world cannot be undone; only a copy of this world can step back";
+const AS_IT_WENT: &str = "not possible within a recorded run: go to its end first";
 
 #[derive(Clone, Debug)]
 enum Does {
@@ -59,7 +59,7 @@ impl Did {
             Does::Steps(all) => all[from as usize..n as usize].iter().try_for_each(|s| world.must_step(*s)),
             Does::Run(run) => world.run(&Run { most: n, ..run.clone() }).map(|_| ()),
             Does::Unknown if n == 0 => Ok(()),
-            Does::Unknown => Err(Stop("what was done to the world here isn't known".into())),
+            Does::Unknown => Err(Stop("a change to the world here was not recorded".into())),
         };
         world.is_told_until(None);
         done
@@ -219,7 +219,7 @@ impl History {
         at: Place,
         worlds: Vec<(usize, World)>,
     ) -> Result<History, Stop> {
-        let wrong = || Stop("its parts don't fit together".into());
+        let wrong = || Stop("inconsistent state".into());
         let mut given: BTreeMap<usize, World> = worlds.into_iter().collect();
         let mut h = History::new(given.remove(&0).ok_or_else(wrong)?);
         for (d, told) in done {
@@ -684,7 +684,7 @@ fn still_there(world: &World, told: &Stood) -> Vec<Who> {
 }
 
 fn nothing_kept() -> Stop {
-    Stop("the world has no history: it wasn't kept".into())
+    Stop("no history recorded for this world".into())
 }
 
 fn calls(world: &World, (m, p, t): Who) -> Option<(&Jvm, Vec<u32>)> {

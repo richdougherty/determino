@@ -53,14 +53,14 @@ impl World {
                 Err(e) => e.to_string(),
                 Ok(None) if self.has_thread((m, p, t)) => {
                     let gone = self.process((m, p, t)).threads[t as usize].gone;
-                    if gone { "gone" } else { "nothing until it is told what to do" }.into()
+                    if gone { "gone" } else { "waits for command" }.into()
                 }
                 Ok(None) => "not there".into(),
                 Ok(Some(r)) => self.request((m, p, t), &r),
             },
             Step::Drain(m, p, t) if !self.has_thread((m, p, t)) => "not there".into(),
             Step::Drain(m, p, t) => match self.process((m, p, t)).memory.waiting(t).first() {
-                Some(w) if w.leaves().is_some() => format!("lets go of {}", self.process((m, p, t)).place(w.at)),
+                Some(w) if w.leaves().is_some() => format!("releases {}", self.process((m, p, t)).place(w.at)),
                 Some(w) => format!("{} = {}", self.process((m, p, t)).place(w.at), w.value),
                 None => "nothing".into(),
             },
@@ -82,13 +82,13 @@ impl World {
                 self.network.find(n).map_or("nothing".into(), |p| p.to_string())
             }
             Step::Arrive(m, s, n) => match self.socket(m, s) {
-                Some(s) if s.state == State::Connecting => format!("{} asks {} for a connection", s.local, s.other()),
+                Some(s) if s.state == State::Connecting => format!("{} requests connection to {}", s.local, s.other()),
                 Some(s) => {
                     let bytes: Vec<u8> =
                         s.way.bytes.iter().copied().take(if n == 0 { 40 } else { n as usize }).collect();
                     let more = if s.way.bytes.len() > bytes.len() && n == 0 { "..." } else { "" };
                     let text = match (s.way.greeting, bytes.is_empty()) {
-                        (true, _) => "the connection is made".into(),
+                        (true, _) => "connection established".into(),
                         (_, true) => String::new(),
                         _ => format!("{:?}{more}", String::from_utf8_lossy(&bytes)),
                     };
@@ -99,26 +99,26 @@ impl World {
             },
             Step::Reset(m, s) | Step::GiveUp(m, s) => match self.socket(m, s) {
                 Some(o) if matches!(step, Step::Reset(..)) => format!("from {} to {}", o.other(), o.local),
-                Some(o) => format!("{} hears nothing from {}", o.local, o.other()),
+                Some(o) => format!("{} receives no response from {}", o.local, o.other()),
                 None => "no such socket".into(),
             },
-            Step::Cut(from, to) => format!("nothing gets from machine {from} to machine {to}"),
+            Step::Cut(from, to) => format!("no packets from machine {from} reach machine {to}"),
             Step::Latency(from, to, n) => {
-                format!("what machine {from} sends takes {} ms to machine {to}", n as f64 / 1e6)
+                format!("packets from machine {from} take {} ms to machine {to}", n as f64 / 1e6)
             }
-            Step::Mend(from, to) => format!("what machine {from} sends gets to machine {to} again"),
+            Step::Mend(from, to) => format!("packets from machine {from} reach machine {to} again"),
             Step::Disk(m, BackgroundOp::Send(n) | BackgroundOp::Page(n, _)) => {
                 let all = self.machines.get(m as usize).map(|m| m.disk.path_of(n)).unwrap_or_default();
-                all.unwrap_or("a file without a name".into())
+                all.unwrap_or("unlinked file".into())
             }
-            Step::Disk(_, BackgroundOp::Written(_)) => "the drive writes something that only its memory had".into(),
-            Step::Disk(..) => "the journal's oldest change is safe".into(),
-            Step::Settle(_) => "all stores are in memory, and seen".into(),
+            Step::Disk(_, BackgroundOp::Written(_)) => "the drive writes one item from its cache to the disk".into(),
+            Step::Disk(..) => "the oldest entry of the journal is committed to disk".into(),
+            Step::Settle(_) => "all stores have reached memory".into(),
             Step::Collect(..) => "what nobody can reach is let go".into(),
             Step::Keep(m, p, n) | Step::First(m, p, n) => {
                 let class = self.jvm(m, p).and_then(|j| j.class_of_object(n)).unwrap_or("nothing");
                 let what =
-                    if let Step::Keep(..) = step { "stays in the next collection" } else { "is first of its list" };
+                    if let Step::Keep(..) = step { "survives the next garbage collection" } else { "moves to the head of its list" };
                 format!("{class} {what}")
             }
             Step::Forget(m, p, t, frame, local) => {
@@ -130,70 +130,70 @@ impl World {
                 }
             }
             Step::Fail(m, p, t) => match self.can_fail_now((m, p, t)) {
-                Some(Fails::Stack) => "the stack ends at this call",
-                Some(Fails::Heap) => "there is no room for this object",
-                Some(Fails::Start) => "the system has no more threads",
-                Some(Fails::SystemCall) => "it needs an error's name, as in fail 0/0/1/EIO",
-                None => "nothing that can fail",
+                Some(Fails::Stack) => "stack ends at this frame",
+                Some(Fails::Heap) => "out of heap memory for object",
+                Some(Fails::Start) => "thread limit reached",
+                Some(Fails::SystemCall) => "requires an error name, e.g. fail 0/0/1/EIO",
+                None => "no operation can fail",
             }
             .into(),
             Step::Compile(m, p, method, ..) | Step::Quick(m, p, method, _) | Step::Discard(m, p, method) => {
                 self.jvm(m, p).and_then(|j| j.name_of(method)).unwrap_or("no method".into())
             }
-            Step::Over(..) => "goes over to the loop's compiled code".into(),
-            Step::Shut(..) => "its close of the listener is half done".into(),
+            Step::Over(..) => "on-stack replacement to compiled loop".into(),
+            Step::Shut(..) => "closes the listening socket, first half".into(),
             Step::Partly(m, p, t, _) => match self.next_request((m, p, t)) {
-                Ok(Some(r)) => format!("so many bytes and no more yet of {}", self.request((m, p, t), &r)),
+                Ok(Some(r)) => format!("partial transfer of {}", self.request((m, p, t), &r)),
                 _ => "nothing".into(),
             },
             Step::Refused(m, p, t, error) => match self.next_request((m, p, t)) {
-                Ok(Some(r)) => format!("the system answers {error} to {}", self.request((m, p, t), &r)),
+                Ok(Some(r)) => format!("syscall returns {error} for {}", self.request((m, p, t), &r)),
                 _ => "nothing".into(),
             },
             Step::Short(m, p, t, _) => match self.next_request((m, p, t)) {
-                Ok(Some(r)) => format!("so many bytes at the most of {}", self.request((m, p, t), &r)),
+                Ok(Some(r)) => format!("cap transfer size of {}", self.request((m, p, t), &r)),
                 _ => "nothing".into(),
             },
             Step::Delay(m, p, t, _) => match self.next_request((m, p, t)) {
-                Ok(Some(r)) => format!("nanoseconds go by in {}", self.request((m, p, t), &r)),
+                Ok(Some(r)) => format!("nanoseconds elapsed in {}", self.request((m, p, t), &r)),
                 _ => "nothing".into(),
             },
-            Step::Overlook(..) => "it notifies one that wakes at that moment and overlooks it".into(),
-            Step::High(..) => "the high half goes first".into(),
-            Step::Element(_, _, _, n) => format!("element {n} of the vector goes first"),
-            Step::Early(..) => "its wait is over a little early".into(),
-            Step::Wake(..) => "its wait is over for no reason".into(),
-            Step::Kill(..) => "somebody kills it".into(),
-            Step::Signal(..) => "it gets a signal".into(),
-            Step::InOrder(.., true) => "each load and store happens at once from now on".into(),
-            Step::InOrder(.., false) => "loads and stores are the processor's from now on".into(),
-            Step::Intrinsic(.., Way::Java) => "the JDK's Java code runs from its next call on".into(),
+            Step::Overlook(..) => "notifies a thread that wakes up at that moment, so the notification is lost".into(),
+            Step::High(..) => "accesses the high half first".into(),
+            Step::Element(_, _, _, n) => format!("accesses element {n} of the vector first"),
+            Step::Early(..) => "wakes up slightly before its timeout".into(),
+            Step::Wake(..) => "spurious wakeup".into(),
+            Step::Kill(..) => "the process is killed (SIGKILL)".into(),
+            Step::Signal(..) => "the process receives the signal".into(),
+            Step::InOrder(.., true) => "switches to sequential consistency".into(),
+            Step::InOrder(.., false) => "switches to the processor's memory model".into(),
+            Step::Intrinsic(.., Way::Java) => "runs the JDK's Java code instead of the intrinsic from the next call on".into(),
             Step::Intrinsic(.., Way::Compiled) => {
-                "compiled code runs OpenJ9's own from its next call on, and the interpreter the JDK's Java code".into()
+                "compiled code runs OpenJ9's own intrinsic from the next call on, and the interpreter the JDK's Java code".into()
             }
-            Step::Intrinsic(.., way) => format!("HotSpot's own code runs from its next call on, by {}", way.name()),
-            Step::Power(_) => "the power fails".into(),
-            Step::Tick(..) => "cycles go by".into(),
-            Step::Set(..) => "nanoseconds onto the wall clock".into(),
-            Step::Processors(..) => "processors from now on".into(),
-            Step::DiskLatency(..) => "nanoseconds go by in each call that waits for the drive".into(),
-            Step::OpenFiles(_, n) if n < 0 => "its processes have the usual limit on open files".into(),
-            Step::OpenFiles(..) => "files and sockets at the most open in each process".into(),
-            Step::Slew(..) => "billionths faster than the counter".into(),
-            Step::DiskSpace(_, n) if n < 0 => "its disk always has room".into(),
+            Step::Intrinsic(.., way) => format!("runs HotSpot's intrinsic from the next call on, by {}", way.name()),
+            Step::Power(_) => "power failure".into(),
+            Step::Tick(..) => "CPU cycles elapse".into(),
+            Step::Set(..) => "nanoseconds added to wall clock".into(),
+            Step::Processors(..) => "processors available from now on".into(),
+            Step::DiskLatency(..) => "nanoseconds of latency for each call that waits for the disk".into(),
+            Step::OpenFiles(_, n) if n < 0 => "its processes have the default limit on open files".into(),
+            Step::OpenFiles(..) => "max open file descriptors per process".into(),
+            Step::Slew(..) => "ppb faster than cycle counter".into(),
+            Step::DiskSpace(_, n) if n < 0 => "unlimited disk space".into(),
             Step::Refuse(m, n, _) | Step::Tear(m, n, ..) => {
                 let named = self.machines.get(m as usize).and_then(|m| m.disk.path_of(n));
-                let does = if let Step::Tear(..) = step { "has written a part" } else { "will not write that page" };
-                format!("the drive {does} of {}", named.unwrap_or("a file without a name".into()))
+                let does = if let Step::Tear(..) = step { "has written part of the page" } else { "loses the write of that page" };
+                format!("the drive {does} of {}", named.unwrap_or("unlinked file".into()))
             }
             Step::Rot(m, n, ..) => {
                 let named = self.machines.get(m as usize).and_then(|m| m.disk.path_of(n));
                 format!(
-                    "that bit of that byte of {} is another on the drive",
-                    named.unwrap_or("a file without a name".into())
+                    "flip bit in {} on disk",
+                    named.unwrap_or("unlinked file".into())
                 )
             }
-            Step::DiskSpace(..) => "pages are free on its disk".into(),
+            Step::DiskSpace(..) => "free pages on disk".into(),
         };
         format!("{step} {shown}")
     }
@@ -227,15 +227,15 @@ impl World {
             Request::Park(until) => format!("park{}", ends(until)),
             Request::Sleep(until) => format!("sleep{}", ends(&Some(*until))),
             Request::TryAgain { at: a, .. } => format!("try again {}", at(a)),
-            Request::Room(u64::MAX) => "room, in vain".into(),
-            Request::Room(n) => format!("room for {n} bytes"),
+            Request::Room(u64::MAX) => "allocation that must fail".into(),
+            Request::Room(n) => format!("allocate {n} bytes"),
             Request::TakeList(a) => format!("take {}", at(a)),
-            Request::TakeFreed => "take those who wait for what is free".into(),
+            Request::TakeFreed => "take the pending references".into(),
             Request::Again(a) => format!("again {}", at(a)),
             Request::Notify { at: a, all } => format!("notify{} {}", if *all { " all" } else { "" }, at(a)),
             Request::TryLock(a, _) => format!("try lock {}", at(a)),
             Request::Lock(a) => format!("lock {}", at(a)),
-            Request::Wakes => "wake who waited".into(),
+            Request::Wakes => "wake waiting thread".into(),
             Request::Unlock(a, _) => format!("unlock {}", at(a)),
             Request::Open { path, flags: 0, .. } => format!("open {}", bytes(path)),
             Request::Open { path, flags, .. } => format!("open {} flags {flags:#o}", bytes(path)),
@@ -244,14 +244,14 @@ impl World {
             Request::List(path) | Request::Find(path) => format!("list {}", bytes(path)),
             Request::Streams(path) => format!("list the streams of {}", bytes(path)),
             Request::CopyStreams { fd, to } => format!("copy the streams of {fd} to {to}"),
-            Request::LinkOf { fd } => format!("where the link {fd} leads"),
+            Request::LinkOf { fd } => format!("read symlink target of fd {fd}"),
             Request::PathOf { fd } => format!("path of {fd}"),
-            Request::Twin { fd } => format!("another number for {fd}"),
+            Request::Twin { fd } => format!("duplicate fd {fd}"),
             Request::Path { path, call } => match call {
                 PathCall::Rename(to) => format!("rename {} to {}", bytes(path), bytes(to)),
                 PathCall::Link(to) => format!("link {} as {}", bytes(path), bytes(to)),
-                PathCall::MakeLink { to, .. } => format!("make link {} to {}", bytes(path), bytes(to)),
-                PathCall::LinkTo => format!("where link {} leads", bytes(path)),
+                PathCall::MakeLink { to, .. } => format!("create link {} to {}", bytes(path), bytes(to)),
+                PathCall::LinkTo => format!("read symlink target of {}", bytes(path)),
                 call => format!("{call:?} {}", bytes(path)).to_lowercase(),
             },
             Request::Write { fd, bytes: b, .. } => format!("write fd {fd} {}", bytes(b)),
@@ -298,7 +298,7 @@ impl World {
         for (m, machine) in (0..).zip(&self.machines) {
             let threads: usize = machine.processes.iter().map(|p| p.threads.iter().filter(|t| !t.gone).count()).sum();
             let running = machine.processes.iter().filter(|p| p.ended.is_none()).count();
-            let real = if self.real == Some(m) { ", this computer's files, network and clock" } else { "" };
+            let real = if self.real == Some(m) { ", this machine's filesystem, network, and clock" } else { "" };
             out += &format!(
                 "machine {m} {}: {:?}, {}, {running} of {} processes running, {threads} threads{real}\n",
                 machine.name,
@@ -308,7 +308,7 @@ impl World {
             );
         }
         let (travelling, cut) = (self.network.travelling.len(), self.network.cut.len());
-        out + &format!("network: {travelling} packets travelling, {cut} ways cut\n")
+        out + &format!("network: {travelling} packets in flight, {cut} links cut\n")
     }
 
     /// The network between the machines: each way from one machine to another, open or cut, and each packet that is on
@@ -337,21 +337,21 @@ impl World {
     fn writes_shown(&self, m: u32, machine: &Machine) -> String {
         let disk = &machine.disk;
         if disk.ext4.is_none() && disk.btrfs.is_none() && disk.apfs.is_none() {
-            return "every write is safe at once: this disk has no file system's rules\n".into();
+            return "every write is on disk at once: this disk has no file system's rules\n".into();
         }
-        let path = |n| disk.path_of(n).unwrap_or("a file without a name".into());
+        let path = |n| disk.path_of(n).unwrap_or("unlinked file".into());
         let mut out = String::new();
         for op in disk.pending_actions() {
             let what = match op {
-                BackgroundOp::Send(n) => format!("{}: pages that have no place on the disk yet", path(n)),
-                BackgroundOp::Page(n, p) => format!("{}: page {p} is on its way to the disk", path(n)),
-                BackgroundOp::Commit => "changes of names, sizes and modes wait to be committed".into(),
-                BackgroundOp::Written(_) => "the drive has something in its own memory only".into(),
+                BackgroundOp::Send(n) => format!("{}: dirty pages without allocated blocks", path(n)),
+                BackgroundOp::Page(n, p) => format!("{}: page {p} is being written to disk", path(n)),
+                BackgroundOp::Commit => "metadata changes (names, sizes, permissions) pending commit".into(),
+                BackgroundOp::Written(_) => "data in the drive's write cache only".into(),
             };
             out += &format!("{what}  (step {})\n", Step::Disk(m, op));
         }
         if out.is_empty() {
-            out = "all that was written is safe\n".into();
+            out = "everything written is on disk\n".into();
         }
         out
     }
@@ -360,10 +360,10 @@ impl World {
     fn os_shown(&self, m: u32, machine: &Machine) -> String {
         let mut out = format!("system {:?}\n", machine.system);
         if machine.disk_latency != 0 {
-            out += &format!("a call that waits for the drive takes {} ms\n", machine.disk_latency as f64 / 1e6);
+            out += &format!("a call that waits for the disk takes {} ms\n", machine.disk_latency as f64 / 1e6);
         }
         if machine.most_open != crate::os::MOST_OPEN {
-            out += &format!("at most {} descriptors in each process\n", machine.most_open);
+            out += &format!("at most {} file descriptors per process\n", machine.most_open);
         }
         for (p, process) in (0..).zip(&machine.processes) {
             let program = match &process.program {
@@ -371,7 +371,7 @@ impl World {
                 Program::Toy(_) => "a toy program".into(),
                 Program::Scripted(_) => "a scripted program".into(),
             };
-            let state = process.ended.map_or("running".into(), |status| format!("ended with {status}"));
+            let state = process.ended.map_or("running".into(), |status| format!("exited with {status}"));
             let parent = process.parent.map_or(String::new(), |n| format!(", parent {}", machine.number_of(n)));
             out += &format!("process {m}/{p}: pid {}{parent}, {program}, {state}\n", machine.number_of(p));
             out += &format!("  directory {}\n", process.directory);
@@ -386,7 +386,7 @@ impl World {
             }
             for (t, call) in &process.calls {
                 let signalled = if call.signalled { ", signalled" } else { "" };
-                out += &format!("  thread {t} sleeps in a call on open file {}{signalled}\n", call.open);
+                out += &format!("  thread {t} blocked in syscall on open file {}{signalled}\n", call.open);
             }
         }
         for (n, o) in &machine.open {
@@ -396,8 +396,8 @@ impl World {
             );
         }
         if !machine.typed.is_empty() || machine.typed_ends {
-            let ends = if machine.typed_ends { ", and no more will be" } else { "" };
-            out += &format!("console: {} bytes typed and not read{ends}\n", machine.typed.len());
+            let ends = if machine.typed_ends { ", EOF" } else { "" };
+            out += &format!("console: {} bytes of input not read{ends}\n", machine.typed.len());
         }
         out
     }
@@ -405,20 +405,22 @@ impl World {
     /// The processor: which it is, how its memory orders loads and stores, and what each thread has used of it.
     fn processors_shown(&self, m: u32, machine: &Machine) -> String {
         let c = &machine.counter;
-        let mut out = format!("counter: {} cycles at {} hertz, {} a step\n", c.cycles, c.hertz, c.pace);
+        let mut out = format!("cycle counter: {} cycles at {} Hz, {} per step\n", c.cycles, c.hertz, c.pace);
         for (p, process) in (0..).zip(&machine.processes) {
             let memory = &process.memory;
             let (architecture, reports) = match &process.program {
-                Program::Jvm(j) => (j.architecture.clone(), format!(", {} processors reported to Java", j.processors)),
+                Program::Jvm(j) => {
+                    (j.architecture.clone(), format!(", {} available processors reported to JVM", j.processors))
+                }
                 _ => (memory.architecture(crate::jvm::layout::Width::Bits64).into(), String::new()),
             };
-            let order = if memory.is_in_order() { ", each load and store at once for now" } else { "" };
+            let order = if memory.is_in_order() { ", sequential consistency for now" } else { "" };
             out += &format!("process {m}/{p}: {architecture}, memory model {}{order}{reports}\n", memory.model());
             for (t, thread) in (0..).zip(&process.threads) {
                 let state = if thread.gone { ", gone" } else { "" };
                 let (buffered, put_off) = (memory.waiting(t).len(), memory.put_off(t).len());
                 out += &format!(
-                    "  thread {t}: {} cycles, {buffered} stores in its buffer, {put_off} put off{state}\n",
+                    "  thread {t}: {} cycles, {buffered} stores in store buffer, {put_off} deferred{state}\n",
                     thread.cycles
                 );
             }
@@ -432,8 +434,8 @@ impl World {
         for (p, process) in (0..).zip(&machine.processes) {
             let Program::Jvm(j) = &process.program else { continue };
             let (used, most, limit) = j.heap_use();
-            let limit = if limit == 0 { "no limit set".into() } else { format!("limit {limit}") };
-            out += &format!("process {m}/{p}: {used} bytes used, {most} at the most, {limit}\n");
+            let limit = if limit == 0 { "unlimited".into() } else { format!("limit {limit}") };
+            out += &format!("process {m}/{p}: {used} bytes used, {most} max, {limit}\n");
             let mut classes: Vec<_> = j.allocated().into_iter().collect();
             classes.sort_by_key(|(name, (_, bytes))| (std::cmp::Reverse(*bytes), name.clone()));
             let (objects, bytes) = classes.iter().fold((0, 0), |n, c| (n.0 + c.1 .0, n.1 + c.1 .1));
@@ -453,7 +455,7 @@ impl World {
             let Program::Jvm(j) = &process.program else { continue };
             let (compiled, called) = j.compiled_count();
             out += &format!(
-                "process {m}/{p}: {compiled} methods compiled, {} interpreted that were called\n",
+                "process {m}/{p}: {compiled} methods compiled, {} interpreted\n",
                 called - compiled.min(called)
             );
             for (id, c, by, runs) in j.all_compiled() {
@@ -462,7 +464,7 @@ impl World {
                 let state = match (c.gone, runs) {
                     (true, _) => ", discarded",
                     (_, true) => "",
-                    _ => ", not the one that runs",
+                    _ => ", inactive",
                 };
                 out += &format!("{name}{from}: compiled by {by} with {}, as method {id}{state}\n", c.number);
                 for choice in &c.choices {
@@ -488,18 +490,18 @@ impl World {
         }
         if let Some(e) = &machine.disk.ext4 {
             let (changes, pages) = e.waiting();
-            out += &format!("not safe yet: {changes} changes in the journal, {pages} pages\n");
+            out += &format!("not on disk yet: {changes} changes in the journal, {pages} dirty pages\n");
         }
         if let Some(b) = &machine.disk.btrfs {
             let (changed, pages) = b.waiting();
-            out += &format!("not safe yet: {changed} files and folders, {pages} pages\n");
+            out += &format!("not on disk yet: {changed} files and directories, {pages} dirty pages\n");
         }
         if let Some(a) = &machine.disk.apfs {
             let (pages, given) = a.waiting();
-            out += &format!("not safe yet: {pages} pages; {given} things that only the drive's memory has\n");
+            out += &format!("not on disk yet: {pages} dirty pages; {given} items in the drive's write cache\n");
         }
         for (n, o) in &machine.open {
-            out += &format!("open file {n}: {:?} at {}, {} numbers\n", o.thing, o.at, o.users);
+            out += &format!("open file {n}: {:?} at {}, {} file descriptors\n", o.thing, o.at, o.users);
         }
         for (p, process) in (0..).zip(&machine.processes) {
             for (t, h) in &process.halves {
@@ -514,7 +516,7 @@ impl World {
         };
         machine.file_locks.held.iter().for_each(|l| out += &lock(l));
         for ((p, t), l) in &machine.file_locks.wanted {
-            out += &format!("thread {t} of process {p} waits until {}", lock(l));
+            out += &format!("thread {t} of process {p} waiting until {}\n", lock(l));
         }
         out
     }
@@ -540,7 +542,7 @@ impl World {
     fn clock_shown(&self, m: u32, machine: &Machine) -> String {
         let (c, k) = (&machine.counter, &machine.clocks);
         let mut out = format!(
-            "{} cycles at {} hertz, {} a step\nmonotonic {}\nreal {}\n",
+            "{} cycles at {} Hz, {} per step\nmonotonic {}\nwall clock {}\n",
             c.cycles,
             c.hertz,
             c.pace,
@@ -567,7 +569,7 @@ impl World {
         }
         for (n, p) in &machine.sockets.pipes {
             let bytes: usize = p.pages.iter().map(|p| p.1.len()).sum();
-            out += &format!("pipe {n}: {bytes} bytes, {} to read, {} to write\n", p.readers, p.writers);
+            out += &format!("pipe {n}: {bytes} bytes buffered, {} readers, {} writers\n", p.readers, p.writers);
         }
         for (n, w) in &machine.sockets.watches {
             let of: Vec<_> = w.interests.iter().map(|i| format!("{} for {:#x}", i.number, i.events)).collect();
@@ -593,11 +595,11 @@ impl World {
         for b in &machine.sockets.begun {
             let what = match &b.act {
                 Act::Receive(_) => "to read".into(),
-                Act::Send(all, done) => format!("to write, {done} of {} bytes went", all.len()),
+                Act::Send(all, done) => format!("write: {done} of {} bytes transferred", all.len()),
                 Act::Accept(_) => "to accept".into(),
                 act => format!("{act:?}").to_lowercase(),
             };
-            out += &format!("begun {:#x} with open file {}: {what}\n", b.overlapped, b.open);
+            out += &format!("in-flight {:#x} on open file {}: {what}\n", b.overlapped, b.open);
         }
         for (from, to) in &self.network.cut {
             out += &format!("cut from {from} to {to}\n");
@@ -624,16 +626,16 @@ impl Process {
             Deferred::Load(o) => format!("load {}", self.place(o.part.at())),
             Deferred::Swap { load, swap, .. } => {
                 let new =
-                    if swap.known.open().is_some() { "what isn't there yet".into() } else { swap.new.to_string() };
+                    if swap.known.open().is_some() { "value not yet loaded".into() } else { swap.new.to_string() };
                 format!("swap {} {} for {new}", self.place(load.part.at()), swap.old)
             }
             Deferred::LetsGo(lock) => format!("unlock {}", self.place(*lock)),
-            Deferred::Frees(lock) => format!("unlock {} by a plain store", self.place(*lock)),
+            Deferred::Frees(lock) => format!("unlock {} with plain store", self.place(*lock)),
             Deferred::Store { part, value, known, releases, loaded, .. } => {
-                let value = if known.open().is_some() { "what isn't loaded yet".into() } else { value.to_string() };
+                let value = if known.open().is_some() { "value not yet loaded".into() } else { value.to_string() };
                 let releases = if *releases { " Releases" } else { "" };
                 let releases =
-                    format!("{releases}{}", if loaded.is_some() { ", of a swap that has loaded" } else { "" });
+                    format!("{releases}{}", if loaded.is_some() { ", of a CAS that already loaded" } else { "" });
                 format!("store {} = {value}{releases}", self.place(part.at()))
             }
         }
@@ -655,16 +657,16 @@ impl Process {
         for (n, s) in self.memory.power().into_iter().flat_map(|p| p.sent()) {
             let missing: Vec<_> = s.missing.iter().map(|t| t.to_string()).collect();
             let missing = if missing.is_empty() { "nobody".into() } else { missing.join(", ") };
-            *out += &format!("{n} is on its way: {} of thread {}; missing: {missing}\n", self.sent(&s.what), s.by);
+            *out += &format!("store {n} is in flight: {} of thread {}; missing: {missing}\n", self.sent(&s.what), s.by);
         }
         for t in 0..self.threads.len() as u32 {
             for l in self.memory.put_off(t) {
-                *out += &format!("thread {t} put off: {}\n", self.later(l));
+                *out += &format!("thread {t} deferred: {}\n", self.later(l));
             }
             for w in self.memory.waiting(t) {
                 *out += &match w.leaves() {
-                    Some(lock) => format!("waits in thread {t}'s buffer: lets go of {}\n", self.place(lock)),
-                    None => format!("waits in thread {t}'s buffer: {} = {}\n", self.place(w.at), w.value),
+                    Some(lock) => format!("queued in thread {t}'s store buffer: release {}\n", self.place(lock)),
+                    None => format!("queued in thread {t}'s store buffer: {} = {}\n", self.place(w.at), w.value),
                 };
             }
         }
@@ -694,7 +696,7 @@ impl Process {
                     *out += &crate::jvm::continuations::shown(j);
                 }
                 if let Some(status) = self.ended {
-                    *out += &format!("ended with {status}\n");
+                    *out += &format!("exited with {status}\n");
                 }
             }
             "memory" => {
@@ -729,11 +731,11 @@ impl Process {
                 for (a, q) in &self.monitors.queues {
                     let all: Vec<_> = q.all.iter().map(|w| name(&w.who)).collect();
                     let next = q.next.iter().map(|n| format!("; {} is told", name(n))).collect::<String>();
-                    *out += &format!("{}: wanted by {}{next}\n", self.place(*a), all.join(", "));
+                    *out += &format!("{}: contended by {}{next}\n", self.place(*a), all.join(", "));
                 }
                 for (a, w) in &self.monitors.waiting {
                     let all: Vec<_> = w.iter().map(|w| name(&w.who)).collect();
-                    *out += &format!("{}: to be notified: {}\n", self.place(*a), all.join(", "));
+                    *out += &format!("{}: waiting for notification: {}\n", self.place(*a), all.join(", "));
                 }
                 if !self.monitors.permits.is_empty() {
                     *out += &format!("permits to park: threads {:?}\n", self.monitors.permits);

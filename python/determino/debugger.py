@@ -287,7 +287,7 @@ class Debugger:
             self.recorded.append(line)
         if state is not None:
             self.catch_up(self.how if done else None)
-            # A command that was refused and changed nothing leaves nothing to go back over.
+            # A command that was refused and changed nothing leaves nothing to undo.
             if done or not self.world.same_as(state[0]):
                 self.undo.append(state)
                 del self.undo[:-MAX_UNDO]
@@ -394,7 +394,7 @@ class Debugger:
     def choose_call(self, n: int) -> None:
         calls = self.thread.calls
         if not 0 <= n < len(calls):
-            raise Refused("there is no such call")
+            raise Refused("no such call")
         self.call = n
         self.say(f"{n} {calls[n]}")
         self.show_source(0)
@@ -448,7 +448,7 @@ class Debugger:
     def do_set(self, words: list[str]) -> None:
         what, equals, value = " ".join(words).partition("=")
         if not equals:
-            raise Refused('set what? As `set Till.balance = 3`, `set name = "x"`')
+            raise Refused('specify assignment, e.g. `set Till.balance = 3` or `set name = "x"`')
         try:
             given = self.scope.evaluate_to_keep(value.strip())
             self.scope.assign(what.strip(), given)
@@ -503,7 +503,7 @@ class Debugger:
         """The world before the last command that changed it, or as it was kept under a name. None: nothing was done yet."""
         if name is not None:
             if name not in self.kept:
-                raise Refused(f"nothing kept as {name}{near(name, self.kept)}")
+                raise Refused(f"no snapshot named {name}{near(name, self.kept)}")
             return self.kept[name][0][0]
         return self.undo[-1][0] if self.undo else None
 
@@ -588,7 +588,7 @@ class Debugger:
 
     def do_traffic(self, words: list[str]) -> None:
         if words and not all(w.isdigit() for w in words[:2]):
-            raise Refused("traffic [PORT [COUNT]]: the reads and writes of connections, of a port, the last so many")
+            raise Refused("traffic [PORT [COUNT]]: recent socket reads and writes, optionally filtered by port and count")
         port, count = (int(words[0]) if words else None), (int(words[1]) if words[1:] else 20)
         found = determino.World._traffic(self.notes, port)
         if not found:
@@ -600,7 +600,7 @@ class Debugger:
     def do_accesses(self, words: list[str]) -> None:
         points = self.checked(self.points_in(words))
         if not points:
-            raise Refused("accesses POINT...: what the current thread would load, store and lock from here to a point")
+            raise Refused("accesses POINT...: loads, stores, and locks by the current thread up to POINT")
         found = self.thread.accesses(*points)
         self.say(f"{found.steps} steps" + ("" if found.reached else ", and the point was not reached"))
         for t in found.places[:TOUCHES]:
@@ -610,22 +610,22 @@ class Debugger:
 
     def do_conflicts(self, words: list[str]) -> None:
         if len(words) < 2:
-            raise Refused("conflicts THREAD POINT...: where the current thread and that one meet, each on its way to a point")
+            raise Refused("conflicts THREAD POINT...: conflicting memory accesses and shared locks between the current thread and THREAD up to POINT")
         other, points = self.threads_named(words[:1])[0], self.checked(self.points_in(words[1:]))
         mine, theirs = self.thread.accesses(*points), other.accesses(*points)
         for found, t in ((mine, self.thread), (theirs, other)):
             if not found.reached:
-                self.say(f"{name_of(t) or t._step_id} did not reach the point alone: its {found.steps} steps until then count")
+                self.say(f"{name_of(t) or t._step_id} did not reach the point in isolation; {found.steps} steps executed")
         shared = mine.conflicts_with(theirs)
         for s in shared:
             self.say(str(s))
         if not shared:
-            self.say("nothing that one of them stores and the other loads or stores, and no monitor that both use")
+            self.say("no conflicting memory accesses or shared monitors")
 
     def object_named(self, text: str) -> Object:
         value = self.scope.read(text)
         if not isinstance(value, Object):
-            raise Refused(f"{text} is {value!r}, which has no address here: only an object or an array has")
+            raise Refused(f"{text} is {value!r}, which has no address: only objects and arrays have one")
         return value
 
     def do_born(self, words: list[str]) -> None:
@@ -634,7 +634,7 @@ class Debugger:
 
     def do_references(self, words: list[str]) -> None:
         if not words:
-            raise Refused("references WHAT: the fields and elements that refer to the object")
+            raise Refused("references WHAT: fields and array elements referencing the object")
         found = self.object_named(" ".join(words))
         places = found._process.references_to(found, 101)
         self.say("\n".join(places[:100] + ["and more"] * (len(places) > 100))
@@ -646,12 +646,12 @@ class Debugger:
                 self.observes, self.replays = not self.observes, False
                 self.world.observe(self.observes)
         elif words:
-            raise Refused("observe on, or observe off")
+            raise Refused("specify `observe on` or `observe off`")
         self.say(f"observing is {'on' if self.observes else 'off'}")
 
     def do_tag(self, words: list[str]) -> None:
         if len(words) == 1:
-            raise Refused("tag what with which name? As `tag till first`; `tag` alone lists the names")
+            raise Refused("specify object and tag name, e.g. `tag till first` (`tag` alone lists tags)")
         if words:
             found = self.object_named(" ".join(words[:-1]))
             of = found._process._id
@@ -666,7 +666,7 @@ class Debugger:
 
     def do_untag(self, words: list[str]) -> None:
         if len(words) != 1 or words[0] not in {name for name, _ in self.tags.values()}:
-            raise Refused(f"untag which name? There {'are ' + ', '.join(name for name, _ in self.tags.values()) if self.tags else 'are none'}")
+            raise Refused(f"specify tag name to remove; there {'are ' + ', '.join(name for name, _ in self.tags.values()) if self.tags else 'are none'}")
         self.tags = {k: v for k, v in self.tags.items() if v[0] != words[0]}
 
     def identity(self, of: tuple[int, int], at: int, notes=None) -> tuple:
@@ -699,7 +699,7 @@ class Debugger:
             for line in lines[:200]:
                 self.say(line)
             if len(lines) > 200:
-                self.say(f"... and {len(lines) - 200} more; specify what to look for")
+                self.say(f"... and {len(lines) - 200} more lines; narrow your search")
 
     def do_why(self, _: list[str]) -> None:
         self.say(str(self.world.rest()))
@@ -724,7 +724,7 @@ class Debugger:
         for line in shown[:400]:
             self.say(line)
         if len(shown) > 400:
-            self.say(f"... and {len(shown) - 400} more lines; specify a path further in")
+            self.say(f"... and {len(shown) - 400} more lines; specify a deeper path")
 
     def do_step(self, words: list[str]) -> None:
         n = int(words[0]) if words else 1
@@ -738,7 +738,7 @@ class Debugger:
         ended = t.step_out(all=every, hold=hold) if how == "out" else t.next_line(how == "into", all=every, hold=hold)
         if not ended and not t.is_gone:
             why = self.rest_said().split("\n")[0] if ended.reason in ("idle", "blocked") else ""
-            self.say(f"did not {'return' if how == 'out' else 'reach another line'}: {why or ended.reason}; `can` shows what can happen, and `line all` allows it")
+            self.say(f"did not {'return' if how == 'out' else 'reach another line'}: {why or ended.reason}; `can` lists available steps, and `line all` permits them")
         self.call = 0
         c = None if t.is_gone or not t.calls else t.calls[0]
         to = None if c is None or c.bytecode is None or not ended else Point("instruction", f"{c.class_name}.{c.method}", c.bytecode)
@@ -813,7 +813,7 @@ class Debugger:
 
     def do_chaos(self, words: list[str]) -> None:
         if len(words) != 1 or words[0] != "off" and not words[0].isdigit():
-            raise ValueError("chaos with which seed? A number, or `off`")
+            raise ValueError("specify chaos seed (integer) or `off`")
         self.chaos = None if words[0] == "off" else int(words[0])
 
     def do_profile(self, words: list[str]) -> None:
@@ -849,7 +849,7 @@ class Debugger:
             self.say(f"still running after {ended.steps} steps; run `go` again to continue, or `threads` to inspect threads")
             self.say_diagnostics(ended)
         elif ended.reason == "scripted":
-            self.say(f"after {ended.steps} steps, {ended.woken} was woken from its wait, and no script is attached to it")
+            self.say(f"after {ended.steps} steps, {ended.woken} woke up with no script attached")
         else:
             held = f"; held: {', '.join(map(str, self.all_held))}" if self.all_held else ""
             self.say(f"after {ended.steps} steps, nothing more can happen{held}")
@@ -858,7 +858,7 @@ class Debugger:
                 self.say(why)
             for m in self.world.machines:
                 if m.processes and m.status is not None:
-                    self.say(f"machine {m.number}: the program ended with {m.status}")
+                    self.say(f"machine {m.number}: the program exited with {m.status}")
 
     def say_diagnostics(self, ended: determino.Ended) -> None:
         for d in ended.diagnostics:
@@ -874,7 +874,7 @@ class Debugger:
             raise Refused("missing target: specify a point or a breakpoint")
         at = self.world.reverse_continue(*points)
         if at is None:
-            raise Refused("no thread has been there since the beginning")
+            raise Refused("no thread has reached that point")
         self.who, self.number, self.call = at.who, at.who[0], 0
         self.show_place()
 
@@ -902,7 +902,7 @@ class Debugger:
         if at is not None:
             self.who, self.number, self.call = at.who, at.who[0], 0
         elif points:
-            self.say("no thread comes there again: this is the end of what was gone back over")
+            self.say("no thread reaches that point before the end of recorded history")
         else:
             self.world.replay_steps(sys.maxsize)
         self.show_place()
@@ -943,7 +943,7 @@ class Debugger:
         if words[:1] == ["changes"] and len(words) == 2:
             kinds, words = ("changes",), words[1:]
         if len(words) != 1 or "." not in words[0]:
-            raise Refused("watch what? A field, as `watch Till.balance`, or `watch changes Till.balance`")
+            raise Refused("specify field to watch, e.g. `watch Till.balance` or `watch changes Till.balance`")
         self.checked([f"{kind} {words[0]}" for kind in kinds])
         self.points += [p for kind in kinds if (p := as_point(f"{kind} {words[0]}")) not in self.points]
         self.show_points()
@@ -958,7 +958,7 @@ class Debugger:
         elif not words:
             self.catches = [""]
         else:
-            raise Refused("catch what? One class of exception, nothing for any, or `off`")
+            raise Refused("catch what? Specify an exception class, nothing for any, or `off`")
         self.show_points()
 
     def do_delete(self, words: list[str]) -> None:
@@ -1098,20 +1098,20 @@ class Debugger:
             for f in some:
                 self.say(f"  {f['number']:>{len(str(len(found)))}}  {f['step']:<{width}}  {f['about']}".rstrip())
         if not found:
-            self.say("no fault can be done now")
+            self.say("no fault can be injected now")
 
     def bring_about(self, wanted: str, found: list[dict]) -> None:
         """Does one fault of the list: the one with this number, or with this step."""
         if wanted.isdigit():
             if not 0 < int(wanted) <= len(found):
-                raise Refused(f"there is no fault {wanted}: `faults` lists {len(found)}")
+                raise Refused(f"unknown fault {wanted}; `faults` lists {len(found)} available")
             fault = found[int(wanted) - 1]
         else:
             # An unknown step is refused here, with what is wrong with it.
             about = self.world.describe(wanted)
             fault = next((f for f in found if f["step"] == wanted), None)
             if fault is None:
-                raise Refused(f"not a fault that can be done now: {about}; `faults` lists them, and `do STEP` does any step")
+                raise Refused(f"cannot inject fault now: {about}; `faults` lists available faults, and `do STEP` executes any step")
         self.world.step(fault["step"])
         self.say(f"did: {fault['step']} {fault['about']}".rstrip())
         self.look_at_one_left()
@@ -1125,7 +1125,7 @@ class Debugger:
 
     def do_latency(self, words: list[str]) -> None:
         if len(words) != 2:
-            raise Refused("latency to which machine, and how long? As `latency 1 0.05`: 50 milliseconds each way")
+            raise Refused("specify target machine and latency in seconds (e.g. `latency 1 0.05` for 50 ms each way)")
         other = self.other_machine(words)
         seconds = float(words[1])
         self.world.set_latency(self.machine, other, seconds)
@@ -1134,16 +1134,16 @@ class Debugger:
     def do_partition(self, words: list[str]) -> None:
         count = len(self.world.machines)
         if not words:
-            raise Refused("partition which machines? Groups of numbers, as `partition 0,1 2`")
+            raise Refused("specify partition groups as machine lists, e.g. `partition 0,1 2`")
         for word in words:
             if not re.fullmatch(r"\d+(,\d+)*", word):
-                raise Refused(f"{word} is not a group of machines: numbers with commas between them, as `0,1`")
+                raise Refused(f"{word} is not a valid machine list; expected comma-separated numbers, e.g. `0,1`")
         groups = [[int(n) for n in word.split(",")] for word in words]
         named = [n for group in groups for n in group]
         if absent := [n for n in named if n >= count]:
-            raise Refused(f"there is no machine {absent[0]}: the machines are 0 to {count - 1}")
+            raise Refused(f"unknown machine {absent[0]}; valid machines are 0 to {count - 1}")
         if twice := [n for n in named if named.count(n) > 1]:
-            raise Refused(f"machine {twice[0]} is in two groups")
+            raise Refused(f"machine {twice[0]} appears in multiple partitions")
         steps = self.world._native.partition(groups)
         if not steps:
             raise Refused("there is only one machine" if count == 1 else "no link to cut: these groups are apart already")
@@ -1161,11 +1161,11 @@ class Debugger:
 
     def do_rot(self, words: list[str]) -> None:
         if len(words) not in (2, 3) or not all(w.isdigit() for w in words[1:]):
-            raise Refused("rot which byte? A file, a byte and perhaps a bit, as `rot /tmp/state 0 7`")
+            raise Refused("specify file, byte offset, and optional bit, e.g. `rot /tmp/state 0 7`")
         at, bit = int(words[1]), int(words[2]) if words[2:] else 0
         self.machine.flip_bit(words[0], at, bit)
         self.says_on(self.number, "flip_bit", words[0], at, bit)
-        self.say(f"bit {bit} of byte {at} of {words[0]} is flipped")
+        self.say(f"flipped bit {bit} of byte {at} of {words[0]}")
 
     def do_collect(self, words: list[str]) -> None:
         p = self.process_named([])
@@ -1175,9 +1175,9 @@ class Debugger:
     def do_back(self, words: list[str]) -> None:
         n = int(words[0]) if words else 1
         if not self.undo:
-            raise Refused("nothing to go back over: this is where the session began")
+            raise Refused("already at the start of the session")
         if not 0 < n <= len(self.undo):
-            raise Refused(f"only {len(self.undo)} available to go back over")
+            raise Refused(f"only {len(self.undo)} commands to undo")
         self.back_to(self.undo[-n])
         del self.undo[-n:]
         self.show_place()
@@ -1188,11 +1188,11 @@ class Debugger:
         for name, (_, _, steps) in self.kept.items() if not words else ():
             self.say(f"{name}: after {steps} steps")
         if not (words or self.kept):
-            self.say("nothing is kept: `keep NAME` gives this moment a name")
+            self.say("no snapshots: `keep NAME` saves the current state")
 
     def do_restore(self, words: list[str]) -> None:
         if words[0] not in self.kept:
-            raise Refused(f"nothing kept as {words[0]}{near(words[0], self.kept)}")
+            raise Refused(f"no snapshot named {words[0]}{near(words[0], self.kept)}")
         state, done, _ = self.kept[words[0]]
         self.back_to(state)
         self.recorded = list(done)
@@ -1222,9 +1222,9 @@ class Debugger:
     def do_test(self, words: list[str]) -> None:
         self.catch_up()
         if self.made is None:
-            raise Refused("this session does not know what it began with")
+            raise Refused("initial state of session is unknown")
         if self.world.script()[:len(self.before)] != self.before:
-            raise Refused("this is before the moment that was saved: go forward to it first")
+            raise Refused("current state precedes saved snapshot; step forward to it first")
         m = self.world.machines[0]
         ends = [("console", m.console), ("status", m.status)] if m.status is not None else []
         text = _export.test_of(words[0], self.made, self.did, self.asked, ends)

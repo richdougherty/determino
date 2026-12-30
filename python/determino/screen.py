@@ -31,7 +31,7 @@ LOOKS = {
     "HEAP": (("HEAP", "heap"), ("COLLECTABLE", "gone")),
     "COMPILER": (("COMPILER", "compiler"),),
     "OS": (("OS", "os"),),
-    "DISK": (("NOT SAFE YET", "writes"), ("FILES", "disk")),
+    "DISK": (("NOT ON DISK YET", "writes"), ("FILES", "disk")),
     "NETWORK": (("LINKS AND PACKETS", "links"), ("SOCKETS", "net")),
     "CLASSES": (("CLASSES", "jvm"),),
     "CLOCK": (("CLOCK", "clock"),),
@@ -485,7 +485,7 @@ class Screen:
                 self.row_faults.append(None)
             rows += [(f"  {f['step']:<{width}}  {f['about']}".rstrip(), "") for f in some]
             self.row_faults += some
-        return rows or [("no fault can be done now", "")]
+        return rows or [("no fault can be injected now", "")]
 
     def choose_fault(self) -> None:
         """Enter on a fault: it happens. The cursor stays on the same fault if it can happen again, or else where it was."""
@@ -615,7 +615,7 @@ class Screen:
         self.temporary = self.path, before
         if not answer["breakpoints"][wanted.index(self.cursor)]["verified"]:
             self.end_run_to_cursor()
-            raise Refusal("no code at the line of the cursor or after it")
+            raise Refusal("no code at or after cursor line")
         self.resume("reverseContinue" if back else "continue")
 
     def end_run_to_cursor(self) -> None:
